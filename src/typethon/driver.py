@@ -4,10 +4,11 @@ from pathlib import Path
 
 from typethon.borrowck import check_borrows
 from typethon.build import build as build_mir
-from typethon.check import Program, check_types
+from typethon.check import check_types
 from typethon.emit_c import generate
 from typethon.errors import CompileError
 from typethon.mir import Body
+from typethon.program import Program
 
 C_FLAGS = ["-std=c11", "-O3", "-fwrapv", "-ffp-contract=off", "-fno-math-errno", "-w"]
 SANITIZE_FLAGS = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"]

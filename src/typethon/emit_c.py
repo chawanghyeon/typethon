@@ -1,6 +1,5 @@
 from importlib.resources import files
 
-from typethon.check import Program
 from typethon.mir import (
     Aggregate,
     Assert,
@@ -26,6 +25,7 @@ from typethon.mir import (
     Unreachable,
     Use,
 )
+from typethon.program import Program
 from typethon.types import BOOL, FLOAT, INT, NONE, STR, ClassT, DictT, ListT, OptT, Prim, Type, is_copy, printable
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}

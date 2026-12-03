@@ -44,4 +44,18 @@ root_package = "typethon"
 name = "each compiler stage imports only the stages before it"
 type = "layers"
 containers = ["typethon"]
-layers = ["cli", "driver", "emit_c", "borrowck", "dataflow", "build", "mir", "check", "syntax", "types", "errors"]
+layers = [
+    "cli",
+    "driver",
+    "emit_c",
+    "borrowck",
+    "dataflow",
+    "build",
+    "mir",
+    "check",
+    "callee",
+    "program",
+    "syntax",
+    "types",
+    "errors",
+]

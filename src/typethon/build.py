@@ -2,7 +2,6 @@ import ast
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from typethon.check import Func, Program, Var
 from typethon.mir import (
     Aggregate,
     Assert,
@@ -35,6 +34,7 @@ from typethon.mir import (
     UnaryOp,
     Use,
 )
+from typethon.program import Func, Program, Var
 from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, Type, is_copy
 
 VAR_KINDS = {
