@@ -183,6 +183,7 @@ class Generator:
 
     def statement(self, depth: int) -> None:
         kinds = [self.new_var, self.new_var, self.reassign, self.mutate, self.mutate, self.move, self.move, self.show]
+        kinds += [self.borrow, self.swap]
         if depth > 0:
             kinds += [self.if_stmt, self.range_loop, self.each_loop, self.while_loop]
         self.rng.choice(kinds)(depth)
@@ -232,10 +233,11 @@ class Generator:
         if name is None:
             return
         elem = t[5:-1]
-        forms = [f"{name}.append({self.owned(elem)})"]
+        forms = [f"{name}.append({self.owned(elem)})", f"{name}.insert({self.int_expr(1)}, {self.owned(elem)})"]
         if elem == "int":
             forms.append(f"push({name}, {self.int_expr(1)})")
-        guarded = [f"print({name}.pop()" + (".name)" if elem == "Item" else ")")]
+        field = ".name" if elem == "Item" else ""
+        guarded = [f"print({name}.pop(){field})", f"print({name}.pop({self.int_expr(1)} % len({name})){field})"]
         if elem != "Item":
             guarded.append(f"{name}[{self.int_expr(1)} % len({name})] = {self.owned(elem)}")
         if self.rng.random() < 0.4:
@@ -260,6 +262,51 @@ class Generator:
             self.emit(f"{name} = {source}")
             self.env.vars[name] = Var(t, self.env.level)
         self.env.vars[source].alive = False
+
+    def borrow(self, depth: int) -> None:
+        t = self.rng.choice(["list[str]", "list[Item]", "Item"])
+        source = self.pick(self.env.alive(t))
+        if source is None:
+            return
+        name = self.fresh("b")
+        guarded = t != "Item"
+        if guarded:
+            self.emit(f"if len({source}) > 0:")
+            self.indent += 1
+            self.emit(f"{name} = {source}[{self.int_expr(1)} % len({source})]")
+        else:
+            self.emit(f"{name} = {source}.name")
+        elem = t[5:-1] if guarded else "str"
+        if self.env.wild:
+            self.statement(0)
+        self.emit(self.use_borrow(name, elem))
+        self.indent -= guarded
+
+    def use_borrow(self, name: str, elem: str) -> str:
+        uses = [f"print({name}, len({name}))"] if elem == "str" else [f"print({name}.name, label({name}))"]
+        if self.env.wild:
+            uses += [f"{self.fresh()} = {name}", f"{self.fresh()} = {name}.copy()"]
+            uses += [f"{name} += {self.str_read()}"] if elem == "str" else [f"bump({name}, 1)", f"{name}.n = 0"]
+        return self.rng.choice(uses)
+
+    def swap(self, depth: int) -> None:
+        t = self.rng.choice(TYPES)
+        if t.startswith("list") and self.rng.random() < 0.6:
+            xs = self.pick(self.env.mutable(t))
+            if xs is None:
+                return
+            i, j = self.fresh("j"), self.fresh("j")
+            self.emit(f"if len({xs}) > 1:")
+            self.indent += 1
+            self.emit(f"{i} = {self.int_expr(1)} % len({xs})")
+            self.emit(f"{j} = {self.int_expr(1)} % len({xs})")
+            self.emit(f"{xs}[{i}], {xs}[{j}] = {xs}[{j}], {xs}[{i}]")
+            self.indent -= 1
+            return
+        names = self.env.mutable(t)
+        if len(names) >= 2:
+            a, b = self.rng.sample(names, 2)
+            self.emit(f"{a}, {b} = {b}, {a}")
 
     def show(self, depth: int) -> None:
         parts = [self.int_expr(2), self.bool_expr(1), self.str_read()]
@@ -337,8 +384,11 @@ class Generator:
             del self.env.loop_vars[name]
         elif elem == "str":
             self.emit(f"print({name}, len({name}), {name} + {self.str_read()})")
-        else:
+        elif self.rng.random() < 0.5:
             self.emit(f"print({name}.name, {name}.n, label({name}))")
+        else:
+            changes = [f"bump({name}, {self.int_expr(1)})", f"{name}.n = ({name}.n + {self.int_expr(1)}) % 1009"]
+            self.emit(self.rng.choice([*changes, f"{name}.name += {self.str_read()}"]))
 
 
 def check(code: str, workdir: Path) -> str | None:

@@ -18,7 +18,7 @@ def push_zero(row: inout[list[int]]) -> None:
 
 def main() -> None:
     bodies = [Body(0.0, 1.5, "a"), Body(1.0, -0.5, "b")]
-    for step in range(3):
+    for _ in range(3):
         for p in bodies:
             p.x += p.vx
             p.name += "."
