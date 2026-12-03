@@ -1,7 +1,9 @@
 from dataclasses import dataclass, field
 from enum import Enum
 
-from typethon.types import NONE, Type, is_copy, show
+from typethon.types import BOOL, NONE, ClassT, DictT, ListT, OptT, TupleT, Type, is_copy, show
+
+Fields = dict[str, dict[str, Type]]
 
 Local = int
 BlockId = int
@@ -208,6 +210,29 @@ class Body:
     @property
     def ret(self) -> Type:
         return self.locals[0].ty
+
+
+def project_type(ty: Type, proj: Projection, fields: Fields) -> Type:
+    if isinstance(proj, Deref):
+        return ty
+    if isinstance(proj, Index):
+        assert isinstance(ty, ListT)
+        return ty.elem
+    if isinstance(ty, TupleT):
+        return ty.elems[int(proj.name)]
+    if isinstance(ty, OptT):
+        return ty.inner if proj.name == "val" else BOOL
+    if isinstance(ty, DictT):
+        return ListT(ty.key if proj.name == "keys" else ty.value)
+    assert isinstance(ty, ClassT)
+    return fields[ty.name][proj.name]
+
+
+def place_type(body: "Body", place: Place, fields: Fields) -> Type:
+    ty = body.locals[place.local].ty
+    for proj in place.projection:
+        ty = project_type(ty, proj, fields)
+    return ty
 
 
 def successors(term: Terminator) -> list[BlockId]:

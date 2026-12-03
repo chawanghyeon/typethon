@@ -37,10 +37,13 @@ def main() -> None:
 ### Values and ownership
 
 - A variable holds a value, never a reference. `b = a` moves the value: `a` cannot be used again until it is
-  assigned. `a.copy()` makes an independent deep copy.
+  assigned. Copies are spelled as in CPython and are always independent: `str(s)` for a string, `xs.copy()` for a
+  list or dict whose elements are `int`, `float`, `bool`, `str` or tuples of them, and `copy.deepcopy(x)` after
+  `import copy` for everything else. The compiler rejects `.copy()` where CPython would share inner objects, and
+  every move error names the copy that fits the type.
 - `int`, `float` and `bool` are copied on every use.
 - A value is freed when its owner is reassigned or the function returns.
-- Fields and list elements cannot be moved out; copy them with `.copy()`.
+- Fields and list elements cannot be moved out; copy them.
 - `x = xs[i]` or `x = obj.field` borrows the element or field: `x` reads it until its last use, and `xs` or `obj`
   cannot change until then. A name that borrows cannot later hold a new value.
 

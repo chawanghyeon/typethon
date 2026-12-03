@@ -11,6 +11,7 @@ from typethon.mir import (
     Deref,
     Drop,
     Field,
+    Fields,
     Index,
     Len,
     Local,
@@ -25,10 +26,12 @@ from typethon.mir import (
     Statement,
     Terminator,
     operand_places,
+    place_type,
+    project_type,
     rvalue_operands,
     terminator_operands,
 )
-from typethon.types import OptT, TupleT
+from typethon.types import ClassT, OptT, TupleT, copy_call
 
 Uninit = dict[Local, str] | None
 TRACKED_UNINIT = (LocalKind.LOCAL, LocalKind.LOOP, LocalKind.BORROW)
@@ -79,6 +82,20 @@ def moves_whole(body: Body, place: Place) -> bool:
     return place.projection == (Field("val"),) and isinstance(body.locals[place.local].ty, OptT)
 
 
+def place_text(body: Body, place: Place, fields: Fields) -> str:
+    ty = body.locals[place.local].ty
+    text = body.locals[place.local].name or "..."
+    for proj in place.projection:
+        if isinstance(proj, Index):
+            text += f"[{body.locals[proj.local].name or '...'}]"
+        elif isinstance(ty, TupleT) and isinstance(proj, Field):
+            text += f"[{proj.name}]"
+        elif isinstance(ty, ClassT) and isinstance(proj, Field):
+            text += f".{proj.name}"
+        ty = project_type(ty, proj, fields)
+    return text
+
+
 def whole(place: Place) -> Local | None:
     return place.local if not place.projection else None
 
@@ -116,7 +133,9 @@ class MaybeUninit:
     def moves(self, state: dict[Local, str], ops: list[Operand], span: Span) -> None:
         for op in ops:
             if isinstance(op, Move) and moves_whole(self.body, op.place) and self.body.locals[op.place.local].name:
-                state[op.place.local] = f"was moved at line {span[0]}; use `.copy()` to keep it"
+                decl = self.body.locals[op.place.local]
+                hint = copy_call(decl.ty, decl.name or "it")
+                state[op.place.local] = f"was moved at line {span[0]}; use `{hint}` to keep it"
 
     def statement(self, state: Uninit, stmt: Statement) -> Uninit:
         if state is None or not isinstance(stmt, Assign):
@@ -220,8 +239,9 @@ class ReachingLoans:
 
 
 class BorrowChecker:
-    def __init__(self, body: Body) -> None:
+    def __init__(self, body: Body, fields: Fields) -> None:
         self.body = body
+        self.fields = fields
         self.loans: list[Loan] = []
         by_stmt: dict[int, Loan] = {}
         held: dict[Local, set[int]] = {}
@@ -336,14 +356,16 @@ class BorrowChecker:
         if decl.kind is LocalKind.TEMP and isinstance(decl.ty, TupleT) and len(place.projection) == 1:
             return
         if any(isinstance(p, Field | Index) for p in place.projection):
-            raise CompileError("cannot move out of a field or a list element; use `.copy()`", *span)
+            hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
+            raise CompileError(f"cannot move out of a field or a list element; copy it with `{hint}`", *span)
         if not place.projection:
             return
         decl = self.body.locals[place.local]
         name = self.name(place.local)
         if decl.kind is LocalKind.BORROW:
             raise CompileError(f"cannot move out of `{name}`; it borrows a field or a list element", *span)
-        raise CompileError(f"cannot move out of {decl.kind.value} `{name}`; use `{name}.copy()`", *span)
+        hint = copy_call(place_type(self.body, place, self.fields), name)
+        raise CompileError(f"cannot move out of {decl.kind.value} `{name}`; use `{hint}`", *span)
 
     def check_mutable(self, place: Place, span: Span) -> None:
         if not place.projection or not isinstance(place.projection[0], Deref):
@@ -392,6 +414,6 @@ class BorrowChecker:
         return f"`{root}` is borrowed by another argument of this call"
 
 
-def check_borrows(bodies: list[Body]) -> None:
+def check_borrows(bodies: list[Body], fields: Fields) -> None:
     for body in bodies:
-        BorrowChecker(body).run()
+        BorrowChecker(body, fields).run()

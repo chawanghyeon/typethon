@@ -68,6 +68,20 @@ def embedded(t: Type) -> list[Type]:
     return []
 
 
+def immutable(t: Type) -> bool:
+    if isinstance(t, OptT | TupleT):
+        return all(immutable(e) for e in embedded(t))
+    return t in (INT, FLOAT, BOOL, STR)
+
+
+def copy_call(t: Type, text: str) -> str:
+    if t == STR:
+        return f"str({text})"
+    if isinstance(t, ListT) and immutable(t.elem) or isinstance(t, DictT) and immutable(t.value):
+        return f"{text}.copy()"
+    return f"copy.deepcopy({text})"
+
+
 def is_copy(t: Type) -> bool:
     if isinstance(t, OptT):
         return is_copy(t.inner)

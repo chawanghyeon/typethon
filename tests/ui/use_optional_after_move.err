@@ -1,1 +1,1 @@
-5: `x` was moved at line 4; use `.copy()` to keep it
+5: `x` was moved at line 4; use `copy.deepcopy(x)` to keep it

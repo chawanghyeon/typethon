@@ -11,6 +11,7 @@ from typethon.errors import CompileError
 
 HEADER = """from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 
 from typethon import inout, own
@@ -186,7 +187,8 @@ class Generator:
     def dict_owned(self, t: str) -> str:
         copies = self.env.alive(t)
         if copies and self.rng.random() < 0.3:
-            return f"{self.rng.choice(copies)}.copy()"
+            source = self.rng.choice(copies)
+            return f"{source}.copy()" if t == "dict[str, int]" else f"copy.deepcopy({source})"
         if t == "dict[str, int]":
             pairs = [f"{self.rng.choice(WORDS)}: {self.int_expr(1)}" for _ in range(self.rng.randint(1, 3))]
         else:
@@ -199,9 +201,10 @@ class Generator:
             return f"names({self.rng.choice(self.env.alive('list[Item]'))})"
         if elem == "str" and self.rng.random() < 0.3:
             return self.rng.choice([f"{self.str_read()}.split()", f'{self.str_read()}.split(",")'])
-        copies = self.env.alive(t) if elem != "Item" else []
+        copies = self.env.alive(t)
         if copies and self.rng.random() < 0.3:
-            return f"{self.rng.choice(copies)}.copy()"
+            source = self.rng.choice(copies)
+            return f"copy.deepcopy({source})" if elem == "Item" else f"{source}.copy()"
         return "[" + ", ".join(self.owned(elem) for _ in range(self.rng.randint(1, 3))) + "]"
 
     def statement(self, depth: int) -> None:
@@ -331,7 +334,8 @@ class Generator:
     def use_borrow(self, name: str, elem: str) -> str:
         uses = [f"print({name}, len({name}))"] if elem == "str" else [f"print({name}.name, label({name}))"]
         if self.env.wild:
-            uses += [f"{self.fresh()} = {name}", f"{self.fresh()} = {name}.copy()"]
+            copy = f"str({name})" if elem == "str" else f"copy.deepcopy({name})"
+            uses += [f"{self.fresh()} = {name}", f"{self.fresh()} = {copy}"]
             uses += [f"{name} += {self.str_read()}"] if elem == "str" else [f"bump({name}, 1)", f"{name}.n = 0"]
         return self.rng.choice(uses)
 

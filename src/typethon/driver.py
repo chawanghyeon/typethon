@@ -24,7 +24,7 @@ def parse(source: str) -> ast.Module:
 def lower(source: str) -> tuple[Program, list[Body]]:
     prog = check_types(parse(source))
     bodies = build_mir(prog)
-    check_borrows(bodies)
+    check_borrows(bodies, prog.fields())
     return prog, bodies
 
 

@@ -1,3 +1,4 @@
+import copy
 from dataclasses import dataclass
 
 from typethon import inout
@@ -61,9 +62,9 @@ def main() -> None:
     for pages in ix.pages.values():
         pages.append(0)
     print(ix.pages)
-    copy = ix.pages.copy()
-    copy["new"] = [1]
-    print(len(copy), len(ix.pages))
+    clone = copy.deepcopy(ix.pages)
+    clone["new"] = [1]
+    print(len(clone), len(ix.pages))
     nested: dict[str, dict[str, int]] = {"a": {"x": 1}}
     nested["a"]["y"] = 2
     nested["b"] = {}

@@ -13,6 +13,7 @@ from typethon.types import (
     ListT,
     Mode,
     Type,
+    copy_call,
     is_copy,
     printable,
     show,
@@ -41,6 +42,7 @@ class Callee:
     funcs: dict[str, Func]
     calls: dict[ast.Call, tuple[str, str]]
     math: bool
+    copy_module: bool
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         raise NotImplementedError
@@ -103,11 +105,24 @@ class Callee:
             self.args(e, [(FLOAT, Mode.READ)], f"`math.{f.attr}`")
             self.calls[e] = ("math", f.attr)
             return FLOAT
+        if isinstance(f.value, ast.Name) and f.value.id == "copy" and "copy" not in self.current().vars:
+            return self.deepcopy(e, f)
         recv = self.receiver_type(f)
         if isinstance(recv, ClassT) and f"{recv.name}.{f.attr}" in self.funcs:
             return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"])
         self.calls[e] = ("method", f.attr)
         return self.method(e, f)
+
+    def deepcopy(self, e: ast.Call, f: ast.Attribute) -> Type:
+        if not self.copy_module:
+            raise error_at(f, "add `import copy` to use `copy.deepcopy`")
+        if f.attr != "deepcopy":
+            raise error_at(f, f"`copy.{f.attr}` is not supported; use `copy.deepcopy`")
+        (t,) = self.args(e, [(None, Mode.READ)], "`copy.deepcopy`")
+        if is_copy(t):
+            raise error_at(e, f"{show(t)} values are copied automatically")
+        self.calls[e] = ("builtin", "deepcopy")
+        return t
 
     def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func) -> Type:
         receiver, *params = callee.params
@@ -136,7 +151,7 @@ class Callee:
         if (name, t) in UNARY_BUILTINS:
             return UNARY_BUILTINS[(name, t)]
         if name == "str" and t == STR:
-            raise error_at(e, "use `.copy()` to copy a string")
+            return STR
         raise error_at(e, f"`{name}` does not take {show(t)}")
 
     def method(self, e: ast.Call, f: ast.Attribute) -> Type:
@@ -153,6 +168,7 @@ class Callee:
             recv = self.expr(f.value, None, Mode.READ)
             if is_copy(recv):
                 raise error_at(f, f"{show(recv)} values are copied automatically")
+            self.check_shallow_copy(f, recv)
             self.args(e, [], "`copy`")
             return recv
         raise error_at(f, f"unknown method `{name}`")
@@ -173,6 +189,15 @@ class Callee:
         else:
             self.args(e, [], "`pop`")
         return recv.elem
+
+    def check_shallow_copy(self, f: ast.Attribute, t: Type) -> None:
+        hint = copy_call(t, ast.unparse(f.value))
+        if t == STR:
+            raise error_at(f, f"a str has no `.copy()` in CPython; use `{hint}`")
+        if not isinstance(t, ListT | DictT):
+            raise error_at(f, f"{show(t)} has no `.copy()` in CPython; use `{hint}`")
+        if not hint.endswith(".copy()"):
+            raise error_at(f, f"`.copy()` copies only the outer {show(t)} in CPython; use `{hint}`")
 
     def receiver_type(self, f: ast.Attribute) -> Type:
         return self.place_type(f.value) if self.is_place(f.value) else self.expr(f.value, None, Mode.READ)

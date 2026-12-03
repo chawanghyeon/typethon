@@ -17,10 +17,11 @@ class Module:
     classes: list[ast.ClassDef]
     funcs: list[ast.FunctionDef]
     math: bool
+    copy: bool
 
 
 def validate(tree: ast.Module) -> Module:
-    module = Module([], [], False)
+    module = Module([], [], False, False)
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
             validate_class(node)
@@ -30,6 +31,8 @@ def validate(tree: ast.Module) -> Module:
             module.funcs.append(node)
         elif isinstance(node, ast.Import) and [(a.name, a.asname) for a in node.names] == [("math", None)]:
             module.math = True
+        elif isinstance(node, ast.Import) and [(a.name, a.asname) for a in node.names] == [("copy", None)]:
+            module.copy = True
         elif not (is_allowed_import(node) or is_main_guard(node)):
             raise error_at(
                 node,

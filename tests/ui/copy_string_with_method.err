@@ -1,0 +1,1 @@
+3: a str has no `.copy()` in CPython; use `str(s)`

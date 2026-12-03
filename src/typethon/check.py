@@ -25,7 +25,9 @@ from typethon.types import (
     show,
 )
 
-RESERVED = BUILTINS | set(PRIMS) | {"list", "dict", "tuple", "inout", "own", "math", "None", "True", "False", "Self"}
+RESERVED = (
+    BUILTINS | set(PRIMS) | {"list", "dict", "tuple", "inout", "own", "math", "copy", "None", "True", "False", "Self"}
+)
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
@@ -68,6 +70,7 @@ class Checker(Callee):
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
         self.math = module.math
+        self.copy_module = module.copy
         self.func: Func | None = None
         self.self_type: ClassT | None = None
         self.loops = 0

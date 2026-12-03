@@ -54,7 +54,7 @@ def name_of(p: Person) -> str:
 
 `error: cannot move out of a field or a list element; use .copy()`
 
-Decision: keep rejected; write `p.name.copy()`. Returning a borrow needs either Rust's lifetime elision (RFC 141) or
+Decision: keep rejected; write `str(p.name)`, the copy CPython also accepts. Returning a borrow needs either Rust's lifetime elision (RFC 141) or
 Hylo's subscripts, and both add a rule for the reader of a signature. Revisit only if a benchmark shows the copy.
 
 ### 4. Swapping or reordering elements that are not copied

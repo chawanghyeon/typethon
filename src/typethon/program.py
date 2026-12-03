@@ -51,3 +51,6 @@ class Program:
     unwrapped: set[ast.Name]
     unpacks: set[ast.Assign]
     tuple_loops: dict[ast.For, str]
+
+    def fields(self) -> dict[str, dict[str, Type]]:
+        return {name: c.fields for name, c in self.classes.items()}

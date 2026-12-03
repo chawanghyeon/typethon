@@ -9,8 +9,8 @@ from typethon.mir import (
     Constant,
     Deref,
     Drop,
-    Field,
     Goto,
+    Index,
     Len,
     MissingReturn,
     Move,
@@ -24,6 +24,7 @@ from typethon.mir import (
     UnaryOp,
     Unreachable,
     Use,
+    project_type,
 )
 from typethon.program import Program
 from typethon.types import (
@@ -79,6 +80,7 @@ METHODS = {
 }
 BUILTINS = {
     "concat": "tt_str_concat({0}, {1})",
+    "deepcopy": "tt_copy_{m}({0})",
     "dict_set": "tt_set_{m}({0}, {1}, {2})",
     "dict_index": "tt_index_{m}({0}, {1}, {line})",
     "dict_In": "tt_has_{m}({0}, {1})",
@@ -171,7 +173,7 @@ def convert(name: str, types: list[Type], args: list[str], line: int) -> str:
     (at,) = types
     assert isinstance(at, Prim)
     if name == "str":
-        return f"tt_str_from_{at.name}({v})"
+        return f"tt_copy_str({v})" if at == STR else f"tt_str_from_{at.name}({v})"
     if name == "abs":
         return f"tt_abs_int({v})" if at == INT else f"fabs({v})"
     if name == "int":
@@ -207,6 +209,7 @@ class FuncEmitter:
     def __init__(self, prog: Program, body: Body) -> None:
         self.prog = prog
         self.body = body
+        self.fields = prog.fields()
         self.lines: list[str] = []
         self.moved: list[tuple[str, Type]] = []
 
@@ -242,23 +245,15 @@ class FuncEmitter:
         for proj in p.projection:
             if isinstance(proj, Deref):
                 text = f"(*{text})"
-            elif isinstance(proj, Field) and isinstance(ty, TupleT):
-                text = f"{text}.f{proj.name}"
-                ty = ty.elems[int(proj.name)]
-            elif isinstance(proj, Field) and isinstance(ty, OptT):
-                text = f"{text}.{proj.name}"
-                ty = ty.inner if proj.name == "val" else BOOL
-            elif isinstance(proj, Field) and isinstance(ty, DictT):
-                text = f"{text}.{proj.name}"
-                ty = ListT(ty.key if proj.name == "keys" else ty.value)
-            elif isinstance(proj, Field):
-                assert isinstance(ty, ClassT)
-                text = f"{text}.f_{proj.name}"
-                ty = self.prog.classes[ty.name].fields[proj.name]
-            else:
-                assert isinstance(ty, ListT)
+            elif isinstance(proj, Index):
                 text = f"(*tt_at_{mangle(ty)}(&{text}, _{proj.local}, {proj.line}))"
-                ty = ty.elem
+            elif isinstance(ty, TupleT):
+                text = f"{text}.f{proj.name}"
+            elif isinstance(ty, ClassT):
+                text = f"{text}.f_{proj.name}"
+            else:
+                text = f"{text}.{proj.name}"
+            ty = project_type(ty, proj, self.fields)
         return text, ty
 
     def operand_type(self, op: Operand) -> Type:
