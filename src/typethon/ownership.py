@@ -1,0 +1,242 @@
+import ast
+from dataclasses import dataclass, field
+
+from typethon.checker import Func, Program, is_place, root_name
+from typethon.errors import error_at
+from typethon.types import NONE, Kind, Mode, is_copy
+
+State = dict[str, str]
+
+
+@dataclass
+class Effects:
+    moved: set[str] = field(default_factory=set)
+    changed: set[str] = field(default_factory=set)
+
+
+def join(*states: State | None) -> State | None:
+    live = [s for s in states if s is not None]
+    if not live:
+        return None
+    out: State = {}
+    for s in live:
+        for name, reason in s.items():
+            out.setdefault(name, reason)
+    return out
+
+
+class FlowChecker:
+    def __init__(self, prog: Program, func: Func) -> None:
+        self.prog = prog
+        self.func = func
+        self.state: State | None = {
+            name: "is used before it is assigned" for name, var in func.vars.items() if var.kind is Kind.LOCAL
+        }
+        self.frozen: dict[str, int] = {}
+        self.effects: list[Effects] = [Effects()]
+        self.breaks: list[list[State | None]] = []
+        self.continues: list[list[State | None]] = []
+
+    def run(self) -> None:
+        self.block(self.func.node.body)
+        if self.state is not None and self.func.ret != NONE:
+            raise error_at(self.func.node, f"`{self.func.name}` can reach its end without returning a value")
+
+    def live(self) -> State:
+        assert self.state is not None
+        return self.state
+
+    def block(self, body: list[ast.stmt]) -> None:
+        for s in body:
+            if self.state is None:
+                return
+            self.stmt(s)
+
+    def stmt(self, s: ast.stmt) -> None:
+        if isinstance(s, ast.Assign | ast.AnnAssign):
+            target = s.targets[0] if isinstance(s, ast.Assign) else s.target
+            assert s.value is not None
+            self.expr(s.value)
+            self.write(target, s)
+        elif isinstance(s, ast.AugAssign):
+            self.read_place(s.target)
+            self.expr(s.value)
+            self.write(s.target, s)
+        elif isinstance(s, ast.Expr):
+            self.expr(s.value)
+        elif isinstance(s, ast.If):
+            self.expr(s.test)
+            start = dict(self.live())
+            self.block(s.body)
+            after_body = self.state
+            self.state = start
+            self.block(s.orelse)
+            self.state = join(after_body, self.state)
+        elif isinstance(s, ast.While):
+            self.loop(s.body, s.test, None)
+        elif isinstance(s, ast.For):
+            self.for_stmt(s)
+        elif isinstance(s, ast.Return):
+            if s.value is not None:
+                self.expr(s.value)
+            self.state = None
+        elif isinstance(s, ast.Break):
+            self.breaks[-1].append(self.state)
+            self.state = None
+        elif isinstance(s, ast.Continue):
+            self.continues[-1].append(self.state)
+            self.state = None
+
+    def for_stmt(self, s: ast.For) -> None:
+        assert isinstance(s.target, ast.Name)
+        if s in self.prog.range_loops:
+            assert isinstance(s.iter, ast.Call)
+            for a in s.iter.args:
+                self.expr(a)
+            self.loop(s.body, None, s.target.id)
+            return
+        self.expr(s.iter)
+        root = root_name(s.iter) if is_place(s.iter) else None
+        if root is not None:
+            self.frozen[root] = self.frozen.get(root, 0) + 1
+        self.loop(s.body, None, None)
+        if root is not None:
+            self.frozen[root] -= 1
+
+    def loop(self, body: list[ast.stmt], test: ast.expr | None, counter: str | None) -> None:
+        entry = dict(self.live())
+        head = entry
+        while True:
+            self.state = dict(head)
+            if test is not None:
+                self.expr(test)
+            after_test = self.state
+            if counter is not None:
+                self.live().pop(counter, None)
+            self.breaks.append([])
+            self.continues.append([])
+            self.block(body)
+            breaks = self.breaks.pop()
+            end = join(self.state, *self.continues.pop())
+            new_head = join(entry, end)
+            assert new_head is not None
+            if new_head == head:
+                break
+            head = new_head
+        self.state = join(after_test, *breaks)
+
+    def check_init(self, e: ast.expr, name: str) -> None:
+        reason = self.live().get(name)
+        if reason is not None:
+            raise error_at(e, f"`{name}` {reason}")
+
+    def mutable(self, e: ast.expr, root: str) -> None:
+        var = self.func.vars[root]
+        kind = var.kind
+        if kind is Kind.READ and not is_copy(var.type):
+            raise error_at(e, f"cannot change read-only parameter `{root}`; declare it `inout[...]`")
+        if kind is Kind.LOOP:
+            raise error_at(e, f"cannot change loop variable `{root}`; it borrows a list element")
+        if self.frozen.get(root):
+            raise error_at(e, f"cannot change `{root}` while looping over it")
+        self.effects[-1].changed.add(root)
+
+    def read_place(self, e: ast.expr) -> None:
+        if isinstance(e, ast.Name):
+            self.check_init(e, e.id)
+        elif isinstance(e, ast.Attribute):
+            self.read_place(e.value)
+        elif isinstance(e, ast.Subscript):
+            self.read_place(e.value)
+            self.expr(e.slice)
+
+    def write(self, target: ast.expr, s: ast.stmt) -> None:
+        if isinstance(target, ast.Name):
+            name = target.id
+            kind = self.func.vars[name].kind
+            if kind is not Kind.LOCAL and kind is not Kind.OWN:
+                self.mutable(target, name)
+            elif self.frozen.get(name):
+                raise error_at(target, f"cannot change `{name}` while looping over it")
+            self.live().pop(name, None)
+            return
+        if not isinstance(s, ast.AugAssign):
+            self.read_place(target)
+        self.mutable(target, root_name(target))
+
+    def expr(self, e: ast.expr) -> None:
+        use = self.prog.uses.get(e)
+        if is_place(e):
+            self.place(e, use)
+        elif isinstance(e, ast.Call):
+            self.call(e)
+        elif isinstance(e, ast.Attribute | ast.Subscript) and use is Mode.OWN and not is_copy(self.prog.types[e]):
+            raise error_at(e, "cannot move out of a field or a list element; use `.copy()`")
+        elif isinstance(e, ast.BoolOp):
+            self.expr(e.values[0])
+            states = [self.state]
+            for v in e.values[1:]:
+                self.expr(v)
+                states.append(self.state)
+            self.state = join(*states)
+        elif isinstance(e, ast.IfExp):
+            self.expr(e.test)
+            start = dict(self.live())
+            self.expr(e.body)
+            after_body = self.state
+            self.state = start
+            self.expr(e.orelse)
+            self.state = join(after_body, self.state)
+        else:
+            for child in ast.iter_child_nodes(e):
+                if isinstance(child, ast.expr):
+                    self.expr(child)
+
+    def place(self, e: ast.expr, use: Mode | None) -> None:
+        root = root_name(e)
+        self.read_place(e)
+        if use is Mode.INOUT:
+            self.mutable(e, root)
+        if use is not Mode.OWN or is_copy(self.prog.types[e]):
+            return
+        if not isinstance(e, ast.Name):
+            raise error_at(e, "cannot move out of a field or a list element; use `.copy()`")
+        kind = self.func.vars[root].kind
+        if kind is not Kind.LOCAL and kind is not Kind.OWN:
+            raise error_at(e, f"cannot move out of {kind.value} `{root}`; use `{root}.copy()`")
+        if self.frozen.get(root):
+            raise error_at(e, f"cannot move `{root}` while looping over it")
+        self.live()[root] = f"was moved at line {e.lineno}; use `.copy()` to keep it"
+        self.effects[-1].moved.add(root)
+
+    def call(self, e: ast.Call) -> None:
+        args: list[ast.expr] = list(e.args)
+        if isinstance(e.func, ast.Attribute) and self.prog.calls[e][0] == "method":
+            args.insert(0, e.func.value)
+        held: list[tuple[str, Mode] | None] = []
+        effects: list[Effects] = []
+        for a in args:
+            self.effects.append(Effects())
+            self.expr(a)
+            effect = self.effects.pop()
+            effects.append(effect)
+            self.effects[-1].moved |= effect.moved
+            self.effects[-1].changed |= effect.changed
+            use = self.prog.uses.get(a)
+            borrowed = use is Mode.INOUT or (use is Mode.READ and not is_copy(self.prog.types[a]))
+            held.append((root_name(a), use) if borrowed and is_place(a) and use is not None else None)
+        for i, h in enumerate(held):
+            if h is None:
+                continue
+            root, mode = h
+            for j, other in enumerate(held):
+                if j != i and other is not None and other[0] == root and Mode.INOUT in (mode, other[1]):
+                    raise error_at(args[j], f"`{root}` is passed as inout and also passed again in this call")
+            for j, effect in enumerate(effects):
+                if j != i and (root in effect.moved or root in effect.changed):
+                    raise error_at(args[j], f"`{root}` is borrowed by another argument of this call")
+
+
+def check_ownership(prog: Program) -> None:
+    for func in prog.funcs.values():
+        FlowChecker(prog, func).run()
