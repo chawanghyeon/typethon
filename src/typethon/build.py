@@ -223,22 +223,21 @@ class Builder:
         self.current = header
         cond = self.value(s.test)
         self.end_statement(s)
-        self.loop_body(s.body, cond, header)
+        self.loop_body(s.body, cond, header, lambda: None)
 
     def loop_body(
         self,
         body: list[ast.stmt],
         cond: Operand,
         latch_target: BlockId,
-        enter: Assign | None = None,
+        enter: Callable[[], None],
         step: tuple[Local, Operand] | None = None,
     ) -> None:
         head = self.current
         loop = Loop()
         self.loops.append(loop)
         start = self.current = self.new_block()
-        if enter is not None:
-            self.push(enter)
+        enter()
         self.block(body)
         self.loops.pop()
         self.current = self.jump_to_new([self.current, *loop.continues])
@@ -280,7 +279,7 @@ class Builder:
         header = self.current = self.jump_to_new([self.current])
         cond = self.range_condition(counter, stop, step, len(ops) == 3)
         enter = Assign(self.var_place(s.target.id), Use(Copy(Place(counter))), span(s.target))
-        self.loop_body(s.body, cond, header, enter, (counter, step))
+        self.loop_body(s.body, cond, header, lambda: self.push(enter), (counter, step))
 
     def range_condition(self, counter: Local, stop: Operand, step: Operand, signed: bool) -> Operand:
         i = Copy(Place(counter))
@@ -299,15 +298,23 @@ class Builder:
 
     def list_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
-        t = self.prog.types[s.iter]
-        assert isinstance(t, ListT)
         elem = self.vars[s.target.id]
         kind = self.locals[elem].ref
         assert kind is not None
+
+        def enter(items: Local, counter: Local) -> None:
+            element = Place(items, (Deref(), Index(counter, s.lineno)))
+            self.push(Assign(Place(elem), Ref(element, kind), span(s.target)))
+
+        self.sequence_loop(s, kind, enter, Constant(1, INT))
+
+    def sequence_loop(
+        self, s: ast.For, kind: RefKind, enter: Callable[[Local, Local], None], step: Operand | None
+    ) -> None:
         outer, self.scope = self.scope, []
-        source = self.place(s.iter) if isinstance(s.iter, MEMBER) else self.temp_place(s.iter)
+        source = self.place(s.iter) if self.is_place(s.iter) else self.temp_place(s.iter)
         owned, self.scope = self.scope, outer
-        items = self.temp(t, kind, LocalKind.ITER)
+        items = self.temp(self.prog.types[s.iter], kind, LocalKind.ITER)
         self.push(Assign(Place(items), Ref(source, kind), span(s.iter)))
         self.end_statement(s)
         counter = self.temp(INT)
@@ -316,9 +323,8 @@ class Builder:
         length, cond = self.temp(INT), self.temp(BOOL)
         self.push(Assign(Place(length), Len(Place(items, (Deref(),))), span(s)))
         self.push(Assign(Place(cond), BinaryOp("Lt", Copy(Place(counter)), Copy(Place(length)), 0), span(s)))
-        element = Place(items, (Deref(), Index(counter, s.lineno)))
-        enter = Assign(Place(elem), Ref(element, kind), span(s.target))
-        self.loop_body(s.body, Copy(Place(cond)), header, enter, (counter, Constant(1, INT)))
+        latch = None if step is None else (counter, step)
+        self.loop_body(s.body, Copy(Place(cond)), header, lambda: enter(items, counter), latch)
         for local in owned:
             self.push(Drop(Place(local), span(s)))
 
@@ -340,6 +346,9 @@ class Builder:
     def stmt_Pass(self, s: ast.Pass) -> None:
         pass
 
+    def is_place(self, e: ast.expr) -> bool:
+        return isinstance(e, MEMBER)
+
     def var_place(self, name: str) -> Place:
         local = self.vars[name]
         return Place(local, (Deref(),)) if self.locals[local].ref else Place(local)
@@ -348,7 +357,7 @@ class Builder:
         if isinstance(e, ast.Name):
             return self.var_place(e.id)
         assert isinstance(e, ast.Attribute | ast.Subscript)
-        base = self.place(e.value) if isinstance(e.value, MEMBER) else self.temp_place(e.value)
+        base = self.place(e.value) if self.is_place(e.value) else self.temp_place(e.value)
         if isinstance(e, ast.Attribute):
             return base.project(Field(e.attr))
         index = self.temp(INT)
@@ -390,7 +399,7 @@ class Builder:
         if isinstance(e, ast.IfExp):
             self.branches(e, lambda branch: self.borrow_into(branch, ref, call))
             return
-        source = self.place(e) if isinstance(e, MEMBER) else self.temp_place(e)
+        source = self.place(e) if self.is_place(e) else self.temp_place(e)
         self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call), span(e)))
 
     def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:

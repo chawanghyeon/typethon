@@ -80,14 +80,6 @@ class Program:
     swaps: set[ast.Assign]
 
 
-def is_place(e: ast.expr) -> bool:
-    if isinstance(e, ast.Name):
-        return True
-    if isinstance(e, ast.Attribute | ast.Subscript):
-        return is_place(e.value)
-    return False
-
-
 def root_name(e: ast.expr) -> str:
     while isinstance(e, ast.Attribute | ast.Subscript):
         e = e.value
@@ -192,6 +184,13 @@ class Checker:
             func.vars[arg.arg] = Var(MODE_KIND[mode], t)
         self.funcs[name] = func
 
+    def is_place(self, e: ast.expr) -> bool:
+        if isinstance(e, ast.Name):
+            return True
+        if isinstance(e, ast.Attribute | ast.Subscript):
+            return self.is_place(e.value)
+        return False
+
     def check_name(self, name: str, node: ast.AST) -> None:
         if name in RESERVED or name in self.classes or (name in self.funcs and self.func is not None):
             raise error_at(node, f"`{name}` is already a name; choose another variable name")
@@ -224,7 +223,7 @@ class Checker:
             isinstance(target, ast.Tuple)
             and isinstance(value, ast.Tuple)
             and len(target.elts) == len(value.elts) == 2
-            and all(is_place(e) for e in target.elts)
+            and all(self.is_place(e) for e in target.elts)
             and ast.unparse(target.elts[0]) == ast.unparse(value.elts[1])
             and ast.unparse(target.elts[1]) == ast.unparse(value.elts[0])
         ):
@@ -306,22 +305,8 @@ class Checker:
             raise error_at(s, "`for ... else` is not supported")
         if not isinstance(s.target, ast.Name):
             raise error_at(s.target, "a for loop needs a single loop variable")
-        it = s.iter
         func = self.current()
-        if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "range":
-            if not 1 <= len(it.args) <= 3 or it.keywords:
-                raise error_at(it, "range takes one to three int arguments")
-            for a in it.args:
-                if self.expr(a, INT, Mode.READ) != INT:
-                    raise error_at(a, "range arguments must be int")
-            self.calls[it] = ("builtin", "range")
-            self.range_loops.add(s)
-            kind, elem = Kind.LOCAL, INT
-        else:
-            t = self.expr(it, None, Mode.READ)
-            if not isinstance(t, ListT):
-                raise error_at(it, f"can only loop over a list or range(...), got {show(t)}")
-            kind, elem = Kind.LOOP, t.elem
+        kind, elem = self.loop_element(s)
         name = s.target.id
         var = func.vars.get(name)
         if var is None:
@@ -331,6 +316,22 @@ class Checker:
             raise error_at(s.target, f"`{name}` is already a {var.kind.value} of type {show(var.type)}")
         self.types[s.target] = elem
         self.loop(s.body)
+
+    def loop_element(self, s: ast.For) -> tuple[Kind, Type]:
+        it = s.iter
+        if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "range":
+            if not 1 <= len(it.args) <= 3 or it.keywords:
+                raise error_at(it, "range takes one to three int arguments")
+            for a in it.args:
+                if self.expr(a, INT, Mode.READ) != INT:
+                    raise error_at(a, "range arguments must be int")
+            self.calls[it] = ("builtin", "range")
+            self.range_loops.add(s)
+            return Kind.LOCAL, INT
+        t = self.expr(it, None, Mode.READ)
+        if isinstance(t, ListT):
+            return Kind.LOOP, t.elem
+        raise error_at(it, f"can only loop over a list or range(...), got {show(t)}")
 
     def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
         func = self.current()
@@ -365,12 +366,12 @@ class Checker:
     def borrows(self, var: Var | None, value: ast.expr, annot: Type | None) -> bool:
         if var is not None:
             return var.kind is Kind.BORROW
-        if annot is not None or not isinstance(value, ast.Attribute | ast.Subscript) or not is_place(value):
+        if annot is not None or not isinstance(value, ast.Attribute | ast.Subscript) or not self.is_place(value):
             return False
         return not is_copy(self.place_type(value))
 
     def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
-        if not (isinstance(value, ast.Attribute | ast.Subscript) and is_place(value)):
+        if not (isinstance(value, ast.Attribute | ast.Subscript) and self.is_place(value)):
             raise error_at(target, f"`{target.id}` borrows a field or a list element; give the new value another name")
         t = self.expr(value, var.type if var else None, Mode.READ)
         if var is None:
@@ -383,7 +384,7 @@ class Checker:
     def place_type(self, e: ast.expr) -> Type:
         if isinstance(e, ast.Name):
             t = self.name_type(e)
-        elif isinstance(e, ast.Attribute | ast.Subscript) and is_place(e.value):
+        elif isinstance(e, ast.Attribute | ast.Subscript) and self.is_place(e.value):
             t = self.member_type(e, self.place_type(e.value))
         else:
             raise error_at(e, "can only assign to a variable, a field or a list element")
@@ -418,14 +419,14 @@ class Checker:
         t = self.infer(e, expected, use)
         self.types[e] = t
         self.uses[e] = use
-        if use is Mode.INOUT and not is_place(e):
+        if use is Mode.INOUT and not self.is_place(e):
             raise error_at(e, "an inout argument must be a variable, a field or a list element")
         if use is Mode.INOUT:
             self.note_change(e)
         return t
 
     def note_change(self, e: ast.expr) -> None:
-        if not is_place(e):
+        if not self.is_place(e):
             return
         root = root_name(e)
         var = self.current().vars.get(root)
@@ -449,7 +450,7 @@ class Checker:
         return self.name_type(e)
 
     def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
-        base = self.place_type(e.value) if is_place(e.value) else self.expr(e.value, None, Mode.READ)
+        base = self.place_type(e.value) if self.is_place(e.value) else self.expr(e.value, None, Mode.READ)
         return self.member_type(e, base)
 
     infer_Subscript = infer_Attribute
