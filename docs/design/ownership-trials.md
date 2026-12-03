@@ -1,0 +1,150 @@
+# Ownership trials
+
+The two rules hold: value semantics (a variable owns its value, assignment moves it) and exclusive access (a value
+borrowed as `inout` is reachable through one path only for the length of the borrow). Three real programs compile
+under them without a change, eight Python habits are rejected, and every rejected habit is either kept rejected for
+the same reason Rust rejects it, or accepted by extending borrows that already exist to local names. No program
+needed a garbage collector, reference counting or a new user-facing concept.
+
+## Programs that compile today
+
+| program | test | what it exercises |
+|---|---|---|
+| breadth-first search | `tests/run/graph_bfs.py` | a graph as `list[list[int]]`, edges added through `inout`, a queue as a list and a head index |
+| stack machine | `tests/run/stack_vm.py` | a list of instruction records read by index, a value stack, jumps |
+| recursive tree | `tests/run/token_tree.py` | a class holding `list[Node]`, a recursive parser and a recursive sum |
+
+## Python habits the compiler rejects today
+
+Each case was run through `typethon check` on 2026-12-04; the error is the compiler's output.
+
+### 1. Naming an element or a field
+
+```python
+ins = code[pc]
+op = code[pc].op
+```
+
+`error: cannot move out of a field or a list element; use .copy()`
+
+Decision: accept. The name becomes a read borrow of the place, and the root (`code`) cannot change until the name's
+last use. This is the loop-variable rule applied to a local name. It costs a pointer, nothing else. Rust does the
+same with `let ins = &code[pc]` and non-lexical lifetimes (RFC 2094); Hylo does it with `let` bindings, which are
+borrows. It needs liveness, so it lands with the borrow checker of the rewrite.
+
+### 2. Changing an element through the loop variable
+
+```python
+for p in ps:
+    p.x += p.vx
+```
+
+`error: cannot change loop variable p; it borrows a list element`
+
+Decision: accept changes through fields and `inout` arguments; reassigning `p` stays rejected. The loop variable
+becomes an `inout` borrow when the body changes it, and the list is already frozen for the loop. CPython prints the
+same result because its loop variable refers to the same object. Rust spells it `for p in ps.iter_mut()`.
+
+### 3. Returning a field from a function
+
+```python
+def name_of(p: Person) -> str:
+    return p.name
+```
+
+`error: cannot move out of a field or a list element; use .copy()`
+
+Decision: keep rejected; write `p.name.copy()`. Returning a borrow needs either Rust's lifetime elision (RFC 141) or
+Hylo's subscripts, and both add a rule for the reader of a signature. Revisit only if a benchmark shows the copy.
+
+### 4. Swapping or reordering elements that are not copied
+
+```python
+xs[0], xs[1] = xs[1], xs[0]
+```
+
+`error: can only assign to a variable, a field or a list element`
+
+The temporary-variable version is rejected by case 1. Sorting a `list[str]` is impossible without copies today.
+
+Decision: accept. A tuple assignment whose two sides name the same two places compiles to a swap, and `pop(i)` and
+`insert(i, v)` move elements out and in. Rust provides `slice::swap`, `Vec::remove` and `Vec::insert` for the same
+reason. CPython prints the same result.
+
+### 5. Returning an element to change it
+
+```python
+acct = find(accts, "lee")
+acct.balance += 5
+```
+
+`error: cannot move out of loop variable a; use a.copy()`
+
+Decision: keep rejected; return the index. In CPython `acct` aliases the list element, and an alias that outlives
+the call cannot be proven safe without lifetimes or reference counting. Rust programs use indices or generational
+handles (the `slotmap` crate) for the same structures. A search that can fail needs `int | None`, listed under
+missing features.
+
+### 6. Changing the receiver inside its own argument
+
+```python
+stack.append(stack.pop() - 1)
+```
+
+`error: stack is borrowed by another argument of this call`
+
+Decision: keep rejected; use a temporary. Rust rejects `v.push(v.pop().unwrap() - 1)` with E0499 (checked with
+rustc). Accepting it would require the receiver's address to be taken after the arguments run, and a receiver such
+as `xs[i]` moves when an argument grows `xs`.
+
+### 7. Methods
+
+```python
+class Account:
+    balance: int
+
+    def deposit(self, n: int) -> None:
+        self.balance += n
+```
+
+`error: a class body holds only field annotations like x: int`
+
+Decision: add methods with the parameter rules unchanged. `self` is a read borrow; `self: inout[Self]` and
+`self: own[Self]` change it, with `Self` from PEP 673. The mode is written, not inferred, as Rust (`&mut self`) and
+Swift (`mutating`) write it, so a change to a method body never changes its callers.
+
+### 8. Strings and dictionaries
+
+```python
+counts: dict[str, int] = {}
+for w in text.split():
+    counts[w] = counts.get(w, 0) + 1
+print(text[0])
+```
+
+`error: unknown type dict[str, int]`
+
+Decision: missing features, no rule change. A dictionary value is a place like a list element, so `d[k].append(x)`
+is an `inout` borrow and a missing key stops the program as CPython raises `KeyError`. Swift's
+`d[k, default: 0] += 1` changes the value in place the same way. `s[i]`, `s[a:b]` and `s.split()` return new
+strings, as CPython does.
+
+## Missing features found
+
+- `str` indexing, slicing, iteration, `split`, `join`
+- `dict[K, V]`
+- tuples, for the swap in case 4 and for multiple return values
+- `T | None`, for searches that can fail
+- methods, case 7
+- `list.pop(i)`, `list.insert(i, v)`
+
+## What changes in the rules
+
+| rule | before | after |
+|---|---|---|
+| where a borrow lives | function arguments and `for` loop variables | also local names bound to a field or an element, until their last use |
+| loop variable | read-only | changes through fields and `inout` arguments allowed; reassignment rejected |
+| moving out of a list | only `pop()` from the end | also `pop(i)`, and swapping two elements |
+
+These land in the rewrite, where the borrow checker works on a control-flow graph of places and statements in the
+form of Rust's MIR, because case 1 needs liveness on that graph.
