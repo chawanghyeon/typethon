@@ -1,0 +1,5 @@
+def main() -> None:
+    names = ["a", "b"]
+    first = names[0]
+    names.append("c")
+    print(first)

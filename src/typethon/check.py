@@ -311,6 +311,9 @@ class Checker:
             var = func.vars.get(name)
             if var is not None and annot is not None and annot != var.type:
                 raise error_at(target, f"`{name}` was already declared as {show(var.type)}")
+            if self.borrows(var, value, annot):
+                self.borrow(target, value, var)
+                return
             expected = annot or (var.type if var else None)
             t = self.expr(value, expected, Mode.OWN)
             if t == NONE:
@@ -328,6 +331,24 @@ class Checker:
                 raise error_at(value, f"cannot assign {show(t)} to a place of type {show(place)}")
         else:
             raise error_at(target, "can only assign to a variable, a field or a list element")
+
+    def borrows(self, var: Var | None, value: ast.expr, annot: Type | None) -> bool:
+        if var is not None:
+            return var.kind is Kind.BORROW
+        if annot is not None or not isinstance(value, ast.Attribute | ast.Subscript) or not is_place(value):
+            return False
+        return not is_copy(self.place_type(value))
+
+    def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
+        if not (isinstance(value, ast.Attribute | ast.Subscript) and is_place(value)):
+            raise error_at(target, f"`{target.id}` borrows a field or a list element; give the new value another name")
+        t = self.expr(value, var.type if var else None, Mode.READ)
+        if var is None:
+            self.check_name(target.id, target)
+            self.current().vars[target.id] = Var(Kind.BORROW, t)
+        elif t != var.type:
+            raise error_at(value, f"cannot assign {show(t)} to `{target.id}` of type {show(var.type)}")
+        self.types[target] = t
 
     def place_type(self, e: ast.expr) -> Type:
         if isinstance(e, ast.Name):

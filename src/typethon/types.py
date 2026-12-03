@@ -40,6 +40,7 @@ class Kind(Enum):
     INOUT = "inout parameter"
     OWN = "own parameter"
     LOOP = "loop variable"
+    BORROW = "borrowing variable"
 
 
 def is_copy(t: Type) -> bool:

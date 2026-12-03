@@ -11,4 +11,4 @@ def look(xs: list[int]) -> int:
     return len(xs)
 def main() -> None:
     b = Box([1], 'a')
-    ys = b.items
+    take(b.items)

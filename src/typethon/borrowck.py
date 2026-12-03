@@ -218,6 +218,7 @@ class BorrowChecker:
         self.loans: list[Loan] = []
         by_stmt: dict[int, Loan] = {}
         held: dict[Local, set[int]] = {}
+        reborrows: dict[Local, set[Local]] = {}
         for block in body.blocks:
             for stmt in block.statements:
                 if isinstance(stmt, Assign) and isinstance(stmt.rvalue, Ref):
@@ -226,12 +227,25 @@ class BorrowChecker:
                     self.loans.append(loan)
                     by_stmt[id(stmt)] = loan
                     held.setdefault(loan.holder, set()).add(loan.id)
+                    if rv.place.projection[:1] == (Deref(),):
+                        reborrows.setdefault(rv.place.local, set()).add(loan.holder)
+        self.keepers = {local: self.outliving(local, reborrows) for local in held}
         self.uninit_analysis = MaybeUninit(body)
         self.live_analysis = Liveness(body)
         self.loan_analysis = ReachingLoans(by_stmt, held)
         self.uninit = solve(body, self.uninit_analysis)
         self.live = solve(body, self.live_analysis)
         self.reach = solve(body, self.loan_analysis)
+
+    def outliving(self, local: Local, reborrows: dict[Local, set[Local]]) -> frozenset[Local]:
+        seen = {local}
+        work = [local]
+        while work:
+            for derived in reborrows.get(work.pop(), set()):
+                if derived not in seen:
+                    seen.add(derived)
+                    work.append(derived)
+        return frozenset(seen)
 
     def run(self) -> None:
         for b, block in enumerate(self.body.blocks):
@@ -243,7 +257,7 @@ class BorrowChecker:
             for k, stmt in enumerate([*block.statements, block.terminator]):
                 state = uninit[k]
                 assert state is not None
-                loans = [self.loans[i] for i in sorted(reach[k]) if self.loans[i].holder in live[k]]
+                loans = [self.loans[i] for i in sorted(reach[k]) if self.keepers[self.loans[i].holder] & live[k]]
                 self.check(stmt, state, loans)
 
     def name(self, local: Local) -> str:

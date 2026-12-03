@@ -43,6 +43,7 @@ VAR_KINDS = {
     Kind.INOUT: LocalKind.INOUT,
     Kind.OWN: LocalKind.OWN,
     Kind.LOOP: LocalKind.LOOP,
+    Kind.BORROW: LocalKind.BORROW,
 }
 
 
@@ -84,7 +85,7 @@ class Builder:
         ref = None
         if var.kind is Kind.INOUT:
             ref = RefKind.MUT
-        elif var.kind is Kind.LOOP or var.kind is Kind.READ and not is_copy(var.type):
+        elif var.kind in (Kind.LOOP, Kind.BORROW) or var.kind is Kind.READ and not is_copy(var.type):
             ref = RefKind.SHARED
         return LocalDecl(var.type, kind, name, ref)
 
@@ -135,6 +136,10 @@ class Builder:
         target = s.targets[0] if isinstance(s, ast.Assign) else s.target
         assert s.value is not None
         t = self.prog.types[s.value]
+        if isinstance(target, ast.Name) and self.locals[self.vars[target.id]].kind is LocalKind.BORROW:
+            self.push(Assign(Place(self.vars[target.id]), Ref(self.place(s.value), RefKind.SHARED), span(target)))
+            self.end_statement(s)
+            return
         op = self.value(s.value)
         dest = self.place(target)
         if not is_copy(t):
