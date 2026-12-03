@@ -41,6 +41,8 @@ def main() -> None:
 - `int`, `float` and `bool` are copied on every use.
 - A value is freed when its owner is reassigned or the function returns.
 - Fields and list elements cannot be moved out; copy them with `.copy()`.
+- `x = xs[i]` or `x = obj.field` borrows the element or field: `x` reads it until its last use, and `xs` or `obj`
+  cannot change until then. A name that borrows cannot later hold a new value.
 
 ### Parameters
 
@@ -51,7 +53,9 @@ def main() -> None:
 | `x: own[T]` | the value itself | loses the value |
 
 A value passed as `inout` cannot be passed again, or moved, in the same call. A list cannot be changed while a
-`for` loop runs over it; the loop variable borrows each element.
+`for` loop runs over it; the loop variable borrows each element. Changes through the loop variable, such as
+`p.x += 1`, `row.append(0)` or passing it as `inout`, change the element in place, and the list cannot be read
+inside that loop. Reassigning the loop variable is rejected.
 
 Functions return owned values only, so a borrow never outlives the call that made it. Structures that would hold
 references, such as graphs, hold list indices instead.
@@ -63,11 +67,12 @@ references, such as graphs, hold list indices instead.
   needs one: `xs: list[int] = []`.
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for i in range(a, b, step)`, `break`, `continue`, `return`.
 - `+ - * / // %` with Python's rounding for `//` and `%`, comparisons, `and`, `or`, `not`, `x if c else y`.
+- `a, b = b, a` swaps two variables, fields or list elements.
 - `len`, `print`, `str`, `int`, `float`, `abs`, `min`, `max`, `math.sqrt`, `math.sin`, `math.cos`, `math.exp`,
-  `math.log`, and `append`, `pop`, `copy` on lists.
+  `math.log`, and `append`, `insert`, `pop`, `pop(i)`, `copy` on lists.
 - `len(s)` counts characters.
-- Out-of-range indexes, integer division by zero and `pop` on an empty list stop the program with
-  `panic at line N` and exit code 101.
+- Out-of-range indexes, integer division by zero, `pop` on an empty list and an out-of-range `pop(i)` stop the
+  program with `panic at line N` and exit code 101.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
   `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.
 

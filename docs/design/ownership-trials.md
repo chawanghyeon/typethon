@@ -133,10 +133,9 @@ strings, as CPython does.
 
 - `str` indexing, slicing, iteration, `split`, `join`
 - `dict[K, V]`
-- tuples, for the swap in case 4 and for multiple return values
+- tuples beyond the swap in case 4, for multiple return values
 - `T | None`, for searches that can fail
 - methods, case 7
-- `list.pop(i)`, `list.insert(i, v)`
 
 ## What changes in the rules
 
@@ -146,5 +145,9 @@ strings, as CPython does.
 | loop variable | read-only | changes through fields and `inout` arguments allowed; reassignment rejected |
 | moving out of a list | only `pop()` from the end | also `pop(i)`, and swapping two elements |
 
-These land in the rewrite, where the borrow checker works on a control-flow graph of places and statements in the
-form of Rust's MIR, because case 1 needs liveness on that graph.
+All three are in place. `borrowck.py` checks them on MIR with liveness and loan dataflow, and
+`tests/run/local_borrows.py`, `tests/run/mutable_loop.py` and `tests/run/swaps.py` print what CPython prints.
+
+Case 1 needed one more rule from Rust's non-lexical lifetimes: a borrow stays live while any reference taken
+through it is live. Without it, `show(first, grow(names))` passed `first` on while `grow` reallocated `names`, and
+AddressSanitizer reported a use after free. `tests/ui/borrow_outlived_by_argument.py` keeps it rejected.
