@@ -1,0 +1,84 @@
+import ast
+from dataclasses import dataclass
+
+from typethon.errors import error_at
+
+ALLOWED_IMPORTS = {
+    ("__future__", "annotations"),
+    ("dataclasses", "dataclass"),
+    ("typethon", "inout"),
+    ("typethon", "own"),
+}
+
+
+@dataclass
+class Module:
+    classes: list[ast.ClassDef]
+    funcs: list[ast.FunctionDef]
+    math: bool
+
+
+def validate(tree: ast.Module) -> Module:
+    module = Module([], [], False)
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            validate_class(node)
+            module.classes.append(node)
+        elif isinstance(node, ast.FunctionDef):
+            validate_function(node)
+            module.funcs.append(node)
+        elif isinstance(node, ast.Import) and [(a.name, a.asname) for a in node.names] == [("math", None)]:
+            module.math = True
+        elif not (is_allowed_import(node) or is_main_guard(node)):
+            raise error_at(
+                node,
+                'only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level',
+            )
+    return module
+
+
+def is_allowed_import(node: ast.stmt) -> bool:
+    return isinstance(node, ast.ImportFrom) and all(
+        (node.module, a.name) in ALLOWED_IMPORTS and a.asname is None for a in node.names
+    )
+
+
+def is_main_guard(node: ast.stmt) -> bool:
+    if not isinstance(node, ast.If) or node.orelse:
+        return False
+    test = node.test
+    return (
+        isinstance(test, ast.Compare)
+        and isinstance(test.left, ast.Name)
+        and test.left.id == "__name__"
+        and len(test.ops) == 1
+        and isinstance(test.ops[0], ast.Eq)
+        and isinstance(test.comparators[0], ast.Constant)
+        and test.comparators[0].value == "__main__"
+    )
+
+
+def validate_class(node: ast.ClassDef) -> None:
+    if node.bases or node.keywords:
+        raise error_at(node, "classes cannot inherit")
+    for deco in node.decorator_list:
+        if not (isinstance(deco, ast.Name) and deco.id == "dataclass"):
+            raise error_at(deco, "the only class decorator allowed is `@dataclass`")
+    for item in node.body:
+        if isinstance(item, ast.Pass):
+            continue
+        if not (isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) and item.value is None):
+            raise error_at(item, "a class body holds only field annotations like `x: int`")
+
+
+def validate_function(node: ast.FunctionDef) -> None:
+    if node.decorator_list:
+        raise error_at(node, "function decorators are not supported")
+    args = node.args
+    if args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg or args.defaults:
+        raise error_at(node, "only plain positional parameters are supported")
+    if node.returns is None:
+        raise error_at(node, f"function `{node.name}` needs a return annotation like `-> None`")
+    for arg in args.args:
+        if arg.annotation is None:
+            raise error_at(arg, f"parameter `{arg.arg}` needs a type annotation")

@@ -2,7 +2,7 @@ import ast
 import subprocess
 from pathlib import Path
 
-from typethon.checker import Program, check_types
+from typethon.check import Program, check_types
 from typethon.codegen import generate
 from typethon.errors import CompileError
 from typethon.ownership import check_ownership

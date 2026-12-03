@@ -3,7 +3,7 @@ import re
 from collections.abc import Callable
 from importlib.resources import files
 
-from typethon.checker import Func, Program
+from typethon.check import Func, Program
 from typethon.types import BOOL, FLOAT, INT, NONE, STR, ClassT, Kind, ListT, Mode, Prim, Type, is_copy, printable
 
 STABLE = re.compile(r"^(&?t\d+|&v_\w+|true|false|INT64_C\(\d+\)|[\d.]+(e[-+]?\d+)?)$")

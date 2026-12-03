@@ -2,6 +2,7 @@ import ast
 from dataclasses import dataclass, field
 
 from typethon.errors import CompileError, error_at
+from typethon.syntax import Module, validate
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -19,12 +20,6 @@ from typethon.types import (
     show,
 )
 
-ALLOWED_IMPORTS = {
-    ("__future__", "annotations"),
-    ("dataclasses", "dataclass"),
-    ("typethon", "inout"),
-    ("typethon", "own"),
-}
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
 BUILTINS = {"len", "print", "str", "int", "float", "abs", "min", "max", "range"}
 RESERVED = BUILTINS | set(PRIMS) | {"list", "inout", "own", "math", "None", "True", "False"}
@@ -98,42 +93,21 @@ def root_name(e: ast.expr) -> str:
     return e.id
 
 
-def _is_allowed_import(node: ast.stmt) -> bool:
-    return isinstance(node, ast.ImportFrom) and all(
-        (node.module, a.name) in ALLOWED_IMPORTS and a.asname is None for a in node.names
-    )
-
-
-def _is_main_guard(node: ast.stmt) -> bool:
-    if not isinstance(node, ast.If) or node.orelse:
-        return False
-    test = node.test
-    return (
-        isinstance(test, ast.Compare)
-        and isinstance(test.left, ast.Name)
-        and test.left.id == "__name__"
-        and len(test.ops) == 1
-        and isinstance(test.ops[0], ast.Eq)
-        and isinstance(test.comparators[0], ast.Constant)
-        and test.comparators[0].value == "__main__"
-    )
-
-
 class Checker:
-    def __init__(self, tree: ast.Module) -> None:
-        self.tree = tree
+    def __init__(self, module: Module) -> None:
+        self.module = module
         self.classes: dict[str, Class] = {}
         self.funcs: dict[str, Func] = {}
         self.types: dict[ast.expr, Type] = {}
         self.uses: dict[ast.expr, Mode] = {}
         self.calls: dict[ast.Call, tuple[str, str]] = {}
         self.range_loops: set[ast.For] = set()
-        self.math = False
+        self.math = module.math
         self.func: Func | None = None
         self.loops = 0
 
     def run(self) -> Program:
-        class_nodes, func_nodes = self.top_level()
+        class_nodes, func_nodes = self.module.classes, self.module.funcs
         for node in class_nodes:
             if node.name in RESERVED or node.name in self.classes:
                 raise error_at(node, f"`{node.name}` is already a name; choose another class name")
@@ -150,23 +124,6 @@ class Checker:
             self.block(func.node.body)
         return Program(self.classes, order, self.funcs, self.types, self.uses, self.calls, self.range_loops)
 
-    def top_level(self) -> tuple[list[ast.ClassDef], list[ast.FunctionDef]]:
-        class_nodes: list[ast.ClassDef] = []
-        func_nodes: list[ast.FunctionDef] = []
-        for node in self.tree.body:
-            if isinstance(node, ast.ClassDef):
-                class_nodes.append(node)
-            elif isinstance(node, ast.FunctionDef):
-                func_nodes.append(node)
-            elif isinstance(node, ast.Import) and [(a.name, a.asname) for a in node.names] == [("math", None)]:
-                self.math = True
-            elif not (_is_allowed_import(node) or _is_main_guard(node)):
-                raise error_at(
-                    node,
-                    'only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level',
-                )
-        return class_nodes, func_nodes
-
     def check_main(self) -> None:
         main = self.funcs.get("main")
         if main is None:
@@ -175,18 +132,10 @@ class Checker:
             raise error_at(main.node, "`main` takes no parameters and returns None")
 
     def class_fields(self, node: ast.ClassDef) -> None:
-        if node.bases or node.keywords:
-            raise error_at(node, "classes cannot inherit")
-        for deco in node.decorator_list:
-            if not (isinstance(deco, ast.Name) and deco.id == "dataclass"):
-                raise error_at(deco, "the only class decorator allowed is `@dataclass`")
         fields = self.classes[node.name].fields
         for item in node.body:
-            if isinstance(item, ast.Pass):
-                continue
-            if not (isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) and item.value is None):
-                raise error_at(item, "a class body holds only field annotations like `x: int`")
-            fields[item.target.id] = self.resolve(item.annotation)
+            if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
+                fields[item.target.id] = self.resolve(item.annotation)
 
     def class_order(self) -> list[str]:
         order: list[str] = []
@@ -227,17 +176,10 @@ class Checker:
         name = node.name
         if name in RESERVED or name in self.classes or name in self.funcs:
             raise error_at(node, f"`{name}` is already a name; choose another function name")
-        if node.decorator_list:
-            raise error_at(node, "function decorators are not supported")
-        args = node.args
-        if args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg or args.defaults:
-            raise error_at(node, "only plain positional parameters are supported")
-        if node.returns is None:
-            raise error_at(node, f"function `{name}` needs a return annotation like `-> None`")
+        assert node.returns is not None
         func = Func(name, [], self.resolve(node.returns, allow_none=True), node)
-        for arg in args.args:
-            if arg.annotation is None:
-                raise error_at(arg, f"parameter `{arg.arg}` needs a type annotation")
+        for arg in node.args.args:
+            assert arg.annotation is not None
             mode, ann = Mode.READ, arg.annotation
             if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
                 mode, ann = Mode(ann.value.id), ann.slice
@@ -637,4 +579,4 @@ class Checker:
 
 
 def check_types(tree: ast.Module) -> Program:
-    return Checker(tree).run()
+    return Checker(validate(tree)).run()

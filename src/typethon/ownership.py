@@ -1,7 +1,7 @@
 import ast
 from dataclasses import dataclass, field
 
-from typethon.checker import Func, Program, is_place, root_name
+from typethon.check import Func, Program, is_place, root_name
 from typethon.errors import error_at
 from typethon.types import NONE, Kind, Mode, is_copy
 
