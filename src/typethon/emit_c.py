@@ -43,6 +43,20 @@ SYMBOLS = {
     "BitOr": "|",
 }
 UNARY = {"Not": "!", "USub": "-", "UAdd": ""}
+METHODS = {
+    "append": "tt_push_{m}({0}, {1})",
+    "pop": "tt_pop_{m}({0}, {line})",
+    "pop_at": "tt_pop_at_{m}({0}, {1}, {line})",
+    "insert": "tt_insert_{m}({0}, {1}, {2})",
+    "copy": "tt_copy_{m}({0})",
+}
+BUILTINS = {
+    "concat": "tt_str_concat({0}, {1})",
+    "list_swap": "tt_swap_{m}({0}, {1}, {2}, {line})",
+    "str_Eq": "tt_str_eq({0}, {1})",
+    "str_NotEq": "(!tt_str_eq({0}, {1}))",
+    **{f"str_{op}": f"(tt_str_cmp({{0}}, {{1}}) {SYMBOLS[op]} 0)" for op in ("Lt", "LtE", "Gt", "GtE")},
+}
 
 
 def mangle(t: Type) -> str:
@@ -250,6 +264,10 @@ class FuncEmitter:
                 self.emit(print_call(t, v))
             self.emit("putchar('\\n');")
             return
+        if kind == "builtin" and name == "swap":
+            ct = ctype(types[0])
+            self.emit(f"{{ {ct} tt_s = *{args[0]}; *{args[0]} = *{args[1]}; *{args[1]} = tt_s; }}")
+            return
         value = self.call_value(kind, name, types, args, term.span[0])
         if term.destination is None:
             self.emit(f"{value};")
@@ -268,27 +286,11 @@ class FuncEmitter:
             return f"tt_fn_{name}({', '.join(args)})"
         if kind == "math":
             return f"{name}({args[0]})"
-        if kind == "method":
-            m = mangle(types[0])
-            if name == "append":
-                return f"tt_push_{m}({args[0]}, {args[1]})"
-            if name == "pop":
-                return f"tt_pop_{m}({args[0]}, {line})"
-            return f"tt_copy_{m}({args[0]})"
-        return self.builtin(name, types, args, line)
-
-    def builtin(self, name: str, types: list[Type], args: list[str], line: int) -> str:
+        template = (METHODS if kind == "method" else BUILTINS).get(name)
+        if template is not None:
+            return template.format(*args, m=mangle(types[0]), line=line)
         if name == "len":
             return f"tt_str_len({args[0]})" if types[0] == STR else f"({args[0]})->len"
-        if name == "concat":
-            return f"tt_str_concat({args[0]}, {args[1]})"
-        if name.startswith("str_"):
-            op = name[4:]
-            if op == "Eq":
-                return f"tt_str_eq({args[0]}, {args[1]})"
-            if op == "NotEq":
-                return f"(!tt_str_eq({args[0]}, {args[1]}))"
-            return f"(tt_str_cmp({args[0]}, {args[1]}) {SYMBOLS[op]} 0)"
         return convert(name, types, args, line)
 
 
@@ -299,6 +301,9 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static void tt_push_{m}({ct} *l, {e} v);",
         f"static {e} *tt_at_{m}({ct} *l, int64_t i, int line);",
         f"static {e} tt_pop_{m}({ct} *l, int line);",
+        f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, int line);",
+        f"static void tt_insert_{m}({ct} *l, int64_t i, {e} v);",
+        f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line);",
         f"static void tt_drop_{m}({ct} *l);",
         f"static {ct} tt_copy_{m}({ct} *l);",
     ]
@@ -316,6 +321,14 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f'if ((uint64_t)i >= (uint64_t)l->len) tt_panic("list index out of range", line); return &l->data[i]; }}',
         f"static {e} tt_pop_{m}({ct} *l, int line) {{ "
         f'if (l->len == 0) tt_panic("pop from empty list", line); return l->data[--l->len]; }}',
+        f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, int line) {{ if (i < 0) i += l->len; "
+        f'if ((uint64_t)i >= (uint64_t)l->len) tt_panic("pop index out of range", line); {e} v = l->data[i]; '
+        f"memmove(&l->data[i], &l->data[i + 1], sizeof({e}) * (size_t)(l->len - i - 1)); l->len--; return v; }}",
+        f"static void tt_insert_{m}({ct} *l, int64_t i, {e} v) {{ if (i < 0) {{ i += l->len; if (i < 0) i = 0; }} "
+        f"if (i > l->len) i = l->len; tt_push_{m}(l, v); "
+        f"memmove(&l->data[i + 1], &l->data[i], sizeof({e}) * (size_t)(l->len - 1 - i)); l->data[i] = v; }}",
+        f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line) {{ {e} *a = tt_at_{m}(l, i, line); "
+        f"{e} *b = tt_at_{m}(l, j, line); {e} t = *a; *a = *b; *b = t; }}",
         f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); l->data = NULL; l->len = 0; l->cap = 0; }}",
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
     ]

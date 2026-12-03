@@ -135,6 +135,9 @@ class Builder:
     def stmt_Assign(self, s: ast.Assign | ast.AnnAssign) -> None:
         target = s.targets[0] if isinstance(s, ast.Assign) else s.target
         assert s.value is not None
+        if s in self.prog.swaps:
+            self.swap(s)
+            return
         t = self.prog.types[s.value]
         if isinstance(target, ast.Name) and self.locals[self.vars[target.id]].kind is LocalKind.BORROW:
             self.push(Assign(Place(self.vars[target.id]), Ref(self.place(s.value), RefKind.SHARED), span(target)))
@@ -148,6 +151,30 @@ class Builder:
         self.end_statement(s)
 
     stmt_AnnAssign = stmt_Assign
+
+    def swap(self, s: ast.Assign | ast.AnnAssign) -> None:
+        assert isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Tuple)
+        left, right = s.targets[0].elts
+        t = self.prog.types[left]
+        a, b = self.place(left), self.place(right)
+        self.calls += 1
+        call = self.calls
+        ends = (a.projection[-1:], b.projection[-1:])
+        if (
+            a.local == b.local
+            and a.projection[:-1] == b.projection[:-1]
+            and all(isinstance(end[0], Index) for end in ends if end)
+            and all(ends)
+        ):
+            i, j = (end[0] for end in ends)
+            assert isinstance(i, Index) and isinstance(j, Index)
+            items = self.ref_to(Place(a.local, a.projection[:-1]), ListT(t), RefKind.MUT, call, span(left))
+            args = [items, Copy(Place(i.local)), Copy(Place(j.local))]
+            self.emit_call(("builtin", "list_swap"), args, None, call, span(s))
+        else:
+            args = [self.ref_to(a, t, RefKind.MUT, call, span(left)), self.ref_to(b, t, RefKind.MUT, call, span(right))]
+            self.emit_call(("builtin", "swap"), args, None, call, span(s))
+        self.end_statement(s)
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
         t = self.prog.types[s.target]

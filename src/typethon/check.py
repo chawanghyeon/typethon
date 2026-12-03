@@ -77,6 +77,7 @@ class Program:
     uses: dict[ast.expr, Mode]
     calls: dict[ast.Call, tuple[str, str]]
     range_loops: set[ast.For]
+    swaps: set[ast.Assign]
 
 
 def is_place(e: ast.expr) -> bool:
@@ -103,6 +104,7 @@ class Checker:
         self.uses: dict[ast.expr, Mode] = {}
         self.calls: dict[ast.Call, tuple[str, str]] = {}
         self.range_loops: set[ast.For] = set()
+        self.swaps: set[ast.Assign] = set()
         self.math = module.math
         self.func: Func | None = None
         self.loops = 0
@@ -123,7 +125,7 @@ class Checker:
             self.func = func
             self.loops = 0
             self.block(func.node.body)
-        return Program(self.classes, order, self.funcs, self.types, self.uses, self.calls, self.range_loops)
+        return Program(self.classes, order, self.funcs, self.types, self.uses, self.calls, self.range_loops, self.swaps)
 
     def check_main(self) -> None:
         main = self.funcs.get("main")
@@ -211,7 +213,31 @@ class Checker:
     def stmt_Assign(self, s: ast.Assign) -> None:
         if len(s.targets) != 1:
             raise error_at(s, "chained assignment is not supported")
+        if isinstance(s.targets[0], ast.Tuple):
+            self.swap(s)
+            return
         self.assign(s.targets[0], s.value, None)
+
+    def swap(self, s: ast.Assign) -> None:
+        target, value = s.targets[0], s.value
+        if not (
+            isinstance(target, ast.Tuple)
+            and isinstance(value, ast.Tuple)
+            and len(target.elts) == len(value.elts) == 2
+            and all(is_place(e) for e in target.elts)
+            and ast.unparse(target.elts[0]) == ast.unparse(value.elts[1])
+            and ast.unparse(target.elts[1]) == ast.unparse(value.elts[0])
+        ):
+            raise error_at(s, "a tuple assignment must swap two places, like `a, b = b, a`")
+        if any(isinstance(n, ast.Call) for n in ast.walk(target)):
+            raise error_at(s, "the places in a swap cannot contain calls")
+        left, right = target.elts
+        self.note_change(left)
+        self.note_change(right)
+        lt, rt = self.place_type(left), self.place_type(right)
+        if lt != rt:
+            raise error_at(s, f"cannot swap {show(lt)} with {show(rt)}")
+        self.swaps.add(s)
 
     def stmt_AnnAssign(self, s: ast.AnnAssign) -> None:
         if not isinstance(s.target, ast.Name):
@@ -599,14 +625,21 @@ class Checker:
 
     def method(self, e: ast.Call, f: ast.Attribute) -> Type:
         name = f.attr
-        if name in ("append", "pop"):
+        if name in ("append", "pop", "insert"):
             recv = self.expr(f.value, None, Mode.INOUT)
             if not isinstance(recv, ListT):
                 raise error_at(f, f"`{name}` needs a list, got {show(recv)}")
             if name == "append":
                 self.args(e, [(recv.elem, Mode.OWN)], "`append`")
                 return NONE
-            self.args(e, [], "`pop`")
+            if name == "insert":
+                self.args(e, [(INT, Mode.READ), (recv.elem, Mode.OWN)], "`insert`")
+                return NONE
+            if e.args:
+                self.args(e, [(INT, Mode.READ)], "`pop`")
+                self.calls[e] = ("method", "pop_at")
+            else:
+                self.args(e, [], "`pop`")
             return recv.elem
         if name == "copy":
             recv = self.expr(f.value, None, Mode.READ)
