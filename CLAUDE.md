@@ -1,0 +1,44 @@
+# typethon
+
+`scripts/check` must pass before every commit; the pre-commit hook runs it. Run `git config core.hooksPath .githooks`
+once per clone.
+
+## Compiler stages
+
+Each stage is one module in `src/typethon/`, and a module imports only the modules below it. `lint-imports` fails
+on any other import, and `tests/test_layout.py` fails on a module missing from the `layers` list in `pyproject.toml`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `cli.py` | command line | |
+| `driver.py` | runs the stages, calls clang | |
+| `emit_c.py` | MIR → C, one label per basic block | |
+| `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
+| `dataflow.py` | forward and backward worklist solver | `rustc_mir_dataflow` |
+| `build.py` | typed AST → MIR | `rustc_mir_build` |
+| `mir.py` | places, operands, rvalues, statements, terminators | `rustc_middle::mir` |
+| `check.py` | types and use modes as side tables | `rustc_hir_typeck` |
+| `syntax.py` | top-level, class and signature shape | CPython `Python/ast.c` |
+| `types.py` | type model | |
+| `errors.py` | `CompileError` | |
+
+A new language feature touches the stages in this order: `check.py` types it, `build.py` lowers it to existing MIR
+constructs, `borrowck.py` learns a rule only if the feature adds a new kind of access, and `emit_c.py` prints it.
+A new stage is a new module added to the `layers` list at its place in the pipeline.
+
+## Tests
+
+- `tests/ui/NAME.py` with `tests/ui/NAME.err`: a rejected program and `LINE: message`.
+- `tests/run/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when
+  the language deliberately differs from CPython.
+- `tests/test_*.py`: test modules. `tests/fuzz.py` and `tests/conftest.py` are the only helpers.
+- A bug fix starts with a failing `tests/ui` or `tests/run` case.
+
+## Enforced rules
+
+- Cyclomatic complexity 10, at most 6 returns, 12 branches, 50 statements and 5 arguments per function (ruff).
+- Every parameter and return value is annotated (ruff `ANN`), and `ty check` passes.
+- No `_name` functions, methods or classes; a module boundary is the unit of privacy.
+- No comments or docstrings, except `# noqa` and `# type: ignore`.
+- At most 1000 lines per file.
+- Dispatch on AST node kinds with one method per kind (`stmt_If`, `into_BinOp`), as `ast.NodeVisitor` does.
