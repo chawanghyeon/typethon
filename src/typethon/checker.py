@@ -28,6 +28,18 @@ ALLOWED_IMPORTS = {
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
 BUILTINS = {"len", "print", "str", "int", "float", "abs", "min", "max", "range"}
 RESERVED = BUILTINS | set(PRIMS) | {"list", "inout", "own", "math", "None", "True", "False"}
+UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
+    ("str", INT): STR,
+    ("str", FLOAT): STR,
+    ("str", BOOL): STR,
+    ("int", INT): INT,
+    ("int", FLOAT): INT,
+    ("int", BOOL): INT,
+    ("float", INT): FLOAT,
+    ("float", FLOAT): FLOAT,
+    ("abs", INT): INT,
+    ("abs", FLOAT): FLOAT,
+}
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
@@ -86,6 +98,12 @@ def root_name(e: ast.expr) -> str:
     return e.id
 
 
+def _is_allowed_import(node: ast.stmt) -> bool:
+    return isinstance(node, ast.ImportFrom) and all(
+        (node.module, a.name) in ALLOWED_IMPORTS and a.asname is None for a in node.names
+    )
+
+
 def _is_main_guard(node: ast.stmt) -> bool:
     if not isinstance(node, ast.If) or node.orelse:
         return False
@@ -115,24 +133,7 @@ class Checker:
         self.loops = 0
 
     def run(self) -> Program:
-        class_nodes: list[ast.ClassDef] = []
-        func_nodes: list[ast.FunctionDef] = []
-        for node in self.tree.body:
-            if isinstance(node, ast.ClassDef):
-                class_nodes.append(node)
-            elif isinstance(node, ast.FunctionDef):
-                func_nodes.append(node)
-            elif isinstance(node, ast.ImportFrom) and all(
-                (node.module, a.name) in ALLOWED_IMPORTS and a.asname is None for a in node.names
-            ):
-                continue
-            elif isinstance(node, ast.Import) and [(a.name, a.asname) for a in node.names] == [("math", None)]:
-                self.math = True
-            elif not _is_main_guard(node):
-                raise error_at(
-                    node,
-                    'only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level',
-                )
+        class_nodes, func_nodes = self.top_level()
         for node in class_nodes:
             if node.name in RESERVED or node.name in self.classes:
                 raise error_at(node, f"`{node.name}` is already a name; choose another class name")
@@ -142,16 +143,36 @@ class Checker:
         order = self.class_order()
         for node in func_nodes:
             self.signature(node)
-        main = self.funcs.get("main")
-        if main is None:
-            raise CompileError("missing `def main() -> None`", 1, 1)
-        if main.params or main.ret != NONE:
-            raise error_at(main.node, "`main` takes no parameters and returns None")
+        self.check_main()
         for func in self.funcs.values():
             self.func = func
             self.loops = 0
             self.block(func.node.body)
         return Program(self.classes, order, self.funcs, self.types, self.uses, self.calls, self.range_loops)
+
+    def top_level(self) -> tuple[list[ast.ClassDef], list[ast.FunctionDef]]:
+        class_nodes: list[ast.ClassDef] = []
+        func_nodes: list[ast.FunctionDef] = []
+        for node in self.tree.body:
+            if isinstance(node, ast.ClassDef):
+                class_nodes.append(node)
+            elif isinstance(node, ast.FunctionDef):
+                func_nodes.append(node)
+            elif isinstance(node, ast.Import) and [(a.name, a.asname) for a in node.names] == [("math", None)]:
+                self.math = True
+            elif not (_is_allowed_import(node) or _is_main_guard(node)):
+                raise error_at(
+                    node,
+                    'only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level',
+                )
+        return class_nodes, func_nodes
+
+    def check_main(self) -> None:
+        main = self.funcs.get("main")
+        if main is None:
+            raise CompileError("missing `def main() -> None`", 1, 1)
+        if main.params or main.ret != NONE:
+            raise error_at(main.node, "`main` takes no parameters and returns None")
 
     def class_fields(self, node: ast.ClassDef) -> None:
         if node.bases or node.keywords:
@@ -239,53 +260,66 @@ class Checker:
             self.stmt(s)
 
     def stmt(self, s: ast.stmt) -> None:
-        func = self.current()
-        if isinstance(s, ast.Assign):
-            if len(s.targets) != 1:
-                raise error_at(s, "chained assignment is not supported")
-            self.assign(s.targets[0], s.value, None)
-        elif isinstance(s, ast.AnnAssign):
-            if not isinstance(s.target, ast.Name):
-                raise error_at(s, "an annotated assignment needs a plain variable")
-            if s.value is None:
-                raise error_at(s, f"`{s.target.id}` needs a value")
-            self.assign(s.target, s.value, self.resolve(s.annotation))
-        elif isinstance(s, ast.AugAssign):
-            target = self.place_type(s.target)
-            value = self.expr(s.value, target, Mode.READ)
-            result = self.binop_type(s.op, target, value, s)
-            if result != target:
-                raise error_at(s, f"this would change the type from {show(target)} to {show(result)}")
-        elif isinstance(s, ast.Expr):
-            if not isinstance(s.value, ast.Call):
-                raise error_at(s, "an expression statement must be a call")
-            self.expr(s.value, None, Mode.OWN)
-        elif isinstance(s, ast.If):
-            self.condition(s.test)
-            self.block(s.body)
-            self.block(s.orelse)
-        elif isinstance(s, ast.While):
-            if s.orelse:
-                raise error_at(s, "`while ... else` is not supported")
-            self.condition(s.test)
-            self.loop(s.body)
-        elif isinstance(s, ast.For):
-            self.for_stmt(s)
-        elif isinstance(s, ast.Return):
-            if s.value is None:
-                if func.ret != NONE:
-                    raise error_at(s, f"`{func.name}` must return {show(func.ret)}")
-            else:
-                if func.ret == NONE:
-                    raise error_at(s, f"`{func.name}` returns None and cannot return a value")
-                t = self.expr(s.value, func.ret, Mode.OWN)
-                if t != func.ret:
-                    raise error_at(s, f"`{func.name}` must return {show(func.ret)}, got {show(t)}")
-        elif isinstance(s, ast.Break | ast.Continue):
-            if not self.loops:
-                raise error_at(s, "`break` and `continue` must be inside a loop")
-        elif not isinstance(s, ast.Pass):
+        handler = getattr(self, f"stmt_{type(s).__name__}", None)
+        if handler is None:
             raise error_at(s, f"unsupported statement `{type(s).__name__}`")
+        handler(s)
+
+    def stmt_Assign(self, s: ast.Assign) -> None:
+        if len(s.targets) != 1:
+            raise error_at(s, "chained assignment is not supported")
+        self.assign(s.targets[0], s.value, None)
+
+    def stmt_AnnAssign(self, s: ast.AnnAssign) -> None:
+        if not isinstance(s.target, ast.Name):
+            raise error_at(s, "an annotated assignment needs a plain variable")
+        if s.value is None:
+            raise error_at(s, f"`{s.target.id}` needs a value")
+        self.assign(s.target, s.value, self.resolve(s.annotation))
+
+    def stmt_AugAssign(self, s: ast.AugAssign) -> None:
+        target = self.place_type(s.target)
+        value = self.expr(s.value, target, Mode.READ)
+        result = self.binop_type(s.op, target, value, s)
+        if result != target:
+            raise error_at(s, f"this would change the type from {show(target)} to {show(result)}")
+
+    def stmt_Expr(self, s: ast.Expr) -> None:
+        if not isinstance(s.value, ast.Call):
+            raise error_at(s, "an expression statement must be a call")
+        self.expr(s.value, None, Mode.OWN)
+
+    def stmt_If(self, s: ast.If) -> None:
+        self.condition(s.test)
+        self.block(s.body)
+        self.block(s.orelse)
+
+    def stmt_While(self, s: ast.While) -> None:
+        if s.orelse:
+            raise error_at(s, "`while ... else` is not supported")
+        self.condition(s.test)
+        self.loop(s.body)
+
+    def stmt_Return(self, s: ast.Return) -> None:
+        func = self.current()
+        if s.value is None:
+            if func.ret != NONE:
+                raise error_at(s, f"`{func.name}` must return {show(func.ret)}")
+            return
+        if func.ret == NONE:
+            raise error_at(s, f"`{func.name}` returns None and cannot return a value")
+        t = self.expr(s.value, func.ret, Mode.OWN)
+        if t != func.ret:
+            raise error_at(s, f"`{func.name}` must return {show(func.ret)}, got {show(t)}")
+
+    def stmt_Break(self, s: ast.Break | ast.Continue) -> None:
+        if not self.loops:
+            raise error_at(s, "`break` and `continue` must be inside a loop")
+
+    stmt_Continue = stmt_Break
+
+    def stmt_Pass(self, s: ast.Pass) -> None:
+        pass
 
     def loop(self, body: list[ast.stmt]) -> None:
         self.loops += 1
@@ -297,7 +331,7 @@ class Checker:
         if t != BOOL:
             raise error_at(test, f"a condition must be bool, got {show(t)}")
 
-    def for_stmt(self, s: ast.For) -> None:
+    def stmt_For(self, s: ast.For) -> None:
         if s.orelse:
             raise error_at(s, "`for ... else` is not supported")
         if not isinstance(s.target, ast.Name):
@@ -396,46 +430,58 @@ class Checker:
         return t
 
     def infer(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
-        if isinstance(e, ast.Constant):
-            return self.constant(e)
-        if isinstance(e, ast.Name):
-            return self.name_type(e)
-        if isinstance(e, ast.Attribute | ast.Subscript):
-            if is_place(e.value):
-                base = self.place_type(e.value)
-            else:
-                base = self.expr(e.value, None, Mode.READ)
-            return self.member_type(e, base)
-        if isinstance(e, ast.BinOp):
-            left = self.expr(e.left, None, Mode.READ)
-            right = self.expr(e.right, None, Mode.READ)
-            return self.binop_type(e.op, left, right, e)
-        if isinstance(e, ast.UnaryOp):
-            t = self.expr(e.operand, None, Mode.READ)
-            if isinstance(e.op, ast.Not) and t == BOOL:
-                return BOOL
-            if isinstance(e.op, ast.USub | ast.UAdd) and t in (INT, FLOAT):
-                return t
-            raise error_at(e, f"unsupported operand type {show(t)}")
-        if isinstance(e, ast.BoolOp):
-            for v in e.values:
-                if self.expr(v, BOOL, Mode.READ) != BOOL:
-                    raise error_at(v, "`and` and `or` take bool operands")
+        handler = getattr(self, f"infer_{type(e).__name__}", None)
+        if handler is None:
+            raise error_at(e, f"unsupported expression `{ast.unparse(e)}`")
+        return handler(e, expected, use)
+
+    def infer_Constant(self, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
+        return self.constant(e)
+
+    def infer_Name(self, e: ast.Name, expected: Type | None, use: Mode) -> Type:
+        return self.name_type(e)
+
+    def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
+        base = self.place_type(e.value) if is_place(e.value) else self.expr(e.value, None, Mode.READ)
+        return self.member_type(e, base)
+
+    infer_Subscript = infer_Attribute
+
+    def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
+        left = self.expr(e.left, None, Mode.READ)
+        right = self.expr(e.right, None, Mode.READ)
+        return self.binop_type(e.op, left, right, e)
+
+    def infer_UnaryOp(self, e: ast.UnaryOp, expected: Type | None, use: Mode) -> Type:
+        t = self.expr(e.operand, None, Mode.READ)
+        if isinstance(e.op, ast.Not) and t == BOOL:
             return BOOL
-        if isinstance(e, ast.Compare):
-            return self.compare(e)
-        if isinstance(e, ast.IfExp):
-            self.condition(e.test)
-            body = self.expr(e.body, expected, use)
-            orelse = self.expr(e.orelse, expected or body, use)
-            if body != orelse:
-                raise error_at(e, f"both branches must have one type, got {show(body)} and {show(orelse)}")
-            return body
-        if isinstance(e, ast.List):
-            return self.list_literal(e, expected)
-        if isinstance(e, ast.Call):
-            return self.call(e)
-        raise error_at(e, f"unsupported expression `{ast.unparse(e)}`")
+        if isinstance(e.op, ast.USub | ast.UAdd) and t in (INT, FLOAT):
+            return t
+        raise error_at(e, f"unsupported operand type {show(t)}")
+
+    def infer_BoolOp(self, e: ast.BoolOp, expected: Type | None, use: Mode) -> Type:
+        for v in e.values:
+            if self.expr(v, BOOL, Mode.READ) != BOOL:
+                raise error_at(v, "`and` and `or` take bool operands")
+        return BOOL
+
+    def infer_Compare(self, e: ast.Compare, expected: Type | None, use: Mode) -> Type:
+        return self.compare(e)
+
+    def infer_IfExp(self, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
+        self.condition(e.test)
+        body = self.expr(e.body, expected, use)
+        orelse = self.expr(e.orelse, expected or body, use)
+        if body != orelse:
+            raise error_at(e, f"both branches must have one type, got {show(body)} and {show(orelse)}")
+        return body
+
+    def infer_List(self, e: ast.List, expected: Type | None, use: Mode) -> Type:
+        return self.list_literal(e, expected)
+
+    def infer_Call(self, e: ast.Call, expected: Type | None, use: Mode) -> Type:
+        return self.call(e)
 
     def constant(self, e: ast.Constant) -> Type:
         v = e.value
@@ -511,38 +557,41 @@ class Checker:
             raise error_at(e, "keyword arguments are not supported")
         if any(isinstance(a, ast.Starred) for a in e.args):
             raise error_at(e, "`*args` is not supported")
-        func = self.current()
-        f = e.func
-        if isinstance(f, ast.Name):
-            name = f.id
-            if name in func.vars:
-                raise error_at(f, f"`{name}` is not a function")
-            if name in self.funcs:
-                callee = self.funcs[name]
-                self.args(e, [(p.type, p.mode) for p in callee.params], f"`{name}`")
-                self.calls[e] = ("func", name)
-                return callee.ret
-            if name in self.classes:
-                fields = self.classes[name].fields
-                self.args(e, [(t, Mode.OWN) for t in fields.values()], f"`{name}`")
-                self.calls[e] = ("ctor", name)
-                return ClassT(name)
-            if name in BUILTINS:
-                self.calls[e] = ("builtin", name)
-                return self.builtin(e, name)
-            raise error_at(f, f"`{name}` is not defined")
-        if isinstance(f, ast.Attribute):
-            if isinstance(f.value, ast.Name) and f.value.id == "math" and "math" not in func.vars:
-                if not self.math:
-                    raise error_at(f, "add `import math` to use math functions")
-                if f.attr not in MATH_FUNCS:
-                    raise error_at(f, f"`math.{f.attr}` is not supported")
-                self.args(e, [(FLOAT, Mode.READ)], f"`math.{f.attr}`")
-                self.calls[e] = ("math", f.attr)
-                return FLOAT
-            self.calls[e] = ("method", f.attr)
-            return self.method(e, f)
+        if isinstance(e.func, ast.Name):
+            return self.call_name(e, e.func.id)
+        if isinstance(e.func, ast.Attribute):
+            return self.call_attribute(e, e.func)
         raise error_at(e, "unsupported call")
+
+    def call_name(self, e: ast.Call, name: str) -> Type:
+        if name in self.current().vars:
+            raise error_at(e.func, f"`{name}` is not a function")
+        if name in self.funcs:
+            callee = self.funcs[name]
+            self.args(e, [(p.type, p.mode) for p in callee.params], f"`{name}`")
+            self.calls[e] = ("func", name)
+            return callee.ret
+        if name in self.classes:
+            fields = self.classes[name].fields
+            self.args(e, [(t, Mode.OWN) for t in fields.values()], f"`{name}`")
+            self.calls[e] = ("ctor", name)
+            return ClassT(name)
+        if name in BUILTINS:
+            self.calls[e] = ("builtin", name)
+            return self.builtin(e, name)
+        raise error_at(e.func, f"`{name}` is not defined")
+
+    def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
+        if isinstance(f.value, ast.Name) and f.value.id == "math" and "math" not in self.current().vars:
+            if not self.math:
+                raise error_at(f, "add `import math` to use math functions")
+            if f.attr not in MATH_FUNCS:
+                raise error_at(f, f"`math.{f.attr}` is not supported")
+            self.args(e, [(FLOAT, Mode.READ)], f"`math.{f.attr}`")
+            self.calls[e] = ("math", f.attr)
+            return FLOAT
+        self.calls[e] = ("method", f.attr)
+        return self.method(e, f)
 
     def builtin(self, e: ast.Call, name: str) -> Type:
         if name == "print":
@@ -561,14 +610,8 @@ class Checker:
         (t,) = self.args(e, [(None, Mode.READ)], f"`{name}`")
         if name == "len" and (t == STR or isinstance(t, ListT)):
             return INT
-        if name == "str" and t in (INT, FLOAT, BOOL):
-            return STR
-        if name == "int" and t in (INT, FLOAT, BOOL):
-            return INT
-        if name == "float" and t in (INT, FLOAT):
-            return FLOAT
-        if name == "abs" and t in (INT, FLOAT):
-            return t
+        if (name, t) in UNARY_BUILTINS:
+            return UNARY_BUILTINS[(name, t)]
         if name == "str" and t == STR:
             raise error_at(e, "use `.copy()` to copy a string")
         raise error_at(e, f"`{name}` does not take {show(t)}")

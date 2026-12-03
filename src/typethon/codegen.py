@@ -194,39 +194,54 @@ class FuncGen:
         self.emit("}")
 
     def rvalue(self, e: ast.expr) -> str:
+        return getattr(self, f"rvalue_{type(e).__name__}")(e)
+
+    def rvalue_Constant(self, e: ast.Constant) -> str:
+        return self.constant(e.value)
+
+    def rvalue_Name(self, e: ast.Name) -> str:
         t = self.prog.types[e]
-        if isinstance(e, ast.Constant):
-            return self.constant(e.value)
-        if isinstance(e, ast.Name) and not is_copy(t):
-            name = self.tmp(ctype(t))
-            self.emit(f"{name} = {self.var_val(e.id)};")
-            self.emit(f"{self.var_val(e.id)} = ({ctype(t)}){{0}};")
-            return name
-        if isinstance(e, ast.Name | ast.Attribute | ast.Subscript):
+        if is_copy(t):
             return self.val(e)
-        if isinstance(e, ast.BinOp):
-            left, right = self.operands(e.left, e.right)
-            return self.binop(e.op, self.prog.types[e.left], left, right, e.lineno)
-        if isinstance(e, ast.UnaryOp):
-            v = self.rvalue(e.operand)
-            if isinstance(e.op, ast.Not):
-                return f"(!{v})"
-            return f"(-{v})" if isinstance(e.op, ast.USub) else v
-        if isinstance(e, ast.BoolOp):
-            return self.boolop(e)
-        if isinstance(e, ast.Compare):
-            return self.compare(e)
-        if isinstance(e, ast.IfExp):
-            result = self.tmp(ctype(t))
-            self.branch(e, result, self.rvalue)
-            return result
-        if isinstance(e, ast.List):
-            result = self.tmp(ctype(t))
-            self.emit(f"{result} = tt_new_{mangle(t)}({len(e.elts)});")
-            for el in e.elts:
-                self.emit(f"tt_push_{mangle(t)}(&{result}, {self.rvalue(el)});")
-            return result
-        assert isinstance(e, ast.Call)
+        name = self.tmp(ctype(t))
+        self.emit(f"{name} = {self.var_val(e.id)};")
+        self.emit(f"{self.var_val(e.id)} = ({ctype(t)}){{0}};")
+        return name
+
+    def rvalue_Attribute(self, e: ast.Attribute | ast.Subscript) -> str:
+        return self.val(e)
+
+    rvalue_Subscript = rvalue_Attribute
+
+    def rvalue_BinOp(self, e: ast.BinOp) -> str:
+        left, right = self.operands(e.left, e.right)
+        return self.binop(e.op, self.prog.types[e.left], left, right, e.lineno)
+
+    def rvalue_UnaryOp(self, e: ast.UnaryOp) -> str:
+        v = self.rvalue(e.operand)
+        prefix = {"Not": "!", "USub": "-", "UAdd": ""}[type(e.op).__name__]
+        return f"({prefix}{v})"
+
+    def rvalue_BoolOp(self, e: ast.BoolOp) -> str:
+        return self.boolop(e)
+
+    def rvalue_Compare(self, e: ast.Compare) -> str:
+        return self.compare(e)
+
+    def rvalue_IfExp(self, e: ast.IfExp) -> str:
+        result = self.tmp(ctype(self.prog.types[e]))
+        self.branch(e, result, self.rvalue)
+        return result
+
+    def rvalue_List(self, e: ast.List) -> str:
+        t = self.prog.types[e]
+        result = self.tmp(ctype(t))
+        self.emit(f"{result} = tt_new_{mangle(t)}({len(e.elts)});")
+        for el in e.elts:
+            self.emit(f"tt_push_{mangle(t)}(&{result}, {self.rvalue(el)});")
+        return result
+
+    def rvalue_Call(self, e: ast.Call) -> str:
         return self.call(e)
 
     def constant(self, v: object) -> str:
@@ -352,6 +367,9 @@ class FuncGen:
             return ""
         if name == "len":
             return f"tt_str_len({args[0]})" if types[0] == STR else f"({args[0]})->len"
+        return self.convert(name, types, args, t, e.lineno)
+
+    def convert(self, name: str, types: list[Type], args: list[str], t: Type, line: int) -> str:
         assert isinstance(t, Prim)
         if name in ("min", "max"):
             return f"tt_{name}_{t.name}({args[0]}, {args[1]})"
@@ -365,7 +383,7 @@ class FuncGen:
         if at == t:
             return v
         if name == "int":
-            return f"tt_float_to_int({v}, {e.lineno})" if at == FLOAT else f"((int64_t)({v}))"
+            return f"tt_float_to_int({v}, {line})" if at == FLOAT else f"((int64_t)({v}))"
         return f"((double)({v}))"
 
     def drop_locals(self) -> None:
@@ -381,46 +399,61 @@ class FuncGen:
             self.stmt(s)
 
     def stmt(self, s: ast.stmt) -> None:
-        if isinstance(s, ast.Assign | ast.AnnAssign):
-            target = s.targets[0] if isinstance(s, ast.Assign) else s.target
-            assert s.value is not None
-            self.assign(target, s.value)
-        elif isinstance(s, ast.AugAssign):
-            self.aug_assign(s)
-        elif isinstance(s, ast.Expr):
-            t = self.prog.types[s.value]
-            v = self.rvalue(s.value)
-            if t == NONE:
-                if v:
-                    self.emit(f"{v};")
-            elif is_copy(t):
-                self.emit(f"(void){v};")
-            else:
-                self.pending.append(drop(t, "&" + self.settle(v, ctype(t))))
-            self.flush()
-        elif isinstance(s, ast.If):
-            cond = self.condition(s.test)
-            self.emit(f"if ({cond}) {{")
-            self.nested(s.body)
-            if s.orelse:
-                self.emit("} else {")
-                self.nested(s.orelse)
-            self.emit("}")
-        elif isinstance(s, ast.While):
-            self.emit("while (1) {")
-            self.depth += 1
-            self.emit(f"if (!{self.condition(s.test)}) break;")
-            self.block(s.body)
-            self.depth -= 1
-            self.emit("}")
-        elif isinstance(s, ast.For):
-            self.for_stmt(s)
-        elif isinstance(s, ast.Return):
-            self.return_stmt(s)
-        elif isinstance(s, ast.Break):
-            self.emit("break;")
-        elif isinstance(s, ast.Continue):
-            self.emit("continue;")
+        getattr(self, f"stmt_{type(s).__name__}")(s)
+
+    def stmt_Assign(self, s: ast.Assign | ast.AnnAssign) -> None:
+        target = s.targets[0] if isinstance(s, ast.Assign) else s.target
+        assert s.value is not None
+        self.assign(target, s.value)
+
+    stmt_AnnAssign = stmt_Assign
+
+    def stmt_AugAssign(self, s: ast.AugAssign) -> None:
+        self.aug_assign(s)
+
+    def stmt_Expr(self, s: ast.Expr) -> None:
+        t = self.prog.types[s.value]
+        v = self.rvalue(s.value)
+        if t == NONE:
+            if v:
+                self.emit(f"{v};")
+        elif is_copy(t):
+            self.emit(f"(void){v};")
+        else:
+            self.pending.append(drop(t, "&" + self.settle(v, ctype(t))))
+        self.flush()
+
+    def stmt_If(self, s: ast.If) -> None:
+        cond = self.condition(s.test)
+        self.emit(f"if ({cond}) {{")
+        self.nested(s.body)
+        if s.orelse:
+            self.emit("} else {")
+            self.nested(s.orelse)
+        self.emit("}")
+
+    def stmt_While(self, s: ast.While) -> None:
+        self.emit("while (1) {")
+        self.depth += 1
+        self.emit(f"if (!{self.condition(s.test)}) break;")
+        self.block(s.body)
+        self.depth -= 1
+        self.emit("}")
+
+    def stmt_For(self, s: ast.For) -> None:
+        self.for_stmt(s)
+
+    def stmt_Return(self, s: ast.Return) -> None:
+        self.return_stmt(s)
+
+    def stmt_Break(self, s: ast.Break) -> None:
+        self.emit("break;")
+
+    def stmt_Continue(self, s: ast.Continue) -> None:
+        self.emit("continue;")
+
+    def stmt_Pass(self, s: ast.Pass) -> None:
+        pass
 
     def nested(self, body: list[ast.stmt]) -> None:
         self.depth += 1

@@ -53,41 +53,53 @@ class FlowChecker:
             self.stmt(s)
 
     def stmt(self, s: ast.stmt) -> None:
-        if isinstance(s, ast.Assign | ast.AnnAssign):
-            target = s.targets[0] if isinstance(s, ast.Assign) else s.target
-            assert s.value is not None
-            self.expr(s.value)
-            self.write(target, s)
-        elif isinstance(s, ast.AugAssign):
-            self.read_place(s.target)
-            self.expr(s.value)
-            self.write(s.target, s)
-        elif isinstance(s, ast.Expr):
-            self.expr(s.value)
-        elif isinstance(s, ast.If):
-            self.expr(s.test)
-            start = dict(self.live())
-            self.block(s.body)
-            after_body = self.state
-            self.state = start
-            self.block(s.orelse)
-            self.state = join(after_body, self.state)
-        elif isinstance(s, ast.While):
-            self.loop(s.body, s.test, None)
-        elif isinstance(s, ast.For):
-            self.for_stmt(s)
-        elif isinstance(s, ast.Return):
-            if s.value is not None:
-                self.expr(s.value)
-            self.state = None
-        elif isinstance(s, ast.Break):
-            self.breaks[-1].append(self.state)
-            self.state = None
-        elif isinstance(s, ast.Continue):
-            self.continues[-1].append(self.state)
-            self.state = None
+        getattr(self, f"stmt_{type(s).__name__}")(s)
 
-    def for_stmt(self, s: ast.For) -> None:
+    def stmt_Assign(self, s: ast.Assign | ast.AnnAssign) -> None:
+        target = s.targets[0] if isinstance(s, ast.Assign) else s.target
+        assert s.value is not None
+        self.expr(s.value)
+        self.write(target, s)
+
+    stmt_AnnAssign = stmt_Assign
+
+    def stmt_AugAssign(self, s: ast.AugAssign) -> None:
+        self.read_place(s.target)
+        self.expr(s.value)
+        self.write(s.target, s)
+
+    def stmt_Expr(self, s: ast.Expr) -> None:
+        self.expr(s.value)
+
+    def stmt_If(self, s: ast.If) -> None:
+        self.expr(s.test)
+        start = dict(self.live())
+        self.block(s.body)
+        after_body = self.state
+        self.state = start
+        self.block(s.orelse)
+        self.state = join(after_body, self.state)
+
+    def stmt_While(self, s: ast.While) -> None:
+        self.loop(s.body, s.test, None)
+
+    def stmt_Return(self, s: ast.Return) -> None:
+        if s.value is not None:
+            self.expr(s.value)
+        self.state = None
+
+    def stmt_Break(self, s: ast.Break) -> None:
+        self.breaks[-1].append(self.state)
+        self.state = None
+
+    def stmt_Continue(self, s: ast.Continue) -> None:
+        self.continues[-1].append(self.state)
+        self.state = None
+
+    def stmt_Pass(self, s: ast.Pass) -> None:
+        pass
+
+    def stmt_For(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
         if s in self.prog.range_loops:
             assert isinstance(s.iter, ast.Call)
