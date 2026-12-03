@@ -21,7 +21,7 @@ line-length = 120
 extend-exclude = ["tests/ui"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "C901", "PLR0911", "PLR0912", "PLR0915"]
+select = ["E", "F", "I", "UP", "B", "ANN", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10

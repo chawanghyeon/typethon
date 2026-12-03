@@ -303,7 +303,8 @@ class BorrowChecker:
                 continue
             for loan in loans:
                 if loan.holder == op.place.local and loan.two_phase:
-                    self.access(loan.place, Access.ACTIVATE, loans, term.span, term.id, loan)
+                    others = [other for other in loans if other is not loan]
+                    self.access(loan.place, Access.ACTIVATE, others, term.span, term.id)
         if term.destination is not None:
             self.access(term.destination, Access.WRITE, loans, term.span)
 
@@ -352,12 +353,11 @@ class BorrowChecker:
         loans: list[Loan],
         span: Span,
         call: int | None = None,
-        exclude: Loan | None = None,
     ) -> None:
         if kind in CHANGES:
             self.check_mutable(place, span)
         for loan in loans:
-            if loan is exclude or not overlaps(place, loan.place):
+            if not overlaps(place, loan.place):
                 continue
             if kind in READS and (loan.kind is RefKind.SHARED or loan.two_phase):
                 continue
