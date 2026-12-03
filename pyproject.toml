@@ -18,9 +18,13 @@ dev = ["pytest", "ruff", "ty"]
 
 [tool.ruff]
 line-length = 120
+extend-exclude = ["tests/ui"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ty.src]
+exclude = ["tests/ui", "tests/run/deep_copy.py"]

@@ -16,7 +16,7 @@ uv run typethon check examples/hello.py
 ## The language
 
 A typethon file is a valid Python file. Programs that do not rely on the rules below print the same output under
-CPython, and the test suite checks that for every program in `tests/programs/`.
+CPython, and the test suite checks that for every program in `tests/run/` that has no `.out` file.
 
 ```python
 from typethon import inout, own

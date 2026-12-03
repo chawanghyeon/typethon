@@ -1,0 +1,1 @@
+2: cannot infer the type of `[]`; annotate it like `xs: list[int] = []`
