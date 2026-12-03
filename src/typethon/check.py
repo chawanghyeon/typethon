@@ -58,6 +58,7 @@ class Func:
     ret: Type
     node: ast.FunctionDef
     vars: dict[str, Var] = field(default_factory=dict)
+    mutable_loops: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -220,6 +221,7 @@ class Checker:
         self.assign(s.target, s.value, self.resolve(s.annotation))
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
+        self.note_change(s.target)
         target = self.place_type(s.target)
         value = self.expr(s.value, target, Mode.READ)
         result = self.binop_type(s.op, target, value, s)
@@ -311,6 +313,7 @@ class Checker:
             var = func.vars.get(name)
             if var is not None and annot is not None and annot != var.type:
                 raise error_at(target, f"`{name}` was already declared as {show(var.type)}")
+            self.note_change(target)
             if self.borrows(var, value, annot):
                 self.borrow(target, value, var)
                 return
@@ -325,6 +328,7 @@ class Checker:
                 func.vars[name] = Var(Kind.LOCAL, t)
             self.types[target] = t
         elif isinstance(target, ast.Attribute | ast.Subscript):
+            self.note_change(target)
             place = self.place_type(target)
             t = self.expr(value, place, Mode.OWN)
             if t != place:
@@ -390,7 +394,21 @@ class Checker:
         self.uses[e] = use
         if use is Mode.INOUT and not is_place(e):
             raise error_at(e, "an inout argument must be a variable, a field or a list element")
+        if use is Mode.INOUT:
+            self.note_change(e)
         return t
+
+    def note_change(self, e: ast.expr) -> None:
+        if not is_place(e):
+            return
+        root = root_name(e)
+        var = self.current().vars.get(root)
+        if var is None or var.kind is not Kind.LOOP:
+            return
+        if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT:
+            raise error_at(e, f"cannot change loop variable `{root}`; it borrows a list element")
+        if isinstance(var.type, ClassT | ListT):
+            self.current().mutable_loops.add(root)
 
     def infer(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         handler = getattr(self, f"infer_{type(e).__name__}", None)
