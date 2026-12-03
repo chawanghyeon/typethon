@@ -26,7 +26,7 @@ from typethon.mir import (
     Unreachable,
     Use,
 )
-from typethon.types import BOOL, FLOAT, INT, NONE, STR, ClassT, ListT, Prim, Type, is_copy, printable
+from typethon.types import BOOL, FLOAT, INT, NONE, STR, ClassT, DictT, ListT, Prim, Type, is_copy, printable
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
 SYMBOLS = {
@@ -49,6 +49,8 @@ METHODS = {
     "pop_at": "tt_pop_at_{m}({0}, {1}, {line})",
     "insert": "tt_insert_{m}({0}, {1}, {2})",
     "copy": "tt_copy_{m}({0})",
+    "get": "tt_get_{m}({0}, {1}, {2})",
+    "dict_pop": "tt_dpop_{m}({0}, {1}, {line})",
     "split": "tt_str_split({0})",
     "split_sep": "tt_str_split_sep({0}, {1}, {line})",
     "join": "tt_str_join({0}, ({1})->data, ({1})->len)",
@@ -61,6 +63,10 @@ METHODS = {
 }
 BUILTINS = {
     "concat": "tt_str_concat({0}, {1})",
+    "dict_set": "tt_set_{m}({0}, {1}, {2})",
+    "dict_index": "tt_index_{m}({0}, {1}, {line})",
+    "dict_In": "tt_has_{m}({0}, {1})",
+    "dict_NotIn": "(!tt_has_{m}({0}, {1}))",
     "str_index": "tt_str_index({0}, {1}, {line})",
     "str_slice": "tt_str_slice({0}, {1}, {2})",
     "str_next": "tt_str_next({0}, {1})",
@@ -88,6 +94,8 @@ STR_LIST_DEFS = [
 def mangle(t: Type) -> str:
     if isinstance(t, ListT):
         return "L_" + mangle(t.elem)
+    if isinstance(t, DictT):
+        return f"D_{mangle(t.key)}_{mangle(t.value)}"
     if isinstance(t, ClassT):
         return "C_" + t.name
     return t.name
@@ -152,9 +160,18 @@ def convert(name: str, types: list[Type], args: list[str], line: int) -> str:
 
 
 def print_call(t: Type, v: str) -> str:
-    if isinstance(t, ListT):
+    if isinstance(t, ListT | DictT):
         return f"tt_repr_{mangle(t)}({v});"
     return f"tt_print_{t.name}({v});"
+
+
+def repr_item(t: Type, ptr: str) -> str:
+    if isinstance(t, ListT | DictT):
+        return f"tt_repr_{mangle(t)}({ptr});"
+    if t == STR:
+        return f"tt_repr_str({ptr});"
+    assert isinstance(t, Prim)
+    return f"tt_print_{t.name}(*{ptr});"
 
 
 class FuncEmitter:
@@ -196,6 +213,9 @@ class FuncEmitter:
         for proj in p.projection:
             if isinstance(proj, Deref):
                 text = f"(*{text})"
+            elif isinstance(proj, Field) and isinstance(ty, DictT):
+                text = f"{text}.{proj.name}"
+                ty = ListT(ty.key if proj.name == "keys" else ty.value)
             elif isinstance(proj, Field):
                 assert isinstance(ty, ClassT)
                 text = f"{text}.f_{proj.name}"
@@ -238,6 +258,8 @@ class FuncEmitter:
             self.emit(f"{dest} = &{self.place(rv.place)[0]};")
         elif isinstance(rv, Aggregate) and isinstance(rv.ty, ListT):
             self.list_literal(dest, rv.ty, rv.operands)
+        elif isinstance(rv, Aggregate) and isinstance(rv.ty, DictT):
+            self.dict_literal(dest, rv.ty, rv.operands)
         else:
             self.store(dest, ctype(ty), self.rvalue(rv))
 
@@ -260,6 +282,14 @@ class FuncEmitter:
         zeros = " ".join(f"{text} = ({ctype(ty)}){{0}};" for text, ty in self.moved)
         self.moved = []
         self.emit(f"{{ {ctype(t)} tt_v = tt_new_{m}({len(operands)}); {pushes} {zeros} {dest} = tt_v; }}")
+
+    def dict_literal(self, dest: str, t: DictT, operands: tuple[Operand, ...]) -> None:
+        m = mangle(t)
+        values = [self.operand(op) for op in operands]
+        puts = " ".join(f"tt_put_{m}(&tt_v, {k}, {v});" for k, v in zip(values[::2], values[1::2], strict=True))
+        zeros = " ".join(f"{text} = ({ctype(ty)}){{0}};" for text, ty in self.moved)
+        self.moved = []
+        self.emit(f"{{ {ctype(t)} tt_v = ({ctype(t)}){{0}}; {puts} {zeros} {dest} = tt_v; }}")
 
     def terminator(self, term: Terminator) -> None:
         if isinstance(term, Goto):
@@ -315,6 +345,8 @@ class FuncEmitter:
         template = (METHODS if kind == "method" else BUILTINS).get(name)
         if template is not None:
             return template.format(*args, m=mangle(types[0]), line=line)
+        if name == "len" and isinstance(types[0], DictT):
+            return f"({args[0]})->keys.len"
         if name == "len":
             return f"tt_str_len({args[0]})" if types[0] == STR else f"({args[0]})->len"
         return convert(name, types, args, line)
@@ -363,14 +395,7 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         defs += STR_LIST_DEFS
     if printable(t):
         protos.append(f"static void tt_repr_{m}({ct} *l);")
-        el = t.elem
-        if isinstance(el, ListT):
-            item = f"tt_repr_{mangle(el)}(&l->data[i]);"
-        elif el == STR:
-            item = "tt_repr_str(&l->data[i]);"
-        else:
-            assert isinstance(el, Prim)
-            item = f"tt_print_{el.name}(l->data[i]);"
+        item = repr_item(t.elem, "&l->data[i]")
         defs.append(
             f"static void tt_repr_{m}({ct} *l) {{ putchar('['); for (int64_t i = 0; i < l->len; i++) "
             f"{{ if (i) fputs(\", \", stdout); {item} }} putchar(']'); }}"
@@ -378,13 +403,18 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
     return protos, defs
 
 
-def collect_lists(prog: Program, bodies: list[Body]) -> list[ListT]:
-    seen: dict[ListT, None] = {}
+def collect_containers(prog: Program, bodies: list[Body]) -> tuple[list[ListT], list[DictT]]:
+    lists: dict[ListT, None] = {}
+    dicts: dict[DictT, None] = {}
 
     def add(t: Type) -> None:
-        if isinstance(t, ListT) and t not in seen:
+        if isinstance(t, ListT) and t not in lists:
             add(t.elem)
-            seen[t] = None
+            lists[t] = None
+        if isinstance(t, DictT) and t not in dicts:
+            add(ListT(t.key))
+            add(ListT(t.value))
+            dicts[t] = None
 
     for c in prog.classes.values():
         for t in c.fields.values():
@@ -392,7 +422,73 @@ def collect_lists(prog: Program, bodies: list[Body]) -> list[ListT]:
     for body in bodies:
         for decl in body.locals:
             add(decl.ty)
-    return list(seen)
+    return list(lists), list(dicts)
+
+
+def dict_functions(t: DictT) -> tuple[list[str], list[str]]:
+    m, ct, k, v = mangle(t), ctype(t), ctype(t.key), ctype(t.value)
+    km, lk, lv = t.key.name if isinstance(t.key, Prim) else "", mangle(ListT(t.key)), mangle(ListT(t.value))
+    karg, kptr = (f"{k} k", "&k") if is_copy(t.key) else (f"{k} *k", "k")
+    owned_key = "k" if is_copy(t.key) else "tt_copy_str(k)"
+    drop_value = "" if is_copy(t.value) else drop(t.value, "&d->vals.data[e]")
+    drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
+    drop_owned_key = "" if is_copy(t.key) else drop(t.key, "&k")
+    protos = [
+        f"static void tt_slot_{m}({ct} *d, int64_t e);",
+        f"static void tt_reindex_{m}({ct} *d);",
+        f"static int64_t tt_find_{m}({ct} *d, {k} *k);",
+        f"static void tt_put_{m}({ct} *d, {k} k, {v} v);",
+        f"static void tt_set_{m}({ct} *d, {karg}, {v} v);",
+        f"static int64_t tt_index_{m}({ct} *d, {karg}, int line);",
+        f"static bool tt_has_{m}({ct} *d, {karg});",
+        f"static {v} tt_dpop_{m}({ct} *d, {karg}, int line);",
+        f"static void tt_drop_{m}({ct} *d);",
+        f"static {ct} tt_copy_{m}({ct} *d);",
+    ]
+    defs = [
+        f"static void tt_slot_{m}({ct} *d, int64_t e) {{ uint64_t mask = (uint64_t)d->nslots - 1; "
+        f"uint64_t h = tt_hash_{km}(&d->keys.data[e]) & mask; while (d->slots[h] >= 0) h = (h + 1) & mask; "
+        f"d->slots[h] = e; }}",
+        f"static void tt_reindex_{m}({ct} *d) {{ int64_t n = 8; while (n < d->keys.len * 2 + 2) n *= 2; "
+        f"tt_free(d->slots); d->slots = tt_new_slots(n); d->nslots = n; "
+        f"for (int64_t e = 0; e < d->keys.len; e++) tt_slot_{m}(d, e); }}",
+        f"static int64_t tt_find_{m}({ct} *d, {k} *k) {{ if (!d->nslots) return -1; "
+        f"uint64_t mask = (uint64_t)d->nslots - 1; for (uint64_t h = tt_hash_{km}(k) & mask;; h = (h + 1) & mask) "
+        f"{{ int64_t e = d->slots[h]; if (e < 0) return -1; if (tt_eq_{km}(&d->keys.data[e], k)) return e; }} }}",
+        f"static void tt_put_{m}({ct} *d, {k} k, {v} v) {{ int64_t e = tt_find_{m}(d, &k); "
+        f"if (e >= 0) {{ {drop_owned_key} {drop_value} d->vals.data[e] = v; return; }} "
+        f"tt_push_{lk}(&d->keys, k); tt_push_{lv}(&d->vals, v); "
+        f"if (d->keys.len * 2 + 2 > d->nslots) tt_reindex_{m}(d); else tt_slot_{m}(d, d->keys.len - 1); }}",
+        f"static void tt_set_{m}({ct} *d, {karg}, {v} v) {{ int64_t e = tt_find_{m}(d, {kptr}); "
+        f"if (e >= 0) {{ {drop_value} d->vals.data[e] = v; return; }} tt_put_{m}(d, {owned_key}, v); }}",
+        f"static int64_t tt_index_{m}({ct} *d, {karg}, int line) {{ int64_t e = tt_find_{m}(d, {kptr}); "
+        f'if (e < 0) tt_panic("key not found in dict", line); return e; }}',
+        f"static bool tt_has_{m}({ct} *d, {karg}) {{ return tt_find_{m}(d, {kptr}) >= 0; }}",
+        f"static {v} tt_dpop_{m}({ct} *d, {karg}, int line) {{ int64_t e = tt_index_{m}(d, k, line); "
+        f"{v} r = d->vals.data[e]; {drop_key} int64_t rest = d->keys.len - e - 1; "
+        f"memmove(&d->keys.data[e], &d->keys.data[e + 1], sizeof({k}) * (size_t)rest); "
+        f"memmove(&d->vals.data[e], &d->vals.data[e + 1], sizeof({v}) * (size_t)rest); "
+        f"d->keys.len--; d->vals.len--; tt_reindex_{m}(d); return r; }}",
+        f"static void tt_drop_{m}({ct} *d) {{ tt_drop_{lk}(&d->keys); tt_drop_{lv}(&d->vals); "
+        f"tt_free(d->slots); d->slots = NULL; d->nslots = 0; }}",
+        f"static {ct} tt_copy_{m}({ct} *d) {{ {ct} r; r.keys = tt_copy_{lk}(&d->keys); "
+        f"r.vals = tt_copy_{lv}(&d->vals); r.slots = NULL; r.nslots = 0; "
+        f"if (d->nslots) tt_reindex_{m}(&r); return r; }}",
+    ]
+    if is_copy(t.value):
+        protos.append(f"static {v} tt_get_{m}({ct} *d, {karg}, {v} dflt);")
+        defs.append(
+            f"static {v} tt_get_{m}({ct} *d, {karg}, {v} dflt) {{ int64_t e = tt_find_{m}(d, {kptr}); "
+            f"return e < 0 ? dflt : d->vals.data[e]; }}"
+        )
+    if printable(t):
+        protos.append(f"static void tt_repr_{m}({ct} *d);")
+        defs.append(
+            f"static void tt_repr_{m}({ct} *d) {{ putchar('{{'); for (int64_t i = 0; i < d->keys.len; i++) "
+            f'{{ if (i) fputs(", ", stdout); {repr_item(t.key, "&d->keys.data[i]")} fputs(": ", stdout); '
+            f"{repr_item(t.value, '&d->vals.data[i]')} }} putchar('}}'); }}"
+        )
+    return protos, defs
 
 
 def class_functions(prog: Program) -> tuple[list[str], list[str]]:
@@ -413,11 +509,16 @@ def class_functions(prog: Program) -> tuple[list[str], list[str]]:
 
 def generate(prog: Program, bodies: list[Body]) -> str:
     out = [files("typethon").joinpath("runtime.h").read_text()]
-    lists = collect_lists(prog, bodies)
+    lists, dicts = collect_containers(prog, bodies)
     classes = [prog.classes[name] for name in prog.class_order]
     out += [f"typedef struct tt_C_{c.name} tt_C_{c.name};" for c in classes]
-    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in lists]
+    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*lists, *dicts]]
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in lists]
+    out += [
+        f"struct {ctype(t)} {{ {ctype(ListT(t.key))} keys; {ctype(ListT(t.value))} vals; int64_t *slots; "
+        "int64_t nslots; };"
+        for t in dicts
+    ]
     for c in classes:
         fields = " ".join(f"{ctype(ft)} f_{fn};" for fn, ft in c.fields.items()) or "char unused;"
         out.append(f"struct tt_C_{c.name} {{ {fields} }};")
@@ -426,6 +527,10 @@ def generate(prog: Program, bodies: list[Body]) -> str:
         list_protos, list_defs = list_functions(t)
         protos += list_protos
         defs += list_defs
+    for t in dicts:
+        dict_protos, dict_defs = dict_functions(t)
+        protos += dict_protos
+        defs += dict_defs
     emitters = [FuncEmitter(prog, body) for body in bodies]
     out += protos
     out += [e.prototype() + ";" for e in emitters]

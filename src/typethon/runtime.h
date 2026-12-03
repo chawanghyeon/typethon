@@ -90,6 +90,33 @@ static int64_t tt_str_len(tt_str *s) {
 
 static bool tt_str_eq(tt_str *a, tt_str *b) { return a->len == b->len && tt_str_cmp(a, b) == 0; }
 
+static uint64_t tt_mix(uint64_t x) {
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+static uint64_t tt_hash_int(int64_t *k) { return tt_mix((uint64_t)*k); }
+static uint64_t tt_hash_bool(bool *k) { return tt_mix((uint64_t)*k); }
+
+static uint64_t tt_hash_str(tt_str *k) {
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (int64_t i = 0; i < k->len; i++) h = (h ^ (unsigned char)k->ptr[i]) * 0x100000001b3ULL;
+    return tt_mix(h);
+}
+
+static bool tt_eq_int(int64_t *a, int64_t *b) { return *a == *b; }
+static bool tt_eq_bool(bool *a, bool *b) { return *a == *b; }
+static bool tt_eq_str(tt_str *a, tt_str *b) { return tt_str_eq(a, b); }
+
+static int64_t *tt_new_slots(int64_t n) {
+    int64_t *s = tt_alloc(sizeof(int64_t) * (size_t)n);
+    for (int64_t i = 0; i < n; i++) s[i] = -1;
+    return s;
+}
+
 static int tt_utf8_width(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
 
 static uint32_t tt_utf8_decode(const char *p, int64_t w) {

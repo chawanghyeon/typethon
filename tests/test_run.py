@@ -39,6 +39,8 @@ PANICS = [
     ('s = "ab"\n    print(s[2])', "panic at line 4: string index out of range"),
     ('s = "ab"\n    print(s[-3])', "panic at line 4: string index out of range"),
     ('print("a".split(""))', "panic at line 3: empty separator"),
+    ('d = {"a": 1}\n    print(d["b"])', "panic at line 4: key not found in dict"),
+    ('d = {"a": [1]}\n    del d["b"]', "panic at line 4: key not found in dict"),
     ("for i in range(0, 5, 0):\n        pass", "panic at line 3: range() step must not be zero"),
 ]
 

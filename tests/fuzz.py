@@ -59,7 +59,7 @@ def names(items: list[Item]) -> list[str]:
 def main() -> None:
 """
 FOOTER = '\n\nif __name__ == "__main__":\n    main()\n'
-TYPES = ["int", "str", "list[int]", "list[str]", "Item", "list[Item]"]
+TYPES = ["int", "str", "list[int]", "list[str]", "Item", "list[Item]", "dict[str, int]", "dict[int, list[str]]"]
 WORDS = ['"a"', '"bc"', '""', '"x y"', '"Q"', '" é,a "', '"a,b,"']
 
 
@@ -179,7 +179,19 @@ class Generator:
             return self.str_owned()
         if t == "Item":
             return f"make({self.str_owned()}, {self.int_expr(1)})"
+        if t.startswith("dict"):
+            return self.dict_owned(t)
         return self.list_owned(t)
+
+    def dict_owned(self, t: str) -> str:
+        copies = self.env.alive(t)
+        if copies and self.rng.random() < 0.3:
+            return f"{self.rng.choice(copies)}.copy()"
+        if t == "dict[str, int]":
+            pairs = [f"{self.rng.choice(WORDS)}: {self.int_expr(1)}" for _ in range(self.rng.randint(1, 3))]
+        else:
+            pairs = [f"{self.int_expr(0)}: {self.owned('list[str]')}" for _ in range(self.rng.randint(1, 2))]
+        return "{" + ", ".join(pairs) + "}"
 
     def list_owned(self, t: str) -> str:
         elem = t[5:-1]
@@ -204,6 +216,8 @@ class Generator:
         name = self.fresh()
         if t.startswith("list") and self.rng.random() < 0.3:
             self.emit(f"{name}: {t} = []")
+        elif t.startswith("dict") and self.rng.random() < 0.3:
+            self.emit(f"{name}: {t} = {{}}")
         else:
             self.emit(f"{name} = {self.owned(t)}")
         self.env.vars[name] = Var(t, self.env.level)
@@ -220,7 +234,7 @@ class Generator:
 
     def mutate(self, depth: int) -> None:
         lists = [self.mutate_list] * 3
-        options = [self.mutate_int, *lists, self.mutate_str, self.mutate_item]
+        options = [self.mutate_int, *lists, self.mutate_str, self.mutate_item, self.mutate_dict, self.mutate_dict]
         self.rng.choice(options)()
 
     def mutate_int(self) -> None:
@@ -237,6 +251,27 @@ class Generator:
         name = self.pick(self.env.mutable("Item"))
         if name:
             self.emit(self.rng.choice([f"bump({name}, {self.int_expr(1)})", f"{name}.n = {self.int_expr(1)}"]))
+
+    def mutate_dict(self) -> None:
+        t = self.rng.choice(["dict[str, int]", "dict[int, list[str]]"])
+        name = self.pick(self.env.mutable(t))
+        if name is None:
+            return
+        if t == "dict[str, int]":
+            k = self.str_read()
+            forms = [f"{name}[{k}] = {name}.get({k}, 0) + {self.int_expr(1)}", f"{name}[{k}] = {self.int_expr(1)}"]
+            guarded = [f"del {name}[{k}]", f"{name}[{k}] += 1", f"print({name}.pop({k}))", f"print({name}[{k}])"]
+        else:
+            k = self.int_expr(0)
+            forms = [f"{name}[{k}] = {self.owned('list[str]')}"]
+            guarded = [f"{name}[{k}].append({self.str_owned()})", f"del {name}[{k}]", f"print({name}[{k}])"]
+        if self.rng.random() < 0.5:
+            self.emit(f"if {k} in {name}:")
+            self.indent += 1
+            self.emit(self.rng.choice(guarded))
+            self.indent -= 1
+        else:
+            self.emit(self.rng.choice(forms))
 
     def mutate_list(self) -> None:
         t = self.rng.choice(["list[int]", "list[str]", "list[Item]"])
@@ -321,7 +356,7 @@ class Generator:
 
     def show(self, depth: int) -> None:
         parts = [self.int_expr(2), self.bool_expr(1), self.str_read()]
-        for t in ("list[int]", "list[str]"):
+        for t in ("list[int]", "list[str]", "dict[str, int]", "dict[int, list[str]]"):
             parts += self.env.alive(t)
         items = self.env.alive("Item")
         if items:
@@ -374,11 +409,14 @@ class Generator:
         self.nested(depth, f"while {counter} < {self.rng.randint(0, 4)}:", True, prelude)
 
     def each_loop(self, depth: int) -> None:
-        t = self.rng.choice(["list[int]", "list[str]", "list[Item]", "str"])
+        t = self.rng.choice(["list[int]", "list[str]", "list[Item]", "str", "dict[str, int]", "dict[int, list[str]]"])
         items = self.pick(self.env.alive(t))
         if items is None:
             return
         name = self.fresh("x")
+        if t.startswith("dict"):
+            self.key_loop(name, items, t)
+            return
         if t == "str":
             self.char_loop(name, items)
             return
@@ -389,6 +427,22 @@ class Generator:
         if self.env.wild:
             self.statement(0)
         self.env.frozen.discard(items)
+        self.indent -= 1
+
+    def key_loop(self, name: str, table: str, t: str) -> None:
+        values = t == "dict[int, list[str]]" and self.rng.random() < 0.5
+        self.emit(f"for {name} in {table}.values():" if values else f"for {name} in {table}:")
+        self.indent += 1
+        self.env.frozen.add(table)
+        if values:
+            self.emit(self.rng.choice([f"{name}.append({self.str_owned()})", f"print({name}, len({name}))"]))
+        elif t == "dict[str, int]":
+            self.emit(self.rng.choice([f"{table}[{name}] += 1", f"print({name}, {table}[{name}])"]))
+        else:
+            self.emit(f"print({name}, {table}[{name}])")
+        if self.env.wild:
+            self.statement(0)
+        self.env.frozen.discard(table)
         self.indent -= 1
 
     def char_loop(self, name: str, text: str) -> None:

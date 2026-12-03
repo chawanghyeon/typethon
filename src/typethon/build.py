@@ -35,7 +35,7 @@ from typethon.mir import (
     UnaryOp,
     Use,
 )
-from typethon.types import BOOL, INT, NONE, STR, ClassT, Kind, ListT, Mode, Type, is_copy
+from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, Type, is_copy
 
 VAR_KINDS = {
     Kind.LOCAL: LocalKind.LOCAL,
@@ -143,6 +143,9 @@ class Builder:
             self.push(Assign(Place(self.vars[target.id]), Ref(self.place(s.value), RefKind.SHARED), span(target)))
             self.end_statement(s)
             return
+        if isinstance(target, ast.Subscript) and isinstance(self.prog.types[target.value], DictT):
+            self.dict_set(target, s.value)
+            return
         op = self.value(s.value)
         dest = self.place(target)
         if not is_copy(t):
@@ -151,6 +154,28 @@ class Builder:
         self.end_statement(s)
 
     stmt_AnnAssign = stmt_Assign
+
+    def dict_set(self, target: ast.Subscript, value: ast.expr) -> None:
+        self.calls += 1
+        call = self.calls
+        op = self.value(value)
+        d = self.prog.types[target.value]
+        table = self.ref_to(self.place(target.value), d, RefKind.MUT, call, span(target))
+        key = self.operand(target.slice, call)
+        self.emit_call(("builtin", "dict_set"), [table, key, op], None, call, span(target))
+        self.end_statement(target)
+
+    def stmt_Delete(self, s: ast.Delete) -> None:
+        target = s.targets[0]
+        assert isinstance(target, ast.Subscript)
+        self.calls += 1
+        call = self.calls
+        ops = [self.operand(target.value, call), self.operand(target.slice, call)]
+        removed = self.temp(self.prog.types[target])
+        self.emit_call(("method", "dict_pop"), ops, Place(removed), call, span(s))
+        if self.locals[removed].owns_heap:
+            self.push(Drop(Place(removed), span(s)))
+        self.end_statement(s)
 
     def swap(self, s: ast.Assign | ast.AnnAssign) -> None:
         assert isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Tuple)
@@ -254,6 +279,8 @@ class Builder:
     def stmt_For(self, s: ast.For) -> None:
         if s in self.prog.range_loops:
             self.range_loop(s)
+        elif s in self.prog.dict_loops:
+            self.list_loop(s)
         elif self.prog.types[s.iter] == STR:
             self.str_loop(s)
         else:
@@ -325,10 +352,20 @@ class Builder:
     def sequence_loop(
         self, s: ast.For, kind: RefKind, enter: Callable[[Local, Local], None], step: Operand | None
     ) -> None:
+        iterable = s.iter
+        view = self.prog.dict_loops.get(s)
+        if view is not None and isinstance(iterable, ast.Call):
+            assert isinstance(iterable.func, ast.Attribute)
+            iterable = iterable.func.value
         outer, self.scope = self.scope, []
-        source = self.place(s.iter) if self.is_place(s.iter) else self.temp_place(s.iter)
+        source = self.place(iterable) if self.is_place(iterable) else self.temp_place(iterable)
         owned, self.scope = self.scope, outer
-        items = self.temp(self.prog.types[s.iter], kind, LocalKind.ITER)
+        t = self.prog.types[iterable]
+        if view is not None:
+            assert isinstance(t, DictT)
+            source = source.project(Field(view))
+            t = ListT(t.key if view == "keys" else t.value)
+        items = self.temp(t, kind, LocalKind.ITER)
         self.push(Assign(Place(items), Ref(source, kind), span(s.iter)))
         self.end_statement(s)
         counter = self.temp(INT)
@@ -375,6 +412,13 @@ class Builder:
         if isinstance(e, ast.Attribute):
             return base.project(Field(e.attr))
         index = self.temp(INT)
+        d = self.prog.types[e.value]
+        if isinstance(d, DictT):
+            self.calls += 1
+            table = self.ref_to(base, d, RefKind.SHARED, self.calls, span(e))
+            key = self.operand(e.slice, self.calls)
+            self.emit_call(("builtin", "dict_index"), [table, key], Place(index), self.calls, span(e))
+            return base.project(Field("vals")).project(Index(index, e.lineno))
         self.into(e.slice, Place(index))
         return base.project(Index(index, e.lineno))
 
@@ -468,7 +512,9 @@ class Builder:
         left = self.operand(e.left)
         right = self.operand(e.comparators[0])
         name = op_name(e.ops[0])
-        if self.prog.types[e.left] == STR:
+        if name in ("In", "NotIn"):
+            self.emit_call(("builtin", f"dict_{name}"), [right, left], dest, None, span(e))
+        elif self.prog.types[e.left] == STR:
             self.emit_call(("builtin", f"str_{name}"), [left, right], dest, None, span(e))
         else:
             self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span(e)))
@@ -498,6 +544,13 @@ class Builder:
     def into_List(self, e: ast.List, dest: Place) -> None:
         ops = tuple(self.operand(el) for el in e.elts)
         self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span(e)))
+
+    def into_Dict(self, e: ast.Dict, dest: Place) -> None:
+        ops: list[Operand] = []
+        for k, v in zip(e.keys, e.values, strict=True):
+            assert k is not None
+            ops += [self.operand(k), self.operand(v)]
+        self.push(Assign(dest, Aggregate(self.prog.types[e], tuple(ops)), span(e)))
 
     def into_Call(self, e: ast.Call, dest: Place) -> None:
         self.call_expr(e, dest)

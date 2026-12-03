@@ -132,7 +132,7 @@ strings, as CPython does.
 ## Missing features found
 
 - `str` indexing, slicing, iteration, `split`, `join`: done, `tests/run/string_parts.py`
-- `dict[K, V]`
+- `dict[K, V]`: done, `tests/run/dicts.py`
 - tuples beyond the swap in case 4, for multiple return values
 - `T | None`, for searches that can fail
 - methods, case 7

@@ -7,10 +7,12 @@ from typethon.types import (
     BOOL,
     FLOAT,
     INT,
+    KEYS,
     NONE,
     PRIMS,
     STR,
     ClassT,
+    DictT,
     Kind,
     ListT,
     Mode,
@@ -23,7 +25,8 @@ from typethon.types import (
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
 STR_METHODS = {"split": "split_sep", "strip": "strip_chars", "lstrip": "lstrip_chars", "rstrip": "rstrip_chars"}
 BUILTINS = {"len", "print", "str", "int", "float", "abs", "min", "max", "range"}
-RESERVED = BUILTINS | set(PRIMS) | {"list", "inout", "own", "math", "None", "True", "False"}
+RESERVED = BUILTINS | set(PRIMS) | {"list", "dict", "inout", "own", "math", "None", "True", "False"}
+DICT_VIEWS = {"keys": "keys", "values": "vals"}
 UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
     ("str", INT): STR,
     ("str", FLOAT): STR,
@@ -80,6 +83,7 @@ class Program:
     range_loops: set[ast.For]
     swaps: set[ast.Assign]
     substrings: set[ast.Subscript]
+    dict_loops: dict[ast.For, str]
 
 
 def root_name(e: ast.expr) -> str:
@@ -100,6 +104,7 @@ class Checker:
         self.range_loops: set[ast.For] = set()
         self.swaps: set[ast.Assign] = set()
         self.substrings: set[ast.Subscript] = set()
+        self.dict_loops: dict[ast.For, str] = {}
         self.math = module.math
         self.func: Func | None = None
         self.loops = 0
@@ -130,6 +135,7 @@ class Checker:
             self.range_loops,
             self.swaps,
             self.substrings,
+            self.dict_loops,
         )
 
     def check_main(self) -> None:
@@ -178,7 +184,17 @@ class Checker:
             return NONE
         if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "list":
             return ListT(self.resolve(node.slice))
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "dict":
+            return self.resolve_dict(node)
         raise error_at(node, f"unknown type `{ast.unparse(node)}`")
+
+    def resolve_dict(self, node: ast.Subscript) -> Type:
+        if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
+            raise error_at(node, "a dict type needs a key and a value type, like `dict[str, int]`")
+        key, value = (self.resolve(e) for e in node.slice.elts)
+        if key not in KEYS:
+            raise error_at(node, "dict keys must be int, str or bool")
+        return DictT(key, value)
 
     def signature(self, node: ast.FunctionDef) -> None:
         name = node.name
@@ -303,6 +319,17 @@ class Checker:
     def stmt_Pass(self, s: ast.Pass) -> None:
         pass
 
+    def stmt_Delete(self, s: ast.Delete) -> None:
+        target = s.targets[0]
+        if len(s.targets) != 1 or not isinstance(target, ast.Subscript):
+            raise error_at(s, "`del` removes one dict key, like `del d[k]`")
+        t = self.expr(target.value, None, Mode.INOUT)
+        if not isinstance(t, DictT):
+            raise error_at(target, f"`del` removes a dict key, got {show(t)}")
+        if self.expr(target.slice, t.key, Mode.READ) != t.key:
+            raise error_at(target.slice, f"a key of {show(t)} must be {show(t.key)}")
+        self.types[target] = t.value
+
     def loop(self, body: list[ast.stmt]) -> None:
         self.loops += 1
         self.block(body)
@@ -341,12 +368,26 @@ class Checker:
             self.calls[it] = ("builtin", "range")
             self.range_loops.add(s)
             return Kind.LOCAL, INT
+        if isinstance(it, ast.Call) and isinstance(it.func, ast.Attribute) and it.func.attr in DICT_VIEWS:
+            return self.dict_view_loop(s, it, it.func)
         t = self.expr(it, None, Mode.READ)
+        if isinstance(t, DictT):
+            self.dict_loops[s] = "keys"
+            return Kind.LOOP, t.key
         if t == STR:
             return Kind.LOCAL, STR
         if isinstance(t, ListT):
             return Kind.LOOP, t.elem
         raise error_at(it, f"can only loop over a list, a str or range(...), got {show(t)}")
+
+    def dict_view_loop(self, s: ast.For, it: ast.Call, f: ast.Attribute) -> tuple[Kind, Type]:
+        if it.args or it.keywords:
+            raise error_at(it, f"`{f.attr}` takes no arguments")
+        t = self.expr(f.value, None, Mode.READ)
+        if not isinstance(t, DictT):
+            raise error_at(f, f"`{f.attr}` needs a dict, got {show(t)}")
+        self.dict_loops[s] = DICT_VIEWS[f.attr]
+        return Kind.LOOP, t.key if f.attr == "keys" else t.value
 
     def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
         func = self.current()
@@ -424,6 +465,10 @@ class Checker:
             return fields[e.attr]
         if base == STR:
             raise error_at(e, "a string cannot be changed in place; build a new string")
+        if isinstance(base, DictT):
+            if self.expr(e.slice, base.key, Mode.READ) != base.key:
+                raise error_at(e.slice, f"a key of {show(base)} must be {show(base.key)}")
+            return base.value
         if not isinstance(base, ListT):
             raise error_at(e, f"only lists can be indexed, got {show(base)}")
         if isinstance(e.slice, ast.Slice):
@@ -451,7 +496,7 @@ class Checker:
             return
         if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT:
             raise error_at(e, f"cannot change loop variable `{root}`; it borrows a list element")
-        if isinstance(var.type, ClassT | ListT):
+        if isinstance(var.type, ClassT | ListT | DictT):
             self.current().mutable_loops.add(root)
 
     def infer(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
@@ -520,6 +565,29 @@ class Checker:
     def infer_List(self, e: ast.List, expected: Type | None, use: Mode) -> Type:
         return self.list_literal(e, expected)
 
+    def infer_Dict(self, e: ast.Dict, expected: Type | None, use: Mode) -> Type:
+        if not e.keys:
+            if not isinstance(expected, DictT):
+                raise error_at(e, "cannot infer the type of `{}`; annotate it like `d: dict[str, int] = {}`")
+            return expected
+        key_t = expected.key if isinstance(expected, DictT) else None
+        value_t = expected.value if isinstance(expected, DictT) else None
+        for k, v in zip(e.keys, e.values, strict=True):
+            if k is None:
+                raise error_at(e, "`**` in a dict literal is not supported")
+            key_t = self.literal_part(k, key_t, "keys")
+            value_t = self.literal_part(v, value_t, "values")
+        assert key_t is not None and value_t is not None
+        if key_t not in KEYS:
+            raise error_at(e, "dict keys must be int, str or bool")
+        return DictT(key_t, value_t)
+
+    def literal_part(self, e: ast.expr, expected: Type | None, what: str) -> Type:
+        t = self.expr(e, expected, Mode.OWN)
+        if expected is not None and t != expected:
+            raise error_at(e, f"dict {what} must share one type, got {show(expected)} and {show(t)}")
+        return t
+
     def infer_Call(self, e: ast.Call, expected: Type | None, use: Mode) -> Type:
         return self.call(e)
 
@@ -560,6 +628,10 @@ class Checker:
         op = e.ops[0]
         left = self.expr(e.left, None, Mode.READ)
         right = self.expr(e.comparators[0], None, Mode.READ)
+        if isinstance(op, ast.In | ast.NotIn):
+            if not isinstance(right, DictT) or right.key != left:
+                raise error_at(e, f"`in` looks up a key in a dict, got {show(left)} in {show(right)}")
+            return BOOL
         if left != right:
             raise error_at(e, f"cannot compare {show(left)} with {show(right)}")
         if isinstance(op, ast.Eq | ast.NotEq) and left in (INT, FLOAT, BOOL, STR):
@@ -648,7 +720,7 @@ class Checker:
                 raise error_at(e, f"`{name}` takes two ints or two floats")
             return left
         (t,) = self.args(e, [(None, Mode.READ)], f"`{name}`")
-        if name == "len" and (t == STR or isinstance(t, ListT)):
+        if name == "len" and (t == STR or isinstance(t, ListT | DictT)):
             return INT
         if (name, t) in UNARY_BUILTINS:
             return UNARY_BUILTINS[(name, t)]
@@ -658,22 +730,12 @@ class Checker:
 
     def method(self, e: ast.Call, f: ast.Attribute) -> Type:
         name = f.attr
+        if name in DICT_VIEWS:
+            raise error_at(f, "`keys()` and `values()` can only be looped over")
+        if name in ("get", "pop") and isinstance(self.receiver_type(f), DictT):
+            return self.dict_method(e, f, name)
         if name in ("append", "pop", "insert"):
-            recv = self.expr(f.value, None, Mode.INOUT)
-            if not isinstance(recv, ListT):
-                raise error_at(f, f"`{name}` needs a list, got {show(recv)}")
-            if name == "append":
-                self.args(e, [(recv.elem, Mode.OWN)], "`append`")
-                return NONE
-            if name == "insert":
-                self.args(e, [(INT, Mode.READ), (recv.elem, Mode.OWN)], "`insert`")
-                return NONE
-            if e.args:
-                self.args(e, [(INT, Mode.READ)], "`pop`")
-                self.calls[e] = ("method", "pop_at")
-            else:
-                self.args(e, [], "`pop`")
-            return recv.elem
+            return self.list_method(e, f, name)
         if name in STR_METHODS or name == "join":
             return self.str_method(e, f, name)
         if name == "copy":
@@ -683,6 +745,38 @@ class Checker:
             self.args(e, [], "`copy`")
             return recv
         raise error_at(f, f"unknown method `{name}`")
+
+    def list_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+        recv = self.expr(f.value, None, Mode.INOUT)
+        if not isinstance(recv, ListT):
+            raise error_at(f, f"`{name}` needs a list, got {show(recv)}")
+        if name == "append":
+            self.args(e, [(recv.elem, Mode.OWN)], "`append`")
+            return NONE
+        if name == "insert":
+            self.args(e, [(INT, Mode.READ), (recv.elem, Mode.OWN)], "`insert`")
+            return NONE
+        if e.args:
+            self.args(e, [(INT, Mode.READ)], "`pop`")
+            self.calls[e] = ("method", "pop_at")
+        else:
+            self.args(e, [], "`pop`")
+        return recv.elem
+
+    def receiver_type(self, f: ast.Attribute) -> Type:
+        return self.place_type(f.value) if self.is_place(f.value) else self.expr(f.value, None, Mode.READ)
+
+    def dict_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+        recv = self.expr(f.value, None, Mode.INOUT if name == "pop" else Mode.READ)
+        assert isinstance(recv, DictT)
+        if name == "pop":
+            self.args(e, [(recv.key, Mode.READ)], "`pop`")
+            self.calls[e] = ("method", "dict_pop")
+            return recv.value
+        if not is_copy(recv.value):
+            raise error_at(f, "`get` returns a copy, so it needs int, float or bool values; use `k in d` and `d[k]`")
+        self.args(e, [(recv.key, Mode.READ), (recv.value, Mode.OWN)], "`get`")
+        return recv.value
 
     def str_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
         recv = self.expr(f.value, None, Mode.READ)

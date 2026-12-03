@@ -62,10 +62,11 @@ references, such as graphs, hold list indices instead.
 
 ### Types and syntax
 
-- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, and `@dataclass`-style classes with fields only.
+- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, and
+  `@dataclass`-style classes with fields only.
 - Parameters and return values need annotations; locals take the type of their first assignment, and an empty list
   needs one: `xs: list[int] = []`.
-- `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for i in range(a, b, step)`, `break`, `continue`,
+- `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for i in range(a, b, step)`, `break`, `continue`,
   `return`.
 - `+ - * / // %` with Python's rounding for `//` and `%`, comparisons, `and`, `or`, `not`, `x if c else y`.
 - `a, b = b, a` swaps two variables, fields or list elements.
@@ -74,9 +75,16 @@ references, such as graphs, hold list indices instead.
 - `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed
   in place, and a slice takes no step. `split()`, `split(sep)`, `sep.join(parts)`, `strip`, `lstrip` and `rstrip`,
   with or without the characters to remove, follow CPython, Unicode whitespace included.
+- A dict keeps insertion order, as CPython does. `d[k]` is a place like a list element: `d[k] += 1` and
+  `d[k].append(x)` change it in place, and naming it borrows it. `d[k] = v` adds or replaces, `k in d`, `del d[k]`,
+  `d.pop(k)`, `d.get(k, default)` for `int`, `float` or `bool` values, `len(d)` and `d.copy()` work as in CPython.
+  `keys()` and `values()` can only be looped over. Removing a key shifts the later entries, as `IndexMap::shift_remove`
+  does in Rust, so it costs time proportional to the dict.
+- Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
+  a loop adds a key.
 - `len(s)` counts characters. Strings are UTF-8, so `len(s)`, `s[i]` and `s[a:b]` scan from the start unless the
   string is ASCII; `for c in s` reads each character once.
-- Out-of-range indexes, integer division by zero, `pop` on an empty list, an out-of-range `pop(i)` and `split("")`
+- Out-of-range indexes, integer division by zero, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key and `split("")`
   stop the program with `panic at line N` and exit code 101.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
   `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.
