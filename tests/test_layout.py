@@ -1,0 +1,89 @@
+import ast
+import io
+import re
+import tokenize
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parent.parent
+PACKAGE = ROOT / "src" / "typethon"
+TOOL_COMMENT = re.compile(r"#\s*(noqa|type:\s*ignore)\b")
+MAX_LINES = 1000
+TEST_HELPERS = {"conftest.py", "fuzz.py"}
+DEFINITIONS = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+
+
+def compiler_sources() -> list[Path]:
+    return sorted([*PACKAGE.glob("*.py"), *(ROOT / "tests").glob("*.py"), *(ROOT / "bench").glob("*.py")])
+
+
+def layers() -> list[str]:
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    (contract,) = config["tool"]["importlinter"]["contracts"]
+    return contract["layers"]
+
+
+def files_in(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.iterdir() if p.name != "__pycache__")
+
+
+def test_every_module_is_a_declared_layer() -> None:
+    modules = {p.stem for p in PACKAGE.glob("*.py")} - {"__init__"}
+    assert sorted(modules - set(layers())) == []
+
+
+def test_package_holds_only_modules_and_the_runtime() -> None:
+    extra = [p.name for p in files_in(PACKAGE) if p.suffix != ".py" and p.name != "runtime.h"]
+    assert extra == []
+
+
+def test_rejected_programs_come_with_their_error() -> None:
+    folder = ROOT / "tests" / "ui"
+    stems = {p.stem for p in files_in(folder)}
+    pairs = [p.name for p in files_in(folder) if p.suffix not in (".py", ".err")]
+    unpaired = [s for s in stems if not ((folder / f"{s}.py").exists() and (folder / f"{s}.err").exists())]
+    pairs += [f"{s}.py or {s}.err" for s in unpaired]
+    assert pairs == []
+
+
+def test_run_programs_hold_only_sources_and_expected_output() -> None:
+    folder = ROOT / "tests" / "run"
+    wrong = [p.name for p in files_in(folder) if p.suffix not in (".py", ".out")]
+    wrong += [p.name for p in folder.glob("*.out") if not p.with_suffix(".py").exists()]
+    assert wrong == []
+
+
+def test_test_folder_holds_only_tests_and_helpers() -> None:
+    names = [p.name for p in (ROOT / "tests").glob("*.py")]
+    assert [n for n in names if not n.startswith("test_") and n not in TEST_HELPERS] == []
+
+
+@pytest.mark.parametrize("path", compiler_sources(), ids=lambda p: str(p.relative_to(ROOT)))
+def test_no_underscore_definitions(path: Path) -> None:
+    tree = ast.parse(path.read_text())
+    names = [
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, DEFINITIONS)
+        and node.name.startswith("_")
+        and not (node.name.startswith("__") and node.name.endswith("__"))
+    ]
+    assert names == []
+
+
+@pytest.mark.parametrize("path", compiler_sources(), ids=lambda p: str(p.relative_to(ROOT)))
+def test_no_comments_or_docstrings(path: Path) -> None:
+    source = path.read_text()
+    tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+    comments = [t.string for t in tokens if t.type == tokenize.COMMENT and not TOOL_COMMENT.search(t.string)]
+    tree = ast.parse(source)
+    owners = [tree, *(n for n in ast.walk(tree) if isinstance(n, DEFINITIONS))]
+    docstrings = [getattr(n, "name", path.name) for n in owners if ast.get_docstring(n, clean=False) is not None]
+    assert (comments, docstrings) == ([], [])
+
+
+@pytest.mark.parametrize("path", compiler_sources(), ids=lambda p: str(p.relative_to(ROOT)))
+def test_files_stay_under_the_line_limit(path: Path) -> None:
+    assert len(path.read_text().splitlines()) <= MAX_LINES
