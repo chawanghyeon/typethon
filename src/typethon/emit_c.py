@@ -161,6 +161,11 @@ def convert(name: str, types: list[Type], args: list[str], line: int) -> str:
     return v if at == FLOAT else f"((double)({v}))"
 
 
+def c_function(name: str) -> str:
+    owner, _, method = name.rpartition(".")
+    return f"tt_m{len(owner)}_{owner}_{method}" if owner else f"tt_fn_{name}"
+
+
 def print_call(t: Type, v: str) -> str:
     if isinstance(t, OptT):
         return f"tt_print_{mangle(t)}({'&' + v if is_copy(t) else v});"
@@ -193,7 +198,7 @@ class FuncEmitter:
         body = self.body
         ret = "void" if body.ret == NONE else ctype(body.ret)
         params = ", ".join(f"{self.local_type(i)} _{i}" for i in range(1, body.arg_count + 1)) or "void"
-        return f"static {ret} tt_fn_{body.name}({params})"
+        return f"static {ret} {c_function(body.name)}({params})"
 
     def run(self) -> str:
         head = [self.prototype() + " {"]
@@ -348,7 +353,7 @@ class FuncEmitter:
 
     def call_value(self, kind: str, name: str, types: list[Type], args: list[str], line: int) -> str:
         if kind == "func":
-            return f"tt_fn_{name}({', '.join(args)})"
+            return f"{c_function(name)}({', '.join(args)})"
         if kind == "math":
             return f"{name}({args[0]})"
         template = (METHODS if kind == "method" else BUILTINS).get(name)

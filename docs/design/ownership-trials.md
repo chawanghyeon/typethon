@@ -135,7 +135,7 @@ strings, as CPython does.
 - `dict[K, V]`: done, `tests/run/dicts.py`
 - tuples beyond the swap in case 4, for multiple return values
 - `T | None`, for searches that can fail: done, `tests/run/optionals.py`
-- methods, case 7
+- methods, case 7: done, `tests/run/methods.py`
 
 ## What changes in the rules
 

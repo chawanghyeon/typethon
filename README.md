@@ -63,7 +63,7 @@ references, such as graphs, hold list indices instead.
 ### Types and syntax
 
 - `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, `T | None`, and
-  `@dataclass`-style classes with fields only.
+  `@dataclass`-style classes with fields and methods.
 - Parameters and return values need annotations; locals take the type of their first assignment, and an empty list
   needs one: `xs: list[int] = []`.
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for i in range(a, b, step)`, `break`, `continue`,
@@ -87,6 +87,11 @@ references, such as graphs, hold list indices instead.
   when the variable is assigned; a loop that assigns it is not narrowed. `x if c else None` has type `T | None`.
   Moving a narrowed variable moves the whole variable. Rust's `Option<T>` and Swift's optionals have the same
   layout: a flag and the value, with no heap allocation.
+- A method takes `self` as a read borrow; `self: inout[Self]` changes the object and `self: own[Self]` consumes it,
+  with `Self` from `typing` (PEP 673). The mode is written in the signature, as Rust writes `&mut self` and Swift
+  writes `mutating`, so changing a method body never changes what its callers may do. `obj.m(obj.n)` works for an
+  `inout` receiver, as Rust's two-phase borrows allow `v.push(v.len())`. Special methods such as `__eq__` are
+  rejected.
 - `len(s)` counts characters. Strings are UTF-8, so `len(s)`, `s[i]` and `s[a:b]` scan from the start unless the
   string is ASCII; `for c in s` reads each character once.
 - Out-of-range indexes, integer division by zero, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key and `split("")`

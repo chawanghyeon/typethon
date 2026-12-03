@@ -8,6 +8,7 @@ ALLOWED_IMPORTS = {
     ("dataclasses", "dataclass"),
     ("typethon", "inout"),
     ("typethon", "own"),
+    ("typing", "Self"),
 }
 
 
@@ -67,8 +68,22 @@ def validate_class(node: ast.ClassDef) -> None:
     for item in node.body:
         if isinstance(item, ast.Pass):
             continue
+        if isinstance(item, ast.FunctionDef):
+            validate_method(item)
+            continue
         if not (isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) and item.value is None):
-            raise error_at(item, "a class body holds only field annotations like `x: int`")
+            raise error_at(item, "a class body holds only field annotations like `x: int` and methods")
+
+
+def validate_method(node: ast.FunctionDef) -> None:
+    if node.name.startswith("__") and node.name.endswith("__"):
+        raise error_at(node, f"special method `{node.name}` is not supported")
+    args = node.args.args
+    if not args or args[0].arg != "self":
+        raise error_at(node, f"method `{node.name}` needs `self` as its first parameter")
+    if args[0].annotation is None:
+        args[0].annotation = ast.Name("Self", ctx=ast.Load(), lineno=args[0].lineno, col_offset=args[0].col_offset)
+    validate_function(node)
 
 
 def validate_function(node: ast.FunctionDef) -> None:

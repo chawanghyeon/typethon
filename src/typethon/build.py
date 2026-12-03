@@ -582,7 +582,7 @@ class Builder:
         self.calls += 1
         call = self.calls
         args = list(e.args)
-        if kind == "method":
+        if kind == "method" or "." in name:
             assert isinstance(e.func, ast.Attribute)
             args.insert(0, e.func.value)
         ops = [self.operand(a, call) for a in args]

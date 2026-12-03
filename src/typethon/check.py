@@ -23,7 +23,7 @@ from typethon.types import (
     show,
 )
 
-RESERVED = BUILTINS | set(PRIMS) | {"list", "dict", "inout", "own", "math", "None", "True", "False"}
+RESERVED = BUILTINS | set(PRIMS) | {"list", "dict", "inout", "own", "math", "None", "True", "False", "Self"}
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
@@ -65,6 +65,7 @@ class Checker(Callee):
         self.killed: list[set[str]] = []
         self.math = module.math
         self.func: Func | None = None
+        self.self_type: ClassT | None = None
         self.loops = 0
 
     def run(self) -> Program:
@@ -78,9 +79,12 @@ class Checker(Callee):
         order = self.class_order()
         for node in func_nodes:
             self.signature(node)
+        for node in class_nodes:
+            self.method_signatures(node)
         self.check_main()
         for func in self.funcs.values():
             self.func = func
+            self.self_type = ClassT(func.owner) if func.owner else None
             self.loops = 0
             self.block(func.node.body)
         return Program(
@@ -136,11 +140,9 @@ class Checker(Callee):
         return order
 
     def resolve(self, node: ast.expr, allow_none: bool = False) -> Type:
-        if isinstance(node, ast.Name):
-            if node.id in PRIMS:
-                return PRIMS[node.id]
-            if node.id in self.classes:
-                return ClassT(node.id)
+        named = self.named_type(node.id) if isinstance(node, ast.Name) else None
+        if named is not None:
+            return named
         if allow_none and isinstance(node, ast.Constant) and node.value is None:
             return NONE
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
@@ -150,6 +152,13 @@ class Checker(Callee):
         if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "dict":
             return self.resolve_dict(node)
         raise error_at(node, f"unknown type `{ast.unparse(node)}`")
+
+    def named_type(self, name: str) -> Type | None:
+        if name == "Self":
+            return self.self_type
+        if name in self.classes:
+            return ClassT(name)
+        return PRIMS.get(name)
 
     def resolve_optional(self, node: ast.BinOp) -> Type:
         if not (isinstance(node.right, ast.Constant) and node.right.value is None):
@@ -167,12 +176,25 @@ class Checker(Callee):
             raise error_at(node, "dict keys must be int, str or bool")
         return DictT(key, value)
 
-    def signature(self, node: ast.FunctionDef) -> None:
-        name = node.name
-        if name in RESERVED or name in self.classes or name in self.funcs:
+    def method_signatures(self, node: ast.ClassDef) -> None:
+        self.self_type = ClassT(node.name)
+        fields = self.classes[node.name].fields
+        for item in node.body:
+            if not isinstance(item, ast.FunctionDef):
+                continue
+            if item.name in fields:
+                raise error_at(item, f"`{item.name}` is already a field of `{node.name}`; choose another method name")
+            if f"{node.name}.{item.name}" in self.funcs:
+                raise error_at(item, f"`{node.name}` already has a method `{item.name}`")
+            self.signature(item, node.name)
+        self.self_type = None
+
+    def signature(self, node: ast.FunctionDef, owner: str | None = None) -> None:
+        name = node.name if owner is None else f"{owner}.{node.name}"
+        if owner is None and (name in RESERVED or name in self.classes or name in self.funcs):
             raise error_at(node, f"`{name}` is already a name; choose another function name")
         assert node.returns is not None
-        func = Func(name, [], self.resolve(node.returns, allow_none=True), node)
+        func = Func(name, [], self.resolve(node.returns, allow_none=True), node, owner=owner)
         for arg in node.args.args:
             assert arg.annotation is not None
             mode, ann = Mode.READ, arg.annotation

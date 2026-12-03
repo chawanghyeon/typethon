@@ -103,8 +103,18 @@ class Callee:
             self.args(e, [(FLOAT, Mode.READ)], f"`math.{f.attr}`")
             self.calls[e] = ("math", f.attr)
             return FLOAT
+        recv = self.receiver_type(f)
+        if isinstance(recv, ClassT) and f"{recv.name}.{f.attr}" in self.funcs:
+            return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"])
         self.calls[e] = ("method", f.attr)
         return self.method(e, f)
+
+    def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func) -> Type:
+        receiver, *params = callee.params
+        self.expr(f.value, receiver.type, receiver.mode)
+        self.args(e, [(p.type, p.mode) for p in params], f"`{f.attr}`")
+        self.calls[e] = ("func", callee.name)
+        return callee.ret
 
     def builtin(self, e: ast.Call, name: str) -> Type:
         if name == "print":
