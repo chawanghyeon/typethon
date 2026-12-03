@@ -254,6 +254,8 @@ class Builder:
     def stmt_For(self, s: ast.For) -> None:
         if s in self.prog.range_loops:
             self.range_loop(s)
+        elif self.prog.types[s.iter] == STR:
+            self.str_loop(s)
         else:
             self.list_loop(s)
 
@@ -308,6 +310,18 @@ class Builder:
 
         self.sequence_loop(s, kind, enter, Constant(1, INT))
 
+    def str_loop(self, s: ast.For) -> None:
+        assert isinstance(s.target, ast.Name)
+        char = self.var_place(s.target.id)
+        where = span(s.target)
+
+        def enter(text: Local, offset: Local) -> None:
+            cursor = self.ref_to(Place(offset), INT, RefKind.MUT, None, where)
+            self.push(Drop(char, where))
+            self.emit_call(("builtin", "str_next"), [Copy(Place(text)), cursor], char, None, where)
+
+        self.sequence_loop(s, RefKind.SHARED, enter, None)
+
     def sequence_loop(
         self, s: ast.For, kind: RefKind, enter: Callable[[Local, Local], None], step: Operand | None
     ) -> None:
@@ -347,7 +361,7 @@ class Builder:
         pass
 
     def is_place(self, e: ast.expr) -> bool:
-        return isinstance(e, MEMBER)
+        return isinstance(e, MEMBER) and e not in self.prog.substrings
 
     def var_place(self, name: str) -> Place:
         local = self.vars[name]
@@ -425,7 +439,22 @@ class Builder:
         self.push(Assign(dest, Use(op), span(e)))
 
     into_Attribute = into_Name
-    into_Subscript = into_Name
+
+    def into_Subscript(self, e: ast.Subscript, dest: Place) -> None:
+        if e not in self.prog.substrings:
+            self.into_Name(e, dest)
+            return
+        self.calls += 1
+        call = self.calls
+        text = self.temp(STR, RefKind.SHARED)
+        self.borrow_into(e.value, text, call)
+        part = e.slice
+        if isinstance(part, ast.Slice):
+            lower = Constant(0, INT) if part.lower is None else self.value(part.lower)
+            upper = Constant(2**63 - 1, INT) if part.upper is None else self.value(part.upper)
+            self.emit_call(("builtin", "str_slice"), [Copy(Place(text)), lower, upper], dest, call, span(e))
+        else:
+            self.emit_call(("builtin", "str_index"), [Copy(Place(text)), self.value(part)], dest, call, span(e))
 
     def into_BinOp(self, e: ast.BinOp, dest: Place) -> None:
         left = self.operand(e.left)

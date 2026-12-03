@@ -36,6 +36,9 @@ PANICS = [
     ("n = 0\n    print(1 // n)", "panic at line 4: integer division or modulo by zero"),
     ("xs: list[int] = []\n    xs.pop()", "panic at line 4: pop from empty list"),
     ("xs = [1]\n    xs.pop(3)", "panic at line 4: pop index out of range"),
+    ('s = "ab"\n    print(s[2])', "panic at line 4: string index out of range"),
+    ('s = "ab"\n    print(s[-3])', "panic at line 4: string index out of range"),
+    ('print("a".split(""))', "panic at line 3: empty separator"),
     ("for i in range(0, 5, 0):\n        pass", "panic at line 3: range() step must not be zero"),
 ]
 

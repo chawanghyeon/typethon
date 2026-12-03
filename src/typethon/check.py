@@ -21,6 +21,7 @@ from typethon.types import (
 )
 
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
+STR_METHODS = {"split": "split_sep", "strip": "strip_chars", "lstrip": "lstrip_chars", "rstrip": "rstrip_chars"}
 BUILTINS = {"len", "print", "str", "int", "float", "abs", "min", "max", "range"}
 RESERVED = BUILTINS | set(PRIMS) | {"list", "inout", "own", "math", "None", "True", "False"}
 UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
@@ -78,6 +79,7 @@ class Program:
     calls: dict[ast.Call, tuple[str, str]]
     range_loops: set[ast.For]
     swaps: set[ast.Assign]
+    substrings: set[ast.Subscript]
 
 
 def root_name(e: ast.expr) -> str:
@@ -97,6 +99,7 @@ class Checker:
         self.calls: dict[ast.Call, tuple[str, str]] = {}
         self.range_loops: set[ast.For] = set()
         self.swaps: set[ast.Assign] = set()
+        self.substrings: set[ast.Subscript] = set()
         self.math = module.math
         self.func: Func | None = None
         self.loops = 0
@@ -117,7 +120,17 @@ class Checker:
             self.func = func
             self.loops = 0
             self.block(func.node.body)
-        return Program(self.classes, order, self.funcs, self.types, self.uses, self.calls, self.range_loops, self.swaps)
+        return Program(
+            self.classes,
+            order,
+            self.funcs,
+            self.types,
+            self.uses,
+            self.calls,
+            self.range_loops,
+            self.swaps,
+            self.substrings,
+        )
 
     def check_main(self) -> None:
         main = self.funcs.get("main")
@@ -187,9 +200,9 @@ class Checker:
     def is_place(self, e: ast.expr) -> bool:
         if isinstance(e, ast.Name):
             return True
-        if isinstance(e, ast.Attribute | ast.Subscript):
-            return self.is_place(e.value)
-        return False
+        if not isinstance(e, ast.Attribute | ast.Subscript) or not self.is_place(e.value):
+            return False
+        return isinstance(e, ast.Attribute) or self.place_type(e.value) != STR
 
     def check_name(self, name: str, node: ast.AST) -> None:
         if name in RESERVED or name in self.classes or (name in self.funcs and self.func is not None):
@@ -329,9 +342,11 @@ class Checker:
             self.range_loops.add(s)
             return Kind.LOCAL, INT
         t = self.expr(it, None, Mode.READ)
+        if t == STR:
+            return Kind.LOCAL, STR
         if isinstance(t, ListT):
             return Kind.LOOP, t.elem
-        raise error_at(it, f"can only loop over a list or range(...), got {show(t)}")
+        raise error_at(it, f"can only loop over a list, a str or range(...), got {show(t)}")
 
     def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
         func = self.current()
@@ -407,6 +422,8 @@ class Checker:
             if e.attr not in fields:
                 raise error_at(e, f"`{base.name}` has no field `{e.attr}`")
             return fields[e.attr]
+        if base == STR:
+            raise error_at(e, "a string cannot be changed in place; build a new string")
         if not isinstance(base, ListT):
             raise error_at(e, f"only lists can be indexed, got {show(base)}")
         if isinstance(e.slice, ast.Slice):
@@ -451,9 +468,24 @@ class Checker:
 
     def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
         base = self.place_type(e.value) if self.is_place(e.value) else self.expr(e.value, None, Mode.READ)
+        if base == STR and isinstance(e, ast.Subscript):
+            return self.substring(e)
         return self.member_type(e, base)
 
     infer_Subscript = infer_Attribute
+
+    def substring(self, e: ast.Subscript) -> Type:
+        part = e.slice
+        bounds = [part]
+        if isinstance(part, ast.Slice):
+            if part.step is not None:
+                raise error_at(e, "string slices take no step")
+            bounds = [b for b in (part.lower, part.upper) if b is not None]
+        for b in bounds:
+            if self.expr(b, INT, Mode.READ) != INT:
+                raise error_at(b, "a string index must be int")
+        self.substrings.add(e)
+        return STR
 
     def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
         left = self.expr(e.left, None, Mode.READ)
@@ -642,6 +674,8 @@ class Checker:
             else:
                 self.args(e, [], "`pop`")
             return recv.elem
+        if name in STR_METHODS or name == "join":
+            return self.str_method(e, f, name)
         if name == "copy":
             recv = self.expr(f.value, None, Mode.READ)
             if is_copy(recv):
@@ -649,6 +683,18 @@ class Checker:
             self.args(e, [], "`copy`")
             return recv
         raise error_at(f, f"unknown method `{name}`")
+
+    def str_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+        recv = self.expr(f.value, None, Mode.READ)
+        if recv != STR:
+            raise error_at(f, f"`{name}` needs a str, got {show(recv)}")
+        if name == "join":
+            self.args(e, [(ListT(STR), Mode.READ)], "`join`")
+            return STR
+        if e.args:
+            self.args(e, [(STR, Mode.READ)], f"`{name}`")
+            self.calls[e] = ("method", STR_METHODS[name])
+        return ListT(STR) if name == "split" else STR
 
 
 def check_types(tree: ast.Module) -> Program:

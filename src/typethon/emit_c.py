@@ -49,14 +49,40 @@ METHODS = {
     "pop_at": "tt_pop_at_{m}({0}, {1}, {line})",
     "insert": "tt_insert_{m}({0}, {1}, {2})",
     "copy": "tt_copy_{m}({0})",
+    "split": "tt_str_split({0})",
+    "split_sep": "tt_str_split_sep({0}, {1}, {line})",
+    "join": "tt_str_join({0}, ({1})->data, ({1})->len)",
+    "strip": "tt_str_strip({0}, NULL, 3)",
+    "lstrip": "tt_str_strip({0}, NULL, 1)",
+    "rstrip": "tt_str_strip({0}, NULL, 2)",
+    "strip_chars": "tt_str_strip({0}, {1}, 3)",
+    "lstrip_chars": "tt_str_strip({0}, {1}, 1)",
+    "rstrip_chars": "tt_str_strip({0}, {1}, 2)",
 }
 BUILTINS = {
     "concat": "tt_str_concat({0}, {1})",
+    "str_index": "tt_str_index({0}, {1}, {line})",
+    "str_slice": "tt_str_slice({0}, {1}, {2})",
+    "str_next": "tt_str_next({0}, {1})",
     "list_swap": "tt_swap_{m}({0}, {1}, {2}, {line})",
     "str_Eq": "tt_str_eq({0}, {1})",
     "str_NotEq": "(!tt_str_eq({0}, {1}))",
     **{f"str_{op}": f"(tt_str_cmp({{0}}, {{1}}) {SYMBOLS[op]} 0)" for op in ("Lt", "LtE", "Gt", "GtE")},
 }
+
+STR_LIST_PROTOS = [
+    "static tt_L_str tt_str_split(tt_str *s);",
+    "static tt_L_str tt_str_split_sep(tt_str *s, tt_str *sep, int line);",
+]
+STR_LIST_DEFS = [
+    "static tt_L_str tt_str_split(tt_str *s) { tt_L_str r = tt_new_L_str(0); int64_t i = 0; tt_str w; "
+    "while (tt_str_split_next(s, &i, &w)) tt_push_L_str(&r, w); return r; }",
+    "static tt_L_str tt_str_split_sep(tt_str *s, tt_str *sep, int line) { "
+    'if (sep->len == 0) tt_panic("empty separator", line); tt_L_str r = tt_new_L_str(0); int64_t i = 0; '
+    "for (int64_t k; (k = tt_str_find_from(s, sep, i)) >= 0; i = k + sep->len) "
+    "tt_push_L_str(&r, tt_str_new(s->ptr + i, k - i)); "
+    "tt_push_L_str(&r, tt_str_new(s->ptr + i, s->len - i)); return r; }",
+]
 
 
 def mangle(t: Type) -> str:
@@ -332,6 +358,9 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); l->data = NULL; l->len = 0; l->cap = 0; }}",
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
     ]
+    if t == ListT(STR):
+        protos += STR_LIST_PROTOS
+        defs += STR_LIST_DEFS
     if printable(t):
         protos.append(f"static void tt_repr_{m}({ct} *l);")
         el = t.elem

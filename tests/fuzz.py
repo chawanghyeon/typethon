@@ -60,7 +60,7 @@ def main() -> None:
 """
 FOOTER = '\n\nif __name__ == "__main__":\n    main()\n'
 TYPES = ["int", "str", "list[int]", "list[str]", "Item", "list[Item]"]
-WORDS = ['"a"', '"bc"', '""', '"x y"', '"Q"']
+WORDS = ['"a"', '"bc"', '""', '"x y"', '"Q"', '" é,a "', '"a,b,"']
 
 
 @dataclass
@@ -161,7 +161,16 @@ class Generator:
         items = self.env.alive("Item")
         if items:
             forms.append(f"label({self.rng.choice(items)})")
-        return self.rng.choice(forms)
+        return self.rng.choice(forms + self.str_parts())
+
+    def str_parts(self) -> list[str]:
+        s, a, b = self.str_read(), self.int_expr(1), self.int_expr(1)
+        forms = [f"{s}[{a}:{b}]", f"{s}[:{a}]", f"{s}[{a}:]", f"{s}.strip()", f"{s}.rstrip({self.str_read()})"]
+        forms.append(f"({s}[{a} % len({s})] if len({s}) > 0 else {self.rng.choice(WORDS)})")
+        strs = self.env.alive("list[str]")
+        if strs:
+            forms.append(f"{self.rng.choice(WORDS)}.join({self.rng.choice(strs)})")
+        return forms
 
     def owned(self, t: str) -> str:
         if t == "int":
@@ -176,6 +185,8 @@ class Generator:
         elem = t[5:-1]
         if elem == "str" and self.env.alive("list[Item]") and self.rng.random() < 0.3:
             return f"names({self.rng.choice(self.env.alive('list[Item]'))})"
+        if elem == "str" and self.rng.random() < 0.3:
+            return self.rng.choice([f"{self.str_read()}.split()", f'{self.str_read()}.split(",")'])
         copies = self.env.alive(t) if elem != "Item" else []
         if copies and self.rng.random() < 0.3:
             return f"{self.rng.choice(copies)}.copy()"
@@ -363,11 +374,14 @@ class Generator:
         self.nested(depth, f"while {counter} < {self.rng.randint(0, 4)}:", True, prelude)
 
     def each_loop(self, depth: int) -> None:
-        t = self.rng.choice(["list[int]", "list[str]", "list[Item]"])
+        t = self.rng.choice(["list[int]", "list[str]", "list[Item]", "str"])
         items = self.pick(self.env.alive(t))
         if items is None:
             return
         name = self.fresh("x")
+        if t == "str":
+            self.char_loop(name, items)
+            return
         self.emit(f"for {name} in {items}:")
         self.indent += 1
         self.env.frozen.add(items)
@@ -375,6 +389,16 @@ class Generator:
         if self.env.wild:
             self.statement(0)
         self.env.frozen.discard(items)
+        self.indent -= 1
+
+    def char_loop(self, name: str, text: str) -> None:
+        self.emit(f"for {name} in {text}:")
+        self.indent += 1
+        self.env.frozen.add(text)
+        self.emit(f"print({name}, {name} + {self.str_read()}, {name} == {self.rng.choice(WORDS)})")
+        if self.env.wild:
+            self.statement(0)
+        self.env.frozen.discard(text)
         self.indent -= 1
 
     def loop_body(self, name: str, elem: str) -> None:

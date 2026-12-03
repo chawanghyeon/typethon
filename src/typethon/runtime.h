@@ -53,7 +53,7 @@ static void tt_free(void *p) {
 static tt_str tt_str_new(const char *s, int64_t n) {
     tt_str r;
     r.ptr = tt_alloc((size_t)n);
-    memcpy(r.ptr, s, (size_t)n);
+    if (n) memcpy(r.ptr, s, (size_t)n);
     r.len = n;
     return r;
 }
@@ -89,6 +89,126 @@ static int64_t tt_str_len(tt_str *s) {
 }
 
 static bool tt_str_eq(tt_str *a, tt_str *b) { return a->len == b->len && tt_str_cmp(a, b) == 0; }
+
+static int tt_utf8_width(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
+
+static uint32_t tt_utf8_decode(const char *p, int64_t w) {
+    const unsigned char *u = (const unsigned char *)p;
+    if (w == 1) return u[0];
+    uint32_t c = u[0] & (0xFF >> (w + 1));
+    for (int64_t k = 1; k < w; k++) c = (c << 6) | (u[k] & 0x3F);
+    return c;
+}
+
+static int64_t tt_str_offset(tt_str *s, int64_t count, int64_t index) {
+    if (count == s->len) return index;
+    int64_t b = 0;
+    while (index-- > 0) b += tt_utf8_width((unsigned char)s->ptr[b]);
+    return b;
+}
+
+static int64_t tt_clamp_index(int64_t i, int64_t n) {
+    if (i < 0) {
+        i += n;
+        if (i < 0) i = 0;
+    }
+    return i > n ? n : i;
+}
+
+static tt_str tt_str_index(tt_str *s, int64_t i, int line) {
+    int64_t n = tt_str_len(s);
+    if (i < 0) i += n;
+    if (i < 0 || i >= n) tt_panic("string index out of range", line);
+    int64_t b = tt_str_offset(s, n, i);
+    return tt_str_new(s->ptr + b, tt_utf8_width((unsigned char)s->ptr[b]));
+}
+
+static tt_str tt_str_slice(tt_str *s, int64_t a, int64_t b) {
+    int64_t n = tt_str_len(s);
+    a = tt_clamp_index(a, n);
+    b = tt_clamp_index(b, n);
+    if (b <= a) return tt_str_new("", 0);
+    int64_t from = tt_str_offset(s, n, a);
+    int64_t to = tt_str_offset(s, n, b);
+    return tt_str_new(s->ptr + from, to - from);
+}
+
+static tt_str tt_str_next(tt_str *s, int64_t *i) {
+    int w = tt_utf8_width((unsigned char)s->ptr[*i]);
+    tt_str r = tt_str_new(s->ptr + *i, w);
+    *i += w;
+    return r;
+}
+
+static bool tt_is_space(uint32_t c) {
+    if (c < 0x80) return (c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20);
+    return c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 ||
+           c == 0x202F || c == 0x205F || c == 0x3000;
+}
+
+static uint32_t tt_char_at(tt_str *s, int64_t b, int64_t *w) {
+    *w = tt_utf8_width((unsigned char)s->ptr[b]);
+    return tt_utf8_decode(s->ptr + b, *w);
+}
+
+static int64_t tt_skip(tt_str *s, int64_t b, bool space) {
+    int64_t w;
+    while (b < s->len && tt_is_space(tt_char_at(s, b, &w)) == space) b += w;
+    return b;
+}
+
+static bool tt_str_split_next(tt_str *s, int64_t *i, tt_str *out) {
+    int64_t b = tt_skip(s, *i, true);
+    int64_t e = tt_skip(s, b, false);
+    *i = e;
+    if (b == e) return false;
+    *out = tt_str_new(s->ptr + b, e - b);
+    return true;
+}
+
+static int64_t tt_str_find_from(tt_str *s, tt_str *sub, int64_t from) {
+    for (int64_t k = from; k + sub->len <= s->len; k++)
+        if (memcmp(s->ptr + k, sub->ptr, (size_t)sub->len) == 0) return k;
+    return -1;
+}
+
+static tt_str tt_str_join(tt_str *sep, tt_str *parts, int64_t n) {
+    int64_t total = n > 0 ? sep->len * (n - 1) : 0;
+    for (int64_t k = 0; k < n; k++) total += parts[k].len;
+    tt_str r;
+    r.ptr = tt_alloc((size_t)total);
+    r.len = total;
+    int64_t at = 0;
+    for (int64_t k = 0; k < n; k++) {
+        if (k && sep->len) {
+            memcpy(r.ptr + at, sep->ptr, (size_t)sep->len);
+            at += sep->len;
+        }
+        if (parts[k].len) memcpy(r.ptr + at, parts[k].ptr, (size_t)parts[k].len);
+        at += parts[k].len;
+    }
+    return r;
+}
+
+static bool tt_strip_hit(tt_str *chars, uint32_t c) {
+    if (!chars) return tt_is_space(c);
+    int64_t w;
+    for (int64_t k = 0; k < chars->len; k += w)
+        if (tt_char_at(chars, k, &w) == c) return true;
+    return false;
+}
+
+static tt_str tt_str_strip(tt_str *s, tt_str *chars, int sides) {
+    int64_t b = 0, e = s->len, w;
+    while ((sides & 1) && b < e && tt_strip_hit(chars, tt_char_at(s, b, &w))) b += w;
+    while ((sides & 2) && e > b) {
+        int64_t k = e - 1;
+        while (k > b && ((unsigned char)s->ptr[k] & 0xC0) == 0x80) k--;
+        if (!tt_strip_hit(chars, tt_utf8_decode(s->ptr + k, e - k))) break;
+        e = k;
+    }
+    return tt_str_new(s->ptr + b, e - b);
+}
 
 static int64_t tt_floordiv(int64_t a, int64_t b, int line) {
     if (b == 0) tt_panic("integer division or modulo by zero", line);

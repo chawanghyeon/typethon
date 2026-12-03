@@ -65,14 +65,19 @@ references, such as graphs, hold list indices instead.
 - `int` (64-bit), `float`, `bool`, `str`, `list[T]`, and `@dataclass`-style classes with fields only.
 - Parameters and return values need annotations; locals take the type of their first assignment, and an empty list
   needs one: `xs: list[int] = []`.
-- `if`, `elif`, `else`, `while`, `for x in xs`, `for i in range(a, b, step)`, `break`, `continue`, `return`.
+- `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for i in range(a, b, step)`, `break`, `continue`,
+  `return`.
 - `+ - * / // %` with Python's rounding for `//` and `%`, comparisons, `and`, `or`, `not`, `x if c else y`.
 - `a, b = b, a` swaps two variables, fields or list elements.
 - `len`, `print`, `str`, `int`, `float`, `abs`, `min`, `max`, `math.sqrt`, `math.sin`, `math.cos`, `math.exp`,
   `math.log`, and `append`, `insert`, `pop`, `pop(i)`, `copy` on lists.
-- `len(s)` counts characters.
-- Out-of-range indexes, integer division by zero, `pop` on an empty list and an out-of-range `pop(i)` stop the
-  program with `panic at line N` and exit code 101.
+- `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed
+  in place, and a slice takes no step. `split()`, `split(sep)`, `sep.join(parts)`, `strip`, `lstrip` and `rstrip`,
+  with or without the characters to remove, follow CPython, Unicode whitespace included.
+- `len(s)` counts characters. Strings are UTF-8, so `len(s)`, `s[i]` and `s[a:b]` scan from the start unless the
+  string is ASCII; `for c in s` reads each character once.
+- Out-of-range indexes, integer division by zero, `pop` on an empty list, an out-of-range `pop(i)` and `split("")`
+  stop the program with `panic at line N` and exit code 101.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
   `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.
 
