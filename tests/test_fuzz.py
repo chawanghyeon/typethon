@@ -1,0 +1,14 @@
+from pathlib import Path
+
+import pytest
+from fuzz import Generator, check, check_wild
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_random_program_matches_cpython_and_is_memory_clean(seed: int, tmp_path: Path) -> None:
+    assert check(Generator(seed).program(), tmp_path) is None
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_accepted_rule_breaking_program_is_memory_clean(seed: int, tmp_path: Path) -> None:
+    assert check_wild(Generator(seed, wild=True).program(), tmp_path) is None
