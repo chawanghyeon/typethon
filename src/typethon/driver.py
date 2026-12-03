@@ -5,8 +5,9 @@ from pathlib import Path
 from typethon.borrowck import check_borrows
 from typethon.build import build as build_mir
 from typethon.check import Program, check_types
-from typethon.codegen import generate
+from typethon.emit_c import generate
 from typethon.errors import CompileError
+from typethon.mir import Body
 
 C_FLAGS = ["-std=c11", "-O3", "-fwrapv", "-ffp-contract=off", "-fno-math-errno", "-w"]
 SANITIZE_FLAGS = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"]
@@ -19,14 +20,19 @@ def parse(source: str) -> ast.Module:
         raise CompileError(e.msg, e.lineno or 0, e.offset or 0) from None
 
 
-def check(source: str) -> Program:
+def lower(source: str) -> tuple[Program, list[Body]]:
     prog = check_types(parse(source))
-    check_borrows(build_mir(prog))
-    return prog
+    bodies = build_mir(prog)
+    check_borrows(bodies)
+    return prog, bodies
+
+
+def check(source: str) -> Program:
+    return lower(source)[0]
 
 
 def to_c(source: str) -> str:
-    return generate(check(source))
+    return generate(*lower(source))
 
 
 def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = False, cc: str = "clang") -> Path:

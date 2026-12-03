@@ -78,8 +78,8 @@ references, such as graphs, hold list indices instead.
 3. `build.py` lowers each function to MIR (`mir.py`): basic blocks of places, operands, explicit borrows and drops,
    in the shape of Rust's MIR. `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a
    move, changes through a read-only borrow, aliasing inout arguments and changes to a list during a loop over it.
-4. `codegen.py` writes C: a struct per class and per list element type, by-pointer borrows, and a drop at each
-   point where an owner lets go.
+4. `emit_c.py` writes C from MIR: a struct per class and per list element type, a label per basic block,
+   by-pointer borrows, and a drop at each point where an owner lets go.
 
 ## Checks
 

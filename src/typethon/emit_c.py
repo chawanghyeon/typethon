@@ -1,0 +1,393 @@
+from importlib.resources import files
+
+from typethon.check import Program
+from typethon.mir import (
+    Aggregate,
+    Assert,
+    BinaryOp,
+    Body,
+    Call,
+    Constant,
+    Deref,
+    Drop,
+    Field,
+    Goto,
+    Len,
+    MissingReturn,
+    Move,
+    Operand,
+    Place,
+    Ref,
+    Return,
+    Statement,
+    SwitchInt,
+    Terminator,
+    UnaryOp,
+    Unreachable,
+    Use,
+)
+from typethon.types import BOOL, FLOAT, INT, NONE, STR, ClassT, ListT, Prim, Type, is_copy, printable
+
+C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
+SYMBOLS = {
+    "Add": "+",
+    "Sub": "-",
+    "Mult": "*",
+    "Eq": "==",
+    "NotEq": "!=",
+    "Lt": "<",
+    "LtE": "<=",
+    "Gt": ">",
+    "GtE": ">=",
+    "BitAnd": "&",
+    "BitOr": "|",
+}
+UNARY = {"Not": "!", "USub": "-", "UAdd": ""}
+
+
+def mangle(t: Type) -> str:
+    if isinstance(t, ListT):
+        return "L_" + mangle(t.elem)
+    if isinstance(t, ClassT):
+        return "C_" + t.name
+    return t.name
+
+
+def ctype(t: Type) -> str:
+    return C_PRIMS.get(t) or "tt_" + mangle(t)
+
+
+def drop(t: Type, ptr: str) -> str:
+    return f"tt_drop_{mangle(t)}({ptr});"
+
+
+def c_string(s: str) -> tuple[str, int]:
+    data = s.encode()
+    body = "".join(chr(c) if 32 <= c < 127 and chr(c) not in '"\\?' else f"\\{c:03o}" for c in data)
+    return f'"{body}"', len(data)
+
+
+def constant(v: object) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return f"INT64_C({v})"
+    if isinstance(v, float):
+        text = repr(v)
+        if text == "inf":
+            return "HUGE_VAL"
+        return text if any(c in text for c in ".e") else text + ".0"
+    assert isinstance(v, str)
+    literal, n = c_string(v)
+    return f"tt_str_new({literal}, {n})"
+
+
+def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
+    if op == "Div":
+        if t == INT:
+            return f"((double)({left}) / (double)({right}))"
+        return f"({left} / {right})"
+    if op == "FloorDiv":
+        return f"tt_floordiv({left}, {right}, {line})" if t == INT else f"floor({left} / {right})"
+    if op == "Mod":
+        return f"tt_mod({left}, {right}, {line})" if t == INT else f"tt_fmod({left}, {right})"
+    return f"({left} {SYMBOLS[op]} {right})"
+
+
+def convert(name: str, types: list[Type], args: list[str], line: int) -> str:
+    if name in ("min", "max"):
+        t = types[0]
+        assert isinstance(t, Prim)
+        return f"tt_{name}_{t.name}({args[0]}, {args[1]})"
+    (v,) = args
+    (at,) = types
+    assert isinstance(at, Prim)
+    if name == "str":
+        return f"tt_str_from_{at.name}({v})"
+    if name == "abs":
+        return f"tt_abs_int({v})" if at == INT else f"fabs({v})"
+    if name == "int":
+        return f"tt_float_to_int({v}, {line})" if at == FLOAT else f"((int64_t)({v}))"
+    return v if at == FLOAT else f"((double)({v}))"
+
+
+def print_call(t: Type, v: str) -> str:
+    if isinstance(t, ListT):
+        return f"tt_repr_{mangle(t)}({v});"
+    return f"tt_print_{t.name}({v});"
+
+
+class FuncEmitter:
+    def __init__(self, prog: Program, body: Body) -> None:
+        self.prog = prog
+        self.body = body
+        self.lines: list[str] = []
+        self.moved: list[tuple[str, Type]] = []
+
+    def local_type(self, local: int) -> str:
+        decl = self.body.locals[local]
+        return ctype(decl.ty) + (" *" if decl.ref else "")
+
+    def prototype(self) -> str:
+        body = self.body
+        ret = "void" if body.ret == NONE else ctype(body.ret)
+        params = ", ".join(f"{self.local_type(i)} _{i}" for i in range(1, body.arg_count + 1)) or "void"
+        return f"static {ret} tt_fn_{body.name}({params})"
+
+    def run(self) -> str:
+        head = [self.prototype() + " {"]
+        for i, decl in enumerate(self.body.locals):
+            if i == 0 and decl.ty == NONE or 1 <= i <= self.body.arg_count:
+                continue
+            head.append(f"    {self.local_type(i)} _{i} = {'NULL' if decl.ref else '{0}'};")
+        for b, block in enumerate(self.body.blocks):
+            self.lines.append(f"bb{b}:;")
+            for stmt in block.statements:
+                self.statement(stmt)
+            self.terminator(block.terminator)
+        return "\n".join(head + self.lines + ["}"])
+
+    def emit(self, line: str) -> None:
+        self.lines.append("    " + line)
+
+    def place(self, p: Place) -> tuple[str, Type]:
+        text = f"_{p.local}"
+        ty = self.body.locals[p.local].ty
+        for proj in p.projection:
+            if isinstance(proj, Deref):
+                text = f"(*{text})"
+            elif isinstance(proj, Field):
+                assert isinstance(ty, ClassT)
+                text = f"{text}.f_{proj.name}"
+                ty = self.prog.classes[ty.name].fields[proj.name]
+            else:
+                assert isinstance(ty, ListT)
+                text = f"(*tt_at_{mangle(ty)}(&{text}, _{proj.local}, {proj.line}))"
+                ty = ty.elem
+        return text, ty
+
+    def operand_type(self, op: Operand) -> Type:
+        if isinstance(op, Constant):
+            return op.ty
+        return self.place(op.place)[1]
+
+    def operand(self, op: Operand) -> str:
+        if isinstance(op, Constant):
+            return constant(op.value)
+        text, ty = self.place(op.place)
+        if isinstance(op, Move) and not is_copy(ty):
+            self.moved.append((text, ty))
+        return text
+
+    def store(self, dest: str, ct: str, value: str) -> None:
+        if not self.moved:
+            self.emit(f"{dest} = {value};")
+            return
+        zeros = " ".join(f"{text} = ({ctype(t)}){{0}};" for text, t in self.moved)
+        self.moved = []
+        self.emit(f"{{ {ct} tt_v = {value}; {zeros} {dest} = tt_v; }}")
+
+    def statement(self, stmt: Statement) -> None:
+        if isinstance(stmt, Drop):
+            text, ty = self.place(stmt.place)
+            self.emit(drop(ty, "&" + text))
+            return
+        dest, ty = self.place(stmt.place)
+        rv = stmt.rvalue
+        if isinstance(rv, Ref):
+            self.emit(f"{dest} = &{self.place(rv.place)[0]};")
+        elif isinstance(rv, Aggregate) and isinstance(rv.ty, ListT):
+            self.list_literal(dest, rv.ty, rv.operands)
+        else:
+            self.store(dest, ctype(ty), self.rvalue(rv))
+
+    def rvalue(self, rv: Use | BinaryOp | UnaryOp | Aggregate | Len) -> str:
+        if isinstance(rv, Use):
+            return self.operand(rv.operand)
+        if isinstance(rv, BinaryOp):
+            t = self.operand_type(rv.left)
+            return binop(rv.op, t, self.operand(rv.left), self.operand(rv.right), rv.line)
+        if isinstance(rv, UnaryOp):
+            return f"({UNARY[rv.op]}{self.operand(rv.operand)})"
+        if isinstance(rv, Len):
+            return f"{self.place(rv.place)[0]}.len"
+        values = ", ".join(self.operand(op) for op in rv.operands) or "0"
+        return f"(({ctype(rv.ty)}){{{values}}})"
+
+    def list_literal(self, dest: str, t: ListT, operands: tuple[Operand, ...]) -> None:
+        m = mangle(t)
+        pushes = " ".join(f"tt_push_{m}(&tt_v, {self.operand(op)});" for op in operands)
+        zeros = " ".join(f"{text} = ({ctype(ty)}){{0}};" for text, ty in self.moved)
+        self.moved = []
+        self.emit(f"{{ {ctype(t)} tt_v = tt_new_{m}({len(operands)}); {pushes} {zeros} {dest} = tt_v; }}")
+
+    def terminator(self, term: Terminator) -> None:
+        if isinstance(term, Goto):
+            self.emit(f"goto bb{term.target};")
+        elif isinstance(term, SwitchInt):
+            self.emit(f"if ({self.operand(term.discr)}) goto bb{term.then}; else goto bb{term.orelse};")
+        elif isinstance(term, Assert):
+            literal, _ = c_string(term.message)
+            self.emit(f"if (!{self.operand(term.cond)}) tt_panic({literal}, {term.span[0]});")
+            self.emit(f"goto bb{term.target};")
+        elif isinstance(term, Call):
+            self.call(term)
+            self.emit(f"goto bb{term.target};")
+        elif isinstance(term, Return):
+            self.emit("return;" if self.body.ret == NONE else "return _0;")
+        else:
+            assert isinstance(term, MissingReturn | Unreachable)
+            self.emit("__builtin_unreachable();")
+
+    def call(self, term: Call) -> None:
+        kind, name = term.callee
+        types = [self.operand_type(op) for op in term.args]
+        args = [self.operand(op) for op in term.args]
+        if kind == "builtin" and name == "print":
+            for i, (t, v) in enumerate(zip(types, args, strict=True)):
+                if i:
+                    self.emit("putchar(' ');")
+                self.emit(print_call(t, v))
+            self.emit("putchar('\\n');")
+            return
+        value = self.call_value(kind, name, types, args, term.span[0])
+        if term.destination is None:
+            self.emit(f"{value};")
+            self.store_moved()
+            return
+        dest, ty = self.place(term.destination)
+        self.store(dest, ctype(ty), value)
+
+    def store_moved(self) -> None:
+        for text, t in self.moved:
+            self.emit(f"{text} = ({ctype(t)}){{0}};")
+        self.moved = []
+
+    def call_value(self, kind: str, name: str, types: list[Type], args: list[str], line: int) -> str:
+        if kind == "func":
+            return f"tt_fn_{name}({', '.join(args)})"
+        if kind == "math":
+            return f"{name}({args[0]})"
+        if kind == "method":
+            m = mangle(types[0])
+            if name == "append":
+                return f"tt_push_{m}({args[0]}, {args[1]})"
+            if name == "pop":
+                return f"tt_pop_{m}({args[0]}, {line})"
+            return f"tt_copy_{m}({args[0]})"
+        return self.builtin(name, types, args, line)
+
+    def builtin(self, name: str, types: list[Type], args: list[str], line: int) -> str:
+        if name == "len":
+            return f"tt_str_len({args[0]})" if types[0] == STR else f"({args[0]})->len"
+        if name == "concat":
+            return f"tt_str_concat({args[0]}, {args[1]})"
+        if name.startswith("str_"):
+            op = name[4:]
+            if op == "Eq":
+                return f"tt_str_eq({args[0]}, {args[1]})"
+            if op == "NotEq":
+                return f"(!tt_str_eq({args[0]}, {args[1]}))"
+            return f"(tt_str_cmp({args[0]}, {args[1]}) {SYMBOLS[op]} 0)"
+        return convert(name, types, args, line)
+
+
+def list_functions(t: ListT) -> tuple[list[str], list[str]]:
+    m, ct, e = mangle(t), ctype(t), ctype(t.elem)
+    protos = [
+        f"static {ct} tt_new_{m}(int64_t cap);",
+        f"static void tt_push_{m}({ct} *l, {e} v);",
+        f"static {e} *tt_at_{m}({ct} *l, int64_t i, int line);",
+        f"static {e} tt_pop_{m}({ct} *l, int line);",
+        f"static void tt_drop_{m}({ct} *l);",
+        f"static {ct} tt_copy_{m}({ct} *l);",
+    ]
+    elem_drop = "" if is_copy(t.elem) else f"for (int64_t i = 0; i < l->len; i++) {drop(t.elem, '&l->data[i]')} "
+    if is_copy(t.elem):
+        copy = f"if (l->len) memcpy(r.data, l->data, sizeof({e}) * (size_t)l->len);"
+    else:
+        copy = f"for (int64_t i = 0; i < l->len; i++) r.data[i] = tt_copy_{mangle(t.elem)}(&l->data[i]);"
+    defs = [
+        f"static {ct} tt_new_{m}(int64_t cap) {{ {ct} l; l.len = 0; l.cap = cap; "
+        f"l.data = cap ? tt_alloc(sizeof({e}) * (size_t)cap) : NULL; return l; }}",
+        f"static void tt_push_{m}({ct} *l, {e} v) {{ if (l->len == l->cap) {{ l->cap = l->cap ? l->cap * 2 : 4; "
+        f"l->data = tt_realloc(l->data, sizeof({e}) * (size_t)l->cap); }} l->data[l->len++] = v; }}",
+        f"static {e} *tt_at_{m}({ct} *l, int64_t i, int line) {{ if (i < 0) i += l->len; "
+        f'if ((uint64_t)i >= (uint64_t)l->len) tt_panic("list index out of range", line); return &l->data[i]; }}',
+        f"static {e} tt_pop_{m}({ct} *l, int line) {{ "
+        f'if (l->len == 0) tt_panic("pop from empty list", line); return l->data[--l->len]; }}',
+        f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); l->data = NULL; l->len = 0; l->cap = 0; }}",
+        f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
+    ]
+    if printable(t):
+        protos.append(f"static void tt_repr_{m}({ct} *l);")
+        el = t.elem
+        if isinstance(el, ListT):
+            item = f"tt_repr_{mangle(el)}(&l->data[i]);"
+        elif el == STR:
+            item = "tt_repr_str(&l->data[i]);"
+        else:
+            assert isinstance(el, Prim)
+            item = f"tt_print_{el.name}(l->data[i]);"
+        defs.append(
+            f"static void tt_repr_{m}({ct} *l) {{ putchar('['); for (int64_t i = 0; i < l->len; i++) "
+            f"{{ if (i) fputs(\", \", stdout); {item} }} putchar(']'); }}"
+        )
+    return protos, defs
+
+
+def collect_lists(prog: Program, bodies: list[Body]) -> list[ListT]:
+    seen: dict[ListT, None] = {}
+
+    def add(t: Type) -> None:
+        if isinstance(t, ListT) and t not in seen:
+            add(t.elem)
+            seen[t] = None
+
+    for c in prog.classes.values():
+        for t in c.fields.values():
+            add(t)
+    for body in bodies:
+        for decl in body.locals:
+            add(decl.ty)
+    return list(seen)
+
+
+def class_functions(prog: Program) -> tuple[list[str], list[str]]:
+    protos: list[str] = []
+    defs: list[str] = []
+    for name in prog.class_order:
+        c = prog.classes[name]
+        ct = f"tt_C_{name}"
+        owned = [(fn, ft) for fn, ft in c.fields.items() if not is_copy(ft)]
+        protos.append(f"static void tt_drop_C_{name}({ct} *p);")
+        protos.append(f"static {ct} tt_copy_C_{name}({ct} *p);")
+        drops = " ".join(drop(ft, f"&p->f_{fn}") for fn, ft in owned)
+        copies = " ".join(f"r.f_{fn} = tt_copy_{mangle(ft)}(&p->f_{fn});" for fn, ft in owned)
+        defs.append(f"static void tt_drop_C_{name}({ct} *p) {{ (void)p; {drops} }}")
+        defs.append(f"static {ct} tt_copy_C_{name}({ct} *p) {{ {ct} r = *p; {copies} return r; }}")
+    return protos, defs
+
+
+def generate(prog: Program, bodies: list[Body]) -> str:
+    out = [files("typethon").joinpath("runtime.h").read_text()]
+    lists = collect_lists(prog, bodies)
+    classes = [prog.classes[name] for name in prog.class_order]
+    out += [f"typedef struct tt_C_{c.name} tt_C_{c.name};" for c in classes]
+    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in lists]
+    out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in lists]
+    for c in classes:
+        fields = " ".join(f"{ctype(ft)} f_{fn};" for fn, ft in c.fields.items()) or "char unused;"
+        out.append(f"struct tt_C_{c.name} {{ {fields} }};")
+    protos, defs = class_functions(prog)
+    for t in lists:
+        list_protos, list_defs = list_functions(t)
+        protos += list_protos
+        defs += list_defs
+    emitters = [FuncEmitter(prog, body) for body in bodies]
+    out += protos
+    out += [e.prototype() + ";" for e in emitters]
+    out += defs
+    out += [e.run() for e in emitters]
+    out.append("int main(void) {\n    tt_fn_main();\n    tt_check_allocs();\n    return 0;\n}")
+    return "\n".join(out) + "\n"
