@@ -1,1 +1,93 @@
 # typethon
+
+Python syntax with value semantics, compiled through C to a native executable. There is no garbage collector and no
+reference counting: every value has one owner, borrows live only for the length of a call, and the compiler proves
+both before it emits code.
+
+```bash
+uv sync
+uv run typethon run examples/hello.py
+uv run typethon build examples/hello.py -o hello
+uv run typethon check examples/hello.py
+```
+
+`--sanitize` builds with AddressSanitizer and UBSan. The C compiler is `clang`.
+
+## The language
+
+A typethon file is a valid Python file. Programs that do not rely on the rules below print the same output under
+CPython, and the test suite checks that for every program in `tests/programs/`.
+
+```python
+from typethon import inout, own
+
+
+def push_twice(v: inout[list[int]], n: int) -> None:
+    v.append(n)
+    v.append(n)
+
+
+def main() -> None:
+    nums = [1, 2, 3]
+    backup = nums.copy()
+    push_twice(nums, 4)
+    print(nums, backup)
+```
+
+### Values and ownership
+
+- A variable holds a value, never a reference. `b = a` moves the value: `a` cannot be used again until it is
+  assigned. `a.copy()` makes an independent deep copy.
+- `int`, `float` and `bool` are copied on every use.
+- A value is freed when its owner is reassigned or the function returns.
+- Fields and list elements cannot be moved out; copy them with `.copy()`.
+
+### Parameters
+
+| annotation | the function gets | the caller |
+|---|---|---|
+| `x: T` | a read-only borrow (`int`, `float`, `bool` arrive as a local copy) | keeps the value |
+| `x: inout[T]` | a mutable borrow; changes are seen by the caller | keeps the value |
+| `x: own[T]` | the value itself | loses the value |
+
+A value passed as `inout` cannot be passed again, or moved, in the same call. A list cannot be changed while a
+`for` loop runs over it; the loop variable borrows each element.
+
+Functions return owned values only, so a borrow never outlives the call that made it. Structures that would hold
+references, such as graphs, hold list indices instead.
+
+### Types and syntax
+
+- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, and `@dataclass`-style classes with fields only.
+- Parameters and return values need annotations; locals take the type of their first assignment, and an empty list
+  needs one: `xs: list[int] = []`.
+- `if`, `elif`, `else`, `while`, `for x in xs`, `for i in range(a, b, step)`, `break`, `continue`, `return`.
+- `+ - * / // %` with Python's rounding for `//` and `%`, comparisons, `and`, `or`, `not`, `x if c else y`.
+- `len`, `print`, `str`, `int`, `float`, `abs`, `min`, `max`, `math.sqrt`, `math.sin`, `math.cos`, `math.exp`,
+  `math.log`, and `append`, `pop`, `copy` on lists.
+- `len(s)` counts characters.
+- Out-of-range indexes, integer division by zero and `pop` on an empty list stop the program with
+  `panic at line N` and exit code 101.
+- `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
+  `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.
+
+## How it is built
+
+1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations.
+2. `checker.py` types every expression and records how each one is used: read, inout or owned.
+3. `ownership.py` follows each function's control flow and rejects use after a move, changes through a read-only
+   borrow, aliasing inout arguments and changes to a list during a loop over it.
+4. `codegen.py` writes C: a struct per class and per list element type, by-pointer borrows, and a drop at each
+   point where an owner lets go.
+
+## Checks
+
+```bash
+uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run ty check
+uv run python bench/run.py
+```
+
+The program tests build with AddressSanitizer, UBSan and an allocation counter that fails the run if any block is
+still allocated at exit. `bench/run.py` times the same programs in typethon, Rust and CPython and fails if their
+outputs differ.
