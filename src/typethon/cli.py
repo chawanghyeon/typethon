@@ -1,0 +1,42 @@
+import argparse
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from typethon import driver
+from typethon.errors import CompileError
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="typethon")
+    sub = parser.add_subparsers(dest="command", required=True)
+    check = sub.add_parser("check", help="check types and ownership without building")
+    check.add_argument("file", type=Path)
+    build = sub.add_parser("build", help="compile to a native executable through C")
+    build.add_argument("file", type=Path)
+    build.add_argument("-o", "--out", type=Path, help="executable path (default: the file name without .py)")
+    build.add_argument("--sanitize", action="store_true", help="build with AddressSanitizer and UBSan")
+    run = sub.add_parser("run", help="build into a temporary folder and run")
+    run.add_argument("file", type=Path)
+    run.add_argument("--sanitize", action="store_true", help="build with AddressSanitizer and UBSan")
+    args = parser.parse_args(argv)
+    source = args.file.read_text()
+    try:
+        if args.command == "check":
+            driver.check(source)
+        elif args.command == "build":
+            driver.build(source, args.out or args.file.with_suffix(""), args.sanitize)
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                exe = Path(tmp) / args.file.stem
+                driver.build(source, exe, args.sanitize)
+                return subprocess.run([str(exe)]).returncode
+    except CompileError as e:
+        print(f"{args.file}:{e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
