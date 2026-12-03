@@ -209,11 +209,18 @@ class FlowChecker:
         self.live()[root] = f"was moved at line {e.lineno}; use `.copy()` to keep it"
         self.effects[-1].moved.add(root)
 
+    def held_roots(self, e: ast.expr) -> set[str]:
+        if is_place(e):
+            return {root_name(e)}
+        if isinstance(e, ast.IfExp):
+            return self.held_roots(e.body) | self.held_roots(e.orelse)
+        return set()
+
     def call(self, e: ast.Call) -> None:
         args: list[ast.expr] = list(e.args)
         if isinstance(e.func, ast.Attribute) and self.prog.calls[e][0] == "method":
             args.insert(0, e.func.value)
-        held: list[tuple[str, Mode] | None] = []
+        held: list[tuple[set[str], Mode | None]] = []
         effects: list[Effects] = []
         for a in args:
             self.effects.append(Effects())
@@ -224,17 +231,17 @@ class FlowChecker:
             self.effects[-1].changed |= effect.changed
             use = self.prog.uses.get(a)
             borrowed = use is Mode.INOUT or (use is Mode.READ and not is_copy(self.prog.types[a]))
-            held.append((root_name(a), use) if borrowed and is_place(a) and use is not None else None)
-        for i, h in enumerate(held):
-            if h is None:
-                continue
-            root, mode = h
-            for j, other in enumerate(held):
-                if j != i and other is not None and other[0] == root and Mode.INOUT in (mode, other[1]):
+            held.append((self.held_roots(a) if borrowed else set(), use))
+        for i, (roots, mode) in enumerate(held):
+            for j, (other, other_mode) in enumerate(held):
+                shared = roots & other
+                if j != i and shared and Mode.INOUT in (mode, other_mode):
+                    root = min(shared)
                     raise error_at(args[j], f"`{root}` is passed as inout and also passed again in this call")
             for j, effect in enumerate(effects):
-                if j != i and (root in effect.moved or root in effect.changed):
-                    raise error_at(args[j], f"`{root}` is borrowed by another argument of this call")
+                changed = roots & (effect.moved | effect.changed)
+                if j != i and changed:
+                    raise error_at(args[j], f"`{min(changed)}` is borrowed by another argument of this call")
 
 
 def check_ownership(prog: Program) -> None:
