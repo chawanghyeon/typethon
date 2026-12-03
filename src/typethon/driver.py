@@ -2,10 +2,11 @@ import ast
 import subprocess
 from pathlib import Path
 
+from typethon.borrowck import check_borrows
+from typethon.build import build as build_mir
 from typethon.check import Program, check_types
 from typethon.codegen import generate
 from typethon.errors import CompileError
-from typethon.ownership import check_ownership
 
 C_FLAGS = ["-std=c11", "-O3", "-fwrapv", "-ffp-contract=off", "-fno-math-errno", "-w"]
 SANITIZE_FLAGS = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"]
@@ -20,7 +21,7 @@ def parse(source: str) -> ast.Module:
 
 def check(source: str) -> Program:
     prog = check_types(parse(source))
-    check_ownership(prog)
+    check_borrows(build_mir(prog))
     return prog
 
 
