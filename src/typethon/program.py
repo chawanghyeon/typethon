@@ -24,7 +24,7 @@ class Func:
     ret: Type
     node: ast.FunctionDef
     vars: dict[str, Var] = field(default_factory=dict)
-    mutable_loops: set[str] = field(default_factory=set)
+    mutable_borrows: set[str] = field(default_factory=set)
     owner: str | None = None
 
 

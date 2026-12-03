@@ -653,7 +653,7 @@ class Checker(Callee):
             raise error_at(e, f"cannot change loop variable `{root}`; it borrows a list element")
         inner = var.type.inner if isinstance(var.type, OptT) else var.type
         if isinstance(inner, ClassT | ListT | DictT):
-            self.current().mutable_loops.add(root)
+            self.current().mutable_borrows.add(root)
 
     def infer(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         handler = getattr(self, f"infer_{type(e).__name__}", None)

@@ -83,7 +83,7 @@ class Builder:
     def declare(self, name: str, var: Var) -> LocalDecl:
         kind = VAR_KINDS[var.kind]
         ref = None
-        if var.kind is Kind.INOUT or var.kind is Kind.LOOP and name in self.func.mutable_loops:
+        if var.kind is Kind.INOUT or var.kind is Kind.LOOP and name in self.func.mutable_borrows:
             ref = RefKind.MUT
         elif var.kind in (Kind.LOOP, Kind.BORROW) or var.kind is Kind.READ and not is_copy(var.type):
             ref = RefKind.SHARED
