@@ -1,0 +1,462 @@
+import ast
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from typethon.check import Func, Program, Var
+from typethon.mir import (
+    Aggregate,
+    Assert,
+    Assign,
+    BasicBlock,
+    BinaryOp,
+    BlockId,
+    Body,
+    Call,
+    Constant,
+    Copy,
+    Deref,
+    Drop,
+    Field,
+    Goto,
+    Index,
+    Len,
+    Local,
+    LocalDecl,
+    LocalKind,
+    MissingReturn,
+    Move,
+    Operand,
+    Place,
+    Ref,
+    RefKind,
+    Return,
+    Span,
+    SwitchInt,
+    UnaryOp,
+    Use,
+)
+from typethon.types import BOOL, INT, NONE, STR, ClassT, Kind, ListT, Mode, Type, is_copy
+
+VAR_KINDS = {
+    Kind.LOCAL: LocalKind.LOCAL,
+    Kind.READ: LocalKind.READ,
+    Kind.INOUT: LocalKind.INOUT,
+    Kind.OWN: LocalKind.OWN,
+    Kind.LOOP: LocalKind.LOOP,
+}
+
+
+MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
+
+
+def span(node: ast.AST) -> Span:
+    return (getattr(node, "lineno", 0), getattr(node, "col_offset", -1) + 1)
+
+
+def op_name(op: ast.AST) -> str:
+    return type(op).__name__
+
+
+@dataclass
+class Loop:
+    continues: list[BlockId] = field(default_factory=list)
+    breaks: list[BlockId] = field(default_factory=list)
+
+
+class Builder:
+    def __init__(self, prog: Program, func: Func) -> None:
+        self.prog = prog
+        self.func = func
+        self.locals = [LocalDecl(func.ret, LocalKind.RETURN)]
+        self.vars: dict[str, Local] = {}
+        for name, var in func.vars.items():
+            self.vars[name] = len(self.locals)
+            self.locals.append(self.declare(name, var))
+        self.blocks = [BasicBlock()]
+        self.current: BlockId = 0
+        self.scope: list[Local] = []
+        self.loops: list[Loop] = []
+        self.returns: list[BlockId] = []
+        self.calls = 0
+
+    def declare(self, name: str, var: Var) -> LocalDecl:
+        kind = VAR_KINDS[var.kind]
+        ref = None
+        if var.kind is Kind.INOUT:
+            ref = RefKind.MUT
+        elif var.kind is Kind.LOOP or var.kind is Kind.READ and not is_copy(var.type):
+            ref = RefKind.SHARED
+        return LocalDecl(var.type, kind, name, ref)
+
+    def run(self) -> Body:
+        node = self.func.node
+        self.block(node.body)
+        if self.func.ret == NONE:
+            self.returns.append(self.current)
+        else:
+            self.terminate(MissingReturn(span(node)))
+        self.current = self.jump_to_new(self.returns)
+        for local, decl in enumerate(self.locals):
+            if local and decl.owns_heap:
+                self.push(Drop(Place(local), span(node)))
+        self.terminate(Return())
+        return Body(self.func.name, self.locals, len(self.func.params), self.blocks, span(node))
+
+    def push(self, stmt: Assign | Drop) -> None:
+        self.blocks[self.current].statements.append(stmt)
+
+    def terminate(self, term: Goto | SwitchInt | Call | Assert | Return | MissingReturn) -> None:
+        self.blocks[self.current].terminator = term
+
+    def new_block(self) -> BlockId:
+        self.blocks.append(BasicBlock())
+        return len(self.blocks) - 1
+
+    def jump_to_new(self, sources: list[BlockId]) -> BlockId:
+        target = self.new_block()
+        for b in sources:
+            self.blocks[b].terminator = Goto(target)
+        return target
+
+    def temp(self, ty: Type, ref: RefKind | None = None, kind: LocalKind = LocalKind.TEMP) -> Local:
+        self.locals.append(LocalDecl(ty, kind, None, ref))
+        return len(self.locals) - 1
+
+    def end_statement(self, node: ast.AST) -> None:
+        for local in self.scope:
+            self.push(Drop(Place(local), span(node)))
+        self.scope = []
+
+    def block(self, body: list[ast.stmt]) -> None:
+        for s in body:
+            getattr(self, f"stmt_{type(s).__name__}")(s)
+
+    def stmt_Assign(self, s: ast.Assign | ast.AnnAssign) -> None:
+        target = s.targets[0] if isinstance(s, ast.Assign) else s.target
+        assert s.value is not None
+        t = self.prog.types[s.value]
+        op = self.value(s.value)
+        dest = self.place(target)
+        if not is_copy(t):
+            self.push(Drop(dest, span(target)))
+        self.push(Assign(dest, Use(op), span(target)))
+        self.end_statement(s)
+
+    stmt_AnnAssign = stmt_Assign
+
+    def stmt_AugAssign(self, s: ast.AugAssign) -> None:
+        t = self.prog.types[s.target]
+        dest = self.place(s.target)
+        where = span(s.target)
+        if is_copy(t):
+            old = self.temp(t)
+            self.push(Assign(Place(old), Use(Copy(dest)), where))
+            v = self.operand(s.value)
+            self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
+        else:
+            v = self.operand(s.value)
+            joined = self.temp(t)
+            left = self.ref_to(dest, t, RefKind.SHARED, None, where)
+            self.emit_call(("builtin", "concat"), [left, v], Place(joined), None, where)
+            self.push(Drop(dest, where))
+            self.push(Assign(dest, Use(Move(Place(joined))), where))
+        self.end_statement(s)
+
+    def stmt_Expr(self, s: ast.Expr) -> None:
+        t = self.prog.types[s.value]
+        if t == NONE:
+            assert isinstance(s.value, ast.Call)
+            self.call_expr(s.value, None)
+        else:
+            tmp = self.temp(t)
+            self.into(s.value, Place(tmp))
+            if self.locals[tmp].owns_heap:
+                self.scope.append(tmp)
+        self.end_statement(s)
+
+    def stmt_If(self, s: ast.If) -> None:
+        cond = self.value(s.test)
+        self.end_statement(s)
+        head = self.current
+        then = self.current = self.new_block()
+        self.block(s.body)
+        then_end = self.current
+        orelse = self.current = self.new_block()
+        self.blocks[head].terminator = SwitchInt(cond, then, orelse)
+        self.block(s.orelse)
+        self.current = self.jump_to_new([then_end, self.current])
+
+    def stmt_While(self, s: ast.While) -> None:
+        header = self.jump_to_new([self.current])
+        self.current = header
+        cond = self.value(s.test)
+        self.end_statement(s)
+        self.loop_body(s.body, cond, header)
+
+    def loop_body(
+        self,
+        body: list[ast.stmt],
+        cond: Operand,
+        latch_target: BlockId,
+        enter: Assign | None = None,
+        step: tuple[Local, Operand] | None = None,
+    ) -> None:
+        head = self.current
+        loop = Loop()
+        self.loops.append(loop)
+        start = self.current = self.new_block()
+        if enter is not None:
+            self.push(enter)
+        self.block(body)
+        self.loops.pop()
+        self.current = self.jump_to_new([self.current, *loop.continues])
+        if step is not None:
+            counter, amount = step
+            self.push(Assign(Place(counter), BinaryOp("Add", Copy(Place(counter)), amount, 0), (0, 0)))
+        self.terminate(Goto(latch_target))
+        exit_block = self.new_block()
+        self.blocks[head].terminator = SwitchInt(cond, start, exit_block)
+        for b in loop.breaks:
+            self.blocks[b].terminator = Goto(exit_block)
+        self.current = exit_block
+
+    def stmt_For(self, s: ast.For) -> None:
+        if s in self.prog.range_loops:
+            self.range_loop(s)
+        else:
+            self.list_loop(s)
+
+    def range_loop(self, s: ast.For) -> None:
+        assert isinstance(s.iter, ast.Call) and isinstance(s.target, ast.Name)
+        ops = [self.value(a) for a in s.iter.args]
+        start: Operand = Constant(0, INT)
+        step: Operand = Constant(1, INT)
+        if len(ops) == 1:
+            (stop,) = ops
+        elif len(ops) == 2:
+            start, stop = ops
+        else:
+            start, stop, step = ops
+            ok = self.temp(BOOL)
+            self.push(Assign(Place(ok), BinaryOp("NotEq", step, Constant(0, INT), s.lineno), span(s)))
+            target = self.new_block()
+            self.terminate(Assert(Copy(Place(ok)), "range() step must not be zero", target, span(s)))
+            self.current = target
+        self.end_statement(s)
+        counter = self.temp(INT)
+        self.push(Assign(Place(counter), Use(start), span(s)))
+        header = self.current = self.jump_to_new([self.current])
+        cond = self.range_condition(counter, stop, step, len(ops) == 3)
+        enter = Assign(self.var_place(s.target.id), Use(Copy(Place(counter))), span(s.target))
+        self.loop_body(s.body, cond, header, enter, (counter, step))
+
+    def range_condition(self, counter: Local, stop: Operand, step: Operand, signed: bool) -> Operand:
+        i = Copy(Place(counter))
+        below = self.temp(BOOL)
+        self.push(Assign(Place(below), BinaryOp("Lt", i, stop, 0), (0, 0)))
+        if not signed:
+            return Copy(Place(below))
+        up, above, down, a, b, cond = (self.temp(BOOL) for _ in range(6))
+        self.push(Assign(Place(up), BinaryOp("Gt", step, Constant(0, INT), 0), (0, 0)))
+        self.push(Assign(Place(above), BinaryOp("Gt", i, stop, 0), (0, 0)))
+        self.push(Assign(Place(down), UnaryOp("Not", Copy(Place(up))), (0, 0)))
+        self.push(Assign(Place(a), BinaryOp("BitAnd", Copy(Place(up)), Copy(Place(below)), 0), (0, 0)))
+        self.push(Assign(Place(b), BinaryOp("BitAnd", Copy(Place(down)), Copy(Place(above)), 0), (0, 0)))
+        self.push(Assign(Place(cond), BinaryOp("BitOr", Copy(Place(a)), Copy(Place(b)), 0), (0, 0)))
+        return Copy(Place(cond))
+
+    def list_loop(self, s: ast.For) -> None:
+        assert isinstance(s.target, ast.Name)
+        t = self.prog.types[s.iter]
+        assert isinstance(t, ListT)
+        elem = self.vars[s.target.id]
+        kind = self.locals[elem].ref
+        assert kind is not None
+        outer, self.scope = self.scope, []
+        source = self.place(s.iter) if isinstance(s.iter, MEMBER) else self.temp_place(s.iter)
+        owned, self.scope = self.scope, outer
+        items = self.temp(t, kind, LocalKind.ITER)
+        self.push(Assign(Place(items), Ref(source, kind), span(s.iter)))
+        self.end_statement(s)
+        counter = self.temp(INT)
+        self.push(Assign(Place(counter), Use(Constant(0, INT)), span(s)))
+        header = self.current = self.jump_to_new([self.current])
+        length, cond = self.temp(INT), self.temp(BOOL)
+        self.push(Assign(Place(length), Len(Place(items, (Deref(),))), span(s)))
+        self.push(Assign(Place(cond), BinaryOp("Lt", Copy(Place(counter)), Copy(Place(length)), 0), span(s)))
+        element = Place(items, (Deref(), Index(counter, s.lineno)))
+        enter = Assign(Place(elem), Ref(element, kind), span(s.target))
+        self.loop_body(s.body, Copy(Place(cond)), header, enter, (counter, Constant(1, INT)))
+        for local in owned:
+            self.push(Drop(Place(local), span(s)))
+
+    def stmt_Return(self, s: ast.Return) -> None:
+        if s.value is not None:
+            self.push(Assign(Place(0), Use(self.value(s.value)), span(s)))
+        self.end_statement(s)
+        self.returns.append(self.current)
+        self.current = self.new_block()
+
+    def stmt_Break(self, s: ast.Break) -> None:
+        self.loops[-1].breaks.append(self.current)
+        self.current = self.new_block()
+
+    def stmt_Continue(self, s: ast.Continue) -> None:
+        self.loops[-1].continues.append(self.current)
+        self.current = self.new_block()
+
+    def stmt_Pass(self, s: ast.Pass) -> None:
+        pass
+
+    def var_place(self, name: str) -> Place:
+        local = self.vars[name]
+        return Place(local, (Deref(),)) if self.locals[local].ref else Place(local)
+
+    def place(self, e: ast.expr) -> Place:
+        if isinstance(e, ast.Name):
+            return self.var_place(e.id)
+        assert isinstance(e, ast.Attribute | ast.Subscript)
+        base = self.place(e.value) if isinstance(e.value, MEMBER) else self.temp_place(e.value)
+        if isinstance(e, ast.Attribute):
+            return base.project(Field(e.attr))
+        index = self.temp(INT)
+        self.into(e.slice, Place(index))
+        return base.project(Index(index, e.lineno))
+
+    def temp_place(self, e: ast.expr) -> Place:
+        tmp = self.temp(self.prog.types[e])
+        self.into(e, Place(tmp))
+        if self.locals[tmp].owns_heap:
+            self.scope.append(tmp)
+        return Place(tmp)
+
+    def operand(self, e: ast.expr, call: int | None = None) -> Operand:
+        use = self.prog.uses[e]
+        t = self.prog.types[e]
+        if use is Mode.INOUT:
+            return self.ref_to(self.place(e), t, RefKind.MUT, call, span(e))
+        if use is Mode.READ and not is_copy(t):
+            ref = self.temp(t, RefKind.SHARED)
+            self.borrow_into(e, ref, call)
+            return Copy(Place(ref))
+        return self.value(e)
+
+    def value(self, e: ast.expr) -> Operand:
+        t = self.prog.types[e]
+        if isinstance(e, ast.Constant):
+            return Constant(e.value, t)
+        tmp = self.temp(t)
+        self.into(e, Place(tmp))
+        return Copy(Place(tmp)) if is_copy(t) else Move(Place(tmp))
+
+    def ref_to(self, place: Place, t: Type, kind: RefKind, call: int | None, where: Span) -> Operand:
+        ref = self.temp(t, kind)
+        self.push(Assign(Place(ref), Ref(place, kind, call), where))
+        return Copy(Place(ref))
+
+    def borrow_into(self, e: ast.expr, ref: Local, call: int | None) -> None:
+        if isinstance(e, ast.IfExp):
+            self.branches(e, lambda branch: self.borrow_into(branch, ref, call))
+            return
+        source = self.place(e) if isinstance(e, MEMBER) else self.temp_place(e)
+        self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call), span(e)))
+
+    def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
+        cond = self.value(e.test)
+        head = self.current
+        then = self.current = self.new_block()
+        build_branch(e.body)
+        then_end = self.current
+        orelse = self.current = self.new_block()
+        self.blocks[head].terminator = SwitchInt(cond, then, orelse)
+        build_branch(e.orelse)
+        self.current = self.jump_to_new([then_end, self.current])
+
+    def into(self, e: ast.expr, dest: Place) -> None:
+        getattr(self, f"into_{type(e).__name__}")(e, dest)
+
+    def into_Constant(self, e: ast.Constant, dest: Place) -> None:
+        self.push(Assign(dest, Use(Constant(e.value, self.prog.types[e])), span(e)))
+
+    def into_Name(self, e: ast.expr, dest: Place) -> None:
+        place = self.place(e)
+        op = Copy(place) if is_copy(self.prog.types[e]) else Move(place)
+        self.push(Assign(dest, Use(op), span(e)))
+
+    into_Attribute = into_Name
+    into_Subscript = into_Name
+
+    def into_BinOp(self, e: ast.BinOp, dest: Place) -> None:
+        left = self.operand(e.left)
+        right = self.operand(e.right)
+        if self.prog.types[e.left] == STR:
+            self.emit_call(("builtin", "concat"), [left, right], dest, None, span(e))
+        else:
+            self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span(e)))
+
+    def into_Compare(self, e: ast.Compare, dest: Place) -> None:
+        left = self.operand(e.left)
+        right = self.operand(e.comparators[0])
+        name = op_name(e.ops[0])
+        if self.prog.types[e.left] == STR:
+            self.emit_call(("builtin", f"str_{name}"), [left, right], dest, None, span(e))
+        else:
+            self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span(e)))
+
+    def into_UnaryOp(self, e: ast.UnaryOp, dest: Place) -> None:
+        self.push(Assign(dest, UnaryOp(op_name(e.op), self.operand(e.operand)), span(e)))
+
+    def into_BoolOp(self, e: ast.BoolOp, dest: Place) -> None:
+        self.into(e.values[0], dest)
+        heads: list[tuple[BlockId, BlockId]] = []
+        for v in e.values[1:]:
+            head = self.current
+            self.current = self.new_block()
+            heads.append((head, self.current))
+            self.into(v, dest)
+        last = self.current
+        end = self.new_block()
+        for head, nxt in heads:
+            then, orelse = (nxt, end) if isinstance(e.op, ast.And) else (end, nxt)
+            self.blocks[head].terminator = SwitchInt(Copy(dest), then, orelse)
+        self.blocks[last].terminator = Goto(end)
+        self.current = end
+
+    def into_IfExp(self, e: ast.IfExp, dest: Place) -> None:
+        self.branches(e, lambda branch: self.into(branch, dest))
+
+    def into_List(self, e: ast.List, dest: Place) -> None:
+        ops = tuple(self.operand(el) for el in e.elts)
+        self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span(e)))
+
+    def into_Call(self, e: ast.Call, dest: Place) -> None:
+        self.call_expr(e, dest)
+
+    def call_expr(self, e: ast.Call, dest: Place | None) -> None:
+        kind, name = self.prog.calls[e]
+        self.calls += 1
+        call = self.calls
+        args = list(e.args)
+        if kind == "method":
+            assert isinstance(e.func, ast.Attribute)
+            args.insert(0, e.func.value)
+        ops = [self.operand(a, call) for a in args]
+        if kind == "ctor":
+            assert dest is not None
+            self.push(Assign(dest, Aggregate(ClassT(name), tuple(ops)), span(e)))
+            return
+        self.emit_call((kind, name), ops, dest, call, span(e))
+
+    def emit_call(
+        self, callee: tuple[str, str], args: list[Operand], dest: Place | None, call: int | None, where: Span
+    ) -> None:
+        if call is None:
+            self.calls += 1
+            call = self.calls
+        target = self.new_block()
+        self.terminate(Call(callee, tuple(args), dest, target, call, where))
+        self.current = target
+
+
+def build(prog: Program) -> list[Body]:
+    return [Builder(prog, func).run() for func in prog.funcs.values()]

@@ -1,0 +1,312 @@
+from dataclasses import dataclass, field
+from enum import Enum
+
+from typethon.types import NONE, Type, is_copy, show
+
+Local = int
+BlockId = int
+Span = tuple[int, int]
+
+
+class LocalKind(Enum):
+    RETURN = "return place"
+    TEMP = "temporary"
+    LOCAL = "local"
+    READ = "read parameter"
+    INOUT = "inout parameter"
+    OWN = "own parameter"
+    LOOP = "loop variable"
+    ITER = "loop iterator"
+    BORROW = "borrowing variable"
+
+
+class RefKind(Enum):
+    SHARED = "shared"
+    MUT = "mut"
+
+
+@dataclass
+class LocalDecl:
+    ty: Type
+    kind: LocalKind
+    name: str | None = None
+    ref: RefKind | None = None
+
+    @property
+    def owns_heap(self) -> bool:
+        return self.ref is None and self.ty != NONE and not is_copy(self.ty)
+
+
+@dataclass(frozen=True)
+class Deref:
+    pass
+
+
+@dataclass(frozen=True)
+class Field:
+    name: str
+
+
+@dataclass(frozen=True)
+class Index:
+    local: Local
+    line: int
+
+
+Projection = Deref | Field | Index
+
+
+@dataclass(frozen=True)
+class Place:
+    local: Local
+    projection: tuple[Projection, ...] = ()
+
+    def project(self, elem: Projection) -> "Place":
+        return Place(self.local, (*self.projection, elem))
+
+    def locals(self) -> list[Local]:
+        return [self.local, *(p.local for p in self.projection if isinstance(p, Index))]
+
+
+@dataclass(frozen=True)
+class Copy:
+    place: Place
+
+
+@dataclass(frozen=True)
+class Move:
+    place: Place
+
+
+@dataclass(frozen=True)
+class Constant:
+    value: object
+    ty: Type
+
+
+Operand = Copy | Move | Constant
+
+
+@dataclass(frozen=True)
+class Use:
+    operand: Operand
+
+
+@dataclass(frozen=True)
+class Ref:
+    place: Place
+    kind: RefKind
+    call: int | None = None
+
+
+@dataclass(frozen=True)
+class BinaryOp:
+    op: str
+    left: Operand
+    right: Operand
+    line: int
+
+
+@dataclass(frozen=True)
+class UnaryOp:
+    op: str
+    operand: Operand
+
+
+@dataclass(frozen=True)
+class Aggregate:
+    ty: Type
+    operands: tuple[Operand, ...]
+
+
+@dataclass(frozen=True)
+class Len:
+    place: Place
+
+
+Rvalue = Use | Ref | BinaryOp | UnaryOp | Aggregate | Len
+
+
+@dataclass(frozen=True)
+class Assign:
+    place: Place
+    rvalue: Rvalue
+    span: Span
+
+
+@dataclass(frozen=True)
+class Drop:
+    place: Place
+    span: Span
+
+
+Statement = Assign | Drop
+
+
+@dataclass(frozen=True)
+class Goto:
+    target: BlockId
+
+
+@dataclass(frozen=True)
+class SwitchInt:
+    discr: Operand
+    then: BlockId
+    orelse: BlockId
+
+
+@dataclass(frozen=True)
+class Call:
+    callee: tuple[str, str]
+    args: tuple[Operand, ...]
+    destination: Place | None
+    target: BlockId
+    id: int
+    span: Span
+
+
+@dataclass(frozen=True)
+class Assert:
+    cond: Operand
+    message: str
+    target: BlockId
+    span: Span
+
+
+@dataclass(frozen=True)
+class Return:
+    pass
+
+
+@dataclass(frozen=True)
+class MissingReturn:
+    span: Span
+
+
+@dataclass(frozen=True)
+class Unreachable:
+    pass
+
+
+Terminator = Goto | SwitchInt | Call | Assert | Return | MissingReturn | Unreachable
+
+
+@dataclass
+class BasicBlock:
+    statements: list[Statement] = field(default_factory=list)
+    terminator: Terminator = field(default_factory=Unreachable)
+
+
+@dataclass
+class Body:
+    name: str
+    locals: list[LocalDecl]
+    arg_count: int
+    blocks: list[BasicBlock]
+    span: Span
+
+    @property
+    def ret(self) -> Type:
+        return self.locals[0].ty
+
+
+def successors(term: Terminator) -> list[BlockId]:
+    if isinstance(term, Goto):
+        return [term.target]
+    if isinstance(term, SwitchInt):
+        return [term.then, term.orelse]
+    if isinstance(term, Call | Assert):
+        return [term.target]
+    return []
+
+
+def operand_places(op: Operand) -> list[Place]:
+    return [op.place] if isinstance(op, Copy | Move) else []
+
+
+def rvalue_operands(rv: Rvalue) -> list[Operand]:
+    if isinstance(rv, Use):
+        return [rv.operand]
+    if isinstance(rv, BinaryOp):
+        return [rv.left, rv.right]
+    if isinstance(rv, UnaryOp):
+        return [rv.operand]
+    if isinstance(rv, Aggregate):
+        return list(rv.operands)
+    return []
+
+
+def terminator_operands(term: Terminator) -> list[Operand]:
+    if isinstance(term, SwitchInt):
+        return [term.discr]
+    if isinstance(term, Call):
+        return list(term.args)
+    if isinstance(term, Assert):
+        return [term.cond]
+    return []
+
+
+def show_place(p: Place) -> str:
+    text = f"_{p.local}"
+    for proj in p.projection:
+        if isinstance(proj, Deref):
+            text = f"(*{text})"
+        elif isinstance(proj, Field):
+            text = f"{text}.{proj.name}"
+        else:
+            text = f"{text}[_{proj.local}]"
+    return text
+
+
+def show_operand(op: Operand) -> str:
+    if isinstance(op, Copy):
+        return f"copy {show_place(op.place)}"
+    if isinstance(op, Move):
+        return f"move {show_place(op.place)}"
+    return f"const {op.value!r}"
+
+
+def show_rvalue(rv: Rvalue) -> str:
+    if isinstance(rv, Ref):
+        prefix = "&mut " if rv.kind is RefKind.MUT else "&"
+        return prefix + show_place(rv.place)
+    if isinstance(rv, Len):
+        return f"Len({show_place(rv.place)})"
+    if isinstance(rv, Aggregate):
+        return f"{show(rv.ty)}({', '.join(map(show_operand, rv.operands))})"
+    if isinstance(rv, BinaryOp):
+        return f"{rv.op}({show_operand(rv.left)}, {show_operand(rv.right)})"
+    if isinstance(rv, UnaryOp):
+        return f"{rv.op}({show_operand(rv.operand)})"
+    return show_operand(rv.operand)
+
+
+def show_terminator(term: Terminator) -> str:
+    if isinstance(term, Call):
+        dest = f"{show_place(term.destination)} = " if term.destination else ""
+        args = ", ".join(map(show_operand, term.args))
+        return f"{dest}{term.callee[1]}({args}) -> bb{term.target}"
+    if isinstance(term, SwitchInt):
+        return f"switchInt({show_operand(term.discr)}) -> [true: bb{term.then}, false: bb{term.orelse}]"
+    if isinstance(term, Assert):
+        return f"assert({show_operand(term.cond)}) -> bb{term.target}"
+    if isinstance(term, Goto):
+        return f"goto -> bb{term.target}"
+    return type(term).__name__.lower()
+
+
+def show_body(body: Body) -> str:
+    lines = [f"fn {body.name}"]
+    for i, decl in enumerate(body.locals):
+        ref = {RefKind.SHARED: "&", RefKind.MUT: "&mut "}[decl.ref] if decl.ref else ""
+        lines.append(f"    let _{i}: {ref}{show(decl.ty)}; {decl.kind.name.lower()} {decl.name or ''}".rstrip())
+    for b, block in enumerate(body.blocks):
+        lines.append(f"    bb{b}: {{")
+        for stmt in block.statements:
+            if isinstance(stmt, Drop):
+                lines.append(f"        drop({show_place(stmt.place)});")
+            else:
+                lines.append(f"        {show_place(stmt.place)} = {show_rvalue(stmt.rvalue)};")
+        lines.append(f"        {show_terminator(block.terminator)};")
+        lines.append("    }")
+    return "\n".join(lines)
