@@ -28,7 +28,7 @@ from typethon.mir import (
     rvalue_operands,
     terminator_operands,
 )
-from typethon.types import OptT
+from typethon.types import OptT, TupleT
 
 Uninit = dict[Local, str] | None
 TRACKED_UNINIT = (LocalKind.LOCAL, LocalKind.LOOP, LocalKind.BORROW)
@@ -331,6 +331,9 @@ class BorrowChecker:
 
     def check_move(self, place: Place, span: Span) -> None:
         if place.projection and moves_whole(self.body, place):
+            return
+        decl = self.body.locals[place.local]
+        if decl.kind is LocalKind.TEMP and isinstance(decl.ty, TupleT) and len(place.projection) == 1:
             return
         if any(isinstance(p, Field | Index) for p in place.projection):
             raise CompileError("cannot move out of a field or a list element; use `.copy()`", *span)

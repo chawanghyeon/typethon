@@ -20,7 +20,7 @@ from typethon.types import (
 
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
 STR_METHODS = {"split": "split_sep", "strip": "strip_chars", "lstrip": "lstrip_chars", "rstrip": "rstrip_chars"}
-BUILTINS = {"len", "print", "str", "int", "float", "abs", "min", "max", "range"}
+BUILTINS = {"len", "print", "str", "int", "float", "abs", "min", "max", "range", "enumerate"}
 DICT_VIEWS = {"keys": "keys", "values": "vals"}
 UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
     ("str", INT): STR,
@@ -123,8 +123,8 @@ class Callee:
                 if not printable(t):
                     raise error_at(a, f"cannot print {show(t)}")
             return NONE
-        if name == "range":
-            raise error_at(e, "range(...) can only be used in a for loop")
+        if name in ("range", "enumerate"):
+            raise error_at(e, f"{name}(...) can only be used in a for loop")
         if name in ("min", "max"):
             left, right = self.args(e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
             if left != right or left not in (INT, FLOAT):
@@ -141,8 +141,8 @@ class Callee:
 
     def method(self, e: ast.Call, f: ast.Attribute) -> Type:
         name = f.attr
-        if name in DICT_VIEWS:
-            raise error_at(f, "`keys()` and `values()` can only be looped over")
+        if name in DICT_VIEWS or name == "items":
+            raise error_at(f, "`keys()`, `values()` and `items()` can only be looped over")
         if name in ("get", "pop") and isinstance(self.receiver_type(f), DictT):
             return self.dict_method(e, f, name)
         if name in ("append", "pop", "insert"):

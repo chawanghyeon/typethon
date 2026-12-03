@@ -1,1 +1,1 @@
-3: `keys()` and `values()` can only be looped over
+3: `keys()`, `values()` and `items()` can only be looped over

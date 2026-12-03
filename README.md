@@ -62,14 +62,19 @@ references, such as graphs, hold list indices instead.
 
 ### Types and syntax
 
-- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, `T | None`, and
+- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, `T | None`,
+  `tuple[A, B, ...]`, and
   `@dataclass`-style classes with fields and methods.
 - Parameters and return values need annotations; locals take the type of their first assignment, and an empty list
   needs one: `xs: list[int] = []`.
-- `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for i in range(a, b, step)`, `break`, `continue`,
+- `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
+  `for i, x in enumerate(xs)`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`,
   `return`.
 - `+ - * / // %` with Python's rounding for `//` and `%`, comparisons, `and`, `or`, `not`, `x if c else y`.
-- `a, b = b, a` swaps two variables, fields or list elements.
+- `a, b = b, a` swaps two variables, fields or list elements. Any other tuple assignment unpacks into plain
+  variables: `q, r = divide(a, b)`, `a, b = b, a + b`.
+- A tuple is a value like a class without names: `return lo, hi`, `t[0]` with an int literal, and printing as CPython
+  does. A tuple cannot be changed in place. A tuple of `int`, `float` and `bool` is copied like an `int`.
 - `len`, `print`, `str`, `int`, `float`, `abs`, `min`, `max`, `math.sqrt`, `math.sin`, `math.cos`, `math.exp`,
   `math.log`, and `append`, `insert`, `pop`, `pop(i)`, `copy` on lists.
 - `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed

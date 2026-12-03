@@ -26,7 +26,23 @@ from typethon.mir import (
     Use,
 )
 from typethon.program import Program
-from typethon.types import BOOL, FLOAT, INT, NONE, STR, ClassT, DictT, ListT, OptT, Prim, Type, is_copy, printable
+from typethon.types import (
+    BOOL,
+    FLOAT,
+    INT,
+    NONE,
+    STR,
+    ClassT,
+    DictT,
+    ListT,
+    OptT,
+    Prim,
+    TupleT,
+    Type,
+    embedded,
+    is_copy,
+    printable,
+)
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
 SYMBOLS = {
@@ -100,6 +116,8 @@ def mangle(t: Type) -> str:
         return "C_" + t.name
     if isinstance(t, OptT):
         return "O_" + mangle(t.inner)
+    if isinstance(t, TupleT):
+        return "T" + "".join(f"{len(mangle(e))}{mangle(e)}" for e in t.elems)
     return t.name
 
 
@@ -167,15 +185,17 @@ def c_function(name: str) -> str:
 
 
 def print_call(t: Type, v: str) -> str:
+    ptr = "&" + v if is_copy(t) else v
     if isinstance(t, OptT):
-        return f"tt_print_{mangle(t)}({'&' + v if is_copy(t) else v});"
-    if isinstance(t, ListT | DictT):
-        return f"tt_repr_{mangle(t)}({v});"
+        return f"tt_print_{mangle(t)}({ptr});"
+    if isinstance(t, ListT | DictT | TupleT):
+        return f"tt_repr_{mangle(t)}({ptr});"
+    assert isinstance(t, Prim)
     return f"tt_print_{t.name}({v});"
 
 
 def repr_item(t: Type, ptr: str) -> str:
-    if isinstance(t, ListT | DictT | OptT):
+    if isinstance(t, ListT | DictT | OptT | TupleT):
         return f"tt_repr_{mangle(t)}({ptr});"
     if t == STR:
         return f"tt_repr_str({ptr});"
@@ -222,6 +242,9 @@ class FuncEmitter:
         for proj in p.projection:
             if isinstance(proj, Deref):
                 text = f"(*{text})"
+            elif isinstance(proj, Field) and isinstance(ty, TupleT):
+                text = f"{text}.f{proj.name}"
+                ty = ty.elems[int(proj.name)]
             elif isinstance(proj, Field) and isinstance(ty, OptT):
                 text = f"{text}.{proj.name}"
                 ty = ty.inner if proj.name == "val" else BOOL
@@ -417,22 +440,23 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
     return protos, defs
 
 
-def collect_containers(prog: Program, bodies: list[Body]) -> tuple[list[ListT], list[DictT], list[OptT]]:
-    lists: dict[ListT, None] = {}
-    dicts: dict[DictT, None] = {}
-    opts: dict[OptT, None] = {}
+def contained(t: Type) -> list[Type]:
+    if isinstance(t, ListT):
+        return [t.elem]
+    if isinstance(t, DictT):
+        return [ListT(t.key), ListT(t.value)]
+    return embedded(t)
+
+
+def collect_containers(prog: Program, bodies: list[Body]) -> tuple[list[ListT], list[DictT], list[OptT], list[TupleT]]:
+    seen: dict[Type, None] = {}
 
     def add(t: Type) -> None:
-        if isinstance(t, OptT) and t not in opts:
-            add(t.inner)
-            opts[t] = None
-        if isinstance(t, ListT) and t not in lists:
-            add(t.elem)
-            lists[t] = None
-        if isinstance(t, DictT) and t not in dicts:
-            add(ListT(t.key))
-            add(ListT(t.value))
-            dicts[t] = None
+        if t in seen:
+            return
+        for inner in contained(t):
+            add(inner)
+        seen[t] = None
 
     for c in prog.classes.values():
         for t in c.fields.values():
@@ -440,7 +464,66 @@ def collect_containers(prog: Program, bodies: list[Body]) -> tuple[list[ListT], 
     for body in bodies:
         for decl in body.locals:
             add(decl.ty)
-    return list(lists), list(dicts), list(opts)
+    return (
+        [t for t in seen if isinstance(t, ListT)],
+        [t for t in seen if isinstance(t, DictT)],
+        [t for t in seen if isinstance(t, OptT)],
+        [t for t in seen if isinstance(t, TupleT)],
+    )
+
+
+def tuple_functions(t: TupleT) -> tuple[list[str], list[str]]:
+    m, ct = mangle(t), ctype(t)
+    owned = [(i, e) for i, e in enumerate(t.elems) if not is_copy(e)]
+    protos: list[str] = []
+    defs: list[str] = []
+    if owned:
+        drops = " ".join(drop(e, f"&p->f{i}") for i, e in owned)
+        copies = " ".join(f"r.f{i} = tt_copy_{mangle(e)}(&p->f{i});" for i, e in owned)
+        protos += [f"static void tt_drop_{m}({ct} *p);", f"static {ct} tt_copy_{m}({ct} *p);"]
+        defs += [
+            f"static void tt_drop_{m}({ct} *p) {{ {drops} }}",
+            f"static {ct} tt_copy_{m}({ct} *p) {{ {ct} r = *p; {copies} return r; }}",
+        ]
+    if printable(t):
+        items = ' fputs(", ", stdout); '.join(repr_item(e, f"&p->f{i}") for i, e in enumerate(t.elems))
+        tail = 'fputs(",)", stdout);' if len(t.elems) == 1 else "putchar(')');"
+        protos.append(f"static void tt_repr_{m}({ct} *p);")
+        defs.append(f"static void tt_repr_{m}({ct} *p) {{ putchar('('); {items} {tail} }}")
+    return protos, defs
+
+
+def struct_order(prog: Program, roots: list[Type]) -> list[Type]:
+    order: list[Type] = []
+    seen: set[Type] = set()
+
+    def visit(t: Type) -> None:
+        if not isinstance(t, ClassT | DictT | OptT | TupleT) or t in seen:
+            return
+        seen.add(t)
+        for dep in prog.classes[t.name].fields.values() if isinstance(t, ClassT) else embedded(t):
+            visit(dep)
+        order.append(t)
+
+    for t in roots:
+        visit(t)
+    return order
+
+
+def struct_def(prog: Program, t: Type) -> str:
+    if isinstance(t, ClassT):
+        fields = " ".join(f"{ctype(ft)} f_{fn};" for fn, ft in prog.classes[t.name].fields.items())
+        return f"struct {ctype(t)} {{ {fields or 'char unused;'} }};"
+    if isinstance(t, DictT):
+        return (
+            f"struct {ctype(t)} {{ {ctype(ListT(t.key))} keys; {ctype(ListT(t.value))} vals; int64_t *slots; "
+            "int64_t nslots; };"
+        )
+    if isinstance(t, OptT):
+        return f"struct {ctype(t)} {{ bool has; {ctype(t.inner)} val; }};"
+    assert isinstance(t, TupleT)
+    fields = " ".join(f"{ctype(e)} f{i};" for i, e in enumerate(t.elems))
+    return f"struct {ctype(t)} {{ {fields} }};"
 
 
 def opt_functions(t: OptT) -> tuple[list[str], list[str]]:
@@ -550,27 +633,13 @@ def class_functions(prog: Program) -> tuple[list[str], list[str]]:
     return protos, defs
 
 
-def opt_struct(t: OptT) -> str:
-    return f"struct {ctype(t)} {{ bool has; {ctype(t.inner)} val; }};"
-
-
 def generate(prog: Program, bodies: list[Body]) -> str:
     out = [files("typethon").joinpath("runtime.h").read_text()]
-    lists, dicts, opts = collect_containers(prog, bodies)
-    classes = [prog.classes[name] for name in prog.class_order]
-    out += [f"typedef struct tt_C_{c.name} tt_C_{c.name};" for c in classes]
-    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*lists, *dicts, *opts]]
+    lists, dicts, opts, tuples = collect_containers(prog, bodies)
+    values = struct_order(prog, [*(ClassT(name) for name in prog.class_order), *dicts, *opts, *tuples])
+    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*lists, *values]]
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in lists]
-    out += [
-        f"struct {ctype(t)} {{ {ctype(ListT(t.key))} keys; {ctype(ListT(t.value))} vals; int64_t *slots; "
-        "int64_t nslots; };"
-        for t in dicts
-    ]
-    out += [opt_struct(t) for t in opts if not isinstance(t.inner, ClassT)]
-    for c in classes:
-        fields = " ".join(f"{ctype(ft)} f_{fn};" for fn, ft in c.fields.items()) or "char unused;"
-        out.append(f"struct tt_C_{c.name} {{ {fields} }};")
-        out += [opt_struct(t) for t in opts if t.inner == ClassT(c.name)]
+    out += [struct_def(prog, t) for t in values]
     protos, defs = class_functions(prog)
     for t in lists:
         list_protos, list_defs = list_functions(t)
@@ -584,6 +653,10 @@ def generate(prog: Program, bodies: list[Body]) -> str:
         opt_protos, opt_defs = opt_functions(t)
         protos += opt_protos
         defs += opt_defs
+    for t in tuples:
+        tuple_protos, tuple_defs = tuple_functions(t)
+        protos += tuple_protos
+        defs += tuple_defs
     emitters = [FuncEmitter(prog, body) for body in bodies]
     out += protos
     out += [e.prototype() + ";" for e in emitters]

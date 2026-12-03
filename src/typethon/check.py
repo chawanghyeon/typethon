@@ -18,12 +18,14 @@ from typethon.types import (
     ListT,
     Mode,
     OptT,
+    TupleT,
     Type,
+    embedded,
     is_copy,
     show,
 )
 
-RESERVED = BUILTINS | set(PRIMS) | {"list", "dict", "inout", "own", "math", "None", "True", "False", "Self"}
+RESERVED = BUILTINS | set(PRIMS) | {"list", "dict", "tuple", "inout", "own", "math", "None", "True", "False", "Self"}
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
@@ -61,6 +63,8 @@ class Checker(Callee):
         self.dict_loops: dict[ast.For, str] = {}
         self.wraps: dict[ast.expr, OptT] = {}
         self.unwrapped: set[ast.Name] = set()
+        self.unpacks: set[ast.Assign] = set()
+        self.tuple_loops: dict[ast.For, str] = {}
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
         self.math = module.math
@@ -100,6 +104,8 @@ class Checker(Callee):
             self.dict_loops,
             self.wraps,
             self.unwrapped,
+            self.unpacks,
+            self.tuple_loops,
         )
 
     def check_main(self) -> None:
@@ -128,10 +134,12 @@ class Checker(Callee):
                     f"class `{name}` contains itself by value; hold it in a list instead",
                 )
             state[name] = "active"
-            for t in self.classes[name].fields.values():
-                inner = t.inner if isinstance(t, OptT) else t
-                if isinstance(inner, ClassT):
-                    visit(inner.name)
+            work = list(self.classes[name].fields.values())
+            while work:
+                t = work.pop()
+                work += embedded(t)
+                if isinstance(t, ClassT):
+                    visit(t.name)
             state[name] = "done"
             order.append(name)
 
@@ -151,6 +159,9 @@ class Checker(Callee):
             return ListT(self.resolve(node.slice))
         if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "dict":
             return self.resolve_dict(node)
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "tuple":
+            parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+            return TupleT(tuple(self.resolve(e) for e in parts))
         raise error_at(node, f"unknown type `{ast.unparse(node)}`")
 
     def named_type(self, name: str) -> Type | None:
@@ -276,28 +287,58 @@ class Checker(Callee):
     def stmt_Assign(self, s: ast.Assign) -> None:
         if len(s.targets) != 1:
             raise error_at(s, "chained assignment is not supported")
-        if isinstance(s.targets[0], ast.Tuple):
+        if isinstance(s.targets[0], ast.Tuple) and self.is_swap(s):
             self.swap(s)
+            return
+        if isinstance(s.targets[0], ast.Tuple):
+            self.unpack(s, s.targets[0])
             return
         self.assign(s.targets[0], s.value, None)
 
-    def swap(self, s: ast.Assign) -> None:
+    def is_swap(self, s: ast.Assign) -> bool:
         target, value = s.targets[0], s.value
-        if not (
+        return (
             isinstance(target, ast.Tuple)
             and isinstance(value, ast.Tuple)
             and len(target.elts) == len(value.elts) == 2
             and all(self.is_place(e) for e in target.elts)
             and ast.unparse(target.elts[0]) == ast.unparse(value.elts[1])
             and ast.unparse(target.elts[1]) == ast.unparse(value.elts[0])
-        ):
-            raise error_at(s, "a tuple assignment must swap two places, like `a, b = b, a`")
+        )
+
+    def unpack(self, s: ast.Assign, target: ast.Tuple) -> None:
+        names = [e for e in target.elts if isinstance(e, ast.Name)]
+        if len(names) != len(target.elts):
+            raise error_at(s, "unpacking assigns plain variables, like `a, b = f()`")
+        func = self.current()
+        known = [func.vars[n.id].type for n in names if n.id in func.vars]
+        expected = TupleT(tuple(known)) if len(known) == len(names) else None
+        t = self.expr(s.value, expected, Mode.OWN)
+        if not isinstance(t, TupleT) or len(t.elems) != len(names):
+            raise error_at(s, f"cannot unpack {show(t)} into {len(names)} names")
+        for name, elem in zip(names, t.elems, strict=True):
+            var = func.vars.get(name.id)
+            self.note_change(name)
+            if var is None:
+                self.check_name(name.id, name)
+                func.vars[name.id] = Var(Kind.LOCAL, elem)
+            elif var.kind is not Kind.LOCAL or var.type != elem:
+                raise error_at(name, f"cannot assign {show(elem)} to `{name.id}` of type {show(var.type)}")
+            self.types[name] = elem
+        self.kill({n.id for n in names})
+        self.unpacks.add(s)
+
+    def swap(self, s: ast.Assign) -> None:
+        target = s.targets[0]
+        assert isinstance(target, ast.Tuple)
         if any(isinstance(n, ast.Call) for n in ast.walk(target)):
             raise error_at(s, "the places in a swap cannot contain calls")
         left, right = target.elts
         self.note_change(left)
         self.note_change(right)
         lt, rt = self.place_type(left), self.place_type(right)
+        self.check_writable(left)
+        self.check_writable(right)
         if lt != rt:
             raise error_at(s, f"cannot swap {show(lt)} with {show(rt)}")
         self.swaps.add(s)
@@ -312,6 +353,7 @@ class Checker(Callee):
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
         self.note_change(s.target)
         target = self.place_type(s.target)
+        self.check_writable(s.target)
         value = self.expr(s.value, target, Mode.READ)
         result = self.binop_type(s.op, target, value, s)
         if result != target:
@@ -380,19 +422,53 @@ class Checker(Callee):
     def stmt_For(self, s: ast.For) -> None:
         if s.orelse:
             raise error_at(s, "`for ... else` is not supported")
+        if isinstance(s.target, ast.Tuple):
+            self.tuple_loop(s, s.target)
+            return
         if not isinstance(s.target, ast.Name):
-            raise error_at(s.target, "a for loop needs a single loop variable")
-        func = self.current()
+            raise error_at(s.target, "a for loop needs a loop variable or a tuple of them")
         kind, elem = self.loop_element(s)
-        name = s.target.id
+        self.loop_var(s.target, kind, elem)
+        self.loop(s.body)
+
+    def loop_var(self, target: ast.expr, kind: Kind, elem: Type) -> None:
+        if not isinstance(target, ast.Name):
+            raise error_at(target, "a loop unpacks into plain variables")
+        func = self.current()
+        name = target.id
         var = func.vars.get(name)
         if var is None:
-            self.check_name(name, s.target)
+            self.check_name(name, target)
             func.vars[name] = Var(kind, elem)
         elif var.kind != kind or var.type != elem:
-            raise error_at(s.target, f"`{name}` is already a {var.kind.value} of type {show(var.type)}")
-        self.types[s.target] = elem
+            raise error_at(target, f"`{name}` is already a {var.kind.value} of type {show(var.type)}")
+        self.types[target] = elem
+
+    def tuple_loop(self, s: ast.For, target: ast.Tuple) -> None:
+        how, kinds, elems = self.tuple_elements(s.iter)
+        if len(elems) != len(target.elts):
+            raise error_at(target, f"cannot unpack {len(elems)} values into {len(target.elts)} names")
+        for name, kind, elem in zip(target.elts, kinds, elems, strict=True):
+            self.loop_var(name, kind, elem)
+        self.tuple_loops[s] = how
         self.loop(s.body)
+
+    def tuple_elements(self, it: ast.expr) -> tuple[str, list[Kind], list[Type]]:
+        if isinstance(it, ast.Call) and isinstance(it.func, ast.Attribute) and it.func.attr == "items":
+            t = self.expr(it.func.value, None, Mode.READ)
+            if it.args or not isinstance(t, DictT):
+                raise error_at(it, "`items()` takes no arguments and needs a dict")
+            return "items", [Kind.LOOP, Kind.LOOP], [t.key, t.value]
+        if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "enumerate":
+            t = self.expr(it.args[0], None, Mode.READ) if len(it.args) == 1 else None
+            if not isinstance(t, ListT):
+                raise error_at(it, "`enumerate` takes one list")
+            self.calls[it] = ("builtin", "enumerate")
+            return "enumerate", [Kind.LOCAL, Kind.LOOP], [INT, t.elem]
+        t = self.expr(it, None, Mode.READ)
+        if not (isinstance(t, ListT) and isinstance(t.elem, TupleT)):
+            raise error_at(it, f"can only unpack a list of tuples, `items()` or `enumerate(...)`, got {show(t)}")
+        return "list", [Kind.LOOP] * len(t.elem.elems), list(t.elem.elems)
 
     def loop_element(self, s: ast.For) -> tuple[Kind, Type]:
         it = s.iter
@@ -458,11 +534,16 @@ class Checker(Callee):
         if isinstance(target, ast.Attribute | ast.Subscript):
             self.note_change(target)
             place = self.place_type(target)
+            self.check_writable(target)
             t = self.expr(value, place, Mode.OWN)
             if t != place:
                 raise error_at(value, f"cannot assign {show(t)} to a place of type {show(place)}")
         else:
             raise error_at(target, "can only assign to a variable, a field or a list element")
+
+    def check_writable(self, target: ast.expr) -> None:
+        if isinstance(target, ast.Subscript) and isinstance(self.types.get(target.value), TupleT):
+            raise error_at(target, "a tuple cannot be changed in place; build a new tuple")
 
     def borrows(self, var: Var | None, value: ast.expr, annot: Type | None) -> bool:
         if var is not None:
@@ -518,6 +599,8 @@ class Checker(Callee):
             return self.field_type(e, base)
         if base == STR:
             raise error_at(e, "a string cannot be changed in place; build a new string")
+        if isinstance(base, TupleT):
+            return base.elems[self.tuple_index(e, base)]
         if isinstance(base, DictT):
             if self.expr(e.slice, base.key, Mode.READ) != base.key:
                 raise error_at(e.slice, f"a key of {show(base)} must be {show(base.key)}")
@@ -529,6 +612,17 @@ class Checker(Callee):
         if self.expr(e.slice, INT, Mode.READ) != INT:
             raise error_at(e.slice, "a list index must be int")
         return base.elem
+
+    def tuple_index(self, e: ast.Subscript, base: TupleT) -> int:
+        part = e.slice
+        negative = isinstance(part, ast.UnaryOp) and isinstance(part.op, ast.USub)
+        literal = part.operand if isinstance(part, ast.UnaryOp) and negative else part
+        if not (isinstance(literal, ast.Constant) and type(literal.value) is int):
+            raise error_at(e, "a tuple index must be an int literal")
+        i = -literal.value if negative else literal.value
+        if not -len(base.elems) <= i < len(base.elems):
+            raise error_at(e, f"tuple index {i} is out of range for {show(base)}")
+        return i % len(base.elems)
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         t = self.infer(e, expected, use)
@@ -631,6 +725,13 @@ class Checker(Callee):
         other = e.orelse if nones[0] is e.body else e.body
         t = self.expr(other, None, use)
         return t if isinstance(t, OptT) else OptT(t)
+
+    def infer_Tuple(self, e: ast.Tuple, expected: Type | None, use: Mode) -> Type:
+        if not e.elts:
+            raise error_at(e, "the empty tuple is not supported")
+        known = expected.elems if isinstance(expected, TupleT) and len(expected.elems) == len(e.elts) else None
+        hints = known or [None] * len(e.elts)
+        return TupleT(tuple(self.expr(el, hint, Mode.OWN) for el, hint in zip(e.elts, hints, strict=True)))
 
     def infer_List(self, e: ast.List, expected: Type | None, use: Mode) -> Type:
         return self.list_literal(e, expected)

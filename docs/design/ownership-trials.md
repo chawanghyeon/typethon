@@ -133,7 +133,7 @@ strings, as CPython does.
 
 - `str` indexing, slicing, iteration, `split`, `join`: done, `tests/run/string_parts.py`
 - `dict[K, V]`: done, `tests/run/dicts.py`
-- tuples beyond the swap in case 4, for multiple return values
+- tuples beyond the swap in case 4, for multiple return values: done, `tests/run/tuples.py`
 - `T | None`, for searches that can fail: done, `tests/run/optionals.py`
 - methods, case 7: done, `tests/run/methods.py`
 

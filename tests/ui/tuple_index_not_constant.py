@@ -1,0 +1,4 @@
+def main() -> None:
+    t = (1, 2)
+    i = 0
+    print(t[i])

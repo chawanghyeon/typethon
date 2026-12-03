@@ -28,7 +28,12 @@ class OptT:
     inner: "Type"
 
 
-Type = Prim | ListT | DictT | ClassT | OptT
+@dataclass(frozen=True)
+class TupleT:
+    elems: tuple["Type", ...]
+
+
+Type = Prim | ListT | DictT | ClassT | OptT | TupleT
 
 INT = Prim("int")
 FLOAT = Prim("float")
@@ -55,9 +60,19 @@ class Kind(Enum):
     BORROW = "borrowing variable"
 
 
+def embedded(t: Type) -> list[Type]:
+    if isinstance(t, OptT):
+        return [t.inner]
+    if isinstance(t, TupleT):
+        return list(t.elems)
+    return []
+
+
 def is_copy(t: Type) -> bool:
     if isinstance(t, OptT):
         return is_copy(t.inner)
+    if isinstance(t, TupleT):
+        return all(is_copy(e) for e in t.elems)
     return t in (INT, FLOAT, BOOL)
 
 
@@ -68,6 +83,8 @@ def show(t: Type) -> str:
         return f"dict[{show(t.key)}, {show(t.value)}]"
     if isinstance(t, OptT):
         return f"{show(t.inner)} | None"
+    if isinstance(t, TupleT):
+        return f"tuple[{', '.join(show(e) for e in t.elems)}]"
     return t.name
 
 
@@ -78,4 +95,6 @@ def printable(t: Type) -> bool:
         return printable(t.key) and printable(t.value)
     if isinstance(t, OptT):
         return printable(t.inner)
+    if isinstance(t, TupleT):
+        return all(printable(e) for e in t.elems)
     return t in (INT, FLOAT, BOOL, STR)

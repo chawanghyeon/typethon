@@ -49,3 +49,5 @@ class Program:
     dict_loops: dict[ast.For, str]
     wraps: dict[ast.expr, OptT]
     unwrapped: set[ast.Name]
+    unpacks: set[ast.Assign]
+    tuple_loops: dict[ast.For, str]

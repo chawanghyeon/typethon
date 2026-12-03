@@ -1,4 +1,4 @@
 def main() -> None:
-    a = 1
+    xs = [1]
     b = 2
-    a, b = b, 3
+    xs[0], b = b, 3
