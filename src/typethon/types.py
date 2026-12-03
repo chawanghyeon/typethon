@@ -23,7 +23,12 @@ class ClassT:
     name: str
 
 
-Type = Prim | ListT | DictT | ClassT
+@dataclass(frozen=True)
+class OptT:
+    inner: "Type"
+
+
+Type = Prim | ListT | DictT | ClassT | OptT
 
 INT = Prim("int")
 FLOAT = Prim("float")
@@ -51,6 +56,8 @@ class Kind(Enum):
 
 
 def is_copy(t: Type) -> bool:
+    if isinstance(t, OptT):
+        return is_copy(t.inner)
     return t in (INT, FLOAT, BOOL)
 
 
@@ -59,6 +66,8 @@ def show(t: Type) -> str:
         return f"list[{show(t.elem)}]"
     if isinstance(t, DictT):
         return f"dict[{show(t.key)}, {show(t.value)}]"
+    if isinstance(t, OptT):
+        return f"{show(t.inner)} | None"
     return t.name
 
 
@@ -67,4 +76,6 @@ def printable(t: Type) -> bool:
         return printable(t.elem)
     if isinstance(t, DictT):
         return printable(t.key) and printable(t.value)
+    if isinstance(t, OptT):
+        return printable(t.inner)
     return t in (INT, FLOAT, BOOL, STR)

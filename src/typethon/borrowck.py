@@ -28,6 +28,7 @@ from typethon.mir import (
     rvalue_operands,
     terminator_operands,
 )
+from typethon.types import OptT
 
 Uninit = dict[Local, str] | None
 TRACKED_UNINIT = (LocalKind.LOCAL, LocalKind.LOOP, LocalKind.BORROW)
@@ -72,6 +73,12 @@ def overlaps(a: Place, b: Place) -> bool:
     return True
 
 
+def moves_whole(body: Body, place: Place) -> bool:
+    if not place.projection:
+        return True
+    return place.projection == (Field("val"),) and isinstance(body.locals[place.local].ty, OptT)
+
+
 def whole(place: Place) -> Local | None:
     return place.local if not place.projection else None
 
@@ -108,7 +115,7 @@ class MaybeUninit:
 
     def moves(self, state: dict[Local, str], ops: list[Operand], span: Span) -> None:
         for op in ops:
-            if isinstance(op, Move) and not op.place.projection and self.body.locals[op.place.local].name:
+            if isinstance(op, Move) and moves_whole(self.body, op.place) and self.body.locals[op.place.local].name:
                 state[op.place.local] = f"was moved at line {span[0]}; use `.copy()` to keep it"
 
     def statement(self, state: Uninit, stmt: Statement) -> Uninit:
@@ -323,6 +330,8 @@ class BorrowChecker:
             raise CompileError(f"`{self.name(place.local)}` {reason}", *span)
 
     def check_move(self, place: Place, span: Span) -> None:
+        if place.projection and moves_whole(self.body, place):
+            return
         if any(isinstance(p, Field | Index) for p in place.projection):
             raise CompileError("cannot move out of a field or a list element; use `.copy()`", *span)
         if not place.projection:

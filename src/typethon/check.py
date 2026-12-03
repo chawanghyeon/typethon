@@ -16,6 +16,7 @@ from typethon.types import (
     Kind,
     ListT,
     Mode,
+    OptT,
     Type,
     is_copy,
     printable,
@@ -84,6 +85,21 @@ class Program:
     swaps: set[ast.Assign]
     substrings: set[ast.Subscript]
     dict_loops: dict[ast.For, str]
+    wraps: dict[ast.expr, OptT]
+    unwrapped: set[ast.Name]
+
+
+def exits(body: list[ast.stmt]) -> bool:
+    return bool(body) and isinstance(body[-1], ast.Return | ast.Break | ast.Continue)
+
+
+def assigned_names(body: list[ast.stmt]) -> set[str]:
+    names = set()
+    for node in (n for s in body for n in ast.walk(s)):
+        targets = node.targets if isinstance(node, ast.Assign) else []
+        targets += [node.target] if isinstance(node, ast.AnnAssign | ast.For) else []
+        names |= {t.id for t in targets if isinstance(t, ast.Name)}
+    return names
 
 
 def root_name(e: ast.expr) -> str:
@@ -105,6 +121,10 @@ class Checker:
         self.swaps: set[ast.Assign] = set()
         self.substrings: set[ast.Subscript] = set()
         self.dict_loops: dict[ast.For, str] = {}
+        self.wraps: dict[ast.expr, OptT] = {}
+        self.unwrapped: set[ast.Name] = set()
+        self.narrowed: dict[str, Type] = {}
+        self.killed: list[set[str]] = []
         self.math = module.math
         self.func: Func | None = None
         self.loops = 0
@@ -136,6 +156,8 @@ class Checker:
             self.swaps,
             self.substrings,
             self.dict_loops,
+            self.wraps,
+            self.unwrapped,
         )
 
     def check_main(self) -> None:
@@ -165,8 +187,9 @@ class Checker:
                 )
             state[name] = "active"
             for t in self.classes[name].fields.values():
-                if isinstance(t, ClassT):
-                    visit(t.name)
+                inner = t.inner if isinstance(t, OptT) else t
+                if isinstance(inner, ClassT):
+                    visit(inner.name)
             state[name] = "done"
             order.append(name)
 
@@ -182,11 +205,21 @@ class Checker:
                 return ClassT(node.id)
         if allow_none and isinstance(node, ast.Constant) and node.value is None:
             return NONE
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            return self.resolve_optional(node)
         if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "list":
             return ListT(self.resolve(node.slice))
         if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "dict":
             return self.resolve_dict(node)
         raise error_at(node, f"unknown type `{ast.unparse(node)}`")
+
+    def resolve_optional(self, node: ast.BinOp) -> Type:
+        if not (isinstance(node.right, ast.Constant) and node.right.value is None):
+            raise error_at(node, "the only union type is `T | None`")
+        inner = self.resolve(node.left)
+        if isinstance(inner, OptT):
+            raise error_at(node, "`None` appears twice in this type")
+        return OptT(inner)
 
     def resolve_dict(self, node: ast.Subscript) -> Type:
         if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
@@ -229,8 +262,50 @@ class Checker:
         return self.func
 
     def block(self, body: list[ast.stmt]) -> None:
+        saved = dict(self.narrowed)
+        self.killed.append(set())
         for s in body:
             self.stmt(s)
+            if isinstance(s, ast.If) and not s.orelse and exits(s.body):
+                name, present = self.narrowing(s.test)
+                if name is not None and not present:
+                    self.narrow(name)
+        killed = self.killed.pop()
+        if self.killed:
+            self.killed[-1] |= killed
+        self.narrowed = {k: v for k, v in saved.items() if k not in killed}
+
+    def narrowing(self, test: ast.expr) -> tuple[str | None, bool]:
+        if not (
+            isinstance(test, ast.Compare)
+            and len(test.ops) == 1
+            and isinstance(test.ops[0], ast.Is | ast.IsNot)
+            and isinstance(test.left, ast.Name)
+            and isinstance(test.comparators[0], ast.Constant)
+            and test.comparators[0].value is None
+        ):
+            return None, False
+        var = self.current().vars.get(test.left.id)
+        if var is None or not isinstance(var.type, OptT) or test.left.id in self.narrowed:
+            return None, False
+        return test.left.id, isinstance(test.ops[0], ast.IsNot)
+
+    def narrow(self, name: str) -> None:
+        t = self.current().vars[name].type
+        assert isinstance(t, OptT)
+        self.narrowed[name] = t.inner
+
+    def kill(self, names: set[str]) -> None:
+        for name in names:
+            self.narrowed.pop(name, None)
+        self.killed[-1] |= names
+
+    def narrowed_block(self, body: list[ast.stmt], name: str | None) -> None:
+        saved = dict(self.narrowed)
+        if name is not None:
+            self.narrow(name)
+        self.block(body)
+        self.narrowed = {k: v for k, v in saved.items() if k in self.narrowed or k == name}
 
     def stmt(self, s: ast.stmt) -> None:
         handler = getattr(self, f"stmt_{type(s).__name__}", None)
@@ -289,8 +364,9 @@ class Checker:
 
     def stmt_If(self, s: ast.If) -> None:
         self.condition(s.test)
-        self.block(s.body)
-        self.block(s.orelse)
+        name, present = self.narrowing(s.test)
+        self.narrowed_block(s.body, name if present else None)
+        self.narrowed_block(s.orelse, None if present else name)
 
     def stmt_While(self, s: ast.While) -> None:
         if s.orelse:
@@ -331,6 +407,7 @@ class Checker:
         self.types[target] = t.value
 
     def loop(self, body: list[ast.stmt]) -> None:
+        self.kill(assigned_names(body))
         self.loops += 1
         self.block(body)
         self.loops -= 1
@@ -390,27 +467,35 @@ class Checker:
         return Kind.LOOP, t.key if f.attr == "keys" else t.value
 
     def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
-        func = self.current()
         if isinstance(target, ast.Name):
-            name = target.id
-            var = func.vars.get(name)
-            if var is not None and annot is not None and annot != var.type:
-                raise error_at(target, f"`{name}` was already declared as {show(var.type)}")
-            self.note_change(target)
-            if self.borrows(var, value, annot):
-                self.borrow(target, value, var)
-                return
-            expected = annot or (var.type if var else None)
-            t = self.expr(value, expected, Mode.OWN)
-            if t == NONE:
-                raise error_at(value, "this call returns None and has no value to assign")
-            if expected is not None and t != expected:
-                raise error_at(value, f"cannot assign {show(t)} to `{name}` of type {show(expected)}")
-            if var is None:
-                self.check_name(name, target)
-                func.vars[name] = Var(Kind.LOCAL, t)
-            self.types[target] = t
-        elif isinstance(target, ast.Attribute | ast.Subscript):
+            self.assign_name(target, value, annot)
+            self.kill({target.id})
+            return
+        self.assign_place(target, value)
+
+    def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
+        func = self.current()
+        name = target.id
+        var = func.vars.get(name)
+        if var is not None and annot is not None and annot != var.type:
+            raise error_at(target, f"`{name}` was already declared as {show(var.type)}")
+        self.note_change(target)
+        if self.borrows(var, value, annot):
+            self.borrow(target, value, var)
+            return
+        expected = annot or (var.type if var else None)
+        t = self.expr(value, expected, Mode.OWN)
+        if t == NONE:
+            raise error_at(value, "this call returns None and has no value to assign")
+        if expected is not None and t != expected:
+            raise error_at(value, f"cannot assign {show(t)} to `{name}` of type {show(expected)}")
+        if var is None:
+            self.check_name(name, target)
+            func.vars[name] = Var(Kind.LOCAL, t)
+        self.types[target] = t
+
+    def assign_place(self, target: ast.expr, value: ast.expr) -> None:
+        if isinstance(target, ast.Attribute | ast.Subscript):
             self.note_change(target)
             place = self.place_type(target)
             t = self.expr(value, place, Mode.OWN)
@@ -449,20 +534,28 @@ class Checker:
 
     def name_type(self, e: ast.Name) -> Type:
         var = self.current().vars.get(e.id)
+        if var is not None and e.id in self.narrowed:
+            self.unwrapped.add(e)
+            return self.narrowed[e.id]
         if var is not None:
             return var.type
         if e.id in self.funcs or e.id in self.classes:
             raise error_at(e, f"`{e.id}` must be called")
         raise error_at(e, f"`{e.id}` is not defined")
 
+    def field_type(self, e: ast.Attribute, base: Type) -> Type:
+        if not isinstance(base, ClassT):
+            raise error_at(e, f"{show(base)} has no fields")
+        fields = self.classes[base.name].fields
+        if e.attr not in fields:
+            raise error_at(e, f"`{base.name}` has no field `{e.attr}`")
+        return fields[e.attr]
+
     def member_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
+        if isinstance(base, OptT):
+            raise error_at(e, f"this value is {show(base)}; check `is not None` first")
         if isinstance(e, ast.Attribute):
-            if not isinstance(base, ClassT):
-                raise error_at(e, f"{show(base)} has no fields")
-            fields = self.classes[base.name].fields
-            if e.attr not in fields:
-                raise error_at(e, f"`{base.name}` has no field `{e.attr}`")
-            return fields[e.attr]
+            return self.field_type(e, base)
         if base == STR:
             raise error_at(e, "a string cannot be changed in place; build a new string")
         if isinstance(base, DictT):
@@ -481,6 +574,11 @@ class Checker:
         t = self.infer(e, expected, use)
         self.types[e] = t
         self.uses[e] = use
+        if isinstance(expected, OptT) and t == expected.inner and use is not Mode.INOUT:
+            if use is Mode.READ and not is_copy(t):
+                raise error_at(e, f"a read parameter of type {show(expected)} needs its own value; pass a copy")
+            self.wraps[e] = expected
+            return expected
         if use is Mode.INOUT and not self.is_place(e):
             raise error_at(e, "an inout argument must be a variable, a field or a list element")
         if use is Mode.INOUT:
@@ -496,7 +594,8 @@ class Checker:
             return
         if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT:
             raise error_at(e, f"cannot change loop variable `{root}`; it borrows a list element")
-        if isinstance(var.type, ClassT | ListT | DictT):
+        inner = var.type.inner if isinstance(var.type, OptT) else var.type
+        if isinstance(inner, ClassT | ListT | DictT):
             self.current().mutable_loops.add(root)
 
     def infer(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
@@ -506,6 +605,8 @@ class Checker:
         return handler(e, expected, use)
 
     def infer_Constant(self, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
+        if e.value is None and isinstance(expected, OptT):
+            return expected
         return self.constant(e)
 
     def infer_Name(self, e: ast.Name, expected: Type | None, use: Mode) -> Type:
@@ -556,11 +657,20 @@ class Checker:
 
     def infer_IfExp(self, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
         self.condition(e.test)
+        expected = expected or self.optional_branches(e, use)
         body = self.expr(e.body, expected, use)
         orelse = self.expr(e.orelse, expected or body, use)
         if body != orelse:
             raise error_at(e, f"both branches must have one type, got {show(body)} and {show(orelse)}")
         return body
+
+    def optional_branches(self, e: ast.IfExp, use: Mode) -> Type | None:
+        nones = [b for b in (e.body, e.orelse) if isinstance(b, ast.Constant) and b.value is None]
+        if len(nones) != 1:
+            return None
+        other = e.orelse if nones[0] is e.body else e.body
+        t = self.expr(other, None, use)
+        return t if isinstance(t, OptT) else OptT(t)
 
     def infer_List(self, e: ast.List, expected: Type | None, use: Mode) -> Type:
         return self.list_literal(e, expected)
@@ -604,7 +714,7 @@ class Checker:
         if isinstance(v, str):
             return STR
         if v is None:
-            raise error_at(e, "`None` is only allowed as a return annotation")
+            raise error_at(e, "`None` needs a `T | None` type here")
         raise error_at(e, f"unsupported literal `{ast.unparse(e)}`")
 
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
@@ -626,6 +736,8 @@ class Checker:
         if len(e.ops) != 1:
             raise error_at(e, "chained comparisons are not supported")
         op = e.ops[0]
+        if isinstance(op, ast.Is | ast.IsNot):
+            return self.none_test(e)
         left = self.expr(e.left, None, Mode.READ)
         right = self.expr(e.comparators[0], None, Mode.READ)
         if isinstance(op, ast.In | ast.NotIn):
@@ -639,6 +751,15 @@ class Checker:
         if isinstance(op, ast.Lt | ast.LtE | ast.Gt | ast.GtE) and left in (INT, FLOAT, STR):
             return BOOL
         raise error_at(e, f"unsupported comparison for {show(left)}")
+
+    def none_test(self, e: ast.Compare) -> Type:
+        right = e.comparators[0]
+        if not (isinstance(right, ast.Constant) and right.value is None):
+            raise error_at(e, "`is` only compares with None, like `x is None`")
+        t = self.expr(e.left, None, Mode.READ)
+        if not isinstance(t, OptT):
+            raise error_at(e, f"this value is {show(t)} and never None")
+        return BOOL
 
     def list_literal(self, e: ast.List, expected: Type | None) -> Type:
         if not e.elts:

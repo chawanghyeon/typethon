@@ -404,7 +404,12 @@ class Builder:
         local = self.vars[name]
         return Place(local, (Deref(),)) if self.locals[local].ref else Place(local)
 
+    def ty(self, e: ast.expr) -> Type:
+        return self.prog.wraps.get(e) or self.prog.types[e]
+
     def place(self, e: ast.expr) -> Place:
+        if isinstance(e, ast.Name) and e in self.prog.unwrapped:
+            return self.var_place(e.id).project(Field("val"))
         if isinstance(e, ast.Name):
             return self.var_place(e.id)
         assert isinstance(e, ast.Attribute | ast.Subscript)
@@ -423,7 +428,7 @@ class Builder:
         return base.project(Index(index, e.lineno))
 
     def temp_place(self, e: ast.expr) -> Place:
-        tmp = self.temp(self.prog.types[e])
+        tmp = self.temp(self.ty(e))
         self.into(e, Place(tmp))
         if self.locals[tmp].owns_heap:
             self.scope.append(tmp)
@@ -441,8 +446,8 @@ class Builder:
         return self.value(e)
 
     def value(self, e: ast.expr) -> Operand:
-        t = self.prog.types[e]
-        if isinstance(e, ast.Constant):
+        t = self.ty(e)
+        if isinstance(e, ast.Constant) and e not in self.prog.wraps and e.value is not None:
             return Constant(e.value, t)
         tmp = self.temp(t)
         self.into(e, Place(tmp))
@@ -472,10 +477,21 @@ class Builder:
         self.current = self.jump_to_new([then_end, self.current])
 
     def into(self, e: ast.expr, dest: Place) -> None:
-        getattr(self, f"into_{type(e).__name__}")(e, dest)
+        wrap = self.prog.wraps.get(e)
+        if wrap is None:
+            getattr(self, f"into_{type(e).__name__}")(e, dest)
+            return
+        inner = self.temp(wrap.inner)
+        getattr(self, f"into_{type(e).__name__}")(e, Place(inner))
+        op = Copy(Place(inner)) if is_copy(wrap.inner) else Move(Place(inner))
+        self.push(Assign(dest, Aggregate(wrap, (op,)), span(e)))
 
     def into_Constant(self, e: ast.Constant, dest: Place) -> None:
-        self.push(Assign(dest, Use(Constant(e.value, self.prog.types[e])), span(e)))
+        t = self.prog.types[e]
+        if e.value is None:
+            self.push(Assign(dest, Aggregate(t, ()), span(e)))
+            return
+        self.push(Assign(dest, Use(Constant(e.value, t)), span(e)))
 
     def into_Name(self, e: ast.expr, dest: Place) -> None:
         place = self.place(e)
@@ -509,6 +525,12 @@ class Builder:
             self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span(e)))
 
     def into_Compare(self, e: ast.Compare, dest: Place) -> None:
+        if isinstance(e.ops[0], ast.Is | ast.IsNot):
+            base = self.place(e.left) if self.is_place(e.left) else self.temp_place(e.left)
+            has = Copy(base.project(Field("has")))
+            rv = Use(has) if isinstance(e.ops[0], ast.IsNot) else UnaryOp("Not", has)
+            self.push(Assign(dest, rv, span(e)))
+            return
         left = self.operand(e.left)
         right = self.operand(e.comparators[0])
         name = op_name(e.ops[0])

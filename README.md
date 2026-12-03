@@ -62,7 +62,7 @@ references, such as graphs, hold list indices instead.
 
 ### Types and syntax
 
-- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, and
+- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, `T | None`, and
   `@dataclass`-style classes with fields only.
 - Parameters and return values need annotations; locals take the type of their first assignment, and an empty list
   needs one: `xs: list[int] = []`.
@@ -82,6 +82,11 @@ references, such as graphs, hold list indices instead.
   does in Rust, so it costs time proportional to the dict.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
   a loop adds a key.
+- A `T | None` value is used as `T` after `if x is not None:`, in the `else` of `if x is None:`, and after
+  `if x is None: return` (or `break`, `continue`), as mypy narrows it. Narrowing applies to plain variables and ends
+  when the variable is assigned; a loop that assigns it is not narrowed. `x if c else None` has type `T | None`.
+  Moving a narrowed variable moves the whole variable. Rust's `Option<T>` and Swift's optionals have the same
+  layout: a flag and the value, with no heap allocation.
 - `len(s)` counts characters. Strings are UTF-8, so `len(s)`, `s[i]` and `s[a:b]` scan from the start unless the
   string is ASCII; `for c in s` reads each character once.
 - Out-of-range indexes, integer division by zero, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key and `split("")`
