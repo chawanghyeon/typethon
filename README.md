@@ -89,8 +89,7 @@ references, such as graphs, hold list indices instead.
 ## Checks
 
 ```bash
-uv run pytest
-uv run ruff check . && uv run ruff format --check . && uv run ty check
+scripts/check
 uv run python bench/run.py
 uv run python tests/fuzz.py --count 1000
 uv run python tests/fuzz.py --wild --count 1000
