@@ -30,11 +30,11 @@ def predecessors(body: Body) -> list[list[BlockId]]:
 
 def solve(body: Body, analysis: Analysis[S]) -> list[S]:
     if analysis.backward:
-        return _solve_backward(body, analysis)
-    return _solve_forward(body, analysis)
+        return solve_backward(body, analysis)
+    return solve_forward(body, analysis)
 
 
-def _solve_forward(body: Body, analysis: Analysis[S]) -> list[S]:
+def solve_forward(body: Body, analysis: Analysis[S]) -> list[S]:
     entry = [analysis.bottom() for _ in body.blocks]
     entry[0] = analysis.boundary()
     work = deque(range(len(body.blocks)))
@@ -57,7 +57,7 @@ def _solve_forward(body: Body, analysis: Analysis[S]) -> list[S]:
     return entry
 
 
-def _block_end(body: Body, analysis: Analysis[S], live_in: list[S], b: BlockId) -> S:
+def block_end(body: Body, analysis: Analysis[S], live_in: list[S], b: BlockId) -> S:
     term = body.blocks[b].terminator
     if isinstance(term, Return):
         return analysis.boundary()
@@ -67,7 +67,7 @@ def _block_end(body: Body, analysis: Analysis[S], live_in: list[S], b: BlockId) 
     return state
 
 
-def _solve_backward(body: Body, analysis: Analysis[S]) -> list[S]:
+def solve_backward(body: Body, analysis: Analysis[S]) -> list[S]:
     live_in = [analysis.bottom() for _ in body.blocks]
     preds = predecessors(body)
     work = deque(reversed(range(len(body.blocks))))
@@ -76,7 +76,7 @@ def _solve_backward(body: Body, analysis: Analysis[S]) -> list[S]:
         b = work.popleft()
         queued.discard(b)
         block = body.blocks[b]
-        state = analysis.terminator(_block_end(body, analysis, live_in, b), block.terminator)
+        state = analysis.terminator(block_end(body, analysis, live_in, b), block.terminator)
         for stmt in reversed(block.statements):
             state = analysis.statement(state, stmt)
         if state != live_in[b]:
@@ -97,7 +97,7 @@ def states_before(body: Body, analysis: Analysis[S], results: list[S], b: BlockI
             state = analysis.statement(state, stmt)
             states.append(state)
         return states
-    state = analysis.terminator(_block_end(body, analysis, results, b), block.terminator)
+    state = analysis.terminator(block_end(body, analysis, results, b), block.terminator)
     states = [state]
     for stmt in reversed(block.statements):
         state = analysis.statement(state, stmt)
