@@ -96,5 +96,17 @@ class CheckContext:
     def check_name(self, name: str, node: ast.AST) -> None:
         raise NotImplementedError
 
+    def loop(self, body: list[ast.stmt]) -> None:
+        raise NotImplementedError
+
+    def block(self, body: list[ast.stmt]) -> None:
+        raise NotImplementedError
+
+    def variable(self, target: ast.Name) -> tuple[Func, Var | None]:
+        raise NotImplementedError
+
+    def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type:
+        raise NotImplementedError
+
     def define_local(self, name: str, t: Type) -> None:
         self.current().vars[name] = Var(Kind.LOCAL, t)

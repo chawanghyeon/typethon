@@ -21,6 +21,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
 | `mir.py` | places, operands, rvalues, statements, terminators | `rustc_middle::mir` |
 | `check.py` | types and use modes as side tables | `rustc_hir_typeck` |
+| `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls, builtins and methods, mixed into the checker | `rustc_hir_typeck::callee` |

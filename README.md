@@ -197,9 +197,9 @@ references, such as graphs, hold list indices instead.
 2. `syntax.py` rejects top-level statements, classes and signatures outside the subset, and `resolve.py` gives each
    comprehension and loop its own variables and replaces each module constant with its value.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
-   class fields and signatures before any body, `operators.py` and `callee.py` type operators and calls,
-   `format_spec.py` parses f-string format specs, and the result is the typed program in `program.py`, over the
-   type model in `types.py`. Rejections are `CompileError`s from `errors.py`.
+   class fields and signatures before any body, `loops.py` types `for` loops, `operators.py` and `callee.py` type
+   operators and calls, `format_spec.py` parses f-string format specs, and the result is the typed program in
+   `program.py`, over the type model in `types.py`. Rejections are `CompileError`s from `errors.py`.
 4. `build.py` lowers each function to MIR (`mir.py`): basic blocks of places, operands, explicit borrows and drops,
    in the shape of Rust's MIR. `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a
    move, changes through a read-only borrow, aliasing inout arguments and changes to a list during a loop over it.
