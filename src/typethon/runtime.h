@@ -260,6 +260,12 @@ static int64_t tt_str_find(tt_str *s, tt_str *sub) {
     return n;
 }
 
+static int64_t tt_str_index_of(tt_str *s, tt_str *sub, int line) {
+    int64_t k = tt_str_find(s, sub);
+    if (k < 0) tt_panic("substring not found", line);
+    return k;
+}
+
 static int64_t tt_str_count(tt_str *s, tt_str *sub) {
     if (sub->len == 0) return tt_str_len(s) + 1;
     int64_t n = 0, k = 0;
@@ -618,6 +624,16 @@ static tt_str tt_fmt_cut(tt_str s, int64_t prec) {
     return s;
 }
 
+static tt_str tt_pad_around(tt_str s, const char *fill, int64_t fill_len, int64_t k, int64_t left, int64_t pad) {
+    tt_str r = tt_str_alloc(s.len + pad * fill_len);
+    int64_t at = tt_put(r.ptr, 0, s.ptr, k);
+    for (int64_t i = 0; i < left; i++) at = tt_put(r.ptr, at, fill, fill_len);
+    at = tt_put(r.ptr, at, s.ptr + k, s.len - k);
+    for (int64_t i = left; i < pad; i++) at = tt_put(r.ptr, at, fill, fill_len);
+    tt_free(s.ptr);
+    return r;
+}
+
 static tt_str tt_fmt_pad(tt_str s, const char *fill, int64_t fill_len, char align, int64_t width) {
     int64_t n = tt_str_len(&s);
     if (n >= width) return s;
@@ -626,13 +642,22 @@ static tt_str tt_fmt_pad(tt_str s, const char *fill, int64_t fill_len, char alig
         if (s.len && strchr("+- ", s.ptr[0])) k = 1;
         if (k + 1 < s.len && s.ptr[k] == '0' && strchr("bBoOxX", s.ptr[k + 1])) k += 2;
     }
-    tt_str r = tt_str_alloc(s.len + pad * fill_len);
-    int64_t at = tt_put(r.ptr, 0, s.ptr, k);
-    for (int64_t i = 0; i < left; i++) at = tt_put(r.ptr, at, fill, fill_len);
-    at = tt_put(r.ptr, at, s.ptr + k, s.len - k);
-    for (int64_t i = left; i < pad; i++) at = tt_put(r.ptr, at, fill, fill_len);
-    tt_free(s.ptr);
-    return r;
+    return tt_pad_around(s, fill, fill_len, k, left, pad);
+}
+
+static tt_str tt_str_justify(tt_str *s, int64_t width, tt_str *fill, char how, int line) {
+    if (tt_str_len(fill) != 1) tt_panic("The fill character must be exactly one character long", line);
+    int64_t n = tt_str_len(s);
+    if (n >= width) return tt_copy_str(s);
+    int64_t pad = width - n, left = how == '<' ? 0 : how == '>' ? pad : pad / 2 + (pad & width & 1);
+    return tt_pad_around(tt_copy_str(s), fill->ptr, fill->len, 0, left, pad);
+}
+
+static tt_str tt_str_zfill(tt_str *s, int64_t width) {
+    int64_t n = tt_str_len(s);
+    if (n >= width) return tt_copy_str(s);
+    int64_t k = s->len && (s->ptr[0] == '+' || s->ptr[0] == '-');
+    return tt_pad_around(tt_copy_str(s), "0", 1, k, width - n, width - n);
 }
 
 static void tt_print_int(int64_t x) { printf("%lld", (long long)x); }

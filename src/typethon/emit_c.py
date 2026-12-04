@@ -112,6 +112,13 @@ METHODS = {
     "endswith": "tt_str_endswith({0}, {1})",
     "find": "tt_str_find({0}, {1})",
     "count": "tt_str_count({0}, {1})",
+    "index": "tt_str_index_of({0}, {1}, {line})",
+    "zfill": "tt_str_zfill({0}, {1})",
+    **{
+        f"{name}{suffix}": f"tt_str_justify({{0}}, {{1}}, {fill}, '{how}', {{line}})"
+        for name, how in (("ljust", "<"), ("rjust", ">"), ("center", "^"))
+        for suffix, fill in (("", "{2}"), ("_space", '&(tt_str){{(char *)" ", 1}}'))
+    },
     "replace": "tt_str_replace({0}, {1}, {2})",
     "reverse": "tt_reverse_{m}({0})",
     "sort": "tt_sort_{m}({0}, false)",

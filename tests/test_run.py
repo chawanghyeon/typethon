@@ -33,6 +33,8 @@ PANICS = [
     ('s = "ab"\n    print(s[2])', "panic at line 4: string index out of range"),
     ('s = "ab"\n    print(s[-3])', "panic at line 4: string index out of range"),
     ('print("a".split(""))', "panic at line 3: empty separator"),
+    ('print("abc".index("z"))', "panic at line 3: substring not found"),
+    ('print("a".center(3, "ab"))', "panic at line 3: The fill character must be exactly one character long"),
     ('d = {"a": 1}\n    print(d["b"])', "panic at line 4: key not found in dict"),
     ('d = {"a": [1]}\n    del d["b"]', "panic at line 4: key not found in dict"),
     ("xs = [1]\n    xs.remove(5)", "panic at line 4: list.remove(x): x not in list"),

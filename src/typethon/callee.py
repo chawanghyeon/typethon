@@ -22,7 +22,11 @@ from typethon.types import (
 )
 
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
-STR_METHODS = {"split": "split_sep", "strip": "strip_chars", "lstrip": "lstrip_chars", "rstrip": "rstrip_chars"}
+STR_OPTIONAL: dict[str, tuple[list[Type], Type, str, str]] = {
+    "split": ([], ListT(STR), "split_sep", "split"),
+    **{name: ([], STR, f"{name}_chars", name) for name in ("strip", "lstrip", "rstrip")},
+    **{name: ([INT], STR, name, f"{name}_space") for name in ("ljust", "rjust", "center")},
+}
 STR_PREDICATES = ("isalpha", "isdigit", "isdecimal", "isalnum", "isnumeric", "isspace")
 STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     **{name: ([], BOOL) for name in STR_PREDICATES},
@@ -30,6 +34,8 @@ STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     "endswith": ([STR], BOOL),
     "find": ([STR], INT),
     "count": ([STR], INT),
+    "index": ([STR], INT),
+    "zfill": ([INT], STR),
     "replace": ([STR, STR], STR),
 }
 BUILTINS = {
@@ -199,7 +205,7 @@ class Callee(CheckContext):
             return self.dict_method(e, f, name)
         if name in LIST_METHODS and (name not in STR_SIGNATURES or isinstance(self.base_type(f.value), ListT)):
             return self.list_method(e, f, name)
-        if name in STR_METHODS or name in STR_SIGNATURES or name == "join":
+        if name in STR_OPTIONAL or name in STR_SIGNATURES or name == "join":
             return self.str_method(e, f, name)
         if name == "copy":
             recv = self.expr(f.value, None, Mode.READ)
@@ -362,7 +368,8 @@ class Callee(CheckContext):
             params, ret = STR_SIGNATURES[name]
             self.args(e, [(p, Mode.READ) for p in params], f"`{name}`")
             return ret
-        if e.args:
-            self.args(e, [(STR, Mode.READ)], f"`{name}`")
-            self.calls[e] = ("method", STR_METHODS[name])
-        return ListT(STR) if name == "split" else STR
+        required, ret, full, short = STR_OPTIONAL[name]
+        given = len(e.args) > len(required)
+        self.args(e, [(p, Mode.READ) for p in [*required, STR][: len(required) + given]], f"`{name}`")
+        self.calls[e] = ("method", full if given else short)
+        return ret
