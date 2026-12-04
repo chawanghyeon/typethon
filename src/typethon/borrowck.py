@@ -397,7 +397,7 @@ class BorrowChecker:
         if kind in CHANGES:
             self.check_mutable(place, span)
         for loan in loans:
-            if not overlaps(place, loan.place) or kind is Access.WRITE and through_reference(place, loan.place):
+            if not overlaps(place, loan.place) or (kind is Access.WRITE and through_reference(place, loan.place)):
                 continue
             if kind in READS and (loan.kind is RefKind.SHARED or loan.two_phase):
                 continue

@@ -275,7 +275,7 @@ class FuncEmitter:
     def run(self) -> str:
         head = [self.prototype() + " {"]
         for i, decl in enumerate(self.body.locals):
-            if i == 0 and decl.ty == NONE or 1 <= i <= self.body.arg_count:
+            if (i == 0 and decl.ty == NONE) or 1 <= i <= self.body.arg_count:
                 continue
             head.append(f"    {self.local_type(i)} _{i} = {'NULL' if decl.ref else '{0}'};")
         for b, block in enumerate(self.body.blocks):
@@ -407,7 +407,7 @@ class FuncEmitter:
             ct = ctype(types[0])
             self.emit(f"{{ {ct} tt_s = *{args[0]}; *{args[0]} = *{args[1]}; *{args[1]} = tt_s; }}")
             return
-        if kind == "method" and name in STR_PREDICATES or kind == "builtin" and name == "int" and types[0] == STR:
+        if (kind == "method" and name in STR_PREDICATES) or (kind == "builtin" and name == "int" and types[0] == STR):
             self.unicode.add(name)
         value = self.call_value(kind, name, types, args, term.span[0])
         if term.destination is None:

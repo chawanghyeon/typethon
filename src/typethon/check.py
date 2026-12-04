@@ -618,7 +618,7 @@ class Checker(Callee, Operators):
         self.types[target] = t
 
     def starts_partial(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
-        empty = isinstance(value, ast.List) and not value.elts or isinstance(value, ast.Dict) and not value.keys
+        empty = (isinstance(value, ast.List) and not value.elts) or (isinstance(value, ast.Dict) and not value.keys)
         if var is not None or annot is not None or not empty or target.id in self.partial:
             return False
         self.check_name(target.id, target)

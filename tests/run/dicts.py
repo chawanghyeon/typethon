@@ -74,7 +74,7 @@ def main() -> None:
         many[i * 7919 % 1009] = i
     for i in range(0, 1000, 3):
         if i in many:
-            del many[i]
+            del many[i]  # noqa: RUF051
     print(len(many), many[1], many.get(3, -1))
     words = ["b", "a", "c"]
     order: dict[str, int] = {}

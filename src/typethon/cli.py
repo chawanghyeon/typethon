@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory() as tmp:
                 exe = Path(tmp) / args.file.stem
                 driver.build(source, exe, args.sanitize)
-                return subprocess.run([str(exe)]).returncode
+                return subprocess.run([str(exe)], check=False).returncode
     except CompileError as e:
         print(f"{args.file}:{e}", file=sys.stderr)
         return 1

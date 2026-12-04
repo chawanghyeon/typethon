@@ -77,7 +77,7 @@ def immutable(t: Type) -> bool:
 def copy_call(t: Type, text: str) -> str:
     if t == STR:
         return f"str({text})"
-    if isinstance(t, ListT) and immutable(t.elem) or isinstance(t, DictT) and immutable(t.value):
+    if (isinstance(t, ListT) and immutable(t.elem)) or (isinstance(t, DictT) and immutable(t.value)):
         return f"{text}.copy()"
     return f"copy.deepcopy({text})"
 

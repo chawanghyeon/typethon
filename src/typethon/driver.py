@@ -41,7 +41,7 @@ def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = F
     c_path.write_text(to_c(source))
     flags = [*C_FLAGS, *(SANITIZE_FLAGS if sanitize else []), *(["-DTT_COUNT_ALLOCS"] if count_allocs else [])]
     cmd = [cc, *flags, str(c_path), "-o", str(out), "-lm"]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, check=False, capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(f"the C compiler rejected {c_path}:\n{result.stderr}")
     return c_path

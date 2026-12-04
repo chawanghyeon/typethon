@@ -130,7 +130,7 @@ class Callee:
             return ClassT(name)
         if name in BUILTINS:
             self.calls[e] = ("builtin", name)
-            if name in REDUCERS or name in ("min", "max") and len(e.args) == 1:
+            if name in REDUCERS or (name in ("min", "max") and len(e.args) == 1):
                 return self.reduce_call(e, name)
             return self.builtin(e, name)
         raise error_at(e.func, f"`{name}` is not defined")

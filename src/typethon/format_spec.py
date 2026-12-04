@@ -4,7 +4,7 @@ from dataclasses import dataclass
 SPEC = re.compile(
     r"(?:(?P<fill>.)?(?P<align>[<>=^]))?(?P<sign>[-+ ])?(?P<z>z)?(?P<alt>#)?(?P<zero>0)?(?P<width>\d+)?"
     r"(?P<group>[,_])?(?:\.(?P<prec>\d+))?(?P<type>[bcdeEfFgGnosxX%])?",
-    re.S,
+    re.DOTALL,
 )
 INT_TYPES = frozenset("bcdoxX")
 FLOAT_TYPES = frozenset("eEfFgG%")

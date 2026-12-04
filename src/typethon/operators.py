@@ -53,7 +53,7 @@ class Operators:
             self.condition(e.operand)
             return BOOL
         t = self.expr(e.operand, None, Mode.READ)
-        if isinstance(e.op, ast.USub | ast.UAdd) and t in (INT, FLOAT) or isinstance(e.op, ast.Invert) and t == INT:
+        if (isinstance(e.op, ast.USub | ast.UAdd) and t in (INT, FLOAT)) or (isinstance(e.op, ast.Invert) and t == INT):
             return t
         raise error_at(e, f"unsupported operand type {show(t)}")
 

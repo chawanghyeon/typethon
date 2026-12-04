@@ -7,13 +7,13 @@ import pytest
 from typethon import driver
 
 ROOT = Path(__file__).parent.parent
-PROGRAMS = sorted((ROOT / "tests" / "run").glob("*.py")) + [ROOT / "examples" / "hello.py"]
+PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*.py")), ROOT / "examples" / "hello.py"]
 
 
 def run_native(code: str, tmp_path: Path, name: str = "prog") -> subprocess.CompletedProcess[str]:
     exe = tmp_path / name
     driver.build(code, exe, sanitize=True, count_allocs=True)
-    return subprocess.run([str(exe)], capture_output=True, text=True)
+    return subprocess.run([str(exe)], check=False, capture_output=True, text=True)
 
 
 def expected_output(path: Path) -> str:

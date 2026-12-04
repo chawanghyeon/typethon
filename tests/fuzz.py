@@ -116,7 +116,7 @@ class Generator:
         return self.rng.choice(options) if options else None
 
     def int_expr(self, depth: int) -> str:
-        leaves = [str(self.rng.randint(-20, 20))] + self.env.alive("int") + list(self.loop_ints())
+        leaves = [str(self.rng.randint(-20, 20)), *self.env.alive("int"), *self.loop_ints()]
         lists = self.env.alive("list[int]")
         items = self.env.alive("Item")
         if lists:
@@ -481,12 +481,12 @@ def check(code: str, workdir: Path) -> str | None:
         return f"rejected: {e}"
     source = workdir / "prog.py"
     source.write_text(code)
-    expected = subprocess.run([sys.executable, str(source)], capture_output=True, text=True)
+    expected = subprocess.run([sys.executable, str(source)], check=False, capture_output=True, text=True)
     if expected.returncode != 0:
         return f"cpython failed:\n{expected.stderr}"
     exe = workdir / "prog"
     driver.build(code, exe, sanitize=True, count_allocs=True)
-    got = subprocess.run([str(exe)], capture_output=True, text=True)
+    got = subprocess.run([str(exe)], check=False, capture_output=True, text=True)
     if got.returncode != 0:
         return f"native exit {got.returncode}:\n{got.stderr[-2000:]}"
     if got.stdout != expected.stdout:
@@ -501,7 +501,7 @@ def check_wild(code: str, workdir: Path) -> str | None:
         return None
     exe = workdir / "prog"
     driver.build(code, exe, sanitize=True, count_allocs=True)
-    got = subprocess.run([str(exe)], capture_output=True, text=True)
+    got = subprocess.run([str(exe)], check=False, capture_output=True, text=True)
     if got.returncode not in (0, 101):
         return f"accepted but unsafe, exit {got.returncode}:\n{got.stderr[-2000:]}"
     return None
@@ -571,7 +571,7 @@ def format_program(seed: int, count: int = 300) -> str:
         value = rng.choice(FORMAT_VALUES[kind])
         spec = format_spec(rng)
         try:
-            format(eval(value), spec)  # noqa: S307
+            format(eval(value), spec)
             parse(spec, kind)
         except (ValueError, OverflowError):
             continue
