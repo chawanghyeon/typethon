@@ -297,7 +297,8 @@ class Builder:
             self.push(Assign(Place(counter), BinaryOp("Add", Copy(Place(counter)), amount, 0), (0, 0)))
         self.terminate(Goto(latch_target))
         exit_block = self.new_block()
-        self.blocks[head].terminator = SwitchInt(cond, start, exit_block)
+        endless = isinstance(cond, Constant) and cond.value is True
+        self.blocks[head].terminator = Goto(start) if endless else SwitchInt(cond, start, exit_block)
         for b in loop.breaks:
             self.blocks[b].terminator = Goto(exit_block)
         self.current = exit_block
