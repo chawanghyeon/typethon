@@ -207,10 +207,10 @@ CHECKED = {"Add": "add", "Sub": "sub", "Mult": "mul", "LShift": "lshift", "RShif
 def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
     if op == "Div":
         if t == INT:
-            return f"((double)({left}) / (double)({right}))"
+            return f"tt_true_div({left}, {right})"
         return f"({left} / {right})"
     if op == "FloorDiv":
-        return f"tt_floordiv({left}, {right}, {line})" if t == INT else f"floor({left} / {right})"
+        return f"tt_floordiv({left}, {right}, {line})" if t == INT else f"tt_ffloordiv({left}, {right})"
     if op == "Mod":
         return f"tt_mod({left}, {right}, {line})" if t == INT else f"tt_fmod({left}, {right})"
     if t == INT and op in CHECKED:

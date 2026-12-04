@@ -403,8 +403,31 @@ static int tt_cmp_fi(double d, int64_t i) {
 
 static double tt_fmod(double a, double b) {
     double r = fmod(a, b);
-    if (r != 0.0 && ((r < 0.0) != (b < 0.0))) r += b;
-    return r;
+    if (r == 0.0) return copysign(0.0, b);
+    return (r < 0.0) != (b < 0.0) ? r + b : r;
+}
+
+static double tt_ffloordiv(double a, double b) {
+    if (b == 0.0) return floor(a / b);
+    double r = fmod(a, b);
+    double div = (a - r) / b;
+    if (r != 0.0 && (r < 0.0) != (b < 0.0)) div -= 1.0;
+    if (div == 0.0) return copysign(0.0, a / b);
+    double q = floor(div);
+    return div - q > 0.5 ? q + 1.0 : q;
+}
+
+static double tt_true_div(int64_t a, int64_t b) {
+    uint64_t x = a < 0 ? 0 - (uint64_t)a : (uint64_t)a;
+    uint64_t y = b < 0 ? 0 - (uint64_t)b : (uint64_t)b;
+    bool negative = (a < 0) != (b < 0);
+    if ((x < (UINT64_C(1) << 53) && y < (UINT64_C(1) << 53)) || x == 0 || y == 0) return (double)a / (double)b;
+    int shift = 55 - (64 - __builtin_clzll(x)) + (64 - __builtin_clzll(y));
+    if (shift < 0) shift = 0;
+    unsigned __int128 n = (unsigned __int128)x << shift;
+    uint64_t q = (uint64_t)(n / y) | (uint64_t)(n % y != 0);
+    double r = ldexp((double)q, -shift);
+    return negative ? -r : r;
 }
 
 static int64_t tt_float_to_int(double x, int line) {
