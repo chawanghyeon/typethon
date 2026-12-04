@@ -316,7 +316,7 @@ class Generator:
         if elem != "Item":
             others = [n for n in self.env.alive(t) if n != name]
             forms += [
-                f"{name} += {self.rng.choice([*others, self.list_owned(t)])}",
+                f"{name} += {self.rng.choice([*others, name, self.list_owned(t)])}",
                 f"{name} *= {self.int_expr(1)} % 3",
             ]
         field = ".name" if elem == "Item" else ""
