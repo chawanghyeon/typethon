@@ -31,6 +31,11 @@ RESERVED = (
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
+def require_value(t: Type, node: ast.AST) -> None:
+    if isinstance(t, OptT):
+        raise error_at(node, f"this value is {show(t)}; check `is not None` first")
+
+
 def exits(body: list[ast.stmt]) -> bool:
     return bool(body) and isinstance(body[-1], ast.Return | ast.Break | ast.Continue)
 
@@ -241,15 +246,29 @@ class Checker(Callee):
         for s in body:
             self.stmt(s)
             if isinstance(s, ast.If) and not s.orelse and exits(s.body):
-                name, present = self.narrowing(s.test)
-                if name is not None and not present:
-                    self.narrow(name)
+                self.narrow(self.narrowing(s.test)[1])
         killed = self.killed.pop()
         if self.killed:
             self.killed[-1] |= killed
         self.narrowed = {k: v for k, v in saved.items() if k not in killed}
 
-    def narrowing(self, test: ast.expr) -> tuple[str | None, bool]:
+    def narrowing(self, test: ast.expr) -> tuple[set[str], set[str]]:
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            when_true, when_false = self.narrowing(test.operand)
+            return when_false, when_true
+        if isinstance(test, ast.BoolOp):
+            parts = [self.narrowing(v) for v in test.values]
+            trues = [p[0] for p in parts]
+            falses = [p[1] for p in parts]
+            if isinstance(test.op, ast.And):
+                return set().union(*trues), set.intersection(*falses)
+            return set.intersection(*trues), set().union(*falses)
+        name, present = self.none_name(test)
+        if name is None:
+            return set(), set()
+        return ({name}, set()) if present else (set(), {name})
+
+    def none_name(self, test: ast.expr) -> tuple[str | None, bool]:
         if not (
             isinstance(test, ast.Compare)
             and len(test.ops) == 1
@@ -264,22 +283,22 @@ class Checker(Callee):
             return None, False
         return test.left.id, isinstance(test.ops[0], ast.IsNot)
 
-    def narrow(self, name: str) -> None:
-        t = self.current().vars[name].type
-        assert isinstance(t, OptT)
-        self.narrowed[name] = t.inner
+    def narrow(self, names: set[str]) -> None:
+        for name in names:
+            t = self.current().vars[name].type
+            assert isinstance(t, OptT)
+            self.narrowed[name] = t.inner
 
     def kill(self, names: set[str]) -> None:
         for name in names:
             self.narrowed.pop(name, None)
         self.killed[-1] |= names
 
-    def narrowed_block(self, body: list[ast.stmt], name: str | None) -> None:
+    def narrowed_block(self, body: list[ast.stmt], names: set[str]) -> None:
         saved = dict(self.narrowed)
-        if name is not None:
-            self.narrow(name)
+        self.narrow(names)
         self.block(body)
-        self.narrowed = {k: v for k, v in saved.items() if k in self.narrowed or k == name}
+        self.narrowed = {k: v for k, v in saved.items() if k in self.narrowed or k in names}
 
     def stmt(self, s: ast.stmt) -> None:
         handler = getattr(self, f"stmt_{type(s).__name__}", None)
@@ -369,9 +388,9 @@ class Checker(Callee):
 
     def stmt_If(self, s: ast.If) -> None:
         self.condition(s.test)
-        name, present = self.narrowing(s.test)
-        self.narrowed_block(s.body, name if present else None)
-        self.narrowed_block(s.orelse, None if present else name)
+        when_true, when_false = self.narrowing(s.test)
+        self.narrowed_block(s.body, when_true)
+        self.narrowed_block(s.orelse, when_false)
 
     def stmt_While(self, s: ast.While) -> None:
         if s.orelse:
@@ -596,8 +615,7 @@ class Checker(Callee):
         return fields[e.attr]
 
     def member_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
-        if isinstance(base, OptT):
-            raise error_at(e, f"this value is {show(base)}; check `is not None` first")
+        require_value(base, e)
         if isinstance(e, ast.Attribute):
             return self.field_type(e, base)
         if base == STR:
@@ -706,9 +724,13 @@ class Checker(Callee):
         raise error_at(e, f"unsupported operand type {show(t)}")
 
     def infer_BoolOp(self, e: ast.BoolOp, expected: Type | None, use: Mode) -> Type:
+        saved = dict(self.narrowed)
         for v in e.values:
             if self.expr(v, BOOL, Mode.READ) != BOOL:
                 raise error_at(v, "`and` and `or` take bool operands")
+            when_true, when_false = self.narrowing(v)
+            self.narrow(when_true if isinstance(e.op, ast.And) else when_false)
+        self.narrowed = saved
         return BOOL
 
     def infer_Compare(self, e: ast.Compare, expected: Type | None, use: Mode) -> Type:
@@ -716,20 +738,28 @@ class Checker(Callee):
 
     def infer_IfExp(self, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
         self.condition(e.test)
-        expected = expected or self.optional_branches(e, use)
-        body = self.expr(e.body, expected, use)
-        orelse = self.expr(e.orelse, expected or body, use)
+        narrowed = self.narrowing(e.test)
+        expected = expected or self.optional_branches(e, use, narrowed)
+        body = self.branch(e.body, expected, use, narrowed[0])
+        orelse = self.branch(e.orelse, expected or body, use, narrowed[1])
         if body != orelse:
             raise error_at(e, f"both branches must have one type, got {show(body)} and {show(orelse)}")
         return body
 
-    def optional_branches(self, e: ast.IfExp, use: Mode) -> Type | None:
+    def optional_branches(self, e: ast.IfExp, use: Mode, narrowed: tuple[set[str], set[str]]) -> Type | None:
         nones = [b for b in (e.body, e.orelse) if isinstance(b, ast.Constant) and b.value is None]
         if len(nones) != 1:
             return None
         other = e.orelse if nones[0] is e.body else e.body
-        t = self.expr(other, None, use)
+        t = self.branch(other, None, use, narrowed[0] if other is e.body else narrowed[1])
         return t if isinstance(t, OptT) else OptT(t)
+
+    def branch(self, e: ast.expr, expected: Type | None, use: Mode, names: set[str]) -> Type:
+        saved = dict(self.narrowed)
+        self.narrow(names)
+        t = self.expr(e, expected, use)
+        self.narrowed = saved
+        return t
 
     def infer_Tuple(self, e: ast.Tuple, expected: Type | None, use: Mode) -> Type:
         if not e.elts:
@@ -784,6 +814,8 @@ class Checker(Callee):
         raise error_at(e, f"unsupported literal `{ast.unparse(e)}`")
 
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
+        require_value(left, node)
+        require_value(right, node)
         if left != right:
             if {left, right} == {INT, FLOAT}:
                 raise error_at(node, "cannot mix int and float; convert with float(x)")

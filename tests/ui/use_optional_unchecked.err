@@ -1,1 +1,1 @@
-3: unsupported operand types int | None and int
+3: this value is int | None; check `is not None` first

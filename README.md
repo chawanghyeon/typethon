@@ -93,7 +93,10 @@ references, such as graphs, hold list indices instead.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
   a loop adds a key.
 - A `T | None` value is used as `T` after `if x is not None:`, in the `else` of `if x is None:`, and after
-  `if x is None: return` (or `break`, `continue`), as mypy narrows it. Narrowing applies to plain variables and ends
+  `if x is None: return` (or `break`, `continue`), as mypy narrows it. The tests combine with `and`, `or` and `not`
+  the way mypy combines them: after `if a is None or b is None: return`, both are `T`, and
+  `a is not None and a > 0` checks `a > 0` only when `a` holds a value. `y if x is not None else z` narrows `x`
+  in `y`. Narrowing applies to plain variables and ends
   when the variable is assigned; a loop that assigns it is not narrowed. `x if c else None` has type `T | None`.
   Moving a narrowed variable moves the whole variable. Rust's `Option<T>` and Swift's optionals have the same
   layout: a flag and the value, with no heap allocation.
