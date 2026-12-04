@@ -35,13 +35,13 @@ The programs are `tests/run/habits_*.py`, each with the workarounds it still nee
 | `f"{cat}: {total:.2f}"` | `unsupported expression` | f-strings with the format mini-language; a random test compares the output with CPython's `format` |
 | `out = []` then `out.append(node)` | `cannot infer the type of []` | the first `append` or `d[k] = v` gives the item type, as mypy's partial types do |
 | `richest = a` where `a` is a loop variable | `richest borrows a field or a list element` | `richest` borrows what `a` borrows, as Rust's reborrow `&*a` does |
+| `", ".join(i.name for i in items)` | `cannot move out of a field` | `join` reads each item and appends it to one growing string, as itertools' `join` pushes `&str` pieces |
+| `for a in xs` in two loops, one of which changes `a` | `cannot change xs while richest borrows it` | each loop gets its own variable when the name is used only inside its loops, as Rust's `for` binds a new one |
 
 ## Still missing
 
 | habit | decision |
 |---|---|
-| `", ".join(i.name for i in items)` | next feature: `join` over a generator reads its items instead of collecting them, as Rust's `Iterator::map` over `&str` does; until then the error names `str(i.name)` |
-| `for a in xs` in two loops, one of which changes `a` | next feature: each loop gets its own variable, as Rust's `for` binds a new one; today both loops become changing loops and conflict with other borrows of `xs` |
 | `graph[a] = []` guarded by `if a not in graph` | keep the annotation on `graph`; mypy also asks for one when the first use is `in` |
 | `graph.get(best, [])` for list values | keep rejected; write `if best in graph:`. `get` returns a value, and a default list would be a hidden copy |
 | `max(items, key=lambda i: i.price)` | keep rejected until functions are values |
