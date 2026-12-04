@@ -31,7 +31,23 @@ STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     "count": ([STR], INT),
     "replace": ([STR, STR], STR),
 }
-BUILTINS = {"len", "print", "str", "int", "float", "abs", "min", "max", "range", "enumerate", "sorted"}
+BUILTINS = {
+    "len",
+    "print",
+    "str",
+    "int",
+    "float",
+    "abs",
+    "min",
+    "max",
+    "range",
+    "enumerate",
+    "sorted",
+    "sum",
+    "any",
+    "all",
+}
+REDUCERS = {"sorted", "sum", "any", "all"}
 DICT_VIEWS = {"keys": "keys", "values": "vals"}
 UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
     ("str", INT): STR,
@@ -60,6 +76,7 @@ class Callee:
     calls: dict[ast.Call, tuple[str, str]]
     math: bool
     copy_module: bool
+    generators: dict[ast.GeneratorExp, str]
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         raise NotImplementedError
@@ -110,7 +127,9 @@ class Callee:
             return ClassT(name)
         if name in BUILTINS:
             self.calls[e] = ("builtin", name)
-            return self.sorted_call(e) if name == "sorted" else self.builtin(e, name)
+            if name in REDUCERS or name in ("min", "max") and len(e.args) == 1:
+                return self.reduce_call(e, name)
+            return self.builtin(e, name)
         raise error_at(e.func, f"`{name}` is not defined")
 
     def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
@@ -212,11 +231,41 @@ class Callee:
             self.args(e, [], "`pop`")
         return recv.elem
 
-    def sorted_call(self, e: ast.Call) -> Type:
-        (t,) = self.args(e, [(None, Mode.READ)], "`sorted`")
-        items = ListT(t.key) if isinstance(t, DictT) else t
-        self.sort_order(e, items, ("builtin", "sorted"))
-        return items
+    def reduce_call(self, e: ast.Call, name: str) -> Type:
+        arg = e.args[0] if e.args else None
+        if name in ("any", "all") and len(e.args) == 1 and isinstance(arg, ast.GeneratorExp):
+            self.generators[arg] = name
+            return self.expr(arg, None, Mode.READ)
+        if arg is None or len(e.args) > (2 if name == "sum" else 1):
+            raise error_at(e, f"`{name}` takes one list or generator")
+        if isinstance(arg, ast.GeneratorExp):
+            self.generators[arg] = "list"
+        items = self.expr(arg, None, Mode.READ)
+        if name == "sorted":
+            items = ListT(items.key) if isinstance(items, DictT) else items
+            self.sort_order(e, items, ("builtin", "sorted"))
+            return items
+        if not isinstance(items, ListT):
+            raise error_at(arg, f"`{name}` takes a list or a generator, got {show(items)}")
+        if name == "sum":
+            return self.sum_start(e, items.elem)
+        return self.reduced(e, name, items)
+
+    def sum_start(self, e: ast.Call, elem: Type) -> Type:
+        if elem not in (INT, FLOAT):
+            raise error_at(e, f"`sum` adds int or float items; got {show(elem)}")
+        if len(e.args) == 2 and self.expr(e.args[1], elem, Mode.READ) != elem:
+            raise error_at(e.args[1], f"the start of this sum must be {show(elem)}")
+        if len(e.args) == 1 and elem == FLOAT:
+            raise error_at(e, "a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items")
+        return elem
+
+    def reduced(self, e: ast.Call, name: str, items: ListT) -> Type:
+        allowed = (BOOL,) if name in ("any", "all") else (INT, FLOAT, STR)
+        if items.elem not in allowed:
+            raise error_at(e, f"`{name}` takes items of {' or '.join(show(t) for t in allowed)}; got {show(items)}")
+        self.calls[e] = ("builtin", f"{name}_of")
+        return BOOL if name in ("any", "all") else items.elem
 
     def sort_order(self, e: ast.Call, items: Type, callee: tuple[str, str]) -> None:
         if not isinstance(items, ListT) or items.elem not in KEYS:
@@ -256,6 +305,8 @@ class Callee:
         if recv != STR:
             raise error_at(f, f"`{name}` needs a str, got {show(recv)}")
         if name == "join":
+            if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp):
+                self.generators[e.args[0]] = "list"
             self.args(e, [(ListT(STR), Mode.READ)], "`join`")
             return STR
         if name in STR_SIGNATURES:

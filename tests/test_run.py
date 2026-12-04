@@ -30,6 +30,9 @@ def test_output(path: Path, tmp_path: Path) -> None:
     assert got.stdout == expected_output(path)
 
 
+EMPTY = "arg is an empty sequence" if sys.version_info < (3, 12) else "iterable argument is empty"
+EMPTY_MAX = f"max() {EMPTY}"
+EMPTY_MIN = f"min() {EMPTY}"
 PANICS = [
     ("xs = [1]\n    print(xs[1])", "panic at line 4: list index out of range"),
     ("xs = [1]\n    print(xs[-2])", "panic at line 4: list index out of range"),
@@ -48,6 +51,8 @@ PANICS = [
     ('print(int("1__0"))', "panic at line 3: invalid literal for int() with base 10"),
     ('print(int(" "))', "panic at line 3: invalid literal for int() with base 10"),
     ('print(int("9223372036854775808"))', "panic at line 3: int() result does not fit in 64 bits"),
+    ("xs: list[int] = []\n    print(max(xs))", f"panic at line 4: {EMPTY_MAX}"),
+    ("print(min(x for x in range(0)))", f"panic at line 3: {EMPTY_MIN}"),
 ]
 
 

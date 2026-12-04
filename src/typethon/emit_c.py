@@ -1,3 +1,4 @@
+import sys
 from importlib.resources import files
 
 from typethon.callee import STR_PREDICATES
@@ -105,6 +106,12 @@ BUILTINS = {
     "dict_set": "tt_set_{m}({0}, {1}, {2})",
     "dict_index": "tt_index_{m}({0}, {1}, {line})",
     "repeat": "tt_repeat_{m}({0}, {1})",
+    "any": "({0})",
+    "all": "({0})",
+    "any_of": "tt_any_{m}({0})",
+    "all_of": "tt_all_{m}({0})",
+    "max_of": "tt_max_{m}({0}, {line})",
+    "min_of": "tt_min_{m}({0}, {line})",
     "dict_In": "tt_has_{m}({0}, {1})",
     "dict_NotIn": "(!tt_has_{m}({0}, {1}))",
     "list_In": "tt_in_{m}({0}, {1})",
@@ -426,7 +433,13 @@ class FuncEmitter:
         return convert(name, types, args, line)
 
 
-SPECIAL = {"len", "nonempty", "tuple_In", "tuple_NotIn", "sorted", "sorted_desc"}
+SPECIAL = {"len", "nonempty", "tuple_In", "tuple_NotIn", "sorted", "sorted_desc", "sum"}
+EMPTY = "arg is an empty sequence" if sys.version_info < (3, 12) else "iterable argument is empty"
+COMPENSATE = (
+    "double t = s + x; if (fabs(s) >= fabs(x)) c += (s - t) + x; else c += (x - t) + s; s = t;"
+    if sys.version_info >= (3, 12)
+    else "s += x;"
+)
 
 
 def special(name: str, t: Type, args: list[str]) -> str:
@@ -434,6 +447,8 @@ def special(name: str, t: Type, args: list[str]) -> str:
         return length(name, t, args[0])
     if name.startswith("tuple_"):
         return tuple_member(name, t, args)
+    if name == "sum":
+        return f"tt_sum_{mangle(t)}({args[0]}, {args[1] if len(args) > 1 else '0'})"
     desc = "true" if name == "sorted_desc" else "false"
     if isinstance(t, DictT):
         return f"tt_sorted_{mangle(ListT(t.key))}(&({args[0]})->keys, {desc})"
@@ -457,6 +472,44 @@ def length(name: str, t: Type, arg: str) -> str:
     if isinstance(t, DictT):
         return f"({arg})->keys.len"
     return f"tt_str_len({arg})" if t == STR else f"({arg})->len"
+
+
+def reduce_functions(t: ListT) -> tuple[list[str], list[str]]:
+    m, ct, e = mangle(t), ctype(t), ctype(t.elem)
+    protos: list[str] = []
+    defs: list[str] = []
+    if t.elem == INT:
+        protos.append(f"static int64_t tt_sum_{m}({ct} *l, int64_t s);")
+        defs.append(
+            f"static int64_t tt_sum_{m}({ct} *l, int64_t s) {{ "
+            "for (int64_t i = 0; i < l->len; i++) s += l->data[i]; return s; }"
+        )
+    if t.elem == FLOAT:
+        protos.append(f"static double tt_sum_{m}({ct} *l, double s);")
+        defs.append(
+            f"static double tt_sum_{m}({ct} *l, double s) {{ double c = 0.0; for (int64_t i = 0; i < l->len; i++) "
+            f"{{ double x = l->data[i]; {COMPENSATE} }} if (c != 0.0 && isfinite(c)) s += c; return s; }}"
+        )
+    if t.elem == BOOL:
+        for name, hit, found in (("any", "l->data[i]", "true"), ("all", "!l->data[i]", "false")):
+            missing = "false" if found == "true" else "true"
+            protos.append(f"static bool tt_{name}_{m}({ct} *l);")
+            defs.append(
+                f"static bool tt_{name}_{m}({ct} *l) {{ for (int64_t i = 0; i < l->len; i++) "
+                f"if ({hit}) return {found}; return {missing}; }}"
+            )
+    if t.elem in (INT, FLOAT, STR):
+        for name, op in (("max", ">"), ("min", "<")):
+            better = (
+                f"tt_str_cmp(&l->data[i], &l->data[best]) {op} 0" if t.elem == STR else f"l->data[i] {op} l->data[best]"
+            )
+            result = "tt_copy_str(&l->data[best])" if t.elem == STR else "l->data[best]"
+            protos.append(f"static {e} tt_{name}_{m}({ct} *l, int line);")
+            defs.append(
+                f'static {e} tt_{name}_{m}({ct} *l, int line) {{ if (l->len == 0) tt_panic("{name}() {EMPTY}", line); '
+                f"int64_t best = 0; for (int64_t i = 1; i < l->len; i++) if ({better}) best = i; return {result}; }}"
+            )
+    return protos, defs
 
 
 def list_functions(t: ListT) -> tuple[list[str], list[str]]:
@@ -525,6 +578,9 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
             f"static bool tt_in_{m}({ct} *l, {key}) {{ for (int64_t i = 0; i < l->len; i++) "
             f"if (tt_eq_{mangle(t.elem)}(&l->data[i], {item})) return true; return false; }}"
         )
+    reduce_protos, reduce_defs = reduce_functions(t)
+    protos += reduce_protos
+    defs += reduce_defs
     if t == ListT(STR):
         protos += STR_LIST_PROTOS
         defs += STR_LIST_DEFS

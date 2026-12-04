@@ -96,6 +96,11 @@ references, such as graphs, hold list indices instead.
   `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `reverse`, `sort` and `copy` on lists. `sort`
   and `sorted` order `int`, `str` and `bool` items and take `reverse=True`; a `float` list is left out because
   CPython's order with `nan` depends on its merge algorithm. `sorted(d)` gives a dict's keys in order.
+- `[f(x) for x in xs if c]` with any number of `for` and `if` clauses builds a list; its variables exist only inside
+  it, as in Python 3. A generator expression can be passed to `sum`, `min`, `max`, `any`, `all`, `sorted` and
+  `join`; `any` and `all` stop at the first answer. `sum` adds `int` or `float` items and needs a start for floats,
+  `sum(xs, 0.0)`, because CPython returns the int `0` for no items; float sums follow the running CPython, which
+  compensates rounding from 3.12. `min` and `max` of one list take `int`, `float` or `str` items.
 - `[0] * n` and `"-" * n` repeat as in CPython. Repeating a list of lists, dicts or objects is rejected, because
   CPython repeats the same inner object. `for x in (a, b, c)` loops over a tuple of one type.
 - `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed
@@ -128,7 +133,7 @@ references, such as graphs, hold list indices instead.
 - `len(s)` counts characters. Strings are UTF-8, so `len(s)`, `s[i]` and `s[a:b]` scan from the start unless the
   string is ASCII; `for c in s` reads each character once.
 - Out-of-range indexes, integer division by zero, a negative shift count, `int(s)` of a string that is not an
-  integer or does not fit in 64 bits, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key and `split("")`
+  integer or does not fit in 64 bits, `min` or `max` of nothing, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key and `split("")`
   stop the program with `panic at line N` and exit code 101.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
   `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.

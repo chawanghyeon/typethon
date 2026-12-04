@@ -1,0 +1,1 @@
+3: a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items
