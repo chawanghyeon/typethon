@@ -33,7 +33,9 @@ def validate(tree: ast.Module) -> Module:
             module.math = True
         elif isinstance(node, ast.Import) and [(a.name, a.asname) for a in node.names] == [("copy", None)]:
             module.copy = True
-        elif not (is_allowed_import(node) or is_main_guard(node)):
+        elif is_main_guard(node):
+            validate_guard(node)
+        elif not is_allowed_import(node):
             raise error_at(
                 node,
                 'only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level',
@@ -60,6 +62,13 @@ def is_main_guard(node: ast.stmt) -> bool:
         and isinstance(test.comparators[0], ast.Constant)
         and test.comparators[0].value == "__main__"
     )
+
+
+def validate_guard(node: ast.stmt) -> None:
+    assert isinstance(node, ast.If)
+    extra = [s for i, s in enumerate(node.body) if i or ast.unparse(s) != "main()"]
+    if extra:
+        raise error_at(extra[0], 'the `if __name__ == "__main__"` guard may only call `main()`')
 
 
 def validate_class(node: ast.ClassDef) -> None:

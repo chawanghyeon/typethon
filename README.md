@@ -18,7 +18,9 @@ before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program
 ## The language
 
 A typethon file is a valid Python file. Programs that do not rely on the rules below print the same output under
-CPython, and the test suite checks that for every program in `tests/run/` that has no `.out` file.
+CPython, and the test suite checks that for every program in `tests/run/` that has no `.out` file. The compiled
+program runs `main()`; CPython runs it from the `if __name__ == "__main__":` guard, which may hold only `main()`, so
+nothing else runs in one and not the other.
 
 ```python
 from typethon import inout, own
@@ -34,6 +36,10 @@ def main() -> None:
     backup = nums.copy()
     push_twice(nums, 4)
     print(nums, backup)
+
+
+if __name__ == "__main__":
+    main()
 ```
 
 ### Values and ownership
