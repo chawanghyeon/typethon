@@ -382,7 +382,7 @@ class Generator:
 
     def show(self, depth: int) -> None:
         parts = [self.int_expr(2), self.bool_expr(1), self.str_read()]
-        for t in ("list[int]", "list[str]", "dict[str, int]", "dict[int, list[str]]"):
+        for t in ("list[int]", "list[str]", "dict[str, int]", "dict[int, list[str]]", "Item", "list[Item]"):
             parts += self.env.alive(t)
         parts += self.labels()
         chosen = self.rng.sample(parts, k=min(len(parts), self.rng.randint(1, 3)))
