@@ -2,9 +2,9 @@
 
 Five programs were written as plain typed Python, the way a Python programmer writes them before reading this
 README, and run through `typethon check` on 2026-12-04. The compiler rejected 32 lines. 22 were missing Python
-features, 7 were ownership rules, and 3 were the `inout` annotation the language asks for. 14 of the 22 missing
-features now compile. Of the 7 ownership rejections, one rule changed to follow the loop-variable rule, one change is
-planned, and five stay.
+features, 7 were ownership rules, and 3 were the `inout` annotation the language asks for. Every missing feature now
+compiles except two habits that stay rejected by decision. Of the 7 ownership rejections, two rules changed to follow
+Rust's borrows and five stay.
 
 The programs are `tests/run/habits_*.py`, each with the workarounds it still needs.
 
@@ -31,15 +31,18 @@ The programs are `tests/run/habits_*.py`, each with the workarounds it still nee
 | `[inf] * n`, `"-" * 10` | `unsupported operand types` | repetition; a list of mutable items is rejected because CPython repeats one object |
 | `for dr in (-1, 0, 1)` | `can only loop over a list` | a tuple literal of one type |
 | `out.reverse()`, `sorted(groups)` | `unknown method`, `sorted is not defined` | `reverse`, `sort` and `sorted` for `int`, `str`, `bool` |
+| `[i.name for i in items]`, `sum(x for x in xs)` | `unsupported expression` | comprehensions and generator arguments lower to the loops already supported |
+| `f"{cat}: {total:.2f}"` | `unsupported expression` | f-strings with the format mini-language; a random test compares the output with CPython's `format` |
+| `out = []` then `out.append(node)` | `cannot infer the type of []` | the first `append` or `d[k] = v` gives the item type, as mypy's partial types do |
+| `richest = a` where `a` is a loop variable | `richest borrows a field or a list element` | `richest` borrows what `a` borrows, as Rust's reborrow `&*a` does |
 
 ## Still missing
 
 | habit | decision |
 |---|---|
-| `[i.name for i in items]`, `sum(x for x in xs)` | next feature: comprehensions and generator arguments lower to the loops already supported |
-| `f"{cat}: {total:.2f}"` | next feature: f-strings with the format mini-language, checked against CPython's `format` |
-| `out = []` then `out.append(node)` | next feature: mypy's partial types for empty literals |
-| `richest = a` where `a` is a loop variable | next feature: a borrowing name may borrow another borrow of the same list, as Rust allows `r = &xs[i]` |
+| `", ".join(i.name for i in items)` | next feature: `join` over a generator reads its items instead of collecting them, as Rust's `Iterator::map` over `&str` does; until then the error names `str(i.name)` |
+| `for a in xs` in two loops, one of which changes `a` | next feature: each loop gets its own variable, as Rust's `for` binds a new one; today both loops become changing loops and conflict with other borrows of `xs` |
+| `graph[a] = []` guarded by `if a not in graph` | keep the annotation on `graph`; mypy also asks for one when the first use is `in` |
 | `graph.get(best, [])` for list values | keep rejected; write `if best in graph:`. `get` returns a value, and a default list would be a hidden copy |
 | `max(items, key=lambda i: i.price)` | keep rejected until functions are values |
 
