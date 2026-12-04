@@ -13,6 +13,7 @@ from typethon.types import (
     DictT,
     ListT,
     Mode,
+    TupleT,
     Type,
     copy_call,
     is_copy,
@@ -22,6 +23,7 @@ from typethon.types import (
 )
 
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
+MATH_ROUNDING = {"floor", "ceil"}
 STR_OPTIONAL: dict[str, tuple[list[Type], Type, str, str]] = {
     "split": ([], ListT(STR), "split_sep", "split"),
     **{name: ([], STR, f"{name}_chars", name) for name in ("strip", "lstrip", "rstrip")},
@@ -44,6 +46,13 @@ STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
 BUILTINS = {
     "len",
     "bool",
+    "chr",
+    "ord",
+    "divmod",
+    "round",
+    "hex",
+    "bin",
+    "oct",
     "print",
     "str",
     "int",
@@ -57,6 +66,12 @@ BUILTINS = {
     "sum",
     "any",
     "all",
+}
+BINARY_BUILTINS: dict[tuple[str, Type, Type], Type] = {
+    **{(name, t, t): t for name in ("min", "max") for t in (INT, FLOAT, STR)},
+    ("divmod", INT, INT): TupleT((INT, INT)),
+    ("divmod", FLOAT, FLOAT): TupleT((FLOAT, FLOAT)),
+    ("round", FLOAT, INT): FLOAT,
 }
 SIZED_BUILTINS = {"len": ("len", INT), "bool": ("nonempty", BOOL)}
 LIST_METHODS = {"append", "pop", "insert", "reverse", "sort", "clear", "extend", "index", "count", "remove"}
@@ -74,6 +89,10 @@ UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
     ("float", INT): FLOAT,
     ("float", FLOAT): FLOAT,
     ("abs", INT): INT,
+    ("chr", INT): STR,
+    ("ord", STR): INT,
+    **{(name, t): INT for name in ("round", "floor", "ceil") for t in (INT, FLOAT)},
+    **{(name, INT): STR for name in ("hex", "bin", "oct")},
     ("bool", INT): BOOL,
     ("bool", FLOAT): BOOL,
     ("bool", BOOL): BOOL,
@@ -141,6 +160,9 @@ class Callee(CheckContext):
         if isinstance(f.value, ast.Name) and f.value.id == "math" and "math" not in self.current().vars:
             if not self.math:
                 raise error_at(f, "add `import math` to use math functions")
+            if f.attr in MATH_ROUNDING:
+                self.calls[e] = ("builtin", f.attr)
+                return self.builtin(e, f.attr)
             if f.attr not in MATH_FUNCS:
                 raise error_at(f, f"`math.{f.attr}` is not supported")
             self.args(e, [(FLOAT, Mode.READ)], f"`math.{f.attr}`")
@@ -184,11 +206,11 @@ class Callee(CheckContext):
             return NONE
         if name in ("range", "enumerate"):
             raise error_at(e, f"{name}(...) can only be used in a for loop")
-        if name in ("min", "max"):
+        if len(e.args) == 2 and any(key[0] == name for key in BINARY_BUILTINS):
             left, right = self.args(e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
-            if left != right or left not in (INT, FLOAT):
-                raise error_at(e, f"`{name}` takes two ints or two floats")
-            return left
+            if (name, left, right) not in BINARY_BUILTINS:
+                raise error_at(e, f"`{name}` does not take {show(left)} and {show(right)}")
+            return BINARY_BUILTINS[(name, left, right)]
         (t,) = self.args(e, [(None, Mode.READ)], f"`{name}`")
         if name in SIZED_BUILTINS and sized(t):
             call, result = SIZED_BUILTINS[name]

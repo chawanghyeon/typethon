@@ -452,6 +452,41 @@ static int64_t tt_float_to_int(double x, int line) {
 }
 
 static int64_t tt_abs_int(int64_t x, int line) { return x < 0 ? tt_neg(x, line) : x; }
+
+static double tt_round_digits(double x, int64_t n) {
+    if (!isfinite(x) || n > 323) return x;
+    if (n < -308) return 0.0 * x;
+    if (n < 0) {
+        double p = pow(10.0, (double)-n);
+        return rint(x / p) * p;
+    }
+    char buf[720];
+    snprintf(buf, sizeof buf, "%.*f", (int)n, x);
+    return strtod(buf, NULL);
+}
+
+static tt_str tt_chr(int64_t c, int line) {
+    if (c < 0 || c > 0x10FFFF) tt_panic("chr() arg not in range(0x110000)", line);
+    if (c >= 0xD800 && c <= 0xDFFF) tt_panic("chr() arg is a surrogate, which UTF-8 cannot hold", line);
+    char b[4];
+    int64_t n = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    b[0] = (char)(n == 1 ? c : (0xF00 >> n & 0xF0) | (c >> (6 * (n - 1))));
+    for (int64_t k = 1; k < n; k++) b[k] = (char)(0x80 | ((c >> (6 * (n - 1 - k))) & 0x3F));
+    return tt_str_new(b, n);
+}
+
+static int64_t tt_ord(tt_str *s, int line) {
+    int64_t n = tt_str_len(s), w;
+    if (n != 1) {
+        static char msg[96];
+        snprintf(msg, sizeof msg, "ord() expected a character, but string of length %lld found", (long long)n);
+        tt_panic(msg, line);
+    }
+    return tt_char_at(s, 0, &w);
+}
+
+static tt_str tt_min_str(tt_str *a, tt_str *b) { return tt_copy_str(tt_str_cmp(b, a) < 0 ? b : a); }
+static tt_str tt_max_str(tt_str *a, tt_str *b) { return tt_copy_str(tt_str_cmp(b, a) > 0 ? b : a); }
 static int64_t tt_min_int(int64_t a, int64_t b) { return b < a ? b : a; }
 static int64_t tt_max_int(int64_t a, int64_t b) { return b > a ? b : a; }
 static double tt_min_float(double a, double b) { return b < a ? b : a; }

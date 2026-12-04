@@ -209,29 +209,8 @@ def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
     return f"({left} {SYMBOLS[op]} {right})"
 
 
-CONVERSIONS: dict[tuple[str, Type], str] = {
-    ("str", STR): "tt_copy_str({0})",
-    **{("str", t): f"tt_str_from_{t.name}({{0}})" for t in (INT, FLOAT, BOOL)},
-    ("abs", INT): "tt_abs_int({0}, {line})",
-    ("abs", FLOAT): "fabs({0})",
-    ("int", STR): "tt_str_to_int({0}, {line})",
-    ("int", FLOAT): "tt_float_to_int({0}, {line})",
-    ("int", INT): "((int64_t)({0}))",
-    ("int", BOOL): "((int64_t)({0}))",
-    ("float", INT): "((double)({0}))",
-    ("float", FLOAT): "{0}",
-    ("bool", INT): "(({0}) != 0)",
-    ("bool", FLOAT): "(({0}) != 0)",
-    ("bool", BOOL): "{0}",
-}
-
-
 def convert(name: str, types: list[Type], args: list[str], line: int) -> str:
-    if name in ("min", "max"):
-        t = types[0]
-        assert isinstance(t, Prim)
-        return f"tt_{name}_{t.name}({args[0]}, {args[1]})"
-    return CONVERSIONS[(name, types[0])].format(*args, line=line)
+    return CONVERSIONS[(name, *types)].format(*args, line=line)
 
 
 def c_function(name: str) -> str:
@@ -496,6 +475,45 @@ def format_value(encoded: str, t: Type, arg: str, line: int) -> str:
         return body
     fill, size = c_string(spec.fill)
     return f"tt_fmt_pad({body}, {fill}, {size}, '{spec.align}', {spec.width})"
+
+
+CONVERSIONS: dict[tuple[Type | str, ...], str] = {
+    ("str", STR): "tt_copy_str({0})",
+    **{("str", t): f"tt_str_from_{t.name}({{0}})" for t in (INT, FLOAT, BOOL)},
+    ("abs", INT): "tt_abs_int({0}, {line})",
+    ("abs", FLOAT): "fabs({0})",
+    ("int", STR): "tt_str_to_int({0}, {line})",
+    ("int", FLOAT): "tt_float_to_int({0}, {line})",
+    ("int", INT): "((int64_t)({0}))",
+    ("int", BOOL): "((int64_t)({0}))",
+    ("float", INT): "((double)({0}))",
+    ("float", FLOAT): "{0}",
+    ("chr", INT): "tt_chr({0}, {line})",
+    ("ord", STR): "tt_ord({0}, {line})",
+    ("round", INT): "{0}",
+    ("round", FLOAT): "tt_float_to_int(rint({0}), {line})",
+    ("round", FLOAT, INT): "tt_round_digits({0}, {1})",
+    **{(name, INT): "{0}" for name in ("floor", "ceil")},
+    **{(name, FLOAT): f"tt_float_to_int({name}({{0}}), {{line}})" for name in ("floor", "ceil")},
+    **{
+        (name, INT): format_value(f"|#{code}", INT, "{0}", 0)
+        for name, code in (("hex", "x"), ("bin", "b"), ("oct", "o"))
+    },
+    **{(name, t, t): f"tt_{name}_{t.name}({{0}}, {{1}})" for name in ("min", "max") for t in (INT, FLOAT, STR)},
+    (
+        "divmod",
+        INT,
+        INT,
+    ): f"(({ctype(TupleT((INT, INT)))}){{{{tt_floordiv({{0}}, {{1}}, {{line}}), tt_mod({{0}}, {{1}}, {{line}})}}}})",
+    (
+        "divmod",
+        FLOAT,
+        FLOAT,
+    ): f"(({ctype(TupleT((FLOAT, FLOAT)))}){{{{tt_ffloordiv({{0}}, {{1}}), tt_fmod({{0}}, {{1}})}}}})",
+    ("bool", INT): "(({0}) != 0)",
+    ("bool", FLOAT): "(({0}) != 0)",
+    ("bool", BOOL): "{0}",
+}
 
 
 def special(name: str, types: list[Type], args: list[str], line: int) -> str:

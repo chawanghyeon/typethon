@@ -114,8 +114,9 @@ references, such as graphs, hold list indices instead.
   `a + b` joins two tuples and `len(t)` gives the item count; tuples holding lists, dicts or objects do not join,
   because CPython puts the same inner objects in both.
 - `print` writes any value as CPython does, an object as its `@dataclass` repr: `Point(x=1, y=2.5)`.
-- `len`, `print`, `str`, `int`, `float`, `bool`, `abs`, `min`, `max`, `math.sqrt`, `math.sin`, `math.cos`, `math.exp`,
-  `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,
+- `len`, `print`, `str`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,
+  `divmod`, `round` (half to even, and with digits), `hex`, `bin`, `oct`, `math.floor`, `math.ceil`, `math.sqrt`,
+  `math.sin`, `math.cos`, `math.exp`, `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,
   `count` and `remove` for the item types `in` takes. `del xs[i]` removes an item. `sort`
   and `sorted` order `int`, `str` and `bool` items and take `reverse=True`; a `float` list is left out because
   CPython's order with `nan` depends on its merge algorithm. `sorted(d)` gives a dict's keys in order.
