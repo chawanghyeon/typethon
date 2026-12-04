@@ -54,6 +54,8 @@ PANICS = [
     ('print(int("9223372036854775808"))', "panic at line 3: int() result does not fit in 64 bits"),
     ("xs: list[int] = []\n    print(max(xs))", f"panic at line 4: {EMPTY_MAX}"),
     ("print(min(x for x in range(0)))", f"panic at line 3: {EMPTY_MIN}"),
+    ('print(len("abc" * 6148914691236517206))', "panic at line 3: repeated string is too long"),
+    ("print(len([1, 2, 3] * 6148914691236517206))", "panic at line 3: out of memory"),
 ]
 
 

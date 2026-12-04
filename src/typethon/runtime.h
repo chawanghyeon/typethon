@@ -276,8 +276,9 @@ static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
     return r;
 }
 
-static tt_str tt_repeat_str(tt_str *s, int64_t n) {
+static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {
     int64_t k = n > 0 ? n : 0;
+    if (k && s->len > INT64_MAX / k) tt_panic("repeated string is too long", line);
     tt_str r;
     r.len = s->len * k;
     r.ptr = tt_alloc((size_t)r.len);

@@ -110,7 +110,7 @@ BUILTINS = {
     "deepcopy": "tt_copy_{m}({0})",
     "dict_set": "tt_set_{m}({0}, {1}, {2})",
     "dict_index": "tt_index_{m}({0}, {1}, {line})",
-    "repeat": "tt_repeat_{m}({0}, {1})",
+    "repeat": "tt_repeat_{m}({0}, {1}, {line})",
     "any": "({0})",
     "all": "({0})",
     "any_of": "tt_any_{m}({0})",
@@ -595,7 +595,7 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static void tt_drop_{m}({ct} *l);",
         f"static {ct} tt_copy_{m}({ct} *l);",
         f"static void tt_reverse_{m}({ct} *l);",
-        f"static {ct} tt_repeat_{m}({ct} *l, int64_t n);",
+        f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line);",
     ]
     item_copy = "l->data[i]" if is_copy(t.elem) else f"tt_copy_{mangle(t.elem)}(&l->data[i])"
     elem_drop = "" if is_copy(t.elem) else f"for (int64_t i = 0; i < l->len; i++) {drop(t.elem, '&l->data[i]')} "
@@ -624,7 +624,8 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
         f"static void tt_reverse_{m}({ct} *l) {{ for (int64_t i = 0, j = l->len - 1; i < j; i++, j--) "
         f"{{ {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }} }}",
-        f"static {ct} tt_repeat_{m}({ct} *l, int64_t n) {{ int64_t k = n > 0 ? n : 0; "
+        f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line) {{ int64_t k = n > 0 ? n : 0; "
+        f'if (k && l->len > INT64_MAX / (int64_t)sizeof({e}) / k) tt_panic("out of memory", line); '
         f"{ct} r = tt_new_{m}(l->len * k); for (int64_t c = 0; c < k; c++) "
         f"for (int64_t i = 0; i < l->len; i++) tt_push_{m}(&r, {item_copy}); return r; }}",
     ]
