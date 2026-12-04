@@ -34,6 +34,7 @@ STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
 }
 BUILTINS = {
     "len",
+    "bool",
     "print",
     "str",
     "int",
@@ -48,7 +49,7 @@ BUILTINS = {
     "any",
     "all",
 }
-SIZED_BUILTINS = {"len": ("len", INT)}
+SIZED_BUILTINS = {"len": ("len", INT), "bool": ("nonempty", BOOL)}
 REDUCERS = {"sorted", "sum", "any", "all"}
 DICT_VIEWS = {"keys": "keys", "values": "vals"}
 UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
@@ -62,6 +63,9 @@ UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
     ("float", INT): FLOAT,
     ("float", FLOAT): FLOAT,
     ("abs", INT): INT,
+    ("bool", INT): BOOL,
+    ("bool", FLOAT): BOOL,
+    ("bool", BOOL): BOOL,
     ("abs", FLOAT): FLOAT,
 }
 

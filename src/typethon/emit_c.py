@@ -204,6 +204,9 @@ CONVERSIONS: dict[tuple[str, Type], str] = {
     ("int", BOOL): "((int64_t)({0}))",
     ("float", INT): "((double)({0}))",
     ("float", FLOAT): "{0}",
+    ("bool", INT): "(({0}) != 0)",
+    ("bool", FLOAT): "(({0}) != 0)",
+    ("bool", BOOL): "{0}",
 }
 
 
