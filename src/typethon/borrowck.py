@@ -359,7 +359,7 @@ class BorrowChecker:
         if place.projection and moves_whole(self.body, place):
             return
         decl = self.body.locals[place.local]
-        if decl.kind is LocalKind.TEMP and isinstance(decl.ty, TupleT) and len(place.projection) == 1:
+        if decl.kind is LocalKind.TEMP and decl.ref is None and all(isinstance(p, Field) for p in place.projection):
             return
         if any(isinstance(p, Field | Index) for p in place.projection):
             hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
