@@ -50,6 +50,8 @@ BUILTINS = {
     "all",
 }
 SIZED_BUILTINS = {"len": ("len", INT), "bool": ("nonempty", BOOL)}
+LIST_METHODS = {"append", "pop", "insert", "reverse", "sort", "clear", "extend", "index", "count", "remove"}
+LIST_SEARCHES = {"index": INT, "count": INT, "remove": NONE}
 REDUCERS = {"sorted", "sum", "any", "all"}
 DICT_VIEWS = {"keys": "keys", "values": "vals"}
 UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
@@ -195,7 +197,7 @@ class Callee(CheckContext):
             raise error_at(f, "`keys()`, `values()` and `items()` can only be looped over")
         if name in ("get", "pop") and isinstance(self.base_type(f.value), DictT):
             return self.dict_method(e, f, name)
-        if name in ("append", "pop", "insert", "reverse", "sort"):
+        if name in LIST_METHODS and (name not in STR_SIGNATURES or isinstance(self.base_type(f.value), ListT)):
             return self.list_method(e, f, name)
         if name in STR_METHODS or name in STR_SIGNATURES or name == "join":
             return self.str_method(e, f, name)
@@ -238,9 +240,14 @@ class Callee(CheckContext):
         return None
 
     def list_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
-        recv = self.expr(f.value, None, Mode.INOUT)
+        recv = self.expr(f.value, None, Mode.READ if name in ("index", "count") else Mode.INOUT)
         if not isinstance(recv, ListT):
             raise error_at(f, f"`{name}` needs a list, got {show(recv)}")
+        if name in LIST_SEARCHES:
+            return self.list_search(e, recv, name)
+        if name in ("extend", "clear"):
+            self.args(e, [(recv, Mode.READ)] if name == "extend" else [], f"`{name}`")
+            return NONE
         if name == "append":
             self.args(e, [(recv.elem, Mode.OWN)], "`append`")
             return NONE
@@ -258,6 +265,13 @@ class Callee(CheckContext):
         else:
             self.args(e, [], "`pop`")
         return recv.elem
+
+    def list_search(self, e: ast.Call, recv: ListT, name: str) -> Type:
+        if recv.elem not in KEYS:
+            raise error_at(e, f"`{name}` looks for int, str or bool items, as `in` does; got {show(recv)}")
+        self.args(e, [(recv.elem, Mode.READ)], f"`{name}`")
+        self.calls[e] = ("method", f"list_{name}")
+        return LIST_SEARCHES[name]
 
     def reduce_call(self, e: ast.Call, name: str) -> Type:
         arg = e.args[0] if e.args else None

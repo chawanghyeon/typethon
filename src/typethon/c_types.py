@@ -136,10 +136,11 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static void tt_push_{m}({ct} *l, {e} v);",
         f"static {e} *tt_at_{m}({ct} *l, int64_t i, int line);",
         f"static {e} tt_pop_{m}({ct} *l, int line);",
-        f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, int line);",
+        f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, const char *msg, int line);",
         f"static void tt_insert_{m}({ct} *l, int64_t i, {e} v);",
         f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line);",
         f"static void tt_drop_{m}({ct} *l);",
+        f"static void tt_clear_{m}({ct} *l);",
         f"static {ct} tt_copy_{m}({ct} *l);",
         f"static void tt_reverse_{m}({ct} *l);",
         f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line);",
@@ -163,8 +164,8 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f'return &l->data[tt_check_index(i, l->len, "list index out of range", line)]; }}',
         f"static {e} tt_pop_{m}({ct} *l, int line) {{ "
         f'if (l->len == 0) tt_panic("pop from empty list", line); return l->data[--l->len]; }}',
-        f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, int line) {{ "
-        f'i = tt_check_index(i, l->len, "pop index out of range", line); {e} v = l->data[i]; '
+        f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, const char *msg, int line) {{ "
+        f"i = tt_check_index(i, l->len, msg, line); {e} v = l->data[i]; "
         f"memmove(&l->data[i], &l->data[i + 1], sizeof({e}) * (size_t)(l->len - i - 1)); l->len--; return v; }}",
         f"static void tt_insert_{m}({ct} *l, int64_t i, {e} v) {{ i = tt_clamp_index(i, l->len); "
         f"tt_push_{m}(l, v); "
@@ -172,6 +173,7 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line) {{ {e} *a = tt_at_{m}(l, i, line); "
         f"{e} *b = tt_at_{m}(l, j, line); {e} t = *a; *a = *b; *b = t; }}",
         f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); l->data = NULL; l->len = 0; l->cap = 0; }}",
+        f"static void tt_clear_{m}({ct} *l) {{ {elem_drop}l->len = 0; }}",
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
         f"static {ct} tt_slice_{m}({ct} *l, int64_t a, int64_t b) {{ a = tt_clamp_index(a, l->len); "
         f"b = tt_clamp_index(b, l->len); {ct} r = tt_new_{m}(b > a ? b - a : 0); "
@@ -202,11 +204,21 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
             f"tt_sort_{m}(&r, desc); return r; }}",
         ]
         key, item = (f"{e} v", "&v") if is_copy(t.elem) else (f"{e} *v", "v")
-        protos.append(f"static bool tt_in_{m}({ct} *l, {key});")
-        defs.append(
-            f"static bool tt_in_{m}({ct} *l, {key}) {{ for (int64_t i = 0; i < l->len; i++) "
-            f"if (tt_eq_{mangle(t.elem)}(&l->data[i], {item})) return true; return false; }}"
-        )
+        find = f"tt_find_in_{m}(l, {item})"
+        searches = [
+            f"static int64_t tt_find_in_{m}({ct} *l, {e} *v) {{ for (int64_t i = 0; i < l->len; i++) "
+            f"if (tt_eq_{mangle(t.elem)}(&l->data[i], v)) return i; return -1; }}",
+            f"static bool tt_in_{m}({ct} *l, {key}) {{ return {find} >= 0; }}",
+            f"static int64_t tt_index_{m}({ct} *l, {key}, int line) {{ int64_t i = {find}; "
+            f'if (i < 0) tt_panic("x is not in list", line); return i; }}',
+            f"static int64_t tt_count_{m}({ct} *l, {key}) {{ int64_t n = 0; for (int64_t i = 0; i < l->len; i++) "
+            f"n += tt_eq_{mangle(t.elem)}(&l->data[i], {item}); return n; }}",
+            f"static void tt_remove_{m}({ct} *l, {key}, int line) {{ int64_t i = {find}; "
+            f'if (i < 0) tt_panic("list.remove(x): x not in list", line); {e} x = tt_pop_at_{m}(l, i, "", line); '
+            f"{'(void)x;' if is_copy(t.elem) else drop(t.elem, '&x')} }}",
+        ]
+        protos += [d[: d.index(") {") + 1] + ";" for d in searches]
+        defs += searches
     reduce_protos, reduce_defs = reduce_functions(t)
     protos += reduce_protos
     defs += reduce_defs

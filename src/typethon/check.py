@@ -363,8 +363,11 @@ class Checker(Collector, Callee, Operators):
         if len(s.targets) != 1 or not isinstance(target, ast.Subscript):
             raise error_at(s, "`del` removes one dict key, like `del d[k]`")
         t = self.expr(target.value, None, Mode.INOUT)
+        if isinstance(t, ListT):
+            self.types[target] = self.list_item(t, target.slice)
+            return
         if not isinstance(t, DictT):
-            raise error_at(target, f"`del` removes a dict key, got {show(t)}")
+            raise error_at(target, f"`del` removes a dict key or a list item, got {show(t)}")
         self.key_of(t, target.slice)
         self.types[target] = t.value
 
@@ -624,9 +627,12 @@ class Checker(Collector, Callee, Operators):
             raise error_at(e, f"only lists can be indexed, got {show(base)}")
         if isinstance(e.slice, ast.Slice):
             raise error_at(e, "slices are not supported as assignment targets; build a new list")
-        if self.expr(e.slice, INT, Mode.READ) != INT:
-            raise error_at(e.slice, "a list index must be int")
-        return base.elem
+        return self.list_item(base, e.slice)
+
+    def list_item(self, t: ListT, index: ast.expr) -> Type:
+        if self.expr(index, INT, Mode.READ) != INT:
+            raise error_at(index, "a list index must be int")
+        return t.elem
 
     def tuple_index(self, e: ast.Subscript, base: TupleT) -> int:
         part = e.slice

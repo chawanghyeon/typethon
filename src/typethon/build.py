@@ -198,7 +198,8 @@ class Builder:
         call = self.next_call()
         ops = [self.operand(target.value, call), self.operand(target.slice, call)]
         removed = self.temp(self.prog.types[target])
-        self.emit_call(("method", "dict_pop"), ops, Place(removed), call, span(s))
+        name = "list_del" if isinstance(self.prog.types[target.value], ListT) else "dict_pop"
+        self.emit_call(("method", name), ops, Place(removed), call, span(s))
         if self.locals[removed].owns_heap:
             self.push(Drop(Place(removed), span(s)))
         self.end_statement(s)
