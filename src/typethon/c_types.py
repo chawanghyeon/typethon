@@ -152,15 +152,15 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"l.data = cap ? tt_alloc(sizeof({e}) * (size_t)cap) : NULL; return l; }}",
         f"static void tt_push_{m}({ct} *l, {e} v) {{ if (l->len == l->cap) {{ l->cap = l->cap ? l->cap * 2 : 4; "
         f"l->data = tt_realloc(l->data, sizeof({e}) * (size_t)l->cap); }} l->data[l->len++] = v; }}",
-        f"static {e} *tt_at_{m}({ct} *l, int64_t i, int line) {{ if (i < 0) i += l->len; "
-        f'if ((uint64_t)i >= (uint64_t)l->len) tt_panic("list index out of range", line); return &l->data[i]; }}',
+        f"static {e} *tt_at_{m}({ct} *l, int64_t i, int line) {{ "
+        f'return &l->data[tt_check_index(i, l->len, "list index out of range", line)]; }}',
         f"static {e} tt_pop_{m}({ct} *l, int line) {{ "
         f'if (l->len == 0) tt_panic("pop from empty list", line); return l->data[--l->len]; }}',
-        f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, int line) {{ if (i < 0) i += l->len; "
-        f'if ((uint64_t)i >= (uint64_t)l->len) tt_panic("pop index out of range", line); {e} v = l->data[i]; '
+        f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, int line) {{ "
+        f'i = tt_check_index(i, l->len, "pop index out of range", line); {e} v = l->data[i]; '
         f"memmove(&l->data[i], &l->data[i + 1], sizeof({e}) * (size_t)(l->len - i - 1)); l->len--; return v; }}",
-        f"static void tt_insert_{m}({ct} *l, int64_t i, {e} v) {{ if (i < 0) {{ i += l->len; if (i < 0) i = 0; }} "
-        f"if (i > l->len) i = l->len; tt_push_{m}(l, v); "
+        f"static void tt_insert_{m}({ct} *l, int64_t i, {e} v) {{ i = tt_clamp_index(i, l->len); "
+        f"tt_push_{m}(l, v); "
         f"memmove(&l->data[i + 1], &l->data[i], sizeof({e}) * (size_t)(l->len - 1 - i)); l->data[i] = v; }}",
         f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line) {{ {e} *a = tt_at_{m}(l, i, line); "
         f"{e} *b = tt_at_{m}(l, j, line); {e} t = *a; *a = *b; *b = t; }}",

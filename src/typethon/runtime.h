@@ -32,13 +32,6 @@ static void tt_panic(const char *msg, int line) {
     exit(101);
 }
 
-static void *tt_alloc(size_t n) {
-    void *p = malloc(n ? n : 1);
-    if (!p) tt_panic("out of memory", 0);
-    TT_COUNT(1);
-    return p;
-}
-
 static void *tt_realloc(void *old, size_t n) {
     void *p = realloc(old, n ? n : 1);
     if (!p) tt_panic("out of memory", 0);
@@ -46,16 +39,23 @@ static void *tt_realloc(void *old, size_t n) {
     return p;
 }
 
+static void *tt_alloc(size_t n) { return tt_realloc(NULL, n); }
+
 static void tt_free(void *p) {
     if (p) TT_COUNT(-1);
     free(p);
 }
 
-static tt_str tt_str_new(const char *s, int64_t n) {
+static tt_str tt_str_alloc(int64_t n) {
     tt_str r;
     r.ptr = tt_alloc((size_t)n);
-    if (n) memcpy(r.ptr, s, (size_t)n);
     r.len = n;
+    return r;
+}
+
+static tt_str tt_str_new(const char *s, int64_t n) {
+    tt_str r = tt_str_alloc(n);
+    if (n) memcpy(r.ptr, s, (size_t)n);
     return r;
 }
 
@@ -68,9 +68,7 @@ static void tt_drop_str(tt_str *s) {
 static tt_str tt_copy_str(tt_str *s) { return tt_str_new(s->ptr, s->len); }
 
 static tt_str tt_concat_str(tt_str *a, tt_str *b) {
-    tt_str r;
-    r.len = a->len + b->len;
-    r.ptr = tt_alloc((size_t)r.len);
+    tt_str r = tt_str_alloc(a->len + b->len);
     memcpy(r.ptr, a->ptr, (size_t)a->len);
     memcpy(r.ptr + a->len, b->ptr, (size_t)b->len);
     return r;
@@ -148,6 +146,12 @@ static int64_t tt_str_offset(tt_str *s, int64_t count, int64_t index) {
     return b;
 }
 
+static int64_t tt_check_index(int64_t i, int64_t n, const char *what, int line) {
+    if (i < 0) i += n;
+    if ((uint64_t)i >= (uint64_t)n) tt_panic(what, line);
+    return i;
+}
+
 static int64_t tt_clamp_index(int64_t i, int64_t n) {
     if (i < 0) {
         i += n;
@@ -158,8 +162,7 @@ static int64_t tt_clamp_index(int64_t i, int64_t n) {
 
 static tt_str tt_str_index(tt_str *s, int64_t i, int line) {
     int64_t n = tt_str_len(s);
-    if (i < 0) i += n;
-    if (i < 0 || i >= n) tt_panic("string index out of range", line);
+    i = tt_check_index(i, n, "string index out of range", line);
     int64_t b = tt_str_offset(s, n, i);
     return tt_str_new(s->ptr + b, tt_utf8_width((unsigned char)s->ptr[b]));
 }
@@ -250,9 +253,7 @@ static int64_t tt_str_count(tt_str *s, tt_str *sub) {
 
 static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
     int64_t n = tt_str_count(s, old);
-    tt_str r;
-    r.len = s->len + n * (repl->len - old->len);
-    r.ptr = tt_alloc((size_t)r.len);
+    tt_str r = tt_str_alloc(s->len + n * (repl->len - old->len));
     int64_t at = 0, from = 0, k;
     if (old->len == 0) {
         for (int64_t b = 0; b <= s->len; b += tt_utf8_width((unsigned char)s->ptr[b])) {
@@ -279,9 +280,7 @@ static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
 static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {
     int64_t k = n > 0 ? n : 0;
     if (k && s->len > INT64_MAX / k) tt_panic("repeated string is too long", line);
-    tt_str r;
-    r.len = s->len * k;
-    r.ptr = tt_alloc((size_t)r.len);
+    tt_str r = tt_str_alloc(s->len * k);
     for (int64_t c = 0; c < k; c++) memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
     return r;
 }
@@ -357,8 +356,16 @@ static int64_t tt_range_at(int64_t start, int64_t step, int64_t k) {
     return (int64_t)((uint64_t)start + (uint64_t)k * (uint64_t)step);
 }
 
-static int64_t tt_floordiv(int64_t a, int64_t b, int line) {
+static void tt_check_divisor(int64_t b, int line) {
     if (b == 0) tt_panic("integer division or modulo by zero", line);
+}
+
+static void tt_check_shift(int64_t n, int line) {
+    if (n < 0) tt_panic("negative shift count", line);
+}
+
+static int64_t tt_floordiv(int64_t a, int64_t b, int line) {
+    tt_check_divisor(b, line);
     if (b == -1) return tt_neg(a, line);
     int64_t q = a / b;
     if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
@@ -366,7 +373,7 @@ static int64_t tt_floordiv(int64_t a, int64_t b, int line) {
 }
 
 static int64_t tt_mod(int64_t a, int64_t b, int line) {
-    if (b == 0) tt_panic("integer division or modulo by zero", line);
+    tt_check_divisor(b, line);
     if (b == -1) return 0;
     int64_t r = a % b;
     if (r != 0 && ((r < 0) != (b < 0))) r += b;
@@ -374,7 +381,7 @@ static int64_t tt_mod(int64_t a, int64_t b, int line) {
 }
 
 static int64_t tt_lshift(int64_t a, int64_t n, int line) {
-    if (n < 0) tt_panic("negative shift count", line);
+    tt_check_shift(n, line);
     if (a == 0) return 0;
     int64_t r = n >= 64 ? 0 : (int64_t)((uint64_t)a << n);
     if (n >= 64 || (r >> n) != a) tt_panic(TT_TOO_BIG, line);
@@ -382,7 +389,7 @@ static int64_t tt_lshift(int64_t a, int64_t n, int line) {
 }
 
 static int64_t tt_rshift(int64_t a, int64_t n, int line) {
-    if (n < 0) tt_panic("negative shift count", line);
+    tt_check_shift(n, line);
     return n >= 64 ? (a < 0 ? -1 : 0) : a >> n;
 }
 
@@ -490,9 +497,7 @@ static tt_str tt_fmt_group(tt_str s, char sep, int every) {
     while (e < s.len && (isxdigit((unsigned char)s.ptr[e]) && (every == 4 || isdigit((unsigned char)s.ptr[e])))) e++;
     int64_t n = e - b, extra = n > 0 ? (n - 1) / every : 0;
     if (!sep || extra == 0) return s;
-    tt_str r;
-    r.len = s.len + extra;
-    r.ptr = tt_alloc((size_t)r.len);
+    tt_str r = tt_str_alloc(s.len + extra);
     memcpy(r.ptr, s.ptr, (size_t)b);
     int64_t at = b;
     for (int64_t i = b; i < e; i++) {
@@ -628,9 +633,7 @@ static tt_str tt_fmt_pad(tt_str s, const char *fill, int64_t fill_len, char alig
         if (s.len && strchr("+- ", s.ptr[0])) k = 1;
         if (k + 1 < s.len && s.ptr[k] == '0' && strchr("bBoOxX", s.ptr[k + 1])) k += 2;
     }
-    tt_str r;
-    r.len = s.len + pad * fill_len;
-    r.ptr = tt_alloc((size_t)r.len);
+    tt_str r = tt_str_alloc(s.len + pad * fill_len);
     int64_t at = 0;
     memcpy(r.ptr, s.ptr, (size_t)k);
     at = k;
