@@ -157,7 +157,7 @@ def mangle(t: Type) -> str:
     if isinstance(t, OptT):
         return "O_" + mangle(t.inner)
     if isinstance(t, TupleT):
-        return "T" + "".join(f"{len(mangle(e))}{mangle(e)}" for e in t.elems)
+        return "T" + "".join(f"{len(m)}{m}" for m in map(mangle, t.elems))
     return t.name
 
 
