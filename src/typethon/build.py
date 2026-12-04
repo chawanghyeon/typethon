@@ -280,10 +280,25 @@ class Builder:
         cond = self.condition(s)
         self.diamond(cond, lambda: self.block(s.body), lambda: self.block(s.orelse))
 
-    def condition(self, s: ast.If | ast.While) -> Operand:
+    def condition(self, s: ast.If | ast.While | ast.Assert) -> Operand:
         cond = self.test(s.test)
         self.end_statement(s)
         return cond
+
+    def stmt_Assert(self, s: ast.Assert) -> None:
+        cond = self.condition(s)
+        if s.msg is None:
+            target = self.new_block()
+            self.terminate(Assert(cond, f"assertion failed: {ast.unparse(s.test)}", target, span(s)))
+            self.current = target
+            return
+        message = s.msg
+
+        def fail() -> None:
+            self.emit_call(("builtin", "assert_fail"), [self.value(message)], None, None, span(s))
+            self.end_statement(s)
+
+        self.diamond(cond, lambda: None, fail)
 
     def diamond(self, cond: Operand, then_arm: Callable[[], None], else_arm: Callable[[], None]) -> None:
         head = self.current

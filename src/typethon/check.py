@@ -192,6 +192,8 @@ class Checker(Collector, Callee, Operators):
             self.stmt(s)
             if isinstance(s, ast.If) and not s.orelse and exits(s.body):
                 self.narrow(self.narrowing(s.test)[1])
+            elif isinstance(s, ast.Assert):
+                self.narrow(self.narrowing(s.test)[0])
         killed = self.killed.pop()
         if self.killed:
             self.killed[-1] |= killed
@@ -332,6 +334,11 @@ class Checker(Collector, Callee, Operators):
         when_true, when_false = self.narrowing(s.test)
         self.narrowed_block(s.body, when_true)
         self.narrowed_block(s.orelse, when_false)
+
+    def stmt_Assert(self, s: ast.Assert) -> None:
+        self.condition(s.test)
+        if s.msg is not None and self.expr(s.msg, STR, Mode.READ) != STR:
+            raise error_at(s.msg, "an assert message must be a str")
 
     def stmt_While(self, s: ast.While) -> None:
         self.condition(s.test)

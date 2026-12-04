@@ -133,6 +133,7 @@ BUILTINS = {
     "concat": "tt_concat_{m}({0}, {1})",
     "extend": "tt_extend_{m}({0}, {1})",
     "range_len": "tt_range_len({0}, {1}, {2})",
+    "assert_fail": "tt_panic_str({0}, {line})",
     "range_at": "tt_range_at({0}, {1}, {2})",
     "str_push": "tt_str_push({0}, {1})",
     "deepcopy": "tt_copy_{m}({0})",

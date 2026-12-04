@@ -26,11 +26,13 @@ static void tt_check_allocs(void) {
 static void tt_check_allocs(void) {}
 #endif
 
-static void tt_panic(const char *msg, int line) {
+static void tt_panic_str(tt_str msg, int line) {
     fflush(stdout);
-    fprintf(stderr, "panic at line %d: %s\n", line, msg);
+    fprintf(stderr, "panic at line %d: %.*s\n", line, (int)msg.len, msg.ptr);
     exit(101);
 }
+
+static void tt_panic(const char *msg, int line) { tt_panic_str((tt_str){(char *)msg, (int64_t)strlen(msg)}, line); }
 
 static void *tt_realloc(void *old, size_t n) {
     void *p = realloc(old, n ? n : 1);

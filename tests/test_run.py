@@ -43,6 +43,8 @@ PANICS = [
     ("xs = [1]\n    xs.remove(5)", "panic at line 4: list.remove(x): x not in list"),
     ('xs = ["a"]\n    print(xs.index("b"))', "panic at line 4: x is not in list"),
     ("xs = [1]\n    del xs[1]", "panic at line 4: list assignment index out of range"),
+    ("n = 2\n    assert n > 5", "panic at line 4: assertion failed: n > 5"),
+    ('n = 2\n    assert n > 5, f"n is {n}"', "panic at line 4: n is 2"),
     ("for i in range(0, 5, 0):\n        pass", "panic at line 3: range() step must not be zero"),
     ("n = -1\n    print(1 << n)", "panic at line 4: negative shift count"),
     ("n = -1\n    print(1 >> n)", "panic at line 4: negative shift count"),
