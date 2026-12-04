@@ -163,13 +163,20 @@ references, such as graphs, hold list indices instead.
 
 ## How it is built
 
-1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations.
-2. `syntax.py` rejects top-level statements, classes and signatures outside the subset, and `check.py` types every expression and records how each one is used: read, inout or owned.
-3. `build.py` lowers each function to MIR (`mir.py`): basic blocks of places, operands, explicit borrows and drops,
+1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. `driver.py` runs the stages below
+   and calls clang; `cli.py` is the command line.
+2. `syntax.py` rejects top-level statements, classes and signatures outside the subset, and `resolve.py` gives each
+   comprehension and loop its own variables.
+3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
+   class fields and signatures before any body, `operators.py` and `callee.py` type operators and calls,
+   `format_spec.py` parses f-string format specs, and the result is the typed program in `program.py`, over the
+   type model in `types.py`. Rejections are `CompileError`s from `errors.py`.
+4. `build.py` lowers each function to MIR (`mir.py`): basic blocks of places, operands, explicit borrows and drops,
    in the shape of Rust's MIR. `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a
    move, changes through a read-only borrow, aliasing inout arguments and changes to a list during a loop over it.
-4. `emit_c.py` writes C from MIR: a struct per class and per list element type, a label per basic block,
-   by-pointer borrows, and a drop at each point where an owner lets go.
+5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
+   owner lets go. `c_types.py` writes a struct and helper functions per class, list, dict, tuple and optional type,
+   and `unicode.py` writes the Unicode tables read from the running CPython.
 
 ## Checks
 
