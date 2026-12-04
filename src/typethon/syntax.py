@@ -97,6 +97,10 @@ def validate_function(node: ast.FunctionDef) -> None:
         raise error_at(node, "only plain positional parameters are supported")
     if node.returns is None:
         raise error_at(node, f"function `{node.name}` needs a return annotation like `-> None`")
+    seen: set[str] = set()
     for arg in args.args:
+        if arg.arg in seen:
+            raise error_at(arg, f"duplicate argument '{arg.arg}' in function definition")
+        seen.add(arg.arg)
         if arg.annotation is None:
             raise error_at(arg, f"parameter `{arg.arg}` needs a type annotation")
