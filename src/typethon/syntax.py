@@ -57,6 +57,18 @@ def is_none(e: ast.AST) -> bool:
     return isinstance(e, ast.Constant) and e.value is None
 
 
+def unquoted(e: ast.expr) -> ast.expr:
+    if not (isinstance(e, ast.Constant) and isinstance(e.value, str)):
+        return e
+    try:
+        inner = ast.parse(e.value, mode="eval").body
+    except SyntaxError:
+        raise error_at(e, f"the quoted type `{e.value}` is not a valid expression") from None
+    for node in ast.walk(inner):
+        ast.copy_location(node, e)
+    return inner
+
+
 def is_allowed_import(node: ast.stmt) -> bool:
     return isinstance(node, ast.ImportFrom) and all(
         (node.module, a.name) in ALLOWED_IMPORTS and a.asname is None for a in node.names

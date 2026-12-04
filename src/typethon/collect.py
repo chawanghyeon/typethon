@@ -3,7 +3,7 @@ import ast
 from typethon.callee import BUILTINS
 from typethon.errors import CompileError, error_at
 from typethon.program import CheckContext, Func, Param, Var
-from typethon.syntax import is_none
+from typethon.syntax import is_none, unquoted
 from typethon.types import KEYS, NONE, PRIMS, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, embedded
 
 RESERVED = (
@@ -65,6 +65,7 @@ class Collector(CheckContext):
         return order
 
     def resolve(self, node: ast.expr, allow_none: bool = False) -> Type:
+        node = unquoted(node)
         named = self.named_type(node.id) if isinstance(node, ast.Name) else None
         if named is not None:
             return named
