@@ -654,30 +654,4 @@ static void tt_print_bool(bool x) { fputs(x ? "True" : "False", stdout); }
 
 static void tt_print_str(tt_str *s) { fwrite(s->ptr, 1, (size_t)s->len, stdout); }
 
-static void tt_repr_str(tt_str *s) {
-    bool single = false, dbl = false;
-    for (int64_t i = 0; i < s->len; i++) {
-        single |= s->ptr[i] == '\'';
-        dbl |= s->ptr[i] == '"';
-    }
-    char quote = single && !dbl ? '"' : '\'';
-    putchar(quote);
-    for (int64_t i = 0; i < s->len; i++) {
-        unsigned char c = (unsigned char)s->ptr[i];
-        if (c == '\\' || c == (unsigned char)quote) {
-            putchar('\\');
-            putchar(c);
-        } else if (c == '\n') {
-            fputs("\\n", stdout);
-        } else if (c == '\r') {
-            fputs("\\r", stdout);
-        } else if (c == '\t') {
-            fputs("\\t", stdout);
-        } else if (c < 0x20 || c == 0x7f) {
-            printf("\\x%02x", c);
-        } else {
-            putchar(c);
-        }
-    }
-    putchar(quote);
-}
+static void tt_repr_str(tt_str *s);

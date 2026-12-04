@@ -64,8 +64,46 @@ def to_int() -> str:
     )
 
 
+REPR_STR = r"""static void tt_repr_char(uint32_t c, char quote) {
+    if (c == '\\' || c == (uint32_t)quote) { putchar('\\'); putchar((int)c); }
+    else if (c == '\n') fputs("\\n", stdout);
+    else if (c == '\r') fputs("\\r", stdout);
+    else if (c == '\t') fputs("\\t", stdout);
+    else if (c < 0x20 || c == 0x7f) printf("\\x%02x", (unsigned)c);
+    else if (c < 0x7f) putchar((int)c);
+    else if (!tt_in_ranges(c, tt_isprintable_ranges, NPRINTABLE)) {
+        if (c <= 0xff) printf("\\x%02x", (unsigned)c);
+        else if (c <= 0xffff) printf("\\u%04x", (unsigned)c);
+        else printf("\\U%08x", (unsigned)c);
+    }
+}
+
+static void tt_repr_str(tt_str *s) {
+    bool single = false, dbl = false;
+    for (int64_t i = 0; i < s->len; i++) { single |= s->ptr[i] == '\''; dbl |= s->ptr[i] == '"'; }
+    char quote = single && !dbl ? '"' : '\'';
+    putchar(quote);
+    int64_t b = 0, w;
+    while (b < s->len) {
+        uint32_t c = tt_char_at(s, b, &w);
+        bool printable = c > 0x7f && tt_in_ranges(c, tt_isprintable_ranges, NPRINTABLE);
+        if (printable) fwrite(s->ptr + b, 1, (size_t)w, stdout);
+        else tt_repr_char(c, quote);
+        b += w;
+    }
+    putchar(quote);
+}"""
+
+
+def repr_str() -> str:
+    flat = [v for pair in ranges("isprintable") for v in pair]
+    return table("tt_isprintable_ranges", flat) + "\n" + REPR_STR.replace("NPRINTABLE", str(len(flat) // 2))
+
+
 def definitions(uses: set[str]) -> list[str]:
-    out = [predicate(prop) for prop in sorted(uses - {"int"})]
+    out = [predicate(prop) for prop in sorted(uses - {"int", "repr"})]
     if "int" in uses:
         out.append(to_int())
+    if "repr" in uses:
+        out.append(repr_str())
     return out

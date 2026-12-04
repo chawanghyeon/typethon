@@ -898,7 +898,8 @@ def generate(prog: Program, bodies: list[Body]) -> str:
     out += protos
     out += [e.prototype() + ";" for e in emitters]
     out += defs
-    out += definitions(set().union(*(e.unicode for e in emitters)))
+    reprs = {"repr"} if any("tt_repr_str(" in text for text in [*defs, *functions]) else set()
+    out += definitions(set().union(reprs, *(e.unicode for e in emitters)))
     out += functions
     out.append("int main(void) {\n    tt_fn_main();\n    tt_check_allocs();\n    return 0;\n}")
     return "\n".join(out) + "\n"
