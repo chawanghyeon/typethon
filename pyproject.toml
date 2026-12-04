@@ -54,6 +54,7 @@ layers = [
     "build",
     "mir",
     "check",
+    "collect",
     "operators",
     "callee",
     "program",

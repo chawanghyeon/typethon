@@ -1,10 +1,11 @@
 import ast
 
-from typethon.callee import BUILTINS, DICT_VIEWS, Callee
-from typethon.errors import CompileError, error_at
+from typethon.callee import DICT_VIEWS, Callee
+from typethon.collect import RESERVED, Collector
+from typethon.errors import error_at
 from typethon.format_spec import parse
 from typethon.operators import Operators, require_value
-from typethon.program import Class, Collect, Func, Param, Program, Var
+from typethon.program import Class, Collect, Func, Program, Var
 from typethon.resolve import rename_targets, split_loop_variables
 from typethon.syntax import Module, validate
 from typethon.types import (
@@ -13,7 +14,6 @@ from typethon.types import (
     INT,
     KEYS,
     NONE,
-    PRIMS,
     STR,
     ClassT,
     DictT,
@@ -23,16 +23,11 @@ from typethon.types import (
     OptT,
     TupleT,
     Type,
-    embedded,
     is_copy,
     show,
 )
 
-RESERVED = (
-    BUILTINS | set(PRIMS) | {"list", "dict", "tuple", "inout", "own", "math", "copy", "None", "True", "False", "Self"}
-)
 COLLECTED: dict[str, Type] = {"any": BOOL, "all": BOOL, "join": STR}
-MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
 def field_kind(t: Type, converted: bool) -> str:
@@ -87,7 +82,7 @@ def root_name(e: ast.expr) -> str:
     return e.id
 
 
-class Checker(Callee, Operators):
+class Checker(Collector, Callee, Operators):
     def __init__(self, module: Module) -> None:
         self.module = module
         self.classes: dict[str, Class] = {}
@@ -163,115 +158,6 @@ class Checker(Callee, Operators):
             comprehensions=self.comprehensions,
             formats=self.formats,
         )
-
-    def check_main(self) -> None:
-        main = self.funcs.get("main")
-        if main is None:
-            raise CompileError("missing `def main() -> None`", 1, 1)
-        if main.params or main.ret != NONE:
-            raise error_at(main.node, "`main` takes no parameters and returns None")
-
-    def class_fields(self, node: ast.ClassDef) -> None:
-        fields = self.classes[node.name].fields
-        for item in node.body:
-            if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
-                fields[item.target.id] = self.resolve(item.annotation)
-
-    def class_order(self) -> list[str]:
-        order: list[str] = []
-        state: dict[str, str] = {}
-
-        def visit(name: str) -> None:
-            if state.get(name) == "done":
-                return
-            if state.get(name) == "active":
-                raise error_at(
-                    self.classes[name].node,
-                    f"class `{name}` contains itself by value; hold it in a list instead",
-                )
-            state[name] = "active"
-            work = list(self.classes[name].fields.values())
-            while work:
-                t = work.pop()
-                work += embedded(t)
-                if isinstance(t, ClassT):
-                    visit(t.name)
-            state[name] = "done"
-            order.append(name)
-
-        for name in self.classes:
-            visit(name)
-        return order
-
-    def resolve(self, node: ast.expr, allow_none: bool = False) -> Type:
-        named = self.named_type(node.id) if isinstance(node, ast.Name) else None
-        if named is not None:
-            return named
-        if allow_none and isinstance(node, ast.Constant) and node.value is None:
-            return NONE
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-            return self.resolve_optional(node)
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "list":
-            return ListT(self.resolve(node.slice))
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "dict":
-            return self.resolve_dict(node)
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "tuple":
-            parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
-            return TupleT(tuple(self.resolve(e) for e in parts))
-        raise error_at(node, f"unknown type `{ast.unparse(node)}`")
-
-    def named_type(self, name: str) -> Type | None:
-        if name == "Self":
-            return self.self_type
-        if name in self.classes:
-            return ClassT(name)
-        return PRIMS.get(name)
-
-    def resolve_optional(self, node: ast.BinOp) -> Type:
-        if not (isinstance(node.right, ast.Constant) and node.right.value is None):
-            raise error_at(node, "the only union type is `T | None`")
-        inner = self.resolve(node.left)
-        if isinstance(inner, OptT):
-            raise error_at(node, "`None` appears twice in this type")
-        return OptT(inner)
-
-    def resolve_dict(self, node: ast.Subscript) -> Type:
-        if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
-            raise error_at(node, "a dict type needs a key and a value type, like `dict[str, int]`")
-        key, value = (self.resolve(e) for e in node.slice.elts)
-        if key not in KEYS:
-            raise error_at(node, "dict keys must be int, str or bool")
-        return DictT(key, value)
-
-    def method_signatures(self, node: ast.ClassDef) -> None:
-        self.self_type = ClassT(node.name)
-        fields = self.classes[node.name].fields
-        for item in node.body:
-            if not isinstance(item, ast.FunctionDef):
-                continue
-            if item.name in fields:
-                raise error_at(item, f"`{item.name}` is already a field of `{node.name}`; choose another method name")
-            if f"{node.name}.{item.name}" in self.funcs:
-                raise error_at(item, f"`{node.name}` already has a method `{item.name}`")
-            self.signature(item, node.name)
-        self.self_type = None
-
-    def signature(self, node: ast.FunctionDef, owner: str | None = None) -> None:
-        name = node.name if owner is None else f"{owner}.{node.name}"
-        if owner is None and (name in RESERVED or name in self.classes or name in self.funcs):
-            raise error_at(node, f"`{name}` is already a name; choose another function name")
-        assert node.returns is not None
-        func = Func(name, [], self.resolve(node.returns, allow_none=True), node, owner=owner)
-        for arg in node.args.args:
-            assert arg.annotation is not None
-            mode, ann = Mode.READ, arg.annotation
-            if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
-                mode, ann = Mode(ann.value.id), ann.slice
-            t = self.resolve(ann)
-            self.check_name(arg.arg, arg)
-            func.params.append(Param(arg.arg, t, mode))
-            func.vars[arg.arg] = Var(MODE_KIND[mode], t)
-        self.funcs[name] = func
 
     def is_place(self, e: ast.expr) -> bool:
         if isinstance(e, ast.Name):
