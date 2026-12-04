@@ -67,7 +67,7 @@ static void tt_drop_str(tt_str *s) {
 
 static tt_str tt_copy_str(tt_str *s) { return tt_str_new(s->ptr, s->len); }
 
-static tt_str tt_str_concat(tt_str *a, tt_str *b) {
+static tt_str tt_concat_str(tt_str *a, tt_str *b) {
     tt_str r;
     r.len = a->len + b->len;
     r.ptr = tt_alloc((size_t)r.len);

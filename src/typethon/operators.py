@@ -31,6 +31,16 @@ def repeated(seq: Type, node: ast.AST) -> Type:
     return seq
 
 
+def concatenated(seq: ListT, node: ast.AST) -> Type:
+    if not immutable(seq.elem):
+        raise error_at(
+            node,
+            f"`+` puts the same {show(seq.elem)} objects in both lists in CPython; "
+            "append `copy.deepcopy` of each item in a loop",
+        )
+    return seq
+
+
 def require_value(t: Type, node: ast.AST) -> None:
     if isinstance(t, OptT):
         raise error_at(node, f"this value is {show(t)}; check `is not None` first")
@@ -45,7 +55,7 @@ class Operators:
 
     def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
         left = self.expr(e.left, None, Mode.READ)
-        right = self.expr(e.right, None, Mode.READ)
+        right = self.expr(e.right, left if isinstance(left, ListT) else None, Mode.READ)
         return self.binop_type(e.op, left, right, e)
 
     def infer_UnaryOp(self, e: ast.UnaryOp, expected: Type | None, use: Mode) -> Type:
@@ -73,6 +83,8 @@ class Operators:
             left = right = FLOAT
         if left != right:
             raise error_at(node, f"unsupported operand types {show(left)} and {show(right)}")
+        if isinstance(left, ListT) and isinstance(op, ast.Add):
+            return concatenated(left, node)
         if left in (INT, FLOAT) and isinstance(op, ast.Div):
             return FLOAT
         if isinstance(op, OPERATORS.get(left, ())):

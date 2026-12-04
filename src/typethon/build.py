@@ -236,6 +236,10 @@ class Builder:
             self.push(Assign(Place(old), Use(Copy(dest)), where))
             v = self.operand(s.value)
             self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
+        elif isinstance(t, ListT) and isinstance(s.op, ast.Add):
+            v = self.operand(s.value)
+            target = self.ref_to(dest, t, RefKind.MUT, None, where)
+            self.emit_call(("builtin", "extend"), [target, v], None, None, where)
         else:
             v = self.operand(s.value)
             joined = self.temp(t)
@@ -607,7 +611,7 @@ class Builder:
         if isinstance(e.op, ast.Mult) and any(t == STR or isinstance(t, ListT) for t in types):
             seq_first = types[1] == INT
             self.emit_call(("builtin", "repeat"), [left, right] if seq_first else [right, left], dest, None, span(e))
-        elif self.prog.types[e.left] == STR:
+        elif types[0] == STR or isinstance(types[0], ListT):
             self.emit_call(("builtin", "concat"), [left, right], dest, None, span(e))
         else:
             self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span(e)))

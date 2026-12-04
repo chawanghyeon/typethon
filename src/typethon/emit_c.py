@@ -105,7 +105,8 @@ METHODS = {
     "rstrip_chars": "tt_str_strip({0}, {1}, 2)",
 }
 BUILTINS = {
-    "concat": "tt_str_concat({0}, {1})",
+    "concat": "tt_concat_{m}({0}, {1})",
+    "extend": "tt_extend_{m}({0}, {1})",
     "range_len": "tt_range_len({0}, {1}, {2})",
     "range_at": "tt_range_at({0}, {1}, {2})",
     "str_push": "tt_str_push({0}, {1})",
@@ -607,7 +608,10 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static {ct} tt_copy_{m}({ct} *l);",
         f"static void tt_reverse_{m}({ct} *l);",
         f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line);",
+        f"static void tt_extend_{m}({ct} *l, {ct} *r);",
+        f"static {ct} tt_concat_{m}({ct} *a, {ct} *b);",
     ]
+    copy_from = "r->data[i]" if is_copy(t.elem) else f"tt_copy_{mangle(t.elem)}(&r->data[i])"
     item_copy = "l->data[i]" if is_copy(t.elem) else f"tt_copy_{mangle(t.elem)}(&l->data[i])"
     elem_drop = "" if is_copy(t.elem) else f"for (int64_t i = 0; i < l->len; i++) {drop(t.elem, '&l->data[i]')} "
     if is_copy(t.elem):
@@ -639,6 +643,10 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f'if (k && l->len > INT64_MAX / (int64_t)sizeof({e}) / k) tt_panic("out of memory", line); '
         f"{ct} r = tt_new_{m}(l->len * k); for (int64_t c = 0; c < k; c++) "
         f"for (int64_t i = 0; i < l->len; i++) tt_push_{m}(&r, {item_copy}); return r; }}",
+        f"static void tt_extend_{m}({ct} *l, {ct} *r) {{ int64_t n = r->len; "
+        f"for (int64_t i = 0; i < n; i++) tt_push_{m}(l, {copy_from}); }}",
+        f"static {ct} tt_concat_{m}({ct} *a, {ct} *b) {{ {ct} r = tt_new_{m}(a->len + b->len); "
+        f"tt_extend_{m}(&r, a); tt_extend_{m}(&r, b); return r; }}",
     ]
     if t.elem in KEYS:
         protos += [f"static void tt_sort_{m}({ct} *l, bool desc);", f"static {ct} tt_sorted_{m}({ct} *l, bool desc);"]

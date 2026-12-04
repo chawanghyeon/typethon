@@ -315,6 +315,8 @@ class Checker(Collector, Callee, Operators):
         self.note_change(s.target)
         target = self.place_type(s.target)
         self.check_writable(s.target)
+        if isinstance(target, ListT) and ast.unparse(s.target) == ast.unparse(s.value):
+            raise error_at(s, f"`{ast.unparse(s.target)}` cannot extend itself; write `{ast.unparse(s.target)} *= 2`")
         value = self.expr(s.value, target, Mode.READ)
         result = self.binop_type(s.op, target, value, s)
         if result != target:

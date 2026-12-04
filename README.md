@@ -116,7 +116,10 @@ references, such as graphs, hold list indices instead.
   `sum(xs, 0.0)`, because CPython returns the int `0` for no items; float sums follow the running CPython, which
   compensates rounding from 3.12. `min` and `max` of one list take `int`, `float` or `str` items.
 - `[0] * n` and `"-" * n` repeat as in CPython. Repeating a list of lists, dicts or objects is rejected, because
-  CPython repeats the same inner object. `for x in (a, b, c)` loops over a tuple of one type.
+  CPython repeats the same inner object. `xs + ys` builds a new list and `xs += ys` appends to `xs` in place, as
+  CPython's `list.__iadd__` does, for the same item types; lists of lists, dicts or objects are rejected, because
+  CPython puts the same inner objects in both lists. `xs += xs` is rejected, as Rust rejects
+  `v.extend_from_slice(&v)`; `xs *= 2` does the same. `for x in (a, b, c)` loops over a tuple of one type.
 - `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed
   in place, and a slice takes no step. `split()`, `split(sep)`, `sep.join(parts)`, `strip`, `lstrip` and `rstrip`,
   with or without the characters to remove, follow CPython, Unicode whitespace included. `startswith`, `endswith`,
