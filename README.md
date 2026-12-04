@@ -144,9 +144,11 @@ references, such as graphs, hold list indices instead.
   rejected.
 - `len(s)` counts characters. Strings are UTF-8, so `len(s)`, `s[i]` and `s[a:b]` scan from the start unless the
   string is ASCII; `for c in s` reads each character once.
-- Out-of-range indexes, integer division by zero, a negative shift count, `int(s)` of a string that is not an
-  integer or does not fit in 64 bits, `min` or `max` of nothing, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key and `split("")`
-  stop the program with `panic at line N` and exit code 101.
+- Out-of-range indexes, integer division by zero, a negative shift count, an `int` result that does not fit in 64
+  bits (`+`, `-`, `*`, `//`, unary `-`, `abs`, `<<`, `sum`, or `int(x)` of a string or float), `min` or `max` of
+  nothing, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key, a repetition too long to allocate
+  and `split("")` stop the program with `panic at line N` and exit code 101. CPython would give a larger integer
+  where this language stops; it never gives a wrapped one, as Swift traps on overflow.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
   `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.
 

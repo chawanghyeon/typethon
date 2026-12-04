@@ -113,6 +113,7 @@ class BinaryOp:
 class UnaryOp:
     op: str
     operand: Operand
+    line: int = 0
 
 
 @dataclass(frozen=True)

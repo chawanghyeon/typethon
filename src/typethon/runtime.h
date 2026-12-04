@@ -324,9 +324,42 @@ static tt_str tt_str_strip(tt_str *s, tt_str *chars, int sides) {
     return tt_str_new(s->ptr + b, e - b);
 }
 
+#define TT_TOO_BIG "integer result does not fit in 64 bits"
+
+static int64_t tt_add(int64_t a, int64_t b, int line) {
+    int64_t r;
+    if (__builtin_add_overflow(a, b, &r)) tt_panic(TT_TOO_BIG, line);
+    return r;
+}
+
+static int64_t tt_sub(int64_t a, int64_t b, int line) {
+    int64_t r;
+    if (__builtin_sub_overflow(a, b, &r)) tt_panic(TT_TOO_BIG, line);
+    return r;
+}
+
+static int64_t tt_mul(int64_t a, int64_t b, int line) {
+    int64_t r;
+    if (__builtin_mul_overflow(a, b, &r)) tt_panic(TT_TOO_BIG, line);
+    return r;
+}
+
+static int64_t tt_neg(int64_t a, int line) { return tt_sub(0, a, line); }
+
+static int64_t tt_range_len(int64_t start, int64_t stop, int64_t step) {
+    uint64_t n = 0;
+    if (step > 0 && start < stop) n = ((uint64_t)stop - (uint64_t)start - 1) / (uint64_t)step + 1;
+    if (step < 0 && start > stop) n = ((uint64_t)start - (uint64_t)stop - 1) / (0 - (uint64_t)step) + 1;
+    return n > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)n;
+}
+
+static int64_t tt_range_at(int64_t start, int64_t step, int64_t k) {
+    return (int64_t)((uint64_t)start + (uint64_t)k * (uint64_t)step);
+}
+
 static int64_t tt_floordiv(int64_t a, int64_t b, int line) {
     if (b == 0) tt_panic("integer division or modulo by zero", line);
-    if (b == -1) return (int64_t)(0 - (uint64_t)a);
+    if (b == -1) return tt_neg(a, line);
     int64_t q = a / b;
     if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
     return q;
@@ -342,7 +375,10 @@ static int64_t tt_mod(int64_t a, int64_t b, int line) {
 
 static int64_t tt_lshift(int64_t a, int64_t n, int line) {
     if (n < 0) tt_panic("negative shift count", line);
-    return n >= 64 ? 0 : (int64_t)((uint64_t)a << n);
+    if (a == 0) return 0;
+    int64_t r = n >= 64 ? 0 : (int64_t)((uint64_t)a << n);
+    if (n >= 64 || (r >> n) != a) tt_panic(TT_TOO_BIG, line);
+    return r;
 }
 
 static int64_t tt_rshift(int64_t a, int64_t n, int line) {
@@ -376,7 +412,7 @@ static int64_t tt_float_to_int(double x, int line) {
     return (int64_t)x;
 }
 
-static int64_t tt_abs_int(int64_t x) { return x < 0 ? (int64_t)(0 - (uint64_t)x) : x; }
+static int64_t tt_abs_int(int64_t x, int line) { return x < 0 ? tt_neg(x, line) : x; }
 static int64_t tt_min_int(int64_t a, int64_t b) { return b < a ? b : a; }
 static int64_t tt_max_int(int64_t a, int64_t b) { return b > a ? b : a; }
 static double tt_min_float(double a, double b) { return b < a ? b : a; }

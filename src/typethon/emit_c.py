@@ -106,6 +106,8 @@ METHODS = {
 }
 BUILTINS = {
     "concat": "tt_str_concat({0}, {1})",
+    "range_len": "tt_range_len({0}, {1}, {2})",
+    "range_at": "tt_range_at({0}, {1}, {2})",
     "str_push": "tt_str_push({0}, {1})",
     "deepcopy": "tt_copy_{m}({0})",
     "dict_set": "tt_set_{m}({0}, {1}, {2})",
@@ -199,6 +201,9 @@ def mixed(op: str, left_type: Type, left: str, right: str, line: int) -> str:
     return binop(op, FLOAT, left, f"((double)({right}))", line)
 
 
+CHECKED = {"Add": "add", "Sub": "sub", "Mult": "mul", "LShift": "lshift", "RShift": "rshift"}
+
+
 def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
     if op == "Div":
         if t == INT:
@@ -208,8 +213,8 @@ def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
         return f"tt_floordiv({left}, {right}, {line})" if t == INT else f"floor({left} / {right})"
     if op == "Mod":
         return f"tt_mod({left}, {right}, {line})" if t == INT else f"tt_fmod({left}, {right})"
-    if op in ("LShift", "RShift"):
-        return f"tt_{op.lower()}({left}, {right}, {line})"
+    if t == INT and op in CHECKED:
+        return f"tt_{CHECKED[op]}({left}, {right}, {line})"
     return f"({left} {SYMBOLS[op]} {right})"
 
 
@@ -224,7 +229,7 @@ def convert(name: str, types: list[Type], args: list[str], line: int) -> str:
     if name == "str":
         return f"tt_copy_str({v})" if at == STR else f"tt_str_from_{at.name}({v})"
     if name == "abs":
-        return f"tt_abs_int({v})" if at == INT else f"fabs({v})"
+        return f"tt_abs_int({v}, {line})" if at == INT else f"fabs({v})"
     if name == "int" and at == STR:
         return f"tt_str_to_int({v}, {line})"
     if name == "int":
@@ -387,6 +392,11 @@ class FuncEmitter:
         else:
             self.store(dest, ctype(ty), self.rvalue(rv))
 
+    def unary(self, rv: UnaryOp) -> str:
+        if rv.op == "USub" and self.operand_type(rv.operand) == INT:
+            return f"tt_neg({self.operand(rv.operand)}, {rv.line})"
+        return f"({UNARY[rv.op]}{self.operand(rv.operand)})"
+
     def rvalue(self, rv: Use | BinaryOp | UnaryOp | Aggregate | Len) -> str:
         if isinstance(rv, Use):
             return self.operand(rv.operand)
@@ -396,7 +406,7 @@ class FuncEmitter:
                 return mixed(rv.op, t, self.operand(rv.left), self.operand(rv.right), rv.line)
             return binop(rv.op, t, self.operand(rv.left), self.operand(rv.right), rv.line)
         if isinstance(rv, UnaryOp):
-            return f"({UNARY[rv.op]}{self.operand(rv.operand)})"
+            return self.unary(rv)
         if isinstance(rv, Len):
             return f"{self.place(rv.place)[0]}.len"
         values = ", ".join(self.operand(op) for op in rv.operands) or "0"
@@ -478,7 +488,7 @@ class FuncEmitter:
         if template is not None:
             return template.format(*args, m=mangle(types[0]), line=line)
         if name in SPECIAL:
-            return special(name, types[0], args)
+            return special(name, types[0], args, line)
         return convert(name, types, args, line)
 
 
@@ -512,13 +522,13 @@ def format_value(encoded: str, t: Type, arg: str, line: int) -> str:
     return f"tt_fmt_pad({body}, {fill}, {size}, '{spec.align}', {spec.width})"
 
 
-def special(name: str, t: Type, args: list[str]) -> str:
+def special(name: str, t: Type, args: list[str], line: int) -> str:
     if name in ("len", "nonempty"):
         return length(name, t, args[0])
     if name.startswith("tuple_"):
         return tuple_member(name, t, args)
     if name == "sum":
-        return f"tt_sum_{mangle(t)}({args[0]}, {args[1] if len(args) > 1 else '0'})"
+        return f"tt_sum_{mangle(t)}({args[0]}, {args[1] if len(args) > 1 else '0'}, {line})"
     desc = "true" if name == "sorted_desc" else "false"
     if isinstance(t, DictT):
         return f"tt_sorted_{mangle(ListT(t.key))}(&({args[0]})->keys, {desc})"
@@ -549,15 +559,16 @@ def reduce_functions(t: ListT) -> tuple[list[str], list[str]]:
     protos: list[str] = []
     defs: list[str] = []
     if t.elem == INT:
-        protos.append(f"static int64_t tt_sum_{m}({ct} *l, int64_t s);")
+        protos.append(f"static int64_t tt_sum_{m}({ct} *l, int64_t s, int line);")
         defs.append(
-            f"static int64_t tt_sum_{m}({ct} *l, int64_t s) {{ "
-            "for (int64_t i = 0; i < l->len; i++) s += l->data[i]; return s; }"
+            f"static int64_t tt_sum_{m}({ct} *l, int64_t s, int line) {{ "
+            "for (int64_t i = 0; i < l->len; i++) s = tt_add(s, l->data[i], line); return s; }"
         )
     if t.elem == FLOAT:
-        protos.append(f"static double tt_sum_{m}({ct} *l, double s);")
+        protos.append(f"static double tt_sum_{m}({ct} *l, double s, int line);")
         defs.append(
-            f"static double tt_sum_{m}({ct} *l, double s) {{ double c = 0.0; for (int64_t i = 0; i < l->len; i++) "
+            f"static double tt_sum_{m}({ct} *l, double s, int line) {{ double c = 0.0; "
+            "for (int64_t i = 0; i < l->len; i++) "
             f"{{ double x = l->data[i]; {COMPENSATE} }} if (c != 0.0 && isfinite(c)) s += c; return s; }}"
         )
     if t.elem == BOOL:

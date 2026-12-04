@@ -332,27 +332,31 @@ class Builder:
             self.terminate(Assert(Copy(Place(ok)), "range() step must not be zero", target, span(s)))
             self.current = target
         self.end_statement(s)
+        if len(ops) == 3:
+            self.stepped_range(s, start, stop, step)
+            return
         counter = self.temp(INT)
         self.push(Assign(Place(counter), Use(start), span(s)))
         header = self.current = self.jump_to_new([self.current])
-        cond = self.range_condition(counter, stop, step, len(ops) == 3)
-        enter = Assign(self.var_place(s.target.id), Use(Copy(Place(counter))), span(s.target))
-        self.loop_body(s.body, cond, header, lambda: self.push(enter), (counter, step))
-
-    def range_condition(self, counter: Local, stop: Operand, step: Operand, signed: bool) -> Operand:
-        i = Copy(Place(counter))
         below = self.temp(BOOL)
-        self.push(Assign(Place(below), BinaryOp("Lt", i, stop, 0), (0, 0)))
-        if not signed:
-            return Copy(Place(below))
-        up, above, down, a, b, cond = (self.temp(BOOL) for _ in range(6))
-        self.push(Assign(Place(up), BinaryOp("Gt", step, Constant(0, INT), 0), (0, 0)))
-        self.push(Assign(Place(above), BinaryOp("Gt", i, stop, 0), (0, 0)))
-        self.push(Assign(Place(down), UnaryOp("Not", Copy(Place(up))), (0, 0)))
-        self.push(Assign(Place(a), BinaryOp("BitAnd", Copy(Place(up)), Copy(Place(below)), 0), (0, 0)))
-        self.push(Assign(Place(b), BinaryOp("BitAnd", Copy(Place(down)), Copy(Place(above)), 0), (0, 0)))
-        self.push(Assign(Place(cond), BinaryOp("BitOr", Copy(Place(a)), Copy(Place(b)), 0), (0, 0)))
-        return Copy(Place(cond))
+        self.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(counter)), stop, 0), (0, 0)))
+        enter = Assign(self.var_place(s.target.id), Use(Copy(Place(counter))), span(s.target))
+        self.loop_body(s.body, Copy(Place(below)), header, lambda: self.push(enter), (counter, Constant(1, INT)))
+
+    def stepped_range(self, s: ast.For, start: Operand, stop: Operand, step: Operand) -> None:
+        assert isinstance(s.target, ast.Name)
+        count, k = self.temp(INT), self.temp(INT)
+        self.emit_call(("builtin", "range_len"), [start, stop, step], Place(count), None, span(s))
+        self.push(Assign(Place(k), Use(Constant(0, INT)), span(s)))
+        header = self.current = self.jump_to_new([self.current])
+        below = self.temp(BOOL)
+        self.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(k)), Copy(Place(count)), 0), (0, 0)))
+        target = self.var_place(s.target.id)
+
+        def enter() -> None:
+            self.emit_call(("builtin", "range_at"), [start, step, Copy(Place(k))], target, None, span(s.target))
+
+        self.loop_body(s.body, Copy(Place(below)), header, enter, (k, Constant(1, INT)))
 
     def list_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
@@ -644,7 +648,7 @@ class Builder:
 
     def into_UnaryOp(self, e: ast.UnaryOp, dest: Place) -> None:
         operand = self.test(e.operand) if isinstance(e.op, ast.Not) else self.operand(e.operand)
-        self.push(Assign(dest, UnaryOp(op_name(e.op), operand), span(e)))
+        self.push(Assign(dest, UnaryOp(op_name(e.op), operand, e.lineno), span(e)))
 
     def test_into(self, e: ast.expr, dest: Place) -> None:
         if e in self.prog.truthy:
