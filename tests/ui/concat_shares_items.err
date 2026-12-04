@@ -1,1 +1,1 @@
-8: `+` puts the same Point objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+12: `+` puts the same Point objects in both lists in CPython; append `copy.deepcopy` of each item in a loop

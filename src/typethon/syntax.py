@@ -91,6 +91,8 @@ def validate_class(node: ast.ClassDef) -> None:
     for deco in node.decorator_list:
         if not (isinstance(deco, ast.Name) and deco.id == "dataclass"):
             raise error_at(deco, "the only class decorator allowed is `@dataclass`")
+    if not node.decorator_list:
+        raise error_at(node, "a class needs `@dataclass`, which writes the constructor CPython calls")
     for item in node.body:
         if isinstance(item, ast.Pass):
             continue

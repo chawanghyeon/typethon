@@ -80,8 +80,8 @@ references, such as graphs, hold list indices instead.
 ### Types and syntax
 
 - `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, `T | None`,
-  `tuple[A, B, ...]`, and
-  `@dataclass`-style classes with fields and methods.
+  `tuple[A, B, ...]`, and classes with fields and methods. A class needs `@dataclass`, because CPython builds
+  `P(1, "a")` only through the constructor `@dataclass` writes.
 - Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
   `{}` takes its item type from the first `xs.append(x)` or `d[k] = v`, as mypy's partial types do; using the name
   before that, or never filling it, asks for an annotation like `xs: list[int] = []`.

@@ -1,1 +1,1 @@
-1: class `P` contains itself by value; hold it in a list instead
+5: class `P` contains itself by value; hold it in a list instead

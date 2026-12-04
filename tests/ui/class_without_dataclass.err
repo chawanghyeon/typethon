@@ -1,0 +1,1 @@
+1: a class needs `@dataclass`, which writes the constructor CPython calls
