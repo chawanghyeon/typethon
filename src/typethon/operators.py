@@ -8,6 +8,7 @@ from typethon.types import (
     FLOAT,
     INT,
     KEYS,
+    NONE,
     STR,
     DictT,
     ListT,
@@ -146,7 +147,7 @@ class Operators(CheckContext):
 
     def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
         left = same_type(left, right, e, f"cannot compare {show(left)} with {show(right)}")
-        if ordered(left):
+        if ordered(left) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
             return BOOL
         raise error_at(e, f"unsupported comparison for {show(left)}")
 

@@ -7,10 +7,11 @@ from typethon.c_types import (
     ctype,
     dict_functions,
     drop,
+    equality_functions,
     list_functions,
     mangle,
     opt_functions,
-    sequence_functions,
+    order_functions,
     struct_def,
     struct_order,
     tuple_functions,
@@ -458,7 +459,7 @@ class FuncEmitter:
 
 ORDER = {"Lt": 0, "LtE": 1, "Gt": 2, "GtE": 3}
 SPECIAL = {"len", "nonempty", "tuple_In", "tuple_NotIn", "tuple_concat", "sorted", "sorted_desc", "sum"}
-SPECIAL |= {f"seq_{op}" for op in ["Eq", "NotEq", *ORDER]}
+SPECIAL |= {f"value_{op}" for op in ["Eq", "NotEq", *ORDER]}
 
 
 def format_value(encoded: str, t: Type, arg: str, line: int) -> str:
@@ -488,8 +489,8 @@ def special(name: str, types: list[Type], args: list[str], line: int) -> str:
         return length(name, t, args[0])
     if name.startswith("tuple_"):
         return tuple_concat(types, args) if name == "tuple_concat" else tuple_member(name, t, args)
-    if name.startswith("seq_"):
-        return sequence_test(name.removeprefix("seq_"), t, args)
+    if name.startswith("value_"):
+        return value_test(name.removeprefix("value_"), t, args)
     if name == "sum":
         return f"tt_sum_{mangle(t)}({args[0]}, {args[1] if len(args) > 1 else '0'}, {line})"
     desc = "true" if name == "sorted_desc" else "false"
@@ -512,7 +513,7 @@ def tuple_concat(types: list[Type], args: list[str]) -> str:
     return f"(({ctype(joined)}){{{', '.join(fields)}}})"
 
 
-def sequence_test(op: str, t: Type, args: list[str]) -> str:
+def value_test(op: str, t: Type, args: list[str]) -> str:
     a, b = (f"&({x})" if is_copy(t) else x for x in args)
     if op in ORDER:
         return f"tt_cmp_{mangle(t)}({a}, {b}, {ORDER[op]})"
@@ -547,7 +548,9 @@ def generate(prog: Program, bodies: list[Body]) -> str:
     out += [struct_def(prog, t) for t in values]
     protos, defs = class_functions(prog)
     helpers = [*map(list_functions, lists), *map(dict_functions, dicts), *map(opt_functions, opts)]
-    helpers += [*map(tuple_functions, tuples), *map(sequence_functions, [*lists, *tuples])]
+    helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
+    fields = prog.fields()
+    helpers += [equality_functions(t, fields) for t in [*values, *lists]]
     for type_protos, type_defs in helpers:
         protos += type_protos
         defs += type_defs

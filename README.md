@@ -97,6 +97,9 @@ references, such as graphs, hold list indices instead.
 - Lists and tuples of `int`, `float`, `bool` and `str`, nested in any depth, compare with `==`, `!=`, `<`, `<=`, `>`
   and `>=` item by item, as CPython does: the first unequal pair decides, then the shorter one is smaller.
   `[nan] == [nan]` is false, as in Rust's `Vec<f64>`; CPython gives true only when both hold the same `nan` object.
+- `==` and `!=` compare any two values of one type field by field: objects as `@dataclass` writes `__eq__`, dicts
+  by keys and values in any order, optionals by `None` or their value. `<` on objects is rejected, as `@dataclass`
+  writes no order without `order=True`.
 - An `int` and a `float` combine into a `float`, and compare exactly, as in CPython: `qty * price`, `n < 0.5`.
   A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print
   `1` where Typethon prints `1.0`.

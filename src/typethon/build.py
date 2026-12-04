@@ -37,7 +37,7 @@ from typethon.mir import (
 )
 from typethon.program import Collect, Func, Program, Var
 from typethon.syntax import compares_identity
-from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, TupleT, Type, is_copy
+from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, is_copy
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
 
@@ -690,8 +690,8 @@ class Builder:
             self.emit_call(("builtin", f"{container_kind(right_type)}_{name}"), [right, left], dest, None, span(e))
         elif right_type == STR:
             self.emit_call(("builtin", f"str_{name}"), [left, right], dest, None, span(e))
-        elif isinstance(right_type, ListT | TupleT):
-            self.emit_call(("builtin", f"seq_{name}"), [left, right], dest, None, span(e))
+        elif isinstance(right_type, ListT | TupleT | ClassT | DictT | OptT):
+            self.emit_call(("builtin", f"value_{name}"), [left, right], dest, None, span(e))
         else:
             self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span(e)))
 

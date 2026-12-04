@@ -12,6 +12,7 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
+    Fields,
     ListT,
     OptT,
     Prim,
@@ -222,32 +223,55 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
     return protos, defs
 
 
-def sequence_functions(t: ListT | TupleT) -> tuple[list[str], list[str]]:
+def members(t: Type, fields: Fields) -> list[tuple[Type, str]]:
+    if isinstance(t, TupleT):
+        return [(e, f"f{i}") for i, e in enumerate(t.elems)]
+    assert isinstance(t, ClassT)
+    return [(ft, f"f_{fn}") for fn, ft in fields[t.name].items()]
+
+
+def unequal(t: Type, a: str, b: str) -> str:
+    return f"if (!tt_eq_{mangle(t)}(&{a}, &{b})) return false;"
+
+
+def equality_body(t: Type, fields: Fields) -> str:
+    if isinstance(t, ListT):
+        each = unequal(t.elem, "a->data[i]", "b->data[i]")
+        return f"if (a->len != b->len) return false; for (int64_t i = 0; i < a->len; i++) {each}"
+    if isinstance(t, OptT):
+        return f"if (a->has != b->has) return false; if (!a->has) return true; {unequal(t.inner, 'a->val', 'b->val')}"
+    if isinstance(t, DictT):
+        return (
+            "if (a->keys.len != b->keys.len) return false; for (int64_t i = 0; i < a->keys.len; i++) "
+            f"{{ int64_t e = tt_find_{mangle(t)}(b, &a->keys.data[i]); if (e < 0) return false; "
+            f"{unequal(t.value, 'a->vals.data[i]', 'b->vals.data[e]')} }}"
+        )
+    return " ".join(unequal(e, f"a->{name}", f"b->{name}") for e, name in members(t, fields))
+
+
+def equality_functions(t: Type, fields: Fields) -> tuple[list[str], list[str]]:
+    m, ct = mangle(t), ctype(t)
+    head = f"static bool tt_eq_{m}({ct} *a, {ct} *b)"
+    return [f"{head};"], [f"{head} {{ (void)a; (void)b; {equality_body(t, fields)} return true; }}"]
+
+
+def order_functions(t: ListT | TupleT) -> tuple[list[str], list[str]]:
     if not ordered(t):
         return [], []
     m, ct = mangle(t), ctype(t)
     if isinstance(t, ListT):
         pairs = [(t.elem, "a->data[i]", "b->data[i]")]
-        eq_head, cmp_head = (
-            "if (a->len != b->len) return false; for (int64_t i = 0; i < a->len; i++) ",
-            ("for (int64_t i = 0; i < a->len && i < b->len; i++) "),
-        )
+        head = "for (int64_t i = 0; i < a->len && i < b->len; i++) "
         tail = "tt_order(tt_sign(a->len, b->len), op)"
     else:
-        pairs = [(e, f"a->f{i}", f"b->f{i}") for i, e in enumerate(t.elems)]
-        eq_head = cmp_head = ""
+        pairs = [(e, f"a->{name}", f"b->{name}") for e, name in members(t, {})]
+        head = ""
         tail = "tt_order(0, op)"
-    same = [f"if (!tt_eq_{mangle(e)}(&{x}, &{y})) " for e, x, y in pairs]
-    eq = eq_head + " ".join(f"{s}return false;" for s in same)
-    cmp = cmp_head + " ".join(
-        f"{s}return tt_cmp_{mangle(e)}(&{x}, &{y}, op);" for s, (e, x, y) in zip(same, pairs, strict=True)
+    cmp = head + " ".join(
+        f"if (!tt_eq_{mangle(e)}(&{x}, &{y})) return tt_cmp_{mangle(e)}(&{x}, &{y}, op);" for e, x, y in pairs
     )
-    protos = [f"static bool tt_eq_{m}({ct} *a, {ct} *b);", f"static bool tt_cmp_{m}({ct} *a, {ct} *b, int op);"]
-    defs = [
-        f"static bool tt_eq_{m}({ct} *a, {ct} *b) {{ {eq} return true; }}",
-        f"static bool tt_cmp_{m}({ct} *a, {ct} *b, int op) {{ {cmp} return {tail}; }}",
-    ]
-    return protos, defs
+    proto = f"static bool tt_cmp_{m}({ct} *a, {ct} *b, int op)"
+    return [f"{proto};"], [f"{proto} {{ {cmp} return {tail}; }}"]
 
 
 def contained(t: Type) -> list[Type]:
