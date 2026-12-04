@@ -240,7 +240,8 @@ class Builder:
             v = self.operand(s.value)
             joined = self.temp(t)
             left = self.ref_to(dest, t, RefKind.SHARED, None, where)
-            self.emit_call(("builtin", "concat"), [left, v], Place(joined), None, where)
+            name = "repeat" if isinstance(s.op, ast.Mult) else "concat"
+            self.emit_call(("builtin", name), [left, v], Place(joined), None, where)
             self.push(Drop(dest, where))
             self.push(Assign(dest, Use(Move(Place(joined))), where))
         self.end_statement(s)
