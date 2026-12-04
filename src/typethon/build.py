@@ -35,6 +35,7 @@ from typethon.mir import (
     Use,
 )
 from typethon.program import Collect, Func, Program, Var
+from typethon.syntax import compares_identity
 from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, TupleT, Type, is_copy
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
@@ -50,6 +51,11 @@ def container_kind(t: Type) -> str:
     if isinstance(t, ListT):
         return "list"
     return "tuple" if isinstance(t, TupleT) else "str"
+
+
+def tuple_targets(s: ast.Assign | ast.AnnAssign) -> tuple[list[ast.expr], ast.expr]:
+    assert isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Tuple)
+    return s.targets[0].elts, s.value
 
 
 def moved(place: Place, t: Type) -> Operand:
@@ -189,8 +195,7 @@ class Builder:
         self.end_statement(s)
 
     def swap(self, s: ast.Assign | ast.AnnAssign) -> None:
-        assert isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Tuple)
-        left, right = s.targets[0].elts
+        (left, right), _ = tuple_targets(s)
         t = self.prog.types[left]
         a, b = self.place(left), self.place(right)
         call = self.next_call()
@@ -212,10 +217,10 @@ class Builder:
         self.end_statement(s)
 
     def unpack(self, s: ast.Assign | ast.AnnAssign) -> None:
-        assert isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Tuple)
-        whole = self.temp(self.prog.types[s.value])
-        self.into(s.value, Place(whole))
-        for j, name in enumerate(s.targets[0].elts):
+        names, value = tuple_targets(s)
+        whole = self.temp(self.prog.types[value])
+        self.into(value, Place(whole))
+        for j, name in enumerate(names):
             t = self.prog.types[name]
             dest = self.place(name)
             part = Place(whole, (Field(str(j)),))
@@ -258,9 +263,13 @@ class Builder:
         self.end_statement(s)
 
     def stmt_If(self, s: ast.If) -> None:
+        cond = self.condition(s)
+        self.diamond(cond, lambda: self.block(s.body), lambda: self.block(s.orelse))
+
+    def condition(self, s: ast.If | ast.While) -> Operand:
         cond = self.test(s.test)
         self.end_statement(s)
-        self.diamond(cond, lambda: self.block(s.body), lambda: self.block(s.orelse))
+        return cond
 
     def diamond(self, cond: Operand, then_arm: Callable[[], None], else_arm: Callable[[], None]) -> None:
         head = self.current
@@ -275,8 +284,7 @@ class Builder:
     def stmt_While(self, s: ast.While) -> None:
         header = self.jump_to_new([self.current])
         self.current = header
-        cond = self.test(s.test)
-        self.end_statement(s)
+        cond = self.condition(s)
         self.loop_body(s.body, cond, header, lambda: None)
 
     def loop_body(
@@ -625,7 +633,7 @@ class Builder:
             self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span(e)))
 
     def into_Compare(self, e: ast.Compare, dest: Place) -> None:
-        if isinstance(e.ops[0], ast.Is | ast.IsNot):
+        if compares_identity(e):
             base = self.address(e.left)
             has = Copy(base.project(Field("has")))
             rv = Use(has) if isinstance(e.ops[0], ast.IsNot) else UnaryOp("Not", has)

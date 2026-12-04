@@ -1,18 +1,17 @@
 import ast
 
 from typethon.callee import DICT_VIEWS, Callee
-from typethon.collect import RESERVED, Collector
+from typethon.collect import RESERVED, Collector, dict_type
 from typethon.errors import CompileError, error_at
 from typethon.format_spec import parse
 from typethon.operators import Operators, require_value
 from typethon.program import Class, Collect, Func, Program, Var
 from typethon.resolve import rename_targets, split_loop_variables
-from typethon.syntax import Module, is_none, validate
+from typethon.syntax import Module, compares_identity, is_none, validate
 from typethon.types import (
     BOOL,
     FLOAT,
     INT,
-    KEYS,
     NONE,
     STR,
     ClassT,
@@ -216,7 +215,7 @@ class Checker(Collector, Callee, Operators):
         if not (
             isinstance(test, ast.Compare)
             and len(test.ops) == 1
-            and isinstance(test.ops[0], ast.Is | ast.IsNot)
+            and compares_identity(test)
             and isinstance(test.left, ast.Name)
             and is_none(test.comparators[0])
         ):
@@ -408,9 +407,8 @@ class Checker(Collector, Callee, Operators):
     def loop_var(self, target: ast.expr, kind: Kind, elem: Type) -> None:
         if not isinstance(target, ast.Name):
             raise error_at(target, "a loop unpacks into plain variables")
-        func = self.current()
+        func, var = self.variable(target)
         name = target.id
-        var = func.vars.get(name)
         if var is None:
             self.check_name(name, target)
             func.vars[name] = Var(kind, elem)
@@ -490,10 +488,13 @@ class Checker(Collector, Callee, Operators):
             return
         self.assign_place(target, value)
 
-    def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
+    def variable(self, target: ast.Name) -> tuple[Func, Var | None]:
         func = self.current()
+        return func, func.vars.get(target.id)
+
+    def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
+        func, var = self.variable(target)
         name = target.id
-        var = func.vars.get(name)
         if self.starts_partial(target, value, var, annot):
             return
         if var is not None and annot is not None and annot != var.type:
@@ -846,9 +847,7 @@ class Checker(Collector, Callee, Operators):
             key_t = self.literal_part(k, key_t, "keys")
             value_t = self.literal_part(v, value_t, "values")
         assert key_t is not None and value_t is not None
-        if key_t not in KEYS:
-            raise error_at(e, "dict keys must be int, str or bool")
-        return DictT(key_t, value_t)
+        return dict_type(key_t, value_t, e)
 
     def literal_part(self, e: ast.expr, expected: Type | None, what: str) -> Type:
         t = self.expr(e, expected, Mode.OWN)

@@ -49,6 +49,10 @@ def imported(node: ast.stmt) -> str | None:
     return None
 
 
+def compares_identity(e: ast.Compare) -> bool:
+    return isinstance(e.ops[0], ast.Is | ast.IsNot)
+
+
 def is_none(e: ast.AST) -> bool:
     return isinstance(e, ast.Constant) and e.value is None
 

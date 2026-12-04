@@ -12,6 +12,12 @@ RESERVED = (
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
+def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
+    if key not in KEYS:
+        raise error_at(node, "dict keys must be int, str or bool")
+    return DictT(key, value)
+
+
 class Collector(CheckContext):
     self_type: ClassT | None
 
@@ -90,9 +96,7 @@ class Collector(CheckContext):
         if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
             raise error_at(node, "a dict type needs a key and a value type, like `dict[str, int]`")
         key, value = (self.resolve(e) for e in node.slice.elts)
-        if key not in KEYS:
-            raise error_at(node, "dict keys must be int, str or bool")
-        return DictT(key, value)
+        return dict_type(key, value, node)
 
     def method_signatures(self, node: ast.ClassDef) -> None:
         self.self_type = ClassT(node.name)
