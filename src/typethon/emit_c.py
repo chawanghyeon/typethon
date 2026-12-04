@@ -16,7 +16,7 @@ from typethon.c_types import (
     struct_order,
     tuple_functions,
 )
-from typethon.callee import STR_PREDICATES
+from typethon.callee import STR_PREDICATES, UNICODE_METHODS
 from typethon.dataflow import solve, states_before
 from typethon.format_spec import FLOAT_TYPES, parse
 from typethon.mir import (
@@ -114,6 +114,8 @@ METHODS = {
     "count": "tt_str_count({0}, {1})",
     "index": "tt_str_index_of({0}, {1}, {line})",
     "zfill": "tt_str_zfill({0}, {1})",
+    "upper": "tt_str_upper({0})",
+    "lower": "tt_str_lower({0})",
     **{
         f"{name}{suffix}": f"tt_str_justify({{0}}, {{1}}, {fill}, '{how}', {{line}})"
         for name, how in (("ljust", "<"), ("rjust", ">"), ("center", "^"))
@@ -441,7 +443,7 @@ class FuncEmitter:
             ct = ctype(types[0])
             self.emit(f"{{ {ct} tt_s = *{args[0]}; *{args[0]} = *{args[1]}; *{args[1]} = tt_s; }}")
             return
-        if (kind == "method" and name in STR_PREDICATES) or (kind == "builtin" and name == "int" and types[0] == STR):
+        if (kind == "method" and name in UNICODE_METHODS) or (kind == "builtin" and name == "int" and types[0] == STR):
             self.unicode.add(name)
         value = self.call_value(kind, name, types, args, term.span[0])
         if term.destination is None:

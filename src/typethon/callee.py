@@ -28,6 +28,7 @@ STR_OPTIONAL: dict[str, tuple[list[Type], Type, str, str]] = {
     **{name: ([INT], STR, name, f"{name}_space") for name in ("ljust", "rjust", "center")},
 }
 STR_PREDICATES = ("isalpha", "isdigit", "isdecimal", "isalnum", "isnumeric", "isspace")
+UNICODE_METHODS = (*STR_PREDICATES, "upper", "lower")
 STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     **{name: ([], BOOL) for name in STR_PREDICATES},
     "startswith": ([STR], BOOL),
@@ -36,6 +37,8 @@ STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     "count": ([STR], INT),
     "index": ([STR], INT),
     "zfill": ([INT], STR),
+    "upper": ([], STR),
+    "lower": ([], STR),
     "replace": ([STR, STR], STR),
 }
 BUILTINS = {

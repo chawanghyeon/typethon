@@ -134,7 +134,9 @@ references, such as graphs, hold list indices instead.
 - `s += t` grows `s` in place, as CPython does when nothing else refers to `s`, so a loop of appends takes linear
   time; `s + t` builds a new string.
 - `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed
-  in place, and a slice takes no step. `split()`, `split(sep)`, `sep.join(parts)`, `ljust`, `rjust`, `center`, `zfill`, `index`, `strip`,
+  in place, and a slice takes no step. `split()`, `split(sep)`, `sep.join(parts)`, `upper` and `lower` with
+  CPython's full Unicode case mapping, read from the running CPython (`"straße".upper()` is `"STRASSE"`, a final
+  `Σ` lowers to `ς`), `ljust`, `rjust`, `center`, `zfill`, `index`, `strip`,
   `lstrip` and `rstrip`,
   with or without the characters to remove, follow CPython, Unicode whitespace included. `startswith`, `endswith`,
   `find`, `count` and `replace` follow CPython, with `find` counting characters. `isalpha`, `isdigit`, `isdecimal`,

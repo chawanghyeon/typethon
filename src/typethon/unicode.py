@@ -1,11 +1,27 @@
 import sys
 import unicodedata
+from collections.abc import Callable
 from functools import cache
 
 
 @cache
 def ranges(prop: str) -> tuple[tuple[int, int], ...]:
-    test = getattr(str, prop)
+    return ranges_where(getattr(str, prop))
+
+
+def lowers_final_sigma(prefix: str) -> bool:
+    return (prefix + "\u03a3").lower()[-1] == "\u03c2"
+
+
+def is_cased(c: str) -> bool:
+    return lowers_final_sigma(c)
+
+
+def is_case_ignorable(c: str) -> bool:
+    return not lowers_final_sigma(c) and lowers_final_sigma("A" + c)
+
+
+def ranges_where(test: Callable[[str], bool]) -> tuple[tuple[int, int], ...]:
     out: list[tuple[int, int]] = []
     start = -1
     for c in range(sys.maxunicode + 2):
@@ -100,8 +116,89 @@ def repr_str() -> str:
     return table("tt_isprintable_ranges", flat) + "\n" + REPR_STR.replace("NPRINTABLE", str(len(flat) // 2))
 
 
+@cache
+def case_changes(kind: str) -> tuple[tuple[int, str], ...]:
+    chars = (chr(c) for c in range(sys.maxunicode + 1) if not 0xD800 <= c <= 0xDFFF)
+    return tuple((ord(c), getattr(c, kind)()) for c in chars if getattr(c, kind)() != c)
+
+
+def c_bytes(text: str) -> str:
+    return "".join(f"\\x{b:02x}" for b in text.encode())
+
+
+def case_table(kind: str) -> str:
+    changes = case_changes(kind)
+    spans: list[int] = []
+    pool = ""
+    for _, mapped in changes:
+        spans.append(len(pool.encode()) << 8 | len(mapped.encode()))
+        pool += mapped
+    return "\n".join(
+        [
+            table(f"tt_{kind}_keys", [c for c, _ in changes]),
+            table(f"tt_{kind}_spans", spans),
+            f'static const char tt_{kind}_pool[] = "{c_bytes(pool)}";',
+            f"static tt_str tt_str_{kind}(tt_str *s) {{ return tt_recase(s, tt_{kind}_keys, tt_{kind}_spans, "
+            f"tt_{kind}_pool, {len(changes)}, {'true' if kind == 'lower' else 'false'}); }}",
+        ]
+    )
+
+
+RECASE = r"""static bool tt_cased_near(tt_str *s, int64_t b, int step) {
+    int64_t w;
+    while (step < 0 ? b > 0 : b < s->len) {
+        if (step < 0) { do b--; while (b > 0 && ((unsigned char)s->ptr[b] & 0xC0) == 0x80); }
+        uint32_t c = tt_char_at(s, b, &w);
+        if (step > 0) b += w;
+        if (!tt_in_ranges(c, tt_case_ignorable_ranges, NIGNORABLE)) return tt_in_ranges(c, tt_cased_ranges, NCASED);
+    }
+    return false;
+}
+
+static const char *tt_mapped(uint32_t c, tt_str *s, int64_t b, int64_t w, const uint32_t *keys, const uint32_t *spans,
+                             const char *pool, int64_t n, bool lower, int64_t *len) {
+    if (lower && c == 0x3a3) {
+        *len = 2;
+        return tt_cased_near(s, b, -1) && !tt_cased_near(s, b + w, 1) ? "\xcf\x82" : "\xcf\x83";
+    }
+    int64_t lo = 0, hi = n;
+    while (lo < hi) { int64_t mid = (lo + hi) / 2; if (keys[mid] < c) lo = mid + 1; else hi = mid; }
+    if (lo < n && keys[lo] == c) { *len = spans[lo] & 0xff; return pool + (spans[lo] >> 8); }
+    *len = w;
+    return s->ptr + b;
+}
+
+static tt_str tt_recase(tt_str *s, const uint32_t *keys, const uint32_t *spans, const char *pool, int64_t n,
+                        bool lower) {
+    int64_t total = 0, w, len;
+    for (int64_t b = 0; b < s->len; b += w) {
+        tt_mapped(tt_char_at(s, b, &w), s, b, w, keys, spans, pool, n, lower, &len);
+        total += len;
+    }
+    tt_str r = tt_str_alloc(total);
+    int64_t at = 0;
+    for (int64_t b = 0; b < s->len; b += w) {
+        const char *src = tt_mapped(tt_char_at(s, b, &w), s, b, w, keys, spans, pool, n, lower, &len);
+        at = tt_put(r.ptr, at, src, len);
+    }
+    return r;
+}"""
+
+
+def recase() -> str:
+    cased = [v for pair in ranges_where(is_cased) for v in pair]
+    ignorable = [v for pair in ranges_where(is_case_ignorable) for v in pair]
+    body = RECASE.replace("NIGNORABLE", str(len(ignorable) // 2)).replace("NCASED", str(len(cased) // 2))
+    return "\n".join([table("tt_cased_ranges", cased), table("tt_case_ignorable_ranges", ignorable), body])
+
+
+CASES = {"upper", "lower"}
+
+
 def definitions(uses: set[str]) -> list[str]:
-    out = [predicate(prop) for prop in sorted(uses - {"int", "repr"})]
+    out = [predicate(prop) for prop in sorted(uses - {"int", "repr", *CASES})]
+    if uses & CASES:
+        out += [recase(), *(case_table(kind) for kind in sorted(uses & CASES))]
     if "int" in uses:
         out.append(to_int())
     if "repr" in uses:
