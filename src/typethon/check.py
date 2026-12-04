@@ -23,6 +23,7 @@ from typethon.types import (
     OptT,
     TupleT,
     Type,
+    copy_call,
     is_copy,
     show,
 )
@@ -637,8 +638,9 @@ class Checker(Collector, Callee, Operators):
         self.types[e] = t
         self.uses[e] = use
         if isinstance(expected, OptT) and t == expected.inner and use is not Mode.INOUT:
-            if use is Mode.READ and not is_copy(t):
-                raise error_at(e, f"a read parameter of type {show(expected)} needs its own value; pass a copy")
+            if use is Mode.READ and not is_copy(t) and self.is_place(e):
+                hint = f"pass `{copy_call(t, ast.unparse(e))}` or declare the parameter `own[{show(expected)}]`"
+                raise error_at(e, f"a read parameter of type {show(expected)} needs its own value; {hint}")
             self.wraps[e] = expected
             return expected
         if use is Mode.INOUT and not self.is_place(e):
