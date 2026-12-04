@@ -21,7 +21,6 @@ from typethon.mir import (
     Len,
     Local,
     LocalDecl,
-    LocalKind,
     MissingReturn,
     Move,
     Operand,
@@ -36,16 +35,6 @@ from typethon.mir import (
 )
 from typethon.program import Collect, Func, Program, Var
 from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, TupleT, Type, is_copy
-
-VAR_KINDS = {
-    Kind.LOCAL: LocalKind.LOCAL,
-    Kind.READ: LocalKind.READ,
-    Kind.INOUT: LocalKind.INOUT,
-    Kind.OWN: LocalKind.OWN,
-    Kind.LOOP: LocalKind.LOOP,
-    Kind.BORROW: LocalKind.BORROW,
-}
-
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
 
@@ -76,7 +65,7 @@ class Builder:
     def __init__(self, prog: Program, func: Func) -> None:
         self.prog = prog
         self.func = func
-        self.locals = [LocalDecl(func.ret, LocalKind.RETURN)]
+        self.locals = [LocalDecl(func.ret, Kind.RETURN)]
         self.vars: dict[str, Local] = {}
         for name, var in func.vars.items():
             self.vars[name] = len(self.locals)
@@ -90,7 +79,7 @@ class Builder:
         self.joins: dict[str, tuple[Operand, Local]] = {}
 
     def declare(self, name: str, var: Var) -> LocalDecl:
-        kind = VAR_KINDS[var.kind]
+        kind = var.kind
         ref = None
         if var.kind is Kind.INOUT or (var.kind in (Kind.LOOP, Kind.BORROW) and name in self.func.mutable_borrows):
             ref = RefKind.MUT
@@ -128,7 +117,7 @@ class Builder:
             self.blocks[b].terminator = Goto(target)
         return target
 
-    def temp(self, ty: Type, ref: RefKind | None = None, kind: LocalKind = LocalKind.TEMP) -> Local:
+    def temp(self, ty: Type, ref: RefKind | None = None, kind: Kind = Kind.TEMP) -> Local:
         self.locals.append(LocalDecl(ty, kind, None, ref))
         return len(self.locals) - 1
 
@@ -151,7 +140,7 @@ class Builder:
             self.unpack(s)
             return
         t = self.prog.types[s.value]
-        if isinstance(target, ast.Name) and self.locals[self.vars[target.id]].kind is LocalKind.BORROW:
+        if isinstance(target, ast.Name) and self.locals[self.vars[target.id]].kind is Kind.BORROW:
             ref = self.locals[self.vars[target.id]].ref or RefKind.SHARED
             self.push(Assign(Place(self.vars[target.id]), Ref(self.place(s.value), ref), span(target)))
             self.end_statement(s)
@@ -444,7 +433,7 @@ class Builder:
             if view is not None:
                 assert isinstance(t, DictT)
                 place, ty = source.project(Field(view)), ListT(t.key if view == "keys" else t.value)
-            items.append(self.temp(ty, kind, LocalKind.ITER))
+            items.append(self.temp(ty, kind, Kind.ITER))
             self.push(Assign(Place(items[-1]), Ref(place, kind), span(iterable)))
         self.end_statement(s)
         counter = self.temp(INT)
@@ -568,7 +557,7 @@ class Builder:
 
     def into(self, e: ast.expr, dest: Place) -> None:
         decl = self.locals[dest.local]
-        if not dest.projection and decl.kind is LocalKind.TEMP and not decl.source:
+        if not dest.projection and decl.kind is Kind.TEMP and not decl.source:
             decl.source = ast.unparse(e)
         wrap = self.prog.wraps.get(e)
         if wrap is None:

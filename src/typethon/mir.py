@@ -1,25 +1,13 @@
 from dataclasses import dataclass, field
 from enum import Enum
 
-from typethon.types import BOOL, NONE, ClassT, DictT, ListT, OptT, TupleT, Type, is_copy, show
+from typethon.types import BOOL, NONE, ClassT, DictT, Kind, ListT, OptT, TupleT, Type, is_copy, show
 
 Fields = dict[str, dict[str, Type]]
 
 Local = int
 BlockId = int
 Span = tuple[int, int]
-
-
-class LocalKind(Enum):
-    RETURN = "return place"
-    TEMP = "temporary"
-    LOCAL = "local"
-    READ = "read parameter"
-    INOUT = "inout parameter"
-    OWN = "own parameter"
-    LOOP = "loop variable"
-    ITER = "loop iterator"
-    BORROW = "borrowing variable"
 
 
 class RefKind(Enum):
@@ -30,7 +18,7 @@ class RefKind(Enum):
 @dataclass
 class LocalDecl:
     ty: Type
-    kind: LocalKind
+    kind: Kind
     name: str | None = None
     ref: RefKind | None = None
     source: str = ""

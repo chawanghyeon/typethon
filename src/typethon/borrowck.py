@@ -15,7 +15,6 @@ from typethon.mir import (
     Index,
     Len,
     Local,
-    LocalKind,
     MissingReturn,
     Move,
     Operand,
@@ -31,11 +30,11 @@ from typethon.mir import (
     rvalue_operands,
     terminator_operands,
 )
-from typethon.types import ClassT, OptT, TupleT, copy_call
+from typethon.types import ClassT, Kind, OptT, TupleT, copy_call
 
 Uninit = dict[Local, str] | None
-TRACKED_UNINIT = (LocalKind.LOCAL, LocalKind.LOOP, LocalKind.BORROW)
-LOOP_HOLDERS = (LocalKind.LOOP, LocalKind.ITER)
+TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW)
+LOOP_HOLDERS = (Kind.LOOP, Kind.ITER)
 
 
 class Access(Enum):
@@ -359,7 +358,7 @@ class BorrowChecker:
         if place.projection and moves_whole(self.body, place):
             return
         decl = self.body.locals[place.local]
-        if decl.kind is LocalKind.TEMP and decl.ref is None and all(isinstance(p, Field) for p in place.projection):
+        if decl.kind is Kind.TEMP and decl.ref is None and all(isinstance(p, Field) for p in place.projection):
             return
         if any(isinstance(p, Field | Index) for p in place.projection):
             hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
@@ -368,7 +367,7 @@ class BorrowChecker:
             return
         decl = self.body.locals[place.local]
         name = self.name(place.local)
-        if decl.kind is LocalKind.BORROW:
+        if decl.kind is Kind.BORROW:
             raise CompileError(f"cannot move out of `{name}`; it borrows a field or a list element", *span)
         hint = copy_call(place_type(self.body, place, self.fields), name)
         raise CompileError(f"cannot move out of {decl.kind.value} `{name}`; use `{hint}`", *span)
@@ -380,9 +379,9 @@ class BorrowChecker:
         if decl.ref is not RefKind.SHARED:
             return
         name = self.name(place.local)
-        if decl.kind is LocalKind.READ:
+        if decl.kind is Kind.READ:
             raise CompileError(f"cannot change read-only parameter `{name}`; declare it `inout[...]`", *span)
-        if decl.kind is LocalKind.LOOP:
+        if decl.kind is Kind.LOOP:
             raise CompileError(f"cannot change loop variable `{name}`; it borrows a list element", *span)
         raise CompileError(f"cannot change `{name}`; it borrows a field or a list element", *span)
 
@@ -412,7 +411,7 @@ class BorrowChecker:
             if kind in READS:
                 return f"cannot use `{root}` while a loop changes its elements"
             return f"cannot change `{root}` while looping over it"
-        if holder.kind is LocalKind.BORROW:
+        if holder.kind is Kind.BORROW:
             verb = "move" if kind is Access.MOVE else "use" if kind in READS else "change"
             return f"cannot {verb} `{root}` while `{holder.name}` borrows it"
         if loan.call is not None and loan.call == call:

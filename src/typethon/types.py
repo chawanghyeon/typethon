@@ -52,11 +52,14 @@ class Mode(Enum):
 
 
 class Kind(Enum):
+    RETURN = "return place"
+    TEMP = "temporary"
     LOCAL = "local"
     READ = "read parameter"
     INOUT = "inout parameter"
     OWN = "own parameter"
     LOOP = "loop variable"
+    ITER = "loop iterator"
     BORROW = "borrowing variable"
 
 
