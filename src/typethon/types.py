@@ -126,4 +126,4 @@ def show(t: Type) -> str:
 
 
 def printable(t: Type) -> bool:
-    return made_of(t, (INT, FLOAT, BOOL, STR), ListT | DictT | OptT | TupleT)
+    return made_of(t, (INT, FLOAT, BOOL, STR), ListT | DictT | OptT | TupleT | ClassT)

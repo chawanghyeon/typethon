@@ -67,7 +67,7 @@ def drop(t: Type, ptr: str) -> str:
 
 
 def repr_item(t: Type, ptr: str) -> str:
-    if isinstance(t, ListT | DictT | OptT | TupleT):
+    if isinstance(t, ListT | DictT | OptT | TupleT | ClassT):
         return f"tt_repr_{mangle(t)}({ptr});"
     if t == STR:
         return f"tt_repr_str({ptr});"
@@ -437,4 +437,11 @@ def class_functions(prog: Program) -> tuple[list[str], list[str]]:
         copies = " ".join(f"r.f_{fn} = tt_copy_{mangle(ft)}(&p->f_{fn});" for fn, ft in owned)
         defs.append(f"static void tt_drop_C_{name}({ct} *p) {{ (void)p; {drops} }}")
         defs.append(f"static {ct} tt_copy_C_{name}({ct} *p) {{ {ct} r = *p; {copies} return r; }}")
+        shown = ' fputs(", ", stdout); '.join(
+            f'fputs("{fn}=", stdout); {repr_item(ft, f"&p->f_{fn}")}' for fn, ft in c.fields.items()
+        )
+        protos.append(f"static void tt_repr_C_{name}({ct} *p);")
+        defs.append(
+            f"static void tt_repr_C_{name}({ct} *p) {{ (void)p; fputs(\"{name}(\", stdout); {shown} putchar(')'); }}"
+        )
     return protos, defs

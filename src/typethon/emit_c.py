@@ -227,7 +227,7 @@ def print_call(t: Type, v: str) -> str:
     ptr = "&" + v if is_copy(t) else v
     if isinstance(t, OptT):
         return f"tt_print_{mangle(t)}({ptr});"
-    if isinstance(t, ListT | DictT | TupleT):
+    if isinstance(t, ListT | DictT | TupleT | ClassT):
         return f"tt_repr_{mangle(t)}({ptr});"
     assert isinstance(t, Prim)
     return f"tt_print_{t.name}({v});"
