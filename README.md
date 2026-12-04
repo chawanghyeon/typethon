@@ -96,7 +96,11 @@ references, such as graphs, hold list indices instead.
   `math.log`, and `append`, `insert`, `pop`, `pop(i)`, `copy` on lists.
 - `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed
   in place, and a slice takes no step. `split()`, `split(sep)`, `sep.join(parts)`, `strip`, `lstrip` and `rstrip`,
-  with or without the characters to remove, follow CPython, Unicode whitespace included.
+  with or without the characters to remove, follow CPython, Unicode whitespace included. `startswith`, `endswith`,
+  `find`, `count` and `replace` follow CPython, with `find` counting characters. `isalpha`, `isdigit`, `isdecimal`,
+  `isalnum`, `isnumeric` and `isspace` use tables the compiler reads from the CPython that runs it, so they agree
+  with that CPython's Unicode version. `int(s)` accepts what CPython's `int(s)` accepts in base 10: surrounding
+  whitespace, a sign, `_` between digits and decimal digits of any script.
 - A dict keeps insertion order, as CPython does. `d[k]` is a place like a list element: `d[k] += 1` and
   `d[k].append(x)` change it in place, and naming it borrows it. `d[k] = v` adds or replaces, `k in d`, `del d[k]`,
   `d.pop(k)`, `d.get(k, default)` for `int`, `float` or `bool` values, `len(d)` and `d.copy()` work as in CPython.
@@ -119,7 +123,8 @@ references, such as graphs, hold list indices instead.
   rejected.
 - `len(s)` counts characters. Strings are UTF-8, so `len(s)`, `s[i]` and `s[a:b]` scan from the start unless the
   string is ASCII; `for c in s` reads each character once.
-- Out-of-range indexes, integer division by zero, a negative shift count, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key and `split("")`
+- Out-of-range indexes, integer division by zero, a negative shift count, `int(s)` of a string that is not an
+  integer or does not fit in 64 bits, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key and `split("")`
   stop the program with `panic at line N` and exit code 101.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
   `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.

@@ -1,5 +1,6 @@
 from importlib.resources import files
 
+from typethon.callee import STR_PREDICATES
 from typethon.mir import (
     Aggregate,
     Assert,
@@ -45,6 +46,7 @@ from typethon.types import (
     is_copy,
     printable,
 )
+from typethon.unicode import definitions
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
 SYMBOLS = {
@@ -85,6 +87,12 @@ METHODS = {
     "lstrip": "tt_str_strip({0}, NULL, 1)",
     "rstrip": "tt_str_strip({0}, NULL, 2)",
     "strip_chars": "tt_str_strip({0}, {1}, 3)",
+    "startswith": "tt_str_startswith({0}, {1})",
+    "endswith": "tt_str_endswith({0}, {1})",
+    "find": "tt_str_find({0}, {1})",
+    "count": "tt_str_count({0}, {1})",
+    "replace": "tt_str_replace({0}, {1}, {2})",
+    **{name: f"tt_str_{name}({{0}})" for name in STR_PREDICATES},
     "lstrip_chars": "tt_str_strip({0}, {1}, 1)",
     "rstrip_chars": "tt_str_strip({0}, {1}, 2)",
 }
@@ -201,6 +209,8 @@ def convert(name: str, types: list[Type], args: list[str], line: int) -> str:
         return f"tt_copy_str({v})" if at == STR else f"tt_str_from_{at.name}({v})"
     if name == "abs":
         return f"tt_abs_int({v})" if at == INT else f"fabs({v})"
+    if name == "int" and at == STR:
+        return f"tt_str_to_int({v}, {line})"
     if name == "int":
         return f"tt_float_to_int({v}, {line})" if at == FLOAT else f"((int64_t)({v}))"
     return v if at == FLOAT else f"((double)({v}))"
@@ -235,6 +245,7 @@ class FuncEmitter:
         self.prog = prog
         self.body = body
         self.fields = prog.fields()
+        self.unicode: set[str] = set()
         self.lines: list[str] = []
         self.moved: list[tuple[str, Type]] = []
 
@@ -383,6 +394,8 @@ class FuncEmitter:
             ct = ctype(types[0])
             self.emit(f"{{ {ct} tt_s = *{args[0]}; *{args[0]} = *{args[1]}; *{args[1]} = tt_s; }}")
             return
+        if kind == "method" and name in STR_PREDICATES or kind == "builtin" and name == "int" and types[0] == STR:
+            self.unicode.add(name)
         value = self.call_value(kind, name, types, args, term.span[0])
         if term.destination is None:
             self.emit(f"{value};")
@@ -706,9 +719,11 @@ def generate(prog: Program, bodies: list[Body]) -> str:
         protos += tuple_protos
         defs += tuple_defs
     emitters = [FuncEmitter(prog, body) for body in bodies]
+    functions = [e.run() for e in emitters]
     out += protos
     out += [e.prototype() + ";" for e in emitters]
     out += defs
-    out += [e.run() for e in emitters]
+    out += definitions(set().union(*(e.unicode for e in emitters)))
+    out += functions
     out.append("int main(void) {\n    tt_fn_main();\n    tt_check_allocs();\n    return 0;\n}")
     return "\n".join(out) + "\n"

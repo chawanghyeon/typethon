@@ -199,6 +199,69 @@ static int64_t tt_str_find_from(tt_str *s, tt_str *sub, int64_t from) {
     return -1;
 }
 
+static bool tt_in_ranges(uint32_t c, const uint32_t *r, int64_t n) {
+    int64_t lo = 0, hi = n;
+    while (lo < hi) {
+        int64_t mid = (lo + hi) / 2;
+        if (r[2 * mid + 1] < c) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo < n && r[2 * lo] <= c;
+}
+
+static bool tt_str_startswith(tt_str *s, tt_str *p) {
+    return p->len <= s->len && memcmp(s->ptr, p->ptr, (size_t)p->len) == 0;
+}
+
+static bool tt_str_endswith(tt_str *s, tt_str *p) {
+    return p->len <= s->len && memcmp(s->ptr + s->len - p->len, p->ptr, (size_t)p->len) == 0;
+}
+
+static int64_t tt_str_find(tt_str *s, tt_str *sub) {
+    int64_t k = tt_str_find_from(s, sub, 0), n = 0;
+    if (k < 0) return -1;
+    for (int64_t i = 0; i < k; i++) n += ((unsigned char)s->ptr[i] & 0xC0) != 0x80;
+    return n;
+}
+
+static int64_t tt_str_count(tt_str *s, tt_str *sub) {
+    if (sub->len == 0) return tt_str_len(s) + 1;
+    int64_t n = 0, k = 0;
+    while ((k = tt_str_find_from(s, sub, k)) >= 0) {
+        n++;
+        k += sub->len;
+    }
+    return n;
+}
+
+static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
+    int64_t n = tt_str_count(s, old);
+    tt_str r;
+    r.len = s->len + n * (repl->len - old->len);
+    r.ptr = tt_alloc((size_t)r.len);
+    int64_t at = 0, from = 0, k;
+    if (old->len == 0) {
+        for (int64_t b = 0; b <= s->len; b += tt_utf8_width((unsigned char)s->ptr[b])) {
+            memcpy(r.ptr + at, repl->ptr, (size_t)repl->len);
+            at += repl->len;
+            if (b == s->len) break;
+            int w = tt_utf8_width((unsigned char)s->ptr[b]);
+            memcpy(r.ptr + at, s->ptr + b, (size_t)w);
+            at += w;
+        }
+        return r;
+    }
+    while ((k = tt_str_find_from(s, old, from)) >= 0) {
+        memcpy(r.ptr + at, s->ptr + from, (size_t)(k - from));
+        at += k - from;
+        memcpy(r.ptr + at, repl->ptr, (size_t)repl->len);
+        at += repl->len;
+        from = k + old->len;
+    }
+    memcpy(r.ptr + at, s->ptr + from, (size_t)(s->len - from));
+    return r;
+}
+
 static tt_str tt_str_join(tt_str *sep, tt_str *parts, int64_t n) {
     int64_t total = n > 0 ? sep->len * (n - 1) : 0;
     for (int64_t k = 0; k < n; k++) total += parts[k].len;

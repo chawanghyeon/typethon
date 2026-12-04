@@ -44,6 +44,10 @@ PANICS = [
     ("for i in range(0, 5, 0):\n        pass", "panic at line 3: range() step must not be zero"),
     ("n = -1\n    print(1 << n)", "panic at line 4: negative shift count"),
     ("n = -1\n    print(1 >> n)", "panic at line 4: negative shift count"),
+    ('print(int("abc"))', "panic at line 3: invalid literal for int() with base 10"),
+    ('print(int("1__0"))', "panic at line 3: invalid literal for int() with base 10"),
+    ('print(int(" "))', "panic at line 3: invalid literal for int() with base 10"),
+    ('print(int("9223372036854775808"))', "panic at line 3: int() result does not fit in 64 bits"),
 ]
 
 
