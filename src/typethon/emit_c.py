@@ -239,15 +239,9 @@ class Unassigned:
     def join(self, a: frozenset[Local], b: frozenset[Local]) -> frozenset[Local]:
         return a | b
 
-    def transfer(self, state: frozenset[Local], stmt: Statement | Terminator) -> frozenset[Local]:
-        local = defined(stmt)
+    def transfer(self, state: frozenset[Local], node: Statement | Terminator) -> frozenset[Local]:
+        local = defined(node)
         return state - {local} if local is not None and local in state else state
-
-    def statement(self, state: frozenset[Local], stmt: Statement) -> frozenset[Local]:
-        return self.transfer(state, stmt)
-
-    def terminator(self, state: frozenset[Local], term: Terminator) -> frozenset[Local]:
-        return self.transfer(state, term)
 
 
 def zeroed(body: Body) -> set[Local]:

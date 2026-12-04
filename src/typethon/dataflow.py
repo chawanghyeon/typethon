@@ -1,7 +1,7 @@
 from collections import deque
 from typing import Protocol, TypeVar
 
-from typethon.mir import BlockId, Body, Return, Statement, Terminator, successors
+from typethon.mir import BasicBlock, BlockId, Body, Return, Statement, Terminator, successors
 
 S = TypeVar("S")
 
@@ -15,9 +15,7 @@ class Analysis(Protocol[S]):
 
     def join(self, a: S, b: S) -> S: ...
 
-    def statement(self, state: S, stmt: Statement) -> S: ...
-
-    def terminator(self, state: S, term: Terminator) -> S: ...
+    def transfer(self, state: S, node: Statement | Terminator) -> S: ...
 
 
 def predecessors(body: Body) -> list[list[BlockId]]:
@@ -42,11 +40,8 @@ def solve_forward(body: Body, analysis: Analysis[S]) -> list[S]:
     while work:
         b = work.popleft()
         queued.discard(b)
-        state = entry[b]
         block = body.blocks[b]
-        for stmt in block.statements:
-            state = analysis.statement(state, stmt)
-        state = analysis.terminator(state, block.terminator)
+        state = walk(analysis, block, entry[b])[-1]
         for s in successors(block.terminator):
             joined = analysis.join(entry[s], state)
             if joined != entry[s]:
@@ -75,10 +70,7 @@ def solve_backward(body: Body, analysis: Analysis[S]) -> list[S]:
     while work:
         b = work.popleft()
         queued.discard(b)
-        block = body.blocks[b]
-        state = analysis.terminator(block_end(body, analysis, live_in, b), block.terminator)
-        for stmt in reversed(block.statements):
-            state = analysis.statement(state, stmt)
+        state = walk(analysis, body.blocks[b], block_end(body, analysis, live_in, b))[-1]
         if state != live_in[b]:
             live_in[b] = state
             for p in preds[b]:
@@ -88,18 +80,18 @@ def solve_backward(body: Body, analysis: Analysis[S]) -> list[S]:
     return live_in
 
 
+def walk(analysis: Analysis[S], block: BasicBlock, start: S) -> list[S]:
+    nodes = (
+        [block.terminator, *reversed(block.statements)] if analysis.backward else [*block.statements, block.terminator]
+    )
+    states = [start]
+    for node in nodes:
+        states.append(analysis.transfer(states[-1], node))
+    return states
+
+
 def states_before(body: Body, analysis: Analysis[S], results: list[S], b: BlockId) -> list[S]:
     block = body.blocks[b]
     if not analysis.backward:
-        state = results[b]
-        states = [state]
-        for stmt in block.statements:
-            state = analysis.statement(state, stmt)
-            states.append(state)
-        return states
-    state = analysis.terminator(block_end(body, analysis, results, b), block.terminator)
-    states = [state]
-    for stmt in reversed(block.statements):
-        state = analysis.statement(state, stmt)
-        states.append(state)
-    return states[::-1]
+        return walk(analysis, block, results[b])[:-1]
+    return walk(analysis, block, block_end(body, analysis, results, b))[:0:-1]

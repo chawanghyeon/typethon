@@ -141,22 +141,12 @@ class MaybeUninit:
                 hint = copy_call(decl.ty, decl.name or "it")
                 state[op.place.local] = f"was moved at line {span[0]}; use `{hint}` to keep it"
 
-    def statement(self, state: Uninit, stmt: Statement) -> Uninit:
-        if state is None or not isinstance(stmt, Assign):
+    def transfer(self, state: Uninit, node: Statement | Terminator) -> Uninit:
+        if state is None or not isinstance(node, Assign | Call):
             return state
         out = dict(state)
-        self.moves(out, rvalue_operands(stmt.rvalue), stmt.span)
-        local = defined(stmt)
-        if local is not None:
-            out.pop(local, None)
-        return out
-
-    def terminator(self, state: Uninit, term: Terminator) -> Uninit:
-        if state is None or not isinstance(term, Call):
-            return state
-        out = dict(state)
-        self.moves(out, list(term.args), term.span)
-        local = defined(term)
+        self.moves(out, rvalue_operands(node.rvalue) if isinstance(node, Assign) else list(node.args), node.span)
+        local = defined(node)
         if local is not None:
             out.pop(local, None)
         return out
@@ -197,17 +187,11 @@ class Liveness:
     def join(self, a: frozenset[Local], b: frozenset[Local]) -> frozenset[Local]:
         return a | b
 
-    def transfer(self, live: frozenset[Local], stmt: Statement | Terminator) -> frozenset[Local]:
-        local = defined(stmt)
+    def transfer(self, state: frozenset[Local], node: Statement | Terminator) -> frozenset[Local]:
+        local = defined(node)
         if local is not None:
-            live = live - {local}
-        return live | (set(statement_uses(stmt)) & self.refs)
-
-    def statement(self, state: frozenset[Local], stmt: Statement) -> frozenset[Local]:
-        return self.transfer(state, stmt)
-
-    def terminator(self, state: frozenset[Local], term: Terminator) -> frozenset[Local]:
-        return self.transfer(state, term)
+            state = state - {local}
+        return state | (set(statement_uses(node)) & self.refs)
 
 
 Kept = frozenset[tuple[int, Local]]
@@ -228,23 +212,17 @@ class ReachingLoans:
     def join(self, a: Kept, b: Kept) -> Kept:
         return a | b
 
-    def transfer(self, state: Kept, stmt: Statement | Terminator) -> Kept:
-        loan = self.loans.get(id(stmt))
+    def transfer(self, state: Kept, node: Statement | Terminator) -> Kept:
+        loan = self.loans.get(id(node))
         inherited: set[tuple[int, Local]] = set()
         if loan is not None and loan.place.projection[:1] == (Deref(),):
             inherited = {(held, loan.holder) for held, keeper in state if keeper == loan.place.local}
-        local = defined(stmt)
+        local = defined(node)
         if local is not None:
             state = frozenset(pair for pair in state if pair[1] != local)
         if loan is not None:
             state = state | inherited | {(loan.id, loan.holder)}
         return state
-
-    def statement(self, state: Kept, stmt: Statement) -> Kept:
-        return self.transfer(state, stmt)
-
-    def terminator(self, state: Kept, term: Terminator) -> Kept:
-        return self.transfer(state, term)
 
 
 class BorrowChecker:
