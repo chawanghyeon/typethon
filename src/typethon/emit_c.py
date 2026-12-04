@@ -31,6 +31,7 @@ from typethon.types import (
     BOOL,
     FLOAT,
     INT,
+    KEYS,
     NONE,
     STR,
     ClassT,
@@ -93,6 +94,10 @@ BUILTINS = {
     "dict_index": "tt_index_{m}({0}, {1}, {line})",
     "dict_In": "tt_has_{m}({0}, {1})",
     "dict_NotIn": "(!tt_has_{m}({0}, {1}))",
+    "list_In": "tt_in_{m}({0}, {1})",
+    "list_NotIn": "(!tt_in_{m}({0}, {1}))",
+    "str_In": "(tt_str_find_from({0}, {1}, 0) >= 0)",
+    "str_NotIn": "(tt_str_find_from({0}, {1}, 0) < 0)",
     "str_index": "tt_str_index({0}, {1}, {line})",
     "str_slice": "tt_str_slice({0}, {1}, {2})",
     "str_next": "tt_str_next({0}, {1})",
@@ -398,7 +403,20 @@ class FuncEmitter:
             return template.format(*args, m=mangle(types[0]), line=line)
         if name in ("len", "nonempty"):
             return length(name, types[0], args[0])
+        if name in ("tuple_In", "tuple_NotIn"):
+            return tuple_member(name, types[0], args)
         return convert(name, types, args, line)
+
+
+def tuple_member(name: str, t: Type, args: list[str]) -> str:
+    assert isinstance(t, TupleT)
+    tup, item = args
+    field = f"({tup})." if is_copy(t) else f"({tup})->"
+    tests = [
+        f"({item} == {field}f{i})" if is_copy(e) else f"tt_str_eq({item}, &{field}f{i})" for i, e in enumerate(t.elems)
+    ]
+    found = " || ".join(tests)
+    return f"({found})" if name == "tuple_In" else f"(!({found}))"
 
 
 def length(name: str, t: Type, arg: str) -> str:
@@ -447,6 +465,13 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); l->data = NULL; l->len = 0; l->cap = 0; }}",
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
     ]
+    if t.elem in KEYS:
+        key, item = (f"{e} v", "&v") if is_copy(t.elem) else (f"{e} *v", "v")
+        protos.append(f"static bool tt_in_{m}({ct} *l, {key});")
+        defs.append(
+            f"static bool tt_in_{m}({ct} *l, {key}) {{ for (int64_t i = 0; i < l->len; i++) "
+            f"if (tt_eq_{mangle(t.elem)}(&l->data[i], {item})) return true; return false; }}"
+        )
     if t == ListT(STR):
         protos += STR_LIST_PROTOS
         defs += STR_LIST_DEFS

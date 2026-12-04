@@ -54,6 +54,14 @@ def span(node: ast.AST) -> Span:
     return (getattr(node, "lineno", 0), getattr(node, "col_offset", -1) + 1)
 
 
+def container_kind(t: Type) -> str:
+    if isinstance(t, DictT):
+        return "dict"
+    if isinstance(t, ListT):
+        return "list"
+    return "tuple" if isinstance(t, TupleT) else "str"
+
+
 def op_name(op: ast.AST) -> str:
     return type(op).__name__
 
@@ -608,7 +616,7 @@ class Builder:
                 self.current = self.new_block()
                 heads.append((head, self.current))
             right = self.operand(part)
-            self.compare_into(op_name(op), (left, right), self.prog.types[part] == STR, dest, e)
+            self.compare_into(op_name(op), (left, right), self.prog.types[part], dest, e)
             left = right
         last = self.current
         end = self.new_block()
@@ -618,12 +626,12 @@ class Builder:
         self.current = end
 
     def compare_into(
-        self, name: str, operands: tuple[Operand, Operand], text: bool, dest: Place, e: ast.Compare
+        self, name: str, operands: tuple[Operand, Operand], right_type: Type, dest: Place, e: ast.Compare
     ) -> None:
         left, right = operands
         if name in ("In", "NotIn"):
-            self.emit_call(("builtin", f"dict_{name}"), [right, left], dest, None, span(e))
-        elif text:
+            self.emit_call(("builtin", f"{container_kind(right_type)}_{name}"), [right, left], dest, None, span(e))
+        elif right_type == STR:
             self.emit_call(("builtin", f"str_{name}"), [left, right], dest, None, span(e))
         else:
             self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span(e)))

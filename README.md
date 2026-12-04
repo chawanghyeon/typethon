@@ -76,6 +76,9 @@ references, such as graphs, hold list indices instead.
   `for i, x in enumerate(xs)`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`,
   `return`.
 - `+ - * / // %` with Python's rounding for `//` and `%`, comparisons, `and`, `or`, `not`, `x if c else y`.
+- `x in c` and `x not in c` look up a dict key, a substring (`"ee" in name`), or an `int`, `str` or `bool` in a list
+  or tuple (`op in ("+", "-")`). A `float` cannot be looked up, because CPython's `nan in [nan]` depends on object
+  identity, which a value does not have.
 - Comparisons chain as in CPython: `0 <= r < n` evaluates `r` once and stops at the first false test.
 - An `int` and a `float` combine into a `float`, and compare exactly, as in CPython: `qty * price`, `n < 0.5`.
   A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print

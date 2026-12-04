@@ -31,6 +31,18 @@ RESERVED = (
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
+def contains(container: Type, item: Type) -> bool:
+    if isinstance(container, DictT):
+        return container.key == item
+    if container == STR:
+        return item == STR
+    if item not in KEYS:
+        return False
+    if isinstance(container, ListT):
+        return container.elem == item
+    return isinstance(container, TupleT) and all(e == item for e in container.elems)
+
+
 def condition_error(test: ast.expr, t: Type) -> str:
     text = ast.unparse(test)
     if isinstance(t, OptT):
@@ -866,8 +878,12 @@ class Checker(Callee):
         left = self.expr(e.left, None, Mode.READ)
         right = self.expr(e.comparators[0], None, Mode.READ)
         if isinstance(op, ast.In | ast.NotIn):
-            if not isinstance(right, DictT) or right.key != left:
-                raise error_at(e, f"`in` looks up a key in a dict, got {show(left)} in {show(right)}")
+            if not contains(right, left):
+                raise error_at(
+                    e,
+                    "`in` takes a dict key, a substring, or an int, str or bool in a list or tuple; "
+                    f"got {show(left)} in {show(right)}",
+                )
             return BOOL
         return self.order(op, left, right, e)
 
