@@ -113,7 +113,8 @@ references, such as graphs, hold list indices instead.
   does. A tuple cannot be changed in place. A tuple of `int`, `float` and `bool` is copied like an `int`.
   `a + b` joins two tuples and `len(t)` gives the item count; tuples holding lists, dicts or objects do not join,
   because CPython puts the same inner objects in both.
-- `print` writes any value as CPython does, an object as its `@dataclass` repr: `Point(x=1, y=2.5)`.
+- `print` writes any value as CPython does, an object as its `@dataclass` repr: `Point(x=1, y=2.5)`, and takes
+  `sep=` and `end=` strings.
 - `len`, `print`, `str`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,
   `divmod`, `round` (half to even, and with digits), `hex`, `bin`, `oct`, `math.floor`, `math.ceil`, `math.sqrt`,
   `math.sin`, `math.cos`, `math.exp`, `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,

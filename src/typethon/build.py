@@ -36,7 +36,7 @@ from typethon.mir import (
     Use,
 )
 from typethon.program import Collect, Func, Program, Var
-from typethon.syntax import compares_identity
+from typethon.syntax import compares_identity, print_keywords
 from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, is_copy
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
@@ -832,7 +832,11 @@ class Builder:
             self.join_items(e, dest)
             return
         call = self.next_call()
-        args = list(e.args)
+        args = (
+            [*e.args, *(kw.value for kw in print_keywords(e))]
+            if kind == "builtin" and name.startswith("print")
+            else list(e.args)
+        )
         if kind == "method" or "." in name:
             assert isinstance(e.func, ast.Attribute)
             args.insert(0, e.func.value)

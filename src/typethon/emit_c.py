@@ -411,12 +411,8 @@ class FuncEmitter:
         kind, name = term.callee
         types = [self.operand_type(op) for op in term.args]
         args = [self.operand(op) for op in term.args]
-        if kind == "builtin" and name == "print":
-            for i, (t, v) in enumerate(zip(types, args, strict=True)):
-                if i:
-                    self.emit("putchar(' ');")
-                self.emit(print_call(t, v))
-            self.emit("putchar('\\n');")
+        if kind == "builtin" and name.startswith("print"):
+            self.print_values(name.split("_")[1:], types, args)
             return
         if kind == "builtin" and name == "swap":
             ct = ctype(types[0])
@@ -431,6 +427,17 @@ class FuncEmitter:
             return
         dest, ty = self.place(term.destination)
         self.store(dest, ctype(ty), value)
+
+    def print_values(self, keywords: list[str], types: list[Type], args: list[str]) -> None:
+        given = dict(zip(keywords, args[len(args) - len(keywords) :], strict=True))
+        sep = f"tt_print_str({given['sep']});" if "sep" in given else "putchar(' ');"
+        count = len(args) - len(keywords)
+        values = list(zip(types[:count], args[:count], strict=True))
+        for i, (t, v) in enumerate(values):
+            if i:
+                self.emit(sep)
+            self.emit(print_call(t, v))
+        self.emit(f"tt_print_str({given['end']});" if "end" in given else "putchar('\\n');")
 
     def store_moved(self) -> None:
         if self.moved:

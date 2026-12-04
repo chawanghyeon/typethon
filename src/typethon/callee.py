@@ -2,6 +2,7 @@ import ast
 
 from typethon.errors import error_at
 from typethon.program import CheckContext, Func
+from typethon.syntax import print_keywords
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -126,7 +127,7 @@ class Callee(CheckContext):
         return types
 
     def call(self, e: ast.Call) -> Type:
-        if e.keywords and called_name(e) not in ("sort", "sorted"):
+        if e.keywords and called_name(e) not in ("sort", "sorted", "print"):
             raise error_at(e, "keyword arguments are not supported")
         if any(isinstance(a, ast.Starred) for a in e.args):
             raise error_at(e, "`*args` is not supported")
@@ -203,6 +204,7 @@ class Callee(CheckContext):
                 t = self.expr(a, None, Mode.READ)
                 if not printable(t):
                     raise error_at(a, f"cannot print {show(t)}")
+            self.print_keywords(e)
             return NONE
         if name in ("range", "enumerate"):
             raise error_at(e, f"{name}(...) can only be used in a for loop")
@@ -221,6 +223,17 @@ class Callee(CheckContext):
         if name == "str" and t == STR:
             return STR
         raise error_at(e, f"`{name}` does not take {show(t)}")
+
+    def print_keywords(self, e: ast.Call) -> None:
+        names = [kw.arg for kw in e.keywords]
+        if any(n not in ("sep", "end") for n in names) or len(set(names)) != len(names):
+            raise error_at(e, "`print` takes only the `sep` and `end` keywords, each once")
+        given = print_keywords(e)
+        for kw in given:
+            if self.expr(kw.value, STR, Mode.READ) != STR:
+                raise error_at(kw.value, f"`{kw.arg}` must be a str")
+        if given:
+            self.calls[e] = ("builtin", "_".join(["print", *(str(kw.arg) for kw in given)]))
 
     def method(self, e: ast.Call, f: ast.Attribute) -> Type:
         name = f.attr
