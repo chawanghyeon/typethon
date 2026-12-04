@@ -169,7 +169,7 @@ class Generator:
         for t in ("list[int]", "list[str]"):
             seqs = self.env.alive(t)
             if seqs:
-                forms += comparisons(self.rng.choice(seqs), self.rng.choice(seqs))
+                forms += comparisons(self.rng.choice(seqs), f"{self.rng.choice(seqs)}[{self.rng.randint(-2, 2)}:]")
         if depth > 0:
             forms += [f"not ({self.bool_expr(depth - 1)})", f"{self.bool_expr(0)} and {self.bool_expr(0)}"]
         return self.rng.choice(forms)
