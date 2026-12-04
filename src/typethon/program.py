@@ -65,6 +65,7 @@ class Program:
     tuple_loops: dict[ast.For, str]
     truthy: set[ast.expr]
     comprehensions: dict[ast.expr, tuple[str, ast.For, str]]
+    formats: dict[ast.FormattedValue, str]
 
     def fields(self) -> dict[str, dict[str, Type]]:
         return {name: c.fields for name, c in self.classes.items()}

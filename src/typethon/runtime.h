@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -408,6 +409,165 @@ static tt_str tt_str_from_float(double x) {
 }
 
 static tt_str tt_str_from_bool(bool x) { return x ? tt_str_new("True", 4) : tt_str_new("False", 5); }
+
+static tt_str tt_fmt_group(tt_str s, char sep, int every) {
+    int64_t b = (s.len && (s.ptr[0] == '-' || s.ptr[0] == '+' || s.ptr[0] == ' ')) ? 1 : 0;
+    if (b + 1 < s.len && s.ptr[b] == '0' && strchr("bBoOxX", s.ptr[b + 1])) b += 2;
+    int64_t e = b;
+    while (e < s.len && (isxdigit((unsigned char)s.ptr[e]) && (every == 4 || isdigit((unsigned char)s.ptr[e])))) e++;
+    int64_t n = e - b, extra = n > 0 ? (n - 1) / every : 0;
+    if (!sep || extra == 0) return s;
+    tt_str r;
+    r.len = s.len + extra;
+    r.ptr = tt_alloc((size_t)r.len);
+    memcpy(r.ptr, s.ptr, (size_t)b);
+    int64_t at = b;
+    for (int64_t i = b; i < e; i++) {
+        if (i > b && (e - i) % every == 0) r.ptr[at++] = sep;
+        r.ptr[at++] = s.ptr[i];
+    }
+    memcpy(r.ptr + at, s.ptr + e, (size_t)(s.len - e));
+    tt_free(s.ptr);
+    return r;
+}
+
+static tt_str tt_fmt_trim(tt_str s, bool keep_digit) {
+    char *e = memchr(s.ptr, 'e', (size_t)s.len);
+    int64_t end = e ? e - s.ptr : s.len, cut = end;
+    if (!memchr(s.ptr, '.', (size_t)end)) return s;
+    while (cut > 0 && s.ptr[cut - 1] == '0') cut--;
+    if (s.ptr[cut - 1] == '.') cut = keep_digit ? cut + 1 : cut - 1;
+    memmove(s.ptr + cut, s.ptr + end, (size_t)(s.len - end));
+    s.len -= end - cut;
+    return s;
+}
+
+static tt_str tt_fmt_printf(const char *head, bool alt, int64_t digits, char conv, double x) {
+    char fmt[32];
+    snprintf(fmt, sizeof fmt, "%%%s%s.%lld%c", head, alt ? "#" : "", (long long)digits, conv);
+    int n = snprintf(NULL, 0, fmt, x);
+    tt_str s;
+    s.ptr = tt_alloc((size_t)n + 3);
+    snprintf(s.ptr, (size_t)n + 1, fmt, x);
+    s.len = n;
+    return s;
+}
+
+static tt_str tt_fmt_general(double v, int64_t p, const char *head, bool alt) {
+    if (p == 0) p = 1;
+    char probe[64];
+    snprintf(probe, sizeof probe, "%.*e", (int)(p - 1), v);
+    int x = atoi(strchr(probe, 'e') + 1);
+    if (x < -4 || x >= p - 1) {
+        tt_str s = tt_fmt_printf(head, alt, p - 1, 'e', v);
+        return alt ? s : tt_fmt_trim(s, false);
+    }
+    tt_str s = tt_fmt_printf(head, alt, p - 1 - x, 'f', v);
+    return alt ? s : tt_fmt_trim(s, true);
+}
+
+static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool alt, char sep) {
+    char head[8] = "";
+    if (sign == '+' || sign == ' ') head[0] = sign;
+    if (isnan(v)) {
+        char buf[8];
+        int n = snprintf(buf, sizeof buf, "%s%s%s", head, strchr("EFG", type) && type ? "NAN" : "nan", type == '%' ? "%" : "");
+        return tt_str_new(buf, n);
+    }
+    tt_str s;
+    if (!type && prec < 0) {
+        tt_str r = tt_str_from_float(v);
+        char *e = alt ? memchr(r.ptr, 'e', (size_t)r.len) : NULL;
+        if (e && !memchr(r.ptr, '.', (size_t)(e - r.ptr))) {
+            tt_str d;
+            d.len = r.len + 1;
+            d.ptr = tt_alloc((size_t)d.len);
+            int64_t k = e - r.ptr;
+            memcpy(d.ptr, r.ptr, (size_t)k);
+            d.ptr[k] = '.';
+            memcpy(d.ptr + k + 1, r.ptr + k, (size_t)(r.len - k));
+            tt_free(r.ptr);
+            r = d;
+        }
+        if (!head[0] || v < 0 || (v == 0 && signbit(v))) s = r;
+        else {
+            s.len = r.len + 1;
+            s.ptr = tt_alloc((size_t)s.len);
+            s.ptr[0] = head[0];
+            memcpy(s.ptr + 1, r.ptr, (size_t)r.len);
+            tt_free(r.ptr);
+        }
+        return sep ? tt_fmt_group(s, sep, 3) : s;
+    }
+    if (!type && !isinf(v)) {
+        s = tt_fmt_general(v, prec, head, alt);
+        return sep ? tt_fmt_group(s, sep, 3) : s;
+    }
+    char conv = type == '%' || !type ? 'f' : type;
+    s = tt_fmt_printf(head, alt, prec < 0 ? 6 : prec, conv, type == '%' ? v * 100.0 : v);
+    if (type == '%') s.ptr[s.len++] = '%';
+    return sep ? tt_fmt_group(s, sep, 3) : s;
+}
+
+static tt_str tt_fmt_int(int64_t v, char type, char sign, bool alt, char sep, int line) {
+    char buf[96];
+    int64_t at = sizeof buf;
+    if (type == 'c') {
+        if (v < 0 || v > 0x10FFFF) tt_panic("%c arg not in range(0x110000)", line);
+        uint32_t c = (uint32_t)v;
+        if (c < 0x80) return tt_str_new((char[]){(char)c}, 1);
+        if (c < 0x800) return tt_str_new((char[]){(char)(0xC0 | c >> 6), (char)(0x80 | (c & 0x3F))}, 2);
+        if (c < 0x10000)
+            return tt_str_new((char[]){(char)(0xE0 | c >> 12), (char)(0x80 | (c >> 6 & 0x3F)), (char)(0x80 | (c & 0x3F))}, 3);
+        return tt_str_new((char[]){(char)(0xF0 | c >> 18), (char)(0x80 | (c >> 12 & 0x3F)), (char)(0x80 | (c >> 6 & 0x3F)),
+                                   (char)(0x80 | (c & 0x3F))}, 4);
+    }
+    int base = type == 'b' ? 2 : type == 'o' ? 8 : (type == 'x' || type == 'X') ? 16 : 10;
+    const char *digits = type == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+    uint64_t u = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    do {
+        buf[--at] = digits[u % (uint64_t)base];
+        u /= (uint64_t)base;
+    } while (u);
+    if (alt && base != 10) {
+        buf[--at] = type == 'X' ? 'X' : type == 'x' ? 'x' : type;
+        buf[--at] = '0';
+    }
+    if (v < 0) buf[--at] = '-';
+    else if (sign == '+' || sign == ' ') buf[--at] = sign;
+    tt_str s = tt_str_new(buf + at, (int64_t)sizeof buf - at);
+    return sep ? tt_fmt_group(s, sep, base == 10 ? 3 : 4) : s;
+}
+
+static tt_str tt_fmt_cut(tt_str s, int64_t prec) {
+    if (prec < 0) return s;
+    int64_t b = 0;
+    while (b < s.len && prec-- > 0) b += tt_utf8_width((unsigned char)s.ptr[b]);
+    s.len = b;
+    return s;
+}
+
+static tt_str tt_fmt_pad(tt_str s, const char *fill, int64_t fill_len, char align, int64_t width) {
+    int64_t n = tt_str_len(&s);
+    if (n >= width) return s;
+    int64_t pad = width - n, left = align == '<' ? 0 : align == '^' ? pad / 2 : pad, k = 0;
+    if (align == '=') {
+        if (s.len && strchr("+- ", s.ptr[0])) k = 1;
+        if (k + 1 < s.len && s.ptr[k] == '0' && strchr("bBoOxX", s.ptr[k + 1])) k += 2;
+    }
+    tt_str r;
+    r.len = s.len + pad * fill_len;
+    r.ptr = tt_alloc((size_t)r.len);
+    int64_t at = 0;
+    memcpy(r.ptr, s.ptr, (size_t)k);
+    at = k;
+    for (int64_t i = 0; i < left; i++, at += fill_len) memcpy(r.ptr + at, fill, (size_t)fill_len);
+    memcpy(r.ptr + at, s.ptr + k, (size_t)(s.len - k));
+    at += s.len - k;
+    for (int64_t i = left; i < pad; i++, at += fill_len) memcpy(r.ptr + at, fill, (size_t)fill_len);
+    tt_free(s.ptr);
+    return r;
+}
 
 static void tt_print_int(int64_t x) { printf("%lld", (long long)x); }
 

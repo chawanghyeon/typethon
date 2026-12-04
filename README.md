@@ -110,6 +110,10 @@ references, such as graphs, hold list indices instead.
   `isalnum`, `isnumeric` and `isspace` use tables the compiler reads from the CPython that runs it, so they agree
   with that CPython's Unicode version. `int(s)` accepts what CPython's `int(s)` accepts in base 10: surrounding
   whitespace, a sign, `_` between digits and decimal digits of any script.
+- f-strings format `int`, `float`, `bool` and `str` with CPython's format spec mini-language: fill, alignment,
+  sign, `#`, `0`, width, `,` and `_` grouping, precision and the types `bcdoxX` and `eEfFgG%`. Output matches
+  CPython's `format`, and a random test compares the two. A spec is a literal, `!s` is the only conversion, and
+  the `z` option, the `n` type, and zero padding together with grouping are rejected.
 - A dict keeps insertion order, as CPython does. `d[k]` is a place like a list element: `d[k] += 1` and
   `d[k].append(x)` change it in place, and naming it borrows it. `d[k] = v` adds or replaces, `k in d`, `del d[k]`,
   `d.pop(k)`, `d.get(k, default)` for `int`, `float` or `bool` values, `len(d)` and `d.copy()` work as in CPython.

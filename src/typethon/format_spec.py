@@ -1,0 +1,66 @@
+import re
+from dataclasses import dataclass
+
+SPEC = re.compile(
+    r"(?:(?P<fill>.)?(?P<align>[<>=^]))?(?P<sign>[-+ ])?(?P<z>z)?(?P<alt>#)?(?P<zero>0)?(?P<width>\d+)?"
+    r"(?P<group>[,_])?(?:\.(?P<prec>\d+))?(?P<type>[bcdeEfFgGnosxX%])?",
+    re.S,
+)
+INT_TYPES = frozenset("bcdoxX")
+FLOAT_TYPES = frozenset("eEfFgG%")
+
+
+@dataclass(frozen=True)
+class Spec:
+    fill: str
+    align: str
+    sign: str
+    alt: bool
+    width: int
+    group: str
+    prec: int
+    type: str
+
+
+def parse(text: str, kind: str) -> Spec:
+    m = SPEC.fullmatch(text)
+    if m is None:
+        raise ValueError(f"invalid format specifier `{text}`")
+    g = m.groupdict()
+    ty = g["type"] or ""
+    check_parts(g, kind, ty)
+    numeric = kind != "str"
+    fill = g["fill"] or ("0" if g["zero"] else " ")
+    align = g["align"] or ("=" if g["zero"] and numeric else ">" if numeric else "<")
+    if g["group"] and fill == "0" and align == "=":
+        raise ValueError("zero padding together with `,` or `_` is not supported")
+    prec = int(g["prec"]) if g["prec"] is not None else -1
+    return Spec(fill, align, g["sign"] or "-", bool(g["alt"]), int(g["width"] or 0), g["group"] or "", prec, ty)
+
+
+def check_parts(g: dict[str, str | None], kind: str, ty: str) -> None:
+    if g["z"] or ty == "n":
+        raise ValueError("the `z` option and the `n` type are not supported")
+    if kind == "str":
+        check_str(g, ty)
+    elif kind == "float" and ty in INT_TYPES:
+        raise ValueError(f"Unknown format code '{ty}' for object of type 'float'")
+    elif kind == "int" and ty in INT_TYPES and g["prec"] is not None:
+        raise ValueError("Precision not allowed in integer format specifier")
+    if ty == "c" and g["sign"]:
+        raise ValueError("Sign not allowed with integer format specifier 'c'")
+    if g["group"] == "," and ty in frozenset("bcoxX"):
+        raise ValueError(f"Cannot specify ',' with '{ty}'.")
+
+
+def check_str(g: dict[str, str | None], ty: str) -> None:
+    if ty not in ("", "s"):
+        raise ValueError(f"Unknown format code '{ty}' for object of type 'str'")
+    if g["sign"]:
+        raise ValueError("Sign not allowed in string format specifier")
+    if g["alt"]:
+        raise ValueError("Alternate form (#) not allowed in string format specifier")
+    if g["align"] == "=":
+        raise ValueError("'=' alignment not allowed in string format specifier")
+    if g["group"]:
+        raise ValueError(f"Cannot specify '{g['group']}' with 's'.")

@@ -707,6 +707,28 @@ class Builder:
         self.current = self.new_block()
         self.blocks[head].terminator = SwitchInt(hit, then, self.current)
 
+    def into_JoinedStr(self, e: ast.JoinedStr, dest: Place) -> None:
+        pieces: list[Local] = []
+        for v in e.values:
+            piece = self.temp(STR)
+            if isinstance(v, ast.FormattedValue):
+                self.emit_call(("format", self.prog.formats[v]), [self.operand(v.value)], Place(piece), None, span(v))
+            else:
+                assert isinstance(v, ast.Constant)
+                self.push(Assign(Place(piece), Use(Constant(v.value, STR)), span(e)))
+            pieces.append(piece)
+        if not pieces:
+            self.push(Assign(dest, Use(Constant("", STR)), span(e)))
+            return
+        text = pieces[0]
+        for piece in pieces[1:]:
+            joined = self.temp(STR)
+            parts = [self.ref_to(Place(p), STR, RefKind.SHARED, None, span(e)) for p in (text, piece)]
+            self.emit_call(("builtin", "concat"), parts, Place(joined), None, span(e))
+            self.scope += [text, piece]
+            text = joined
+        self.push(Assign(dest, Use(Move(Place(text))), span(e)))
+
     def into_List(self, e: ast.List, dest: Place) -> None:
         ops = tuple(self.operand(el) for el in e.elts)
         self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span(e)))

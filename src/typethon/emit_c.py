@@ -2,6 +2,7 @@ import sys
 from importlib.resources import files
 
 from typethon.callee import STR_PREDICATES
+from typethon.format_spec import FLOAT_TYPES, parse
 from typethon.mir import (
     Aggregate,
     Assert,
@@ -425,6 +426,8 @@ class FuncEmitter:
             return f"{c_function(name)}({', '.join(args)})"
         if kind == "math":
             return f"{name}({args[0]})"
+        if kind == "format":
+            return format_value(name, types[0], args[0], line)
         template = (METHODS if kind == "method" else BUILTINS).get(name)
         if template is not None:
             return template.format(*args, m=mangle(types[0]), line=line)
@@ -440,6 +443,27 @@ COMPENSATE = (
     if sys.version_info >= (3, 12)
     else "s += x;"
 )
+
+
+def format_value(encoded: str, t: Type, arg: str, line: int) -> str:
+    conv, text = encoded.split("|", 1)
+    if not text:
+        return convert("str", [t], [arg], line)
+    kind = "str" if conv or t == STR else "float" if t == FLOAT else "int"
+    spec = parse(text, kind)
+    ty = f"'{spec.type}'" if spec.type else "0"
+    sep = f"'{spec.group}'" if spec.group else "0"
+    alt = "true" if spec.alt else "false"
+    if kind == "str":
+        body = f"tt_fmt_cut({convert('str', [t], [arg], line)}, {spec.prec})"
+    elif kind == "int" and spec.type not in FLOAT_TYPES:
+        body = f"tt_fmt_int({arg}, {ty}, '{spec.sign}', {alt}, {sep}, {line})"
+    else:
+        body = f"tt_fmt_float((double)({arg}), {ty}, {spec.prec}, '{spec.sign}', {alt}, {sep})"
+    if spec.width == 0:
+        return body
+    fill, size = c_string(spec.fill)
+    return f"tt_fmt_pad({body}, {fill}, {size}, '{spec.align}', {spec.width})"
 
 
 def special(name: str, t: Type, args: list[str]) -> str:

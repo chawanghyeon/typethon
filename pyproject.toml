@@ -58,6 +58,7 @@ layers = [
     "callee",
     "program",
     "syntax",
+    "format_spec",
     "types",
     "errors",
 ]

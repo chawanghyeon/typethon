@@ -8,6 +8,7 @@ from pathlib import Path
 
 from typethon import driver
 from typethon.errors import CompileError
+from typethon.format_spec import parse
 
 HEADER = """from __future__ import annotations
 
@@ -530,3 +531,51 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+FORMAT_VALUES = {
+    "int": ["0", "7", "-42", "1234567", "-9223372036854775807", "255", "65", "100000"],
+    "float": ["0.0", "-0.0", "3.14159", "-2.5", "1e22", "1.5e-7", "123456.789", "0.5", "1e300 * 1e10", "9.995"],
+    "str": ["'héllo'", "''", "'ab'", "'日本'"],
+}
+
+
+def format_spec(rng: random.Random) -> str:
+    spec = ""
+    if rng.random() < 0.3:
+        spec += rng.choice(["*", "é", "0", " ", "日"]) + rng.choice("<>^=")
+    elif rng.random() < 0.3:
+        spec += rng.choice("<>^=")
+    if rng.random() < 0.3:
+        spec += rng.choice("+- ")
+    if rng.random() < 0.2:
+        spec += "#"
+    if rng.random() < 0.2:
+        spec += "0"
+    if rng.random() < 0.5:
+        spec += str(rng.randint(0, 20))
+    if rng.random() < 0.2:
+        spec += rng.choice(",_")
+    if rng.random() < 0.5:
+        spec += "." + str(rng.randint(0, 17))
+    if rng.random() < 0.5:
+        spec += rng.choice("bcdeEfFgGosxX%")
+    return spec
+
+
+def format_program(seed: int, count: int = 300) -> str:
+    rng = random.Random(seed)
+    lines: list[str] = []
+    while len(lines) < count:
+        kind = rng.choice(["int", "float", "float", "str"])
+        value = rng.choice(FORMAT_VALUES[kind])
+        spec = format_spec(rng)
+        try:
+            format(eval(value), spec)  # noqa: S307
+            parse(spec, kind)
+        except (ValueError, OverflowError):
+            continue
+        if spec.endswith("c") and kind == "int" and not 0 <= int(value) <= 0x10FFFF:
+            continue
+        lines.append(f'    print({len(lines)}, f"[{{{value}:{spec}}}]")')
+    return "def main() -> None:\n" + "\n".join(lines) + '\n\n\nif __name__ == "__main__":\n    main()\n'

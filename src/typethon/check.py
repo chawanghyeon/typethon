@@ -2,6 +2,7 @@ import ast
 
 from typethon.callee import BUILTINS, DICT_VIEWS, Callee
 from typethon.errors import CompileError, error_at
+from typethon.format_spec import parse
 from typethon.operators import Operators, require_value
 from typethon.program import Class, Collect, Func, Param, Program, Var
 from typethon.syntax import Module, validate
@@ -30,6 +31,12 @@ RESERVED = (
     BUILTINS | set(PRIMS) | {"list", "dict", "tuple", "inout", "own", "math", "copy", "None", "True", "False", "Self"}
 )
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
+
+
+def field_kind(t: Type, converted: bool) -> str:
+    if converted or t == STR:
+        return "str"
+    return "float" if t == FLOAT else "int"
 
 
 def rename_targets(e: ast.ListComp | ast.GeneratorExp, suffix: str) -> None:
@@ -103,6 +110,7 @@ class Checker(Callee, Operators):
         self.collected: dict[str, Type | None] = {}
         self.generators: dict[ast.GeneratorExp, str] = {}
         self.hidden = 0
+        self.formats: dict[ast.FormattedValue, str] = {}
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
         self.math = module.math
@@ -147,6 +155,7 @@ class Checker(Callee, Operators):
             self.tuple_loops,
             self.truthy,
             self.comprehensions,
+            self.formats,
         )
 
     def check_main(self) -> None:
@@ -772,6 +781,31 @@ class Checker(Callee, Operators):
         if isinstance(e.op, ast.Or):
             raise error_at(v, f"`or` gives back one of its operands in CPython; write `{first} if {first} else ...`")
         raise error_at(v, f"`and` gives back one of its operands in CPython; write `... if {first} else {first}`")
+
+    def infer_JoinedStr(self, e: ast.JoinedStr, expected: Type | None, use: Mode) -> Type:
+        for v in e.values:
+            if isinstance(v, ast.FormattedValue):
+                self.formatted(v)
+        return STR
+
+    def formatted(self, v: ast.FormattedValue) -> None:
+        if v.conversion not in (-1, ord("s")):
+            raise error_at(v, "an f-string field takes only the `!s` conversion")
+        t = self.expr(v.value, None, Mode.READ)
+        if t not in (INT, FLOAT, BOOL, STR):
+            raise error_at(v.value, f"an f-string field takes int, float, bool or str; got {show(t)}")
+        spec = v.format_spec
+        assert spec is None or isinstance(spec, ast.JoinedStr)
+        if spec is not None and not all(isinstance(p, ast.Constant) for p in spec.values):
+            raise error_at(spec, "a format spec cannot contain `{...}`")
+        text = "".join(str(p.value) for p in spec.values if isinstance(p, ast.Constant)) if spec else ""
+        converted = v.conversion == ord("s")
+        if text:
+            try:
+                parse(text, field_kind(t, converted))
+            except ValueError as err:
+                raise error_at(v, str(err)) from None
+        self.formats[v] = ("s" if converted else "") + "|" + text
 
     def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
         return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, "list")
