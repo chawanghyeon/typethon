@@ -249,7 +249,7 @@ class Builder:
         self.end_statement(s)
 
     def stmt_If(self, s: ast.If) -> None:
-        cond = self.value(s.test)
+        cond = self.test(s.test)
         self.end_statement(s)
         head = self.current
         then = self.current = self.new_block()
@@ -263,7 +263,7 @@ class Builder:
     def stmt_While(self, s: ast.While) -> None:
         header = self.jump_to_new([self.current])
         self.current = header
-        cond = self.value(s.test)
+        cond = self.test(s.test)
         self.end_statement(s)
         self.loop_body(s.body, cond, header, lambda: None)
 
@@ -515,6 +515,13 @@ class Builder:
         self.into(e, Place(tmp))
         return Copy(Place(tmp)) if is_copy(t) else Move(Place(tmp))
 
+    def test(self, e: ast.expr) -> Operand:
+        if e not in self.prog.truthy:
+            return self.value(e)
+        flag = self.temp(BOOL)
+        self.emit_call(("builtin", "nonempty"), [self.operand(e)], Place(flag), None, span(e))
+        return Copy(Place(flag))
+
     def ref_to(self, place: Place, t: Type, kind: RefKind, call: int | None, where: Span) -> Operand:
         ref = self.temp(t, kind)
         self.push(Assign(Place(ref), Ref(place, kind, call), where))
@@ -528,7 +535,7 @@ class Builder:
         self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call), span(e)))
 
     def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
-        cond = self.value(e.test)
+        cond = self.test(e.test)
         head = self.current
         then = self.current = self.new_block()
         build_branch(e.body)
@@ -604,16 +611,23 @@ class Builder:
             self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span(e)))
 
     def into_UnaryOp(self, e: ast.UnaryOp, dest: Place) -> None:
-        self.push(Assign(dest, UnaryOp(op_name(e.op), self.operand(e.operand)), span(e)))
+        operand = self.test(e.operand) if isinstance(e.op, ast.Not) else self.operand(e.operand)
+        self.push(Assign(dest, UnaryOp(op_name(e.op), operand), span(e)))
+
+    def test_into(self, e: ast.expr, dest: Place) -> None:
+        if e in self.prog.truthy:
+            self.push(Assign(dest, Use(self.test(e)), span(e)))
+        else:
+            self.into(e, dest)
 
     def into_BoolOp(self, e: ast.BoolOp, dest: Place) -> None:
-        self.into(e.values[0], dest)
+        self.test_into(e.values[0], dest)
         heads: list[tuple[BlockId, BlockId]] = []
         for v in e.values[1:]:
             head = self.current
             self.current = self.new_block()
             heads.append((head, self.current))
-            self.into(v, dest)
+            self.test_into(v, dest)
         last = self.current
         end = self.new_block()
         for head, nxt in heads:

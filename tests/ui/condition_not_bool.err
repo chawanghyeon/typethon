@@ -1,1 +1,1 @@
-2: a condition must be bool, got int
+2: a condition must be bool, got int; compare it, like `1 != 0`

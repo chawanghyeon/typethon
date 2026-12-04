@@ -31,6 +31,15 @@ RESERVED = (
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
+def condition_error(test: ast.expr, t: Type) -> str:
+    text = ast.unparse(test)
+    if isinstance(t, OptT):
+        return f"a condition must be bool; write `{text} is not None` to test for None"
+    if t in (INT, FLOAT):
+        return f"a condition must be bool, got {show(t)}; compare it, like `{text} != 0`"
+    return f"a condition must be bool, got {show(t)}"
+
+
 def require_value(t: Type, node: ast.AST) -> None:
     if isinstance(t, OptT):
         raise error_at(node, f"this value is {show(t)}; check `is not None` first")
@@ -72,6 +81,8 @@ class Checker(Callee):
         self.unwrapped: set[ast.Name] = set()
         self.unpacks: set[ast.Assign] = set()
         self.tuple_loops: dict[ast.For, str] = {}
+        self.truthy: set[ast.expr] = set()
+        self.tests: set[ast.BoolOp] = set()
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
         self.math = module.math
@@ -114,6 +125,7 @@ class Checker(Callee):
             self.unwrapped,
             self.unpacks,
             self.tuple_loops,
+            self.truthy,
         )
 
     def check_main(self) -> None:
@@ -437,9 +449,13 @@ class Checker(Callee):
         self.loops -= 1
 
     def condition(self, test: ast.expr) -> None:
+        if isinstance(test, ast.BoolOp):
+            self.tests.add(test)
         t = self.expr(test, BOOL, Mode.READ)
-        if t != BOOL:
-            raise error_at(test, f"a condition must be bool, got {show(t)}")
+        if t == STR or isinstance(t, ListT | DictT):
+            self.truthy.add(test)
+        elif t != BOOL:
+            raise error_at(test, condition_error(test, t))
 
     def stmt_For(self, s: ast.For) -> None:
         if s.orelse:
@@ -716,9 +732,10 @@ class Checker(Callee):
         return self.binop_type(e.op, left, right, e)
 
     def infer_UnaryOp(self, e: ast.UnaryOp, expected: Type | None, use: Mode) -> Type:
-        t = self.expr(e.operand, None, Mode.READ)
-        if isinstance(e.op, ast.Not) and t == BOOL:
+        if isinstance(e.op, ast.Not):
+            self.condition(e.operand)
             return BOOL
+        t = self.expr(e.operand, None, Mode.READ)
         if isinstance(e.op, ast.USub | ast.UAdd) and t in (INT, FLOAT):
             return t
         raise error_at(e, f"unsupported operand type {show(t)}")
@@ -726,8 +743,7 @@ class Checker(Callee):
     def infer_BoolOp(self, e: ast.BoolOp, expected: Type | None, use: Mode) -> Type:
         saved = dict(self.narrowed)
         for v in e.values:
-            if self.expr(v, BOOL, Mode.READ) != BOOL:
-                raise error_at(v, "`and` and `or` take bool operands")
+            self.bool_operand(e, v)
             when_true, when_false = self.narrowing(v)
             self.narrow(when_true if isinstance(e.op, ast.And) else when_false)
         self.narrowed = saved
@@ -735,6 +751,17 @@ class Checker(Callee):
 
     def infer_Compare(self, e: ast.Compare, expected: Type | None, use: Mode) -> Type:
         return self.compare(e)
+
+    def bool_operand(self, e: ast.BoolOp, v: ast.expr) -> None:
+        if e in self.tests:
+            self.condition(v)
+            return
+        if self.expr(v, BOOL, Mode.READ) == BOOL:
+            return
+        first = ast.unparse(e.values[0])
+        if isinstance(e.op, ast.Or):
+            raise error_at(v, f"`or` gives back one of its operands in CPython; write `{first} if {first} else ...`")
+        raise error_at(v, f"`and` gives back one of its operands in CPython; write `... if {first} else {first}`")
 
     def infer_IfExp(self, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
         self.condition(e.test)

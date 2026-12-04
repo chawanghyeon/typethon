@@ -377,11 +377,17 @@ class FuncEmitter:
         template = (METHODS if kind == "method" else BUILTINS).get(name)
         if template is not None:
             return template.format(*args, m=mangle(types[0]), line=line)
-        if name == "len" and isinstance(types[0], DictT):
-            return f"({args[0]})->keys.len"
-        if name == "len":
-            return f"tt_str_len({args[0]})" if types[0] == STR else f"({args[0]})->len"
+        if name in ("len", "nonempty"):
+            return length(name, types[0], args[0])
         return convert(name, types, args, line)
+
+
+def length(name: str, t: Type, arg: str) -> str:
+    if name == "nonempty":
+        return f"(({arg})->{'keys.len' if isinstance(t, DictT) else 'len'} > 0)"
+    if isinstance(t, DictT):
+        return f"({arg})->keys.len"
+    return f"tt_str_len({arg})" if t == STR else f"({arg})->len"
 
 
 def list_functions(t: ListT) -> tuple[list[str], list[str]]:

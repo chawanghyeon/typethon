@@ -76,6 +76,10 @@ references, such as graphs, hold list indices instead.
   `for i, x in enumerate(xs)`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`,
   `return`.
 - `+ - * / // %` with Python's rounding for `//` and `%`, comparisons, `and`, `or`, `not`, `x if c else y`.
+- A condition is a `bool`, or a `str`, list or dict that is false when empty, as PEP 8 recommends for sequences:
+  `if not xs:`, `while stack:`. An `int`, a `float` or a `T | None` must be compared, like `n != 0` or
+  `x is not None`, as PEP 8 warns against `if x:` when `x is not None` is meant. Outside a condition, `and` and
+  `or` take `bool` operands, because CPython gives back an operand: `name or "anon"` is a `str`.
 - `a, b = b, a` swaps two variables, fields or list elements. Any other tuple assignment unpacks into plain
   variables: `q, r = divide(a, b)`, `a, b = b, a + b`.
 - A tuple is a value like a class without names: `return lo, hi`, `t[0]` with an int literal, and printing as CPython

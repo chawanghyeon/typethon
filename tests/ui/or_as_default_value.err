@@ -1,0 +1,1 @@
+3: `or` gives back one of its operands in CPython; write `name if name else ...`
