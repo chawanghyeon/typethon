@@ -87,3 +87,17 @@ def test_no_comments_or_docstrings(path: Path) -> None:
 @pytest.mark.parametrize("path", [*compiler_sources(), PACKAGE / "runtime.h"], ids=lambda p: str(p.relative_to(ROOT)))
 def test_files_stay_under_the_line_limit(path: Path) -> None:
     assert len(path.read_text().splitlines()) <= MAX_LINES
+
+
+def test_mixin_stubs_live_only_in_check_context() -> None:
+    stubs = [
+        f"{path.stem}.{owner.name}.{node.name}"
+        for path in PACKAGE.glob("*.py")
+        for owner in ast.walk(ast.parse(path.read_text()))
+        if isinstance(owner, ast.ClassDef)
+        for node in owner.body
+        if isinstance(node, ast.FunctionDef)
+        and [ast.unparse(s) for s in node.body] == ["raise NotImplementedError"]
+        and (path.stem, owner.name) != ("program", "CheckContext")
+    ]
+    assert stubs == []
