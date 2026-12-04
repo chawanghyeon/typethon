@@ -76,6 +76,7 @@ references, such as graphs, hold list indices instead.
   `for i, x in enumerate(xs)`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`,
   `return`.
 - `+ - * / // %` with Python's rounding for `//` and `%`, comparisons, `and`, `or`, `not`, `x if c else y`.
+- Comparisons chain as in CPython: `0 <= r < n` evaluates `r` once and stops at the first false test.
 - An `int` and a `float` combine into a `float`, and compare exactly, as in CPython: `qty * price`, `n < 0.5`.
   A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print
   `1` where Typethon prints `1.0`.

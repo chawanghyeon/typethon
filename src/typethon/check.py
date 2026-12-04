@@ -859,7 +859,7 @@ class Checker(Callee):
 
     def compare(self, e: ast.Compare) -> Type:
         if len(e.ops) != 1:
-            raise error_at(e, "chained comparisons are not supported")
+            return self.chain(e)
         op = e.ops[0]
         if isinstance(op, ast.Is | ast.IsNot):
             return self.none_test(e)
@@ -869,6 +869,17 @@ class Checker(Callee):
             if not isinstance(right, DictT) or right.key != left:
                 raise error_at(e, f"`in` looks up a key in a dict, got {show(left)} in {show(right)}")
             return BOOL
+        return self.order(op, left, right, e)
+
+    def chain(self, e: ast.Compare) -> Type:
+        if any(isinstance(op, ast.In | ast.NotIn | ast.Is | ast.IsNot) for op in e.ops):
+            raise error_at(e, "`in` and `is` cannot be chained; split the test with `and`")
+        types = [self.expr(x, None, Mode.READ) for x in [e.left, *e.comparators]]
+        for op, left, right in zip(e.ops, types, types[1:], strict=False):
+            self.order(op, left, right, e)
+        return BOOL
+
+    def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
         if {left, right} == {INT, FLOAT}:
             left = right = FLOAT
         if left != right:

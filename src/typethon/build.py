@@ -601,11 +601,29 @@ class Builder:
             self.push(Assign(dest, rv, span(e)))
             return
         left = self.operand(e.left)
-        right = self.operand(e.comparators[0])
-        name = op_name(e.ops[0])
+        heads: list[tuple[BlockId, BlockId]] = []
+        for i, (op, part) in enumerate(zip(e.ops, e.comparators, strict=True)):
+            if i:
+                head = self.current
+                self.current = self.new_block()
+                heads.append((head, self.current))
+            right = self.operand(part)
+            self.compare_into(op_name(op), (left, right), self.prog.types[part] == STR, dest, e)
+            left = right
+        last = self.current
+        end = self.new_block()
+        for head, nxt in heads:
+            self.blocks[head].terminator = SwitchInt(Copy(dest), nxt, end)
+        self.blocks[last].terminator = Goto(end)
+        self.current = end
+
+    def compare_into(
+        self, name: str, operands: tuple[Operand, Operand], text: bool, dest: Place, e: ast.Compare
+    ) -> None:
+        left, right = operands
         if name in ("In", "NotIn"):
             self.emit_call(("builtin", f"dict_{name}"), [right, left], dest, None, span(e))
-        elif self.prog.types[e.left] == STR:
+        elif text:
             self.emit_call(("builtin", f"str_{name}"), [left, right], dest, None, span(e))
         else:
             self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span(e)))
