@@ -299,11 +299,11 @@ class Builder:
         header = self.jump_to_new([self.current])
         self.current = header
         cond = self.condition(s)
-        self.loop_body(s.body, cond, header, lambda: None)
+        self.loop_body(s, cond, header, lambda: None)
 
     def loop_body(
         self,
-        body: list[ast.stmt],
+        s: ast.For | ast.While,
         cond: Operand,
         latch_target: BlockId,
         enter: Callable[[], None],
@@ -314,7 +314,7 @@ class Builder:
         self.loops.append(loop)
         start = self.current = self.new_block()
         enter()
-        self.block(body)
+        self.block(s.body)
         self.loops.pop()
         self.current = self.jump_to_new([self.current, *loop.continues])
         if step is not None:
@@ -324,9 +324,12 @@ class Builder:
         exit_block = self.new_block()
         endless = isinstance(cond, Constant) and cond.value is True
         self.blocks[head].terminator = Goto(start) if endless else SwitchInt(cond, start, exit_block)
-        for b in loop.breaks:
-            self.blocks[b].terminator = Goto(exit_block)
         self.current = exit_block
+        if s.orelse:
+            self.block(s.orelse)
+            self.current = self.jump_to_new([self.current])
+        for b in loop.breaks:
+            self.blocks[b].terminator = Goto(self.current)
 
     def stmt_For(self, s: ast.For) -> None:
         how = self.prog.tuple_loops.get(s)
@@ -383,13 +386,13 @@ class Builder:
         def enter(counter: Local) -> None:
             self.push(Assign(target, Use(Copy(Place(counter))), span(s.target)))
 
-        self.counted_loop(start, lambda: stop, s.body, enter, True)
+        self.counted_loop(s, start, lambda: stop, enter, True)
 
     def counted_loop(
         self,
+        s: ast.For,
         start: Operand,
         bound: Callable[[], Operand],
-        body: list[ast.stmt],
         enter: Callable[[Local], None],
         stepped: bool,
     ) -> None:
@@ -399,7 +402,7 @@ class Builder:
         below = self.temp(BOOL)
         self.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(counter)), bound(), 0), (0, 0)))
         step = (counter, Constant(1, INT)) if stepped else None
-        self.loop_body(body, Copy(Place(below)), header, lambda: enter(counter), step)
+        self.loop_body(s, Copy(Place(below)), header, lambda: enter(counter), step)
 
     def stepped_range(self, s: ast.For, start: Operand, stop: Operand, step: Operand) -> None:
         assert isinstance(s.target, ast.Name)
@@ -411,7 +414,7 @@ class Builder:
             at = self.position(s, k, lambda: Copy(Place(count)))
             self.emit_call(("builtin", "range_at"), [start, step, Copy(Place(at))], target, None, span(s.target))
 
-        self.counted_loop(Constant(0, INT), lambda: Copy(Place(count)), s.body, enter, True)
+        self.counted_loop(s, Constant(0, INT), lambda: Copy(Place(count)), enter, True)
 
     def element_ref(self, local: Local, element: Place, where: Span) -> None:
         kind = self.locals[local].ref
@@ -542,7 +545,7 @@ class Builder:
                 length = Copy(Place(shorter))
             return length
 
-        self.counted_loop(Constant(0, INT), bound, s.body, lambda counter: enter(items, counter), stepped)
+        self.counted_loop(s, Constant(0, INT), bound, lambda counter: enter(items, counter), stepped)
         for local in owned:
             self.push(Drop(Place(local), span(s)))
 

@@ -334,10 +334,9 @@ class Checker(Collector, Callee, Operators):
         self.narrowed_block(s.orelse, when_false)
 
     def stmt_While(self, s: ast.While) -> None:
-        if s.orelse:
-            raise error_at(s, "`while ... else` is not supported")
         self.condition(s.test)
         self.loop(s.body)
+        self.block(s.orelse)
 
     def stmt_Return(self, s: ast.Return) -> None:
         func = self.current()
@@ -393,16 +392,15 @@ class Checker(Collector, Callee, Operators):
             raise error_at(test, condition_error(test, t))
 
     def stmt_For(self, s: ast.For) -> None:
-        if s.orelse:
-            raise error_at(s, "`for ... else` is not supported")
         if isinstance(s.target, ast.Tuple):
             self.tuple_loop(s, s.target)
-            return
-        if not isinstance(s.target, ast.Name):
+        elif isinstance(s.target, ast.Name):
+            kind, elem = self.loop_element(s)
+            self.loop_var(s.target, kind, elem)
+            self.loop(s.body)
+        else:
             raise error_at(s.target, "a for loop needs a loop variable or a tuple of them")
-        kind, elem = self.loop_element(s)
-        self.loop_var(s.target, kind, elem)
-        self.loop(s.body)
+        self.block(s.orelse)
 
     def loop_var(self, target: ast.expr, kind: Kind, elem: Type) -> None:
         if not isinstance(target, ast.Name):
