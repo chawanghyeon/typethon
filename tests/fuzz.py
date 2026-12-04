@@ -242,7 +242,7 @@ class Generator:
         kinds = [self.new_var, self.new_var, self.reassign, self.mutate, self.mutate, self.move, self.move, self.show]
         kinds += [self.borrow, self.swap]
         if depth > 0:
-            kinds += [self.if_stmt, self.range_loop, self.each_loop, self.while_loop]
+            kinds += [self.if_stmt, self.range_loop, self.each_loop, self.while_loop, self.zip_loop]
         self.rng.choice(kinds)(depth)
 
     def new_var(self, depth: int) -> None:
@@ -422,8 +422,15 @@ class Generator:
     def range_loop(self, depth: int) -> None:
         name = self.fresh("i")
         self.env.loop_vars[name] = "int"
-        self.nested(depth, f"for {name} in range({self.rng.randint(0, 4)}):", enter_loop=True)
+        low, high = self.rng.randint(-2, 2), self.rng.randint(0, 4)
+        source = self.rng.choice([f"range({high})", f"reversed(range({low}, {high}))"])
+        self.nested(depth, f"for {name} in {source}:", enter_loop=True)
         del self.env.loop_vars[name]
+        self.loop_else()
+
+    def loop_else(self) -> None:
+        if self.rng.random() < 0.3:
+            self.block("else:", [f"print({self.int_expr(1)})"])
 
     def while_loop(self, depth: int) -> None:
         counter = self.fresh("w")
@@ -432,6 +439,17 @@ class Generator:
         if self.rng.random() < 0.3:
             prelude += [f"if {self.bool_expr(0)}:", f"    {self.rng.choice(['break', 'continue'])}"]
         self.nested(depth, f"while {counter} < {self.rng.randint(0, 4)}:", True, prelude)
+        self.loop_else()
+
+    def zip_loop(self, depth: int) -> None:
+        first, second = (self.pick_alive(self.rng.choice(["list[int]", "list[str]"])) for _ in range(2))
+        if first is None or second is None:
+            return
+        a, b = self.fresh("a"), self.fresh("b")
+        with self.indented(f"for {a}, {b} in zip({first}, {second}, strict=False):"):
+            self.env.frozen |= {first, second}
+            self.emit(f"print({a}, {b})")
+            self.env.frozen -= {first, second}
 
     def each_loop(self, depth: int) -> None:
         t = self.rng.choice(["list[int]", "list[str]", "list[Item]", "str", "dict[str, int]", "dict[int, list[str]]"])
@@ -445,7 +463,13 @@ class Generator:
         if t == "str":
             self.char_loop(name, items)
             return
-        self.frozen_loop(f"for {name} in {items}:", items, lambda: self.loop_body(name, t[5:-1]))
+        index = self.fresh("j")
+        headers = [f"for {name} in {items}:", f"for {name} in reversed({items}):"]
+        header = self.rng.choice([*headers, f"for {index}, {name} in enumerate({items}, 1):"])
+        if "enumerate" in header:
+            self.env.loop_vars[index] = "int"
+        self.frozen_loop(header, items, lambda: self.loop_body(name, t[5:-1]))
+        self.env.loop_vars.pop(index, None)
 
     def frozen_loop(self, header: str, collection: str, body: Callable[[], None]) -> None:
         with self.indented(header):
