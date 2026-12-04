@@ -54,6 +54,7 @@ layers = [
     "borrowck",
     "dataflow",
     "build",
+    "build_loops",
     "mir",
     "check",
     "loops",

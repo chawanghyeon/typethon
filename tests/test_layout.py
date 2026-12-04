@@ -89,7 +89,7 @@ def test_files_stay_under_the_line_limit(path: Path) -> None:
     assert len(path.read_text().splitlines()) <= MAX_LINES
 
 
-def test_mixin_stubs_live_only_in_check_context() -> None:
+def test_mixin_stubs_live_only_in_stage_contexts() -> None:
     stubs = [
         f"{path.stem}.{owner.name}.{node.name}"
         for path in PACKAGE.glob("*.py")
@@ -98,7 +98,7 @@ def test_mixin_stubs_live_only_in_check_context() -> None:
         for node in owner.body
         if isinstance(node, ast.FunctionDef)
         and [ast.unparse(s) for s in node.body] == ["raise NotImplementedError"]
-        and (path.stem, owner.name) != ("program", "CheckContext")
+        and (path.stem, owner.name) not in (("program", "CheckContext"), ("build_loops", "BuildContext"))
     ]
     assert stubs == []
 

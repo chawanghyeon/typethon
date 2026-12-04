@@ -19,6 +19,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
 | `dataflow.py` | forward and backward worklist solver | `rustc_mir_dataflow` |
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
+| `build_loops.py` | the builder's blocks, locals and temporaries, and `for` and `while` as counted loops | `rustc_mir_build::builder` |
 | `mir.py` | places, operands, rvalues, statements, terminators | `rustc_middle::mir` |
 | `check.py` | types and use modes as side tables | `rustc_hir_typeck` |
 | `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |
