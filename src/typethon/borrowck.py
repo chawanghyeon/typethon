@@ -277,9 +277,7 @@ class BorrowChecker:
         if isinstance(stmt, Assign):
             self.check_assign(stmt, uninit, loans)
         elif isinstance(stmt, Drop):
-            if stmt.place.projection:
-                self.require_init(stmt.place, uninit, stmt.span)
-            self.access(stmt.place, Access.WRITE, loans, stmt.span)
+            self.write(stmt.place, uninit, loans, stmt.span)
         elif isinstance(stmt, MissingReturn):
             raise CompileError(f"`{self.body.name}` can reach its end without returning a value", *stmt.span)
         elif isinstance(stmt, Call):
@@ -293,17 +291,22 @@ class BorrowChecker:
         for op in rvalue_operands(rv):
             self.operand(op, uninit, loans, stmt.span)
         if isinstance(rv, Ref):
+            mutable = Access.RESERVE if rv.call else Access.MUT
+            kind = Access.SHARED if rv.kind is RefKind.SHARED else mutable
             self.require_init(rv.place, uninit, stmt.span)
-            if rv.kind is RefKind.SHARED:
-                self.access(rv.place, Access.SHARED, loans, stmt.span, rv.call)
-            else:
-                self.access(rv.place, Access.RESERVE if rv.call else Access.MUT, loans, stmt.span, rv.call)
+            self.access(rv.place, kind, loans, stmt.span, rv.call)
         elif isinstance(rv, Len):
-            self.require_init(rv.place, uninit, stmt.span)
-            self.access(rv.place, Access.READ, loans, stmt.span)
-        if stmt.place.projection:
-            self.require_init(stmt.place, uninit, stmt.span)
-        self.access(stmt.place, Access.WRITE, loans, stmt.span)
+            self.use(rv.place, Access.READ, uninit, loans, stmt.span)
+        self.write(stmt.place, uninit, loans, stmt.span)
+
+    def use(self, place: Place, kind: Access, uninit: dict[Local, str], loans: list[Loan], span: Span) -> None:
+        self.require_init(place, uninit, span)
+        self.access(place, kind, loans, span)
+
+    def write(self, place: Place, uninit: dict[Local, str], loans: list[Loan], span: Span) -> None:
+        if place.projection:
+            self.require_init(place, uninit, span)
+        self.access(place, Access.WRITE, loans, span)
 
     def check_call(self, term: Call, uninit: dict[Local, str], loans: list[Loan]) -> None:
         for op in term.args:
@@ -316,16 +319,14 @@ class BorrowChecker:
                     others = [other for other in loans if other is not loan]
                     self.access(loan.place, Access.ACTIVATE, others, term.span, term.id)
         if term.destination is not None:
-            self.access(term.destination, Access.WRITE, loans, term.span)
+            self.write(term.destination, uninit, loans, term.span)
 
     def operand(self, op: Operand, uninit: dict[Local, str], loans: list[Loan], span: Span) -> None:
         if isinstance(op, Copy):
-            self.require_init(op.place, uninit, span)
-            self.access(op.place, Access.READ, loans, span)
+            self.use(op.place, Access.READ, uninit, loans, span)
         elif isinstance(op, Move):
-            self.require_init(op.place, uninit, span)
             self.check_move(op.place, span)
-            self.access(op.place, Access.MOVE, loans, span)
+            self.use(op.place, Access.MOVE, uninit, loans, span)
 
     def require_init(self, place: Place, uninit: dict[Local, str], span: Span) -> None:
         reason = uninit.get(place.local)
