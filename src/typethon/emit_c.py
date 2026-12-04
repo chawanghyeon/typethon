@@ -136,6 +136,7 @@ BUILTINS = {
     "str_NotIn": "(tt_str_find_from({0}, {1}, 0) < 0)",
     "str_index": "tt_str_index({0}, {1}, {line})",
     "str_slice": "tt_str_slice({0}, {1}, {2})",
+    "list_slice": "tt_slice_{m}({0}, {1}, {2})",
     "str_next": "tt_str_next({0}, {1})",
     "list_swap": "tt_swap_{m}({0}, {1}, {2}, {line})",
     "str_Eq": "tt_str_eq({0}, {1})",

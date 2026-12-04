@@ -49,7 +49,7 @@ def repeated(seq: Type, node: ast.AST) -> Type:
     return seq
 
 
-def concatenated(seq: ListT | TupleT, node: ast.AST) -> Type:
+def copied_items(seq: ListT | TupleT, node: ast.AST, operation: str = "`+`") -> Type:
     shared = [item for item in components(seq) if not immutable(item)]
     if shared:
         kind, advice = (
@@ -57,7 +57,7 @@ def concatenated(seq: ListT | TupleT, node: ast.AST) -> Type:
             if isinstance(seq, ListT)
             else ("tuples", "build the tuple from `copy.deepcopy` of each item")
         )
-        raise error_at(node, f"`+` puts the same {show(shared[0])} objects in both {kind} in CPython; {advice}")
+        raise error_at(node, f"{operation} puts the same {show(shared[0])} objects in both {kind} in CPython; {advice}")
     return seq
 
 
@@ -102,10 +102,10 @@ class Operators(CheckContext):
         ):
             return repeated(right if left == INT else left, node)
         if isinstance(left, TupleT) and isinstance(right, TupleT) and isinstance(op, ast.Add):
-            return concatenated(TupleT(left.elems + right.elems), node)
+            return copied_items(TupleT(left.elems + right.elems), node)
         left = same_type(left, right, node, f"unsupported operand types {show(left)} and {show(right)}")
         if isinstance(left, ListT) and isinstance(op, ast.Add):
-            return concatenated(left, node)
+            return copied_items(left, node)
         if left in (INT, FLOAT) and isinstance(op, ast.Div):
             return FLOAT
         if isinstance(op, OPERATORS.get(left, ())):

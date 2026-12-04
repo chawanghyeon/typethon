@@ -4,7 +4,7 @@ from typethon.callee import DICT_VIEWS, Callee
 from typethon.collect import RESERVED, Collector, dict_type
 from typethon.errors import CompileError, error_at
 from typethon.format_spec import parse
-from typethon.operators import Operators, require_value
+from typethon.operators import Operators, copied_items, require_value
 from typethon.program import Class, Collect, Func, Program, Var
 from typethon.resolve import rename_targets, split_loop_variables
 from typethon.syntax import Module, compares_identity, is_none, validate
@@ -169,7 +169,7 @@ class Checker(Collector, Callee, Operators):
             return True
         if not isinstance(e, ast.Attribute | ast.Subscript) or not self.is_variable_place(e.value):
             return False
-        return isinstance(e, ast.Attribute) or self.place_type(e.value) != STR
+        return isinstance(e, ast.Attribute) or (self.place_type(e.value) != STR and not isinstance(e.slice, ast.Slice))
 
     def check_name(self, name: str, node: ast.AST) -> None:
         if name in RESERVED or name in self.classes or (name in self.funcs and self.func is not None):
@@ -625,7 +625,7 @@ class Checker(Collector, Callee, Operators):
         if not isinstance(base, ListT):
             raise error_at(e, f"only lists can be indexed, got {show(base)}")
         if isinstance(e.slice, ast.Slice):
-            raise error_at(e, "slices are not supported")
+            raise error_at(e, "slices are not supported as assignment targets; build a new list")
         if self.expr(e.slice, INT, Mode.READ) != INT:
             raise error_at(e.slice, "a list index must be int")
         return base.elem
@@ -688,24 +688,27 @@ class Checker(Collector, Callee, Operators):
 
     def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
         base = self.base_type(e.value)
-        if base == STR and isinstance(e, ast.Subscript):
-            return self.substring(e)
+        if isinstance(e, ast.Subscript) and base == STR:
+            self.index_bounds(e, "string")
+            return STR
+        if isinstance(e, ast.Subscript) and isinstance(base, ListT) and isinstance(e.slice, ast.Slice):
+            self.index_bounds(e, "list")
+            return copied_items(base, e, "`xs[a:b]`")
         return self.member_type(e, base)
 
     infer_Subscript = infer_Attribute
 
-    def substring(self, e: ast.Subscript) -> Type:
+    def index_bounds(self, e: ast.Subscript, kind: str) -> None:
         part = e.slice
         bounds = [part]
         if isinstance(part, ast.Slice):
             if part.step is not None:
-                raise error_at(e, "string slices take no step")
+                raise error_at(e, f"{kind} slices take no step")
             bounds = [b for b in (part.lower, part.upper) if b is not None]
         for b in bounds:
             if self.expr(b, INT, Mode.READ) != INT:
-                raise error_at(b, "a string index must be int")
+                raise error_at(b, f"a {kind} index must be int")
         self.fresh_subscripts.add(e)
-        return STR
 
     def infer_BoolOp(self, e: ast.BoolOp, expected: Type | None, use: Mode) -> Type:
         saved = dict(self.narrowed)

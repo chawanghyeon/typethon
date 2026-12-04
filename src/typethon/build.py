@@ -616,15 +616,17 @@ class Builder:
             self.into_Name(e, dest)
             return
         call = self.next_call()
-        text = self.temp(STR, RefKind.SHARED)
-        self.borrow_into(e.value, text, call)
+        t = self.prog.types[e.value]
+        seq = self.temp(t, RefKind.SHARED)
+        self.borrow_into(e.value, seq, call)
         part = e.slice
         if isinstance(part, ast.Slice):
             lower = Constant(0, INT) if part.lower is None else self.value(part.lower)
             upper = Constant(2**63 - 1, INT) if part.upper is None else self.value(part.upper)
-            self.emit_call(("builtin", "str_slice"), [Copy(Place(text)), lower, upper], dest, call, span(e))
+            name = "str_slice" if t == STR else "list_slice"
+            self.emit_call(("builtin", name), [Copy(Place(seq)), lower, upper], dest, call, span(e))
         else:
-            self.emit_call(("builtin", "str_index"), [Copy(Place(text)), self.value(part)], dest, call, span(e))
+            self.emit_call(("builtin", "str_index"), [Copy(Place(seq)), self.value(part)], dest, call, span(e))
 
     def into_BinOp(self, e: ast.BinOp, dest: Place) -> None:
         left = self.operand(e.left)

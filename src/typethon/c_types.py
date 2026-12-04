@@ -144,6 +144,7 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line);",
         f"static void tt_extend_{m}({ct} *l, {ct} *r);",
         f"static {ct} tt_concat_{m}({ct} *a, {ct} *b);",
+        f"static {ct} tt_slice_{m}({ct} *l, int64_t a, int64_t b);",
     ]
     copy_from = "r->data[i]" if is_copy(t.elem) else f"tt_copy_{mangle(t.elem)}(&r->data[i])"
     item_copy = "l->data[i]" if is_copy(t.elem) else f"tt_copy_{mangle(t.elem)}(&l->data[i])"
@@ -171,6 +172,9 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"{e} *b = tt_at_{m}(l, j, line); {e} t = *a; *a = *b; *b = t; }}",
         f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); l->data = NULL; l->len = 0; l->cap = 0; }}",
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
+        f"static {ct} tt_slice_{m}({ct} *l, int64_t a, int64_t b) {{ a = tt_clamp_index(a, l->len); "
+        f"b = tt_clamp_index(b, l->len); {ct} r = tt_new_{m}(b > a ? b - a : 0); "
+        f"for (int64_t i = a; i < b; i++) tt_push_{m}(&r, {item_copy}); return r; }}",
         f"static void tt_reverse_{m}({ct} *l) {{ for (int64_t i = 0, j = l->len - 1; i < j; i++, j--) "
         f"{{ {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }} }}",
         f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line) {{ int64_t k = n > 0 ? n : 0; "
