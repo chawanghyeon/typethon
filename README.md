@@ -201,8 +201,9 @@ references, such as graphs, hold list indices instead.
    operators and calls, `format_spec.py` parses f-string format specs, and the result is the typed program in
    `program.py`, over the type model in `types.py`. Rejections are `CompileError`s from `errors.py`.
 4. `build.py` lowers each function to MIR (`mir.py`): basic blocks of places, operands, explicit borrows and drops,
-   in the shape of Rust's MIR. `build_loops.py` holds the blocks, locals and temporaries and lowers loops. `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a
-   move, changes through a read-only borrow, aliasing inout arguments and changes to a list during a loop over it.
+   in the shape of Rust's MIR. `build_loops.py` holds the blocks, locals and temporaries and lowers loops.
+   `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a move, changes through a
+   read-only borrow, aliasing inout arguments and changes to a list during a loop over it.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
    owner lets go. `c_types.py` writes a struct and helper functions per class, list, dict, tuple and optional type,
    and `unicode.py` writes the Unicode tables read from the running CPython.
