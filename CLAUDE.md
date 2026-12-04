@@ -36,7 +36,8 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 
 ## Tests
 
-- `tests/ui/NAME.py` with `tests/ui/NAME.err`: a rejected program and `LINE: message`.
+- `tests/ui/NAME.py` with `tests/ui/NAME.err`: a rejected program and `LINE: message`. `pytest tests/test_ui.py --bless`
+  rewrites each `.err` with the error the compiler gives, as rustc's compiletest `--bless` does; review the diff.
 - `tests/run/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when
   the language deliberately differs from CPython.
 - `bench/NAME.py`: a benchmark; its size variable stays small, `bench/run.py` raises it for timing, and the test
