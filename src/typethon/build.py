@@ -1,6 +1,7 @@
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 
 from typethon.mir import (
     Aggregate,
@@ -49,6 +50,10 @@ def container_kind(t: Type) -> str:
     if isinstance(t, ListT):
         return "list"
     return "tuple" if isinstance(t, TupleT) else "str"
+
+
+def moved(place: Place, t: Type) -> Operand:
+    return Copy(place) if is_copy(t) else Move(place)
 
 
 def op_name(op: ast.AST) -> str:
@@ -117,9 +122,18 @@ class Builder:
             self.blocks[b].terminator = Goto(target)
         return target
 
+    def next_call(self) -> int:
+        self.calls += 1
+        return self.calls
+
     def temp(self, ty: Type, ref: RefKind | None = None, kind: Kind = Kind.TEMP) -> Local:
         self.locals.append(LocalDecl(ty, kind, None, ref))
         return len(self.locals) - 1
+
+    def overwrite(self, dest: Place, op: Operand, t: Type, where: Span) -> None:
+        if not is_copy(t):
+            self.push(Drop(dest, where))
+        self.push(Assign(dest, Use(op), where))
 
     def end_statement(self, node: ast.AST) -> None:
         for local in self.scope:
@@ -149,17 +163,13 @@ class Builder:
             self.dict_set(target, s.value)
             return
         op = self.value(s.value)
-        dest = self.place(target)
-        if not is_copy(t):
-            self.push(Drop(dest, span(target)))
-        self.push(Assign(dest, Use(op), span(target)))
+        self.overwrite(self.place(target), op, t, span(target))
         self.end_statement(s)
 
     stmt_AnnAssign = stmt_Assign
 
     def dict_set(self, target: ast.Subscript, value: ast.expr) -> None:
-        self.calls += 1
-        call = self.calls
+        call = self.next_call()
         op = self.value(value)
         d = self.prog.types[target.value]
         table = self.ref_to(self.place(target.value), d, RefKind.MUT, call, span(target))
@@ -170,8 +180,7 @@ class Builder:
     def stmt_Delete(self, s: ast.Delete) -> None:
         target = s.targets[0]
         assert isinstance(target, ast.Subscript)
-        self.calls += 1
-        call = self.calls
+        call = self.next_call()
         ops = [self.operand(target.value, call), self.operand(target.slice, call)]
         removed = self.temp(self.prog.types[target])
         self.emit_call(("method", "dict_pop"), ops, Place(removed), call, span(s))
@@ -184,8 +193,7 @@ class Builder:
         left, right = s.targets[0].elts
         t = self.prog.types[left]
         a, b = self.place(left), self.place(right)
-        self.calls += 1
-        call = self.calls
+        call = self.next_call()
         ends = (a.projection[-1:], b.projection[-1:])
         if (
             a.local == b.local
@@ -211,9 +219,7 @@ class Builder:
             t = self.prog.types[name]
             dest = self.place(name)
             part = Place(whole, (Field(str(j)),))
-            if not is_copy(t):
-                self.push(Drop(dest, span(name)))
-            self.push(Assign(dest, Use(Copy(part) if is_copy(t) else Move(part)), span(name)))
+            self.overwrite(dest, moved(part, t), t, span(name))
         self.end_statement(s)
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
@@ -254,13 +260,16 @@ class Builder:
     def stmt_If(self, s: ast.If) -> None:
         cond = self.test(s.test)
         self.end_statement(s)
+        self.diamond(cond, lambda: self.block(s.body), lambda: self.block(s.orelse))
+
+    def diamond(self, cond: Operand, then_arm: Callable[[], None], else_arm: Callable[[], None]) -> None:
         head = self.current
         then = self.current = self.new_block()
-        self.block(s.body)
+        then_arm()
         then_end = self.current
         orelse = self.current = self.new_block()
         self.blocks[head].terminator = SwitchInt(cond, then, orelse)
-        self.block(s.orelse)
+        else_arm()
         self.current = self.jump_to_new([then_end, self.current])
 
     def stmt_While(self, s: ast.While) -> None:
@@ -329,28 +338,39 @@ class Builder:
         if len(ops) == 3:
             self.stepped_range(s, start, stop, step)
             return
+        target = self.var_place(s.target.id)
+
+        def enter(counter: Local) -> None:
+            self.push(Assign(target, Use(Copy(Place(counter))), span(s.target)))
+
+        self.counted_loop(start, lambda: stop, s.body, enter, True)
+
+    def counted_loop(
+        self,
+        start: Operand,
+        bound: Callable[[], Operand],
+        body: list[ast.stmt],
+        enter: Callable[[Local], None],
+        stepped: bool,
+    ) -> None:
         counter = self.temp(INT)
-        self.push(Assign(Place(counter), Use(start), span(s)))
+        self.push(Assign(Place(counter), Use(start), (0, 0)))
         header = self.current = self.jump_to_new([self.current])
         below = self.temp(BOOL)
-        self.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(counter)), stop, 0), (0, 0)))
-        enter = Assign(self.var_place(s.target.id), Use(Copy(Place(counter))), span(s.target))
-        self.loop_body(s.body, Copy(Place(below)), header, lambda: self.push(enter), (counter, Constant(1, INT)))
+        self.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(counter)), bound(), 0), (0, 0)))
+        step = (counter, Constant(1, INT)) if stepped else None
+        self.loop_body(body, Copy(Place(below)), header, lambda: enter(counter), step)
 
     def stepped_range(self, s: ast.For, start: Operand, stop: Operand, step: Operand) -> None:
         assert isinstance(s.target, ast.Name)
-        count, k = self.temp(INT), self.temp(INT)
+        count = self.temp(INT)
         self.emit_call(("builtin", "range_len"), [start, stop, step], Place(count), None, span(s))
-        self.push(Assign(Place(k), Use(Constant(0, INT)), span(s)))
-        header = self.current = self.jump_to_new([self.current])
-        below = self.temp(BOOL)
-        self.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(k)), Copy(Place(count)), 0), (0, 0)))
         target = self.var_place(s.target.id)
 
-        def enter() -> None:
+        def enter(k: Local) -> None:
             self.emit_call(("builtin", "range_at"), [start, step, Copy(Place(k))], target, None, span(s.target))
 
-        self.loop_body(s.body, Copy(Place(below)), header, enter, (k, Constant(1, INT)))
+        self.counted_loop(Constant(0, INT), lambda: Copy(Place(count)), s.body, enter, True)
 
     def list_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
@@ -367,7 +387,7 @@ class Builder:
             element = Place(items[0], (Deref(), Index(counter, s.lineno)))
             self.push(Assign(Place(elem), Ref(element, kind), span(s.target)))
 
-        self.sequence_loop(s, iterable, [(view, kind)], enter, Constant(1, INT))
+        self.sequence_loop(s, iterable, [(view, kind)], enter, True)
 
     def str_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
@@ -379,7 +399,7 @@ class Builder:
             self.push(Drop(char, where))
             self.emit_call(("builtin", "str_next"), [Copy(Place(items[0])), cursor], char, None, where)
 
-        self.sequence_loop(s, s.iter, [(None, RefKind.SHARED)], enter, None)
+        self.sequence_loop(s, s.iter, [(None, RefKind.SHARED)], enter, False)
 
     def tuple_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Tuple) and isinstance(s.iter, ast.expr)
@@ -401,7 +421,7 @@ class Builder:
                 assert kind is not None
                 self.push(Assign(Place(local), Ref(element, kind), where))
 
-        self.sequence_loop(s, iterable, views, enter, Constant(1, INT))
+        self.sequence_loop(s, iterable, views, enter, True)
 
     def tuple_source(
         self, it: ast.expr, how: str, kinds: list[RefKind | None]
@@ -421,10 +441,10 @@ class Builder:
         iterable: ast.expr,
         views: list[tuple[str | None, RefKind]],
         enter: Callable[[list[Local], Local], None],
-        step: Operand | None,
+        stepped: bool,
     ) -> None:
         outer, self.scope = self.scope, []
-        source = self.place(iterable) if self.is_place(iterable) else self.temp_place(iterable)
+        source = self.address(iterable)
         owned, self.scope = self.scope, outer
         t = self.prog.types[iterable]
         items = []
@@ -436,14 +456,13 @@ class Builder:
             items.append(self.temp(ty, kind, Kind.ITER))
             self.push(Assign(Place(items[-1]), Ref(place, kind), span(iterable)))
         self.end_statement(s)
-        counter = self.temp(INT)
-        self.push(Assign(Place(counter), Use(Constant(0, INT)), span(s)))
-        header = self.current = self.jump_to_new([self.current])
-        length, cond = self.temp(INT), self.temp(BOOL)
-        self.push(Assign(Place(length), Len(Place(items[0], (Deref(),))), span(s)))
-        self.push(Assign(Place(cond), BinaryOp("Lt", Copy(Place(counter)), Copy(Place(length)), 0), span(s)))
-        latch = None if step is None else (counter, step)
-        self.loop_body(s.body, Copy(Place(cond)), header, lambda: enter(items, counter), latch)
+
+        def bound() -> Operand:
+            length = self.temp(INT)
+            self.push(Assign(Place(length), Len(Place(items[0], (Deref(),))), span(s)))
+            return Copy(Place(length))
+
+        self.counted_loop(Constant(0, INT), bound, s.body, lambda counter: enter(items, counter), stepped)
         for local in owned:
             self.push(Drop(Place(local), span(s)))
 
@@ -481,7 +500,7 @@ class Builder:
         if isinstance(e, ast.Name):
             return self.var_place(e.id)
         assert isinstance(e, ast.Attribute | ast.Subscript)
-        base = self.place(e.value) if self.is_place(e.value) else self.temp_place(e.value)
+        base = self.address(e.value)
         if isinstance(e, ast.Attribute):
             return base.project(Field(e.attr))
         d = self.prog.types[e.value]
@@ -489,13 +508,16 @@ class Builder:
             return base.project(Field(str(self.tuple_index(e.slice, len(d.elems)))))
         index = self.temp(INT)
         if isinstance(d, DictT):
-            self.calls += 1
-            table = self.ref_to(base, d, RefKind.SHARED, self.calls, span(e))
-            key = self.operand(e.slice, self.calls)
-            self.emit_call(("builtin", "dict_index"), [table, key], Place(index), self.calls, span(e))
+            call = self.next_call()
+            table = self.ref_to(base, d, RefKind.SHARED, call, span(e))
+            key = self.operand(e.slice, call)
+            self.emit_call(("builtin", "dict_index"), [table, key], Place(index), call, span(e))
             return base.project(Field("vals")).project(Index(index, e.lineno))
         self.into(e.slice, Place(index))
         return base.project(Index(index, e.lineno))
+
+    def address(self, e: ast.expr) -> Place:
+        return self.place(e) if self.is_place(e) else self.temp_place(e)
 
     def temp_place(self, e: ast.expr) -> Place:
         tmp = self.temp(self.ty(e))
@@ -521,7 +543,7 @@ class Builder:
             return Constant(e.value, t)
         tmp = self.temp(t)
         self.into(e, Place(tmp))
-        return Copy(Place(tmp)) if is_copy(t) else Move(Place(tmp))
+        return moved(Place(tmp), t)
 
     def test(self, e: ast.expr) -> Operand:
         if e not in self.prog.truthy:
@@ -540,20 +562,13 @@ class Builder:
         if isinstance(e, ast.IfExp):
             self.branches(e, lambda branch: self.borrow_into(branch, ref, call))
             return
-        source = self.place(e) if self.is_place(e) else self.temp_place(e)
+        source = self.address(e)
         self.locals[ref].source = ast.unparse(e)
         self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call), span(e)))
 
     def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
         cond = self.test(e.test)
-        head = self.current
-        then = self.current = self.new_block()
-        build_branch(e.body)
-        then_end = self.current
-        orelse = self.current = self.new_block()
-        self.blocks[head].terminator = SwitchInt(cond, then, orelse)
-        build_branch(e.orelse)
-        self.current = self.jump_to_new([then_end, self.current])
+        self.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse))
 
     def into(self, e: ast.expr, dest: Place) -> None:
         decl = self.locals[dest.local]
@@ -565,7 +580,7 @@ class Builder:
             return
         inner = self.temp(wrap.inner)
         getattr(self, f"into_{type(e).__name__}")(e, Place(inner))
-        op = Copy(Place(inner)) if is_copy(wrap.inner) else Move(Place(inner))
+        op = moved(Place(inner), wrap.inner)
         self.push(Assign(dest, Aggregate(wrap, (op,)), span(e)))
 
     def into_Constant(self, e: ast.Constant, dest: Place) -> None:
@@ -577,7 +592,7 @@ class Builder:
 
     def into_Name(self, e: ast.expr, dest: Place) -> None:
         place = self.place(e)
-        op = Copy(place) if is_copy(self.prog.types[e]) else Move(place)
+        op = moved(place, self.prog.types[e])
         self.push(Assign(dest, Use(op), span(e)))
 
     into_Attribute = into_Name
@@ -586,8 +601,7 @@ class Builder:
         if e not in self.prog.substrings:
             self.into_Name(e, dest)
             return
-        self.calls += 1
-        call = self.calls
+        call = self.next_call()
         text = self.temp(STR, RefKind.SHARED)
         self.borrow_into(e.value, text, call)
         part = e.slice
@@ -612,25 +626,36 @@ class Builder:
 
     def into_Compare(self, e: ast.Compare, dest: Place) -> None:
         if isinstance(e.ops[0], ast.Is | ast.IsNot):
-            base = self.place(e.left) if self.is_place(e.left) else self.temp_place(e.left)
+            base = self.address(e.left)
             has = Copy(base.project(Field("has")))
             rv = Use(has) if isinstance(e.ops[0], ast.IsNot) else UnaryOp("Not", has)
             self.push(Assign(dest, rv, span(e)))
             return
-        left = self.operand(e.left)
+        previous = [self.operand(e.left)]
+
+        def link(op: ast.cmpop, part: ast.expr) -> Callable[[], None]:
+            def run() -> None:
+                right = self.operand(part)
+                self.compare_into(op_name(op), (previous[0], right), self.prog.types[part], dest, e)
+                previous[0] = right
+
+            return run
+
+        self.short_circuit([link(op, part) for op, part in zip(e.ops, e.comparators, strict=True)], dest, True)
+
+    def short_circuit(self, parts: Sequence[Callable[[], None]], dest: Place, continue_when: bool) -> None:
+        parts[0]()
         heads: list[tuple[BlockId, BlockId]] = []
-        for i, (op, part) in enumerate(zip(e.ops, e.comparators, strict=True)):
-            if i:
-                head = self.current
-                self.current = self.new_block()
-                heads.append((head, self.current))
-            right = self.operand(part)
-            self.compare_into(op_name(op), (left, right), self.prog.types[part], dest, e)
-            left = right
+        for part in parts[1:]:
+            head = self.current
+            self.current = self.new_block()
+            heads.append((head, self.current))
+            part()
         last = self.current
         end = self.new_block()
         for head, nxt in heads:
-            self.blocks[head].terminator = SwitchInt(Copy(dest), nxt, end)
+            then, orelse = (nxt, end) if continue_when else (end, nxt)
+            self.blocks[head].terminator = SwitchInt(Copy(dest), then, orelse)
         self.blocks[last].terminator = Goto(end)
         self.current = end
 
@@ -656,20 +681,8 @@ class Builder:
             self.into(e, dest)
 
     def into_BoolOp(self, e: ast.BoolOp, dest: Place) -> None:
-        self.test_into(e.values[0], dest)
-        heads: list[tuple[BlockId, BlockId]] = []
-        for v in e.values[1:]:
-            head = self.current
-            self.current = self.new_block()
-            heads.append((head, self.current))
-            self.test_into(v, dest)
-        last = self.current
-        end = self.new_block()
-        for head, nxt in heads:
-            then, orelse = (nxt, end) if isinstance(e.op, ast.And) else (end, nxt)
-            self.blocks[head].terminator = SwitchInt(Copy(dest), then, orelse)
-        self.blocks[last].terminator = Goto(end)
-        self.current = end
+        parts = [partial(self.test_into, v, dest) for v in e.values]
+        self.short_circuit(parts, dest, isinstance(e.op, ast.And))
 
     def into_IfExp(self, e: ast.IfExp, dest: Place) -> None:
         self.branches(e, lambda branch: self.into(branch, dest))
@@ -683,7 +696,7 @@ class Builder:
         self.push(Assign(Place(local), start, span(e)))
         self.stmt_For(loop)
         self.scope = saved
-        self.push(Assign(dest, Use(Copy(Place(local)) if is_copy(t) else Move(Place(local))), span(e)))
+        self.push(Assign(dest, Use(moved(Place(local), t)), span(e)))
 
     into_GeneratorExp = into_ListComp
 
@@ -695,10 +708,10 @@ class Builder:
         if s.mode != "list":
             self.found(s, local)
             return
-        self.calls += 1
+        call = self.next_call()
         value = self.operand(s.value)
-        ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, self.calls, span(s))
-        self.emit_call(("method", "append"), [ref, value], None, self.calls, span(s))
+        ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, call, span(s))
+        self.emit_call(("method", "append"), [ref, value], None, call, span(s))
         self.end_statement(s)
 
     def join_items(self, e: ast.Call, dest: Place | None) -> None:
@@ -722,10 +735,10 @@ class Builder:
         self.terminate(Goto(rest))
         self.current = rest
         self.push(Assign(Place(flag), Use(Constant(False, BOOL)), span(s)))
-        self.calls += 1
-        item = self.operand(s.value, self.calls)
-        ref = self.ref_to(acc, STR, RefKind.MUT, self.calls, span(s))
-        self.emit_call(("builtin", "str_push"), [ref, item], None, self.calls, span(s))
+        call = self.next_call()
+        item = self.operand(s.value, call)
+        ref = self.ref_to(acc, STR, RefKind.MUT, call, span(s))
+        self.emit_call(("builtin", "str_push"), [ref, item], None, call, span(s))
         self.end_statement(s)
 
     def found(self, s: Collect, local: Local) -> None:
@@ -764,7 +777,7 @@ class Builder:
             text = joined
         self.push(Assign(dest, Use(Move(Place(text))), span(e)))
 
-    def into_List(self, e: ast.List, dest: Place) -> None:
+    def into_List(self, e: ast.List | ast.Tuple, dest: Place) -> None:
         ops = tuple(self.operand(el) for el in e.elts)
         self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span(e)))
 
@@ -775,9 +788,7 @@ class Builder:
         assert isinstance(part, ast.Constant) and isinstance(part.value, int)
         return part.value % size
 
-    def into_Tuple(self, e: ast.Tuple, dest: Place) -> None:
-        ops = tuple(self.operand(el) for el in e.elts)
-        self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span(e)))
+    into_Tuple = into_List
 
     def into_Dict(self, e: ast.Dict, dest: Place) -> None:
         ops: list[Operand] = []
@@ -794,8 +805,7 @@ class Builder:
         if name == "join_items":
             self.join_items(e, dest)
             return
-        self.calls += 1
-        call = self.calls
+        call = self.next_call()
         args = list(e.args)
         if kind == "method" or "." in name:
             assert isinstance(e.func, ast.Attribute)
@@ -811,8 +821,7 @@ class Builder:
         self, callee: tuple[str, str], args: list[Operand], dest: Place | None, call: int | None, where: Span
     ) -> None:
         if call is None:
-            self.calls += 1
-            call = self.calls
+            call = self.next_call()
         target = self.new_block()
         self.terminate(Call(callee, tuple(args), dest, target, call, where))
         self.current = target
