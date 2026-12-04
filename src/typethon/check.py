@@ -31,6 +31,16 @@ RESERVED = (
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
+ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
+BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
+OPERATORS: dict[Type, tuple[type[ast.operator], ...]] = {
+    INT: (*ARITHMETIC, *BITS, ast.LShift, ast.RShift),
+    FLOAT: ARITHMETIC,
+    BOOL: BITS,
+    STR: (ast.Add,),
+}
+
+
 def contains(container: Type, item: Type) -> bool:
     if isinstance(container, DictT):
         return container.key == item
@@ -748,7 +758,7 @@ class Checker(Callee):
             self.condition(e.operand)
             return BOOL
         t = self.expr(e.operand, None, Mode.READ)
-        if isinstance(e.op, ast.USub | ast.UAdd) and t in (INT, FLOAT):
+        if isinstance(e.op, ast.USub | ast.UAdd) and t in (INT, FLOAT) or isinstance(e.op, ast.Invert) and t == INT:
             return t
         raise error_at(e, f"unsupported operand type {show(t)}")
 
@@ -859,14 +869,10 @@ class Checker(Callee):
             left = right = FLOAT
         if left != right:
             raise error_at(node, f"unsupported operand types {show(left)} and {show(right)}")
-        if left == STR and isinstance(op, ast.Add):
-            return STR
-        if left == INT and isinstance(op, ast.Add | ast.Sub | ast.Mult | ast.FloorDiv | ast.Mod):
-            return INT
         if left in (INT, FLOAT) and isinstance(op, ast.Div):
             return FLOAT
-        if left == FLOAT and isinstance(op, ast.Add | ast.Sub | ast.Mult | ast.FloorDiv | ast.Mod):
-            return FLOAT
+        if isinstance(op, OPERATORS.get(left, ())):
+            return left
         raise error_at(node, f"unsupported operator for {show(left)}")
 
     def compare(self, e: ast.Compare) -> Type:

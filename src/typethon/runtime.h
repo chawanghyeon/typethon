@@ -253,6 +253,16 @@ static int64_t tt_mod(int64_t a, int64_t b, int line) {
     return r;
 }
 
+static int64_t tt_lshift(int64_t a, int64_t n, int line) {
+    if (n < 0) tt_panic("negative shift count", line);
+    return n >= 64 ? 0 : (int64_t)((uint64_t)a << n);
+}
+
+static int64_t tt_rshift(int64_t a, int64_t n, int line) {
+    if (n < 0) tt_panic("negative shift count", line);
+    return n >= 64 ? (a < 0 ? -1 : 0) : a >> n;
+}
+
 static int tt_cmp_if(int64_t i, double d) {
     if (isnan(d)) return 2;
     double f = (double)i;

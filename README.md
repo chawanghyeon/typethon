@@ -75,7 +75,8 @@ references, such as graphs, hold list indices instead.
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
   `for i, x in enumerate(xs)`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`,
   `return`.
-- `+ - * / // %` with Python's rounding for `//` and `%`, comparisons, `and`, `or`, `not`, `x if c else y`.
+- `+ - * / // %` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
+  two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
 - `x in c` and `x not in c` look up a dict key, a substring (`"ee" in name`), or an `int`, `str` or `bool` in a list
   or tuple (`op in ("+", "-")`). A `float` cannot be looked up, because CPython's `nan in [nan]` depends on object
   identity, which a value does not have.
@@ -118,7 +119,7 @@ references, such as graphs, hold list indices instead.
   rejected.
 - `len(s)` counts characters. Strings are UTF-8, so `len(s)`, `s[i]` and `s[a:b]` scan from the start unless the
   string is ASCII; `for c in s` reads each character once.
-- Out-of-range indexes, integer division by zero, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key and `split("")`
+- Out-of-range indexes, integer division by zero, a negative shift count, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key and `split("")`
   stop the program with `panic at line N` and exit code 101.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
   `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.

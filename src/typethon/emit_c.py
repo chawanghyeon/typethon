@@ -59,8 +59,9 @@ SYMBOLS = {
     "GtE": ">=",
     "BitAnd": "&",
     "BitOr": "|",
+    "BitXor": "^",
 }
-UNARY = {"Not": "!", "USub": "-", "UAdd": ""}
+UNARY = {"Not": "!", "USub": "-", "UAdd": "", "Invert": "~"}
 MIXED_TESTS = {
     "Eq": "({0} == 0)",
     "NotEq": "({0} != 0)",
@@ -183,6 +184,8 @@ def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
         return f"tt_floordiv({left}, {right}, {line})" if t == INT else f"floor({left} / {right})"
     if op == "Mod":
         return f"tt_mod({left}, {right}, {line})" if t == INT else f"tt_fmod({left}, {right})"
+    if op in ("LShift", "RShift"):
+        return f"tt_{op.lower()}({left}, {right}, {line})"
     return f"({left} {SYMBOLS[op]} {right})"
 
 

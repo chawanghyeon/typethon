@@ -42,6 +42,8 @@ PANICS = [
     ('d = {"a": 1}\n    print(d["b"])', "panic at line 4: key not found in dict"),
     ('d = {"a": [1]}\n    del d["b"]', "panic at line 4: key not found in dict"),
     ("for i in range(0, 5, 0):\n        pass", "panic at line 3: range() step must not be zero"),
+    ("n = -1\n    print(1 << n)", "panic at line 4: negative shift count"),
+    ("n = -1\n    print(1 >> n)", "panic at line 4: negative shift count"),
 ]
 
 
