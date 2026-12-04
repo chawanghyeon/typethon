@@ -64,6 +64,8 @@ BUILTINS = {
     "max",
     "range",
     "enumerate",
+    "zip",
+    "reversed",
     "sorted",
     "sum",
     "any",
@@ -207,7 +209,7 @@ class Callee(CheckContext):
                     raise error_at(a, f"cannot print {show(t)}")
             self.print_keywords(e)
             return NONE
-        if name in ("range", "enumerate"):
+        if name in ("range", "enumerate", "zip", "reversed"):
             raise error_at(e, f"{name}(...) can only be used in a for loop")
         if len(e.args) == 2 and any(key[0] == name for key in BINARY_BUILTINS):
             left, right = self.args(e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")

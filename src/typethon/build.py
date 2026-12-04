@@ -36,7 +36,7 @@ from typethon.mir import (
     Use,
 )
 from typethon.program import Collect, Func, Program, Var
-from typethon.syntax import compares_identity, print_keywords
+from typethon.syntax import call_args, compares_identity, print_keywords
 from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, is_copy
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
@@ -329,20 +329,38 @@ class Builder:
         self.current = exit_block
 
     def stmt_For(self, s: ast.For) -> None:
-        if s in self.prog.tuple_loops:
-            self.tuple_loop(s)
+        how = self.prog.tuple_loops.get(s)
+        if how == "enumerate":
+            self.enumerate_loop(s)
+        elif how is not None:
+            self.tuple_loop(s, how)
         elif s in self.prog.range_loops:
             self.range_loop(s)
         elif s in self.prog.dict_loops:
             self.list_loop(s)
-        elif self.prog.types[s.iter] == STR:
+        elif self.prog.types[self.loop_source(s)] == STR:
             self.str_loop(s)
         else:
             self.list_loop(s)
 
+    def loop_source(self, s: ast.For) -> ast.expr:
+        if s in self.prog.reversed_loops:
+            assert isinstance(s.iter, ast.Call)
+            return s.iter.args[0]
+        return s.iter
+
+    def position(self, s: ast.For, counter: Local, length: Callable[[], Operand]) -> Local:
+        if s not in self.prog.reversed_loops:
+            return counter
+        index = self.temp(INT)
+        self.push(Assign(Place(index), BinaryOp("Sub", length(), Constant(1, INT), 0), (0, 0)))
+        self.push(Assign(Place(index), BinaryOp("Sub", Copy(Place(index)), Copy(Place(counter)), 0), (0, 0)))
+        return index
+
     def range_loop(self, s: ast.For) -> None:
-        assert isinstance(s.iter, ast.Call) and isinstance(s.target, ast.Name)
-        ops = [self.value(a) for a in s.iter.args]
+        it = self.loop_source(s)
+        assert isinstance(it, ast.Call) and isinstance(s.target, ast.Name)
+        ops = [self.value(a) for a in it.args]
         start: Operand = Constant(0, INT)
         step: Operand = Constant(1, INT)
         if len(ops) == 1:
@@ -357,7 +375,7 @@ class Builder:
             self.terminate(Assert(Copy(Place(ok)), "range() step must not be zero", target, span(s)))
             self.current = target
         self.end_statement(s)
-        if len(ops) == 3:
+        if len(ops) == 3 or s in self.prog.reversed_loops:
             self.stepped_range(s, start, stop, step)
             return
         target = self.var_place(s.target.id)
@@ -390,9 +408,24 @@ class Builder:
         target = self.var_place(s.target.id)
 
         def enter(k: Local) -> None:
-            self.emit_call(("builtin", "range_at"), [start, step, Copy(Place(k))], target, None, span(s.target))
+            at = self.position(s, k, lambda: Copy(Place(count)))
+            self.emit_call(("builtin", "range_at"), [start, step, Copy(Place(at))], target, None, span(s.target))
 
         self.counted_loop(Constant(0, INT), lambda: Copy(Place(count)), s.body, enter, True)
+
+    def element_ref(self, local: Local, element: Place, where: Span) -> None:
+        kind = self.locals[local].ref
+        assert kind is not None
+        self.push(Assign(Place(local), Ref(element, kind), where))
+
+    def item_at(self, s: ast.For, items: Local, counter: Local) -> Place:
+        index = self.position(s, counter, lambda: self.length_of(items))
+        return Place(items, (Deref(), Index(index, s.lineno)))
+
+    def next_char(self, char: Place, text: Local, offset: Local, where: Span) -> None:
+        cursor = self.ref_to(Place(offset), INT, RefKind.MUT, None, where)
+        self.push(Drop(char, where))
+        self.emit_call(("builtin", "str_next"), [Copy(Place(text)), cursor], char, None, where)
 
     def list_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
@@ -400,89 +433,114 @@ class Builder:
         kind = self.locals[elem].ref
         assert kind is not None
         view = self.prog.dict_loops.get(s)
-        iterable = s.iter
+        iterable = self.loop_source(s)
         if view is not None and isinstance(iterable, ast.Call):
             assert isinstance(iterable.func, ast.Attribute)
             iterable = iterable.func.value
 
         def enter(items: list[Local], counter: Local) -> None:
-            element = Place(items[0], (Deref(), Index(counter, s.lineno)))
-            self.push(Assign(Place(elem), Ref(element, kind), span(s.target)))
+            self.element_ref(elem, self.item_at(s, items[0], counter), span(s.target))
 
-        self.sequence_loop(s, iterable, [(view, kind)], enter, True)
+        self.sequence_loop(s, [(iterable, view, kind)], enter, True)
 
     def str_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
         char = self.var_place(s.target.id)
-        where = span(s.target)
 
         def enter(items: list[Local], offset: Local) -> None:
-            cursor = self.ref_to(Place(offset), INT, RefKind.MUT, None, where)
-            self.push(Drop(char, where))
-            self.emit_call(("builtin", "str_next"), [Copy(Place(items[0])), cursor], char, None, where)
+            self.next_char(char, items[0], offset, span(s.target))
 
-        self.sequence_loop(s, s.iter, [(None, RefKind.SHARED)], enter, False)
+        self.sequence_loop(s, [(s.iter, None, RefKind.SHARED)], enter, False)
 
-    def tuple_loop(self, s: ast.For) -> None:
-        assert isinstance(s.target, ast.Tuple) and isinstance(s.iter, ast.expr)
-        how = self.prog.tuple_loops[s]
-        names = [self.vars[n.id] for n in s.target.elts if isinstance(n, ast.Name)]
+    def loop_names(self, s: ast.For) -> list[Local]:
+        assert isinstance(s.target, ast.Tuple)
+        return [self.vars[n.id] for n in s.target.elts if isinstance(n, ast.Name)]
+
+    def enumerate_loop(self, s: ast.For) -> None:
+        assert isinstance(s.iter, ast.Call)
+        first, second = self.loop_names(s)
+        args = call_args(s.iter)
+        where = span(s.target)
+        number = self.temp(INT)
+        self.push(Assign(Place(number), Use(self.value(args[1]) if len(args) == 2 else Constant(0, INT)), where))
+
+        def count() -> None:
+            self.push(Assign(Place(first), Use(Copy(Place(number))), where))
+            self.push(Assign(Place(number), BinaryOp("Add", Copy(Place(number)), Constant(1, INT), 0), where))
+
+        def enter_text(items: list[Local], offset: Local) -> None:
+            count()
+            self.next_char(Place(second), items[0], offset, where)
+
+        def enter_list(items: list[Local], counter: Local) -> None:
+            count()
+            self.element_ref(second, self.item_at(s, items[0], counter), where)
+
+        text = self.prog.types[args[0]] == STR
+        kind = self.locals[second].ref or RefKind.SHARED
+        self.sequence_loop(s, [(args[0], None, kind)], enter_text if text else enter_list, not text)
+
+    def tuple_loop(self, s: ast.For, how: str) -> None:
+        names = self.loop_names(s)
         kinds = [self.locals[n].ref for n in names]
-        iterable, views = self.tuple_source(s.iter, how, kinds)
+        sources = self.tuple_sources(self.loop_source(s), how, kinds)
 
         def enter(items: list[Local], counter: Local) -> None:
-            where = span(s.target)
-            for j, (local, kind) in enumerate(zip(names, kinds, strict=True)):
-                if how == "enumerate" and j == 0:
-                    self.push(Assign(Place(local), Use(Copy(Place(counter))), where))
-                    continue
-                source = items[j] if how == "items" else items[0]
-                element = Place(source, (Deref(), Index(counter, s.lineno)))
+            for j, local in enumerate(names):
+                element = self.item_at(s, items[0 if how == "list" else j], counter)
                 if how == "list":
                     element = element.project(Field(str(j)))
-                assert kind is not None
-                self.push(Assign(Place(local), Ref(element, kind), where))
+                self.element_ref(local, element, span(s.target))
 
-        self.sequence_loop(s, iterable, views, enter, True)
+        self.sequence_loop(s, sources, enter, True)
 
-    def tuple_source(
+    def tuple_sources(
         self, it: ast.expr, how: str, kinds: list[RefKind | None]
-    ) -> tuple[ast.expr, list[tuple[str | None, RefKind]]]:
-        second = kinds[-1] or RefKind.SHARED
+    ) -> list[tuple[ast.expr, str | None, RefKind]]:
         if how == "items":
             assert isinstance(it, ast.Call) and isinstance(it.func, ast.Attribute)
-            return it.func.value, [("keys", RefKind.SHARED), ("vals", second)]
-        if how == "enumerate":
+            d = it.func.value
+            return [(d, "keys", RefKind.SHARED), (d, "vals", kinds[-1] or RefKind.SHARED)]
+        if how == "zip":
             assert isinstance(it, ast.Call)
-            return it.args[0], [(None, second)]
-        return it, [(None, RefKind.MUT if RefKind.MUT in kinds else RefKind.SHARED)]
+            return [(a, None, k or RefKind.SHARED) for a, k in zip(it.args, kinds, strict=True)]
+        return [(it, None, RefKind.MUT if RefKind.MUT in kinds else RefKind.SHARED)]
+
+    def length_of(self, items: Local) -> Operand:
+        length = self.temp(INT)
+        self.push(Assign(Place(length), Len(Place(items, (Deref(),))), (0, 0)))
+        return Copy(Place(length))
 
     def sequence_loop(
         self,
         s: ast.For,
-        iterable: ast.expr,
-        views: list[tuple[str | None, RefKind]],
+        sources: list[tuple[ast.expr, str | None, RefKind]],
         enter: Callable[[list[Local], Local], None],
         stepped: bool,
     ) -> None:
         outer, self.scope = self.scope, []
-        source = self.address(iterable)
+        places = {iterable: self.address(iterable) for iterable, _, _ in sources}
         owned, self.scope = self.scope, outer
-        t = self.prog.types[iterable]
-        items = []
-        for view, kind in views:
-            place, ty = source, t
+        items: list[Local] = []
+        heads: dict[ast.expr, Local] = {}
+        for iterable, view, kind in sources:
+            place, ty = places[iterable], self.prog.types[iterable]
             if view is not None:
-                assert isinstance(t, DictT)
-                place, ty = source.project(Field(view)), ListT(t.key if view == "keys" else t.value)
+                assert isinstance(ty, DictT)
+                place, ty = place.project(Field(view)), ListT(ty.key if view == "keys" else ty.value)
             items.append(self.temp(ty, kind, Kind.ITER))
             self.push(Assign(Place(items[-1]), Ref(place, kind), span(iterable)))
+            heads.setdefault(iterable, items[-1])
         self.end_statement(s)
+        first, *others = heads.values()
 
         def bound() -> Operand:
-            length = self.temp(INT)
-            self.push(Assign(Place(length), Len(Place(items[0], (Deref(),))), span(s)))
-            return Copy(Place(length))
+            length = self.length_of(first)
+            for other in others:
+                shorter = self.temp(INT)
+                self.emit_call(("builtin", "min"), [length, self.length_of(other)], Place(shorter), None, span(s))
+                length = Copy(Place(shorter))
+            return length
 
         self.counted_loop(Constant(0, INT), bound, s.body, lambda counter: enter(items, counter), stepped)
         for local in owned:

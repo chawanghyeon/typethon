@@ -1,5 +1,6 @@
 import ast
 from dataclasses import dataclass
+from typing import TypeGuard
 
 from typethon.errors import error_at
 
@@ -53,8 +54,20 @@ def compares_identity(e: ast.Compare) -> bool:
     return isinstance(e.ops[0], ast.Is | ast.IsNot)
 
 
+def is_constant(e: ast.AST, value: bool | None) -> bool:
+    return isinstance(e, ast.Constant) and e.value is value
+
+
 def is_none(e: ast.AST) -> bool:
-    return isinstance(e, ast.Constant) and e.value is None
+    return is_constant(e, None)
+
+
+def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
+    return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
+
+
+def call_args(e: ast.Call) -> list[ast.expr]:
+    return [*e.args, *(kw.value for kw in e.keywords)]
 
 
 def print_keywords(e: ast.Call) -> list[ast.keyword]:

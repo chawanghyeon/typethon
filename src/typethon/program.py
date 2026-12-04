@@ -63,6 +63,7 @@ class Program:
     unwrapped: set[ast.Name]
     unpacks: set[ast.Assign]
     tuple_loops: dict[ast.For, str]
+    reversed_loops: set[ast.For]
     truthy: set[ast.expr]
     comprehensions: dict[ast.expr, tuple[str, ast.For, str]]
     formats: dict[ast.FormattedValue, str]

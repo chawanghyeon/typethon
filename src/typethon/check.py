@@ -7,7 +7,7 @@ from typethon.format_spec import parse
 from typethon.operators import Operators, copied_items, require_value
 from typethon.program import Class, Collect, Func, Program, Var
 from typethon.resolve import rename_targets, split_loop_variables
-from typethon.syntax import Module, compares_identity, is_none, validate
+from typethon.syntax import Module, call_args, calls_builtin, compares_identity, is_constant, is_none, validate
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -103,6 +103,7 @@ class Checker(Collector, Callee, Operators):
         self.unwrapped: set[ast.Name] = set()
         self.unpacks: set[ast.Assign] = set()
         self.tuple_loops: dict[ast.For, str] = {}
+        self.reversed_loops: set[ast.For] = set()
         self.truthy: set[ast.expr] = set()
         self.tests: set[ast.BoolOp] = set()
         self.comprehensions: dict[ast.expr, tuple[str, ast.For, str]] = {}
@@ -159,6 +160,7 @@ class Checker(Collector, Callee, Operators):
             unwrapped=self.unwrapped,
             unpacks=self.unpacks,
             tuple_loops=self.tuple_loops,
+            reversed_loops=self.reversed_loops,
             truthy=self.truthy,
             comprehensions=self.comprehensions,
             formats=self.formats,
@@ -414,7 +416,9 @@ class Checker(Collector, Callee, Operators):
         self.types[target] = elem
 
     def tuple_loop(self, s: ast.For, target: ast.Tuple) -> None:
-        how, kinds, elems = self.tuple_elements(s.iter)
+        how, kinds, elems = self.tuple_elements(self.loop_source(s))
+        if s in self.reversed_loops and how != "list":
+            raise error_at(s.iter, "`reversed` takes a list or range(...)")
         if len(elems) != len(target.elts):
             raise error_at(target, f"cannot unpack {len(elems)} values into {len(target.elts)} names")
         for name, kind, elem in zip(target.elts, kinds, elems, strict=True):
@@ -428,20 +432,61 @@ class Checker(Collector, Callee, Operators):
             if it.args or not isinstance(t, DictT):
                 raise error_at(it, "`items()` takes no arguments and needs a dict")
             return "items", [Kind.LOOP, Kind.LOOP], [t.key, t.value]
-        if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "enumerate":
-            t = self.expr(it.args[0], None, Mode.READ) if len(it.args) == 1 else None
-            if not isinstance(t, ListT):
-                raise error_at(it, "`enumerate` takes one list")
-            self.calls[it] = ("builtin", "enumerate")
-            return "enumerate", [Kind.LOCAL, Kind.LOOP], [INT, t.elem]
+        if calls_builtin(it, "enumerate"):
+            return self.enumerate_elements(it)
+        if calls_builtin(it, "zip"):
+            return self.zip_elements(it)
         t = self.expr(it, None, Mode.READ)
         if not (isinstance(t, ListT) and isinstance(t.elem, TupleT)):
             raise error_at(it, f"can only unpack a list of tuples, `items()` or `enumerate(...)`, got {show(t)}")
         return "list", [Kind.LOOP] * len(t.elem.elems), list(t.elem.elems)
 
-    def loop_element(self, s: ast.For) -> tuple[Kind, Type]:
+    def enumerate_elements(self, it: ast.Call) -> tuple[str, list[Kind], list[Type]]:
+        args = call_args(it)
+        if not 1 <= len(args) <= 2 or len(it.args) < 1 or any(kw.arg != "start" for kw in it.keywords):
+            raise error_at(it, "`enumerate` takes a list or a str and an optional int start")
+        t = self.expr(args[0], None, Mode.READ)
+        if len(args) == 2 and self.expr(args[1], INT, Mode.READ) != INT:
+            raise error_at(args[1], "the `enumerate` start must be an int")
+        self.calls[it] = ("builtin", "enumerate")
+        if t == STR:
+            return "enumerate", [Kind.LOCAL, Kind.LOCAL], [INT, STR]
+        if not isinstance(t, ListT):
+            raise error_at(it, f"`enumerate` takes a list or a str, got {show(t)}")
+        return "enumerate", [Kind.LOCAL, Kind.LOOP], [INT, t.elem]
+
+    def zip_elements(self, it: ast.Call) -> tuple[str, list[Kind], list[Type]]:
+        strict = [kw for kw in it.keywords if kw.arg == "strict" and is_constant(kw.value, False)]
+        if not it.args or len(strict) != len(it.keywords):
+            raise error_at(it, "`zip` takes lists and an optional `strict=False`")
+        elems = []
+        for a in it.args:
+            t = self.expr(a, None, Mode.READ)
+            if not isinstance(t, ListT):
+                raise error_at(a, f"`zip` takes lists, got {show(t)}")
+            elems.append(t.elem)
+        self.calls[it] = ("builtin", "zip")
+        return "zip", [Kind.LOOP] * len(elems), elems
+
+    def loop_source(self, s: ast.For) -> ast.expr:
         it = s.iter
-        if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "range":
+        if calls_builtin(it, "reversed"):
+            if len(it.args) != 1 or it.keywords:
+                raise error_at(it, "`reversed` takes one list or range(...)")
+            self.calls[it] = ("builtin", "reversed")
+            self.reversed_loops.add(s)
+            return it.args[0]
+        return it
+
+    def loop_element(self, s: ast.For) -> tuple[Kind, Type]:
+        it = self.loop_source(s)
+        kind, elem = self.loop_over(s, it)
+        if s in self.reversed_loops and (s in self.dict_loops or self.types.get(it) == STR):
+            raise error_at(s.iter, "`reversed` takes a list or range(...)")
+        return kind, elem
+
+    def loop_over(self, s: ast.For, it: ast.expr) -> tuple[Kind, Type]:
+        if calls_builtin(it, "range"):
             if not 1 <= len(it.args) <= 3 or it.keywords:
                 raise error_at(it, "range takes one to three int arguments")
             for a in it.args:
