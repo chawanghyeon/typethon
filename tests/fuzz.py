@@ -2,7 +2,8 @@ import argparse
 import random
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -113,6 +114,12 @@ class Generator:
 
     def emit(self, line: str) -> None:
         self.lines.append("    " * self.indent + line)
+
+    def pick_mutable(self, t: str) -> str | None:
+        return self.pick(self.env.mutable(t))
+
+    def pick_alive(self, t: str) -> str | None:
+        return self.pick(self.env.alive(t))
 
     def pick(self, options: list[str]) -> str | None:
         return self.rng.choice(options) if options else None
@@ -251,23 +258,23 @@ class Generator:
         self.rng.choice(options)()
 
     def mutate_int(self) -> None:
-        name = self.pick(self.env.mutable("int"))
+        name = self.pick_mutable("int")
         if name:
             self.emit(f"{name} = ({name} + {self.int_expr(1)}) % 1009")
 
     def mutate_str(self) -> None:
-        name = self.pick(self.env.mutable("str"))
+        name = self.pick_mutable("str")
         if name:
             self.emit(self.rng.choice([f"{name} += {self.str_read()}", f"{name} *= {self.int_expr(1)} % 3"]))
 
     def mutate_item(self) -> None:
-        name = self.pick(self.env.mutable("Item"))
+        name = self.pick_mutable("Item")
         if name:
             self.emit(self.rng.choice([f"bump({name}, {self.int_expr(1)})", f"{name}.n = {self.int_expr(1)}"]))
 
     def mutate_dict(self) -> None:
         t = self.rng.choice(["dict[str, int]", "dict[int, list[str]]"])
-        name = self.pick(self.env.mutable(t))
+        name = self.pick_mutable(t)
         if name is None:
             return
         if t == "dict[str, int]":
@@ -285,7 +292,7 @@ class Generator:
 
     def mutate_list(self) -> None:
         t = self.rng.choice(["list[int]", "list[str]", "list[Item]"])
-        name = self.pick(self.env.mutable(t))
+        name = self.pick_mutable(t)
         if name is None:
             return
         elem = t[5:-1]
@@ -324,22 +331,18 @@ class Generator:
 
     def borrow(self, depth: int) -> None:
         t = self.rng.choice(["list[str]", "list[Item]", "Item"])
-        source = self.pick(self.env.alive(t))
+        source = self.pick_alive(t)
         if source is None:
             return
         name = self.fresh("b")
         guarded = t != "Item"
-        if guarded:
-            self.emit(f"if len({source}) > 0:")
-            self.indent += 1
-            self.emit(f"{name} = {source}[{self.int_expr(1)} % len({source})]")
-        else:
-            self.emit(f"{name} = {source}.name")
-        elem = t[5:-1] if guarded else "str"
-        if self.env.wild:
-            self.statement(0)
-        self.emit(self.use_borrow(name, elem))
-        self.indent -= guarded
+        with self.indented(f"if len({source}) > 0:" if guarded else None):
+            self.emit(
+                f"{name} = {source}[{self.int_expr(1)} % len({source})]" if guarded else f"{name} = {source}.name"
+            )
+            if self.env.wild:
+                self.statement(0)
+            self.emit(self.use_borrow(name, t[5:-1] if guarded else "str"))
 
     def use_borrow(self, name: str, elem: str) -> str:
         uses = [f"print({name}, len({name}))"] if elem == "str" else [f"print({name}.name, label({name}))"]
@@ -352,7 +355,7 @@ class Generator:
     def swap(self, depth: int) -> None:
         t = self.rng.choice(TYPES)
         if t.startswith("list") and self.rng.random() < 0.6:
-            xs = self.pick(self.env.mutable(t))
+            xs = self.pick_mutable(t)
             if xs is None:
                 return
             i, j = self.fresh("j"), self.fresh("j")
@@ -373,19 +376,17 @@ class Generator:
         self.emit(f"print({', '.join(chosen)})")
 
     def nested(self, depth: int, header: str, enter_loop: bool, prelude: tuple[str, ...] | list[str] = ()) -> None:
-        self.emit(header)
-        self.indent += 1
-        for line in prelude:
-            self.emit(line)
-        before = self.snapshot()
-        self.env.level += enter_loop
-        start = len(self.lines)
-        for _ in range(self.rng.randint(1, 3)):
-            self.statement(depth - 1)
-        if len(self.lines) == start:
-            self.emit("pass")
-        self.env.level -= enter_loop
-        self.indent -= 1
+        with self.indented(header):
+            for line in prelude:
+                self.emit(line)
+            before = self.snapshot()
+            self.env.level += enter_loop
+            start = len(self.lines)
+            for _ in range(self.rng.randint(1, 3)):
+                self.statement(depth - 1)
+            if len(self.lines) == start:
+                self.emit("pass")
+            self.env.level -= enter_loop
         self.merge(before)
 
     def snapshot(self) -> dict[str, Var]:
@@ -421,7 +422,7 @@ class Generator:
 
     def each_loop(self, depth: int) -> None:
         t = self.rng.choice(["list[int]", "list[str]", "list[Item]", "str", "dict[str, int]", "dict[int, list[str]]"])
-        items = self.pick(self.env.alive(t))
+        items = self.pick_alive(t)
         if items is None:
             return
         name = self.fresh("x")
@@ -434,21 +435,26 @@ class Generator:
         self.frozen_loop(f"for {name} in {items}:", items, lambda: self.loop_body(name, t[5:-1]))
 
     def frozen_loop(self, header: str, collection: str, body: Callable[[], None]) -> None:
-        self.emit(header)
-        self.indent += 1
-        self.env.frozen.add(collection)
-        body()
-        if self.env.wild:
-            self.statement(0)
-        self.env.frozen.discard(collection)
-        self.indent -= 1
+        with self.indented(header):
+            self.env.frozen.add(collection)
+            body()
+            if self.env.wild:
+                self.statement(0)
+            self.env.frozen.discard(collection)
 
     def block(self, header: str, lines: list[str]) -> None:
-        self.emit(header)
-        self.indent += 1
-        for line in lines:
-            self.emit(line)
-        self.indent -= 1
+        with self.indented(header):
+            for line in lines:
+                self.emit(line)
+
+    @contextmanager
+    def indented(self, header: str | None) -> Generator[None]:
+        if header is not None:
+            self.emit(header)
+            self.indent += 1
+        yield
+        if header is not None:
+            self.indent -= 1
 
     def key_loop(self, name: str, table: str, t: str) -> None:
         values = t == "dict[int, list[str]]" and self.rng.random() < 0.5
