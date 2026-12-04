@@ -47,6 +47,7 @@ from typethon.mir import (
 )
 from typethon.program import Program
 from typethon.types import (
+    BOOL,
     FLOAT,
     INT,
     NONE,
@@ -192,23 +193,26 @@ def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
     return f"({left} {SYMBOLS[op]} {right})"
 
 
+CONVERSIONS: dict[tuple[str, Type], str] = {
+    ("str", STR): "tt_copy_str({0})",
+    **{("str", t): f"tt_str_from_{t.name}({{0}})" for t in (INT, FLOAT, BOOL)},
+    ("abs", INT): "tt_abs_int({0}, {line})",
+    ("abs", FLOAT): "fabs({0})",
+    ("int", STR): "tt_str_to_int({0}, {line})",
+    ("int", FLOAT): "tt_float_to_int({0}, {line})",
+    ("int", INT): "((int64_t)({0}))",
+    ("int", BOOL): "((int64_t)({0}))",
+    ("float", INT): "((double)({0}))",
+    ("float", FLOAT): "{0}",
+}
+
+
 def convert(name: str, types: list[Type], args: list[str], line: int) -> str:
     if name in ("min", "max"):
         t = types[0]
         assert isinstance(t, Prim)
         return f"tt_{name}_{t.name}({args[0]}, {args[1]})"
-    (v,) = args
-    (at,) = types
-    assert isinstance(at, Prim)
-    if name == "str":
-        return f"tt_copy_str({v})" if at == STR else f"tt_str_from_{at.name}({v})"
-    if name == "abs":
-        return f"tt_abs_int({v}, {line})" if at == INT else f"fabs({v})"
-    if name == "int" and at == STR:
-        return f"tt_str_to_int({v}, {line})"
-    if name == "int":
-        return f"tt_float_to_int({v}, {line})" if at == FLOAT else f"((int64_t)({v}))"
-    return v if at == FLOAT else f"((double)({v}))"
+    return CONVERSIONS[(name, types[0])].format(*args, line=line)
 
 
 def c_function(name: str) -> str:

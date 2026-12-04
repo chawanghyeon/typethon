@@ -48,6 +48,7 @@ BUILTINS = {
     "any",
     "all",
 }
+SIZED_BUILTINS = {"len": ("len", INT)}
 REDUCERS = {"sorted", "sum", "any", "all"}
 DICT_VIEWS = {"keys": "keys", "values": "vals"}
 UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
@@ -174,8 +175,10 @@ class Callee(CheckContext):
                 raise error_at(e, f"`{name}` takes two ints or two floats")
             return left
         (t,) = self.args(e, [(None, Mode.READ)], f"`{name}`")
-        if name == "len" and sized(t):
-            return INT
+        if name in SIZED_BUILTINS and sized(t):
+            call, result = SIZED_BUILTINS[name]
+            self.calls[e] = ("builtin", call)
+            return result
         if (name, t) in UNARY_BUILTINS:
             return UNARY_BUILTINS[(name, t)]
         if name == "str" and t == STR:
