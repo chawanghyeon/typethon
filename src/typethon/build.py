@@ -3,6 +3,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 
+from typethon.check import root_name
 from typethon.mir import (
     Aggregate,
     Assert,
@@ -60,6 +61,10 @@ def tuple_targets(s: ast.Assign | ast.AnnAssign) -> tuple[list[ast.expr], ast.ex
 
 def moved(place: Place, t: Type) -> Operand:
     return Copy(place) if is_copy(t) else Move(place)
+
+
+def reads_target(s: ast.AugAssign) -> bool:
+    return isinstance(s.value, MEMBER) and root_name(s.value) == root_name(s.target)
 
 
 def concat_name(t: Type) -> str:
@@ -240,7 +245,7 @@ class Builder:
             self.push(Assign(Place(old), Use(Copy(dest)), where))
             v = self.operand(s.value)
             self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
-        elif isinstance(t, ListT) and isinstance(s.op, ast.Add):
+        elif isinstance(s.op, ast.Add) and (isinstance(t, ListT) or (t == STR and not reads_target(s))):
             v = self.operand(s.value)
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
             self.emit_call(("builtin", "extend"), [target, v], None, None, where)
