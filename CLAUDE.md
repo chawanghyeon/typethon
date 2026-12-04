@@ -13,6 +13,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `cli.py` | command line | |
 | `driver.py` | runs the stages, calls clang | |
 | `emit_c.py` | MIR → C, one label per basic block | |
+| `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
 | `unicode.py` | Unicode property tables read from the running CPython | |
 | `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
 | `dataflow.py` | forward and backward worklist solver | `rustc_mir_dataflow` |

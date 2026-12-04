@@ -49,6 +49,7 @@ layers = [
     "cli",
     "driver",
     "emit_c",
+    "c_types",
     "unicode",
     "borrowck",
     "dataflow",
