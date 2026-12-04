@@ -5,6 +5,7 @@ from typethon.errors import CompileError, error_at
 from typethon.format_spec import parse
 from typethon.operators import Operators, require_value
 from typethon.program import Class, Collect, Func, Param, Program, Var
+from typethon.resolve import rename_targets
 from typethon.syntax import Module, validate
 from typethon.types import (
     BOOL,
@@ -38,16 +39,6 @@ def field_kind(t: Type, converted: bool) -> str:
     if converted or t == STR:
         return "str"
     return "float" if t == FLOAT else "int"
-
-
-def rename_targets(e: ast.ListComp | ast.GeneratorExp, suffix: str) -> None:
-    names = {n.id for g in e.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
-    gens = e.generators
-    roots = [e.elt, *(g.target for g in gens), *(c for g in gens for c in g.ifs), *(g.iter for g in gens[1:])]
-    for root in roots:
-        for n in ast.walk(root):
-            if isinstance(n, ast.Name) and n.id in names:
-                n.id += suffix
 
 
 def comprehension_loop(e: ast.ListComp | ast.GeneratorExp, name: str, mode: str) -> ast.For:

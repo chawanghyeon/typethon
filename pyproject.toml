@@ -57,6 +57,7 @@ layers = [
     "operators",
     "callee",
     "program",
+    "resolve",
     "syntax",
     "format_spec",
     "types",
