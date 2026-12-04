@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from enum import Enum
+from types import UnionType
 
 
 @dataclass(frozen=True)
@@ -71,10 +72,22 @@ def embedded(t: Type) -> list[Type]:
     return []
 
 
+def components(t: Type) -> list[Type]:
+    if isinstance(t, ListT):
+        return [t.elem]
+    if isinstance(t, DictT):
+        return [t.key, t.value]
+    return embedded(t)
+
+
+def made_of(t: Type, leaves: tuple[Type, ...], through: type | UnionType) -> bool:
+    if isinstance(t, through):
+        return all(made_of(c, leaves, through) for c in components(t))
+    return t in leaves
+
+
 def immutable(t: Type) -> bool:
-    if isinstance(t, OptT | TupleT):
-        return all(immutable(e) for e in embedded(t))
-    return t in (INT, FLOAT, BOOL, STR)
+    return made_of(t, (INT, FLOAT, BOOL, STR), OptT | TupleT)
 
 
 def copy_call(t: Type, text: str) -> str:
@@ -90,11 +103,7 @@ def sized(t: Type) -> bool:
 
 
 def is_copy(t: Type) -> bool:
-    if isinstance(t, OptT):
-        return is_copy(t.inner)
-    if isinstance(t, TupleT):
-        return all(is_copy(e) for e in t.elems)
-    return t in (INT, FLOAT, BOOL)
+    return made_of(t, (INT, FLOAT, BOOL), OptT | TupleT)
 
 
 def show(t: Type) -> str:
@@ -110,12 +119,4 @@ def show(t: Type) -> str:
 
 
 def printable(t: Type) -> bool:
-    if isinstance(t, ListT):
-        return printable(t.elem)
-    if isinstance(t, DictT):
-        return printable(t.key) and printable(t.value)
-    if isinstance(t, OptT):
-        return printable(t.inner)
-    if isinstance(t, TupleT):
-        return all(printable(e) for e in t.elems)
-    return t in (INT, FLOAT, BOOL, STR)
+    return made_of(t, (INT, FLOAT, BOOL, STR), ListT | DictT | OptT | TupleT)

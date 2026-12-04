@@ -17,6 +17,7 @@ from typethon.types import (
     Prim,
     TupleT,
     Type,
+    components,
     embedded,
     is_copy,
     printable,
@@ -213,11 +214,8 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
 
 
 def contained(t: Type) -> list[Type]:
-    if isinstance(t, ListT):
-        return [t.elem]
-    if isinstance(t, DictT):
-        return [ListT(t.key), ListT(t.value)]
-    return embedded(t)
+    parts = components(t)
+    return [ListT(p) for p in parts] if isinstance(t, DictT) else parts
 
 
 def collect_containers(prog: Program, bodies: list[Body]) -> tuple[list[ListT], list[DictT], list[OptT], list[TupleT]]:
