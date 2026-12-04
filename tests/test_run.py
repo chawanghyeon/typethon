@@ -7,7 +7,8 @@ import pytest
 from typethon import driver
 
 ROOT = Path(__file__).parent.parent
-PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*.py")), ROOT / "examples" / "hello.py"]
+BENCHES = [p for p in sorted((ROOT / "bench").glob("*.py")) if p.name != "run.py"]
+PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*.py")), ROOT / "examples" / "hello.py", *BENCHES]
 
 
 def run_native(code: str, tmp_path: Path, name: str = "prog") -> subprocess.CompletedProcess[str]:

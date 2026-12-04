@@ -533,6 +533,7 @@ if __name__ == "__main__":
     sys.exit(main())
 
 
+FORMATS_PER_FUNCTION = 50
 FORMAT_VALUES = {
     "int": ["0", "7", "-42", "1234567", "-9223372036854775807", "255", "65", "100000"],
     "float": ["0.0", "-0.0", "3.14159", "-2.5", "1e22", "1.5e-7", "123456.789", "0.5", "1e300 * 1e10", "9.995"],
@@ -578,4 +579,7 @@ def format_program(seed: int, count: int = 300) -> str:
         if spec.endswith("c") and kind == "int" and not 0 <= int(value) <= 0x10FFFF:
             continue
         lines.append(f'    print({len(lines)}, f"[{{{value}:{spec}}}]")')
-    return "def main() -> None:\n" + "\n".join(lines) + '\n\n\nif __name__ == "__main__":\n    main()\n'
+    parts = [lines[i : i + FORMATS_PER_FUNCTION] for i in range(0, len(lines), FORMATS_PER_FUNCTION)]
+    funcs = "".join(f"def part{k}() -> None:\n" + "\n".join(part) + "\n\n\n" for k, part in enumerate(parts))
+    calls = "".join(f"    part{k}()\n" for k in range(len(parts)))
+    return funcs + "def main() -> None:\n" + calls + '\n\nif __name__ == "__main__":\n    main()\n'

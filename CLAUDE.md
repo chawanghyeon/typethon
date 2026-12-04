@@ -38,6 +38,8 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 - `tests/ui/NAME.py` with `tests/ui/NAME.err`: a rejected program and `LINE: message`.
 - `tests/run/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when
   the language deliberately differs from CPython.
+- `bench/NAME.py`: a benchmark; its size variable stays small, `bench/run.py` raises it for timing, and the test
+  suite compares its output with CPython's.
 - `tests/test_*.py`: test modules. `tests/fuzz.py` and `tests/conftest.py` are the only helpers.
 - A bug fix starts with a failing `tests/ui` or `tests/run` case.
 

@@ -170,5 +170,6 @@ uv run python tests/fuzz.py --wild --count 1000
 The program tests build with AddressSanitizer, UBSan and an allocation counter that fails the run if any block is
 still allocated at exit. `tests/fuzz.py` generates random programs: by default they follow the ownership rules
 and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random, and
-every one the compiler accepts must stay memory clean. `bench/run.py` times the same programs in typethon, Rust and CPython and fails if their
-outputs differ.
+every one the compiler accepts must stay memory clean. `bench/run.py` times the same programs in typethon, Rust and
+CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython.
+`scripts/check` runs the tests in parallel with pytest-xdist.

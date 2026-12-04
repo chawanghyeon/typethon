@@ -16,7 +16,7 @@ def count(text: str) -> dict[str, int]:
 
 
 def main() -> None:
-    n_words = 2000000
+    n_words = 20000
     counts = count(make_text(n_words, 42))
     total = 0
     best = ""
