@@ -15,9 +15,9 @@ def neighbors(grid: list[list[bool]], r: int, c: int) -> int:
 
 
 def step(grid: list[list[bool]]) -> list[list[bool]]:
-    new: list[list[bool]] = []
+    new = []
     for r in range(len(grid)):
-        row: list[bool] = []
+        row = []
         for c in range(len(grid[r])):
             n = neighbors(grid, r, c)
             row.append(n == 3 or (grid[r][c] and n == 2))
@@ -34,7 +34,7 @@ def show(grid: list[list[bool]]) -> None:
 
 
 def main() -> None:
-    grid: list[list[bool]] = []
+    grid = []
     for _ in range(5):
         grid.append([False] * 5)
     grid[1][2] = True

@@ -44,11 +44,11 @@ def main() -> None:
     print(transfer(accounts, "lee", "park", 10))
     for a in accounts:
         print(a.owner, a.balance, a.history)
-    richest = 0
-    for i, a in enumerate(accounts):
-        if a.balance > accounts[richest].balance:
-            richest = i
-    print(accounts[richest].owner)
+    richest = accounts[0]
+    for a in accounts:
+        if a.balance > richest.balance:
+            richest = a
+    print(richest.owner)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ from typethon import inout
 
 
 def tokenize(text: str) -> list[str]:
-    tokens: list[str] = []
+    tokens = []
     num = ""
     for ch in text:
         if ch.isdigit():

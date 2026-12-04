@@ -25,7 +25,7 @@ def shortest(graph: dict[int, list[tuple[int, int]]], start: int, n: int) -> tup
 
 
 def path(prev: list[int], end: int) -> list[int]:
-    out: list[int] = []
+    out = []
     node = end
     while node != -1:
         out.append(node)

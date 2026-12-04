@@ -45,18 +45,14 @@ def main() -> None:
     restock(items, "pear", 6)
     groups = by_category(items)
     for cat in sorted(groups):
-        names: list[str] = []
-        for i in groups[cat]:
-            names.append(str(i.name))
-        print(cat + ":", ", ".join(names), "total=" + str(total(groups[cat])))
-    cheap = 0
-    priciest = 0
-    for k, i in enumerate(items):
-        if i.price < 1.0:
-            cheap += 1
-        if i.price > items[priciest].price:
-            priciest = k
-    print(cheap, items[priciest].name)
+        names = ", ".join(str(i.name) for i in groups[cat])
+        print(f"{cat}: {names} total={total(groups[cat]):.2f}")
+    cheap = sum(1 for i in items if i.price < 1.0)
+    priciest = items[0]
+    for i in items:
+        if i.price > priciest.price:
+            priciest = i
+    print(cheap, priciest.name)
 
 
 if __name__ == "__main__":
