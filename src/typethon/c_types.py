@@ -8,7 +8,6 @@ from typethon.types import (
     BOOL,
     FLOAT,
     INT,
-    KEYS,
     STR,
     ClassT,
     DictT,
@@ -23,6 +22,7 @@ from typethon.types import (
     is_copy,
     ordered,
     printable,
+    sortable,
 )
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
@@ -189,13 +189,9 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static {ct} tt_concat_{m}({ct} *a, {ct} *b) {{ {ct} r = tt_new_{m}(a->len + b->len); "
         f"tt_extend_{m}(&r, a); tt_extend_{m}(&r, b); return r; }}",
     ]
-    if t.elem in KEYS:
+    if sortable(t.elem):
         protos += [f"static void tt_sort_{m}({ct} *l, bool desc);", f"static {ct} tt_sorted_{m}({ct} *l, bool desc);"]
-        order = (
-            "tt_str_cmp((tt_str *)a, (tt_str *)b)"
-            if t.elem == STR
-            else f"(*({e} *)a > *({e} *)b) - (*({e} *)a < *({e} *)b)"
-        )
+        order = sort_order(t.elem)
         defs += [
             f"static int tt_sort_order_{m}(const void *a, const void *b) {{ return {order}; }}",
             f"static void tt_sort_{m}({ct} *l, bool desc) {{ if (l->len > 1) "
@@ -265,6 +261,16 @@ def equality_functions(t: Type, fields: Fields) -> tuple[list[str], list[str]]:
     m, ct = mangle(t), ctype(t)
     head = f"static bool tt_eq_{m}({ct} *a, {ct} *b)"
     return [f"{head};"], [f"{head} {{ (void)a; (void)b; {equality_body(t, fields)} return true; }}"]
+
+
+def sort_order(elem: Type) -> str:
+    e = ctype(elem)
+    if elem == STR:
+        return "tt_str_cmp((tt_str *)a, (tt_str *)b)"
+    if elem in (INT, BOOL):
+        return f"(*({e} *)a > *({e} *)b) - (*({e} *)a < *({e} *)b)"
+    less = f"tt_cmp_{mangle(elem)}"
+    return f"{less}(({e} *)a, ({e} *)b, 0) ? -1 : {less}(({e} *)b, ({e} *)a, 0)"
 
 
 def order_functions(t: ListT | TupleT) -> tuple[list[str], list[str]]:

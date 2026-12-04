@@ -21,6 +21,7 @@ from typethon.types import (
     printable,
     show,
     sized,
+    sortable,
 )
 
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
@@ -354,8 +355,9 @@ class Callee(CheckContext):
         return BOOL if name in ("any", "all") else items.elem
 
     def sort_order(self, e: ast.Call, items: Type, callee: tuple[str, str]) -> None:
-        if not isinstance(items, ListT) or items.elem not in KEYS:
-            raise error_at(e, f"`{callee[1]}` orders int, str or bool items; got {show(items)}")
+        if not isinstance(items, ListT) or not sortable(items.elem):
+            orderable = "int, str or bool items, or lists and tuples of them"
+            raise error_at(e, f"`{callee[1]}` orders {orderable}; got {show(items)}")
         for kw in e.keywords:
             if kw.arg != "reverse" or not isinstance(kw.value, ast.Constant) or not isinstance(kw.value.value, bool):
                 raise error_at(kw.value, f"`{callee[1]}` takes only `reverse=True` or `reverse=False`")

@@ -93,6 +93,10 @@ def immutable(t: Type) -> bool:
     return made_of(t, (INT, FLOAT, BOOL, STR), OptT | TupleT)
 
 
+def sortable(t: Type) -> bool:
+    return made_of(t, KEYS, ListT | TupleT)
+
+
 def ordered(t: Type) -> bool:
     return made_of(t, (INT, FLOAT, BOOL, STR), ListT | TupleT)
 
