@@ -1,7 +1,7 @@
 from dataclasses import dataclass, replace
 from enum import Enum
 
-from typethon.dataflow import solve, states_before
+from typethon.dataflow import solve, states_after, states_before
 from typethon.errors import CompileError
 from typethon.mir import (
     Assign,
@@ -199,8 +199,9 @@ Kept = frozenset[tuple[int, Local]]
 class ReachingLoans:
     backward = False
 
-    def __init__(self, loans: dict[int, Loan]) -> None:
+    def __init__(self, loans: dict[int, Loan], live_after: dict[int, frozenset[Local]]) -> None:
         self.loans = loans
+        self.live_after = live_after
 
     def bottom(self) -> Kept:
         return frozenset()
@@ -221,7 +222,8 @@ class ReachingLoans:
             state = frozenset(pair for pair in state if pair[1] != local)
         if loan is not None:
             state = state | inherited | {(loan.id, loan.holder)}
-        return state
+        live = self.live_after[id(node)]
+        return frozenset(pair for pair in state if pair[1] in live)
 
 
 class BorrowChecker:
@@ -239,10 +241,18 @@ class BorrowChecker:
                     by_stmt[id(stmt)] = loan
         self.uninit_analysis = MaybeUninit(body)
         self.live_analysis = Liveness(body)
-        self.loan_analysis = ReachingLoans(by_stmt)
         self.uninit = solve(body, self.uninit_analysis)
         self.live = solve(body, self.live_analysis)
+        self.loan_analysis = ReachingLoans(by_stmt, self.live_after())
         self.reach = solve(body, self.loan_analysis)
+
+    def live_after(self) -> dict[int, frozenset[Local]]:
+        after: dict[int, frozenset[Local]] = {}
+        for b, block in enumerate(self.body.blocks):
+            states = states_after(self.body, self.live_analysis, self.live, b)
+            for node, live in zip([*block.statements, block.terminator], states, strict=True):
+                after[id(node)] = live
+        return after
 
     def active(self, kept: Kept, live: frozenset[Local]) -> list[Loan]:
         keepers: dict[int, list[Local]] = {}

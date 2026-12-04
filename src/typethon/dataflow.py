@@ -93,8 +93,16 @@ def walk(analysis: Analysis[S], block: BasicBlock, start: S) -> list[S]:
     return states
 
 
-def states_before(body: Body, analysis: Analysis[S], results: list[S], b: BlockId) -> list[S]:
+def program_order(body: Body, analysis: Analysis[S], results: list[S], b: BlockId) -> list[S]:
     block = body.blocks[b]
     if not analysis.backward:
-        return walk(analysis, block, results[b])[:-1]
-    return walk(analysis, block, block_end(body, analysis, results, b))[:0:-1]
+        return walk(analysis, block, results[b])
+    return walk(analysis, block, block_end(body, analysis, results, b))[::-1]
+
+
+def states_before(body: Body, analysis: Analysis[S], results: list[S], b: BlockId) -> list[S]:
+    return program_order(body, analysis, results, b)[:-1]
+
+
+def states_after(body: Body, analysis: Analysis[S], results: list[S], b: BlockId) -> list[S]:
+    return program_order(body, analysis, results, b)[1:]
