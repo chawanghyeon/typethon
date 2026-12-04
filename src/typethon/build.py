@@ -87,6 +87,7 @@ class Builder:
         self.loops: list[Loop] = []
         self.returns: list[BlockId] = []
         self.calls = 0
+        self.joins: dict[str, tuple[Operand, Local]] = {}
 
     def declare(self, name: str, var: Var) -> LocalDecl:
         kind = VAR_KINDS[var.kind]
@@ -674,7 +675,7 @@ class Builder:
         local = self.vars[name]
         t = self.locals[local].ty
         saved, self.scope = self.scope, []
-        start = Aggregate(t, ()) if mode == "list" else Use(Constant(mode == "all", BOOL))
+        start = Aggregate(t, ()) if mode == "list" else Use(Constant("" if mode == "join" else mode == "all", t))
         self.push(Assign(Place(local), start, span(e)))
         self.stmt_For(loop)
         self.scope = saved
@@ -684,6 +685,9 @@ class Builder:
 
     def stmt_Collect(self, s: Collect) -> None:
         local = self.vars[s.target]
+        if s.mode == "join":
+            self.join_item(s, Place(local))
+            return
         if s.mode != "list":
             self.found(s, local)
             return
@@ -691,6 +695,33 @@ class Builder:
         value = self.operand(s.value)
         ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, self.calls, span(s))
         self.emit_call(("method", "append"), [ref, value], None, self.calls, span(s))
+        self.end_statement(s)
+
+    def join_items(self, e: ast.Call, dest: Place | None) -> None:
+        assert isinstance(e.func, ast.Attribute)
+        sep = self.operand(e.func.value)
+        flag = self.temp(BOOL)
+        self.push(Assign(Place(flag), Use(Constant(True, BOOL)), span(e)))
+        generator = e.args[0]
+        self.joins[self.prog.comprehensions[generator][0]] = (sep, flag)
+        self.into(generator, dest or Place(self.temp(STR)))
+
+    def join_item(self, s: Collect, acc: Place) -> None:
+        sep, flag = self.joins[s.target]
+        head = self.current
+        rest = self.new_block()
+        self.current = self.new_block()
+        self.blocks[head].terminator = SwitchInt(Copy(Place(flag)), rest, self.current)
+        self.emit_call(
+            ("builtin", "str_push"), [self.ref_to(acc, STR, RefKind.MUT, None, span(s)), sep], None, None, span(s)
+        )
+        self.terminate(Goto(rest))
+        self.current = rest
+        self.push(Assign(Place(flag), Use(Constant(False, BOOL)), span(s)))
+        self.calls += 1
+        item = self.operand(s.value, self.calls)
+        ref = self.ref_to(acc, STR, RefKind.MUT, self.calls, span(s))
+        self.emit_call(("builtin", "str_push"), [ref, item], None, self.calls, span(s))
         self.end_statement(s)
 
     def found(self, s: Collect, local: Local) -> None:
@@ -756,6 +787,9 @@ class Builder:
 
     def call_expr(self, e: ast.Call, dest: Place | None) -> None:
         kind, name = self.prog.calls[e]
+        if name == "join_items":
+            self.join_items(e, dest)
+            return
         self.calls += 1
         call = self.calls
         args = list(e.args)

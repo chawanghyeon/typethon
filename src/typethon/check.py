@@ -30,6 +30,7 @@ from typethon.types import (
 RESERVED = (
     BUILTINS | set(PRIMS) | {"list", "dict", "tuple", "inout", "own", "math", "copy", "None", "True", "False", "Self"}
 )
+COLLECTED: dict[str, Type] = {"any": BOOL, "all": BOOL, "join": STR}
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
@@ -870,22 +871,27 @@ class Checker(Callee, Operators):
     def comprehension(self, e: ast.ListComp | ast.GeneratorExp, elem: Type | None, mode: str) -> Type:
         if any(g.is_async for g in e.generators):
             raise error_at(e, "async comprehensions are not supported")
-        if mode != "list" and len(e.generators) != 1:
+        if mode in ("any", "all") and len(e.generators) != 1:
             raise error_at(e, f"`{mode}` takes a generator with one `for`")
         self.hidden += 1
         name = f"$c{self.hidden}"
         rename_targets(e, f"${self.hidden}")
         loop = comprehension_loop(e, name, mode)
-        self.collected[name] = BOOL if mode != "list" else elem
+        self.collected[name] = COLLECTED.get(mode, elem)
         self.stmt(loop)
         t = self.collected.pop(name)
         assert t is not None
-        result = ListT(t) if mode == "list" else BOOL
+        result = ListT(t) if mode == "list" else t
         self.current().vars[name] = Var(Kind.LOCAL, result)
         self.comprehensions[e] = (name, loop, mode)
         return result
 
     def stmt_Collect(self, s: Collect) -> None:
+        if s.mode == "join":
+            t = self.expr(s.value, STR, Mode.READ)
+            if t != STR:
+                raise error_at(s.value, f"`join` takes str items, got {show(t)}")
+            return
         if s.mode != "list":
             self.condition(s.value)
             return

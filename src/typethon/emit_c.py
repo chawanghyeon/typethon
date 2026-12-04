@@ -103,6 +103,7 @@ METHODS = {
 }
 BUILTINS = {
     "concat": "tt_str_concat({0}, {1})",
+    "str_push": "tt_str_push({0}, {1})",
     "deepcopy": "tt_copy_{m}({0})",
     "dict_set": "tt_set_{m}({0}, {1}, {2})",
     "dict_index": "tt_index_{m}({0}, {1}, {line})",

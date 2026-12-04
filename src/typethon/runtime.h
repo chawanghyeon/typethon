@@ -76,6 +76,19 @@ static tt_str tt_str_concat(tt_str *a, tt_str *b) {
     return r;
 }
 
+static int64_t tt_str_capacity(int64_t n) {
+    int64_t c = 16;
+    while (c < n) c *= 2;
+    return c;
+}
+
+static void tt_str_push(tt_str *acc, tt_str *piece) {
+    int64_t n = acc->len + piece->len;
+    if (acc->len == 0 || tt_str_capacity(acc->len) < n) acc->ptr = tt_realloc(acc->ptr, (size_t)tt_str_capacity(n));
+    if (piece->len) memcpy(acc->ptr + acc->len, piece->ptr, (size_t)piece->len);
+    acc->len = n;
+}
+
 static int tt_str_cmp(tt_str *a, tt_str *b) {
     int64_t n = a->len < b->len ? a->len : b->len;
     int c = n ? memcmp(a->ptr, b->ptr, (size_t)n) : 0;

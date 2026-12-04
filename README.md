@@ -101,7 +101,8 @@ references, such as graphs, hold list indices instead.
   CPython's order with `nan` depends on its merge algorithm. `sorted(d)` gives a dict's keys in order.
 - `[f(x) for x in xs if c]` with any number of `for` and `if` clauses builds a list; its variables exist only inside
   it, as in Python 3. A generator expression can be passed to `sum`, `min`, `max`, `any`, `all`, `sorted` and
-  `join`; `any` and `all` stop at the first answer. `sum` adds `int` or `float` items and needs a start for floats,
+  `join`; `any` and `all` stop at the first answer, and `join` reads each item and appends it to one growing
+  string, so `", ".join(i.name for i in items)` copies no item. `sum` adds `int` or `float` items and needs a start for floats,
   `sum(xs, 0.0)`, because CPython returns the int `0` for no items; float sums follow the running CPython, which
   compensates rounding from 3.12. `min` and `max` of one list take `int`, `float` or `str` items.
 - `[0] * n` and `"-" * n` repeat as in CPython. Repeating a list of lists, dicts or objects is rejected, because

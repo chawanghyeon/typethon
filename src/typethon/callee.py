@@ -343,7 +343,10 @@ class Callee:
             raise error_at(f, f"`{name}` needs a str, got {show(recv)}")
         if name == "join":
             if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp):
-                self.generators[e.args[0]] = "list"
+                self.generators[e.args[0]] = "join"
+                self.expr(e.args[0], None, Mode.OWN)
+                self.calls[e] = ("method", "join_items")
+                return STR
             self.args(e, [(ListT(STR), Mode.READ)], "`join`")
             return STR
         if name in STR_SIGNATURES:
