@@ -19,6 +19,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
 | `mir.py` | places, operands, rvalues, statements, terminators | `rustc_middle::mir` |
 | `check.py` | types and use modes as side tables | `rustc_hir_typeck` |
+| `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls, builtins and methods, mixed into the checker | `rustc_hir_typeck::callee` |
 | `program.py` | the typed program: functions, classes and side tables | `rustc_middle::ty` |
 | `syntax.py` | top-level, class and signature shape | CPython `Python/ast.c` |

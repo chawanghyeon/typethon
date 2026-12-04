@@ -2,6 +2,7 @@ import ast
 
 from typethon.callee import BUILTINS, DICT_VIEWS, Callee
 from typethon.errors import CompileError, error_at
+from typethon.operators import Operators, require_value
 from typethon.program import Class, Func, Param, Program, Var
 from typethon.syntax import Module, validate
 from typethon.types import (
@@ -31,28 +32,6 @@ RESERVED = (
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
-ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
-BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
-OPERATORS: dict[Type, tuple[type[ast.operator], ...]] = {
-    INT: (*ARITHMETIC, *BITS, ast.LShift, ast.RShift),
-    FLOAT: ARITHMETIC,
-    BOOL: BITS,
-    STR: (ast.Add,),
-}
-
-
-def contains(container: Type, item: Type) -> bool:
-    if isinstance(container, DictT):
-        return container.key == item
-    if container == STR:
-        return item == STR
-    if item not in KEYS:
-        return False
-    if isinstance(container, ListT):
-        return container.elem == item
-    return isinstance(container, TupleT) and all(e == item for e in container.elems)
-
-
 def condition_error(test: ast.expr, t: Type) -> str:
     text = ast.unparse(test)
     if isinstance(t, OptT):
@@ -60,11 +39,6 @@ def condition_error(test: ast.expr, t: Type) -> str:
     if t in (INT, FLOAT):
         return f"a condition must be bool, got {show(t)}; compare it, like `{text} != 0`"
     return f"a condition must be bool, got {show(t)}"
-
-
-def require_value(t: Type, node: ast.AST) -> None:
-    if isinstance(t, OptT):
-        raise error_at(node, f"this value is {show(t)}; check `is not None` first")
 
 
 def exits(body: list[ast.stmt]) -> bool:
@@ -87,7 +61,7 @@ def root_name(e: ast.expr) -> str:
     return e.id
 
 
-class Checker(Callee):
+class Checker(Callee, Operators):
     def __init__(self, module: Module) -> None:
         self.module = module
         self.classes: dict[str, Class] = {}
@@ -748,20 +722,6 @@ class Checker(Callee):
         self.substrings.add(e)
         return STR
 
-    def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
-        left = self.expr(e.left, None, Mode.READ)
-        right = self.expr(e.right, None, Mode.READ)
-        return self.binop_type(e.op, left, right, e)
-
-    def infer_UnaryOp(self, e: ast.UnaryOp, expected: Type | None, use: Mode) -> Type:
-        if isinstance(e.op, ast.Not):
-            self.condition(e.operand)
-            return BOOL
-        t = self.expr(e.operand, None, Mode.READ)
-        if isinstance(e.op, ast.USub | ast.UAdd) and t in (INT, FLOAT) or isinstance(e.op, ast.Invert) and t == INT:
-            return t
-        raise error_at(e, f"unsupported operand type {show(t)}")
-
     def infer_BoolOp(self, e: ast.BoolOp, expected: Type | None, use: Mode) -> Type:
         saved = dict(self.narrowed)
         for v in e.values:
@@ -770,9 +730,6 @@ class Checker(Callee):
             self.narrow(when_true if isinstance(e.op, ast.And) else when_false)
         self.narrowed = saved
         return BOOL
-
-    def infer_Compare(self, e: ast.Compare, expected: Type | None, use: Mode) -> Type:
-        return self.compare(e)
 
     def bool_operand(self, e: ast.BoolOp, v: ast.expr) -> None:
         if e in self.tests:
@@ -861,65 +818,6 @@ class Checker(Callee):
         if v is None:
             raise error_at(e, "`None` needs a `T | None` type here")
         raise error_at(e, f"unsupported literal `{ast.unparse(e)}`")
-
-    def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
-        require_value(left, node)
-        require_value(right, node)
-        if {left, right} == {INT, FLOAT}:
-            left = right = FLOAT
-        if left != right:
-            raise error_at(node, f"unsupported operand types {show(left)} and {show(right)}")
-        if left in (INT, FLOAT) and isinstance(op, ast.Div):
-            return FLOAT
-        if isinstance(op, OPERATORS.get(left, ())):
-            return left
-        raise error_at(node, f"unsupported operator for {show(left)}")
-
-    def compare(self, e: ast.Compare) -> Type:
-        if len(e.ops) != 1:
-            return self.chain(e)
-        op = e.ops[0]
-        if isinstance(op, ast.Is | ast.IsNot):
-            return self.none_test(e)
-        left = self.expr(e.left, None, Mode.READ)
-        right = self.expr(e.comparators[0], None, Mode.READ)
-        if isinstance(op, ast.In | ast.NotIn):
-            if not contains(right, left):
-                raise error_at(
-                    e,
-                    "`in` takes a dict key, a substring, or an int, str or bool in a list or tuple; "
-                    f"got {show(left)} in {show(right)}",
-                )
-            return BOOL
-        return self.order(op, left, right, e)
-
-    def chain(self, e: ast.Compare) -> Type:
-        if any(isinstance(op, ast.In | ast.NotIn | ast.Is | ast.IsNot) for op in e.ops):
-            raise error_at(e, "`in` and `is` cannot be chained; split the test with `and`")
-        types = [self.expr(x, None, Mode.READ) for x in [e.left, *e.comparators]]
-        for op, left, right in zip(e.ops, types, types[1:], strict=False):
-            self.order(op, left, right, e)
-        return BOOL
-
-    def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
-        if {left, right} == {INT, FLOAT}:
-            left = right = FLOAT
-        if left != right:
-            raise error_at(e, f"cannot compare {show(left)} with {show(right)}")
-        if isinstance(op, ast.Eq | ast.NotEq) and left in (INT, FLOAT, BOOL, STR):
-            return BOOL
-        if isinstance(op, ast.Lt | ast.LtE | ast.Gt | ast.GtE) and left in (INT, FLOAT, STR):
-            return BOOL
-        raise error_at(e, f"unsupported comparison for {show(left)}")
-
-    def none_test(self, e: ast.Compare) -> Type:
-        right = e.comparators[0]
-        if not (isinstance(right, ast.Constant) and right.value is None):
-            raise error_at(e, "`is` only compares with None, like `x is None`")
-        t = self.expr(e.left, None, Mode.READ)
-        if not isinstance(t, OptT):
-            raise error_at(e, f"this value is {show(t)} and never None")
-        return BOOL
 
     def list_literal(self, e: ast.List, expected: Type | None) -> Type:
         if not e.elts:

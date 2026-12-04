@@ -1,0 +1,114 @@
+import ast
+
+from typethon.errors import error_at
+from typethon.types import BOOL, FLOAT, INT, KEYS, STR, DictT, ListT, Mode, OptT, TupleT, Type, show
+
+ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
+BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
+OPERATORS: dict[Type, tuple[type[ast.operator], ...]] = {
+    INT: (*ARITHMETIC, *BITS, ast.LShift, ast.RShift),
+    FLOAT: ARITHMETIC,
+    BOOL: BITS,
+    STR: (ast.Add,),
+}
+
+
+def contains(container: Type, item: Type) -> bool:
+    if isinstance(container, DictT):
+        return container.key == item
+    if container == STR:
+        return item == STR
+    if item not in KEYS:
+        return False
+    if isinstance(container, ListT):
+        return container.elem == item
+    return isinstance(container, TupleT) and all(e == item for e in container.elems)
+
+
+def require_value(t: Type, node: ast.AST) -> None:
+    if isinstance(t, OptT):
+        raise error_at(node, f"this value is {show(t)}; check `is not None` first")
+
+
+class Operators:
+    def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
+        raise NotImplementedError
+
+    def condition(self, test: ast.expr) -> None:
+        raise NotImplementedError
+
+    def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
+        left = self.expr(e.left, None, Mode.READ)
+        right = self.expr(e.right, None, Mode.READ)
+        return self.binop_type(e.op, left, right, e)
+
+    def infer_UnaryOp(self, e: ast.UnaryOp, expected: Type | None, use: Mode) -> Type:
+        if isinstance(e.op, ast.Not):
+            self.condition(e.operand)
+            return BOOL
+        t = self.expr(e.operand, None, Mode.READ)
+        if isinstance(e.op, ast.USub | ast.UAdd) and t in (INT, FLOAT) or isinstance(e.op, ast.Invert) and t == INT:
+            return t
+        raise error_at(e, f"unsupported operand type {show(t)}")
+
+    def infer_Compare(self, e: ast.Compare, expected: Type | None, use: Mode) -> Type:
+        return self.compare(e)
+
+    def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
+        require_value(left, node)
+        require_value(right, node)
+        if {left, right} == {INT, FLOAT}:
+            left = right = FLOAT
+        if left != right:
+            raise error_at(node, f"unsupported operand types {show(left)} and {show(right)}")
+        if left in (INT, FLOAT) and isinstance(op, ast.Div):
+            return FLOAT
+        if isinstance(op, OPERATORS.get(left, ())):
+            return left
+        raise error_at(node, f"unsupported operator for {show(left)}")
+
+    def compare(self, e: ast.Compare) -> Type:
+        if len(e.ops) != 1:
+            return self.chain(e)
+        op = e.ops[0]
+        if isinstance(op, ast.Is | ast.IsNot):
+            return self.none_test(e)
+        left = self.expr(e.left, None, Mode.READ)
+        right = self.expr(e.comparators[0], None, Mode.READ)
+        if isinstance(op, ast.In | ast.NotIn):
+            if not contains(right, left):
+                raise error_at(
+                    e,
+                    "`in` takes a dict key, a substring, or an int, str or bool in a list or tuple; "
+                    f"got {show(left)} in {show(right)}",
+                )
+            return BOOL
+        return self.order(op, left, right, e)
+
+    def chain(self, e: ast.Compare) -> Type:
+        if any(isinstance(op, ast.In | ast.NotIn | ast.Is | ast.IsNot) for op in e.ops):
+            raise error_at(e, "`in` and `is` cannot be chained; split the test with `and`")
+        types = [self.expr(x, None, Mode.READ) for x in [e.left, *e.comparators]]
+        for op, left, right in zip(e.ops, types, types[1:], strict=False):
+            self.order(op, left, right, e)
+        return BOOL
+
+    def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
+        if {left, right} == {INT, FLOAT}:
+            left = right = FLOAT
+        if left != right:
+            raise error_at(e, f"cannot compare {show(left)} with {show(right)}")
+        if isinstance(op, ast.Eq | ast.NotEq) and left in (INT, FLOAT, BOOL, STR):
+            return BOOL
+        if isinstance(op, ast.Lt | ast.LtE | ast.Gt | ast.GtE) and left in (INT, FLOAT, STR):
+            return BOOL
+        raise error_at(e, f"unsupported comparison for {show(left)}")
+
+    def none_test(self, e: ast.Compare) -> Type:
+        right = e.comparators[0]
+        if not (isinstance(right, ast.Constant) and right.value is None):
+            raise error_at(e, "`is` only compares with None, like `x is None`")
+        t = self.expr(e.left, None, Mode.READ)
+        if not isinstance(t, OptT):
+            raise error_at(e, f"this value is {show(t)} and never None")
+        return BOOL
