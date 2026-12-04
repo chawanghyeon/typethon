@@ -13,18 +13,30 @@ ALLOWED_IMPORTS = {
 }
 
 
+CONSTANT_PARTS = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.Name, ast.operator, ast.unaryop, ast.Load)
+
+
+@dataclass
+class Constant:
+    value: ast.expr
+    annotation: ast.expr | None
+
+
 @dataclass
 class Module:
     classes: list[ast.ClassDef]
     funcs: list[ast.FunctionDef]
     math: bool
     copy: bool
+    constants: dict[str, Constant]
 
 
 def validate(tree: ast.Module) -> Module:
-    module = Module([], [], False, False)
+    module = Module([], [], False, False, {})
     for node in tree.body:
-        if isinstance(node, ast.ClassDef):
+        if (named := constant(node)) is not None:
+            validate_constant(node, named[0], named[1], module.constants)
+        elif isinstance(node, ast.ClassDef):
             validate_class(node)
             module.classes.append(node)
         elif isinstance(node, ast.FunctionDef):
@@ -42,6 +54,24 @@ def validate(tree: ast.Module) -> Module:
                 'only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level',
             )
     return module
+
+
+def constant(node: ast.stmt) -> tuple[str, Constant] | None:
+    if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+        return node.targets[0].id, Constant(node.value, None)
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+        return node.target.id, Constant(node.value, node.annotation)
+    return None
+
+
+def validate_constant(node: ast.stmt, name: str, value: Constant, constants: dict[str, Constant]) -> None:
+    if name in constants:
+        raise error_at(node, f"`{name}` is already a module constant; bind each constant once")
+    for part in ast.walk(value.value):
+        known = not isinstance(part, ast.Name) or part.id in constants
+        if not isinstance(part, CONSTANT_PARTS) or not known or is_none(part):
+            raise error_at(part, "a module constant is built from literals, operators, tuples and earlier constants")
+    constants[name] = value
 
 
 def imported(node: ast.stmt) -> str | None:

@@ -1,4 +1,5 @@
 import ast
+import copy
 from collections.abc import Callable, Container, Iterable
 
 
@@ -29,9 +30,13 @@ def separable(func: ast.FunctionDef, name: str, loops: list[ast.For]) -> bool:
     return len(loops) > 1 and covered == every and not nested
 
 
+def parameters(func: ast.FunctionDef) -> set[str]:
+    return {a.arg for a in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]}
+
+
 def split_loop_variables(func: ast.FunctionDef, fresh: Callable[[], str]) -> None:
     loops = [n for n in ast.walk(func) if isinstance(n, ast.For)]
-    params = {a.arg for a in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]}
+    params = parameters(func)
     for name in sorted({x for loop in loops for x in loop_names(loop)} - params):
         own = [loop for loop in loops if name in loop_names(loop)]
         if not separable(func, name, own):
@@ -40,3 +45,30 @@ def split_loop_variables(func: ast.FunctionDef, fresh: Callable[[], str]) -> Non
             suffix = fresh()
             for n in bound_inside(loop, name):
                 n.id += suffix
+
+
+class ConstantInliner(ast.NodeTransformer):
+    def __init__(self, constants: dict[str, ast.expr], local: Container[str]) -> None:
+        self.constants = constants
+        self.local = local
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        if isinstance(node.ctx, ast.Load) and node.id in self.constants and node.id not in self.local:
+            return ast.copy_location(copy.deepcopy(self.constants[node.id]), node)
+        return node
+
+
+def resolve_constants(values: dict[str, ast.expr]) -> dict[str, ast.expr]:
+    resolved: dict[str, ast.expr] = {}
+    for name, value in values.items():
+        resolved[name] = ConstantInliner(resolved, ()).visit(copy.deepcopy(value))
+    return resolved
+
+
+def local_names(func: ast.FunctionDef) -> set[str]:
+    stored = {n.id for n in ast.walk(func) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    return parameters(func) | stored
+
+
+def inline_constants(func: ast.FunctionDef, constants: dict[str, ast.expr]) -> None:
+    ConstantInliner(constants, local_names(func)).visit(func)

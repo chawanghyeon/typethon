@@ -86,8 +86,14 @@ references, such as graphs, hold list indices instead.
   `{}` takes its item type from the first `xs.append(x)` or `d[k] = v`, as mypy's partial types do; using the name
   before that, or never filling it, asks for an annotation like `xs: list[int] = []`.
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
-  `for i, x in enumerate(xs)`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`,
-  `return`.
+  `for i, x in enumerate(xs, start)`, `for i, c in enumerate(s)`, `for a, b in zip(xs, ys)`, `for x in reversed(xs)`,
+  `for i in reversed(range(n))`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`, `return`,
+  and an `else` block on `for` and `while` that runs when the loop ends without `break`. `zip` stops at the shortest
+  list, as CPython does; `strict=True` is rejected.
+- `assert c` and `assert c, message` panic with the message, or with the failed condition as Rust's `assert!` does.
+- A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples and earlier constants is
+  a constant; every use reads that value, as Rust's `const` does. A list or dict at module level is rejected, because
+  CPython would share one mutable object between all calls.
 - `+ - * / // %` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
   two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
 - `x in c` and `x not in c` look up a dict key, a substring (`"ee" in name`), or an `int`, `str` or `bool` in a list
@@ -157,8 +163,8 @@ references, such as graphs, hold list indices instead.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
   a loop adds a key.
 - A `T | None` value is used as `T` after `if x is not None:`, in the `else` of `if x is None:`, and after
-  `if x is None: return` (or `break`, `continue`), as mypy narrows it. The tests combine with `and`, `or` and `not`
-  the way mypy combines them: after `if a is None or b is None: return`, both are `T`, and
+  `if x is None: return` (or `break`, `continue`) or `assert x is not None`, as mypy narrows it.
+  The tests combine with `and`, `or` and `not` the way mypy combines them: after `if a is None or b is None: return`, both are `T`, and
   `a is not None and a > 0` checks `a > 0` only when `a` holds a value. `y if x is not None else z` narrows `x`
   in `y`. Narrowing applies to plain variables and ends
   when the variable is assigned; a loop that assigns it is not narrowed. `x if c else None` has type `T | None`.
@@ -184,7 +190,7 @@ references, such as graphs, hold list indices instead.
 1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. `driver.py` runs the stages below
    and calls clang; `cli.py` is the command line.
 2. `syntax.py` rejects top-level statements, classes and signatures outside the subset, and `resolve.py` gives each
-   comprehension and loop its own variables.
+   comprehension and loop its own variables and replaces each module constant with its value.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
    class fields and signatures before any body, `operators.py` and `callee.py` type operators and calls,
    `format_spec.py` parses f-string format specs, and the result is the typed program in `program.py`, over the

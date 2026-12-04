@@ -6,7 +6,7 @@ from typethon.errors import CompileError, error_at
 from typethon.format_spec import parse
 from typethon.operators import Operators, copied_items, require_value
 from typethon.program import Class, Collect, Func, Program, Var
-from typethon.resolve import rename_targets, split_loop_variables
+from typethon.resolve import inline_constants, rename_targets, resolve_constants, split_loop_variables
 from typethon.syntax import Module, call_args, calls_builtin, compares_identity, is_constant, is_none, validate
 from typethon.types import (
     BOOL,
@@ -130,6 +130,7 @@ class Checker(Collector, Callee, Operators):
         for node in class_nodes:
             self.class_fields(node)
         order = self.class_order()
+        self.constants(func_nodes, class_nodes)
         for node in func_nodes:
             self.signature(node)
         for node in class_nodes:
@@ -165,6 +166,21 @@ class Checker(Collector, Callee, Operators):
             comprehensions=self.comprehensions,
             formats=self.formats,
         )
+
+    def constants(self, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:
+        declared = self.module.constants
+        values = resolve_constants({name: c.value for name, c in declared.items()})
+        for name, value in values.items():
+            if name in RESERVED or name in self.classes or name in [f.name for f in func_nodes]:
+                raise error_at(declared[name].value, f"`{name}` is already a name; choose another constant name")
+            annotation = declared[name].annotation
+            expected = None if annotation is None else self.resolve(annotation)
+            t = self.expr(value, expected, Mode.READ)
+            if expected is not None and t != expected:
+                raise mismatch(declared[name].value, t, name, expected)
+        methods = [m for c in class_nodes for m in c.body if isinstance(m, ast.FunctionDef)]
+        for func in [*func_nodes, *methods]:
+            inline_constants(func, values)
 
     def is_variable_place(self, e: ast.expr) -> bool:
         if isinstance(e, ast.Name):

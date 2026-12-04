@@ -3,7 +3,7 @@ import copy
 from collections import defaultdict
 from pathlib import Path
 
-from typethon.resolve import names_in
+from typethon.resolve import local_names, names_in
 
 ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "typethon"
@@ -22,12 +22,6 @@ def without_annotations(tree: ast.Module) -> ast.Module:
         if isinstance(node, ast.FunctionDef):
             node.returns = None
     return tree
-
-
-def local_names(func: ast.FunctionDef) -> set[str]:
-    names = {a.arg for a in ast.walk(func.args) if isinstance(a, ast.arg)}
-    names |= {n.id for n in ast.walk(func) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-    return names
 
 
 def shape(nodes: list[ast.stmt], local: set[str]) -> str:
