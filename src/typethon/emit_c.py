@@ -1,7 +1,9 @@
 import sys
 from importlib.resources import files
 
+from typethon.borrowck import defined
 from typethon.callee import STR_PREDICATES
+from typethon.dataflow import solve, states_before
 from typethon.format_spec import FLOAT_TYPES, parse
 from typethon.mir import (
     Aggregate,
@@ -15,6 +17,7 @@ from typethon.mir import (
     Goto,
     Index,
     Len,
+    Local,
     MissingReturn,
     Move,
     Operand,
@@ -253,6 +256,47 @@ def repr_item(t: Type, ptr: str) -> str:
     return f"tt_print_{t.name}(*{ptr});"
 
 
+class Unassigned:
+    backward = False
+
+    def __init__(self, tracked: frozenset[Local]) -> None:
+        self.tracked = tracked
+
+    def bottom(self) -> frozenset[Local]:
+        return frozenset()
+
+    def boundary(self) -> frozenset[Local]:
+        return self.tracked
+
+    def join(self, a: frozenset[Local], b: frozenset[Local]) -> frozenset[Local]:
+        return a | b
+
+    def transfer(self, state: frozenset[Local], stmt: Statement | Terminator) -> frozenset[Local]:
+        local = defined(stmt)
+        return state - {local} if local is not None and local in state else state
+
+    def statement(self, state: frozenset[Local], stmt: Statement) -> frozenset[Local]:
+        return self.transfer(state, stmt)
+
+    def terminator(self, state: frozenset[Local], term: Terminator) -> frozenset[Local]:
+        return self.transfer(state, term)
+
+
+def zeroed(body: Body) -> set[Local]:
+    dropped = frozenset(s.place.local for block in body.blocks for s in block.statements if isinstance(s, Drop))
+    analysis = Unassigned(dropped)
+    entry = solve(body, analysis)
+    out: set[Local] = set()
+    for b, block in enumerate(body.blocks):
+        states = states_before(body, analysis, entry, b)
+        out |= {
+            s.place.local
+            for s, st in zip(block.statements, states, strict=False)
+            if isinstance(s, Drop) and s.place.local in st
+        }
+    return out
+
+
 class FuncEmitter:
     def __init__(self, prog: Program, body: Body) -> None:
         self.prog = prog
@@ -274,10 +318,11 @@ class FuncEmitter:
 
     def run(self) -> str:
         head = [self.prototype() + " {"]
+        zero = zeroed(self.body)
         for i, decl in enumerate(self.body.locals):
             if (i == 0 and decl.ty == NONE) or 1 <= i <= self.body.arg_count:
                 continue
-            head.append(f"    {self.local_type(i)} _{i} = {'NULL' if decl.ref else '{0}'};")
+            head.append(f"    {self.local_type(i)} _{i}{' = {0}' if i in zero else ''};")
         for b, block in enumerate(self.body.blocks):
             self.lines.append(f"bb{b}:;")
             for stmt in block.statements:
