@@ -160,10 +160,10 @@ class Checker(Collector, Callee, Operators):
             formats=self.formats,
         )
 
-    def is_place(self, e: ast.expr) -> bool:
+    def is_variable_place(self, e: ast.expr) -> bool:
         if isinstance(e, ast.Name):
             return True
-        if not isinstance(e, ast.Attribute | ast.Subscript) or not self.is_place(e.value):
+        if not isinstance(e, ast.Attribute | ast.Subscript) or not self.is_variable_place(e.value):
             return False
         return isinstance(e, ast.Attribute) or self.place_type(e.value) != STR
 
@@ -262,7 +262,7 @@ class Checker(Collector, Callee, Operators):
             isinstance(target, ast.Tuple)
             and isinstance(value, ast.Tuple)
             and len(target.elts) == len(value.elts) == 2
-            and all(self.is_place(e) for e in target.elts)
+            and all(self.is_variable_place(e) for e in target.elts)
             and ast.unparse(target.elts[0]) == ast.unparse(value.elts[1])
             and ast.unparse(target.elts[1]) == ast.unparse(value.elts[0])
         )
@@ -554,14 +554,18 @@ class Checker(Collector, Callee, Operators):
             return var.kind is Kind.BORROW
         if annot is None and self.is_reference(value):
             return True
-        if annot is not None or not isinstance(value, ast.Attribute | ast.Subscript) or not self.is_place(value):
+        if (
+            annot is not None
+            or not isinstance(value, ast.Attribute | ast.Subscript)
+            or not self.is_variable_place(value)
+        ):
             return False
         return not is_copy(self.place_type(value))
 
     def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
         if isinstance(value, ast.Name) and self.is_reference(value):
             self.aliases.append((target.id, value.id))
-        elif not (isinstance(value, ast.Attribute | ast.Subscript) and self.is_place(value)):
+        elif not (isinstance(value, ast.Attribute | ast.Subscript) and self.is_variable_place(value)):
             raise error_at(target, f"`{target.id}` borrows a field or a list element; give the new value another name")
         t = self.expr(value, var.type if var else None, Mode.READ)
         if var is None:
@@ -574,7 +578,7 @@ class Checker(Collector, Callee, Operators):
     def place_type(self, e: ast.expr) -> Type:
         if isinstance(e, ast.Name):
             t = self.name_type(e)
-        elif isinstance(e, ast.Attribute | ast.Subscript) and self.is_place(e.value):
+        elif isinstance(e, ast.Attribute | ast.Subscript) and self.is_variable_place(e.value):
             t = self.member_type(e, self.place_type(e.value))
         else:
             raise error_at(e, "can only assign to a variable, a field or a list element")
@@ -640,19 +644,19 @@ class Checker(Collector, Callee, Operators):
         self.types[e] = t
         self.uses[e] = use
         if isinstance(expected, OptT) and t == expected.inner and use is not Mode.INOUT:
-            if use is Mode.READ and not is_copy(t) and self.is_place(e):
+            if use is Mode.READ and not is_copy(t) and self.is_variable_place(e):
                 hint = f"pass `{copy_call(t, ast.unparse(e))}` or declare the parameter `own[{show(expected)}]`"
                 raise error_at(e, f"a read parameter of type {show(expected)} needs its own value; {hint}")
             self.wraps[e] = expected
             return expected
-        if use is Mode.INOUT and not self.is_place(e):
+        if use is Mode.INOUT and not self.is_variable_place(e):
             raise error_at(e, "an inout argument must be a variable, a field or a list element")
         if use is Mode.INOUT:
             self.note_change(e)
         return t
 
     def note_change(self, e: ast.expr) -> None:
-        if not self.is_place(e):
+        if not self.is_variable_place(e):
             return
         root = root_name(e)
         var = self.current().vars.get(root)
@@ -681,7 +685,7 @@ class Checker(Collector, Callee, Operators):
         return self.name_type(e)
 
     def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
-        base = self.place_type(e.value) if self.is_place(e.value) else self.expr(e.value, None, Mode.READ)
+        base = self.place_type(e.value) if self.is_variable_place(e.value) else self.expr(e.value, None, Mode.READ)
         if base == STR and isinstance(e, ast.Subscript):
             return self.substring(e)
         return self.member_type(e, base)

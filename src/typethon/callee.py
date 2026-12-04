@@ -87,7 +87,7 @@ class Callee:
     def place_type(self, e: ast.expr) -> Type:
         raise NotImplementedError
 
-    def is_place(self, e: ast.expr) -> bool:
+    def is_variable_place(self, e: ast.expr) -> bool:
         raise NotImplementedError
 
     def current(self) -> Func:
@@ -323,7 +323,7 @@ class Callee:
             raise error_at(f, f"`.copy()` copies only the outer {show(t)} in CPython; use `{hint}`")
 
     def receiver_type(self, f: ast.Attribute) -> Type:
-        return self.place_type(f.value) if self.is_place(f.value) else self.expr(f.value, None, Mode.READ)
+        return self.place_type(f.value) if self.is_variable_place(f.value) else self.expr(f.value, None, Mode.READ)
 
     def dict_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
         recv = self.expr(f.value, None, Mode.INOUT if name == "pop" else Mode.READ)
