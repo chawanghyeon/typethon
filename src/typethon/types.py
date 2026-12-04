@@ -93,6 +93,10 @@ def immutable(t: Type) -> bool:
     return made_of(t, (INT, FLOAT, BOOL, STR), OptT | TupleT)
 
 
+def ordered(t: Type) -> bool:
+    return made_of(t, (INT, FLOAT, BOOL, STR), ListT | TupleT)
+
+
 def copy_call(t: Type, text: str) -> str:
     if t == STR:
         return f"str({text})"

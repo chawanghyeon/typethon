@@ -20,6 +20,7 @@ from typethon.types import (
     components,
     embedded,
     is_copy,
+    ordered,
     printable,
 )
 
@@ -189,9 +190,9 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
             else f"(*({e} *)a > *({e} *)b) - (*({e} *)a < *({e} *)b)"
         )
         defs += [
-            f"static int tt_cmp_{m}(const void *a, const void *b) {{ return {order}; }}",
+            f"static int tt_sort_order_{m}(const void *a, const void *b) {{ return {order}; }}",
             f"static void tt_sort_{m}({ct} *l, bool desc) {{ if (l->len > 1) "
-            f"qsort(l->data, (size_t)l->len, sizeof({e}), tt_cmp_{m}); if (desc) tt_reverse_{m}(l); }}",
+            f"qsort(l->data, (size_t)l->len, sizeof({e}), tt_sort_order_{m}); if (desc) tt_reverse_{m}(l); }}",
             f"static {ct} tt_sorted_{m}({ct} *l, bool desc) {{ {ct} r = tt_copy_{m}(l); "
             f"tt_sort_{m}(&r, desc); return r; }}",
         ]
@@ -214,6 +215,34 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
             f"static void tt_repr_{m}({ct} *l) {{ putchar('['); for (int64_t i = 0; i < l->len; i++) "
             f"{{ if (i) fputs(\", \", stdout); {item} }} putchar(']'); }}"
         )
+    return protos, defs
+
+
+def sequence_functions(t: ListT | TupleT) -> tuple[list[str], list[str]]:
+    if not ordered(t):
+        return [], []
+    m, ct = mangle(t), ctype(t)
+    if isinstance(t, ListT):
+        pairs = [(t.elem, "a->data[i]", "b->data[i]")]
+        eq_head, cmp_head = (
+            "if (a->len != b->len) return false; for (int64_t i = 0; i < a->len; i++) ",
+            ("for (int64_t i = 0; i < a->len && i < b->len; i++) "),
+        )
+        tail = "tt_order(tt_sign(a->len, b->len), op)"
+    else:
+        pairs = [(e, f"a->f{i}", f"b->f{i}") for i, e in enumerate(t.elems)]
+        eq_head = cmp_head = ""
+        tail = "tt_order(0, op)"
+    same = [f"if (!tt_eq_{mangle(e)}(&{x}, &{y})) " for e, x, y in pairs]
+    eq = eq_head + " ".join(f"{s}return false;" for s in same)
+    cmp = cmp_head + " ".join(
+        f"{s}return tt_cmp_{mangle(e)}(&{x}, &{y}, op);" for s, (e, x, y) in zip(same, pairs, strict=True)
+    )
+    protos = [f"static bool tt_eq_{m}({ct} *a, {ct} *b);", f"static bool tt_cmp_{m}({ct} *a, {ct} *b, int op);"]
+    defs = [
+        f"static bool tt_eq_{m}({ct} *a, {ct} *b) {{ {eq} return true; }}",
+        f"static bool tt_cmp_{m}({ct} *a, {ct} *b, int op) {{ {cmp} return {tail}; }}",
+    ]
     return protos, defs
 
 

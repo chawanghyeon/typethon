@@ -3,7 +3,7 @@ import ast
 from typethon.errors import error_at
 from typethon.program import CheckContext
 from typethon.syntax import is_none
-from typethon.types import BOOL, FLOAT, INT, KEYS, STR, DictT, ListT, Mode, OptT, TupleT, Type, immutable, show
+from typethon.types import BOOL, FLOAT, INT, KEYS, STR, DictT, ListT, Mode, OptT, TupleT, Type, immutable, ordered, show
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
@@ -98,8 +98,7 @@ class Operators(CheckContext):
         op = e.ops[0]
         if isinstance(op, ast.Is | ast.IsNot):
             return self.none_test(e)
-        left = self.expr(e.left, None, Mode.READ)
-        right = self.expr(e.comparators[0], None, Mode.READ)
+        left, right = self.operand_pair(e.left, e.comparators[0])
         if isinstance(op, ast.In | ast.NotIn):
             if not contains(right, left):
                 raise error_at(
@@ -109,6 +108,13 @@ class Operators(CheckContext):
                 )
             return BOOL
         return self.order(op, left, right, e)
+
+    def operand_pair(self, left: ast.expr, right: ast.expr) -> tuple[Type, Type]:
+        if isinstance(left, ast.List) and not left.elts:
+            right_type = self.expr(right, None, Mode.READ)
+            return self.expr(left, right_type, Mode.READ), right_type
+        left_type = self.expr(left, None, Mode.READ)
+        return left_type, self.expr(right, left_type, Mode.READ)
 
     def chain(self, e: ast.Compare) -> Type:
         if any(isinstance(op, ast.In | ast.NotIn | ast.Is | ast.IsNot) for op in e.ops):
@@ -120,9 +126,7 @@ class Operators(CheckContext):
 
     def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
         left = same_type(left, right, e, f"cannot compare {show(left)} with {show(right)}")
-        if isinstance(op, ast.Eq | ast.NotEq) and left in (INT, FLOAT, BOOL, STR):
-            return BOOL
-        if isinstance(op, ast.Lt | ast.LtE | ast.Gt | ast.GtE) and left in (INT, FLOAT, STR):
+        if ordered(left):
             return BOOL
         raise error_at(e, f"unsupported comparison for {show(left)}")
 

@@ -10,6 +10,7 @@ from typethon.c_types import (
     list_functions,
     mangle,
     opt_functions,
+    sequence_functions,
     struct_def,
     struct_order,
     tuple_functions,
@@ -447,7 +448,9 @@ class FuncEmitter:
         return convert(name, types, args, line)
 
 
+ORDER = {"Lt": 0, "LtE": 1, "Gt": 2, "GtE": 3}
 SPECIAL = {"len", "nonempty", "tuple_In", "tuple_NotIn", "sorted", "sorted_desc", "sum"}
+SPECIAL |= {f"seq_{op}" for op in ["Eq", "NotEq", *ORDER]}
 
 
 def format_value(encoded: str, t: Type, arg: str, line: int) -> str:
@@ -476,12 +479,22 @@ def special(name: str, t: Type, args: list[str], line: int) -> str:
         return length(name, t, args[0])
     if name.startswith("tuple_"):
         return tuple_member(name, t, args)
+    if name.startswith("seq_"):
+        return sequence_test(name.removeprefix("seq_"), t, args)
     if name == "sum":
         return f"tt_sum_{mangle(t)}({args[0]}, {args[1] if len(args) > 1 else '0'}, {line})"
     desc = "true" if name == "sorted_desc" else "false"
     if isinstance(t, DictT):
         return f"tt_sorted_{mangle(ListT(t.key))}(&({args[0]})->keys, {desc})"
     return f"tt_sorted_{mangle(t)}({args[0]}, {desc})"
+
+
+def sequence_test(op: str, t: Type, args: list[str]) -> str:
+    a, b = (f"&({x})" if is_copy(t) else x for x in args)
+    if op in ORDER:
+        return f"tt_cmp_{mangle(t)}({a}, {b}, {ORDER[op]})"
+    test = f"tt_eq_{mangle(t)}({a}, {b})"
+    return test if op == "Eq" else f"(!{test})"
 
 
 def tuple_member(name: str, t: Type, args: list[str]) -> str:
@@ -512,7 +525,8 @@ def generate(prog: Program, bodies: list[Body]) -> str:
     out += [struct_def(prog, t) for t in values]
     protos, defs = class_functions(prog)
     helpers = [*map(list_functions, lists), *map(dict_functions, dicts), *map(opt_functions, opts)]
-    for type_protos, type_defs in [*helpers, *map(tuple_functions, tuples)]:
+    helpers += [*map(tuple_functions, tuples), *map(sequence_functions, [*lists, *tuples])]
+    for type_protos, type_defs in helpers:
         protos += type_protos
         defs += type_defs
     emitters = [FuncEmitter(prog, body) for body in bodies]

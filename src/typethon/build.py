@@ -672,6 +672,8 @@ class Builder:
             self.emit_call(("builtin", f"{container_kind(right_type)}_{name}"), [right, left], dest, None, span(e))
         elif right_type == STR:
             self.emit_call(("builtin", f"str_{name}"), [left, right], dest, None, span(e))
+        elif isinstance(right_type, ListT | TupleT):
+            self.emit_call(("builtin", f"seq_{name}"), [left, right], dest, None, span(e))
         else:
             self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span(e)))
 
