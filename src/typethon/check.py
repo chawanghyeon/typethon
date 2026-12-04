@@ -843,9 +843,9 @@ class Checker(Callee):
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
         require_value(left, node)
         require_value(right, node)
+        if {left, right} == {INT, FLOAT}:
+            left = right = FLOAT
         if left != right:
-            if {left, right} == {INT, FLOAT}:
-                raise error_at(node, "cannot mix int and float; convert with float(x)")
             raise error_at(node, f"unsupported operand types {show(left)} and {show(right)}")
         if left == STR and isinstance(op, ast.Add):
             return STR
@@ -869,6 +869,8 @@ class Checker(Callee):
             if not isinstance(right, DictT) or right.key != left:
                 raise error_at(e, f"`in` looks up a key in a dict, got {show(left)} in {show(right)}")
             return BOOL
+        if {left, right} == {INT, FLOAT}:
+            left = right = FLOAT
         if left != right:
             raise error_at(e, f"cannot compare {show(left)} with {show(right)}")
         if isinstance(op, ast.Eq | ast.NotEq) and left in (INT, FLOAT, BOOL, STR):

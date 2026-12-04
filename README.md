@@ -76,6 +76,9 @@ references, such as graphs, hold list indices instead.
   `for i, x in enumerate(xs)`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`,
   `return`.
 - `+ - * / // %` with Python's rounding for `//` and `%`, comparisons, `and`, `or`, `not`, `x if c else y`.
+- An `int` and a `float` combine into a `float`, and compare exactly, as in CPython: `qty * price`, `n < 0.5`.
+  A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print
+  `1` where Typethon prints `1.0`.
 - A condition is a `bool`, or a `str`, list or dict that is false when empty, as PEP 8 recommends for sequences:
   `if not xs:`, `while stack:`. An `int`, a `float` or a `T | None` must be compared, like `n != 0` or
   `x is not None`, as PEP 8 warns against `if x:` when `x is not None` is meant. Outside a condition, `and` and

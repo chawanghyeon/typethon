@@ -253,6 +253,21 @@ static int64_t tt_mod(int64_t a, int64_t b, int line) {
     return r;
 }
 
+static int tt_cmp_if(int64_t i, double d) {
+    if (isnan(d)) return 2;
+    double f = (double)i;
+    if (f < d) return -1;
+    if (f > d) return 1;
+    if (d >= 9223372036854775808.0) return -1;
+    int64_t di = (int64_t)d;
+    return (i > di) - (i < di);
+}
+
+static int tt_cmp_fi(double d, int64_t i) {
+    int c = tt_cmp_if(i, d);
+    return c == 2 ? 2 : -c;
+}
+
 static double tt_fmod(double a, double b) {
     double r = fmod(a, b);
     if (r != 0.0 && ((r < 0.0) != (b < 0.0))) r += b;

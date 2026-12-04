@@ -60,6 +60,14 @@ SYMBOLS = {
     "BitOr": "|",
 }
 UNARY = {"Not": "!", "USub": "-", "UAdd": ""}
+MIXED_TESTS = {
+    "Eq": "({0} == 0)",
+    "NotEq": "({0} != 0)",
+    "Lt": "({0} == -1)",
+    "LtE": "({0} < 1)",
+    "Gt": "({0} == 1)",
+    "GtE": "((unsigned)({0}) <= 1u)",
+}
 METHODS = {
     "append": "tt_push_{m}({0}, {1})",
     "pop": "tt_pop_{m}({0}, {line})",
@@ -150,6 +158,15 @@ def constant(v: object) -> str:
     assert isinstance(v, str)
     literal, n = c_string(v)
     return f"tt_str_new({literal}, {n})"
+
+
+def mixed(op: str, left_type: Type, left: str, right: str, line: int) -> str:
+    if op in MIXED_TESTS:
+        cmp = f"tt_cmp_if({left}, {right})" if left_type == INT else f"tt_cmp_fi({left}, {right})"
+        return MIXED_TESTS[op].format(cmp)
+    if left_type == INT:
+        return binop(op, FLOAT, f"((double)({left}))", right, line)
+    return binop(op, FLOAT, left, f"((double)({right}))", line)
 
 
 def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
@@ -297,7 +314,9 @@ class FuncEmitter:
         if isinstance(rv, Use):
             return self.operand(rv.operand)
         if isinstance(rv, BinaryOp):
-            t = self.operand_type(rv.left)
+            t, right = self.operand_type(rv.left), self.operand_type(rv.right)
+            if t != right:
+                return mixed(rv.op, t, self.operand(rv.left), self.operand(rv.right), rv.line)
             return binop(rv.op, t, self.operand(rv.left), self.operand(rv.right), rv.line)
         if isinstance(rv, UnaryOp):
             return f"({UNARY[rv.op]}{self.operand(rv.operand)})"
