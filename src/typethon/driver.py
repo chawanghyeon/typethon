@@ -1,6 +1,10 @@
 import ast
 import subprocess
+import sys
+import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 from typethon.borrowck import check_borrows
 from typethon.build import build as build_mir
@@ -10,8 +14,38 @@ from typethon.errors import CompileError
 from typethon.mir import Body, show_body
 from typethon.program import Program
 
+STACK_BYTES = 1 << 30
+RECURSION_LIMIT = 200_000
+T = TypeVar("T")
+
 C_FLAGS = ["-std=c11", "-O3", "-fwrapv", "-ffp-contract=off", "-fno-math-errno", "-w"]
 SANITIZE_FLAGS = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"]
+
+
+def deep(stage: Callable[[], T]) -> T:
+    results: list[T] = []
+    errors: list[Exception] = []
+
+    def run() -> None:
+        try:
+            results.append(stage())
+        except RecursionError:
+            errors.append(CompileError("the program nests too deeply to compile", 1, 1))
+        except Exception as e:
+            errors.append(e)
+
+    old_stack, old_limit = threading.stack_size(STACK_BYTES), sys.getrecursionlimit()
+    sys.setrecursionlimit(RECURSION_LIMIT)
+    try:
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join()
+    finally:
+        threading.stack_size(old_stack)
+        sys.setrecursionlimit(old_limit)
+    if errors:
+        raise errors[0]
+    return results[0]
 
 
 def parse(source: str) -> ast.Module:
@@ -29,15 +63,15 @@ def lower(source: str) -> tuple[Program, list[Body]]:
 
 
 def check(source: str) -> Program:
-    return lower(source)[0]
+    return deep(lambda: lower(source))[0]
 
 
 def mir(source: str) -> str:
-    return "\n\n".join(show_body(body) for body in build_mir(check_types(parse(source)))) + "\n"
+    return deep(lambda: "\n\n".join(show_body(body) for body in build_mir(check_types(parse(source)))) + "\n")
 
 
 def to_c(source: str) -> str:
-    return generate(*lower(source))
+    return deep(lambda: generate(*lower(source)))
 
 
 def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = False, cc: str = "clang") -> Path:
