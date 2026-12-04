@@ -3,7 +3,7 @@ import ast
 from typethon.callee import BUILTINS, DICT_VIEWS, Callee
 from typethon.errors import CompileError, error_at
 from typethon.operators import Operators, require_value
-from typethon.program import Class, Func, Param, Program, Var
+from typethon.program import Class, Collect, Func, Param, Program, Var
 from typethon.syntax import Module, validate
 from typethon.types import (
     BOOL,
@@ -30,6 +30,26 @@ RESERVED = (
     BUILTINS | set(PRIMS) | {"list", "dict", "tuple", "inout", "own", "math", "copy", "None", "True", "False", "Self"}
 )
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
+
+
+def rename_targets(e: ast.ListComp | ast.GeneratorExp, suffix: str) -> None:
+    names = {n.id for g in e.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
+    gens = e.generators
+    roots = [e.elt, *(g.target for g in gens), *(c for g in gens for c in g.ifs), *(g.iter for g in gens[1:])]
+    for root in roots:
+        for n in ast.walk(root):
+            if isinstance(n, ast.Name) and n.id in names:
+                n.id += suffix
+
+
+def comprehension_loop(e: ast.ListComp | ast.GeneratorExp, name: str, mode: str) -> ast.For:
+    inner: ast.stmt = Collect(name, e.elt, mode, e.elt)
+    for g in reversed(e.generators):
+        for c in reversed(g.ifs):
+            inner = ast.copy_location(ast.If(test=c, body=[inner], orelse=[]), c)
+        inner = ast.copy_location(ast.For(target=g.target, iter=g.iter, body=[inner], orelse=[]), e)
+    assert isinstance(inner, ast.For)
+    return inner
 
 
 def condition_error(test: ast.expr, t: Type) -> str:
@@ -79,6 +99,10 @@ class Checker(Callee, Operators):
         self.tuple_loops: dict[ast.For, str] = {}
         self.truthy: set[ast.expr] = set()
         self.tests: set[ast.BoolOp] = set()
+        self.comprehensions: dict[ast.expr, tuple[str, ast.For, str]] = {}
+        self.collected: dict[str, Type | None] = {}
+        self.generators: dict[ast.GeneratorExp, str] = {}
+        self.hidden = 0
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
         self.math = module.math
@@ -122,6 +146,7 @@ class Checker(Callee, Operators):
             self.unpacks,
             self.tuple_loops,
             self.truthy,
+            self.comprehensions,
         )
 
     def check_main(self) -> None:
@@ -747,6 +772,43 @@ class Checker(Callee, Operators):
         if isinstance(e.op, ast.Or):
             raise error_at(v, f"`or` gives back one of its operands in CPython; write `{first} if {first} else ...`")
         raise error_at(v, f"`and` gives back one of its operands in CPython; write `... if {first} else {first}`")
+
+    def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
+        return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, "list")
+
+    def infer_GeneratorExp(self, e: ast.GeneratorExp, expected: Type | None, use: Mode) -> Type:
+        mode = self.generators.get(e)
+        if mode is None:
+            raise error_at(e, "a generator expression can only be passed to sum, min, max, any, all, sorted or join")
+        return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, mode)
+
+    def comprehension(self, e: ast.ListComp | ast.GeneratorExp, elem: Type | None, mode: str) -> Type:
+        if any(g.is_async for g in e.generators):
+            raise error_at(e, "async comprehensions are not supported")
+        if mode != "list" and len(e.generators) != 1:
+            raise error_at(e, f"`{mode}` takes a generator with one `for`")
+        self.hidden += 1
+        name = f"$c{self.hidden}"
+        rename_targets(e, f"${self.hidden}")
+        loop = comprehension_loop(e, name, mode)
+        self.collected[name] = BOOL if mode != "list" else elem
+        self.stmt(loop)
+        t = self.collected.pop(name)
+        assert t is not None
+        result = ListT(t) if mode == "list" else BOOL
+        self.current().vars[name] = Var(Kind.LOCAL, result)
+        self.comprehensions[e] = (name, loop, mode)
+        return result
+
+    def stmt_Collect(self, s: Collect) -> None:
+        if s.mode != "list":
+            self.condition(s.value)
+            return
+        prior = self.collected[s.target]
+        t = self.expr(s.value, prior, Mode.OWN)
+        if prior is not None and t != prior:
+            raise error_at(s.value, f"items must share one type, got {show(prior)} and {show(t)}")
+        self.collected[s.target] = t
 
     def infer_IfExp(self, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
         self.condition(e.test)

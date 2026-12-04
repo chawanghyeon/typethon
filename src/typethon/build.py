@@ -34,7 +34,7 @@ from typethon.mir import (
     UnaryOp,
     Use,
 )
-from typethon.program import Func, Program, Var
+from typethon.program import Collect, Func, Program, Var
 from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, TupleT, Type, is_copy
 
 VAR_KINDS = {
@@ -668,6 +668,44 @@ class Builder:
 
     def into_IfExp(self, e: ast.IfExp, dest: Place) -> None:
         self.branches(e, lambda branch: self.into(branch, dest))
+
+    def into_ListComp(self, e: ast.ListComp | ast.GeneratorExp, dest: Place) -> None:
+        name, loop, mode = self.prog.comprehensions[e]
+        local = self.vars[name]
+        t = self.locals[local].ty
+        saved, self.scope = self.scope, []
+        start = Aggregate(t, ()) if mode == "list" else Use(Constant(mode == "all", BOOL))
+        self.push(Assign(Place(local), start, span(e)))
+        self.stmt_For(loop)
+        self.scope = saved
+        self.push(Assign(dest, Use(Copy(Place(local)) if is_copy(t) else Move(Place(local))), span(e)))
+
+    into_GeneratorExp = into_ListComp
+
+    def stmt_Collect(self, s: Collect) -> None:
+        local = self.vars[s.target]
+        if s.mode != "list":
+            self.found(s, local)
+            return
+        self.calls += 1
+        value = self.operand(s.value)
+        ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, self.calls, span(s))
+        self.emit_call(("method", "append"), [ref, value], None, self.calls, span(s))
+        self.end_statement(s)
+
+    def found(self, s: Collect, local: Local) -> None:
+        hit = self.test(s.value)
+        if s.mode == "all":
+            miss = self.temp(BOOL)
+            self.push(Assign(Place(miss), UnaryOp("Not", hit), span(s)))
+            hit = Copy(Place(miss))
+        self.end_statement(s)
+        head = self.current
+        then = self.current = self.new_block()
+        self.push(Assign(Place(local), Use(Constant(s.mode == "any", BOOL)), span(s)))
+        self.loops[-1].breaks.append(then)
+        self.current = self.new_block()
+        self.blocks[head].terminator = SwitchInt(hit, then, self.current)
 
     def into_List(self, e: ast.List, dest: Place) -> None:
         ops = tuple(self.operand(el) for el in e.elts)

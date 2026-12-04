@@ -4,6 +4,18 @@ from dataclasses import dataclass, field
 from typethon.types import Kind, Mode, OptT, Type
 
 
+class Collect(ast.stmt):
+    _fields = ("value",)
+    value: ast.expr
+
+    def __init__(self, target: str, value: ast.expr, mode: str, node: ast.AST) -> None:
+        super().__init__()
+        self.value = value
+        self.target = target
+        self.mode = mode
+        ast.copy_location(self, node)
+
+
 @dataclass
 class Var:
     kind: Kind
@@ -52,6 +64,7 @@ class Program:
     unpacks: set[ast.Assign]
     tuple_loops: dict[ast.For, str]
     truthy: set[ast.expr]
+    comprehensions: dict[ast.expr, tuple[str, ast.For, str]]
 
     def fields(self) -> dict[str, dict[str, Type]]:
         return {name: c.fields for name, c in self.classes.items()}
