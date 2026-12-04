@@ -62,7 +62,9 @@ def main() -> None:
 A value passed as `inout` cannot be passed again, or moved, in the same call. A list cannot be changed while a
 `for` loop runs over it; the loop variable borrows each element. Changes through the loop variable, such as
 `p.x += 1`, `row.append(0)` or passing it as `inout`, change the element in place, and the list cannot be read
-inside that loop. Reassigning the loop variable is rejected.
+inside that loop. Reassigning the loop variable is rejected. When a name is used only inside the loops that bind it, each
+loop gets its own variable, as Rust's `for` binds a new one, so `for a in accounts` can read in one loop, change in
+the next and loop over strings in a third. A name also used outside its loops keeps one variable and one type.
 
 Functions return owned values only, so a borrow never outlives the call that made it. Structures that would hold
 references, such as graphs, hold list indices instead.

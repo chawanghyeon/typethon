@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Callable
 
 
 def rename_targets(e: ast.ListComp | ast.GeneratorExp, suffix: str) -> None:
@@ -8,4 +9,33 @@ def rename_targets(e: ast.ListComp | ast.GeneratorExp, suffix: str) -> None:
     for root in roots:
         for n in ast.walk(root):
             if isinstance(n, ast.Name) and n.id in names:
+                n.id += suffix
+
+
+def loop_names(loop: ast.For) -> set[str]:
+    return {n.id for n in ast.walk(loop.target) if isinstance(n, ast.Name)}
+
+
+def bound_inside(loop: ast.For, name: str) -> list[ast.Name]:
+    roots = [loop.target, *loop.body]
+    return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and n.id == name]
+
+
+def separable(func: ast.FunctionDef, name: str, loops: list[ast.For]) -> bool:
+    covered = {id(n) for loop in loops for n in bound_inside(loop, name)}
+    every = {id(n) for n in ast.walk(func) if isinstance(n, ast.Name) and n.id == name}
+    nested = any(inner is not outer and inner in ast.walk(outer) for outer in loops for inner in loops)
+    return len(loops) > 1 and covered == every and not nested
+
+
+def split_loop_variables(func: ast.FunctionDef, fresh: Callable[[], str]) -> None:
+    loops = [n for n in ast.walk(func) if isinstance(n, ast.For)]
+    params = {a.arg for a in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]}
+    for name in sorted({x for loop in loops for x in loop_names(loop)} - params):
+        own = [loop for loop in loops if name in loop_names(loop)]
+        if not separable(func, name, own):
+            continue
+        for loop in own:
+            suffix = fresh()
+            for n in bound_inside(loop, name):
                 n.id += suffix

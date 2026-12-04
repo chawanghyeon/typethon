@@ -5,7 +5,7 @@ from typethon.errors import CompileError, error_at
 from typethon.format_spec import parse
 from typethon.operators import Operators, require_value
 from typethon.program import Class, Collect, Func, Param, Program, Var
-from typethon.resolve import rename_targets
+from typethon.resolve import rename_targets, split_loop_variables
 from typethon.syntax import Module, validate
 from typethon.types import (
     BOOL,
@@ -140,6 +140,7 @@ class Checker(Callee, Operators):
             self.loops = 0
             self.partial = {}
             self.aliases = []
+            split_loop_variables(func.node, self.fresh)
             self.block(func.node.body)
             self.unfilled()
             self.share_mutability(func)
@@ -282,6 +283,10 @@ class Checker(Callee, Operators):
     def check_name(self, name: str, node: ast.AST) -> None:
         if name in RESERVED or name in self.classes or (name in self.funcs and self.func is not None):
             raise error_at(node, f"`{name}` is already a name; choose another variable name")
+
+    def fresh(self) -> str:
+        self.hidden += 1
+        return f"${self.hidden}"
 
     def current(self) -> Func:
         assert self.func is not None
@@ -514,7 +519,8 @@ class Checker(Callee, Operators):
             self.check_name(name, target)
             func.vars[name] = Var(kind, elem)
         elif var.kind != kind or var.type != elem:
-            raise error_at(target, f"`{name}` is already a {var.kind.value} of type {show(var.type)}")
+            known = f"`{name}` is already a {var.kind.value} of type {show(var.type)}"
+            raise error_at(target, f"{known}; give this loop another variable name")
         self.types[target] = elem
 
     def tuple_loop(self, s: ast.For, target: ast.Tuple) -> None:
