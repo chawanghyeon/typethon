@@ -1,6 +1,7 @@
 import ast
 
 from typethon.errors import error_at
+from typethon.program import CheckContext
 from typethon.types import BOOL, FLOAT, INT, KEYS, STR, DictT, ListT, Mode, OptT, TupleT, Type, immutable, show
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
@@ -46,13 +47,7 @@ def require_value(t: Type, node: ast.AST) -> None:
         raise error_at(node, f"this value is {show(t)}; check `is not None` first")
 
 
-class Operators:
-    def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
-        raise NotImplementedError
-
-    def condition(self, test: ast.expr) -> None:
-        raise NotImplementedError
-
+class Operators(CheckContext):
     def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
         left = self.expr(e.left, None, Mode.READ)
         right = self.expr(e.right, left if isinstance(left, ListT) else None, Mode.READ)

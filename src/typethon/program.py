@@ -69,3 +69,26 @@ class Program:
 
     def fields(self) -> dict[str, dict[str, Type]]:
         return {name: c.fields for name, c in self.classes.items()}
+
+
+class CheckContext:
+    classes: dict[str, Class]
+    funcs: dict[str, Func]
+
+    def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
+        raise NotImplementedError
+
+    def condition(self, test: ast.expr) -> None:
+        raise NotImplementedError
+
+    def place_type(self, e: ast.expr) -> Type:
+        raise NotImplementedError
+
+    def is_variable_place(self, e: ast.expr) -> bool:
+        raise NotImplementedError
+
+    def current(self) -> Func:
+        raise NotImplementedError
+
+    def check_name(self, name: str, node: ast.AST) -> None:
+        raise NotImplementedError

@@ -1,7 +1,7 @@
 import ast
 
 from typethon.errors import error_at
-from typethon.program import Class, Func, Var
+from typethon.program import CheckContext, Func, Var
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -71,27 +71,13 @@ def called_name(e: ast.Call) -> str:
     return e.func.attr if isinstance(e.func, ast.Attribute) else ""
 
 
-class Callee:
-    classes: dict[str, Class]
-    funcs: dict[str, Func]
+class Callee(CheckContext):
     calls: dict[ast.Call, tuple[str, str]]
     math: bool
     copy_module: bool
     generators: dict[ast.GeneratorExp, str]
     partial: dict[str, tuple[ast.Name, ast.expr]]
     types: dict[ast.expr, Type]
-
-    def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
-        raise NotImplementedError
-
-    def place_type(self, e: ast.expr) -> Type:
-        raise NotImplementedError
-
-    def is_variable_place(self, e: ast.expr) -> bool:
-        raise NotImplementedError
-
-    def current(self) -> Func:
-        raise NotImplementedError
 
     def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
         if len(e.args) != len(expected):

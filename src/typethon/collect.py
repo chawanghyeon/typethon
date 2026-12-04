@@ -2,7 +2,7 @@ import ast
 
 from typethon.callee import BUILTINS
 from typethon.errors import CompileError, error_at
-from typethon.program import Class, Func, Param, Var
+from typethon.program import CheckContext, Func, Param, Var
 from typethon.types import KEYS, NONE, PRIMS, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, embedded
 
 RESERVED = (
@@ -11,13 +11,8 @@ RESERVED = (
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
-class Collector:
-    classes: dict[str, Class]
-    funcs: dict[str, Func]
+class Collector(CheckContext):
     self_type: ClassT | None
-
-    def check_name(self, name: str, node: ast.AST) -> None:
-        raise NotImplementedError
 
     def check_main(self) -> None:
         main = self.funcs.get("main")
