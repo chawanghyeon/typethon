@@ -245,8 +245,8 @@ class Builder:
             self.push(Assign(Place(old), Use(Copy(dest)), where))
             v = self.operand(s.value)
             self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
-        elif isinstance(s.op, ast.Add) and (isinstance(t, ListT) or (t == STR and not reads_target(s))):
-            v = self.operand(s.value)
+        elif isinstance(s.op, ast.Add) and (isinstance(t, ListT) or t == STR):
+            v = self.detached(s.value, where) if reads_target(s) else self.operand(s.value)
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
             self.emit_call(("builtin", "extend"), [target, v], None, None, where)
         else:
@@ -258,6 +258,13 @@ class Builder:
             self.push(Drop(dest, where))
             self.push(Assign(dest, Use(Move(Place(joined))), where))
         self.end_statement(s)
+
+    def detached(self, e: ast.expr, where: Span) -> Operand:
+        t = self.ty(e)
+        tmp = self.temp(t)
+        self.emit_call(("builtin", "deepcopy"), [self.operand(e)], Place(tmp), None, where)
+        self.scope.append(tmp)
+        return self.ref_to(Place(tmp), t, RefKind.SHARED, None, where)
 
     def stmt_Expr(self, s: ast.Expr) -> None:
         t = self.prog.types[s.value]
