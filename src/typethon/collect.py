@@ -3,6 +3,7 @@ import ast
 from typethon.callee import BUILTINS
 from typethon.errors import CompileError, error_at
 from typethon.program import CheckContext, Func, Param, Var
+from typethon.syntax import is_none
 from typethon.types import KEYS, NONE, PRIMS, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, embedded
 
 RESERVED = (
@@ -57,7 +58,7 @@ class Collector(CheckContext):
         named = self.named_type(node.id) if isinstance(node, ast.Name) else None
         if named is not None:
             return named
-        if allow_none and isinstance(node, ast.Constant) and node.value is None:
+        if allow_none and is_none(node):
             return NONE
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             return self.resolve_optional(node)
@@ -78,7 +79,7 @@ class Collector(CheckContext):
         return PRIMS.get(name)
 
     def resolve_optional(self, node: ast.BinOp) -> Type:
-        if not (isinstance(node.right, ast.Constant) and node.right.value is None):
+        if not is_none(node.right):
             raise error_at(node, "the only union type is `T | None`")
         inner = self.resolve(node.left)
         if isinstance(inner, OptT):

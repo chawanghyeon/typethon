@@ -29,9 +29,9 @@ def validate(tree: ast.Module) -> Module:
         elif isinstance(node, ast.FunctionDef):
             validate_function(node)
             module.funcs.append(node)
-        elif isinstance(node, ast.Import) and [(a.name, a.asname) for a in node.names] == [("math", None)]:
+        elif imported(node) == "math":
             module.math = True
-        elif isinstance(node, ast.Import) and [(a.name, a.asname) for a in node.names] == [("copy", None)]:
+        elif imported(node) == "copy":
             module.copy = True
         elif is_main_guard(node):
             validate_guard(node)
@@ -41,6 +41,16 @@ def validate(tree: ast.Module) -> Module:
                 'only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level',
             )
     return module
+
+
+def imported(node: ast.stmt) -> str | None:
+    if isinstance(node, ast.Import) and len(node.names) == 1 and node.names[0].asname is None:
+        return node.names[0].name
+    return None
+
+
+def is_none(e: ast.AST) -> bool:
+    return isinstance(e, ast.Constant) and e.value is None
 
 
 def is_allowed_import(node: ast.stmt) -> bool:

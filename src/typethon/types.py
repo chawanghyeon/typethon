@@ -85,6 +85,10 @@ def copy_call(t: Type, text: str) -> str:
     return f"copy.deepcopy({text})"
 
 
+def sized(t: Type) -> bool:
+    return t == STR or isinstance(t, ListT | DictT)
+
+
 def is_copy(t: Type) -> bool:
     if isinstance(t, OptT):
         return is_copy(t.inner)

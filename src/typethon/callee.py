@@ -19,6 +19,7 @@ from typethon.types import (
     is_copy,
     printable,
     show,
+    sized,
 )
 
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
@@ -136,7 +137,7 @@ class Callee(CheckContext):
         if partial is not None and f.attr == "append":
             self.calls[e] = ("method", "append")
             return self.fill_list(e, f, partial)
-        recv = self.receiver_type(f)
+        recv = self.base_type(f.value)
         if isinstance(recv, ClassT) and f"{recv.name}.{f.attr}" in self.funcs:
             return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"])
         self.calls[e] = ("method", f.attr)
@@ -175,7 +176,7 @@ class Callee(CheckContext):
                 raise error_at(e, f"`{name}` takes two ints or two floats")
             return left
         (t,) = self.args(e, [(None, Mode.READ)], f"`{name}`")
-        if name == "len" and (t == STR or isinstance(t, ListT | DictT)):
+        if name == "len" and sized(t):
             return INT
         if (name, t) in UNARY_BUILTINS:
             return UNARY_BUILTINS[(name, t)]
@@ -187,7 +188,7 @@ class Callee(CheckContext):
         name = f.attr
         if name in DICT_VIEWS or name == "items":
             raise error_at(f, "`keys()`, `values()` and `items()` can only be looped over")
-        if name in ("get", "pop") and isinstance(self.receiver_type(f), DictT):
+        if name in ("get", "pop") and isinstance(self.base_type(f.value), DictT):
             return self.dict_method(e, f, name)
         if name in ("append", "pop", "insert", "reverse", "sort"):
             return self.list_method(e, f, name)
@@ -308,8 +309,8 @@ class Callee(CheckContext):
         if not hint.endswith(".copy()"):
             raise error_at(f, f"`.copy()` copies only the outer {show(t)} in CPython; use `{hint}`")
 
-    def receiver_type(self, f: ast.Attribute) -> Type:
-        return self.place_type(f.value) if self.is_variable_place(f.value) else self.expr(f.value, None, Mode.READ)
+    def base_type(self, base: ast.expr) -> Type:
+        return self.place_type(base) if self.is_variable_place(base) else self.expr(base, None, Mode.READ)
 
     def dict_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
         recv = self.expr(f.value, None, Mode.INOUT if name == "pop" else Mode.READ)

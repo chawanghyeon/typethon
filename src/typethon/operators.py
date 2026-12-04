@@ -2,6 +2,7 @@ import ast
 
 from typethon.errors import error_at
 from typethon.program import CheckContext
+from typethon.syntax import is_none
 from typethon.types import BOOL, FLOAT, INT, KEYS, STR, DictT, ListT, Mode, OptT, TupleT, Type, immutable, show
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
@@ -125,7 +126,7 @@ class Operators(CheckContext):
 
     def none_test(self, e: ast.Compare) -> Type:
         right = e.comparators[0]
-        if not (isinstance(right, ast.Constant) and right.value is None):
+        if not is_none(right):
             raise error_at(e, "`is` only compares with None, like `x is None`")
         t = self.expr(e.left, None, Mode.READ)
         if not isinstance(t, OptT):

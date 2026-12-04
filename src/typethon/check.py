@@ -2,12 +2,12 @@ import ast
 
 from typethon.callee import DICT_VIEWS, Callee
 from typethon.collect import RESERVED, Collector
-from typethon.errors import error_at
+from typethon.errors import CompileError, error_at
 from typethon.format_spec import parse
 from typethon.operators import Operators, require_value
 from typethon.program import Class, Collect, Func, Program, Var
 from typethon.resolve import rename_targets, split_loop_variables
-from typethon.syntax import Module, validate
+from typethon.syntax import Module, is_none, validate
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -26,9 +26,14 @@ from typethon.types import (
     copy_call,
     is_copy,
     show,
+    sized,
 )
 
 COLLECTED: dict[str, Type] = {"any": BOOL, "all": BOOL, "join": STR}
+
+
+def mismatch(node: ast.AST, got: Type, name: str, declared: Type) -> CompileError:
+    return error_at(node, f"cannot assign {show(got)} to `{name}` of type {show(declared)}")
 
 
 def field_kind(t: Type, converted: bool) -> str:
@@ -213,8 +218,7 @@ class Checker(Collector, Callee, Operators):
             and len(test.ops) == 1
             and isinstance(test.ops[0], ast.Is | ast.IsNot)
             and isinstance(test.left, ast.Name)
-            and isinstance(test.comparators[0], ast.Constant)
-            and test.comparators[0].value is None
+            and is_none(test.comparators[0])
         ):
             return None, False
         var = self.current().vars.get(test.left.id)
@@ -284,7 +288,7 @@ class Checker(Collector, Callee, Operators):
                 self.check_name(name.id, name)
                 func.vars[name.id] = Var(Kind.LOCAL, elem)
             elif var.kind is not Kind.LOCAL or var.type != elem:
-                raise error_at(name, f"cannot assign {show(elem)} to `{name.id}` of type {show(var.type)}")
+                raise mismatch(name, elem, name.id, var.type)
             self.types[name] = elem
         self.kill({n.id for n in names})
         self.unpacks.add(s)
@@ -367,9 +371,12 @@ class Checker(Collector, Callee, Operators):
         t = self.expr(target.value, None, Mode.INOUT)
         if not isinstance(t, DictT):
             raise error_at(target, f"`del` removes a dict key, got {show(t)}")
-        if self.expr(target.slice, t.key, Mode.READ) != t.key:
-            raise error_at(target.slice, f"a key of {show(t)} must be {show(t.key)}")
+        self.key_of(t, target.slice)
         self.types[target] = t.value
+
+    def key_of(self, t: DictT, key: ast.expr) -> None:
+        if self.expr(key, t.key, Mode.READ) != t.key:
+            raise error_at(key, f"a key of {show(t)} must be {show(t.key)}")
 
     def loop(self, body: list[ast.stmt]) -> None:
         self.kill(assigned_names(body))
@@ -381,7 +388,7 @@ class Checker(Collector, Callee, Operators):
         if isinstance(test, ast.BoolOp):
             self.tests.add(test)
         t = self.expr(test, BOOL, Mode.READ)
-        if t == STR or isinstance(t, ListT | DictT):
+        if sized(t):
             self.truthy.add(test)
         elif t != BOOL:
             raise error_at(test, condition_error(test, t))
@@ -500,7 +507,7 @@ class Checker(Collector, Callee, Operators):
         if t == NONE:
             raise error_at(value, "this call returns None and has no value to assign")
         if expected is not None and t != expected:
-            raise error_at(value, f"cannot assign {show(t)} to `{name}` of type {show(expected)}")
+            raise mismatch(value, t, name, expected)
         if var is None:
             self.check_name(name, target)
             func.vars[name] = Var(Kind.LOCAL, t)
@@ -572,7 +579,7 @@ class Checker(Collector, Callee, Operators):
             self.check_name(target.id, target)
             self.current().vars[target.id] = Var(Kind.BORROW, t)
         elif t != var.type:
-            raise error_at(value, f"cannot assign {show(t)} to `{target.id}` of type {show(var.type)}")
+            raise mismatch(value, t, target.id, var.type)
         self.types[target] = t
 
     def place_type(self, e: ast.expr) -> Type:
@@ -617,8 +624,7 @@ class Checker(Collector, Callee, Operators):
         if isinstance(base, TupleT):
             return base.elems[self.tuple_index(e, base)]
         if isinstance(base, DictT):
-            if self.expr(e.slice, base.key, Mode.READ) != base.key:
-                raise error_at(e.slice, f"a key of {show(base)} must be {show(base.key)}")
+            self.key_of(base, e.slice)
             return base.value
         if not isinstance(base, ListT):
             raise error_at(e, f"only lists can be indexed, got {show(base)}")
@@ -685,7 +691,7 @@ class Checker(Collector, Callee, Operators):
         return self.name_type(e)
 
     def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
-        base = self.place_type(e.value) if self.is_variable_place(e.value) else self.expr(e.value, None, Mode.READ)
+        base = self.base_type(e.value)
         if base == STR and isinstance(e, ast.Subscript):
             return self.substring(e)
         return self.member_type(e, base)
@@ -803,7 +809,7 @@ class Checker(Collector, Callee, Operators):
         return body
 
     def optional_branches(self, e: ast.IfExp, use: Mode, narrowed: tuple[set[str], set[str]]) -> Type | None:
-        nones = [b for b in (e.body, e.orelse) if isinstance(b, ast.Constant) and b.value is None]
+        nones = [b for b in (e.body, e.orelse) if is_none(b)]
         if len(nones) != 1:
             return None
         other = e.orelse if nones[0] is e.body else e.body
