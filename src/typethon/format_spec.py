@@ -1,4 +1,5 @@
 import re
+import sys
 from dataclasses import dataclass
 
 SPEC = re.compile(
@@ -39,18 +40,33 @@ def parse(text: str, kind: str) -> Spec:
 
 
 def check_parts(g: dict[str, str | None], kind: str, ty: str) -> None:
+    if any(int(g[part] or 0) > sys.maxsize for part in ("width", "prec")):
+        raise ValueError("Too many decimal digits in format string")
     if g["z"] or ty == "n":
         raise ValueError("the `z` option and the `n` type are not supported")
     if kind == "str":
         check_str(g, ty)
     elif kind == "float" and ty in INT_TYPES:
         raise ValueError(f"Unknown format code '{ty}' for object of type 'float'")
-    elif kind == "int" and ty in INT_TYPES and g["prec"] is not None:
+    elif kind == "int" and ty == "s":
+        raise ValueError("Unknown format code 's' for object of type 'int'")
+    elif kind == "int" and ty in INT_TYPES | {""} and g["prec"] is not None:
         raise ValueError("Precision not allowed in integer format specifier")
-    if ty == "c" and g["sign"]:
-        raise ValueError("Sign not allowed with integer format specifier 'c'")
+    if kind == "float" and ty == "s":
+        raise ValueError("Unknown format code 's' for object of type 'float'")
+    if ty == "c":
+        check_char(g)
     if g["group"] == "," and ty in frozenset("bcoxX"):
         raise ValueError(f"Cannot specify ',' with '{ty}'.")
+
+
+def check_char(g: dict[str, str | None]) -> None:
+    if g["sign"]:
+        raise ValueError("Sign not allowed with integer format specifier 'c'")
+    if g["alt"]:
+        raise ValueError("Alternate form (#) not allowed with integer format specifier 'c'")
+    if g["group"] == "_":
+        raise ValueError("Cannot specify '_' with 'c'.")
 
 
 def check_str(g: dict[str, str | None], ty: str) -> None:

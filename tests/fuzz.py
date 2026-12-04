@@ -554,13 +554,13 @@ def format_spec(rng: random.Random) -> str:
     if rng.random() < 0.2:
         spec += "0"
     if rng.random() < 0.5:
-        spec += str(rng.randint(0, 20))
+        spec += str(rng.randint(0, 20)) if rng.random() < 0.97 else "99999999999999999999"
     if rng.random() < 0.2:
         spec += rng.choice(",_")
     if rng.random() < 0.5:
-        spec += "." + str(rng.randint(0, 17))
+        spec += "." + (str(rng.randint(0, 17)) if rng.random() < 0.97 else "99999999999999999999")
     if rng.random() < 0.5:
-        spec += rng.choice("bcdeEfFgGosxX%")
+        spec += rng.choice("bcdeEfFgGosxX%s")
     return spec
 
 
