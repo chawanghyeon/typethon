@@ -106,7 +106,7 @@ def copy_call(t: Type, text: str) -> str:
 
 
 def sized(t: Type) -> bool:
-    return t == STR or isinstance(t, ListT | DictT)
+    return t == STR or isinstance(t, ListT | DictT | TupleT)
 
 
 def is_copy(t: Type) -> bool:

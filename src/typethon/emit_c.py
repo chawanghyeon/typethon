@@ -444,12 +444,12 @@ class FuncEmitter:
         if template is not None:
             return template.format(*args, m=mangle(types[0]), line=line)
         if name in SPECIAL:
-            return special(name, types[0], args, line)
+            return special(name, types, args, line)
         return convert(name, types, args, line)
 
 
 ORDER = {"Lt": 0, "LtE": 1, "Gt": 2, "GtE": 3}
-SPECIAL = {"len", "nonempty", "tuple_In", "tuple_NotIn", "sorted", "sorted_desc", "sum"}
+SPECIAL = {"len", "nonempty", "tuple_In", "tuple_NotIn", "tuple_concat", "sorted", "sorted_desc", "sum"}
 SPECIAL |= {f"seq_{op}" for op in ["Eq", "NotEq", *ORDER]}
 
 
@@ -474,11 +474,12 @@ def format_value(encoded: str, t: Type, arg: str, line: int) -> str:
     return f"tt_fmt_pad({body}, {fill}, {size}, '{spec.align}', {spec.width})"
 
 
-def special(name: str, t: Type, args: list[str], line: int) -> str:
+def special(name: str, types: list[Type], args: list[str], line: int) -> str:
+    t = types[0]
     if name in ("len", "nonempty"):
         return length(name, t, args[0])
     if name.startswith("tuple_"):
-        return tuple_member(name, t, args)
+        return tuple_concat(types, args) if name == "tuple_concat" else tuple_member(name, t, args)
     if name.startswith("seq_"):
         return sequence_test(name.removeprefix("seq_"), t, args)
     if name == "sum":
@@ -487,6 +488,20 @@ def special(name: str, t: Type, args: list[str], line: int) -> str:
     if isinstance(t, DictT):
         return f"tt_sorted_{mangle(ListT(t.key))}(&({args[0]})->keys, {desc})"
     return f"tt_sorted_{mangle(t)}({args[0]}, {desc})"
+
+
+def tuple_fields(t: Type, arg: str) -> list[tuple[Type, str]]:
+    assert isinstance(t, TupleT)
+    access = f"({arg})." if is_copy(t) else f"({arg})->"
+    return [(e, f"{access}f{i}") for i, e in enumerate(t.elems)]
+
+
+def tuple_concat(types: list[Type], args: list[str]) -> str:
+    fields: list[str] = []
+    for t, arg in zip(types, args, strict=True):
+        fields += [x if is_copy(e) else f"tt_copy_{mangle(e)}(&{x})" for e, x in tuple_fields(t, arg)]
+    joined = TupleT(tuple(e for t in types if isinstance(t, TupleT) for e in t.elems))
+    return f"(({ctype(joined)}){{{', '.join(fields)}}})"
 
 
 def sequence_test(op: str, t: Type, args: list[str]) -> str:
@@ -498,17 +513,16 @@ def sequence_test(op: str, t: Type, args: list[str]) -> str:
 
 
 def tuple_member(name: str, t: Type, args: list[str]) -> str:
-    assert isinstance(t, TupleT)
     tup, item = args
-    field = f"({tup})." if is_copy(t) else f"({tup})->"
-    tests = [
-        f"({item} == {field}f{i})" if is_copy(e) else f"tt_str_eq({item}, &{field}f{i})" for i, e in enumerate(t.elems)
-    ]
+    tests = [f"({item} == {x})" if is_copy(e) else f"tt_str_eq({item}, &{x})" for e, x in tuple_fields(t, tup)]
     found = " || ".join(tests)
     return f"({found})" if name == "tuple_In" else f"(!({found}))"
 
 
 def length(name: str, t: Type, arg: str) -> str:
+    if isinstance(t, TupleT):
+        size = len(t.elems)
+        return constant(bool(size)) if name == "nonempty" else constant(size)
     if name == "nonempty":
         return f"(({arg})->{'keys.len' if isinstance(t, DictT) else 'len'} > 0)"
     if isinstance(t, DictT):

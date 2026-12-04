@@ -3,7 +3,23 @@ import ast
 from typethon.errors import error_at
 from typethon.program import CheckContext
 from typethon.syntax import is_none
-from typethon.types import BOOL, FLOAT, INT, KEYS, STR, DictT, ListT, Mode, OptT, TupleT, Type, immutable, ordered, show
+from typethon.types import (
+    BOOL,
+    FLOAT,
+    INT,
+    KEYS,
+    STR,
+    DictT,
+    ListT,
+    Mode,
+    OptT,
+    TupleT,
+    Type,
+    components,
+    immutable,
+    ordered,
+    show,
+)
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
@@ -33,13 +49,15 @@ def repeated(seq: Type, node: ast.AST) -> Type:
     return seq
 
 
-def concatenated(seq: ListT, node: ast.AST) -> Type:
-    if not immutable(seq.elem):
-        raise error_at(
-            node,
-            f"`+` puts the same {show(seq.elem)} objects in both lists in CPython; "
-            "append `copy.deepcopy` of each item in a loop",
+def concatenated(seq: ListT | TupleT, node: ast.AST) -> Type:
+    shared = [item for item in components(seq) if not immutable(item)]
+    if shared:
+        kind, advice = (
+            ("lists", "append `copy.deepcopy` of each item in a loop")
+            if isinstance(seq, ListT)
+            else ("tuples", "build the tuple from `copy.deepcopy` of each item")
         )
+        raise error_at(node, f"`+` puts the same {show(shared[0])} objects in both {kind} in CPython; {advice}")
     return seq
 
 
@@ -83,6 +101,8 @@ class Operators(CheckContext):
             and (STR in (left, right) or ListT in map(type, (left, right)))
         ):
             return repeated(right if left == INT else left, node)
+        if isinstance(left, TupleT) and isinstance(right, TupleT) and isinstance(op, ast.Add):
+            return concatenated(TupleT(left.elems + right.elems), node)
         left = same_type(left, right, node, f"unsupported operand types {show(left)} and {show(right)}")
         if isinstance(left, ListT) and isinstance(op, ast.Add):
             return concatenated(left, node)

@@ -62,6 +62,10 @@ def moved(place: Place, t: Type) -> Operand:
     return Copy(place) if is_copy(t) else Move(place)
 
 
+def concat_name(t: Type) -> str:
+    return "tuple_concat" if isinstance(t, TupleT) else "concat"
+
+
 def op_name(op: ast.AST) -> str:
     return type(op).__name__
 
@@ -244,7 +248,7 @@ class Builder:
             v = self.operand(s.value)
             joined = self.temp(t)
             left = self.ref_to(dest, t, RefKind.SHARED, None, where)
-            name = "repeat" if isinstance(s.op, ast.Mult) else "concat"
+            name = "repeat" if isinstance(s.op, ast.Mult) else concat_name(t)
             self.emit_call(("builtin", name), [left, v], Place(joined), None, where)
             self.push(Drop(dest, where))
             self.push(Assign(dest, Use(Move(Place(joined))), where))
@@ -624,8 +628,8 @@ class Builder:
         if isinstance(e.op, ast.Mult) and any(t == STR or isinstance(t, ListT) for t in types):
             seq_first = types[1] == INT
             self.emit_call(("builtin", "repeat"), [left, right] if seq_first else [right, left], dest, None, span(e))
-        elif types[0] == STR or isinstance(types[0], ListT):
-            self.emit_call(("builtin", "concat"), [left, right], dest, None, span(e))
+        elif types[0] == STR or isinstance(types[0], ListT | TupleT):
+            self.emit_call(("builtin", concat_name(types[0])), [left, right], dest, None, span(e))
         else:
             self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span(e)))
 
