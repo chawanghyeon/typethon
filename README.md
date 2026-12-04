@@ -94,6 +94,9 @@ references, such as graphs, hold list indices instead.
   or tuple (`op in ("+", "-")`). A `float` cannot be looked up, because CPython's `nan in [nan]` depends on object
   identity, which a value does not have.
 - Comparisons chain as in CPython: `0 <= r < n` evaluates `r` once and stops at the first false test.
+- Lists and tuples of `int`, `float`, `bool` and `str`, nested in any depth, compare with `==`, `!=`, `<`, `<=`, `>`
+  and `>=` item by item, as CPython does: the first unequal pair decides, then the shorter one is smaller.
+  `[nan] == [nan]` is false, as in Rust's `Vec<f64>`; CPython gives true only when both hold the same `nan` object.
 - An `int` and a `float` combine into a `float`, and compare exactly, as in CPython: `qty * price`, `n < 0.5`.
   A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print
   `1` where Typethon prints `1.0`.
@@ -105,6 +108,8 @@ references, such as graphs, hold list indices instead.
   variables: `q, r = divide(a, b)`, `a, b = b, a + b`.
 - A tuple is a value like a class without names: `return lo, hi`, `t[0]` with an int literal, and printing as CPython
   does. A tuple cannot be changed in place. A tuple of `int`, `float` and `bool` is copied like an `int`.
+  `a + b` joins two tuples and `len(t)` gives the item count; tuples holding lists, dicts or objects do not join,
+  because CPython puts the same inner objects in both.
 - `len`, `print`, `str`, `int`, `float`, `abs`, `min`, `max`, `math.sqrt`, `math.sin`, `math.cos`, `math.exp`,
   `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `reverse`, `sort` and `copy` on lists. `sort`
   and `sorted` order `int`, `str` and `bool` items and take `reverse=True`; a `float` list is left out because
@@ -120,6 +125,8 @@ references, such as graphs, hold list indices instead.
   CPython's `list.__iadd__` does, for the same item types; lists of lists, dicts or objects are rejected, because
   CPython puts the same inner objects in both lists. `xs += xs` is rejected, as Rust rejects
   `v.extend_from_slice(&v)`; `xs *= 2` does the same. `for x in (a, b, c)` loops over a tuple of one type.
+- `s += t` grows `s` in place, as CPython does when nothing else refers to `s`, so a loop of appends takes linear
+  time; `s + t` builds a new string.
 - `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed
   in place, and a slice takes no step. `split()`, `split(sep)`, `sep.join(parts)`, `strip`, `lstrip` and `rstrip`,
   with or without the characters to remove, follow CPython, Unicode whitespace included. `startswith`, `endswith`,
