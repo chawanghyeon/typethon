@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from typethon.dataflow import solve, states_before
@@ -74,6 +74,11 @@ def overlaps(a: Place, b: Place) -> bool:
         if x != y:
             return False
     return True
+
+
+def through_reference(written: Place, loan: Place) -> bool:
+    depth = len(written.projection)
+    return len(loan.projection) > depth and isinstance(loan.projection[depth], Deref)
 
 
 def moves_whole(body: Body, place: Place) -> bool:
@@ -206,35 +211,40 @@ class Liveness:
         return self.transfer(state, term)
 
 
+Kept = frozenset[tuple[int, Local]]
+
+
 class ReachingLoans:
     backward = False
 
-    def __init__(self, loans: dict[int, Loan], held: dict[Local, set[int]]) -> None:
+    def __init__(self, loans: dict[int, Loan]) -> None:
         self.loans = loans
-        self.held = held
 
-    def bottom(self) -> frozenset[int]:
+    def bottom(self) -> Kept:
         return frozenset()
 
-    def boundary(self) -> frozenset[int]:
+    def boundary(self) -> Kept:
         return frozenset()
 
-    def join(self, a: frozenset[int], b: frozenset[int]) -> frozenset[int]:
+    def join(self, a: Kept, b: Kept) -> Kept:
         return a | b
 
-    def transfer(self, state: frozenset[int], stmt: Statement | Terminator) -> frozenset[int]:
+    def transfer(self, state: Kept, stmt: Statement | Terminator) -> Kept:
+        loan = self.loans.get(id(stmt))
+        inherited: set[tuple[int, Local]] = set()
+        if loan is not None and loan.place.projection[:1] == (Deref(),):
+            inherited = {(held, loan.holder) for held, keeper in state if keeper == loan.place.local}
         local = defined(stmt)
         if local is not None:
-            state = state - self.held.get(local, set())
-        loan = self.loans.get(id(stmt))
+            state = frozenset(pair for pair in state if pair[1] != local)
         if loan is not None:
-            state = state | {loan.id}
+            state = state | inherited | {(loan.id, loan.holder)}
         return state
 
-    def statement(self, state: frozenset[int], stmt: Statement) -> frozenset[int]:
+    def statement(self, state: Kept, stmt: Statement) -> Kept:
         return self.transfer(state, stmt)
 
-    def terminator(self, state: frozenset[int], term: Terminator) -> frozenset[int]:
+    def terminator(self, state: Kept, term: Terminator) -> Kept:
         return self.transfer(state, term)
 
 
@@ -244,8 +254,6 @@ class BorrowChecker:
         self.fields = fields
         self.loans: list[Loan] = []
         by_stmt: dict[int, Loan] = {}
-        held: dict[Local, set[int]] = {}
-        reborrows: dict[Local, set[Local]] = {}
         for block in body.blocks:
             for stmt in block.statements:
                 if isinstance(stmt, Assign) and isinstance(stmt.rvalue, Ref):
@@ -253,26 +261,25 @@ class BorrowChecker:
                     loan = Loan(len(self.loans), rv.place, rv.kind, stmt.place.local, rv.call)
                     self.loans.append(loan)
                     by_stmt[id(stmt)] = loan
-                    held.setdefault(loan.holder, set()).add(loan.id)
-                    if rv.place.projection[:1] == (Deref(),):
-                        reborrows.setdefault(rv.place.local, set()).add(loan.holder)
-        self.keepers = {local: self.outliving(local, reborrows) for local in held}
         self.uninit_analysis = MaybeUninit(body)
         self.live_analysis = Liveness(body)
-        self.loan_analysis = ReachingLoans(by_stmt, held)
+        self.loan_analysis = ReachingLoans(by_stmt)
         self.uninit = solve(body, self.uninit_analysis)
         self.live = solve(body, self.live_analysis)
         self.reach = solve(body, self.loan_analysis)
 
-    def outliving(self, local: Local, reborrows: dict[Local, set[Local]]) -> frozenset[Local]:
-        seen = {local}
-        work = [local]
-        while work:
-            for derived in reborrows.get(work.pop(), set()):
-                if derived not in seen:
-                    seen.add(derived)
-                    work.append(derived)
-        return frozenset(seen)
+    def active(self, kept: Kept, live: frozenset[Local]) -> list[Loan]:
+        keepers: dict[int, list[Local]] = {}
+        for loan_id, keeper in sorted(kept):
+            if keeper in live:
+                keepers.setdefault(loan_id, []).append(keeper)
+        return [replace(self.loans[i], holder=self.blamed(self.loans[i], k)) for i, k in sorted(keepers.items())]
+
+    def blamed(self, loan: Loan, keepers: list[Local]) -> Local:
+        named = [k for k in keepers if self.body.locals[k].name]
+        if loan.holder in keepers or not named:
+            return loan.holder
+        return named[0]
 
     def run(self) -> None:
         for b, block in enumerate(self.body.blocks):
@@ -284,8 +291,7 @@ class BorrowChecker:
             for k, stmt in enumerate([*block.statements, block.terminator]):
                 state = uninit[k]
                 assert state is not None
-                loans = [self.loans[i] for i in sorted(reach[k]) if self.keepers[self.loans[i].holder] & live[k]]
-                self.check(stmt, state, loans)
+                self.check(stmt, state, self.active(reach[k], live[k]))
 
     def name(self, local: Local) -> str:
         return self.body.locals[local].name or "this value"
@@ -391,7 +397,7 @@ class BorrowChecker:
         if kind in CHANGES:
             self.check_mutable(place, span)
         for loan in loans:
-            if not overlaps(place, loan.place):
+            if not overlaps(place, loan.place) or kind is Access.WRITE and through_reference(place, loan.place):
                 continue
             if kind in READS and (loan.kind is RefKind.SHARED or loan.two_phase):
                 continue

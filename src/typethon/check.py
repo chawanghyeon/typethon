@@ -119,6 +119,7 @@ class Checker(Callee, Operators):
         self.hidden = 0
         self.formats: dict[ast.FormattedValue, str] = {}
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
+        self.aliases: list[tuple[str, str]] = []
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
         self.math = module.math
@@ -146,8 +147,10 @@ class Checker(Callee, Operators):
             self.self_type = ClassT(func.owner) if func.owner else None
             self.loops = 0
             self.partial = {}
+            self.aliases = []
             self.block(func.node.body)
             self.unfilled()
+            self.share_mutability(func)
         return Program(
             self.classes,
             order,
@@ -646,15 +649,32 @@ class Checker(Callee, Operators):
         if isinstance(target, ast.Subscript) and isinstance(self.types.get(target.value), TupleT):
             raise error_at(target, "a tuple cannot be changed in place; build a new tuple")
 
+    def share_mutability(self, func: Func) -> None:
+        changed = True
+        while changed:
+            grown = {source for target, source in self.aliases if target in func.mutable_borrows}
+            changed = not grown <= func.mutable_borrows
+            func.mutable_borrows |= grown
+
+    def is_reference(self, value: ast.expr) -> bool:
+        var = self.current().vars.get(value.id) if isinstance(value, ast.Name) else None
+        if var is None or is_copy(var.type):
+            return False
+        return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ)
+
     def borrows(self, var: Var | None, value: ast.expr, annot: Type | None) -> bool:
         if var is not None:
             return var.kind is Kind.BORROW
+        if annot is None and self.is_reference(value):
+            return True
         if annot is not None or not isinstance(value, ast.Attribute | ast.Subscript) or not self.is_place(value):
             return False
         return not is_copy(self.place_type(value))
 
     def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
-        if not (isinstance(value, ast.Attribute | ast.Subscript) and self.is_place(value)):
+        if isinstance(value, ast.Name) and self.is_reference(value):
+            self.aliases.append((target.id, value.id))
+        elif not (isinstance(value, ast.Attribute | ast.Subscript) and self.is_place(value)):
             raise error_at(target, f"`{target.id}` borrows a field or a list element; give the new value another name")
         t = self.expr(value, var.type if var else None, Mode.READ)
         if var is None:

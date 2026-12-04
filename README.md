@@ -48,6 +48,8 @@ def main() -> None:
   until then. Changes through `x`, such as `x.balance += 1`, `x.append(0)` or passing `x` as `inout`, change the
   element in place, and then `xs` or `obj` cannot be read either until `x`'s last use, as with Rust's
   `let x = &mut xs[i]`. A name that borrows can borrow another place later but cannot hold a new value.
+  `x = a`, where `a` is a loop variable, another borrowing name or a parameter, borrows what `a` borrows, so
+  `richest = a` inside a loop keeps the list borrowed until `richest`'s last use, as Rust's reborrow `&*a` does.
 
 ### Parameters
 
