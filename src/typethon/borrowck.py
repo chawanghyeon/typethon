@@ -89,10 +89,10 @@ def moves_whole(body: Body, place: Place) -> bool:
 
 def place_text(body: Body, place: Place, fields: Fields) -> str:
     ty = body.locals[place.local].ty
-    text = body.locals[place.local].name or "..."
+    text = body.locals[place.local].text
     for proj in place.projection:
         if isinstance(proj, Index):
-            text += f"[{body.locals[proj.local].name or '...'}]"
+            text += f"[{body.locals[proj.local].text}]"
         elif isinstance(ty, TupleT) and isinstance(proj, Field):
             text += f"[{proj.name}]"
         elif isinstance(ty, ClassT) and isinstance(proj, Field):
@@ -294,7 +294,7 @@ class BorrowChecker:
                 self.check(stmt, state, self.active(reach[k], live[k]))
 
     def name(self, local: Local) -> str:
-        return self.body.locals[local].name or "this value"
+        return self.body.locals[local].text
 
     def check(self, stmt: Statement | Terminator, uninit: dict[Local, str], loans: list[Loan]) -> None:
         if isinstance(stmt, Assign):

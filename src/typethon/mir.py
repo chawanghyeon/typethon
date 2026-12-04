@@ -33,10 +33,17 @@ class LocalDecl:
     kind: LocalKind
     name: str | None = None
     ref: RefKind | None = None
+    source: str = ""
 
     @property
     def owns_heap(self) -> bool:
         return self.ref is None and self.ty != NONE and not is_copy(self.ty)
+
+    @property
+    def text(self) -> str:
+        text = self.name or self.source
+        assert text, "a message names a local that holds no source expression"
+        return text
 
 
 @dataclass(frozen=True)

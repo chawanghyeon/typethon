@@ -543,6 +543,7 @@ class Builder:
 
     def ref_to(self, place: Place, t: Type, kind: RefKind, call: int | None, where: Span) -> Operand:
         ref = self.temp(t, kind)
+        self.locals[ref].source = self.locals[place.local].source or self.locals[place.local].name or ""
         self.push(Assign(Place(ref), Ref(place, kind, call), where))
         return Copy(Place(ref))
 
@@ -551,6 +552,7 @@ class Builder:
             self.branches(e, lambda branch: self.borrow_into(branch, ref, call))
             return
         source = self.place(e) if self.is_place(e) else self.temp_place(e)
+        self.locals[ref].source = ast.unparse(e)
         self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call), span(e)))
 
     def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
@@ -565,6 +567,9 @@ class Builder:
         self.current = self.jump_to_new([then_end, self.current])
 
     def into(self, e: ast.expr, dest: Place) -> None:
+        decl = self.locals[dest.local]
+        if not dest.projection and decl.kind is LocalKind.TEMP and not decl.source:
+            decl.source = ast.unparse(e)
         wrap = self.prog.wraps.get(e)
         if wrap is None:
             getattr(self, f"into_{type(e).__name__}")(e, dest)
