@@ -57,7 +57,7 @@ class Program:
     calls: dict[ast.Call, tuple[str, str]]
     range_loops: set[ast.For]
     swaps: set[ast.Assign]
-    substrings: set[ast.Subscript]
+    fresh_subscripts: set[ast.Subscript]
     dict_loops: dict[ast.For, str]
     wraps: dict[ast.expr, OptT]
     unwrapped: set[ast.Name]

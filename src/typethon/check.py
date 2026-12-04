@@ -97,7 +97,7 @@ class Checker(Collector, Callee, Operators):
         self.calls: dict[ast.Call, tuple[str, str]] = {}
         self.range_loops: set[ast.For] = set()
         self.swaps: set[ast.Assign] = set()
-        self.substrings: set[ast.Subscript] = set()
+        self.fresh_subscripts: set[ast.Subscript] = set()
         self.dict_loops: dict[ast.For, str] = {}
         self.wraps: dict[ast.expr, OptT] = {}
         self.unwrapped: set[ast.Name] = set()
@@ -153,7 +153,7 @@ class Checker(Collector, Callee, Operators):
             calls=self.calls,
             range_loops=self.range_loops,
             swaps=self.swaps,
-            substrings=self.substrings,
+            fresh_subscripts=self.fresh_subscripts,
             dict_loops=self.dict_loops,
             wraps=self.wraps,
             unwrapped=self.unwrapped,
@@ -704,7 +704,7 @@ class Checker(Collector, Callee, Operators):
         for b in bounds:
             if self.expr(b, INT, Mode.READ) != INT:
                 raise error_at(b, "a string index must be int")
-        self.substrings.add(e)
+        self.fresh_subscripts.add(e)
         return STR
 
     def infer_BoolOp(self, e: ast.BoolOp, expected: Type | None, use: Mode) -> Type:

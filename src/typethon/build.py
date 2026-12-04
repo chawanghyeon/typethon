@@ -499,7 +499,7 @@ class Builder:
         pass
 
     def is_place(self, e: ast.expr) -> bool:
-        return isinstance(e, MEMBER) and e not in self.prog.substrings
+        return isinstance(e, MEMBER) and e not in self.prog.fresh_subscripts
 
     def var_place(self, name: str) -> Place:
         local = self.vars[name]
@@ -612,7 +612,7 @@ class Builder:
     into_Attribute = into_Name
 
     def into_Subscript(self, e: ast.Subscript, dest: Place) -> None:
-        if e not in self.prog.substrings:
+        if e not in self.prog.fresh_subscripts:
             self.into_Name(e, dest)
             return
         call = self.next_call()
