@@ -27,6 +27,7 @@ class Param:
     name: str
     type: Type
     mode: Mode
+    default: ast.expr | None = None
 
 
 @dataclass
@@ -45,6 +46,7 @@ class Class:
     name: str
     fields: dict[str, Type]
     node: ast.ClassDef
+    defaults: dict[str, ast.expr] = field(default_factory=dict)
 
 
 @dataclass

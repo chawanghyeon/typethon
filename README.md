@@ -85,6 +85,11 @@ references, such as graphs, hold list indices instead.
 - Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
   `{}` takes its item type from the first `xs.append(x)` or `d[k] = v`, as mypy's partial types do; using the name
   before that, or never filling it, asks for an annotation like `xs: list[int] = []`.
+- A parameter or a `@dataclass` field may have a default built from literals, operators, tuples, `None` and module
+  constants, so evaluating it at each call gives what CPython's single evaluation gives. Calls to functions, methods
+  and constructors take keyword arguments (`greet("ann", times=3)`, `Box(height=4, width=2)`); arguments with calls
+  or operators must keep parameter order, because they run in that order. Builtins take only the keywords listed
+  here (`sep`, `end`, `reverse`, `start`, `strict=False`).
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
   `for i, x in enumerate(xs, start)`, `for i, c in enumerate(s)`, `for a, b in zip(xs, ys)`, `for x in reversed(xs)`,
   `for i in reversed(range(n))`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`, `return`,

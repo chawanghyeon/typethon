@@ -3,13 +3,17 @@ import ast
 from typethon.callee import BUILTINS
 from typethon.errors import CompileError, error_at
 from typethon.program import CheckContext, Func, Param, Var
-from typethon.syntax import is_none, unquoted
-from typethon.types import KEYS, NONE, PRIMS, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, embedded
+from typethon.syntax import is_field, is_none, unquoted, validate_constant_shape
+from typethon.types import KEYS, NONE, PRIMS, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, embedded, show
 
 RESERVED = (
     BUILTINS | set(PRIMS) | {"list", "dict", "tuple", "inout", "own", "math", "copy", "None", "True", "False", "Self"}
 )
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
+
+
+def mismatch(node: ast.AST, got: Type, name: str, declared: Type) -> CompileError:
+    return error_at(node, f"cannot assign {show(got)} to `{name}` of type {show(declared)}")
 
 
 def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
@@ -33,10 +37,24 @@ class Collector(CheckContext):
             raise error_at(main.node, "`main` takes no parameters and returns None")
 
     def class_fields(self, node: ast.ClassDef) -> None:
-        fields = self.classes[node.name].fields
+        cls = self.classes[node.name]
         for item in node.body:
-            if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
-                fields[item.target.id] = self.resolve(item.annotation)
+            if not is_field(item):
+                continue
+            assert isinstance(item.target, ast.Name)
+            name = item.target.id
+            cls.fields[name] = self.resolve(item.annotation)
+            if item.value is not None:
+                cls.defaults[name] = self.constant_value(item.value, cls.fields[name], name)
+            elif cls.defaults:
+                raise error_at(item, f"field `{name}` needs a default because an earlier field has one, as in CPython")
+
+    def constant_value(self, value: ast.expr, expected: Type | None, name: str) -> ast.expr:
+        validate_constant_shape(value, (), "a default value")
+        t = self.expr(value, expected, Mode.READ)
+        if expected is not None and t != expected:
+            raise mismatch(value, t, name, expected)
+        return value
 
     def class_order(self) -> list[str]:
         order: list[str] = []
@@ -122,12 +140,17 @@ class Collector(CheckContext):
             raise error_at(node, f"`{name}` is already a name; choose another function name")
         assert node.returns is not None
         func = Func(name, [], self.resolve(node.returns, allow_none=True), node, owner=owner)
-        for arg in node.args.args:
+        args = node.args.args
+        defaults: list[ast.expr | None] = [None] * (len(args) - len(node.args.defaults))
+        for arg, default in zip(args, [*defaults, *node.args.defaults], strict=True):
             assert arg.annotation is not None
             mode, ann = Mode.READ, arg.annotation
             if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
                 mode, ann = Mode(ann.value.id), ann.slice
             t = self.resolve(ann)
-            func.params.append(Param(arg.arg, t, mode))
+            if default is not None and mode == Mode.INOUT:
+                raise error_at(default, "an `inout` parameter has no default; it changes the caller's variable")
+            value = None if default is None else self.constant_value(default, t, arg.arg)
+            func.params.append(Param(arg.arg, t, mode, value))
             self.declare(func, arg, arg.arg, Var(MODE_KIND[mode], t))
         self.funcs[name] = func

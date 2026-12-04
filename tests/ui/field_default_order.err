@@ -1,0 +1,1 @@
+7: field `y` needs a default because an earlier field has one, as in CPython

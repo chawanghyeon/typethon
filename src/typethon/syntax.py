@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Container
 from dataclasses import dataclass
 from typing import TypeGuard
 
@@ -67,11 +68,17 @@ def constant(node: ast.stmt) -> tuple[str, Constant] | None:
 def validate_constant(node: ast.stmt, name: str, value: Constant, constants: dict[str, Constant]) -> None:
     if name in constants:
         raise error_at(node, f"`{name}` is already a module constant; bind each constant once")
-    for part in ast.walk(value.value):
-        known = not isinstance(part, ast.Name) or part.id in constants
-        if not isinstance(part, CONSTANT_PARTS) or not known or is_none(part):
-            raise error_at(part, "a module constant is built from literals, operators, tuples and earlier constants")
+    none = next((part for part in ast.walk(value.value) if is_none(part)), None)
+    if none is not None:
+        raise error_at(none, "a module constant cannot be None")
+    validate_constant_shape(value.value, constants, "a module constant")
     constants[name] = value
+
+
+def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -> None:
+    for part in ast.walk(value):
+        if not isinstance(part, CONSTANT_PARTS) or (isinstance(part, ast.Name) and part.id not in known):
+            raise error_at(part, f"{what} is built from literals, operators, tuples and earlier module constants")
 
 
 def imported(node: ast.stmt) -> str | None:
@@ -158,8 +165,12 @@ def validate_class(node: ast.ClassDef) -> None:
         if isinstance(item, ast.FunctionDef):
             validate_method(item)
             continue
-        if not (isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) and item.value is None):
+        if not is_field(item):
             raise error_at(item, "a class body holds only field annotations like `x: int` and methods")
+
+
+def is_field(item: ast.stmt) -> TypeGuard[ast.AnnAssign]:
+    return isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
 
 
 def validate_method(node: ast.FunctionDef) -> None:
@@ -177,7 +188,7 @@ def validate_function(node: ast.FunctionDef) -> None:
     if node.decorator_list:
         raise error_at(node, "function decorators are not supported")
     args = node.args
-    if args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg or args.defaults:
+    if args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg:
         raise error_at(node, "only plain positional parameters are supported")
     if node.returns is None:
         raise error_at(node, f"function `{node.name}` needs a return annotation like `-> None`")

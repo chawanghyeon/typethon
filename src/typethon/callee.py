@@ -1,8 +1,9 @@
 import ast
+import copy
 
 from typethon.errors import error_at
 from typethon.program import CheckContext, Func
-from typethon.syntax import print_keywords
+from typethon.syntax import call_args, print_keywords
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -104,6 +105,15 @@ UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
 }
 
 
+def trivial(e: ast.expr) -> bool:
+    return isinstance(e, ast.Constant | ast.Name)
+
+
+def no_keywords(e: ast.Call) -> None:
+    if e.keywords:
+        raise error_at(e, "keyword arguments are not supported")
+
+
 def called_name(e: ast.Call) -> str:
     if isinstance(e.func, ast.Name):
         return e.func.id
@@ -129,9 +139,36 @@ class Callee(CheckContext):
             types.append(got)
         return types
 
+    def bind(self, e: ast.Call, params: list[tuple[str, ast.expr | None]], what: str) -> None:
+        names = [name for name, _ in params]
+        if len(e.args) > len(names):
+            return
+        given = self.keyword_values(e, names, what)
+        missing = [name for name, default in params if name not in given and default is None]
+        if missing:
+            raise error_at(e, f"{what} is missing argument `{missing[0]}`")
+        ordered = [given[name] for name in names if name in given and not trivial(given[name])]
+        if ordered != [a for a in call_args(e) if not trivial(a)]:
+            raise error_at(e, f"pass the arguments of {what} in parameter order, the order they run in here")
+        e.args = [
+            given[name] if default is None else given.get(name) or ast.copy_location(copy.deepcopy(default), e)
+            for name, default in params
+        ]
+        e.keywords = []
+
+    def keyword_values(self, e: ast.Call, names: list[str], what: str) -> dict[str, ast.expr]:
+        given = dict(zip(names, e.args, strict=False))
+        for kw in e.keywords:
+            if kw.arg is None:
+                raise error_at(kw.value, "`**kwargs` is not supported")
+            if kw.arg not in names:
+                raise error_at(kw.value, f"{what} has no parameter `{kw.arg}`")
+            if kw.arg in given:
+                raise error_at(kw.value, f"{what} got two values for `{kw.arg}`")
+            given[kw.arg] = kw.value
+        return given
+
     def call(self, e: ast.Call) -> Type:
-        if e.keywords and called_name(e) not in ("sort", "sorted", "print"):
-            raise error_at(e, "keyword arguments are not supported")
         if any(isinstance(a, ast.Starred) for a in e.args):
             raise error_at(e, "`*args` is not supported")
         if isinstance(e.func, ast.Name):
@@ -145,15 +182,20 @@ class Callee(CheckContext):
             raise error_at(e.func, f"`{name}` is not a function")
         if name in self.funcs:
             callee = self.funcs[name]
+            self.bind(e, [(p.name, p.default) for p in callee.params], f"`{name}`")
             self.args(e, [(p.type, p.mode) for p in callee.params], f"`{name}`")
             self.calls[e] = ("func", name)
             return callee.ret
         if name in self.classes:
-            fields = self.classes[name].fields
+            cls = self.classes[name]
+            fields = cls.fields
+            self.bind(e, [(field, cls.defaults.get(field)) for field in fields], f"`{name}`")
             self.args(e, [(t, Mode.OWN) for t in fields.values()], f"`{name}`")
             self.calls[e] = ("ctor", name)
             return ClassT(name)
         if name in BUILTINS:
+            if name not in ("sorted", "print"):
+                no_keywords(e)
             self.calls[e] = ("builtin", name)
             if name in REDUCERS or (name in ("min", "max") and len(e.args) == 1):
                 return self.reduce_call(e, name)
@@ -162,6 +204,7 @@ class Callee(CheckContext):
 
     def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
         if isinstance(f.value, ast.Name) and f.value.id == "math" and "math" not in self.current().vars:
+            no_keywords(e)
             if not self.math:
                 raise error_at(f, "add `import math` to use math functions")
             if f.attr in MATH_ROUNDING:
@@ -173,14 +216,18 @@ class Callee(CheckContext):
             self.calls[e] = ("math", f.attr)
             return FLOAT
         if isinstance(f.value, ast.Name) and f.value.id == "copy" and "copy" not in self.current().vars:
+            no_keywords(e)
             return self.deepcopy(e, f)
         partial = self.partial_kind(f.value, ast.List)
         if partial is not None and f.attr == "append":
+            no_keywords(e)
             self.calls[e] = ("method", "append")
             return self.fill_list(e, f, partial)
         recv = self.base_type(f.value)
         if isinstance(recv, ClassT) and f"{recv.name}.{f.attr}" in self.funcs:
             return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"])
+        if f.attr != "sort":
+            no_keywords(e)
         self.calls[e] = ("method", f.attr)
         return self.method(e, f)
 
@@ -197,6 +244,7 @@ class Callee(CheckContext):
     def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func) -> Type:
         receiver, *params = callee.params
         self.expr(f.value, receiver.type, receiver.mode)
+        self.bind(e, [(p.name, p.default) for p in params], f"`{f.attr}`")
         self.args(e, [(p.type, p.mode) for p in params], f"`{f.attr}`")
         self.calls[e] = ("func", callee.name)
         return callee.ret

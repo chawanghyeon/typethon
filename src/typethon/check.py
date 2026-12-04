@@ -1,12 +1,18 @@
 import ast
 
 from typethon.callee import DICT_VIEWS, Callee
-from typethon.collect import RESERVED, Collector, dict_type
-from typethon.errors import CompileError, error_at
+from typethon.collect import RESERVED, Collector, dict_type, mismatch
+from typethon.errors import error_at
 from typethon.format_spec import parse
 from typethon.operators import Operators, copied_items, require_value
 from typethon.program import Class, Collect, Func, Program, Var
-from typethon.resolve import inline_constants, rename_targets, resolve_constants, split_loop_variables
+from typethon.resolve import (
+    inline_constants,
+    inline_value,
+    rename_targets,
+    resolve_constants,
+    split_loop_variables,
+)
 from typethon.syntax import Module, call_args, calls_builtin, compares_identity, is_constant, is_none, validate
 from typethon.types import (
     BOOL,
@@ -29,10 +35,6 @@ from typethon.types import (
 )
 
 COLLECTED: dict[str, Type] = {"any": BOOL, "all": BOOL, "join": STR}
-
-
-def mismatch(node: ast.AST, got: Type, name: str, declared: Type) -> CompileError:
-    return error_at(node, f"cannot assign {show(got)} to `{name}` of type {show(declared)}")
 
 
 def field_kind(t: Type, converted: bool) -> str:
@@ -127,10 +129,10 @@ class Checker(Collector, Callee, Operators):
             if node.name in RESERVED or node.name in self.classes:
                 raise error_at(node, f"`{node.name}` is already a name; choose another class name")
             self.classes[node.name] = Class(node.name, {}, node)
+        self.constants(func_nodes, class_nodes)
         for node in class_nodes:
             self.class_fields(node)
         order = self.class_order()
-        self.constants(func_nodes, class_nodes)
         for node in func_nodes:
             self.signature(node)
         for node in class_nodes:
@@ -174,10 +176,10 @@ class Checker(Collector, Callee, Operators):
             if name in RESERVED or name in self.classes or name in [f.name for f in func_nodes]:
                 raise error_at(declared[name].value, f"`{name}` is already a name; choose another constant name")
             annotation = declared[name].annotation
-            expected = None if annotation is None else self.resolve(annotation)
-            t = self.expr(value, expected, Mode.READ)
-            if expected is not None and t != expected:
-                raise mismatch(declared[name].value, t, name, expected)
+            self.constant_value(value, None if annotation is None else self.resolve(annotation), name)
+        for item in [item for c in class_nodes for item in c.body]:
+            if isinstance(item, ast.AnnAssign) and item.value is not None:
+                item.value = inline_value(item.value, values)
         methods = [m for c in class_nodes for m in c.body if isinstance(m, ast.FunctionDef)]
         for func in [*func_nodes, *methods]:
             inline_constants(func, values)

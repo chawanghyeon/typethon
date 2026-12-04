@@ -58,10 +58,14 @@ class ConstantInliner(ast.NodeTransformer):
         return node
 
 
+def inline_value(e: ast.expr, constants: dict[str, ast.expr]) -> ast.expr:
+    return ConstantInliner(constants, ()).visit(e)
+
+
 def resolve_constants(values: dict[str, ast.expr]) -> dict[str, ast.expr]:
     resolved: dict[str, ast.expr] = {}
     for name, value in values.items():
-        resolved[name] = ConstantInliner(resolved, ()).visit(copy.deepcopy(value))
+        resolved[name] = inline_value(copy.deepcopy(value), resolved)
     return resolved
 
 
