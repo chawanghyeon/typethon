@@ -21,6 +21,10 @@ def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
 class Collector(CheckContext):
     self_type: ClassT | None
 
+    def declare(self, func: Func, node: ast.AST, name: str, var: Var) -> None:
+        self.check_name(name, node)
+        func.vars[name] = var
+
     def check_main(self) -> None:
         main = self.funcs.get("main")
         if main is None:
@@ -123,7 +127,6 @@ class Collector(CheckContext):
             if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
                 mode, ann = Mode(ann.value.id), ann.slice
             t = self.resolve(ann)
-            self.check_name(arg.arg, arg)
             func.params.append(Param(arg.arg, t, mode))
-            func.vars[arg.arg] = Var(MODE_KIND[mode], t)
+            self.declare(func, arg, arg.arg, Var(MODE_KIND[mode], t))
         self.funcs[name] = func

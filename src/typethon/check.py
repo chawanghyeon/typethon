@@ -283,12 +283,9 @@ class Checker(Collector, Callee, Operators):
         for name, elem in zip(names, t.elems, strict=True):
             var = func.vars.get(name.id)
             self.note_change(name)
-            if var is None:
-                self.check_name(name.id, name)
-                func.vars[name.id] = Var(Kind.LOCAL, elem)
-            elif var.kind is not Kind.LOCAL or var.type != elem:
+            if var is not None and (var.kind is not Kind.LOCAL or var.type != elem):
                 raise mismatch(name, elem, name.id, var.type)
-            self.types[name] = elem
+            self.bind_local(func, name, var, elem)
         self.kill({n.id for n in names})
         self.unpacks.add(s)
 
@@ -408,12 +405,10 @@ class Checker(Collector, Callee, Operators):
         if not isinstance(target, ast.Name):
             raise error_at(target, "a loop unpacks into plain variables")
         func, var = self.variable(target)
-        name = target.id
         if var is None:
-            self.check_name(name, target)
-            func.vars[name] = Var(kind, elem)
+            self.declare(func, target, target.id, Var(kind, elem))
         elif var.kind != kind or var.type != elem:
-            known = f"`{name}` is already a {var.kind.value} of type {show(var.type)}"
+            known = f"`{target.id}` is already a {var.kind.value} of type {show(var.type)}"
             raise error_at(target, f"{known}; give this loop another variable name")
         self.types[target] = elem
 
@@ -494,11 +489,10 @@ class Checker(Collector, Callee, Operators):
 
     def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
         func, var = self.variable(target)
-        name = target.id
         if self.starts_partial(target, value, var, annot):
             return
         if var is not None and annot is not None and annot != var.type:
-            raise error_at(target, f"`{name}` was already declared as {show(var.type)}")
+            raise error_at(target, f"`{target.id}` was already declared as {show(var.type)}")
         if self.borrows(var, value, annot):
             self.borrow(target, value, var)
             return
@@ -508,10 +502,12 @@ class Checker(Collector, Callee, Operators):
         if t == NONE:
             raise error_at(value, "this call returns None and has no value to assign")
         if expected is not None and t != expected:
-            raise mismatch(value, t, name, expected)
+            raise mismatch(value, t, target.id, expected)
+        self.bind_local(func, target, var, t)
+
+    def bind_local(self, func: Func, target: ast.Name, var: Var | None, t: Type) -> None:
         if var is None:
-            self.check_name(name, target)
-            func.vars[name] = Var(Kind.LOCAL, t)
+            self.declare(func, target, target.id, Var(Kind.LOCAL, t))
         self.types[target] = t
 
     def starts_partial(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
@@ -577,8 +573,7 @@ class Checker(Collector, Callee, Operators):
             raise error_at(target, f"`{target.id}` borrows a field or a list element; give the new value another name")
         t = self.expr(value, var.type if var else None, Mode.READ)
         if var is None:
-            self.check_name(target.id, target)
-            self.current().vars[target.id] = Var(Kind.BORROW, t)
+            self.declare(self.current(), target, target.id, Var(Kind.BORROW, t))
         elif t != var.type:
             raise mismatch(value, t, target.id, var.type)
         self.types[target] = t
