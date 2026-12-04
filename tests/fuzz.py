@@ -160,6 +160,7 @@ class Generator:
 
     def str_owned(self) -> str:
         forms = [self.rng.choice(WORDS), f"{self.str_read()} + {self.str_read()}", f"str({self.int_expr(1)})"]
+        forms += [f"{self.str_read()} * ({self.int_expr(1)} % 4)", f"make({self.rng.choice(WORDS)}, 0).name"]
         items = self.env.alive("Item")
         if items:
             forms.append(f"label({self.rng.choice(items)})")
@@ -206,7 +207,12 @@ class Generator:
         if copies and self.rng.random() < 0.3:
             source = self.rng.choice(copies)
             return f"copy.deepcopy({source})" if elem == "Item" else f"{source}.copy()"
+        if elem != "Item" and self.rng.random() < 0.15:
+            return f"{self.list_read(t)} + {self.list_read(t)}"
         return "[" + ", ".join(self.owned(elem) for _ in range(self.rng.randint(1, 3))) + "]"
+
+    def list_read(self, t: str) -> str:
+        return self.rng.choice([*self.env.alive(t), self.list_owned(t)])
 
     def statement(self, depth: int) -> None:
         kinds = [self.new_var, self.new_var, self.reassign, self.mutate, self.mutate, self.move, self.move, self.show]
@@ -249,7 +255,7 @@ class Generator:
     def mutate_str(self) -> None:
         name = self.pick(self.env.mutable("str"))
         if name:
-            self.emit(f"{name} += {self.str_read()}")
+            self.emit(self.rng.choice([f"{name} += {self.str_read()}", f"{name} *= {self.int_expr(1)} % 3"]))
 
     def mutate_item(self) -> None:
         name = self.pick(self.env.mutable("Item"))
@@ -286,6 +292,12 @@ class Generator:
         forms = [f"{name}.append({self.owned(elem)})", f"{name}.insert({self.int_expr(1)}, {self.owned(elem)})"]
         if elem == "int":
             forms.append(f"push({name}, {self.int_expr(1)})")
+        if elem != "Item":
+            others = [n for n in self.env.alive(t) if n != name]
+            forms += [
+                f"{name} += {self.rng.choice([*others, self.list_owned(t)])}",
+                f"{name} *= {self.int_expr(1)} % 3",
+            ]
         field = ".name" if elem == "Item" else ""
         guarded = [f"print({name}.pop(){field})", f"print({name}.pop({self.int_expr(1)} % len({name})){field})"]
         if elem != "Item":
