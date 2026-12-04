@@ -518,10 +518,10 @@ class Checker(Callee):
         var = func.vars.get(name)
         if var is not None and annot is not None and annot != var.type:
             raise error_at(target, f"`{name}` was already declared as {show(var.type)}")
-        self.note_change(target)
         if self.borrows(var, value, annot):
             self.borrow(target, value, var)
             return
+        self.note_change(target)
         expected = annot or (var.type if var else None)
         t = self.expr(value, expected, Mode.OWN)
         if t == NONE:
@@ -647,10 +647,12 @@ class Checker(Callee):
             return
         root = root_name(e)
         var = self.current().vars.get(root)
-        if var is None or var.kind is not Kind.LOOP:
+        if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):
             return
-        if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT:
+        if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT and var.kind is Kind.LOOP:
             raise error_at(e, f"cannot change loop variable `{root}`; it borrows a list element")
+        if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT:
+            raise error_at(e, f"cannot change `{root}`; it borrows a field or a list element")
         inner = var.type.inner if isinstance(var.type, OptT) else var.type
         if isinstance(inner, ClassT | ListT | DictT):
             self.current().mutable_borrows.add(root)

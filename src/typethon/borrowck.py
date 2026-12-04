@@ -407,7 +407,7 @@ class BorrowChecker:
                 return f"cannot use `{root}` while a loop changes its elements"
             return f"cannot change `{root}` while looping over it"
         if holder.kind is LocalKind.BORROW:
-            verb = "move" if kind is Access.MOVE else "change"
+            verb = "move" if kind is Access.MOVE else "use" if kind in READS else "change"
             return f"cannot {verb} `{root}` while `{holder.name}` borrows it"
         if loan.call is not None and loan.call == call:
             return f"`{root}` is passed as inout and also passed again in this call"

@@ -1,0 +1,1 @@
+2: cannot change read-only parameter `rows`; declare it `inout[...]`

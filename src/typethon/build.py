@@ -83,7 +83,7 @@ class Builder:
     def declare(self, name: str, var: Var) -> LocalDecl:
         kind = VAR_KINDS[var.kind]
         ref = None
-        if var.kind is Kind.INOUT or var.kind is Kind.LOOP and name in self.func.mutable_borrows:
+        if var.kind is Kind.INOUT or var.kind in (Kind.LOOP, Kind.BORROW) and name in self.func.mutable_borrows:
             ref = RefKind.MUT
         elif var.kind in (Kind.LOOP, Kind.BORROW) or var.kind is Kind.READ and not is_copy(var.type):
             ref = RefKind.SHARED
@@ -143,7 +143,8 @@ class Builder:
             return
         t = self.prog.types[s.value]
         if isinstance(target, ast.Name) and self.locals[self.vars[target.id]].kind is LocalKind.BORROW:
-            self.push(Assign(Place(self.vars[target.id]), Ref(self.place(s.value), RefKind.SHARED), span(target)))
+            ref = self.locals[self.vars[target.id]].ref or RefKind.SHARED
+            self.push(Assign(Place(self.vars[target.id]), Ref(self.place(s.value), ref), span(target)))
             self.end_statement(s)
             return
         if isinstance(target, ast.Subscript) and isinstance(self.prog.types[target.value], DictT):

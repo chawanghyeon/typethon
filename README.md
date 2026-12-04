@@ -44,8 +44,10 @@ def main() -> None:
 - `int`, `float` and `bool` are copied on every use.
 - A value is freed when its owner is reassigned or the function returns.
 - Fields and list elements cannot be moved out; copy them.
-- `x = xs[i]` or `x = obj.field` borrows the element or field: `x` reads it until its last use, and `xs` or `obj`
-  cannot change until then. A name that borrows cannot later hold a new value.
+- `x = xs[i]` or `x = obj.field` borrows the element or field until `x`'s last use, and `xs` or `obj` cannot change
+  until then. Changes through `x`, such as `x.balance += 1`, `x.append(0)` or passing `x` as `inout`, change the
+  element in place, and then `xs` or `obj` cannot be read either until `x`'s last use, as with Rust's
+  `let x = &mut xs[i]`. A name that borrows can borrow another place later but cannot hold a new value.
 
 ### Parameters
 
