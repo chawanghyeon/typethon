@@ -27,29 +27,50 @@ def predecessors(body: Body) -> list[list[BlockId]]:
 
 
 def solve(body: Body, analysis: Analysis[S]) -> list[S]:
+    states = [analysis.bottom() for _ in body.blocks]
+    preds = predecessors(body)
+    order = list(range(len(body.blocks)))
     if analysis.backward:
-        return solve_backward(body, analysis)
-    return solve_forward(body, analysis)
-
-
-def solve_forward(body: Body, analysis: Analysis[S]) -> list[S]:
-    entry = [analysis.bottom() for _ in body.blocks]
-    entry[0] = analysis.boundary()
-    work = deque(range(len(body.blocks)))
+        order.reverse()
+    else:
+        states[0] = analysis.boundary()
+    work = deque(order)
     queued = set(work)
     while work:
         b = work.popleft()
         queued.discard(b)
-        block = body.blocks[b]
-        state = walk(analysis, block, entry[b])[-1]
-        for s in successors(block.terminator):
-            joined = analysis.join(entry[s], state)
-            if joined != entry[s]:
-                entry[s] = joined
-                if s not in queued:
-                    work.append(s)
-                    queued.add(s)
-    return entry
+        changed = (
+            backward_step(body, analysis, states, b, preds)
+            if analysis.backward
+            else forward_step(body, analysis, states, b)
+        )
+        for c in changed:
+            if c not in queued:
+                work.append(c)
+                queued.add(c)
+    return states
+
+
+def forward_step(body: Body, analysis: Analysis[S], entry: list[S], b: BlockId) -> list[BlockId]:
+    block = body.blocks[b]
+    state = walk(analysis, block, entry[b])[-1]
+    changed: list[BlockId] = []
+    for s in successors(block.terminator):
+        joined = analysis.join(entry[s], state)
+        if joined != entry[s]:
+            entry[s] = joined
+            changed.append(s)
+    return changed
+
+
+def backward_step(
+    body: Body, analysis: Analysis[S], live_in: list[S], b: BlockId, preds: list[list[BlockId]]
+) -> list[BlockId]:
+    state = walk(analysis, body.blocks[b], block_end(body, analysis, live_in, b))[-1]
+    if state == live_in[b]:
+        return []
+    live_in[b] = state
+    return preds[b]
 
 
 def block_end(body: Body, analysis: Analysis[S], live_in: list[S], b: BlockId) -> S:
@@ -60,24 +81,6 @@ def block_end(body: Body, analysis: Analysis[S], live_in: list[S], b: BlockId) -
     for s in successors(term):
         state = analysis.join(state, live_in[s])
     return state
-
-
-def solve_backward(body: Body, analysis: Analysis[S]) -> list[S]:
-    live_in = [analysis.bottom() for _ in body.blocks]
-    preds = predecessors(body)
-    work = deque(reversed(range(len(body.blocks))))
-    queued = set(work)
-    while work:
-        b = work.popleft()
-        queued.discard(b)
-        state = walk(analysis, body.blocks[b], block_end(body, analysis, live_in, b))[-1]
-        if state != live_in[b]:
-            live_in[b] = state
-            for p in preds[b]:
-                if p not in queued:
-                    work.append(p)
-                    queued.add(p)
-    return live_in
 
 
 def walk(analysis: Analysis[S], block: BasicBlock, start: S) -> list[S]:

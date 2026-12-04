@@ -775,7 +775,7 @@ class Checker(Collector, Callee, Operators):
         t = self.collected.pop(name)
         assert t is not None
         result = ListT(t) if mode == "list" else t
-        self.current().vars[name] = Var(Kind.LOCAL, result)
+        self.define_local(name, result)
         self.comprehensions[e] = (name, loop, mode)
         return result
 

@@ -84,8 +84,12 @@ COMPENSATE = (
 )
 
 
+def list_names(t: ListT) -> tuple[str, str, str]:
+    return mangle(t), ctype(t), ctype(t.elem)
+
+
 def reduce_functions(t: ListT) -> tuple[list[str], list[str]]:
-    m, ct, e = mangle(t), ctype(t), ctype(t.elem)
+    m, ct, e = list_names(t)
     protos: list[str] = []
     defs: list[str] = []
     if t.elem == INT:
@@ -124,7 +128,7 @@ def reduce_functions(t: ListT) -> tuple[list[str], list[str]]:
 
 
 def list_functions(t: ListT) -> tuple[list[str], list[str]]:
-    m, ct, e = mangle(t), ctype(t), ctype(t.elem)
+    m, ct, e = list_names(t)
     protos = [
         f"static {ct} tt_new_{m}(int64_t cap);",
         f"static void tt_push_{m}({ct} *l, {e} v);",

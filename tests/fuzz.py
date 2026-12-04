@@ -112,6 +112,9 @@ class Generator:
         self.count += 1
         return f"{prefix}{self.count}"
 
+    def bind(self, name: str, t: str) -> None:
+        self.env.vars[name] = Var(t, self.env.level)
+
     def emit(self, line: str) -> None:
         self.lines.append("    " * self.indent + line)
 
@@ -140,8 +143,11 @@ class Generator:
     def loop_ints(self) -> list[str]:
         return [n for n, t in self.env.loop_vars.items() if t == "int"]
 
+    def int_pair(self, depth: int) -> tuple[str, str]:
+        return self.int_expr(depth), self.int_expr(depth)
+
     def int_compound(self, depth: int, lists: list[str]) -> str:
-        a, b = self.int_expr(depth), self.int_expr(depth)
+        a, b = self.int_pair(depth)
         forms = [f"({a} + {b}) % 1009", f"({a} * {b}) % 1009", f"{a} - {b}", f"{a} // ({b} % 7 + 1)"]
         forms += [f"abs({a})", f"min({a}, {b})", f"max({a}, {b})", f"({a} if {self.bool_expr(0)} else {b})"]
         if lists:
@@ -150,7 +156,7 @@ class Generator:
         return f"({self.rng.choice(forms)})"
 
     def bool_expr(self, depth: int) -> str:
-        a, b = self.int_expr(depth), self.int_expr(depth)
+        a, b = self.int_pair(depth)
         forms = [f"{a} < {b}", f"{a} == {b}", f"{a} >= {b}"]
         strs = self.env.alive("str")
         if strs:
@@ -240,7 +246,7 @@ class Generator:
             self.emit(f"{name}: {t} = {{}}")
         else:
             self.emit(f"{name} = {self.owned(t)}")
-        self.env.vars[name] = Var(t, self.env.level)
+        self.bind(name, t)
 
     def reassign(self, depth: int) -> None:
         t = self.rng.choice(TYPES)
@@ -319,14 +325,13 @@ class Generator:
         source = self.pick(self.env.movable(t))
         if source is None:
             return
+        name = self.fresh()
         if t == "list[int]" and self.rng.random() < 0.5:
-            name = self.fresh()
             self.emit(f"{name} = take({source})")
-            self.env.vars[name] = Var("int", self.env.level)
+            self.bind(name, "int")
         else:
-            name = self.fresh()
             self.emit(f"{name} = {source}")
-            self.env.vars[name] = Var(t, self.env.level)
+            self.bind(name, t)
         self.env.vars[source].alive = False
 
     def borrow(self, depth: int) -> None:

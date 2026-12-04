@@ -48,6 +48,14 @@ def require_value(t: Type, node: ast.AST) -> None:
         raise error_at(node, f"this value is {show(t)}; check `is not None` first")
 
 
+def same_type(left: Type, right: Type, node: ast.AST, message: str) -> Type:
+    if {left, right} == {INT, FLOAT}:
+        return FLOAT
+    if left != right:
+        raise error_at(node, message)
+    return left
+
+
 class Operators(CheckContext):
     def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
         left = self.expr(e.left, None, Mode.READ)
@@ -75,10 +83,7 @@ class Operators(CheckContext):
             and (STR in (left, right) or ListT in map(type, (left, right)))
         ):
             return repeated(right if left == INT else left, node)
-        if {left, right} == {INT, FLOAT}:
-            left = right = FLOAT
-        if left != right:
-            raise error_at(node, f"unsupported operand types {show(left)} and {show(right)}")
+        left = same_type(left, right, node, f"unsupported operand types {show(left)} and {show(right)}")
         if isinstance(left, ListT) and isinstance(op, ast.Add):
             return concatenated(left, node)
         if left in (INT, FLOAT) and isinstance(op, ast.Div):
@@ -114,10 +119,7 @@ class Operators(CheckContext):
         return BOOL
 
     def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
-        if {left, right} == {INT, FLOAT}:
-            left = right = FLOAT
-        if left != right:
-            raise error_at(e, f"cannot compare {show(left)} with {show(right)}")
+        left = same_type(left, right, e, f"cannot compare {show(left)} with {show(right)}")
         if isinstance(op, ast.Eq | ast.NotEq) and left in (INT, FLOAT, BOOL, STR):
             return BOOL
         if isinstance(op, ast.Lt | ast.LtE | ast.Gt | ast.GtE) and left in (INT, FLOAT, STR):

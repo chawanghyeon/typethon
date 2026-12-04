@@ -92,3 +92,6 @@ class CheckContext:
 
     def check_name(self, name: str, node: ast.AST) -> None:
         raise NotImplementedError
+
+    def define_local(self, name: str, t: Type) -> None:
+        self.current().vars[name] = Var(Kind.LOCAL, t)

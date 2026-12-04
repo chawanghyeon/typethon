@@ -256,10 +256,7 @@ class Builder:
             assert isinstance(s.value, ast.Call)
             self.call_expr(s.value, None)
         else:
-            tmp = self.temp(t)
-            self.into(s.value, Place(tmp))
-            if self.locals[tmp].owns_heap:
-                self.scope.append(tmp)
+            self.temp_place(s.value)
         self.end_statement(s)
 
     def stmt_If(self, s: ast.If) -> None:

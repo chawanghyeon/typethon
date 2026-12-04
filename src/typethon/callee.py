@@ -1,7 +1,7 @@
 import ast
 
 from typethon.errors import error_at
-from typethon.program import CheckContext, Func, Var
+from typethon.program import CheckContext, Func
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -11,7 +11,6 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
-    Kind,
     ListT,
     Mode,
     Type,
@@ -149,8 +148,7 @@ class Callee(CheckContext):
         if f.attr != "deepcopy":
             raise error_at(f, f"`copy.{f.attr}` is not supported; use `copy.deepcopy`")
         (t,) = self.args(e, [(None, Mode.READ)], "`copy.deepcopy`")
-        if is_copy(t):
-            raise error_at(e, f"{show(t)} values are copied automatically")
+        self.require_owned_copy(e, t)
         self.calls[e] = ("builtin", "deepcopy")
         return t
 
@@ -196,8 +194,7 @@ class Callee(CheckContext):
             return self.str_method(e, f, name)
         if name == "copy":
             recv = self.expr(f.value, None, Mode.READ)
-            if is_copy(recv):
-                raise error_at(f, f"{show(recv)} values are copied automatically")
+            self.require_owned_copy(f, recv)
             self.check_shallow_copy(f, recv)
             self.args(e, [], "`copy`")
             return recv
@@ -205,7 +202,7 @@ class Callee(CheckContext):
 
     def fill(self, name: str, t: Type) -> None:
         target, literal = self.partial.pop(name)
-        self.current().vars[name] = Var(Kind.LOCAL, t)
+        self.define_local(name, t)
         self.types[target] = t
         self.types[literal] = t
 
@@ -299,6 +296,10 @@ class Callee(CheckContext):
                 raise error_at(kw.value, f"`{callee[1]}` takes only `reverse=True` or `reverse=False`")
             if kw.value.value:
                 self.calls[e] = (callee[0], callee[1] + "_desc")
+
+    def require_owned_copy(self, node: ast.AST, t: Type) -> None:
+        if is_copy(t):
+            raise error_at(node, f"{show(t)} values are copied automatically")
 
     def check_shallow_copy(self, f: ast.Attribute, t: Type) -> None:
         hint = copy_call(t, ast.unparse(f.value))

@@ -1,15 +1,17 @@
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Container, Iterable
 
 
 def rename_targets(e: ast.ListComp | ast.GeneratorExp, suffix: str) -> None:
     names = {n.id for g in e.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
     gens = e.generators
     roots = [e.elt, *(g.target for g in gens), *(c for g in gens for c in g.ifs), *(g.iter for g in gens[1:])]
-    for root in roots:
-        for n in ast.walk(root):
-            if isinstance(n, ast.Name) and n.id in names:
-                n.id += suffix
+    for n in names_in(roots, names):
+        n.id += suffix
+
+
+def names_in(roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
+    return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and n.id in wanted]
 
 
 def loop_names(loop: ast.For) -> set[str]:
@@ -17,13 +19,12 @@ def loop_names(loop: ast.For) -> set[str]:
 
 
 def bound_inside(loop: ast.For, name: str) -> list[ast.Name]:
-    roots = [loop.target, *loop.body]
-    return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and n.id == name]
+    return names_in([loop.target, *loop.body], {name})
 
 
 def separable(func: ast.FunctionDef, name: str, loops: list[ast.For]) -> bool:
     covered = {id(n) for loop in loops for n in bound_inside(loop, name)}
-    every = {id(n) for n in ast.walk(func) if isinstance(n, ast.Name) and n.id == name}
+    every = {id(n) for n in names_in([func], {name})}
     nested = any(inner is not outer and inner in ast.walk(outer) for outer in loops for inner in loops)
     return len(loops) > 1 and covered == every and not nested
 
