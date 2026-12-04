@@ -93,7 +93,11 @@ references, such as graphs, hold list indices instead.
 - A tuple is a value like a class without names: `return lo, hi`, `t[0]` with an int literal, and printing as CPython
   does. A tuple cannot be changed in place. A tuple of `int`, `float` and `bool` is copied like an `int`.
 - `len`, `print`, `str`, `int`, `float`, `abs`, `min`, `max`, `math.sqrt`, `math.sin`, `math.cos`, `math.exp`,
-  `math.log`, and `append`, `insert`, `pop`, `pop(i)`, `copy` on lists.
+  `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `reverse`, `sort` and `copy` on lists. `sort`
+  and `sorted` order `int`, `str` and `bool` items and take `reverse=True`; a `float` list is left out because
+  CPython's order with `nan` depends on its merge algorithm. `sorted(d)` gives a dict's keys in order.
+- `[0] * n` and `"-" * n` repeat as in CPython. Repeating a list of lists, dicts or objects is rejected, because
+  CPython repeats the same inner object. `for x in (a, b, c)` loops over a tuple of one type.
 - `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed
   in place, and a slice takes no step. `split()`, `split(sep)`, `sep.join(parts)`, `strip`, `lstrip` and `rstrip`,
   with or without the characters to remove, follow CPython, Unicode whitespace included. `startswith`, `endswith`,

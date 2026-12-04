@@ -1,0 +1,1 @@
+2: `*` repeats the same list[int] object in CPython; build each item in a loop

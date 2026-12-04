@@ -92,6 +92,9 @@ METHODS = {
     "find": "tt_str_find({0}, {1})",
     "count": "tt_str_count({0}, {1})",
     "replace": "tt_str_replace({0}, {1}, {2})",
+    "reverse": "tt_reverse_{m}({0})",
+    "sort": "tt_sort_{m}({0}, false)",
+    "sort_desc": "tt_sort_{m}({0}, true)",
     **{name: f"tt_str_{name}({{0}})" for name in STR_PREDICATES},
     "lstrip_chars": "tt_str_strip({0}, {1}, 1)",
     "rstrip_chars": "tt_str_strip({0}, {1}, 2)",
@@ -101,6 +104,7 @@ BUILTINS = {
     "deepcopy": "tt_copy_{m}({0})",
     "dict_set": "tt_set_{m}({0}, {1}, {2})",
     "dict_index": "tt_index_{m}({0}, {1}, {line})",
+    "repeat": "tt_repeat_{m}({0}, {1})",
     "dict_In": "tt_has_{m}({0}, {1})",
     "dict_NotIn": "(!tt_has_{m}({0}, {1}))",
     "list_In": "tt_in_{m}({0}, {1})",
@@ -417,11 +421,23 @@ class FuncEmitter:
         template = (METHODS if kind == "method" else BUILTINS).get(name)
         if template is not None:
             return template.format(*args, m=mangle(types[0]), line=line)
-        if name in ("len", "nonempty"):
-            return length(name, types[0], args[0])
-        if name in ("tuple_In", "tuple_NotIn"):
-            return tuple_member(name, types[0], args)
+        if name in SPECIAL:
+            return special(name, types[0], args)
         return convert(name, types, args, line)
+
+
+SPECIAL = {"len", "nonempty", "tuple_In", "tuple_NotIn", "sorted", "sorted_desc"}
+
+
+def special(name: str, t: Type, args: list[str]) -> str:
+    if name in ("len", "nonempty"):
+        return length(name, t, args[0])
+    if name.startswith("tuple_"):
+        return tuple_member(name, t, args)
+    desc = "true" if name == "sorted_desc" else "false"
+    if isinstance(t, DictT):
+        return f"tt_sorted_{mangle(ListT(t.key))}(&({args[0]})->keys, {desc})"
+    return f"tt_sorted_{mangle(t)}({args[0]}, {desc})"
 
 
 def tuple_member(name: str, t: Type, args: list[str]) -> str:
@@ -455,7 +471,10 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line);",
         f"static void tt_drop_{m}({ct} *l);",
         f"static {ct} tt_copy_{m}({ct} *l);",
+        f"static void tt_reverse_{m}({ct} *l);",
+        f"static {ct} tt_repeat_{m}({ct} *l, int64_t n);",
     ]
+    item_copy = "l->data[i]" if is_copy(t.elem) else f"tt_copy_{mangle(t.elem)}(&l->data[i])"
     elem_drop = "" if is_copy(t.elem) else f"for (int64_t i = 0; i < l->len; i++) {drop(t.elem, '&l->data[i]')} "
     if is_copy(t.elem):
         copy = f"if (l->len) memcpy(r.data, l->data, sizeof({e}) * (size_t)l->len);"
@@ -480,8 +499,26 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"{e} *b = tt_at_{m}(l, j, line); {e} t = *a; *a = *b; *b = t; }}",
         f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); l->data = NULL; l->len = 0; l->cap = 0; }}",
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
+        f"static void tt_reverse_{m}({ct} *l) {{ for (int64_t i = 0, j = l->len - 1; i < j; i++, j--) "
+        f"{{ {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }} }}",
+        f"static {ct} tt_repeat_{m}({ct} *l, int64_t n) {{ int64_t k = n > 0 ? n : 0; "
+        f"{ct} r = tt_new_{m}(l->len * k); for (int64_t c = 0; c < k; c++) "
+        f"for (int64_t i = 0; i < l->len; i++) tt_push_{m}(&r, {item_copy}); return r; }}",
     ]
     if t.elem in KEYS:
+        protos += [f"static void tt_sort_{m}({ct} *l, bool desc);", f"static {ct} tt_sorted_{m}({ct} *l, bool desc);"]
+        order = (
+            "tt_str_cmp((tt_str *)a, (tt_str *)b)"
+            if t.elem == STR
+            else f"(*({e} *)a > *({e} *)b) - (*({e} *)a < *({e} *)b)"
+        )
+        defs += [
+            f"static int tt_cmp_{m}(const void *a, const void *b) {{ return {order}; }}",
+            f"static void tt_sort_{m}({ct} *l, bool desc) {{ if (l->len > 1) "
+            f"qsort(l->data, (size_t)l->len, sizeof({e}), tt_cmp_{m}); if (desc) tt_reverse_{m}(l); }}",
+            f"static {ct} tt_sorted_{m}({ct} *l, bool desc) {{ {ct} r = tt_copy_{m}(l); "
+            f"tt_sort_{m}(&r, desc); return r; }}",
+        ]
         key, item = (f"{e} v", "&v") if is_copy(t.elem) else (f"{e} *v", "v")
         protos.append(f"static bool tt_in_{m}({ct} *l, {key});")
         defs.append(

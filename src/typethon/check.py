@@ -517,6 +517,12 @@ class Checker(Callee, Operators):
             return Kind.LOCAL, INT
         if isinstance(it, ast.Call) and isinstance(it.func, ast.Attribute) and it.func.attr in DICT_VIEWS:
             return self.dict_view_loop(s, it, it.func)
+        if isinstance(it, ast.Tuple):
+            t = self.list_literal(it, None)
+            self.types[it] = t
+            self.uses[it] = Mode.READ
+            assert isinstance(t, ListT)
+            return Kind.LOOP, t.elem
         t = self.expr(it, None, Mode.READ)
         if isinstance(t, DictT):
             self.dict_loops[s] = "keys"
@@ -819,7 +825,7 @@ class Checker(Callee, Operators):
             raise error_at(e, "`None` needs a `T | None` type here")
         raise error_at(e, f"unsupported literal `{ast.unparse(e)}`")
 
-    def list_literal(self, e: ast.List, expected: Type | None) -> Type:
+    def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type:
         if not e.elts:
             if not isinstance(expected, ListT):
                 raise error_at(e, "cannot infer the type of `[]`; annotate it like `xs: list[int] = []`")

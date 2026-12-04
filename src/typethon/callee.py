@@ -6,6 +6,7 @@ from typethon.types import (
     BOOL,
     FLOAT,
     INT,
+    KEYS,
     NONE,
     STR,
     ClassT,
@@ -30,7 +31,7 @@ STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     "count": ([STR], INT),
     "replace": ([STR, STR], STR),
 }
-BUILTINS = {"len", "print", "str", "int", "float", "abs", "min", "max", "range", "enumerate"}
+BUILTINS = {"len", "print", "str", "int", "float", "abs", "min", "max", "range", "enumerate", "sorted"}
 DICT_VIEWS = {"keys": "keys", "values": "vals"}
 UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
     ("str", INT): STR,
@@ -45,6 +46,12 @@ UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
     ("abs", INT): INT,
     ("abs", FLOAT): FLOAT,
 }
+
+
+def called_name(e: ast.Call) -> str:
+    if isinstance(e.func, ast.Name):
+        return e.func.id
+    return e.func.attr if isinstance(e.func, ast.Attribute) else ""
 
 
 class Callee:
@@ -78,7 +85,7 @@ class Callee:
         return types
 
     def call(self, e: ast.Call) -> Type:
-        if e.keywords:
+        if e.keywords and called_name(e) not in ("sort", "sorted"):
             raise error_at(e, "keyword arguments are not supported")
         if any(isinstance(a, ast.Starred) for a in e.args):
             raise error_at(e, "`*args` is not supported")
@@ -103,7 +110,7 @@ class Callee:
             return ClassT(name)
         if name in BUILTINS:
             self.calls[e] = ("builtin", name)
-            return self.builtin(e, name)
+            return self.sorted_call(e) if name == "sorted" else self.builtin(e, name)
         raise error_at(e.func, f"`{name}` is not defined")
 
     def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
@@ -170,7 +177,7 @@ class Callee:
             raise error_at(f, "`keys()`, `values()` and `items()` can only be looped over")
         if name in ("get", "pop") and isinstance(self.receiver_type(f), DictT):
             return self.dict_method(e, f, name)
-        if name in ("append", "pop", "insert"):
+        if name in ("append", "pop", "insert", "reverse", "sort"):
             return self.list_method(e, f, name)
         if name in STR_METHODS or name in STR_SIGNATURES or name == "join":
             return self.str_method(e, f, name)
@@ -193,12 +200,32 @@ class Callee:
         if name == "insert":
             self.args(e, [(INT, Mode.READ), (recv.elem, Mode.OWN)], "`insert`")
             return NONE
+        if name in ("reverse", "sort"):
+            self.args(e, [], f"`{name}`")
+            if name == "sort":
+                self.sort_order(e, recv, ("method", "sort"))
+            return NONE
         if e.args:
             self.args(e, [(INT, Mode.READ)], "`pop`")
             self.calls[e] = ("method", "pop_at")
         else:
             self.args(e, [], "`pop`")
         return recv.elem
+
+    def sorted_call(self, e: ast.Call) -> Type:
+        (t,) = self.args(e, [(None, Mode.READ)], "`sorted`")
+        items = ListT(t.key) if isinstance(t, DictT) else t
+        self.sort_order(e, items, ("builtin", "sorted"))
+        return items
+
+    def sort_order(self, e: ast.Call, items: Type, callee: tuple[str, str]) -> None:
+        if not isinstance(items, ListT) or items.elem not in KEYS:
+            raise error_at(e, f"`{callee[1]}` orders int, str or bool items; got {show(items)}")
+        for kw in e.keywords:
+            if kw.arg != "reverse" or not isinstance(kw.value, ast.Constant) or not isinstance(kw.value.value, bool):
+                raise error_at(kw.value, f"`{callee[1]}` takes only `reverse=True` or `reverse=False`")
+            if kw.value.value:
+                self.calls[e] = (callee[0], callee[1] + "_desc")
 
     def check_shallow_copy(self, f: ast.Attribute, t: Type) -> None:
         hint = copy_call(t, ast.unparse(f.value))

@@ -262,6 +262,15 @@ static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
     return r;
 }
 
+static tt_str tt_repeat_str(tt_str *s, int64_t n) {
+    int64_t k = n > 0 ? n : 0;
+    tt_str r;
+    r.len = s->len * k;
+    r.ptr = tt_alloc((size_t)r.len);
+    for (int64_t c = 0; c < k; c++) memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
+    return r;
+}
+
 static tt_str tt_str_join(tt_str *sep, tt_str *parts, int64_t n) {
     int64_t total = n > 0 ? sep->len * (n - 1) : 0;
     for (int64_t k = 0; k < n; k++) total += parts[k].len;

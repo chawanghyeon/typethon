@@ -596,7 +596,11 @@ class Builder:
     def into_BinOp(self, e: ast.BinOp, dest: Place) -> None:
         left = self.operand(e.left)
         right = self.operand(e.right)
-        if self.prog.types[e.left] == STR:
+        types = (self.prog.types[e.left], self.prog.types[e.right])
+        if isinstance(e.op, ast.Mult) and any(t == STR or isinstance(t, ListT) for t in types):
+            seq_first = types[1] == INT
+            self.emit_call(("builtin", "repeat"), [left, right] if seq_first else [right, left], dest, None, span(e))
+        elif self.prog.types[e.left] == STR:
             self.emit_call(("builtin", "concat"), [left, right], dest, None, span(e))
         else:
             self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span(e)))

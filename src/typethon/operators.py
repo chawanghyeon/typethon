@@ -1,7 +1,7 @@
 import ast
 
 from typethon.errors import error_at
-from typethon.types import BOOL, FLOAT, INT, KEYS, STR, DictT, ListT, Mode, OptT, TupleT, Type, show
+from typethon.types import BOOL, FLOAT, INT, KEYS, STR, DictT, ListT, Mode, OptT, TupleT, Type, immutable, show
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
@@ -23,6 +23,12 @@ def contains(container: Type, item: Type) -> bool:
     if isinstance(container, ListT):
         return container.elem == item
     return isinstance(container, TupleT) and all(e == item for e in container.elems)
+
+
+def repeated(seq: Type, node: ast.AST) -> Type:
+    if isinstance(seq, ListT) and not immutable(seq.elem):
+        raise error_at(node, f"`*` repeats the same {show(seq.elem)} object in CPython; build each item in a loop")
+    return seq
 
 
 def require_value(t: Type, node: ast.AST) -> None:
@@ -57,6 +63,12 @@ class Operators:
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
         require_value(left, node)
         require_value(right, node)
+        if (
+            isinstance(op, ast.Mult)
+            and INT in (left, right)
+            and (STR in (left, right) or ListT in map(type, (left, right)))
+        ):
+            return repeated(right if left == INT else left, node)
         if {left, right} == {INT, FLOAT}:
             left = right = FLOAT
         if left != right:
