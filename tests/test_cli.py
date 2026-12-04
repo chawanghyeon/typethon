@@ -16,3 +16,12 @@ def test_check_accepts_valid_source(tmp_path: Path) -> None:
     source = tmp_path / "ok.py"
     source.write_text("def main() -> None:\n    pass\n")
     assert main(["check", str(source)]) == 0
+
+
+def test_mir_prints_each_body_before_the_borrow_check(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "moved.py"
+    source.write_text('def main() -> None:\n    s = "a"\n    t = s\n    print(s, t)\n')
+    assert main(["mir", str(source)]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("fn main\n")
+    assert "bb0: {" in out

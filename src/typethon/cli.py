@@ -13,6 +13,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check", help="check types and ownership without building")
     check.add_argument("file", type=Path)
+    mir = sub.add_parser("mir", help="print each function's MIR before the borrow check")
+    mir.add_argument("file", type=Path)
     build = sub.add_parser("build", help="compile to a native executable through C")
     build.add_argument("file", type=Path)
     build.add_argument("-o", "--out", type=Path, help="executable path (default: the file name without .py)")
@@ -25,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "check":
             driver.check(source)
+        elif args.command == "mir":
+            print(driver.mir(source), end="")
         elif args.command == "build":
             driver.build(source, args.out or args.file.with_suffix(""), args.sanitize)
         else:

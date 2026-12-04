@@ -7,7 +7,7 @@ from typethon.build import build as build_mir
 from typethon.check import check_types
 from typethon.emit_c import generate
 from typethon.errors import CompileError
-from typethon.mir import Body
+from typethon.mir import Body, show_body
 from typethon.program import Program
 
 C_FLAGS = ["-std=c11", "-O3", "-fwrapv", "-ffp-contract=off", "-fno-math-errno", "-w"]
@@ -30,6 +30,10 @@ def lower(source: str) -> tuple[Program, list[Body]]:
 
 def check(source: str) -> Program:
     return lower(source)[0]
+
+
+def mir(source: str) -> str:
+    return "\n\n".join(show_body(body) for body in build_mir(check_types(parse(source)))) + "\n"
 
 
 def to_c(source: str) -> str:

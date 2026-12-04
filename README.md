@@ -9,9 +9,11 @@ uv sync
 uv run typethon run examples/hello.py
 uv run typethon build examples/hello.py -o hello
 uv run typethon check examples/hello.py
+uv run typethon mir examples/hello.py
 ```
 
-`--sanitize` builds with AddressSanitizer and UBSan. The C compiler is `clang`.
+`--sanitize` builds with AddressSanitizer and UBSan. The C compiler is `clang`. `mir` prints each function's MIR
+before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program can be inspected.
 
 ## The language
 
