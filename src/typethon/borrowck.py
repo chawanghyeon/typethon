@@ -11,7 +11,6 @@ from typethon.mir import (
     Deref,
     Drop,
     Field,
-    Fields,
     Index,
     Len,
     Local,
@@ -30,7 +29,7 @@ from typethon.mir import (
     rvalue_operands,
     terminator_operands,
 )
-from typethon.types import ClassT, Kind, OptT, TupleT, copy_call
+from typethon.types import ClassT, Fields, Kind, OptT, TupleT, copy_call
 
 Uninit = dict[Local, str] | None
 TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW)

@@ -1,9 +1,7 @@
 from dataclasses import dataclass, field
 from enum import Enum
 
-from typethon.types import BOOL, NONE, ClassT, DictT, Kind, ListT, OptT, TupleT, Type, is_copy, show
-
-Fields = dict[str, dict[str, Type]]
+from typethon.types import BOOL, NONE, ClassT, DictT, Fields, Kind, ListT, OptT, TupleT, Type, is_copy, show
 
 Local = int
 BlockId = int

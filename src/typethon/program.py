@@ -1,7 +1,7 @@
 import ast
 from dataclasses import dataclass, field
 
-from typethon.types import Kind, Mode, OptT, Type
+from typethon.types import Fields, Kind, Mode, OptT, Type
 
 
 class Collect(ast.stmt):
@@ -67,7 +67,7 @@ class Program:
     comprehensions: dict[ast.expr, tuple[str, ast.For, str]]
     formats: dict[ast.FormattedValue, str]
 
-    def fields(self) -> dict[str, dict[str, Type]]:
+    def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}
 
 

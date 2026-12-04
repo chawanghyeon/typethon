@@ -46,6 +46,9 @@ PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR}
 KEYS = (INT, STR, BOOL)
 
 
+Fields = dict[str, dict[str, Type]]
+
+
 class Mode(Enum):
     READ = "read"
     INOUT = "inout"
