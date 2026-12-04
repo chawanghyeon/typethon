@@ -94,6 +94,10 @@ class Env:
         return [n for n in self.alive(t) if n not in self.frozen or self.wild]
 
 
+def comparisons(a: str, b: str) -> list[str]:
+    return [f"{a} < {b}", f"{a} == {b}", f"{a} >= {b}"]
+
+
 class Generator:
     def __init__(self, seed: int, wild: bool = False) -> None:
         self.rng = random.Random(seed)
@@ -157,11 +161,15 @@ class Generator:
 
     def bool_expr(self, depth: int) -> str:
         a, b = self.int_pair(depth)
-        forms = [f"{a} < {b}", f"{a} == {b}", f"{a} >= {b}"]
+        forms = comparisons(a, b)
         strs = self.env.alive("str")
         if strs:
             s = self.rng.choice(strs)
             forms += [f"{s} == {self.rng.choice(WORDS)}", f"len({s}) > {self.rng.randint(0, 3)}"]
+        for t in ("list[int]", "list[str]"):
+            seqs = self.env.alive(t)
+            if seqs:
+                forms += comparisons(self.rng.choice(seqs), self.rng.choice(seqs))
         if depth > 0:
             forms += [f"not ({self.bool_expr(depth - 1)})", f"{self.bool_expr(0)} and {self.bool_expr(0)}"]
         return self.rng.choice(forms)
