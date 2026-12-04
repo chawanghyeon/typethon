@@ -101,3 +101,9 @@ def test_mixin_stubs_live_only_in_check_context() -> None:
         and (path.stem, owner.name) != ("program", "CheckContext")
     ]
     assert stubs == []
+
+
+@pytest.mark.parametrize("doc", ["README.md", "CLAUDE.md"])
+def test_every_module_is_documented(doc: str) -> None:
+    text = (ROOT / doc).read_text()
+    assert [m for m in layers() if f"`{m}.py`" not in text] == []
