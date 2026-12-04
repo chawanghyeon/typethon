@@ -329,9 +329,12 @@ class FuncEmitter:
         if not self.moved:
             self.emit(f"{dest} = {value};")
             return
-        zeros = " ".join(f"{text} = ({ctype(t)}){{0}};" for text, t in self.moved)
+        self.emit(f"{{ {ct} tt_v = {value}; {self.zeros()} {dest} = tt_v; }}")
+
+    def zeros(self) -> str:
+        text = " ".join(f"{place} = ({ctype(t)}){{0}};" for place, t in self.moved)
         self.moved = []
-        self.emit(f"{{ {ct} tt_v = {value}; {zeros} {dest} = tt_v; }}")
+        return text
 
     def statement(self, stmt: Statement) -> None:
         if isinstance(stmt, Drop):
@@ -374,17 +377,13 @@ class FuncEmitter:
     def list_literal(self, dest: str, t: ListT, operands: tuple[Operand, ...]) -> None:
         m = mangle(t)
         pushes = " ".join(f"tt_push_{m}(&tt_v, {self.operand(op)});" for op in operands)
-        zeros = " ".join(f"{text} = ({ctype(ty)}){{0}};" for text, ty in self.moved)
-        self.moved = []
-        self.emit(f"{{ {ctype(t)} tt_v = tt_new_{m}({len(operands)}); {pushes} {zeros} {dest} = tt_v; }}")
+        self.emit(f"{{ {ctype(t)} tt_v = tt_new_{m}({len(operands)}); {pushes} {self.zeros()} {dest} = tt_v; }}")
 
     def dict_literal(self, dest: str, t: DictT, operands: tuple[Operand, ...]) -> None:
         m = mangle(t)
         values = [self.operand(op) for op in operands]
         puts = " ".join(f"tt_put_{m}(&tt_v, {k}, {v});" for k, v in zip(values[::2], values[1::2], strict=True))
-        zeros = " ".join(f"{text} = ({ctype(ty)}){{0}};" for text, ty in self.moved)
-        self.moved = []
-        self.emit(f"{{ {ctype(t)} tt_v = ({ctype(t)}){{0}}; {puts} {zeros} {dest} = tt_v; }}")
+        self.emit(f"{{ {ctype(t)} tt_v = ({ctype(t)}){{0}}; {puts} {self.zeros()} {dest} = tt_v; }}")
 
     def terminator(self, term: Terminator) -> None:
         if isinstance(term, Goto):
@@ -430,9 +429,8 @@ class FuncEmitter:
         self.store(dest, ctype(ty), value)
 
     def store_moved(self) -> None:
-        for text, t in self.moved:
-            self.emit(f"{text} = ({ctype(t)}){{0}};")
-        self.moved = []
+        if self.moved:
+            self.emit(self.zeros())
 
     def call_value(self, kind: str, name: str, types: list[Type], args: list[str], line: int) -> str:
         if kind == "func":
@@ -513,22 +511,10 @@ def generate(prog: Program, bodies: list[Body]) -> str:
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in lists]
     out += [struct_def(prog, t) for t in values]
     protos, defs = class_functions(prog)
-    for t in lists:
-        list_protos, list_defs = list_functions(t)
-        protos += list_protos
-        defs += list_defs
-    for t in dicts:
-        dict_protos, dict_defs = dict_functions(t)
-        protos += dict_protos
-        defs += dict_defs
-    for t in opts:
-        opt_protos, opt_defs = opt_functions(t)
-        protos += opt_protos
-        defs += opt_defs
-    for t in tuples:
-        tuple_protos, tuple_defs = tuple_functions(t)
-        protos += tuple_protos
-        defs += tuple_defs
+    helpers = [*map(list_functions, lists), *map(dict_functions, dicts), *map(opt_functions, opts)]
+    for type_protos, type_defs in [*helpers, *map(tuple_functions, tuples)]:
+        protos += type_protos
+        defs += type_defs
     emitters = [FuncEmitter(prog, body) for body in bodies]
     functions = [e.run() for e in emitters]
     out += protos
