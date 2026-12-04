@@ -1,0 +1,1 @@
+3: `out` is used before its item type is known; append to it first or annotate it like `out: list[int] = []`

@@ -1,0 +1,1 @@
+3: `seen` is used before its item type is known; set a key first or annotate it like `seen: dict[str, int] = {}`

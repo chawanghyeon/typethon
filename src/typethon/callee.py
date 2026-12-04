@@ -1,7 +1,7 @@
 import ast
 
 from typethon.errors import error_at
-from typethon.program import Class, Func
+from typethon.program import Class, Func, Var
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -11,6 +11,7 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
+    Kind,
     ListT,
     Mode,
     Type,
@@ -77,6 +78,8 @@ class Callee:
     math: bool
     copy_module: bool
     generators: dict[ast.GeneratorExp, str]
+    partial: dict[str, tuple[ast.Name, ast.expr]]
+    types: dict[ast.expr, Type]
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         raise NotImplementedError
@@ -143,6 +146,10 @@ class Callee:
             return FLOAT
         if isinstance(f.value, ast.Name) and f.value.id == "copy" and "copy" not in self.current().vars:
             return self.deepcopy(e, f)
+        partial = self.partial_kind(f.value, ast.List)
+        if partial is not None and f.attr == "append":
+            self.calls[e] = ("method", "append")
+            return self.fill_list(e, f, partial)
         recv = self.receiver_type(f)
         if isinstance(recv, ClassT) and f"{recv.name}.{f.attr}" in self.funcs:
             return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"])
@@ -208,6 +215,36 @@ class Callee:
             self.args(e, [], "`copy`")
             return recv
         raise error_at(f, f"unknown method `{name}`")
+
+    def fill(self, name: str, t: Type) -> None:
+        target, literal = self.partial.pop(name)
+        self.current().vars[name] = Var(Kind.LOCAL, t)
+        self.types[target] = t
+        self.types[literal] = t
+
+    def fill_list(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+        (item,) = self.args(e, [(None, Mode.OWN)], "`append`")
+        if item == NONE:
+            raise error_at(e.args[0], "this call returns None and has no value to append")
+        self.fill(name, ListT(item))
+        self.expr(f.value, None, Mode.INOUT)
+        return NONE
+
+    def fill_dict(self, target: ast.Subscript, name: str, value: ast.expr) -> None:
+        key = self.expr(target.slice, None, Mode.READ)
+        if key not in KEYS:
+            raise error_at(target.slice, "dict keys must be int, str or bool")
+        item = self.expr(value, None, Mode.OWN)
+        if item == NONE:
+            raise error_at(value, "this call returns None and has no value to assign")
+        self.fill(name, DictT(key, item))
+        self.types[target.value] = DictT(key, item)
+        self.types[target] = item
+
+    def partial_kind(self, e: ast.expr, kind: type[ast.expr]) -> str | None:
+        if isinstance(e, ast.Name) and e.id in self.partial and isinstance(self.partial[e.id][1], kind):
+            return e.id
+        return None
 
     def list_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
         recv = self.expr(f.value, None, Mode.INOUT)

@@ -70,8 +70,9 @@ references, such as graphs, hold list indices instead.
 - `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, `T | None`,
   `tuple[A, B, ...]`, and
   `@dataclass`-style classes with fields and methods.
-- Parameters and return values need annotations; locals take the type of their first assignment, and an empty list
-  needs one: `xs: list[int] = []`.
+- Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
+  `{}` takes its item type from the first `xs.append(x)` or `d[k] = v`, as mypy's partial types do; using the name
+  before that, or never filling it, asks for an annotation like `xs: list[int] = []`.
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
   `for i, x in enumerate(xs)`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`,
   `return`.

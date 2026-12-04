@@ -1,1 +1,1 @@
-2: cannot infer the type of `[]`; annotate it like `xs: list[int] = []`
+2: cannot infer the type of `xs`; append to it or annotate it like `xs: list[int] = []`

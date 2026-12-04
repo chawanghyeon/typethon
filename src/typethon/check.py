@@ -68,6 +68,13 @@ def condition_error(test: ast.expr, t: Type) -> str:
     return f"a condition must be bool, got {show(t)}"
 
 
+def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
+    is_list = isinstance(literal, ast.List)
+    how = ("append to it" if is_list else "set a key") + (" first" if first else "")
+    example = "list[int] = []" if is_list else "dict[str, int] = {}"
+    return f"{how} or annotate it like `{target.id}: {example}`"
+
+
 def exits(body: list[ast.stmt]) -> bool:
     return bool(body) and isinstance(body[-1], ast.Return | ast.Break | ast.Continue)
 
@@ -111,6 +118,7 @@ class Checker(Callee, Operators):
         self.generators: dict[ast.GeneratorExp, str] = {}
         self.hidden = 0
         self.formats: dict[ast.FormattedValue, str] = {}
+        self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
         self.math = module.math
@@ -137,7 +145,9 @@ class Checker(Callee, Operators):
             self.func = func
             self.self_type = ClassT(func.owner) if func.owner else None
             self.loops = 0
+            self.partial = {}
             self.block(func.node.body)
+            self.unfilled()
         return Program(
             self.classes,
             order,
@@ -587,6 +597,8 @@ class Checker(Callee, Operators):
         func = self.current()
         name = target.id
         var = func.vars.get(name)
+        if self.starts_partial(target, value, var, annot):
+            return
         if var is not None and annot is not None and annot != var.type:
             raise error_at(target, f"`{name}` was already declared as {show(var.type)}")
         if self.borrows(var, value, annot):
@@ -604,7 +616,22 @@ class Checker(Callee, Operators):
             func.vars[name] = Var(Kind.LOCAL, t)
         self.types[target] = t
 
+    def starts_partial(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
+        empty = isinstance(value, ast.List) and not value.elts or isinstance(value, ast.Dict) and not value.keys
+        if var is not None or annot is not None or not empty or target.id in self.partial:
+            return False
+        self.check_name(target.id, target)
+        self.partial[target.id] = (target, value)
+        return True
+
+    def unfilled(self) -> None:
+        for name, (target, literal) in self.partial.items():
+            raise error_at(target, f"cannot infer the type of `{name}`; {partial_hint(target, literal, False)}")
+
     def assign_place(self, target: ast.expr, value: ast.expr) -> None:
+        if isinstance(target, ast.Subscript) and (name := self.partial_kind(target.value, ast.Dict)) is not None:
+            self.fill_dict(target, name, value)
+            return
         if isinstance(target, ast.Attribute | ast.Subscript):
             self.note_change(target)
             place = self.place_type(target)
@@ -648,6 +675,10 @@ class Checker(Callee, Operators):
         return t
 
     def name_type(self, e: ast.Name) -> Type:
+        if e.id in self.partial:
+            raise error_at(
+                e, f"`{e.id}` is used before its item type is known; {partial_hint(*self.partial[e.id], True)}"
+            )
         var = self.current().vars.get(e.id)
         if var is not None and e.id in self.narrowed:
             self.unwrapped.add(e)
