@@ -1,10 +1,12 @@
 import argparse
 import random
-import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from native import run_cpython, run_native
 
 from typethon import driver
 from typethon.errors import CompileError
@@ -161,10 +163,11 @@ class Generator:
     def str_owned(self) -> str:
         forms = [self.rng.choice(WORDS), f"{self.str_read()} + {self.str_read()}", f"str({self.int_expr(1)})"]
         forms += [f"{self.str_read()} * ({self.int_expr(1)} % 4)", f"make({self.rng.choice(WORDS)}, 0).name"]
+        return self.rng.choice(forms + self.labels() + self.str_parts())
+
+    def labels(self) -> list[str]:
         items = self.env.alive("Item")
-        if items:
-            forms.append(f"label({self.rng.choice(items)})")
-        return self.rng.choice(forms + self.str_parts())
+        return [f"label({self.rng.choice(items)})"] if items else []
 
     def str_parts(self) -> list[str]:
         s, a, b = self.str_read(), self.int_expr(1), self.int_expr(1)
@@ -276,10 +279,7 @@ class Generator:
             forms = [f"{name}[{k}] = {self.owned('list[str]')}"]
             guarded = [f"{name}[{k}].append({self.str_owned()})", f"del {name}[{k}]", f"print({name}[{k}])"]
         if self.rng.random() < 0.5:
-            self.emit(f"if {k} in {name}:")
-            self.indent += 1
-            self.emit(self.rng.choice(guarded))
-            self.indent -= 1
+            self.block(f"if {k} in {name}:", [self.rng.choice(guarded)])
         else:
             self.emit(self.rng.choice(forms))
 
@@ -303,10 +303,7 @@ class Generator:
         if elem != "Item":
             guarded.append(f"{name}[{self.int_expr(1)} % len({name})] = {self.owned(elem)}")
         if self.rng.random() < 0.4:
-            self.emit(f"if len({name}) > 0:")
-            self.indent += 1
-            self.emit(self.rng.choice(guarded))
-            self.indent -= 1
+            self.block(f"if len({name}) > 0:", [self.rng.choice(guarded)])
         else:
             self.emit(self.rng.choice(forms))
 
@@ -359,12 +356,8 @@ class Generator:
             if xs is None:
                 return
             i, j = self.fresh("j"), self.fresh("j")
-            self.emit(f"if len({xs}) > 1:")
-            self.indent += 1
-            self.emit(f"{i} = {self.int_expr(1)} % len({xs})")
-            self.emit(f"{j} = {self.int_expr(1)} % len({xs})")
-            self.emit(f"{xs}[{i}], {xs}[{j}] = {xs}[{j}], {xs}[{i}]")
-            self.indent -= 1
+            picks = [f"{i} = {self.int_expr(1)} % len({xs})", f"{j} = {self.int_expr(1)} % len({xs})"]
+            self.block(f"if len({xs}) > 1:", [*picks, f"{xs}[{i}], {xs}[{j}] = {xs}[{j}], {xs}[{i}]"])
             return
         names = self.env.mutable(t)
         if len(names) >= 2:
@@ -375,9 +368,7 @@ class Generator:
         parts = [self.int_expr(2), self.bool_expr(1), self.str_read()]
         for t in ("list[int]", "list[str]", "dict[str, int]", "dict[int, list[str]]"):
             parts += self.env.alive(t)
-        items = self.env.alive("Item")
-        if items:
-            parts.append(f"label({self.rng.choice(items)})")
+        parts += self.labels()
         chosen = self.rng.sample(parts, k=min(len(parts), self.rng.randint(1, 3)))
         self.emit(f"print({', '.join(chosen)})")
 
@@ -386,7 +377,7 @@ class Generator:
         self.indent += 1
         for line in prelude:
             self.emit(line)
-        before = {n: Var(v.type, v.level, v.alive) for n, v in self.env.vars.items()}
+        before = self.snapshot()
         self.env.level += enter_loop
         start = len(self.lines)
         for _ in range(self.rng.randint(1, 3)):
@@ -396,6 +387,9 @@ class Generator:
         self.env.level -= enter_loop
         self.indent -= 1
         self.merge(before)
+
+    def snapshot(self) -> dict[str, Var]:
+        return {n: Var(v.type, v.level, v.alive) for n, v in self.env.vars.items()}
 
     def merge(self, before: dict[str, Var]) -> None:
         merged = {}
@@ -407,7 +401,7 @@ class Generator:
     def if_stmt(self, depth: int) -> None:
         self.nested(depth, f"if {self.bool_expr(1)}:", enter_loop=False)
         if self.rng.random() < 0.5:
-            after_then = {n: Var(v.type, v.level, v.alive) for n, v in self.env.vars.items()}
+            after_then = self.snapshot()
             self.nested(depth, "else:", enter_loop=False)
             self.merge(after_then)
 
@@ -437,40 +431,39 @@ class Generator:
         if t == "str":
             self.char_loop(name, items)
             return
-        self.emit(f"for {name} in {items}:")
+        self.frozen_loop(f"for {name} in {items}:", items, lambda: self.loop_body(name, t[5:-1]))
+
+    def frozen_loop(self, header: str, collection: str, body: Callable[[], None]) -> None:
+        self.emit(header)
         self.indent += 1
-        self.env.frozen.add(items)
-        self.loop_body(name, t[5:-1])
+        self.env.frozen.add(collection)
+        body()
         if self.env.wild:
             self.statement(0)
-        self.env.frozen.discard(items)
+        self.env.frozen.discard(collection)
+        self.indent -= 1
+
+    def block(self, header: str, lines: list[str]) -> None:
+        self.emit(header)
+        self.indent += 1
+        for line in lines:
+            self.emit(line)
         self.indent -= 1
 
     def key_loop(self, name: str, table: str, t: str) -> None:
         values = t == "dict[int, list[str]]" and self.rng.random() < 0.5
-        self.emit(f"for {name} in {table}.values():" if values else f"for {name} in {table}:")
-        self.indent += 1
-        self.env.frozen.add(table)
         if values:
-            self.emit(self.rng.choice([f"{name}.append({self.str_owned()})", f"print({name}, len({name}))"]))
+            line = self.rng.choice([f"{name}.append({self.str_owned()})", f"print({name}, len({name}))"])
         elif t == "dict[str, int]":
-            self.emit(self.rng.choice([f"{table}[{name}] += 1", f"print({name}, {table}[{name}])"]))
+            line = self.rng.choice([f"{table}[{name}] += 1", f"print({name}, {table}[{name}])"])
         else:
-            self.emit(f"print({name}, {table}[{name}])")
-        if self.env.wild:
-            self.statement(0)
-        self.env.frozen.discard(table)
-        self.indent -= 1
+            line = f"print({name}, {table}[{name}])"
+        header = f"for {name} in {table}.values():" if values else f"for {name} in {table}:"
+        self.frozen_loop(header, table, lambda: self.emit(line))
 
     def char_loop(self, name: str, text: str) -> None:
-        self.emit(f"for {name} in {text}:")
-        self.indent += 1
-        self.env.frozen.add(text)
-        self.emit(f"print({name}, {name} + {self.str_read()}, {name} == {self.rng.choice(WORDS)})")
-        if self.env.wild:
-            self.statement(0)
-        self.env.frozen.discard(text)
-        self.indent -= 1
+        line = f"print({name}, {name} + {self.str_read()}, {name} == {self.rng.choice(WORDS)})"
+        self.frozen_loop(f"for {name} in {text}:", text, lambda: self.emit(line))
 
     def loop_body(self, name: str, elem: str) -> None:
         if elem == "int":
@@ -491,14 +484,10 @@ def check(code: str, workdir: Path) -> str | None:
         driver.check(code)
     except CompileError as e:
         return f"rejected: {e}"
-    source = workdir / "prog.py"
-    source.write_text(code)
-    expected = subprocess.run([sys.executable, str(source)], check=False, capture_output=True, text=True)
+    expected = run_cpython(code)
     if expected.returncode != 0:
         return f"cpython failed:\n{expected.stderr}"
-    exe = workdir / "prog"
-    driver.build(code, exe, sanitize=True, count_allocs=True)
-    got = subprocess.run([str(exe)], check=False, capture_output=True, text=True)
+    got = run_native(code, workdir)
     if got.returncode != 0:
         return f"native exit {got.returncode}:\n{got.stderr[-2000:]}"
     if got.stdout != expected.stdout:
@@ -511,9 +500,7 @@ def check_wild(code: str, workdir: Path) -> str | None:
         driver.check(code)
     except CompileError:
         return None
-    exe = workdir / "prog"
-    driver.build(code, exe, sanitize=True, count_allocs=True)
-    got = subprocess.run([str(exe)], check=False, capture_output=True, text=True)
+    got = run_native(code, workdir)
     if got.returncode not in (0, 101):
         return f"accepted but unsafe, exit {got.returncode}:\n{got.stderr[-2000:]}"
     return None

@@ -3,6 +3,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from native import PROGRAMS
 
 from typethon import driver
 
@@ -15,7 +16,6 @@ def test_temporaries_are_declared_without_initializers() -> None:
     assert INITIALIZED.findall(code) == []
 
 
-PROGRAMS = sorted((Path(__file__).parent / "run").glob("*.py"))
 WARNINGS = ["-Werror=uninitialized", "-Werror=sometimes-uninitialized", "-Werror=conditional-uninitialized"]
 
 

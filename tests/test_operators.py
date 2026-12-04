@@ -1,9 +1,9 @@
 import contextlib
 import io
 import itertools
-import subprocess
-import sys
 from pathlib import Path
+
+from native import run_cpython, run_native
 
 from typethon import driver
 from typethon.errors import CompileError
@@ -63,9 +63,7 @@ def test_typethon_rejects_what_cpython_rejects() -> None:
 def test_every_accepted_operator_compiles_and_prints_what_cpython_prints(tmp_path: Path) -> None:
     accepted = [b for b in snippets() if typethon_accepts(b)]
     code = combined(accepted)
-    exe = tmp_path / "ops"
-    driver.build(code, exe, sanitize=True, count_allocs=True)
-    got = subprocess.run([str(exe)], check=False, capture_output=True, text=True)
-    want = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True)
-    assert got.returncode == 0, got.stderr
+    got = run_native(code, tmp_path, "ops")
+    want = run_cpython(code)
+    assert (got.returncode, want.returncode) == (0, 0), got.stderr + want.stderr
     assert got.stdout.splitlines() == want.stdout.splitlines()

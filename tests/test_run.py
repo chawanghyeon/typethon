@@ -1,27 +1,17 @@
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-
-from typethon import driver
-
-ROOT = Path(__file__).parent.parent
-BENCHES = [p for p in sorted((ROOT / "bench").glob("*.py")) if p.name != "run.py"]
-PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*.py")), ROOT / "examples" / "hello.py", *BENCHES]
-
-
-def run_native(code: str, tmp_path: Path, name: str = "prog") -> subprocess.CompletedProcess[str]:
-    exe = tmp_path / name
-    driver.build(code, exe, sanitize=True, count_allocs=True)
-    return subprocess.run([str(exe)], check=False, capture_output=True, text=True)
+from native import PROGRAMS, run_cpython, run_native
 
 
 def expected_output(path: Path) -> str:
     out = path.with_suffix(".out")
     if out.exists():
         return out.read_text()
-    return subprocess.run([sys.executable, str(path)], capture_output=True, text=True, check=True).stdout
+    want = run_cpython(path.read_text())
+    assert want.returncode == 0, want.stderr
+    return want.stdout
 
 
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)

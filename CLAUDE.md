@@ -43,7 +43,8 @@ A new stage is a new module added to the `layers` list at its place in the pipel
   suite compares its output with CPython's.
 - `tests/test_operators.py`: every operator on every pair of sample types; whatever the checker accepts must compile
   and print what CPython prints, and whatever CPython rejects with `TypeError` must be rejected.
-- `tests/test_*.py`: test modules. `tests/fuzz.py` and `tests/conftest.py` are the only helpers.
+- `tests/test_*.py`: test modules. `tests/fuzz.py`, `tests/native.py` (building and running a program natively and under CPython) and
+  `tests/conftest.py` are the only helpers.
 - A bug fix starts with a failing `tests/ui` or `tests/run` case.
 
 ## Enforced rules

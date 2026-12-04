@@ -11,7 +11,7 @@ ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "typethon"
 TOOL_COMMENT = re.compile(r"#\s*(noqa|type:\s*ignore)\b")
 MAX_LINES = 1000
-TEST_HELPERS = {"conftest.py", "fuzz.py"}
+TEST_HELPERS = {"conftest.py", "fuzz.py", "native.py"}
 DEFINITIONS = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 
 
