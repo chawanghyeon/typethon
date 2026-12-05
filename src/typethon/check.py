@@ -21,6 +21,7 @@ from typethon.syntax import (
     compares_identity,
     index_names,
     is_none,
+    is_store,
     same_expression,
     stored_roots,
     validate,
@@ -85,7 +86,7 @@ def exits(body: list[ast.stmt]) -> bool:
 def assigned_names(body: list[ast.stmt], bindings: Bindings) -> set[str]:
     nodes = [n for s in body for n in ast.walk(s)]
     updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
-    stored = [n for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n not in updated]
+    stored = [n for n in nodes if is_store(n) and n not in updated]
     return {bindings.key(n) for n in stored}
 
 

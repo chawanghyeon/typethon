@@ -2,6 +2,8 @@ import ast
 import copy
 from collections.abc import Callable, Container, Iterable
 
+from typethon.syntax import is_store
+
 
 class Bindings:
     def __init__(self) -> None:
@@ -57,7 +59,7 @@ def split_loop_variables(func: ast.FunctionDef, fresh: Callable[[], str], bindin
 
 
 class ConstantInliner(ast.NodeTransformer):
-    def __init__(self, constants: dict[str, ast.expr], local: Container[str]) -> None:
+    def __init__(self, constants: dict[str, ast.expr], local: frozenset[str]) -> None:
         self.constants = constants
         self.local = local
 
@@ -66,9 +68,23 @@ class ConstantInliner(ast.NodeTransformer):
             return ast.copy_location(copy.deepcopy(self.constants[node.id]), node)
         return node
 
+    def visit_ListComp(self, node: ast.ListComp | ast.GeneratorExp) -> ast.expr:
+        gens = node.generators
+        gens[0].iter = self.visit(gens[0].iter)
+        bound = {n.id for g in gens for n in ast.walk(g.target) if isinstance(n, ast.Name)}
+        inner = ConstantInliner(self.constants, self.local | bound)
+        for g in gens[1:]:
+            g.iter = inner.visit(g.iter)
+        for g in gens:
+            g.ifs = [inner.visit(c) for c in g.ifs]
+        node.elt = inner.visit(node.elt)
+        return node
+
+    visit_GeneratorExp = visit_ListComp
+
 
 def inline_value(e: ast.expr, constants: dict[str, ast.expr]) -> ast.expr:
-    return ConstantInliner(constants, ()).visit(e)
+    return ConstantInliner(constants, frozenset()).visit(e)
 
 
 def resolve_constants(values: dict[str, ast.expr]) -> dict[str, ast.expr]:
@@ -79,9 +95,21 @@ def resolve_constants(values: dict[str, ast.expr]) -> dict[str, ast.expr]:
 
 
 def local_names(func: ast.FunctionDef) -> set[str]:
-    stored = {n.id for n in ast.walk(func) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    stored = {n.id for n in ast.walk(func) if is_store(n)}
     return parameters(func) | stored
 
 
+def scope_names(node: ast.AST) -> set[str]:
+    names: set[str] = set()
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.ListComp | ast.GeneratorExp):
+            names |= scope_names(child.generators[0].iter)
+        elif is_store(child):
+            names.add(child.id)
+        else:
+            names |= scope_names(child)
+    return names
+
+
 def inline_constants(func: ast.FunctionDef, constants: dict[str, ast.expr]) -> None:
-    ConstantInliner(constants, local_names(func)).visit(func)
+    ConstantInliner(constants, frozenset(parameters(func) | scope_names(func))).visit(func)

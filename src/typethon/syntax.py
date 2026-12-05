@@ -187,6 +187,10 @@ def is_none(e: ast.AST) -> bool:
     return is_constant(e, None)
 
 
+def is_store(n: ast.AST) -> TypeGuard[ast.Name]:
+    return isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+
+
 def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
 
