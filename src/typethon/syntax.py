@@ -1,5 +1,6 @@
 import ast
-from collections.abc import Container
+import operator
+from collections.abc import Callable, Container
 from dataclasses import dataclass
 from typing import TypeGuard
 
@@ -16,7 +17,24 @@ IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != 
 GUARD = '`if __name__ == "__main__"` guard'
 
 
-CONSTANT_PARTS = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.Name, ast.operator, ast.unaryop, ast.Load)
+CONSTANT_OPERATORS: dict[type[ast.AST], Callable[..., object]] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.BitAnd: operator.and_,
+    ast.BitOr: operator.or_,
+    ast.BitXor: operator.xor,
+    ast.LShift: operator.lshift,
+    ast.RShift: operator.rshift,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+    ast.Invert: operator.invert,
+    ast.Not: operator.not_,
+}
+CONSTANT_PARTS = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.Name, ast.Load, *CONSTANT_OPERATORS)
 
 
 @dataclass

@@ -1,29 +1,10 @@
 import ast
-import operator
-from collections.abc import Callable
 
 from typethon.errors import error_at
+from typethon.syntax import CONSTANT_OPERATORS
 from typethon.types import leaves_64_bits
 
 MAX_ITEMS = 2**20
-BINARY: dict[type[ast.operator], Callable[..., object]] = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.FloorDiv: operator.floordiv,
-    ast.Mod: operator.mod,
-    ast.BitAnd: operator.and_,
-    ast.BitOr: operator.or_,
-    ast.BitXor: operator.xor,
-    ast.LShift: operator.lshift,
-    ast.RShift: operator.rshift,
-}
-UNARY: dict[type[ast.unaryop], Callable[..., object]] = {
-    ast.USub: operator.neg,
-    ast.UAdd: operator.pos,
-    ast.Invert: operator.invert,
-}
 
 
 def checked(value: object, node: ast.AST) -> object:
@@ -58,14 +39,14 @@ class Evaluator:
         return tuple(self.value(x) for x in e.elts)
 
     def value_UnaryOp(self, e: ast.UnaryOp) -> object:
-        return checked(UNARY[type(e.op)](self.value(e.operand)), e)
+        return checked(CONSTANT_OPERATORS[type(e.op)](self.value(e.operand)), e)
 
     def value_BinOp(self, e: ast.BinOp) -> object:
         left, right = self.value(e.left), self.value(e.right)
         if isinstance(e.op, ast.Mult) and repeated_size(left, right) > MAX_ITEMS:
             raise too_long(repeated_size(left, right), e)
         try:
-            result = BINARY[type(e.op)](left, right)
+            result = CONSTANT_OPERATORS[type(e.op)](left, right)
         except (ZeroDivisionError, ValueError) as err:
             raise error_at(e, f"evaluating this constant raises {type(err).__name__} in CPython: {err}") from None
         return checked(result, e)
