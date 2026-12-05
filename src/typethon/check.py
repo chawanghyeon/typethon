@@ -83,11 +83,16 @@ def assigned_names(body: list[ast.stmt]) -> set[str]:
     return names
 
 
-def root_name(e: ast.expr) -> str:
-    while isinstance(e, ast.Attribute | ast.Subscript):
-        e = e.value
-    assert isinstance(e, ast.Name)
-    return e.id
+def access_path(e: ast.expr) -> list[ast.expr]:
+    path = [e]
+    while isinstance(path[0], ast.Attribute | ast.Subscript):
+        path.insert(0, path[0].value)
+    return path
+
+
+def root_name(e: ast.expr) -> str | None:
+    root = access_path(e)[0]
+    return root.id if isinstance(root, ast.Name) else None
 
 
 class Checker(Loops, Callee, Operators):
@@ -602,9 +607,9 @@ class Checker(Loops, Callee, Operators):
         return t
 
     def note_change(self, e: ast.expr) -> None:
-        if not self.is_variable_place(e):
-            return
         root = root_name(e)
+        if not self.is_variable_place(e) or root is None:
+            return
         var = self.current().vars.get(root)
         if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):
             return

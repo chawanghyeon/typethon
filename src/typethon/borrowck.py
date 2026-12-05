@@ -4,6 +4,7 @@ from enum import Enum
 from typethon.dataflow import solve, states_after, states_before
 from typethon.errors import CompileError
 from typethon.mir import (
+    Assert,
     Assign,
     Body,
     Call,
@@ -22,6 +23,7 @@ from typethon.mir import (
     RefKind,
     Span,
     Statement,
+    SwitchInt,
     Terminator,
     operand_places,
     place_type,
@@ -291,9 +293,9 @@ class BorrowChecker:
             raise CompileError(f"`{self.body.name}` can reach its end without returning a value", *stmt.span)
         elif isinstance(stmt, Call):
             self.check_call(stmt, uninit, loans)
-        else:
+        elif isinstance(stmt, SwitchInt | Assert):
             for op in terminator_operands(stmt):
-                self.operand(op, uninit, loans, (0, 0))
+                self.operand(op, uninit, loans, stmt.span)
 
     def check_assign(self, stmt: Assign, uninit: dict[Local, str], loans: list[Loan]) -> None:
         rv = stmt.rvalue

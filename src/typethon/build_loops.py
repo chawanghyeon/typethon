@@ -59,7 +59,7 @@ class LoopBuilder(BuildContext):
     def __init__(self, prog: Program, func: Func) -> None:
         self.prog = prog
         self.func = func
-        self.locals = [LocalDecl(func.ret, Kind.RETURN)]
+        self.locals = [LocalDecl(func.ret, Kind.RETURN, f"the value {func.name} returns")]
         self.vars: dict[str, Local] = {}
         for name, var in func.vars.items():
             self.vars[name] = len(self.locals)
@@ -77,8 +77,7 @@ class LoopBuilder(BuildContext):
         return Place(local, (Deref(),)) if self.locals[local].ref else Place(local)
 
     def ref_to(self, place: Place, t: Type, kind: RefKind, call: int | None, where: Span) -> Operand:
-        ref = self.temp(t, kind)
-        self.locals[ref].source = self.locals[place.local].source or self.locals[place.local].name or ""
+        ref = self.temp(t, self.locals[place.local].text, kind)
         self.push(Assign(Place(ref), Ref(place, kind, call), where))
         return Copy(Place(ref))
 
@@ -89,7 +88,7 @@ class LoopBuilder(BuildContext):
             ref = RefKind.MUT
         elif var.kind in (Kind.LOOP, Kind.BORROW) or (var.kind is Kind.READ and not is_copy(var.type)):
             ref = RefKind.SHARED
-        return LocalDecl(var.type, kind, name, ref)
+        return LocalDecl(var.type, kind, name, name, ref)
 
     def push(self, stmt: Assign | Drop) -> None:
         self.blocks[self.current].statements.append(stmt)
@@ -111,9 +110,12 @@ class LoopBuilder(BuildContext):
         self.calls += 1
         return self.calls
 
-    def temp(self, ty: Type, ref: RefKind | None = None, kind: Kind = Kind.TEMP) -> Local:
-        self.locals.append(LocalDecl(ty, kind, None, ref))
+    def temp(self, ty: Type, origin: ast.AST | str, ref: RefKind | None = None, kind: Kind = Kind.TEMP) -> Local:
+        self.locals.append(LocalDecl(ty, kind, origin if isinstance(origin, str) else ast.unparse(origin), None, ref))
         return len(self.locals) - 1
+
+    def typed_temp(self, e: ast.expr) -> Local:
+        return self.temp(self.prog.types[e], e)
 
     def end_statement(self, node: ast.AST) -> None:
         for local in self.scope:
@@ -148,11 +150,11 @@ class LoopBuilder(BuildContext):
         self.current = self.jump_to_new([self.current, *loop.continues])
         if step is not None:
             counter, amount = step
-            self.push(Assign(Place(counter), BinaryOp("Add", Copy(Place(counter)), amount, 0), (0, 0)))
+            self.push(Assign(Place(counter), BinaryOp("Add", Copy(Place(counter)), amount, s.lineno), span(s)))
         self.terminate(Goto(latch_target))
         exit_block = self.new_block()
         endless = isinstance(cond, Constant) and cond.value is True
-        self.blocks[head].terminator = Goto(start) if endless else SwitchInt(cond, start, exit_block)
+        self.blocks[head].terminator = Goto(start) if endless else SwitchInt(cond, start, exit_block, span(s))
         self.current = exit_block
         if s.orelse:
             self.block(s.orelse)
@@ -184,9 +186,9 @@ class LoopBuilder(BuildContext):
     def position(self, s: ast.For, counter: Local, length: Callable[[], Operand]) -> Local:
         if s not in self.prog.reversed_loops:
             return counter
-        index = self.temp(INT)
-        self.push(Assign(Place(index), BinaryOp("Sub", length(), Constant(1, INT), 0), (0, 0)))
-        self.push(Assign(Place(index), BinaryOp("Sub", Copy(Place(index)), Copy(Place(counter)), 0), (0, 0)))
+        index = self.temp(INT, s.iter)
+        self.push(Assign(Place(index), BinaryOp("Sub", length(), Constant(1, INT), s.lineno), span(s)))
+        self.push(Assign(Place(index), BinaryOp("Sub", Copy(Place(index)), Copy(Place(counter)), s.lineno), span(s)))
         return index
 
     def range_loop(self, s: ast.For) -> None:
@@ -201,7 +203,7 @@ class LoopBuilder(BuildContext):
             start, stop = ops
         else:
             start, stop, step = ops
-            ok = self.temp(BOOL)
+            ok = self.temp(BOOL, it)
             self.push(Assign(Place(ok), BinaryOp("NotEq", step, Constant(0, INT), s.lineno), span(s)))
             target = self.new_block()
             self.terminate(Assert(Copy(Place(ok)), "range() step must not be zero", target, span(s)))
@@ -225,17 +227,17 @@ class LoopBuilder(BuildContext):
         enter: Callable[[Local], None],
         stepped: bool,
     ) -> None:
-        counter = self.temp(INT)
-        self.push(Assign(Place(counter), Use(start), (0, 0)))
+        counter = self.temp(INT, s.iter)
+        self.push(Assign(Place(counter), Use(start), span(s)))
         header = self.current = self.jump_to_new([self.current])
-        below = self.temp(BOOL)
-        self.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(counter)), bound(), 0), (0, 0)))
+        below = self.temp(BOOL, s.iter)
+        self.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(counter)), bound(), s.lineno), span(s)))
         step = (counter, Constant(1, INT)) if stepped else None
         self.loop_body(s, Copy(Place(below)), header, lambda: enter(counter), step)
 
     def stepped_range(self, s: ast.For, start: Operand, stop: Operand, step: Operand) -> None:
         assert isinstance(s.target, ast.Name)
-        count = self.temp(INT)
+        count = self.temp(INT, s.iter)
         self.emit_call(("builtin", "range_len"), [start, stop, step], Place(count), None, span(s))
         target = self.var_place(s.target.id)
 
@@ -251,7 +253,7 @@ class LoopBuilder(BuildContext):
         self.push(Assign(Place(local), Ref(element, kind), where))
 
     def item_at(self, s: ast.For, items: Local, counter: Local) -> Place:
-        index = self.position(s, counter, lambda: self.length_of(items))
+        index = self.position(s, counter, lambda: self.length_of(items, span(s)))
         return Place(items, (Deref(), Index(index, s.lineno)))
 
     def next_char(self, char: Place, text: Local, offset: Local, where: Span) -> None:
@@ -293,7 +295,7 @@ class LoopBuilder(BuildContext):
         first, second = self.loop_names(s)
         args = call_args(s.iter)
         where = span(s.target)
-        number = self.temp(INT)
+        number = self.temp(INT, s.iter)
         self.push(Assign(Place(number), Use(self.value(args[1]) if len(args) == 2 else Constant(0, INT)), where))
 
         def count() -> None:
@@ -338,9 +340,9 @@ class LoopBuilder(BuildContext):
             return [(a, None, k or RefKind.SHARED) for a, k in zip(it.args, kinds, strict=True)]
         return [(it, None, RefKind.MUT if RefKind.MUT in kinds else RefKind.SHARED)]
 
-    def length_of(self, items: Local) -> Operand:
-        length = self.temp(INT)
-        self.push(Assign(Place(length), Len(Place(items, (Deref(),))), (0, 0)))
+    def length_of(self, items: Local, where: Span) -> Operand:
+        length = self.temp(INT, f"len({self.locals[items].text})")
+        self.push(Assign(Place(length), Len(Place(items, (Deref(),))), where))
         return Copy(Place(length))
 
     def sequence_loop(
@@ -360,17 +362,19 @@ class LoopBuilder(BuildContext):
             if view is not None:
                 assert isinstance(ty, DictT)
                 place, ty = place.project(Field(view)), ListT(ty.key if view == "keys" else ty.value)
-            items.append(self.temp(ty, kind, Kind.ITER))
+            items.append(self.temp(ty, iterable, kind, Kind.ITER))
             self.push(Assign(Place(items[-1]), Ref(place, kind), span(iterable)))
             heads.setdefault(iterable, items[-1])
         self.end_statement(s)
         first, *others = heads.values()
 
         def bound() -> Operand:
-            length = self.length_of(first)
+            length = self.length_of(first, span(s))
             for other in others:
-                shorter = self.temp(INT)
-                self.emit_call(("builtin", "min"), [length, self.length_of(other)], Place(shorter), None, span(s))
+                shorter = self.temp(INT, s.iter)
+                self.emit_call(
+                    ("builtin", "min"), [length, self.length_of(other, span(s))], Place(shorter), None, span(s)
+                )
                 length = Copy(Place(shorter))
             return length
 

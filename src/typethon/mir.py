@@ -17,9 +17,12 @@ class RefKind(Enum):
 class LocalDecl:
     ty: Type
     kind: Kind
+    source: str
     name: str | None = None
     ref: RefKind | None = None
-    source: str = ""
+
+    def __post_init__(self) -> None:
+        assert self.source, "every local names the expression it holds"
 
     @property
     def owns_heap(self) -> bool:
@@ -27,9 +30,7 @@ class LocalDecl:
 
     @property
     def text(self) -> str:
-        text = self.name or self.source
-        assert text, "a message names a local that holds no source expression"
-        return text
+        return self.name or self.source
 
 
 @dataclass(frozen=True)
@@ -149,6 +150,7 @@ class SwitchInt:
     discr: Operand
     then: BlockId
     orelse: BlockId
+    span: Span
 
 
 @dataclass(frozen=True)

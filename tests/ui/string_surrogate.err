@@ -1,0 +1,1 @@
+2: a string cannot hold a lone surrogate; strings are UTF-8

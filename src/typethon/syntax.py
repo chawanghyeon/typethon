@@ -33,6 +33,7 @@ class Module:
 
 
 def validate(tree: ast.Module) -> Module:
+    validate_text(tree)
     module = Module([], [], False, False, {})
     for node in tree.body:
         if (named := constant(node)) is not None:
@@ -55,6 +56,20 @@ def validate(tree: ast.Module) -> Module:
                 'only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level',
             )
     return module
+
+
+def validate_text(tree: ast.Module) -> None:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and not utf8(node.value):
+            raise error_at(node, "a string cannot hold a lone surrogate; strings are UTF-8")
+
+
+def utf8(text: str) -> bool:
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def constant(node: ast.stmt) -> tuple[str, Constant] | None:
