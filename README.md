@@ -110,7 +110,8 @@ references, such as graphs, hold list indices instead.
 - Comparisons chain as in CPython: `0 <= r < n` evaluates `r` once and stops at the first false test.
 - Lists and tuples of `int`, `float`, `bool` and `str`, nested in any depth, compare with `==`, `!=`, `<`, `<=`, `>`
   and `>=` item by item, as CPython does: the first unequal pair decides, then the shorter one is smaller.
-  `[nan] == [nan]` is false, as in Rust's `Vec<f64>`; CPython gives true only when both hold the same `nan` object.
+  `[nan] == [nan]` is false and `(x, 1) < (x, 2)` with `x` a `nan` is false, as in Rust's `Vec<f64>` and tuples;
+  CPython gives true for both only when both sides hold the same `nan` object, because it skips identical items.
 - `==` and `!=` compare any two values of one type field by field: objects as `@dataclass` writes `__eq__`, dicts
   by keys and values in any order, optionals by `None` or their value. `<` on objects is rejected, as `@dataclass`
   writes no order without `order=True`.
@@ -195,6 +196,9 @@ references, such as graphs, hold list indices instead.
   nothing, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key, a repetition too long to allocate
   and `split("")` stop the program with `panic at line N` and exit code 101. CPython would give a larger integer
   where this language stops; it never gives a wrapped one, as Swift traps on overflow.
+- Recursion stops only when the stack runs out, with `panic: stack overflow, the recursion is too deep` and exit
+  code 101. CPython raises `RecursionError` at 1000 frames, so a program that recurses deeper than that runs here and
+  fails under CPython.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
   `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.
 
@@ -218,6 +222,22 @@ references, such as graphs, hold list indices instead.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
    owner lets go. `c_types.py` writes a struct and helper functions per class, list, dict, tuple and optional type,
    and `unicode.py` writes the Unicode tables read from the running CPython.
+
+## Benchmarks
+
+`uv run python bench/run.py` on an Apple M3 Pro with Apple clang 21.0.0, rustc 1.97.1 and CPython 3.11.17:
+
+| program | Typethon | Rust | CPython (estimated) | Typethon / Rust |
+|---|---|---|---|---|
+| nbody (steps=5,000,000) | 0.120s | 0.123s | 16.3s | 0.98x |
+| sort (rounds=50) | 0.612s | 0.515s | 9.3s | 1.19x |
+| words (n_words=2,000,000) | 0.273s | 0.190s | 0.5s | 1.43x |
+
+Each program's size is a literal in its source, and `bench/run.py` rewrites that literal in the typethon and the Rust
+source alike, so both compilers see the same constant. CPython runs the program at a smaller size; the estimate
+subtracts the interpreter's start-up time, measured with `python -c pass`, scales the rest by the size ratio and
+adds the start-up back. In `words`, typethon hashes strings with FNV-1a and a 64-bit finalizer, which an attacker
+who picks the keys can make collide; Rust's `HashMap` uses SipHash-1-3, which resists that and costs more per key.
 
 ## Checks
 
