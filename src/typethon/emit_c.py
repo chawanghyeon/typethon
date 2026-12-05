@@ -544,7 +544,8 @@ CONVERSIONS: dict[tuple[Type | str, ...], str] = {
         "divmod",
         INT,
         INT,
-    ): f"(({ctype(TupleT((INT, INT)))}){{{{tt_floordiv({{0}}, {{1}}, {{line}}), tt_mod({{0}}, {{1}}, {{line}})}}}})",
+    ): f"(tt_check_divisor({{1}}, TT_DIVISION_ZERO, {{line}}), "
+    f"({ctype(TupleT((INT, INT)))}){{{{tt_floordiv({{0}}, {{1}}, {{line}}), tt_mod({{0}}, {{1}}, {{line}})}}}})",
     (
         "divmod",
         FLOAT,

@@ -382,7 +382,8 @@ static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
 
 static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {
     int64_t k = n > 0 ? n : 0;
-    if (k && s->len > INT64_MAX / k) tt_panic("repeated string is too long", line);
+    if (k && s->len > INT64_MAX / k)
+        tt_panic(tt_str_len(s) > INT64_MAX / k ? "repeated string is too long" : "out of memory", line);
     tt_str r = tt_str_alloc(tt_size(0, k, s->len, line));
     for (int64_t c = 0; c < k; c++) memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
     return r;
@@ -455,8 +456,11 @@ static int64_t tt_range_at(int64_t start, int64_t step, int64_t k) {
     return (int64_t)((uint64_t)start + (uint64_t)k * (uint64_t)step);
 }
 
-static void tt_check_divisor(int64_t b, int line) {
-    if (b == 0) tt_panic("integer division or modulo by zero", line);
+static const char TT_DIVISION_ZERO[] = "integer division or modulo by zero";
+static const char TT_MODULO_ZERO[] = "integer modulo by zero";
+
+static void tt_check_divisor(int64_t b, const char *message, int line) {
+    if (b == 0) tt_panic(message, line);
 }
 
 static void tt_check_shift(int64_t n, int line) {
@@ -464,7 +468,7 @@ static void tt_check_shift(int64_t n, int line) {
 }
 
 static int64_t tt_floordiv(int64_t a, int64_t b, int line) {
-    tt_check_divisor(b, line);
+    tt_check_divisor(b, TT_DIVISION_ZERO, line);
     if (b == -1) return tt_neg(a, line);
     int64_t q = a / b;
     if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
@@ -472,7 +476,7 @@ static int64_t tt_floordiv(int64_t a, int64_t b, int line) {
 }
 
 static int64_t tt_mod(int64_t a, int64_t b, int line) {
-    tt_check_divisor(b, line);
+    tt_check_divisor(b, TT_MODULO_ZERO, line);
     if (b == -1) return 0;
     int64_t r = a % b;
     if (r != 0 && ((r < 0) != (b < 0))) r += b;

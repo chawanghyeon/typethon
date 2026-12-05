@@ -11,8 +11,8 @@ from typethon.errors import CompileError
 from typethon.types import leaves_64_bits
 
 VALUES = {
-    "int": ["7", "-3", "9223372036854775807"],
-    "float": ["2.5", "-0.5", "1e300"],
+    "int": ["7", "-3", "9223372036854775807", "0", "1", "-1", "64"],
+    "float": ["2.5", "-0.5", "1e300", 'float("inf")', 'float("nan")'],
     "bool": ["True", "False"],
     "str": ['"ab"', '"é"'],
     "list[int]": ["[1, 2]", "[-4]"],
@@ -36,19 +36,24 @@ def program(body: str) -> str:
     return f"def main() -> None:\n    {body}\n"
 
 
-def cpython_outcome(body: str) -> str:
+def cpython_run(body: str) -> tuple[str, str]:
     scope: dict[str, object] = {}
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             exec(body.replace("\n    ", "\n"), scope)
     except TypeError:
-        return "rejected"
-    except (ArithmeticError, ValueError, MemoryError):
-        return "raised"
-    r = scope["r"]
-    if leaves_64_bits(r):
-        return "overflowed"
-    return "printed"
+        return "rejected", ""
+    except MemoryError:
+        return "raised", "integer result does not fit in 64 bits" if "<<" in body else "out of memory"
+    except (ArithmeticError, ValueError) as err:
+        return ("deviates" if str(err).startswith("float") else "raised"), str(err)
+    if leaves_64_bits(scope["r"]):
+        return "overflowed", "integer result does not fit in 64 bits"
+    return "printed", ""
+
+
+def cpython_outcome(body: str) -> str:
+    return cpython_run(body)[0]
 
 
 def typethon_accepts(body: str) -> bool:
@@ -85,5 +90,4 @@ STOPPING = [b for b in snippets() if cpython_outcome(b) in ("raised", "overflowe
 @pytest.mark.parametrize("body", STOPPING)
 def test_an_accepted_operator_stops_where_cpython_raises_or_leaves_64_bits(body: str, tmp_path: Path) -> None:
     got = run_native(program(body) + GUARD, tmp_path)
-    assert got.returncode == 101, got.stderr
-    assert "panic at line" in got.stderr
+    assert (got.returncode, got.stderr) == (101, f"panic at line 4: {cpython_run(body)[1]}\n")
