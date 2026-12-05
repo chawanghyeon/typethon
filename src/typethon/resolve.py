@@ -45,6 +45,13 @@ def parameters(func: ast.FunctionDef) -> set[str]:
     return {a.arg for a in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]}
 
 
+def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:
+    for node in ast.walk(func):
+        if isinstance(node, ast.ListComp | ast.GeneratorExp):
+            rename_targets(node, fresh(), bindings)
+    split_loop_variables(func, fresh, bindings)
+
+
 def split_loop_variables(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:
     loops = [n for n in ast.walk(func) if isinstance(n, ast.For)]
     params = parameters(func)

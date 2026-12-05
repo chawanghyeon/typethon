@@ -13,9 +13,8 @@ from typethon.resolve import (
     inline_class_body,
     inline_constants,
     inline_defaults,
-    rename_targets,
     resolve_constants,
-    split_loop_variables,
+    resolve_scopes,
 )
 from typethon.syntax import (
     Module,
@@ -159,7 +158,7 @@ class Checker(Loops, Callee, Operators):
             self.loops = 0
             self.partial = {}
             self.aliases = []
-            split_loop_variables(func.node, self.fresh, self.bindings)
+            resolve_scopes(func.node, self.fresh, self.bindings)
             self.block(func.node.body)
             self.unfilled()
             self.share_mutability(func)
@@ -758,9 +757,7 @@ class Checker(Loops, Callee, Operators):
             raise error_at(e, "async comprehensions are not supported")
         if mode in ("any", "all") and len(e.generators) != 1:
             raise error_at(e, f"`{mode}` takes a generator with one `for`")
-        self.hidden += 1
-        name = f"$c{self.hidden}"
-        rename_targets(e, f"${self.hidden}", self.bindings)
+        name = f"$c{self.fresh()}"
         loop = comprehension_loop(e, name, mode)
         self.collected[name] = COLLECTED.get(mode, elem)
         self.stmt(loop)
