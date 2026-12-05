@@ -27,6 +27,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls, builtins and methods, mixed into the checker | `rustc_hir_typeck::callee` |
+| `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, read by the checker and the emitter | |
 | `program.py` | the typed program: functions, classes and side tables | `rustc_middle::ty` |
 | `resolve.py` | which variable each name refers to: comprehension and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |

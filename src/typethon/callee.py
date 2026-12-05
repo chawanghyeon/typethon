@@ -1,6 +1,7 @@
 import ast
 import copy
 
+from typethon.conversions import CONVERSIONS
 from typethon.errors import error_at
 from typethon.program import CallTarget, CheckContext, DictView, FnDef, Func, Gather, Intrinsic
 from typethon.types import (
@@ -15,7 +16,6 @@ from typethon.types import (
     DictT,
     ListT,
     Mode,
-    TupleT,
     Type,
     copied_items,
     copy_call,
@@ -77,12 +77,6 @@ BUILTINS = {
     "all",
 }
 LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
-BINARY_BUILTINS: dict[tuple[str, Type, Type], Type] = {
-    **{(name, t, t): t for name in ("min", "max") for t in (INT, FLOAT, STR)},
-    ("divmod", INT, INT): TupleT((INT, INT)),
-    ("divmod", FLOAT, FLOAT): TupleT((FLOAT, FLOAT)),
-    ("round", FLOAT, INT): FLOAT,
-}
 SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}
 LIST_METHODS = {"append", "pop", "insert", "reverse", "sort", "clear", "extend", "index", "count", "remove"}
 LIST_SEARCHES = {
@@ -98,26 +92,6 @@ METHOD_OWNERS = {
     "list": LIST_METHODS,
     "str": {*STR_OPTIONAL, *STR_SIGNATURES, "join"},
     "dict": {"get", "pop", "items", *DICT_VIEWS},
-}
-UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
-    ("str", INT): STR,
-    ("str", FLOAT): STR,
-    ("str", BOOL): STR,
-    ("int", INT): INT,
-    ("int", STR): INT,
-    ("int", FLOAT): INT,
-    ("int", BOOL): INT,
-    ("float", INT): FLOAT,
-    ("float", FLOAT): FLOAT,
-    ("abs", INT): INT,
-    ("chr", INT): STR,
-    ("ord", STR): INT,
-    **{(name, t): INT for name in ("round", "floor", "ceil") for t in NUMBERS},
-    **{(name, INT): STR for name in ("hex", "bin", "oct")},
-    ("bool", INT): BOOL,
-    ("bool", FLOAT): BOOL,
-    ("bool", BOOL): BOOL,
-    ("abs", FLOAT): FLOAT,
 }
 
 
@@ -272,20 +246,19 @@ class Callee(CheckContext):
                     raise error_at(a, f"cannot print {show(t)}")
             self.print_keywords(e)
             return NONE
-        if len(e.args) == 2 and any(key[0] == name for key in BINARY_BUILTINS):
+        intrinsic = Intrinsic(name)
+        if len(e.args) == 2 and any(len(key) == 3 and key[0] is intrinsic for key in CONVERSIONS):
             left, right = self.args(e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
-            if (name, left, right) not in BINARY_BUILTINS:
+            if (intrinsic, left, right) not in CONVERSIONS:
                 raise error_at(e, f"`{name}` does not take {show(left)} and {show(right)}")
-            return BINARY_BUILTINS[(name, left, right)]
+            return CONVERSIONS[(intrinsic, left, right)].result
         (t,) = self.args(e, [(None, Mode.READ)], f"`{name}`")
         if name in SIZED_BUILTINS and sized(t):
             intrinsic, result = SIZED_BUILTINS[name]
             self.calls[e] = intrinsic
             return result
-        if (name, t) in UNARY_BUILTINS:
-            return UNARY_BUILTINS[(name, t)]
-        if name == "str" and t == STR:
-            return STR
+        if (intrinsic, t) in CONVERSIONS:
+            return CONVERSIONS[(intrinsic, t)].result
         raise error_at(e, f"`{name}` does not take {show(t)}")
 
     def print_keywords(self, e: ast.Call) -> None:

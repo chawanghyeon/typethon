@@ -20,7 +20,8 @@ from typethon.c_types import (
     tuple_functions,
 )
 from typethon.callee import MATH_FUNCS, STR_PREDICATES, UNICODE_METHODS
-from typethon.format_spec import FLOAT_TYPES, FormatField, field
+from typethon.conversions import CONVERSIONS
+from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.mir import (
     Aggregate,
     Assert,
@@ -48,7 +49,6 @@ from typethon.mir import (
 )
 from typethon.program import FnDef, Intrinsic, Program
 from typethon.types import (
-    BOOL,
     FLOAT,
     INT,
     INT_MIN,
@@ -234,7 +234,10 @@ def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
 
 
 def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
-    return CONVERSIONS[(intrinsic, *types)].format(*args, line=line)
+    conversion = CONVERSIONS[(intrinsic, *types)]
+    if isinstance(conversion.c, FormatField):
+        return format_value(conversion.c, types[0], args[0], line)
+    return conversion.c.format(*args, line=line, result=ctype(conversion.result))
 
 
 def c_function(name: str) -> str:
@@ -455,50 +458,6 @@ def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
         return body
     fill, size = c_string(spec.fill)
     return f"tt_fmt_pad({body}, {fill}, {size}, '{spec.align}', {spec.width}, {line})"
-
-
-CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], str] = {
-    (Intrinsic.STR, STR): "tt_copy_str({0})",
-    **{(Intrinsic.STR, t): f"tt_str_from_{t.name}({{0}})" for t in (INT, FLOAT, BOOL)},
-    (Intrinsic.ABS, INT): "tt_abs_int({0}, {line})",
-    (Intrinsic.ABS, FLOAT): "fabs({0})",
-    (Intrinsic.INT, STR): "tt_str_to_int({0}, {line})",
-    (Intrinsic.INT, FLOAT): "tt_float_to_int({0}, {line})",
-    (Intrinsic.INT, INT): "((int64_t)({0}))",
-    (Intrinsic.INT, BOOL): "((int64_t)({0}))",
-    (Intrinsic.FLOAT, INT): "((double)({0}))",
-    (Intrinsic.FLOAT, FLOAT): "{0}",
-    (Intrinsic.CHR, INT): "tt_chr({0}, {line})",
-    (Intrinsic.ORD, STR): "tt_ord({0}, {line})",
-    (Intrinsic.ROUND, INT): "{0}",
-    (Intrinsic.ROUND, FLOAT): "tt_float_to_int(rint({0}), {line})",
-    (Intrinsic.ROUND, FLOAT, INT): "tt_round_digits({0}, {1}, {line})",
-    **{(Intrinsic(name), INT): "{0}" for name in ("floor", "ceil")},
-    **{(Intrinsic(name), FLOAT): f"tt_float_to_int({name}({{0}}), {{line}})" for name in ("floor", "ceil")},
-    **{
-        (Intrinsic(name), INT): format_value(field(INT, False, f"#{code}"), INT, "{0}", 0)
-        for name, code in (("hex", "x"), ("bin", "b"), ("oct", "o"))
-    },
-    **{
-        (Intrinsic(name), t, t): f"tt_{name}_{t.name}({{0}}, {{1}})"
-        for name in ("min", "max")
-        for t in (INT, FLOAT, STR)
-    },
-    (
-        Intrinsic.DIVMOD,
-        INT,
-        INT,
-    ): f"(tt_check_divisor({{1}}, TT_DIVISION_ZERO, {{line}}), "
-    f"({ctype(TupleT((INT, INT)))}){{{{tt_floordiv({{0}}, {{1}}, {{line}}), tt_mod({{0}}, {{1}}, {{line}})}}}})",
-    (
-        Intrinsic.DIVMOD,
-        FLOAT,
-        FLOAT,
-    ): f"(({ctype(TupleT((FLOAT, FLOAT)))}){{{{tt_ffloordiv({{0}}, {{1}}), tt_fmod({{0}}, {{1}})}}}})",
-    (Intrinsic.BOOL, INT): "(({0}) != 0)",
-    (Intrinsic.BOOL, FLOAT): "(({0}) != 0)",
-    (Intrinsic.BOOL, BOOL): "{0}",
-}
 
 
 def sum_of(types: list[Type], args: list[str], line: int) -> str:

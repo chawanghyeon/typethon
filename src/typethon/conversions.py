@@ -1,0 +1,54 @@
+from dataclasses import dataclass
+
+from typethon.format_spec import FormatField, field
+from typethon.program import Intrinsic
+from typethon.types import BOOL, FLOAT, INT, NUMBERS, STR, TupleT, Type
+
+
+@dataclass(frozen=True)
+class Conversion:
+    result: Type
+    c: str | FormatField
+
+
+CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
+    (Intrinsic.STR, STR): Conversion(STR, "tt_copy_str({0})"),
+    **{(Intrinsic.STR, t): Conversion(STR, f"tt_str_from_{t.name}({{0}})") for t in (INT, FLOAT, BOOL)},
+    (Intrinsic.INT, STR): Conversion(INT, "tt_str_to_int({0}, {line})"),
+    (Intrinsic.INT, FLOAT): Conversion(INT, "tt_float_to_int({0}, {line})"),
+    (Intrinsic.INT, INT): Conversion(INT, "((int64_t)({0}))"),
+    (Intrinsic.INT, BOOL): Conversion(INT, "((int64_t)({0}))"),
+    (Intrinsic.FLOAT, INT): Conversion(FLOAT, "((double)({0}))"),
+    (Intrinsic.FLOAT, FLOAT): Conversion(FLOAT, "{0}"),
+    (Intrinsic.ABS, INT): Conversion(INT, "tt_abs_int({0}, {line})"),
+    (Intrinsic.ABS, FLOAT): Conversion(FLOAT, "fabs({0})"),
+    (Intrinsic.CHR, INT): Conversion(STR, "tt_chr({0}, {line})"),
+    (Intrinsic.ORD, STR): Conversion(INT, "tt_ord({0}, {line})"),
+    (Intrinsic.ROUND, INT): Conversion(INT, "{0}"),
+    (Intrinsic.ROUND, FLOAT): Conversion(INT, "tt_float_to_int(rint({0}), {line})"),
+    (Intrinsic.ROUND, FLOAT, INT): Conversion(FLOAT, "tt_round_digits({0}, {1}, {line})"),
+    **{(Intrinsic(name), INT): Conversion(INT, "{0}") for name in ("floor", "ceil")},
+    **{
+        (Intrinsic(name), FLOAT): Conversion(INT, f"tt_float_to_int({name}({{0}}), {{line}})")
+        for name in ("floor", "ceil")
+    },
+    **{
+        (Intrinsic(name), INT): Conversion(STR, field(INT, False, f"#{code}"))
+        for name, code in (("hex", "x"), ("bin", "b"), ("oct", "o"))
+    },
+    **{(Intrinsic.BOOL, t): Conversion(BOOL, "(({0}) != 0)") for t in NUMBERS},
+    (Intrinsic.BOOL, BOOL): Conversion(BOOL, "{0}"),
+    **{
+        (Intrinsic(name), t, t): Conversion(t, f"tt_{name}_{t.name}({{0}}, {{1}})")
+        for name in ("min", "max")
+        for t in (INT, FLOAT, STR)
+    },
+    (Intrinsic.DIVMOD, INT, INT): Conversion(
+        TupleT((INT, INT)),
+        "(tt_check_divisor({1}, TT_DIVISION_ZERO, {line}), "
+        "({result}){{tt_floordiv({0}, {1}, {line}), tt_mod({0}, {1}, {line})}})",
+    ),
+    (Intrinsic.DIVMOD, FLOAT, FLOAT): Conversion(
+        TupleT((FLOAT, FLOAT)), "(({result}){{tt_ffloordiv({0}, {1}), tt_fmod({0}, {1})}})"
+    ),
+}
