@@ -66,6 +66,9 @@ PANICS = [
     ("print(sum([9223372036854775807, 1]))", "panic at line 3: integer result does not fit in 64 bits"),
     ('print(len("abc" * 6148914691236517206))', "panic at line 3: repeated string is too long"),
     ("print(len([1, 2, 3] * 6148914691236517206))", "panic at line 3: out of memory"),
+    ('s = "x"\n    print(len(s.ljust(4611686018427387906, "😀")))', "panic at line 4: out of memory"),
+    ('s = "x"\n    print(len(f"{s:😀>4611686018427387906}"))', "panic at line 4: out of memory"),
+    ("print(round(1.7976931348623157e308, -308))", "panic at line 3: rounded value too large to represent"),
 ]
 
 
@@ -74,3 +77,11 @@ def test_panics(body: str, message: str, tmp_path: Path) -> None:
     got = run_native(f"\ndef main() -> None:\n    {body}\n", tmp_path)
     assert got.returncode == 101
     assert message in got.stderr
+
+
+def test_unbounded_recursion_panics(tmp_path: Path) -> None:
+    code = "def down(n: int) -> int:\n    return down(n + 1) + 1\n\n\n"
+    code += "def main() -> None:\n    print(1)\n    print(down(0))\n"
+    got = run_native(code, tmp_path)
+    assert (got.returncode, got.stdout) == (101, "1\n")
+    assert "panic: stack overflow, the recursion is too deep" in got.stderr

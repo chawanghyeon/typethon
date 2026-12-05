@@ -113,7 +113,7 @@ METHODS = {
     "find": "tt_str_find({0}, {1})",
     "count": "tt_str_count({0}, {1})",
     "index": "tt_str_index_of({0}, {1}, {line})",
-    "zfill": "tt_str_zfill({0}, {1})",
+    "zfill": "tt_str_zfill({0}, {1}, {line})",
     "upper": "tt_str_upper({0})",
     "lower": "tt_str_lower({0})",
     **{
@@ -161,6 +161,14 @@ BUILTINS = {
     "str_NotEq": "(!tt_str_eq({0}, {1}))",
     **{f"str_{op}": f"(tt_str_cmp({{0}}, {{1}}) {SYMBOLS[op]} 0)" for op in ("Lt", "LtE", "Gt", "GtE")},
 }
+
+MAIN = """int main(void) {
+    char top;
+    tt_runtime_init(&top);
+    tt_fn_main();
+    tt_check_allocs();
+    return 0;
+}"""
 
 
 def c_string(s: str) -> tuple[str, int]:
@@ -482,7 +490,7 @@ def format_value(encoded: str, t: Type, arg: str, line: int) -> str:
     if spec.width == 0:
         return body
     fill, size = c_string(spec.fill)
-    return f"tt_fmt_pad({body}, {fill}, {size}, '{spec.align}', {spec.width})"
+    return f"tt_fmt_pad({body}, {fill}, {size}, '{spec.align}', {spec.width}, {line})"
 
 
 CONVERSIONS: dict[tuple[Type | str, ...], str] = {
@@ -500,7 +508,7 @@ CONVERSIONS: dict[tuple[Type | str, ...], str] = {
     ("ord", STR): "tt_ord({0}, {line})",
     ("round", INT): "{0}",
     ("round", FLOAT): "tt_float_to_int(rint({0}), {line})",
-    ("round", FLOAT, INT): "tt_round_digits({0}, {1})",
+    ("round", FLOAT, INT): "tt_round_digits({0}, {1}, {line})",
     **{(name, INT): "{0}" for name in ("floor", "ceil")},
     **{(name, FLOAT): f"tt_float_to_int({name}({{0}}), {{line}})" for name in ("floor", "ceil")},
     **{
@@ -603,5 +611,5 @@ def generate(prog: Program, bodies: list[Body]) -> str:
     reprs = {"repr"} if any("tt_repr_str(" in text for text in [*defs, *functions]) else set()
     out += definitions(set().union(reprs, *(e.unicode for e in emitters)))
     out += functions
-    out.append("int main(void) {\n    tt_fn_main();\n    tt_check_allocs();\n    return 0;\n}")
+    out.append(MAIN)
     return "\n".join(out) + "\n"

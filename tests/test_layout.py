@@ -10,6 +10,9 @@ import pytest
 ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "typethon"
 TOOL_COMMENT = re.compile(r"#\s*(noqa|type:\s*ignore)\b")
+ALLOCATION = re.compile(r"\btt_(?:str_)?(?:re)?alloc\(")
+PARAMETER = re.compile(r"(size_t|int64_t) \w+")
+C_SOURCES = ["runtime.h", "c_types.py", "unicode.py", "emit_c.py"]
 MAX_LINES = 1000
 TEST_HELPERS = {"conftest.py", "fuzz.py", "native.py"}
 DEFINITIONS = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
@@ -107,3 +110,25 @@ def test_mixin_stubs_live_only_in_stage_contexts() -> None:
 def test_every_module_is_documented(doc: str) -> None:
     text = (ROOT / doc).read_text()
     assert [m for m in layers() if f"`{m}.py`" not in text] == []
+
+
+def call_arguments(text: str, start: int) -> str:
+    depth, at = 1, start
+    while depth:
+        depth += {"(": 1, ")": -1}.get(text[at], 0)
+        at += 1
+    return text[start : at - 1]
+
+
+def without_checked_sizes(argument: str) -> str:
+    while (at := argument.find("tt_size(")) >= 0:
+        inner = call_arguments(argument, at + len("tt_size("))
+        argument = argument[:at] + argument[at + len("tt_size(") + len(inner) + 1 :]
+    return argument
+
+
+@pytest.mark.parametrize("name", C_SOURCES)
+def test_allocation_sizes_use_checked_arithmetic(name: str) -> None:
+    text = (PACKAGE / name).read_text()
+    sizes = [without_checked_sizes(call_arguments(text, m.end())).split(",")[-1] for m in ALLOCATION.finditer(text)]
+    assert [size for size in sizes if re.search(r"[+*]|-(?!>)", size) and not PARAMETER.fullmatch(size.strip())] == []

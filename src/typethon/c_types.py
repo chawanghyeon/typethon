@@ -157,9 +157,10 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         copy = f"for (int64_t i = 0; i < l->len; i++) r.data[i] = tt_copy_{mangle(t.elem)}(&l->data[i]);"
     defs = [
         f"static {ct} tt_new_{m}(int64_t cap) {{ {ct} l; l.len = 0; l.cap = cap; "
-        f"l.data = cap ? tt_alloc(sizeof({e}) * (size_t)cap) : NULL; return l; }}",
-        f"static void tt_push_{m}({ct} *l, {e} v) {{ if (l->len == l->cap) {{ l->cap = l->cap ? l->cap * 2 : 4; "
-        f"l->data = tt_realloc(l->data, sizeof({e}) * (size_t)l->cap); }} l->data[l->len++] = v; }}",
+        f"l.data = cap ? tt_alloc((size_t)tt_size(0, cap, sizeof({e}), 0)) : NULL; return l; }}",
+        f"static void tt_push_{m}({ct} *l, {e} v) {{ if (l->len == l->cap) {{ "
+        f"l->cap = l->cap ? tt_size(0, l->cap, 2, 0) : 4; "
+        f"l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof({e}), 0)); }} l->data[l->len++] = v; }}",
         f"static {e} *tt_at_{m}({ct} *l, int64_t i, int line) {{ "
         f'return &l->data[tt_check_index(i, l->len, "list index out of range", line)]; }}',
         f"static {e} tt_pop_{m}({ct} *l, int line) {{ "

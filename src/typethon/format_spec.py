@@ -9,6 +9,7 @@ SPEC = re.compile(
 )
 INT_TYPES = frozenset("bcdoxX")
 FLOAT_TYPES = frozenset("eEfFgG%")
+FLOAT_PRECISION_LIMIT = 2**31 - 1 - 1024
 
 
 @dataclass(frozen=True)
@@ -40,8 +41,7 @@ def parse(text: str, kind: str) -> Spec:
 
 
 def check_parts(g: dict[str, str | None], kind: str, ty: str) -> None:
-    if any(int(g[part] or 0) > sys.maxsize for part in ("width", "prec")):
-        raise ValueError("Too many decimal digits in format string")
+    check_sizes(g, kind, ty)
     if g["z"] or ty == "n":
         raise ValueError("the `z` option and the `n` type are not supported")
     if kind == "str":
@@ -80,3 +80,10 @@ def check_str(g: dict[str, str | None], ty: str) -> None:
         raise ValueError("'=' alignment not allowed in string format specifier")
     if g["group"]:
         raise ValueError(f"Cannot specify '{g['group']}' with 's'.")
+
+
+def check_sizes(g: dict[str, str | None], kind: str, ty: str) -> None:
+    if any(int(g[part] or 0) > sys.maxsize for part in ("width", "prec")):
+        raise ValueError("Too many decimal digits in format string")
+    if (kind == "float" or ty in FLOAT_TYPES) and int(g["prec"] or 0) > FLOAT_PRECISION_LIMIT:
+        raise ValueError("precision too big")

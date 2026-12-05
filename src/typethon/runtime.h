@@ -1,10 +1,13 @@
 #include <ctype.h>
 #include <math.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <unistd.h>
 
 typedef struct tt_str {
     char *ptr;
@@ -34,6 +37,36 @@ static void tt_panic_str(tt_str msg, int line) {
 
 static void tt_panic(const char *msg, int line) { tt_panic_str((tt_str){(char *)msg, (int64_t)strlen(msg)}, line); }
 
+static char *tt_stack_top;
+static uintptr_t tt_stack_span;
+static struct sigaction tt_old_faults[2];
+static char tt_fault_stack[1 << 17];
+
+static void tt_on_fault(int sig, siginfo_t *info, void *context) {
+    uintptr_t at = (uintptr_t)info->si_addr, top = (uintptr_t)tt_stack_top;
+    if (at <= top && top - at <= tt_stack_span) {
+        static const char msg[] = "panic: stack overflow, the recursion is too deep\n";
+        fflush(stdout);
+        write(2, msg, sizeof msg - 1);
+        _exit(101);
+    }
+    (void)context;
+    sigaction(sig, &tt_old_faults[sig == SIGBUS], NULL);
+}
+
+static void tt_runtime_init(char *stack_top) {
+    struct rlimit limit;
+    getrlimit(RLIMIT_STACK, &limit);
+    tt_stack_top = stack_top;
+    tt_stack_span = (limit.rlim_cur == RLIM_INFINITY ? (uintptr_t)1 << 30 : (uintptr_t)limit.rlim_cur) + ((uintptr_t)1 << 20);
+    stack_t alt = {.ss_sp = tt_fault_stack, .ss_size = sizeof tt_fault_stack, .ss_flags = 0};
+    sigaltstack(&alt, NULL);
+    struct sigaction on_fault = {.sa_sigaction = tt_on_fault, .sa_flags = SA_SIGINFO | SA_ONSTACK};
+    sigemptyset(&on_fault.sa_mask);
+    sigaction(SIGSEGV, &on_fault, &tt_old_faults[0]);
+    sigaction(SIGBUS, &on_fault, &tt_old_faults[1]);
+}
+
 static void *tt_realloc(void *old, size_t n) {
     void *p = realloc(old, n ? n : 1);
     if (!p) tt_panic("out of memory", 0);
@@ -42,6 +75,13 @@ static void *tt_realloc(void *old, size_t n) {
 }
 
 static void *tt_alloc(size_t n) { return tt_realloc(NULL, n); }
+
+static int64_t tt_size(int64_t base, int64_t count, int64_t each, int line) {
+    int64_t product = 0, total = 0;
+    bool overflow = __builtin_mul_overflow(count, each, &product);
+    if (overflow || __builtin_add_overflow(base, product, &total) || total < 0) tt_panic("out of memory", line);
+    return total;
+}
 
 static void tt_free(void *p) {
     if (p) TT_COUNT(-1);
@@ -75,24 +115,24 @@ static void tt_drop_str(tt_str *s) {
 static tt_str tt_copy_str(tt_str *s) { return tt_str_new(s->ptr, s->len); }
 
 static void tt_extend_str(tt_str *a, tt_str *b) {
-    a->ptr = tt_realloc(a->ptr, (size_t)(a->len + b->len));
+    a->ptr = tt_realloc(a->ptr, (size_t)tt_size(a->len, 1, b->len, 0));
     a->len = tt_put(a->ptr, a->len, b->ptr, b->len);
 }
 
 static tt_str tt_concat_str(tt_str *a, tt_str *b) {
-    tt_str r = tt_str_alloc(a->len + b->len);
+    tt_str r = tt_str_alloc(tt_size(a->len, 1, b->len, 0));
     tt_put(r.ptr, tt_put(r.ptr, 0, a->ptr, a->len), b->ptr, b->len);
     return r;
 }
 
 static int64_t tt_str_capacity(int64_t n) {
     int64_t c = 16;
-    while (c < n) c *= 2;
+    while (c < n) c = tt_size(0, c, 2, 0);
     return c;
 }
 
 static void tt_str_push(tt_str *acc, tt_str *piece) {
-    int64_t n = acc->len + piece->len;
+    int64_t n = tt_size(acc->len, 1, piece->len, 0);
     if (acc->len == 0 || tt_str_capacity(acc->len) < n) acc->ptr = tt_realloc(acc->ptr, (size_t)tt_str_capacity(n));
     if (piece->len) memcpy(acc->ptr + acc->len, piece->ptr, (size_t)piece->len);
     acc->len = n;
@@ -145,7 +185,7 @@ static bool tt_cmp_float(double *a, double *b, int op) {
 }
 
 static int64_t *tt_new_slots(int64_t n) {
-    int64_t *s = tt_alloc(sizeof(int64_t) * (size_t)n);
+    int64_t *s = tt_alloc((size_t)tt_size(0, n, sizeof(int64_t), 0));
     for (int64_t i = 0; i < n; i++) s[i] = -1;
     return s;
 }
@@ -280,7 +320,7 @@ static int64_t tt_str_count(tt_str *s, tt_str *sub) {
 
 static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
     int64_t n = tt_str_count(s, old);
-    tt_str r = tt_str_alloc(s->len + n * (repl->len - old->len));
+    tt_str r = tt_str_alloc(tt_size(s->len, n, repl->len - old->len, 0));
     int64_t at = 0, from = 0, search = 0, k;
     while ((k = tt_str_find_from(s, old, search)) >= 0) {
         at = tt_put(r.ptr, at, s->ptr + from, k - from);
@@ -297,14 +337,14 @@ static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
 static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {
     int64_t k = n > 0 ? n : 0;
     if (k && s->len > INT64_MAX / k) tt_panic("repeated string is too long", line);
-    tt_str r = tt_str_alloc(s->len * k);
+    tt_str r = tt_str_alloc(tt_size(0, k, s->len, line));
     for (int64_t c = 0; c < k; c++) memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
     return r;
 }
 
 static tt_str tt_str_join(tt_str *sep, tt_str *parts, int64_t n) {
-    int64_t total = n > 0 ? sep->len * (n - 1) : 0;
-    for (int64_t k = 0; k < n; k++) total += parts[k].len;
+    int64_t total = n > 0 ? tt_size(0, n - 1, sep->len, 0) : 0;
+    for (int64_t k = 0; k < n; k++) total = tt_size(total, 1, parts[k].len, 0);
     tt_str r = tt_str_alloc(total);
     int64_t at = 0;
     for (int64_t k = 0; k < n; k++) {
@@ -449,22 +489,27 @@ static double tt_true_div(int64_t a, int64_t b) {
 }
 
 static int64_t tt_float_to_int(double x, int line) {
-    if (!(x > -9223372036854775809.0 && x < 9223372036854775808.0)) tt_panic("cannot convert float to int", line);
+    if (!(x >= -0x1p63 && x < 0x1p63)) tt_panic("cannot convert float to int", line);
     return (int64_t)x;
 }
 
 static int64_t tt_abs_int(int64_t x, int line) { return x < 0 ? tt_neg(x, line) : x; }
 
-static double tt_round_digits(double x, int64_t n) {
-    if (!isfinite(x) || n > 323) return x;
-    if (n < -308) return 0.0 * x;
-    if (n < 0) {
-        double p = pow(10.0, (double)-n);
-        return rint(x / p) * p;
-    }
-    char buf[720];
-    snprintf(buf, sizeof buf, "%.*f", (int)n, x);
-    return strtod(buf, NULL);
+static double tt_round_digits(double x, int64_t n, int line) {
+    if (!isfinite(x) || x == 0 || n > 400) return x;
+    char exact[64];
+    snprintf(exact, sizeof exact, "%.40e", x);
+    char *digits = exact + (x < 0), *e = strchr(exact, 'e');
+    int64_t kept = atoi(e + 1) + 1 + (n < -400 ? -400 : n);
+    if (kept >= 17) return x;
+    if (kept < 0 || (kept == 0 && (digits[0] < '5' || (digits[0] == '5' && strspn(digits + 2, "0") == (size_t)(e - digits - 2)))))
+        return copysign(0.0, x);
+    char buf[64];
+    if (kept == 0) snprintf(buf, sizeof buf, "%se%d", x < 0 ? "-1" : "1", atoi(e + 1) + 1);
+    else snprintf(buf, sizeof buf, "%.*e", (int)kept - 1, x);
+    double r = strtod(buf, NULL);
+    if (isinf(r)) tt_panic("rounded value too large to represent", line);
+    return r;
 }
 
 static tt_str tt_chr(int64_t c, int line) {
@@ -540,7 +585,7 @@ static tt_str tt_fmt_group(tt_str s, char sep, int every) {
     while (e < s.len && (isxdigit((unsigned char)s.ptr[e]) && (every == 4 || isdigit((unsigned char)s.ptr[e])))) e++;
     int64_t n = e - b, extra = n > 0 ? (n - 1) / every : 0;
     if (!sep || extra == 0) return s;
-    tt_str r = tt_str_alloc(s.len + extra);
+    tt_str r = tt_str_alloc(tt_size(s.len, 1, extra, 0));
     int64_t at = tt_put(r.ptr, 0, s.ptr, b);
     for (int64_t i = b; i < e; i++) {
         if (i > b && (e - i) % every == 0) r.ptr[at++] = sep;
@@ -567,7 +612,7 @@ static tt_str tt_fmt_printf(const char *head, bool alt, int64_t digits, char con
     snprintf(fmt, sizeof fmt, "%%%s%s.%lld%c", head, alt ? "#" : "", (long long)digits, conv);
     int n = snprintf(NULL, 0, fmt, x);
     tt_str s;
-    s.ptr = tt_alloc((size_t)n + 3);
+    s.ptr = tt_alloc((size_t)tt_size(n, 1, 3, 0));
     snprintf(s.ptr, (size_t)n + 1, fmt, x);
     s.len = n;
     return s;
@@ -575,9 +620,9 @@ static tt_str tt_fmt_printf(const char *head, bool alt, int64_t digits, char con
 
 static tt_str tt_fmt_general(double v, int64_t p, const char *head, bool alt) {
     if (p == 0) p = 1;
-    char probe[64];
-    snprintf(probe, sizeof probe, "%.*e", (int)(p - 1), v);
-    int x = atoi(strchr(probe, 'e') + 1);
+    tt_str probe = tt_fmt_printf("", false, p - 1, 'e', v);
+    int x = atoi(memchr(probe.ptr, 'e', (size_t)probe.len) + 1);
+    tt_free(probe.ptr);
     if (x < -4 || x >= p - 1) {
         tt_str s = tt_fmt_printf(head, alt, p - 1, 'e', v);
         return alt ? s : tt_fmt_trim(s, false);
@@ -599,7 +644,7 @@ static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool al
         tt_str r = tt_str_from_float(v);
         char *e = alt ? memchr(r.ptr, 'e', (size_t)r.len) : NULL;
         if (e && !memchr(r.ptr, '.', (size_t)(e - r.ptr))) {
-            tt_str d = tt_str_alloc(r.len + 1);
+            tt_str d = tt_str_alloc(tt_size(r.len, 1, 1, 0));
             int64_t k = tt_put(d.ptr, 0, r.ptr, e - r.ptr);
             d.ptr[k] = '.';
             tt_put(d.ptr, k + 1, r.ptr + k, r.len - k);
@@ -608,7 +653,7 @@ static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool al
         }
         if (!head[0] || v < 0 || (v == 0 && signbit(v))) s = r;
         else {
-            s = tt_str_alloc(r.len + 1);
+            s = tt_str_alloc(tt_size(r.len, 1, 1, 0));
             s.ptr[0] = head[0];
             tt_put(s.ptr, 1, r.ptr, r.len);
             tt_free(r.ptr);
@@ -661,8 +706,9 @@ static tt_str tt_fmt_cut(tt_str s, int64_t prec) {
     return s;
 }
 
-static tt_str tt_pad_around(tt_str s, const char *fill, int64_t fill_len, int64_t k, int64_t left, int64_t pad) {
-    tt_str r = tt_str_alloc(s.len + pad * fill_len);
+static tt_str tt_pad_around(tt_str s, const char *fill, int64_t fill_len, int64_t k, int64_t left, int64_t pad,
+                            int line) {
+    tt_str r = tt_str_alloc(tt_size(s.len, pad, fill_len, line));
     int64_t at = tt_put(r.ptr, 0, s.ptr, k);
     for (int64_t i = 0; i < left; i++) at = tt_put(r.ptr, at, fill, fill_len);
     at = tt_put(r.ptr, at, s.ptr + k, s.len - k);
@@ -671,7 +717,7 @@ static tt_str tt_pad_around(tt_str s, const char *fill, int64_t fill_len, int64_
     return r;
 }
 
-static tt_str tt_fmt_pad(tt_str s, const char *fill, int64_t fill_len, char align, int64_t width) {
+static tt_str tt_fmt_pad(tt_str s, const char *fill, int64_t fill_len, char align, int64_t width, int line) {
     int64_t n = tt_str_len(&s);
     if (n >= width) return s;
     int64_t pad = width - n, left = align == '<' ? 0 : align == '^' ? pad / 2 : pad, k = 0;
@@ -679,7 +725,7 @@ static tt_str tt_fmt_pad(tt_str s, const char *fill, int64_t fill_len, char alig
         if (s.len && strchr("+- ", s.ptr[0])) k = 1;
         if (k + 1 < s.len && s.ptr[k] == '0' && strchr("bBoOxX", s.ptr[k + 1])) k += 2;
     }
-    return tt_pad_around(s, fill, fill_len, k, left, pad);
+    return tt_pad_around(s, fill, fill_len, k, left, pad, line);
 }
 
 static tt_str tt_str_justify(tt_str *s, int64_t width, tt_str *fill, char how, int line) {
@@ -687,14 +733,14 @@ static tt_str tt_str_justify(tt_str *s, int64_t width, tt_str *fill, char how, i
     int64_t n = tt_str_len(s);
     if (n >= width) return tt_copy_str(s);
     int64_t pad = width - n, left = how == '<' ? 0 : how == '>' ? pad : pad / 2 + (pad & width & 1);
-    return tt_pad_around(tt_copy_str(s), fill->ptr, fill->len, 0, left, pad);
+    return tt_pad_around(tt_copy_str(s), fill->ptr, fill->len, 0, left, pad, line);
 }
 
-static tt_str tt_str_zfill(tt_str *s, int64_t width) {
+static tt_str tt_str_zfill(tt_str *s, int64_t width, int line) {
     int64_t n = tt_str_len(s);
     if (n >= width) return tt_copy_str(s);
     int64_t k = s->len && (s->ptr[0] == '+' || s->ptr[0] == '-');
-    return tt_pad_around(tt_copy_str(s), "0", 1, k, width - n, width - n);
+    return tt_pad_around(tt_copy_str(s), "0", 1, k, width - n, width - n, line);
 }
 
 static void tt_print_int(int64_t x) { printf("%lld", (long long)x); }

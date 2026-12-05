@@ -173,7 +173,7 @@ static tt_str tt_recase(tt_str *s, const uint32_t *keys, const uint32_t *spans, 
     int64_t total = 0, w, len;
     for (int64_t b = 0; b < s->len; b += w) {
         tt_mapped(tt_char_at(s, b, &w), s, b, w, keys, spans, pool, n, lower, &len);
-        total += len;
+        total = tt_size(total, 1, len, 0);
     }
     tt_str r = tt_str_alloc(total);
     int64_t at = 0;
