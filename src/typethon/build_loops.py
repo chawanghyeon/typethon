@@ -309,12 +309,14 @@ class LoopBuilder(BuildContext):
         text = self.prog.types[args[0]] == STR
         kind = self.locals[second].ref or RefKind.SHARED
         sources = self.loop_sources([(args[0], None, kind)])
-        number = self.temp(INT, s.iter)
-        self.push(Assign(Place(number), Use(self.value(args[1]) if len(args) == 2 else Constant(0, INT)), where))
+        start = self.temp(INT, args[1] if len(args) == 2 else s.iter)
+        self.push(Assign(Place(start), Use(self.value(args[1]) if len(args) == 2 else Constant(0, INT)), where))
+        seen = self.temp(INT, s.iter)
+        self.push(Assign(Place(seen), Use(Constant(0, INT)), where))
 
         def count() -> None:
-            self.push(Assign(Place(first), Use(Copy(Place(number))), where))
-            self.push(Assign(Place(number), BinaryOp("Add", Copy(Place(number)), Constant(1, INT), 0), where))
+            self.push(Assign(Place(first), BinaryOp("Add", Copy(Place(start)), Copy(Place(seen)), s.lineno), where))
+            self.push(Assign(Place(seen), BinaryOp("Add", Copy(Place(seen)), Constant(1, INT), s.lineno), where))
 
         def enter_text(items: list[Local], offset: Local) -> None:
             count()
