@@ -168,6 +168,7 @@ MAIN = """int main(void) {
     char top;
     tt_runtime_init(&top);
     tt_fn_main();
+    tt_out_flush();
     tt_check_allocs();
     return 0;
 }"""
@@ -232,7 +233,7 @@ def c_function(name: str) -> str:
 
 def print_text(operand: Operand, t: Type, v: str) -> str:
     if isinstance(operand, Constant) and isinstance(operand.value, str) and len(operand.value.encode()) == 1:
-        return f"putchar({operand.value.encode()[0]});"
+        return f"tt_out_char({operand.value.encode()[0]});"
     return print_call(t, v)
 
 

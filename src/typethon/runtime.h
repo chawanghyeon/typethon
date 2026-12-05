@@ -1,6 +1,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -14,12 +15,51 @@ typedef struct tt_str {
     int64_t len;
 } tt_str;
 
+static char tt_out_buf[1 << 16];
+static size_t tt_out_start, tt_out_len;
+
+static void tt_out_flush(void) {
+    while (tt_out_start < tt_out_len) {
+        ssize_t n = write(1, tt_out_buf + tt_out_start, tt_out_len - tt_out_start);
+        if (n <= 0) break;
+        tt_out_start += (size_t)n;
+    }
+    tt_out_start = tt_out_len = 0;
+}
+
+static void tt_out_put(const char *p, size_t n) {
+    while (n > 0) {
+        if (tt_out_len == sizeof tt_out_buf) tt_out_flush();
+        size_t room = sizeof tt_out_buf - tt_out_len, k = n < room ? n : room;
+        memcpy(tt_out_buf + tt_out_len, p, k);
+        tt_out_len += k;
+        p += k;
+        n -= k;
+    }
+}
+
+static void tt_out_char(int c) {
+    char b = (char)c;
+    tt_out_put(&b, 1);
+}
+
+static void tt_out_text(const char *s) { tt_out_put(s, strlen(s)); }
+
+static void tt_out_format(const char *format, ...) {
+    char b[64];
+    va_list args;
+    va_start(args, format);
+    int n = vsnprintf(b, sizeof b, format, args);
+    va_end(args);
+    tt_out_put(b, (size_t)n);
+}
+
 #ifdef TT_COUNT_ALLOCS
 static int64_t tt_live_blocks = 0;
 #define TT_COUNT(n) (tt_live_blocks += (n))
 static void tt_check_allocs(void) {
     if (tt_live_blocks != 0) {
-        fflush(stdout);
+        tt_out_flush();
         fprintf(stderr, "typethon: %lld blocks still allocated at exit\n", (long long)tt_live_blocks);
         exit(102);
     }
@@ -30,7 +70,7 @@ static void tt_check_allocs(void) {}
 #endif
 
 static void tt_panic_str(tt_str msg, int line) {
-    fflush(stdout);
+    tt_out_flush();
     fprintf(stderr, "panic at line %d: %.*s\n", line, (int)msg.len, msg.ptr);
     exit(101);
 }
@@ -46,7 +86,7 @@ static void tt_on_fault(int sig, siginfo_t *info, void *context) {
     uintptr_t at = (uintptr_t)info->si_addr, top = (uintptr_t)tt_stack_top;
     if (at <= top && top - at <= tt_stack_span) {
         static const char msg[] = "panic: stack overflow, the recursion is too deep\n";
-        fflush(stdout);
+        tt_out_flush();
         write(2, msg, sizeof msg - 1);
         _exit(101);
     }
@@ -776,16 +816,16 @@ static tt_str tt_str_zfill(tt_str *s, int64_t width, int line) {
     return tt_pad_around(tt_copy_str(s), "0", 1, k, width - n, width - n, line);
 }
 
-static void tt_print_int(int64_t x) { printf("%lld", (long long)x); }
+static void tt_print_int(int64_t x) { tt_out_format("%lld", (long long)x); }
 
 static void tt_print_float(double x) {
     char buf[64];
     tt_format_float(buf, sizeof buf, x);
-    fputs(buf, stdout);
+    tt_out_text(buf);
 }
 
-static void tt_print_bool(bool x) { fputs(x ? "True" : "False", stdout); }
+static void tt_print_bool(bool x) { tt_out_text(x ? "True" : "False"); }
 
-static void tt_print_str(tt_str *s) { fwrite(s->ptr, 1, (size_t)s->len, stdout); }
+static void tt_print_str(tt_str *s) { tt_out_put(s->ptr, (size_t)s->len); }
 
 static void tt_repr_str(tt_str *s);

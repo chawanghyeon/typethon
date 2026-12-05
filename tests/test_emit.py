@@ -27,3 +27,11 @@ def test_no_local_is_read_before_it_is_assigned(path: Path, tmp_path: Path) -> N
         ["clang", "-std=c11", "-fsyntax-only", *WARNINGS, str(c_path)], check=False, capture_output=True, text=True
     )
     assert result.returncode == 0, result.stderr
+
+
+STDIO_OUTPUT = re.compile(r"\b(putchar|fputs|fwrite|printf)\(|\bstdout\b")
+
+
+@pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
+def test_output_goes_through_the_runtime_buffer(path: Path) -> None:
+    assert STDIO_OUTPUT.findall(driver.to_c(path.read_text())) == []

@@ -194,8 +194,8 @@ def list_functions(t: ListT) -> list[str]:
     if printable(t):
         item = repr_item(t.elem, "&l->data[i]")
         defs.append(
-            f"static void tt_repr_{m}({ct} *l) {{ putchar('['); for (int64_t i = 0; i < l->len; i++) "
-            f"{{ if (i) fputs(\", \", stdout); {item} }} putchar(']'); }}"
+            f"static void tt_repr_{m}({ct} *l) {{ tt_out_char('['); for (int64_t i = 0; i < l->len; i++) "
+            f"{{ if (i) tt_out_text(\", \"); {item} }} tt_out_char(']'); }}"
         )
     return defs
 
@@ -306,9 +306,9 @@ def tuple_functions(t: TupleT) -> list[str]:
             f"static {ct} tt_copy_{m}({ct} *p) {{ {ct} r = *p; {copies} return r; }}",
         ]
     if printable(t):
-        items = ' fputs(", ", stdout); '.join(repr_item(e, f"&p->f{i}") for i, e in enumerate(t.elems))
-        tail = 'fputs(",)", stdout);' if len(t.elems) == 1 else "putchar(')');"
-        defs.append(f"static void tt_repr_{m}({ct} *p) {{ putchar('('); {items} {tail} }}")
+        items = ' tt_out_text(", "); '.join(repr_item(e, f"&p->f{i}") for i, e in enumerate(t.elems))
+        tail = 'tt_out_text(",)");' if len(t.elems) == 1 else "tt_out_char(')');"
+        defs.append(f"static void tt_repr_{m}({ct} *p) {{ tt_out_char('('); {items} {tail} }}")
     return defs
 
 
@@ -360,8 +360,8 @@ def opt_functions(t: OptT) -> list[str]:
         shown = f"tt_print_{inner.name}(o->val);" if isinstance(inner, Prim) and inner != STR else ""
         shown = shown or ("tt_print_str(&o->val);" if inner == STR else repr_item(inner, "&o->val"))
         defs += [
-            f'static void tt_print_{m}({arg}) {{ if (!o->has) fputs("None", stdout); else {{ {shown} }} }}',
-            f'static void tt_repr_{m}({arg}) {{ if (!o->has) fputs("None", stdout); '
+            f'static void tt_print_{m}({arg}) {{ if (!o->has) tt_out_text("None"); else {{ {shown} }} }}',
+            f'static void tt_repr_{m}({arg}) {{ if (!o->has) tt_out_text("None"); '
             f"else {{ {repr_item(inner, '&o->val')} }} }}",
         ]
     return defs
@@ -412,9 +412,9 @@ def dict_functions(t: DictT) -> list[str]:
         )
     if printable(t):
         defs.append(
-            f"static void tt_repr_{m}({ct} *d) {{ putchar('{{'); for (int64_t i = 0; i < d->keys.len; i++) "
-            f'{{ if (i) fputs(", ", stdout); {repr_item(t.key, "&d->keys.data[i]")} fputs(": ", stdout); '
-            f"{repr_item(t.value, '&d->vals.data[i]')} }} putchar('}}'); }}"
+            f"static void tt_repr_{m}({ct} *d) {{ tt_out_char('{{'); for (int64_t i = 0; i < d->keys.len; i++) "
+            f'{{ if (i) tt_out_text(", "); {repr_item(t.key, "&d->keys.data[i]")} tt_out_text(": "); '
+            f"{repr_item(t.value, '&d->vals.data[i]')} }} tt_out_char('}}'); }}"
         )
     return defs
 
@@ -429,10 +429,10 @@ def class_functions(prog: Program) -> list[str]:
         copies = " ".join(f"r.f_{fn} = tt_copy_{mangle(ft)}(&p->f_{fn});" for fn, ft in owned)
         defs.append(f"static void tt_drop_C_{name}({ct} *p) {{ (void)p; {drops} }}")
         defs.append(f"static {ct} tt_copy_C_{name}({ct} *p) {{ {ct} r = *p; {copies} return r; }}")
-        shown = ' fputs(", ", stdout); '.join(
-            f'fputs("{fn}=", stdout); {repr_item(ft, f"&p->f_{fn}")}' for fn, ft in c.fields.items()
+        shown = ' tt_out_text(", "); '.join(
+            f'tt_out_text("{fn}="); {repr_item(ft, f"&p->f_{fn}")}' for fn, ft in c.fields.items()
         )
         defs.append(
-            f"static void tt_repr_C_{name}({ct} *p) {{ (void)p; fputs(\"{name}(\", stdout); {shown} putchar(')'); }}"
+            f"static void tt_repr_C_{name}({ct} *p) {{ (void)p; tt_out_text(\"{name}(\"); {shown} tt_out_char(')'); }}"
         )
     return defs
