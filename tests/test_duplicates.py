@@ -65,7 +65,8 @@ def test_no_code_is_written_twice() -> None:
 
 
 def runtime_lines() -> list[str]:
-    lines = [line.strip() for line in (PACKAGE / "runtime.h").read_text().splitlines()]
+    texts = [(PACKAGE / name).read_text() for name in ("runtime.h", "extension.h")]
+    lines = [line.strip() for text in texts for line in text.splitlines()]
     return [line for line in lines if len(line) >= MIN_C_LINE]
 
 

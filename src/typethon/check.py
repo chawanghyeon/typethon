@@ -151,7 +151,8 @@ class Checker(Loops, Callee, Operators):
             self.signature(node)
         for node in class_nodes:
             self.method_signatures(node)
-        self.check_main()
+        if self.module.guard:
+            self.check_main()
         for func in self.funcs.values():
             self.func = func
             self.self_type = ClassT(func.owner) if func.owner else None
@@ -898,5 +899,5 @@ class Checker(Loops, Callee, Operators):
         return ListT(first)
 
 
-def check_types(tree: ast.Module) -> Program:
-    return Checker(validate(tree)).run()
+def check_types(tree: ast.Module, executable: bool = True) -> Program:
+    return Checker(validate(tree, executable)).run()

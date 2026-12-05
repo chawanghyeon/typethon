@@ -15,6 +15,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 |---|---|---|
 | `cli.py` | command line | |
 | `driver.py` | runs the stages, calls clang | |
+| `extension.py` | an extension module: argument binding and conversions at the Python boundary, with `extension.h` | mypyc, PyO3 |
 | `emit_c.py` | MIR → C, one label per basic block | |
 | `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
 | `unicode.py` | Unicode property tables read from the running CPython | |

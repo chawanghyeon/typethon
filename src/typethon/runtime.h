@@ -30,7 +30,17 @@ static void tt_out_write(int fd) {
     tt_out_start = tt_out_len = 0;
 }
 
-static void tt_out_flush(void) { tt_out_write(1); }
+static size_t (*tt_out_sink)(const char *p, size_t n);
+
+static void tt_out_flush(void) {
+    if (!tt_out_sink) {
+        tt_out_write(1);
+        return;
+    }
+    size_t used = tt_out_sink(tt_out_buf, tt_out_len);
+    memmove(tt_out_buf, tt_out_buf + used, tt_out_len - used);
+    tt_out_len -= used;
+}
 
 static void tt_out_put(const char *p, size_t n) {
     while (n > 0) {

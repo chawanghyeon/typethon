@@ -1,6 +1,7 @@
 import ast
 import subprocess
 import sys
+import sysconfig
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -12,6 +13,7 @@ from typethon.check import check_types
 from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
 from typethon.errors import CompileError
+from typethon.extension import extension_source
 from typethon.mir import Body, show_body
 from typethon.program import Program
 
@@ -58,8 +60,8 @@ def parse(source: str) -> ast.Module:
         raise CompileError(e.msg, e.lineno or 0, e.offset or 0) from None
 
 
-def lower(source: str) -> tuple[Program, list[Body]]:
-    prog = check_types(parse(source))
+def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:
+    prog = check_types(parse(source), executable)
     bodies = build_mir(prog)
     check_borrows(bodies, prog.fields())
     elaborate_drops(bodies, prog.fields())
@@ -78,13 +80,25 @@ def to_c(source: str) -> str:
     return deep(lambda: generate(*lower(source)))
 
 
-def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = False, cc: str = "clang") -> Path:
-    c_path = out.with_suffix(".c")
-    c_path.write_text(to_c(source))
-    checks = SANITIZE_FLAGS if sanitize else RELEASE_FLAGS
-    flags = [*C_FLAGS, *checks, *(["-DTT_COUNT_ALLOCS"] if count_allocs else [])]
-    cmd = [cc, *flags, str(c_path), "-o", str(out), "-lm"]
-    result = subprocess.run(cmd, check=False, capture_output=True, text=True)
+def compile_c(code: str, c_path: Path, flags: list[str], out: Path, cc: str) -> Path:
+    c_path.write_text(code)
+    result = subprocess.run(
+        [cc, *flags, str(c_path), "-o", str(out), "-lm"], check=False, capture_output=True, text=True
+    )
     if result.returncode != 0:
         raise RuntimeError(f"the C compiler rejected {c_path}:\n{result.stderr}")
     return c_path
+
+
+def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = False, cc: str = "clang") -> Path:
+    checks = SANITIZE_FLAGS if sanitize else RELEASE_FLAGS
+    flags = [*C_FLAGS, *checks, *(["-DTT_COUNT_ALLOCS"] if count_allocs else [])]
+    return compile_c(to_c(source), out.with_suffix(".c"), flags, out, cc)
+
+
+def build_extension(source: str, out: Path, cc: str = "clang") -> Path:
+    name = out.name.split(".")[0]
+    code = deep(lambda: extension_source(*lower(source, executable=False), name))
+    link = ["-undefined", "dynamic_lookup"] if sys.platform == "darwin" else []
+    flags = [*C_FLAGS, *RELEASE_FLAGS, "-fPIC", "-shared", *link, f"-I{sysconfig.get_paths()['include']}"]
+    return compile_c(code, out.with_name(f"{name}.c"), flags, out, cc)

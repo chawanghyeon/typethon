@@ -10,6 +10,7 @@ uv run typethon run examples/hello.py
 uv run typethon build examples/hello.py -o hello
 uv run typethon check examples/hello.py
 uv run typethon mir examples/hello.py
+uv run typethon build --module examples/hello.py
 ```
 
 `--sanitize` builds with AddressSanitizer and UBSan. The C compiler is `clang`. `mir` prints each function's MIR
@@ -226,6 +227,20 @@ references, such as graphs, hold list indices instead.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
    owner lets go. `c_types.py` writes a struct and helper functions per class, list, dict, tuple and optional type,
    and `unicode.py` writes the Unicode tables read from the running CPython.
+6. `extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one
+   wrapper per top-level function binds positional and keyword arguments with CPython's messages, copies each
+   argument into a typethon value and the result back into a Python object, and `extension.h` holds those
+   conversions. `print` inside the module writes to `sys.stdout`, so it keeps its order with the caller's output.
+
+## Python modules
+
+`typethon build --module NAME.py` writes `NAME` plus the running interpreter's extension suffix, such as
+`NAME.cpython-311-darwin.so`, which that interpreter imports as `import NAME`. Every top-level function whose name
+does not start with `_` is callable from Python, and the file needs no `main` or guard; a guard that is there does
+not run on import, as in CPython. A module function takes and returns `int`, `float`, `bool` and `str` for now, and
+any other parameter or result type is a compile error. An argument of another type raises `TypeError`, as in
+`shout() argument 's' must be str, not int`; an `int` passed for a `float` becomes a `float`, as mypyc does, and an
+`int` outside 64 bits raises `OverflowError`. A panic inside the module still stops the process.
 
 ## Benchmarks
 

@@ -1,5 +1,7 @@
+import os
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 from typethon import driver
@@ -20,4 +22,17 @@ def run_native(code: str, workdir: Path, name: str = "prog", sanitize: bool = Tr
 def run_cpython(code: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-"], input=code, check=False, capture_output=True, text=True, timeout=TIMEOUT
+    )
+
+
+def build_extension(code: str, workdir: Path, name: str = "mod") -> Path:
+    out = workdir / f"{name}{sysconfig.get_config_var('EXT_SUFFIX')}"
+    driver.build_extension(code, out)
+    return out
+
+
+def run_importing(caller: str, path: Path) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PYTHONPATH": str(path)}
+    return subprocess.run(
+        [sys.executable, "-"], input=caller, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
     )

@@ -12,7 +12,8 @@ PACKAGE = ROOT / "src" / "typethon"
 TOOL_COMMENT = re.compile(r"#\s*(noqa|type:\s*ignore)\b")
 ALLOCATION = re.compile(r"\btt_(?:str_)?(?:re)?alloc\(")
 PARAMETER = re.compile(r"(size_t|int64_t) \w+")
-C_SOURCES = ["runtime.h", "c_types.py", "unicode.py", "emit_c.py"]
+RUNTIMES = ["runtime.h", "extension.h"]
+C_SOURCES = [*RUNTIMES, "c_types.py", "unicode.py", "emit_c.py", "extension.py"]
 MAX_LINES = 1000
 TEST_HELPERS = {"conftest.py", "fuzz.py", "native.py"}
 DEFINITIONS = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
@@ -38,7 +39,7 @@ def test_every_module_is_a_declared_layer() -> None:
 
 
 def test_package_holds_only_modules_and_the_runtime() -> None:
-    extra = [p.name for p in files_in(PACKAGE) if p.suffix != ".py" and p.name != "runtime.h"]
+    extra = [p.name for p in files_in(PACKAGE) if p.suffix != ".py" and p.name not in RUNTIMES]
     assert extra == []
 
 
@@ -87,7 +88,9 @@ def test_no_comments_or_docstrings(path: Path) -> None:
     assert (comments, docstrings) == ([], [])
 
 
-@pytest.mark.parametrize("path", [*compiler_sources(), PACKAGE / "runtime.h"], ids=lambda p: str(p.relative_to(ROOT)))
+@pytest.mark.parametrize(
+    "path", [*compiler_sources(), *(PACKAGE / r for r in RUNTIMES)], ids=lambda p: str(p.relative_to(ROOT))
+)
 def test_files_stay_under_the_line_limit(path: Path) -> None:
     assert len(path.read_text().splitlines()) <= MAX_LINES
 

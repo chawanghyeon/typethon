@@ -537,7 +537,7 @@ def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], li
     return render(types, args, line)
 
 
-def generate(prog: Program, bodies: list[Body]) -> str:
+def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
     out = [files("typethon").joinpath("runtime.h").read_text()]
     lists, dicts, opts, tuples = collect_containers(prog, bodies)
     values = struct_order(prog, [*(ClassT(name) for name in prog.class_order), *dicts, *opts, *tuples])
@@ -558,5 +558,6 @@ def generate(prog: Program, bodies: list[Body]) -> str:
     reprs = {"repr"} if STR in shown + [t for f in fields.values() for t in f.values()] else set()
     out += definitions(set().union(reprs, *(e.unicode for e in emitters)))
     out += functions
-    out.append(MAIN)
+    if entry:
+        out.append(MAIN)
     return "\n".join(out) + "\n"

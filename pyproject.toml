@@ -48,6 +48,7 @@ containers = ["typethon"]
 layers = [
     "cli",
     "driver",
+    "extension",
     "emit_c",
     "c_types",
     "unicode",

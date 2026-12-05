@@ -50,6 +50,7 @@ class Module:
     math: bool
     copy: bool
     constants: dict[str, Constant]
+    guard: bool = False
 
 
 class NegativeLiterals(ast.NodeTransformer):
@@ -62,7 +63,7 @@ class NegativeLiterals(ast.NodeTransformer):
         return node
 
 
-def validate(tree: ast.Module) -> Module:
+def validate(tree: ast.Module, executable: bool = True) -> Module:
     NegativeLiterals().visit(tree)
     validate_text(tree)
     module = Module([], [], False, False, {})
@@ -72,7 +73,7 @@ def validate(tree: ast.Module) -> Module:
             names |= {a.name for a in node.names}
         elif not is_main_guard(node):
             top_level(node, module)
-    validate_guards(tree)
+    module.guard = validate_guards(tree, executable)
     validate_imported_names(tree, names)
     if "annotations" not in names:
         validate_annotation_order(tree)
@@ -94,8 +95,10 @@ def top_level(node: ast.stmt, module: Module) -> None:
         raise error_at(node, f"only def, class, imports and the {GUARD} may appear at the top level")
 
 
-def validate_guards(tree: ast.Module) -> None:
+def validate_guards(tree: ast.Module, required: bool) -> bool:
     guards = [node for node in tree.body if is_main_guard(node)]
+    if not guards and not required:
+        return False
     if not guards:
         raise CompileError(
             'add `if __name__ == "__main__": main()` as the last statement; without it CPython never runs `main`', 1, 1
@@ -107,6 +110,7 @@ def validate_guards(tree: ast.Module) -> None:
             guards[0], f"the {GUARD} must be the last statement; CPython runs it before the definitions below it exist"
         )
     validate_guard(guards[0])
+    return True
 
 
 def annotations(tree: ast.AST) -> list[ast.expr]:

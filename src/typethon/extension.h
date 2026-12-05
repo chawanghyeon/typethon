@@ -1,0 +1,142 @@
+static int tt_py_name_is(PyObject *key, const char *name) { return PyUnicode_CompareWithASCIIString(key, name) == 0; }
+
+static int tt_py_unexpected(const char *fn, const char *const *names, Py_ssize_t n, PyObject *key) {
+    for (Py_ssize_t i = 0; i < n; i++)
+        if (tt_py_name_is(key, names[i])) return 0;
+    PyErr_Format(PyExc_TypeError, "%s() got an unexpected keyword argument '%U'", fn, key);
+    return 1;
+}
+
+static void tt_py_too_many(const char *fn, Py_ssize_t n, Py_ssize_t required, Py_ssize_t nargs) {
+    const char *was = nargs == 1 ? "was" : "were";
+    if (required < n)
+        PyErr_Format(PyExc_TypeError, "%s() takes from %zd to %zd positional arguments but %zd %s given", fn, required, n,
+                     nargs, was);
+    else
+        PyErr_Format(PyExc_TypeError, "%s() takes %zd positional argument%s but %zd %s given", fn, n, n == 1 ? "" : "s",
+                     nargs, was);
+}
+
+static void tt_py_missing(const char *fn, const char *const *names, Py_ssize_t required, PyObject **given) {
+    PyObject *list = PyList_New(0);
+    if (!list) return;
+    for (Py_ssize_t i = 0; i < required; i++) {
+        if (given[i]) continue;
+        PyObject *name = PyUnicode_FromFormat("'%s'", names[i]);
+        if (!name || PyList_Append(list, name) < 0) {
+            Py_XDECREF(name);
+            Py_DECREF(list);
+            return;
+        }
+        Py_DECREF(name);
+    }
+    Py_ssize_t k = PyList_GET_SIZE(list);
+    PyObject *last = PyList_GET_ITEM(list, k - 1);
+    PyObject *text;
+    if (k == 1) {
+        text = Py_NewRef(last);
+    } else {
+        PyObject *head = PyList_GetSlice(list, 0, k - 1);
+        PyObject *sep = PyUnicode_FromString(", ");
+        PyObject *joined = head && sep ? PyUnicode_Join(sep, head) : NULL;
+        text = joined ? PyUnicode_FromFormat(k == 2 ? "%U and %U" : "%U, and %U", joined, last) : NULL;
+        Py_XDECREF(head);
+        Py_XDECREF(sep);
+        Py_XDECREF(joined);
+    }
+    if (text)
+        PyErr_Format(PyExc_TypeError, "%s() missing %zd required positional argument%s: %U", fn, k, k == 1 ? "" : "s",
+                     text);
+    Py_XDECREF(text);
+    Py_DECREF(list);
+}
+
+static int tt_py_bind(const char *fn, const char *const *names, Py_ssize_t n, Py_ssize_t required,
+                      PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames, PyObject **given) {
+    for (Py_ssize_t i = 0; i < n; i++) given[i] = i < nargs ? args[i] : NULL;
+    Py_ssize_t nkw = kwnames ? PyTuple_GET_SIZE(kwnames) : 0;
+    for (Py_ssize_t k = 0; k < nkw; k++) {
+        PyObject *key = PyTuple_GET_ITEM(kwnames, k);
+        if (tt_py_unexpected(fn, names, n, key)) return 0;
+        for (Py_ssize_t i = 0; i < n; i++) {
+            if (!tt_py_name_is(key, names[i])) continue;
+            if (i < nargs || given[i]) {
+                PyErr_Format(PyExc_TypeError, "%s() got multiple values for argument '%s'", fn, names[i]);
+                return 0;
+            }
+            given[i] = args[nargs + k];
+        }
+    }
+    if (nargs > n) {
+        tt_py_too_many(fn, n, required, nargs);
+        return 0;
+    }
+    Py_ssize_t bound = 0;
+    while (bound < required && given[bound]) bound++;
+    if (bound == required) return 1;
+    tt_py_missing(fn, names, required, given);
+    return 0;
+}
+
+static int tt_py_bad(const char *fn, const char *name, const char *expected, PyObject *o) {
+    PyErr_Format(PyExc_TypeError, "%s() argument '%s' must be %s, not %.200s", fn, name, expected, Py_TYPE(o)->tp_name);
+    return 0;
+}
+
+static int tt_py_int(const char *fn, const char *name, PyObject *o, int64_t *out) {
+    if (!PyLong_Check(o)) return tt_py_bad(fn, name, "int", o);
+    long long v = PyLong_AsLongLong(o);
+    if (v == -1 && PyErr_Occurred()) return 0;
+    *out = v;
+    return 1;
+}
+
+static int tt_py_float(const char *fn, const char *name, PyObject *o, double *out) {
+    if (!PyFloat_Check(o) && !PyLong_Check(o)) return tt_py_bad(fn, name, "float", o);
+    double v = PyFloat_AsDouble(o);
+    if (v == -1.0 && PyErr_Occurred()) return 0;
+    *out = v;
+    return 1;
+}
+
+static int tt_py_bool(const char *fn, const char *name, PyObject *o, bool *out) {
+    if (!PyBool_Check(o)) return tt_py_bad(fn, name, "bool", o);
+    *out = o == Py_True;
+    return 1;
+}
+
+static int tt_py_str(const char *fn, const char *name, PyObject *o, tt_str *out) {
+    if (!PyUnicode_Check(o)) return tt_py_bad(fn, name, "str", o);
+    Py_ssize_t n;
+    const char *p = PyUnicode_AsUTF8AndSize(o, &n);
+    if (!p) return 0;
+    *out = tt_str_new(p, n);
+    return 1;
+}
+
+static PyObject *tt_py_from_str(tt_str *s) {
+    PyObject *r = PyUnicode_DecodeUTF8(s->ptr, s->len, NULL);
+    tt_drop_str(s);
+    return r;
+}
+
+static size_t tt_py_write(const char *p, size_t n) {
+    Py_ssize_t used;
+    PyObject *text = PyUnicode_DecodeUTF8Stateful(p, (Py_ssize_t)n, NULL, &used);
+    PyObject *out = PySys_GetObject("stdout");
+    if (!text || PyErr_Occurred()) {
+        Py_XDECREF(text);
+        return n;
+    }
+    PyObject *r = out && out != Py_None ? PyObject_CallMethod(out, "write", "O", text) : NULL;
+    Py_XDECREF(r);
+    Py_DECREF(text);
+    return (size_t)used;
+}
+
+static PyObject *tt_py_result(PyObject *r) {
+    tt_out_flush();
+    if (!PyErr_Occurred()) return r;
+    Py_XDECREF(r);
+    return NULL;
+}

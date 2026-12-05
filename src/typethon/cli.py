@@ -1,6 +1,7 @@
 import argparse
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from pathlib import Path
 
@@ -17,12 +18,15 @@ def main(argv: list[str] | None = None) -> int:
     mir.add_argument("file", type=Path)
     build = sub.add_parser("build", help="compile to a native executable through C")
     build.add_argument("file", type=Path)
-    build.add_argument("-o", "--out", type=Path, help="executable path (default: the file name without .py)")
+    build.add_argument("-o", "--out", type=Path, help="output path (default: next to the source file)")
+    build.add_argument("--module", action="store_true", help="build an extension module Python can import")
     build.add_argument("--sanitize", action="store_true", help="build with AddressSanitizer and UBSan")
     run = sub.add_parser("run", help="build into a temporary folder and run")
     run.add_argument("file", type=Path)
     run.add_argument("--sanitize", action="store_true", help="build with AddressSanitizer and UBSan")
     args = parser.parse_args(argv)
+    if getattr(args, "module", False) and args.sanitize:
+        parser.error("--sanitize needs an interpreter built with AddressSanitizer; build the module without it")
     try:
         source = args.file.read_text()
     except OSError as e:
@@ -33,6 +37,9 @@ def main(argv: list[str] | None = None) -> int:
             driver.check(source)
         elif args.command == "mir":
             print(driver.mir(source), end="")
+        elif args.command == "build" and args.module:
+            suffix = sysconfig.get_config_var("EXT_SUFFIX")
+            driver.build_extension(source, args.out or args.file.with_name(args.file.stem + suffix))
         elif args.command == "build":
             driver.build(source, args.out or args.file.with_suffix(""), args.sanitize)
         else:

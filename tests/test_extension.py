@@ -1,0 +1,103 @@
+from pathlib import Path
+
+import pytest
+from native import GUARD, build_extension, run_importing
+
+from typethon.errors import CompileError
+
+MODULE = """def scale(x: float, k: int = 2) -> float:
+    return x * k
+
+
+def shout(s: str, times: int) -> str:
+    out = ""
+    for _ in range(times):
+        out += s.upper()
+    return out
+
+
+def is_even(n: int) -> bool:
+    return n % 2 == 0
+
+
+def flip(b: bool) -> bool:
+    return not b
+
+
+def greet(name: str) -> None:
+    print("hi", name)
+"""
+
+CALLS = """import mod
+
+print(mod.scale(1.5), mod.scale(2.0, k=3), mod.shout("ab", 3), mod.shout(times=1, s="é"))
+print(mod.is_even(10), mod.is_even(7), mod.is_even(True), mod.flip(False))
+print(mod.greet("kim"))
+"""
+
+BAD_CALLS = [
+    "mod.shout('a')",
+    "mod.shout()",
+    "mod.shout('a', 1, 2)",
+    "mod.shout('a', times=1, s='b')",
+    "mod.shout('a', 1, x=2)",
+    "mod.scale()",
+    "mod.scale(1.0, 2, 3)",
+    "mod.greet(name='a', other=1)",
+]
+
+
+def reported(calls: list[str]) -> str:
+    lines = ["import mod", ""]
+    for call in calls:
+        lines += ["try:", f"    {call}", "except Exception as e:", "    print(type(e).__name__, e)"]
+    return "\n".join(lines) + "\n"
+
+
+def both(tmp_path: Path, module: str, caller: str) -> tuple[str, str]:
+    compiled, source = tmp_path / "compiled", tmp_path / "source"
+    compiled.mkdir()
+    source.mkdir()
+    build_extension(module, compiled)
+    (source / "mod.py").write_text(module)
+    got, want = run_importing(caller, compiled), run_importing(caller, source)
+    assert (got.returncode, got.stderr) == (0, "")
+    assert want.returncode == 0, want.stderr
+    return got.stdout, want.stdout
+
+
+def test_a_compiled_module_returns_what_the_source_returns(tmp_path: Path) -> None:
+    got, want = both(tmp_path, MODULE, CALLS)
+    assert got == want
+
+
+def test_wrong_arguments_raise_the_errors_cpython_raises(tmp_path: Path) -> None:
+    got, want = both(tmp_path, MODULE, reported(BAD_CALLS))
+    assert got == want
+
+
+def test_an_argument_of_the_wrong_type_raises_type_error_and_an_int_becomes_a_float(tmp_path: Path) -> None:
+    build_extension(MODULE, tmp_path)
+    calls = ["mod.shout(1, 2)", "mod.is_even(1.5)", "mod.scale('x')", "mod.flip(1)", "mod.shout('\\ud800', 1)"]
+    got = run_importing(reported(calls) + "print(mod.scale(2))\n", tmp_path)
+    assert got.stdout.splitlines()[:4] == [
+        "TypeError shout() argument 's' must be str, not int",
+        "TypeError is_even() argument 'n' must be int, not float",
+        "TypeError scale() argument 'x' must be float, not str",
+        "TypeError flip() argument 'b' must be bool, not int",
+    ]
+    assert got.stdout.splitlines()[4].startswith("UnicodeEncodeError ")
+    assert got.stdout.splitlines()[5] == "4.0"
+
+
+def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
+    program = (
+        'def twice(n: int) -> int:\n    return 2 * n\n\n\ndef main() -> None:\n    print("main", twice(4))\n' + GUARD
+    )
+    got, want = both(tmp_path, program, "import mod\n\nprint(mod.twice(3))\nmod.main()\n")
+    assert got == want == "6\nmain 8\n"
+
+
+def test_a_parameter_python_cannot_pass_yet_is_a_compile_error(tmp_path: Path) -> None:
+    with pytest.raises(CompileError, match=r"`total` cannot be called from Python: `xs` is list\[int\]"):
+        build_extension("def total(xs: list[int]) -> int:\n    return len(xs)\n", tmp_path)
