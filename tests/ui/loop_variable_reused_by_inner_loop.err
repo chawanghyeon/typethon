@@ -1,1 +1,1 @@
-5: cannot use `other` while a loop changes its elements
+5: cannot use `other` while `r` still refers to one of its items after the loop

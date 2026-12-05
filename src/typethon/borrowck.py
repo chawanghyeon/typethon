@@ -35,7 +35,6 @@ from typethon.types import ClassT, Fields, Kind, OptT, TupleT, copy_call
 
 Uninit = dict[Local, str] | None
 TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW)
-LOOP_HOLDERS = (Kind.LOOP, Kind.ITER)
 
 
 class Access(Enum):
@@ -385,19 +384,25 @@ class BorrowChecker:
     ) -> None:
         if kind in CHANGES:
             self.check_mutable(place, span)
-        for loan in loans:
-            if not overlaps(place, loan.place) or (kind is Access.WRITE and through_reference(place, loan.place)):
-                continue
-            if kind in READS and (loan.kind is RefKind.SHARED or loan.two_phase):
-                continue
-            raise CompileError(self.conflict(kind, loan, call), *span)
+        blocking = [
+            loan
+            for loan in loans
+            if overlaps(place, loan.place)
+            and not (kind is Access.WRITE and through_reference(place, loan.place))
+            and not (kind in READS and (loan.kind is RefKind.SHARED or loan.two_phase))
+        ]
+        if blocking:
+            iterating = [loan for loan in blocking if self.body.locals[loan.holder].kind is Kind.ITER]
+            raise CompileError(self.conflict(kind, [*iterating, *blocking][0], call), *span)
 
     def conflict(self, kind: Access, loan: Loan, call: int | None) -> str:
         root = self.name(loan.place.local)
         holder = self.body.locals[loan.holder]
-        if holder.kind in LOOP_HOLDERS:
-            return loop_conflict(kind, root)
         verb = "move" if kind is Access.MOVE else "use" if kind in READS else "change"
+        if holder.kind is Kind.LOOP:
+            return f"cannot {verb} `{root}` while `{holder.name}` still refers to one of its items after the loop"
+        if holder.kind is Kind.ITER:
+            return loop_conflict(kind, root)
         if holder.kind is Kind.UPDATE:
             return f"cannot {verb} `{root}` while `{holder.text}` waits for the value of its augmented assignment"
         if holder.kind is Kind.BORROW:
