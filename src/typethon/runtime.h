@@ -181,13 +181,17 @@ static bool tt_eq_bool(bool *a, bool *b) { return *a == *b; }
 static bool tt_eq_str(tt_str *a, tt_str *b) { return tt_str_eq(a, b); }
 static bool tt_eq_float(double *a, double *b) { return *a == *b; }
 
+typedef enum { TT_LT, TT_LE, TT_GT, TT_GE } tt_op;
+
 static int tt_sign(int64_t a, int64_t b) { return (a > b) - (a < b); }
-static bool tt_order(int c, int op) { return op == 0 ? c < 0 : op == 1 ? c <= 0 : op == 2 ? c > 0 : c >= 0; }
-static bool tt_cmp_int(int64_t *a, int64_t *b, int op) { return tt_order(tt_sign(*a, *b), op); }
-static bool tt_cmp_bool(bool *a, bool *b, int op) { return tt_order(tt_sign(*a, *b), op); }
-static bool tt_cmp_str(tt_str *a, tt_str *b, int op) { return tt_order(tt_str_cmp(a, b), op); }
-static bool tt_cmp_float(double *a, double *b, int op) {
-    return op == 0 ? *a < *b : op == 1 ? *a <= *b : op == 2 ? *a > *b : *a >= *b;
+static bool tt_order(int c, tt_op op) {
+    return op == TT_LT ? c < 0 : op == TT_LE ? c <= 0 : op == TT_GT ? c > 0 : c >= 0;
+}
+static bool tt_cmp_int(int64_t *a, int64_t *b, tt_op op) { return tt_order(tt_sign(*a, *b), op); }
+static bool tt_cmp_bool(bool *a, bool *b, tt_op op) { return tt_order(tt_sign(*a, *b), op); }
+static bool tt_cmp_str(tt_str *a, tt_str *b, tt_op op) { return tt_order(tt_str_cmp(a, b), op); }
+static bool tt_cmp_float(double *a, double *b, tt_op op) {
+    return op == TT_LT ? *a < *b : op == TT_LE ? *a <= *b : op == TT_GT ? *a > *b : *a >= *b;
 }
 
 static int64_t *tt_new_slots(int64_t n) {
@@ -361,10 +365,12 @@ static bool tt_strip_hit(tt_str *chars, uint32_t c) {
     return false;
 }
 
-static tt_str tt_str_strip(tt_str *s, tt_str *chars, int sides) {
+typedef enum { TT_LEFT = 1, TT_RIGHT = 2, TT_BOTH = TT_LEFT | TT_RIGHT } tt_sides;
+
+static tt_str tt_str_strip(tt_str *s, tt_str *chars, tt_sides sides) {
     int64_t b = 0, e = s->len, w;
-    while ((sides & 1) && b < e && tt_strip_hit(chars, tt_char_at(s, b, &w))) b += w;
-    while ((sides & 2) && e > b) {
+    while ((sides & TT_LEFT) && b < e && tt_strip_hit(chars, tt_char_at(s, b, &w))) b += w;
+    while ((sides & TT_RIGHT) && e > b) {
         int64_t k = e - 1;
         while (k > b && tt_is_continuation((unsigned char)s->ptr[k])) k--;
         if (!tt_strip_hit(chars, tt_utf8_decode(s->ptr + k, e - k))) break;

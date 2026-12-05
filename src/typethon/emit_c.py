@@ -104,10 +104,10 @@ METHODS = {
     "split": "tt_str_split({0})",
     "split_sep": "tt_str_split_sep({0}, {1}, {line})",
     "join": "tt_str_join({0}, ({1})->data, ({1})->len)",
-    "strip": "tt_str_strip({0}, NULL, 3)",
-    "lstrip": "tt_str_strip({0}, NULL, 1)",
-    "rstrip": "tt_str_strip({0}, NULL, 2)",
-    "strip_chars": "tt_str_strip({0}, {1}, 3)",
+    "strip": "tt_str_strip({0}, NULL, TT_BOTH)",
+    "lstrip": "tt_str_strip({0}, NULL, TT_LEFT)",
+    "rstrip": "tt_str_strip({0}, NULL, TT_RIGHT)",
+    "strip_chars": "tt_str_strip({0}, {1}, TT_BOTH)",
     "startswith": "tt_str_startswith({0}, {1})",
     "endswith": "tt_str_endswith({0}, {1})",
     "find": "tt_str_find({0}, {1})",
@@ -126,8 +126,8 @@ METHODS = {
     "sort": "tt_sort_{m}({0}, false)",
     "sort_desc": "tt_sort_{m}({0}, true)",
     **{name: f"tt_str_{name}({{0}})" for name in STR_PREDICATES},
-    "lstrip_chars": "tt_str_strip({0}, {1}, 1)",
-    "rstrip_chars": "tt_str_strip({0}, {1}, 2)",
+    "lstrip_chars": "tt_str_strip({0}, {1}, TT_LEFT)",
+    "rstrip_chars": "tt_str_strip({0}, {1}, TT_RIGHT)",
 }
 BUILTINS = {
     "concat": "tt_concat_{m}({0}, {1})",
@@ -468,7 +468,7 @@ class FuncEmitter:
         return convert(name, types, args, line)
 
 
-ORDER = {"Lt": 0, "LtE": 1, "Gt": 2, "GtE": 3}
+ORDER = {"Lt": "TT_LT", "LtE": "TT_LE", "Gt": "TT_GT", "GtE": "TT_GE"}
 SPECIAL = {"len", "nonempty", "tuple_In", "tuple_NotIn", "tuple_concat", "sorted", "sorted_desc", "sum"}
 SPECIAL |= {f"value_{op}" for op in ["Eq", "NotEq", *ORDER]}
 

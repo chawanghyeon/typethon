@@ -302,7 +302,7 @@ class BorrowChecker:
         for op in rvalue_operands(rv):
             self.operand(op, uninit, loans, stmt.span)
         if isinstance(rv, Ref):
-            mutable = Access.RESERVE if rv.call else Access.MUT
+            mutable = Access.RESERVE if rv.call is not None else Access.MUT
             kind = Access.SHARED if rv.kind is RefKind.SHARED else mutable
             self.require_init(rv.place, uninit, stmt.span)
             self.access(rv.place, kind, loans, stmt.span, rv.call)

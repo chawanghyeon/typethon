@@ -274,7 +274,7 @@ def sort_order(elem: Type) -> str:
     if elem in (INT, BOOL):
         return f"(*({e} *)a > *({e} *)b) - (*({e} *)a < *({e} *)b)"
     less = f"tt_cmp_{mangle(elem)}"
-    return f"{less}(({e} *)a, ({e} *)b, 0) ? -1 : {less}(({e} *)b, ({e} *)a, 0)"
+    return f"{less}(({e} *)a, ({e} *)b, TT_LT) ? -1 : {less}(({e} *)b, ({e} *)a, TT_LT)"
 
 
 def order_functions(t: ListT | TupleT) -> tuple[list[str], list[str]]:
@@ -292,7 +292,7 @@ def order_functions(t: ListT | TupleT) -> tuple[list[str], list[str]]:
     cmp = head + " ".join(
         f"if (!tt_eq_{mangle(e)}(&{x}, &{y})) return tt_cmp_{mangle(e)}(&{x}, &{y}, op);" for e, x, y in pairs
     )
-    proto = f"static bool tt_cmp_{m}({ct} *a, {ct} *b, int op)"
+    proto = f"static bool tt_cmp_{m}({ct} *a, {ct} *b, tt_op op)"
     return [f"{proto};"], [f"{proto} {{ {cmp} return {tail}; }}"]
 
 
