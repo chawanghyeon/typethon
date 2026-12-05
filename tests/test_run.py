@@ -92,6 +92,6 @@ def test_panics(body: str, message: str, tmp_path: Path) -> None:
 def test_unbounded_recursion_panics(tmp_path: Path) -> None:
     code = "def down(n: int) -> int:\n    return down(n + 1) + 1\n\n\n"
     code += "def main() -> None:\n    print(1)\n    print(down(0))\n" + GUARD
-    got = run_native(code, tmp_path)
+    got = run_native(code, tmp_path, sanitize=False)
     assert (got.returncode, got.stdout) == (101, "1\n")
     assert "panic: stack overflow, the recursion is too deep" in got.stderr
