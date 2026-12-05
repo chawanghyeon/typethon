@@ -18,4 +18,6 @@ def run_native(code: str, workdir: Path, name: str = "prog", sanitize: bool = Tr
 
 
 def run_cpython(code: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True, timeout=TIMEOUT)
+    return subprocess.run(
+        [sys.executable, "-"], input=code, check=False, capture_output=True, text=True, timeout=TIMEOUT
+    )
