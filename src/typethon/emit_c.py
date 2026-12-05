@@ -401,25 +401,27 @@ class FuncEmitter:
 
     def list_literal(self, dest: str, t: ListT, operands: tuple[Operand, ...]) -> None:
         n = len(operands)
-        texts = [op.value for op in operands if isinstance(op, Constant) and isinstance(op.value, str)]
-        if len(texts) == n:
-            literals = [c_string(text) for text in texts]
-            fill = (
-                f"static const char *const tt_texts[] = {{{', '.join(c for c, _ in literals)}}}; "
-                f"static const int64_t tt_lens[] = {{{', '.join(str(k) for _, k in literals)}}}; "
-                f"for (int64_t i = 0; i < {n}; i++) tt_v.data[i] = tt_str_new(tt_texts[i], tt_lens[i]);"
-            )
-        else:
-            items = ", ".join(self.operand(op) for op in operands)
-            fill = f"{ctype(t.elem)} tt_items[] = {{{items}}}; memcpy(tt_v.data, tt_items, sizeof tt_items);"
-        fill = f"{fill} tt_v.len = {n};" if n else ""
+        items, item = self.item_array("tt_items", t.elem, operands)
+        fill = f"{items} for (int64_t i = 0; i < {n}; i++) tt_v.data[i] = {item}; tt_v.len = {n};" if n else ""
         self.emit(f"{{ {ctype(t)} tt_v = tt_new_{mangle(t)}({n}); {fill} {self.zeros()} {dest} = tt_v; }}")
 
     def dict_literal(self, dest: str, t: DictT, operands: tuple[Operand, ...]) -> None:
-        m = mangle(t)
-        values = [self.operand(op) for op in operands]
-        puts = " ".join(f"tt_put_{m}(&tt_v, {k}, {v});" for k, v in zip(values[::2], values[1::2], strict=True))
-        self.emit(f"{{ {ctype(t)} tt_v = ({ctype(t)}){{0}}; {puts} {self.zeros()} {dest} = tt_v; }}")
+        n = len(operands) // 2
+        keys, key = self.item_array("tt_keys", t.key, operands[::2])
+        values, value = self.item_array("tt_vals", t.value, operands[1::2])
+        fill = f"{keys} {values} for (int64_t i = 0; i < {n}; i++) tt_put_{mangle(t)}(&tt_v, {key}, {value});"
+        self.emit(f"{{ {ctype(t)} tt_v = ({ctype(t)}){{0}}; {fill if n else ''} {self.zeros()} {dest} = tt_v; }}")
+
+    def item_array(self, name: str, t: Type, operands: tuple[Operand, ...]) -> tuple[str, str]:
+        texts = [op.value for op in operands if isinstance(op, Constant) and isinstance(op.value, str)]
+        if t != STR or len(texts) != len(operands):
+            return f"{ctype(t)} {name}[] = {{{', '.join(self.operand(op) for op in operands)}}};", f"{name}[i]"
+        literals = [c_string(text) for text in texts]
+        decl = (
+            f"static const char *const {name}_texts[] = {{{', '.join(c for c, _ in literals)}}}; "
+            f"static const int64_t {name}_lens[] = {{{', '.join(str(k) for _, k in literals)}}};"
+        )
+        return decl, f"tt_str_new({name}_texts[i], {name}_lens[i])"
 
     def terminator(self, term: Terminator) -> None:
         if isinstance(term, Goto):
