@@ -49,6 +49,7 @@ from typethon.types import (
     leaves_64_bits,
     show,
     sized,
+    stored,
 )
 
 COLLECTED: dict[str, Type] = {"any": BOOL, "all": BOOL, "join": STR}
@@ -479,7 +480,7 @@ class Checker(Loops, Callee, Operators):
             return
         self.note_change(target)
         expected = annot or (var.type if var else None)
-        t = self.assigned_value(value, expected)
+        t = self.stored_value(value, expected)
         if expected is not None and t != expected:
             raise mismatch(value, t, target.id, expected)
         self.bind_local(func, target, var, t)
@@ -764,7 +765,7 @@ class Checker(Loops, Callee, Operators):
             self.condition(s.value)
             return
         prior = self.collected[s.target]
-        t = self.expr(s.value, prior, Mode.OWN)
+        t = self.stored_value(s.value, prior)
         if prior is not None and t != prior:
             raise error_at(s.value, f"items must share one type, got {show(prior)} and {show(t)}")
         self.collected[s.target] = t
@@ -784,7 +785,7 @@ class Checker(Loops, Callee, Operators):
         if len(nones) != 1:
             return None
         other = e.orelse if nones[0] is e.body else e.body
-        t = self.branch(other, None, use, narrowed[0] if other is e.body else narrowed[1])
+        t = stored(self.branch(other, None, use, narrowed[0] if other is e.body else narrowed[1]), other)
         return t if isinstance(t, OptT) else OptT(t)
 
     def branch(self, e: ast.expr, expected: Type | None, use: Mode, names: set[str]) -> Type:
@@ -799,7 +800,7 @@ class Checker(Loops, Callee, Operators):
             raise error_at(e, "the empty tuple is not supported")
         known = expected.elems if isinstance(expected, TupleT) and len(expected.elems) == len(e.elts) else None
         hints = known or [None] * len(e.elts)
-        return TupleT(tuple(self.expr(el, hint, Mode.OWN) for el, hint in zip(e.elts, hints, strict=True)))
+        return TupleT(tuple(self.stored_value(el, hint) for el, hint in zip(e.elts, hints, strict=True)))
 
     def infer_List(self, e: ast.List, expected: Type | None, use: Mode) -> Type:
         return self.list_literal(e, expected)
@@ -820,7 +821,7 @@ class Checker(Loops, Callee, Operators):
         return dict_type(key_t, value_t, e)
 
     def literal_part(self, e: ast.expr, expected: Type | None, what: str) -> Type:
-        t = self.expr(e, expected, Mode.OWN)
+        t = self.stored_value(e, expected)
         if expected is not None and t != expected:
             raise error_at(e, f"dict {what} must share one type, got {show(expected)} and {show(t)}")
         return t
@@ -850,9 +851,9 @@ class Checker(Loops, Callee, Operators):
                 raise error_at(e, "cannot infer the type of `[]`; annotate it like `xs: list[int] = []`")
             return expected
         elem = expected.elem if isinstance(expected, ListT) else None
-        first = self.expr(e.elts[0], elem, Mode.OWN)
+        first = self.stored_value(e.elts[0], elem)
         for el in e.elts[1:]:
-            t = self.expr(el, first, Mode.OWN)
+            t = self.stored_value(el, first)
             if t != first:
                 raise error_at(el, f"list elements must share one type, got {show(first)} and {show(t)}")
         return ListT(first)

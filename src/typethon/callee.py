@@ -26,6 +26,7 @@ from typethon.types import (
     show,
     sized,
     sortable,
+    stored,
 )
 
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
@@ -322,21 +323,16 @@ class Callee(CheckContext):
 
     def fill_list(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
         (item,) = self.args(e, [(None, Mode.OWN)], "`append`")
-        if item == NONE:
-            raise error_at(e.args[0], "this call returns None and has no value to append")
-        self.fill(name, ListT(item))
+        self.fill(name, ListT(stored(item, e.args[0])))
         self.expr(f.value, None, Mode.INOUT)
         return NONE
 
-    def assigned_value(self, value: ast.expr, expected: Type | None) -> Type:
-        t = self.expr(value, expected, Mode.OWN)
-        if t == NONE:
-            raise error_at(value, "this call returns None and has no value to assign")
-        return t
+    def stored_value(self, value: ast.expr, expected: Type | None) -> Type:
+        return stored(self.expr(value, expected, Mode.OWN), value)
 
     def fill_dict(self, target: ast.Subscript, name: str, value: ast.expr) -> None:
         key = self.expr(target.slice, None, Mode.READ)
-        item = self.assigned_value(value, None)
+        item = self.stored_value(value, None)
         t = dict_type(key, item, target.slice)
         self.fill(name, t)
         self.types[target.value] = t

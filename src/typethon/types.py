@@ -117,6 +117,12 @@ def shared_items(t: Type) -> list[Type]:
     return [item for item in components(t) if not immutable(item)]
 
 
+def stored(t: Type, node: ast.AST) -> Type:
+    if t == NONE:
+        raise error_at(node, "this call returns None and has no value to store")
+    return t
+
+
 def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
     if key not in KEYS:
         raise error_at(node, "dict keys must be int, str or bool")
