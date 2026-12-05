@@ -150,20 +150,11 @@ BUILTINS = {
     "all_of": "tt_all_{m}({0})",
     "max_of": "tt_max_{m}({0}, {line})",
     "min_of": "tt_min_{m}({0}, {line})",
-    "dict_In": "tt_has_{m}({0}, {1})",
-    "dict_NotIn": "(!tt_has_{m}({0}, {1}))",
-    "list_In": "tt_in_{m}({0}, {1})",
-    "list_NotIn": "(!tt_in_{m}({0}, {1}))",
-    "str_In": "(tt_str_find_from({0}, {1}, 0) >= 0)",
-    "str_NotIn": "(tt_str_find_from({0}, {1}, 0) < 0)",
     "str_index": "tt_str_index({0}, {1}, {line})",
     "str_slice": "tt_str_slice({0}, {1}, {2})",
     "list_slice": "tt_slice_{m}({0}, {1}, {2})",
     "str_next": "tt_str_next({0}, {1})",
     "list_swap": "tt_swap_{m}({0}, {1}, {2}, {line})",
-    "str_Eq": "tt_str_eq({0}, {1})",
-    "str_NotEq": "(!tt_str_eq({0}, {1}))",
-    **{f"str_{op}": f"(tt_str_cmp({{0}}, {{1}}) {SYMBOLS[op]} 0)" for op in ("Lt", "LtE", "Gt", "GtE")},
 }
 
 MAIN = """int main(void) {
@@ -196,6 +187,29 @@ def constant(v: object) -> str:
     assert isinstance(v, str)
     literal, n = c_string(v)
     return f"tt_str_new({literal}, {n})"
+
+
+def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str | None:
+    if op in ("In", "NotIn"):
+        found = membership(right_type, right, left)
+        return found if op == "In" else f"(!{found})"
+    if t == STR and op in ("Eq", "NotEq"):
+        return f"tt_str_eq({left}, {right})" if op == "Eq" else f"(!tt_str_eq({left}, {right}))"
+    if t == STR:
+        return f"(tt_str_cmp({left}, {right}) {SYMBOLS[op]} 0)"
+    if isinstance(t, ListT | TupleT | ClassT | DictT | OptT):
+        return value_test(op, t, [left, right])
+    return None
+
+
+def membership(t: Type, container: str, item: str) -> str:
+    if isinstance(t, DictT):
+        return f"tt_has_{mangle(t)}({container}, {item})"
+    if isinstance(t, ListT):
+        return f"tt_in_{mangle(t)}({container}, {item})"
+    if isinstance(t, TupleT):
+        return tuple_member(t, [container, item])
+    return f"(tt_str_find_from({container}, {item}, 0) >= 0)"
 
 
 def mixed(op: str, left_type: Type, left: str, right: str, line: int) -> str:
@@ -379,14 +393,19 @@ class FuncEmitter:
             return f"tt_neg({self.operand(rv.operand)}, {rv.line})"
         return f"({UNARY[rv.op]}{self.operand(rv.operand)})"
 
+    def binary(self, rv: BinaryOp) -> str:
+        t, right = self.operand_type(rv.left), self.operand_type(rv.right)
+        a, b = self.operand(rv.left), self.operand(rv.right)
+        compared = comparison(rv.op, t, right, a, b)
+        if compared is not None:
+            return compared
+        return mixed(rv.op, t, a, b, rv.line) if t != right else binop(rv.op, t, a, b, rv.line)
+
     def rvalue(self, rv: Use | BinaryOp | UnaryOp | Aggregate | Len) -> str:
         if isinstance(rv, Use):
             return self.operand(rv.operand)
         if isinstance(rv, BinaryOp):
-            t, right = self.operand_type(rv.left), self.operand_type(rv.right)
-            if t != right:
-                return mixed(rv.op, t, self.operand(rv.left), self.operand(rv.right), rv.line)
-            return binop(rv.op, t, self.operand(rv.left), self.operand(rv.right), rv.line)
+            return self.binary(rv)
         if isinstance(rv, UnaryOp):
             return self.unary(rv)
         if isinstance(rv, Len):
@@ -490,9 +509,7 @@ class FuncEmitter:
 
 
 ORDER = {"Lt": "TT_LT", "LtE": "TT_LE", "Gt": "TT_GT", "GtE": "TT_GE"}
-VALUE_TESTS = {f"value_{op}": op for op in ["Eq", "NotEq", *ORDER]}
-TUPLE_TESTS = {"tuple_In": True, "tuple_NotIn": False}
-SPECIAL = {"len", "nonempty", "tuple_concat", "sorted", "sum", *VALUE_TESTS, *TUPLE_TESTS}
+SPECIAL = {"len", "nonempty", "tuple_concat", "sorted", "sum"}
 
 
 def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
@@ -560,10 +577,6 @@ def special(name: str, types: list[Type], args: list[str], line: int) -> str:
         return length(name, t, args[0])
     if name == "tuple_concat":
         return tuple_concat(types, args)
-    if name in TUPLE_TESTS:
-        return tuple_member(TUPLE_TESTS[name], t, args)
-    if name in VALUE_TESTS:
-        return value_test(VALUE_TESTS[name], t, args)
     if name == "sum":
         return f"tt_sum_{mangle(t)}({args[0]}, {args[1] if len(args) > 1 else '0'}, {line})"
     items, listed = (f"&({args[0]})->keys", ListT(t.key)) if isinstance(t, DictT) else (args[0], t)
@@ -592,11 +605,10 @@ def value_test(op: str, t: Type, args: list[str]) -> str:
     return test if op == "Eq" else f"(!{test})"
 
 
-def tuple_member(found_means_true: bool, t: Type, args: list[str]) -> str:
+def tuple_member(t: Type, args: list[str]) -> str:
     tup, item = args
     tests = [f"({item} == {x})" if is_copy(e) else f"tt_str_eq({item}, &{x})" for e, x in tuple_fields(t, tup)]
-    found = " || ".join(tests)
-    return f"({found})" if found_means_true else f"(!({found}))"
+    return f"({' || '.join(tests)})"
 
 
 def length(name: str, t: Type, arg: str) -> str:

@@ -32,17 +32,9 @@ from typethon.mir import (
 from typethon.program import Collect, Program
 from typethon.resolve import Bindings
 from typethon.syntax import access_path, call_args, compares_identity, same_expression
-from typethon.types import BOOL, INT, INT_MAX, NONE, STR, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, is_copy
+from typethon.types import BOOL, INT, INT_MAX, NONE, STR, ClassT, DictT, Kind, ListT, Mode, TupleT, Type, is_copy
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
-
-
-def container_kind(t: Type) -> str:
-    if isinstance(t, DictT):
-        return "dict"
-    if isinstance(t, ListT):
-        return "list"
-    return "tuple" if isinstance(t, TupleT) else "str"
 
 
 def tuple_targets(s: ast.Assign | ast.AnnAssign) -> tuple[list[ast.expr], ast.expr]:
@@ -436,14 +428,7 @@ class Builder(LoopBuilder):
         self, name: str, operands: tuple[Operand, Operand], right_type: Type, dest: Place, e: ast.Compare
     ) -> None:
         left, right = operands
-        if name in ("In", "NotIn"):
-            self.emit_call(("builtin", f"{container_kind(right_type)}_{name}"), [right, left], dest, None, span(e))
-        elif right_type == STR:
-            self.emit_call(("builtin", f"str_{name}"), [left, right], dest, None, span(e))
-        elif isinstance(right_type, ListT | TupleT | ClassT | DictT | OptT):
-            self.emit_call(("builtin", f"value_{name}"), [left, right], dest, None, span(e))
-        else:
-            self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span(e)))
+        self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span(e)))
 
     def into_UnaryOp(self, e: ast.UnaryOp, dest: Place) -> None:
         operand = self.test(e.operand) if isinstance(e.op, ast.Not) else self.operand(e.operand)
