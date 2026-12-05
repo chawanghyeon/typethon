@@ -6,7 +6,7 @@ from typethon.errors import error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
 from typethon.operators import Operators, require_value
-from typethon.program import Class, Collect, DictView, Func, Program, TupleLoop, Var
+from typethon.program import Class, Collect, DictView, Func, Gather, Program, TupleLoop, Var
 from typethon.resolve import (
     Bindings,
     defined_before,
@@ -53,10 +53,10 @@ from typethon.types import (
     stored,
 )
 
-COLLECTED: dict[str, Type] = {"any": BOOL, "all": BOOL, "join": STR}
+COLLECTED: dict[Gather, Type] = {Gather.ANY: BOOL, Gather.ALL: BOOL, Gather.JOIN: STR}
 
 
-def comprehension_loop(e: ast.ListComp | ast.GeneratorExp, name: str, mode: str) -> ast.For:
+def comprehension_loop(e: ast.ListComp | ast.GeneratorExp, name: str, mode: Gather) -> ast.For:
     inner: ast.stmt = Collect(name, e.elt, mode, e.elt)
     for g in reversed(e.generators):
         for c in reversed(g.ifs):
@@ -119,9 +119,9 @@ class Checker(Loops, Callee, Operators):
         self.reversed_loops: set[ast.For] = set()
         self.truthy: set[ast.expr] = set()
         self.tests: set[ast.BoolOp] = set()
-        self.comprehensions: dict[ast.expr, tuple[str, ast.For, str]] = {}
+        self.comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]] = {}
         self.collected: dict[str, Type | None] = {}
-        self.generators: dict[ast.GeneratorExp, str] = {}
+        self.generators: dict[ast.GeneratorExp, Gather] = {}
         self.hidden = 0
         self.bindings = Bindings()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
@@ -765,7 +765,7 @@ class Checker(Loops, Callee, Operators):
             raise error_at(v, str(err)) from None
 
     def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
-        return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, "list")
+        return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
 
     def infer_GeneratorExp(self, e: ast.GeneratorExp, expected: Type | None, use: Mode) -> Type:
         mode = self.generators.get(e)
@@ -773,29 +773,29 @@ class Checker(Loops, Callee, Operators):
             raise error_at(e, "a generator expression can only be passed to sum, min, max, any, all, sorted or join")
         return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, mode)
 
-    def comprehension(self, e: ast.ListComp | ast.GeneratorExp, elem: Type | None, mode: str) -> Type:
+    def comprehension(self, e: ast.ListComp | ast.GeneratorExp, elem: Type | None, mode: Gather) -> Type:
         if any(g.is_async for g in e.generators):
             raise error_at(e, "async comprehensions are not supported")
-        if mode in ("any", "all") and len(e.generators) != 1:
-            raise error_at(e, f"`{mode}` takes a generator with one `for`")
+        if mode in (Gather.ANY, Gather.ALL) and len(e.generators) != 1:
+            raise error_at(e, f"`{mode.value}` takes a generator with one `for`")
         name = f"$c{self.fresh()}"
         loop = comprehension_loop(e, name, mode)
         self.collected[name] = COLLECTED.get(mode, elem)
         self.stmt(loop)
         t = self.collected.pop(name)
         assert t is not None
-        result = ListT(t) if mode == "list" else t
+        result = ListT(t) if mode is Gather.LIST else t
         self.define_local(name, result, ast.unparse(e))
         self.comprehensions[e] = (name, loop, mode)
         return result
 
     def stmt_Collect(self, s: Collect) -> None:
-        if s.mode == "join":
+        if s.mode is Gather.JOIN:
             t = self.expr(s.value, STR, Mode.READ)
             if t != STR:
                 raise error_at(s.value, f"`join` takes str items, got {show(t)}")
             return
-        if s.mode != "list":
+        if s.mode is not Gather.LIST:
             self.condition(s.value)
             return
         prior = self.collected[s.target]

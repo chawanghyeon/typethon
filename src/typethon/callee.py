@@ -2,7 +2,7 @@ import ast
 import copy
 
 from typethon.errors import error_at
-from typethon.program import CheckContext, DictView, Func
+from typethon.program import CheckContext, DictView, Func, Gather
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -126,7 +126,7 @@ class Callee(CheckContext):
     arguments: dict[ast.Call, list[ast.expr]]
     math: bool
     copy_module: bool
-    generators: dict[ast.GeneratorExp, str]
+    generators: dict[ast.GeneratorExp, Gather]
     partial: dict[str, tuple[ast.Name, ast.expr]]
     joins: set[ast.Call]
     receivers: set[ast.Call]
@@ -380,12 +380,12 @@ class Callee(CheckContext):
     def reduce_call(self, e: ast.Call, name: str) -> Type:
         arg = e.args[0] if e.args else None
         if name in ("any", "all") and len(e.args) == 1 and isinstance(arg, ast.GeneratorExp):
-            self.generators[arg] = name
+            self.generators[arg] = Gather(name)
             return self.expr(arg, None, Mode.READ)
         if arg is None or len(e.args) > (2 if name == "sum" else 1):
             raise error_at(e, f"`{name}` takes one list or generator")
         if isinstance(arg, ast.GeneratorExp):
-            self.generators[arg] = "list"
+            self.generators[arg] = Gather.LIST
         items = self.expr(arg, None, Mode.READ)
         if name == "sorted":
             items = ListT(items.key) if isinstance(items, DictT) else items
@@ -466,7 +466,7 @@ class Callee(CheckContext):
         self.receive(f.value, recv, Mode.READ)
         if name == "join":
             if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp):
-                self.generators[e.args[0]] = "join"
+                self.generators[e.args[0]] = Gather.JOIN
                 self.expr(e.args[0], None, Mode.OWN)
                 self.joins.add(e)
                 return STR

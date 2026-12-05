@@ -14,6 +14,13 @@ class TupleLoop(Enum):
     ITEMS = "items"
 
 
+class Gather(Enum):
+    LIST = "list"
+    ANY = "any"
+    ALL = "all"
+    JOIN = "join"
+
+
 class DictView(Enum):
     KEYS = "keys"
     VALS = "vals"
@@ -23,7 +30,7 @@ class Collect(ast.stmt):
     _fields = ("value",)
     value: ast.expr
 
-    def __init__(self, target: str, value: ast.expr, mode: str, node: ast.AST) -> None:
+    def __init__(self, target: str, value: ast.expr, mode: Gather, node: ast.AST) -> None:
         super().__init__()
         self.value = value
         self.target = target
@@ -85,7 +92,7 @@ class Program:
     tuple_loops: dict[ast.For, TupleLoop]
     reversed_loops: set[ast.For]
     truthy: set[ast.expr]
-    comprehensions: dict[ast.expr, tuple[str, ast.For, str]]
+    comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]]
     formats: dict[ast.FormattedValue, FormatField]
     joins: set[ast.Call]
     receivers: set[ast.Call]

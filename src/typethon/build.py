@@ -29,7 +29,7 @@ from typethon.mir import (
     UnaryOp,
     Use,
 )
-from typethon.program import Collect, Program
+from typethon.program import Collect, Gather, Program
 from typethon.resolve import Bindings
 from typethon.syntax import access_path, call_args, compares_identity, same_expression
 from typethon.types import BOOL, INT, INT_MAX, NONE, STR, ClassT, DictT, Kind, ListT, Mode, TupleT, Type, is_copy
@@ -452,7 +452,11 @@ class Builder(LoopBuilder):
         local = self.vars[name]
         t = self.locals[local].ty
         saved, self.scope = self.scope, []
-        start = Aggregate(t, ()) if mode == "list" else Use(Constant("" if mode == "join" else mode == "all", t))
+        start = (
+            Aggregate(t, ())
+            if mode is Gather.LIST
+            else Use(Constant("" if mode is Gather.JOIN else mode is Gather.ALL, t))
+        )
         self.push(Assign(Place(local), start, span(e)))
         self.stmt_For(loop)
         self.scope = saved
@@ -462,10 +466,10 @@ class Builder(LoopBuilder):
 
     def stmt_Collect(self, s: Collect) -> None:
         local = self.vars[s.target]
-        if s.mode == "join":
+        if s.mode is Gather.JOIN:
             self.join_item(s, Place(local))
             return
-        if s.mode != "list":
+        if s.mode is not Gather.LIST:
             self.found(s, local)
             return
         call = self.next_call()
@@ -500,14 +504,14 @@ class Builder(LoopBuilder):
 
     def found(self, s: Collect, local: Local) -> None:
         hit = self.test(s.value)
-        if s.mode == "all":
+        if s.mode is Gather.ALL:
             miss = self.temp(BOOL, s.value)
             self.push(Assign(Place(miss), UnaryOp("Not", hit), span(s)))
             hit = Copy(Place(miss))
         self.end_statement(s)
 
         def stop() -> None:
-            self.push(Assign(Place(local), Use(Constant(s.mode == "any", BOOL)), span(s)))
+            self.push(Assign(Place(local), Use(Constant(s.mode is Gather.ANY, BOOL)), span(s)))
             self.break_loop()
 
         self.diamond(hit, stop, lambda: None, span(s))
