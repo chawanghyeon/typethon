@@ -66,7 +66,7 @@ def to_int() -> str:
             "return lo && c - tt_decimal_zeros[lo - 1] < 10 ? (int)(c - tt_decimal_zeros[lo - 1]) : -1; }",
             "static void tt_panic_repr(const char *msg, tt_str *s, int line) { tt_out_flush(); "
             "tt_out_format(\"panic at line %d: \", line); tt_out_text(msg); tt_repr_str(s); tt_out_char('\\n'); "
-            "tt_out_write(2); exit(101); }",
+            "tt_out_write(2); tt_panic_exit(); }",
             "static int64_t tt_str_to_int(tt_str *s, int line) { int64_t b = tt_skip(s, 0, true), e = s->len, w; "
             "while (e > b) { int64_t p = e - 1; while (p > b && tt_is_continuation((unsigned char)s->ptr[p])) p--; "
             "if (!tt_is_space(tt_char_at(s, p, &w))) break; e = p; } "

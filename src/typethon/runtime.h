@@ -74,10 +74,12 @@ static void tt_check_allocs(void) {
 static void tt_check_allocs(void) {}
 #endif
 
+static _Noreturn void tt_panic_exit(void) { _exit(101); }
+
 static void tt_panic_str(tt_str msg, int line) {
     tt_out_flush();
     fprintf(stderr, "panic at line %d: %.*s\n", line, (int)msg.len, msg.ptr);
-    exit(101);
+    tt_panic_exit();
 }
 
 static void tt_panic(const char *msg, int line) { tt_panic_str((tt_str){(char *)msg, (int64_t)strlen(msg)}, line); }
@@ -93,7 +95,7 @@ static void tt_on_fault(int sig, siginfo_t *info, void *context) {
         static const char msg[] = "panic: stack overflow, the recursion is too deep\n";
         tt_out_flush();
         write(2, msg, sizeof msg - 1);
-        _exit(101);
+        tt_panic_exit();
     }
     (void)context;
     sigaction(sig, &tt_old_faults[sig == SIGBUS], NULL);
