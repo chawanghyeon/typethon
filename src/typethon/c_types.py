@@ -158,6 +158,7 @@ def list_functions(t: ListT) -> list[str]:
         f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line) {{ "
         "if (!tt_check_index(&i, l->len, TT_LIST_INDEX, line) || !tt_check_index(&j, l->len, TT_LIST_INDEX, line)) "
         f"return; {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }}",
+        f"static {e} *tt_at_{m}({ct} *l, int64_t i) {{ return &l->data[i]; }}",
         f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); }}",
         f"static void tt_clear_{m}({ct} *l) {{ {elem_drop}l->len = 0; }}",
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",

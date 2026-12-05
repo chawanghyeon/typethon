@@ -357,7 +357,9 @@ static bool tt_check_index(int64_t *i, int64_t n, const char *what, int line) {
     return false;
 }
 
-static int64_t tt_index_from(int64_t i, int64_t n) { return i >= 0 ? i : i + n >= 0 ? i + n : n; }
+static int64_t tt_index_from(int64_t i, int64_t n) { return i < 0 ? i + n : i; }
+
+static bool tt_fits_index(int64_t i, int64_t n) { return (uint64_t)i < (uint64_t)n; }
 
 static int64_t tt_clamp_index(int64_t i, int64_t n) {
     if (i < 0) {

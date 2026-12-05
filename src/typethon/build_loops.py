@@ -452,7 +452,7 @@ class LoopBuilder(BuildContext):
 
     def check_bounds(self, items: Place, index: Index) -> None:
         where = (index.line, 0)
-        inside = BinaryOp("Lt", Copy(Place(index.local)), self.length_of_place(items, where), index.line)
+        inside = Fits("Index", (Copy(Place(index.local)), self.length_of_place(items, where)))
         message = "list assignment index out of range" if index.store else "list index out of range"
         self.assert_holds(inside, f"{self.locals[index.local].text} in range", message, where, "IndexError")
 
