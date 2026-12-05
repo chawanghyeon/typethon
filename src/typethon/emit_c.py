@@ -1,3 +1,5 @@
+from collections.abc import Callable
+from functools import partial
 from importlib.resources import files
 
 from typethon.c_types import (
@@ -17,7 +19,7 @@ from typethon.c_types import (
     struct_order,
     tuple_functions,
 )
-from typethon.callee import STR_PREDICATES, UNICODE_METHODS
+from typethon.callee import MATH_FUNCS, STR_PREDICATES, UNICODE_METHODS
 from typethon.format_spec import FLOAT_TYPES, FormatField, field
 from typethon.mir import (
     Aggregate,
@@ -44,7 +46,7 @@ from typethon.mir import (
     Use,
     project_type,
 )
-from typethon.program import Program
+from typethon.program import FnDef, Intrinsic, Program
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -87,70 +89,67 @@ MIXED_TESTS = {
     "Gt": "({0} == 1)",
     "GtE": "((unsigned)({0}) <= 1u)",
 }
-METHODS = {
-    "append": "tt_push_{m}({0}, {1})",
-    "pop": "tt_pop_{m}({0}, {line})",
-    "pop_at": 'tt_pop_at_{m}({0}, {1}, "pop index out of range", {line})',
-    "list_del": "tt_pop_at_{m}({0}, {1}, TT_LIST_STORE, {line})",
-    "insert": "tt_insert_{m}({0}, {1}, {2})",
-    "clear": "tt_clear_{m}({0})",
-    "extend": "tt_extend_{m}({0}, {1})",
-    "list_index": "tt_index_{m}({0}, {1}, {line})",
-    "list_count": "tt_count_{m}({0}, {1})",
-    "list_remove": "tt_remove_{m}({0}, {1}, {line})",
-    "copy": "tt_copy_{m}({0})",
-    "get": "tt_get_{m}({0}, {1}, {2})",
-    "dict_pop": "tt_dpop_{m}({0}, {1}, {line})",
-    "split": "tt_str_split({0})",
-    "split_sep": "tt_str_split_sep({0}, {1}, {line})",
-    "join": "tt_str_join({0}, ({1})->data, ({1})->len)",
-    "strip": "tt_str_strip({0}, NULL, TT_BOTH)",
-    "lstrip": "tt_str_strip({0}, NULL, TT_LEFT)",
-    "rstrip": "tt_str_strip({0}, NULL, TT_RIGHT)",
-    "strip_chars": "tt_str_strip({0}, {1}, TT_BOTH)",
-    "startswith": "tt_str_startswith({0}, {1})",
-    "endswith": "tt_str_endswith({0}, {1})",
-    "find": "tt_str_find({0}, {1})",
-    "count": "tt_str_count({0}, {1})",
-    "index": "tt_str_index_of({0}, {1}, {line})",
-    "zfill": "tt_str_zfill({0}, {1}, {line})",
-    "upper": "tt_str_upper({0})",
-    "lower": "tt_str_lower({0})",
+TEMPLATES: dict[Intrinsic, str] = {
+    Intrinsic.APPEND: "tt_push_{m}({0}, {1})",
+    Intrinsic.POP: "tt_pop_{m}({0}, {line})",
+    Intrinsic.POP_AT: 'tt_pop_at_{m}({0}, {1}, "pop index out of range", {line})',
+    Intrinsic.LIST_DEL: "tt_pop_at_{m}({0}, {1}, TT_LIST_STORE, {line})",
+    Intrinsic.INSERT: "tt_insert_{m}({0}, {1}, {2})",
+    Intrinsic.CLEAR: "tt_clear_{m}({0})",
+    Intrinsic.EXTEND: "tt_extend_{m}({0}, {1})",
+    Intrinsic.LIST_INDEX: "tt_index_{m}({0}, {1}, {line})",
+    Intrinsic.LIST_COUNT: "tt_count_{m}({0}, {1})",
+    Intrinsic.LIST_REMOVE: "tt_remove_{m}({0}, {1}, {line})",
+    Intrinsic.COPY: "tt_copy_{m}({0})",
+    Intrinsic.GET: "tt_get_{m}({0}, {1}, {2})",
+    Intrinsic.DICT_POP: "tt_dpop_{m}({0}, {1}, {line})",
+    Intrinsic.SPLIT: "tt_str_split({0})",
+    Intrinsic.SPLIT_SEP: "tt_str_split_sep({0}, {1}, {line})",
+    Intrinsic.JOIN: "tt_str_join({0}, ({1})->data, ({1})->len)",
+    Intrinsic.STRIP: "tt_str_strip({0}, NULL, TT_BOTH)",
+    Intrinsic.LSTRIP: "tt_str_strip({0}, NULL, TT_LEFT)",
+    Intrinsic.RSTRIP: "tt_str_strip({0}, NULL, TT_RIGHT)",
+    Intrinsic.STRIP_CHARS: "tt_str_strip({0}, {1}, TT_BOTH)",
+    Intrinsic.STARTSWITH: "tt_str_startswith({0}, {1})",
+    Intrinsic.ENDSWITH: "tt_str_endswith({0}, {1})",
+    Intrinsic.FIND: "tt_str_find({0}, {1})",
+    Intrinsic.COUNT: "tt_str_count({0}, {1})",
+    Intrinsic.INDEX: "tt_str_index_of({0}, {1}, {line})",
+    Intrinsic.ZFILL: "tt_str_zfill({0}, {1}, {line})",
+    Intrinsic.UPPER: "tt_str_upper({0})",
+    Intrinsic.LOWER: "tt_str_lower({0})",
     **{
-        f"{name}{suffix}": f"tt_str_justify({{0}}, {{1}}, {fill}, '{how}', {{line}})"
+        Intrinsic(f"{name}{suffix}"): f"tt_str_justify({{0}}, {{1}}, {fill}, '{how}', {{line}})"
         for name, how in (("ljust", "<"), ("rjust", ">"), ("center", "^"))
         for suffix, fill in (("", "{2}"), ("_space", '&(tt_str){{(char *)" ", 1}}'))
     },
-    "replace": "tt_str_replace({0}, {1}, {2})",
-    "reverse": "tt_reverse_{m}({0})",
-    "sort": "tt_sort_{m}({0}, {1})",
-    **{name: f"tt_str_{name}({{0}})" for name in STR_PREDICATES},
-    "lstrip_chars": "tt_str_strip({0}, {1}, TT_LEFT)",
-    "rstrip_chars": "tt_str_strip({0}, {1}, TT_RIGHT)",
-}
-BUILTINS = {
-    "check_index": "tt_check_index({0}, {1}, TT_LIST_INDEX, {line})",
-    "concat": "tt_concat_{m}({0}, {1})",
-    "extend": "tt_extend_{m}({0}, {1})",
-    "range_len": "tt_range_len({0}, {1}, {2})",
-    "assert_fail": "tt_panic_str({0}, {line})",
-    "range_at": "tt_range_at({0}, {1}, {2})",
-    "str_push": "tt_str_push({0}, {1})",
-    "deepcopy": "tt_copy_{m}({0})",
-    "dict_set": "tt_set_{m}({0}, {1}, {2})",
-    "dict_index": "tt_index_{m}({0}, {1}, {line})",
-    "repeat": "tt_repeat_{m}({0}, {1}, {line})",
-    "any": "({0})",
-    "all": "({0})",
-    "any_of": "tt_any_{m}({0})",
-    "all_of": "tt_all_{m}({0})",
-    "max_of": "tt_max_{m}({0}, {line})",
-    "min_of": "tt_min_{m}({0}, {line})",
-    "str_index": "tt_str_index({0}, {1}, {line})",
-    "str_slice": "tt_str_slice({0}, {1}, {2})",
-    "list_slice": "tt_slice_{m}({0}, {1}, {2})",
-    "str_next": "tt_str_next({0}, {1})",
-    "list_swap": "tt_swap_{m}({0}, {1}, {2}, {line})",
+    Intrinsic.REPLACE: "tt_str_replace({0}, {1}, {2})",
+    Intrinsic.REVERSE: "tt_reverse_{m}({0})",
+    Intrinsic.SORT: "tt_sort_{m}({0}, {1})",
+    **{Intrinsic(name): f"tt_str_{name}({{0}})" for name in STR_PREDICATES},
+    **{Intrinsic(name): f"{name}({{0}})" for name in MATH_FUNCS},
+    Intrinsic.LSTRIP_CHARS: "tt_str_strip({0}, {1}, TT_LEFT)",
+    Intrinsic.RSTRIP_CHARS: "tt_str_strip({0}, {1}, TT_RIGHT)",
+    Intrinsic.CHECK_INDEX: "tt_check_index({0}, {1}, TT_LIST_INDEX, {line})",
+    Intrinsic.CONCAT: "tt_concat_{m}({0}, {1})",
+    Intrinsic.RANGE_LEN: "tt_range_len({0}, {1}, {2})",
+    Intrinsic.ASSERT_FAIL: "tt_panic_str({0}, {line})",
+    Intrinsic.RANGE_AT: "tt_range_at({0}, {1}, {2})",
+    Intrinsic.STR_PUSH: "tt_str_push({0}, {1})",
+    Intrinsic.DICT_SET: "tt_set_{m}({0}, {1}, {2})",
+    Intrinsic.DICT_INDEX: "tt_index_{m}({0}, {1}, {line})",
+    Intrinsic.REPEAT: "tt_repeat_{m}({0}, {1}, {line})",
+    Intrinsic.ANY: "({0})",
+    Intrinsic.ALL: "({0})",
+    Intrinsic.ANY_OF: "tt_any_{m}({0})",
+    Intrinsic.ALL_OF: "tt_all_{m}({0})",
+    Intrinsic.MAX_OF: "tt_max_{m}({0}, {line})",
+    Intrinsic.MIN_OF: "tt_min_{m}({0}, {line})",
+    Intrinsic.STR_INDEX: "tt_str_index({0}, {1}, {line})",
+    Intrinsic.STR_SLICE: "tt_str_slice({0}, {1}, {2})",
+    Intrinsic.LIST_SLICE: "tt_slice_{m}({0}, {1}, {2})",
+    Intrinsic.STR_NEXT: "tt_str_next({0}, {1})",
+    Intrinsic.LIST_SWAP: "tt_swap_{m}({0}, {1}, {2}, {line})",
 }
 
 MAIN = """int main(void) {
@@ -234,8 +233,8 @@ def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
     return f"({left} {SYMBOLS[op]} {right})"
 
 
-def convert(name: str, types: list[Type], args: list[str], line: int) -> str:
-    return CONVERSIONS[(name, *types)].format(*args, line=line)
+def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
+    return CONVERSIONS[(intrinsic, *types)].format(*args, line=line)
 
 
 def c_function(name: str) -> str:
@@ -408,17 +407,14 @@ class FuncEmitter:
         if isinstance(term.callee, FormatField):
             self.finish(term, format_value(term.callee, types[0], args[0], term.span[0]))
             return
-        kind, name = term.callee
-        if kind == "builtin" and name == "print":
-            self.print_values(term.args, types, args)
+        assert isinstance(term.callee, Intrinsic | FnDef)
+        if term.callee in STATEMENTS:
+            STATEMENTS[term.callee](self, term, types, args)
             return
-        if kind == "builtin" and name == "swap":
-            ct = ctype(types[0])
-            self.emit(f"{{ {ct} tt_s = *{args[0]}; *{args[0]} = *{args[1]}; *{args[1]} = tt_s; }}")
-            return
-        if (kind == "method" and name in UNICODE_METHODS) or (kind == "builtin" and name == "int" and types[0] == STR):
-            self.unicode.add(name)
-        self.finish(term, self.call_value(kind, name, types, args, term.span[0]))
+        if term.callee in UNICODE or (term.callee is Intrinsic.INT and types[0] == STR):
+            assert isinstance(term.callee, Intrinsic)
+            self.unicode.add(term.callee.value)
+        self.finish(term, call_value(term.callee, types, args, term.span[0]))
 
     def finish(self, term: Call, value: str) -> None:
         if term.destination is None:
@@ -426,40 +422,31 @@ class FuncEmitter:
             return
         self.emit(f"{self.place(term.destination)[0]} = {value};")
 
-    def print_values(self, operands: tuple[Operand, ...], types: list[Type], args: list[str]) -> None:
-        *values, sep, end = zip(operands, types, args, strict=True)
+    def print_values(self, term: Call, types: list[Type], args: list[str]) -> None:
+        *values, sep, end = zip(term.args, types, args, strict=True)
         for i, (_, t, v) in enumerate(values):
             if i:
                 self.emit(print_text(*sep))
             self.emit(print_call(t, v))
         self.emit(print_text(*end))
 
-    def call_value(self, kind: str, name: str, types: list[Type], args: list[str], line: int) -> str:
-        if kind == "func":
-            return f"{c_function(name)}({', '.join(args)})"
-        if kind == "math":
-            return f"{name}({args[0]})"
-        template = (METHODS if kind == "method" else BUILTINS).get(name)
-        if template is not None:
-            return template.format(*args, m=mangle(types[0]), line=line)
-        if name in SPECIAL:
-            return special(name, types, args, line)
-        return convert(name, types, args, line)
+    def swap(self, term: Call, types: list[Type], args: list[str]) -> None:
+        ct = ctype(types[0])
+        self.emit(f"{{ {ct} tt_s = *{args[0]}; *{args[0]} = *{args[1]}; *{args[1]} = tt_s; }}")
 
 
 ORDER = {"Lt": "TT_LT", "LtE": "TT_LE", "Gt": "TT_GT", "GtE": "TT_GE"}
-SPECIAL = {"len", "nonempty", "tuple_concat", "sorted", "sum"}
 
 
 def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
     spec, kind = f.spec, f.kind
     if spec is None:
-        return convert("str", [t], [arg], line)
+        return convert(Intrinsic.STR, [t], [arg], line)
     ty = f"'{spec.type}'" if spec.type else "0"
     sep = f"'{spec.group}'" if spec.group else "0"
     alt = "true" if spec.alt else "false"
     if kind == "str":
-        body = f"tt_fmt_cut({convert('str', [t], [arg], line)}, {spec.prec})"
+        body = f"tt_fmt_cut({convert(Intrinsic.STR, [t], [arg], line)}, {spec.prec})"
     elif kind == "int" and spec.type not in FLOAT_TYPES:
         body = f"tt_fmt_int({arg}, {ty}, '{spec.sign}', {alt}, {sep}, {line})"
     else:
@@ -470,54 +457,56 @@ def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
     return f"tt_fmt_pad({body}, {fill}, {size}, '{spec.align}', {spec.width}, {line})"
 
 
-CONVERSIONS: dict[tuple[Type | str, ...], str] = {
-    ("str", STR): "tt_copy_str({0})",
-    **{("str", t): f"tt_str_from_{t.name}({{0}})" for t in (INT, FLOAT, BOOL)},
-    ("abs", INT): "tt_abs_int({0}, {line})",
-    ("abs", FLOAT): "fabs({0})",
-    ("int", STR): "tt_str_to_int({0}, {line})",
-    ("int", FLOAT): "tt_float_to_int({0}, {line})",
-    ("int", INT): "((int64_t)({0}))",
-    ("int", BOOL): "((int64_t)({0}))",
-    ("float", INT): "((double)({0}))",
-    ("float", FLOAT): "{0}",
-    ("chr", INT): "tt_chr({0}, {line})",
-    ("ord", STR): "tt_ord({0}, {line})",
-    ("round", INT): "{0}",
-    ("round", FLOAT): "tt_float_to_int(rint({0}), {line})",
-    ("round", FLOAT, INT): "tt_round_digits({0}, {1}, {line})",
-    **{(name, INT): "{0}" for name in ("floor", "ceil")},
-    **{(name, FLOAT): f"tt_float_to_int({name}({{0}}), {{line}})" for name in ("floor", "ceil")},
+CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], str] = {
+    (Intrinsic.STR, STR): "tt_copy_str({0})",
+    **{(Intrinsic.STR, t): f"tt_str_from_{t.name}({{0}})" for t in (INT, FLOAT, BOOL)},
+    (Intrinsic.ABS, INT): "tt_abs_int({0}, {line})",
+    (Intrinsic.ABS, FLOAT): "fabs({0})",
+    (Intrinsic.INT, STR): "tt_str_to_int({0}, {line})",
+    (Intrinsic.INT, FLOAT): "tt_float_to_int({0}, {line})",
+    (Intrinsic.INT, INT): "((int64_t)({0}))",
+    (Intrinsic.INT, BOOL): "((int64_t)({0}))",
+    (Intrinsic.FLOAT, INT): "((double)({0}))",
+    (Intrinsic.FLOAT, FLOAT): "{0}",
+    (Intrinsic.CHR, INT): "tt_chr({0}, {line})",
+    (Intrinsic.ORD, STR): "tt_ord({0}, {line})",
+    (Intrinsic.ROUND, INT): "{0}",
+    (Intrinsic.ROUND, FLOAT): "tt_float_to_int(rint({0}), {line})",
+    (Intrinsic.ROUND, FLOAT, INT): "tt_round_digits({0}, {1}, {line})",
+    **{(Intrinsic(name), INT): "{0}" for name in ("floor", "ceil")},
+    **{(Intrinsic(name), FLOAT): f"tt_float_to_int({name}({{0}}), {{line}})" for name in ("floor", "ceil")},
     **{
-        (name, INT): format_value(field(INT, False, f"#{code}"), INT, "{0}", 0)
+        (Intrinsic(name), INT): format_value(field(INT, False, f"#{code}"), INT, "{0}", 0)
         for name, code in (("hex", "x"), ("bin", "b"), ("oct", "o"))
     },
-    **{(name, t, t): f"tt_{name}_{t.name}({{0}}, {{1}})" for name in ("min", "max") for t in (INT, FLOAT, STR)},
+    **{
+        (Intrinsic(name), t, t): f"tt_{name}_{t.name}({{0}}, {{1}})"
+        for name in ("min", "max")
+        for t in (INT, FLOAT, STR)
+    },
     (
-        "divmod",
+        Intrinsic.DIVMOD,
         INT,
         INT,
     ): f"(tt_check_divisor({{1}}, TT_DIVISION_ZERO, {{line}}), "
     f"({ctype(TupleT((INT, INT)))}){{{{tt_floordiv({{0}}, {{1}}, {{line}}), tt_mod({{0}}, {{1}}, {{line}})}}}})",
     (
-        "divmod",
+        Intrinsic.DIVMOD,
         FLOAT,
         FLOAT,
     ): f"(({ctype(TupleT((FLOAT, FLOAT)))}){{{{tt_ffloordiv({{0}}, {{1}}), tt_fmod({{0}}, {{1}})}}}})",
-    ("bool", INT): "(({0}) != 0)",
-    ("bool", FLOAT): "(({0}) != 0)",
-    ("bool", BOOL): "{0}",
+    (Intrinsic.BOOL, INT): "(({0}) != 0)",
+    (Intrinsic.BOOL, FLOAT): "(({0}) != 0)",
+    (Intrinsic.BOOL, BOOL): "{0}",
 }
 
 
-def special(name: str, types: list[Type], args: list[str], line: int) -> str:
+def sum_of(types: list[Type], args: list[str], line: int) -> str:
+    return f"tt_sum_{mangle(types[0])}({args[0]}, {args[1] if len(args) > 1 else '0'}, {line})"
+
+
+def sorted_of(types: list[Type], args: list[str], line: int) -> str:
     t = types[0]
-    if name in ("len", "nonempty"):
-        return length(name, t, args[0])
-    if name == "tuple_concat":
-        return tuple_concat(types, args)
-    if name == "sum":
-        return f"tt_sum_{mangle(t)}({args[0]}, {args[1] if len(args) > 1 else '0'}, {line})"
     items, listed = (f"&({args[0]})->keys", ListT(t.key)) if isinstance(t, DictT) else (args[0], t)
     return f"tt_sorted_{mangle(listed)}({items}, {args[1]})"
 
@@ -528,7 +517,7 @@ def tuple_fields(t: Type, arg: str) -> list[tuple[Type, str]]:
     return [(e, f"{access}f{i}") for i, e in enumerate(t.elems)]
 
 
-def tuple_concat(types: list[Type], args: list[str]) -> str:
+def tuple_concat(types: list[Type], args: list[str], line: int) -> str:
     fields: list[str] = []
     for t, arg in zip(types, args, strict=True):
         fields += [x if is_copy(e) else f"tt_copy_{mangle(e)}(&{x})" for e, x in tuple_fields(t, arg)]
@@ -550,15 +539,43 @@ def tuple_member(t: Type, args: list[str]) -> str:
     return f"({' || '.join(tests)})"
 
 
-def length(name: str, t: Type, arg: str) -> str:
+def length(types: list[Type], args: list[str], line: int) -> str:
+    t, arg = types[0], args[0]
     if isinstance(t, TupleT):
-        size = len(t.elems)
-        return constant(bool(size)) if name == "nonempty" else constant(size)
-    if name == "nonempty":
-        return f"(({arg})->{'keys.len' if isinstance(t, DictT) else 'len'} > 0)"
+        return constant(len(t.elems))
     if isinstance(t, DictT):
         return f"({arg})->keys.len"
     return f"tt_str_len({arg})" if t == STR else f"({arg})->len"
+
+
+def nonempty(types: list[Type], args: list[str], line: int) -> str:
+    t, arg = types[0], args[0]
+    if isinstance(t, TupleT):
+        return constant(bool(t.elems))
+    return f"(({arg})->{'keys.len' if isinstance(t, DictT) else 'len'} > 0)"
+
+
+Render = str | Callable[[list[Type], list[str], int], str]
+INTRINSICS: dict[Intrinsic, Render] = {
+    **TEMPLATES,
+    **{intrinsic: partial(convert, intrinsic) for intrinsic, *_ in CONVERSIONS},
+    Intrinsic.LEN: length,
+    Intrinsic.NONEMPTY: nonempty,
+    Intrinsic.TUPLE_CONCAT: tuple_concat,
+    Intrinsic.SUM: sum_of,
+    Intrinsic.SORTED: sorted_of,
+}
+STATEMENTS = {Intrinsic.PRINT: FuncEmitter.print_values, Intrinsic.SWAP: FuncEmitter.swap}
+UNICODE = {Intrinsic(name) for name in UNICODE_METHODS}
+
+
+def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], line: int) -> str:
+    if isinstance(callee, FnDef):
+        return f"{c_function(callee.name)}({', '.join(args)})"
+    render = INTRINSICS[callee]
+    if isinstance(render, str):
+        return render.format(*args, m=mangle(types[0]), line=line)
+    return render(types, args, line)
 
 
 def generate(prog: Program, bodies: list[Body]) -> str:

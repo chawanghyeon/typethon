@@ -4,7 +4,7 @@ from enum import Enum
 
 from typethon.format_spec import FormatField
 from typethon.resolve import Bindings
-from typethon.types import Fields, Kind, Mode, OptT, Type
+from typethon.types import ClassT, Fields, Kind, Mode, OptT, Type
 
 
 class TupleLoop(Enum):
@@ -24,6 +24,110 @@ class Gather(Enum):
 class DictView(Enum):
     KEYS = "keys"
     VALS = "vals"
+
+
+class Intrinsic(Enum):
+    PRINT = "print"
+    SWAP = "swap"
+    LEN = "len"
+    NONEMPTY = "nonempty"
+    BOOL = "bool"
+    STR = "str"
+    INT = "int"
+    FLOAT = "float"
+    ABS = "abs"
+    CHR = "chr"
+    ORD = "ord"
+    ROUND = "round"
+    FLOOR = "floor"
+    CEIL = "ceil"
+    DIVMOD = "divmod"
+    HEX = "hex"
+    BIN = "bin"
+    OCT = "oct"
+    MIN = "min"
+    MAX = "max"
+    SORTED = "sorted"
+    SUM = "sum"
+    ANY = "any"
+    ALL = "all"
+    ANY_OF = "any_of"
+    ALL_OF = "all_of"
+    MIN_OF = "min_of"
+    MAX_OF = "max_of"
+    SQRT = "sqrt"
+    SIN = "sin"
+    COS = "cos"
+    EXP = "exp"
+    LOG = "log"
+    APPEND = "append"
+    POP = "pop"
+    POP_AT = "pop_at"
+    LIST_DEL = "list_del"
+    INSERT = "insert"
+    CLEAR = "clear"
+    EXTEND = "extend"
+    REVERSE = "reverse"
+    SORT = "sort"
+    LIST_INDEX = "list_index"
+    LIST_COUNT = "list_count"
+    LIST_REMOVE = "list_remove"
+    COPY = "copy"
+    GET = "get"
+    DICT_POP = "dict_pop"
+    DICT_SET = "dict_set"
+    DICT_INDEX = "dict_index"
+    CHECK_INDEX = "check_index"
+    CONCAT = "concat"
+    TUPLE_CONCAT = "tuple_concat"
+    REPEAT = "repeat"
+    RANGE_LEN = "range_len"
+    RANGE_AT = "range_at"
+    ASSERT_FAIL = "assert_fail"
+    STR_PUSH = "str_push"
+    STR_INDEX = "str_index"
+    STR_SLICE = "str_slice"
+    LIST_SLICE = "list_slice"
+    STR_NEXT = "str_next"
+    LIST_SWAP = "list_swap"
+    SPLIT = "split"
+    SPLIT_SEP = "split_sep"
+    JOIN = "join"
+    STRIP = "strip"
+    LSTRIP = "lstrip"
+    RSTRIP = "rstrip"
+    STRIP_CHARS = "strip_chars"
+    LSTRIP_CHARS = "lstrip_chars"
+    RSTRIP_CHARS = "rstrip_chars"
+    STARTSWITH = "startswith"
+    ENDSWITH = "endswith"
+    FIND = "find"
+    COUNT = "count"
+    INDEX = "index"
+    ZFILL = "zfill"
+    UPPER = "upper"
+    LOWER = "lower"
+    LJUST = "ljust"
+    LJUST_SPACE = "ljust_space"
+    RJUST = "rjust"
+    RJUST_SPACE = "rjust_space"
+    CENTER = "center"
+    CENTER_SPACE = "center_space"
+    REPLACE = "replace"
+    ISALPHA = "isalpha"
+    ISDIGIT = "isdigit"
+    ISDECIMAL = "isdecimal"
+    ISALNUM = "isalnum"
+    ISNUMERIC = "isnumeric"
+    ISSPACE = "isspace"
+
+
+@dataclass(frozen=True)
+class FnDef:
+    name: str
+
+
+CallTarget = Intrinsic | FnDef | ClassT
 
 
 class Collect(ast.stmt):
@@ -79,7 +183,7 @@ class Program:
     funcs: dict[str, Func]
     types: dict[ast.expr, Type]
     uses: dict[ast.expr, Mode]
-    calls: dict[ast.Call, tuple[str, str]]
+    calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]
     tuple_indexes: dict[ast.Subscript, int]
     range_loops: set[ast.For]

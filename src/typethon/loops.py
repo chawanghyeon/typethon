@@ -11,7 +11,6 @@ from typethon.types import INT, STR, DictT, Kind, ListT, Mode, TupleT, Type, sho
 class Loops(Collector):
     types: dict[ast.expr, Type]
     uses: dict[ast.expr, Mode]
-    calls: dict[ast.Call, tuple[str, str]]
     range_loops: set[ast.For]
     dict_loops: dict[ast.For, DictView]
     tuple_loops: dict[ast.For, TupleLoop]
@@ -75,7 +74,6 @@ class Loops(Collector):
         t = self.expr(args[0], None, Mode.READ)
         if len(args) == 2 and self.expr(args[1], INT, Mode.READ) != INT:
             raise error_at(args[1], "the `enumerate` start must be an int")
-        self.calls[it] = ("builtin", "enumerate")
         if t == STR:
             return TupleLoop.ENUMERATE, [Kind.LOCAL, Kind.LOCAL], [INT, STR]
         if not isinstance(t, ListT):
@@ -92,7 +90,6 @@ class Loops(Collector):
             if not isinstance(t, ListT):
                 raise error_at(a, f"`zip` takes lists, got {show(t)}")
             elems.append(t.elem)
-        self.calls[it] = ("builtin", "zip")
         return TupleLoop.ZIP, [Kind.LOOP] * len(elems), elems
 
     def loop_source(self, s: ast.For) -> ast.expr:
@@ -100,7 +97,6 @@ class Loops(Collector):
         if calls_builtin(it, "reversed"):
             if len(it.args) != 1 or it.keywords:
                 raise error_at(it, "`reversed` takes one list or range(...)")
-            self.calls[it] = ("builtin", "reversed")
             self.reversed_loops.add(s)
             return it.args[0]
         return it
@@ -119,7 +115,6 @@ class Loops(Collector):
             for a in it.args:
                 if self.expr(a, INT, Mode.READ) != INT:
                     raise error_at(a, "range arguments must be int")
-            self.calls[it] = ("builtin", "range")
             self.range_loops.add(s)
             return Kind.LOCAL, INT
         view = self.dict_view(it)

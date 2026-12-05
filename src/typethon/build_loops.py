@@ -30,7 +30,7 @@ from typethon.mir import (
     SwitchInt,
     Use,
 )
-from typethon.program import DictView, Func, Program, TupleLoop, Var
+from typethon.program import DictView, FnDef, Func, Intrinsic, Program, TupleLoop, Var
 from typethon.syntax import call_args, method_call
 from typethon.types import BOOL, INT, STR, DictT, Kind, ListT, Type, is_copy
 
@@ -247,12 +247,12 @@ class LoopBuilder(BuildContext):
     def stepped_range(self, s: ast.For, start: Operand, stop: Operand, step: Operand) -> None:
         assert isinstance(s.target, ast.Name)
         count = self.temp(INT, s.iter)
-        self.emit_call(("builtin", "range_len"), [start, stop, step], Place(count), None, span(s))
+        self.emit_call(Intrinsic.RANGE_LEN, [start, stop, step], Place(count), None, span(s))
         target = self.var_place(s.target)
 
         def enter(k: Local) -> None:
             at = self.position(s, k, lambda: Copy(Place(count)))
-            self.emit_call(("builtin", "range_at"), [start, step, Copy(Place(at))], target, None, span(s.target))
+            self.emit_call(Intrinsic.RANGE_AT, [start, step, Copy(Place(at))], target, None, span(s.target))
 
         self.counted_loop(s, Constant(0, INT), lambda: Copy(Place(count)), enter, True)
 
@@ -268,7 +268,7 @@ class LoopBuilder(BuildContext):
     def next_char(self, char: Place, text: Local, offset: Local, where: Span) -> None:
         cursor = self.ref_to(Place(offset), INT, RefKind.MUT, None, where)
         self.push(Drop(char, where))
-        self.emit_call(("builtin", "str_next"), [Copy(Place(text)), cursor], char, None, where)
+        self.emit_call(Intrinsic.STR_NEXT, [Copy(Place(text)), cursor], char, None, where)
 
     def list_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
@@ -395,9 +395,7 @@ class LoopBuilder(BuildContext):
             length = self.length_of(first, span(s))
             for other in others:
                 shorter = self.temp(INT, s.iter)
-                self.emit_call(
-                    ("builtin", "min"), [length, self.length_of(other, span(s))], Place(shorter), None, span(s)
-                )
+                self.emit_call(Intrinsic.MIN, [length, self.length_of(other, span(s))], Place(shorter), None, span(s))
                 length = Copy(Place(shorter))
             return length
 
@@ -423,7 +421,7 @@ class LoopBuilder(BuildContext):
 
     def emit_call(
         self,
-        callee: tuple[str, str] | FormatField,
+        callee: Intrinsic | FnDef | FormatField,
         args: list[Operand],
         dest: Place | None,
         call: int | None,

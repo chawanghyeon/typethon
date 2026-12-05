@@ -2,7 +2,7 @@ import ast
 import copy
 
 from typethon.errors import error_at
-from typethon.program import CheckContext, DictView, Func, Gather
+from typethon.program import CallTarget, CheckContext, DictView, FnDef, Func, Gather, Intrinsic
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -31,10 +31,10 @@ from typethon.types import (
 
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
 MATH_ROUNDING = {"floor", "ceil"}
-STR_OPTIONAL: dict[str, tuple[list[Type], Type, str, str]] = {
-    "split": ([], ListT(STR), "split_sep", "split"),
-    **{name: ([], STR, f"{name}_chars", name) for name in ("strip", "lstrip", "rstrip")},
-    **{name: ([INT], STR, name, f"{name}_space") for name in ("ljust", "rjust", "center")},
+STR_OPTIONAL: dict[str, tuple[list[Type], Type, Intrinsic, Intrinsic]] = {
+    "split": ([], ListT(STR), Intrinsic.SPLIT_SEP, Intrinsic.SPLIT),
+    **{name: ([], STR, Intrinsic(f"{name}_chars"), Intrinsic(name)) for name in ("strip", "lstrip", "rstrip")},
+    **{name: ([INT], STR, Intrinsic(name), Intrinsic(f"{name}_space")) for name in ("ljust", "rjust", "center")},
 }
 STR_PREDICATES = ("isalpha", "isdigit", "isdecimal", "isalnum", "isnumeric", "isspace")
 UNICODE_METHODS = (*STR_PREDICATES, "upper", "lower")
@@ -76,16 +76,21 @@ BUILTINS = {
     "any",
     "all",
 }
+LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
 BINARY_BUILTINS: dict[tuple[str, Type, Type], Type] = {
     **{(name, t, t): t for name in ("min", "max") for t in (INT, FLOAT, STR)},
     ("divmod", INT, INT): TupleT((INT, INT)),
     ("divmod", FLOAT, FLOAT): TupleT((FLOAT, FLOAT)),
     ("round", FLOAT, INT): FLOAT,
 }
-SIZED_BUILTINS = {"len": ("len", INT), "bool": ("nonempty", BOOL)}
+SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}
 LIST_METHODS = {"append", "pop", "insert", "reverse", "sort", "clear", "extend", "index", "count", "remove"}
-LIST_SEARCHES = {"index": ("list_index", INT), "count": ("list_count", INT), "remove": ("list_remove", NONE)}
-REDUCED = {"any": "any_of", "all": "all_of", "min": "min_of", "max": "max_of"}
+LIST_SEARCHES = {
+    "index": (Intrinsic.LIST_INDEX, INT),
+    "count": (Intrinsic.LIST_COUNT, INT),
+    "remove": (Intrinsic.LIST_REMOVE, NONE),
+}
+REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
 REDUCERS = {"sorted", "sum", "any", "all"}
 PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
 DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
@@ -122,7 +127,7 @@ def no_keywords(e: ast.Call) -> None:
 
 
 class Callee(CheckContext):
-    calls: dict[ast.Call, tuple[str, str]]
+    calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]
     math: bool
     copy_module: bool
@@ -185,19 +190,21 @@ class Callee(CheckContext):
             callee = self.funcs[name]
             self.bind(e, [(p.name, p.default) for p in callee.params], f"`{name}`")
             self.args(e, [(p.type, p.mode) for p in callee.params], f"`{name}`")
-            self.calls[e] = ("func", name)
+            self.calls[e] = FnDef(name)
             return callee.ret
         if name in self.classes:
             cls = self.classes[name]
             fields = cls.fields
             self.bind(e, [(field, cls.defaults.get(field)) for field in fields], f"`{name}`")
             self.args(e, [(t, Mode.OWN) for t in fields.values()], f"`{name}`")
-            self.calls[e] = ("ctor", name)
+            self.calls[e] = ClassT(name)
             return ClassT(name)
         if name in BUILTINS:
+            if name in LOOP_BUILTINS:
+                raise error_at(e, f"{name}(...) can only be used in a for loop")
             if name not in ("sorted", "print"):
                 no_keywords(e)
-            self.calls[e] = ("builtin", name)
+            self.calls[e] = Intrinsic(name)
             if name in REDUCERS or (name in ("min", "max") and len(e.args) == 1):
                 return self.reduce_call(e, name)
             return self.builtin(e, name)
@@ -209,12 +216,12 @@ class Callee(CheckContext):
             if not self.math:
                 raise error_at(f, "add `import math` to use math functions")
             if f.attr in MATH_ROUNDING:
-                self.calls[e] = ("builtin", f.attr)
+                self.calls[e] = Intrinsic(f.attr)
                 return self.builtin(e, f.attr)
             if f.attr not in MATH_FUNCS:
                 raise error_at(f, f"`math.{f.attr}` is not supported")
             self.args(e, [(FLOAT, Mode.READ)], f"`math.{f.attr}`")
-            self.calls[e] = ("math", f.attr)
+            self.calls[e] = Intrinsic(f.attr)
             return FLOAT
         if isinstance(f.value, ast.Name) and f.value.id == "copy" and "copy" not in self.current().vars:
             no_keywords(e)
@@ -227,15 +234,17 @@ class Callee(CheckContext):
         partial = self.partial_kind(f.value, ast.List)
         if partial is not None and f.attr == "append":
             no_keywords(e)
-            self.calls[e] = ("method", "append")
+            self.calls[e] = Intrinsic.APPEND
             return self.fill_list(e, f, partial)
         recv = self.base_type(f.value)
         if isinstance(recv, ClassT) and f"{recv.name}.{f.attr}" in self.funcs:
             return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"], recv)
         if f.attr != "sort":
             no_keywords(e)
-        self.calls[e] = ("method", f.attr)
-        return self.method(e, f, recv)
+        t = self.method(e, f, recv)
+        if e not in self.calls:
+            self.calls[e] = Intrinsic(f.attr)
+        return t
 
     def deepcopy(self, e: ast.Call, f: ast.Attribute) -> Type:
         if not self.copy_module:
@@ -244,7 +253,7 @@ class Callee(CheckContext):
             raise error_at(f, f"`copy.{f.attr}` is not supported; use `copy.deepcopy`")
         (t,) = self.args(e, [(None, Mode.READ)], "`copy.deepcopy`")
         self.require_owned_copy(e, t)
-        self.calls[e] = ("builtin", "deepcopy")
+        self.calls[e] = Intrinsic.COPY
         return t
 
     def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
@@ -252,7 +261,7 @@ class Callee(CheckContext):
         self.receive(f.value, recv, receiver.mode)
         self.bind(e, [(p.name, p.default) for p in params], f"`{f.attr}`")
         self.args(e, [(p.type, p.mode) for p in params], f"`{f.attr}`")
-        self.calls[e] = ("func", callee.name)
+        self.calls[e] = FnDef(callee.name)
         return callee.ret
 
     def builtin(self, e: ast.Call, name: str) -> Type:
@@ -263,8 +272,6 @@ class Callee(CheckContext):
                     raise error_at(a, f"cannot print {show(t)}")
             self.print_keywords(e)
             return NONE
-        if name in ("range", "enumerate", "zip", "reversed"):
-            raise error_at(e, f"{name}(...) can only be used in a for loop")
         if len(e.args) == 2 and any(key[0] == name for key in BINARY_BUILTINS):
             left, right = self.args(e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
             if (name, left, right) not in BINARY_BUILTINS:
@@ -272,8 +279,8 @@ class Callee(CheckContext):
             return BINARY_BUILTINS[(name, left, right)]
         (t,) = self.args(e, [(None, Mode.READ)], f"`{name}`")
         if name in SIZED_BUILTINS and sized(t):
-            call, result = SIZED_BUILTINS[name]
-            self.calls[e] = ("builtin", call)
+            intrinsic, result = SIZED_BUILTINS[name]
+            self.calls[e] = intrinsic
             return result
         if (name, t) in UNARY_BUILTINS:
             return UNARY_BUILTINS[(name, t)]
@@ -364,7 +371,7 @@ class Callee(CheckContext):
             return NONE
         if e.args:
             self.args(e, [(INT, Mode.READ)], "`pop`")
-            self.calls[e] = ("method", "pop_at")
+            self.calls[e] = Intrinsic.POP_AT
         else:
             self.args(e, [], "`pop`")
         return recv.elem
@@ -373,8 +380,7 @@ class Callee(CheckContext):
         if recv.elem not in KEYS:
             raise error_at(e, f"`{name}` looks for int, str or bool items, as `in` does; got {show(recv)}")
         self.args(e, [(recv.elem, Mode.READ)], f"`{name}`")
-        callee, ret = LIST_SEARCHES[name]
-        self.calls[e] = ("method", callee)
+        self.calls[e], ret = LIST_SEARCHES[name]
         return ret
 
     def reduce_call(self, e: ast.Call, name: str) -> Type:
@@ -411,7 +417,7 @@ class Callee(CheckContext):
         allowed = (BOOL,) if name in ("any", "all") else (INT, FLOAT, STR)
         if items.elem not in allowed:
             raise error_at(e, f"`{name}` takes items of {' or '.join(show(t) for t in allowed)}; got {show(items)}")
-        self.calls[e] = ("builtin", REDUCED[name])
+        self.calls[e] = REDUCED[name]
         return BOOL if name in ("any", "all") else items.elem
 
     def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
@@ -455,7 +461,7 @@ class Callee(CheckContext):
         self.receive(f.value, recv, Mode.INOUT if name == "pop" else Mode.READ)
         if name == "pop":
             self.args(e, [(recv.key, Mode.READ)], "`pop`")
-            self.calls[e] = ("method", "dict_pop")
+            self.calls[e] = Intrinsic.DICT_POP
             return recv.value
         if not is_copy(recv.value):
             raise error_at(f, "`get` returns a copy, so it needs int, float or bool values; use `k in d` and `d[k]`")
@@ -479,5 +485,5 @@ class Callee(CheckContext):
         required, ret, full, short = STR_OPTIONAL[name]
         given = len(e.args) > len(required)
         self.args(e, [(p, Mode.READ) for p in [*required, STR][: len(required) + given]], f"`{name}`")
-        self.calls[e] = ("method", full if given else short)
+        self.calls[e] = full if given else short
         return ret

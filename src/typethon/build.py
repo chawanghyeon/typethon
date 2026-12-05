@@ -29,7 +29,7 @@ from typethon.mir import (
     UnaryOp,
     Use,
 )
-from typethon.program import Collect, Gather, Program
+from typethon.program import Collect, Gather, Intrinsic, Program
 from typethon.resolve import Bindings
 from typethon.syntax import access_path, call_args, compares_identity, same_expression
 from typethon.types import BOOL, INT, INT_MAX, NONE, STR, ClassT, DictT, Kind, ListT, Mode, TupleT, Type, is_copy
@@ -58,8 +58,8 @@ def may_overlap(a: ast.expr, b: ast.expr, bindings: Bindings) -> bool:
     return True
 
 
-def concat_name(t: Type) -> str:
-    return "tuple_concat" if isinstance(t, TupleT) else "concat"
+def concatenation(t: Type) -> Intrinsic:
+    return Intrinsic.TUPLE_CONCAT if isinstance(t, TupleT) else Intrinsic.CONCAT
 
 
 def op_name(op: ast.AST) -> str:
@@ -115,7 +115,7 @@ class Builder(LoopBuilder):
             self.overwrite(dest, op, t, span(target))
             return
         call, args = self.keyed(target, self.place(target.value), RefKind.MUT)
-        self.emit_call(("builtin", "dict_set"), [*args, op], None, call, span(target))
+        self.emit_call(Intrinsic.DICT_SET, [*args, op], None, call, span(target))
 
     def keyed(self, e: ast.Subscript, table: Place, kind: RefKind) -> tuple[int, list[Operand]]:
         call = self.next_call()
@@ -128,8 +128,8 @@ class Builder(LoopBuilder):
         call = self.next_call()
         ops = [self.operand(target.value, call), self.operand(target.slice, call)]
         removed = self.typed_temp(target)
-        name = "list_del" if isinstance(self.prog.types[target.value], ListT) else "dict_pop"
-        self.emit_call(("method", name), ops, Place(removed), call, span(s))
+        name = Intrinsic.LIST_DEL if isinstance(self.prog.types[target.value], ListT) else Intrinsic.DICT_POP
+        self.emit_call(name, ops, Place(removed), call, span(s))
         if self.locals[removed].owns_heap:
             self.push(Drop(Place(removed), span(s)))
         self.end_statement(s)
@@ -149,10 +149,10 @@ class Builder(LoopBuilder):
             assert isinstance(i, Index) and isinstance(j, Index)
             items = self.ref_to(Place(a.local, a.projection[:-1]), ListT(t), RefKind.MUT, call, span(left))
             args = [items, Copy(Place(i.local)), Copy(Place(j.local))]
-            self.emit_call(("builtin", "list_swap"), args, None, call, span(s))
+            self.emit_call(Intrinsic.LIST_SWAP, args, None, call, span(s))
         else:
             args = [self.ref_to(a, t, RefKind.MUT, call, span(left)), self.ref_to(b, t, RefKind.MUT, call, span(right))]
-            self.emit_call(("builtin", "swap"), args, None, call, span(s))
+            self.emit_call(Intrinsic.SWAP, args, None, call, span(s))
         self.end_statement(s)
 
     def unpack(self, s: ast.Assign | ast.AnnAssign) -> None:
@@ -184,13 +184,13 @@ class Builder(LoopBuilder):
                 else self.operand(s.value)
             )
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
-            self.emit_call(("builtin", "extend"), [target, v], None, None, where)
+            self.emit_call(Intrinsic.EXTEND, [target, v], None, None, where)
         else:
             v = self.operand(s.value)
             joined = self.temp(t, s.target)
             left = self.ref_to(dest, t, RefKind.SHARED, None, where)
-            name = "repeat" if isinstance(s.op, ast.Mult) else concat_name(t)
-            self.emit_call(("builtin", name), [left, v], Place(joined), None, where)
+            name = Intrinsic.REPEAT if isinstance(s.op, ast.Mult) else concatenation(t)
+            self.emit_call(name, [left, v], Place(joined), None, where)
             self.push(Drop(dest, where))
             self.push(Assign(dest, Use(Move(Place(joined))), where))
         self.end_statement(s)
@@ -198,7 +198,7 @@ class Builder(LoopBuilder):
     def detached(self, e: ast.expr, where: Span) -> Operand:
         t = self.ty(e)
         tmp = self.temp(t, e)
-        self.emit_call(("builtin", "deepcopy"), [self.operand(e)], Place(tmp), None, where)
+        self.emit_call(Intrinsic.COPY, [self.operand(e)], Place(tmp), None, where)
         self.scope.append(tmp)
         return self.ref_to(Place(tmp), t, RefKind.SHARED, None, where)
 
@@ -228,7 +228,7 @@ class Builder(LoopBuilder):
         message = s.msg
 
         def fail() -> None:
-            self.emit_call(("builtin", "assert_fail"), [self.value(message)], None, None, span(s))
+            self.emit_call(Intrinsic.ASSERT_FAIL, [self.value(message)], None, None, span(s))
             self.end_statement(s)
 
         self.diamond(cond, lambda: None, fail, span(s))
@@ -274,7 +274,7 @@ class Builder(LoopBuilder):
         index = self.temp(INT, e.slice)
         if isinstance(d, DictT):
             call, args = self.keyed(e, base, RefKind.SHARED)
-            self.emit_call(("builtin", "dict_index"), args, Place(index), call, span(e))
+            self.emit_call(Intrinsic.DICT_INDEX, args, Place(index), call, span(e))
             return base.project(Field("vals")).project(Index(index, e.lineno))
         if isinstance(e.value, ast.Subscript) and isinstance(self.prog.types[e.value.value], ListT):
             self.check_inner_index(base, span(e.value))
@@ -286,7 +286,7 @@ class Builder(LoopBuilder):
         assert isinstance(last, Index)
         length = self.length_of_place(Place(element.local, element.projection[:-1]), where)
         index = Place(last.local)
-        self.emit_call(("builtin", "check_index"), [Copy(index), length], index, None, where)
+        self.emit_call(Intrinsic.CHECK_INDEX, [Copy(index), length], index, None, where)
 
     def address(self, e: ast.expr) -> Place:
         return self.place(e) if self.is_place(e) else self.temp_place(e)
@@ -321,7 +321,7 @@ class Builder(LoopBuilder):
         if e not in self.prog.truthy:
             return self.value(e)
         flag = self.temp(BOOL, e)
-        self.emit_call(("builtin", "nonempty"), [self.operand(e)], Place(flag), None, span(e))
+        self.emit_call(Intrinsic.NONEMPTY, [self.operand(e)], Place(flag), None, span(e))
         return Copy(Place(flag))
 
     def borrow_into(self, e: ast.expr, ref: Local, call: int | None) -> None:
@@ -371,10 +371,10 @@ class Builder(LoopBuilder):
         if isinstance(part, ast.Slice):
             lower = Constant(0, INT) if part.lower is None else self.value(part.lower)
             upper = Constant(INT_MAX, INT) if part.upper is None else self.value(part.upper)
-            name = "str_slice" if t == STR else "list_slice"
-            self.emit_call(("builtin", name), [Copy(Place(seq)), lower, upper], dest, call, span(e))
+            name = Intrinsic.STR_SLICE if t == STR else Intrinsic.LIST_SLICE
+            self.emit_call(name, [Copy(Place(seq)), lower, upper], dest, call, span(e))
         else:
-            self.emit_call(("builtin", "str_index"), [Copy(Place(seq)), self.value(part)], dest, call, span(e))
+            self.emit_call(Intrinsic.STR_INDEX, [Copy(Place(seq)), self.value(part)], dest, call, span(e))
 
     def into_BinOp(self, e: ast.BinOp, dest: Place) -> None:
         left = self.operand(e.left)
@@ -382,9 +382,9 @@ class Builder(LoopBuilder):
         types = (self.prog.types[e.left], self.prog.types[e.right])
         if isinstance(e.op, ast.Mult) and any(t == STR or isinstance(t, ListT) for t in types):
             seq_first = types[1] == INT
-            self.emit_call(("builtin", "repeat"), [left, right] if seq_first else [right, left], dest, None, span(e))
+            self.emit_call(Intrinsic.REPEAT, [left, right] if seq_first else [right, left], dest, None, span(e))
         elif types[0] == STR or isinstance(types[0], ListT | TupleT):
-            self.emit_call(("builtin", concat_name(types[0])), [left, right], dest, None, span(e))
+            self.emit_call(concatenation(types[0]), [left, right], dest, None, span(e))
         else:
             self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span(e)))
 
@@ -475,7 +475,7 @@ class Builder(LoopBuilder):
         call = self.next_call()
         value = self.operand(s.value)
         ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, call, span(s))
-        self.emit_call(("method", "append"), [ref, value], None, call, span(s))
+        self.emit_call(Intrinsic.APPEND, [ref, value], None, call, span(s))
         self.end_statement(s)
 
     def join_items(self, e: ast.Call, dest: Place | None) -> None:
@@ -492,14 +492,14 @@ class Builder(LoopBuilder):
 
         def separate() -> None:
             target = self.ref_to(acc, STR, RefKind.MUT, None, span(s))
-            self.emit_call(("builtin", "str_push"), [target, sep], None, None, span(s))
+            self.emit_call(Intrinsic.STR_PUSH, [target, sep], None, None, span(s))
 
         self.diamond(Copy(Place(flag)), lambda: None, separate, span(s))
         self.push(Assign(Place(flag), Use(Constant(False, BOOL)), span(s)))
         call = self.next_call()
         item = self.operand(s.value, call)
         ref = self.ref_to(acc, STR, RefKind.MUT, call, span(s))
-        self.emit_call(("builtin", "str_push"), [ref, item], None, call, span(s))
+        self.emit_call(Intrinsic.STR_PUSH, [ref, item], None, call, span(s))
         self.end_statement(s)
 
     def found(self, s: Collect, local: Local) -> None:
@@ -533,7 +533,7 @@ class Builder(LoopBuilder):
         for piece in pieces[1:]:
             joined = self.temp(STR, e)
             parts = [self.ref_to(Place(p), STR, RefKind.SHARED, None, span(e)) for p in (text, piece)]
-            self.emit_call(("builtin", "concat"), parts, Place(joined), None, span(e))
+            self.emit_call(Intrinsic.CONCAT, parts, Place(joined), None, span(e))
             self.scope += [text, piece]
             text = joined
         self.push(Assign(dest, Use(Move(Place(text))), span(e)))
@@ -558,18 +558,18 @@ class Builder(LoopBuilder):
         if e in self.prog.joins:
             self.join_items(e, dest)
             return
-        kind, name = self.prog.calls[e]
+        target = self.prog.calls[e]
         call = self.next_call()
         receiver = [e.func.value] if isinstance(e.func, ast.Attribute) and e in self.prog.receivers else []
         args = [*receiver, *self.prog.arguments.get(e, e.args)]
         written = [a for a in [*receiver, *call_args(e)] if a in args]
         evaluated = {a: self.operand(a, call) for a in [*written, *(a for a in args if a not in written)]}
         ops = [evaluated[a] for a in args]
-        if kind == "ctor":
+        if isinstance(target, ClassT):
             assert dest is not None
-            self.push(Assign(dest, Aggregate(ClassT(name), tuple(ops)), span(e)))
+            self.push(Assign(dest, Aggregate(target, tuple(ops)), span(e)))
             return
-        self.emit_call((kind, name), ops, dest, call, span(e))
+        self.emit_call(target, ops, dest, call, span(e))
 
 
 def build(prog: Program) -> list[Body]:
