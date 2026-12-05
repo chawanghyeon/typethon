@@ -21,6 +21,8 @@ TAKEN = "a module function takes and returns int, float, bool and str for now"
 
 
 def exported(prog: Program) -> list[Func]:
+    if prog.exports is not None:
+        return [prog.funcs[name] for name in prog.exports]
     return [f for f in prog.funcs.values() if f.owner is None and not f.name.startswith("_")]
 
 

@@ -250,8 +250,11 @@ references, such as graphs, hold list indices instead.
 
 `typethon build --module NAME.py` writes `NAME` plus the running interpreter's extension suffix, such as
 `NAME.cpython-311-darwin.so`, which that interpreter imports as `import NAME`. Every top-level function whose name
-does not start with `_` is callable from Python, and the file needs no `main` or guard; a guard that is there does
-not run on import, as in CPython. A module function takes and returns `int`, `float`, `bool` and `str` for now, and
+does not start with `_` is callable from Python, unless the module sets `__all__`, as PEP 8 declares a public API;
+then exactly the functions it lists are callable, so helpers taking types Python cannot pass yet stay inside. The
+file needs no `main` or guard; a guard that is there does not run on import, as in CPython. Every program in
+`tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
+prints as a program. A module function takes and returns `int`, `float`, `bool` and `str` for now, and
 any other parameter or result type is a compile error. An argument of another type raises `TypeError`, as in
 `shout() argument 's' must be str, not int`; an `int` passed for a `float` becomes a `float`, as mypyc does, and an
 `int` outside 64 bits raises `OverflowError`. A panic unwinds to the module function Python called and raises the

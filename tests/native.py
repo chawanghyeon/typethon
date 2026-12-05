@@ -36,3 +36,12 @@ def run_importing(caller: str, path: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-"], input=caller, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
     )
+
+
+def expected_output(path: Path) -> str:
+    out = path.with_suffix(".out")
+    if out.exists():
+        return out.read_text()
+    want = run_cpython(path.read_text())
+    assert want.returncode == 0, want.stderr
+    return want.stdout

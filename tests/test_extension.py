@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from native import GUARD, build_extension, run_importing
+from native import GUARD, PROGRAMS, build_extension, expected_output, run_importing
 
 from typethon.errors import CompileError
 
@@ -259,3 +259,20 @@ def test_unbounded_recursion_raises_recursion_error_and_the_module_keeps_working
     got = run_importing(caller, tmp_path)
     assert (got.returncode, got.stderr) == (0, "")
     assert got.stdout == "RecursionError maximum recursion depth exceeded\n10000\n"
+
+
+def test_all_lists_the_functions_python_can_call(tmp_path: Path) -> None:
+    module = "def total(xs: list[int]) -> int:\n    return sum(xs)\n\n\n"
+    module += 'def report(n: int) -> int:\n    return total([n, n])\n\n\n__all__ = ["report"]\n'
+    build_extension(module, tmp_path)
+    got = run_importing(reported(["mod.total([1])"]) + "print(mod.report(4))\n", tmp_path)
+    assert got.stdout == "AttributeError module 'mod' has no attribute 'total'\n8\n"
+
+
+@pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
+def test_a_program_imported_as_a_module_prints_what_it_prints_as_a_program(path: Path, tmp_path: Path) -> None:
+    guard = '\nif __name__ == "__main__":'
+    build_extension(path.read_text().replace(guard, f'\n__all__ = ["main"]\n{guard}'), tmp_path)
+    got = run_importing("import mod\n\nmod.main()\n", tmp_path)
+    assert (got.returncode, got.stderr) == (0, "")
+    assert got.stdout == expected_output(path)

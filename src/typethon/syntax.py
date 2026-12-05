@@ -51,6 +51,7 @@ class Module:
     copy: bool
     constants: dict[str, Constant]
     guard: bool = False
+    exports: list[str] | None = None
 
 
 class NegativeLiterals(ast.NodeTransformer):
@@ -74,6 +75,7 @@ def validate(tree: ast.Module, executable: bool = True) -> Module:
         elif not is_main_guard(node):
             top_level(node, module)
     module.guard = validate_guards(tree, executable)
+    validate_exports(tree, module)
     validate_imported_names(tree, names)
     if "annotations" not in names:
         validate_annotation_order(tree)
@@ -81,7 +83,10 @@ def validate(tree: ast.Module, executable: bool = True) -> Module:
 
 
 def top_level(node: ast.stmt, module: Module) -> None:
-    if (named := constant(node)) is not None:
+    named = constant(node)
+    if declares_exports(node) and named is not None:
+        module.exports = export_names(node, named[1].value, module.exports)
+    elif named is not None:
         validate_constant(node, named[0], named[1], module.constants)
     elif isinstance(node, ast.ClassDef):
         validate_class(node)
@@ -93,6 +98,33 @@ def top_level(node: ast.stmt, module: Module) -> None:
         setattr(module, str(imported(node)), True)
     else:
         raise error_at(node, f"only def, class, imports and the {GUARD} may appear at the top level")
+
+
+def declares_exports(node: ast.stmt) -> bool:
+    named = constant(node)
+    return named is not None and named[0] == "__all__"
+
+
+def string_literal(e: ast.expr) -> str | None:
+    return e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) else None
+
+
+def export_names(node: ast.stmt, value: ast.expr, earlier: list[str] | None) -> list[str]:
+    if earlier is not None:
+        raise error_at(node, "`__all__` is already set; list every exported function once")
+    items = value.elts if isinstance(value, ast.List | ast.Tuple) else [value]
+    names = [name for e in items if (name := string_literal(e)) is not None]
+    if len(names) != len(items):
+        raise error_at(node, "`__all__` is a list of function names as string literals")
+    return names
+
+
+def validate_exports(tree: ast.Module, module: Module) -> None:
+    declared = next((n for n in tree.body if declares_exports(n)), None)
+    defined = {f.name for f in module.funcs}
+    for name in module.exports or []:
+        if name not in defined:
+            raise error_at(declared or tree, f"`{name}` in `__all__` is not a top-level function")
 
 
 def validate_guards(tree: ast.Module, required: bool) -> bool:
@@ -228,12 +260,13 @@ def call_args(e: ast.Call) -> list[ast.expr]:
 
 
 def unquoted(e: ast.expr) -> ast.expr:
-    if not (isinstance(e, ast.Constant) and isinstance(e.value, str)):
+    text = string_literal(e)
+    if text is None:
         return e
     try:
-        inner = ast.parse(e.value, mode="eval").body
+        inner = ast.parse(text, mode="eval").body
     except SyntaxError:
-        raise error_at(e, f"the quoted type `{e.value}` is not a valid expression") from None
+        raise error_at(e, f"the quoted type `{text}` is not a valid expression") from None
     for node in ast.walk(inner):
         ast.copy_location(node, e)
     return inner

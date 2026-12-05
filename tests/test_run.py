@@ -2,16 +2,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from native import GUARD, PROGRAMS, run_cpython, run_native
-
-
-def expected_output(path: Path) -> str:
-    out = path.with_suffix(".out")
-    if out.exists():
-        return out.read_text()
-    want = run_cpython(path.read_text())
-    assert want.returncode == 0, want.stderr
-    return want.stdout
+from native import GUARD, PROGRAMS, expected_output, run_native
 
 
 @pytest.mark.parametrize("sanitize", [True, False], ids=["sanitized", "release"])

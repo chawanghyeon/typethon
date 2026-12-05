@@ -200,6 +200,7 @@ class Program:
     joins: set[ast.Call]
     receivers: set[ast.Call]
     bindings: Bindings
+    exports: list[str] | None
 
     def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}
