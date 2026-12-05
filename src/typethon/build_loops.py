@@ -79,6 +79,7 @@ class LoopBuilder(BuildContext):
         self.returns: list[BlockId] = []
         self.calls = 0
         self.joins: dict[str, tuple[Operand, Local]] = {}
+        self.unwind: BlockId | None = None
 
     def variable(self, n: ast.Name) -> Local:
         return self.vars[self.prog.bindings.key(n)]
@@ -116,6 +117,11 @@ class LoopBuilder(BuildContext):
         for b in sources:
             self.blocks[b].terminator = Goto(target)
         return target
+
+    def cleanup(self) -> BlockId:
+        if self.unwind is None:
+            self.unwind = self.new_block()
+        return self.unwind
 
     def next_call(self) -> int:
         self.calls += 1
@@ -216,7 +222,7 @@ class LoopBuilder(BuildContext):
             start, stop, step = ops
             ok = self.temp(BOOL, it)
             self.push(Assign(Place(ok), BinaryOp("NotEq", step, Constant(0, INT), s.lineno), span(s)))
-            self.assert_that(Copy(Place(ok)), "range() step must not be zero", span(s))
+            self.assert_that(Copy(Place(ok)), "range() step must not be zero", span(s), "ValueError")
         self.end_statement(s)
         if len(ops) == 3 or s in self.prog.reversed_loops:
             self.stepped_range(s, start, stop, step)
@@ -410,9 +416,9 @@ class LoopBuilder(BuildContext):
         self.loops[-1].breaks.append(self.current)
         self.current = self.new_block()
 
-    def assert_that(self, cond: Operand, message: str, where: Span) -> None:
+    def assert_that(self, cond: Operand, message: str, where: Span, error: str = "AssertionError") -> None:
         target = self.new_block()
-        self.terminate(Assert(cond, message, target, where))
+        self.terminate(Assert(cond, message, target, where, self.cleanup(), error))
         self.current = target
 
     def stmt_Continue(self, s: ast.Continue) -> None:
@@ -430,5 +436,5 @@ class LoopBuilder(BuildContext):
         if call is None:
             call = self.next_call()
         target = self.new_block()
-        self.terminate(Call(callee, tuple(args), dest, target, call, where))
+        self.terminate(Call(callee, tuple(args), dest, target, call, where, self.cleanup()))
         self.current = target

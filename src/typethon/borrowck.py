@@ -6,6 +6,7 @@ from typethon.errors import CompileError
 from typethon.mir import (
     Assert,
     Assign,
+    BlockId,
     Body,
     Call,
     Copy,
@@ -142,11 +143,16 @@ class MaybeUninit:
                 state[op.place.local] = f"was moved at line {span[0]}; use `{hint}` to keep it"
 
     def transfer(self, state: Uninit, node: Statement | Terminator) -> Uninit:
+        return self.effect(state, node, defined(node))
+
+    def unwind(self, state: Uninit, node: Terminator, cleanup: BlockId) -> Uninit:
+        return self.effect(state, node, None)
+
+    def effect(self, state: Uninit, node: Statement | Terminator, local: Local | None) -> Uninit:
         if state is None or not isinstance(node, Assign | Call):
             return state
         out = dict(state)
         self.moves(out, rvalue_operands(node.rvalue) if isinstance(node, Assign) else list(node.args), node.span)
-        local = defined(node)
         if local is not None:
             out.pop(local, None)
         return out
@@ -193,6 +199,9 @@ class Liveness:
             state = state - {local}
         return state | (set(statement_uses(node)) & self.refs)
 
+    def unwind(self, state: frozenset[Local], node: Terminator, cleanup: BlockId) -> frozenset[Local]:
+        return self.transfer(state, node)
+
 
 Kept = frozenset[tuple[int, Local]]
 
@@ -200,9 +209,12 @@ Kept = frozenset[tuple[int, Local]]
 class ReachingLoans:
     backward = False
 
-    def __init__(self, loans: dict[int, Loan], live_after: dict[int, frozenset[Local]]) -> None:
+    def __init__(
+        self, loans: dict[int, Loan], live_after: dict[int, frozenset[Local]], live_in: list[frozenset[Local]]
+    ) -> None:
         self.loans = loans
         self.live_after = live_after
+        self.live_in = live_in
 
     def bottom(self) -> Kept:
         return frozenset()
@@ -226,6 +238,10 @@ class ReachingLoans:
         live = self.live_after[id(node)]
         return frozenset(pair for pair in state if pair[1] in live)
 
+    def unwind(self, state: Kept, node: Terminator, cleanup: BlockId) -> Kept:
+        live = self.live_in[cleanup]
+        return frozenset(pair for pair in self.transfer(state, node) if pair[1] in live)
+
 
 class BorrowChecker:
     def __init__(self, body: Body, fields: Fields) -> None:
@@ -244,7 +260,7 @@ class BorrowChecker:
         self.live_analysis = Liveness(body)
         self.uninit = solve(body, self.uninit_analysis)
         self.live = solve(body, self.live_analysis)
-        self.loan_analysis = ReachingLoans(by_stmt, self.live_after())
+        self.loan_analysis = ReachingLoans(by_stmt, self.live_after(), self.live)
         self.reach = solve(body, self.loan_analysis)
 
     def live_after(self) -> dict[int, frozenset[Local]]:

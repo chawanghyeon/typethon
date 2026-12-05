@@ -32,7 +32,8 @@ STR_LIST_DEFS = [
     "static tt_L_str tt_str_split(tt_str *s) { tt_L_str r = tt_new_L_str(0); int64_t i = 0; tt_str w; "
     "while (tt_str_split_next(s, &i, &w)) tt_push_L_str(&r, w); return r; }",
     "static tt_L_str tt_str_split_sep(tt_str *s, tt_str *sep, int line) { "
-    'if (sep->len == 0) tt_panic("empty separator", line); tt_L_str r = tt_new_L_str(0); int64_t i = 0; '
+    'if (sep->len == 0) { tt_raise(TT_VALUE_ERROR, "empty separator", line); return (tt_L_str){0}; } '
+    "tt_L_str r = tt_new_L_str(0); int64_t i = 0; "
     "for (int64_t k; (k = tt_str_find_from(s, sep, i)) >= 0; i = k + sep->len) "
     "tt_push_L_str(&r, tt_str_new(s->ptr + i, k - i)); "
     "tt_push_L_str(&r, tt_str_new(s->ptr + i, s->len - i)); return r; }",
@@ -121,7 +122,8 @@ def reduce_functions(t: ListT) -> list[str]:
         ):
             result = "tt_copy_str(&l->data[best])" if t.elem == STR else "l->data[best]"
             defs.append(
-                f'static {e} tt_{name}_{m}({ct} *l, int line) {{ if (l->len == 0) tt_panic("{name}() {EMPTY}", line); '
+                f"static {e} tt_{name}_{m}({ct} *l, int line) {{ if (l->len == 0) {{ "
+                f'tt_raise(TT_VALUE_ERROR, "{name}() {EMPTY}", line); return ({e}){{0}}; }} '
                 f"int64_t best = 0; for (int64_t i = 1; i < l->len; i++) if ({better}) best = i; return {result}; }}"
             )
     return defs
@@ -147,7 +149,8 @@ def list_functions(t: ListT) -> list[str]:
         f"static {e} *tt_slot_{m}({ct} *l, int64_t i, int line) {{ "
         "return &l->data[tt_check_index(i, l->len, TT_LIST_STORE, line)]; }",
         f"static {e} tt_pop_{m}({ct} *l, int line) {{ "
-        f'if (l->len == 0) tt_panic("pop from empty list", line); return l->data[--l->len]; }}',
+        f'if (l->len == 0) {{ tt_raise(TT_INDEX_ERROR, "pop from empty list", line); return ({e}){{0}}; }} '
+        "return l->data[--l->len]; }",
         f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, const char *msg, int line) {{ "
         f"i = tt_check_index(i, l->len, msg, line); {e} v = l->data[i]; "
         f"memmove(&l->data[i], &l->data[i + 1], sizeof({e}) * (size_t)(l->len - i - 1)); l->len--; return v; }}",
@@ -189,11 +192,12 @@ def list_functions(t: ListT) -> list[str]:
             f"if (tt_eq_{mangle(t.elem)}(&l->data[i], v)) return i; return -1; }}",
             f"static bool tt_in_{m}({ct} *l, {key}) {{ return {find} >= 0; }}",
             f"static int64_t tt_index_{m}({ct} *l, {key}, int line) {{ int64_t i = {find}; "
-            f'if (i < 0) tt_panic("x is not in list", line); return i; }}',
+            f'if (i < 0) tt_raise(TT_VALUE_ERROR, "x is not in list", line); return i; }}',
             f"static int64_t tt_count_{m}({ct} *l, {key}) {{ int64_t n = 0; for (int64_t i = 0; i < l->len; i++) "
             f"n += tt_eq_{mangle(t.elem)}(&l->data[i], {item}); return n; }}",
             f"static void tt_remove_{m}({ct} *l, {key}, int line) {{ int64_t i = {find}; "
-            f'if (i < 0) tt_panic("list.remove(x): x not in list", line); {e} x = tt_pop_at_{m}(l, i, "", line); '
+            f'if (i < 0) {{ tt_raise(TT_VALUE_ERROR, "list.remove(x): x not in list", line); return; }} '
+            f'{e} x = tt_pop_at_{m}(l, i, "", line); '
             f"{'(void)x;' if is_copy(t.elem) else drop(t.elem, '&x')} }}",
         ]
         defs += searches
@@ -398,9 +402,10 @@ def dict_functions(t: DictT) -> list[str]:
         f"static void tt_set_{m}({ct} *d, {karg}, {v} v) {{ int64_t e = tt_find_{m}(d, {kptr}); "
         f"if (e >= 0) {{ {drop_value} d->vals.data[e] = v; return; }} tt_put_{m}(d, {owned_key}, v); }}",
         f"static int64_t tt_index_{m}({ct} *d, {karg}, int line) {{ int64_t e = tt_find_{m}(d, {kptr}); "
-        f'if (e < 0) tt_panic("key not found in dict", line); return e; }}',
+        f'if (e < 0) tt_raise(TT_KEY_ERROR, "key not found in dict", line); return e; }}',
         f"static bool tt_has_{m}({ct} *d, {karg}) {{ return tt_find_{m}(d, {kptr}) >= 0; }}",
         f"static {v} tt_dpop_{m}({ct} *d, {karg}, int line) {{ int64_t e = tt_index_{m}(d, k, line); "
+        f"if (e < 0) return ({v}){{0}}; "
         f"{v} r = d->vals.data[e]; {drop_key} int64_t rest = d->keys.len - e - 1; "
         f"memmove(&d->keys.data[e], &d->keys.data[e + 1], sizeof({k}) * (size_t)rest); "
         f"memmove(&d->vals.data[e], &d->vals.data[e + 1], sizeof({v}) * (size_t)rest); "

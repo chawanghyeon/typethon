@@ -5,6 +5,7 @@ from typethon.dataflow import solve, states_before
 from typethon.mir import (
     Assign,
     BasicBlock,
+    BlockId,
     Body,
     Call,
     Constant,
@@ -20,12 +21,14 @@ from typethon.mir import (
     Use,
     place_type,
     rvalue_operands,
+    unwind_of,
 )
 from typethon.types import BOOL, ClassT, Fields, Kind, OptT, TupleT, Type, is_copy
 
 Path = tuple[Local, tuple[str, ...]]
 Paths = frozenset[Path]
 State = tuple[Paths, Paths] | None
+Tree = dict[tuple[object, ...], BlockId]
 
 
 def field_path(place: Place) -> Path | None:
@@ -95,9 +98,15 @@ class MaybeInit:
         return a[0] | b[0], a[1] | b[1]
 
     def transfer(self, state: State, node: Statement | Terminator) -> State:
+        return self.effect(state, node, assigns(node))
+
+    def unwind(self, state: State, node: Terminator, cleanup: BlockId) -> State:
+        return self.effect(state, node, [])
+
+    def effect(self, state: State, node: Statement | Terminator, assigned: list[Path]) -> State:
         if state is None:
             return None
-        killed, born = self.under(moves(self.body, node)), self.under(assigns(node))
+        killed, born = self.under(moves(self.body, node)), self.under(assigned)
         return (state[0] - killed) | born, (state[1] | killed) - born
 
 
@@ -170,7 +179,48 @@ class DropElaborator:
             self.body.blocks.append(BasicBlock(born, Goto(block.terminator.target)))
             block.terminator = dataclasses.replace(block.terminator, target=len(self.body.blocks) - 1)
 
+    def unwind_states(self) -> list[tuple[BasicBlock, BlockId, State]]:
+        edges: list[tuple[BasicBlock, BlockId, State]] = []
+        for b, block in enumerate(self.body.blocks):
+            cleanup = unwind_of(block.terminator)
+            if cleanup is not None:
+                before = states_before(self.body, self.analysis, self.entry, b)[-1]
+                edges.append((block, cleanup, self.analysis.unwind(before, block.terminator, cleanup)))
+        return edges
+
+    def drop_tree(self, live: list[Drop], base: BlockId, state: tuple[Paths, Paths], tree: Tree) -> BlockId:
+        target, key = base, ()
+        for drop in live:
+            local = drop.place.local
+            key = (*key, local, *(frozenset(p for p in part if p[0] == local) for part in state))
+            if key not in tree:
+                self.body.blocks.append(BasicBlock([drop], Goto(target)))
+                tree[key] = len(self.body.blocks) - 1
+            target = tree[key]
+        return target
+
+    def build_drop_trees(self) -> None:
+        edges = self.unwind_states()
+        if not edges:
+            return
+        base = edges[0][1]
+        cleanup = self.body.blocks[base]
+        drops = [d for d in cleanup.statements if isinstance(d, Drop)]
+        cleanup.statements = []
+        rank: dict[Local, int] = {}
+        tree: Tree = {}
+        for block, _, state in edges:
+            if state is not None:
+                live = [d for d in drops if (d.place.local, ()) in state[0]]
+                for d in live:
+                    rank.setdefault(d.place.local, len(rank))
+                live.sort(key=lambda d: rank[d.place.local])
+                unwind = self.drop_tree(live, base, state, tree)
+                block.terminator = dataclasses.replace(block.terminator, unwind=unwind)
+        self.entry = solve(self.body, self.analysis)
+
     def run(self) -> None:
+        self.build_drop_trees()
         blocks = list(enumerate(self.body.blocks))
         staged = [(block, states_before(self.body, self.analysis, self.entry, b)) for b, block in blocks]
         for block, states in staged:

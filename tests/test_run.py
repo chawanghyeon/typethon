@@ -95,3 +95,37 @@ def test_unbounded_recursion_panics(tmp_path: Path) -> None:
     got = run_native(code, tmp_path, sanitize=False)
     assert (got.returncode, got.stdout) == (101, "1\n")
     assert "panic: stack overflow, the recursion is too deep" in got.stderr
+
+
+NESTED = """
+def inner(d: dict[str, list[int]], key: str) -> int:
+    words = ["a", "b"]
+    return {failing} + len(words)
+
+
+def middle(n: int) -> int:
+    d = {{"x": [1, 2]}}
+    label = f"{{n:>5}}"
+    return inner(d, label)
+
+
+def main() -> None:
+    names = ["p", "q"]
+    print(len(names))
+    print(middle(3))
+"""
+
+
+@pytest.mark.parametrize(
+    ("failing", "message"),
+    [
+        ("d[key][0]", "key not found in dict"),
+        ('int(key + "x")', "invalid literal for int() with base 10: '    3x'"),
+        ('len(f"{len(key) + 1114107:>4c}")', "%c arg not in range(0x110000)"),
+        ('d["x"].index(9)', "x is not in list"),
+    ],
+)
+def test_a_panic_frees_what_every_caller_owns(failing: str, message: str, tmp_path: Path) -> None:
+    got = run_native(NESTED.format(failing=failing) + GUARD, tmp_path)
+    assert (got.returncode, got.stdout) == (101, "2\n")
+    assert got.stderr == f"panic at line 4: {message}\n"

@@ -6,6 +6,7 @@ from typethon.build_loops import LoopBuilder, span
 from typethon.mir import (
     Aggregate,
     Assign,
+    BasicBlock,
     BinaryOp,
     BlockId,
     Body,
@@ -23,6 +24,7 @@ from typethon.mir import (
     Place,
     Ref,
     RefKind,
+    Resume,
     Return,
     Span,
     SwitchInt,
@@ -75,10 +77,11 @@ class Builder(LoopBuilder):
         else:
             self.terminate(MissingReturn(span(node)))
         self.current = self.jump_to_new(self.returns)
-        for local, decl in enumerate(self.locals):
-            if local and decl.owns_heap:
-                self.push(Drop(Place(local), span(node)))
+        drops = [Drop(Place(local), span(node)) for local, decl in enumerate(self.locals) if local and decl.owns_heap]
+        self.blocks[self.current].statements += drops
         self.terminate(Return())
+        if self.unwind is not None:
+            self.blocks[self.unwind] = BasicBlock(list(drops), Resume())
         return Body(self.func.name, self.locals, len(self.func.params), self.blocks, span(node))
 
     def overwrite(self, dest: Place, op: Operand, t: Type, where: Span) -> None:

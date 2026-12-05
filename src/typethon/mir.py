@@ -165,6 +165,7 @@ class Call:
     target: BlockId
     id: int
     span: Span
+    unwind: BlockId | None = None
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,13 @@ class Assert:
     message: str
     target: BlockId
     span: Span
+    unwind: BlockId | None = None
+    error: str = "AssertionError"
+
+
+@dataclass(frozen=True)
+class Resume:
+    pass
 
 
 @dataclass(frozen=True)
@@ -190,7 +198,7 @@ class Unreachable:
     pass
 
 
-Terminator = Goto | SwitchInt | Call | Assert | Return | MissingReturn | Unreachable
+Terminator = Goto | SwitchInt | Call | Assert | Resume | Return | MissingReturn | Unreachable
 
 
 @dataclass
@@ -241,8 +249,12 @@ def successors(term: Terminator) -> list[BlockId]:
     if isinstance(term, SwitchInt):
         return [term.then, term.orelse]
     if isinstance(term, Call | Assert):
-        return [term.target]
+        return [term.target, *[u for u in [term.unwind] if u is not None]]
     return []
+
+
+def unwind_of(term: Terminator) -> BlockId | None:
+    return term.unwind if isinstance(term, Call | Assert) else None
 
 
 def operand_places(op: Operand) -> list[Place]:
@@ -306,6 +318,12 @@ def show_rvalue(rv: Rvalue) -> str:
     return show_operand(rv.operand)
 
 
+def edges(normal: str, term: Call | Assert) -> str:
+    if term.unwind is None:
+        return f"bb{term.target}"
+    return f"[{normal}: bb{term.target}, unwind: bb{term.unwind}]"
+
+
 def show_terminator(term: Terminator) -> str:
     if isinstance(term, Call):
         dest = f"{show_place(term.destination)} = " if term.destination else ""
@@ -318,11 +336,11 @@ def show_terminator(term: Terminator) -> str:
             if isinstance(callee, Intrinsic)
             else callee.name
         )
-        return f"{dest}{name}({args}) -> bb{term.target}"
+        return f"{dest}{name}({args}) -> {edges('return', term)}"
     if isinstance(term, SwitchInt):
         return f"switchInt({show_operand(term.discr)}) -> [true: bb{term.then}, false: bb{term.orelse}]"
     if isinstance(term, Assert):
-        return f"assert({show_operand(term.cond)}) -> bb{term.target}"
+        return f"assert({show_operand(term.cond)}) -> {edges('success', term)}"
     if isinstance(term, Goto):
         return f"goto -> bb{term.target}"
     return type(term).__name__.lower()

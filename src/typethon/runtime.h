@@ -94,6 +94,41 @@ static void tt_panic_str(tt_str msg, int line) {
 
 static void tt_panic(const char *msg, int line) { tt_panic_str((tt_str){(char *)msg, (int64_t)strlen(msg)}, line); }
 
+typedef enum {
+    TT_ASSERTION_ERROR,
+    TT_INDEX_ERROR,
+    TT_KEY_ERROR,
+    TT_OVERFLOW_ERROR,
+    TT_TYPE_ERROR,
+    TT_VALUE_ERROR,
+    TT_ZERO_DIVISION_ERROR,
+} tt_error;
+
+static bool tt_unwinding;
+static tt_error tt_raised;
+static int tt_raised_line;
+static tt_str tt_raised_text;
+
+static void tt_raise_str(tt_error error, tt_str msg, int line) {
+    if (tt_unwinding) return;
+    char *text = realloc(tt_raised_text.ptr, (size_t)msg.len + 1);
+    if (!text) tt_panic("out of memory", line);
+    memcpy(text, msg.ptr, (size_t)msg.len);
+    tt_raised_text = (tt_str){text, msg.len};
+    tt_raised = error;
+    tt_raised_line = line;
+    tt_unwinding = true;
+}
+
+static void tt_raise(tt_error error, const char *msg, int line) {
+    tt_raise_str(error, (tt_str){(char *)msg, (int64_t)strlen(msg)}, line);
+}
+
+static void tt_report(void) {
+    tt_unwinding = false;
+    tt_panic_str(tt_raised_text, tt_raised_line);
+}
+
 static char *tt_stack_top;
 static uintptr_t tt_stack_span;
 static struct sigaction tt_old_faults[2];
@@ -164,6 +199,11 @@ static tt_str tt_str_new(const char *s, int64_t n) {
 }
 
 static void tt_drop_str(tt_str *s) { tt_free(s->ptr); }
+
+static void tt_raise_owned(tt_error error, tt_str msg, int line) {
+    tt_raise_str(error, msg, line);
+    tt_drop_str(&msg);
+}
 
 static tt_str tt_copy_str(tt_str *s) { return tt_str_new(s->ptr, s->len); }
 
@@ -363,7 +403,7 @@ static int64_t tt_str_find(tt_str *s, tt_str *sub) {
 
 static int64_t tt_str_index_of(tt_str *s, tt_str *sub, int line) {
     int64_t k = tt_str_find(s, sub);
-    if (k < 0) tt_panic("substring not found", line);
+    if (k < 0) tt_raise(TT_VALUE_ERROR, "substring not found", line);
     return k;
 }
 
@@ -395,8 +435,11 @@ static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
 
 static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {
     int64_t k = n > 0 ? n : 0;
-    if (k && s->len > INT64_MAX / k)
-        tt_panic(tt_str_len(s) > INT64_MAX / k ? "repeated string is too long" : "out of memory", line);
+    if (k && tt_str_len(s) > INT64_MAX / k) {
+        tt_raise(TT_OVERFLOW_ERROR, "repeated string is too long", line);
+        return (tt_str){0};
+    }
+    if (k && s->len > INT64_MAX / k) tt_panic("out of memory", line);
     tt_str r = tt_str_alloc(tt_size(0, k, s->len, line));
     for (int64_t c = 0; c < k; c++) memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
     return r;
@@ -556,10 +599,11 @@ static double tt_true_div(int64_t a, int64_t b, int line) {
 }
 
 static int64_t tt_float_to_int(double x, int line) {
-    if (isnan(x)) tt_panic("cannot convert float NaN to integer", line);
-    if (isinf(x)) tt_panic("cannot convert float infinity to integer", line);
-    if (!(x >= -0x1p63 && x < 0x1p63)) tt_panic(TT_TOO_BIG, line);
-    return (int64_t)x;
+    if (isnan(x)) tt_raise(TT_VALUE_ERROR, "cannot convert float NaN to integer", line);
+    else if (isinf(x)) tt_raise(TT_OVERFLOW_ERROR, "cannot convert float infinity to integer", line);
+    else if (!(x >= -0x1p63 && x < 0x1p63)) tt_raise(TT_OVERFLOW_ERROR, TT_TOO_BIG, line);
+    else return (int64_t)x;
+    return 0;
 }
 
 static int64_t tt_abs_int(int64_t x, int line) { return x < 0 ? tt_neg(x, line) : x; }
@@ -577,20 +621,24 @@ static double tt_round_digits(double x, int64_t n, int line) {
     if (kept == 0) snprintf(buf, sizeof buf, "%se%d", x < 0 ? "-1" : "1", atoi(e + 1) + 1);
     else snprintf(buf, sizeof buf, "%.*e", (int)kept - 1, x);
     double r = strtod(buf, NULL);
-    if (isinf(r)) tt_panic("rounded value too large to represent", line);
+    if (isinf(r)) tt_raise(TT_OVERFLOW_ERROR, "rounded value too large to represent", line);
     return r;
 }
 
 static tt_str tt_encode_char(int64_t c, int line);
 
 static tt_str tt_chr(int64_t c, int line) {
-    if (c < INT32_MIN || c > INT32_MAX) tt_panic("Python int too large to convert to C int", line);
-    if (c < 0 || c > 0x10FFFF) tt_panic("chr() arg not in range(0x110000)", line);
-    return tt_encode_char(c, line);
+    if (c < INT32_MIN || c > INT32_MAX) tt_raise(TT_OVERFLOW_ERROR, "Python int too large to convert to C int", line);
+    else if (c < 0 || c > 0x10FFFF) tt_raise(TT_VALUE_ERROR, "chr() arg not in range(0x110000)", line);
+    else return tt_encode_char(c, line);
+    return (tt_str){0};
 }
 
 static tt_str tt_encode_char(int64_t c, int line) {
-    if (c >= 0xD800 && c <= 0xDFFF) tt_panic("a surrogate cannot be a character of a UTF-8 string", line);
+    if (c >= 0xD800 && c <= 0xDFFF) {
+        tt_raise(TT_VALUE_ERROR, "a surrogate cannot be a character of a UTF-8 string", line);
+        return (tt_str){0};
+    }
     char b[4];
     int64_t n = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
     b[0] = (char)(n == 1 ? c : (0xF00 >> n & 0xF0) | (c >> (6 * (n - 1))));
@@ -775,8 +823,9 @@ static tt_str tt_fmt_int(int64_t v, char type, char sign, bool alt, char sep, in
     char buf[96];
     int64_t at = sizeof buf;
     if (type == 'c') {
-        if (v < 0 || v > 0x10FFFF) tt_panic("%c arg not in range(0x110000)", line);
-        return tt_encode_char(v, line);
+        if (v >= 0 && v <= 0x10FFFF) return tt_encode_char(v, line);
+        tt_raise(TT_OVERFLOW_ERROR, "%c arg not in range(0x110000)", line);
+        return (tt_str){0};
     }
     int base = type == 'b' ? 2 : type == 'o' ? 8 : (type == 'x' || type == 'X') ? 16 : 10;
     const char *digits = type == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
@@ -826,7 +875,10 @@ static tt_str tt_fmt_pad(tt_str s, const char *fill, int64_t fill_len, char alig
 }
 
 static tt_str tt_str_justify(tt_str *s, int64_t width, tt_str *fill, char how, int line) {
-    if (tt_str_len(fill) != 1) tt_panic("The fill character must be exactly one character long", line);
+    if (tt_str_len(fill) != 1) {
+        tt_raise(TT_TYPE_ERROR, "The fill character must be exactly one character long", line);
+        return (tt_str){0};
+    }
     int64_t n = tt_str_len(s);
     if (n >= width) return tt_copy_str(s);
     int64_t pad = width - n, left = how == '<' ? 0 : how == '>' ? pad : pad / 2 + (pad & width & 1);

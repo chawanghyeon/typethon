@@ -197,7 +197,10 @@ references, such as graphs, hold list indices instead.
   bits (`+`, `-`, `*`, `//`, unary `-`, `abs`, `<<`, `sum`, or `int(x)` of a string or float), `min` or `max` of
   nothing, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key, a repetition too long to allocate
   and `split("")` stop the program with `panic at line N` and exit code 101. CPython would give a larger integer
-  where this language stops; it never gives a wrapped one, as Swift traps on overflow.
+  where this language stops; it never gives a wrapped one, as Swift traps on overflow. A panic in a builtin call or
+  an `assert` unwinds as a Rust panic does: each function on the way out drops what it owns, so the program leaves
+  no allocation behind before it prints the message. Running out of memory and running out of stack stop at once,
+  as Rust aborts on both.
 - Recursion stops only when the stack runs out, with `panic: stack overflow, the recursion is too deep` and exit
   code 101. CPython raises `RecursionError` at 1000 frames, so a program that recurses deeper than that runs here and
   fails under CPython.
@@ -223,7 +226,12 @@ references, such as graphs, hold list indices instead.
    `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a move, changes through a
    read-only borrow, aliasing inout arguments and changes to a list during a loop over it. `drops.py` then keeps,
    removes or opens each drop by what is initialized there, and guards a drop with a flag where a value is moved on
-   one path only, as rustc's drop elaboration does.
+   one path only, as rustc's drop elaboration does. Every call and `assert` has an unwind edge to a cleanup block
+   that drops every owned local and ends in `resume`, as rustc's MIR does; dataflow treats a call's result as
+   assigned only on its return edge, and the emitted C checks a raised flag after each call. `drops.py` points each
+   unwind edge into a drop tree instead: a chain of one drop per local initialized at that edge, ordered by when each
+   local first holds a value, so edges that leave the same locals initialized share their chain, as rustc's
+   `DropTree` shares unwind paths and no drop on an unwind path needs a flag that only joining paths would add.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
    owner lets go. `c_types.py` writes a struct and helper functions per class, list, dict, tuple and optional type,
    and `unicode.py` writes the Unicode tables read from the running CPython.

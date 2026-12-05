@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable
 from functools import partial
 from importlib.resources import files
@@ -38,6 +39,7 @@ from typethon.mir import (
     Operand,
     Place,
     Ref,
+    Resume,
     Return,
     Statement,
     SwitchInt,
@@ -133,7 +135,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.CHECK_INDEX: "tt_check_index({0}, {1}, TT_LIST_INDEX, {line})",
     Intrinsic.CONCAT: "tt_concat_{m}({0}, {1})",
     Intrinsic.RANGE_LEN: "tt_range_len({0}, {1}, {2})",
-    Intrinsic.ASSERT_FAIL: "tt_panic_str({0}, {line})",
+    Intrinsic.ASSERT_FAIL: "tt_raise_owned(TT_ASSERTION_ERROR, {0}, {line})",
     Intrinsic.RANGE_AT: "tt_range_at({0}, {1}, {2})",
     Intrinsic.STR_PUSH: "tt_str_push({0}, {1})",
     Intrinsic.DICT_SET: "tt_set_{m}({0}, {1}, {2})",
@@ -158,6 +160,7 @@ MAIN = """int main(void) {
     tt_fn_main();
     tt_out_flush();
     tt_check_allocs();
+    if (tt_unwinding) tt_report();
     return 0;
 }"""
 
@@ -392,17 +395,34 @@ class FuncEmitter:
         elif isinstance(term, SwitchInt):
             self.emit(f"if ({self.operand(term.discr)}) goto bb{term.then}; else goto bb{term.orelse};")
         elif isinstance(term, Assert):
-            literal, _ = c_string(term.message)
-            self.emit(f"if (!{self.operand(term.cond)}) tt_panic({literal}, {term.span[0]});")
+            self.emit(f"if (!{self.operand(term.cond)}) {{ {self.raised(term)} }}")
             self.emit(f"goto bb{term.target};")
         elif isinstance(term, Call):
             self.call(term)
+            if term.unwind is not None:
+                self.emit(f"if (tt_unwinding) {{ {self.discard(term.destination)}goto bb{term.unwind}; }}")
             self.emit(f"goto bb{term.target};")
+        elif isinstance(term, Resume):
+            self.emit("return;" if self.body.ret == NONE else f"return ({ctype(self.body.ret)}){{0}};")
         elif isinstance(term, Return):
             self.emit("return;" if self.body.ret == NONE else "return _0;")
         else:
             assert isinstance(term, MissingReturn | Unreachable)
             self.emit("__builtin_unreachable();")
+
+    def discard(self, dest: Place | None) -> str:
+        if dest is None:
+            return ""
+        text, ty = self.place(dest)
+        owned = not is_copy(ty) and ty != NONE and not (not dest.projection and self.body.locals[dest.local].ref)
+        return drop(ty, "&" + text) + " " if owned else ""
+
+    def raised(self, term: Assert) -> str:
+        literal, _ = c_string(term.message)
+        if term.unwind is None:
+            return f"tt_panic({literal}, {term.span[0]});"
+        error = "TT_" + re.sub(r"(?<!^)(?=[A-Z])", "_", term.error).upper()
+        return f"tt_raise({error}, {literal}, {term.span[0]}); goto bb{term.unwind};"
 
     def call(self, term: Call) -> None:
         types = [self.operand_type(op) for op in term.args]

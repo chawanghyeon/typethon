@@ -1,7 +1,7 @@
 from collections import deque
 from typing import Protocol, TypeVar
 
-from typethon.mir import BasicBlock, BlockId, Body, Return, Statement, Terminator, successors
+from typethon.mir import BasicBlock, BlockId, Body, Return, Statement, Terminator, successors, unwind_of
 
 S = TypeVar("S")
 
@@ -16,6 +16,8 @@ class Analysis(Protocol[S]):
     def join(self, a: S, b: S) -> S: ...
 
     def transfer(self, state: S, node: Statement | Terminator) -> S: ...
+
+    def unwind(self, state: S, node: Terminator, cleanup: BlockId) -> S: ...
 
 
 def predecessors(body: Body) -> list[list[BlockId]]:
@@ -53,9 +55,12 @@ def solve(body: Body, analysis: Analysis[S]) -> list[S]:
 
 def forward_step(body: Body, analysis: Analysis[S], entry: list[S], b: BlockId) -> list[BlockId]:
     block = body.blocks[b]
-    state = walk(analysis, block, entry[b])[-1]
+    *_, before, after = walk(analysis, block, entry[b])
+    term = block.terminator
+    unwound = unwind_of(term)
     changed: list[BlockId] = []
-    for s in successors(block.terminator):
+    for s in successors(term):
+        state = analysis.unwind(before, term, s) if s == unwound else after
         joined = analysis.join(entry[s], state)
         if joined != entry[s]:
             entry[s] = joined
