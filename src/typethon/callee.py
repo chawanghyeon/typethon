@@ -2,7 +2,7 @@ import ast
 import copy
 
 from typethon.errors import error_at
-from typethon.program import CheckContext, Func
+from typethon.program import CheckContext, DictView, Func
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -88,7 +88,7 @@ LIST_SEARCHES = {"index": ("list_index", INT), "count": ("list_count", INT), "re
 REDUCED = {"any": "any_of", "all": "all_of", "min": "min_of", "max": "max_of"}
 REDUCERS = {"sorted", "sum", "any", "all"}
 PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
-DICT_VIEWS = {"keys": "keys", "values": "vals"}
+DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
 METHOD_OWNERS = {
     "list": LIST_METHODS,
     "str": {*STR_OPTIONAL, *STR_SIGNATURES, "join"},

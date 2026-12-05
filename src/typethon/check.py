@@ -6,7 +6,7 @@ from typethon.errors import error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
 from typethon.operators import Operators, require_value
-from typethon.program import Class, Collect, Func, Program, Var
+from typethon.program import Class, Collect, DictView, Func, Program, TupleLoop, Var
 from typethon.resolve import (
     Bindings,
     defined_before,
@@ -111,11 +111,11 @@ class Checker(Loops, Callee, Operators):
         self.range_loops: set[ast.For] = set()
         self.swaps: set[ast.Assign] = set()
         self.fresh_subscripts: set[ast.Subscript] = set()
-        self.dict_loops: dict[ast.For, str] = {}
+        self.dict_loops: dict[ast.For, DictView] = {}
         self.wraps: dict[ast.expr, OptT] = {}
         self.unwrapped: set[ast.Name] = set()
         self.unpacks: set[ast.Assign] = set()
-        self.tuple_loops: dict[ast.For, str] = {}
+        self.tuple_loops: dict[ast.For, TupleLoop] = {}
         self.reversed_loops: set[ast.For] = set()
         self.truthy: set[ast.expr] = set()
         self.tests: set[ast.BoolOp] = set()

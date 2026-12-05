@@ -30,7 +30,7 @@ from typethon.mir import (
     SwitchInt,
     Use,
 )
-from typethon.program import Func, Program, Var
+from typethon.program import DictView, Func, Program, TupleLoop, Var
 from typethon.syntax import call_args, method_call
 from typethon.types import BOOL, INT, STR, DictT, Kind, ListT, Type, is_copy
 
@@ -175,7 +175,7 @@ class LoopBuilder(BuildContext):
 
     def stmt_For(self, s: ast.For) -> None:
         how = self.prog.tuple_loops.get(s)
-        if how == "enumerate":
+        if how is TupleLoop.ENUMERATE:
             self.enumerate_loop(s)
         elif how is not None:
             self.tuple_loop(s, how)
@@ -326,29 +326,29 @@ class LoopBuilder(BuildContext):
 
         self.iterate(s, sources, enter_text if text else enter_list, not text)
 
-    def tuple_loop(self, s: ast.For, how: str) -> None:
+    def tuple_loop(self, s: ast.For, how: TupleLoop) -> None:
         names = self.loop_names(s)
         kinds = [self.locals[n].ref for n in names]
         sources = self.tuple_sources(self.loop_source(s), how, kinds)
 
         def enter(items: list[Local], counter: Local) -> None:
             for j, local in enumerate(names):
-                element = self.item_at(s, items[0 if how == "list" else j], counter)
-                if how == "list":
+                element = self.item_at(s, items[0 if how is TupleLoop.LIST else j], counter)
+                if how is TupleLoop.LIST:
                     element = element.project(Field(str(j)))
                 self.element_ref(local, element, span(s.target))
 
         self.sequence_loop(s, sources, enter, True)
 
     def tuple_sources(
-        self, it: ast.expr, how: str, kinds: list[RefKind | None]
-    ) -> list[tuple[ast.expr, str | None, RefKind]]:
-        if how == "items":
+        self, it: ast.expr, how: TupleLoop, kinds: list[RefKind | None]
+    ) -> list[tuple[ast.expr, DictView | None, RefKind]]:
+        if how is TupleLoop.ITEMS:
             view = method_call(it)
             assert view is not None
             d = view[1].value
-            return [(d, "keys", RefKind.SHARED), (d, "vals", kinds[-1] or RefKind.SHARED)]
-        if how == "zip":
+            return [(d, DictView.KEYS, RefKind.SHARED), (d, DictView.VALS, kinds[-1] or RefKind.SHARED)]
+        if how is TupleLoop.ZIP:
             assert isinstance(it, ast.Call)
             return [(a, None, k or RefKind.SHARED) for a, k in zip(it.args, kinds, strict=True)]
         return [(it, None, RefKind.MUT if RefKind.MUT in kinds else RefKind.SHARED)]
@@ -364,13 +364,13 @@ class LoopBuilder(BuildContext):
     def sequence_loop(
         self,
         s: ast.For,
-        sources: list[tuple[ast.expr, str | None, RefKind]],
+        sources: list[tuple[ast.expr, DictView | None, RefKind]],
         enter: Callable[[list[Local], Local], None],
         stepped: bool,
     ) -> None:
         self.iterate(s, self.loop_sources(sources), enter, stepped)
 
-    def loop_sources(self, sources: list[tuple[ast.expr, str | None, RefKind]]) -> Sources:
+    def loop_sources(self, sources: list[tuple[ast.expr, DictView | None, RefKind]]) -> Sources:
         outer, self.scope = self.scope, []
         places = {iterable: self.address(iterable) for iterable, _, _ in sources}
         owned, self.scope = self.scope, outer
@@ -380,7 +380,7 @@ class LoopBuilder(BuildContext):
             place, ty = places[iterable], self.prog.types[iterable]
             if view is not None:
                 assert isinstance(ty, DictT)
-                place, ty = place.project(Field(view)), ListT(ty.key if view == "keys" else ty.value)
+                place, ty = place.project(Field(view.value)), ListT(ty.key if view is DictView.KEYS else ty.value)
             items.append(self.temp(ty, iterable, kind, Kind.ITER))
             self.push(Assign(Place(items[-1]), Ref(place, kind), span(iterable)))
             heads.setdefault(iterable, items[-1])

@@ -1,9 +1,22 @@
 import ast
 from dataclasses import dataclass, field
+from enum import Enum
 
 from typethon.format_spec import FormatField
 from typethon.resolve import Bindings
 from typethon.types import Fields, Kind, Mode, OptT, Type
+
+
+class TupleLoop(Enum):
+    LIST = "list"
+    ENUMERATE = "enumerate"
+    ZIP = "zip"
+    ITEMS = "items"
+
+
+class DictView(Enum):
+    KEYS = "keys"
+    VALS = "vals"
 
 
 class Collect(ast.stmt):
@@ -65,11 +78,11 @@ class Program:
     range_loops: set[ast.For]
     swaps: set[ast.Assign]
     fresh_subscripts: set[ast.Subscript]
-    dict_loops: dict[ast.For, str]
+    dict_loops: dict[ast.For, DictView]
     wraps: dict[ast.expr, OptT]
     unwrapped: set[ast.Name]
     unpacks: set[ast.Assign]
-    tuple_loops: dict[ast.For, str]
+    tuple_loops: dict[ast.For, TupleLoop]
     reversed_loops: set[ast.For]
     truthy: set[ast.expr]
     comprehensions: dict[ast.expr, tuple[str, ast.For, str]]

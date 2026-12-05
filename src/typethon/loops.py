@@ -3,6 +3,7 @@ import ast
 from typethon.callee import DICT_VIEWS
 from typethon.collect import Collector
 from typethon.errors import error_at
+from typethon.program import DictView, TupleLoop
 from typethon.syntax import call_args, calls_builtin, is_constant, method_call
 from typethon.types import INT, STR, DictT, Kind, ListT, Mode, TupleT, Type, show
 
@@ -12,8 +13,8 @@ class Loops(Collector):
     uses: dict[ast.expr, Mode]
     calls: dict[ast.Call, tuple[str, str]]
     range_loops: set[ast.For]
-    dict_loops: dict[ast.For, str]
-    tuple_loops: dict[ast.For, str]
+    dict_loops: dict[ast.For, DictView]
+    tuple_loops: dict[ast.For, TupleLoop]
     reversed_loops: set[ast.For]
 
     def stmt_For(self, s: ast.For) -> None:
@@ -40,7 +41,7 @@ class Loops(Collector):
 
     def tuple_loop(self, s: ast.For, target: ast.Tuple) -> None:
         how, kinds, elems = self.tuple_elements(self.loop_source(s))
-        if s in self.reversed_loops and how != "list":
+        if s in self.reversed_loops and how is not TupleLoop.LIST:
             raise error_at(s.iter, "`reversed` takes a list or range(...)")
         if len(elems) != len(target.elts):
             raise error_at(target, f"cannot unpack {len(elems)} values into {len(target.elts)} names")
@@ -49,7 +50,7 @@ class Loops(Collector):
         self.tuple_loops[s] = how
         self.loop(s.body)
 
-    def tuple_elements(self, it: ast.expr) -> tuple[str, list[Kind], list[Type]]:
+    def tuple_elements(self, it: ast.expr) -> tuple[TupleLoop, list[Kind], list[Type]]:
         view = self.dict_view(it)
         if view is not None and view[1].attr == "items":
             call, f = view
@@ -57,7 +58,7 @@ class Loops(Collector):
             if call.args or call.keywords:
                 raise error_at(call, "`items()` takes no arguments")
             assert isinstance(t, DictT)
-            return "items", [Kind.LOOP, Kind.LOOP], [t.key, t.value]
+            return TupleLoop.ITEMS, [Kind.LOOP, Kind.LOOP], [t.key, t.value]
         if calls_builtin(it, "enumerate"):
             return self.enumerate_elements(it)
         if calls_builtin(it, "zip"):
@@ -65,9 +66,9 @@ class Loops(Collector):
         t = self.expr(it, None, Mode.READ)
         if not (isinstance(t, ListT) and isinstance(t.elem, TupleT)):
             raise error_at(it, f"can only unpack a list of tuples, `items()` or `enumerate(...)`, got {show(t)}")
-        return "list", [Kind.LOOP] * len(t.elem.elems), list(t.elem.elems)
+        return TupleLoop.LIST, [Kind.LOOP] * len(t.elem.elems), list(t.elem.elems)
 
-    def enumerate_elements(self, it: ast.Call) -> tuple[str, list[Kind], list[Type]]:
+    def enumerate_elements(self, it: ast.Call) -> tuple[TupleLoop, list[Kind], list[Type]]:
         args = call_args(it)
         if not 1 <= len(args) <= 2 or len(it.args) < 1 or any(kw.arg != "start" for kw in it.keywords):
             raise error_at(it, "`enumerate` takes a list or a str and an optional int start")
@@ -76,12 +77,12 @@ class Loops(Collector):
             raise error_at(args[1], "the `enumerate` start must be an int")
         self.calls[it] = ("builtin", "enumerate")
         if t == STR:
-            return "enumerate", [Kind.LOCAL, Kind.LOCAL], [INT, STR]
+            return TupleLoop.ENUMERATE, [Kind.LOCAL, Kind.LOCAL], [INT, STR]
         if not isinstance(t, ListT):
             raise error_at(it, f"`enumerate` takes a list or a str, got {show(t)}")
-        return "enumerate", [Kind.LOCAL, Kind.LOOP], [INT, t.elem]
+        return TupleLoop.ENUMERATE, [Kind.LOCAL, Kind.LOOP], [INT, t.elem]
 
-    def zip_elements(self, it: ast.Call) -> tuple[str, list[Kind], list[Type]]:
+    def zip_elements(self, it: ast.Call) -> tuple[TupleLoop, list[Kind], list[Type]]:
         strict = [kw for kw in it.keywords if kw.arg == "strict" and is_constant(kw.value, False)]
         if not it.args or len(strict) != len(it.keywords):
             raise error_at(it, "`zip` takes lists and an optional `strict=False`")
@@ -92,7 +93,7 @@ class Loops(Collector):
                 raise error_at(a, f"`zip` takes lists, got {show(t)}")
             elems.append(t.elem)
         self.calls[it] = ("builtin", "zip")
-        return "zip", [Kind.LOOP] * len(elems), elems
+        return TupleLoop.ZIP, [Kind.LOOP] * len(elems), elems
 
     def loop_source(self, s: ast.For) -> ast.expr:
         it = s.iter
@@ -132,7 +133,7 @@ class Loops(Collector):
             return Kind.LOOP, t.elem
         t = self.expr(it, None, Mode.READ)
         if isinstance(t, DictT):
-            self.dict_loops[s] = "keys"
+            self.dict_loops[s] = DictView.KEYS
             return Kind.LOOP, t.key
         if t == STR:
             return Kind.LOCAL, STR
