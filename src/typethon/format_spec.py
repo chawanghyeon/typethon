@@ -2,6 +2,8 @@ import re
 import sys
 from dataclasses import dataclass
 
+from typethon.types import FLOAT, STR, Type
+
 SPEC = re.compile(
     r"(?:(?P<fill>.)?(?P<align>[<>=^]))?(?P<sign>[-+ ])?(?P<z>z)?(?P<alt>#)?(?P<zero>0)?(?P<width>\d+)?"
     r"(?P<group>[,_])?(?:\.(?P<prec>\d+))?(?P<type>[bcdeEfFgGnosxX%])?",
@@ -22,6 +24,17 @@ class Spec:
     group: str
     prec: int
     type: str
+
+
+@dataclass(frozen=True)
+class FormatField:
+    kind: str
+    spec: Spec | None
+
+
+def field(t: Type, converted: bool, text: str) -> FormatField:
+    kind = "str" if converted or t == STR else "float" if t == FLOAT else "int"
+    return FormatField(kind, parse(text, kind) if text else None)
 
 
 def parse(text: str, kind: str) -> Spec:

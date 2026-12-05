@@ -133,10 +133,6 @@ def call_args(e: ast.Call) -> list[ast.expr]:
     return [*e.args, *(kw.value for kw in e.keywords)]
 
 
-def print_keywords(e: ast.Call) -> list[ast.keyword]:
-    return sorted((kw for kw in e.keywords if kw.arg in ("sep", "end")), key=lambda kw: str(kw.arg), reverse=True)
-
-
 def unquoted(e: ast.expr) -> ast.expr:
     if not (isinstance(e, ast.Constant) and isinstance(e.value, str)):
         return e

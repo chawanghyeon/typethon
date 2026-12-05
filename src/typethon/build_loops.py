@@ -2,6 +2,7 @@ import ast
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from typethon.format_spec import FormatField
 from typethon.mir import (
     Assert,
     Assign,
@@ -409,7 +410,12 @@ class LoopBuilder(BuildContext):
         self.current = self.new_block()
 
     def emit_call(
-        self, callee: tuple[str, str], args: list[Operand], dest: Place | None, call: int | None, where: Span
+        self,
+        callee: tuple[str, str] | FormatField,
+        args: list[Operand],
+        dest: Place | None,
+        call: int | None,
+        where: Span,
     ) -> None:
         if call is None:
             call = self.next_call()

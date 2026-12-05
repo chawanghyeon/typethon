@@ -1,6 +1,7 @@
 import ast
 from dataclasses import dataclass, field
 
+from typethon.format_spec import FormatField
 from typethon.resolve import Bindings
 from typethon.types import Fields, Kind, Mode, OptT, Type
 
@@ -72,7 +73,9 @@ class Program:
     reversed_loops: set[ast.For]
     truthy: set[ast.expr]
     comprehensions: dict[ast.expr, tuple[str, ast.For, str]]
-    formats: dict[ast.FormattedValue, str]
+    formats: dict[ast.FormattedValue, FormatField]
+    joins: set[ast.Call]
+    receivers: set[ast.Call]
     bindings: Bindings
 
     def fields(self) -> Fields:

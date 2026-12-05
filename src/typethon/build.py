@@ -529,7 +529,7 @@ class Builder(LoopBuilder):
         for v in e.values:
             piece = self.temp(STR, v)
             if isinstance(v, ast.FormattedValue):
-                self.emit_call(("format", self.prog.formats[v]), [self.operand(v.value)], Place(piece), None, span(v))
+                self.emit_call(self.prog.formats[v], [self.operand(v.value)], Place(piece), None, span(v))
             else:
                 assert isinstance(v, ast.Constant)
                 self.push(Assign(Place(piece), Use(Constant(v.value, STR)), span(e)))
@@ -563,17 +563,14 @@ class Builder(LoopBuilder):
         self.call_expr(e, dest)
 
     def call_expr(self, e: ast.Call, dest: Place | None) -> None:
-        kind, name = self.prog.calls[e]
-        if name == "join_items":
+        if e in self.prog.joins:
             self.join_items(e, dest)
             return
+        kind, name = self.prog.calls[e]
         call = self.next_call()
-        args = list(self.prog.arguments.get(e, e.args))
-        written = [a for a in call_args(e) if a in args]
-        if kind == "method" or "." in name:
-            assert isinstance(e.func, ast.Attribute)
-            args.insert(0, e.func.value)
-            written.insert(0, e.func.value)
+        receiver = [e.func.value] if isinstance(e.func, ast.Attribute) and e in self.prog.receivers else []
+        args = [*receiver, *self.prog.arguments.get(e, e.args)]
+        written = [a for a in [*receiver, *call_args(e)] if a in args]
         evaluated = {a: self.operand(a, call) for a in [*written, *(a for a in args if a not in written)]}
         ops = [evaluated[a] for a in args]
         if kind == "ctor":

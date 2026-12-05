@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from enum import Enum
 
+from typethon.format_spec import FormatField
 from typethon.types import BOOL, NONE, ClassT, DictT, Fields, Kind, ListT, OptT, TupleT, Type, is_copy, show
 
 Local = int
@@ -156,7 +157,7 @@ class SwitchInt:
 
 @dataclass(frozen=True)
 class Call:
-    callee: tuple[str, str]
+    callee: tuple[str, str] | FormatField
     args: tuple[Operand, ...]
     destination: Place | None
     target: BlockId
@@ -307,7 +308,8 @@ def show_terminator(term: Terminator) -> str:
     if isinstance(term, Call):
         dest = f"{show_place(term.destination)} = " if term.destination else ""
         args = ", ".join(map(show_operand, term.args))
-        return f"{dest}{term.callee[1]}({args}) -> bb{term.target}"
+        name = "format" if isinstance(term.callee, FormatField) else term.callee[1]
+        return f"{dest}{name}({args}) -> bb{term.target}"
     if isinstance(term, SwitchInt):
         return f"switchInt({show_operand(term.discr)}) -> [true: bb{term.then}, false: bb{term.orelse}]"
     if isinstance(term, Assert):

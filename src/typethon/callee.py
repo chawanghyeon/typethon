@@ -3,7 +3,6 @@ import copy
 
 from typethon.errors import error_at
 from typethon.program import CheckContext, Func
-from typethon.syntax import print_keywords
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -86,6 +85,7 @@ SIZED_BUILTINS = {"len": ("len", INT), "bool": ("nonempty", BOOL)}
 LIST_METHODS = {"append", "pop", "insert", "reverse", "sort", "clear", "extend", "index", "count", "remove"}
 LIST_SEARCHES = {"index": INT, "count": INT, "remove": NONE}
 REDUCERS = {"sorted", "sum", "any", "all"}
+PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
 DICT_VIEWS = {"keys": "keys", "values": "vals"}
 UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
     ("str", INT): STR,
@@ -127,6 +127,8 @@ class Callee(CheckContext):
     copy_module: bool
     generators: dict[ast.GeneratorExp, str]
     partial: dict[str, tuple[ast.Name, ast.expr]]
+    joins: set[ast.Call]
+    receivers: set[ast.Call]
     types: dict[ast.expr, Type]
 
     def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
@@ -216,6 +218,11 @@ class Callee(CheckContext):
         if isinstance(f.value, ast.Name) and f.value.id == "copy" and "copy" not in self.current().vars:
             no_keywords(e)
             return self.deepcopy(e, f)
+        t = self.bound_call(e, f)
+        self.receivers.add(e)
+        return t
+
+    def bound_call(self, e: ast.Call, f: ast.Attribute) -> Type:
         partial = self.partial_kind(f.value, ast.List)
         if partial is not None and f.attr == "append":
             no_keywords(e)
@@ -277,13 +284,14 @@ class Callee(CheckContext):
         names = [kw.arg for kw in e.keywords]
         if any(n not in ("sep", "end") for n in names) or len(set(names)) != len(names):
             raise error_at(e, "`print` takes only the `sep` and `end` keywords, each once")
-        given = print_keywords(e)
-        for kw in given:
-            if self.expr(kw.value, STR, Mode.READ) != STR:
-                raise error_at(kw.value, f"`{kw.arg}` must be a str")
-        self.arguments[e] = [*e.args, *(kw.value for kw in given)]
-        if given:
-            self.calls[e] = ("builtin", "_".join(["print", *(str(kw.arg) for kw in given)]))
+        given = {kw.arg: kw.value for kw in e.keywords}
+        separators: list[ast.expr] = []
+        for name, text in PRINT_DEFAULTS:
+            value = given.get(name) or ast.copy_location(ast.Constant(text), e)
+            if self.expr(value, STR, Mode.READ) != STR:
+                raise error_at(value, f"`{name}` must be a str")
+            separators.append(value)
+        self.arguments[e] = [*e.args, *separators]
 
     def method(self, e: ast.Call, f: ast.Attribute) -> Type:
         name = f.attr
@@ -353,7 +361,7 @@ class Callee(CheckContext):
         if name in ("reverse", "sort"):
             self.args(e, [], f"`{name}`")
             if name == "sort":
-                self.sort_order(e, recv, ("method", "sort"))
+                self.sort_order(e, recv, "sort", [])
             return NONE
         if e.args:
             self.args(e, [(INT, Mode.READ)], "`pop`")
@@ -381,7 +389,7 @@ class Callee(CheckContext):
         items = self.expr(arg, None, Mode.READ)
         if name == "sorted":
             items = ListT(items.key) if isinstance(items, DictT) else items
-            self.sort_order(e, items, ("builtin", "sorted"))
+            self.sort_order(e, items, "sorted", [arg])
             assert isinstance(items, ListT)
             return copied_items(items, e, "`sorted`")
         if not isinstance(items, ListT):
@@ -406,15 +414,17 @@ class Callee(CheckContext):
         self.calls[e] = ("builtin", f"{name}_of")
         return BOOL if name in ("any", "all") else items.elem
 
-    def sort_order(self, e: ast.Call, items: Type, callee: tuple[str, str]) -> None:
+    def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
         if not isinstance(items, ListT) or not sortable(items.elem):
             orderable = "int, str or bool items, or lists and tuples of them"
-            raise error_at(e, f"`{callee[1]}` orders {orderable}; got {show(items)}")
+            raise error_at(e, f"`{what}` orders {orderable}; got {show(items)}")
+        reverse: ast.expr = ast.copy_location(ast.Constant(False), e)
         for kw in e.keywords:
             if kw.arg != "reverse" or not isinstance(kw.value, ast.Constant) or not isinstance(kw.value.value, bool):
-                raise error_at(kw.value, f"`{callee[1]}` takes only `reverse=True` or `reverse=False`")
-            if kw.value.value:
-                self.calls[e] = (callee[0], callee[1] + "_desc")
+                raise error_at(kw.value, f"`{what}` takes only `reverse=True` or `reverse=False`")
+            reverse = kw.value
+        self.expr(reverse, BOOL, Mode.READ)
+        self.arguments[e] = [*operands, reverse]
 
     def require_owned_copy(self, node: ast.AST, t: Type) -> None:
         if is_copy(t):
@@ -452,7 +462,7 @@ class Callee(CheckContext):
             if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp):
                 self.generators[e.args[0]] = "join"
                 self.expr(e.args[0], None, Mode.OWN)
-                self.calls[e] = ("method", "join_items")
+                self.joins.add(e)
                 return STR
             self.args(e, [(ListT(STR), Mode.READ)], "`join`")
             return STR

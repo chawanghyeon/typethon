@@ -3,7 +3,7 @@ import ast
 from typethon.callee import Callee
 from typethon.collect import RESERVED, mismatch
 from typethon.errors import error_at
-from typethon.format_spec import parse
+from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
 from typethon.operators import Operators, require_value
 from typethon.program import Class, Collect, Func, Program, Var
@@ -50,12 +50,6 @@ from typethon.types import (
 )
 
 COLLECTED: dict[str, Type] = {"any": BOOL, "all": BOOL, "join": STR}
-
-
-def field_kind(t: Type, converted: bool) -> str:
-    if converted or t == STR:
-        return "str"
-    return "float" if t == FLOAT else "int"
 
 
 def comprehension_loop(e: ast.ListComp | ast.GeneratorExp, name: str, mode: str) -> ast.For:
@@ -126,7 +120,9 @@ class Checker(Loops, Callee, Operators):
         self.generators: dict[ast.GeneratorExp, str] = {}
         self.hidden = 0
         self.bindings = Bindings()
-        self.formats: dict[ast.FormattedValue, str] = {}
+        self.formats: dict[ast.FormattedValue, FormatField] = {}
+        self.joins: set[ast.Call] = set()
+        self.receivers: set[ast.Call] = set()
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
         self.narrowed: dict[str, Type] = {}
@@ -183,6 +179,8 @@ class Checker(Loops, Callee, Operators):
             truthy=self.truthy,
             comprehensions=self.comprehensions,
             formats=self.formats,
+            joins=self.joins,
+            receivers=self.receivers,
             bindings=self.bindings,
         )
 
@@ -725,13 +723,10 @@ class Checker(Loops, Callee, Operators):
         if spec is not None and not all(isinstance(p, ast.Constant) for p in spec.values):
             raise error_at(spec, "a format spec cannot contain `{...}`")
         text = "".join(str(p.value) for p in spec.values if isinstance(p, ast.Constant)) if spec else ""
-        converted = v.conversion == ord("s")
-        if text:
-            try:
-                parse(text, field_kind(t, converted))
-            except ValueError as err:
-                raise error_at(v, str(err)) from None
-        self.formats[v] = ("s" if converted else "") + "|" + text
+        try:
+            self.formats[v] = field(t, v.conversion == ord("s"), text)
+        except ValueError as err:
+            raise error_at(v, str(err)) from None
 
     def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
         return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, "list")

@@ -18,7 +18,7 @@ from typethon.c_types import (
 )
 from typethon.callee import STR_PREDICATES, UNICODE_METHODS
 from typethon.dataflow import solve, states_before
-from typethon.format_spec import FLOAT_TYPES, parse
+from typethon.format_spec import FLOAT_TYPES, FormatField, field
 from typethon.mir import (
     Aggregate,
     Assert,
@@ -123,8 +123,7 @@ METHODS = {
     },
     "replace": "tt_str_replace({0}, {1}, {2})",
     "reverse": "tt_reverse_{m}({0})",
-    "sort": "tt_sort_{m}({0}, false)",
-    "sort_desc": "tt_sort_{m}({0}, true)",
+    "sort": "tt_sort_{m}({0}, {1})",
     **{name: f"tt_str_{name}({{0}})" for name in STR_PREDICATES},
     "lstrip_chars": "tt_str_strip({0}, {1}, TT_LEFT)",
     "rstrip_chars": "tt_str_strip({0}, {1}, TT_RIGHT)",
@@ -225,6 +224,12 @@ def convert(name: str, types: list[Type], args: list[str], line: int) -> str:
 def c_function(name: str) -> str:
     owner, _, method = name.rpartition(".")
     return f"tt_m{len(owner)}_{owner}_{method}" if owner else f"tt_fn_{name}"
+
+
+def print_text(operand: Operand, t: Type, v: str) -> str:
+    if isinstance(operand, Constant) and isinstance(operand.value, str) and len(operand.value.encode()) == 1:
+        return f"putchar({operand.value.encode()[0]});"
+    return print_call(t, v)
 
 
 def print_call(t: Type, v: str) -> str:
@@ -418,11 +423,14 @@ class FuncEmitter:
             self.emit("__builtin_unreachable();")
 
     def call(self, term: Call) -> None:
-        kind, name = term.callee
         types = [self.operand_type(op) for op in term.args]
         args = [self.operand(op) for op in term.args]
-        if kind == "builtin" and name.startswith("print"):
-            self.print_values(name.split("_")[1:], types, args)
+        if isinstance(term.callee, FormatField):
+            self.finish(term, format_value(term.callee, types[0], args[0], term.span[0]))
+            return
+        kind, name = term.callee
+        if kind == "builtin" and name == "print":
+            self.print_values(term.args, types, args)
             return
         if kind == "builtin" and name == "swap":
             ct = ctype(types[0])
@@ -430,7 +438,9 @@ class FuncEmitter:
             return
         if (kind == "method" and name in UNICODE_METHODS) or (kind == "builtin" and name == "int" and types[0] == STR):
             self.unicode.add(name)
-        value = self.call_value(kind, name, types, args, term.span[0])
+        self.finish(term, self.call_value(kind, name, types, args, term.span[0]))
+
+    def finish(self, term: Call, value: str) -> None:
         if term.destination is None:
             self.emit(f"{value};")
             self.store_moved()
@@ -438,16 +448,13 @@ class FuncEmitter:
         dest, ty = self.place(term.destination)
         self.store(dest, ctype(ty), value)
 
-    def print_values(self, keywords: list[str], types: list[Type], args: list[str]) -> None:
-        given = dict(zip(keywords, args[len(args) - len(keywords) :], strict=True))
-        sep = f"tt_print_str({given['sep']});" if "sep" in given else "putchar(' ');"
-        count = len(args) - len(keywords)
-        values = list(zip(types[:count], args[:count], strict=True))
-        for i, (t, v) in enumerate(values):
+    def print_values(self, operands: tuple[Operand, ...], types: list[Type], args: list[str]) -> None:
+        *values, sep, end = zip(operands, types, args, strict=True)
+        for i, (_, t, v) in enumerate(values):
             if i:
-                self.emit(sep)
+                self.emit(print_text(*sep))
             self.emit(print_call(t, v))
-        self.emit(f"tt_print_str({given['end']});" if "end" in given else "putchar('\\n');")
+        self.emit(print_text(*end))
 
     def store_moved(self) -> None:
         if self.moved:
@@ -458,8 +465,6 @@ class FuncEmitter:
             return f"{c_function(name)}({', '.join(args)})"
         if kind == "math":
             return f"{name}({args[0]})"
-        if kind == "format":
-            return format_value(name, types[0], args[0], line)
         template = (METHODS if kind == "method" else BUILTINS).get(name)
         if template is not None:
             return template.format(*args, m=mangle(types[0]), line=line)
@@ -469,16 +474,15 @@ class FuncEmitter:
 
 
 ORDER = {"Lt": "TT_LT", "LtE": "TT_LE", "Gt": "TT_GT", "GtE": "TT_GE"}
-SPECIAL = {"len", "nonempty", "tuple_In", "tuple_NotIn", "tuple_concat", "sorted", "sorted_desc", "sum"}
-SPECIAL |= {f"value_{op}" for op in ["Eq", "NotEq", *ORDER]}
+VALUE_TESTS = {f"value_{op}": op for op in ["Eq", "NotEq", *ORDER]}
+TUPLE_TESTS = {"tuple_In": True, "tuple_NotIn": False}
+SPECIAL = {"len", "nonempty", "tuple_concat", "sorted", "sum", *VALUE_TESTS, *TUPLE_TESTS}
 
 
-def format_value(encoded: str, t: Type, arg: str, line: int) -> str:
-    conv, text = encoded.split("|", 1)
-    if not text:
+def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
+    spec, kind = f.spec, f.kind
+    if spec is None:
         return convert("str", [t], [arg], line)
-    kind = "str" if conv or t == STR else "float" if t == FLOAT else "int"
-    spec = parse(text, kind)
     ty = f"'{spec.type}'" if spec.type else "0"
     sep = f"'{spec.group}'" if spec.group else "0"
     alt = "true" if spec.alt else "false"
@@ -513,7 +517,7 @@ CONVERSIONS: dict[tuple[Type | str, ...], str] = {
     **{(name, INT): "{0}" for name in ("floor", "ceil")},
     **{(name, FLOAT): f"tt_float_to_int({name}({{0}}), {{line}})" for name in ("floor", "ceil")},
     **{
-        (name, INT): format_value(f"|#{code}", INT, "{0}", 0)
+        (name, INT): format_value(field(INT, False, f"#{code}"), INT, "{0}", 0)
         for name, code in (("hex", "x"), ("bin", "b"), ("oct", "o"))
     },
     **{(name, t, t): f"tt_{name}_{t.name}({{0}}, {{1}})" for name in ("min", "max") for t in (INT, FLOAT, STR)},
@@ -537,16 +541,16 @@ def special(name: str, types: list[Type], args: list[str], line: int) -> str:
     t = types[0]
     if name in ("len", "nonempty"):
         return length(name, t, args[0])
-    if name.startswith("tuple_"):
-        return tuple_concat(types, args) if name == "tuple_concat" else tuple_member(name, t, args)
-    if name.startswith("value_"):
-        return value_test(name.removeprefix("value_"), t, args)
+    if name == "tuple_concat":
+        return tuple_concat(types, args)
+    if name in TUPLE_TESTS:
+        return tuple_member(TUPLE_TESTS[name], t, args)
+    if name in VALUE_TESTS:
+        return value_test(VALUE_TESTS[name], t, args)
     if name == "sum":
         return f"tt_sum_{mangle(t)}({args[0]}, {args[1] if len(args) > 1 else '0'}, {line})"
-    desc = "true" if name == "sorted_desc" else "false"
-    if isinstance(t, DictT):
-        return f"tt_sorted_{mangle(ListT(t.key))}(&({args[0]})->keys, {desc})"
-    return f"tt_sorted_{mangle(t)}({args[0]}, {desc})"
+    items, listed = (f"&({args[0]})->keys", ListT(t.key)) if isinstance(t, DictT) else (args[0], t)
+    return f"tt_sorted_{mangle(listed)}({items}, {args[1]})"
 
 
 def tuple_fields(t: Type, arg: str) -> list[tuple[Type, str]]:
@@ -571,11 +575,11 @@ def value_test(op: str, t: Type, args: list[str]) -> str:
     return test if op == "Eq" else f"(!{test})"
 
 
-def tuple_member(name: str, t: Type, args: list[str]) -> str:
+def tuple_member(found_means_true: bool, t: Type, args: list[str]) -> str:
     tup, item = args
     tests = [f"({item} == {x})" if is_copy(e) else f"tt_str_eq({item}, &{x})" for e, x in tuple_fields(t, tup)]
     found = " || ".join(tests)
-    return f"({found})" if name == "tuple_In" else f"(!({found}))"
+    return f"({found})" if found_means_true else f"(!({found}))"
 
 
 def length(name: str, t: Type, arg: str) -> str:
