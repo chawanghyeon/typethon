@@ -287,8 +287,17 @@ class Builder(LoopBuilder):
             call, args = self.keyed(e, base, RefKind.SHARED)
             self.emit_call(("builtin", "dict_index"), args, Place(index), call, span(e))
             return base.project(Field("vals")).project(Index(index, e.lineno))
+        if isinstance(e.value, ast.Subscript) and isinstance(self.prog.types[e.value.value], ListT):
+            self.check_inner_index(base, span(e.value))
         self.into(e.slice, Place(index))
         return base.project(Index(index, e.lineno))
+
+    def check_inner_index(self, element: Place, where: Span) -> None:
+        last = element.projection[-1]
+        assert isinstance(last, Index)
+        length = self.length_of_place(Place(element.local, element.projection[:-1]), where)
+        index = Place(last.local)
+        self.emit_call(("builtin", "check_index"), [Copy(index), length], index, None, where)
 
     def address(self, e: ast.expr) -> Place:
         return self.place(e) if self.is_place(e) else self.temp_place(e)

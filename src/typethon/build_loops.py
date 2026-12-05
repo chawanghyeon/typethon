@@ -356,8 +356,11 @@ class LoopBuilder(BuildContext):
         return [(it, None, RefKind.MUT if RefKind.MUT in kinds else RefKind.SHARED)]
 
     def length_of(self, items: Local, where: Span) -> Operand:
-        length = self.temp(INT, f"len({self.locals[items].text})")
-        self.push(Assign(Place(length), Len(Place(items, (Deref(),))), where))
+        return self.length_of_place(Place(items, (Deref(),)), where)
+
+    def length_of_place(self, items: Place, where: Span) -> Operand:
+        length = self.temp(INT, f"len({self.locals[items.local].text})")
+        self.push(Assign(Place(length), Len(items), where))
         return Copy(Place(length))
 
     def sequence_loop(

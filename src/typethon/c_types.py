@@ -134,9 +134,9 @@ def list_functions(t: ListT) -> list[str]:
         f"l->cap = l->cap ? tt_size(0, l->cap, 2, 0) : 4; "
         f"l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof({e}), 0)); }} l->data[l->len++] = v; }}",
         f"static {e} *tt_at_{m}({ct} *l, int64_t i, int line) {{ "
-        f'return &l->data[tt_check_index(i, l->len, "list index out of range", line)]; }}',
+        "return &l->data[tt_check_index(i, l->len, TT_LIST_INDEX, line)]; }",
         f"static {e} *tt_slot_{m}({ct} *l, int64_t i, int line) {{ "
-        f'return &l->data[tt_check_index(i, l->len, "list assignment index out of range", line)]; }}',
+        "return &l->data[tt_check_index(i, l->len, TT_LIST_STORE, line)]; }",
         f"static {e} tt_pop_{m}({ct} *l, int line) {{ "
         f'if (l->len == 0) tt_panic("pop from empty list", line); return l->data[--l->len]; }}',
         f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, const char *msg, int line) {{ "

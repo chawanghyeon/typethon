@@ -93,7 +93,7 @@ METHODS = {
     "append": "tt_push_{m}({0}, {1})",
     "pop": "tt_pop_{m}({0}, {line})",
     "pop_at": 'tt_pop_at_{m}({0}, {1}, "pop index out of range", {line})',
-    "list_del": 'tt_pop_at_{m}({0}, {1}, "list assignment index out of range", {line})',
+    "list_del": "tt_pop_at_{m}({0}, {1}, TT_LIST_STORE, {line})",
     "insert": "tt_insert_{m}({0}, {1}, {2})",
     "clear": "tt_clear_{m}({0})",
     "extend": "tt_extend_{m}({0}, {1})",
@@ -131,6 +131,7 @@ METHODS = {
     "rstrip_chars": "tt_str_strip({0}, {1}, TT_RIGHT)",
 }
 BUILTINS = {
+    "check_index": "tt_check_index({0}, {1}, TT_LIST_INDEX, {line})",
     "concat": "tt_concat_{m}({0}, {1})",
     "extend": "tt_extend_{m}({0}, {1})",
     "range_len": "tt_range_len({0}, {1}, {2})",

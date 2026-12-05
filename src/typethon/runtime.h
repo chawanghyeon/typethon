@@ -216,6 +216,9 @@ static int64_t tt_str_offset(tt_str *s, int64_t count, int64_t index) {
     return b;
 }
 
+static const char TT_LIST_INDEX[] = "list index out of range";
+static const char TT_LIST_STORE[] = "list assignment index out of range";
+
 static int64_t tt_check_index(int64_t i, int64_t n, const char *what, int line) {
     if (i < 0) i += n;
     if ((uint64_t)i >= (uint64_t)n) tt_panic(what, line);

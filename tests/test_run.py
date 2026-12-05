@@ -27,6 +27,8 @@ EMPTY_MAX = f"max() {EMPTY}"
 EMPTY_MIN = f"min() {EMPTY}"
 STORE_OUT_OF_RANGE = "list assignment index out of range"
 PANICS = [
+    ("grid = [[1], [2]]\n    z = 0\n    print(grid[5][1 // z])", "panic at line 5: list index out of range"),
+    ("grid = [[1], [2]]\n    z = 0\n    grid[5][1 // z] = 3", "panic at line 5: list index out of range"),
     ("xs = [1]\n    print(xs[1])", "panic at line 4: list index out of range"),
     ("xs = [1]\n    print(xs[-2])", "panic at line 4: list index out of range"),
     ("n = 0\n    print(1 // n)", "panic at line 4: integer division or modulo by zero"),
