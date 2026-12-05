@@ -46,6 +46,8 @@ STR = Prim("str")
 NONE = Prim("None")
 
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR}
+SCALARS = tuple(PRIMS.values())
+NUMBERS = (INT, FLOAT)
 KEYS = (INT, STR, BOOL)
 
 
@@ -94,7 +96,7 @@ def made_of(t: Type, leaves: tuple[Type, ...], through: type | UnionType) -> boo
 
 
 def immutable(t: Type) -> bool:
-    return made_of(t, (INT, FLOAT, BOOL, STR), OptT | TupleT)
+    return made_of(t, SCALARS, OptT | TupleT)
 
 
 def sortable(t: Type) -> bool:
@@ -102,11 +104,17 @@ def sortable(t: Type) -> bool:
 
 
 def ordered(t: Type) -> bool:
-    return made_of(t, (INT, FLOAT, BOOL, STR), ListT | TupleT)
+    return made_of(t, SCALARS, ListT | TupleT)
 
 
 def shared_items(t: Type) -> list[Type]:
     return [item for item in components(t) if not immutable(item)]
+
+
+def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
+    if key not in KEYS:
+        raise error_at(node, "dict keys must be int, str or bool")
+    return DictT(key, value)
 
 
 def copied_items(seq: ListT | TupleT, node: ast.AST, operation: str = "`+`") -> Type:
@@ -150,4 +158,4 @@ def show(t: Type) -> str:
 
 
 def printable(t: Type) -> bool:
-    return made_of(t, (INT, FLOAT, BOOL, STR), ListT | DictT | OptT | TupleT | ClassT)
+    return made_of(t, SCALARS, ListT | DictT | OptT | TupleT | ClassT)

@@ -9,6 +9,7 @@ from typethon.types import (
     INT,
     KEYS,
     NONE,
+    NUMBERS,
     STR,
     DictT,
     ListT,
@@ -74,7 +75,7 @@ class Operators(CheckContext):
             self.condition(e.operand)
             return BOOL
         t = self.expr(e.operand, None, Mode.READ)
-        if (isinstance(e.op, ast.USub | ast.UAdd) and t in (INT, FLOAT)) or (isinstance(e.op, ast.Invert) and t == INT):
+        if (isinstance(e.op, ast.USub | ast.UAdd) and t in NUMBERS) or (isinstance(e.op, ast.Invert) and t == INT):
             return t
         raise error_at(e, f"unsupported operand type {show(t)}")
 
@@ -95,7 +96,7 @@ class Operators(CheckContext):
         left = same_type(left, right, node, f"unsupported operand types {show(left)} and {show(right)}")
         if isinstance(left, ListT) and isinstance(op, ast.Add):
             return copied_items(left, node)
-        if left in (INT, FLOAT) and isinstance(op, ast.Div):
+        if left in NUMBERS and isinstance(op, ast.Div):
             return FLOAT
         if isinstance(op, OPERATORS.get(left, ())):
             return left

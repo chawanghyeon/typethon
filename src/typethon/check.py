@@ -1,7 +1,7 @@
 import ast
 
 from typethon.callee import Callee
-from typethon.collect import RESERVED, dict_type, mismatch
+from typethon.collect import RESERVED, mismatch
 from typethon.errors import error_at
 from typethon.format_spec import parse
 from typethon.loops import Loops
@@ -30,6 +30,8 @@ from typethon.types import (
     FLOAT,
     INT,
     NONE,
+    NUMBERS,
+    SCALARS,
     STR,
     ClassT,
     DictT,
@@ -41,6 +43,7 @@ from typethon.types import (
     Type,
     copied_items,
     copy_call,
+    dict_type,
     is_copy,
     show,
     sized,
@@ -69,7 +72,7 @@ def condition_error(test: ast.expr, t: Type) -> str:
     text = ast.unparse(test)
     if isinstance(t, OptT):
         return f"a condition must be bool; write `{text} is not None` to test for None"
-    if t in (INT, FLOAT):
+    if t in NUMBERS:
         return f"a condition must be bool, got {show(t)}; compare it, like `{text} != 0`"
     return f"a condition must be bool, got {show(t)}"
 
@@ -715,7 +718,7 @@ class Checker(Loops, Callee, Operators):
         if v.conversion not in (-1, ord("s")):
             raise error_at(v, "an f-string field takes only the `!s` conversion")
         t = self.expr(v.value, None, Mode.READ)
-        if t not in (INT, FLOAT, BOOL, STR):
+        if t not in SCALARS:
             raise error_at(v.value, f"an f-string field takes int, float, bool or str; got {show(t)}")
         spec = v.format_spec
         assert spec is None or isinstance(spec, ast.JoinedStr)

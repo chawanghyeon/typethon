@@ -10,6 +10,7 @@ from typethon.types import (
     INT,
     KEYS,
     NONE,
+    NUMBERS,
     STR,
     ClassT,
     DictT,
@@ -19,6 +20,7 @@ from typethon.types import (
     Type,
     copied_items,
     copy_call,
+    dict_type,
     is_copy,
     printable,
     shared_items,
@@ -98,7 +100,7 @@ UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
     ("abs", INT): INT,
     ("chr", INT): STR,
     ("ord", STR): INT,
-    **{(name, t): INT for name in ("round", "floor", "ceil") for t in (INT, FLOAT)},
+    **{(name, t): INT for name in ("round", "floor", "ceil") for t in NUMBERS},
     **{(name, INT): STR for name in ("hex", "bin", "oct")},
     ("bool", INT): BOOL,
     ("bool", FLOAT): BOOL,
@@ -317,13 +319,12 @@ class Callee(CheckContext):
 
     def fill_dict(self, target: ast.Subscript, name: str, value: ast.expr) -> None:
         key = self.expr(target.slice, None, Mode.READ)
-        if key not in KEYS:
-            raise error_at(target.slice, "dict keys must be int, str or bool")
         item = self.expr(value, None, Mode.OWN)
         if item == NONE:
             raise error_at(value, "this call returns None and has no value to assign")
-        self.fill(name, DictT(key, item))
-        self.types[target.value] = DictT(key, item)
+        t = dict_type(key, item, target.slice)
+        self.fill(name, t)
+        self.types[target.value] = t
         self.types[target] = item
 
     def partial_kind(self, e: ast.expr, kind: type[ast.expr]) -> str | None:
@@ -390,7 +391,7 @@ class Callee(CheckContext):
         return self.reduced(e, name, items)
 
     def sum_start(self, e: ast.Call, elem: Type) -> Type:
-        if elem not in (INT, FLOAT):
+        if elem not in NUMBERS:
             raise error_at(e, f"`sum` adds int or float items; got {show(elem)}")
         if len(e.args) == 2 and self.expr(e.args[1], elem, Mode.READ) != elem:
             raise error_at(e.args[1], f"the start of this sum must be {show(elem)}")

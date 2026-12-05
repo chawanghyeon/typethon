@@ -4,7 +4,7 @@ from typethon.callee import BUILTINS
 from typethon.errors import CompileError, error_at
 from typethon.program import CheckContext, Func, Param, Var
 from typethon.syntax import is_field, is_none, unquoted, validate_constant_shape
-from typethon.types import KEYS, NONE, PRIMS, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, embedded, show
+from typethon.types import NONE, PRIMS, ClassT, Kind, ListT, Mode, OptT, TupleT, Type, dict_type, embedded, show
 
 RESERVED = (
     BUILTINS | set(PRIMS) | {"list", "dict", "tuple", "inout", "own", "math", "copy", "None", "True", "False", "Self"}
@@ -14,12 +14,6 @@ MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 def mismatch(node: ast.AST, got: Type, name: str, declared: Type) -> CompileError:
     return error_at(node, f"cannot assign {show(got)} to `{name}` of type {show(declared)}")
-
-
-def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
-    if key not in KEYS:
-        raise error_at(node, "dict keys must be int, str or bool")
-    return DictT(key, value)
 
 
 class Collector(CheckContext):
