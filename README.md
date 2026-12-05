@@ -118,8 +118,9 @@ references, such as graphs, hold list indices instead.
   `if not xs:`, `while stack:`. An `int`, a `float` or a `T | None` must be compared, like `n != 0` or
   `x is not None`, as PEP 8 warns against `if x:` when `x is not None` is meant. Outside a condition, `and` and
   `or` take `bool` operands, because CPython gives back an operand: `name or "anon"` is a `str`.
-- `a, b = b, a` swaps two variables, fields or list elements. Any other tuple assignment unpacks into plain
-  variables: `q, r = divide(a, b)`, `a, b = b, a + b`.
+- `a, b = b, a` swaps two variables, fields, list elements or dict values in place, so owned values swap without a
+  copy, when no index in the targets reads a swapped name. Any other tuple assignment builds the tuple and stores
+  into each target left to right, as CPython does: `q, r = divide(a, b)`, `a, b = b, a + b`, `i, xs[i] = xs[i], i`.
 - A tuple is a value like a class without names: `return lo, hi`, `t[0]` with an int literal, and printing as CPython
   does. A tuple cannot be changed in place. A tuple of `int`, `float` and `bool` is copied like an `int`.
   `a + b` joins two tuples and `len(t)` gives the item count; tuples holding lists, dicts or objects do not join,
