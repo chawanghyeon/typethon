@@ -493,6 +493,9 @@ class Checker(Loops, Callee, Operators):
         func, var = self.variable(target)
         if self.starts_partial(target, value, var, annot):
             return
+        if var is None and annot is None and self.bindings.key(target) in self.partial:
+            self.fill_by_assignment(target, value)
+            return
         if var is not None and annot is not None and annot != var.type:
             raise error_at(target, f"`{target.id}` was already declared as {show(var.type)}")
         if self.borrows(var, value, annot):
@@ -517,6 +520,16 @@ class Checker(Loops, Callee, Operators):
         self.check_name(target.id, target)
         self.partial[self.bindings.key(target)] = (target, value)
         return True
+
+    def fill_by_assignment(self, target: ast.Name, value: ast.expr) -> None:
+        name = self.bindings.key(target)
+        literal = self.partial[name][1]
+        t = self.stored_value(value, None)
+        kind = ListT if isinstance(literal, ast.List) else DictT
+        if not isinstance(t, kind):
+            raise error_at(value, f"`{target.id}` started as `{ast.unparse(literal)}`, so it cannot hold {show(t)}")
+        self.fill(name, t)
+        self.types[target] = t
 
     def unfilled(self) -> None:
         for target, literal in self.partial.values():
