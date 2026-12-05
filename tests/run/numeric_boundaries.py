@@ -7,6 +7,7 @@ def rounding() -> None:
 def conversions() -> None:
     low = -9223372036854775807.0 - 1.0
     print(int(low), round(low), int(-1e18), int(1e18))
+    print(-9223372036854775808, -9223372036854775807 - 1 == -9223372036854775808, (1, -2)[-1])
 
 
 def wide_formats() -> None:

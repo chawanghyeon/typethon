@@ -109,6 +109,7 @@ class Checker(Loops, Callee, Operators):
         self.uses: dict[ast.expr, Mode] = {}
         self.calls: dict[ast.Call, tuple[str, str]] = {}
         self.arguments: dict[ast.Call, list[ast.expr]] = {}
+        self.tuple_indexes: dict[ast.Subscript, int] = {}
         self.range_loops: set[ast.For] = set()
         self.swaps: set[ast.Assign] = set()
         self.fresh_subscripts: set[ast.Subscript] = set()
@@ -168,6 +169,7 @@ class Checker(Loops, Callee, Operators):
             uses=self.uses,
             calls=self.calls,
             arguments=self.arguments,
+            tuple_indexes=self.tuple_indexes,
             range_loops=self.range_loops,
             swaps=self.swaps,
             fresh_subscripts=self.fresh_subscripts,
@@ -605,14 +607,12 @@ class Checker(Loops, Callee, Operators):
 
     def tuple_index(self, e: ast.Subscript, base: TupleT) -> int:
         part = e.slice
-        negative = isinstance(part, ast.UnaryOp) and isinstance(part.op, ast.USub)
-        literal = part.operand if isinstance(part, ast.UnaryOp) and negative else part
-        if not (isinstance(literal, ast.Constant) and type(literal.value) is int):
+        if not (isinstance(part, ast.Constant) and type(part.value) is int):
             raise error_at(e, "a tuple index must be an int literal")
-        i = -literal.value if negative else literal.value
-        if not -len(base.elems) <= i < len(base.elems):
-            raise error_at(e, f"tuple index {i} is out of range for {show(base)}")
-        return i % len(base.elems)
+        if not -len(base.elems) <= part.value < len(base.elems):
+            raise error_at(e, f"tuple index {part.value} is out of range for {show(base)}")
+        self.tuple_indexes[e] = part.value % len(base.elems)
+        return self.tuple_indexes[e]
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         t = self.infer(e, expected, use)
@@ -834,7 +834,7 @@ class Checker(Loops, Callee, Operators):
         if isinstance(v, bool):
             return BOOL
         if isinstance(v, int):
-            if v >= 2**63:
+            if not -(2**63) <= v < 2**63:
                 raise error_at(e, "integer literal does not fit in 64 bits")
             return INT
         if isinstance(v, float):

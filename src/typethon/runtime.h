@@ -475,7 +475,8 @@ static double tt_ffloordiv(double a, double b) {
     return div - q > 0.5 ? q + 1.0 : q;
 }
 
-static double tt_true_div(int64_t a, int64_t b) {
+static double tt_true_div(int64_t a, int64_t b, int line) {
+    if (b == 0) tt_panic("division by zero", line);
     uint64_t x = a < 0 ? 0 - (uint64_t)a : (uint64_t)a;
     uint64_t y = b < 0 ? 0 - (uint64_t)b : (uint64_t)b;
     bool negative = (a < 0) != (b < 0);

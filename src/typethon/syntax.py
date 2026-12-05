@@ -32,7 +32,18 @@ class Module:
     constants: dict[str, Constant]
 
 
+class NegativeLiterals(ast.NodeTransformer):
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
+        self.generic_visit(node)
+        value = node.operand.value if isinstance(node.operand, ast.Constant) else None
+        if isinstance(node.op, ast.USub) and type(value) in (int, float):
+            assert isinstance(value, int | float)
+            return ast.copy_location(ast.Constant(-value), node)
+        return node
+
+
 def validate(tree: ast.Module) -> Module:
+    NegativeLiterals().visit(tree)
     validate_text(tree)
     module = Module([], [], False, False, {})
     for node in tree.body:

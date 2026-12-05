@@ -276,7 +276,7 @@ class Builder(LoopBuilder):
             return base.project(Field(e.attr))
         d = self.prog.types[e.value]
         if isinstance(d, TupleT):
-            return base.project(Field(str(self.tuple_index(e.slice, len(d.elems)))))
+            return base.project(Field(str(self.prog.tuple_indexes[e])))
         index = self.temp(INT, e.slice)
         if isinstance(d, DictT):
             call, args = self.keyed(e, base, RefKind.SHARED)
@@ -544,13 +544,6 @@ class Builder(LoopBuilder):
     def into_List(self, e: ast.List | ast.Tuple, dest: Place) -> None:
         ops = tuple(self.operand(el) for el in e.elts)
         self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span(e)))
-
-    def tuple_index(self, part: ast.expr, size: int) -> int:
-        if isinstance(part, ast.UnaryOp):
-            assert isinstance(part.operand, ast.Constant) and isinstance(part.operand.value, int)
-            return -part.operand.value % size
-        assert isinstance(part, ast.Constant) and isinstance(part.value, int)
-        return part.value % size
 
     into_Tuple = into_List
 

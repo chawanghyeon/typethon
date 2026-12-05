@@ -39,6 +39,7 @@ PANICS = [
     ("print(chr(1114112))", "panic at line 3: chr() arg not in range(0x110000)"),
     ('print(ord("ab"))', "panic at line 3: ord() expected a character, but string of length 2 found"),
     ("print(divmod(1, 0))", "panic at line 3: integer division or modulo by zero"),
+    ("n = 0\n    print(1 / n)", "panic at line 4: division by zero"),
     ('print("a".center(3, "ab"))', "panic at line 3: The fill character must be exactly one character long"),
     ('d = {"a": 1}\n    print(d["b"])', "panic at line 4: key not found in dict"),
     ('d = {"a": [1]}\n    del d["b"]', "panic at line 4: key not found in dict"),

@@ -181,7 +181,7 @@ def constant(v: object) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, int):
-        return f"INT64_C({v})"
+        return "INT64_MIN" if v == -(2**63) else f"INT64_C({v})"
     if isinstance(v, float):
         text = repr(v)
         if text == "inf":
@@ -207,7 +207,7 @@ CHECKED = {"Add": "add", "Sub": "sub", "Mult": "mul", "LShift": "lshift", "RShif
 def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
     if op == "Div":
         if t == INT:
-            return f"tt_true_div({left}, {right})"
+            return f"tt_true_div({left}, {right}, {line})"
         return f"({left} / {right})"
     if op == "FloorDiv":
         return f"tt_floordiv({left}, {right}, {line})" if t == INT else f"tt_ffloordiv({left}, {right})"
