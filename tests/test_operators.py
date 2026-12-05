@@ -8,6 +8,7 @@ from native import GUARD, run_cpython, run_native
 
 from typethon import driver
 from typethon.errors import CompileError
+from typethon.types import leaves_64_bits
 
 VALUES = {
     "int": ["7", "-3", "9223372036854775807"],
@@ -45,7 +46,7 @@ def cpython_outcome(body: str) -> str:
     except (ArithmeticError, ValueError, MemoryError):
         return "raised"
     r = scope["r"]
-    if isinstance(r, int) and not isinstance(r, bool) and not -(2**63) <= r < 2**63:
+    if leaves_64_bits(r):
         return "overflowed"
     return "printed"
 
