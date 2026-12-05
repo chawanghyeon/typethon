@@ -178,8 +178,10 @@ references, such as graphs, hold list indices instead.
 - A method takes `self` as a read borrow; `self: inout[Self]` changes the object and `self: own[Self]` consumes it,
   with `Self` from `typing` (PEP 673). The mode is written in the signature, as Rust writes `&mut self` and Swift
   writes `mutating`, so changing a method body never changes what its callers may do. `obj.m(obj.n)` works for an
-  `inout` receiver, as Rust's two-phase borrows allow `v.push(v.len())`. Special methods such as `__eq__` are
-  rejected.
+  `inout` receiver, as Rust's two-phase borrows allow `v.push(v.len())`. An augmented assignment to a list item or dict
+  value holds that place until its value is computed, so `d[k] += f(d)` is rejected when `f` changes `d`: CPython
+  binds the target before the value runs, and holding it is how that binding stays valid without a reference count.
+  Special methods such as `__eq__` are rejected.
 - `len(s)` counts characters. Strings are UTF-8, so `len(s)`, `s[i]` and `s[a:b]` scan from the start unless the
   string is ASCII; `for c in s` reads each character once.
 - Out-of-range indexes, integer division by zero, a negative shift count, an `int` result that does not fit in 64

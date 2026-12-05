@@ -1,0 +1,1 @@
+18: cannot change `xs` while `xs[0].n` waits for the value of its augmented assignment

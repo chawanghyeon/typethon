@@ -65,6 +65,7 @@ class Kind(Enum):
     LOOP = "loop variable"
     ITER = "loop iterator"
     BORROW = "borrowing variable"
+    UPDATE = "augmented assignment target"
 
 
 def embedded(t: Type) -> list[Type]:

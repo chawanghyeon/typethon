@@ -13,6 +13,7 @@ from typethon.mir import (
     Body,
     Constant,
     Copy,
+    Deref,
     Drop,
     Field,
     Goto,
@@ -176,6 +177,10 @@ class Builder(LoopBuilder):
         t = self.prog.types[s.target]
         dest = self.place(s.target)
         where = span(s.target)
+        if any(isinstance(step, Index) for step in dest.projection):
+            held = self.temp(t, s.target, RefKind.MUT, Kind.UPDATE)
+            self.push(Assign(Place(held), Ref(dest, RefKind.MUT, self.next_call()), where))
+            dest = Place(held, (Deref(),))
         if is_copy(t):
             old = self.temp(t, s.target)
             self.push(Assign(Place(old), Use(Copy(dest)), where))

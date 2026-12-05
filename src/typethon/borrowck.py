@@ -396,17 +396,23 @@ class BorrowChecker:
         root = self.name(loan.place.local)
         holder = self.body.locals[loan.holder]
         if holder.kind in LOOP_HOLDERS:
-            if kind is Access.MOVE:
-                return f"cannot move `{root}` while looping over it"
-            if kind in READS:
-                return f"cannot use `{root}` while a loop changes its elements"
-            return f"cannot change `{root}` while looping over it"
+            return loop_conflict(kind, root)
+        verb = "move" if kind is Access.MOVE else "use" if kind in READS else "change"
+        if holder.kind is Kind.UPDATE:
+            return f"cannot {verb} `{root}` while `{holder.text}` waits for the value of its augmented assignment"
         if holder.kind is Kind.BORROW:
-            verb = "move" if kind is Access.MOVE else "use" if kind in READS else "change"
             return f"cannot {verb} `{root}` while `{holder.name}` borrows it"
         if loan.call is not None and loan.call == call:
             return f"`{root}` is passed as inout and also passed again in this call"
         return f"`{root}` is borrowed by another argument of this call"
+
+
+def loop_conflict(kind: Access, root: str) -> str:
+    if kind is Access.MOVE:
+        return f"cannot move `{root}` while looping over it"
+    if kind in READS:
+        return f"cannot use `{root}` while a loop changes its elements"
+    return f"cannot change `{root}` while looping over it"
 
 
 def check_borrows(bodies: list[Body], fields: Fields) -> None:
