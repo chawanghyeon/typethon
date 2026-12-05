@@ -8,7 +8,7 @@ from typethon.mir import Body
 from typethon.program import Func, Program
 from typethon.types import BOOL, FLOAT, INT, NONE, STR, Mode, Type, is_copy, show
 
-PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n"
+PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
 INTO: dict[Type, str] = {INT: "tt_py_int", FLOAT: "tt_py_float", BOOL: "tt_py_bool", STR: "tt_py_str"}
 FROM: dict[Type, str] = {
     NONE: "Py_NewRef(Py_None)",
@@ -59,6 +59,7 @@ def wrapper(func: Func, body: Body) -> str:
         f"static const char *const names[] = {{{names}}};",
         f"PyObject *given[{max(n, 1)}];",
         f'if (!tt_py_bind("{func.name}", names, {n}, {required}, args, nargs, kw, given)) return NULL;',
+        "tt_find_stack_floor();",
     ]
     owned: list[str] = []
     for k in range(n):

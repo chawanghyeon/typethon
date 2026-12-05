@@ -99,6 +99,7 @@ typedef enum {
     TT_INDEX_ERROR,
     TT_KEY_ERROR,
     TT_OVERFLOW_ERROR,
+    TT_RECURSION_ERROR,
     TT_TYPE_ERROR,
     TT_VALUE_ERROR,
     TT_ZERO_DIVISION_ERROR,
@@ -128,6 +129,34 @@ static void tt_report(void) {
     tt_unwinding = false;
     tt_panic_str(tt_raised_text, tt_raised_line);
 }
+
+#ifdef TT_MODULE
+#include <pthread.h>
+
+static _Thread_local char *tt_stack_floor;
+
+static void tt_find_stack_floor(void) {
+    if (tt_stack_floor) return;
+#ifdef __APPLE__
+    size_t size = pthread_get_stacksize_np(pthread_self());
+    char *low = (char *)pthread_get_stackaddr_np(pthread_self()) - size;
+#else
+    pthread_attr_t attr;
+    void *base;
+    size_t size;
+    pthread_getattr_np(pthread_self(), &attr);
+    pthread_attr_getstack(&attr, &base, &size);
+    pthread_attr_destroy(&attr);
+    char *low = base;
+#endif
+    size_t margin = size / 4 < ((size_t)1 << 18) ? size / 4 : (size_t)1 << 18;
+    tt_stack_floor = low + margin;
+}
+
+static bool tt_fits_stack(void) { return (char *)__builtin_frame_address(0) > tt_stack_floor; }
+#else
+static bool tt_fits_stack(void) { return true; }
+#endif
 
 static char *tt_stack_top;
 static uintptr_t tt_stack_span;

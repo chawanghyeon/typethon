@@ -239,3 +239,23 @@ def test_integer_arithmetic_raises_what_cpython_raises_and_overflow_error_outsid
     build_extension(ARITHMETIC, tmp_path)
     overflowed = run_importing(reported(OVERFLOWS), tmp_path)
     assert overflowed.stdout == "OverflowError integer result does not fit in 64 bits\n" * len(OVERFLOWS)
+
+
+RECURSIVE = """def down(n: int, label: str) -> int:
+    words = [str(label), str(n)]
+    return down(n + 1, label) + len(words)
+
+
+def depth(n: int) -> int:
+    if n == 0:
+        return 0
+    return depth(n - 1) + 1
+"""
+
+
+def test_unbounded_recursion_raises_recursion_error_and_the_module_keeps_working(tmp_path: Path) -> None:
+    build_extension(RECURSIVE, tmp_path)
+    caller = reported(["mod.down(0, 'x')"]) + "print(mod.depth(10000))\n"
+    got = run_importing(caller, tmp_path)
+    assert (got.returncode, got.stderr) == (0, "")
+    assert got.stdout == "RecursionError maximum recursion depth exceeded\n10000\n"

@@ -16,6 +16,7 @@ from typethon.mir import (
     Deref,
     Drop,
     Field,
+    Fits,
     Goto,
     Index,
     Local,
@@ -73,6 +74,7 @@ def op_name(op: ast.AST) -> str:
 class Builder(LoopBuilder):
     def run(self) -> Body:
         node = self.func.node
+        self.assert_holds(Fits("Stack", ()), "stack", "maximum recursion depth exceeded", span(node), "RecursionError")
         self.block(node.body)
         if self.func.ret == NONE:
             self.returns.append(self.current)
