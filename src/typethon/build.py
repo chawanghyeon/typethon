@@ -308,7 +308,7 @@ class Builder(LoopBuilder):
 
     def operand(self, e: ast.expr, call: int | None = None) -> Operand:
         use = self.prog.uses[e]
-        t = self.prog.types[e]
+        t = self.ty(e)
         if use is Mode.INOUT:
             return self.ref_to(self.place(e), t, RefKind.MUT, call, span(e))
         if use is Mode.READ and not is_copy(t):
