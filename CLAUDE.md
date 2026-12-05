@@ -61,4 +61,5 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 - Dispatch on AST node kinds with one method per kind (`stmt_If`, `into_BinOp`), as `ast.NodeVisitor` does.
 - One implementation lives in one place: `tests/test_duplicates.py` fails when a function fragment of 20 or more AST
   nodes, with local names renamed, appears twice in `src`, `tests` or `bench/run.py`, or when a `runtime.h` line of
-  40 or more characters appears twice.
+  40 or more characters appears twice, or when a string of 40 or more characters between `;`, `{` and `}` in `src`
+  (generated C or a message) appears twice or repeats a `runtime.h` line.

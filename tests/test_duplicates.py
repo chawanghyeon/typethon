@@ -1,5 +1,6 @@
 import ast
 import copy
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -63,10 +64,36 @@ def test_no_code_is_written_twice() -> None:
     assert clones() == []
 
 
-def test_no_runtime_line_is_written_twice() -> None:
+def runtime_lines() -> list[str]:
     lines = [line.strip() for line in (PACKAGE / "runtime.h").read_text().splitlines()]
+    return [line for line in lines if len(line) >= MIN_C_LINE]
+
+
+def test_no_runtime_line_is_written_twice() -> None:
     counts: dict[str, int] = defaultdict(int)
-    for line in lines:
-        if len(line) >= MIN_C_LINE:
-            counts[line] += 1
+    for line in runtime_lines():
+        counts[line] += 1
     assert sorted(line for line, n in counts.items() if n > 1) == []
+
+
+def string_texts(tree: ast.Module) -> list[tuple[str, int]]:
+    parts = {id(v) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for v in n.values}
+    texts: list[tuple[str, int]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in parts:
+            texts.append((node.value, node.lineno))
+        if isinstance(node, ast.JoinedStr):
+            text = "".join(str(v.value) if isinstance(v, ast.Constant) else "@" for v in node.values)
+            texts.append((text, node.lineno))
+    return texts
+
+
+def test_no_generated_c_or_message_is_written_twice() -> None:
+    seen: dict[str, set[str]] = defaultdict(set)
+    for path in sorted(PACKAGE.glob("*.py")):
+        for text, line in string_texts(ast.parse(path.read_text())):
+            for piece in re.split(r"[;{}]", text):
+                if len(piece.strip()) >= MIN_C_LINE:
+                    seen[piece.strip()].add(f"{path.name}:{line}")
+    runtime = set(runtime_lines())
+    assert sorted(sorted(places) for piece, places in seen.items() if len(places) > 1 or piece in runtime) == []
