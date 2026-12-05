@@ -35,3 +35,13 @@ STDIO_OUTPUT = re.compile(r"\b(putchar|fputs|fwrite|printf)\(|\bstdout\b")
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
 def test_output_goes_through_the_runtime_buffer(path: Path) -> None:
     assert STDIO_OUTPUT.findall(driver.to_c(path.read_text())) == []
+
+
+def test_a_list_literal_is_filled_without_a_call_per_item() -> None:
+    items = ", ".join(str(i) for i in range(100))
+    words = ", ".join(repr(f"w{i}") for i in range(100))
+    code = driver.to_c(
+        f"def main() -> None:\n    xs = [{items}]\n    ws = [{words}]\n    print(len(xs), len(ws))" + GUARD
+    )
+    body = code[code.index("tt_fn_main(void) {") :]
+    assert (body.count("tt_push_"), body.count('tt_str_new("w')) == (0, 0)

@@ -400,9 +400,20 @@ class FuncEmitter:
         return f"(({ctype(rv.ty)}){{{values}}})"
 
     def list_literal(self, dest: str, t: ListT, operands: tuple[Operand, ...]) -> None:
-        m = mangle(t)
-        pushes = " ".join(f"tt_push_{m}(&tt_v, {self.operand(op)});" for op in operands)
-        self.emit(f"{{ {ctype(t)} tt_v = tt_new_{m}({len(operands)}); {pushes} {self.zeros()} {dest} = tt_v; }}")
+        n = len(operands)
+        texts = [op.value for op in operands if isinstance(op, Constant) and isinstance(op.value, str)]
+        if len(texts) == n:
+            literals = [c_string(text) for text in texts]
+            fill = (
+                f"static const char *const tt_texts[] = {{{', '.join(c for c, _ in literals)}}}; "
+                f"static const int64_t tt_lens[] = {{{', '.join(str(k) for _, k in literals)}}}; "
+                f"for (int64_t i = 0; i < {n}; i++) tt_v.data[i] = tt_str_new(tt_texts[i], tt_lens[i]);"
+            )
+        else:
+            items = ", ".join(self.operand(op) for op in operands)
+            fill = f"{ctype(t.elem)} tt_items[] = {{{items}}}; memcpy(tt_v.data, tt_items, sizeof tt_items);"
+        fill = f"{fill} tt_v.len = {n};" if n else ""
+        self.emit(f"{{ {ctype(t)} tt_v = tt_new_{mangle(t)}({n}); {fill} {self.zeros()} {dest} = tt_v; }}")
 
     def dict_literal(self, dest: str, t: DictT, operands: tuple[Operand, ...]) -> None:
         m = mangle(t)
