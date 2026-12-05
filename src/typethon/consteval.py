@@ -3,6 +3,7 @@ import operator
 from collections.abc import Callable
 
 from typethon.errors import error_at
+from typethon.types import leaves_64_bits
 
 MAX_ITEMS = 2**20
 BINARY: dict[type[ast.operator], Callable[..., object]] = {
@@ -26,7 +27,7 @@ UNARY: dict[type[ast.unaryop], Callable[..., object]] = {
 
 
 def checked(value: object, node: ast.AST) -> object:
-    if isinstance(value, int) and not isinstance(value, bool) and not -(2**63) <= value < 2**63:
+    if leaves_64_bits(value):
         raise error_at(node, "integer result does not fit in 64 bits")
     if isinstance(value, str | tuple) and len(value) > MAX_ITEMS:
         raise too_long(len(value), node)

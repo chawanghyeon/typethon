@@ -46,8 +46,9 @@ A new stage is a new module added to the `layers` list at its place in the pipel
   the language deliberately differs from CPython.
 - `bench/NAME.py`: a benchmark; its size variable stays small, `bench/run.py` raises it for timing, and the test
   suite compares its output with CPython's.
-- `tests/test_operators.py`: every operator on every pair of sample types; whatever the checker accepts must compile
-  and print what CPython prints, and whatever CPython rejects with `TypeError` must be rejected.
+- `tests/test_operators.py`: every operator on every pair of sample values, several per type; whatever the checker
+  accepts must compile and print what CPython prints, or stop with a panic where CPython raises or its `int` result
+  leaves 64 bits, and whatever CPython rejects with `TypeError` must be rejected.
 - `tests/test_*.py`: test modules. `tests/fuzz.py`, `tests/native.py` (building and running a program natively and under CPython) and
   `tests/conftest.py` are the only helpers.
 - A bug fix starts with a failing `tests/ui` or `tests/run` case.

@@ -46,6 +46,7 @@ from typethon.types import (
     copy_call,
     dict_type,
     is_copy,
+    leaves_64_bits,
     show,
     sized,
 )
@@ -832,7 +833,7 @@ class Checker(Loops, Callee, Operators):
         if isinstance(v, bool):
             return BOOL
         if isinstance(v, int):
-            if not -(2**63) <= v < 2**63:
+            if leaves_64_bits(v):
                 raise error_at(e, "integer literal does not fit in 64 bits")
             return INT
         if isinstance(v, float):

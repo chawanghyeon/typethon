@@ -33,7 +33,7 @@ from typethon.mir import (
 from typethon.program import Collect, Program
 from typethon.resolve import Bindings
 from typethon.syntax import access_path, call_args, compares_identity, same_expression
-from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, is_copy
+from typethon.types import BOOL, INT, INT_MAX, NONE, STR, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, is_copy
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
 
@@ -372,7 +372,7 @@ class Builder(LoopBuilder):
         part = e.slice
         if isinstance(part, ast.Slice):
             lower = Constant(0, INT) if part.lower is None else self.value(part.lower)
-            upper = Constant(2**63 - 1, INT) if part.upper is None else self.value(part.upper)
+            upper = Constant(INT_MAX, INT) if part.upper is None else self.value(part.upper)
             name = "str_slice" if t == STR else "list_slice"
             self.emit_call(("builtin", name), [Copy(Place(seq)), lower, upper], dest, call, span(e))
         else:

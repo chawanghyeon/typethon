@@ -52,6 +52,7 @@ from typethon.types import (
     BOOL,
     FLOAT,
     INT,
+    INT_MIN,
     NONE,
     STR,
     ClassT,
@@ -181,7 +182,7 @@ def constant(v: object) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, int):
-        return "INT64_MIN" if v == -(2**63) else f"INT64_C({v})"
+        return "INT64_MIN" if v == INT_MIN else f"INT64_C({v})"
     if isinstance(v, float):
         text = repr(v)
         special = {"inf": "HUGE_VAL", "-inf": "(-HUGE_VAL)", "nan": "NAN"}

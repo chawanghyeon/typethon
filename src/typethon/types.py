@@ -52,6 +52,12 @@ KEYS = (INT, STR, BOOL)
 
 
 Fields = dict[str, dict[str, Type]]
+INT_MIN = -(2**63)
+INT_MAX = 2**63 - 1
+
+
+def leaves_64_bits(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and not INT_MIN <= value <= INT_MAX
 
 
 class Mode(Enum):
