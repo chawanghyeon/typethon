@@ -88,6 +88,11 @@ LIST_SEARCHES = {"index": INT, "count": INT, "remove": NONE}
 REDUCERS = {"sorted", "sum", "any", "all"}
 PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
 DICT_VIEWS = {"keys": "keys", "values": "vals"}
+METHOD_OWNERS = {
+    "list": LIST_METHODS,
+    "str": {*STR_OPTIONAL, *STR_SIGNATURES, "join"},
+    "dict": {"get", "pop", "items", *DICT_VIEWS},
+}
 UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
     ("str", INT): STR,
     ("str", FLOAT): STR,
@@ -296,15 +301,11 @@ class Callee(CheckContext):
 
     def method(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type:
         name = f.attr
-        if name in DICT_VIEWS or name == "items":
-            if not isinstance(recv, DictT):
-                raise error_at(f, f"`{name}` needs a dict, got {show(recv)}")
-            raise error_at(f, "`keys()`, `values()` and `items()` can only be looped over")
-        if name in ("get", "pop") and isinstance(recv, DictT):
+        if isinstance(recv, DictT) and name in METHOD_OWNERS["dict"]:
             return self.dict_method(e, f, name, recv)
-        if name in LIST_METHODS and (name not in STR_SIGNATURES or isinstance(recv, ListT)):
+        if isinstance(recv, ListT) and name in METHOD_OWNERS["list"]:
             return self.list_method(e, f, name, recv)
-        if name in STR_OPTIONAL or name in STR_SIGNATURES or name == "join":
+        if recv == STR and name in METHOD_OWNERS["str"]:
             return self.str_method(e, f, name, recv)
         if name == "copy":
             self.receive(f.value, recv, Mode.READ)
@@ -312,7 +313,10 @@ class Callee(CheckContext):
             self.check_shallow_copy(f, recv)
             self.args(e, [], "`copy`")
             return recv
-        raise error_at(f, f"unknown method `{name}`")
+        owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]
+        if not owners:
+            raise error_at(f, f"unknown method `{name}`")
+        raise error_at(f, f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}")
 
     def fill(self, name: str, t: Type) -> None:
         target, literal = self.partial.pop(name)
@@ -344,10 +348,8 @@ class Callee(CheckContext):
         pending = self.partial.get(name)
         return name if pending is not None and isinstance(pending[1], kind) else None
 
-    def list_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
+    def list_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: ListT) -> Type:
         self.receive(f.value, recv, Mode.READ if name in ("index", "count") else Mode.INOUT)
-        if not isinstance(recv, ListT):
-            raise error_at(f, f"`{name}` needs a list, got {show(recv)}")
         if name in LIST_SEARCHES:
             return self.list_search(e, recv, name)
         if name in ("extend", "clear"):
@@ -452,6 +454,8 @@ class Callee(CheckContext):
             self.expr(base, None, use)
 
     def dict_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: DictT) -> Type:
+        if name in DICT_VIEWS or name == "items":
+            raise error_at(f, "`keys()`, `values()` and `items()` can only be looped over")
         self.receive(f.value, recv, Mode.INOUT if name == "pop" else Mode.READ)
         if name == "pop":
             self.args(e, [(recv.key, Mode.READ)], "`pop`")
@@ -464,8 +468,6 @@ class Callee(CheckContext):
 
     def str_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
         self.receive(f.value, recv, Mode.READ)
-        if recv != STR:
-            raise error_at(f, f"`{name}` needs a str, got {show(recv)}")
         if name == "join":
             if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp):
                 self.generators[e.args[0]] = "join"
