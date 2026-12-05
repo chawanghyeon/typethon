@@ -2,7 +2,7 @@ import ast
 import copy
 from collections.abc import Callable, Container, Iterable
 
-from typethon.syntax import is_store
+from typethon.syntax import Constant, constant, is_store
 
 
 class Bindings:
@@ -112,4 +112,22 @@ def scope_names(node: ast.AST) -> set[str]:
 
 
 def inline_constants(func: ast.FunctionDef, constants: dict[str, ast.expr]) -> None:
-    ConstantInliner(constants, frozenset(parameters(func) | scope_names(func))).visit(func)
+    inliner = ConstantInliner(constants, frozenset(parameters(func) | scope_names(func)))
+    func.body = [inliner.visit(s) for s in func.body]
+
+
+def defined_before(values: dict[str, ast.expr], declared: dict[str, Constant], node: ast.stmt) -> dict[str, ast.expr]:
+    return {name: value for name, value in values.items() if declared[name].value.lineno < node.lineno}
+
+
+def inline_defaults(func: ast.FunctionDef, scope: dict[str, ast.expr]) -> None:
+    func.args.defaults = [inline_value(d, scope) for d in func.args.defaults]
+
+
+def inline_class_body(cls: ast.ClassDef, scope: dict[str, ast.expr], constants: dict[str, ast.expr]) -> None:
+    for item in cls.body:
+        if isinstance(item, ast.FunctionDef):
+            inline_defaults(item, scope)
+            inline_constants(item, constants)
+        elif isinstance(item, ast.AnnAssign) and (named := constant(item)) is not None:
+            item.value = scope[named[0]] = inline_value(named[1].value, scope)

@@ -9,8 +9,10 @@ from typethon.operators import Operators, require_value
 from typethon.program import Class, Collect, Func, Program, Var
 from typethon.resolve import (
     Bindings,
+    defined_before,
+    inline_class_body,
     inline_constants,
-    inline_value,
+    inline_defaults,
     rename_targets,
     resolve_constants,
     split_loop_variables,
@@ -195,11 +197,10 @@ class Checker(Loops, Callee, Operators):
                 raise error_at(declared[name].value, f"`{name}` is already a name; choose another constant name")
             annotation = declared[name].annotation
             values[name] = self.constant_value(value, None if annotation is None else self.resolve(annotation), name)
-        for item in [item for c in class_nodes for item in c.body]:
-            if isinstance(item, ast.AnnAssign) and item.value is not None:
-                item.value = inline_value(item.value, values)
-        methods = [m for c in class_nodes for m in c.body if isinstance(m, ast.FunctionDef)]
-        for func in [*func_nodes, *methods]:
+        for cls in class_nodes:
+            inline_class_body(cls, defined_before(values, declared, cls), values)
+        for func in func_nodes:
+            inline_defaults(func, defined_before(values, declared, func))
             inline_constants(func, values)
 
     def is_variable_place(self, e: ast.expr) -> bool:
