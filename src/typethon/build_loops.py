@@ -39,6 +39,13 @@ def span(node: ast.AST) -> Span:
 
 
 @dataclass
+class Sources:
+    items: list[Local]
+    heads: list[Local]
+    owned: list[Local]
+
+
+@dataclass
 class Loop:
     continues: list[BlockId] = field(default_factory=list)
     breaks: list[BlockId] = field(default_factory=list)
@@ -295,6 +302,9 @@ class LoopBuilder(BuildContext):
         first, second = self.loop_names(s)
         args = call_args(s.iter)
         where = span(s.target)
+        text = self.prog.types[args[0]] == STR
+        kind = self.locals[second].ref or RefKind.SHARED
+        sources = self.loop_sources([(args[0], None, kind)])
         number = self.temp(INT, s.iter)
         self.push(Assign(Place(number), Use(self.value(args[1]) if len(args) == 2 else Constant(0, INT)), where))
 
@@ -310,9 +320,7 @@ class LoopBuilder(BuildContext):
             count()
             self.element_ref(second, self.item_at(s, items[0], counter), where)
 
-        text = self.prog.types[args[0]] == STR
-        kind = self.locals[second].ref or RefKind.SHARED
-        self.sequence_loop(s, [(args[0], None, kind)], enter_text if text else enter_list, not text)
+        self.iterate(s, sources, enter_text if text else enter_list, not text)
 
     def tuple_loop(self, s: ast.For, how: str) -> None:
         names = self.loop_names(s)
@@ -352,6 +360,9 @@ class LoopBuilder(BuildContext):
         enter: Callable[[list[Local], Local], None],
         stepped: bool,
     ) -> None:
+        self.iterate(s, self.loop_sources(sources), enter, stepped)
+
+    def loop_sources(self, sources: list[tuple[ast.expr, str | None, RefKind]]) -> Sources:
         outer, self.scope = self.scope, []
         places = {iterable: self.address(iterable) for iterable, _, _ in sources}
         owned, self.scope = self.scope, outer
@@ -365,8 +376,12 @@ class LoopBuilder(BuildContext):
             items.append(self.temp(ty, iterable, kind, Kind.ITER))
             self.push(Assign(Place(items[-1]), Ref(place, kind), span(iterable)))
             heads.setdefault(iterable, items[-1])
+        return Sources(items, list(heads.values()), owned)
+
+    def iterate(self, s: ast.For, sources: Sources, enter: Callable[[list[Local], Local], None], stepped: bool) -> None:
         self.end_statement(s)
-        first, *others = heads.values()
+        items = sources.items
+        first, *others = sources.heads
 
         def bound() -> Operand:
             length = self.length_of(first, span(s))
@@ -379,7 +394,7 @@ class LoopBuilder(BuildContext):
             return length
 
         self.counted_loop(s, Constant(0, INT), bound, lambda counter: enter(items, counter), stepped)
-        for local in owned:
+        for local in sources.owned:
             self.push(Drop(Place(local), span(s)))
 
     def stmt_Break(self, s: ast.Break) -> None:

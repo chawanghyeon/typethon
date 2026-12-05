@@ -3,7 +3,7 @@ import copy
 
 from typethon.errors import error_at
 from typethon.program import CheckContext, Func
-from typethon.syntax import call_args, print_keywords
+from typethon.syntax import print_keywords
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -105,10 +105,6 @@ UNARY_BUILTINS: dict[tuple[str, Type], Type] = {
 }
 
 
-def trivial(e: ast.expr) -> bool:
-    return isinstance(e, ast.Constant | ast.Name)
-
-
 def no_keywords(e: ast.Call) -> None:
     if e.keywords:
         raise error_at(e, "keyword arguments are not supported")
@@ -122,6 +118,7 @@ def called_name(e: ast.Call) -> str:
 
 class Callee(CheckContext):
     calls: dict[ast.Call, tuple[str, str]]
+    arguments: dict[ast.Call, list[ast.expr]]
     math: bool
     copy_module: bool
     generators: dict[ast.GeneratorExp, str]
@@ -129,10 +126,11 @@ class Callee(CheckContext):
     types: dict[ast.expr, Type]
 
     def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
-        if len(e.args) != len(expected):
-            raise error_at(e, f"{what} takes {len(expected)} argument(s), got {len(e.args)}")
+        given = self.arguments.get(e, e.args)
+        if len(given) != len(expected):
+            raise error_at(e, f"{what} takes {len(expected)} argument(s), got {len(given)}")
         types = []
-        for i, (a, (t, mode)) in enumerate(zip(e.args, expected, strict=True)):
+        for i, (a, (t, mode)) in enumerate(zip(given, expected, strict=True)):
             got = self.expr(a, t, mode)
             if t is not None and got != t:
                 raise error_at(a, f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}")
@@ -147,14 +145,10 @@ class Callee(CheckContext):
         missing = [name for name, default in params if name not in given and default is None]
         if missing:
             raise error_at(e, f"{what} is missing argument `{missing[0]}`")
-        ordered = [given[name] for name in names if name in given and not trivial(given[name])]
-        if ordered != [a for a in call_args(e) if not trivial(a)]:
-            raise error_at(e, f"pass the arguments of {what} in parameter order, the order they run in here")
-        e.args = [
+        self.arguments[e] = [
             given[name] if default is None else given.get(name) or ast.copy_location(copy.deepcopy(default), e)
             for name, default in params
         ]
-        e.keywords = []
 
     def keyword_values(self, e: ast.Call, names: list[str], what: str) -> dict[str, ast.expr]:
         given = dict(zip(names, e.args, strict=False))
@@ -283,6 +277,7 @@ class Callee(CheckContext):
         for kw in given:
             if self.expr(kw.value, STR, Mode.READ) != STR:
                 raise error_at(kw.value, f"`{kw.arg}` must be a str")
+        self.arguments[e] = [*e.args, *(kw.value for kw in given)]
         if given:
             self.calls[e] = ("builtin", "_".join(["print", *(str(kw.arg) for kw in given)]))
 

@@ -57,6 +57,7 @@ class Program:
     types: dict[ast.expr, Type]
     uses: dict[ast.expr, Mode]
     calls: dict[ast.Call, tuple[str, str]]
+    arguments: dict[ast.Call, list[ast.expr]]
     range_loops: set[ast.For]
     swaps: set[ast.Assign]
     fresh_subscripts: set[ast.Subscript]

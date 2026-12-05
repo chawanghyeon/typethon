@@ -103,6 +103,7 @@ class Checker(Loops, Callee, Operators):
         self.types: dict[ast.expr, Type] = {}
         self.uses: dict[ast.expr, Mode] = {}
         self.calls: dict[ast.Call, tuple[str, str]] = {}
+        self.arguments: dict[ast.Call, list[ast.expr]] = {}
         self.range_loops: set[ast.For] = set()
         self.swaps: set[ast.Assign] = set()
         self.fresh_subscripts: set[ast.Subscript] = set()
@@ -161,6 +162,7 @@ class Checker(Loops, Callee, Operators):
             types=self.types,
             uses=self.uses,
             calls=self.calls,
+            arguments=self.arguments,
             range_loops=self.range_loops,
             swaps=self.swaps,
             fresh_subscripts=self.fresh_subscripts,

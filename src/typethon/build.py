@@ -31,7 +31,7 @@ from typethon.mir import (
     Use,
 )
 from typethon.program import Collect, Program
-from typethon.syntax import compares_identity, print_keywords
+from typethon.syntax import call_args, compares_identity
 from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, is_copy
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
@@ -568,15 +568,14 @@ class Builder(LoopBuilder):
             self.join_items(e, dest)
             return
         call = self.next_call()
-        args = (
-            [*e.args, *(kw.value for kw in print_keywords(e))]
-            if kind == "builtin" and name.startswith("print")
-            else list(e.args)
-        )
+        args = list(self.prog.arguments.get(e, e.args))
+        written = [a for a in call_args(e) if a in args]
         if kind == "method" or "." in name:
             assert isinstance(e.func, ast.Attribute)
             args.insert(0, e.func.value)
-        ops = [self.operand(a, call) for a in args]
+            written.insert(0, e.func.value)
+        evaluated = {a: self.operand(a, call) for a in [*written, *(a for a in args if a not in written)]}
+        ops = [evaluated[a] for a in args]
         if kind == "ctor":
             assert dest is not None
             self.push(Assign(dest, Aggregate(ClassT(name), tuple(ops)), span(e)))
