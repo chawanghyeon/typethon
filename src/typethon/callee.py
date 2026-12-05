@@ -325,11 +325,15 @@ class Callee(CheckContext):
         self.expr(f.value, None, Mode.INOUT)
         return NONE
 
+    def assigned_value(self, value: ast.expr, expected: Type | None) -> Type:
+        t = self.expr(value, expected, Mode.OWN)
+        if t == NONE:
+            raise error_at(value, "this call returns None and has no value to assign")
+        return t
+
     def fill_dict(self, target: ast.Subscript, name: str, value: ast.expr) -> None:
         key = self.expr(target.slice, None, Mode.READ)
-        item = self.expr(value, None, Mode.OWN)
-        if item == NONE:
-            raise error_at(value, "this call returns None and has no value to assign")
+        item = self.assigned_value(value, None)
         t = dict_type(key, item, target.slice)
         self.fill(name, t)
         self.types[target.value] = t

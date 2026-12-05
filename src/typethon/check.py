@@ -333,9 +333,11 @@ class Checker(Loops, Callee, Operators):
         if isinstance(target, ast.Name):
             var = self.variable(target)[1]
             return None if var is None else var.type
-        if not isinstance(target, ast.Attribute | ast.Subscript) or not self.is_variable_place(target):
-            raise error_at(target, "a tuple assigns variables, fields and list or dict items")
-        if self.partial_kind(target.value, ast.Dict) is not None:
+        if (
+            not isinstance(target, ast.Attribute | ast.Subscript)
+            or not self.is_variable_place(target)
+            or self.partial_kind(target.value, ast.Dict) is not None
+        ):
             raise error_at(target, "a tuple assigns variables, fields and list or dict items")
         return self.place_type(target)
 
@@ -475,9 +477,7 @@ class Checker(Loops, Callee, Operators):
             return
         self.note_change(target)
         expected = annot or (var.type if var else None)
-        t = self.expr(value, expected, Mode.OWN)
-        if t == NONE:
-            raise error_at(value, "this call returns None and has no value to assign")
+        t = self.assigned_value(value, expected)
         if expected is not None and t != expected:
             raise mismatch(value, t, target.id, expected)
         self.bind_local(func, target, var, t)
@@ -503,11 +503,8 @@ class Checker(Loops, Callee, Operators):
         if isinstance(target, ast.Subscript) and (name := self.partial_kind(target.value, ast.Dict)) is not None:
             self.fill_dict(target, name, value)
             return
-        if isinstance(target, ast.Attribute | ast.Subscript):
-            place = self.writable_place(target)
-            require_assignable(value, self.expr(value, place, Mode.OWN), place)
-        else:
-            raise error_at(target, "can only assign to a variable, a field or a list element")
+        place = self.writable_place(target)
+        require_assignable(value, self.expr(value, place, Mode.OWN), place)
 
     def check_writable(self, target: ast.expr) -> None:
         if isinstance(target, ast.Subscript) and isinstance(self.types.get(target.value), TupleT):
