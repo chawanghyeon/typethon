@@ -247,6 +247,7 @@ who picks the keys can make collide; Rust's `HashMap` uses SipHash-1-3, which re
 
 ```bash
 scripts/check
+scripts/check-linux
 uv run python bench/run.py
 uv run python tests/fuzz.py --count 1000
 uv run python tests/fuzz.py --wild --count 1000
@@ -257,4 +258,6 @@ still allocated at exit. `tests/fuzz.py` generates random programs: by default t
 and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random, and
 every one the compiler accepts must stay memory clean. `bench/run.py` times the same programs in typethon, Rust and
 CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython.
-`scripts/check` runs the tests in parallel with pytest-xdist.
+`scripts/check` runs the tests in parallel with pytest-xdist. `scripts/check-linux` runs it on the working tree inside
+an Ubuntu 26.04 container, the image GitHub Actions uses for `ubuntu-latest`, and CI runs it on Linux and macOS for
+every push and pull request.
