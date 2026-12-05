@@ -102,6 +102,9 @@ class CheckContext:
     def base_type(self, base: ast.expr) -> Type:
         raise NotImplementedError
 
+    def variable_place(self, e: ast.expr) -> Type | None:
+        raise NotImplementedError
+
     def current(self) -> Func:
         raise NotImplementedError
 

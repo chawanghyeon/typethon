@@ -204,11 +204,23 @@ class Checker(Loops, Callee, Operators):
             inline_constants(func, values)
 
     def is_variable_place(self, e: ast.expr) -> bool:
+        return isinstance(e, ast.Name) or (
+            isinstance(e, ast.Attribute | ast.Subscript) and self.place_base(e) is not None
+        )
+
+    def place_base(self, e: ast.Attribute | ast.Subscript) -> Type | None:
+        base = self.variable_place(e.value)
+        if base is None or (isinstance(e, ast.Subscript) and (base == STR or isinstance(e.slice, ast.Slice))):
+            return None
+        return base
+
+    def variable_place(self, e: ast.expr) -> Type | None:
         if isinstance(e, ast.Name):
-            return True
-        if not isinstance(e, ast.Attribute | ast.Subscript) or not self.is_variable_place(e.value):
-            return False
-        return isinstance(e, ast.Attribute) or (self.place_type(e.value) != STR and not isinstance(e.slice, ast.Slice))
+            return self.place_type(e)
+        if not isinstance(e, ast.Attribute | ast.Subscript) or (base := self.place_base(e)) is None:
+            return None
+        self.types[e] = self.member_type(e, base)
+        return self.types[e]
 
     def check_name(self, name: str, node: ast.AST) -> None:
         if name in RESERVED or name in self.classes or (name in self.funcs and self.func is not None):
@@ -555,8 +567,8 @@ class Checker(Loops, Callee, Operators):
     def place_type(self, e: ast.expr) -> Type:
         if isinstance(e, ast.Name):
             t = self.name_type(e)
-        elif isinstance(e, ast.Attribute | ast.Subscript) and self.is_variable_place(e.value):
-            t = self.member_type(e, self.place_type(e.value))
+        elif isinstance(e, ast.Attribute | ast.Subscript) and (base := self.variable_place(e.value)) is not None:
+            t = self.member_type(e, base)
         else:
             raise error_at(e, "can only assign to a variable, a field or a list element")
         self.types[e] = t
@@ -621,6 +633,9 @@ class Checker(Loops, Callee, Operators):
         t = self.infer(e, expected, use)
         self.types[e] = t
         self.uses[e] = use
+        return self.coerce(e, t, expected, use)
+
+    def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
         if isinstance(expected, OptT) and t == expected.inner and use is not Mode.INOUT:
             if use is Mode.READ and not is_copy(t) and self.is_variable_place(e):
                 hint = f"pass `{copy_call(t, ast.unparse(e))}` or declare the parameter `own[{show(expected)}]`"
@@ -774,7 +789,9 @@ class Checker(Loops, Callee, Operators):
     def infer_IfExp(self, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
         self.condition(e.test)
         narrowed = self.narrowing(e.test)
-        expected = expected or self.optional_branches(e, use, narrowed)
+        optional = None if expected is not None else self.optional_branches(e, use, narrowed)
+        if optional is not None:
+            return optional
         body = self.branch(e.body, expected, use, narrowed[0])
         orelse = self.branch(e.orelse, expected or body, use, narrowed[1])
         if body != orelse:
@@ -787,7 +804,10 @@ class Checker(Loops, Callee, Operators):
             return None
         other = e.orelse if nones[0] is e.body else e.body
         t = stored(self.branch(other, None, use, narrowed[0] if other is e.body else narrowed[1]), other)
-        return t if isinstance(t, OptT) else OptT(t)
+        optional = t if isinstance(t, OptT) else OptT(t)
+        self.coerce(other, t, optional, use)
+        self.branch(nones[0], optional, use, narrowed[0] if nones[0] is e.body else narrowed[1])
+        return optional
 
     def branch(self, e: ast.expr, expected: Type | None, use: Mode, names: set[str]) -> Type:
         saved = dict(self.narrowed)

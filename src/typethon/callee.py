@@ -231,11 +231,11 @@ class Callee(CheckContext):
             return self.fill_list(e, f, partial)
         recv = self.base_type(f.value)
         if isinstance(recv, ClassT) and f"{recv.name}.{f.attr}" in self.funcs:
-            return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"])
+            return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"], recv)
         if f.attr != "sort":
             no_keywords(e)
         self.calls[e] = ("method", f.attr)
-        return self.method(e, f)
+        return self.method(e, f, recv)
 
     def deepcopy(self, e: ast.Call, f: ast.Attribute) -> Type:
         if not self.copy_module:
@@ -247,9 +247,9 @@ class Callee(CheckContext):
         self.calls[e] = ("builtin", "deepcopy")
         return t
 
-    def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func) -> Type:
+    def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
         receiver, *params = callee.params
-        self.expr(f.value, receiver.type, receiver.mode)
+        self.receive(f.value, recv, receiver.mode)
         self.bind(e, [(p.name, p.default) for p in params], f"`{f.attr}`")
         self.args(e, [(p.type, p.mode) for p in params], f"`{f.attr}`")
         self.calls[e] = ("func", callee.name)
@@ -294,21 +294,20 @@ class Callee(CheckContext):
             separators.append(value)
         self.arguments[e] = [*e.args, *separators]
 
-    def method(self, e: ast.Call, f: ast.Attribute) -> Type:
+    def method(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type:
         name = f.attr
         if name in DICT_VIEWS or name == "items":
-            recv = self.base_type(f.value)
             if not isinstance(recv, DictT):
                 raise error_at(f, f"`{name}` needs a dict, got {show(recv)}")
             raise error_at(f, "`keys()`, `values()` and `items()` can only be looped over")
-        if name in ("get", "pop") and isinstance(self.base_type(f.value), DictT):
-            return self.dict_method(e, f, name)
-        if name in LIST_METHODS and (name not in STR_SIGNATURES or isinstance(self.base_type(f.value), ListT)):
-            return self.list_method(e, f, name)
+        if name in ("get", "pop") and isinstance(recv, DictT):
+            return self.dict_method(e, f, name, recv)
+        if name in LIST_METHODS and (name not in STR_SIGNATURES or isinstance(recv, ListT)):
+            return self.list_method(e, f, name, recv)
         if name in STR_OPTIONAL or name in STR_SIGNATURES or name == "join":
-            return self.str_method(e, f, name)
+            return self.str_method(e, f, name, recv)
         if name == "copy":
-            recv = self.expr(f.value, None, Mode.READ)
+            self.receive(f.value, recv, Mode.READ)
             self.require_owned_copy(f, recv)
             self.check_shallow_copy(f, recv)
             self.args(e, [], "`copy`")
@@ -345,8 +344,8 @@ class Callee(CheckContext):
         pending = self.partial.get(name)
         return name if pending is not None and isinstance(pending[1], kind) else None
 
-    def list_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
-        recv = self.expr(f.value, None, Mode.READ if name in ("index", "count") else Mode.INOUT)
+    def list_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
+        self.receive(f.value, recv, Mode.READ if name in ("index", "count") else Mode.INOUT)
         if not isinstance(recv, ListT):
             raise error_at(f, f"`{name}` needs a list, got {show(recv)}")
         if name in LIST_SEARCHES:
@@ -445,11 +444,15 @@ class Callee(CheckContext):
             raise error_at(f, f"`.copy()` copies only the outer {show(t)} in CPython; use `{hint}`")
 
     def base_type(self, base: ast.expr) -> Type:
-        return self.place_type(base) if self.is_variable_place(base) else self.expr(base, None, Mode.READ)
+        t = self.variable_place(base)
+        return self.expr(base, None, Mode.READ) if t is None else t
 
-    def dict_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
-        recv = self.expr(f.value, None, Mode.INOUT if name == "pop" else Mode.READ)
-        assert isinstance(recv, DictT)
+    def receive(self, base: ast.expr, recv: Type, use: Mode) -> None:
+        if use is Mode.INOUT or self.is_variable_place(base):
+            self.expr(base, None, use)
+
+    def dict_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: DictT) -> Type:
+        self.receive(f.value, recv, Mode.INOUT if name == "pop" else Mode.READ)
         if name == "pop":
             self.args(e, [(recv.key, Mode.READ)], "`pop`")
             self.calls[e] = ("method", "dict_pop")
@@ -459,8 +462,8 @@ class Callee(CheckContext):
         self.args(e, [(recv.key, Mode.READ), (recv.value, Mode.OWN)], "`get`")
         return recv.value
 
-    def str_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
-        recv = self.expr(f.value, None, Mode.READ)
+    def str_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
+        self.receive(f.value, recv, Mode.READ)
         if recv != STR:
             raise error_at(f, f"`{name}` needs a str, got {show(recv)}")
         if name == "join":
