@@ -591,12 +591,15 @@ static int64_t tt_ord(tt_str *s, int line) {
     return tt_char_at(s, 0, &w);
 }
 
-static tt_str tt_min_str(tt_str *a, tt_str *b) { return tt_copy_str(tt_str_cmp(b, a) < 0 ? b : a); }
-static tt_str tt_max_str(tt_str *a, tt_str *b) { return tt_copy_str(tt_str_cmp(b, a) > 0 ? b : a); }
-static int64_t tt_min_int(int64_t a, int64_t b) { return b < a ? b : a; }
-static int64_t tt_max_int(int64_t a, int64_t b) { return b > a ? b : a; }
-static double tt_min_float(double a, double b) { return b < a ? b : a; }
-static double tt_max_float(double a, double b) { return b > a ? b : a; }
+static bool tt_lt_int(int64_t *a, int64_t *b) { return *a < *b; }
+static bool tt_lt_float(double *a, double *b) { return *a < *b; }
+static bool tt_lt_str(tt_str *a, tt_str *b) { return tt_str_cmp(a, b) < 0; }
+static tt_str tt_min_str(tt_str *a, tt_str *b) { return tt_copy_str(tt_lt_str(b, a) ? b : a); }
+static tt_str tt_max_str(tt_str *a, tt_str *b) { return tt_copy_str(tt_lt_str(a, b) ? b : a); }
+static int64_t tt_min_int(int64_t a, int64_t b) { return tt_lt_int(&b, &a) ? b : a; }
+static int64_t tt_max_int(int64_t a, int64_t b) { return tt_lt_int(&a, &b) ? b : a; }
+static double tt_min_float(double a, double b) { return tt_lt_float(&b, &a) ? b : a; }
+static double tt_max_float(double a, double b) { return tt_lt_float(&a, &b) ? b : a; }
 
 static int tt_shortest_digits(double ax, char *digits, size_t size) {
     char buf[40];

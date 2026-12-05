@@ -106,10 +106,11 @@ def reduce_functions(t: ListT) -> list[str]:
                 f"if ({hit}) return {found}; return {missing}; }}"
             )
     if t.elem in (INT, FLOAT, STR):
-        for name, op in (("max", ">"), ("min", "<")):
-            better = (
-                f"tt_str_cmp(&l->data[i], &l->data[best]) {op} 0" if t.elem == STR else f"l->data[i] {op} l->data[best]"
-            )
+        less = f"tt_lt_{mangle(t.elem)}"
+        for name, better in (
+            ("max", f"{less}(&l->data[best], &l->data[i])"),
+            ("min", f"{less}(&l->data[i], &l->data[best])"),
+        ):
             result = "tt_copy_str(&l->data[best])" if t.elem == STR else "l->data[best]"
             defs.append(
                 f'static {e} tt_{name}_{m}({ct} *l, int line) {{ if (l->len == 0) tt_panic("{name}() {EMPTY}", line); '
@@ -241,7 +242,7 @@ def sort_order(elem: Type) -> str:
     if elem == STR:
         return "tt_str_cmp((tt_str *)a, (tt_str *)b)"
     if elem in (INT, BOOL):
-        return f"(*({e} *)a > *({e} *)b) - (*({e} *)a < *({e} *)b)"
+        return f"tt_sign(*({e} *)a, *({e} *)b)"
     less = f"tt_cmp_{mangle(elem)}"
     return f"{less}(({e} *)a, ({e} *)b, TT_LT) ? -1 : {less}(({e} *)b, ({e} *)a, TT_LT)"
 
