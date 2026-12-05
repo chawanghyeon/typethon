@@ -648,12 +648,11 @@ static tt_str tt_encode_char(int64_t c, int line) {
 
 static int64_t tt_ord(tt_str *s, int line) {
     int64_t n = tt_str_len(s), w;
-    if (n != 1) {
-        static char msg[96];
-        snprintf(msg, sizeof msg, "ord() expected a character, but string of length %lld found", (long long)n);
-        tt_panic(msg, line);
-    }
-    return tt_char_at(s, 0, &w);
+    if (n == 1) return tt_char_at(s, 0, &w);
+    char msg[96];
+    snprintf(msg, sizeof msg, "ord() expected a character, but string of length %lld found", (long long)n);
+    tt_raise(TT_TYPE_ERROR, msg, line);
+    return 0;
 }
 
 static bool tt_lt_int(int64_t *a, int64_t *b) { return *a < *b; }

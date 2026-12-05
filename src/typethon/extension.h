@@ -140,3 +140,22 @@ static PyObject *tt_py_result(PyObject *r) {
     Py_XDECREF(r);
     return NULL;
 }
+
+static PyObject **const tt_py_errors[] = {
+    [TT_ASSERTION_ERROR] = &PyExc_AssertionError,
+    [TT_INDEX_ERROR] = &PyExc_IndexError,
+    [TT_KEY_ERROR] = &PyExc_KeyError,
+    [TT_OVERFLOW_ERROR] = &PyExc_OverflowError,
+    [TT_TYPE_ERROR] = &PyExc_TypeError,
+    [TT_VALUE_ERROR] = &PyExc_ValueError,
+    [TT_ZERO_DIVISION_ERROR] = &PyExc_ZeroDivisionError,
+};
+
+static PyObject *tt_py_raise(void) {
+    tt_out_flush();
+    tt_unwinding = false;
+    PyObject *text = PyUnicode_DecodeUTF8(tt_raised_text.ptr, tt_raised_text.len, "replace");
+    if (text) PyErr_SetObject(*tt_py_errors[tt_raised], text);
+    Py_XDECREF(text);
+    return NULL;
+}

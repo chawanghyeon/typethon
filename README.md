@@ -248,7 +248,11 @@ does not start with `_` is callable from Python, and the file needs no `main` or
 not run on import, as in CPython. A module function takes and returns `int`, `float`, `bool` and `str` for now, and
 any other parameter or result type is a compile error. An argument of another type raises `TypeError`, as in
 `shout() argument 's' must be str, not int`; an `int` passed for a `float` becomes a `float`, as mypyc does, and an
-`int` outside 64 bits raises `OverflowError`. A panic inside the module still stops the process.
+`int` outside 64 bits raises `OverflowError`. A panic in a builtin call or an `assert` unwinds to the module
+function Python called and raises the exception CPython raises there, such as `ValueError` for `int("abc")` or
+`KeyError` for a missing key, as code compiled by mypyc raises what the interpreted code raises; the module keeps
+working after it.
+The message is the panic message, so a `KeyError` says `key not found in dict` where CPython shows the key.
 
 ## Benchmarks
 

@@ -69,6 +69,7 @@ def wrapper(func: Func, body: Body) -> str:
     call = f"{c_function(func.name)}({args});"
     lines.append(call if func.ret == NONE else f"{ctype(func.ret)} r = {call}")
     lines += [drop(STR, "&" + o) for o in owned]
+    lines.append("if (tt_unwinding) return tt_py_raise();")
     lines.append(f"return tt_py_result({FROM[func.ret]});")
     return "\n    ".join(lines) + "\n}"
 

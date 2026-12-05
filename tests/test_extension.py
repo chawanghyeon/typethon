@@ -101,3 +101,43 @@ def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
 def test_a_parameter_python_cannot_pass_yet_is_a_compile_error(tmp_path: Path) -> None:
     with pytest.raises(CompileError, match=r"`total` cannot be called from Python: `xs` is list\[int\]"):
         build_extension("def total(xs: list[int]) -> int:\n    return len(xs)\n", tmp_path)
+
+
+PANICS = """def parse(s: str) -> int:
+    return int(s)
+
+
+def lookup(key: str) -> int:
+    d = {"a": 1}
+    return d[key]
+
+
+def positive(n: int) -> int:
+    assert n > 0
+    return n
+
+
+def code(s: str) -> int:
+    words = [str(s), s + s]
+    return ord(words[1])
+
+
+def char(n: int) -> str:
+    return chr(n)
+"""
+
+PANIC_CALLS = ["mod.parse('abc')", "mod.lookup('b')", "mod.positive(0)", "mod.code('x')", "mod.char(-1)"]
+
+
+def test_a_panic_raises_the_exception_cpython_raises_and_the_module_keeps_working(tmp_path: Path) -> None:
+    caller = reported(PANIC_CALLS) + "print(mod.parse('12'), mod.char(97))\n"
+    got, want = both(tmp_path, PANICS, caller)
+    assert [line.split()[0] for line in got.splitlines()] == [line.split()[0] for line in want.splitlines()]
+    assert got.splitlines() == [
+        "ValueError invalid literal for int() with base 10: 'abc'",
+        "KeyError 'key not found in dict'",
+        "AssertionError assertion failed: n > 0",
+        "TypeError ord() expected a character, but string of length 2 found",
+        "ValueError chr() arg not in range(0x110000)",
+        "12 a",
+    ]
