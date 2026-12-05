@@ -26,3 +26,9 @@ def test_mir_prints_each_body_before_the_borrow_check(tmp_path: Path, capsys: py
     out = capsys.readouterr().out
     assert out.startswith("fn main\n")
     assert "bb0: {" in out
+
+
+def test_a_missing_file_is_reported_as_cpython_does(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    missing = tmp_path / "missing.py"
+    assert main(["check", str(missing)]) == 2
+    assert capsys.readouterr().err == f"typethon: can't open file '{missing}': [Errno 2] No such file or directory\n"

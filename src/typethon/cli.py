@@ -23,7 +23,11 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("file", type=Path)
     run.add_argument("--sanitize", action="store_true", help="build with AddressSanitizer and UBSan")
     args = parser.parse_args(argv)
-    source = args.file.read_text()
+    try:
+        source = args.file.read_text()
+    except OSError as e:
+        print(f"typethon: can't open file '{args.file}': [Errno {e.errno}] {e.strerror}", file=sys.stderr)
+        return 2
     try:
         if args.command == "check":
             driver.check(source)
