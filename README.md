@@ -183,8 +183,10 @@ references, such as graphs, hold list indices instead.
   value holds that place until its value is computed, so `d[k] += f(d)` is rejected when `f` changes `d`: CPython
   binds the target before the value runs, and holding it is how that binding stays valid without a reference count.
   Special methods such as `__eq__` are rejected.
-- `len(s)` counts characters. Strings are UTF-8, so `len(s)`, `s[i]` and `s[a:b]` scan from the start unless the
-  string is ASCII; `for c in s` reads each character once.
+- `len(s)` counts characters. Strings are UTF-8, as Rust's `String` is, so `len(s)`, `s[i]` and `s[a:b]` scan the
+  string from the start, and indexing every character in a loop takes quadratic time; `for c in s` and
+  `enumerate(s)` read each character once. A string cannot hold a lone surrogate: a literal with one is rejected, and
+  `chr` or a `:c` format of one stops the program, where CPython would build a string UTF-8 cannot encode.
 - Out-of-range indexes, integer division by zero, a negative shift count, an `int` result that does not fit in 64
   bits (`+`, `-`, `*`, `//`, unary `-`, `abs`, `<<`, `sum`, or `int(x)` of a string or float), `min` or `max` of
   nothing, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key, a repetition too long to allocate

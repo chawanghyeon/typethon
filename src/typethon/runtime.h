@@ -145,9 +145,15 @@ static int tt_str_cmp(tt_str *a, tt_str *b) {
     return (a->len > b->len) - (a->len < b->len);
 }
 
+static int tt_utf8_width(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
+
+static bool tt_is_continuation(unsigned char c) { return (c & 0xC0) == 0x80; }
+
+static bool tt_is_space(uint32_t c);
+
 static int64_t tt_str_len(tt_str *s) {
     int64_t n = 0;
-    for (int64_t i = 0; i < s->len; i++) n += ((unsigned char)s->ptr[i] & 0xC0) != 0x80;
+    for (int64_t i = 0; i < s->len; i++) n += !tt_is_continuation((unsigned char)s->ptr[i]);
     return n;
 }
 
@@ -190,7 +196,6 @@ static int64_t *tt_new_slots(int64_t n) {
     return s;
 }
 
-static int tt_utf8_width(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
 
 static uint32_t tt_utf8_decode(const char *p, int64_t w) {
     const unsigned char *u = (const unsigned char *)p;
@@ -245,12 +250,6 @@ static tt_str tt_str_next(tt_str *s, int64_t *i) {
     return r;
 }
 
-static bool tt_is_space(uint32_t c) {
-    if (c < 0x80) return (c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20);
-    return c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 ||
-           c == 0x202F || c == 0x205F || c == 0x3000;
-}
-
 static uint32_t tt_char_at(tt_str *s, int64_t b, int64_t *w) {
     *w = tt_utf8_width((unsigned char)s->ptr[b]);
     return tt_utf8_decode(s->ptr + b, *w);
@@ -298,7 +297,7 @@ static bool tt_str_endswith(tt_str *s, tt_str *p) {
 static int64_t tt_str_find(tt_str *s, tt_str *sub) {
     int64_t k = tt_str_find_from(s, sub, 0), n = 0;
     if (k < 0) return -1;
-    for (int64_t i = 0; i < k; i++) n += ((unsigned char)s->ptr[i] & 0xC0) != 0x80;
+    for (int64_t i = 0; i < k; i++) n += !tt_is_continuation((unsigned char)s->ptr[i]);
     return n;
 }
 
@@ -367,7 +366,7 @@ static tt_str tt_str_strip(tt_str *s, tt_str *chars, int sides) {
     while ((sides & 1) && b < e && tt_strip_hit(chars, tt_char_at(s, b, &w))) b += w;
     while ((sides & 2) && e > b) {
         int64_t k = e - 1;
-        while (k > b && ((unsigned char)s->ptr[k] & 0xC0) == 0x80) k--;
+        while (k > b && tt_is_continuation((unsigned char)s->ptr[k])) k--;
         if (!tt_strip_hit(chars, tt_utf8_decode(s->ptr + k, e - k))) break;
         e = k;
     }
@@ -513,9 +512,15 @@ static double tt_round_digits(double x, int64_t n, int line) {
     return r;
 }
 
+static tt_str tt_encode_char(int64_t c, int line);
+
 static tt_str tt_chr(int64_t c, int line) {
     if (c < 0 || c > 0x10FFFF) tt_panic("chr() arg not in range(0x110000)", line);
-    if (c >= 0xD800 && c <= 0xDFFF) tt_panic("chr() arg is a surrogate, which UTF-8 cannot hold", line);
+    return tt_encode_char(c, line);
+}
+
+static tt_str tt_encode_char(int64_t c, int line) {
+    if (c >= 0xD800 && c <= 0xDFFF) tt_panic("a surrogate cannot be a character of a UTF-8 string", line);
     char b[4];
     int64_t n = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
     b[0] = (char)(n == 1 ? c : (0xF00 >> n & 0xF0) | (c >> (6 * (n - 1))));
@@ -674,13 +679,7 @@ static tt_str tt_fmt_int(int64_t v, char type, char sign, bool alt, char sep, in
     int64_t at = sizeof buf;
     if (type == 'c') {
         if (v < 0 || v > 0x10FFFF) tt_panic("%c arg not in range(0x110000)", line);
-        uint32_t c = (uint32_t)v;
-        if (c < 0x80) return tt_str_new((char[]){(char)c}, 1);
-        if (c < 0x800) return tt_str_new((char[]){(char)(0xC0 | c >> 6), (char)(0x80 | (c & 0x3F))}, 2);
-        if (c < 0x10000)
-            return tt_str_new((char[]){(char)(0xE0 | c >> 12), (char)(0x80 | (c >> 6 & 0x3F)), (char)(0x80 | (c & 0x3F))}, 3);
-        return tt_str_new((char[]){(char)(0xF0 | c >> 18), (char)(0x80 | (c >> 12 & 0x3F)), (char)(0x80 | (c >> 6 & 0x3F)),
-                                   (char)(0x80 | (c & 0x3F))}, 4);
+        return tt_encode_char(v, line);
     }
     int base = type == 'b' ? 2 : type == 'o' ? 8 : (type == 'x' || type == 'X') ? 16 : 10;
     const char *digits = type == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";

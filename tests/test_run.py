@@ -37,6 +37,8 @@ PANICS = [
     ('print("a".split(""))', "panic at line 3: empty separator"),
     ('print("abc".index("z"))', "panic at line 3: substring not found"),
     ("print(chr(1114112))", "panic at line 3: chr() arg not in range(0x110000)"),
+    ("print(chr(55296))", "panic at line 3: a surrogate cannot be a character of a UTF-8 string"),
+    ('n = 57343\n    print(f"{n:c}")', "panic at line 4: a surrogate cannot be a character of a UTF-8 string"),
     ('print(ord("ab"))', "panic at line 3: ord() expected a character, but string of length 2 found"),
     ("print(divmod(1, 0))", "panic at line 3: integer division or modulo by zero"),
     ("n = 0\n    print(1 / n)", "panic at line 4: division by zero"),

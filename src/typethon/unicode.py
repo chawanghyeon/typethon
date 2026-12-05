@@ -65,7 +65,7 @@ def to_int() -> str:
             "int64_t mid = (lo + hi) / 2; if (tt_decimal_zeros[mid] <= c) lo = mid + 1; else hi = mid; } "
             "return lo && c - tt_decimal_zeros[lo - 1] < 10 ? (int)(c - tt_decimal_zeros[lo - 1]) : -1; }",
             "static int64_t tt_str_to_int(tt_str *s, int line) { int64_t b = tt_skip(s, 0, true), e = s->len, w; "
-            "while (e > b) { int64_t p = e - 1; while (p > b && ((unsigned char)s->ptr[p] & 0xC0) == 0x80) p--; "
+            "while (e > b) { int64_t p = e - 1; while (p > b && tt_is_continuation((unsigned char)s->ptr[p])) p--; "
             "if (!tt_is_space(tt_char_at(s, p, &w))) break; e = p; } "
             "bool neg = false; if (b < e && (s->ptr[b] == '+' || s->ptr[b] == '-')) { neg = s->ptr[b] == '-'; b++; } "
             "uint64_t limit = neg ? 9223372036854775808ULL : 9223372036854775807ULL, v = 0; bool digit = false; "
@@ -147,7 +147,7 @@ def case_table(kind: str) -> str:
 RECASE = r"""static bool tt_cased_near(tt_str *s, int64_t b, int step) {
     int64_t w;
     while (step < 0 ? b > 0 : b < s->len) {
-        if (step < 0) { do b--; while (b > 0 && ((unsigned char)s->ptr[b] & 0xC0) == 0x80); }
+        if (step < 0) { do b--; while (b > 0 && tt_is_continuation((unsigned char)s->ptr[b])); }
         uint32_t c = tt_char_at(s, b, &w);
         if (step > 0) b += w;
         if (!tt_in_ranges(c, tt_case_ignorable_ranges, NIGNORABLE)) return tt_in_ranges(c, tt_cased_ranges, NCASED);
@@ -195,8 +195,22 @@ def recase() -> str:
 CASES = {"upper", "lower"}
 
 
+def space() -> str:
+    ascii_bits = sum(1 << c for c in range(128) if chr(c).isspace())
+    low, high = ascii_bits & (2**64 - 1), ascii_bits >> 64
+    n = len(ranges("isspace"))
+    return "\n".join(
+        [
+            predicate("isspace"),
+            f"static bool tt_is_space(uint32_t c) {{ if (c < 64) return (UINT64_C({low}) >> c) & 1; "
+            f"if (c < 128) return (UINT64_C({high}) >> (c - 64)) & 1; "
+            f"return tt_in_ranges(c, tt_isspace_ranges, {n}); }}",
+        ]
+    )
+
+
 def definitions(uses: set[str]) -> list[str]:
-    out = [predicate(prop) for prop in sorted(uses - {"int", "repr", *CASES})]
+    out = [space(), *(predicate(prop) for prop in sorted(uses - {"int", "repr", "isspace", *CASES}))]
     if uses & CASES:
         out += [recase(), *(case_table(kind) for kind in sorted(uses & CASES))]
     if "int" in uses:
