@@ -203,7 +203,10 @@ references, such as graphs, hold list indices instead.
 1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. `driver.py` runs the stages below
    and calls clang; `cli.py` is the command line.
 2. `syntax.py` rejects top-level statements, classes and signatures outside the subset, and `resolve.py` gives each
-   comprehension and loop its own variables and replaces each module constant with its value.
+   comprehension and loop its own variables and replaces each module constant with its value. `consteval.py`
+   evaluates module constants and default values once, at compile time, as CPython does when it loads the module
+   or runs the `def`: a division by zero, a result outside 64 bits or a text or tuple of more than 2**20 items is
+   a compile error.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
    class fields and signatures before any body, `loops.py` types `for` loops, `operators.py` and `callee.py` type
    operators and calls, `format_spec.py` parses f-string format specs, and the result is the typed program in

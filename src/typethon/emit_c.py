@@ -184,8 +184,9 @@ def constant(v: object) -> str:
         return "INT64_MIN" if v == -(2**63) else f"INT64_C({v})"
     if isinstance(v, float):
         text = repr(v)
-        if text == "inf":
-            return "HUGE_VAL"
+        special = {"inf": "HUGE_VAL", "-inf": "(-HUGE_VAL)", "nan": "NAN"}
+        if text in special:
+            return special[text]
         return text if any(c in text for c in ".e") else text + ".0"
     assert isinstance(v, str)
     literal, n = c_string(v)

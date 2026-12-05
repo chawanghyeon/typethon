@@ -28,6 +28,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `callee.py` | calls, builtins and methods, mixed into the checker | `rustc_hir_typeck::callee` |
 | `program.py` | the typed program: functions, classes and side tables | `rustc_middle::ty` |
 | `resolve.py` | which variable each name refers to: comprehension and loop scopes | `rustc_resolve` |
+| `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
 | `syntax.py` | top-level, class and signature shape | CPython `Python/ast.c` |
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
 | `types.py` | type model | |

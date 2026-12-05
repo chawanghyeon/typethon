@@ -1,6 +1,7 @@
 import ast
 
 from typethon.callee import BUILTINS
+from typethon.consteval import fold
 from typethon.errors import CompileError, error_at
 from typethon.program import CheckContext, Func, Param, Var
 from typethon.syntax import is_field, is_none, unquoted, validate_constant_shape
@@ -49,7 +50,7 @@ class Collector(CheckContext):
         t = self.expr(value, expected, Mode.READ)
         if expected is not None and t != expected:
             raise mismatch(value, t, name, expected)
-        return value
+        return fold(value)
 
     def class_order(self) -> list[str]:
         order: list[str] = []

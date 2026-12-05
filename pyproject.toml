@@ -63,6 +63,7 @@ layers = [
     "callee",
     "program",
     "resolve",
+    "consteval",
     "syntax",
     "format_spec",
     "types",

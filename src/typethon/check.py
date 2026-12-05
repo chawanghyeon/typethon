@@ -191,7 +191,7 @@ class Checker(Loops, Callee, Operators):
             if name in RESERVED or name in self.classes or name in [f.name for f in func_nodes]:
                 raise error_at(declared[name].value, f"`{name}` is already a name; choose another constant name")
             annotation = declared[name].annotation
-            self.constant_value(value, None if annotation is None else self.resolve(annotation), name)
+            values[name] = self.constant_value(value, None if annotation is None else self.resolve(annotation), name)
         for item in [item for c in class_nodes for item in c.body]:
             if isinstance(item, ast.AnnAssign) and item.value is not None:
                 item.value = inline_value(item.value, values)

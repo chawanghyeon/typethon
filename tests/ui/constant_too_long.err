@@ -1,0 +1,1 @@
+1: this constant would hold 2000000000000 characters or items; the limit is 1048576, so build it at run time
