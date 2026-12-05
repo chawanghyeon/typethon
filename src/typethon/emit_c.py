@@ -62,6 +62,7 @@ from typethon.types import (
     Prim,
     TupleT,
     Type,
+    components,
     is_copy,
 )
 from typethon.unicode import definitions
@@ -615,7 +616,8 @@ def generate(prog: Program, bodies: list[Body]) -> str:
     out += map(prototype, defs)
     out += [e.prototype() + ";" for e in emitters]
     out += defs
-    reprs = {"repr"} if any("tt_repr_str(" in text for text in [*defs, *functions]) else set()
+    shown = [item for t in [*lists, *dicts, *opts, *tuples] for item in components(t)]
+    reprs = {"repr"} if STR in shown + [t for f in fields.values() for t in f.values()] else set()
     out += definitions(set().union(reprs, *(e.unicode for e in emitters)))
     out += functions
     out.append(MAIN)
