@@ -25,9 +25,10 @@ def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
 class Collector(CheckContext):
     self_type: ClassT | None
 
-    def declare(self, func: Func, node: ast.AST, name: str, var: Var) -> None:
+    def declare(self, func: Func, node: ast.Name | ast.arg, kind: Kind, t: Type) -> None:
+        name = node.id if isinstance(node, ast.Name) else node.arg
         self.check_name(name, node)
-        func.vars[name] = var
+        func.vars[self.bindings.key(node) if isinstance(node, ast.Name) else name] = Var(kind, t, name)
 
     def check_main(self) -> None:
         main = self.funcs.get("main")
@@ -152,5 +153,5 @@ class Collector(CheckContext):
                 raise error_at(default, "an `inout` parameter has no default; it changes the caller's variable")
             value = None if default is None else self.constant_value(default, t, arg.arg)
             func.params.append(Param(arg.arg, t, mode, value))
-            self.declare(func, arg, arg.arg, Var(MODE_KIND[mode], t))
+            self.declare(func, arg, MODE_KIND[mode], t)
         self.funcs[name] = func

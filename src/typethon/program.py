@@ -1,6 +1,7 @@
 import ast
 from dataclasses import dataclass, field
 
+from typethon.resolve import Bindings
 from typethon.types import Fields, Kind, Mode, OptT, Type
 
 
@@ -20,6 +21,7 @@ class Collect(ast.stmt):
 class Var:
     kind: Kind
     type: Type
+    name: str
 
 
 @dataclass
@@ -71,6 +73,7 @@ class Program:
     truthy: set[ast.expr]
     comprehensions: dict[ast.expr, tuple[str, ast.For, str]]
     formats: dict[ast.FormattedValue, str]
+    bindings: Bindings
 
     def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}
@@ -79,6 +82,7 @@ class Program:
 class CheckContext:
     classes: dict[str, Class]
     funcs: dict[str, Func]
+    bindings: Bindings
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         raise NotImplementedError
@@ -110,5 +114,5 @@ class CheckContext:
     def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type:
         raise NotImplementedError
 
-    def define_local(self, name: str, t: Type) -> None:
-        self.current().vars[name] = Var(Kind.LOCAL, t)
+    def define_local(self, name: str, t: Type, spelling: str) -> None:
+        self.current().vars[name] = Var(Kind.LOCAL, t, spelling)

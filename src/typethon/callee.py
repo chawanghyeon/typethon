@@ -303,7 +303,7 @@ class Callee(CheckContext):
 
     def fill(self, name: str, t: Type) -> None:
         target, literal = self.partial.pop(name)
-        self.define_local(name, t)
+        self.define_local(name, t, target.id)
         self.types[target] = t
         self.types[literal] = t
 
@@ -327,9 +327,11 @@ class Callee(CheckContext):
         self.types[target] = item
 
     def partial_kind(self, e: ast.expr, kind: type[ast.expr]) -> str | None:
-        if isinstance(e, ast.Name) and e.id in self.partial and isinstance(self.partial[e.id][1], kind):
-            return e.id
-        return None
+        if not isinstance(e, ast.Name):
+            return None
+        name = self.bindings.key(e)
+        pending = self.partial.get(name)
+        return name if pending is not None and isinstance(pending[1], kind) else None
 
     def list_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
         recv = self.expr(f.value, None, Mode.READ if name in ("index", "count") else Mode.INOUT)

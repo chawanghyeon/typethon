@@ -8,6 +8,7 @@ from typethon.loops import Loops
 from typethon.operators import Operators, require_value
 from typethon.program import Class, Collect, Func, Program, Var
 from typethon.resolve import (
+    Bindings,
     inline_constants,
     inline_value,
     rename_targets,
@@ -84,20 +85,16 @@ def exits(body: list[ast.stmt]) -> bool:
     return bool(body) and isinstance(body[-1], ast.Return | ast.Break | ast.Continue)
 
 
-def assigned_names(body: list[ast.stmt]) -> set[str]:
+def assigned_names(body: list[ast.stmt], bindings: Bindings) -> set[str]:
     nodes = [n for s in body for n in ast.walk(s)]
     updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
-    return {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n not in updated}
+    stored = [n for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n not in updated]
+    return {bindings.key(n) for n in stored}
 
 
 def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
     if t != place:
         raise error_at(node, f"cannot assign {show(t)} to a place of type {show(place)}")
-
-
-def root_name(e: ast.expr) -> str | None:
-    root = access_path(e)[0]
-    return root.id if isinstance(root, ast.Name) else None
 
 
 class Checker(Loops, Callee, Operators):
@@ -125,6 +122,7 @@ class Checker(Loops, Callee, Operators):
         self.collected: dict[str, Type | None] = {}
         self.generators: dict[ast.GeneratorExp, str] = {}
         self.hidden = 0
+        self.bindings = Bindings()
         self.formats: dict[ast.FormattedValue, str] = {}
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
@@ -157,7 +155,7 @@ class Checker(Loops, Callee, Operators):
             self.loops = 0
             self.partial = {}
             self.aliases = []
-            split_loop_variables(func.node, self.fresh)
+            split_loop_variables(func.node, self.fresh, self.bindings)
             self.block(func.node.body)
             self.unfilled()
             self.share_mutability(func)
@@ -182,6 +180,7 @@ class Checker(Loops, Callee, Operators):
             truthy=self.truthy,
             comprehensions=self.comprehensions,
             formats=self.formats,
+            bindings=self.bindings,
         )
 
     def constants(self, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:
@@ -257,10 +256,11 @@ class Checker(Loops, Callee, Operators):
             and is_none(test.comparators[0])
         ):
             return None, False
-        var = self.current().vars.get(test.left.id)
-        if var is None or not isinstance(var.type, OptT) or test.left.id in self.narrowed:
+        name = self.bindings.key(test.left)
+        var = self.current().vars.get(name)
+        if var is None or not isinstance(var.type, OptT) or name in self.narrowed:
             return None, False
-        return test.left.id, isinstance(test.ops[0], ast.IsNot)
+        return name, isinstance(test.ops[0], ast.IsNot)
 
     def narrow(self, names: set[str]) -> None:
         for name in names:
@@ -285,7 +285,7 @@ class Checker(Loops, Callee, Operators):
             raise error_at(s, f"unsupported statement `{type(s).__name__}`")
         handler(s)
         if isinstance(s, ast.Assign | ast.AnnAssign):
-            self.kill(assigned_names([s]))
+            self.kill(assigned_names([s], self.bindings))
 
     def stmt_Assign(self, s: ast.Assign) -> None:
         if len(s.targets) != 1:
@@ -322,7 +322,7 @@ class Checker(Loops, Callee, Operators):
                 self.store_part(part, elem)
                 continue
             self.note_change(part)
-            var = func.vars.get(part.id)
+            var = self.variable(part)[1]
             if var is not None and (var.kind is not Kind.LOCAL or var.type != elem):
                 raise mismatch(part, elem, part.id, var.type)
             self.bind_local(func, part, var, elem)
@@ -330,7 +330,7 @@ class Checker(Loops, Callee, Operators):
 
     def target_type(self, target: ast.expr) -> Type | None:
         if isinstance(target, ast.Name):
-            var = self.current().vars.get(target.id)
+            var = self.variable(target)[1]
             return None if var is None else var.type
         if not isinstance(target, ast.Attribute | ast.Subscript) or not self.is_variable_place(target):
             raise error_at(target, "a tuple assigns variables, fields and list or dict items")
@@ -395,7 +395,7 @@ class Checker(Loops, Callee, Operators):
             raise error_at(s.msg, "an assert message must be a str")
 
     def stmt_While(self, s: ast.While) -> None:
-        self.kill(assigned_names(s.body))
+        self.kill(assigned_names(s.body, self.bindings))
         self.condition(s.test)
         self.loop(s.body)
         self.block(s.orelse)
@@ -439,7 +439,7 @@ class Checker(Loops, Callee, Operators):
             raise error_at(key, f"a key of {show(t)} must be {show(t.key)}")
 
     def loop(self, body: list[ast.stmt]) -> None:
-        self.kill(assigned_names(body))
+        self.kill(assigned_names(body, self.bindings))
         self.loops += 1
         self.block(body)
         self.loops -= 1
@@ -461,7 +461,7 @@ class Checker(Loops, Callee, Operators):
 
     def variable(self, target: ast.Name) -> tuple[Func, Var | None]:
         func = self.current()
-        return func, func.vars.get(target.id)
+        return func, func.vars.get(self.bindings.key(target))
 
     def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
         func, var = self.variable(target)
@@ -483,20 +483,20 @@ class Checker(Loops, Callee, Operators):
 
     def bind_local(self, func: Func, target: ast.Name, var: Var | None, t: Type) -> None:
         if var is None:
-            self.declare(func, target, target.id, Var(Kind.LOCAL, t))
+            self.declare(func, target, Kind.LOCAL, t)
         self.types[target] = t
 
     def starts_partial(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
         empty = (isinstance(value, ast.List) and not value.elts) or (isinstance(value, ast.Dict) and not value.keys)
-        if var is not None or annot is not None or not empty or target.id in self.partial:
+        if var is not None or annot is not None or not empty or self.bindings.key(target) in self.partial:
             return False
         self.check_name(target.id, target)
-        self.partial[target.id] = (target, value)
+        self.partial[self.bindings.key(target)] = (target, value)
         return True
 
     def unfilled(self) -> None:
-        for name, (target, literal) in self.partial.items():
-            raise error_at(target, f"cannot infer the type of `{name}`; {partial_hint(target, literal, False)}")
+        for target, literal in self.partial.values():
+            raise error_at(target, f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}")
 
     def assign_place(self, target: ast.expr, value: ast.expr) -> None:
         if isinstance(target, ast.Subscript) and (name := self.partial_kind(target.value, ast.Dict)) is not None:
@@ -520,7 +520,7 @@ class Checker(Loops, Callee, Operators):
             func.mutable_borrows |= grown
 
     def is_reference(self, value: ast.expr) -> bool:
-        var = self.current().vars.get(value.id) if isinstance(value, ast.Name) else None
+        var = self.variable(value)[1] if isinstance(value, ast.Name) else None
         if var is None or is_copy(var.type):
             return False
         return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ)
@@ -540,12 +540,12 @@ class Checker(Loops, Callee, Operators):
 
     def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
         if isinstance(value, ast.Name) and self.is_reference(value):
-            self.aliases.append((target.id, value.id))
+            self.aliases.append((self.bindings.key(target), self.bindings.key(value)))
         elif not (isinstance(value, ast.Attribute | ast.Subscript) and self.is_variable_place(value)):
             raise error_at(target, f"`{target.id}` borrows a field or a list element; give the new value another name")
         t = self.expr(value, var.type if var else None, Mode.READ)
         if var is None:
-            self.declare(self.current(), target, target.id, Var(Kind.BORROW, t))
+            self.declare(self.current(), target, Kind.BORROW, t)
         elif t != var.type:
             raise mismatch(value, t, target.id, var.type)
         self.types[target] = t
@@ -561,14 +561,15 @@ class Checker(Loops, Callee, Operators):
         return t
 
     def name_type(self, e: ast.Name) -> Type:
-        if e.id in self.partial:
+        name = self.bindings.key(e)
+        if name in self.partial:
             raise error_at(
-                e, f"`{e.id}` is used before its item type is known; {partial_hint(*self.partial[e.id], True)}"
+                e, f"`{e.id}` is used before its item type is known; {partial_hint(*self.partial[name], True)}"
             )
-        var = self.current().vars.get(e.id)
-        if var is not None and e.id in self.narrowed:
+        var = self.current().vars.get(name)
+        if var is not None and name in self.narrowed:
             self.unwrapped.add(e)
-            return self.narrowed[e.id]
+            return self.narrowed[name]
         if var is not None:
             return var.type
         if e.id in self.funcs or e.id in self.classes:
@@ -631,19 +632,20 @@ class Checker(Loops, Callee, Operators):
         return t
 
     def note_change(self, e: ast.expr) -> None:
-        root = root_name(e)
-        if not self.is_variable_place(e) or root is None:
+        root = access_path(e)[0]
+        if not self.is_variable_place(e) or not isinstance(root, ast.Name):
             return
-        var = self.current().vars.get(root)
+        name = self.bindings.key(root)
+        var = self.current().vars.get(name)
         if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):
             return
         if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT and var.kind is Kind.LOOP:
-            raise error_at(e, f"cannot change loop variable `{root}`; it borrows a list element")
+            raise error_at(e, f"cannot change loop variable `{var.name}`; it borrows a list element")
         if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT:
-            raise error_at(e, f"cannot change `{root}`; it borrows a field or a list element")
+            raise error_at(e, f"cannot change `{var.name}`; it borrows a field or a list element")
         inner = var.type.inner if isinstance(var.type, OptT) else var.type
         if isinstance(inner, ClassT | ListT | DictT):
-            self.current().mutable_borrows.add(root)
+            self.current().mutable_borrows.add(name)
 
     def infer(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         handler = getattr(self, f"infer_{type(e).__name__}", None)
@@ -744,14 +746,14 @@ class Checker(Loops, Callee, Operators):
             raise error_at(e, f"`{mode}` takes a generator with one `for`")
         self.hidden += 1
         name = f"$c{self.hidden}"
-        rename_targets(e, f"${self.hidden}")
+        rename_targets(e, f"${self.hidden}", self.bindings)
         loop = comprehension_loop(e, name, mode)
         self.collected[name] = COLLECTED.get(mode, elem)
         self.stmt(loop)
         t = self.collected.pop(name)
         assert t is not None
         result = ListT(t) if mode == "list" else t
-        self.define_local(name, result)
+        self.define_local(name, result, ast.unparse(e))
         self.comprehensions[e] = (name, loop, mode)
         return result
 

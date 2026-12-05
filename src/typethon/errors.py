@@ -1,10 +1,8 @@
 import ast
-import re
 
 
 class CompileError(Exception):
     def __init__(self, message: str, line: int, col: int) -> None:
-        message = re.sub(r"\$\d+", "", message)
         super().__init__(message)
         self.message = message
         self.line = line

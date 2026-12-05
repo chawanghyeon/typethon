@@ -31,6 +31,7 @@ from typethon.mir import (
     Use,
 )
 from typethon.program import Collect, Program
+from typethon.resolve import Bindings
 from typethon.syntax import access_path, call_args, compares_identity, same_expression
 from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, is_copy
 
@@ -54,9 +55,9 @@ def moved(place: Place, t: Type) -> Operand:
     return Copy(place) if is_copy(t) else Move(place)
 
 
-def may_overlap(a: ast.expr, b: ast.expr) -> bool:
+def may_overlap(a: ast.expr, b: ast.expr, bindings: Bindings) -> bool:
     for x, y in zip(access_path(a), access_path(b), strict=False):
-        if isinstance(x, ast.Name) and isinstance(y, ast.Name) and x.id == y.id:
+        if isinstance(x, ast.Name) and isinstance(y, ast.Name) and bindings.key(x) == bindings.key(y):
             continue
         if isinstance(x, ast.Attribute) and isinstance(y, ast.Attribute):
             if x.attr != y.attr:
@@ -104,9 +105,9 @@ class Builder(LoopBuilder):
             self.unpack(s)
             return
         t = self.prog.types[s.value]
-        if isinstance(target, ast.Name) and self.locals[self.vars[target.id]].kind is Kind.BORROW:
-            ref = self.locals[self.vars[target.id]].ref or RefKind.SHARED
-            self.push(Assign(Place(self.vars[target.id]), Ref(self.place(s.value), ref), span(target)))
+        if isinstance(target, ast.Name) and self.locals[self.variable(target)].kind is Kind.BORROW:
+            ref = self.locals[self.variable(target)].ref or RefKind.SHARED
+            self.push(Assign(Place(self.variable(target)), Ref(self.place(s.value), ref), span(target)))
             self.end_statement(s)
             return
         self.store(target, self.value(s.value), t)
@@ -186,7 +187,11 @@ class Builder(LoopBuilder):
             v = self.operand(s.value)
             self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
         elif isinstance(s.op, ast.Add) and (isinstance(t, ListT) or t == STR):
-            v = self.detached(s.value, where) if may_overlap(s.value, s.target) else self.operand(s.value)
+            v = (
+                self.detached(s.value, where)
+                if may_overlap(s.value, s.target, self.prog.bindings)
+                else self.operand(s.value)
+            )
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
             self.emit_call(("builtin", "extend"), [target, v], None, None, where)
         else:
@@ -267,9 +272,9 @@ class Builder(LoopBuilder):
 
     def place(self, e: ast.expr) -> Place:
         if isinstance(e, ast.Name) and e in self.prog.unwrapped:
-            return self.var_place(e.id).project(Field("val"))
+            return self.var_place(e).project(Field("val"))
         if isinstance(e, ast.Name):
-            return self.var_place(e.id)
+            return self.var_place(e)
         assert isinstance(e, ast.Attribute | ast.Subscript)
         base = self.address(e.value)
         if isinstance(e, ast.Attribute):

@@ -79,8 +79,11 @@ class LoopBuilder(BuildContext):
         self.calls = 0
         self.joins: dict[str, tuple[Operand, Local]] = {}
 
-    def var_place(self, name: str) -> Place:
-        local = self.vars[name]
+    def variable(self, n: ast.Name) -> Local:
+        return self.vars[self.prog.bindings.key(n)]
+
+    def var_place(self, n: ast.Name) -> Place:
+        local = self.variable(n)
         return Place(local, (Deref(),)) if self.locals[local].ref else Place(local)
 
     def ref_to(self, place: Place, t: Type, kind: RefKind, call: int | None, where: Span) -> Operand:
@@ -95,7 +98,7 @@ class LoopBuilder(BuildContext):
             ref = RefKind.MUT
         elif var.kind in (Kind.LOOP, Kind.BORROW) or (var.kind is Kind.READ and not is_copy(var.type)):
             ref = RefKind.SHARED
-        return LocalDecl(var.type, kind, name, name, ref)
+        return LocalDecl(var.type, kind, var.name, var.name, ref)
 
     def push(self, stmt: Assign | Drop) -> None:
         self.blocks[self.current].statements.append(stmt)
@@ -219,7 +222,7 @@ class LoopBuilder(BuildContext):
         if len(ops) == 3 or s in self.prog.reversed_loops:
             self.stepped_range(s, start, stop, step)
             return
-        target = self.var_place(s.target.id)
+        target = self.var_place(s.target)
 
         def enter(counter: Local) -> None:
             self.push(Assign(target, Use(Copy(Place(counter))), span(s.target)))
@@ -246,7 +249,7 @@ class LoopBuilder(BuildContext):
         assert isinstance(s.target, ast.Name)
         count = self.temp(INT, s.iter)
         self.emit_call(("builtin", "range_len"), [start, stop, step], Place(count), None, span(s))
-        target = self.var_place(s.target.id)
+        target = self.var_place(s.target)
 
         def enter(k: Local) -> None:
             at = self.position(s, k, lambda: Copy(Place(count)))
@@ -270,7 +273,7 @@ class LoopBuilder(BuildContext):
 
     def list_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
-        elem = self.vars[s.target.id]
+        elem = self.variable(s.target)
         kind = self.locals[elem].ref
         assert kind is not None
         view = self.prog.dict_loops.get(s)
@@ -286,7 +289,7 @@ class LoopBuilder(BuildContext):
 
     def str_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
-        char = self.var_place(s.target.id)
+        char = self.var_place(s.target)
 
         def enter(items: list[Local], offset: Local) -> None:
             self.next_char(char, items[0], offset, span(s.target))
@@ -295,7 +298,7 @@ class LoopBuilder(BuildContext):
 
     def loop_names(self, s: ast.For) -> list[Local]:
         assert isinstance(s.target, ast.Tuple)
-        return [self.vars[n.id] for n in s.target.elts if isinstance(n, ast.Name)]
+        return [self.variable(n) for n in s.target.elts if isinstance(n, ast.Name)]
 
     def enumerate_loop(self, s: ast.For) -> None:
         assert isinstance(s.iter, ast.Call)

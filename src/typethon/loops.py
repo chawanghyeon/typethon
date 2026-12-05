@@ -3,7 +3,6 @@ import ast
 from typethon.callee import DICT_VIEWS
 from typethon.collect import Collector
 from typethon.errors import error_at
-from typethon.program import Var
 from typethon.syntax import call_args, calls_builtin, is_constant
 from typethon.types import INT, STR, DictT, Kind, ListT, Mode, TupleT, Type, show
 
@@ -33,7 +32,7 @@ class Loops(Collector):
             raise error_at(target, "a loop unpacks into plain variables")
         func, var = self.variable(target)
         if var is None:
-            self.declare(func, target, target.id, Var(kind, elem))
+            self.declare(func, target, kind, elem)
         elif var.kind != kind or var.type != elem:
             known = f"`{target.id}` is already a {var.kind.value} of type {show(var.type)}"
             raise error_at(target, f"{known}; give this loop another variable name")

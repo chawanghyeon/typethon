@@ -3,29 +3,38 @@ import copy
 from collections.abc import Callable, Container, Iterable
 
 
-def rename_targets(e: ast.ListComp | ast.GeneratorExp, suffix: str) -> None:
-    names = {n.id for g in e.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
+class Bindings:
+    def __init__(self) -> None:
+        self.keys: dict[ast.Name, str] = {}
+
+    def key(self, n: ast.Name) -> str:
+        return self.keys.get(n, n.id)
+
+    def rename(self, n: ast.Name, suffix: str) -> None:
+        self.keys[n] = self.key(n) + suffix
+
+    def names_in(self, roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
+        return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
+
+    def targets(self, target: ast.expr) -> set[str]:
+        return {self.key(n) for n in ast.walk(target) if isinstance(n, ast.Name)}
+
+
+def rename_targets(e: ast.ListComp | ast.GeneratorExp, suffix: str, bindings: Bindings) -> None:
+    names = {name for g in e.generators for name in bindings.targets(g.target)}
     gens = e.generators
     roots = [e.elt, *(g.target for g in gens), *(c for g in gens for c in g.ifs), *(g.iter for g in gens[1:])]
-    for n in names_in(roots, names):
-        n.id += suffix
+    for n in bindings.names_in(roots, names):
+        bindings.rename(n, suffix)
 
 
-def names_in(roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
-    return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and n.id in wanted]
+def bound_inside(loop: ast.For, name: str, bindings: Bindings) -> list[ast.Name]:
+    return bindings.names_in([loop.target, *loop.body], {name})
 
 
-def loop_names(loop: ast.For) -> set[str]:
-    return {n.id for n in ast.walk(loop.target) if isinstance(n, ast.Name)}
-
-
-def bound_inside(loop: ast.For, name: str) -> list[ast.Name]:
-    return names_in([loop.target, *loop.body], {name})
-
-
-def separable(func: ast.FunctionDef, name: str, loops: list[ast.For]) -> bool:
-    covered = {id(n) for loop in loops for n in bound_inside(loop, name)}
-    every = {id(n) for n in names_in([func], {name})}
+def separable(func: ast.FunctionDef, name: str, loops: list[ast.For], bindings: Bindings) -> bool:
+    covered = {id(n) for loop in loops for n in bound_inside(loop, name, bindings)}
+    every = {id(n) for n in bindings.names_in([func], {name})}
     nested = any(inner is not outer and inner in ast.walk(outer) for outer in loops for inner in loops)
     return len(loops) > 1 and covered == every and not nested
 
@@ -34,17 +43,17 @@ def parameters(func: ast.FunctionDef) -> set[str]:
     return {a.arg for a in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]}
 
 
-def split_loop_variables(func: ast.FunctionDef, fresh: Callable[[], str]) -> None:
+def split_loop_variables(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:
     loops = [n for n in ast.walk(func) if isinstance(n, ast.For)]
     params = parameters(func)
-    for name in sorted({x for loop in loops for x in loop_names(loop)} - params):
-        own = [loop for loop in loops if name in loop_names(loop)]
-        if not separable(func, name, own):
+    for name in sorted({x for loop in loops for x in bindings.targets(loop.target)} - params):
+        own = [loop for loop in loops if name in bindings.targets(loop.target)]
+        if not separable(func, name, own, bindings):
             continue
         for loop in own:
             suffix = fresh()
-            for n in bound_inside(loop, name):
-                n.id += suffix
+            for n in bound_inside(loop, name, bindings):
+                bindings.rename(n, suffix)
 
 
 class ConstantInliner(ast.NodeTransformer):

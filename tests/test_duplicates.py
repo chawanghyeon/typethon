@@ -3,7 +3,7 @@ import copy
 from collections import defaultdict
 from pathlib import Path
 
-from typethon.resolve import local_names, names_in
+from typethon.resolve import Bindings, local_names
 
 ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "typethon"
@@ -27,7 +27,7 @@ def without_annotations(tree: ast.Module) -> ast.Module:
 def shape(nodes: list[ast.stmt], local: set[str]) -> str:
     tree = ast.Module([copy.deepcopy(n) for n in nodes], [])
     renamed: dict[str, str] = {}
-    for node in names_in([tree], local):
+    for node in Bindings().names_in([tree], local):
         node.id = renamed.setdefault(node.id, f"v{len(renamed)}")
     return ast.dump(tree)
 
