@@ -64,6 +64,9 @@ def to_int() -> str:
             f"static int tt_decimal(uint32_t c) {{ int64_t lo = 0, hi = {len(zeros)}; while (lo < hi) {{ "
             "int64_t mid = (lo + hi) / 2; if (tt_decimal_zeros[mid] <= c) lo = mid + 1; else hi = mid; } "
             "return lo && c - tt_decimal_zeros[lo - 1] < 10 ? (int)(c - tt_decimal_zeros[lo - 1]) : -1; }",
+            "static void tt_panic_repr(const char *msg, tt_str *s, int line) { tt_out_flush(); "
+            "tt_out_format(\"panic at line %d: \", line); tt_out_text(msg); tt_repr_str(s); tt_out_char('\\n'); "
+            "tt_out_write(2); exit(101); }",
             "static int64_t tt_str_to_int(tt_str *s, int line) { int64_t b = tt_skip(s, 0, true), e = s->len, w; "
             "while (e > b) { int64_t p = e - 1; while (p > b && tt_is_continuation((unsigned char)s->ptr[p])) p--; "
             "if (!tt_is_space(tt_char_at(s, p, &w))) break; e = p; } "
@@ -71,10 +74,10 @@ def to_int() -> str:
             "uint64_t limit = neg ? 9223372036854775808ULL : 9223372036854775807ULL, v = 0; bool digit = false; "
             "for (; b < e; b += w) { uint32_t c = tt_char_at(s, b, &w); "
             "if (c == '_' && digit && b + 1 < e) { digit = false; continue; } int d = tt_decimal(c); "
-            'if (d < 0) tt_panic("invalid literal for int() with base 10", line); '
-            'if (v > (limit - (uint64_t)d) / 10) tt_panic("int() result does not fit in 64 bits", line); '
+            "if (d < 0) tt_panic_repr(TT_INT_LITERAL, s, line); "
+            "if (v > (limit - (uint64_t)d) / 10) tt_panic(TT_TOO_BIG, line); "
             "v = v * 10 + (uint64_t)d; digit = true; } "
-            'if (!digit) tt_panic("invalid literal for int() with base 10", line); '
+            "if (!digit) tt_panic_repr(TT_INT_LITERAL, s, line); "
             "return neg ? (int64_t)(0 - v) : (int64_t)v; }",
         ]
     )
@@ -215,6 +218,6 @@ def definitions(uses: set[str]) -> list[str]:
         out += [recase(), *(case_table(kind) for kind in sorted(uses & CASES))]
     if "int" in uses:
         out.append(to_int())
-    if "repr" in uses:
+    if uses & {"int", "repr"}:
         out.append(repr_str())
     return out

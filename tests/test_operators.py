@@ -1,6 +1,7 @@
 import contextlib
 import io
 import itertools
+import math
 from pathlib import Path
 
 import pytest
@@ -23,26 +24,52 @@ VALUES = {
 }
 BINARY = ["+", "-", "*", "/", "//", "%", "<<", ">>", "&", "|", "^"]
 COMPARE = ["==", "!=", "<", "<=", ">", ">=", "in", "not in"]
-PAIRS = list(itertools.product([v for values in VALUES.values() for v in values], repeat=2))
+SAMPLES = [v for values in VALUES.values() for v in values]
+PAIRS = list(itertools.product(SAMPLES, repeat=2))
+UNARY_CALLS = [
+    "str",
+    "int",
+    "float",
+    "abs",
+    "chr",
+    "ord",
+    "round",
+    "math.floor",
+    "math.ceil",
+    "hex",
+    "bin",
+    "oct",
+    "bool",
+]
+BINARY_CALLS = ["min", "max", "divmod", "round"]
+VALUE_TYPE_ERRORS = ("ord() expected a character",)
 
 
 def snippets() -> list[str]:
     out = [f"a = {x}\n    b = {y}\n    r = a {op} b\n    print(r)" for x, y in PAIRS for op in [*BINARY, *COMPARE]]
     out += [f"a = {x}\n    b = {y}\n    a {op}= b\n    r = a\n    print(r)" for x, y in PAIRS for op in BINARY]
+    out += [f"a = {x}\n    r = {f}(a)\n    print(r)" for x in SAMPLES for f in UNARY_CALLS]
+    out += [f"a = {x}\n    b = {y}\n    r = {f}(a, b)\n    print(r)" for x, y in PAIRS for f in BINARY_CALLS]
     return out
 
 
 def program(body: str) -> str:
-    return f"def main() -> None:\n    {body}\n"
+    return f"import math\n\n\ndef main() -> None:\n    {body}\n"
+
+
+def failing_line(body: str) -> int:
+    lines = body.split("\n    ")
+    first = program("").count("\n")
+    return first + next(i for i, line in enumerate(lines) if not line.startswith(("a = ", "b = ")))
 
 
 def cpython_run(body: str) -> tuple[str, str]:
-    scope: dict[str, object] = {}
+    scope: dict[str, object] = {"math": math}
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             exec(body.replace("\n    ", "\n"), scope)
-    except TypeError:
-        return "rejected", ""
+    except TypeError as err:
+        return ("raised", str(err)) if str(err).startswith(VALUE_TYPE_ERRORS) else ("rejected", "")
     except MemoryError:
         return "raised", "integer result does not fit in 64 bits" if "<<" in body else "out of memory"
     except (ArithmeticError, ValueError) as err:
@@ -67,7 +94,7 @@ def typethon_accepts(body: str) -> bool:
 def combined(bodies: list[str]) -> str:
     funcs = "".join(f"def case_{i}() -> None:\n    print({i})\n    {b}\n\n\n" for i, b in enumerate(bodies))
     calls = "".join(f"    case_{i}()\n" for i in range(len(bodies)))
-    return f"{funcs}def main() -> None:\n{calls}{GUARD}"
+    return f"import math\n\n\n{funcs}def main() -> None:\n{calls}{GUARD}"
 
 
 def test_typethon_rejects_what_cpython_rejects() -> None:
@@ -90,4 +117,4 @@ STOPPING = [b for b in snippets() if cpython_outcome(b) in ("raised", "overflowe
 @pytest.mark.parametrize("body", STOPPING)
 def test_an_accepted_operator_stops_where_cpython_raises_or_leaves_64_bits(body: str, tmp_path: Path) -> None:
     got = run_native(program(body) + GUARD, tmp_path)
-    assert (got.returncode, got.stderr) == (101, f"panic at line 4: {cpython_run(body)[1]}\n")
+    assert (got.returncode, got.stderr) == (101, f"panic at line {failing_line(body)}: {cpython_run(body)[1]}\n")

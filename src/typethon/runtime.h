@@ -18,14 +18,16 @@ typedef struct tt_str {
 static char tt_out_buf[1 << 16];
 static size_t tt_out_start, tt_out_len;
 
-static void tt_out_flush(void) {
+static void tt_out_write(int fd) {
     while (tt_out_start < tt_out_len) {
-        ssize_t n = write(1, tt_out_buf + tt_out_start, tt_out_len - tt_out_start);
+        ssize_t n = write(fd, tt_out_buf + tt_out_start, tt_out_len - tt_out_start);
         if (n <= 0) break;
         tt_out_start += (size_t)n;
     }
     tt_out_start = tt_out_len = 0;
 }
+
+static void tt_out_flush(void) { tt_out_write(1); }
 
 static void tt_out_put(const char *p, size_t n) {
     while (n > 0) {
@@ -420,6 +422,7 @@ static tt_str tt_str_strip(tt_str *s, tt_str *chars, tt_sides sides) {
 }
 
 #define TT_TOO_BIG "integer result does not fit in 64 bits"
+#define TT_INT_LITERAL "invalid literal for int() with base 10: "
 
 static int64_t tt_add(int64_t a, int64_t b, int line) {
     int64_t r;
@@ -538,7 +541,9 @@ static double tt_true_div(int64_t a, int64_t b, int line) {
 }
 
 static int64_t tt_float_to_int(double x, int line) {
-    if (!(x >= -0x1p63 && x < 0x1p63)) tt_panic("cannot convert float to int", line);
+    if (isnan(x)) tt_panic("cannot convert float NaN to integer", line);
+    if (isinf(x)) tt_panic("cannot convert float infinity to integer", line);
+    if (!(x >= -0x1p63 && x < 0x1p63)) tt_panic(TT_TOO_BIG, line);
     return (int64_t)x;
 }
 
@@ -564,6 +569,7 @@ static double tt_round_digits(double x, int64_t n, int line) {
 static tt_str tt_encode_char(int64_t c, int line);
 
 static tt_str tt_chr(int64_t c, int line) {
+    if (c < INT32_MIN || c > INT32_MAX) tt_panic("Python int too large to convert to C int", line);
     if (c < 0 || c > 0x10FFFF) tt_panic("chr() arg not in range(0x110000)", line);
     return tt_encode_char(c, line);
 }
