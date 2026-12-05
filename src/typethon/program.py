@@ -105,6 +105,9 @@ class CheckContext:
     def variable_place(self, e: ast.expr) -> Type | None:
         raise NotImplementedError
 
+    def unnarrowed(self, e: ast.expr) -> Type:
+        raise NotImplementedError
+
     def current(self) -> Func:
         raise NotImplementedError
 

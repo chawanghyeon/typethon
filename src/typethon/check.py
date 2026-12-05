@@ -278,6 +278,14 @@ class Checker(Loops, Callee, Operators):
             return None, False
         return name, isinstance(test.ops[0], ast.IsNot)
 
+    def unnarrowed(self, e: ast.expr) -> Type:
+        saved = dict(self.narrowed)
+        if isinstance(e, ast.Name):
+            self.narrowed.pop(self.bindings.key(e), None)
+        t = self.expr(e, None, Mode.READ)
+        self.narrowed = saved
+        return t
+
     def narrow(self, names: set[str]) -> None:
         for name in names:
             t = self.current().vars[name].type

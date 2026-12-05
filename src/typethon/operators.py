@@ -144,7 +144,7 @@ class Operators(CheckContext):
         right = e.comparators[0]
         if not is_none(right):
             raise error_at(e, "`is` only compares with None, like `x is None`")
-        t = self.expr(e.left, None, Mode.READ)
+        t = self.unnarrowed(e.left)
         if not isinstance(t, OptT):
             raise error_at(e, f"this value is {show(t)} and never None")
         return BOOL
