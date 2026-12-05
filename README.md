@@ -86,8 +86,9 @@ references, such as graphs, hold list indices instead.
   `tuple[A, B, ...]`, and classes with fields and methods. A class needs `@dataclass`, because CPython builds
   `P(1, "a")` only through the constructor `@dataclass` writes.
 - Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
-  `{}` takes its item type from the first `xs.append(x)` or `d[k] = v`, as mypy's partial types do; using the name
-  before that, or never filling it, asks for an annotation like `xs: list[int] = []`.
+  `{}` takes its item type from the first `xs.append(x)`, `d[k] = v` or assignment of a filled literal to the same
+  name, as mypy's partial types do; using the name before that, or never filling it, asks for an annotation like
+  `xs: list[int] = []`.
 - A parameter or a `@dataclass` field may have a default built from literals, operators, tuples, `None` and module
   constants, so evaluating it at each call gives what CPython's single evaluation gives. Calls to functions, methods
   and constructors take keyword arguments (`greet("ann", times=3)`, `Box(height=4, width=2)`); arguments run left to
