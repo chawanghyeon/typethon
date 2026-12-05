@@ -259,5 +259,6 @@ and must compile, stay memory clean and print what CPython prints; with `--wild`
 every one the compiler accepts must stay memory clean. `bench/run.py` times the same programs in typethon, Rust and
 CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython.
 `scripts/check` runs the tests in parallel with pytest-xdist. `scripts/check-linux` runs it on the working tree inside
-an Ubuntu 26.04 container, the image GitHub Actions uses for `ubuntu-latest`, and CI runs it on Linux and macOS for
-every push and pull request.
+an Ubuntu 26.04 container, the image GitHub Actions uses for `ubuntu-latest`; `scripts/check-linux.Dockerfile` keeps
+clang, uv and the locked dependencies in cached image layers, so only a change to `uv.lock` reinstalls them. CI runs
+`scripts/check` on Linux and macOS for every push and pull request.
