@@ -28,12 +28,6 @@ from typethon.types import (
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
 
 
-STR_LIST_PROTOS = [
-    "static tt_L_str tt_str_split(tt_str *s);",
-    "static tt_L_str tt_str_split_sep(tt_str *s, tt_str *sep, int line);",
-]
-
-
 STR_LIST_DEFS = [
     "static tt_L_str tt_str_split(tt_str *s) { tt_L_str r = tt_new_L_str(0); int64_t i = 0; tt_str w; "
     "while (tt_str_split_next(s, &i, &w)) tt_push_L_str(&r, w); return r; }",
@@ -90,18 +84,15 @@ def list_names(t: ListT) -> tuple[str, str, str]:
     return mangle(t), ctype(t), ctype(t.elem)
 
 
-def reduce_functions(t: ListT) -> tuple[list[str], list[str]]:
+def reduce_functions(t: ListT) -> list[str]:
     m, ct, e = list_names(t)
-    protos: list[str] = []
     defs: list[str] = []
     if t.elem == INT:
-        protos.append(f"static int64_t tt_sum_{m}({ct} *l, int64_t s, int line);")
         defs.append(
             f"static int64_t tt_sum_{m}({ct} *l, int64_t s, int line) {{ "
             "for (int64_t i = 0; i < l->len; i++) s = tt_add(s, l->data[i], line); return s; }"
         )
     if t.elem == FLOAT:
-        protos.append(f"static double tt_sum_{m}({ct} *l, double s, int line);")
         defs.append(
             f"static double tt_sum_{m}({ct} *l, double s, int line) {{ double c = 0.0; "
             "for (int64_t i = 0; i < l->len; i++) "
@@ -110,7 +101,6 @@ def reduce_functions(t: ListT) -> tuple[list[str], list[str]]:
     if t.elem == BOOL:
         for name, hit, found in (("any", "l->data[i]", "true"), ("all", "!l->data[i]", "false")):
             missing = "false" if found == "true" else "true"
-            protos.append(f"static bool tt_{name}_{m}({ct} *l);")
             defs.append(
                 f"static bool tt_{name}_{m}({ct} *l) {{ for (int64_t i = 0; i < l->len; i++) "
                 f"if ({hit}) return {found}; return {missing}; }}"
@@ -121,34 +111,15 @@ def reduce_functions(t: ListT) -> tuple[list[str], list[str]]:
                 f"tt_str_cmp(&l->data[i], &l->data[best]) {op} 0" if t.elem == STR else f"l->data[i] {op} l->data[best]"
             )
             result = "tt_copy_str(&l->data[best])" if t.elem == STR else "l->data[best]"
-            protos.append(f"static {e} tt_{name}_{m}({ct} *l, int line);")
             defs.append(
                 f'static {e} tt_{name}_{m}({ct} *l, int line) {{ if (l->len == 0) tt_panic("{name}() {EMPTY}", line); '
                 f"int64_t best = 0; for (int64_t i = 1; i < l->len; i++) if ({better}) best = i; return {result}; }}"
             )
-    return protos, defs
+    return defs
 
 
-def list_functions(t: ListT) -> tuple[list[str], list[str]]:
+def list_functions(t: ListT) -> list[str]:
     m, ct, e = list_names(t)
-    protos = [
-        f"static {ct} tt_new_{m}(int64_t cap);",
-        f"static void tt_push_{m}({ct} *l, {e} v);",
-        f"static {e} *tt_at_{m}({ct} *l, int64_t i, int line);",
-        f"static {e} *tt_slot_{m}({ct} *l, int64_t i, int line);",
-        f"static {e} tt_pop_{m}({ct} *l, int line);",
-        f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, const char *msg, int line);",
-        f"static void tt_insert_{m}({ct} *l, int64_t i, {e} v);",
-        f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line);",
-        f"static void tt_drop_{m}({ct} *l);",
-        f"static void tt_clear_{m}({ct} *l);",
-        f"static {ct} tt_copy_{m}({ct} *l);",
-        f"static void tt_reverse_{m}({ct} *l);",
-        f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line);",
-        f"static void tt_extend_{m}({ct} *l, {ct} *r);",
-        f"static {ct} tt_concat_{m}({ct} *a, {ct} *b);",
-        f"static {ct} tt_slice_{m}({ct} *l, int64_t a, int64_t b);",
-    ]
     copy_from = "r->data[i]" if is_copy(t.elem) else f"tt_copy_{mangle(t.elem)}(&r->data[i])"
     item_copy = "l->data[i]" if is_copy(t.elem) else f"tt_copy_{mangle(t.elem)}(&l->data[i])"
     elem_drop = "" if is_copy(t.elem) else f"for (int64_t i = 0; i < l->len; i++) {drop(t.elem, '&l->data[i]')} "
@@ -194,7 +165,6 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
         f"tt_extend_{m}(&r, a); tt_extend_{m}(&r, b); return r; }}",
     ]
     if sortable(t.elem):
-        protos += [f"static void tt_sort_{m}({ct} *l, bool desc);", f"static {ct} tt_sorted_{m}({ct} *l, bool desc);"]
         order = sort_order(t.elem)
         defs += [
             f"static int tt_sort_order_{m}(const void *a, const void *b) {{ return {order}; }}",
@@ -217,22 +187,21 @@ def list_functions(t: ListT) -> tuple[list[str], list[str]]:
             f'if (i < 0) tt_panic("list.remove(x): x not in list", line); {e} x = tt_pop_at_{m}(l, i, "", line); '
             f"{'(void)x;' if is_copy(t.elem) else drop(t.elem, '&x')} }}",
         ]
-        protos += [d[: d.index(") {") + 1] + ";" for d in searches]
         defs += searches
-    reduce_protos, reduce_defs = reduce_functions(t)
-    protos += reduce_protos
-    defs += reduce_defs
+    defs += reduce_functions(t)
     if t == ListT(STR):
-        protos += STR_LIST_PROTOS
         defs += STR_LIST_DEFS
     if printable(t):
-        protos.append(f"static void tt_repr_{m}({ct} *l);")
         item = repr_item(t.elem, "&l->data[i]")
         defs.append(
             f"static void tt_repr_{m}({ct} *l) {{ putchar('['); for (int64_t i = 0; i < l->len; i++) "
             f"{{ if (i) fputs(\", \", stdout); {item} }} putchar(']'); }}"
         )
-    return protos, defs
+    return defs
+
+
+def prototype(definition: str) -> str:
+    return definition[: definition.index(") {") + 1] + ";"
 
 
 def members(t: Type, fields: Fields) -> list[tuple[Type, str]]:
@@ -261,10 +230,10 @@ def equality_body(t: Type, fields: Fields) -> str:
     return " ".join(unequal(e, f"a->{name}", f"b->{name}") for e, name in members(t, fields))
 
 
-def equality_functions(t: Type, fields: Fields) -> tuple[list[str], list[str]]:
+def equality_functions(t: Type, fields: Fields) -> list[str]:
     m, ct = mangle(t), ctype(t)
     head = f"static bool tt_eq_{m}({ct} *a, {ct} *b)"
-    return [f"{head};"], [f"{head} {{ (void)a; (void)b; {equality_body(t, fields)} return true; }}"]
+    return [f"{head} {{ (void)a; (void)b; {equality_body(t, fields)} return true; }}"]
 
 
 def sort_order(elem: Type) -> str:
@@ -277,9 +246,9 @@ def sort_order(elem: Type) -> str:
     return f"{less}(({e} *)a, ({e} *)b, TT_LT) ? -1 : {less}(({e} *)b, ({e} *)a, TT_LT)"
 
 
-def order_functions(t: ListT | TupleT) -> tuple[list[str], list[str]]:
+def order_functions(t: ListT | TupleT) -> list[str]:
     if not ordered(t):
-        return [], []
+        return []
     m, ct = mangle(t), ctype(t)
     if isinstance(t, ListT):
         pairs = [(t.elem, "a->data[i]", "b->data[i]")]
@@ -293,7 +262,7 @@ def order_functions(t: ListT | TupleT) -> tuple[list[str], list[str]]:
         f"if (!tt_eq_{mangle(e)}(&{x}, &{y})) return tt_cmp_{mangle(e)}(&{x}, &{y}, op);" for e, x, y in pairs
     )
     proto = f"static bool tt_cmp_{m}({ct} *a, {ct} *b, tt_op op)"
-    return [f"{proto};"], [f"{proto} {{ {cmp} return {tail}; }}"]
+    return [f"{proto} {{ {cmp} return {tail}; }}"]
 
 
 def contained(t: Type) -> list[Type]:
@@ -325,15 +294,13 @@ def collect_containers(prog: Program, bodies: list[Body]) -> tuple[list[ListT], 
     )
 
 
-def tuple_functions(t: TupleT) -> tuple[list[str], list[str]]:
+def tuple_functions(t: TupleT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     owned = [(i, e) for i, e in enumerate(t.elems) if not is_copy(e)]
-    protos: list[str] = []
     defs: list[str] = []
     if owned:
         drops = " ".join(drop(e, f"&p->f{i}") for i, e in owned)
         copies = " ".join(f"r.f{i} = tt_copy_{mangle(e)}(&p->f{i});" for i, e in owned)
-        protos += [f"static void tt_drop_{m}({ct} *p);", f"static {ct} tt_copy_{m}({ct} *p);"]
         defs += [
             f"static void tt_drop_{m}({ct} *p) {{ {drops} }}",
             f"static {ct} tt_copy_{m}({ct} *p) {{ {ct} r = *p; {copies} return r; }}",
@@ -341,9 +308,8 @@ def tuple_functions(t: TupleT) -> tuple[list[str], list[str]]:
     if printable(t):
         items = ' fputs(", ", stdout); '.join(repr_item(e, f"&p->f{i}") for i, e in enumerate(t.elems))
         tail = 'fputs(",)", stdout);' if len(t.elems) == 1 else "putchar(')');"
-        protos.append(f"static void tt_repr_{m}({ct} *p);")
         defs.append(f"static void tt_repr_{m}({ct} *p) {{ putchar('('); {items} {tail} }}")
-    return protos, defs
+    return defs
 
 
 def struct_order(prog: Program, roots: list[Type]) -> list[Type]:
@@ -379,13 +345,11 @@ def struct_def(prog: Program, t: Type) -> str:
     return f"struct {ctype(t)} {{ {fields} }};"
 
 
-def opt_functions(t: OptT) -> tuple[list[str], list[str]]:
+def opt_functions(t: OptT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     arg = f"{ct} *o"
-    protos: list[str] = []
     defs: list[str] = []
     if not is_copy(t):
-        protos += [f"static void tt_drop_{m}({arg});", f"static {ct} tt_copy_{m}({arg});"]
         defs += [
             f"static void tt_drop_{m}({arg}) {{ if (o->has) {drop(t.inner, '&o->val')} o->has = false; }}",
             f"static {ct} tt_copy_{m}({arg}) {{ {ct} r = *o; "
@@ -395,16 +359,15 @@ def opt_functions(t: OptT) -> tuple[list[str], list[str]]:
         inner = t.inner
         shown = f"tt_print_{inner.name}(o->val);" if isinstance(inner, Prim) and inner != STR else ""
         shown = shown or ("tt_print_str(&o->val);" if inner == STR else repr_item(inner, "&o->val"))
-        protos += [f"static void tt_print_{m}({arg});", f"static void tt_repr_{m}({arg});"]
         defs += [
             f'static void tt_print_{m}({arg}) {{ if (!o->has) fputs("None", stdout); else {{ {shown} }} }}',
             f'static void tt_repr_{m}({arg}) {{ if (!o->has) fputs("None", stdout); '
             f"else {{ {repr_item(inner, '&o->val')} }} }}",
         ]
-    return protos, defs
+    return defs
 
 
-def dict_functions(t: DictT) -> tuple[list[str], list[str]]:
+def dict_functions(t: DictT) -> list[str]:
     m, ct, k, v = mangle(t), ctype(t), ctype(t.key), ctype(t.value)
     km, lk, lv = t.key.name if isinstance(t.key, Prim) else "", mangle(ListT(t.key)), mangle(ListT(t.value))
     karg, kptr = (f"{k} k", "&k") if is_copy(t.key) else (f"{k} *k", "k")
@@ -412,18 +375,6 @@ def dict_functions(t: DictT) -> tuple[list[str], list[str]]:
     drop_value = "" if is_copy(t.value) else drop(t.value, "&d->vals.data[e]")
     drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
     drop_owned_key = "" if is_copy(t.key) else drop(t.key, "&k")
-    protos = [
-        f"static void tt_slot_{m}({ct} *d, int64_t e);",
-        f"static void tt_reindex_{m}({ct} *d);",
-        f"static int64_t tt_find_{m}({ct} *d, {k} *k);",
-        f"static void tt_put_{m}({ct} *d, {k} k, {v} v);",
-        f"static void tt_set_{m}({ct} *d, {karg}, {v} v);",
-        f"static int64_t tt_index_{m}({ct} *d, {karg}, int line);",
-        f"static bool tt_has_{m}({ct} *d, {karg});",
-        f"static {v} tt_dpop_{m}({ct} *d, {karg}, int line);",
-        f"static void tt_drop_{m}({ct} *d);",
-        f"static {ct} tt_copy_{m}({ct} *d);",
-    ]
     defs = [
         f"static void tt_slot_{m}({ct} *d, int64_t e) {{ uint64_t mask = (uint64_t)d->nslots - 1; "
         f"uint64_t h = tt_hash_{km}(&d->keys.data[e]) & mask; while (d->slots[h] >= 0) h = (h + 1) & mask; "
@@ -455,30 +406,25 @@ def dict_functions(t: DictT) -> tuple[list[str], list[str]]:
         f"if (d->nslots) tt_reindex_{m}(&r); return r; }}",
     ]
     if is_copy(t.value):
-        protos.append(f"static {v} tt_get_{m}({ct} *d, {karg}, {v} dflt);")
         defs.append(
             f"static {v} tt_get_{m}({ct} *d, {karg}, {v} dflt) {{ int64_t e = tt_find_{m}(d, {kptr}); "
             f"return e < 0 ? dflt : d->vals.data[e]; }}"
         )
     if printable(t):
-        protos.append(f"static void tt_repr_{m}({ct} *d);")
         defs.append(
             f"static void tt_repr_{m}({ct} *d) {{ putchar('{{'); for (int64_t i = 0; i < d->keys.len; i++) "
             f'{{ if (i) fputs(", ", stdout); {repr_item(t.key, "&d->keys.data[i]")} fputs(": ", stdout); '
             f"{repr_item(t.value, '&d->vals.data[i]')} }} putchar('}}'); }}"
         )
-    return protos, defs
+    return defs
 
 
-def class_functions(prog: Program) -> tuple[list[str], list[str]]:
-    protos: list[str] = []
+def class_functions(prog: Program) -> list[str]:
     defs: list[str] = []
     for name in prog.class_order:
         c = prog.classes[name]
         ct = f"tt_C_{name}"
         owned = [(fn, ft) for fn, ft in c.fields.items() if not is_copy(ft)]
-        protos.append(f"static void tt_drop_C_{name}({ct} *p);")
-        protos.append(f"static {ct} tt_copy_C_{name}({ct} *p);")
         drops = " ".join(drop(ft, f"&p->f_{fn}") for fn, ft in owned)
         copies = " ".join(f"r.f_{fn} = tt_copy_{mangle(ft)}(&p->f_{fn});" for fn, ft in owned)
         defs.append(f"static void tt_drop_C_{name}({ct} *p) {{ (void)p; {drops} }}")
@@ -486,8 +432,7 @@ def class_functions(prog: Program) -> tuple[list[str], list[str]]:
         shown = ' fputs(", ", stdout); '.join(
             f'fputs("{fn}=", stdout); {repr_item(ft, f"&p->f_{fn}")}' for fn, ft in c.fields.items()
         )
-        protos.append(f"static void tt_repr_C_{name}({ct} *p);")
         defs.append(
             f"static void tt_repr_C_{name}({ct} *p) {{ (void)p; fputs(\"{name}(\", stdout); {shown} putchar(')'); }}"
         )
-    return protos, defs
+    return defs

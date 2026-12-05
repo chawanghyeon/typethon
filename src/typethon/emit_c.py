@@ -12,6 +12,7 @@ from typethon.c_types import (
     mangle,
     opt_functions,
     order_functions,
+    prototype,
     struct_def,
     struct_order,
     tuple_functions,
@@ -600,17 +601,14 @@ def generate(prog: Program, bodies: list[Body]) -> str:
     out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*lists, *values]]
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in lists]
     out += [struct_def(prog, t) for t in values]
-    protos, defs = class_functions(prog)
-    helpers = [*map(list_functions, lists), *map(dict_functions, dicts), *map(opt_functions, opts)]
-    helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
+    helpers = [class_functions(prog), *map(list_functions, lists), *map(dict_functions, dicts)]
+    helpers += [*map(opt_functions, opts), *map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
     fields = prog.fields()
     helpers += [equality_functions(t, fields) for t in [*values, *lists]]
-    for type_protos, type_defs in helpers:
-        protos += type_protos
-        defs += type_defs
+    defs = [d for type_defs in helpers for d in type_defs]
     emitters = [FuncEmitter(prog, body) for body in bodies]
     functions = [e.run() for e in emitters]
-    out += protos
+    out += map(prototype, defs)
     out += [e.prototype() + ";" for e in emitters]
     out += defs
     reprs = {"repr"} if any("tt_repr_str(" in text for text in [*defs, *functions]) else set()
