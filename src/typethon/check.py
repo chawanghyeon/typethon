@@ -75,12 +75,9 @@ def exits(body: list[ast.stmt]) -> bool:
 
 
 def assigned_names(body: list[ast.stmt]) -> set[str]:
-    names = set()
-    for node in (n for s in body for n in ast.walk(s)):
-        targets = node.targets if isinstance(node, ast.Assign) else []
-        targets += [node.target] if isinstance(node, ast.AnnAssign | ast.For) else []
-        names |= {t.id for t in targets if isinstance(t, ast.Name)}
-    return names
+    nodes = [n for s in body for n in ast.walk(s)]
+    updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
+    return {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n not in updated}
 
 
 def access_path(e: ast.expr) -> list[ast.expr]:
@@ -277,6 +274,8 @@ class Checker(Loops, Callee, Operators):
         if handler is None:
             raise error_at(s, f"unsupported statement `{type(s).__name__}`")
         handler(s)
+        if isinstance(s, ast.Assign | ast.AnnAssign):
+            self.kill(assigned_names([s]))
 
     def stmt_Assign(self, s: ast.Assign) -> None:
         if len(s.targets) != 1:
@@ -316,7 +315,6 @@ class Checker(Loops, Callee, Operators):
             if var is not None and (var.kind is not Kind.LOCAL or var.type != elem):
                 raise mismatch(name, elem, name.id, var.type)
             self.bind_local(func, name, var, elem)
-        self.kill({n.id for n in names})
         self.unpacks.add(s)
 
     def swap(self, s: ast.Assign) -> None:
@@ -367,6 +365,7 @@ class Checker(Loops, Callee, Operators):
             raise error_at(s.msg, "an assert message must be a str")
 
     def stmt_While(self, s: ast.While) -> None:
+        self.kill(assigned_names(s.body))
         self.condition(s.test)
         self.loop(s.body)
         self.block(s.orelse)
@@ -427,7 +426,6 @@ class Checker(Loops, Callee, Operators):
     def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
         if isinstance(target, ast.Name):
             self.assign_name(target, value, annot)
-            self.kill({target.id})
             return
         self.assign_place(target, value)
 
