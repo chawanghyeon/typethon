@@ -124,7 +124,13 @@ class Len:
     place: Place
 
 
-Rvalue = Use | Ref | BinaryOp | UnaryOp | Aggregate | Len
+@dataclass(frozen=True)
+class Fits:
+    op: str
+    operands: tuple[Operand, ...]
+
+
+Rvalue = Use | Ref | BinaryOp | UnaryOp | Aggregate | Len | Fits
 
 
 @dataclass(frozen=True)
@@ -268,7 +274,7 @@ def rvalue_operands(rv: Rvalue) -> list[Operand]:
         return [rv.left, rv.right]
     if isinstance(rv, UnaryOp):
         return [rv.operand]
-    if isinstance(rv, Aggregate):
+    if isinstance(rv, Aggregate | Fits):
         return list(rv.operands)
     return []
 
@@ -309,8 +315,9 @@ def show_rvalue(rv: Rvalue) -> str:
         return prefix + show_place(rv.place)
     if isinstance(rv, Len):
         return f"Len({show_place(rv.place)})"
-    if isinstance(rv, Aggregate):
-        return f"{show(rv.ty)}({', '.join(map(show_operand, rv.operands))})"
+    if isinstance(rv, Aggregate | Fits):
+        name = show(rv.ty) if isinstance(rv, Aggregate) else f"Fits{rv.op}"
+        return f"{name}({', '.join(map(show_operand, rv.operands))})"
     if isinstance(rv, BinaryOp):
         return f"{rv.op}({show_operand(rv.left)}, {show_operand(rv.right)})"
     if isinstance(rv, UnaryOp):

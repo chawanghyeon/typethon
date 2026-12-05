@@ -76,7 +76,7 @@ def to_int() -> str:
             "for (; b < e; b += w) { uint32_t c = tt_char_at(s, b, &w); "
             "if (c == '_' && digit && b + 1 < e) { digit = false; continue; } int d = tt_decimal(c); "
             "if (d < 0) { tt_raise_repr(TT_INT_LITERAL, s, line); return 0; } "
-            "if (v > (limit - (uint64_t)d) / 10) { tt_raise(TT_OVERFLOW_ERROR, TT_TOO_BIG, line); return 0; } "
+            "if (v > (limit - (uint64_t)d) / 10) { tt_too_big(line); return 0; } "
             "v = v * 10 + (uint64_t)d; digit = true; } "
             "if (!digit) { tt_raise_repr(TT_INT_LITERAL, s, line); return 0; } "
             "return neg ? (int64_t)(0 - v) : (int64_t)v; }",

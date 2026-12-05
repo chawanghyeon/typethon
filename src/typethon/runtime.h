@@ -480,27 +480,30 @@ static tt_str tt_str_strip(tt_str *s, tt_str *chars, tt_sides sides) {
 }
 
 #define TT_TOO_BIG "integer result does not fit in 64 bits"
+
+static void tt_too_big(int line) { tt_raise(TT_OVERFLOW_ERROR, TT_TOO_BIG, line); }
 #define TT_INT_LITERAL "invalid literal for int() with base 10: "
 
-static int64_t tt_add(int64_t a, int64_t b, int line) {
+static bool tt_fits_add(int64_t a, int64_t b) {
     int64_t r;
-    if (__builtin_add_overflow(a, b, &r)) tt_panic(TT_TOO_BIG, line);
-    return r;
+    return !__builtin_add_overflow(a, b, &r);
 }
 
-static int64_t tt_sub(int64_t a, int64_t b, int line) {
+static bool tt_fits_sub(int64_t a, int64_t b) {
     int64_t r;
-    if (__builtin_sub_overflow(a, b, &r)) tt_panic(TT_TOO_BIG, line);
-    return r;
+    return !__builtin_sub_overflow(a, b, &r);
 }
 
-static int64_t tt_mul(int64_t a, int64_t b, int line) {
+static bool tt_fits_mult(int64_t a, int64_t b) {
     int64_t r;
-    if (__builtin_mul_overflow(a, b, &r)) tt_panic(TT_TOO_BIG, line);
-    return r;
+    return !__builtin_mul_overflow(a, b, &r);
 }
 
-static int64_t tt_neg(int64_t a, int line) { return tt_sub(0, a, line); }
+static bool tt_fits_floordiv(int64_t a, int64_t b) { return a != INT64_MIN || b != -1; }
+
+static bool tt_fits_usub(int64_t a) { return a != INT64_MIN; }
+
+static bool tt_fits_lshift(int64_t a, int64_t n) { return a == 0 || (n < 64 && ((int64_t)((uint64_t)a << n) >> n) == a); }
 
 static int64_t tt_range_len(int64_t start, int64_t stop, int64_t step) {
     uint64_t n = 0;
@@ -513,45 +516,23 @@ static int64_t tt_range_at(int64_t start, int64_t step, int64_t k) {
     return (int64_t)((uint64_t)start + (uint64_t)k * (uint64_t)step);
 }
 
-static const char TT_DIVISION_ZERO[] = "integer division or modulo by zero";
-static const char TT_MODULO_ZERO[] = "integer modulo by zero";
-
-static void tt_check_divisor(int64_t b, const char *message, int line) {
-    if (b == 0) tt_panic(message, line);
-}
-
-static void tt_check_shift(int64_t n, int line) {
-    if (n < 0) tt_panic("negative shift count", line);
-}
-
-static int64_t tt_floordiv(int64_t a, int64_t b, int line) {
-    tt_check_divisor(b, TT_DIVISION_ZERO, line);
-    if (b == -1) return tt_neg(a, line);
+static int64_t tt_floordiv(int64_t a, int64_t b) {
+    if (b == -1) return -a;
     int64_t q = a / b;
     if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
     return q;
 }
 
-static int64_t tt_mod(int64_t a, int64_t b, int line) {
-    tt_check_divisor(b, TT_MODULO_ZERO, line);
+static int64_t tt_mod(int64_t a, int64_t b) {
     if (b == -1) return 0;
     int64_t r = a % b;
     if (r != 0 && ((r < 0) != (b < 0))) r += b;
     return r;
 }
 
-static int64_t tt_lshift(int64_t a, int64_t n, int line) {
-    tt_check_shift(n, line);
-    if (a == 0) return 0;
-    int64_t r = n >= 64 ? 0 : (int64_t)((uint64_t)a << n);
-    if (n >= 64 || (r >> n) != a) tt_panic(TT_TOO_BIG, line);
-    return r;
-}
+static int64_t tt_lshift(int64_t a, int64_t n) { return n >= 64 ? 0 : (int64_t)((uint64_t)a << n); }
 
-static int64_t tt_rshift(int64_t a, int64_t n, int line) {
-    tt_check_shift(n, line);
-    return n >= 64 ? (a < 0 ? -1 : 0) : a >> n;
-}
+static int64_t tt_rshift(int64_t a, int64_t n) { return n >= 64 ? (a < 0 ? -1 : 0) : a >> n; }
 
 static int tt_cmp_if(int64_t i, double d) {
     if (isnan(d)) return 2;
@@ -584,8 +565,7 @@ static double tt_ffloordiv(double a, double b) {
     return div - q > 0.5 ? q + 1.0 : q;
 }
 
-static double tt_true_div(int64_t a, int64_t b, int line) {
-    if (b == 0) tt_panic("division by zero", line);
+static double tt_true_div(int64_t a, int64_t b) {
     uint64_t x = a < 0 ? 0 - (uint64_t)a : (uint64_t)a;
     uint64_t y = b < 0 ? 0 - (uint64_t)b : (uint64_t)b;
     bool negative = (a < 0) != (b < 0);
@@ -601,12 +581,12 @@ static double tt_true_div(int64_t a, int64_t b, int line) {
 static int64_t tt_float_to_int(double x, int line) {
     if (isnan(x)) tt_raise(TT_VALUE_ERROR, "cannot convert float NaN to integer", line);
     else if (isinf(x)) tt_raise(TT_OVERFLOW_ERROR, "cannot convert float infinity to integer", line);
-    else if (!(x >= -0x1p63 && x < 0x1p63)) tt_raise(TT_OVERFLOW_ERROR, TT_TOO_BIG, line);
+    else if (!(x >= -0x1p63 && x < 0x1p63)) tt_too_big(line);
     else return (int64_t)x;
     return 0;
 }
 
-static int64_t tt_abs_int(int64_t x, int line) { return x < 0 ? tt_neg(x, line) : x; }
+static int64_t tt_abs_int(int64_t x) { return x < 0 ? -x : x; }
 
 static double tt_round_digits(double x, int64_t n, int line) {
     if (!isfinite(x) || x == 0 || n > 400) return x;

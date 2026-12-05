@@ -32,6 +32,7 @@ from typethon.mir import (
     Constant,
     Deref,
     Drop,
+    Fits,
     Goto,
     Index,
     Len,
@@ -72,6 +73,7 @@ SYMBOLS = {
     "Add": "+",
     "Sub": "-",
     "Mult": "*",
+    "Div": "/",
     "Eq": "==",
     "NotEq": "!=",
     "Lt": "<",
@@ -210,29 +212,31 @@ def membership(t: Type, container: str, item: str) -> str:
     return f"(tt_str_find_from({container}, {item}, 0) >= 0)"
 
 
-def mixed(op: str, left_type: Type, left: str, right: str, line: int) -> str:
+def mixed(op: str, left_type: Type, left: str, right: str) -> str:
     if op in MIXED_TESTS:
         cmp = f"tt_cmp_if({left}, {right})" if left_type == INT else f"tt_cmp_fi({left}, {right})"
         return MIXED_TESTS[op].format(cmp)
     if left_type == INT:
-        return binop(op, FLOAT, f"((double)({left}))", right, line)
-    return binop(op, FLOAT, left, f"((double)({right}))", line)
+        return binop(op, FLOAT, f"((double)({left}))", right)
+    return binop(op, FLOAT, left, f"((double)({right}))")
 
 
-CHECKED = {"Add": "add", "Sub": "sub", "Mult": "mul", "LShift": "lshift", "RShift": "rshift"}
+INTEGER = {
+    "Div": "tt_true_div",
+    "FloorDiv": "tt_floordiv",
+    "Mod": "tt_mod",
+    "LShift": "tt_lshift",
+    "RShift": "tt_rshift",
+}
 
 
-def binop(op: str, t: Type, left: str, right: str, line: int) -> str:
-    if op == "Div":
-        if t == INT:
-            return f"tt_true_div({left}, {right}, {line})"
-        return f"({left} / {right})"
+def binop(op: str, t: Type, left: str, right: str) -> str:
+    if t == INT and op in INTEGER:
+        return f"{INTEGER[op]}({left}, {right})"
     if op == "FloorDiv":
-        return f"tt_floordiv({left}, {right}, {line})" if t == INT else f"tt_ffloordiv({left}, {right})"
+        return f"tt_ffloordiv({left}, {right})"
     if op == "Mod":
-        return f"tt_mod({left}, {right}, {line})" if t == INT else f"tt_fmod({left}, {right})"
-    if t == INT and op in CHECKED:
-        return f"tt_{CHECKED[op]}({left}, {right}, {line})"
+        return f"tt_fmod({left}, {right})"
     return f"({left} {SYMBOLS[op]} {right})"
 
 
@@ -339,8 +343,6 @@ class FuncEmitter:
             self.emit(f"{dest} = {self.rvalue(rv)};")
 
     def unary(self, rv: UnaryOp) -> str:
-        if rv.op == "USub" and self.operand_type(rv.operand) == INT:
-            return f"tt_neg({self.operand(rv.operand)}, {rv.line})"
         return f"({UNARY[rv.op]}{self.operand(rv.operand)})"
 
     def binary(self, rv: BinaryOp) -> str:
@@ -349,9 +351,9 @@ class FuncEmitter:
         compared = comparison(rv.op, t, right, a, b)
         if compared is not None:
             return compared
-        return mixed(rv.op, t, a, b, rv.line) if t != right else binop(rv.op, t, a, b, rv.line)
+        return mixed(rv.op, t, a, b) if t != right else binop(rv.op, t, a, b)
 
-    def rvalue(self, rv: Use | BinaryOp | UnaryOp | Aggregate | Len) -> str:
+    def rvalue(self, rv: Use | BinaryOp | UnaryOp | Aggregate | Len | Fits) -> str:
         if isinstance(rv, Use):
             return self.operand(rv.operand)
         if isinstance(rv, BinaryOp):
@@ -360,7 +362,10 @@ class FuncEmitter:
             return self.unary(rv)
         if isinstance(rv, Len):
             return f"{self.place(rv.place)[0]}.len"
-        values = ", ".join(self.operand(op) for op in rv.operands) or "0"
+        values = ", ".join(self.operand(op) for op in rv.operands)
+        if isinstance(rv, Fits):
+            return f"tt_fits_{rv.op.lower()}({values})"
+        values = values or "0"
         if isinstance(rv.ty, OptT) and rv.operands:
             values = "true, " + values
         return f"(({ctype(rv.ty)}){{{values}}})"

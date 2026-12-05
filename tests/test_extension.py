@@ -141,3 +141,58 @@ def test_a_panic_raises_the_exception_cpython_raises_and_the_module_keeps_workin
         "ValueError chr() arg not in range(0x110000)",
         "12 a",
     ]
+
+
+ARITHMETIC = """def add(a: int, b: int) -> int:
+    return a + b
+
+
+def scaled(a: int, b: int) -> int:
+    words = ["x", str(a)]
+    a *= b
+    return a + len(words)
+
+
+def floor(a: int, b: int) -> int:
+    return a // b
+
+
+def rest(a: int, b: int) -> int:
+    return a % b
+
+
+def ratio(a: int, b: int) -> float:
+    return a / b
+
+
+def shifted(a: int, n: int) -> int:
+    return a << n
+
+
+def negated(a: int) -> int:
+    return -a
+
+
+def total(a: int, b: int) -> int:
+    return sum([a, b]) + abs(a) + divmod(a, b)[0]
+"""
+
+ZERO_DIVISIONS = ["mod.floor(1, 0)", "mod.rest(1, 0)", "mod.ratio(1, 0)", "mod.shifted(1, -1)", "mod.total(1, 0)"]
+TOO_BIG = 9223372036854775807
+OVERFLOWS = [
+    f"mod.add({TOO_BIG}, 1)",
+    f"mod.scaled({TOO_BIG}, 2)",
+    f"mod.floor(-{TOO_BIG} - 1, -1)",
+    "mod.shifted(1, 63)",
+    f"mod.negated(-{TOO_BIG} - 1)",
+    f"mod.total({TOO_BIG}, 1)",
+    f"mod.total(-{TOO_BIG} - 1, 1)",
+]
+
+
+def test_integer_arithmetic_raises_what_cpython_raises_and_overflow_error_outside_64_bits(tmp_path: Path) -> None:
+    got, want = both(tmp_path, ARITHMETIC, reported(ZERO_DIVISIONS) + "print(mod.add(2, 3))\n")
+    assert got == want
+    build_extension(ARITHMETIC, tmp_path)
+    overflowed = run_importing(reported(OVERFLOWS), tmp_path)
+    assert overflowed.stdout == "OverflowError integer result does not fit in 64 bits\n" * len(OVERFLOWS)

@@ -15,6 +15,7 @@ from typethon.mir import (
     Deref,
     Drop,
     Field,
+    Fits,
     Goto,
     Index,
     Len,
@@ -26,6 +27,7 @@ from typethon.mir import (
     Ref,
     RefKind,
     Return,
+    Rvalue,
     Span,
     SwitchInt,
     Use,
@@ -33,6 +35,15 @@ from typethon.mir import (
 from typethon.program import DictView, FnDef, Func, Intrinsic, Program, TupleLoop, Var
 from typethon.syntax import call_args, method_call
 from typethon.types import BOOL, INT, STR, DictT, Kind, ListT, Type, is_copy
+
+ZERO_DIVISION = {
+    "FloorDiv": "integer division or modulo by zero",
+    "Mod": "integer modulo by zero",
+    "Div": "division by zero",
+}
+SHIFTS = ("LShift", "RShift")
+OVERFLOWING = ("Add", "Sub", "Mult", "FloorDiv", "LShift", "USub")
+TOO_BIG = "integer result does not fit in 64 bits"
 
 
 def span(node: ast.AST) -> Span:
@@ -220,9 +231,8 @@ class LoopBuilder(BuildContext):
             start, stop = ops
         else:
             start, stop, step = ops
-            ok = self.temp(BOOL, it)
-            self.push(Assign(Place(ok), BinaryOp("NotEq", step, Constant(0, INT), s.lineno), span(s)))
-            self.assert_that(Copy(Place(ok)), "range() step must not be zero", span(s), "ValueError")
+            nonzero = BinaryOp("NotEq", step, Constant(0, INT), s.lineno)
+            self.assert_holds(nonzero, it, "range() step must not be zero", span(s), "ValueError")
         self.end_statement(s)
         if len(ops) == 3 or s in self.prog.reversed_loops:
             self.stepped_range(s, start, stop, step)
@@ -319,7 +329,7 @@ class LoopBuilder(BuildContext):
         self.push(Assign(Place(seen), Use(Constant(0, INT)), where))
 
         def count() -> None:
-            self.push(Assign(Place(first), BinaryOp("Add", Copy(Place(start)), Copy(Place(seen)), s.lineno), where))
+            self.arithmetic("Add", (Copy(Place(start)), Copy(Place(seen))), Place(first), s.iter, where)
             self.push(Assign(Place(seen), BinaryOp("Add", Copy(Place(seen)), Constant(1, INT), s.lineno), where))
 
         def enter_text(items: list[Local], offset: Local) -> None:
@@ -420,6 +430,25 @@ class LoopBuilder(BuildContext):
         target = self.new_block()
         self.terminate(Assert(cond, message, target, where, self.cleanup(), error))
         self.current = target
+
+    def assert_holds(self, rv: Rvalue, origin: ast.AST, message: str, where: Span, error: str) -> None:
+        ok = self.temp(BOOL, origin)
+        self.push(Assign(Place(ok), rv, where))
+        self.assert_that(Copy(Place(ok)), message, where, error)
+
+    def guard_int(self, op: str, operands: tuple[Operand, ...], origin: ast.AST, where: Span) -> None:
+        if op in ZERO_DIVISION:
+            nonzero = BinaryOp("NotEq", operands[1], Constant(0, INT), where[0])
+            self.assert_holds(nonzero, origin, ZERO_DIVISION[op], where, "ZeroDivisionError")
+        if op in SHIFTS:
+            counted = BinaryOp("GtE", operands[1], Constant(0, INT), where[0])
+            self.assert_holds(counted, origin, "negative shift count", where, "ValueError")
+        if op in OVERFLOWING:
+            self.assert_holds(Fits(op, operands), origin, TOO_BIG, where, "OverflowError")
+
+    def arithmetic(self, op: str, operands: tuple[Operand, Operand], dest: Place, origin: ast.AST, where: Span) -> None:
+        self.guard_int(op, operands, origin, where)
+        self.push(Assign(dest, BinaryOp(op, *operands, where[0]), where))
 
     def stmt_Continue(self, s: ast.Continue) -> None:
         self.loops[-1].continues.append(self.current)

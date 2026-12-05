@@ -123,6 +123,9 @@ def main() -> None:
         ('int(key + "x")', "invalid literal for int() with base 10: '    3x'"),
         ('len(f"{len(key) + 1114107:>4c}")', "%c arg not in range(0x110000)"),
         ('d["x"].index(9)', "x is not in list"),
+        ("len(key) * 4611686018427387904", "integer result does not fit in 64 bits"),
+        ("len(words) // (len(key) - 5)", "integer division or modulo by zero"),
+        ("abs(len(key) - 9223372036854775807 - 6)", "integer result does not fit in 64 bits"),
     ],
 )
 def test_a_panic_frees_what_every_caller_owns(failing: str, message: str, tmp_path: Path) -> None:

@@ -3,6 +3,7 @@ from collections.abc import Callable, Sequence
 from functools import partial
 
 from typethon.build_loops import LoopBuilder, span
+from typethon.conversions import CONVERSIONS
 from typethon.mir import (
     Aggregate,
     Assign,
@@ -179,6 +180,8 @@ class Builder(LoopBuilder):
             old = self.temp(t, s.target)
             self.push(Assign(Place(old), Use(Copy(dest)), where))
             v = self.operand(s.value)
+            if (t, self.prog.types[s.value]) == (INT, INT):
+                self.guard_int(op_name(s.op), (Copy(Place(old)), v), s, where)
             self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
         elif isinstance(s.op, ast.Add) and (isinstance(t, ListT) or t == STR):
             v = (
@@ -388,6 +391,8 @@ class Builder(LoopBuilder):
             self.emit_call(Intrinsic.REPEAT, [left, right] if seq_first else [right, left], dest, None, span(e))
         elif types[0] == STR or isinstance(types[0], ListT | TupleT):
             self.emit_call(concatenation(types[0]), [left, right], dest, None, span(e))
+        elif types == (INT, INT):
+            self.arithmetic(op_name(e.op), (left, right), dest, e, span(e))
         else:
             self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span(e)))
 
@@ -435,6 +440,8 @@ class Builder(LoopBuilder):
 
     def into_UnaryOp(self, e: ast.UnaryOp, dest: Place) -> None:
         operand = self.test(e.operand) if isinstance(e.op, ast.Not) else self.operand(e.operand)
+        if self.prog.types[e.operand] == INT:
+            self.guard_int(op_name(e.op), (operand,), e, span(e))
         self.push(Assign(dest, UnaryOp(op_name(e.op), operand, e.lineno), span(e)))
 
     def test_into(self, e: ast.expr, dest: Place) -> None:
@@ -572,6 +579,9 @@ class Builder(LoopBuilder):
             assert dest is not None
             self.push(Assign(dest, Aggregate(target, tuple(ops)), span(e)))
             return
+        conversion = CONVERSIONS.get((target, *(self.prog.types[a] for a in args)))
+        if conversion is not None and conversion.guard is not None:
+            self.guard_int(conversion.guard, tuple(ops), e, span(e))
         self.emit_call(target, ops, dest, call, span(e))
 
 

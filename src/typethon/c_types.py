@@ -99,7 +99,9 @@ def reduce_functions(t: ListT) -> list[str]:
     if t.elem == INT:
         defs.append(
             f"static int64_t tt_sum_{m}({ct} *l, int64_t s, int line) {{ "
-            "for (int64_t i = 0; i < l->len; i++) s = tt_add(s, l->data[i], line); return s; }"
+            "for (int64_t i = 0; i < l->len; i++) "
+            "if (__builtin_add_overflow(s, l->data[i], &s)) { tt_too_big(line); break; } "
+            "return s; }"
         )
     if t.elem == FLOAT:
         defs.append(
