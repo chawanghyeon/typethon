@@ -5,7 +5,6 @@ from functools import partial
 from typethon.build_loops import LoopBuilder, span
 from typethon.mir import (
     Aggregate,
-    Assert,
     Assign,
     BinaryOp,
     BlockId,
@@ -232,9 +231,7 @@ class Builder(LoopBuilder):
     def stmt_Assert(self, s: ast.Assert) -> None:
         cond = self.condition(s)
         if s.msg is None:
-            target = self.new_block()
-            self.terminate(Assert(cond, f"assertion failed: {ast.unparse(s.test)}", target, span(s)))
-            self.current = target
+            self.assert_that(cond, f"assertion failed: {ast.unparse(s.test)}", span(s))
             return
         message = s.msg
 
@@ -503,15 +500,12 @@ class Builder(LoopBuilder):
 
     def join_item(self, s: Collect, acc: Place) -> None:
         sep, flag = self.joins[s.target]
-        head = self.current
-        rest = self.new_block()
-        self.current = self.new_block()
-        self.blocks[head].terminator = SwitchInt(Copy(Place(flag)), rest, self.current, span(s))
-        self.emit_call(
-            ("builtin", "str_push"), [self.ref_to(acc, STR, RefKind.MUT, None, span(s)), sep], None, None, span(s)
-        )
-        self.terminate(Goto(rest))
-        self.current = rest
+
+        def separate() -> None:
+            target = self.ref_to(acc, STR, RefKind.MUT, None, span(s))
+            self.emit_call(("builtin", "str_push"), [target, sep], None, None, span(s))
+
+        self.diamond(Copy(Place(flag)), lambda: None, separate, span(s))
         self.push(Assign(Place(flag), Use(Constant(False, BOOL)), span(s)))
         call = self.next_call()
         item = self.operand(s.value, call)
@@ -526,12 +520,12 @@ class Builder(LoopBuilder):
             self.push(Assign(Place(miss), UnaryOp("Not", hit), span(s)))
             hit = Copy(Place(miss))
         self.end_statement(s)
-        head = self.current
-        then = self.current = self.new_block()
-        self.push(Assign(Place(local), Use(Constant(s.mode == "any", BOOL)), span(s)))
-        self.loops[-1].breaks.append(then)
-        self.current = self.new_block()
-        self.blocks[head].terminator = SwitchInt(hit, then, self.current, span(s))
+
+        def stop() -> None:
+            self.push(Assign(Place(local), Use(Constant(s.mode == "any", BOOL)), span(s)))
+            self.break_loop()
+
+        self.diamond(hit, stop, lambda: None, span(s))
 
     def into_JoinedStr(self, e: ast.JoinedStr, dest: Place) -> None:
         pieces: list[Local] = []

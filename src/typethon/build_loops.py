@@ -216,9 +216,7 @@ class LoopBuilder(BuildContext):
             start, stop, step = ops
             ok = self.temp(BOOL, it)
             self.push(Assign(Place(ok), BinaryOp("NotEq", step, Constant(0, INT), s.lineno), span(s)))
-            target = self.new_block()
-            self.terminate(Assert(Copy(Place(ok)), "range() step must not be zero", target, span(s)))
-            self.current = target
+            self.assert_that(Copy(Place(ok)), "range() step must not be zero", span(s))
         self.end_statement(s)
         if len(ops) == 3 or s in self.prog.reversed_loops:
             self.stepped_range(s, start, stop, step)
@@ -408,8 +406,16 @@ class LoopBuilder(BuildContext):
             self.push(Drop(Place(local), span(s)))
 
     def stmt_Break(self, s: ast.Break) -> None:
+        self.break_loop()
+
+    def break_loop(self) -> None:
         self.loops[-1].breaks.append(self.current)
         self.current = self.new_block()
+
+    def assert_that(self, cond: Operand, message: str, where: Span) -> None:
+        target = self.new_block()
+        self.terminate(Assert(cond, message, target, where))
+        self.current = target
 
     def stmt_Continue(self, s: ast.Continue) -> None:
         self.loops[-1].continues.append(self.current)
