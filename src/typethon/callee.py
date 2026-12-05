@@ -420,10 +420,12 @@ class Callee(CheckContext):
             raise error_at(e, f"`{what}` orders {orderable}; got {show(items)}")
         reverse: ast.expr = ast.copy_location(ast.Constant(False), e)
         for kw in e.keywords:
-            if kw.arg != "reverse" or not isinstance(kw.value, ast.Constant) or not isinstance(kw.value.value, bool):
-                raise error_at(kw.value, f"`{what}` takes only `reverse=True` or `reverse=False`")
+            if kw.arg != "reverse":
+                raise error_at(kw.value, f"`{what}` takes only the `reverse` keyword")
             reverse = kw.value
-        self.expr(reverse, BOOL, Mode.READ)
+        t = self.expr(reverse, BOOL, Mode.READ)
+        if t != BOOL:
+            raise error_at(reverse, f"`reverse` must be a bool, got {show(t)}")
         self.arguments[e] = [*operands, reverse]
 
     def require_owned_copy(self, node: ast.AST, t: Type) -> None:
