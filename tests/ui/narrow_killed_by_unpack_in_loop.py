@@ -5,3 +5,7 @@ def main() -> None:
         for i in range(2):
             print(x + 1)
             x, y = z, 0
+
+
+if __name__ == "__main__":
+    main()

@@ -3,7 +3,7 @@ from collections.abc import Container
 from dataclasses import dataclass
 from typing import TypeGuard
 
-from typethon.errors import error_at
+from typethon.errors import CompileError, error_at
 
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
@@ -12,6 +12,8 @@ ALLOWED_IMPORTS = {
     ("typethon", "own"),
     ("typing", "Self"),
 }
+IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
+GUARD = '`if __name__ == "__main__"` guard'
 
 
 CONSTANT_PARTS = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.Name, ast.operator, ast.unaryop, ast.Load)
@@ -46,27 +48,87 @@ def validate(tree: ast.Module) -> Module:
     NegativeLiterals().visit(tree)
     validate_text(tree)
     module = Module([], [], False, False, {})
+    names: set[str] = set()
     for node in tree.body:
-        if (named := constant(node)) is not None:
-            validate_constant(node, named[0], named[1], module.constants)
-        elif isinstance(node, ast.ClassDef):
-            validate_class(node)
-            module.classes.append(node)
-        elif isinstance(node, ast.FunctionDef):
-            validate_function(node)
-            module.funcs.append(node)
-        elif imported(node) == "math":
-            module.math = True
-        elif imported(node) == "copy":
-            module.copy = True
-        elif is_main_guard(node):
-            validate_guard(node)
-        elif not is_allowed_import(node):
-            raise error_at(
-                node,
-                'only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level',
-            )
+        if isinstance(node, ast.ImportFrom) and is_allowed_import(node):
+            names |= {a.name for a in node.names}
+        elif not is_main_guard(node):
+            top_level(node, module)
+    validate_guards(tree)
+    validate_imported_names(tree, names)
+    if "annotations" not in names:
+        validate_annotation_order(tree)
     return module
+
+
+def top_level(node: ast.stmt, module: Module) -> None:
+    if (named := constant(node)) is not None:
+        validate_constant(node, named[0], named[1], module.constants)
+    elif isinstance(node, ast.ClassDef):
+        validate_class(node)
+        module.classes.append(node)
+    elif isinstance(node, ast.FunctionDef):
+        validate_function(node)
+        module.funcs.append(node)
+    elif imported(node) in ("math", "copy"):
+        setattr(module, str(imported(node)), True)
+    else:
+        raise error_at(node, f"only def, class, imports and the {GUARD} may appear at the top level")
+
+
+def validate_guards(tree: ast.Module) -> None:
+    guards = [node for node in tree.body if is_main_guard(node)]
+    if not guards:
+        raise CompileError(
+            'add `if __name__ == "__main__": main()` as the last statement; without it CPython never runs `main`', 1, 1
+        )
+    if len(guards) > 1:
+        raise error_at(guards[1], f"the {GUARD} appears twice; CPython would run `main` twice")
+    if tree.body[-1] is not guards[0]:
+        raise error_at(
+            guards[0], f"the {GUARD} must be the last statement; CPython runs it before the definitions below it exist"
+        )
+    validate_guard(guards[0])
+
+
+def annotations(tree: ast.AST) -> list[ast.expr]:
+    found: list[ast.expr] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation is not None:
+            found.append(node.annotation)
+        if isinstance(node, ast.FunctionDef) and node.returns is not None:
+            found.append(node.returns)
+        if isinstance(node, ast.FunctionDef | ast.ClassDef):
+            found += node.decorator_list
+    return found
+
+
+def validate_imported_names(tree: ast.Module, names: set[str]) -> None:
+    for part in (n for e in annotations(tree) for n in ast.walk(e)):
+        if isinstance(part, ast.Name) and part.id in IMPORTED_NAMES and part.id not in names:
+            raise error_at(part, f"add `from {IMPORTED_NAMES[part.id]} import {part.id}` to use `{part.id}`")
+
+
+def eager_annotations(node: ast.stmt) -> list[ast.expr]:
+    if isinstance(node, ast.ClassDef):
+        return [e for item in node.body for e in eager_annotations(item)]
+    if isinstance(node, ast.FunctionDef):
+        return [e for e in annotations(node.args) if e is not None] + ([node.returns] if node.returns else [])
+    return [node.annotation] if isinstance(node, ast.AnnAssign) else []
+
+
+def validate_annotation_order(tree: ast.Module) -> None:
+    later = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
+    for node in tree.body:
+        for part in (n for e in eager_annotations(node) for n in ast.walk(e)):
+            if isinstance(part, ast.Name) and part.id in later:
+                raise error_at(
+                    part,
+                    f"`{part.id}` is not defined yet where CPython evaluates this annotation; "
+                    "add `from __future__ import annotations`",
+                )
+        if isinstance(node, ast.ClassDef):
+            later.discard(node.name)
 
 
 def validate_text(tree: ast.Module) -> None:
@@ -151,7 +213,7 @@ def is_allowed_import(node: ast.stmt) -> bool:
     )
 
 
-def is_main_guard(node: ast.stmt) -> bool:
+def is_main_guard(node: ast.stmt) -> TypeGuard[ast.If]:
     if not isinstance(node, ast.If) or node.orelse:
         return False
     test = node.test
@@ -166,11 +228,14 @@ def is_main_guard(node: ast.stmt) -> bool:
     )
 
 
-def validate_guard(node: ast.stmt) -> None:
-    assert isinstance(node, ast.If)
-    extra = [s for i, s in enumerate(node.body) if i or ast.unparse(s) != "main()"]
+def calls_main(s: ast.stmt) -> bool:
+    return isinstance(s, ast.Expr) and calls_builtin(s.value, "main") and not call_args(s.value)
+
+
+def validate_guard(node: ast.If) -> None:
+    extra = [s for i, s in enumerate(node.body) if i or not calls_main(s)]
     if extra:
-        raise error_at(extra[0], 'the `if __name__ == "__main__"` guard may only call `main()`')
+        raise error_at(extra[0], f"the {GUARD} may only call `main()`")
 
 
 def validate_class(node: ast.ClassDef) -> None:
@@ -201,12 +266,10 @@ def validate_method(node: ast.FunctionDef) -> None:
     args = node.args.args
     if not args or args[0].arg != "self":
         raise error_at(node, f"method `{node.name}` needs `self` as its first parameter")
-    if args[0].annotation is None:
-        args[0].annotation = ast.Name("Self", ctx=ast.Load(), lineno=args[0].lineno, col_offset=args[0].col_offset)
-    validate_function(node)
+    validate_function(node, receiver=True)
 
 
-def validate_function(node: ast.FunctionDef) -> None:
+def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
     if node.decorator_list:
         raise error_at(node, "function decorators are not supported")
     args = node.args
@@ -215,11 +278,11 @@ def validate_function(node: ast.FunctionDef) -> None:
     if node.returns is None:
         raise error_at(node, f"function `{node.name}` needs a return annotation like `-> None`")
     seen: set[str] = set()
-    for arg in args.args:
+    for i, arg in enumerate(args.args):
         if arg.arg in seen:
             raise error_at(arg, f"duplicate argument '{arg.arg}' in function definition")
         seen.add(arg.arg)
-        if arg.annotation is None:
+        if arg.annotation is None and not (receiver and i == 0):
             raise error_at(arg, f"parameter `{arg.arg}` needs a type annotation")
 
 

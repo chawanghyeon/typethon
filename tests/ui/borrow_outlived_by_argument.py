@@ -15,3 +15,7 @@ def main() -> None:
     names = ["a"]
     first = names[0]
     show(first, grow(names))
+
+
+if __name__ == "__main__":
+    main()

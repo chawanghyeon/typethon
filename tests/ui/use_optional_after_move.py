@@ -3,3 +3,7 @@ def main() -> None:
     if x is not None:
         y = x
     print(x)
+
+
+if __name__ == "__main__":
+    main()

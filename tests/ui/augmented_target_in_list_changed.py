@@ -17,3 +17,7 @@ def main() -> None:
     xs = [A(1), A(2)]
     xs[0].n += bump(xs)
     print(xs)
+
+
+if __name__ == "__main__":
+    main()

@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from native import PROGRAMS
+from native import GUARD, PROGRAMS
 
 from typethon import driver
 
@@ -12,7 +12,7 @@ INITIALIZED = re.compile(r"^    \S.* _\d+ = (NULL|\{0\});$", re.MULTILINE)
 
 def test_temporaries_are_declared_without_initializers() -> None:
     lines = "".join(f'    print({i}, f"[{{{i}:>5}}]")\n' for i in range(20))
-    code = driver.to_c("def main() -> None:\n" + lines)
+    code = driver.to_c("def main() -> None:\n" + lines + GUARD)
     assert INITIALIZED.findall(code) == []
 
 

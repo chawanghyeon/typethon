@@ -1,0 +1,1 @@
+6: the `if __name__ == "__main__"` guard may only call `main()`

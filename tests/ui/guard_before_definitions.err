@@ -1,0 +1,1 @@
+1: the `if __name__ == "__main__"` guard must be the last statement; CPython runs it before the definitions below it exist

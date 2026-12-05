@@ -9,3 +9,7 @@ class P:
 
 def main() -> None:
     print(P(1, 2))
+
+
+if __name__ == "__main__":
+    main()

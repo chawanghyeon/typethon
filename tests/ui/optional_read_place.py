@@ -13,3 +13,7 @@ def value(x: N | None) -> int:
 def main() -> None:
     n = N(5)
     print(value(n))
+
+
+if __name__ == "__main__":
+    main()

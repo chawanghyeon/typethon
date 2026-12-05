@@ -3,7 +3,7 @@ import io
 import itertools
 from pathlib import Path
 
-from native import run_cpython, run_native
+from native import GUARD, run_cpython, run_native
 
 from typethon import driver
 from typethon.errors import CompileError
@@ -45,7 +45,7 @@ def cpython_accepts(body: str) -> bool:
 
 def typethon_accepts(body: str) -> bool:
     try:
-        driver.check(program(body))
+        driver.check(program(body) + GUARD)
     except CompileError:
         return False
     return True
@@ -54,7 +54,7 @@ def typethon_accepts(body: str) -> bool:
 def combined(bodies: list[str]) -> str:
     funcs = "".join(f"def case_{i}() -> None:\n    print({i})\n    {b}\n\n\n" for i, b in enumerate(bodies))
     calls = "".join(f"    case_{i}()\n" for i in range(len(bodies)))
-    return f'{funcs}def main() -> None:\n{calls}\n\nif __name__ == "__main__":\n    main()\n'
+    return f"{funcs}def main() -> None:\n{calls}{GUARD}"
 
 
 def test_typethon_rejects_what_cpython_rejects() -> None:

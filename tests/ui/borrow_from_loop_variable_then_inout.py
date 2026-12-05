@@ -20,3 +20,7 @@ def main() -> None:
         if a.balance > richest.balance:
             richest = a
     deposit(richest, 100)
+
+
+if __name__ == "__main__":
+    main()

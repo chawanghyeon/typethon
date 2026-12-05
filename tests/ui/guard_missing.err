@@ -1,0 +1,1 @@
+1: add `if __name__ == "__main__": main()` as the last statement; without it CPython never runs `main`

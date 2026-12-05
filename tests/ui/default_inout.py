@@ -7,3 +7,7 @@ def f(x: inout[int] = 1) -> None:
 
 def main() -> None:
     f()
+
+
+if __name__ == "__main__":
+    main()

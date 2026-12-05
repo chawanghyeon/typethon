@@ -6,3 +6,7 @@ def add(a: int | None, b: int | None) -> int:
 
 def main() -> None:
     print(add(1, None))
+
+
+if __name__ == "__main__":
+    main()

@@ -15,3 +15,7 @@ def main() -> None:
             richest = a
     accounts.append(Account("dee", 5))
     print(richest.owner)
+
+
+if __name__ == "__main__":
+    main()

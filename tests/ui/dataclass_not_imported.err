@@ -1,0 +1,1 @@
+1: add `from dataclasses import dataclass` to use `dataclass`

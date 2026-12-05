@@ -6,6 +6,7 @@ from typethon import driver
 
 ROOT = Path(__file__).parent.parent
 BENCHES = [p for p in sorted((ROOT / "bench").glob("*.py")) if p.name != "run.py"]
+GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*.py")), ROOT / "examples" / "hello.py", *BENCHES]
 
 

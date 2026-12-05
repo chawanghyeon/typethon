@@ -1,3 +1,4 @@
+from typethon import inout, own
 from dataclasses import dataclass
 
 
@@ -17,3 +18,7 @@ def main() -> None:
     xs = [1]
     for x in xs:
         xs.append(x)
+
+
+if __name__ == "__main__":
+    main()

@@ -7,3 +7,7 @@ class P:
 def main() -> None:
     p = P(1)
     print(p.y)
+
+
+if __name__ == "__main__":
+    main()

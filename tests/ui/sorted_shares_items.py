@@ -3,3 +3,7 @@ def main() -> None:
     b = sorted(a)
     b[0].append(9)
     print(a, b)
+
+
+if __name__ == "__main__":
+    main()

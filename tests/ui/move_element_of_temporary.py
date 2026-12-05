@@ -14,3 +14,7 @@ def main() -> None:
     i = 0
     words = [make().items[i + 0]]
     print(words)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,3 +1,4 @@
+from typethon import inout, own
 from dataclasses import dataclass
 
 
@@ -16,3 +17,7 @@ def look(xs: list[int]) -> int:
 def main() -> None:
     xs = [1]
     both(xs, xs)
+
+
+if __name__ == "__main__":
+    main()

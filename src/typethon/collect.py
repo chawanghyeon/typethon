@@ -138,11 +138,11 @@ class Collector(CheckContext):
         args = node.args.args
         defaults: list[ast.expr | None] = [None] * (len(args) - len(node.args.defaults))
         for arg, default in zip(args, [*defaults, *node.args.defaults], strict=True):
-            assert arg.annotation is not None
             mode, ann = Mode.READ, arg.annotation
             if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
                 mode, ann = Mode(ann.value.id), ann.slice
-            t = self.resolve(ann)
+            t = self.resolve(ann) if ann is not None else self.self_type
+            assert t is not None
             if default is not None and mode == Mode.INOUT:
                 raise error_at(default, "an `inout` parameter has no default; it changes the caller's variable")
             value = None if default is None else self.constant_value(default, t, arg.arg)

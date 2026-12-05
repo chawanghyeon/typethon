@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from native import GUARD
 
 from typethon.cli import main
 
@@ -14,13 +15,13 @@ def test_check_reports_syntax_error_with_line(tmp_path: Path, capsys: pytest.Cap
 
 def test_check_accepts_valid_source(tmp_path: Path) -> None:
     source = tmp_path / "ok.py"
-    source.write_text("def main() -> None:\n    pass\n")
+    source.write_text("def main() -> None:\n    pass\n" + GUARD)
     assert main(["check", str(source)]) == 0
 
 
 def test_mir_prints_each_body_before_the_borrow_check(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     source = tmp_path / "moved.py"
-    source.write_text('def main() -> None:\n    s = "a"\n    t = s\n    print(s, t)\n')
+    source.write_text('def main() -> None:\n    s = "a"\n    t = s\n    print(s, t)\n' + GUARD)
     assert main(["mir", str(source)]) == 0
     out = capsys.readouterr().out
     assert out.startswith("fn main\n")

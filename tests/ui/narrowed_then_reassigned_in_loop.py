@@ -10,3 +10,7 @@ def main() -> None:
         for i in range(5):
             print(x + 1)
             x = maybe(i)
+
+
+if __name__ == "__main__":
+    main()

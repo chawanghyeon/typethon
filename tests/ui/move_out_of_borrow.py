@@ -3,3 +3,7 @@ def main() -> None:
     first = names[0]
     others: list[str] = []
     others.append(first)
+
+
+if __name__ == "__main__":
+    main()

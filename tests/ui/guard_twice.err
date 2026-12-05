@@ -1,0 +1,1 @@
+8: the `if __name__ == "__main__"` guard appears twice; CPython would run `main` twice

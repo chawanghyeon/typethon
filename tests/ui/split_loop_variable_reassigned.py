@@ -4,3 +4,7 @@ def main() -> None:
         print(len(a))
     for a in xs:
         a = [3]
+
+
+if __name__ == "__main__":
+    main()

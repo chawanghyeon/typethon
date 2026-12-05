@@ -11,3 +11,7 @@ def main() -> None:
     b = [Point(2)]
     c = a + b
     print(len(c))
+
+
+if __name__ == "__main__":
+    main()

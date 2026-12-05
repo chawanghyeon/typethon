@@ -3,3 +3,7 @@ def main() -> None:
     row = rows[0]
     print(len(rows))
     row.append(3)
+
+
+if __name__ == "__main__":
+    main()

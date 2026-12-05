@@ -1,3 +1,4 @@
+from typethon import inout, own
 from dataclasses import dataclass
 
 
@@ -18,3 +19,7 @@ def main() -> None:
     if len(xs) > 0:
         take(xs)
     print(xs)
+
+
+if __name__ == "__main__":
+    main()

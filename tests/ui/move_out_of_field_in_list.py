@@ -1,3 +1,4 @@
+from typethon import inout, own
 from dataclasses import dataclass
 
 
@@ -17,3 +18,7 @@ def main() -> None:
     b = Box([1], 'a')
     zs = [b.items[0]]
     names = [b.name]
+
+
+if __name__ == "__main__":
+    main()

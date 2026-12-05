@@ -1,1 +1,1 @@
-19: cannot move out of loop variable `x`; use `x.copy()`
+20: cannot move out of loop variable `x`; use `x.copy()`

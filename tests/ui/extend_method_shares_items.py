@@ -4,3 +4,7 @@ def main() -> None:
     a.extend(b)
     a[1].append(9)
     print(a, b)
+
+
+if __name__ == "__main__":
+    main()

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from native import run_cpython, run_native
+from native import GUARD, run_cpython, run_native
 
 from typethon import driver
 from typethon.errors import CompileError
@@ -67,7 +67,7 @@ def names(items: list[Item]) -> list[str]:
 
 def main() -> None:
 """
-FOOTER = '\n\nif __name__ == "__main__":\n    main()\n'
+
 TYPES = ["int", "str", "list[int]", "list[str]", "Item", "list[Item]", "dict[str, int]", "dict[int, list[str]]"]
 WORDS = ['"a"', '"bc"', '""', '"x y"', '"Q"', '" é,a "', '"a,b,"']
 
@@ -114,7 +114,7 @@ class Generator:
         for _ in range(self.rng.randint(15, 30)):
             self.statement(depth=2)
         self.emit("print(" + ", ".join(self.int_expr(1) for _ in range(2)) + ")")
-        return HEADER + "\n".join(self.lines) + FOOTER
+        return HEADER + "\n".join(self.lines) + GUARD
 
     def fresh(self, prefix: str = "v") -> str:
         self.count += 1
@@ -634,4 +634,4 @@ def format_program(seed: int, count: int = 300) -> str:
     parts = [lines[i : i + FORMATS_PER_FUNCTION] for i in range(0, len(lines), FORMATS_PER_FUNCTION)]
     funcs = "".join(f"def part{k}() -> None:\n" + "\n".join(part) + "\n\n\n" for k, part in enumerate(parts))
     calls = "".join(f"    part{k}()\n" for k in range(len(parts)))
-    return funcs + "def main() -> None:\n" + calls + '\n\nif __name__ == "__main__":\n    main()\n'
+    return funcs + "def main() -> None:\n" + calls + GUARD

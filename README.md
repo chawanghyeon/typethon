@@ -19,8 +19,11 @@ before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program
 
 A typethon file is a valid Python file. Programs that do not rely on the rules below print the same output under
 CPython, and the test suite checks that for every program in `tests/run/` that has no `.out` file. The compiled
-program runs `main()`; CPython runs it from the `if __name__ == "__main__":` guard, which may hold only `main()`, so
-nothing else runs in one and not the other.
+program runs `main()`; CPython runs it from the `if __name__ == "__main__":` guard, so every program ends with exactly
+one guard that holds only `main()`, and nothing else runs in one and not the other. A name CPython would look up
+must exist when CPython looks it up: `dataclass`, `inout`, `own` and `Self` need their imports, and a signature or
+field annotation may name a later class, or its own class, only under `from __future__ import annotations`, because
+CPython 3.11 evaluates those annotations when it runs the `def` or `class`.
 
 ```python
 from typethon import inout, own

@@ -1,1 +1,1 @@
-5: class `Node` contains itself by value; hold it in a list instead
+6: class `Node` contains itself by value; hold it in a list instead

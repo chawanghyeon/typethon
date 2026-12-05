@@ -1,3 +1,4 @@
+from __future__ import annotations
 from dataclasses import dataclass
 
 
@@ -8,3 +9,7 @@ class Node:
 
 def main() -> None:
     pass
+
+
+if __name__ == "__main__":
+    main()

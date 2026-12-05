@@ -1,3 +1,4 @@
+from typethon import inout, own
 from dataclasses import dataclass
 
 
@@ -17,3 +18,7 @@ def main() -> None:
     xs = [1]
     ys = xs
     grow(xs)
+
+
+if __name__ == "__main__":
+    main()

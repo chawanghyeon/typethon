@@ -4,3 +4,7 @@ def f(x: int = "a") -> None:
 
 def main() -> None:
     f()
+
+
+if __name__ == "__main__":
+    main()

@@ -7,3 +7,7 @@ def main() -> None:
             xs = [i]
         ys = xs
         print(ys)
+
+
+if __name__ == "__main__":
+    main()

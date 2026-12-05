@@ -1,3 +1,4 @@
+from typethon import inout, own
 from dataclasses import dataclass
 
 
@@ -17,3 +18,7 @@ def f(xs: inout[list[int]], ys: list[int]) -> None:
     f(xs, xs)
 def main() -> None:
     pass
+
+
+if __name__ == "__main__":
+    main()

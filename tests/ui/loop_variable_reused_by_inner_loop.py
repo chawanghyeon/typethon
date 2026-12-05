@@ -5,3 +5,7 @@ def main() -> None:
         for r in other:
             r.append(0)
         print(r)
+
+
+if __name__ == "__main__":
+    main()

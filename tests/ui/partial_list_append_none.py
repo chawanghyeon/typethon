@@ -5,3 +5,7 @@ def nothing() -> None:
 def main() -> None:
     out = []
     out.append(nothing())
+
+
+if __name__ == "__main__":
+    main()

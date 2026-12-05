@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from native import PROGRAMS, run_cpython, run_native
+from native import GUARD, PROGRAMS, run_cpython, run_native
 
 
 def expected_output(path: Path) -> str:
@@ -82,14 +82,14 @@ PANICS = [
 
 @pytest.mark.parametrize(("body", "message"), PANICS)
 def test_panics(body: str, message: str, tmp_path: Path) -> None:
-    got = run_native(f"\ndef main() -> None:\n    {body}\n", tmp_path)
+    got = run_native(f"\ndef main() -> None:\n    {body}\n{GUARD}", tmp_path)
     assert got.returncode == 101
     assert message in got.stderr
 
 
 def test_unbounded_recursion_panics(tmp_path: Path) -> None:
     code = "def down(n: int) -> int:\n    return down(n + 1) + 1\n\n\n"
-    code += "def main() -> None:\n    print(1)\n    print(down(0))\n"
+    code += "def main() -> None:\n    print(1)\n    print(down(0))\n" + GUARD
     got = run_native(code, tmp_path)
     assert (got.returncode, got.stdout) == (101, "1\n")
     assert "panic: stack overflow, the recursion is too deep" in got.stderr

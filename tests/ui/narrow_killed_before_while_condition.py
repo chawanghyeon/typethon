@@ -8,3 +8,7 @@ def main() -> None:
             n += 1
             if n > 3:
                 break
+
+
+if __name__ == "__main__":
+    main()

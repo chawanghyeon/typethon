@@ -16,3 +16,7 @@ def main() -> None:
     n = 1
     bump(n)
     print(s, n)
+
+
+if __name__ == "__main__":
+    main()

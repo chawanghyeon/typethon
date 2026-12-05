@@ -10,3 +10,7 @@ def main() -> None:
     d = {"b": 2, "a": 1, "c": 3}
     d["a"] += clear(d)
     print(d)
+
+
+if __name__ == "__main__":
+    main()
