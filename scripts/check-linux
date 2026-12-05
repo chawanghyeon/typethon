@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exec docker run --rm -v "$PWD":/src:ro ubuntu:26.04 bash -euo pipefail -c '
-apt-get update -qq >/dev/null
-apt-get install -y -qq clang curl git rsync ca-certificates >/dev/null
-git config --global --add safe.directory /work
-curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null
-export PATH=/root/.local/bin:$PATH
-rsync -a --exclude .venv --exclude build /src/ /work/
-cd /work
-uv sync -q --locked
-scripts/check "$@"
-' check-linux "$@"
+docker build -q -t typethon-check-linux -f scripts/check-linux.Dockerfile . >/dev/null
+exec docker run --rm -v "$PWD":/src:ro typethon-check-linux "$@"

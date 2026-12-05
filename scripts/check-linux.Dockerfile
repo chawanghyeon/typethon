@@ -1,0 +1,9 @@
+FROM ubuntu:26.04
+RUN apt-get update && apt-get install -y clang git rsync ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
+ENV UV_PROJECT_ENVIRONMENT=/venv UV_PYTHON_INSTALL_DIR=/python UV_LINK_MODE=copy
+RUN git config --global --add safe.directory /work
+WORKDIR /work
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --locked --no-install-project
+ENTRYPOINT ["bash", "-euo", "pipefail", "-c", "rsync -a --exclude .venv --exclude build /src/ /work/ && uv sync -q --locked && exec scripts/check \"$@\"", "check-linux"]
