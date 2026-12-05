@@ -46,7 +46,8 @@ class Field:
 @dataclass(frozen=True)
 class Index:
     local: Local
-    line: int
+    line: int = field(compare=False)
+    store: bool = field(default=False, compare=False)
 
 
 Projection = Deref | Field | Index

@@ -315,7 +315,8 @@ class FuncEmitter:
             if isinstance(proj, Deref):
                 text = f"(*{text})"
             elif isinstance(proj, Index):
-                text = f"(*tt_at_{mangle(ty)}(&{text}, _{proj.local}, {proj.line}))"
+                access = "tt_slot" if proj.store else "tt_at"
+                text = f"(*{access}_{mangle(ty)}(&{text}, _{proj.local}, {proj.line}))"
             elif isinstance(ty, TupleT):
                 text = f"{text}.f{proj.name}"
             elif isinstance(ty, ClassT):

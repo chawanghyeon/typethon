@@ -25,6 +25,7 @@ def test_output(path: Path, sanitize: bool, tmp_path: Path) -> None:
 EMPTY = "arg is an empty sequence" if sys.version_info < (3, 12) else "iterable argument is empty"
 EMPTY_MAX = f"max() {EMPTY}"
 EMPTY_MIN = f"min() {EMPTY}"
+STORE_OUT_OF_RANGE = "list assignment index out of range"
 PANICS = [
     ("xs = [1]\n    print(xs[1])", "panic at line 4: list index out of range"),
     ("xs = [1]\n    print(xs[-2])", "panic at line 4: list index out of range"),
@@ -70,6 +71,9 @@ PANICS = [
     ('s = "x"\n    print(len(s.ljust(4611686018427387906, "😀")))', "panic at line 4: out of memory"),
     ('s = "x"\n    print(len(f"{s:😀>4611686018427387906}"))', "panic at line 4: out of memory"),
     ("print(round(1.7976931348623157e308, -308))", "panic at line 3: rounded value too large to represent"),
+    ('xs = ["a"]\n    xs[3] = "b"', f"panic at line 4: {STORE_OUT_OF_RANGE}"),
+    ("xs = [1]\n    xs[3] += 1", "panic at line 4: list index out of range"),
+    ("a = [1, 2, 3]\n    j = 1\n    a[j], a[a[j]] = a[a[j]], a[j]", f"panic at line 5: {STORE_OUT_OF_RANGE}"),
 ]
 
 

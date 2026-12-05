@@ -3,7 +3,6 @@ from collections.abc import Callable, Sequence
 from functools import partial
 
 from typethon.build_loops import LoopBuilder, span
-from typethon.check import access_path
 from typethon.mir import (
     Aggregate,
     Assert,
@@ -32,7 +31,7 @@ from typethon.mir import (
     Use,
 )
 from typethon.program import Collect, Program
-from typethon.syntax import call_args, compares_identity
+from typethon.syntax import access_path, call_args, compares_identity, same_expression
 from typethon.types import BOOL, INT, NONE, STR, ClassT, DictT, Kind, ListT, Mode, OptT, TupleT, Type, is_copy
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
@@ -110,23 +109,26 @@ class Builder(LoopBuilder):
             self.push(Assign(Place(self.vars[target.id]), Ref(self.place(s.value), ref), span(target)))
             self.end_statement(s)
             return
-        if isinstance(target, ast.Subscript) and isinstance(self.prog.types[target.value], DictT):
-            self.dict_set(target, s.value)
-            return
-        op = self.value(s.value)
-        self.overwrite(self.place(target), op, t, span(target))
+        self.store(target, self.value(s.value), t)
         self.end_statement(s)
 
     stmt_AnnAssign = stmt_Assign
 
-    def dict_set(self, target: ast.Subscript, value: ast.expr) -> None:
+    def store(self, target: ast.expr, op: Operand, t: Type) -> None:
+        if not (isinstance(target, ast.Subscript) and isinstance(self.prog.types[target.value], DictT)):
+            dest = self.place(target)
+            end = dest.projection[-1:]
+            if end and isinstance(end[0], Index):
+                dest = Place(dest.local, (*dest.projection[:-1], Index(end[0].local, end[0].line, store=True)))
+            self.overwrite(dest, op, t, span(target))
+            return
+        call, args = self.keyed(target, self.place(target.value), RefKind.MUT)
+        self.emit_call(("builtin", "dict_set"), [*args, op], None, call, span(target))
+
+    def keyed(self, e: ast.Subscript, table: Place, kind: RefKind) -> tuple[int, list[Operand]]:
         call = self.next_call()
-        op = self.value(value)
-        d = self.prog.types[target.value]
-        table = self.ref_to(self.place(target.value), d, RefKind.MUT, call, span(target))
-        key = self.operand(target.slice, call)
-        self.emit_call(("builtin", "dict_set"), [table, key, op], None, call, span(target))
-        self.end_statement(target)
+        ref = self.ref_to(table, self.prog.types[e.value], kind, call, span(e))
+        return call, [ref, self.operand(e.slice, call)]
 
     def stmt_Delete(self, s: ast.Delete) -> None:
         target = s.targets[0]
@@ -143,16 +145,15 @@ class Builder(LoopBuilder):
     def swap(self, s: ast.Assign | ast.AnnAssign) -> None:
         (left, right), _ = tuple_targets(s)
         t = self.prog.types[left]
-        a, b = self.place(left), self.place(right)
         call = self.next_call()
-        ends = (a.projection[-1:], b.projection[-1:])
+        a, b = self.place(left), self.place(right)
         if (
-            a.local == b.local
-            and a.projection[:-1] == b.projection[:-1]
-            and all(isinstance(end[0], Index) for end in ends if end)
-            and all(ends)
+            isinstance(left, ast.Subscript)
+            and isinstance(right, ast.Subscript)
+            and isinstance(self.prog.types[left.value], ListT | DictT)
+            and same_expression(left.value, right.value)
         ):
-            i, j = (end[0] for end in ends)
+            i, j = a.projection[-1], b.projection[-1]
             assert isinstance(i, Index) and isinstance(j, Index)
             items = self.ref_to(Place(a.local, a.projection[:-1]), ListT(t), RefKind.MUT, call, span(left))
             args = [items, Copy(Place(i.local)), Copy(Place(j.local))]
@@ -163,14 +164,12 @@ class Builder(LoopBuilder):
         self.end_statement(s)
 
     def unpack(self, s: ast.Assign | ast.AnnAssign) -> None:
-        names, value = tuple_targets(s)
+        targets, value = tuple_targets(s)
         whole = self.typed_temp(value)
         self.into(value, Place(whole))
-        for j, name in enumerate(names):
-            t = self.prog.types[name]
-            dest = self.place(name)
-            part = Place(whole, (Field(str(j)),))
-            self.overwrite(dest, moved(part, t), t, span(name))
+        for j, target in enumerate(targets):
+            t = self.prog.types[target]
+            self.store(target, moved(Place(whole, (Field(str(j)),)), t), t)
         self.end_statement(s)
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
@@ -280,10 +279,8 @@ class Builder(LoopBuilder):
             return base.project(Field(str(self.tuple_index(e.slice, len(d.elems)))))
         index = self.temp(INT, e.slice)
         if isinstance(d, DictT):
-            call = self.next_call()
-            table = self.ref_to(base, d, RefKind.SHARED, call, span(e))
-            key = self.operand(e.slice, call)
-            self.emit_call(("builtin", "dict_index"), [table, key], Place(index), call, span(e))
+            call, args = self.keyed(e, base, RefKind.SHARED)
+            self.emit_call(("builtin", "dict_index"), args, Place(index), call, span(e))
             return base.project(Field("vals")).project(Index(index, e.lineno))
         self.into(e.slice, Place(index))
         return base.project(Index(index, e.lineno))

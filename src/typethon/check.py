@@ -14,7 +14,16 @@ from typethon.resolve import (
     resolve_constants,
     split_loop_variables,
 )
-from typethon.syntax import Module, compares_identity, is_none, validate
+from typethon.syntax import (
+    Module,
+    access_path,
+    compares_identity,
+    index_names,
+    is_none,
+    same_expression,
+    stored_roots,
+    validate,
+)
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -80,11 +89,9 @@ def assigned_names(body: list[ast.stmt]) -> set[str]:
     return {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n not in updated}
 
 
-def access_path(e: ast.expr) -> list[ast.expr]:
-    path = [e]
-    while isinstance(path[0], ast.Attribute | ast.Subscript):
-        path.insert(0, path[0].value)
-    return path
+def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
+    if t != place:
+        raise error_at(node, f"cannot assign {show(t)} to a place of type {show(place)}")
 
 
 def root_name(e: ast.expr) -> str | None:
@@ -295,27 +302,47 @@ class Checker(Loops, Callee, Operators):
             and isinstance(value, ast.Tuple)
             and len(target.elts) == len(value.elts) == 2
             and all(self.is_variable_place(e) for e in target.elts)
-            and ast.unparse(target.elts[0]) == ast.unparse(value.elts[1])
-            and ast.unparse(target.elts[1]) == ast.unparse(value.elts[0])
+            and same_expression(target.elts[0], value.elts[1])
+            and same_expression(target.elts[1], value.elts[0])
+            and not stored_roots(target.elts) & index_names(target.elts)
         )
 
     def unpack(self, s: ast.Assign, target: ast.Tuple) -> None:
-        names = [e for e in target.elts if isinstance(e, ast.Name)]
-        if len(names) != len(target.elts):
-            raise error_at(s, "unpacking assigns plain variables, like `a, b = f()`")
         func = self.current()
-        known = [func.vars[n.id].type for n in names if n.id in func.vars]
-        expected = TupleT(tuple(known)) if len(known) == len(names) else None
+        known = [self.target_type(e) for e in target.elts]
+        expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
         t = self.expr(s.value, expected, Mode.OWN)
-        if not isinstance(t, TupleT) or len(t.elems) != len(names):
-            raise error_at(s, f"cannot unpack {show(t)} into {len(names)} names")
-        for name, elem in zip(names, t.elems, strict=True):
-            var = func.vars.get(name.id)
-            self.note_change(name)
+        if not isinstance(t, TupleT) or len(t.elems) != len(target.elts):
+            raise error_at(s, f"cannot unpack {show(t)} into {len(target.elts)} targets")
+        for part, elem in zip(target.elts, t.elems, strict=True):
+            if not isinstance(part, ast.Name):
+                self.store_part(part, elem)
+                continue
+            self.note_change(part)
+            var = func.vars.get(part.id)
             if var is not None and (var.kind is not Kind.LOCAL or var.type != elem):
-                raise mismatch(name, elem, name.id, var.type)
-            self.bind_local(func, name, var, elem)
+                raise mismatch(part, elem, part.id, var.type)
+            self.bind_local(func, part, var, elem)
         self.unpacks.add(s)
+
+    def target_type(self, target: ast.expr) -> Type | None:
+        if isinstance(target, ast.Name):
+            var = self.current().vars.get(target.id)
+            return None if var is None else var.type
+        if not isinstance(target, ast.Attribute | ast.Subscript) or not self.is_variable_place(target):
+            raise error_at(target, "a tuple assigns variables, fields and list or dict items")
+        if self.partial_kind(target.value, ast.Dict) is not None:
+            raise error_at(target, "a tuple assigns variables, fields and list or dict items")
+        return self.place_type(target)
+
+    def store_part(self, target: ast.expr, t: Type) -> None:
+        require_assignable(target, t, self.writable_place(target))
+        self.types[target] = t
+
+    def writable_place(self, target: ast.expr) -> Type:
+        self.note_change(target)
+        self.check_writable(target)
+        return self.place_type(target)
 
     def swap(self, s: ast.Assign) -> None:
         target = s.targets[0]
@@ -473,12 +500,8 @@ class Checker(Loops, Callee, Operators):
             self.fill_dict(target, name, value)
             return
         if isinstance(target, ast.Attribute | ast.Subscript):
-            self.note_change(target)
-            place = self.place_type(target)
-            self.check_writable(target)
-            t = self.expr(value, place, Mode.OWN)
-            if t != place:
-                raise error_at(value, f"cannot assign {show(t)} to a place of type {show(place)}")
+            place = self.writable_place(target)
+            require_assignable(value, self.expr(value, place, Mode.OWN), place)
         else:
             raise error_at(target, "can only assign to a variable, a field or a list element")
 

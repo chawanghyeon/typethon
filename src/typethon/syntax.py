@@ -214,3 +214,29 @@ def validate_function(node: ast.FunctionDef) -> None:
         seen.add(arg.arg)
         if arg.annotation is None:
             raise error_at(arg, f"parameter `{arg.arg}` needs a type annotation")
+
+
+def same_expression(a: object, b: object) -> bool:
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, ast.AST):
+        return all(same_expression(getattr(a, f), getattr(b, f)) for f in a._fields if f != "ctx")
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(same_expression, a, b))
+    return a == b
+
+
+def access_path(e: ast.expr) -> list[ast.expr]:
+    path = [e]
+    while isinstance(path[0], ast.Attribute | ast.Subscript):
+        path.insert(0, path[0].value)
+    return path
+
+
+def stored_roots(targets: list[ast.expr]) -> set[str]:
+    return {root.id for t in targets if isinstance(root := access_path(t)[0], ast.Name)}
+
+
+def index_names(targets: list[ast.expr]) -> set[str]:
+    subscripts = [n for t in targets for n in ast.walk(t) if isinstance(n, ast.Subscript)]
+    return {n.id for sub in subscripts for n in ast.walk(sub.slice) if isinstance(n, ast.Name)}
