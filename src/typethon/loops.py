@@ -3,7 +3,7 @@ import ast
 from typethon.callee import DICT_VIEWS
 from typethon.collect import Collector
 from typethon.errors import error_at
-from typethon.syntax import call_args, calls_builtin, is_constant
+from typethon.syntax import call_args, calls_builtin, is_constant, method_call
 from typethon.types import INT, STR, DictT, Kind, ListT, Mode, TupleT, Type, show
 
 
@@ -50,10 +50,13 @@ class Loops(Collector):
         self.loop(s.body)
 
     def tuple_elements(self, it: ast.expr) -> tuple[str, list[Kind], list[Type]]:
-        if isinstance(it, ast.Call) and isinstance(it.func, ast.Attribute) and it.func.attr == "items":
-            t = self.expr(it.func.value, None, Mode.READ)
-            if it.args or not isinstance(t, DictT):
-                raise error_at(it, "`items()` takes no arguments and needs a dict")
+        view = self.dict_view(it)
+        if view is not None and view[1].attr == "items":
+            call, f = view
+            t = self.expr(f.value, None, Mode.READ)
+            if call.args or call.keywords:
+                raise error_at(call, "`items()` takes no arguments")
+            assert isinstance(t, DictT)
             return "items", [Kind.LOOP, Kind.LOOP], [t.key, t.value]
         if calls_builtin(it, "enumerate"):
             return self.enumerate_elements(it)
@@ -118,8 +121,9 @@ class Loops(Collector):
             self.calls[it] = ("builtin", "range")
             self.range_loops.add(s)
             return Kind.LOCAL, INT
-        if isinstance(it, ast.Call) and isinstance(it.func, ast.Attribute) and it.func.attr in DICT_VIEWS:
-            return self.dict_view_loop(s, it, it.func)
+        view = self.dict_view(it)
+        if view is not None and view[1].attr in DICT_VIEWS:
+            return self.dict_view_loop(s, *view)
         if isinstance(it, ast.Tuple):
             t = self.list_literal(it, None)
             self.types[it] = t
@@ -136,11 +140,16 @@ class Loops(Collector):
             return Kind.LOOP, t.elem
         raise error_at(it, f"can only loop over a list, a str or range(...), got {show(t)}")
 
+    def dict_view(self, it: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
+        view = method_call(it)
+        if view is None or view[1].attr not in (*DICT_VIEWS, "items"):
+            return None
+        return view if isinstance(self.base_type(view[1].value), DictT) else None
+
     def dict_view_loop(self, s: ast.For, it: ast.Call, f: ast.Attribute) -> tuple[Kind, Type]:
         if it.args or it.keywords:
             raise error_at(it, f"`{f.attr}` takes no arguments")
         t = self.expr(f.value, None, Mode.READ)
-        if not isinstance(t, DictT):
-            raise error_at(f, f"`{f.attr}` needs a dict, got {show(t)}")
+        assert isinstance(t, DictT)
         self.dict_loops[s] = DICT_VIEWS[f.attr]
         return Kind.LOOP, t.key if f.attr == "keys" else t.value

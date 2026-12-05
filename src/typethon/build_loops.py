@@ -31,7 +31,7 @@ from typethon.mir import (
     Use,
 )
 from typethon.program import Func, Program, Var
-from typethon.syntax import call_args
+from typethon.syntax import call_args, method_call
 from typethon.types import BOOL, INT, STR, DictT, Kind, ListT, Type, is_copy
 
 
@@ -344,8 +344,9 @@ class LoopBuilder(BuildContext):
         self, it: ast.expr, how: str, kinds: list[RefKind | None]
     ) -> list[tuple[ast.expr, str | None, RefKind]]:
         if how == "items":
-            assert isinstance(it, ast.Call) and isinstance(it.func, ast.Attribute)
-            d = it.func.value
+            view = method_call(it)
+            assert view is not None
+            d = view[1].value
             return [(d, "keys", RefKind.SHARED), (d, "vals", kinds[-1] or RefKind.SHARED)]
         if how == "zip":
             assert isinstance(it, ast.Call)

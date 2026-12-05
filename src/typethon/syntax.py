@@ -191,6 +191,12 @@ def is_store(n: ast.AST) -> TypeGuard[ast.Name]:
     return isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
 
 
+def method_call(e: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
+    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute):
+        return e, e.func
+    return None
+
+
 def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
 

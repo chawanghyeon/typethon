@@ -296,6 +296,9 @@ class Callee(CheckContext):
     def method(self, e: ast.Call, f: ast.Attribute) -> Type:
         name = f.attr
         if name in DICT_VIEWS or name == "items":
+            recv = self.base_type(f.value)
+            if not isinstance(recv, DictT):
+                raise error_at(f, f"`{name}` needs a dict, got {show(recv)}")
             raise error_at(f, "`keys()`, `values()` and `items()` can only be looped over")
         if name in ("get", "pop") and isinstance(self.base_type(f.value), DictT):
             return self.dict_method(e, f, name)
