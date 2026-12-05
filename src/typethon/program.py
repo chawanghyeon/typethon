@@ -77,7 +77,6 @@ class Intrinsic(Enum):
     DICT_POP = "dict_pop"
     DICT_SET = "dict_set"
     DICT_INDEX = "dict_index"
-    CHECK_INDEX = "check_index"
     CONCAT = "concat"
     TUPLE_CONCAT = "tuple_concat"
     REPEAT = "repeat"

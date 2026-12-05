@@ -29,8 +29,12 @@ from typethon.mir import (
     Return,
     Rvalue,
     Span,
+    Statement,
     SwitchInt,
+    Terminator,
     Use,
+    indexed,
+    node_places,
 )
 from typethon.program import DictView, FnDef, Func, Intrinsic, Program, TupleLoop, Var
 from typethon.syntax import call_args, method_call
@@ -279,7 +283,7 @@ class LoopBuilder(BuildContext):
 
     def item_at(self, s: ast.For, items: Local, counter: Local) -> Place:
         index = self.position(s, counter, lambda: self.length_of(items, span(s)))
-        return Place(items, (Deref(), Index(index, s.lineno)))
+        return Place(items, (Deref(), Index(index, s.lineno, checked=False)))
 
     def next_char(self, char: Place, text: Local, offset: Local, where: Span) -> None:
         cursor = self.ref_to(Place(offset), INT, RefKind.MUT, None, where)
@@ -431,7 +435,7 @@ class LoopBuilder(BuildContext):
         self.terminate(Assert(cond, message, target, where, self.cleanup(), error))
         self.current = target
 
-    def assert_holds(self, rv: Rvalue, origin: ast.AST, message: str, where: Span, error: str) -> None:
+    def assert_holds(self, rv: Rvalue, origin: ast.AST | str, message: str, where: Span, error: str) -> None:
         ok = self.temp(BOOL, origin)
         self.push(Assign(Place(ok), rv, where))
         self.assert_that(Copy(Place(ok)), message, where, error)
@@ -445,6 +449,29 @@ class LoopBuilder(BuildContext):
             self.assert_holds(counted, origin, "negative shift count", where, "ValueError")
         if op in OVERFLOWING:
             self.assert_holds(Fits(op, operands), origin, TOO_BIG, where, "OverflowError")
+
+    def check_bounds(self, items: Place, index: Index) -> None:
+        where = (index.line, 0)
+        inside = BinaryOp("Lt", Copy(Place(index.local)), self.length_of_place(items, where), index.line)
+        message = "list assignment index out of range" if index.store else "list index out of range"
+        self.assert_holds(inside, f"{self.locals[index.local].text} in range", message, where, "IndexError")
+
+    def check_node_bounds(self, node: Statement | Terminator) -> None:
+        reads, written = node_places(node)
+        for place in [*reads, *([] if written is None else [written])]:
+            for items, index in indexed(place):
+                self.check_bounds(items, index)
+
+    def check_all_bounds(self) -> None:
+        for b in range(len(self.blocks)):
+            block = self.blocks[b]
+            statements, term, self.current = block.statements, block.terminator, b
+            block.statements = []
+            for stmt in statements:
+                self.check_node_bounds(stmt)
+                self.push(stmt)
+            self.check_node_bounds(term)
+            self.blocks[self.current].terminator = term
 
     def arithmetic(self, op: str, operands: tuple[Operand, Operand], dest: Place, origin: ast.AST, where: Span) -> None:
         self.guard_int(op, operands, origin, where)

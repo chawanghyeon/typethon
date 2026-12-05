@@ -197,10 +197,9 @@ references, such as graphs, hold list indices instead.
   bits (`+`, `-`, `*`, `//`, unary `-`, `abs`, `<<`, `sum`, or `int(x)` of a string or float), `min` or `max` of
   nothing, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key, a repetition too long to allocate
   and `split("")` stop the program with `panic at line N` and exit code 101. CPython would give a larger integer
-  where this language stops; it never gives a wrapped one, as Swift traps on overflow. A panic in a builtin call, an
-  integer operation or an `assert` unwinds as a Rust panic does: each function on the way out drops what it owns, so the program leaves
-  no allocation behind before it prints the message. Running out of memory and running out of stack stop at once,
-  as Rust aborts on both.
+  where this language stops; it never gives a wrapped one, as Swift traps on overflow. A panic unwinds as a Rust
+  panic does: each function on the way out drops what it owns, so the program leaves no allocation behind before it
+  prints the message. Running out of memory and running out of stack stop at once, as Rust aborts on both.
 - Recursion stops only when the stack runs out, with `panic: stack overflow, the recursion is too deep` and exit
   code 101. CPython raises `RecursionError` at 1000 frames, so a program that recurses deeper than that runs here and
   fails under CPython.
@@ -225,7 +224,11 @@ references, such as graphs, hold list indices instead.
    in the shape of Rust's MIR. `build_loops.py` holds the blocks, locals and temporaries and lowers loops. An `int`
    operation that can fail is preceded by an `assert` that its divisor is not zero, its shift count is not negative
    and its result fits in 64 bits, as rustc's MIR asserts before an overflowing operation, so the operation itself
-   is plain C arithmetic.
+   is plain C arithmetic. A subscript turns a negative index into a position once, and after lowering a pass puts an
+   `assert` that the position is below the list's length right before every statement that reaches into a list, as
+   rustc's MIR checks bounds next to the access; nothing runs between the check and the access, so a list that
+   changed length in between cannot be read out of bounds. A loop's own element access and a dict lookup's slot are
+   in range by construction and carry no check, as Rust's slice iterators carry none.
    `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a move, changes through a
    read-only borrow, aliasing inout arguments and changes to a list during a loop over it. `drops.py` then keeps,
    removes or opens each drop by what is initialized there, and guards a drop with a flag where a value is moved on
@@ -251,10 +254,10 @@ does not start with `_` is callable from Python, and the file needs no `main` or
 not run on import, as in CPython. A module function takes and returns `int`, `float`, `bool` and `str` for now, and
 any other parameter or result type is a compile error. An argument of another type raises `TypeError`, as in
 `shout() argument 's' must be str, not int`; an `int` passed for a `float` becomes a `float`, as mypyc does, and an
-`int` outside 64 bits raises `OverflowError`. A panic in a builtin call, an integer operation or an `assert`
-unwinds to the module function Python called and raises the exception CPython raises there, such as `ValueError`
-for `int("abc")`, `ZeroDivisionError` for `1 // 0` or `KeyError` for a missing key, as code compiled by mypyc raises
-what the interpreted code raises; the module keeps working after it. An `int` result outside 64 bits raises
+`int` outside 64 bits raises `OverflowError`. A panic unwinds to the module function Python called and raises the
+exception CPython raises there, such as `ValueError` for `int("abc")`, `ZeroDivisionError` for `1 // 0`,
+`IndexError` for `xs[5]` or `KeyError` for a missing key, as code compiled by mypyc raises what the interpreted code
+raises; the module keeps working after it. An `int` result outside 64 bits raises
 `OverflowError` where CPython would give a larger integer. The message is the panic message, so a `KeyError` says
 `key not found in dict` where CPython shows the key.
 

@@ -28,6 +28,24 @@ def predecessors(body: Body) -> list[list[BlockId]]:
     return preds
 
 
+def reverse_postorder(body: Body) -> list[BlockId]:
+    seen: set[BlockId] = set()
+    order: list[BlockId] = []
+    stack: list[tuple[BlockId, list[BlockId]]] = [(0, successors(body.blocks[0].terminator))]
+    seen.add(0)
+    while stack:
+        b, rest = stack[-1]
+        if not rest:
+            order.append(b)
+            stack.pop()
+            continue
+        nxt = rest.pop(0)
+        if nxt not in seen:
+            seen.add(nxt)
+            stack.append((nxt, successors(body.blocks[nxt].terminator)))
+    return order[::-1]
+
+
 def solve(body: Body, analysis: Analysis[S]) -> list[S]:
     states = [analysis.bottom() for _ in body.blocks]
     preds = predecessors(body)

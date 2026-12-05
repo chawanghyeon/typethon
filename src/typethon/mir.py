@@ -50,6 +50,7 @@ class Index:
     local: Local
     line: int = field(compare=False)
     store: bool = field(default=False, compare=False)
+    checked: bool = field(default=True, compare=False)
 
 
 Projection = Deref | Field | Index
@@ -277,6 +278,26 @@ def rvalue_operands(rv: Rvalue) -> list[Operand]:
     if isinstance(rv, Aggregate | Fits):
         return list(rv.operands)
     return []
+
+
+def node_places(node: Statement | Terminator) -> tuple[list[Place], Place | None]:
+    if isinstance(node, Assign):
+        reads = [p for op in rvalue_operands(node.rvalue) for p in operand_places(op)]
+        if isinstance(node.rvalue, Ref | Len):
+            reads.append(node.rvalue.place)
+        return reads, node.place
+    if isinstance(node, Drop):
+        return [], node.place
+    reads = [p for op in terminator_operands(node) for p in operand_places(op)]
+    return reads, node.destination if isinstance(node, Call) else None
+
+
+def indexed(place: Place) -> list[tuple[Place, Index]]:
+    return [
+        (Place(place.local, place.projection[:k]), proj)
+        for k, proj in enumerate(place.projection)
+        if isinstance(proj, Index) and proj.checked
+    ]
 
 
 def terminator_operands(term: Terminator) -> list[Operand]:

@@ -146,21 +146,18 @@ def list_functions(t: ListT) -> list[str]:
         f"static void tt_push_{m}({ct} *l, {e} v) {{ if (l->len == l->cap) {{ "
         f"l->cap = l->cap ? tt_size(0, l->cap, 2, 0) : 4; "
         f"l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof({e}), 0)); }} l->data[l->len++] = v; }}",
-        f"static {e} *tt_at_{m}({ct} *l, int64_t i, int line) {{ "
-        "return &l->data[tt_check_index(i, l->len, TT_LIST_INDEX, line)]; }",
-        f"static {e} *tt_slot_{m}({ct} *l, int64_t i, int line) {{ "
-        "return &l->data[tt_check_index(i, l->len, TT_LIST_STORE, line)]; }",
         f"static {e} tt_pop_{m}({ct} *l, int line) {{ "
         f'if (l->len == 0) {{ tt_raise(TT_INDEX_ERROR, "pop from empty list", line); return ({e}){{0}}; }} '
         "return l->data[--l->len]; }",
         f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, const char *msg, int line) {{ "
-        f"i = tt_check_index(i, l->len, msg, line); {e} v = l->data[i]; "
+        f"if (!tt_check_index(&i, l->len, msg, line)) return ({e}){{0}}; {e} v = l->data[i]; "
         f"memmove(&l->data[i], &l->data[i + 1], sizeof({e}) * (size_t)(l->len - i - 1)); l->len--; return v; }}",
         f"static void tt_insert_{m}({ct} *l, int64_t i, {e} v) {{ i = tt_clamp_index(i, l->len); "
         f"tt_push_{m}(l, v); "
         f"memmove(&l->data[i + 1], &l->data[i], sizeof({e}) * (size_t)(l->len - 1 - i)); l->data[i] = v; }}",
-        f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line) {{ {e} *a = tt_at_{m}(l, i, line); "
-        f"{e} *b = tt_at_{m}(l, j, line); {e} t = *a; *a = *b; *b = t; }}",
+        f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line) {{ "
+        "if (!tt_check_index(&i, l->len, TT_LIST_INDEX, line) || !tt_check_index(&j, l->len, TT_LIST_INDEX, line)) "
+        f"return; {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }}",
         f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); }}",
         f"static void tt_clear_{m}({ct} *l) {{ {elem_drop}l->len = 0; }}",
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",

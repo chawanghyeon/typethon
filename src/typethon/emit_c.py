@@ -134,7 +134,6 @@ TEMPLATES: dict[Intrinsic, str] = {
     **{Intrinsic(name): f"{name}({{0}})" for name in MATH_FUNCS},
     Intrinsic.LSTRIP_CHARS: "tt_str_strip({0}, {1}, TT_LEFT)",
     Intrinsic.RSTRIP_CHARS: "tt_str_strip({0}, {1}, TT_RIGHT)",
-    Intrinsic.CHECK_INDEX: "tt_check_index({0}, {1}, TT_LIST_INDEX, {line})",
     Intrinsic.CONCAT: "tt_concat_{m}({0}, {1})",
     Intrinsic.RANGE_LEN: "tt_range_len({0}, {1}, {2})",
     Intrinsic.ASSERT_FAIL: "tt_raise_owned(TT_ASSERTION_ERROR, {0}, {line})",
@@ -225,6 +224,7 @@ INTEGER = {
     "Div": "tt_true_div",
     "FloorDiv": "tt_floordiv",
     "Mod": "tt_mod",
+    "IndexFrom": "tt_index_from",
     "LShift": "tt_lshift",
     "RShift": "tt_rshift",
 }
@@ -305,8 +305,7 @@ class FuncEmitter:
             if isinstance(proj, Deref):
                 text = f"(*{text})"
             elif isinstance(proj, Index):
-                access = "tt_slot" if proj.store else "tt_at"
-                text = f"(*{access}_{mangle(ty)}(&{text}, _{proj.local}, {proj.line}))"
+                text = f"{text}.data[_{proj.local}]"
             elif isinstance(ty, TupleT):
                 text = f"{text}.f{proj.name}"
             elif isinstance(ty, ClassT):

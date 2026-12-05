@@ -312,11 +312,14 @@ static int64_t tt_str_offset(tt_str *s, int64_t count, int64_t index) {
 static const char TT_LIST_INDEX[] = "list index out of range";
 static const char TT_LIST_STORE[] = "list assignment index out of range";
 
-static int64_t tt_check_index(int64_t i, int64_t n, const char *what, int line) {
-    if (i < 0) i += n;
-    if ((uint64_t)i >= (uint64_t)n) tt_panic(what, line);
-    return i;
+static bool tt_check_index(int64_t *i, int64_t n, const char *what, int line) {
+    if (*i < 0) *i += n;
+    if ((uint64_t)*i < (uint64_t)n) return true;
+    tt_raise(TT_INDEX_ERROR, what, line);
+    return false;
 }
+
+static int64_t tt_index_from(int64_t i, int64_t n) { return i >= 0 ? i : i + n >= 0 ? i + n : n; }
 
 static int64_t tt_clamp_index(int64_t i, int64_t n) {
     if (i < 0) {
@@ -328,7 +331,7 @@ static int64_t tt_clamp_index(int64_t i, int64_t n) {
 
 static tt_str tt_str_index(tt_str *s, int64_t i, int line) {
     int64_t n = tt_str_len(s);
-    i = tt_check_index(i, n, "string index out of range", line);
+    if (!tt_check_index(&i, n, "string index out of range", line)) return (tt_str){0};
     int64_t b = tt_str_offset(s, n, i);
     return tt_str_new(s->ptr + b, tt_utf8_width((unsigned char)s->ptr[b]));
 }

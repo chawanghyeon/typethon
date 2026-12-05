@@ -124,13 +124,51 @@ def code(s: str) -> int:
 
 def char(n: int) -> str:
     return chr(n)
+
+
+def at(n: int) -> int:
+    xs = [1, 2]
+    return xs[n]
+
+
+def put(n: int) -> int:
+    grid = [[1], [2]]
+    grid[0][n] = 5
+    return grid[0][0]
+
+
+def letter(s: str, n: int) -> str:
+    return s[n]
+
+
+def popped(n: int) -> int:
+    xs = [1]
+    return xs.pop(n)
+
+
+def swapped(n: int) -> int:
+    xs = [1, 2]
+    xs[0], xs[n] = xs[n], xs[0]
+    return xs[0]
 """
 
-PANIC_CALLS = ["mod.parse('abc')", "mod.lookup('b')", "mod.positive(0)", "mod.code('x')", "mod.char(-1)"]
+PANIC_CALLS = [
+    "mod.parse('abc')",
+    "mod.lookup('b')",
+    "mod.positive(0)",
+    "mod.code('x')",
+    "mod.char(-1)",
+    "mod.at(-3)",
+    "mod.put(1)",
+    "mod.letter('ab', 2)",
+    "mod.popped(1)",
+    "mod.swapped(2)",
+]
 
 
 def test_a_panic_raises_the_exception_cpython_raises_and_the_module_keeps_working(tmp_path: Path) -> None:
-    caller = reported(PANIC_CALLS) + "print(mod.parse('12'), mod.char(97))\n"
+    caller = reported(PANIC_CALLS)
+    caller += "print(mod.parse('12'), mod.char(97), mod.at(-1), mod.letter('ab', -1), mod.popped(0), mod.swapped(1))\n"
     got, want = both(tmp_path, PANICS, caller)
     assert [line.split()[0] for line in got.splitlines()] == [line.split()[0] for line in want.splitlines()]
     assert got.splitlines() == [
@@ -139,7 +177,12 @@ def test_a_panic_raises_the_exception_cpython_raises_and_the_module_keeps_workin
         "AssertionError assertion failed: n > 0",
         "TypeError ord() expected a character, but string of length 2 found",
         "ValueError chr() arg not in range(0x110000)",
-        "12 a",
+        "IndexError list index out of range",
+        "IndexError list assignment index out of range",
+        "IndexError string index out of range",
+        "IndexError pop index out of range",
+        "IndexError list index out of range",
+        "12 a 2 b 1 2",
     ]
 
 

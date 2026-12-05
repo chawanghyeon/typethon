@@ -126,6 +126,9 @@ def main() -> None:
         ("len(key) * 4611686018427387904", "integer result does not fit in 64 bits"),
         ("len(words) // (len(key) - 5)", "integer division or modulo by zero"),
         ("abs(len(key) - 9223372036854775807 - 6)", "integer result does not fit in 64 bits"),
+        ("len(words[len(key)])", "list index out of range"),
+        ("len(key[9])", "string index out of range"),
+        ("len(words.pop(7))", "pop index out of range"),
     ],
 )
 def test_a_panic_frees_what_every_caller_owns(failing: str, message: str, tmp_path: Path) -> None:

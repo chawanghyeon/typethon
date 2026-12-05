@@ -31,6 +31,7 @@ from typethon.mir import (
     SwitchInt,
     UnaryOp,
     Use,
+    indexed,
 )
 from typethon.program import Collect, Gather, Intrinsic, Program
 from typethon.resolve import Bindings
@@ -81,6 +82,7 @@ class Builder(LoopBuilder):
         drops = [Drop(Place(local), span(node)) for local, decl in enumerate(self.locals) if local and decl.owns_heap]
         self.blocks[self.current].statements += drops
         self.terminate(Return())
+        self.check_all_bounds()
         if self.unwind is not None:
             self.blocks[self.unwind] = BasicBlock(list(drops), Resume())
         return Body(self.func.name, self.locals, len(self.func.params), self.blocks, span(node))
@@ -281,18 +283,13 @@ class Builder(LoopBuilder):
         if isinstance(d, DictT):
             call, args = self.keyed(e, base, RefKind.SHARED)
             self.emit_call(Intrinsic.DICT_INDEX, args, Place(index), call, span(e))
-            return base.project(Field("vals")).project(Index(index, e.lineno))
+            return base.project(Field("vals")).project(Index(index, e.lineno, checked=False))
         if isinstance(e.value, ast.Subscript) and isinstance(self.prog.types[e.value.value], ListT):
-            self.check_inner_index(base, span(e.value))
+            self.check_bounds(*indexed(base)[-1])
         self.into(e.slice, Place(index))
+        length = self.length_of_place(base, span(e))
+        self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span(e)))
         return base.project(Index(index, e.lineno))
-
-    def check_inner_index(self, element: Place, where: Span) -> None:
-        last = element.projection[-1]
-        assert isinstance(last, Index)
-        length = self.length_of_place(Place(element.local, element.projection[:-1]), where)
-        index = Place(last.local)
-        self.emit_call(Intrinsic.CHECK_INDEX, [Copy(index), length], index, None, where)
 
     def address(self, e: ast.expr) -> Place:
         return self.place(e) if self.is_place(e) else self.temp_place(e)

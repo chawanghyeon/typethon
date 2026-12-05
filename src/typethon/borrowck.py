@@ -1,7 +1,7 @@
 from dataclasses import dataclass, replace
 from enum import Enum
 
-from typethon.dataflow import solve, states_after, states_before
+from typethon.dataflow import reverse_postorder, solve, states_after, states_before
 from typethon.errors import CompileError
 from typethon.mir import (
     Assert,
@@ -26,7 +26,7 @@ from typethon.mir import (
     Statement,
     SwitchInt,
     Terminator,
-    operand_places,
+    node_places,
     place_type,
     project_type,
     rvalue_operands,
@@ -159,19 +159,7 @@ class MaybeUninit:
 
 
 def statement_uses(stmt: Statement | Terminator) -> list[Local]:
-    places: list[Place] = []
-    if isinstance(stmt, Assign):
-        for op in rvalue_operands(stmt.rvalue):
-            places += operand_places(op)
-        if isinstance(stmt.rvalue, Ref | Len):
-            places.append(stmt.rvalue.place)
-        target = stmt.place
-    elif isinstance(stmt, Drop):
-        target = stmt.place
-    else:
-        for op in terminator_operands(stmt):
-            places += operand_places(op)
-        target = stmt.destination if isinstance(stmt, Call) else None
+    places, target = node_places(stmt)
     used = [local for p in places for local in p.locals()]
     if target is not None:
         used += target.locals() if target.projection else []
@@ -285,7 +273,8 @@ class BorrowChecker:
         return named[0]
 
     def run(self) -> None:
-        for b, block in enumerate(self.body.blocks):
+        for b in reverse_postorder(self.body):
+            block = self.body.blocks[b]
             if self.uninit[b] is None:
                 continue
             uninit = states_before(self.body, self.uninit_analysis, self.uninit, b)
