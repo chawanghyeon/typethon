@@ -554,6 +554,27 @@ static int64_t tt_max_int(int64_t a, int64_t b) { return b > a ? b : a; }
 static double tt_min_float(double a, double b) { return b < a ? b : a; }
 static double tt_max_float(double a, double b) { return b > a ? b : a; }
 
+static int tt_shortest_digits(double ax, char *digits, size_t size) {
+    char buf[40];
+    for (int p = 1;; p++) {
+        snprintf(buf, sizeof buf, "%.*e", p - 1, ax);
+        double near = strtod(buf, NULL);
+        int exponent = atoi(strchr(buf, 'e') + 1);
+        long long m = 0;
+        for (char *c = buf; *c != 'e'; c++)
+            if (*c != '.') m = m * 10 + (*c - '0');
+        if (near != ax) {
+            m += near < ax ? 1 : -1;
+            snprintf(buf, sizeof buf, "%llde%d", m, exponent - (p - 1));
+            if (strtod(buf, NULL) != ax) continue;
+        }
+        int n = snprintf(digits, size, "%lld", m);
+        exponent += n - p;
+        while (n > 1 && digits[n - 1] == '0') digits[--n] = '\0';
+        return exponent;
+    }
+}
+
 static void tt_format_float(char *buf, size_t size, double x) {
     if (isnan(x)) {
         snprintf(buf, size, "nan");
@@ -563,20 +584,23 @@ static void tt_format_float(char *buf, size_t size, double x) {
         snprintf(buf, size, x > 0 ? "inf" : "-inf");
         return;
     }
-    int digits = 17;
-    for (int p = 1; p <= 17; p++) {
-        snprintf(buf, size, "%.*e", p - 1, x);
-        if (strtod(buf, NULL) == x) {
-            digits = p;
-            break;
-        }
+    char digits[24];
+    int exponent = tt_shortest_digits(fabs(x), digits, sizeof digits);
+    int n = (int)strlen(digits);
+    int at = snprintf(buf, size, "%s", signbit(x) ? "-" : "");
+    if (exponent < -4 || exponent >= 16) {
+        snprintf(buf + at, size - (size_t)at, "%c%s%se%c%02d", digits[0], n > 1 ? "." : "", digits + 1,
+                 exponent < 0 ? '-' : '+', abs(exponent));
+        return;
     }
-    snprintf(buf, size, "%.*e", digits - 1, x);
-    int exponent = atoi(strchr(buf, 'e') + 1);
-    if (exponent < -4 || exponent >= 16) return;
-    int decimals = digits - 1 - exponent;
-    snprintf(buf, size, "%.*f", decimals > 0 ? decimals : 0, x);
-    if (!strchr(buf, '.')) strncat(buf, ".0", size - strlen(buf) - 1);
+    if (exponent < 0) {
+        at += snprintf(buf + at, size - (size_t)at, "0.");
+        for (int i = 1; i < -exponent; i++) buf[at++] = '0';
+        snprintf(buf + at, size - (size_t)at, "%s", digits);
+        return;
+    }
+    for (int i = 0; i <= exponent; i++) buf[at++] = i < n ? digits[i] : '0';
+    snprintf(buf + at, size - (size_t)at, ".%s", n > exponent + 1 ? digits + exponent + 1 : "0");
 }
 
 static tt_str tt_str_from_int(int64_t x) {
