@@ -20,8 +20,8 @@ fn count(text: &str) -> HashMap<String, i64> {
 }
 
 fn main() {
-    let n: i64 = std::env::args().nth(1).unwrap().parse().unwrap();
-    let counts = count(&make_text(n, 42));
+    let n_words = 20000;
+    let counts = count(&make_text(n_words, 42));
     let mut total = 0;
     let mut best = String::new();
     let mut best_n = 0;

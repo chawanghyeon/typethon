@@ -25,27 +25,34 @@ def sized(source: str, var: str, size: int) -> str:
     return re.sub(rf"{var} = \d+", f"{var} = {size}", source, count=1)
 
 
+def startup() -> float:
+    return best([sys.executable, "-c", "pass"], 5)[0]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=3)
     args = parser.parse_args()
     OUT.mkdir(exist_ok=True)
     rows = []
+    boot = startup()
     for name, var, size, scale in BENCHES:
         source = (HERE / f"{name}.py").read_text()
         small = size // scale
         driver.build(sized(source, var, size), OUT / f"{name}_tt")
         driver.build(sized(source, var, small), OUT / f"{name}_tt_small")
         (OUT / f"{name}_small.py").write_text(sized(source, var, small))
-        subprocess.run(["rustc", "-O", "-o", str(OUT / f"{name}_rs"), str(HERE / f"{name}.rs")], check=True)
+        rust = OUT / f"{name}.rs"
+        rust.write_text(sized((HERE / f"{name}.rs").read_text(), var, size))
+        subprocess.run(["rustc", "-O", "-o", str(OUT / f"{name}_rs"), str(rust)], check=True)
         tt, tt_out = best([str(OUT / f"{name}_tt")], args.runs)
-        rs, rs_out = best([str(OUT / f"{name}_rs"), str(size)], args.runs)
+        rs, rs_out = best([str(OUT / f"{name}_rs")], args.runs)
         _, tt_small_out = best([str(OUT / f"{name}_tt_small")], 1)
         py, py_out = best([sys.executable, str(OUT / f"{name}_small.py")], 1)
         if tt_out != rs_out or tt_small_out != py_out:
             print(f"{name}: outputs differ\n{tt_out}{rs_out}{tt_small_out}{py_out}", file=sys.stderr)
             return 1
-        rows.append((f"{name} ({var}={size:,})", tt, rs, py * scale))
+        rows.append((f"{name} ({var}={size:,})", tt, rs, boot + (py - boot) * scale))
     print("| program | Typethon | Rust | CPython (estimated) | Typethon / Rust |")
     print("|---|---|---|---|---|")
     for label, tt, rs, py in rows:

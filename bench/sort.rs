@@ -31,7 +31,7 @@ fn quicksort(xs: &mut Vec<i64>, lo: i64, hi: i64) {
 }
 
 fn main() {
-    let rounds: usize = std::env::args().nth(1).map(|s| s.parse().unwrap()).unwrap_or(1);
+    let rounds = 1;
     let n: i64 = 200000;
     let mut xs = vec![0i64; n as usize];
     let mut seed = 42;

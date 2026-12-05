@@ -68,7 +68,7 @@ fn body(p: [f64; 6], mass: f64, days: f64) -> Body {
 }
 
 fn main() {
-    let steps: usize = std::env::args().nth(1).map(|s| s.parse().unwrap()).unwrap_or(1000);
+    let steps = 1000;
     let pi = 3.141592653589793;
     let solar_mass = 4.0 * pi * pi;
     let days = 365.24;
