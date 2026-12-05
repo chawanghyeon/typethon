@@ -1,5 +1,6 @@
 import argparse
 import random
+import re
 import sys
 import tempfile
 from collections.abc import Callable, Generator
@@ -13,6 +14,9 @@ from typethon import driver
 from typethon.errors import CompileError
 from typethon.format_spec import parse
 
+RISKY = 0.1
+PANIC = {0: 0, 1: 101}
+RAISED = re.compile(r"^(IndexError|ZeroDivisionError): ", re.MULTILINE)
 HEADER = """from __future__ import annotations
 
 import copy
@@ -131,6 +135,12 @@ class Generator:
     def pick(self, options: list[str]) -> str | None:
         return self.rng.choice(options) if options else None
 
+    def risky(self, forms: list[str]) -> list[str]:
+        return forms if self.rng.random() < RISKY else []
+
+    def indexed(self, seq: str, index: str, fallback: str) -> list[str]:
+        return [f"({seq}[{index} % len({seq})] if len({seq}) > 0 else {fallback})", *self.risky([f"{seq}[{index}]"])]
+
     def int_expr(self, depth: int) -> str:
         leaves = [str(self.rng.randint(-20, 20)), *self.env.alive("int"), *self.loop_ints()]
         lists = self.env.alive("list[int]")
@@ -155,8 +165,8 @@ class Generator:
         forms = [f"({a} + {b}) % 1009", f"({a} * {b}) % 1009", f"{a} - {b}", f"{a} // ({b} % 7 + 1)"]
         forms += [f"abs({a})", f"min({a}, {b})", f"max({a}, {b})", f"({a} if {self.bool_expr(0)} else {b})"]
         if lists:
-            xs = self.rng.choice(lists)
-            forms.append(f"({xs}[{a} % len({xs})] if len({xs}) > 0 else {b})")
+            forms += self.indexed(self.rng.choice(lists), a, b)
+        forms += self.risky([f"{a} // {b}", f"{a} % {b}"])
         return f"({self.rng.choice(forms)})"
 
     def bool_expr(self, depth: int) -> str:
@@ -193,7 +203,7 @@ class Generator:
     def str_parts(self) -> list[str]:
         s, a, b = self.str_read(), self.int_expr(1), self.int_expr(1)
         forms = [f"{s}[{a}:{b}]", f"{s}[:{a}]", f"{s}[{a}:]", f"{s}.strip()", f"{s}.rstrip({self.str_read()})"]
-        forms.append(f"({s}[{a} % len({s})] if len({s}) > 0 else {self.rng.choice(WORDS)})")
+        forms += self.indexed(s, a, self.rng.choice(WORDS))
         strs = self.env.alive("list[str]")
         if strs:
             forms.append(f"{self.rng.choice(WORDS)}.join({self.rng.choice(strs)})")
@@ -528,11 +538,11 @@ def check(code: str, workdir: Path) -> str | None:
     except CompileError as e:
         return f"rejected: {e}"
     expected = run_cpython(code)
-    if expected.returncode != 0:
+    if expected.returncode not in (0, 1) or (expected.returncode == 1 and not RAISED.search(expected.stderr)):
         return f"cpython failed:\n{expected.stderr}"
     got = run_native(code, workdir)
-    if got.returncode != 0:
-        return f"native exit {got.returncode}:\n{got.stderr[-2000:]}"
+    if got.returncode != PANIC.get(expected.returncode):
+        return f"native exit {got.returncode}, cpython exit {expected.returncode}:\n{got.stderr[-2000:]}"
     if got.stdout != expected.stdout:
         return f"output differs:\n--- cpython\n{expected.stdout}--- native\n{got.stdout}"
     return None
@@ -596,11 +606,11 @@ def format_spec(rng: random.Random) -> str:
     if rng.random() < 0.2:
         spec += "0"
     if rng.random() < 0.5:
-        spec += str(rng.randint(0, 20)) if rng.random() < 0.97 else "99999999999999999999"
+        spec += str(rng.choice([rng.randint(0, 20), rng.randint(0, 400)])) if rng.random() < 0.97 else "9" * 20
     if rng.random() < 0.2:
         spec += rng.choice(",_")
     if rng.random() < 0.5:
-        spec += "." + (str(rng.randint(0, 17)) if rng.random() < 0.97 else "99999999999999999999")
+        spec += "." + (str(rng.choice([rng.randint(0, 17), rng.randint(0, 400)])) if rng.random() < 0.97 else "9" * 20)
     if rng.random() < 0.5:
         spec += rng.choice("bcdeEfFgGosxX%s")
     return spec

@@ -9,9 +9,9 @@ BENCHES = [p for p in sorted((ROOT / "bench").glob("*.py")) if p.name != "run.py
 PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*.py")), ROOT / "examples" / "hello.py", *BENCHES]
 
 
-def run_native(code: str, workdir: Path, name: str = "prog") -> subprocess.CompletedProcess[str]:
-    exe = workdir / name
-    driver.build(code, exe, sanitize=True, count_allocs=True)
+def run_native(code: str, workdir: Path, name: str = "prog", sanitize: bool = True) -> subprocess.CompletedProcess[str]:
+    exe = workdir / (name if sanitize else f"{name}-release")
+    driver.build(code, exe, sanitize=sanitize, count_allocs=sanitize)
     return subprocess.run([str(exe)], check=False, capture_output=True, text=True)
 
 

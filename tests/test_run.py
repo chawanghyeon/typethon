@@ -14,9 +14,10 @@ def expected_output(path: Path) -> str:
     return want.stdout
 
 
+@pytest.mark.parametrize("sanitize", [True, False], ids=["sanitized", "release"])
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
-def test_output(path: Path, tmp_path: Path) -> None:
-    got = run_native(path.read_text(), tmp_path, path.stem)
+def test_output(path: Path, sanitize: bool, tmp_path: Path) -> None:
+    got = run_native(path.read_text(), tmp_path, path.stem, sanitize)
     assert got.returncode == 0, got.stderr
     assert got.stdout == expected_output(path)
 

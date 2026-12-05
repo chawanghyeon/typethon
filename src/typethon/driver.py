@@ -18,8 +18,9 @@ STACK_BYTES = 1 << 30
 RECURSION_LIMIT = 200_000
 T = TypeVar("T")
 
-C_FLAGS = ["-std=c11", "-O3", "-fwrapv", "-ffp-contract=off", "-fno-math-errno", "-w"]
-SANITIZE_FLAGS = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"]
+C_FLAGS = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno", "-w"]
+RELEASE_FLAGS = ["-fwrapv"]
+SANITIZE_FLAGS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-g"]
 
 
 def deep(stage: Callable[[], T]) -> T:
@@ -77,7 +78,8 @@ def to_c(source: str) -> str:
 def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = False, cc: str = "clang") -> Path:
     c_path = out.with_suffix(".c")
     c_path.write_text(to_c(source))
-    flags = [*C_FLAGS, *(SANITIZE_FLAGS if sanitize else []), *(["-DTT_COUNT_ALLOCS"] if count_allocs else [])]
+    checks = SANITIZE_FLAGS if sanitize else RELEASE_FLAGS
+    flags = [*C_FLAGS, *checks, *(["-DTT_COUNT_ALLOCS"] if count_allocs else [])]
     cmd = [cc, *flags, str(c_path), "-o", str(out), "-lm"]
     result = subprocess.run(cmd, check=False, capture_output=True, text=True)
     if result.returncode != 0:
