@@ -144,6 +144,8 @@ class Collector(CheckContext):
                 mode, ann = Mode(ann.value.id), ann.slice
             t = self.resolve(ann) if ann is not None else self.self_type
             assert t is not None
+            if owner is not None and not func.params and t != self.self_type:
+                raise error_at(arg, f"`self` is a `{owner}`; annotate it as `{owner}` or leave it unannotated")
             if default is not None and mode == Mode.INOUT:
                 raise error_at(default, "an `inout` parameter has no default; it changes the caller's variable")
             value = None if default is None else self.constant_value(default, t, arg.arg)
