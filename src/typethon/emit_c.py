@@ -13,6 +13,7 @@ from typethon.c_types import (
     opt_functions,
     order_functions,
     prototype,
+    str_item,
     struct_def,
     struct_order,
     tuple_functions,
@@ -239,13 +240,9 @@ def print_text(operand: Operand, t: Type, v: str) -> str:
 
 
 def print_call(t: Type, v: str) -> str:
-    ptr = "&" + v if is_copy(t) else v
-    if isinstance(t, OptT):
-        return f"tt_print_{mangle(t)}({ptr});"
-    if isinstance(t, ListT | DictT | TupleT | ClassT):
-        return f"tt_repr_{mangle(t)}({ptr});"
-    assert isinstance(t, Prim)
-    return f"tt_print_{t.name}({v});"
+    if isinstance(t, Prim) and t != STR:
+        return f"tt_print_{t.name}({v});"
+    return str_item(t, "&" + v if is_copy(t) else v)
 
 
 class Unassigned:

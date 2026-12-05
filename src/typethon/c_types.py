@@ -61,6 +61,14 @@ def drop(t: Type, ptr: str) -> str:
     return f"tt_drop_{mangle(t)}({ptr});"
 
 
+def str_item(t: Type, ptr: str) -> str:
+    if t == STR:
+        return f"tt_print_str({ptr});"
+    if isinstance(t, OptT):
+        return f"tt_print_{mangle(t)}({ptr});"
+    return repr_item(t, ptr)
+
+
 def repr_item(t: Type, ptr: str) -> str:
     if isinstance(t, ListT | DictT | OptT | TupleT | ClassT):
         return f"tt_repr_{mangle(t)}({ptr});"
@@ -357,13 +365,10 @@ def opt_functions(t: OptT) -> list[str]:
             f"if (o->has) r.val = tt_copy_{mangle(t.inner)}(&o->val); return r; }}",
         ]
     if printable(t):
-        inner = t.inner
-        shown = f"tt_print_{inner.name}(o->val);" if isinstance(inner, Prim) and inner != STR else ""
-        shown = shown or ("tt_print_str(&o->val);" if inner == STR else repr_item(inner, "&o->val"))
+        none = 'if (!o->has) tt_out_text("None"); else'
         defs += [
-            f'static void tt_print_{m}({arg}) {{ if (!o->has) tt_out_text("None"); else {{ {shown} }} }}',
-            f'static void tt_repr_{m}({arg}) {{ if (!o->has) tt_out_text("None"); '
-            f"else {{ {repr_item(inner, '&o->val')} }} }}",
+            f"static void tt_{name}_{m}({arg}) {{ {none} {{ {item(t.inner, '&o->val')} }} }}"
+            for name, item in (("print", str_item), ("repr", repr_item))
         ]
     return defs
 
