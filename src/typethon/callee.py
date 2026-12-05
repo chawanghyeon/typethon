@@ -120,12 +120,6 @@ def no_keywords(e: ast.Call) -> None:
         raise error_at(e, "keyword arguments are not supported")
 
 
-def called_name(e: ast.Call) -> str:
-    if isinstance(e.func, ast.Name):
-        return e.func.id
-    return e.func.attr if isinstance(e.func, ast.Attribute) else ""
-
-
 class Callee(CheckContext):
     calls: dict[ast.Call, tuple[str, str]]
     arguments: dict[ast.Call, list[ast.expr]]
