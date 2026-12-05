@@ -199,7 +199,8 @@ references, such as graphs, hold list indices instead.
   and `split("")` stop the program with `panic at line N` and exit code 101. CPython would give a larger integer
   where this language stops; it never gives a wrapped one, as Swift traps on overflow. A panic unwinds as a Rust
   panic does: each function on the way out drops what it owns, so the program leaves no allocation behind before it
-  prints the message. Running out of memory and running out of stack stop at once, as Rust aborts on both.
+  prints the message. A size too large to compute, as in `[0] * 2**62`, is a panic, as Rust's capacity overflow is;
+  an allocation the system refuses and running out of stack stop at once, as Rust aborts on both.
 - Recursion stops only when the stack runs out, with `panic: stack overflow, the recursion is too deep` and exit
   code 101. CPython raises `RecursionError` at 1000 frames, so a program that recurses deeper than that runs here and
   fails under CPython.

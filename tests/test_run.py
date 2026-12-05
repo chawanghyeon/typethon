@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from native import GUARD, PROGRAMS, expected_output, run_native
+from native import GUARD, PROGRAMS, build_extension, expected_output, run_importing, run_native
 
 
 @pytest.mark.parametrize("sanitize", [True, False], ids=["sanitized", "release"])
@@ -17,6 +17,8 @@ EMPTY = "arg is an empty sequence" if sys.version_info < (3, 12) else "iterable 
 EMPTY_MAX = f"max() {EMPTY}"
 EMPTY_MIN = f"min() {EMPTY}"
 STORE_OUT_OF_RANGE = "list assignment index out of range"
+TOO_BIG = "integer result does not fit in 64 bits"
+SURROGATE = "a surrogate cannot be a character of a UTF-8 string"
 PANICS = [
     ("grid = [[1], [2]]\n    z = 0\n    print(grid[5][1 // z])", "panic at line 5: list index out of range"),
     ("grid = [[1], [2]]\n    z = 0\n    grid[5][1 // z] = 3", "panic at line 5: list index out of range"),
@@ -78,6 +80,28 @@ def test_panics(body: str, message: str, tmp_path: Path) -> None:
     got = run_native(f"\ndef main() -> None:\n    {body}\n{GUARD}", tmp_path)
     assert got.returncode == 101
     assert message in got.stderr
+
+
+RAISED = """import contextlib, io, mod
+
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        mod.main()
+except Exception as e:
+    print(type(e).__name__)
+"""
+DEVIATIONS = {TOO_BIG: "OverflowError\n", SURROGATE: "ValueError\n"}
+
+
+@pytest.mark.parametrize(("body", "message"), PANICS)
+def test_a_panic_in_a_module_raises_what_cpython_raises(body: str, message: str, tmp_path: Path) -> None:
+    module = f"def main() -> None:\n    {body}\n"
+    (tmp_path / "source").mkdir()
+    (tmp_path / "source" / "mod.py").write_text(module)
+    want = run_importing(RAISED, tmp_path / "source").stdout or DEVIATIONS[message.split(": ", 1)[1]]
+    build_extension(module, tmp_path)
+    got = run_importing(RAISED, tmp_path)
+    assert (got.returncode, got.stdout) == (0, want)
 
 
 def test_unbounded_recursion_panics(tmp_path: Path) -> None:

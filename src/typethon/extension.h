@@ -145,6 +145,7 @@ static PyObject **const tt_py_errors[] = {
     [TT_ASSERTION_ERROR] = &PyExc_AssertionError,
     [TT_INDEX_ERROR] = &PyExc_IndexError,
     [TT_KEY_ERROR] = &PyExc_KeyError,
+    [TT_MEMORY_ERROR] = &PyExc_MemoryError,
     [TT_OVERFLOW_ERROR] = &PyExc_OverflowError,
     [TT_RECURSION_ERROR] = &PyExc_RecursionError,
     [TT_TYPE_ERROR] = &PyExc_TypeError,

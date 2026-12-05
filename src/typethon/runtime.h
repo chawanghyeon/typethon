@@ -98,6 +98,7 @@ typedef enum {
     TT_ASSERTION_ERROR,
     TT_INDEX_ERROR,
     TT_KEY_ERROR,
+    TT_MEMORY_ERROR,
     TT_OVERFLOW_ERROR,
     TT_RECURSION_ERROR,
     TT_TYPE_ERROR,
@@ -202,6 +203,14 @@ static int64_t tt_size(int64_t base, int64_t count, int64_t each, int line) {
     bool overflow = __builtin_mul_overflow(count, each, &product);
     if (overflow || __builtin_add_overflow(base, product, &total) || total < 0) tt_panic("out of memory", line);
     return total;
+}
+
+static bool tt_size_fits(int64_t base, int64_t count, int64_t each, int line) {
+    int64_t product, total;
+    if (!__builtin_mul_overflow(count, each, &product) && !__builtin_add_overflow(base, product, &total) && total >= 0)
+        return true;
+    tt_raise(TT_MEMORY_ERROR, "out of memory", line);
+    return false;
 }
 
 static void tt_free(void *p) {
@@ -471,7 +480,7 @@ static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {
         tt_raise(TT_OVERFLOW_ERROR, "repeated string is too long", line);
         return (tt_str){0};
     }
-    if (k && s->len > INT64_MAX / k) tt_panic("out of memory", line);
+    if (!tt_size_fits(0, k, s->len, line)) return (tt_str){0};
     tt_str r = tt_str_alloc(tt_size(0, k, s->len, line));
     for (int64_t c = 0; c < k; c++) memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
     return r;
@@ -865,6 +874,10 @@ static tt_str tt_fmt_cut(tt_str s, int64_t prec) {
 
 static tt_str tt_pad_around(tt_str s, const char *fill, int64_t fill_len, int64_t k, int64_t left, int64_t pad,
                             int line) {
+    if (!tt_size_fits(s.len, pad, fill_len, line)) {
+        tt_free(s.ptr);
+        return (tt_str){0};
+    }
     tt_str r = tt_str_alloc(tt_size(s.len, pad, fill_len, line));
     int64_t at = tt_put(r.ptr, 0, s.ptr, k);
     for (int64_t i = 0; i < left; i++) at = tt_put(r.ptr, at, fill, fill_len);
