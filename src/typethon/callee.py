@@ -84,7 +84,8 @@ BINARY_BUILTINS: dict[tuple[str, Type, Type], Type] = {
 }
 SIZED_BUILTINS = {"len": ("len", INT), "bool": ("nonempty", BOOL)}
 LIST_METHODS = {"append", "pop", "insert", "reverse", "sort", "clear", "extend", "index", "count", "remove"}
-LIST_SEARCHES = {"index": INT, "count": INT, "remove": NONE}
+LIST_SEARCHES = {"index": ("list_index", INT), "count": ("list_count", INT), "remove": ("list_remove", NONE)}
+REDUCED = {"any": "any_of", "all": "all_of", "min": "min_of", "max": "max_of"}
 REDUCERS = {"sorted", "sum", "any", "all"}
 PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
 DICT_VIEWS = {"keys": "keys", "values": "vals"}
@@ -372,8 +373,9 @@ class Callee(CheckContext):
         if recv.elem not in KEYS:
             raise error_at(e, f"`{name}` looks for int, str or bool items, as `in` does; got {show(recv)}")
         self.args(e, [(recv.elem, Mode.READ)], f"`{name}`")
-        self.calls[e] = ("method", f"list_{name}")
-        return LIST_SEARCHES[name]
+        callee, ret = LIST_SEARCHES[name]
+        self.calls[e] = ("method", callee)
+        return ret
 
     def reduce_call(self, e: ast.Call, name: str) -> Type:
         arg = e.args[0] if e.args else None
@@ -409,7 +411,7 @@ class Callee(CheckContext):
         allowed = (BOOL,) if name in ("any", "all") else (INT, FLOAT, STR)
         if items.elem not in allowed:
             raise error_at(e, f"`{name}` takes items of {' or '.join(show(t) for t in allowed)}; got {show(items)}")
-        self.calls[e] = ("builtin", f"{name}_of")
+        self.calls[e] = ("builtin", REDUCED[name])
         return BOOL if name in ("any", "all") else items.elem
 
     def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
