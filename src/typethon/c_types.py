@@ -156,7 +156,7 @@ def list_functions(t: ListT) -> list[str]:
         f"memmove(&l->data[i + 1], &l->data[i], sizeof({e}) * (size_t)(l->len - 1 - i)); l->data[i] = v; }}",
         f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line) {{ {e} *a = tt_at_{m}(l, i, line); "
         f"{e} *b = tt_at_{m}(l, j, line); {e} t = *a; *a = *b; *b = t; }}",
-        f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); l->data = NULL; l->len = 0; l->cap = 0; }}",
+        f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); }}",
         f"static void tt_clear_{m}({ct} *l) {{ {elem_drop}l->len = 0; }}",
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
         f"static {ct} tt_slice_{m}({ct} *l, int64_t a, int64_t b) {{ a = tt_clamp_index(a, l->len); "
@@ -360,7 +360,7 @@ def opt_functions(t: OptT) -> list[str]:
     defs: list[str] = []
     if not is_copy(t):
         defs += [
-            f"static void tt_drop_{m}({arg}) {{ if (o->has) {drop(t.inner, '&o->val')} o->has = false; }}",
+            f"static void tt_drop_{m}({arg}) {{ if (o->has) {drop(t.inner, '&o->val')} }}",
             f"static {ct} tt_copy_{m}({arg}) {{ {ct} r = *o; "
             f"if (o->has) r.val = tt_copy_{mangle(t.inner)}(&o->val); return r; }}",
         ]
@@ -405,8 +405,7 @@ def dict_functions(t: DictT) -> list[str]:
         f"memmove(&d->keys.data[e], &d->keys.data[e + 1], sizeof({k}) * (size_t)rest); "
         f"memmove(&d->vals.data[e], &d->vals.data[e + 1], sizeof({v}) * (size_t)rest); "
         f"d->keys.len--; d->vals.len--; tt_reindex_{m}(d); return r; }}",
-        f"static void tt_drop_{m}({ct} *d) {{ tt_drop_{lk}(&d->keys); tt_drop_{lv}(&d->vals); "
-        f"tt_free(d->slots); d->slots = NULL; d->nslots = 0; }}",
+        f"static void tt_drop_{m}({ct} *d) {{ tt_drop_{lk}(&d->keys); tt_drop_{lv}(&d->vals); tt_free(d->slots); }}",
         f"static {ct} tt_copy_{m}({ct} *d) {{ {ct} r; r.keys = tt_copy_{lk}(&d->keys); "
         f"r.vals = tt_copy_{lv}(&d->vals); r.slots = NULL; r.nslots = 0; "
         f"if (d->nslots) tt_reindex_{m}(&r); return r; }}",

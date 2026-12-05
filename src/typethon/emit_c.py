@@ -1,6 +1,5 @@
 from importlib.resources import files
 
-from typethon.borrowck import defined
 from typethon.c_types import (
     class_functions,
     collect_containers,
@@ -19,7 +18,6 @@ from typethon.c_types import (
     tuple_functions,
 )
 from typethon.callee import STR_PREDICATES, UNICODE_METHODS
-from typethon.dataflow import solve, states_before
 from typethon.format_spec import FLOAT_TYPES, FormatField, field
 from typethon.mir import (
     Aggregate,
@@ -33,9 +31,7 @@ from typethon.mir import (
     Goto,
     Index,
     Len,
-    Local,
     MissingReturn,
-    Move,
     Operand,
     Place,
     Ref,
@@ -259,41 +255,6 @@ def print_call(t: Type, v: str) -> str:
     return str_item(t, "&" + v if is_copy(t) else v)
 
 
-class Unassigned:
-    backward = False
-
-    def __init__(self, tracked: frozenset[Local]) -> None:
-        self.tracked = tracked
-
-    def bottom(self) -> frozenset[Local]:
-        return frozenset()
-
-    def boundary(self) -> frozenset[Local]:
-        return self.tracked
-
-    def join(self, a: frozenset[Local], b: frozenset[Local]) -> frozenset[Local]:
-        return a | b
-
-    def transfer(self, state: frozenset[Local], node: Statement | Terminator) -> frozenset[Local]:
-        local = defined(node)
-        return state - {local} if local is not None and local in state else state
-
-
-def zeroed(body: Body) -> set[Local]:
-    dropped = frozenset(s.place.local for block in body.blocks for s in block.statements if isinstance(s, Drop))
-    analysis = Unassigned(dropped)
-    entry = solve(body, analysis)
-    out: set[Local] = set()
-    for b, block in enumerate(body.blocks):
-        states = states_before(body, analysis, entry, b)
-        out |= {
-            s.place.local
-            for s, st in zip(block.statements, states, strict=False)
-            if isinstance(s, Drop) and s.place.local in st
-        }
-    return out
-
-
 class FuncEmitter:
     def __init__(self, prog: Program, body: Body) -> None:
         self.prog = prog
@@ -301,7 +262,6 @@ class FuncEmitter:
         self.fields = prog.fields()
         self.unicode: set[str] = set()
         self.lines: list[str] = []
-        self.moved: list[tuple[str, Type]] = []
 
     def local_type(self, local: int) -> str:
         decl = self.body.locals[local]
@@ -315,11 +275,10 @@ class FuncEmitter:
 
     def run(self) -> str:
         head = [self.prototype() + " {"]
-        zero = zeroed(self.body)
         for i, decl in enumerate(self.body.locals):
             if (i == 0 and decl.ty == NONE) or 1 <= i <= self.body.arg_count:
                 continue
-            head.append(f"    {self.local_type(i)} _{i}{' = {0}' if i in zero else ''};")
+            head.append(f"    {self.local_type(i)} _{i};")
         for b, block in enumerate(self.body.blocks):
             self.lines.append(f"bb{b}:;")
             for stmt in block.statements:
@@ -356,26 +315,12 @@ class FuncEmitter:
     def operand(self, op: Operand) -> str:
         if isinstance(op, Constant):
             return constant(op.value)
-        text, ty = self.place(op.place)
-        if isinstance(op, Move) and not is_copy(ty):
-            self.moved.append((text, ty))
-        return text
-
-    def store(self, dest: str, ct: str, value: str) -> None:
-        if not self.moved:
-            self.emit(f"{dest} = {value};")
-            return
-        self.emit(f"{{ {ct} tt_v = {value}; {self.zeros()} {dest} = tt_v; }}")
-
-    def zeros(self) -> str:
-        text = " ".join(f"{place} = ({ctype(t)}){{0}};" for place, t in self.moved)
-        self.moved = []
-        return text
+        return self.place(op.place)[0]
 
     def statement(self, stmt: Statement) -> None:
         if isinstance(stmt, Drop):
             text, ty = self.place(stmt.place)
-            self.emit(drop(ty, "&" + text))
+            self.emit(drop(ty, "&" + text) if stmt.flag is None else f"if (_{stmt.flag}) {drop(ty, '&' + text)}")
             return
         dest, ty = self.place(stmt.place)
         rv = stmt.rvalue
@@ -386,7 +331,7 @@ class FuncEmitter:
         elif isinstance(rv, Aggregate) and isinstance(rv.ty, DictT):
             self.dict_literal(dest, rv.ty, rv.operands)
         else:
-            self.store(dest, ctype(ty), self.rvalue(rv))
+            self.emit(f"{dest} = {self.rvalue(rv)};")
 
     def unary(self, rv: UnaryOp) -> str:
         if rv.op == "USub" and self.operand_type(rv.operand) == INT:
@@ -419,14 +364,14 @@ class FuncEmitter:
         n = len(operands)
         items, item = self.item_array("tt_items", t.elem, operands)
         fill = f"{items} for (int64_t i = 0; i < {n}; i++) tt_v.data[i] = {item}; tt_v.len = {n};" if n else ""
-        self.emit(f"{{ {ctype(t)} tt_v = tt_new_{mangle(t)}({n}); {fill} {self.zeros()} {dest} = tt_v; }}")
+        self.emit(f"{{ {ctype(t)} tt_v = tt_new_{mangle(t)}({n}); {fill} {dest} = tt_v; }}")
 
     def dict_literal(self, dest: str, t: DictT, operands: tuple[Operand, ...]) -> None:
         n = len(operands) // 2
         keys, key = self.item_array("tt_keys", t.key, operands[::2])
         values, value = self.item_array("tt_vals", t.value, operands[1::2])
         fill = f"{keys} {values} for (int64_t i = 0; i < {n}; i++) tt_put_{mangle(t)}(&tt_v, {key}, {value});"
-        self.emit(f"{{ {ctype(t)} tt_v = ({ctype(t)}){{0}}; {fill if n else ''} {self.zeros()} {dest} = tt_v; }}")
+        self.emit(f"{{ {ctype(t)} tt_v = ({ctype(t)}){{0}}; {fill if n else ''} {dest} = tt_v; }}")
 
     def item_array(self, name: str, t: Type, operands: tuple[Operand, ...]) -> tuple[str, str]:
         texts = [op.value for op in operands if isinstance(op, Constant) and isinstance(op.value, str)]
@@ -478,10 +423,8 @@ class FuncEmitter:
     def finish(self, term: Call, value: str) -> None:
         if term.destination is None:
             self.emit(f"{value};")
-            self.store_moved()
             return
-        dest, ty = self.place(term.destination)
-        self.store(dest, ctype(ty), value)
+        self.emit(f"{self.place(term.destination)[0]} = {value};")
 
     def print_values(self, operands: tuple[Operand, ...], types: list[Type], args: list[str]) -> None:
         *values, sep, end = zip(operands, types, args, strict=True)
@@ -490,10 +433,6 @@ class FuncEmitter:
                 self.emit(print_text(*sep))
             self.emit(print_call(t, v))
         self.emit(print_text(*end))
-
-    def store_moved(self) -> None:
-        if self.moved:
-            self.emit(self.zeros())
 
     def call_value(self, kind: str, name: str, types: list[Type], args: list[str], line: int) -> str:
         if kind == "func":

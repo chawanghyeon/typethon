@@ -16,6 +16,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `emit_c.py` | MIR → C, one label per basic block | |
 | `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
 | `unicode.py` | Unicode property tables read from the running CPython | |
+| `drops.py` | each drop elaborated by what is initialized there: kept, removed, opened into fields or guarded by a flag | `rustc_mir_transform::elaborate_drops` |
 | `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
 | `dataflow.py` | forward and backward worklist solver | `rustc_mir_dataflow` |
 | `build.py` | typed AST → MIR | `rustc_mir_build` |

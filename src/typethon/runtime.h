@@ -146,11 +146,7 @@ static tt_str tt_str_new(const char *s, int64_t n) {
     return r;
 }
 
-static void tt_drop_str(tt_str *s) {
-    tt_free(s->ptr);
-    s->ptr = NULL;
-    s->len = 0;
-}
+static void tt_drop_str(tt_str *s) { tt_free(s->ptr); }
 
 static tt_str tt_copy_str(tt_str *s) { return tt_str_new(s->ptr, s->len); }
 

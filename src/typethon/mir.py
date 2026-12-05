@@ -137,6 +137,7 @@ class Assign:
 class Drop:
     place: Place
     span: Span
+    flag: Local | None = None
 
 
 Statement = Assign | Drop
@@ -328,7 +329,8 @@ def show_body(body: Body) -> str:
         lines.append(f"    bb{b}: {{")
         for stmt in block.statements:
             if isinstance(stmt, Drop):
-                lines.append(f"        drop({show_place(stmt.place)});")
+                when = "" if stmt.flag is None else f" if _{stmt.flag}"
+                lines.append(f"        drop({show_place(stmt.place)}){when};")
             else:
                 lines.append(f"        {show_place(stmt.place)} = {show_rvalue(stmt.rvalue)};")
         lines.append(f"        {show_terminator(block.terminator)};")

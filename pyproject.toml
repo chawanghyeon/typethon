@@ -51,6 +51,7 @@ layers = [
     "emit_c",
     "c_types",
     "unicode",
+    "drops",
     "borrowck",
     "dataflow",
     "build",

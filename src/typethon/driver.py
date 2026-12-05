@@ -9,6 +9,7 @@ from typing import TypeVar
 from typethon.borrowck import check_borrows
 from typethon.build import build as build_mir
 from typethon.check import check_types
+from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
 from typethon.errors import CompileError
 from typethon.mir import Body, show_body
@@ -61,6 +62,7 @@ def lower(source: str) -> tuple[Program, list[Body]]:
     prog = check_types(parse(source))
     bodies = build_mir(prog)
     check_borrows(bodies, prog.fields())
+    elaborate_drops(bodies, prog.fields())
     return prog, bodies
 
 
