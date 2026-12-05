@@ -17,9 +17,11 @@ from typethon.types import (
     Mode,
     TupleT,
     Type,
+    copied_items,
     copy_call,
     is_copy,
     printable,
+    shared_items,
     show,
     sized,
     sortable,
@@ -337,6 +339,7 @@ class Callee(CheckContext):
             return self.list_search(e, recv, name)
         if name in ("extend", "clear"):
             self.args(e, [(recv, Mode.READ)] if name == "extend" else [], f"`{name}`")
+            copied_items(recv, e, f"`{name}`")
             return NONE
         if name == "append":
             self.args(e, [(recv.elem, Mode.OWN)], "`append`")
@@ -376,7 +379,8 @@ class Callee(CheckContext):
         if name == "sorted":
             items = ListT(items.key) if isinstance(items, DictT) else items
             self.sort_order(e, items, ("builtin", "sorted"))
-            return items
+            assert isinstance(items, ListT)
+            return copied_items(items, e, "`sorted`")
         if not isinstance(items, ListT):
             raise error_at(arg, f"`{name}` takes a list or a generator, got {show(items)}")
         if name == "sum":
@@ -419,7 +423,7 @@ class Callee(CheckContext):
             raise error_at(f, f"a str has no `.copy()` in CPython; use `{hint}`")
         if not isinstance(t, ListT | DictT):
             raise error_at(f, f"{show(t)} has no `.copy()` in CPython; use `{hint}`")
-        if not hint.endswith(".copy()"):
+        if shared_items(t):
             raise error_at(f, f"`.copy()` copies only the outer {show(t)} in CPython; use `{hint}`")
 
     def base_type(self, base: ast.expr) -> Type:

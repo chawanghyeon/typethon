@@ -5,7 +5,7 @@ from typethon.collect import RESERVED, dict_type, mismatch
 from typethon.errors import error_at
 from typethon.format_spec import parse
 from typethon.loops import Loops
-from typethon.operators import Operators, copied_items, require_value
+from typethon.operators import Operators, require_value
 from typethon.program import Class, Collect, Func, Program, Var
 from typethon.resolve import (
     inline_constants,
@@ -38,6 +38,7 @@ from typethon.types import (
     OptT,
     TupleT,
     Type,
+    copied_items,
     copy_call,
     is_copy,
     show,

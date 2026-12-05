@@ -16,9 +16,9 @@ from typethon.types import (
     OptT,
     TupleT,
     Type,
-    components,
-    immutable,
+    copied_items,
     ordered,
+    shared_items,
     show,
 )
 
@@ -45,20 +45,8 @@ def contains(container: Type, item: Type) -> bool:
 
 
 def repeated(seq: Type, node: ast.AST) -> Type:
-    if isinstance(seq, ListT) and not immutable(seq.elem):
+    if isinstance(seq, ListT) and shared_items(seq):
         raise error_at(node, f"`*` repeats the same {show(seq.elem)} object in CPython; build each item in a loop")
-    return seq
-
-
-def copied_items(seq: ListT | TupleT, node: ast.AST, operation: str = "`+`") -> Type:
-    shared = [item for item in components(seq) if not immutable(item)]
-    if shared:
-        kind, advice = (
-            ("lists", "append `copy.deepcopy` of each item in a loop")
-            if isinstance(seq, ListT)
-            else ("tuples", "build the tuple from `copy.deepcopy` of each item")
-        )
-        raise error_at(node, f"{operation} puts the same {show(shared[0])} objects in both {kind} in CPython; {advice}")
     return seq
 
 

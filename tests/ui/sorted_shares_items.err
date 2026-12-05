@@ -1,0 +1,1 @@
+3: `sorted` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop

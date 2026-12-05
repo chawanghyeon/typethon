@@ -1,6 +1,9 @@
+import ast
 from dataclasses import dataclass
 from enum import Enum
 from types import UnionType
+
+from typethon.errors import error_at
 
 
 @dataclass(frozen=True)
@@ -102,10 +105,26 @@ def ordered(t: Type) -> bool:
     return made_of(t, (INT, FLOAT, BOOL, STR), ListT | TupleT)
 
 
+def shared_items(t: Type) -> list[Type]:
+    return [item for item in components(t) if not immutable(item)]
+
+
+def copied_items(seq: ListT | TupleT, node: ast.AST, operation: str = "`+`") -> Type:
+    shared = shared_items(seq)
+    if shared:
+        kind, advice = (
+            ("lists", "append `copy.deepcopy` of each item in a loop")
+            if isinstance(seq, ListT)
+            else ("tuples", "build the tuple from `copy.deepcopy` of each item")
+        )
+        raise error_at(node, f"{operation} puts the same {show(shared[0])} objects in both {kind} in CPython; {advice}")
+    return seq
+
+
 def copy_call(t: Type, text: str) -> str:
     if t == STR:
         return f"str({text})"
-    if (isinstance(t, ListT) and immutable(t.elem)) or (isinstance(t, DictT) and immutable(t.value)):
+    if isinstance(t, ListT | DictT) and not shared_items(t):
         return f"{text}.copy()"
     return f"copy.deepcopy({text})"
 
