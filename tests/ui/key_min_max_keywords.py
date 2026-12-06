@@ -1,0 +1,10 @@
+def f(xs: list[str]) -> None:
+    print(max(xs, key=len, default="x"))
+
+
+def main() -> None:
+    f(["b", "a"])
+
+
+if __name__ == "__main__":
+    main()

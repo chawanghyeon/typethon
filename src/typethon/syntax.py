@@ -350,6 +350,10 @@ def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
 
 
+def loaded(name: str, node: ast.AST) -> ast.Name:
+    return ast.copy_location(ast.Name(name, ast.Load()), node)
+
+
 def call_args(e: ast.Call) -> list[ast.expr]:
     return [*e.args, *(kw.value for kw in e.keywords)]
 

@@ -160,6 +160,13 @@ def list_functions(t: ListT) -> list[str]:
         "if (!tt_check_index(&i, l->len, TT_LIST_INDEX, line) || !tt_check_index(&j, l->len, TT_LIST_INDEX, line)) "
         f"return; {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }}",
         f"static {e} *tt_at_{m}({ct} *l, int64_t i) {{ return &l->data[i]; }}",
+        f"static void tt_permute_{m}({ct} *l, int64_t *p) {{ if (!p) return; "
+        f"{e} *t = tt_alloc((size_t)tt_size(0, l->len + 1, sizeof({e}), 0)); "
+        "for (int64_t i = 0; i < l->len; i++) t[i] = l->data[p[i]]; "
+        f"if (l->len) memcpy(l->data, t, sizeof({e}) * (size_t)l->len); tt_free(t); tt_free(p); }}",
+        f"static {ct} tt_permuted_{m}({ct} l, int64_t *p) {{ tt_permute_{m}(&l, p); return l; }}",
+        f"static {e} tt_take_{m}({ct} l, int64_t i, int line) {{ "
+        f'{e} v = i < 0 ? ({e}){{0}} : tt_pop_at_{m}(&l, i, "", line); tt_drop_{m}(&l); return v; }}',
         f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); }}",
         f"static void tt_clear_{m}({ct} *l) {{ {elem_drop}l->len = 0; }}",
         f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
@@ -299,14 +306,21 @@ def order_by_functions(t: ListT) -> list[str]:
             "return false; }"
         ]
     )
-    check = (
-        ""
-        if nan is None
-        else (
-            f'if (tt_nan_{m}(l)) {{ tt_raise(TT_VALUE_ERROR, "a sort key is nan, which has no order", line); '
-            "return; } "
+
+    def check(items: str, failed: str) -> str:
+        if nan is None:
+            return ""
+        return (
+            f'if (tt_nan_{m}({items})) {{ tt_raise(TT_VALUE_ERROR, "a sort key is nan, which has no order", line); '
+            f"return{failed}; }} "
         )
-    )
+
+    def best(name: str, better: str) -> str:
+        return (
+            f"static int64_t tt_{name}_at_{m}({ct} *k, int line) {{ if (k->len == 0) {{ "
+            f'tt_raise(TT_VALUE_ERROR, "{name}() {EMPTY}", line); return -1; }} '
+            f"int64_t b = 0; for (int64_t i = 1; i < k->len; i++) if ({better}) b = i; return b; }}"
+        )
 
     def before(a: str, b: str) -> str:
         return f"(desc ? {less_than(t.elem, b, a)} : {less_than(t.elem, a, b)})"
@@ -333,7 +347,12 @@ def order_by_functions(t: ListT) -> list[str]:
         f"memcpy(&k->data[lo], &te[lo], sizeof({e}) * (size_t)(hi - lo)); "
         + move.format("memcpy(&p[lo], &tp[lo], sizeof(int64_t) * (size_t)(hi - lo))")
         + "} tt_free(te); tt_free(tp); }",
-        *sort_body(t, check),
+        *sort_body(t, check("l", "")),
+        f"static int64_t *tt_rank_{m}({ct} *k, bool desc, int line) {{ {check('k', ' NULL')}"
+        "int64_t *p = tt_alloc((size_t)tt_size(0, k->len + 1, sizeof(int64_t), line)); "
+        f"for (int64_t i = 0; i < k->len; i++) p[i] = i; tt_order_{m}(k, p, desc, line); return p; }}",
+        best("max", less_than(t.elem, "k->data[b]", "k->data[i]")),
+        best("min", less_than(t.elem, "k->data[i]", "k->data[b]")),
         f"static {ct} tt_sorted_{m}({ct} *l, bool desc, int line) {{ {ct} r = tt_copy_{m}(l); "
         f"tt_sort_{m}(&r, desc, line); return r; }}",
     ]

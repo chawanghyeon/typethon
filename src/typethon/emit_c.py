@@ -151,6 +151,8 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.ALL_OF: "tt_all_{m}({0})",
     Intrinsic.MAX_OF: "tt_max_{m}({0}, {line})",
     Intrinsic.MIN_OF: "tt_min_{m}({0}, {line})",
+    Intrinsic.MAX_AT: "tt_max_at_{m}({0}, {line})",
+    Intrinsic.MIN_AT: "tt_min_at_{m}({0}, {line})",
     Intrinsic.STR_INDEX: "tt_str_index({0}, {1}, {line})",
     Intrinsic.STR_SLICE: "tt_str_slice({0}, {1}, {2})",
     Intrinsic.LIST_SLICE: "tt_slice_{m}({0}, {1}, {2})",
@@ -530,6 +532,14 @@ def sorted_of(types: list[Type], args: list[str], line: int) -> str:
     return f"tt_sorted_{mangle(listed)}({items}, {args[1]}, {line})"
 
 
+def keyed_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
+    keys, items = mangle(types[0]), mangle(types[1])
+    if intrinsic in (Intrinsic.MIN_BY, Intrinsic.MAX_BY):
+        return f"tt_take_{items}({args[1]}, tt_{intrinsic.value[:3]}_at_{keys}({args[0]}, {line}), {line})"
+    rank = f"tt_rank_{keys}({args[0]}, {args[2]}, {line})"
+    return f"tt_permute{'d' if intrinsic is Intrinsic.SORTED_BY else ''}_{items}({args[1]}, {rank})"
+
+
 def tuple_fields(t: Type, arg: str) -> list[tuple[Type, str]]:
     assert isinstance(t, TupleT)
     access = f"({arg})." if is_copy(t) else f"({arg})->"
@@ -583,6 +593,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.TUPLE_CONCAT: tuple_concat,
     Intrinsic.SUM: sum_of,
     Intrinsic.SORTED: sorted_of,
+    **{i: partial(keyed_of, i) for i in (Intrinsic.SORT_BY, Intrinsic.SORTED_BY, Intrinsic.MIN_BY, Intrinsic.MAX_BY)},
 }
 STATEMENTS = {Intrinsic.PRINT: FuncEmitter.print_values, Intrinsic.SWAP: FuncEmitter.swap}
 UNICODE = {Intrinsic(name) for name in UNICODE_METHODS}

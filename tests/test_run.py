@@ -57,6 +57,9 @@ PANICS = [
     ('print(int("9223372036854775808"))', "panic at line 3: integer result does not fit in 64 bits"),
     ("xs: list[int] = []\n    print(max(xs))", f"panic at line 4: {EMPTY_MAX}"),
     ("print(min(x for x in range(0)))", f"panic at line 3: {EMPTY_MIN}"),
+    ("xs: list[str] = []\n    print(min(xs, key=len))", f"panic at line 4: {EMPTY_MIN}"),
+    ("print(max([x for x in range(0)], key=abs))", f"panic at line 3: {EMPTY_MAX}"),
+    ("print(sorted([1, 2], key=lambda x: x * 1e308 * 10.0 * 0.0))", f"panic at line 3: {NAN_ORDER}"),
     ("n = 9223372036854775807\n    print(n + 1)", "panic at line 4: integer result does not fit in 64 bits"),
     ("n = -9223372036854775807\n    print(n - 2)", "panic at line 4: integer result does not fit in 64 bits"),
     ("n = 3037000500\n    print(n * n)", "panic at line 4: integer result does not fit in 64 bits"),
@@ -114,7 +117,7 @@ try:
 except Exception as e:
     print(type(e).__name__)
 """
-DEVIATIONS = {TOO_BIG: "OverflowError\n", SURROGATE: "ValueError\n"}
+DEVIATIONS = {TOO_BIG: "OverflowError\n", SURROGATE: "ValueError\n", NAN_ORDER: "ValueError\n"}
 
 
 @pytest.mark.parametrize(("body", "message"), PANICS)

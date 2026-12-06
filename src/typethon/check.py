@@ -901,6 +901,9 @@ class Checker(Loops, Callee, Operators):
     def infer_Call(self, e: ast.Call, expected: Type | None, use: Mode) -> Type:
         return self.call(e)
 
+    def infer_Lambda(self, e: ast.Lambda, expected: Type | None, use: Mode) -> Type:
+        raise error_at(e, "a lambda is supported only as the `key` of sorted, list.sort, min and max")
+
     def constant(self, e: ast.Constant) -> Type:
         v = e.value
         if isinstance(v, bool):

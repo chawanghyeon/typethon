@@ -4,7 +4,7 @@ import copy
 from typethon.conversions import CONVERSIONS
 from typethon.errors import error_at
 from typethon.program import CallTarget, CheckContext, DictView, FnDef, Func, Gather, Intrinsic
-from typethon.syntax import EXCEPTIONS, ancestors, raised
+from typethon.syntax import EXCEPTIONS, ancestors, loaded, raised
 from typethon.types import (
     BOOL,
     EXCEPTION,
@@ -88,6 +88,13 @@ LIST_SEARCHES = {
 }
 REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
 REDUCERS = {"sorted", "sum", "any", "all"}
+KEYED_TARGETS = {
+    "sorted": Intrinsic.SORTED_BY,
+    "min": Intrinsic.MIN_BY,
+    "max": Intrinsic.MAX_BY,
+}
+KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
+ORDERABLE = "int, float, str or bool"
 PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
 DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
 METHOD_OWNERS = {
@@ -175,6 +182,8 @@ class Callee(CheckContext):
             self.args(e, [(t, Mode.OWN) for t in fields.values()], f"`{name}`")
             self.calls[e] = ClassT(name)
             return ClassT(name)
+        if e in self.bindings.keyed:
+            return self.keyed_call(e, name)
         if name in BUILTINS:
             if name in LOOP_BUILTINS:
                 raise error_at(e, f"{name}(...) can only be used in a for loop")
@@ -202,6 +211,8 @@ class Callee(CheckContext):
         if isinstance(f.value, ast.Name) and f.value.id == "copy" and "copy" not in self.current().vars:
             no_keywords(e)
             return self.deepcopy(e, f)
+        if e in self.bindings.keyed:
+            return self.keyed_call(e, "sort")
         t = self.bound_call(e, f)
         self.receivers.add(e)
         return t
@@ -400,17 +411,73 @@ class Callee(CheckContext):
 
     def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
         if not isinstance(items, ListT) or not ordered(items.elem):
-            orderable = "int, float, str or bool items, or lists and tuples of them"
-            raise error_at(e, f"`{what}` orders {orderable}; got {show(items)}")
+            raise error_at(e, f"`{what}` orders {ORDERABLE} items, or lists and tuples of them; got {show(items)}")
+        self.arguments[e] = [*operands, self.sort_keywords(e, what)]
+
+    def sort_keywords(self, e: ast.Call, what: str) -> ast.expr:
+        allowed = ("key", "reverse") if what in ("sort", "sorted") else ("key",)
         reverse: ast.expr = ast.copy_location(ast.Constant(False), e)
         for kw in e.keywords:
-            if kw.arg != "reverse":
-                raise error_at(kw.value, f"`{what}` takes only the `reverse` keyword")
-            reverse = kw.value
+            if kw.arg not in allowed:
+                names = " and ".join(f"`{a}`" for a in allowed)
+                raise error_at(kw.value, f"`{what}` takes only the {names} keyword{'s' * (len(allowed) > 1)}")
+            if kw.arg == "reverse":
+                reverse = kw.value
         t = self.expr(reverse, BOOL, Mode.READ)
         if t != BOOL:
             raise error_at(reverse, f"`reverse` must be a bool, got {show(t)}")
-        self.arguments[e] = [*operands, reverse]
+        return reverse
+
+    def keyed_call(self, e: ast.Call, name: str) -> Type:
+        keyed = self.bindings.keyed[e]
+        reverse = self.sort_keywords(e, name)
+        hidden = self.hidden_list(e, name, keyed.hidden)
+        keys = self.expr(keyed.keys, None, Mode.READ)
+        assert isinstance(keys, ListT)
+        if not ordered(keys.elem):
+            raise error_at(
+                keyed.keys, f"a key must give {ORDERABLE}, or lists and tuples of them; got {show(keys.elem)}"
+            )
+        if isinstance(e.func, ast.Attribute):
+            return self.sort_by(e, e.func.value, [keyed.keys, e.func.value, reverse])
+        if hidden is None:
+            return self.keyed_index(e, name, keyed.keys)
+        items = self.types[hidden]
+        assert isinstance(items, ListT)
+        self.calls[e] = KEYED_TARGETS[name]
+        self.arguments[e] = [keyed.keys, hidden, reverse][: 3 if name == "sorted" else 2]
+        return items if name == "sorted" else items.elem
+
+    def hidden_list(self, e: ast.Call, name: str, hidden: tuple[str, ast.expr] | None) -> ast.Name | None:
+        if hidden is None:
+            return None
+        local, source = hidden
+        copying = name == "sorted" and self.is_variable_place(source)
+        t = self.listed(source, name, self.expr(source, None, Mode.READ if copying else Mode.OWN))
+        if copying:
+            copied_items(t, e, "`sorted`")
+        self.define_local(local, t, ast.unparse(source))
+        listed = loaded(local, source)
+        self.expr(listed, None, Mode.OWN)
+        return listed
+
+    def sort_by(self, e: ast.Call, receiver: ast.expr, arguments: list[ast.expr]) -> Type:
+        self.listed(receiver, "sort", self.expr(receiver, None, Mode.INOUT))
+        self.calls[e] = Intrinsic.SORT_BY
+        self.arguments[e] = arguments
+        return NONE
+
+    def keyed_index(self, e: ast.Call, name: str, keys: ast.ListComp) -> Type:
+        source = keys.generators[0].iter
+        self.listed(source, name, self.types[source])
+        self.calls[e] = KEYED_INDEXES[name]
+        self.arguments[e] = [keys]
+        return INT
+
+    def listed(self, source: ast.expr, name: str, t: Type) -> ListT:
+        if not isinstance(t, ListT):
+            raise error_at(source, f"`{name}` with a key takes a list, got {show(t)}")
+        return t
 
     def require_owned_copy(self, node: ast.AST, t: Type) -> None:
         if is_copy(t):

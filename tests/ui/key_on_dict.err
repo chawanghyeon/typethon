@@ -1,0 +1,1 @@
+3: `sorted` with a key takes a list, got dict[str, int]

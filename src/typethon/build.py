@@ -633,6 +633,9 @@ class Builder(LoopBuilder):
         if e in self.prog.joins:
             self.join_items(e, dest)
             return
+        keyed = self.prog.bindings.keyed.get(e)
+        if keyed is not None and keyed.hidden is not None:
+            self.hide(*keyed.hidden)
         target = self.prog.calls[e]
         call = self.next_call()
         receiver = [e.func.value] if isinstance(e.func, ast.Attribute) and e in self.prog.receivers else []
@@ -648,6 +651,14 @@ class Builder(LoopBuilder):
         if conversion is not None and conversion.guard is not None:
             self.guard_int(conversion.guard, tuple(ops), e, span(e))
         self.emit_call(target, ops, dest, call, span(e))
+
+    def hide(self, name: str, source: ast.expr) -> None:
+        local = self.vars[name]
+        self.push(Drop(Place(local), span(source)))
+        if self.prog.uses[source] is Mode.OWN:
+            self.into(source, Place(local))
+        else:
+            self.emit_call(Intrinsic.COPY, [self.operand(source)], Place(local), None, span(source))
 
 
 def build(prog: Program) -> list[Body]:

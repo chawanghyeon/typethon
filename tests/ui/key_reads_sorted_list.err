@@ -1,0 +1,1 @@
+2: the key reads `xs`, which CPython empties while `sort` runs; use `sorted`

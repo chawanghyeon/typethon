@@ -1,15 +1,26 @@
 import ast
 import copy
 from collections.abc import Callable, Container, Iterable
+from dataclasses import dataclass
 
 from typethon.errors import error_at
-from typethon.syntax import Constant, constant, is_store
+from typethon.syntax import Constant, constant, is_store, loaded
+
+KEYED = ("sorted", "min", "max")
+IMPURE = (ast.Call, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
+
+
+@dataclass
+class Keyed:
+    keys: ast.ListComp
+    hidden: tuple[str, ast.expr] | None
 
 
 class Bindings:
     def __init__(self) -> None:
         self.keys: dict[ast.Name, str] = {}
         self.handlers: dict[ast.ExceptHandler, str] = {}
+        self.keyed: dict[ast.Call, Keyed] = {}
 
     def key(self, n: ast.Name) -> str:
         return self.keys.get(n, n.id)
@@ -47,7 +58,82 @@ def parameters(func: ast.FunctionDef) -> set[str]:
     return {a.arg for a in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]}
 
 
+def keyed_name(node: ast.Call) -> str | None:
+    f = node.func
+    if isinstance(f, ast.Name) and f.id in KEYED:
+        return f.id
+    return "sort" if isinstance(f, ast.Attribute) and f.attr == "sort" else None
+
+
+def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr]:
+    if isinstance(key, ast.Lambda):
+        a = key.args
+        if len(a.args) != 1 or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults:
+            raise error_at(key, "a key lambda takes exactly one parameter")
+        return a.args[0].arg, key.body
+    if not isinstance(key, ast.Name):
+        raise error_at(key, "`key` takes a lambda or the name of a function")
+    param = f"$k{fresh()}"
+    call = ast.Call(func=key, args=[loaded(param, key)], keywords=[])
+    return param, ast.copy_location(call, key)
+
+
+def simple_place(e: ast.expr) -> bool:
+    if isinstance(e, ast.Name):
+        return True
+    if isinstance(e, ast.Attribute):
+        return simple_place(e.value)
+    if isinstance(e, ast.Subscript):
+        return not any(isinstance(n, IMPURE) for n in ast.walk(e.slice)) and simple_place(e.value)
+    return False
+
+
+def sorted_root(receiver: ast.expr, param: str, body: ast.expr) -> None:
+    root = receiver
+    while isinstance(root, ast.Attribute | ast.Subscript):
+        root = root.value
+    if not isinstance(root, ast.Name) or not simple_place(receiver):
+        raise error_at(receiver, "`sort` with a key sorts a variable, a field or a list element")
+    for n in ast.walk(body):
+        if isinstance(n, ast.Name) and n.id == root.id != param:
+            raise error_at(n, f"the key reads `{n.id}`, which CPython empties while `sort` runs; use `sorted`")
+
+
+class KeyRewriter(ast.NodeTransformer):
+    def __init__(self, fresh: Callable[[], str], bindings: Bindings) -> None:
+        self.fresh = fresh
+        self.bindings = bindings
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        name = keyed_name(node)
+        key = next((kw for kw in node.keywords if kw.arg == "key"), None)
+        if name is None or key is None:
+            return node
+        param, body = key_function(key.value, self.fresh)
+        hidden = None
+        if isinstance(node.func, ast.Attribute):
+            sorted_root(node.func.value, param, body)
+            items = copy.deepcopy(node.func.value)
+        elif len(node.args) != 1:
+            raise error_at(node, f"`{name}` with a key takes one list")
+        elif name != "sorted" and simple_place(node.args[0]):
+            items = copy.deepcopy(node.args[0])
+        else:
+            hidden = (f"$s{self.fresh()}", node.args[0])
+            items = loaded(hidden[0], node.args[0])
+        target = ast.copy_location(ast.Name(param, ast.Store()), key.value)
+        keys = ast.ListComp(elt=body, generators=[ast.comprehension(target, items, [], 0)])
+        key.value = ast.copy_location(keys, key.value)
+        self.bindings.keyed[node] = Keyed(keys, hidden)
+        if name == "sort" or hidden is not None:
+            return node
+        source, node.args = node.args[0], []
+        return ast.copy_location(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
+
+
 def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:
+    KeyRewriter(fresh, bindings).visit(func)
     for node in ast.walk(func):
         if isinstance(node, ast.ListComp | ast.GeneratorExp):
             rename_targets(node, fresh(), bindings)
