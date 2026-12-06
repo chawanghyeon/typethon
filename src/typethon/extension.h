@@ -138,6 +138,21 @@ static int tt_py_wrong(const tt_py_at *at, const char *expected, PyObject *o) {
     return tt_py_fail(at, expected, PyUnicode_FromFormat("%.200s", Py_TYPE(o)->tp_name));
 }
 
+static PyObject *tt_py_set_dummy(void) {
+    static PyObject *dummy;
+    if (dummy) return dummy;
+    PyObject *s = PySet_New(NULL), *k = PyLong_FromLong(0);
+    if (s && k && PySet_Add(s, k) == 0 && PySet_Discard(s, k) == 1) {
+        PySetObject *so = (PySetObject *)s;
+        for (Py_ssize_t i = 0; i <= so->mask; i++)
+            if (so->table[i].key && so->table[i].hash == -1) dummy = so->table[i].key;
+    }
+    Py_XDECREF(s);
+    Py_XDECREF(k);
+    if (!dummy && !PyErr_Occurred()) PyErr_SetString(PyExc_SystemError, "no deleted-slot marker in this CPython's sets");
+    return dummy;
+}
+
 static int tt_py_tuple_of(const tt_py_at *at, const char *expected, PyObject *o, Py_ssize_t n) {
     if (!PyTuple_Check(o)) return tt_py_wrong(at, expected, o);
     if (PyTuple_GET_SIZE(o) == n) return 1;

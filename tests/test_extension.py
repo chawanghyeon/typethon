@@ -486,6 +486,61 @@ def test_an_item_of_the_wrong_type_raises_type_error_naming_where_it_is(tmp_path
     ]
 
 
+SETS = """def evens(s: set[int]) -> set[int]:
+    return {x for x in s if x % 2 == 0}
+
+
+def merged(a: set[int], b: list[int]) -> set[int]:
+    out = a | {-1, -2}
+    out.update(b)
+    return out
+
+
+def words(text: str) -> set[str]:
+    return set(text.split())
+
+
+def known(s: set[str], w: str) -> bool:
+    return w in s
+
+
+def thinned(s: set[int]) -> set[int]:
+    out = s.copy()
+    for x in range(-20, 40, 4):
+        out.discard(x)
+    out.add(77)
+    return out
+"""
+
+SET_CALLS = """import mod
+
+print(mod.evens({1, 2, 3, 4, 100, -6}), mod.evens(set()), mod.merged({5, 1 << 40}, [9, 9, 3]))
+print(mod.merged({7, 8}, []), sorted(mod.words("b a c a")), mod.known({"x", "y"}, "y"))
+s = set(range(-20, 40))
+for i in range(0, 40, 3):
+    s.discard(i)
+print(mod.evens(s), mod.thinned(s))
+r = mod.thinned(s)
+r.add(1000)
+r.discard(5)
+print(r, len(r), 5 in r, 7 in r, r.pop(), r.pop(), r, r == mod.thinned(r), r - mod.thinned(r))
+"""
+
+
+def test_a_function_takes_and_returns_sets(tmp_path: Path) -> None:
+    got, want = both(tmp_path, SETS, SET_CALLS)
+    assert got == want
+    build_extension(SETS, tmp_path)
+    bad = ["mod.evens([1])", "mod.evens(frozenset({1}))", "mod.evens({1, 2.5})", "mod.known({3}, 'a')"]
+    got = run_importing(reported(bad), tmp_path)
+    assert got.stdout.splitlines() == [
+        "TypeError evens() argument 's' must be set[int], not list",
+        "TypeError evens() argument 's' must be set[int], not frozenset",
+        "TypeError evens() argument 's' item 1 must be int, not float",
+        "TypeError known() argument 's' item 0 must be str, not int",
+    ]
+
+
 PANICS = """def parse(s: str) -> int:
     return int(s)
 

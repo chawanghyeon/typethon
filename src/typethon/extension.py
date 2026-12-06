@@ -18,6 +18,7 @@ from typethon.types import (
     ListT,
     Mode,
     OptT,
+    SetT,
     TupleT,
     Type,
     components,
@@ -33,6 +34,7 @@ TO_PYTHON: dict[Type, str] = {
     BOOL: "PyBool_FromLong(*{v})",
     STR: "PyUnicode_DecodeUTF8(({v})->ptr, ({v})->len, NULL)",
 }
+MIRRORED = (INT, BOOL)
 TAKEN = "only a class instance passes as inout, as Python sees it change, for now"
 
 
@@ -93,6 +95,8 @@ def to_python_body(t: Type) -> str:
             "if (bad) { Py_DECREF(r); return NULL; } } "
         )
         return created("PyDict_New()", fill)
+    if isinstance(t, SetT):
+        return set_to_python(t)
     if isinstance(t, ListT):
         fill = filled("PyList_SET_ITEM", "i", to_python(t.elem, "&v->data[i]"))
         return created("PyList_New(v->len)", f"for (int64_t i = 0; i < v->len; i++) {{ {fill}}} ")
@@ -131,6 +135,57 @@ def from_dict(t: DictT) -> str:
     )
 
 
+def set_to_python(t: SetT) -> str:
+    if t.elem in MIRRORED:
+        return mirrored_set(t)
+    fill = (
+        "for (int64_t j = 0; j < v->keys.len; j++) if (v->live[j] == 1) { "
+        f"x = {to_python(t.elem, '&v->keys.data[j]')}; "
+        "int bad = !x || PySet_Add(r, x) < 0; Py_XDECREF(x); if (bad) { Py_DECREF(r); return NULL; } } "
+    )
+    return created("PySet_New(NULL)", fill)
+
+
+def mirrored_set(t: SetT) -> str:
+    item = to_python(t.elem, "&v->keys.data[j]")
+    return (
+        "PyObject *r = PySet_New(NULL), *dummy = tt_py_set_dummy(); if (!r || !dummy) { Py_XDECREF(r); return NULL; } "
+        "PySetObject *so = (PySetObject *)r; so->finger = v->finger; if (!v->keys.len) return r; "
+        "setentry *table = v->keys.len > PySet_MINSIZE ? PyMem_Calloc((size_t)v->keys.len, sizeof(setentry)) "
+        ": so->smalltable; if (!table) { Py_DECREF(r); return PyErr_NoMemory(); } "
+        "so->table = table; so->mask = v->keys.len - 1; for (int64_t j = 0; j < v->keys.len; j++) { "
+        "if (v->live[j] == 2) { table[j].key = dummy; table[j].hash = -1; so->fill++; } "
+        f"if (v->live[j] != 1) continue; PyObject *x = {item}; if (!x) {{ Py_DECREF(r); return NULL; }} "
+        "table[j].key = x; table[j].hash = v->hashes[j]; so->fill++; so->used++; } return r;"
+    )
+
+
+def from_mirrored_set(t: SetT) -> str:
+    m, item = mangle(t), from_python(t.elem, "&in", "e->key", "&r.keys.data[i]")
+    return (
+        f"PySetObject *so = (PySetObject *)o; {ctype(t)} r = ({ctype(t)}){{0}}; r.finger = so->finger; "
+        f"if (so->fill) {{ tt_stable_{m}(&r, so->mask + 1); r.fill = so->fill; r.used = so->used; }} "
+        "for (Py_ssize_t i = 0, k = 0; so->fill && i <= so->mask; i++) { setentry *e = &so->table[i]; "
+        "if (!e->key) continue; if (e->hash == -1) { r.live[i] = 2; continue; } "
+        f"tt_py_at in = {{.up = at, .item = k++}}; if (!{item}) {{ tt_drop_{m}(&r); return 0; }} "
+        "r.hashes[i] = e->hash; r.live[i] = 1; } *out = r; return 1;"
+    )
+
+
+def from_set(t: SetT) -> str:
+    m, item = mangle(t), from_python(t.elem, "&in", "x", "&v")
+    wrong = f'if (!PySet_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
+    if t.elem in MIRRORED:
+        return wrong + from_mirrored_set(t)
+    return (
+        wrong + f"{ctype(t)} r = ({ctype(t)}){{0}}; PyObject *it = PyObject_GetIter(o), *x; if (!it) return 0; "
+        f"for (Py_ssize_t i = 0; (x = PyIter_Next(it)); i++) {{ {ctype(t.elem)} v; "
+        f"tt_py_at in = {{.up = at, .item = i}}; int ok = {item}; Py_DECREF(x); "
+        f"if (!ok) {{ Py_DECREF(it); tt_drop_{m}(&r); return 0; }} tt_add_{m}(&r, v); }} "
+        f"Py_DECREF(it); if (PyErr_Occurred()) {{ tt_drop_{m}(&r); return 0; }} *out = r; return 1;"
+    )
+
+
 def lent(t: ClassT, at: str, o: str, exclusive: bool) -> str:
     return f'tt_py_lend({at}, {o}, tt_py_type_{mangle(t)}, "{t.name}", {"true" if exclusive else "false"})'
 
@@ -149,6 +204,8 @@ def from_python_body(t: Type) -> str:
         )
     if isinstance(t, DictT):
         return from_dict(t)
+    if isinstance(t, SetT):
+        return from_set(t)
     if isinstance(t, TupleT):
         return from_tuple(t)
     assert isinstance(t, ListT)

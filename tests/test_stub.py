@@ -59,6 +59,10 @@ def inner(x: float) -> _Inner:
     return _Inner(x)
 
 
+def tags(words: set[str]) -> set[int]:
+    return {len(w) for w in words}
+
+
 def _helper() -> None:
     pass
 """
@@ -88,6 +92,7 @@ class _Inner:
 def total(items: list[Item], start: int = ...) -> int: ...
 def taken(xs: list[str], at: tuple[int, str] | None = ...) -> dict[str, int]: ...
 def inner(x: float) -> _Inner: ...
+def tags(words: set[str]) -> set[int]: ...
 """
 
 

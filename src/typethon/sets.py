@@ -46,11 +46,12 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
         "perturb >>= 5; i = (i * 5 + 1 + perturb) & mask; } }",
         f"static void tt_sput_{m}({ct} *s, int64_t j, {e} k, int64_t h) {{ "
         "s->keys.data[j] = k; s->hashes[j] = h; s->live[j] = 1; }",
+        f"static void tt_stable_{m}({ct} *s, int64_t n) {{ s->keys = tt_new_{mangle(ListT(t.elem))}(n); "
+        f"s->keys.len = n; s->hashes = {alloc.format('sizeof(int64_t)')}; s->live = {alloc.format('1')}; "
+        "memset(s->live, 0, (size_t)n); }",
         f"static void tt_sresize_{m}({ct} *s, int64_t minused) {{ int64_t n = 8; while (n <= minused) n *= 2; "
         "if (n == 8 && s->keys.len == 8 && s->fill == s->used) return; "
-        f"{ct} o = *s; s->keys = tt_new_{mangle(ListT(t.elem))}(n); s->keys.len = n; "
-        f"s->hashes = {alloc.format('sizeof(int64_t)')}; s->live = {alloc.format('1')}; "
-        "memset(s->live, 0, (size_t)n); s->fill = s->used; "
+        f"{ct} o = *s; tt_stable_{m}(s, n); s->fill = s->used; "
         "for (int64_t j = 0; j < o.keys.len; j++) if (o.live[j] == 1) { int64_t at; "
         f"tt_sprobe_{m}(s, &o.keys.data[j], o.hashes[j], &at); tt_sput_{m}(s, at, o.keys.data[j], o.hashes[j]); }} "
         "tt_free(o.keys.data); tt_free(o.hashes); tt_free(o.live); }",
