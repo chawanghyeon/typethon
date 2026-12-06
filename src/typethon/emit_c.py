@@ -7,7 +7,6 @@ from typethon.c_types import (
     class_functions,
     collect_containers,
     ctype,
-    dict_functions,
     drop,
     equality_functions,
     exception_functions,
@@ -23,6 +22,7 @@ from typethon.c_types import (
 )
 from typethon.callee import MATH_FUNCS, STR_PREDICATES, UNICODE_METHODS
 from typethon.conversions import CONVERSIONS
+from typethon.dicts import dict_functions
 from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.mir import (
     Aggregate,

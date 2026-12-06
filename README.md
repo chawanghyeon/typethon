@@ -295,7 +295,8 @@ references, such as graphs, hold list indices instead.
    takes the exception into the handler's local and clears the raised flag, or keeps unwinding to the next handler
    and then outward, as CPython's handler tests `CHECK_EXC_MATCH` and ends in `RERAISE`.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
-   owner lets go. `c_types.py` writes a struct and helper functions per class, list, dict, tuple and optional type,
+   owner lets go. `c_types.py` writes a struct and helper functions per class, list, tuple and optional type,
+   `dicts.py` writes each dict type's entries in insertion order with an open-addressing index over them,
    `sets.py` writes each set type's table as CPython's `setobject.c` lays it out: the same int hash, linear probes
    of ten slots, perturbed jumps, deleted slots reused, and growth at three fifths full, so a set of ints prints in
    CPython's order, and `unicode.py` writes the Unicode tables read from the running CPython.
