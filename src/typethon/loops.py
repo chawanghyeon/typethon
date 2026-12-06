@@ -39,9 +39,9 @@ class Loops(Collector):
         self.types[target] = elem
 
     def tuple_loop(self, s: ast.For, target: ast.Tuple) -> None:
-        how, kinds, elems = self.tuple_elements(self.loop_source(s))
-        if s in self.reversed_loops and how is not TupleLoop.LIST:
-            raise error_at(s.iter, "`reversed` takes a list or range(...)")
+        it = self.loop_source(s)
+        how, kinds, elems = self.tuple_elements(it)
+        self.reversible(s, it)
         if len(elems) != len(target.elts):
             raise error_at(target, f"cannot unpack {len(elems)} values into {len(target.elts)} names")
         for name, kind, elem in zip(target.elts, kinds, elems, strict=True):
@@ -104,10 +104,13 @@ class Loops(Collector):
     def loop_element(self, s: ast.For) -> tuple[Kind, Type]:
         it = self.loop_source(s)
         kind, elem = self.loop_over(s, it)
-        source = self.types.get(it)
-        if s in self.reversed_loops and (s in self.dict_loops or source == STR or isinstance(source, SetT)):
-            raise error_at(s.iter, "`reversed` takes a list or range(...)")
+        self.reversible(s, it)
         return kind, elem
+
+    def reversible(self, s: ast.For, it: ast.expr) -> None:
+        listed = isinstance(self.types.get(it), ListT) and s not in self.dict_loops
+        if s in self.reversed_loops and s not in self.range_loops and not listed:
+            raise error_at(s.iter, "`reversed` takes a list or range(...)")
 
     def loop_over(self, s: ast.For, it: ast.expr) -> tuple[Kind, Type]:
         if calls_builtin(it, "range"):
