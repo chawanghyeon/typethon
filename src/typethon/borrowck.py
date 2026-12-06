@@ -2,7 +2,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from typethon.copies import Liveness, defined, movable, moves_whole
-from typethon.dataflow import reverse_postorder, solve, states_after, states_before
+from typethon.dataflow import join_reached, reverse_postorder, solve, states_after, states_before
 from typethon.errors import CompileError
 from typethon.mir import (
     Assert,
@@ -34,7 +34,27 @@ from typethon.mir import (
 )
 from typethon.types import ClassT, Fields, Kind, TupleT, copy_call
 
-Uninit = dict[Local, str] | None
+UNASSIGNED = "is used before it is assigned"
+
+
+@dataclass(frozen=True)
+class Unset:
+    unassigned: int
+    moved: dict[Local, str]
+
+    def reason(self, local: Local) -> str | None:
+        return self.moved.get(local) or (UNASSIGNED if self.unassigned >> local & 1 else None)
+
+
+Uninit = Unset | None
+
+
+def merged_unset(a: Unset, b: Unset) -> Unset:
+    known = a.unassigned | sum(1 << local for local in a.moved)
+    moved = {**{k: v for k, v in b.moved.items() if not known >> k & 1}, **a.moved}
+    return Unset(a.unassigned | (b.unassigned & ~known), moved)
+
+
 TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW)
 
 
@@ -105,24 +125,19 @@ class MaybeUninit:
         return None
 
     def boundary(self) -> Uninit:
-        return {i: "is used before it is assigned" for i, d in enumerate(self.body.locals) if d.kind in TRACKED_UNINIT}
+        return Unset(sum(1 << i for i, d in enumerate(self.body.locals) if d.kind in TRACKED_UNINIT), {})
 
     def join(self, a: Uninit, b: Uninit) -> Uninit:
-        if a is None:
-            return b
-        if b is None:
-            return a
-        out = dict(a)
-        for local, reason in b.items():
-            out.setdefault(local, reason)
-        return out
+        return join_reached(a, b, merged_unset)
 
-    def moves(self, state: dict[Local, str], ops: list[Operand], span: Span) -> None:
+    def moved(self, ops: list[Operand], span: Span) -> dict[Local, str]:
+        out: dict[Local, str] = {}
         for op in ops:
             if isinstance(op, Move) and moves_whole(self.body, op.place) and self.body.locals[op.place.local].name:
                 decl = self.body.locals[op.place.local]
                 hint = copy_call(decl.ty, decl.name or "it")
-                state[op.place.local] = f"was moved at line {span[0]}; use `{hint}` to keep it"
+                out[op.place.local] = f"was moved at line {span[0]}; use `{hint}` to keep it"
+        return out
 
     def transfer(self, state: Uninit, node: Statement | Terminator) -> Uninit:
         return self.effect(state, node, defined(node))
@@ -133,11 +148,14 @@ class MaybeUninit:
     def effect(self, state: Uninit, node: Statement | Terminator, local: Local | None) -> Uninit:
         if state is None or not isinstance(node, Assign | Call):
             return state
-        out = dict(state)
-        self.moves(out, rvalue_operands(node.rvalue) if isinstance(node, Assign) else list(node.args), node.span)
+        moved = self.moved(rvalue_operands(node.rvalue) if isinstance(node, Assign) else list(node.args), node.span)
+        cleared = sum(1 << m for m in moved) | (0 if local is None else 1 << local)
+        if not moved and not (state.unassigned & cleared or local in state.moved):
+            return state
+        kept = {k: v for k, v in state.moved.items() if k != local} if local in state.moved else state.moved
         if local is not None:
-            out.pop(local, None)
-        return out
+            moved.pop(local, None)
+        return Unset(state.unassigned & ~cleared, {**kept, **moved} if moved else kept)
 
 
 Kept = frozenset[tuple[int, Local]]
@@ -237,7 +255,7 @@ class BorrowChecker:
     def name(self, local: Local) -> str:
         return self.body.locals[local].text
 
-    def check(self, stmt: Statement | Terminator, uninit: dict[Local, str], loans: list[Loan]) -> None:
+    def check(self, stmt: Statement | Terminator, uninit: Unset, loans: list[Loan]) -> None:
         if isinstance(stmt, Assign):
             self.check_assign(stmt, uninit, loans)
         elif isinstance(stmt, Drop):
@@ -250,7 +268,7 @@ class BorrowChecker:
             for op in terminator_operands(stmt):
                 self.operand(op, uninit, loans, stmt.span)
 
-    def check_assign(self, stmt: Assign, uninit: dict[Local, str], loans: list[Loan]) -> None:
+    def check_assign(self, stmt: Assign, uninit: Unset, loans: list[Loan]) -> None:
         rv = stmt.rvalue
         for op in rvalue_operands(rv):
             self.operand(op, uninit, loans, stmt.span)
@@ -263,16 +281,16 @@ class BorrowChecker:
             self.use(rv.place, Access.READ, uninit, loans, stmt.span)
         self.write(stmt.place, uninit, loans, stmt.span)
 
-    def use(self, place: Place, kind: Access, uninit: dict[Local, str], loans: list[Loan], span: Span) -> None:
+    def use(self, place: Place, kind: Access, uninit: Unset, loans: list[Loan], span: Span) -> None:
         self.require_init(place, uninit, span)
         self.access(place, kind, loans, span)
 
-    def write(self, place: Place, uninit: dict[Local, str], loans: list[Loan], span: Span) -> None:
+    def write(self, place: Place, uninit: Unset, loans: list[Loan], span: Span) -> None:
         if place.projection:
             self.require_init(place, uninit, span)
         self.access(place, Access.WRITE, loans, span)
 
-    def check_call(self, term: Call, uninit: dict[Local, str], loans: list[Loan]) -> None:
+    def check_call(self, term: Call, uninit: Unset, loans: list[Loan]) -> None:
         for op in term.args:
             self.operand(op, uninit, loans, term.span)
         for op in term.args:
@@ -285,15 +303,15 @@ class BorrowChecker:
         if term.destination is not None:
             self.write(term.destination, uninit, loans, term.span)
 
-    def operand(self, op: Operand, uninit: dict[Local, str], loans: list[Loan], span: Span) -> None:
+    def operand(self, op: Operand, uninit: Unset, loans: list[Loan], span: Span) -> None:
         if isinstance(op, Copy):
             self.use(op.place, Access.READ, uninit, loans, span)
         elif isinstance(op, Move):
             self.check_move(op.place, span)
             self.use(op.place, Access.MOVE, uninit, loans, span)
 
-    def require_init(self, place: Place, uninit: dict[Local, str], span: Span) -> None:
-        reason = uninit.get(place.local)
+    def require_init(self, place: Place, uninit: Unset, span: Span) -> None:
+        reason = uninit.reason(place.local)
         if reason is not None:
             raise CompileError(f"`{self.name(place.local)}` {reason}", *span)
 

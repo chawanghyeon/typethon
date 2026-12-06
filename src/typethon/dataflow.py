@@ -1,4 +1,5 @@
 from collections import deque
+from collections.abc import Callable
 from typing import Protocol, TypeVar
 
 from typethon.mir import BasicBlock, BlockId, Body, Return, Statement, Terminator, successors, unwind_of
@@ -18,6 +19,12 @@ class Analysis(Protocol[S]):
     def transfer(self, state: S, node: Statement | Terminator) -> S: ...
 
     def unwind(self, state: S, node: Terminator, cleanup: BlockId) -> S: ...
+
+
+def join_reached(a: S | None, b: S | None, combine: Callable[[S, S], S]) -> S | None:
+    if a is None or b is None:
+        return a if b is None else b
+    return a if a == b else combine(a, b)
 
 
 def predecessors(body: Body) -> list[list[BlockId]]:

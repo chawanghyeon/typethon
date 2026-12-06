@@ -1,7 +1,7 @@
 import dataclasses
 
 from typethon.copies import moves_whole
-from typethon.dataflow import solve, states_before
+from typethon.dataflow import join_reached, solve, states_before
 from typethon.mir import (
     Assign,
     BasicBlock,
@@ -26,7 +26,7 @@ from typethon.mir import (
 from typethon.types import BOOL, ClassT, Fields, Kind, OptT, TupleT, Type, is_copy
 
 Path = tuple[Local, tuple[str, ...]]
-Paths = frozenset[Path]
+Paths = int
 State = tuple[Paths, Paths] | None
 Tree = dict[tuple[object, ...], BlockId]
 
@@ -64,38 +64,62 @@ def assigns(node: Statement | Terminator) -> list[Path]:
     return [] if path is None else [path]
 
 
-def tracked_paths(body: Body) -> Paths:
+def tracked_paths(body: Body) -> list[Path]:
     owned = {i for i, decl in enumerate(body.locals) if i and decl.owns_heap}
-    paths: set[Path] = {(i, ()) for i in owned}
+    paths: dict[Path, None] = {(i, ()): None for i in sorted(owned)}
     for block in body.blocks:
         for node in [*block.statements, block.terminator]:
             for local, names in moves(body, node):
                 if local in owned:
-                    paths.update((local, names[:k]) for k in range(len(names) + 1))
-    return frozenset(paths)
+                    paths.update(((local, names[:k]), None) for k in range(len(names) + 1))
+    return list(paths)
+
+
+def set_bits(mask: int) -> list[int]:
+    bits: list[int] = []
+    while mask:
+        low = mask & -mask
+        bits.append(low.bit_length() - 1)
+        mask ^= low
+    return bits
 
 
 class MaybeInit:
     backward = False
 
-    def __init__(self, body: Body, paths: Paths) -> None:
+    def __init__(self, body: Body, paths: list[Path]) -> None:
         self.body = body
         self.paths = paths
+        self.bit = {path: 1 << i for i, path in enumerate(paths)}
+        self.by_local: dict[Local, list[Path]] = {}
+        for path in paths:
+            self.by_local.setdefault(path[0], []).append(path)
+        self.masks: dict[Path, Paths] = {}
+        self.everything = (1 << len(paths)) - 1
+
+    def has(self, mask: Paths, path: Path) -> bool:
+        return bool(mask & self.bit.get(path, 0))
+
+    def local_mask(self, local: Local) -> Paths:
+        return self.under([(local, ())])
 
     def under(self, roots: list[Path]) -> Paths:
-        return frozenset(p for p in self.paths for root in roots if within(p, root))
+        mask = 0
+        for root in roots:
+            if root not in self.masks:
+                self.masks[root] = sum(self.bit[p] for p in self.by_local.get(root[0], []) if within(p, root))
+            mask |= self.masks[root]
+        return mask
 
     def bottom(self) -> State:
         return None
 
     def boundary(self) -> State:
-        params = frozenset(p for p in self.paths if 1 <= p[0] <= self.body.arg_count)
-        return params, self.paths - params
+        params = sum(self.bit[p] for p in self.paths if 1 <= p[0] <= self.body.arg_count)
+        return params, self.everything & ~params
 
     def join(self, a: State, b: State) -> State:
-        if a is None or b is None:
-            return a or b
-        return a[0] | b[0], a[1] | b[1]
+        return join_reached(a, b, lambda x, y: (x[0] | y[0], x[1] | y[1]))
 
     def transfer(self, state: State, node: Statement | Terminator) -> State:
         return self.effect(state, node, assigns(node))
@@ -107,7 +131,9 @@ class MaybeInit:
         if state is None:
             return None
         killed, born = self.under(moves(self.body, node)), self.under(assigned)
-        return (state[0] - killed) | born, (state[1] | killed) - born
+        if not killed | born:
+            return state
+        return (state[0] & ~killed) | born, (state[1] | killed) & ~born
 
 
 class DropElaborator:
@@ -136,16 +162,16 @@ class DropElaborator:
 
     def open(self, path: Path, state: tuple[Paths, Paths], drop: Drop) -> list[Statement]:
         inited, uninited = state
-        if path not in inited:
+        if not self.analysis.has(inited, path):
             return []
-        flag = self.flag(path) if path in uninited else None
-        below = self.analysis.under([path]) - {path}
+        flag = self.flag(path) if self.analysis.has(uninited, path) else None
+        below = self.analysis.under([path]) & ~self.analysis.bit[path]
         if not below & uninited:
             return [Drop(path_place(path), drop.span, flag)]
         out: list[Statement] = []
         for name, t in self.members(path):
             child = (path[0], (*path[1], name))
-            if child in self.analysis.paths:
+            if child in self.analysis.bit:
                 out += self.open(child, state, drop)
             elif not is_copy(t):
                 out.append(Drop(path_place(child), drop.span, flag))
@@ -155,7 +181,7 @@ class DropElaborator:
         root = field_path(drop.place)
         if state is None:
             return []
-        if root is None or root not in self.analysis.paths:
+        if root is None or root not in self.analysis.bit:
             return [drop]
         return self.open(root, state, drop)
 
@@ -192,24 +218,32 @@ class DropElaborator:
         target, key = base, ()
         for drop in live:
             local = drop.place.local
-            key = (*key, local, *(frozenset(p for p in part if p[0] == local) for part in state))
+            key = (*key, local, *(part & self.analysis.local_mask(local) for part in state))
             if key not in tree:
                 self.body.blocks.append(BasicBlock([drop], Goto(target)))
                 tree[key] = len(self.body.blocks) - 1
             target = tree[key]
         return target
 
+    def pending_drops(self, base: BlockId) -> dict[int, list[tuple[int, Drop]]]:
+        by_bit: dict[int, list[tuple[int, Drop]]] = {}
+        for i, d in enumerate(self.body.blocks[base].statements):
+            root = (d.place.local, ())
+            if isinstance(d, Drop) and root in self.analysis.bit:
+                by_bit.setdefault(self.analysis.bit[root].bit_length() - 1, []).append((i, d))
+        return by_bit
+
     def build_drop_trees(self) -> None:
         edges = self.unwind_states()
         bases = list(dict.fromkeys(base for _, base, _ in edges))
-        pending = {base: [d for d in self.body.blocks[base].statements if isinstance(d, Drop)] for base in bases}
+        pending = {base: self.pending_drops(base) for base in bases}
         for base in bases:
             self.body.blocks[base].statements = []
         rank: dict[Local, int] = {}
         trees: dict[BlockId, Tree] = {base: {} for base in bases}
         for block, base, state in edges:
             if state is not None:
-                live = [d for d in pending[base] if (d.place.local, ()) in state[0]]
+                live = [d for _, d in sorted(d for bit in set_bits(state[0]) for d in pending[base].get(bit, []))]
                 for d in live:
                     rank.setdefault(d.place.local, len(rank))
                 live.sort(key=lambda d: rank[d.place.local])
@@ -231,7 +265,8 @@ class DropElaborator:
         start = self.analysis.boundary()
         assert start is not None
         entry = [
-            Assign(Place(f), Use(Constant(path in start[0], BOOL)), self.body.span) for path, f in self.flags.items()
+            Assign(Place(f), Use(Constant(self.analysis.has(start[0], path), BOOL)), self.body.span)
+            for path, f in self.flags.items()
         ]
         self.body.blocks[0].statements[:0] = entry
 
