@@ -238,6 +238,7 @@ static void *tt_realloc(void *old, size_t n) {
 static void *tt_alloc(size_t n) { return tt_realloc(NULL, n); }
 
 static void tt_text_put(tt_text *t, const char *p, size_t n) {
+    if (n == 0) return;
     if (t->len + n > t->cap) {
         t->cap = (t->len + n) * 2;
         t->ptr = tt_realloc(t->ptr, t->cap);
