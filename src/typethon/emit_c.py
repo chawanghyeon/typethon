@@ -56,7 +56,7 @@ from typethon.mir import (
     project_type,
 )
 from typethon.program import SET_CHAINS, SET_METHODS, FnDef, Intrinsic, Program
-from typethon.sets import set_functions
+from typethon.sets import set_functions, shared_functions
 from typethon.syntax import EXCEPTIONS, ancestors
 from typethon.types import (
     FLOAT,
@@ -659,7 +659,7 @@ def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in lists]
     out += [struct_def(prog, t) for t in values]
     helpers = [exception_functions(bodies), class_functions(prog), *map(list_functions, lists)]
-    helpers += [*map(dict_functions, dicts), *map(set_functions, sets)]
+    helpers += [*map(dict_functions, dicts), *map(set_functions, sets), shared_functions() if sets else []]
     helpers += [*map(opt_functions, opts), *map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
     fields = prog.fields()
     helpers += [equality_functions(t, fields) for t in [*values, *lists]]

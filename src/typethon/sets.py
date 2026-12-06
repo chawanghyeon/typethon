@@ -24,6 +24,15 @@ class SetNames:
         return f"for (int64_t j = 0; j < o->len; j++) {{ {self.e} *k = &o->data[j]; {body} }}"
 
 
+def shared_functions() -> list[str]:
+    message = "pop from an empty set"
+    return [
+        "static void tt_empty_pop(int line) { if (tt_unwinding) return; "
+        f"tt_raise_key(TT_STR_KEY, 0, (tt_str){{(char *)\"'{message}'\", {len(message) + 2}}}, line); "
+        f'tt_keep(&tt_raised.key_str, (tt_str){{(char *)"{message}", {len(message)}}}, line); }}'
+    ]
+
+
 def table_functions(t: SetT, n: SetNames) -> list[str]:
     m, ct, e, em = n.m, n.ct, n.e, n.em
     karg, kptr = (f"{e} k", "&k") if n.owned else (f"{e} *k", "k")
@@ -67,7 +76,8 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
         f"static void tt_remove_{m}({ct} *s, {karg}, int line) {{ "
         f"if (!tt_sdel_{m}(s, {kptr})) tt_key_error_{em}(k, line); }}",
         f"static {e} tt_pop_{m}({ct} *s, int line) {{ if (!s->used) {{ "
-        f'tt_key_error_str(&(tt_str){{(char *)"pop from an empty set", 21}}, line); return ({e}){{0}}; }} '
+        "tt_empty_pop(line); "
+        f"return ({e}){{0}}; }} "
         "uint64_t mask = (uint64_t)s->keys.len - 1, j = (uint64_t)s->finger & mask; "
         "while (s->live[j] != 1) j = (j + 1) & mask; "
         "s->live[j] = 2; s->used--; s->finger = (int64_t)j + 1; return s->keys.data[j]; }",
