@@ -111,3 +111,133 @@ def test_all_lists_the_classes_python_can_build(tmp_path: Path) -> None:
     assert got.stdout == (
         "AttributeError module 'mod' has no attribute 'Item'\nShelf(label='A', items=[], spot=(0, 0.5), note=None)\n"
     )
+
+
+FUNCTIONS = (
+    CLASSES.replace("dataclass\n", "dataclass\n\nfrom typethon import inout, own\n", 1)
+    + """
+
+def total(s: Shelf) -> int:
+    t = 0
+    for item in s.items:
+        t += item.count
+    return t
+
+
+def restock(s: inout[Shelf], name: own[str], count: int) -> None:
+    for i in range(len(s.items)):
+        if s.items[i].name == name:
+            s.items[i].count += count
+            return
+    s.items.append(Item(name, count))
+
+
+def bump(item: inout[Item], by: int) -> None:
+    item.name += "!"
+    item.count += by
+    item.count //= by
+
+
+def taken(item: own[Item]) -> Item:
+    item.count += 1
+    return item
+
+
+def pair(a: Item, b: Item) -> int:
+    return a.count + b.count
+
+
+def moved(a: inout[Item], b: Item) -> None:
+    a.count = b.count + 1
+
+
+def make(n: int) -> list[Item]:
+    return [Item(str(i), i) for i in range(n)]
+
+
+def find(s: Shelf, name: str) -> Item | None:
+    for item in s.items:
+        if item.name == name:
+            return Item(item.name + "", item.count)
+    return None
+
+
+def counts(items: list[Item]) -> dict[str, int]:
+    d: dict[str, int] = {}
+    for item in items:
+        d[item.name + ""] = item.count
+    return d
+
+
+def loud(item: inout[Item], n: int) -> None:
+    for _ in range(n):
+        print(item.name)
+    item.count += 1
+"""
+)
+
+FUNCTION_CALLS = """import mod
+
+s = mod.Shelf("A", [mod.Item("apple", 3)])
+mod.restock(s, "pear", 2)
+mod.restock(s, "apple", 4)
+print(s, mod.total(s))
+a = mod.Item("x", 1)
+mod.bump(a, 2)
+print(a, mod.pair(a, a))
+print(mod.make(3), mod.find(s, "pear"), mod.find(s, "kiwi"), mod.counts(s.items))
+try:
+    mod.bump(a, 0)
+except ZeroDivisionError as e:
+    print("ZeroDivisionError", e)
+print(a)
+"""
+
+TYPED_FUNCTION_CALLS = [
+    "mod.moved(a, a)",
+    "mod.total(1)",
+    "mod.total(a)",
+    "mod.counts([a, 1])",
+]
+
+REENTRANT = """import sys, mod
+
+a = mod.Item("x" * 9)
+seen = []
+
+
+class Out:
+    def write(self, text):
+        for change in (lambda: setattr(a, "count", 0), lambda: a.count, lambda: repr(a), lambda: mod.pair(a, a)):
+            try:
+                change()
+            except Exception as e:
+                seen.append(type(e).__name__ + " " + str(e))
+        return len(text)
+
+
+sys.stdout = Out()
+mod.loud(a, 20000)
+sys.stdout = sys.__stdout__
+print(sorted(set(seen)), a.count)
+"""
+
+
+def test_a_function_takes_and_returns_class_instances_and_changes_an_inout_one_in_place(tmp_path: Path) -> None:
+    got, want = both(tmp_path, FUNCTIONS, FUNCTION_CALLS)
+    assert got == want
+
+
+def test_an_instance_lent_to_a_call_is_not_lent_again_or_changed_from_python(tmp_path: Path) -> None:
+    build_extension(FUNCTIONS, tmp_path)
+    taken = "b = mod.taken(a)\nprint(a, b, a is b)\n"
+    got = run_importing(reported(["a = mod.Item('a')", *TYPED_FUNCTION_CALLS]) + taken, tmp_path)
+    assert got.stdout.splitlines() == [
+        "RuntimeError Already mutably borrowed",
+        "TypeError total() argument 's' must be Shelf, not int",
+        "TypeError total() argument 's' must be Shelf, not Item",
+        "TypeError counts() argument 'items' item 1 must be Item, not int",
+        "Item(name='a', count=1) Item(name='a', count=2) False",
+    ]
+    got = run_importing(REENTRANT, tmp_path)
+    assert got.stdout == ("['RuntimeError Already borrowed', 'RuntimeError Already mutably borrowed'] 0\n")

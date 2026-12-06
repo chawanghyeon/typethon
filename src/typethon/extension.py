@@ -22,7 +22,6 @@ from typethon.types import (
     Type,
     components,
     is_copy,
-    made_of,
     show,
 )
 
@@ -34,10 +33,7 @@ TO_PYTHON: dict[Type, str] = {
     BOOL: "PyBool_FromLong(*{v})",
     STR: "PyUnicode_DecodeUTF8(({v})->ptr, ({v})->len, NULL)",
 }
-TAKEN = (
-    "a module function takes and returns int, float, bool, str, and lists, dicts, tuples and optionals of them, "
-    "and may return None, for now"
-)
+TAKEN = "only a class instance passes as inout, as Python sees it change, for now"
 
 
 def exported(prog: Program) -> list[Func]:
@@ -54,15 +50,13 @@ def exported_classes(prog: Program) -> list[str]:
 
 def check_signature(func: Func) -> None:
     for p in func.params:
-        if p.mode == Mode.INOUT or not crosses(p.type):
-            what = "inout" if p.mode == Mode.INOUT else show(p.type)
+        if p.mode == Mode.INOUT and not isinstance(p.type, ClassT):
+            what = f"inout {show(p.type)}"
             raise error_at(func.node, f"`{func.name}` cannot be called from Python: `{p.name}` is {what}; {TAKEN}")
-    if func.ret != NONE and not crosses(func.ret):
-        raise error_at(func.node, f"`{func.name}` cannot be called from Python: it returns {show(func.ret)}; {TAKEN}")
 
 
-def crosses(t: Type) -> bool:
-    return made_of(t, SCALARS, ListT | DictT | OptT | TupleT)
+def lends(p: Param, ref: bool) -> bool:
+    return ref and isinstance(p.type, ClassT)
 
 
 def value_of(t: ClassT, obj: str) -> str:
@@ -208,9 +202,18 @@ def default_value(t: Type, value: ast.expr) -> str:
     return constant(float(v) if t == FLOAT and isinstance(v, int) else v)
 
 
-def conversion(label: str, p: Param, k: int, fail: str) -> list[str]:
+def conversion(label: str, p: Param, k: int, ref: bool, fail: str) -> list[str]:
     local = f"_{k + 1}"
     at = f'const tt_py_at at{k} = {{.fn = "{label}", .name = "{p.name}"}};'
+    if lends(p, ref):
+        assert isinstance(p.type, ClassT)
+        borrow = lent(p.type, f"&at{k}", f"given[{k}]", p.mode == Mode.INOUT)
+        return [
+            at,
+            f"tt_py_object *b{k} = {borrow};",
+            f"if (!b{k}) {{ {fail} }}",
+            f"{ctype(p.type)} *{local} = &{value_of(p.type, f'b{k}')};",
+        ]
     convert = f"if (!{from_python(p.type, f'&at{k}', f'given[{k}]', '&' + local)}) {{ {fail} }}"
     if p.default is None:
         return [f"{ctype(p.type)} {local};", at, convert]
@@ -221,12 +224,12 @@ def conversion(label: str, p: Param, k: int, fail: str) -> list[str]:
     ]
 
 
-def arguments(label: str, params: list[Param]) -> tuple[list[str], list[str]]:
+def arguments(label: str, params: list[Param], refs: list[bool]) -> tuple[list[str], list[str]]:
     lines: list[str] = []
     undo: list[str] = []
-    for k, p in enumerate(params):
-        lines += conversion(label, p, k, " ".join([*undo, "return NULL;"]))
-        undo.append(dropped([(p.type, f"&_{k + 1}")]))
+    for k, (p, ref) in enumerate(zip(params, refs, strict=True)):
+        lines += conversion(label, p, k, ref, " ".join([*undo, "return NULL;"]))
+        undo.append(f"tt_py_release(b{k});" if lends(p, ref) else dropped([(p.type, f"&_{k + 1}")]))
     return lines, undo
 
 
@@ -249,9 +252,13 @@ def wrapper(func: Func, body: Body) -> str:
         "if (!tt_py_bind(&sig, args, nargs, kw, given)) return NULL;",
         "tt_find_stack_floor();",
     ]
-    converted, undo = arguments(func.name, func.params)
+    refs = [body.locals[i].ref is not None for i in range(1, n + 1)]
+    converted, undo = arguments(func.name, func.params, refs)
     lines += converted
-    args = ", ".join(f"&_{i}" if body.locals[i].ref else f"_{i}" for i in range(1, n + 1))
+    args = ", ".join(
+        f"&_{k + 1}" if ref and not lends(p, ref) else f"_{k + 1}"
+        for k, (p, ref) in enumerate(zip(func.params, refs, strict=True))
+    )
     call = f"{c_function(func.name)}({args});"
     lines.append(call if func.ret == NONE else f"{ctype(func.ret)} r = {call}")
     lines += [u for u, p in zip(undo, func.params, strict=True) if p.mode != Mode.OWN]
@@ -302,7 +309,7 @@ def constructor(prog: Program, t: ClassT) -> str:
     m, cls = mangle(t), prog.classes[t.name]
     params = [Param(name, ft, Mode.OWN, cls.defaults.get(name)) for name, ft in cls.fields.items()]
     label = f"{t.name}.__init__"
-    converted, undo = arguments(label, params)
+    converted, undo = arguments(label, params, [False] * len(params))
     fields = ", ".join(f"_{k + 1}" for k in range(len(params))) or "0"
     return (
         "\n    ".join(

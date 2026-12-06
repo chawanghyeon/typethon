@@ -192,22 +192,9 @@ def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     assert got == want == "6\nmain 8\n"
 
 
-@pytest.mark.parametrize(
-    ("source", "message"),
-    [
-        (
-            "from dataclasses import dataclass\n\n\n@dataclass\nclass P:\n    x: int\n\n\n"
-            "def total(p: P) -> int:\n    return p.x\n",
-            "`p` is P",
-        ),
-        (
-            "from typethon import inout\n\n\ndef grow(xs: inout[list[int]]) -> None:\n    xs.append(1)\n",
-            "`xs` is inout",
-        ),
-    ],
-)
-def test_a_parameter_python_cannot_pass_yet_is_a_compile_error(source: str, message: str, tmp_path: Path) -> None:
-    with pytest.raises(CompileError, match=f"cannot be called from Python: {message}"):
+def test_an_inout_parameter_python_cannot_pass_yet_is_a_compile_error(tmp_path: Path) -> None:
+    source = "from typethon import inout\n\n\ndef grow(xs: inout[list[int]]) -> None:\n    xs.append(1)\n"
+    with pytest.raises(CompileError, match="cannot be called from Python: `xs` is inout list"):
         build_extension(source, tmp_path)
 
 
