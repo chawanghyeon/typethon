@@ -90,6 +90,62 @@ def test_an_argument_of_the_wrong_type_raises_type_error_and_an_int_becomes_a_fl
     assert got.stdout.splitlines()[5] == "4.0"
 
 
+RETURNS = """def squares(n: int) -> list[int]:
+    return [i * i for i in range(n)]
+
+
+def words(s: str) -> list[str]:
+    return s.split()
+
+
+def index(s: str) -> dict[str, list[int]]:
+    out: dict[str, list[int]] = {}
+    for i, w in enumerate(s.split()):
+        if w not in out:
+            out[w] = []
+        out[w].append(i)
+    return out
+
+
+def pair(n: int) -> tuple[int, str, float, bool]:
+    return (n, str(n), n / 2, n > 0)
+
+
+def half(n: int) -> int | None:
+    if n % 2 == 1:
+        return None
+    return n // 2
+
+
+def grid(n: int) -> list[list[float]]:
+    return [[k * 0.5 for k in range(i)] for i in range(n)]
+
+
+def found(s: str) -> list[tuple[str, int | None]]:
+    return [(str(w), len(w) if len(w) > 1 else None) for w in s.split()]
+
+
+def flags(n: int) -> dict[int, bool]:
+    out: dict[int, bool] = {}
+    for i in range(n):
+        out[i] = i % 3 == 0
+    return out
+"""
+
+RETURN_CALLS = """import mod
+
+print(mod.squares(5), mod.squares(0), mod.words("a bé  c"))
+print(mod.index("x y x z y x"), mod.pair(3), mod.pair(-4))
+print(mod.half(3), mod.half(8), mod.grid(4))
+print(mod.found("ab c déf"), mod.flags(5))
+"""
+
+
+def test_a_function_returns_lists_dicts_tuples_and_optionals_to_python(tmp_path: Path) -> None:
+    got, want = both(tmp_path, RETURNS, RETURN_CALLS)
+    assert got == want
+
+
 def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     program = (
         'def twice(n: int) -> int:\n    return 2 * n\n\n\ndef main() -> None:\n    print("main", twice(4))\n' + GUARD

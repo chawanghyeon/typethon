@@ -114,12 +114,6 @@ static int tt_py_str(const char *fn, const char *name, PyObject *o, tt_str *out)
     return 1;
 }
 
-static PyObject *tt_py_from_str(tt_str *s) {
-    PyObject *r = PyUnicode_DecodeUTF8(s->ptr, s->len, NULL);
-    tt_drop_str(s);
-    return r;
-}
-
 static size_t tt_py_write(const char *p, size_t n) {
     Py_ssize_t used;
     PyObject *text = PyUnicode_DecodeUTF8Stateful(p, (Py_ssize_t)n, NULL, &used);
