@@ -90,6 +90,7 @@ class Intrinsic(Enum):
     SET_LIVE = "set_live"
     FROZEN_SET = "frozen_set"
     SET_OF = "set_of"
+    SET_ITEMS = "set_items"
     UNION = "union"
     INTERSECTION = "intersection"
     DIFFERENCE = "difference"

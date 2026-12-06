@@ -120,6 +120,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.SET_REMOVE: "tt_remove_{m}({0}, {1}, {line})",
     Intrinsic.SET_LIVE: "(({0})->live[{1}] == 1)",
     Intrinsic.FROZEN_SET: "tt_frozen_{m}({0})",
+    Intrinsic.SET_ITEMS: "tt_items_{m}({0})",
     Intrinsic.SPLIT: "tt_str_split({0})",
     Intrinsic.SPLIT_SEP: "tt_str_split_sep({0}, {1}, {line})",
     Intrinsic.JOIN: "tt_str_join({0}, ({1})->data, ({1})->len)",

@@ -410,14 +410,15 @@ class Callee(CheckContext):
             raise error_at(e, f"`{name}` takes one list or generator")
         if isinstance(arg, ast.GeneratorExp):
             self.generators[arg] = Gather.LIST
-        items = self.expr(arg, None, Mode.READ)
+        given = self.expr(arg, None, Mode.READ)
+        items = ListT(given.elem) if isinstance(given, SetT) else given
         if name == "sorted":
             items = ListT(items.key) if isinstance(items, DictT) else items
             self.sort_order(e, items, "sorted", [arg])
             assert isinstance(items, ListT)
             return copied_items(items, e, "`sorted`")
         if not isinstance(items, ListT):
-            raise error_at(arg, f"`{name}` takes a list or a generator, got {show(items)}")
+            raise error_at(arg, f"`{name}` takes a list, a set or a generator, got {show(items)}")
         if name == "sum":
             return self.sum_start(e, items.elem)
         return self.reduced(e, name, items)
@@ -482,7 +483,8 @@ class Callee(CheckContext):
             return None
         local, source = hidden
         copying = name == "sorted" and self.is_variable_place(source)
-        t = self.listed(source, name, self.expr(source, None, Mode.READ if copying else Mode.OWN))
+        given = self.expr(source, None, Mode.READ if copying else Mode.OWN)
+        t = self.listed(source, name, ListT(given.elem) if isinstance(given, SetT) else given)
         if copying:
             copied_items(t, e, "`sorted`")
         self.define_local(local, t, ast.unparse(source))

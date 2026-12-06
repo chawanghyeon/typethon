@@ -671,7 +671,14 @@ class Builder(LoopBuilder):
     def hide(self, name: str, source: ast.expr) -> None:
         local = self.vars[name]
         self.push(Drop(Place(local), span(source)))
-        if self.prog.uses[source] is Mode.OWN:
+        t = self.prog.types[source]
+        if isinstance(t, SetT):
+            op = self.operand(source)
+            if isinstance(op, Move):
+                self.scope.append(op.place.local)
+                op = self.ref_to(op.place, t, RefKind.SHARED, None, span(source))
+            self.emit_call(Intrinsic.SET_ITEMS, [op], Place(local), None, span(source))
+        elif self.prog.uses[source] is Mode.OWN:
             self.into(source, Place(local))
         else:
             self.emit_call(Intrinsic.COPY, [self.operand(source)], Place(local), None, span(source))

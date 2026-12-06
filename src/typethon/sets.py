@@ -1,7 +1,7 @@
 import sys
 
 from typethon.c_types import compare_head, ctype, drop, mangle, repr_item
-from typethon.types import BOOL, INT, STR, ListT, SetT, is_copy
+from typethon.types import BOOL, INT, STR, ListT, SetT, Type, is_copy
 
 HASHES = {
     INT: "uint64_t a = *k < 0 ? -(uint64_t)*k : (uint64_t)*k; int64_t h = (int64_t)(a % 2305843009213693951ULL); "
@@ -9,6 +9,7 @@ HASHES = {
     BOOL: "return *k;",
 }
 REBUILT = sys.version_info < (3, 14)
+REDUCERS: dict[Type, tuple[str, ...]] = {INT: ("min", "max", "sum"), STR: ("min", "max"), BOOL: ("any", "all")}
 
 
 class SetNames:
@@ -154,6 +155,32 @@ def operation_functions(n: SetNames, source: str) -> list[str]:
     return [f"static {results.get(name, 'void')} tt_{name}_{m}{sfx}({head}) {{ {b} }}" for name, b in bodies.items()]
 
 
+def listed_functions(t: SetT, n: SetNames) -> list[str]:
+    m, ct, e, lt, lk = n.m, n.ct, n.e, n.lt, mangle(ListT(t.elem))
+    items = f"{lt} l = tt_items_{m}(s);"
+    signatures = {
+        "min": (e, ", int line", "line"),
+        "max": (e, ", int line", "line"),
+        "sum": ("int64_t", ", int64_t start, int line", "start, line"),
+        "any": ("bool", "", ""),
+        "all": ("bool", "", ""),
+    }
+    defs = [
+        f"static {lt} tt_items_{m}({ct} *s) {{ {lt} l = tt_new_{lk}(s->used); "
+        f"for (int64_t j = 0; j < s->keys.len; j++) if (s->live[j] == 1) "
+        f"tt_push_{lk}(&l, {n.own('&s->keys.data[j]')}); return l; }}",
+        f"static {lt} tt_sorted_{m}({ct} *s, bool desc, int line) {{ {items} "
+        f"tt_sort_{lk}(&l, desc, line); return l; }}",
+    ]
+    for name in REDUCERS.get(t.elem, ()):
+        ret, params, args = signatures[name]
+        call = f"tt_{name}_{lk}(&l{', ' if args else ''}{args})"
+        defs.append(
+            f"static {ret} tt_{name}_{m}({ct} *s{params}) {{ {items} {ret} r = {call}; tt_drop_{lk}(&l); return r; }}"
+        )
+    return defs
+
+
 def set_functions(t: SetT) -> list[str]:
     n = SetNames(t)
     m = n.m
@@ -168,6 +195,7 @@ def set_functions(t: SetT) -> list[str]:
     ]
     return [
         *table_functions(t, n),
+        *listed_functions(t, n),
         *operation_functions(n, "set"),
         *operation_functions(n, "list"),
         order,

@@ -11,6 +11,15 @@ def main() -> None:
     seen = {w[0] for w in words}
     print(len(seen), "p" in seen, set([True, False, True]), set(range_like(12)))
     print({x for x in [1, 2, 3] if x > 5})
+    print(sorted(unique), sorted(lengths, reverse=True), min(lengths), max(unique), sum(lengths), sum(lengths, 10))
+    flags = {w == "fig" for w in words}
+    print(any(flags), all(flags), sorted(letters), max(letters), sorted(set([-5, 3, 1 << 40])))
+    print(
+        sorted(unique, key=lambda w: (len(w), w)),
+        sorted(lengths, key=lambda n: -n),
+        sorted(lengths | {9}, key=lambda n: n % 4),
+    )
+    print(min(lengths | {0}, key=lambda n: abs(n - 4)), sorted(unique, key=lambda w: w[-1], reverse=True))
 
 
 def range_like(n: int) -> list[int]:

@@ -13,6 +13,7 @@ from typethon.resolve import (
     inline_class_body,
     inline_constants,
     inline_defaults,
+    keyed_name,
     resolve_constants,
     resolve_scopes,
 )
@@ -672,6 +673,9 @@ class Checker(Loops, Callee, Operators):
             self.key_of(base, e.slice)
             return base.value
         if not isinstance(base, ListT):
+            keyed = e.slice if isinstance(e.slice, ast.Call) and e.slice in self.bindings.keyed else None
+            if keyed is not None:
+                raise error_at(keyed, f"`{keyed_name(keyed)}` with a key takes a list, got {show(base)}")
             raise error_at(e, f"only lists can be indexed, got {show(base)}")
         if isinstance(e.slice, ast.Slice):
             raise error_at(e, "slices are not supported as assignment targets; build a new list")
