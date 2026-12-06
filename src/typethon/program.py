@@ -88,6 +88,17 @@ class Intrinsic(Enum):
     SET_REMOVE = "set_remove"
     SET_LIVE = "set_live"
     FROZEN_SET = "frozen_set"
+    UNION = "union"
+    INTERSECTION = "intersection"
+    DIFFERENCE = "difference"
+    SYMMETRIC_DIFFERENCE = "symmetric_difference"
+    UPDATE = "update"
+    INTERSECTION_UPDATE = "intersection_update"
+    DIFFERENCE_UPDATE = "difference_update"
+    SYMMETRIC_DIFFERENCE_UPDATE = "symmetric_difference_update"
+    ISSUBSET = "issubset"
+    ISSUPERSET = "issuperset"
+    ISDISJOINT = "isdisjoint"
     CONCAT = "concat"
     TUPLE_CONCAT = "tuple_concat"
     REPEAT = "repeat"
@@ -129,6 +140,20 @@ class Intrinsic(Enum):
     ISALNUM = "isalnum"
     ISNUMERIC = "isnumeric"
     ISSPACE = "isspace"
+
+
+SET_OPERATORS: dict[type[ast.operator], tuple[Intrinsic, Intrinsic]] = {
+    ast.BitOr: (Intrinsic.UNION, Intrinsic.UPDATE),
+    ast.BitAnd: (Intrinsic.INTERSECTION, Intrinsic.INTERSECTION_UPDATE),
+    ast.Sub: (Intrinsic.DIFFERENCE, Intrinsic.DIFFERENCE_UPDATE),
+    ast.BitXor: (Intrinsic.SYMMETRIC_DIFFERENCE, Intrinsic.SYMMETRIC_DIFFERENCE_UPDATE),
+}
+SET_METHODS = {
+    **{i.value: i for pair in SET_OPERATORS.values() for i in pair},
+    **{i.value: i for i in (Intrinsic.ISSUBSET, Intrinsic.ISSUPERSET, Intrinsic.ISDISJOINT)},
+}
+SET_RESULTS = {Intrinsic.ISSUBSET, Intrinsic.ISSUPERSET, Intrinsic.ISDISJOINT}
+SET_CHANGES = {pair[1] for pair in SET_OPERATORS.values()}
 
 
 @dataclass(frozen=True)

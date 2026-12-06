@@ -1,8 +1,8 @@
 import ast
 
 from typethon.errors import error_at
-from typethon.program import CheckContext
-from typethon.syntax import is_none
+from typethon.program import SET_OPERATORS, CheckContext
+from typethon.syntax import empty_set, is_none
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -70,7 +70,7 @@ def same_type(left: Type, right: Type, node: ast.AST, message: str) -> Type:
 class Operators(CheckContext):
     def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
         left = self.expr(e.left, None, Mode.READ)
-        right = self.expr(e.right, left if isinstance(left, ListT) else None, Mode.READ)
+        right = self.expr(e.right, left if isinstance(left, ListT | SetT) else None, Mode.READ)
         return self.binop_type(e.op, left, right, e)
 
     def infer_UnaryOp(self, e: ast.UnaryOp, expected: Type | None, use: Mode) -> Type:
@@ -99,6 +99,8 @@ class Operators(CheckContext):
         left = same_type(left, right, node, f"unsupported operand types {show(left)} and {show(right)}")
         if isinstance(left, ListT) and isinstance(op, ast.Add):
             return copied_items(left, node)
+        if isinstance(left, SetT) and type(op) in SET_OPERATORS:
+            return left
         if left in NUMBERS and isinstance(op, ast.Div):
             return FLOAT
         if isinstance(op, OPERATORS.get(left, ())):
@@ -123,7 +125,7 @@ class Operators(CheckContext):
         return self.order(op, left, right, e)
 
     def operand_pair(self, left: ast.expr, right: ast.expr) -> tuple[Type, Type]:
-        if isinstance(left, ast.List) and not left.elts:
+        if (isinstance(left, ast.List) and not left.elts) or empty_set(left):
             right_type = self.expr(right, None, Mode.READ)
             return self.expr(left, right_type, Mode.READ), right_type
         left_type = self.expr(left, None, Mode.READ)
@@ -139,7 +141,7 @@ class Operators(CheckContext):
 
     def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
         left = same_type(left, right, e, f"cannot compare {show(left)} with {show(right)}")
-        if ordered(left) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
+        if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
             return BOOL
         raise error_at(e, f"unsupported comparison for {show(left)}")
 

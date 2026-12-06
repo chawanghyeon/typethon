@@ -3,7 +3,18 @@ import copy
 
 from typethon.conversions import CONVERSIONS
 from typethon.errors import error_at
-from typethon.program import CallTarget, CheckContext, DictView, FnDef, Func, Gather, Intrinsic
+from typethon.program import (
+    SET_CHANGES,
+    SET_METHODS,
+    SET_RESULTS,
+    CallTarget,
+    CheckContext,
+    DictView,
+    FnDef,
+    Func,
+    Gather,
+    Intrinsic,
+)
 from typethon.syntax import EXCEPTIONS, ancestors, loaded, raised
 from typethon.types import (
     BOOL,
@@ -103,7 +114,7 @@ METHOD_OWNERS = {
     "list": LIST_METHODS,
     "str": {*STR_OPTIONAL, *STR_SIGNATURES, "join"},
     "dict": {"get", "pop", "items", *DICT_VIEWS},
-    "set": {"add", "discard", "remove", "pop", "clear"},
+    "set": {"add", "discard", "remove", "pop", "clear", *SET_METHODS},
 }
 SET_UPDATES = {"add": Intrinsic.SET_ADD, "discard": Intrinsic.DISCARD, "remove": Intrinsic.SET_REMOVE}
 
@@ -552,6 +563,8 @@ class Callee(CheckContext):
         return ret
 
     def set_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: SetT) -> Type:
+        if name in SET_METHODS:
+            return self.set_operation(e, f, SET_METHODS[name], recv)
         self.receive(f.value, recv, Mode.INOUT)
         if name in SET_UPDATES:
             self.args(e, [(recv.elem, Mode.OWN if name == "add" else Mode.READ)], f"`{name}`")
@@ -559,6 +572,19 @@ class Callee(CheckContext):
             return NONE
         self.args(e, [], f"`{name}`")
         return recv.elem if name == "pop" else NONE
+
+    def set_operation(self, e: ast.Call, f: ast.Attribute, op: Intrinsic, recv: SetT) -> Type:
+        self.receive(f.value, recv, Mode.INOUT if op in SET_CHANGES else Mode.READ)
+        no_keywords(e)
+        if len(e.args) != 1:
+            raise error_at(e, f"`{op.value}` takes one set or list, got {len(e.args)} arguments")
+        a = e.args[0]
+        hint = recv if isinstance(a, ast.Call) else ListT(recv.elem) if isinstance(a, ast.List) else None
+        t = self.expr(a, hint, Mode.READ)
+        if t not in (recv, ListT(recv.elem)):
+            raise error_at(a, f"`{op.value}` takes a {show(recv)} or a list[{show(recv.elem)}], got {show(t)}")
+        self.calls[e] = op
+        return BOOL if op in SET_RESULTS else NONE if op in SET_CHANGES else recv
 
     def known_exception(self, node: ast.AST, name: str) -> None:
         if name not in EXCEPTIONS and name not in self.exceptions:

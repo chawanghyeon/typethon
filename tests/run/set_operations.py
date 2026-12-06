@@ -1,0 +1,72 @@
+def build(seed: int, size: int, spread: int) -> set[int]:
+    s: set[int] = set()
+    r = seed
+    for _ in range(size):
+        r = (r * 1103515245 + 12345) % 2147483648
+        v = r % spread - spread // 3
+        if r % 5 == 0:
+            s.discard(v)
+        else:
+            s.add(v * 37 if r % 7 == 0 else v)
+    return s
+
+
+def numbers(seed: int, size: int) -> list[int]:
+    out: list[int] = []
+    r = seed
+    for _ in range(size):
+        r = (r * 69069 + 1) % 4294967296
+        out.append(r % 90 - 30)
+    return out
+
+
+def show(a: set[int], b: set[int]) -> None:
+    print(a | b, a & b, a - b, b - a, a ^ b, b ^ a)
+    print(a < b, a <= b, a > b, a >= b, a == b, a != b, a.isdisjoint(b), b.issubset(a), a.issuperset(b))
+
+
+def main() -> None:
+    for seed in range(6):
+        a = build(seed, 40 + seed * 17, 60)
+        b = build(seed + 100, 12 + seed * 5, 50)
+        show(a, b)
+        show(b, a)
+        show(a, a)
+        items = numbers(seed, 15 + seed * 3)
+        print(a.union(items), a.intersection(items), a.difference(items), a.symmetric_difference(items))
+        print(a.issubset(items), a.issuperset(items), a.isdisjoint(items))
+        c = a.copy()
+        c |= b
+        d = a.copy()
+        d &= b
+        e = a.copy()
+        e -= b
+        f = a.copy()
+        f ^= b
+        print(c, d, e, f)
+        c.update(items)
+        d.intersection_update(items)
+        e.difference_update(items)
+        f.symmetric_difference_update(items)
+        print(c, d, e, f, len(c), len(d), len(e), len(f))
+        g = a.copy()
+        g.difference_update(b)
+        g.add(1000)
+        g.add(-1000)
+        print(g)
+        first = g.pop()
+        second = g.pop()
+        print(first, second, g)
+    small = {-1, 3}
+    big = build(9, 300, 400)
+    print(big - small, len(big - small), small - big, {-2, -1} | {1 << 61, -(1 << 61)})
+    print({1, 2} < {1, 2, 3}, {1, 2, 3} > {1, 2}, {1, 2} <= {1, 2}, {3} >= {1}, set() < {1})
+    words = {"a", "b", "c"}
+    print(len(words | {"d"}), "b" in words & {"b", "z"}, "c" in words - {"a"}, words >= {"a"})
+    words ^= {"a", "q"}
+    words -= {"b"}
+    print(len(words), "q" in words, "a" in words)
+
+
+if __name__ == "__main__":
+    main()

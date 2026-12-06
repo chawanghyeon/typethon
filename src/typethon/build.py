@@ -38,7 +38,7 @@ from typethon.mir import (
     Use,
     indexed,
 )
-from typethon.program import Collect, Gather, Intrinsic, Program
+from typethon.program import SET_OPERATORS, Collect, Gather, Intrinsic, Program
 from typethon.resolve import Bindings
 from typethon.syntax import access_path, call_args, caught, compares_identity, raised, same_expression
 from typethon.types import (
@@ -207,14 +207,15 @@ class Builder(LoopBuilder):
             if (t, self.prog.types[s.value]) == (INT, INT):
                 self.guard_int(op_name(s.op), (Copy(Place(old)), v), s, where)
             self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
-        elif isinstance(s.op, ast.Add) and (isinstance(t, ListT) or t == STR):
+        elif (isinstance(s.op, ast.Add) and (isinstance(t, ListT) or t == STR)) or isinstance(t, SetT):
             v = (
                 self.detached(s.value, where)
                 if may_overlap(s.value, s.target, self.prog.bindings)
                 else self.operand(s.value)
             )
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
-            self.emit_call(Intrinsic.EXTEND, [target, v], None, None, where)
+            change = SET_OPERATORS[type(s.op)][1] if isinstance(t, SetT) else Intrinsic.EXTEND
+            self.emit_call(change, [target, v], None, None, where)
         else:
             v = self.operand(s.value)
             joined = self.temp(t, s.target)
@@ -457,6 +458,8 @@ class Builder(LoopBuilder):
             self.emit_call(Intrinsic.REPEAT, [left, right] if seq_first else [right, left], dest, None, span(e))
         elif types[0] == STR or isinstance(types[0], ListT | TupleT):
             self.emit_call(concatenation(types[0]), [left, right], dest, None, span(e))
+        elif isinstance(types[0], SetT):
+            self.emit_call(SET_OPERATORS[type(e.op)][0], [left, right], dest, None, span(e))
         elif types == (INT, INT):
             self.arithmetic(op_name(e.op), (left, right), dest, e, span(e))
         else:

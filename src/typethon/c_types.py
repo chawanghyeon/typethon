@@ -371,7 +371,6 @@ def order_by_functions(t: ListT) -> list[str]:
 def order_functions(t: ListT | TupleT) -> list[str]:
     if not ordered(t):
         return []
-    m, ct = mangle(t), ctype(t)
     if isinstance(t, ListT):
         pairs = [(t.elem, "a->data[i]", "b->data[i]")]
         head = "for (int64_t i = 0; i < a->len && i < b->len; i++) "
@@ -383,8 +382,11 @@ def order_functions(t: ListT | TupleT) -> list[str]:
     cmp = head + " ".join(
         f"if (!tt_eq_{mangle(e)}(&{x}, &{y})) return tt_cmp_{mangle(e)}(&{x}, &{y}, op);" for e, x, y in pairs
     )
-    proto = f"static bool tt_cmp_{m}({ct} *a, {ct} *b, tt_op op)"
-    return [f"{proto} {{ {cmp} return {tail}; }}"]
+    return [f"{compare_head(t)} {{ {cmp} return {tail}; }}"]
+
+
+def compare_head(t: Type) -> str:
+    return f"static bool tt_cmp_{mangle(t)}({ctype(t)} *a, {ctype(t)} *b, tt_op op)"
 
 
 def contained(t: Type) -> list[Type]:

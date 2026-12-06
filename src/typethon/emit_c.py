@@ -55,7 +55,7 @@ from typethon.mir import (
     is_reference,
     project_type,
 )
-from typethon.program import FnDef, Intrinsic, Program
+from typethon.program import SET_METHODS, FnDef, Intrinsic, Program
 from typethon.sets import set_functions
 from typethon.syntax import EXCEPTIONS, ancestors
 from typethon.types import (
@@ -552,6 +552,11 @@ def keyed_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int
     return f"tt_permute{'d' if intrinsic is Intrinsic.SORTED_BY else ''}_{items}({args[1]}, {rank})"
 
 
+def set_operation(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
+    listed = "_L" if isinstance(types[1], ListT) else ""
+    return f"tt_{intrinsic.value}_{mangle(types[0])}{listed}({args[0]}, {args[1]})"
+
+
 def tuple_fields(t: Type, arg: str) -> list[tuple[Type, str]]:
     assert isinstance(t, TupleT)
     access = f"({arg})." if is_copy(t) else f"({arg})->"
@@ -607,6 +612,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.TUPLE_CONCAT: tuple_concat,
     Intrinsic.SUM: sum_of,
     Intrinsic.SORTED: sorted_of,
+    **{i: partial(set_operation, i) for i in SET_METHODS.values()},
     **{i: partial(keyed_of, i) for i in (Intrinsic.SORT_BY, Intrinsic.SORTED_BY, Intrinsic.MIN_BY, Intrinsic.MAX_BY)},
 }
 STATEMENTS = {Intrinsic.PRINT: FuncEmitter.print_values, Intrinsic.SWAP: FuncEmitter.swap}

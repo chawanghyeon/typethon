@@ -1,6 +1,6 @@
 import sys
 
-from typethon.c_types import ctype, drop, mangle, repr_item
+from typethon.c_types import compare_head, ctype, drop, mangle, repr_item
 from typethon.types import BOOL, INT, ListT, SetT, is_copy
 
 HASHES = {
@@ -11,22 +11,31 @@ HASHES = {
 REBUILT = sys.version_info < (3, 14)
 
 
-def set_functions(t: SetT) -> list[str]:
-    m, ct, e, lk = mangle(t), ctype(t), ctype(t.elem), mangle(ListT(t.elem))
-    karg, kptr = (f"{e} k", "&k") if is_copy(t.elem) else (f"{e} *k", "k")
-    em = mangle(t.elem)
-    owned = is_copy(t.elem)
-    drop_slot = "" if owned else f"if (s->live[j] == 1) {drop(t.elem, '&s->keys.data[j]')}"
-    drop_key = "" if owned else drop(t.elem, "&s->keys.data[j]")
-    copy_key = "o->keys.data[j]" if owned else f"tt_copy_{em}(&o->keys.data[j])"
-    hashed = HASHES.get(t.elem, "return (int64_t)tt_hash_str(k);")
+class SetNames:
+    def __init__(self, t: SetT) -> None:
+        self.m, self.ct, self.e, self.em = mangle(t), ctype(t), ctype(t.elem), mangle(t.elem)
+        self.lt = ctype(ListT(t.elem))
+        self.owned = is_copy(t.elem)
+
+    def own(self, ptr: str) -> str:
+        return f"*{ptr}" if self.owned else f"tt_copy_{self.em}({ptr})"
+
+    def each(self, source: str, body: str) -> str:
+        if source == "set":
+            head = "for (int64_t j = 0; j < o->keys.len; j++) if (o->live[j] == 1)"
+            return f"{head} {{ {self.e} *k = &o->keys.data[j]; {body} }}"
+        return f"for (int64_t j = 0; j < o->len; j++) {{ {self.e} *k = &o->data[j]; {body} }}"
+
+
+def table_functions(t: SetT, n: SetNames) -> list[str]:
+    m, ct, e, em = n.m, n.ct, n.e, n.em
+    karg, kptr = (f"{e} k", "&k") if n.owned else (f"{e} *k", "k")
+    drop_key = "" if n.owned else drop(t.elem, "&s->keys.data[j]")
     alloc = "tt_alloc((size_t)tt_size(0, n, {}, 0))"
-    rebuild = (
-        f"{ct} r = {{0}}; for (int64_t j = 0; j < o->keys.len; j++) if (o->live[j] == 1) tt_add_{m}(&r, {copy_key}); "
-        f"{ct} s = tt_copy_{m}(&r); tt_drop_{m}(&r); return s;"
-    )
+    grow = f"tt_sresize_{m}(s, s->used > 50000 ? s->used * 2 : s->used * 4);"
+    own = n.own("k")
     return [
-        f"static int64_t tt_shash_{m}({e} *k) {{ {hashed} }}",
+        f"static int64_t tt_shash_{m}({e} *k) {{ {HASHES.get(t.elem, 'return (int64_t)tt_hash_str(k);')} }}",
         f"static bool tt_sprobe_{m}({ct} *s, {e} *k, int64_t h, int64_t *slot) {{ "
         "uint64_t mask = (uint64_t)s->keys.len - 1, perturb = (uint64_t)h, i = (uint64_t)h & mask; int64_t free = -1; "
         "for (;;) { uint64_t last = i + 9 <= mask ? i + 9 : i; for (uint64_t j = i; j <= last; j++) { "
@@ -38,18 +47,19 @@ def set_functions(t: SetT) -> list[str]:
         "s->keys.data[j] = k; s->hashes[j] = h; s->live[j] = 1; }",
         f"static void tt_sresize_{m}({ct} *s, int64_t minused) {{ int64_t n = 8; while (n <= minused) n *= 2; "
         "if (n == 8 && s->keys.len == 8 && s->fill == s->used) return; "
-        f"{ct} o = *s; s->keys = tt_new_{lk}(n); s->keys.len = n; s->hashes = {alloc.format('sizeof(int64_t)')}; "
-        f"s->live = {alloc.format('1')}; memset(s->live, 0, (size_t)n); s->fill = s->used; "
+        f"{ct} o = *s; s->keys = tt_new_{mangle(ListT(t.elem))}(n); s->keys.len = n; "
+        f"s->hashes = {alloc.format('sizeof(int64_t)')}; s->live = {alloc.format('1')}; "
+        "memset(s->live, 0, (size_t)n); s->fill = s->used; "
         "for (int64_t j = 0; j < o.keys.len; j++) if (o.live[j] == 1) { int64_t at; "
         f"tt_sprobe_{m}(s, &o.keys.data[j], o.hashes[j], &at); tt_sput_{m}(s, at, o.keys.data[j], o.hashes[j]); }} "
         "tt_free(o.keys.data); tt_free(o.hashes); tt_free(o.live); }",
         f"static void tt_add_{m}({ct} *s, {e} k) {{ if (!s->keys.len) tt_sresize_{m}(s, 0); "
-        f"int64_t h = tt_shash_{m}(&k), j; if (tt_sprobe_{m}(s, &k, h, &j)) {{ {'' if owned else drop(t.elem, '&k')} "
+        f"int64_t h = tt_shash_{m}(&k), j; if (tt_sprobe_{m}(s, &k, h, &j)) {{ {'' if n.owned else drop(t.elem, '&k')} "
         f"return; }} bool unused = !s->live[j]; tt_sput_{m}(s, j, k, h); s->used++; "
-        f"if (unused && ++s->fill * 5 >= (s->keys.len - 1) * 3) "
-        f"tt_sresize_{m}(s, s->used > 50000 ? s->used * 2 : s->used * 4); }}",
-        f"static bool tt_has_{m}({ct} *s, {karg}) {{ int64_t j; "
-        f"return s->keys.len && tt_sprobe_{m}(s, {kptr}, tt_shash_{m}({kptr}), &j); }}",
+        f"if (unused && ++s->fill * 5 >= (s->keys.len - 1) * 3) {grow} }}",
+        f"static bool tt_shas_{m}({ct} *s, {e} *k) {{ int64_t j; "
+        f"return s->keys.len && tt_sprobe_{m}(s, k, tt_shash_{m}(k), &j); }}",
+        f"static bool tt_has_{m}({ct} *s, {karg}) {{ return tt_shas_{m}(s, {kptr}); }}",
         f"static bool tt_sdel_{m}({ct} *s, {e} *k) {{ int64_t j; "
         f"if (!s->keys.len || !tt_sprobe_{m}(s, k, tt_shash_{m}(k), &j)) return false; "
         f"{drop_key} s->live[j] = 2; s->used--; return true; }}",
@@ -61,19 +71,94 @@ def set_functions(t: SetT) -> list[str]:
         "uint64_t mask = (uint64_t)s->keys.len - 1, j = (uint64_t)s->finger & mask; "
         "while (s->live[j] != 1) j = (j + 1) & mask; "
         "s->live[j] = 2; s->used--; s->finger = (int64_t)j + 1; return s->keys.data[j]; }",
-        f"static void tt_drop_{m}({ct} *s) {{ for (int64_t j = 0; j < s->keys.len; j++) {{ {drop_slot} }} "
+        f"static void tt_drop_{m}({ct} *s) {{ for (int64_t j = 0; j < s->keys.len; j++) {{ "
+        f"{'' if n.owned else f'if (s->live[j] == 1) {drop_key}'} }} "
         "tt_free(s->keys.data); tt_free(s->hashes); tt_free(s->live); }",
-        f"static void tt_clear_{m}({ct} *s) {{ int64_t finger = s->finger; tt_drop_{m}(s); "
-        f"*s = ({ct}){{0}}; s->finger = finger; }}",
-        f"static {ct} tt_copy_{m}({ct} *o) {{ {ct} s = {{0}}; if (!o->used) return s; "
-        f"tt_sresize_{m}(&s, o->used * 5 >= 21 ? o->used * 2 : 0); "
-        "bool same = s.keys.len == o->keys.len && o->fill == o->used; "
-        f"for (int64_t j = 0; j < o->keys.len; j++) if (o->live[j] == 1) {{ {e} k = {copy_key}; int64_t at = j; "
-        f"if (!same) tt_sprobe_{m}(&s, &k, o->hashes[j], &at); tt_sput_{m}(&s, at, k, o->hashes[j]); }} "
-        "s.fill = s.used = o->used; return s; }",
-        f"static {ct} tt_frozen_{m}({ct} *o) {{ {rebuild if REBUILT else f'return tt_copy_{m}(o);'} }}",
+        f"static void tt_sreplace_{m}({ct} *s, {ct} r) {{ int64_t finger = s->finger; tt_drop_{m}(s); "
+        "*s = r; s->finger = finger; }",
+        f"static void tt_clear_{m}({ct} *s) {{ tt_sreplace_{m}(s, ({ct}){{0}}); }}",
+        f"static void tt_merge_{m}({ct} *s, {ct} *o) {{ if (s == o || !o->used) return; "
+        f"if (!s->keys.len) tt_sresize_{m}(s, 0); "
+        f"if ((s->fill + o->used) * 5 >= (s->keys.len - 1) * 3) tt_sresize_{m}(s, (s->used + o->used) * 2); "
+        f"if (s->fill) {{ {n.each('set', f'tt_add_{m}(s, {own});')} return; }} "
+        "bool same = s->keys.len == o->keys.len && o->fill == o->used; "
+        + n.each(
+            "set",
+            f"{e} v = {n.own('k')}; int64_t at = j; "
+            f"if (!same) tt_sprobe_{m}(s, &v, o->hashes[j], &at); tt_sput_{m}(s, at, v, o->hashes[j]);",
+        )
+        + " s->fill = s->used = o->used; }",
+        f"static {ct} tt_copy_{m}({ct} *o) {{ {ct} s = {{0}}; tt_merge_{m}(&s, o); return s; }}",
+        f"static {ct} tt_sfrom_{m}({n.lt} *o) {{ {ct} s = {{0}}; {n.each('list', f'tt_add_{m}(&s, {own});')} "
+        "return s; }",
+        f"static {ct} tt_frozen_{m}({ct} *o) {{ "
+        + (
+            f"{ct} r = {{0}}; {n.each('set', f'tt_add_{m}(&r, {own});')} "
+            f"{ct} s = tt_copy_{m}(&r); tt_drop_{m}(&r); return s; }}"
+            if REBUILT
+            else f"return tt_copy_{m}(o); }}"
+        ),
         f'static void tt_repr_{m}({ct} *s) {{ if (!s->used) {{ tt_out_text("set()"); return; }} '
         "tt_out_char('{'); bool first = true; for (int64_t j = 0; j < s->keys.len; j++) if (s->live[j] == 1) { "
         f'if (!first) tt_out_text(", "); first = false; {repr_item(t.elem, "&s->keys.data[j]")} }} '
         "tt_out_char('}'); }",
+        f"static void tt_sprune_{m}({ct} *s) {{ if (s->fill - s->used > (s->keys.len - 1) / 4) {grow} }}",
     ]
+
+
+def operation_functions(n: SetNames, source: str) -> list[str]:
+    m, ct = n.m, n.ct
+    sfx, ot = ("", ct) if source == "set" else ("_L", n.lt)
+    head = f"{ct} *s, {ot} *o"
+    found = f"tt_shas_{m}(s, k)"
+    own = n.own("k")
+    if source == "set":
+        bodies = {
+            "update": f"tt_merge_{m}(s, o);",
+            "intersection": f"if (s == o) return tt_copy_{m}(s); {ct} *big = s; "
+            f"if (o->used > s->used) {{ big = o; o = s; }} {ct} r = {{0}}; "
+            f"{n.each('set', f'if (tt_shas_{m}(big, k)) tt_add_{m}(&r, {own});')} return r;",
+            "difference_update": f"if (s == o) {{ tt_clear_{m}(s); return; }} {n.each('set', f'tt_sdel_{m}(s, k);')} "
+            f"tt_sprune_{m}(s);",
+            "difference": f"if ((s->used >> 2) > o->used) {{ {ct} r = tt_copy_{m}(s); "
+            f"tt_difference_update_{m}(&r, o); return r; }} {ct} *a = s; s = o; o = a; {ct} r = {{0}}; "
+            f"{n.each('set', f'if (!{found}) tt_add_{m}(&r, {own});')} return r;",
+            "symmetric_difference_update": f"if (s == o) {{ tt_clear_{m}(s); return; }} "
+            f"{n.each('set', f'if (!tt_sdel_{m}(s, k)) tt_add_{m}(s, {own});')}",
+            "symmetric_difference": f"{ct} r = tt_copy_{m}(o); tt_symmetric_difference_update_{m}(&r, s); return r;",
+            "issubset": f"if (s->used > o->used) return false; {ct} *a = s; s = o; o = a; "
+            f"{n.each('set', f'if (!{found}) return false;')} return true;",
+            "issuperset": f"return tt_issubset_{m}(o, s);",
+            "isdisjoint": f"if (o->used > s->used) {{ {ct} *a = s; s = o; o = a; }} "
+            f"{n.each('set', f'if ({found}) return false;')} return true;",
+        }
+    else:
+        bodies = {
+            "update": n.each("list", f"tt_add_{m}(s, {own});"),
+            "intersection": f"{ct} r = {{0}}; {n.each('list', f'if ({found}) tt_add_{m}(&r, {own});')} return r;",
+            "difference_update": f"{n.each('list', f'tt_sdel_{m}(s, k);')} tt_sprune_{m}(s);",
+            "difference": f"{ct} r = tt_copy_{m}(s); tt_difference_update_{m}_L(&r, o); return r;",
+            "symmetric_difference_update": f"{ct} t = tt_sfrom_{m}(o); tt_symmetric_difference_update_{m}(s, &t); "
+            f"tt_drop_{m}(&t);",
+            "symmetric_difference": f"{ct} r = tt_sfrom_{m}(o); tt_symmetric_difference_update_{m}(&r, s); return r;",
+            "issubset": f"{ct} t = tt_sfrom_{m}(o); bool r = tt_issubset_{m}(s, &t); tt_drop_{m}(&t); return r;",
+            "issuperset": f"{n.each('list', f'if (!{found}) return false;')} return true;",
+            "isdisjoint": f"{n.each('list', f'if ({found}) return false;')} return true;",
+        }
+    alias = "if ((void *)s != (void *)o) " if source == "set" else ""
+    bodies["union"] = f"{ct} r = tt_copy_{m}(s); {alias}tt_update_{m}{sfx}(&r, o); return r;"
+    bodies["intersection_update"] = f"tt_sreplace_{m}(s, tt_intersection_{m}{sfx}(s, o));"
+    results = {"union": ct, "intersection": ct, "difference": ct, "symmetric_difference": ct}
+    results |= {"issubset": "bool", "issuperset": "bool", "isdisjoint": "bool"}
+    return [f"static {results.get(name, 'void')} tt_{name}_{m}{sfx}({head}) {{ {b} }}" for name, b in bodies.items()]
+
+
+def set_functions(t: SetT) -> list[str]:
+    n = SetNames(t)
+    m = n.m
+    order = (
+        f"{compare_head(t)} {{ return op == TT_LT ? a->used < b->used && "
+        f"tt_issubset_{m}(a, b) : op == TT_LE ? tt_issubset_{m}(a, b) : op == TT_GT ? b->used < a->used && "
+        f"tt_issubset_{m}(b, a) : tt_issubset_{m}(b, a); }}"
+    )
+    return [*table_functions(t, n), *operation_functions(n, "set"), *operation_functions(n, "list"), order]
