@@ -243,9 +243,9 @@ references, such as graphs, hold list indices instead.
    owner lets go. `c_types.py` writes a struct and helper functions per class, list, dict, tuple and optional type,
    and `unicode.py` writes the Unicode tables read from the running CPython.
 6. `extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one
-   wrapper per top-level function binds positional and keyword arguments with CPython's messages, copies each
-   argument into a typethon value and the result back into a Python object, and `extension.h` holds those
-   conversions. `print` inside the module writes to `sys.stdout`, so it keeps its order with the caller's output.
+   wrapper per top-level function and method binds positional and keyword arguments with CPython's messages, copies
+   or lends each argument into a typethon value and the result back into a Python object, each class becomes a type
+   whose objects hold its value, and `extension.h` holds those conversions. `print` inside the module writes to `sys.stdout`, so it keeps its order with the caller's output.
 7. `stub.py` writes `NAME.pyi` next to the module, as mypy's `stubgen` does: each public function and class with
    the types Python passes, without `inout` and `own`, so a type checker such as mypy, pyright or ty checks the caller.
 8. `backend.py` is a PEP 517 build backend, as maturin is for PyO3: it compiles the files `[tool.typethon] modules`
@@ -275,6 +275,29 @@ its last 256 KiB, raises `RecursionError` before the frame starts, as CPython co
 soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs to handle the exception. An `int` result outside 64 bits raises
 `OverflowError` where CPython would give a larger integer. A `KeyError` carries the missing key itself, as CPython's
 `dict` does, so `e.args[0]` is the key and a program's panic message is its `repr`.
+
+A project ships its typethon modules through `typethon.backend`, a PEP 517 build backend, as a PyO3 project ships
+through maturin:
+
+```toml
+[build-system]
+requires = ["typethon"]
+build-backend = "typethon.backend"
+
+[tool.typethon]
+modules = ["src/myproj/fast.py"]
+```
+
+`uv build` writes an sdist of the sources and a wheel tagged for the running interpreter, such as
+`myproj-0.1.0-cp311-cp311-macosx_11_0_arm64.whl`, which holds each listed module compiled with its `.pyi`, a
+`py.typed`, and the rest of its package as it is; the listed `.py` stays out, as the compiled module replaces it. A
+module's name is its path from the first folder without an `__init__.py`, as mypy finds a module's name, so
+`src/myproj/fast.py` is `myproj.fast`. On macOS the module is compiled for the oldest macOS the interpreter runs on,
+as setuptools does, so the wheel's tag holds. `uv sync` or `pip install -e .` compiles each module beside its source
+and installs a `.pth` naming the source folder, as PEP 660 and `maturin develop` do; build again after changing a
+module, and leave the `.so` and `.pyi` it writes out of version control. The backend reads `name`, `version`,
+`description`, `readme`, `requires-python`, `dependencies` and `scripts` from `[project]` and rejects any other key,
+`dynamic` included, so a wheel never leaves out metadata the project declares.
 
 Each class is a Python type whose objects hold the typethon value itself, as PyO3 makes a `#[pyclass]`. It is built
 with the dataclass's `__init__` signature, shows as the dataclass's `repr`, compares with `==` field by field and is
