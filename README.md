@@ -101,6 +101,15 @@ references, such as graphs, hold list indices instead.
   and an `else` block on `for` and `while` that runs when the loop ends without `break`. `zip` stops at the shortest
   list, as CPython does; `strict=True` is rejected.
 - `assert c` and `assert c, message` panic with the message, or with the failed condition as Rust's `assert!` does.
+- `raise E`, `raise E()` and `raise E(message)` panic with the message, or with the exception's name when there is
+  none. `E` is `Exception`, `ValueError`, `TypeError`, `IndexError`, `KeyError`, `ZeroDivisionError`,
+  `OverflowError`, `AssertionError`, `RuntimeError`, `NotImplementedError`, or a class of the module such as
+  `class ParseError(ValueError): pass`, which names one base exception defined above it and holds only `pass`. The
+  message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
+  key instead, an `int`, `str` or `bool`. A `raise` ends its path as `return` does, and `if x is None: raise ...`
+  narrows `x` after it. Nothing catches a raise: there is no `try`, `except`, `raise ... from` or bare `raise`, as
+  Rust does not catch a panic to steer a program, and a function that can fail in a way its caller handles returns
+  `X | None`.
 - A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples and earlier constants is
   a constant; every use reads that value, as Rust's `const` does. A list or dict at module level is rejected, because
   CPython would share one mutable object between all calls.
@@ -175,7 +184,7 @@ references, such as graphs, hold list indices instead.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
   a loop adds a key.
 - A `T | None` value is used as `T` after `if x is not None:`, in the `else` of `if x is None:`, and after
-  `if x is None: return` (or `break`, `continue`) or `assert x is not None`, as mypy narrows it.
+  `if x is None: return` (or `break`, `continue`, `raise`) or `assert x is not None`, as mypy narrows it.
   The tests combine with `and`, `or` and `not` the way mypy combines them: after `if a is None or b is None: return`, both are `T`, and
   `a is not None and a > 0` checks `a > 0` only when `a` holds a value. `y if x is not None else z` narrows `x`
   in `y`. Narrowing applies to plain variables and ends
@@ -274,7 +283,10 @@ raises; the module keeps working after it. Recursion that would run past the las
 its last 256 KiB, raises `RecursionError` before the frame starts, as CPython compares the stack address with a
 soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs to handle the exception. An `int` result outside 64 bits raises
 `OverflowError` where CPython would give a larger integer. A `KeyError` carries the missing key itself, as CPython's
-`dict` does, so `e.args[0]` is the key and a program's panic message is its `repr`.
+`dict` does, so `e.args[0]` is the key and a program's panic message is its `repr`. A `raise` reaches Python as the
+exception it names, with the message as its only argument or with none, and each exception class of the module is a
+Python exception type of that module built on its base, as PyO3's `create_exception!` makes one, so
+`except ValueError` catches a `ParseError` and `mod.ParseError` names it.
 
 A project ships its typethon modules through `typethon.backend`, a PEP 517 build backend, as a PyO3 project ships
 through maturin:
