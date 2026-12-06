@@ -200,7 +200,7 @@ class Callee(CheckContext):
         if e in self.bindings.keyed:
             return self.keyed_call(e, name)
         if name == "set":
-            raise error_at(e, "`set(x)` is not supported yet; build the set with `add`")
+            return self.set_of(e)
         if name in BUILTINS:
             if name in LOOP_BUILTINS:
                 raise error_at(e, f"{name}(...) can only be used in a for loop")
@@ -572,6 +572,18 @@ class Callee(CheckContext):
             return NONE
         self.args(e, [], f"`{name}`")
         return recv.elem if name == "pop" else NONE
+
+    def set_of(self, e: ast.Call) -> Type:
+        no_keywords(e)
+        if len(e.args) != 1:
+            raise error_at(e, f"`set` takes one list, set or str, got {len(e.args)} arguments")
+        t = self.expr(e.args[0], None, Mode.READ)
+        self.calls[e] = Intrinsic.SET_OF
+        if isinstance(t, ListT | SetT):
+            return set_type(t.elem, e)
+        if t != STR:
+            raise error_at(e.args[0], f"`set` takes a list, a set or a str, got {show(t)}")
+        return SetT(STR)
 
     def set_operation(self, e: ast.Call, f: ast.Attribute, op: Intrinsic, recv: SetT) -> Type:
         self.receive(f.value, recv, Mode.INOUT if op in SET_CHANGES else Mode.READ)

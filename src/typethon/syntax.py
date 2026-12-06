@@ -350,6 +350,9 @@ def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
 
 
+Comprehension = ast.ListComp | ast.GeneratorExp | ast.SetComp
+
+
 def empty_set(e: ast.expr) -> bool:
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "set" and not call_args(e)
 

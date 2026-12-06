@@ -38,9 +38,9 @@ from typethon.mir import (
     Use,
     indexed,
 )
-from typethon.program import SET_OPERATORS, Collect, Gather, Intrinsic, Program
+from typethon.program import GATHERED, SET_OPERATORS, Collect, Gather, Intrinsic, Program
 from typethon.resolve import Bindings
-from typethon.syntax import access_path, call_args, caught, compares_identity, raised, same_expression
+from typethon.syntax import Comprehension, access_path, call_args, caught, compares_identity, raised, same_expression
 from typethon.types import (
     BOOL,
     EXCEPTION,
@@ -526,14 +526,14 @@ class Builder(LoopBuilder):
     def into_IfExp(self, e: ast.IfExp, dest: Place) -> None:
         self.branches(e, lambda branch: self.into(branch, dest))
 
-    def into_ListComp(self, e: ast.ListComp | ast.GeneratorExp, dest: Place) -> None:
+    def into_ListComp(self, e: Comprehension, dest: Place) -> None:
         name, loop, mode = self.prog.comprehensions[e]
         local = self.vars[name]
         t = self.locals[local].ty
         saved, self.scope = self.scope, []
         start = (
             Aggregate(t, ())
-            if mode is Gather.LIST
+            if mode in GATHERED
             else Use(Constant("" if mode is Gather.JOIN else mode is Gather.ALL, t))
         )
         self.push(Assign(Place(local), start, span(e)))
@@ -542,19 +542,20 @@ class Builder(LoopBuilder):
         self.push(Assign(dest, Use(moved(Place(local), t)), span(e)))
 
     into_GeneratorExp = into_ListComp
+    into_SetComp = into_ListComp
 
     def stmt_Collect(self, s: Collect) -> None:
         local = self.vars[s.target]
         if s.mode is Gather.JOIN:
             self.join_item(s, Place(local))
             return
-        if s.mode is not Gather.LIST:
+        if s.mode not in GATHERED:
             self.found(s, local)
             return
         call = self.next_call()
         value = self.operand(s.value)
         ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, call, span(s))
-        self.emit_call(Intrinsic.APPEND, [ref, value], None, call, span(s))
+        self.emit_call(GATHERED[s.mode], [ref, value], None, call, span(s))
         self.end_statement(s)
 
     def join_items(self, e: ast.Call, dest: Place | None) -> None:

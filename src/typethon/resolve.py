@@ -4,7 +4,7 @@ from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 
 from typethon.errors import error_at
-from typethon.syntax import Constant, constant, is_store, loaded
+from typethon.syntax import Comprehension, Constant, constant, is_store, loaded
 
 KEYED = ("sorted", "min", "max")
 IMPURE = (ast.Call, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
@@ -35,7 +35,7 @@ class Bindings:
         return {self.key(n) for n in ast.walk(target) if isinstance(n, ast.Name)}
 
 
-def rename_targets(e: ast.ListComp | ast.GeneratorExp, suffix: str, bindings: Bindings) -> None:
+def rename_targets(e: Comprehension, suffix: str, bindings: Bindings) -> None:
     names = {name for g in e.generators for name in bindings.targets(g.target)}
     gens = e.generators
     roots = [e.elt, *(g.target for g in gens), *(c for g in gens for c in g.ifs), *(g.iter for g in gens[1:])]
@@ -135,7 +135,7 @@ class KeyRewriter(ast.NodeTransformer):
 def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:
     KeyRewriter(fresh, bindings).visit(func)
     for node in ast.walk(func):
-        if isinstance(node, ast.ListComp | ast.GeneratorExp):
+        if isinstance(node, Comprehension):
             rename_targets(node, fresh(), bindings)
     split_loop_variables(func, fresh, bindings)
     rename_handlers(func, fresh, bindings)
@@ -176,7 +176,7 @@ class ConstantInliner(ast.NodeTransformer):
             return ast.copy_location(copy.deepcopy(self.constants[node.id]), node)
         return node
 
-    def visit_ListComp(self, node: ast.ListComp | ast.GeneratorExp) -> ast.expr:
+    def visit_ListComp(self, node: Comprehension) -> ast.expr:
         gens = node.generators
         gens[0].iter = self.visit(gens[0].iter)
         bound = {n.id for g in gens for n in ast.walk(g.target) if isinstance(n, ast.Name)}
@@ -189,6 +189,7 @@ class ConstantInliner(ast.NodeTransformer):
         return node
 
     visit_GeneratorExp = visit_ListComp
+    visit_SetComp = visit_ListComp
 
 
 def inline_value(e: ast.expr, constants: dict[str, ast.expr]) -> ast.expr:
@@ -210,7 +211,7 @@ def local_names(func: ast.FunctionDef) -> set[str]:
 def scope_names(node: ast.AST) -> set[str]:
     names: set[str] = set()
     for child in ast.iter_child_nodes(node):
-        if isinstance(child, ast.ListComp | ast.GeneratorExp):
+        if isinstance(child, Comprehension):
             names |= scope_names(child.generators[0].iter)
         elif is_store(child):
             names.add(child.id)

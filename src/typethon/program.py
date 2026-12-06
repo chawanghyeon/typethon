@@ -19,6 +19,7 @@ class Gather(Enum):
     ANY = "any"
     ALL = "all"
     JOIN = "join"
+    SET = "set"
 
 
 class DictView(Enum):
@@ -88,6 +89,7 @@ class Intrinsic(Enum):
     SET_REMOVE = "set_remove"
     SET_LIVE = "set_live"
     FROZEN_SET = "frozen_set"
+    SET_OF = "set_of"
     UNION = "union"
     INTERSECTION = "intersection"
     DIFFERENCE = "difference"
@@ -142,6 +144,7 @@ class Intrinsic(Enum):
     ISSPACE = "isspace"
 
 
+GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD}
 SET_OPERATORS: dict[type[ast.operator], tuple[Intrinsic, Intrinsic]] = {
     ast.BitOr: (Intrinsic.UNION, Intrinsic.UPDATE),
     ast.BitAnd: (Intrinsic.INTERSECTION, Intrinsic.INTERSECTION_UPDATE),

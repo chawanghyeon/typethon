@@ -552,6 +552,15 @@ def keyed_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int
     return f"tt_permute{'d' if intrinsic is Intrinsic.SORTED_BY else ''}_{items}({args[1]}, {rank})"
 
 
+def set_of(types: list[Type], args: list[str], line: int) -> str:
+    t = types[0]
+    if isinstance(t, SetT):
+        return f"tt_copy_{mangle(t)}({args[0]})"
+    if isinstance(t, ListT):
+        return f"tt_sfrom_list_{mangle(SetT(t.elem))}({args[0]})"
+    return f"tt_sfrom_text_{mangle(SetT(STR))}({args[0]})"
+
+
 def set_operation(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
     listed = "_L" if isinstance(types[1], ListT) else ""
     return f"tt_{intrinsic.value}_{mangle(types[0])}{listed}({args[0]}, {args[1]})"
@@ -612,6 +621,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.TUPLE_CONCAT: tuple_concat,
     Intrinsic.SUM: sum_of,
     Intrinsic.SORTED: sorted_of,
+    Intrinsic.SET_OF: set_of,
     **{i: partial(set_operation, i) for i in SET_METHODS.values()},
     **{i: partial(keyed_of, i) for i in (Intrinsic.SORT_BY, Intrinsic.SORTED_BY, Intrinsic.MIN_BY, Intrinsic.MAX_BY)},
 }

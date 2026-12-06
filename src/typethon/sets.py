@@ -1,7 +1,7 @@
 import sys
 
 from typethon.c_types import compare_head, ctype, drop, mangle, repr_item
-from typethon.types import BOOL, INT, ListT, SetT, is_copy
+from typethon.types import BOOL, INT, STR, ListT, SetT, is_copy
 
 HASHES = {
     INT: "uint64_t a = *k < 0 ? -(uint64_t)*k : (uint64_t)*k; int64_t h = (int64_t)(a % 2305843009213693951ULL); "
@@ -89,7 +89,7 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
         )
         + " s->fill = s->used = o->used; }",
         f"static {ct} tt_copy_{m}({ct} *o) {{ {ct} s = {{0}}; tt_merge_{m}(&s, o); return s; }}",
-        f"static {ct} tt_sfrom_{m}({n.lt} *o) {{ {ct} s = {{0}}; {n.each('list', f'tt_add_{m}(&s, {own});')} "
+        f"static {ct} tt_sfrom_list_{m}({n.lt} *o) {{ {ct} s = {{0}}; {n.each('list', f'tt_add_{m}(&s, {own});')} "
         "return s; }",
         f"static {ct} tt_frozen_{m}({ct} *o) {{ "
         + (
@@ -138,10 +138,11 @@ def operation_functions(n: SetNames, source: str) -> list[str]:
             "intersection": f"{ct} r = {{0}}; {n.each('list', f'if ({found}) tt_add_{m}(&r, {own});')} return r;",
             "difference_update": f"{n.each('list', f'tt_sdel_{m}(s, k);')} tt_sprune_{m}(s);",
             "difference": f"{ct} r = tt_copy_{m}(s); tt_difference_update_{m}_L(&r, o); return r;",
-            "symmetric_difference_update": f"{ct} t = tt_sfrom_{m}(o); tt_symmetric_difference_update_{m}(s, &t); "
+            "symmetric_difference_update": f"{ct} t = tt_sfrom_list_{m}(o); tt_symmetric_difference_update_{m}(s, &t); "
             f"tt_drop_{m}(&t);",
-            "symmetric_difference": f"{ct} r = tt_sfrom_{m}(o); tt_symmetric_difference_update_{m}(&r, s); return r;",
-            "issubset": f"{ct} t = tt_sfrom_{m}(o); bool r = tt_issubset_{m}(s, &t); tt_drop_{m}(&t); return r;",
+            "symmetric_difference": f"{ct} r = tt_sfrom_list_{m}(o); "
+            f"tt_symmetric_difference_update_{m}(&r, s); return r;",
+            "issubset": f"{ct} t = tt_sfrom_list_{m}(o); bool r = tt_issubset_{m}(s, &t); tt_drop_{m}(&t); return r;",
             "issuperset": f"{n.each('list', f'if (!{found}) return false;')} return true;",
             "isdisjoint": f"{n.each('list', f'if ({found}) return false;')} return true;",
         }
@@ -161,4 +162,14 @@ def set_functions(t: SetT) -> list[str]:
         f"tt_issubset_{m}(a, b) : op == TT_LE ? tt_issubset_{m}(a, b) : op == TT_GT ? b->used < a->used && "
         f"tt_issubset_{m}(b, a) : tt_issubset_{m}(b, a); }}"
     )
-    return [*table_functions(t, n), *operation_functions(n, "set"), *operation_functions(n, "list"), order]
+    text = [
+        f"static {n.ct} tt_sfrom_text_{m}(tt_str *o) {{ {n.ct} s = {{0}}; int64_t i = 0; "
+        f"while (i < o->len) tt_add_{m}(&s, tt_str_next(o, &i)); return s; }}"
+    ]
+    return [
+        *table_functions(t, n),
+        *operation_functions(n, "set"),
+        *operation_functions(n, "list"),
+        order,
+        *(text if t.elem == STR else []),
+    ]
