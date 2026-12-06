@@ -230,7 +230,9 @@ def validate_constant(node: ast.stmt, name: str, value: Constant, constants: dic
 
 def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -> None:
     for part in ast.walk(value):
-        if not isinstance(part, CONSTANT_PARTS) or (isinstance(part, ast.Name) and part.id not in known):
+        unknown = isinstance(part, ast.Name) and part.id not in known
+        operator = getattr(part, "op", None)
+        if not isinstance(part, CONSTANT_PARTS) or unknown or (operator and type(operator) not in CONSTANT_OPERATORS):
             raise error_at(part, f"{what} is built from literals, operators, tuples and earlier module constants")
 
 
