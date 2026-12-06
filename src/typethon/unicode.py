@@ -128,8 +128,8 @@ static void tt_raise_repr(tt_error error, const char *msg, tt_str *s, int64_t li
 static void tt_key_error_str(tt_str *k, int line) {
     if (tt_unwinding) return;
     tt_raise_repr(TT_KEY_ERROR, "", k, INT64_MAX, line);
-    tt_raised_key = TT_STR_KEY;
-    tt_keep(&tt_raised_str, *k, line);
+    tt_raised.key = TT_STR_KEY;
+    tt_keep(&tt_raised.key_str, *k, line);
 }"""
 
 

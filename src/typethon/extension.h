@@ -215,9 +215,9 @@ static PyObject **const tt_py_errors[] = {
 static PyObject *tt_py_from_utf8(tt_str s) { return PyUnicode_DecodeUTF8(s.ptr, s.len, "replace"); }
 
 static PyObject *tt_py_raised(void) {
-    if (tt_raised_key == TT_INT_KEY) return PyLong_FromLongLong(tt_raised_int);
-    if (tt_raised_key == TT_BOOL_KEY) return PyBool_FromLong((long)tt_raised_int);
-    return tt_py_from_utf8(tt_raised_key == TT_STR_KEY ? tt_raised_str : tt_raised_text);
+    if (tt_raised.key == TT_INT_KEY) return PyLong_FromLongLong(tt_raised.key_int);
+    if (tt_raised.key == TT_BOOL_KEY) return PyBool_FromLong((long)tt_raised.key_int);
+    return tt_py_from_utf8(tt_raised.key == TT_STR_KEY ? tt_raised.key_str : tt_raised.text);
 }
 
 static PyObject **tt_py_user_errors;
@@ -231,8 +231,9 @@ static PyObject *tt_py_add_exception(PyObject *m, const char *qualified, PyObjec
 static PyObject *tt_py_raise(void) {
     tt_out_flush();
     tt_unwinding = false;
-    PyObject *type = tt_raised >= TT_USER ? tt_py_user_errors[tt_raised - TT_USER] : *tt_py_errors[tt_raised];
-    if (tt_raised_key == TT_NO_ARGS) {
+    tt_error error = tt_raised.error;
+    PyObject *type = error >= TT_USER ? tt_py_user_errors[error - TT_USER] : *tt_py_errors[error];
+    if (tt_raised.key == TT_NO_ARGS) {
         PyErr_SetNone(type);
         return NULL;
     }

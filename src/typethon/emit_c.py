@@ -436,12 +436,12 @@ class FuncEmitter:
         bases = self.prog.exceptions
         code = f"(tt_error)(TT_USER + {list(bases).index(name)})" if name in bases else error_code(name)
         if not args:
-            return f'tt_raise({code}, "{name}", {line}); tt_raised_key = TT_NO_ARGS;'
+            return f'tt_raise({code}, "{name}", {line}); tt_raised.key = TT_NO_ARGS;'
         if exception_root(name, bases) != "KeyError":
             return f"tt_raise_str({code}, *{args[0]}, {line});"
         if types[0] == STR:
             self.unicode.add("repr")
-        return f"tt_key_error_{mangle(types[0])}({args[0]}, {line}); tt_raised = {code};"
+        return f"tt_key_error_{mangle(types[0])}({args[0]}, {line}); tt_raised.error = {code};"
 
     def call(self, term: Call) -> None:
         types = [self.operand_type(op) for op in term.args]

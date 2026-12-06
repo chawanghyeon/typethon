@@ -131,16 +131,19 @@ typedef enum {
     TT_USER,
 } tt_error;
 
-static bool tt_unwinding;
-static tt_error tt_raised;
-static int tt_raised_line;
-static tt_str tt_raised_text;
-
 typedef enum { TT_NO_KEY, TT_INT_KEY, TT_BOOL_KEY, TT_STR_KEY, TT_NO_ARGS } tt_key_kind;
 
-static tt_key_kind tt_raised_key;
-static int64_t tt_raised_int;
-static tt_str tt_raised_str;
+typedef struct {
+    tt_error error;
+    int line;
+    tt_str text;
+    tt_key_kind key;
+    int64_t key_int;
+    tt_str key_str;
+} tt_exception;
+
+static bool tt_unwinding;
+static tt_exception tt_raised;
 
 static void tt_keep(tt_str *into, tt_str from, int line) {
     char *text = realloc(into->ptr, (size_t)from.len + 1);
@@ -151,18 +154,18 @@ static void tt_keep(tt_str *into, tt_str from, int line) {
 
 static void tt_raise_str(tt_error error, tt_str msg, int line) {
     if (tt_unwinding) return;
-    tt_keep(&tt_raised_text, msg, line);
-    tt_raised = error;
-    tt_raised_line = line;
-    tt_raised_key = TT_NO_KEY;
+    tt_keep(&tt_raised.text, msg, line);
+    tt_raised.error = error;
+    tt_raised.line = line;
+    tt_raised.key = TT_NO_KEY;
     tt_unwinding = true;
 }
 
 static void tt_raise_key(tt_key_kind kind, int64_t k, tt_str text, int line) {
     if (tt_unwinding) return;
     tt_raise_str(TT_KEY_ERROR, text, line);
-    tt_raised_key = kind;
-    tt_raised_int = k;
+    tt_raised.key = kind;
+    tt_raised.key_int = k;
 }
 
 static void tt_key_error_int(int64_t k, int line) {
@@ -180,7 +183,7 @@ static void tt_raise(tt_error error, const char *msg, int line) {
 
 static void tt_report(void) {
     tt_unwinding = false;
-    tt_panic_str(tt_raised_text, tt_raised_line);
+    tt_panic_str(tt_raised.text, tt_raised.line);
 }
 
 #ifdef TT_MODULE
