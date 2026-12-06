@@ -1,0 +1,173 @@
+import base64
+import hashlib
+import io
+import re
+import sys
+import sysconfig
+import tarfile
+import tempfile
+import tomllib
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from typethon import driver
+
+READ = {"name", "version", "description", "readme", "requires-python", "dependencies", "scripts"}
+README_TYPES = {".md": "text/markdown", ".rst": "text/x-rst"}
+
+
+@dataclass
+class Module:
+    path: Path
+    name: str
+    top: Path
+
+
+@dataclass
+class Project:
+    root: Path
+    name: str
+    version: str
+    metadata: str
+    scripts: dict[str, str]
+    modules: list[Module]
+    readme: Path | None
+
+    def stem(self) -> str:
+        return f"{re.sub(r'[-_.]+', '_', self.name).lower()}-{self.version}"
+
+
+def found(root: Path, relative: str) -> Module:
+    path = root / relative
+    if path.suffix != ".py" or not path.is_file():
+        raise ValueError(f"`{relative}` in `[tool.typethon] modules` is not a Python file in the project")
+    top = path
+    while (top.parent / "__init__.py").exists():
+        top = top.parent
+    dotted = path.relative_to(top.parent).with_suffix("")
+    return Module(path, ".".join(dotted.parts), top)
+
+
+def metadata(root: Path, table: dict) -> tuple[str, Path | None]:
+    lines = ["Metadata-Version: 2.1", f"Name: {table['name']}", f"Version: {table['version']}"]
+    if "description" in table:
+        lines.append(f"Summary: {table['description']}")
+    if "requires-python" in table:
+        lines.append(f"Requires-Python: {table['requires-python']}")
+    lines += [f"Requires-Dist: {d}" for d in table.get("dependencies", [])]
+    readme = root / table["readme"] if "readme" in table else None
+    if readme is None:
+        return "\n".join(lines) + "\n", None
+    lines.append(f"Description-Content-Type: {README_TYPES.get(readme.suffix, 'text/plain')}")
+    return "\n".join(lines) + "\n\n" + readme.read_text(), readme
+
+
+def project(root: Path) -> Project:
+    config = tomllib.loads((root / "pyproject.toml").read_text())
+    table = config["project"]
+    for key in table:
+        if key not in READ:
+            raise ValueError(f"typethon.backend does not read `{key}` in `[project]` yet; remove it")
+    text, readme = metadata(root, table)
+    modules = [found(root, m) for m in config.get("tool", {}).get("typethon", {}).get("modules", [])]
+    return Project(root, table["name"], table["version"], text, table.get("scripts", {}), modules, readme)
+
+
+def tag() -> str:
+    version = f"{sys.version_info.major}{sys.version_info.minor}"
+    platform = sysconfig.get_platform().replace("-", "_").replace(".", "_")
+    return f"cp{version}-cp{version}-{platform}"
+
+
+def generated(path: Path, proj: Project) -> bool:
+    return "__pycache__" in path.parts or any(
+        path.parent == m.path.parent and path.name.split(".")[0] == m.path.stem for m in proj.modules
+    )
+
+
+def sources(proj: Project) -> list[Path]:
+    tops = list(dict.fromkeys(m.top for m in proj.modules))
+    files = [p for top in tops for p in ([top] if top.is_file() else sorted(top.rglob("*"))) if p.is_file()]
+    return [p for p in files if not generated(p, proj) or p in [m.path for m in proj.modules]]
+
+
+def compiled(proj: Project, out: Path) -> dict[str, bytes]:
+    built: dict[str, bytes] = {}
+    for m in proj.modules:
+        target = out / Path(*m.name.split(".")).with_name(m.path.stem + sysconfig.get_config_var("EXT_SUFFIX"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        driver.build_extension(m.path.read_text(), target, name=m.name)
+        for path in (target, target.with_name(m.path.stem + ".pyi")):
+            built[path.relative_to(out).as_posix()] = path.read_bytes()
+    return built
+
+
+def packaged(proj: Project, out: Path) -> dict[str, bytes]:
+    compiled_sources = [m.path for m in proj.modules]
+    files = {
+        p.relative_to(m.top.parent).as_posix(): p.read_bytes()
+        for m in proj.modules
+        for p in sources(proj)
+        if p.is_relative_to(m.top) and p not in compiled_sources
+    }
+    files.update(compiled(proj, out))
+    for m in proj.modules:
+        if m.top.is_dir():
+            files.setdefault(f"{m.top.name}/py.typed", b"")
+    return files
+
+
+def dist_info(proj: Project) -> dict[str, bytes]:
+    info = f"{proj.stem()}.dist-info"
+    files = {
+        f"{info}/METADATA": proj.metadata.encode(),
+        f"{info}/WHEEL": f"Wheel-Version: 1.0\nGenerator: typethon\nRoot-Is-Purelib: false\nTag: {tag()}\n".encode(),
+    }
+    if proj.scripts:
+        scripts = "".join(f"{name} = {target}\n" for name, target in proj.scripts.items())
+        files[f"{info}/entry_points.txt"] = f"[console_scripts]\n{scripts}".encode()
+    return files
+
+
+def record_line(name: str, data: bytes) -> str:
+    digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+    return f"{name},sha256={digest},{len(data)}\n"
+
+
+def write_wheel(directory: str, proj: Project, files: dict[str, bytes]) -> str:
+    files = {**files, **dist_info(proj)}
+    record = f"{proj.stem()}.dist-info/RECORD"
+    name = f"{proj.stem()}-{tag()}.whl"
+    Path(directory).mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(Path(directory) / name, "w", zipfile.ZIP_DEFLATED) as wheel:
+        for arcname, data in files.items():
+            wheel.writestr(arcname, data)
+        wheel.writestr(record, "".join(record_line(n, d) for n, d in files.items()) + f"{record},,\n")
+    return name
+
+
+def build_wheel(
+    wheel_directory: str, config_settings: dict | None = None, metadata_directory: str | None = None
+) -> str:
+    proj = project(Path.cwd())
+    with tempfile.TemporaryDirectory() as out:
+        return write_wheel(wheel_directory, proj, packaged(proj, Path(out)))
+
+
+def add_file(sdist: tarfile.TarFile, arcname: str, data: bytes) -> None:
+    info = tarfile.TarInfo(arcname)
+    info.size = len(data)
+    sdist.addfile(info, io.BytesIO(data))
+
+
+def build_sdist(sdist_directory: str, config_settings: dict | None = None) -> str:
+    proj = project(Path.cwd())
+    name = f"{proj.stem()}.tar.gz"
+    files = [proj.root / "pyproject.toml", *([proj.readme] if proj.readme else []), *sources(proj)]
+    Path(sdist_directory).mkdir(parents=True, exist_ok=True)
+    with tarfile.open(Path(sdist_directory) / name, "w:gz") as sdist:
+        add_file(sdist, f"{proj.stem()}/PKG-INFO", proj.metadata.encode())
+        for path in files:
+            add_file(sdist, f"{proj.stem()}/{path.relative_to(proj.root).as_posix()}", path.read_bytes())
+    return name

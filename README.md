@@ -248,6 +248,8 @@ references, such as graphs, hold list indices instead.
    conversions. `print` inside the module writes to `sys.stdout`, so it keeps its order with the caller's output.
 7. `stub.py` writes `NAME.pyi` next to the module, as mypy's `stubgen` does: each public function and class with
    the types Python passes, without `inout` and `own`, so a type checker such as mypy, pyright or ty checks the caller.
+8. `backend.py` is a PEP 517 build backend, as maturin is for PyO3: it compiles the files `[tool.typethon] modules`
+   lists and packs them with the rest of their package into a wheel, or the sources into an sdist.
 
 ## Python modules
 

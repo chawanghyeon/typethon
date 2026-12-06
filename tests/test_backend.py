@@ -1,0 +1,161 @@
+import base64
+import hashlib
+import re
+import sys
+import sysconfig
+import tarfile
+import zipfile
+from pathlib import Path
+
+import pytest
+from native import run_importing
+
+from typethon import backend
+
+PYPROJECT = """[project]
+name = "My-Proj"
+version = "0.1.0"
+description = "A demo"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["attrs>=21", "rich"]
+
+[project.scripts]
+myproj-hello = "myproj.cli:main"
+
+[build-system]
+requires = ["typethon"]
+build-backend = "typethon.backend"
+
+[tool.typethon]
+modules = ["src/myproj/fast.py"]
+"""
+
+FAST = """from dataclasses import dataclass
+
+
+@dataclass
+class Item:
+    name: str
+    count: int = 1
+
+
+def total(items: list[Item]) -> int:
+    t = 0
+    for item in items:
+        t += item.count
+    return t
+"""
+
+FILES = {
+    "pyproject.toml": PYPROJECT,
+    "README.md": "# Demo\n",
+    "src/myproj/__init__.py": 'from myproj.fast import total\n\n__all__ = ["total"]\n',
+    "src/myproj/cli.py": "def main() -> None:\n    print('hello')\n",
+    "src/myproj/fast.py": FAST,
+    "src/myproj/data.txt": "x\n",
+    "src/myproj/__pycache__/cli.cpython-311.pyc": "",
+    "tests/test_fast.py": "",
+}
+
+METADATA = """Metadata-Version: 2.1
+Name: My-Proj
+Version: 0.1.0
+Summary: A demo
+Requires-Python: >=3.11
+Requires-Dist: attrs>=21
+Requires-Dist: rich
+Description-Content-Type: text/markdown
+
+# Demo
+"""
+
+CALLER = "import myproj\nfrom myproj import fast\n\n"
+CALLER += "print(myproj.total([fast.Item('a', 2), fast.Item('b')]), fast.Item('c'))\n"
+VERSION = f"{sys.version_info.major}{sys.version_info.minor}"
+TAG = f"cp{VERSION}-cp{VERSION}-{sysconfig.get_platform().replace('-', '_').replace('.', '_')}"
+SUFFIX = sysconfig.get_config_var("EXT_SUFFIX")
+
+
+def entered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]) -> Path:
+    root = tmp_path / "proj"
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    monkeypatch.chdir(root)
+    return root
+
+
+def recorded_hash(data: bytes) -> str:
+    digest = hashlib.sha256(data).digest()
+    return "sha256=" + base64.urlsafe_b64encode(digest).decode().rstrip("=")
+
+
+def test_build_wheel_holds_the_compiled_module_its_stub_and_the_rest_of_the_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = entered(tmp_path, monkeypatch, FILES)
+    name = backend.build_wheel(str(tmp_path / "dist"))
+    assert name == f"my_proj-0.1.0-{TAG}.whl"
+    with zipfile.ZipFile(tmp_path / "dist" / name) as wheel:
+        assert sorted(wheel.namelist()) == [
+            "my_proj-0.1.0.dist-info/METADATA",
+            "my_proj-0.1.0.dist-info/RECORD",
+            "my_proj-0.1.0.dist-info/WHEEL",
+            "my_proj-0.1.0.dist-info/entry_points.txt",
+            "myproj/__init__.py",
+            "myproj/cli.py",
+            "myproj/data.txt",
+            f"myproj/fast{SUFFIX}",
+            "myproj/fast.pyi",
+            "myproj/py.typed",
+        ]
+        assert wheel.read("my_proj-0.1.0.dist-info/METADATA").decode() == METADATA
+        assert wheel.read("my_proj-0.1.0.dist-info/WHEEL").decode() == (
+            f"Wheel-Version: 1.0\nGenerator: typethon\nRoot-Is-Purelib: false\nTag: {TAG}\n"
+        )
+        assert wheel.read("my_proj-0.1.0.dist-info/entry_points.txt").decode() == (
+            "[console_scripts]\nmyproj-hello = myproj.cli:main\n"
+        )
+        rows = [line.split(",") for line in wheel.read("my_proj-0.1.0.dist-info/RECORD").decode().splitlines()]
+        assert ["my_proj-0.1.0.dist-info/RECORD", "", ""] in rows
+        assert all(r[1:] == [recorded_hash(wheel.read(r[0])), str(len(wheel.read(r[0])))] for r in rows if r[1])
+        wheel.extractall(tmp_path / "site")
+    got, want = run_importing(CALLER, tmp_path / "site"), run_importing(CALLER, project / "src")
+    assert (got.stdout, got.stderr) == (want.stdout, "")
+    assert want.stdout == "3 Item(name='c', count=1)\n"
+
+
+def test_build_sdist_holds_the_sources_and_pkg_info(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    entered(tmp_path, monkeypatch, FILES)
+    name = backend.build_sdist(str(tmp_path / "dist"))
+    assert name == "my_proj-0.1.0.tar.gz"
+    with tarfile.open(tmp_path / "dist" / name) as sdist:
+        assert sorted(sdist.getnames()) == [
+            "my_proj-0.1.0/PKG-INFO",
+            "my_proj-0.1.0/README.md",
+            "my_proj-0.1.0/pyproject.toml",
+            "my_proj-0.1.0/src/myproj/__init__.py",
+            "my_proj-0.1.0/src/myproj/cli.py",
+            "my_proj-0.1.0/src/myproj/data.txt",
+            "my_proj-0.1.0/src/myproj/fast.py",
+        ]
+        info = sdist.extractfile("my_proj-0.1.0/PKG-INFO")
+        assert info is not None
+        assert info.read().decode() == METADATA
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ('version = "0.1.0"', 'dynamic = ["version"]', "`dynamic` in `[project]`"),
+        ('description = "A demo"', 'authors = [{name = "A"}]', "`authors` in `[project]`"),
+        ('modules = ["src/myproj/fast.py"]', 'modules = ["src/myproj/slow.py"]', "src/myproj/slow.py"),
+    ],
+)
+def test_a_project_typethon_cannot_read_is_rejected_with_its_reason(
+    old: str, new: str, message: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered(tmp_path, monkeypatch, {**FILES, "pyproject.toml": PYPROJECT.replace(old, new)})
+    with pytest.raises(ValueError, match=re.escape(message)):
+        backend.build_wheel(str(tmp_path / "dist"))

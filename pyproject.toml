@@ -47,6 +47,7 @@ type = "layers"
 containers = ["typethon"]
 layers = [
     "cli",
+    "backend",
     "driver",
     "stub",
     "extension",
