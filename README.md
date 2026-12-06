@@ -101,15 +101,23 @@ references, such as graphs, hold list indices instead.
   and an `else` block on `for` and `while` that runs when the loop ends without `break`. `zip` stops at the shortest
   list, as CPython does; `strict=True` is rejected.
 - `assert c` and `assert c, message` panic with the message, or with the failed condition as Rust's `assert!` does.
-- `raise E`, `raise E()` and `raise E(message)` panic with the message, or with the exception's name when there is
-  none. `E` is `Exception`, `ValueError`, `TypeError`, `IndexError`, `KeyError`, `ZeroDivisionError`,
-  `OverflowError`, `AssertionError`, `RuntimeError`, `NotImplementedError`, or a class of the module such as
+- `raise E`, `raise E()` and `raise E(message)` raise the exception; uncaught, it panics with the message, or with
+  the exception's name when there is none. `E` is `Exception`, `ArithmeticError` (`ZeroDivisionError`,
+  `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `AssertionError`,
+  `RuntimeError` (`NotImplementedError`, `RecursionError`), `MemoryError`, or a class of the module such as
   `class ParseError(ValueError): pass`, which names one base exception defined above it and holds only `pass`. The
   message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
   key instead, an `int`, `str` or `bool`. A `raise` ends its path as `return` does, and `if x is None: raise ...`
-  narrows `x` after it. Nothing catches a raise: there is no `try`, `except`, `raise ... from` or bare `raise`, as
-  Rust does not catch a panic to steer a program, and a function that can fail in a way its caller handles returns
-  `X | None`.
+  narrows `x` after it. `raise ... from` is rejected.
+- `try` with `except E:`, `except (A, B):`, `except E as e:` and `else:` catches an exception by class through
+  CPython's hierarchy, including the `IndexError`, `KeyError`, `ZeroDivisionError` and others that operations
+  raise; the first handler that matches runs, and an exception no handler matches keeps unwinding. `e` holds the
+  caught exception for `print(e)`, `str(e)`, `f"{e}"` and `raise e`, and exists only inside its handler, as CPython
+  deletes the name when the handler ends. A bare `raise` inside a handler re-raises the exception it handles. A
+  variable assigned inside `try` may be unassigned in a handler, so reading it after the `try` needs an assignment on
+  every path. `finally` is rejected, because every value is dropped on each way out of `try` already, as Rust's
+  `Drop` replaces it; a bare `except:` is rejected as PEP 8 advises, in favour of `except Exception:`. A panic that
+  ends the process, such as running out of stack in an executable, is not an exception and cannot be caught.
 - A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples and earlier constants is
   a constant; every use reads that value, as Rust's `const` does. A list or dict at module level is rejected, because
   CPython would share one mutable object between all calls.
@@ -248,6 +256,10 @@ references, such as graphs, hold list indices instead.
    unwind edge into a drop tree instead: a chain of one drop per local initialized at that edge, ordered by when each
    local first holds a value, so edges that leave the same locals initialized share their chain, as rustc's
    `DropTree` shares unwind paths and no drop on an unwind path needs a flag that only joining paths would add.
+   Inside `try`, the unwind edges land in that `try`'s own block instead, which drops the temporaries made inside
+   it and runs one catch per handler: a catch tests the raised class against every class the handler covers,
+   takes the exception into the handler's local and clears the raised flag, or keeps unwinding to the next handler
+   and then outward, as CPython's handler tests `CHECK_EXC_MATCH` and ends in `RERAISE`.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
    owner lets go. `c_types.py` writes a struct and helper functions per class, list, dict, tuple and optional type,
    and `unicode.py` writes the Unicode tables read from the running CPython.
