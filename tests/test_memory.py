@@ -3,7 +3,7 @@ import sys
 import tracemalloc
 from pathlib import Path
 
-from native import TIMEOUT, long_function
+from native import GUARD, TIMEOUT, long_function
 
 from typethon import driver
 
@@ -51,3 +51,18 @@ def test_compiling_a_function_twice_as_long_takes_at_most_about_twice_the_memory
 def test_the_c_compiler_takes_at_most_about_twice_the_memory_for_a_function_twice_as_long(tmp_path: Path) -> None:
     short, long = c_compiler_peak(C_STEPS, tmp_path), c_compiler_peak(2 * C_STEPS, tmp_path)
     assert long < 2.1 * short, (short, long)
+
+
+def test_the_unicode_tables_a_program_needs_are_built_in_little_memory() -> None:
+    source = (
+        "def main() -> None:\n"
+        '    s = "Ab c"\n'
+        '    print(s.upper(), s.lower(), s.isalpha(), s.isdigit(), [s], int("7"))\n' + GUARD
+    )
+    tracemalloc.start()
+    try:
+        driver.to_c(source)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 8 * 2**20, peak
