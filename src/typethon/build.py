@@ -38,7 +38,7 @@ from typethon.mir import (
     Use,
     indexed,
 )
-from typethon.program import GATHERED, SET_OPERATORS, Collect, Gather, Intrinsic, Program
+from typethon.program import GATHERED, IN_PLACE, SET_OPERATORS, Collect, Gather, Intrinsic, Program
 from typethon.resolve import Bindings, impure
 from typethon.syntax import Comprehension, access_path, call_args, caught, compares_identity, raised, same_expression
 from typethon.types import (
@@ -207,11 +207,7 @@ class Builder(LoopBuilder):
                 self.guard_int(op_name(s.op), (Copy(Place(old)), v), s, where)
             self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
         elif (isinstance(s.op, ast.Add) and (isinstance(t, ListT) or t == STR)) or isinstance(t, SetT):
-            v = (
-                self.detached(s.value, where)
-                if may_overlap(s.value, s.target, self.prog.bindings)
-                else self.operand(s.value)
-            )
+            v = self.detached_from(s.target, [s.value]).get(s.value) or self.operand(s.value)
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
             change = SET_OPERATORS[type(s.op)][1] if isinstance(t, SetT) else Intrinsic.EXTEND
             self.emit_call(change, [target, v], None, None, where)
@@ -224,6 +220,10 @@ class Builder(LoopBuilder):
             self.push(Drop(dest, where))
             self.push(Assign(dest, Use(Move(Place(joined))), where))
         self.end_statement(s)
+
+    def detached_from(self, target: ast.expr, values: list[ast.expr]) -> dict[ast.expr, Operand]:
+        apart = [v for v in values if may_overlap(v, target, self.prog.bindings)]
+        return {v: self.detached(v, span(v)) for v in apart}
 
     def detached(self, e: ast.expr, where: Span) -> Operand:
         t = self.ty(e)
@@ -672,8 +672,10 @@ class Builder(LoopBuilder):
         call = self.next_call()
         receiver = [e.func.value] if isinstance(e.func, ast.Attribute) and e in self.prog.receivers else []
         args = [*receiver, *self.prog.arguments.get(e, e.args)]
+        evaluated = self.detached_from(receiver[0], args[1:]) if receiver and target in IN_PLACE else {}
         written = [a for a in [*receiver, *call_args(e)] if a in args]
-        evaluated = {a: self.operand(a, call) for a in [*written, *(a for a in args if a not in written)]}
+        for a in [*written, *(a for a in args if a not in written)]:
+            evaluated[a] = evaluated.get(a) or self.operand(a, call)
         ops = [evaluated[a] for a in args]
         if isinstance(target, ClassT | SetT):
             assert dest is not None

@@ -180,8 +180,9 @@ references, such as graphs, hold list indices instead.
 - `[0] * n` and `"-" * n` repeat as in CPython. Repeating a list of lists, dicts or objects is rejected, because
   CPython repeats the same inner object. `xs + ys` builds a new list and `xs += ys` appends to `xs` in place, as
   CPython's `list.__iadd__` does, for the same item types; lists of lists, dicts or objects are rejected, because
-  CPython puts the same inner objects in both lists. When the right side reads the target, as in `xs += xs` or
-  `grid[0] += grid[1]`, it is copied before the append, the case Rust serves with `Vec::extend_from_within`.
+  CPython puts the same inner objects in both lists. When the right side reads the target, as in `xs += xs`,
+  `grid[0] += grid[1]`, `xs.extend(xs)` or `s.update(s)`, it is copied before the change, as CPython's `list.extend`
+  copies a list extended by itself and the case Rust serves with `Vec::extend_from_within`.
   `for x in (a, b, c)` loops over a tuple of one type.
 - `s += t` grows `s` in place, as CPython does when nothing else refers to `s`, so a loop of appends takes linear
   time; `s + t` builds a new string.
