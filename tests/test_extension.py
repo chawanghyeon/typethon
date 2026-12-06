@@ -152,6 +152,31 @@ def test_a_function_may_share_a_name_with_a_helper_of_the_module(tmp_path: Path)
     assert got == want == "2 aa\n"
 
 
+SILENT_CALLS = """import io, sys, mod
+
+
+class Counting(io.StringIO):
+    calls = 0
+
+    def write(self, s: str) -> int:
+        Counting.calls += 1
+        return super().write(s)
+
+
+sys.stdout = Counting()
+mod.is_even(1)
+mod.shout("a", 2)
+calls = Counting.calls
+sys.stdout = sys.__stdout__
+print(calls)
+"""
+
+
+def test_a_call_that_prints_nothing_writes_nothing_to_sys_stdout(tmp_path: Path) -> None:
+    got, want = both(tmp_path, MODULE, SILENT_CALLS)
+    assert got == want
+
+
 def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     program = (
         'def twice(n: int) -> int:\n    return 2 * n\n\n\ndef main() -> None:\n    print("main", twice(4))\n' + GUARD

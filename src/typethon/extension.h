@@ -122,7 +122,8 @@ static size_t tt_py_write(const char *p, size_t n) {
         Py_XDECREF(text);
         return n;
     }
-    PyObject *r = out && out != Py_None ? PyObject_CallMethod(out, "write", "O", text) : NULL;
+    bool empty = PyUnicode_GET_LENGTH(text) == 0;
+    PyObject *r = out && out != Py_None && !empty ? PyObject_CallMethod(out, "write", "O", text) : NULL;
     Py_XDECREF(r);
     Py_DECREF(text);
     return (size_t)used;
