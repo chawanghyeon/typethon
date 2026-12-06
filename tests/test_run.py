@@ -106,6 +106,11 @@ def test_a_panic_in_a_module_raises_what_cpython_raises(body: str, message: str,
     assert (got.returncode, got.stdout) == (0, want)
 
 
+def test_a_key_error_holds_a_key_longer_than_the_output_buffer(tmp_path: Path) -> None:
+    got = run_native(f'\ndef main() -> None:\n    d = {{"a": 1}}\n    print(d["x" * 70000])\n{GUARD}', tmp_path)
+    assert (got.returncode, got.stdout, got.stderr) == (101, "", f"panic at line 4: '{'x' * 70000}'\n")
+
+
 def test_unbounded_recursion_panics(tmp_path: Path) -> None:
     code = "def down(n: int) -> int:\n    return down(n + 1) + 1\n\n\n"
     code += "def main() -> None:\n    print(1)\n    print(down(0))\n" + GUARD

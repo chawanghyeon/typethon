@@ -164,6 +164,7 @@ def swapped(n: int) -> int:
 
 PANIC_CALLS = [
     "mod.parse('abc')",
+    "mod.parse('é' * 300)",
     "mod.lookup('b')",
     "mod.lookup('it\\'s')",
     "mod.count(5)",
@@ -186,6 +187,7 @@ def test_a_panic_raises_the_exception_cpython_raises_and_the_module_keeps_workin
     assert [line.split()[0] for line in got.splitlines()] == [line.split()[0] for line in want.splitlines()]
     assert got.splitlines() == [
         "ValueError invalid literal for int() with base 10: 'abc'",
+        "ValueError invalid literal for int() with base 10: '" + "é" * 199,
         "KeyError 'b'",
         'KeyError "it\'s"',
         "KeyError 5",

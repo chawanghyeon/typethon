@@ -42,7 +42,19 @@ static void tt_out_flush(void) {
     tt_out_len -= used;
 }
 
+typedef struct {
+    char *ptr;
+    size_t len, cap;
+} tt_text;
+
+static tt_text *tt_out_into;
+static void tt_text_put(tt_text *t, const char *p, size_t n);
+
 static void tt_out_put(const char *p, size_t n) {
+    if (tt_out_into) {
+        tt_text_put(tt_out_into, p, n);
+        return;
+    }
     while (n > 0) {
         if (tt_out_len == sizeof tt_out_buf) tt_out_flush();
         size_t room = sizeof tt_out_buf - tt_out_len, k = n < room ? n : room;
@@ -224,6 +236,15 @@ static void *tt_realloc(void *old, size_t n) {
 }
 
 static void *tt_alloc(size_t n) { return tt_realloc(NULL, n); }
+
+static void tt_text_put(tt_text *t, const char *p, size_t n) {
+    if (t->len + n > t->cap) {
+        t->cap = (t->len + n) * 2;
+        t->ptr = tt_realloc(t->ptr, t->cap);
+    }
+    memcpy(t->ptr + t->len, p, n);
+    t->len += n;
+}
 
 static int64_t tt_size(int64_t base, int64_t count, int64_t each, int line) {
     int64_t product = 0, total = 0;

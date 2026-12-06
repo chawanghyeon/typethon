@@ -64,6 +64,8 @@ def to_int() -> str:
             f"static int tt_decimal(uint32_t c) {{ int64_t lo = 0, hi = {len(zeros)}; while (lo < hi) {{ "
             "int64_t mid = (lo + hi) / 2; if (tt_decimal_zeros[mid] <= c) lo = mid + 1; else hi = mid; } "
             "return lo && c - tt_decimal_zeros[lo - 1] < 10 ? (int)(c - tt_decimal_zeros[lo - 1]) : -1; }",
+            "static void tt_bad_literal(tt_str *s, int line) { "
+            "tt_raise_repr(TT_VALUE_ERROR, TT_INT_LITERAL, s, 200, line); }",
             "static int64_t tt_str_to_int(tt_str *s, int line) { int64_t b = tt_skip(s, 0, true), e = s->len, w; "
             "while (e > b) { int64_t p = e - 1; while (p > b && tt_is_continuation((unsigned char)s->ptr[p])) p--; "
             "if (!tt_is_space(tt_char_at(s, p, &w))) break; e = p; } "
@@ -71,10 +73,10 @@ def to_int() -> str:
             "uint64_t limit = neg ? 9223372036854775808ULL : 9223372036854775807ULL, v = 0; bool digit = false; "
             "for (; b < e; b += w) { uint32_t c = tt_char_at(s, b, &w); "
             "if (c == '_' && digit && b + 1 < e) { digit = false; continue; } int d = tt_decimal(c); "
-            "if (d < 0) { tt_raise_repr(TT_VALUE_ERROR, TT_INT_LITERAL, s, line); return 0; } "
+            "if (d < 0) { tt_bad_literal(s, line); return 0; } "
             "if (v > (limit - (uint64_t)d) / 10) { tt_too_big(line); return 0; } "
             "v = v * 10 + (uint64_t)d; digit = true; } "
-            "if (!digit) { tt_raise_repr(TT_VALUE_ERROR, TT_INT_LITERAL, s, line); return 0; } "
+            "if (!digit) { tt_bad_literal(s, line); return 0; } "
             "return neg ? (int64_t)(0 - v) : (int64_t)v; }",
         ]
     )
@@ -110,18 +112,22 @@ static void tt_repr_str(tt_str *s) {
     tt_out_char(quote);
 }
 
-static void tt_raise_repr(tt_error error, const char *msg, tt_str *s, int line) {
-    tt_out_flush();
-    size_t at = tt_out_len;
+static void tt_raise_repr(tt_error error, const char *msg, tt_str *s, int64_t limit, int line) {
+    tt_text text = {0};
+    tt_out_into = &text;
     tt_out_text(msg);
+    size_t end = text.len;
     tt_repr_str(s);
-    tt_raise_str(error, (tt_str){tt_out_buf + at, (int64_t)(tt_out_len - at)}, line);
-    tt_out_len = at;
+    tt_out_into = NULL;
+    for (int64_t n = 0; end < text.len && (n < limit || tt_is_continuation((unsigned char)text.ptr[end])); end++)
+        n += !tt_is_continuation((unsigned char)text.ptr[end]);
+    tt_raise_str(error, (tt_str){text.ptr, (int64_t)end}, line);
+    tt_free(text.ptr);
 }
 
 static void tt_key_error_str(tt_str *k, int line) {
     if (tt_unwinding) return;
-    tt_raise_repr(TT_KEY_ERROR, "", k, line);
+    tt_raise_repr(TT_KEY_ERROR, "", k, INT64_MAX, line);
     tt_raised_key = TT_STR_KEY;
     tt_keep(&tt_raised_str, *k, line);
 }"""
