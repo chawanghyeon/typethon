@@ -653,6 +653,10 @@ class Builder(LoopBuilder):
         if keyed is not None and keyed.hidden is not None:
             self.hide(*keyed.hidden)
         target = self.prog.calls[e]
+        if target is Intrinsic.SET_OF and isinstance(e.args[0], ast.GeneratorExp):
+            assert dest is not None
+            self.into(e.args[0], dest)
+            return
         call = self.next_call()
         receiver = [e.func.value] if isinstance(e.func, ast.Attribute) and e in self.prog.receivers else []
         args = [*receiver, *self.prog.arguments.get(e, e.args)]

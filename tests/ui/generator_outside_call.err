@@ -1,1 +1,1 @@
-2: a generator expression can only be passed to sum, min, max, any, all, sorted or join
+2: a generator expression can only be passed to sum, min, max, any, all, sorted, set or join

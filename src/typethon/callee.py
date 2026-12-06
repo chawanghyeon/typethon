@@ -579,7 +579,10 @@ class Callee(CheckContext):
         no_keywords(e)
         if len(e.args) != 1:
             raise error_at(e, f"`set` takes one list, set or str, got {len(e.args)} arguments")
-        t = self.expr(e.args[0], None, Mode.READ)
+        arg = e.args[0]
+        if isinstance(arg, ast.GeneratorExp):
+            self.generators[arg] = Gather.SET
+        t = self.expr(arg, None, Mode.OWN if isinstance(arg, ast.GeneratorExp) else Mode.READ)
         self.calls[e] = Intrinsic.SET_OF
         if isinstance(t, ListT | SetT):
             return set_type(t.elem, e)

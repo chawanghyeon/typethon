@@ -11,6 +11,7 @@ def main() -> None:
     seen = {w[0] for w in words}
     print(len(seen), "p" in seen, set([True, False, True]), set(range_like(12)))
     print({x for x in [1, 2, 3] if x > 5})
+    print(set(n * 41 for n in range(30)), len(set(w for w in words if len(w) > 3)), set(x for x in lengths))
     print(sorted(unique), sorted(lengths, reverse=True), min(lengths), max(unique), sum(lengths), sum(lengths, 10))
     flags = {w == "fig" for w in words}
     print(any(flags), all(flags), sorted(letters), max(letters), sorted(set([-5, 3, 1 << 40])))

@@ -824,7 +824,9 @@ class Checker(Loops, Callee, Operators):
     def infer_GeneratorExp(self, e: ast.GeneratorExp, expected: Type | None, use: Mode) -> Type:
         mode = self.generators.get(e)
         if mode is None:
-            raise error_at(e, "a generator expression can only be passed to sum, min, max, any, all, sorted or join")
+            raise error_at(
+                e, "a generator expression can only be passed to sum, min, max, any, all, sorted, set or join"
+            )
         return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, mode)
 
     def infer_SetComp(self, e: ast.SetComp, expected: Type | None, use: Mode) -> Type:
