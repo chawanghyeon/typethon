@@ -117,7 +117,7 @@ def hashable(t: Type) -> bool:
     return made_of(t, KEYS, TupleT)
 
 
-def sortable(t: Type) -> bool:
+def searchable(t: Type) -> bool:
     return made_of(t, KEYS, ListT | TupleT)
 
 

@@ -27,7 +27,7 @@ from typethon.types import (
     is_copy,
     ordered,
     printable,
-    sortable,
+    searchable,
 )
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
@@ -191,7 +191,7 @@ def list_functions(t: ListT) -> list[str]:
         f"tt_extend_{m}(&r, a); tt_extend_{m}(&r, b); return r; }}",
     ]
     defs += order_by_functions(t)
-    if sortable(t.elem):
+    if searchable(t.elem):
         key, item = (f"{e} v", "&v") if is_copy(t.elem) else (f"{e} *v", "v")
         find = f"tt_find_in_{m}(l, {item})"
         searches = [

@@ -369,7 +369,7 @@ class Builder(LoopBuilder):
     def slot_place(self, e: ast.Subscript, base: Place, d: DictT | SetT, index: Local) -> Place:
         call, args = self.keyed(e, base, RefKind.SHARED)
         valued = isinstance(d, DictT)
-        self.emit_call(Intrinsic.DICT_INDEX if valued else Intrinsic.SET_SLOT, args, Place(index), call, span(e))
+        self.emit_call(Intrinsic.DICT_INDEX if valued else Intrinsic.SET_NTH, args, Place(index), call, span(e))
         return base.project(Field("vals" if valued else "keys")).project(Index(index, e.lineno, checked=False))
 
     def address(self, e: ast.expr) -> Place:

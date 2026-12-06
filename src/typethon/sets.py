@@ -12,10 +12,10 @@ class SetNames:
     def __init__(self, t: SetT) -> None:
         self.m, self.ct, self.e, self.em = mangle(t), ctype(t), ctype(t.elem), mangle(t.elem)
         self.lt = ctype(ListT(t.elem))
-        self.owned = is_copy(t.elem)
+        self.copied = is_copy(t.elem)
 
     def own(self, ptr: str) -> str:
-        return f"*{ptr}" if self.owned else f"tt_copy_{self.em}({ptr})"
+        return f"*{ptr}" if self.copied else f"tt_copy_{self.em}({ptr})"
 
     def each(self, source: str, body: str) -> str:
         if source == "set":
@@ -35,8 +35,9 @@ def shared_functions() -> list[str]:
 
 def table_functions(t: SetT, n: SetNames) -> list[str]:
     m, ct, e, em = n.m, n.ct, n.e, n.em
-    karg, kptr = (f"{e} k", "&k") if n.owned else (f"{e} *k", "k")
-    drop_key = "" if n.owned else drop(t.elem, "&s->keys.data[j]")
+    karg, kptr = (f"{e} k", "&k") if n.copied else (f"{e} *k", "k")
+    drop_key = "" if n.copied else drop(t.elem, "&s->keys.data[j]")
+    drop_new = "" if n.copied else drop(t.elem, "&k")
     alloc = "tt_alloc((size_t)tt_size(0, n, {}, 0))"
     grow = f"tt_sresize_{m}(s, s->used > 50000 ? s->used * 2 : s->used * 4);"
     own = n.own("k")
@@ -49,7 +50,7 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
         "if (s->live[j] == 2) free = (int64_t)j; "
         f"else if (s->hashes[j] == h && tt_eq_{em}(&s->keys.data[j], k)) {{ *slot = (int64_t)j; return true; }} }} "
         "perturb >>= 5; i = (i * 5 + 1 + perturb) & mask; } }",
-        f"static int64_t tt_slot_{m}({ct} *s, int64_t i) {{ int64_t j = 0; "
+        f"static int64_t tt_nth_{m}({ct} *s, int64_t i) {{ int64_t j = 0; "
         "for (;; j++) if (s->live[j] == 1 && i-- == 0) return j; }",
         f"static void tt_sput_{m}({ct} *s, int64_t j, {e} k, int64_t h) {{ "
         "s->keys.data[j] = k; s->hashes[j] = h; s->live[j] = 1; }",
@@ -63,7 +64,7 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
         f"tt_sprobe_{m}(s, &o.keys.data[j], o.hashes[j], &at); tt_sput_{m}(s, at, o.keys.data[j], o.hashes[j]); }} "
         "tt_free(o.keys.data); tt_free(o.hashes); tt_free(o.live); }",
         f"static void tt_add_{m}({ct} *s, {e} k) {{ if (!s->keys.len) tt_sresize_{m}(s, 0); "
-        f"int64_t h = tt_shash_{m}(&k), j; if (tt_sprobe_{m}(s, &k, h, &j)) {{ {'' if n.owned else drop(t.elem, '&k')} "
+        f"int64_t h = tt_shash_{m}(&k), j; if (tt_sprobe_{m}(s, &k, h, &j)) {{ {drop_new} "
         f"return; }} bool unused = !s->live[j]; tt_sput_{m}(s, j, k, h); s->used++; "
         f"if (unused && ++s->fill * 5 >= (s->keys.len - 1) * 3) {grow} }}",
         f"static bool tt_shas_{m}({ct} *s, {e} *k) {{ int64_t j; "
@@ -82,7 +83,7 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
         "while (s->live[j] != 1) j = (j + 1) & mask; "
         "s->live[j] = 2; s->used--; s->finger = (int64_t)j + 1; return s->keys.data[j]; }",
         f"static void tt_drop_{m}({ct} *s) {{ for (int64_t j = 0; j < s->keys.len; j++) {{ "
-        f"{'' if n.owned else f'if (s->live[j] == 1) {drop_key}'} }} "
+        f"{'' if n.copied else f'if (s->live[j] == 1) {drop_key}'} }} "
         "tt_free(s->keys.data); tt_free(s->hashes); tt_free(s->live); }",
         f"static void tt_sreplace_{m}({ct} *s, {ct} r) {{ int64_t finger = s->finger; tt_drop_{m}(s); "
         "*s = r; s->finger = finger; }",
