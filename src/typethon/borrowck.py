@@ -378,6 +378,7 @@ class BorrowChecker:
 HELD = {
     Kind.LOOP: "cannot {verb} `{root}` while `{name}` still refers to one of its items after the loop",
     Kind.UPDATE: "cannot {verb} `{root}` while `{text}` waits for the value of its augmented assignment",
+    Kind.INDEXED: "cannot {verb} `{root}` while its item `{text}` waits for an index",
     Kind.BORROW: "cannot {verb} `{root}` while `{name}` borrows it",
 }
 

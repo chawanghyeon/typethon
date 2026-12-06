@@ -78,13 +78,17 @@ def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr
     return param, ast.copy_location(call, key)
 
 
+def impure(e: ast.expr) -> bool:
+    return any(isinstance(n, IMPURE) for n in ast.walk(e))
+
+
 def simple_place(e: ast.expr) -> bool:
     if isinstance(e, ast.Name):
         return True
     if isinstance(e, ast.Attribute):
         return simple_place(e.value)
     if isinstance(e, ast.Subscript):
-        return not any(isinstance(n, IMPURE) for n in ast.walk(e.slice)) and simple_place(e.value)
+        return not impure(e.slice) and simple_place(e.value)
     return False
 
 

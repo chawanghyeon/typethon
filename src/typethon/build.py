@@ -39,7 +39,7 @@ from typethon.mir import (
     indexed,
 )
 from typethon.program import GATHERED, SET_OPERATORS, Collect, Gather, Intrinsic, Program
-from typethon.resolve import Bindings
+from typethon.resolve import Bindings, impure
 from typethon.syntax import Comprehension, access_path, call_args, caught, compares_identity, raised, same_expression
 from typethon.types import (
     BOOL,
@@ -354,10 +354,18 @@ class Builder(LoopBuilder):
             return self.slot_place(e, base, d, index)
         if isinstance(e.value, ast.Subscript) and isinstance(self.prog.types[e.value.value], ListT):
             self.check_bounds(*indexed(base)[-1])
+        items = self.guarded(e, base, d)
         self.into(e.slice, Place(index))
-        length = self.length_of_place(base, span(e))
+        length = self.length_of_place(items, span(e))
         self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span(e)))
         return base.project(Index(index, e.lineno))
+
+    def guarded(self, e: ast.Subscript, base: Place, d: Type) -> Place:
+        if not isinstance(e.value, ast.Attribute | ast.Subscript) or not impure(e.slice):
+            return base
+        guard = self.temp(d, e.value, RefKind.SHARED, Kind.INDEXED)
+        self.push(Assign(Place(guard), Ref(base, RefKind.SHARED), span(e)))
+        return Place(guard, (Deref(),))
 
     def slot_place(self, e: ast.Subscript, base: Place, d: DictT | SetT, index: Local) -> Place:
         call, args = self.keyed(e, base, RefKind.SHARED)
