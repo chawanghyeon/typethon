@@ -133,10 +133,15 @@ def test_the_stub_of_a_module_with_all_lists_what_all_lists(tmp_path: Path) -> N
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="LC_BUILD_VERSION is a Mach-O load command")
+def macos_version(text: str) -> tuple[int, ...]:
+    return tuple(map(int, f"{text}.0.0".split(".")[:3]))
+
+
 def test_a_module_runs_on_the_oldest_macos_its_interpreter_runs_on(tmp_path: Path) -> None:
     out = build_extension(MODULE, tmp_path)
     loads = subprocess.run(["otool", "-l", str(out)], capture_output=True, text=True, check=True).stdout.split()
-    assert loads[loads.index("minos") + 1] == sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
+    minos, target = loads[loads.index("minos") + 1], sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
+    assert macos_version(minos) == macos_version(target)
 
 
 def test_the_stub_declares_each_public_exception_with_its_base(tmp_path: Path) -> None:

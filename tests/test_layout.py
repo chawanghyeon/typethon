@@ -45,7 +45,7 @@ def test_package_holds_only_modules_and_the_runtime() -> None:
 
 def test_rejected_programs_come_with_their_error() -> None:
     folder = ROOT / "tests" / "ui"
-    stems = {p.stem for p in files_in(folder)}
+    stems = {p.name.split(".")[0] for p in files_in(folder)}
     pairs = [p.name for p in files_in(folder) if p.suffix not in (".py", ".err")]
     unpaired = [s for s in stems if not ((folder / f"{s}.py").exists() and (folder / f"{s}.err").exists())]
     pairs += [f"{s}.py or {s}.err" for s in unpaired]

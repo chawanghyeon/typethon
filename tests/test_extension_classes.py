@@ -81,6 +81,17 @@ def test_a_wrong_constructor_call_raises_what_the_dataclass_raises(tmp_path: Pat
     assert got == want
 
 
+def no_attribute() -> str:
+    class Item:
+        __slots__ = ()
+
+    try:
+        object.__setattr__(Item(), "other", 1)
+    except AttributeError as err:
+        return str(err)
+    return ""
+
+
 def test_a_field_of_the_wrong_type_raises_type_error_naming_where_it_is(tmp_path: Path) -> None:
     build_extension(CLASSES, tmp_path)
     got = run_importing(reported(TYPED_CLASS_CALLS), tmp_path)
@@ -92,7 +103,7 @@ def test_a_field_of_the_wrong_type_raises_type_error_naming_where_it_is(tmp_path
         "TypeError Item.count must be int, not str",
         "TypeError Shelf.items item 0 must be Item, not NoneType",
         "TypeError can't delete attribute",
-        "AttributeError 'Item' object has no attribute 'other'",
+        f"AttributeError {no_attribute()}",
         "AttributeError module 'mod' has no attribute '_Hidden'",
     ]
 

@@ -73,7 +73,10 @@ def cpython_run(body: str) -> tuple[str, str]:
     except MemoryError:
         return "raised", "integer result does not fit in 64 bits" if "<<" in body else "out of memory"
     except (ArithmeticError, ValueError) as err:
-        return ("deviates" if str(err).startswith("float") else "raised"), str(err)
+        if str(err) == "too many digits in integer":
+            return "raised", "integer result does not fit in 64 bits"
+        floats = isinstance(err, ZeroDivisionError) and float in map(type, scope.values())
+        return ("deviates" if floats else "raised"), str(err)
     if leaves_64_bits(scope["r"]):
         return "overflowed", "integer result does not fit in 64 bits"
     return "printed", ""

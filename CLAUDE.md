@@ -53,6 +53,8 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 
 - `tests/ui/NAME.py` with `tests/ui/NAME.err`: a rejected program and `LINE: message`. `pytest tests/test_ui.py --bless`
   rewrites each `.err` with the error the compiler gives, as rustc's compiletest `--bless` does; review the diff.
+  `NAME.3.14.err` holds the error from CPython 3.14 on, when the message quotes CPython and CPython changed it, as
+  compiletest keeps `NAME.32bit.stderr` beside `NAME.64bit.stderr`.
 - `tests/run/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when
   the language deliberately differs from CPython.
 - `bench/NAME.py`: a benchmark; its size variable stays small, `bench/run.py` raises it for timing, and the test
