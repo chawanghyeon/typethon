@@ -250,15 +250,16 @@ references, such as graphs, hold list indices instead.
 ## Python modules
 
 `typethon build --module NAME.py` writes `NAME` plus the running interpreter's extension suffix, such as
-`NAME.cpython-311-darwin.so`, which that interpreter imports as `import NAME`. Every top-level function whose name
-does not start with `_` is callable from Python, unless the module sets `__all__`, as PEP 8 declares a public API;
-then exactly the functions it lists are callable, so helpers taking types Python cannot pass yet stay inside. The
+`NAME.cpython-311-darwin.so`, which that interpreter imports as `import NAME`. Every top-level function and class whose
+name does not start with `_` is visible from Python, unless the module sets `__all__`, as PEP 8 declares a public API;
+then exactly the functions and classes it lists are visible, so helpers taking types Python cannot pass yet stay inside. The
 file needs no `main` or guard; a guard that is there does not run on import, as in CPython. Every program in
 `tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
-prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, and lists, dicts, tuples and
-optionals of them, and may return `None`; a class or an `inout` parameter is a compile error for now. An argument is
-copied into a typethon value, as PyO3 extracts a `Vec` or a `HashMap`, so the function never shares a Python object; a
-result is a new `list`, `dict` in insertion order, `tuple`, or `None` for an empty optional. A `list` parameter takes a
+prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, classes, and lists, dicts, tuples and
+optionals of them, and may return `None`; an `inout` parameter of another type than a class is a compile error for
+now. A list, dict, tuple or optional argument is copied into a typethon value, as PyO3 extracts a `Vec` or a
+`HashMap`, so the function never shares a Python object; a result is a new `list`, `dict` in insertion order,
+`tuple`, or `None` for an empty optional. A `list` parameter takes a
 `list`, a `tuple` parameter a `tuple` of its length and a `dict` parameter a `dict`, as mypyc checks them. An argument
 of another type raises `TypeError` naming where the wrong value is, as typeguard does, as in
 `shout() argument 's' must be str, not int` or `total() argument 'xs' item 1 must be int, not str`; an `int` passed
@@ -270,6 +271,18 @@ its last 256 KiB, raises `RecursionError` before the frame starts, as CPython co
 soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs to handle the exception. An `int` result outside 64 bits raises
 `OverflowError` where CPython would give a larger integer. A `KeyError` carries the missing key itself, as CPython's
 `dict` does, so `e.args[0]` is the key and a program's panic message is its `repr`.
+
+Each class is a Python type whose objects hold the typethon value itself, as PyO3 makes a `#[pyclass]`. It is built
+with the dataclass's `__init__` signature, shows as the dataclass's `repr`, compares with `==` field by field and is
+unhashable, as `@dataclass` with `eq=True` makes it; it takes no other attributes and no subclasses, as a PyO3 class
+does by default. Its public methods are Python methods, as `#[pymethods]` are. A field reads as a copy, as
+`#[pyo3(get)]` clones it, so `shelf.items.append(item)` changes a new list and not the shelf, and a field set to a
+value of the wrong type raises `TypeError`, as in `Item.count must be int, not str`. A read parameter or `self`
+borrows the object's value for the call and an `inout` one changes it in place, so Python sees the change, as PyO3
+lends `PyRef` and `PyRefMut`; an `own` parameter or `self` takes a copy, and a class inside a list, dict, tuple or
+optional argument is copied. Each object counts its borrows, so passing one object as `inout` and again in the same
+call, or setting its field from `sys.stdout.write` while a call holds it, raises `RuntimeError`, as PyO3's borrow
+flag does.
 
 ## Benchmarks
 
