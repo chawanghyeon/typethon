@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if ! docker info >/dev/null 2>&1; then
+    colima start >/dev/null 2>&1
+    trap 'colima stop >/dev/null 2>&1' EXIT
+fi
 docker build -q -t typethon-check-linux -f scripts/check-linux.Dockerfile . >/dev/null
-exec docker run --rm -v "$PWD":/src:ro typethon-check-linux "$@"
+docker run --rm -v "$PWD":/src:ro typethon-check-linux "$@"
