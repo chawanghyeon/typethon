@@ -14,7 +14,9 @@ uv run typethon build --module examples/hello.py
 ```
 
 `--sanitize` builds with AddressSanitizer and UBSan. The C compiler is `clang`. `mir` prints each function's MIR
-before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program can be inspected.
+before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program can be inspected. `build` refuses an output path that would write over the source file or its C, as gcc refuses an input that is
+also its output. C that clang rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
+rustc reports one.
 
 ## The language
 
@@ -323,7 +325,7 @@ the same order on both sides; a `set` holding `str` is rebuilt item by item. A `
 parameter a `tuple` of its length, a `dict` parameter a `dict` and a `set` parameter a `set`, as mypyc checks them. An argument
 of another type raises `TypeError` naming where the wrong value is, as typeguard does, as in
 `shout() argument 's' must be str, not int` or `total() argument 'xs' item 1 must be int, not str`; an `int` passed
-for a `float` becomes a `float`, as mypyc does, and an `int` outside 64 bits raises `OverflowError`. A panic unwinds to the module function Python called and raises the
+for a `float` becomes a `float` by its value, without calling a subclass's `__float__`, so no Python code runs while an argument is read, and an `int` outside 64 bits raises `OverflowError`. A key or item that a subclass makes hash or compare unlike its type raises `TypeError` instead of losing an entry, as in `width() argument 'd' key 3 must be int, not int equal to another key` or `size() argument 's' item 1 must be int, not Odd with its own __hash__`. A panic unwinds to the module function Python called and raises the
 exception CPython raises there, such as `ValueError` for `int("abc")`, `ZeroDivisionError` for `1 // 0`,
 `IndexError` for `xs[5]` or `KeyError` for a missing key, as code compiled by mypyc raises what the interpreted code
 raises; the module keeps working after it. Recursion that would run past the last quarter of the thread's stack, or
