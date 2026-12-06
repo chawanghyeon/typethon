@@ -78,35 +78,67 @@ static int tt_py_bind(const char *fn, const char *const *names, Py_ssize_t n, Py
     return 0;
 }
 
-static int tt_py_bad(const char *fn, const char *name, const char *expected, PyObject *o) {
-    PyErr_Format(PyExc_TypeError, "%s() argument '%s' must be %s, not %.200s", fn, name, expected, Py_TYPE(o)->tp_name);
+typedef struct tt_py_at {
+    const struct tt_py_at *up;
+    const char *fn, *name, *step;
+    Py_ssize_t item;
+    PyObject *key;
+    bool or_none;
+} tt_py_at;
+
+static PyObject *tt_py_where(const tt_py_at *at) {
+    if (!at->up) return PyUnicode_FromFormat("%s() argument '%s'", at->fn, at->name);
+    PyObject *up = tt_py_where(at->up);
+    if (!up) return NULL;
+    PyObject *r = at->key ? PyUnicode_FromFormat("%U %s %R", up, at->step, at->key)
+                          : PyUnicode_FromFormat("%U item %zd", up, at->item);
+    Py_DECREF(up);
+    return r;
+}
+
+static int tt_py_fail(const tt_py_at *at, const char *expected, PyObject *got) {
+    PyObject *where = tt_py_where(at);
+    if (where && got)
+        PyErr_Format(PyExc_TypeError, "%U must be %s%s, not %U", where, expected, at->or_none ? " | None" : "", got);
+    Py_XDECREF(where);
+    Py_XDECREF(got);
     return 0;
 }
 
-static int tt_py_int(const char *fn, const char *name, PyObject *o, int64_t *out) {
-    if (!PyLong_Check(o)) return tt_py_bad(fn, name, "int", o);
+static int tt_py_wrong(const tt_py_at *at, const char *expected, PyObject *o) {
+    return tt_py_fail(at, expected, PyUnicode_FromFormat("%.200s", Py_TYPE(o)->tp_name));
+}
+
+static int tt_py_tuple_of(const tt_py_at *at, const char *expected, PyObject *o, Py_ssize_t n) {
+    if (!PyTuple_Check(o)) return tt_py_wrong(at, expected, o);
+    if (PyTuple_GET_SIZE(o) == n) return 1;
+    return tt_py_fail(at, expected, PyUnicode_FromFormat("tuple of length %zd", PyTuple_GET_SIZE(o)));
+}
+
+static int tt_py_int(const tt_py_at *at, PyObject *o, int64_t *out) {
+    if (!PyLong_Check(o)) return tt_py_wrong(at, "int", o);
     long long v = PyLong_AsLongLong(o);
     if (v == -1 && PyErr_Occurred()) return 0;
     *out = v;
     return 1;
 }
 
-static int tt_py_float(const char *fn, const char *name, PyObject *o, double *out) {
-    if (!PyFloat_Check(o) && !PyLong_Check(o)) return tt_py_bad(fn, name, "float", o);
+static int tt_py_float(const tt_py_at *at, PyObject *o, double *out) {
+    if (!PyFloat_Check(o) && !PyLong_Check(o)) return tt_py_wrong(at, "float", o);
     double v = PyFloat_AsDouble(o);
     if (v == -1.0 && PyErr_Occurred()) return 0;
     *out = v;
     return 1;
 }
 
-static int tt_py_bool(const char *fn, const char *name, PyObject *o, bool *out) {
-    if (!PyBool_Check(o)) return tt_py_bad(fn, name, "bool", o);
+static int tt_py_bool(const tt_py_at *at, PyObject *o, bool *out) {
+    if (!PyBool_Check(o)) return tt_py_wrong(at, "bool", o);
     *out = o == Py_True;
     return 1;
 }
 
-static int tt_py_str(const char *fn, const char *name, PyObject *o, tt_str *out) {
-    if (!PyUnicode_Check(o)) return tt_py_bad(fn, name, "str", o);
+static int tt_py_str(const tt_py_at *at, PyObject *o, tt_str *out) {
+    if (!PyUnicode_Check(o)) return tt_py_wrong(at, "str", o);
     Py_ssize_t n;
     const char *p = PyUnicode_AsUTF8AndSize(o, &n);
     if (!p) return 0;

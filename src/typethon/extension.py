@@ -26,7 +26,7 @@ from typethon.types import (
 )
 
 PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
-INTO: dict[Type, str] = {INT: "tt_py_int", FLOAT: "tt_py_float", BOOL: "tt_py_bool", STR: "tt_py_str"}
+FROM_PYTHON: dict[Type, str] = {INT: "tt_py_int", FLOAT: "tt_py_float", BOOL: "tt_py_bool", STR: "tt_py_str"}
 TO_PYTHON: dict[Type, str] = {
     INT: "PyLong_FromLongLong(*{v})",
     FLOAT: "PyFloat_FromDouble(*{v})",
@@ -34,8 +34,8 @@ TO_PYTHON: dict[Type, str] = {
     STR: "PyUnicode_DecodeUTF8(({v})->ptr, ({v})->len, NULL)",
 }
 TAKEN = (
-    "a module function takes int, float, bool and str, and returns those, None, "
-    "and lists, dicts, tuples and optionals of them, for now"
+    "a module function takes and returns int, float, bool, str, and lists, dicts, tuples and optionals of them, "
+    "and may return None, for now"
 )
 
 
@@ -47,7 +47,7 @@ def exported(prog: Program) -> list[Func]:
 
 def check_signature(func: Func) -> None:
     for p in func.params:
-        if p.mode == Mode.INOUT or p.type not in INTO:
+        if p.mode == Mode.INOUT or not crosses(p.type):
             what = "inout" if p.mode == Mode.INOUT else show(p.type)
             raise error_at(func.node, f"`{func.name}` cannot be called from Python: `{p.name}` is {what}; {TAKEN}")
     if func.ret != NONE and not crosses(func.ret):
@@ -91,34 +91,102 @@ def to_python_body(t: Type) -> str:
     return created(f"PyTuple_New({len(t.elems)})", "".join(fills))
 
 
-def converters(roots: list[Type]) -> list[str]:
+def from_python(t: Type, at: str, o: str, out: str) -> str:
+    return f"{FROM_PYTHON.get(t) or 'tt_py_into_' + mangle(t)}({at}, {o}, {out})"
+
+
+def dropped(owned: list[tuple[Type, str]]) -> str:
+    return " ".join(drop(t, place) for t, place in owned if not is_copy(t))
+
+
+def from_tuple(t: TupleT) -> str:
+    out = [f'if (!tt_py_tuple_of(at, "{show(t)}", o, {len(t.elems)})) return 0;']
+    for k, e in enumerate(t.elems):
+        undo = dropped([(t.elems[j], f"&out->f{j}") for j in range(k)])
+        item = from_python(e, f"&in{k}", f"PyTuple_GET_ITEM(o, {k})", f"&out->f{k}")
+        out.append(f"tt_py_at in{k} = {{.up = at, .item = {k}}}; if (!{item}) {{ {undo} return 0; }}")
+    return " ".join([*out, "return 1;"])
+
+
+def from_dict(t: DictT) -> str:
+    m, undo = mangle(t), dropped([(t.key, "&key")])
+    key, value = from_python(t.key, "&kat", "k", "&key"), from_python(t.value, "&vat", "x", "&val")
+    return (
+        f'if (!PyDict_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
+        f"{ctype(t)} r = ({ctype(t)}){{0}}; Py_ssize_t pos = 0; PyObject *k, *x; "
+        f"while (PyDict_Next(o, &pos, &k, &x)) {{ {ctype(t.key)} key; {ctype(t.value)} val; "
+        'tt_py_at kat = {.up = at, .step = "key", .key = k}, vat = {.up = at, .step = "value of key", .key = k}; '
+        f"if (!{key}) {{ tt_drop_{m}(&r); return 0; }} "
+        f"if (!{value}) {{ {undo} tt_drop_{m}(&r); return 0; }} tt_put_{m}(&r, key, val); }} *out = r; return 1;"
+    )
+
+
+def from_python_body(t: Type) -> str:
+    if isinstance(t, OptT):
+        inner = from_python(t.inner, "&self", "o", "&out->val")
+        return (
+            f"if (o == Py_None) {{ *out = ({ctype(t)}){{0}}; return 1; }} "
+            f"tt_py_at self = *at; self.or_none = true; out->has = true; return {inner};"
+        )
+    if isinstance(t, DictT):
+        return from_dict(t)
+    if isinstance(t, TupleT):
+        return from_tuple(t)
+    assert isinstance(t, ListT)
+    m, item = mangle(t), from_python(t.elem, "&in", "PyList_GET_ITEM(o, i)", "&r.data[i]")
+    return (
+        f'if (!PyList_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
+        f"Py_ssize_t n = PyList_GET_SIZE(o); {ctype(t)} r = tt_new_{m}(n); "
+        f"for (Py_ssize_t i = 0; i < n; i++) {{ tt_py_at in = {{.up = at, .item = i}}; "
+        f"if (!{item}) {{ r.len = i; tt_drop_{m}(&r); return 0; }} }} r.len = n; *out = r; return 1;"
+    )
+
+
+def containers(roots: list[Type]) -> list[Type]:
     seen: list[Type] = []
 
     def visit(t: Type) -> None:
         for part in components(t):
             visit(part)
-        if t not in TO_PYTHON and t not in seen:
+        if t not in SCALARS and t not in seen:
             seen.append(t)
 
     for root in roots:
         visit(root)
-    return [f"static PyObject *tt_py_of_{mangle(t)}({ctype(t)} *v) {{ {to_python_body(t)} }}" for t in seen]
+    return seen
+
+
+def converters(funcs: list[Func]) -> list[str]:
+    params = containers([p.type for f in funcs for p in f.params])
+    results = containers([f.ret for f in funcs if f.ret != NONE])
+    return [
+        *(
+            f"static int tt_py_into_{mangle(t)}(const tt_py_at *at, PyObject *o, {ctype(t)} *out) {{ "
+            f"{from_python_body(t)} }}"
+            for t in params
+        ),
+        *(f"static PyObject *tt_py_of_{mangle(t)}({ctype(t)} *v) {{ {to_python_body(t)} }}" for t in results),
+    ]
 
 
 def default_value(t: Type, value: ast.expr) -> str:
     assert isinstance(value, ast.Constant)
     v = value.value
+    if isinstance(t, OptT):
+        return f"({ctype(t)}){{0}}" if v is None else f"({ctype(t)}){{true, {default_value(t.inner, value)}}}"
     return constant(float(v) if t == FLOAT and isinstance(v, int) else v)
 
 
-def conversion(func: Func, k: int, owned: list[str]) -> list[str]:
+def conversion(func: Func, k: int, converted: list[tuple[Type, str]]) -> list[str]:
     p, local = func.params[k], f"_{k + 1}"
-    fail = " ".join([*(drop(STR, "&" + o) for o in owned), "return NULL;"])
-    convert = f'if (!{INTO[p.type]}("{func.name}", "{p.name}", given[{k}], &{local})) {{ {fail} }}'
+    fail = " ".join([dropped(converted), "return NULL;"])
+    at = f'const tt_py_at at{k} = {{.fn = "{func.name}", .name = "{p.name}"}};'
+    convert = f"if (!{from_python(p.type, f'&at{k}', f'given[{k}]', '&' + local)}) {{ {fail} }}"
     if p.default is None:
-        return [f"{ctype(p.type)} {local};", convert]
+        return [f"{ctype(p.type)} {local};", at, convert]
     return [
         f"{ctype(p.type)} {local};",
+        at,
         f"if (given[{k}]) {{ {convert} }} else {local} = {default_value(p.type, p.default)};",
     ]
 
@@ -134,21 +202,21 @@ def wrapper(func: Func, body: Body) -> str:
         f'if (!tt_py_bind("{func.name}", names, {n}, {required}, args, nargs, kw, given)) return NULL;',
         "tt_find_stack_floor();",
     ]
-    owned: list[str] = []
+    converted: list[tuple[Type, str]] = []
     for k in range(n):
-        lines += conversion(func, k, owned)
-        if not is_copy(func.params[k].type) and func.params[k].mode != Mode.OWN:
-            owned.append(f"_{k + 1}")
+        lines += conversion(func, k, converted)
+        converted.append((func.params[k].type, f"&_{k + 1}"))
+    owned = [c for c, p in zip(converted, func.params, strict=True) if p.mode != Mode.OWN]
     args = ", ".join(f"&_{i}" if body.locals[i].ref else f"_{i}" for i in range(1, n + 1))
     call = f"{c_function(func.name)}({args});"
     lines.append(call if func.ret == NONE else f"{ctype(func.ret)} r = {call}")
-    lines += [drop(STR, "&" + o) for o in owned]
+    lines.append(dropped(owned))
     lines.append("if (tt_unwinding) return tt_py_raise();")
     if func.ret == NONE:
         lines.append("return tt_py_result(Py_NewRef(Py_None));")
         return "\n    ".join(lines) + "\n}"
     lines.append(f"PyObject *o = {to_python(func.ret, '&r')};")
-    lines += [] if is_copy(func.ret) else [drop(func.ret, "&r")]
+    lines.append(dropped([(func.ret, "&r")]))
     lines.append("return tt_py_result(o);")
     return "\n    ".join(lines) + "\n}"
 
@@ -178,7 +246,7 @@ def extension_source(prog: Program, bodies: list[Body], name: str) -> str:
         check_signature(func)
     by_name = {body.name: body for body in bodies}
     glue = [files("typethon").joinpath("extension.h").read_text()]
-    glue += converters([f.ret for f in funcs if f.ret != NONE])
+    glue += converters(funcs)
     glue += [wrapper(f, by_name[f.name]) for f in funcs]
     glue.append(module_init(name, funcs))
     return PRELUDE + generate(prog, bodies, entry=False) + "\n".join(glue) + "\n"

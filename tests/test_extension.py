@@ -185,9 +185,133 @@ def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     assert got == want == "6\nmain 8\n"
 
 
-def test_a_parameter_python_cannot_pass_yet_is_a_compile_error(tmp_path: Path) -> None:
-    with pytest.raises(CompileError, match=r"`total` cannot be called from Python: `xs` is list\[int\]"):
-        build_extension("def total(xs: list[int]) -> int:\n    return len(xs)\n", tmp_path)
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "from dataclasses import dataclass\n\n\n@dataclass\nclass P:\n    x: int\n\n\n"
+            "def total(p: P) -> int:\n    return p.x\n",
+            "`p` is P",
+        ),
+        (
+            "from typethon import inout\n\n\ndef grow(xs: inout[list[int]]) -> None:\n    xs.append(1)\n",
+            "`xs` is inout",
+        ),
+    ],
+)
+def test_a_parameter_python_cannot_pass_yet_is_a_compile_error(source: str, message: str, tmp_path: Path) -> None:
+    with pytest.raises(CompileError, match=f"cannot be called from Python: {message}"):
+        build_extension(source, tmp_path)
+
+
+ARGUMENTS = """from typethon import own
+
+
+def total(xs: list[int]) -> int:
+    return sum(xs)
+
+
+def lengths(words: list[str]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for w in words:
+        out[str(w)] = len(w)
+    return out
+
+
+def count(d: dict[str, list[int]]) -> int:
+    n = 0
+    for k in d:
+        n += len(d[k]) * len(k)
+    return n
+
+
+def swap(t: tuple[int, str]) -> tuple[str, int]:
+    return (str(t[1]), t[0])
+
+
+def first(xs: list[int] | None) -> int:
+    if xs is None:
+        return -1
+    if not xs:
+        return -2
+    return xs[0]
+
+
+def norm(v: list[float]) -> float:
+    return sum((x * x for x in v), 0.0)
+
+
+def grid_sum(g: list[list[int]]) -> int:
+    return sum(sum(row) for row in g)
+
+
+def trues(d: dict[int, bool]) -> list[int]:
+    return [k for k in d if d[k]]
+
+
+def taken(xs: own[list[str]]) -> list[str]:
+    xs.append("end")
+    return xs
+
+
+def tagged(xs: own[list[str]], tag: str) -> list[str]:
+    xs.append(str(tag))
+    return xs
+
+
+def maybe(n: int | None = None) -> str:
+    return "none" if n is None else str(n)
+"""
+
+ARGUMENT_CALLS = """import mod
+
+print(mod.total([1, 2, 3]), mod.total([]), mod.lengths(["ab", "é", "ab"]), mod.count({"ab": [1, 2], "c": []}))
+print(mod.swap((4, "x")), mod.first(None), mod.first([]), mod.first([7, 8]), mod.norm([1, 2.5]))
+print(mod.grid_sum([[1, 2], [], [3]]), mod.trues({3: True, 1: False, 2: True}), mod.taken(["a"]))
+print(mod.tagged(["x"], "y"), mod.maybe(), mod.maybe(None), mod.maybe(5), mod.total([True, 2]))
+"""
+
+BAD_ARGUMENTS = [
+    "mod.total((1, 2))",
+    "mod.total([1, 'a'])",
+    "mod.grid_sum([[1], [2, 'x']])",
+    "mod.count({'a': [1], 2: [3]})",
+    "mod.count({'a': [1], 'b': 3})",
+    "mod.swap((1,))",
+    "mod.swap([1, 'a'])",
+    "mod.swap((1, 2))",
+    "mod.first('x')",
+    "mod.first([None])",
+    "mod.maybe('x')",
+    "mod.lengths(['a', 'b', 3])",
+    "mod.tagged(['a'], 3)",
+]
+
+
+def test_a_function_takes_lists_dicts_tuples_and_optionals_from_python(tmp_path: Path) -> None:
+    got, want = both(tmp_path, ARGUMENTS, ARGUMENT_CALLS)
+    assert got == want
+
+
+def test_an_item_of_the_wrong_type_raises_type_error_naming_where_it_is(tmp_path: Path) -> None:
+    build_extension(ARGUMENTS, tmp_path)
+    got = run_importing(reported(BAD_ARGUMENTS) + "print(mod.total([5]))\n", tmp_path)
+    assert got.stdout.splitlines() == [
+        "TypeError total() argument 'xs' must be list[int], not tuple",
+        "TypeError total() argument 'xs' item 1 must be int, not str",
+        "TypeError grid_sum() argument 'g' item 1 item 1 must be int, not str",
+        "TypeError count() argument 'd' key 2 must be str, not int",
+        "TypeError count() argument 'd' value of key 'b' must be list[int], not int",
+        "TypeError swap() argument 't' must be tuple[int, str], not tuple of length 1",
+        "TypeError swap() argument 't' must be tuple[int, str], not list",
+        "TypeError swap() argument 't' item 1 must be str, not int",
+        "TypeError first() argument 'xs' must be list[int] | None, not str",
+        "TypeError first() argument 'xs' item 0 must be int, not NoneType",
+        "TypeError maybe() argument 'n' must be int | None, not str",
+        "TypeError lengths() argument 'words' item 2 must be str, not int",
+        "TypeError tagged() argument 'tag' must be str, not int",
+        "5",
+    ]
 
 
 PANICS = """def parse(s: str) -> int:
