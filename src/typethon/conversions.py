@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from typethon.format_spec import FormatField, field
 from typethon.program import Intrinsic
-from typethon.types import BOOL, FLOAT, INT, NUMBERS, STR, TupleT, Type
+from typethon.types import BOOL, EXCEPTION, FLOAT, INT, NUMBERS, STR, TupleT, Type
 
 
 @dataclass(frozen=True)
@@ -14,6 +14,7 @@ class Conversion:
 
 CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     (Intrinsic.STR, STR): Conversion(STR, "tt_copy_str({0})"),
+    (Intrinsic.STR, EXCEPTION): Conversion(STR, "tt_exception_str({0})"),
     **{(Intrinsic.STR, t): Conversion(STR, f"tt_str_from_{t.name}({{0}})") for t in (INT, FLOAT, BOOL)},
     (Intrinsic.INT, STR): Conversion(INT, "tt_str_to_int({0}, {line})"),
     (Intrinsic.INT, FLOAT): Conversion(INT, "tt_float_to_int({0}, {line})"),

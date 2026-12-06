@@ -1,0 +1,1 @@
+5: the caught exception `e` can only be printed, passed to `str()`, put in an f-string or raised

@@ -10,6 +10,7 @@ from typethon.c_types import (
     dict_functions,
     drop,
     equality_functions,
+    exception_functions,
     list_functions,
     mangle,
     opt_functions,
@@ -410,7 +411,8 @@ class FuncEmitter:
         elif isinstance(term, Call):
             self.call(term)
             if term.unwind is not None:
-                self.emit(f"if (tt_unwinding) {{ {self.discard(term.destination)}goto bb{term.unwind}; }}")
+                kept = None if isinstance(term.callee, Catch) else term.destination
+                self.emit(f"if (tt_unwinding) {{ {self.discard(kept)}goto bb{term.unwind}; }}")
             self.emit(f"goto bb{term.target};")
         elif isinstance(term, Resume):
             self.emit("return;" if self.body.ret == NONE else f"return ({ctype(self.body.ret)}){{0}};")
@@ -437,13 +439,15 @@ class FuncEmitter:
         bases = self.prog.exceptions
         return f"(tt_error)(TT_USER + {list(bases).index(name)})" if name in bases else error_code(name)
 
-    def catch_call(self, errors: tuple[str, ...]) -> str:
+    def catch_call(self, errors: tuple[str, ...], held: str) -> str:
         bases = self.prog.exceptions
         names = [n for n in [*EXCEPTIONS, *bases] if set(ancestors(n, bases)) & set(errors)]
         test = " || ".join(f"tt_raised.error == {self.exception_code(n)}" for n in names)
-        return f"if ({test}) tt_unwinding = false;"
+        return f"if ({test}) {{ tt_unwinding = false; {held} = tt_take(); }}"
 
-    def raise_call(self, name: str, types: list[Type], args: list[str], line: int) -> str:
+    def raise_call(self, name: str | None, types: list[Type], args: list[str], line: int) -> str:
+        if name is None:
+            return f"tt_reraise({args[0]});"
         code = self.exception_code(name)
         if not args:
             return f'tt_raise({code}, "{name}", {line}); tt_raised.key = TT_NO_ARGS;'
@@ -463,7 +467,8 @@ class FuncEmitter:
             self.emit(self.raise_call(term.callee.error, types, args, term.span[0]))
             return
         if isinstance(term.callee, Catch):
-            self.emit(self.catch_call(term.callee.errors))
+            assert term.destination is not None
+            self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0]))
             return
         assert isinstance(term.callee, Intrinsic | FnDef)
         if term.callee in STATEMENTS:
@@ -599,7 +604,8 @@ def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
     out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*lists, *values]]
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in lists]
     out += [struct_def(prog, t) for t in values]
-    helpers = [class_functions(prog), *map(list_functions, lists), *map(dict_functions, dicts)]
+    helpers = [exception_functions(bodies), class_functions(prog), *map(list_functions, lists)]
+    helpers += map(dict_functions, dicts)
     helpers += [*map(opt_functions, opts), *map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
     fields = prog.fields()
     helpers += [equality_functions(t, fields) for t in [*values, *lists]]

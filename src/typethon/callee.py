@@ -7,6 +7,7 @@ from typethon.program import CallTarget, CheckContext, DictView, FnDef, Func, Ga
 from typethon.syntax import EXCEPTIONS, ancestors, raised
 from typethon.types import (
     BOOL,
+    EXCEPTION,
     FLOAT,
     INT,
     KEYS,
@@ -242,12 +243,15 @@ class Callee(CheckContext):
     def builtin(self, e: ast.Call, name: str) -> Type:
         if name == "print":
             for a in e.args:
+                self.reads_exception(a)
                 t = self.expr(a, None, Mode.READ)
-                if not printable(t):
+                if not printable(t) and t != EXCEPTION:
                     raise error_at(a, f"cannot print {show(t)}")
             self.print_keywords(e)
             return NONE
         intrinsic = Intrinsic(name)
+        if intrinsic is Intrinsic.STR and e.args:
+            self.reads_exception(e.args[0])
         if len(e.args) == 2 and any(len(key) == 3 and key[0] is intrinsic for key in CONVERSIONS):
             left, right = self.args(e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
             if (intrinsic, left, right) not in CONVERSIONS:
@@ -469,7 +473,21 @@ class Callee(CheckContext):
                 node, f"`{name}` is not an exception typethon knows; use one of {names} or an exception class"
             )
 
+    def reads_exception(self, e: ast.expr) -> None:
+        if isinstance(e, ast.Name):
+            self.exception_reads.add(e)
+
     def stmt_Raise(self, s: ast.Raise) -> None:
+        if s.exc is None:
+            if not self.handling:
+                raise error_at(s, "a bare `raise` re-raises the exception being handled, so it belongs inside `except`")
+            return
+        if isinstance(s.exc, ast.Name) and s.cause is None:
+            _, var = self.variable(s.exc)
+            if var is not None and var.type == EXCEPTION:
+                self.reads_exception(s.exc)
+                self.expr(s.exc, None, Mode.READ)
+                return
         name, arg = raised(s)
         self.known_exception(s.exc or s, name)
         if arg is None:

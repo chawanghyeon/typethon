@@ -315,6 +315,38 @@ def test_a_caught_exception_stays_inside_and_an_uncaught_one_reaches_python(tmp_
     assert got == want
 
 
+RERAISES = """def checked(s: str) -> int:
+    try:
+        return int(s)
+    except ValueError:
+        print("bad", s)
+        raise
+
+
+def keyed(table: dict[str, int], k: str) -> int:
+    try:
+        return table[k]
+    except KeyError as e:
+        print("missing", e)
+        raise e
+"""
+
+RERAISE_CALLS = """import mod
+
+for call in (lambda: mod.checked("x"), lambda: mod.keyed({"a": 1}, "b"), lambda: mod.checked("")):
+    try:
+        call()
+    except Exception as e:
+        print(type(e).__name__, e.args)
+print(mod.checked("4"), mod.keyed({"a": 1}, "a"))
+"""
+
+
+def test_a_reraised_exception_reaches_python_as_it_was_raised(tmp_path: Path) -> None:
+    got, want = both(tmp_path, RERAISES, RERAISE_CALLS)
+    assert got == want
+
+
 def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     program = (
         'def twice(n: int) -> int:\n    return 2 * n\n\n\ndef main() -> None:\n    print("main", twice(4))\n' + GUARD

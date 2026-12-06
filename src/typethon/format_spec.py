@@ -2,7 +2,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from typethon.types import FLOAT, STR, Type
+from typethon.types import EXCEPTION, FLOAT, STR, Type
 
 SPEC = re.compile(
     r"(?:(?P<fill>.)?(?P<align>[<>=^]))?(?P<sign>[-+ ])?(?P<z>z)?(?P<alt>#)?(?P<zero>0)?(?P<width>\d+)?"
@@ -33,7 +33,7 @@ class FormatField:
 
 
 def field(t: Type, converted: bool, text: str) -> FormatField:
-    kind = "str" if converted or t == STR else "float" if t == FLOAT else "int"
+    kind = "str" if converted or t in (STR, EXCEPTION) else "float" if t == FLOAT else "int"
     return FormatField(kind, parse(text, kind) if text else None)
 
 

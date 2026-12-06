@@ -211,6 +211,8 @@ class CheckContext:
     funcs: dict[str, Func]
     exceptions: dict[str, str]
     bindings: Bindings
+    exception_reads: set[ast.Name]
+    handling: int
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         raise NotImplementedError

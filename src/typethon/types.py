@@ -44,6 +44,7 @@ FLOAT = Prim("float")
 BOOL = Prim("bool")
 STR = Prim("str")
 NONE = Prim("None")
+EXCEPTION = Prim("exception")
 
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR}
 SCALARS = tuple(PRIMS.values())

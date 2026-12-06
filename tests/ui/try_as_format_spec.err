@@ -1,0 +1,1 @@
+5: a caught exception takes no format spec, as CPython's exceptions do not

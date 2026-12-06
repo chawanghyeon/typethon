@@ -2,12 +2,14 @@ import ast
 import copy
 from collections.abc import Callable, Container, Iterable
 
+from typethon.errors import error_at
 from typethon.syntax import Constant, constant, is_store
 
 
 class Bindings:
     def __init__(self) -> None:
         self.keys: dict[ast.Name, str] = {}
+        self.handlers: dict[ast.ExceptHandler, str] = {}
 
     def key(self, n: ast.Name) -> str:
         return self.keys.get(n, n.id)
@@ -50,6 +52,19 @@ def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bi
         if isinstance(node, ast.ListComp | ast.GeneratorExp):
             rename_targets(node, fresh(), bindings)
     split_loop_variables(func, fresh, bindings)
+    rename_handlers(func, fresh, bindings)
+
+
+def rename_handlers(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:
+    handlers = [n for n in ast.walk(func) if isinstance(n, ast.ExceptHandler) and n.name is not None]
+    for h in reversed(handlers):
+        assert h.name is not None
+        suffix = fresh()
+        bindings.handlers[h] = h.name + suffix
+        for n in bindings.names_in(h.body, {h.name}):
+            bindings.rename(n, suffix)
+    for n in bindings.names_in([func], {h.name for h in handlers}):
+        raise error_at(n, f"the caught exception `{n.id}` exists only inside its `except` block")
 
 
 def split_loop_variables(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:

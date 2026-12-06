@@ -99,6 +99,7 @@ class LoopBuilder(BuildContext):
         self.joins: dict[str, tuple[Operand, Local]] = {}
         self.unwind: BlockId | None = None
         self.landings: list[BlockId] = []
+        self.handling: list[Local] = []
         self.landing_of: dict[BlockId, BlockId] = {}
 
     def variable(self, n: ast.Name) -> Local:

@@ -41,7 +41,22 @@ from typethon.mir import (
 from typethon.program import Collect, Gather, Intrinsic, Program
 from typethon.resolve import Bindings
 from typethon.syntax import access_path, call_args, caught, compares_identity, raised, same_expression
-from typethon.types import BOOL, INT, INT_MAX, NONE, STR, ClassT, DictT, Kind, ListT, Mode, TupleT, Type, is_copy
+from typethon.types import (
+    BOOL,
+    EXCEPTION,
+    INT,
+    INT_MAX,
+    NONE,
+    STR,
+    ClassT,
+    DictT,
+    Kind,
+    ListT,
+    Mode,
+    TupleT,
+    Type,
+    is_copy,
+)
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
 
@@ -283,15 +298,32 @@ class Builder(LoopBuilder):
         for k, handler in enumerate(s.handlers):
             self.current, body = test, self.new_block()
             test = self.new_block() if k + 1 < len(s.handlers) else self.cleanup()
-            self.terminate(Call(Catch(tuple(caught(handler))), (), None, body, self.next_call(), span(handler), test))
+            held = self.handled(handler)
+            catch = Catch(tuple(caught(handler)))
+            self.terminate(Call(catch, (), Place(held), body, self.next_call(), span(handler), test))
             self.current = body
+            self.handling.append(held)
             self.block(handler.body)
+            self.handling.pop()
+            self.push(Drop(Place(held), span(handler)))
             ends.append(self.current)
         self.current = self.jump_to_new(ends)
 
+    def handled(self, handler: ast.ExceptHandler) -> Local:
+        held = self.temp(EXCEPTION, handler.name or "the exception being handled")
+        if handler.name is not None:
+            self.vars[self.prog.bindings.handlers[handler]] = held
+        return held
+
     def stmt_Raise(self, s: ast.Raise) -> None:
-        name, arg = raised(s)
-        self.emit_call(Raise(name), [] if arg is None else [self.operand(arg)], None, None, span(s))
+        if s.exc is None:
+            held = self.ref_to(Place(self.handling[-1]), EXCEPTION, RefKind.SHARED, None, span(s))
+            self.emit_call(Raise(None), [held], None, None, span(s))
+        elif self.prog.types.get(s.exc) == EXCEPTION:
+            self.emit_call(Raise(None), [self.operand(s.exc)], None, None, span(s))
+        else:
+            name, arg = raised(s)
+            self.emit_call(Raise(name), [] if arg is None else [self.operand(arg)], None, None, span(s))
         self.end_statement(s)
         self.terminate(Unreachable())
         self.current = self.new_block()

@@ -166,7 +166,7 @@ class SwitchInt:
 
 @dataclass(frozen=True)
 class Raise:
-    error: str
+    error: str | None
 
 
 @dataclass(frozen=True)
@@ -370,7 +370,7 @@ def show_terminator(term: Terminator) -> str:
         name = (
             "format"
             if isinstance(callee, FormatField)
-            else f"raise {callee.error}"
+            else f"raise {callee.error or ''}".rstrip()
             if isinstance(callee, Raise)
             else f"catch {' | '.join(callee.errors)}"
             if isinstance(callee, Catch)

@@ -30,6 +30,7 @@ from typethon.syntax import (
 )
 from typethon.types import (
     BOOL,
+    EXCEPTION,
     FLOAT,
     INT,
     NONE,
@@ -138,6 +139,8 @@ class Checker(Loops, Callee, Operators):
         self.func: Func | None = None
         self.self_type: ClassT | None = None
         self.loops = 0
+        self.handling = 0
+        self.exception_reads: set[ast.Name] = set()
 
     def run(self) -> Program:
         class_nodes, func_nodes = self.module.classes, self.module.funcs
@@ -454,8 +457,10 @@ class Checker(Loops, Callee, Operators):
             for name in caught(handler):
                 self.known_exception(handler.type or handler, name)
             if handler.name is not None:
-                raise error_at(handler, "`except ... as` is not supported yet")
+                self.current().vars[self.bindings.handlers[handler]] = Var(Kind.LOCAL, EXCEPTION, handler.name)
+            self.handling += 1
             self.block(handler.body)
+            self.handling -= 1
         self.block(s.orelse)
 
     def stmt_Break(self, s: ast.Break | ast.Continue) -> None:
@@ -716,7 +721,12 @@ class Checker(Loops, Callee, Operators):
         return self.constant(e)
 
     def infer_Name(self, e: ast.Name, expected: Type | None, use: Mode) -> Type:
-        return self.name_type(e)
+        t = self.name_type(e)
+        if t == EXCEPTION and e not in self.exception_reads:
+            raise error_at(
+                e, f"the caught exception `{e.id}` can only be printed, passed to `str()`, put in an f-string or raised"
+            )
+        return t
 
     def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
         base = self.base_type(e.value)
@@ -771,10 +781,13 @@ class Checker(Loops, Callee, Operators):
     def formatted(self, v: ast.FormattedValue) -> None:
         if v.conversion not in (-1, ord("s")):
             raise error_at(v, "an f-string field takes only the `!s` conversion")
+        self.reads_exception(v.value)
         t = self.expr(v.value, None, Mode.READ)
-        if t not in SCALARS:
-            raise error_at(v.value, f"an f-string field takes int, float, bool or str; got {show(t)}")
         spec = v.format_spec
+        if t == EXCEPTION and spec is not None:
+            raise error_at(spec, "a caught exception takes no format spec, as CPython's exceptions do not")
+        if t not in (*SCALARS, EXCEPTION):
+            raise error_at(v.value, f"an f-string field takes int, float, bool or str; got {show(t)}")
         assert spec is None or isinstance(spec, ast.JoinedStr)
         if spec is not None and not all(isinstance(p, ast.Constant) for p in spec.values):
             raise error_at(spec, "a format spec cannot contain `{...}`")

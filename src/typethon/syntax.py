@@ -305,8 +305,7 @@ def validate_exception_names(module: Module) -> None:
 
 
 def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
-    if s.exc is None:
-        raise error_at(s, "a bare `raise` re-raises the exception being handled, and typethon has no `except`")
+    assert s.exc is not None
     if s.cause is not None:
         raise error_at(s, "`raise ... from` is not supported; raise the new exception on its own")
     call = s.exc if isinstance(s.exc, ast.Call) else None
