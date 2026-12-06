@@ -102,6 +102,7 @@ def build_extension(source: str, out: Path, cc: str = "clang", name: str | None 
     prog, bodies = deep(lambda: lower(source, executable=False))
     code = deep(lambda: extension_source(prog, bodies, name or stem))
     out.with_name(f"{stem}.pyi").write_text(stub_source(prog))
-    link = ["-undefined", "dynamic_lookup"] if sys.platform == "darwin" else []
+    target = sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
+    link = ["-undefined", "dynamic_lookup", f"-mmacosx-version-min={target}"] if sys.platform == "darwin" else []
     flags = [*C_FLAGS, *RELEASE_FLAGS, "-fPIC", "-shared", *link, f"-I{sysconfig.get_paths()['include']}"]
     return compile_c(code, out.with_name(f"{stem}.c"), flags, out, cc)

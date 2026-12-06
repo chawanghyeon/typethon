@@ -3,6 +3,7 @@ import sys
 import sysconfig
 from pathlib import Path
 
+import pytest
 from native import build_extension, run_importing
 
 from typethon import driver
@@ -124,3 +125,10 @@ def test_the_stub_of_a_module_with_all_lists_what_all_lists(tmp_path: Path) -> N
     assert stub.startswith('from dataclasses import dataclass\n\n\n__all__ = ["total"]\n\n\n@dataclass\nclass Item:\n')
     assert "class Empty" not in stub
     assert stub.endswith("\n\n\ndef total(items: list[Item], start: int = ...) -> int: ...\n")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="LC_BUILD_VERSION is a Mach-O load command")
+def test_a_module_runs_on_the_oldest_macos_its_interpreter_runs_on(tmp_path: Path) -> None:
+    out = build_extension(MODULE, tmp_path)
+    loads = subprocess.run(["otool", "-l", str(out)], capture_output=True, text=True, check=True).stdout.split()
+    assert loads[loads.index("minos") + 1] == sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
