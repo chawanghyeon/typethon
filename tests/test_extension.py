@@ -111,6 +111,15 @@ def flags(n: int) -> dict[int, bool]:
     for i in range(n):
         out[i] = i % 3 == 0
     return out
+
+
+def thinned(n: int) -> dict[str, list[int]]:
+    out: dict[str, list[int]] = {}
+    for i in range(n):
+        out[str(i)] = [i]
+        if i % 3 == 1:
+            del out[str(i - 1)]
+    return out
 """
 
 RETURN_CALLS = """import mod
@@ -118,7 +127,7 @@ RETURN_CALLS = """import mod
 print(mod.squares(5), mod.squares(0), mod.words("a bé  c"))
 print(mod.index("x y x z y x"), mod.pair(3), mod.pair(-4))
 print(mod.half(3), mod.half(8), mod.grid(4))
-print(mod.found("ab c déf"), mod.flags(5))
+print(mod.found("ab c déf"), mod.flags(5), mod.thinned(40), mod.thinned(0))
 """
 
 
