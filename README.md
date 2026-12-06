@@ -54,8 +54,13 @@ if __name__ == "__main__":
   `import copy` for everything else. The compiler rejects `.copy()` where CPython would share inner objects, and
   every move error names the copy that fits the type.
 - `int`, `float` and `bool` are copied on every use.
+- A `str`, and a tuple or optional made only of `int`, `float`, `bool` and `str`, never changes, so sharing it and
+  copying it look the same, as CPython shares strings. Such a value moves on its last use and is copied where a
+  move would be rejected: `[i.name for i in items]`, `out.append(w)` in a loop over `words`, `t = s` followed by
+  a use of `s`, or `seen.append(s)` for a read parameter `s`. Mojo copies its implicitly copyable values the same
+  way and moves them on their last use.
 - A value is freed when its owner is reassigned or the function returns.
-- Fields and list elements cannot be moved out; copy them.
+- Fields and list elements of lists, dicts and objects cannot be moved out; copy them.
 - `x = xs[i]` or `x = obj.field` borrows the element or field until `x`'s last use, and `xs` or `obj` cannot change
   until then. Changes through `x`, such as `x.balance += 1`, `x.append(0)` or passing `x` as `inout`, change the
   element in place, and then `xs` or `obj` cannot be read either until `x`'s last use, as with Rust's
@@ -254,7 +259,10 @@ references, such as graphs, hold list indices instead.
    rustc's MIR checks bounds next to the access; nothing runs between the check and the access, so a list that
    changed length in between cannot be read out of bounds. A loop's own element access and a dict lookup's slot are
    in range by construction and carry no check, as Rust's slice iterators carry none.
-   `borrowck.py` runs dataflow analyses over it (`dataflow.py`, with the move rules and liveness in `copies.py`) and rejects use after a move, changes through a
+   `copies.py` turns a move of a `str`, or of a tuple or optional of scalars and strings, into a copy where the
+   moved place is borrowed, a field or an element, or is used again later by a liveness analysis; a move the borrow
+   checker accepts stays a move, so no program that compiled before gains a copy.
+   `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a move, changes through a
    read-only borrow, aliasing inout arguments and changes to a list during a loop over it. `drops.py` then keeps,
    removes or opens each drop by what is initialized there, and guards a drop with a flag where a value is moved on
    one path only, as rustc's drop elaboration does. Every call and `assert` has an unwind edge to a cleanup block

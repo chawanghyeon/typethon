@@ -1,5 +1,5 @@
 def main() -> None:
-    x: str | None = "a"
+    x: list[str] | None = ["a"]
     if x is not None:
         y = x
     print(x)

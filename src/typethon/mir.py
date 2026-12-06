@@ -260,6 +260,10 @@ def place_type(body: "Body", place: Place, fields: Fields) -> Type:
     return ty
 
 
+def is_reference(body: "Body", place: Place) -> bool:
+    return body.locals[place.local].ref is not None and not place.projection
+
+
 def successors(term: Terminator) -> list[BlockId]:
     if isinstance(term, Goto):
         return [term.target]

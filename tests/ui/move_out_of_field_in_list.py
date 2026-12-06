@@ -5,7 +5,7 @@ from dataclasses import dataclass
 @dataclass
 class Box:
     items: list[int]
-    name: str
+    name: list[str]
 def take(xs: own[list[int]]) -> None:
     pass
 def grow(xs: inout[list[int]]) -> None:
@@ -15,7 +15,7 @@ def both(xs: inout[list[int]], ys: list[int]) -> None:
 def look(xs: list[int]) -> int:
     return len(xs)
 def main() -> None:
-    b = Box([1], 'a')
+    b = Box([1], ['a'])
     zs = [b.items[0]]
     names = [b.name]
 

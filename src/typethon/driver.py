@@ -10,6 +10,7 @@ from typing import TypeVar
 from typethon.borrowck import check_borrows
 from typethon.build import build as build_mir
 from typethon.check import check_types
+from typethon.copies import implicit_copies
 from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
 from typethon.errors import CompileError
@@ -64,6 +65,7 @@ def parse(source: str) -> ast.Module:
 def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:
     prog = check_types(parse(source), executable)
     bodies = build_mir(prog)
+    implicit_copies(bodies, prog.fields())
     check_borrows(bodies, prog.fields())
     elaborate_drops(bodies, prog.fields())
     return prog, bodies

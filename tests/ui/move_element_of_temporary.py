@@ -3,11 +3,11 @@ from dataclasses import dataclass
 
 @dataclass
 class Box:
-    items: list[str]
+    items: list[list[str]]
 
 
 def make() -> Box:
-    return Box(["a"])
+    return Box([["a"]])
 
 
 def main() -> None:

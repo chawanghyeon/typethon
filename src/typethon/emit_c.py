@@ -32,6 +32,7 @@ from typethon.mir import (
     Call,
     Catch,
     Constant,
+    Copy,
     Deref,
     Drop,
     Fits,
@@ -51,6 +52,7 @@ from typethon.mir import (
     UnaryOp,
     Unreachable,
     Use,
+    is_reference,
     project_type,
 )
 from typethon.program import FnDef, Intrinsic, Program
@@ -332,7 +334,9 @@ class FuncEmitter:
     def operand(self, op: Operand) -> str:
         if isinstance(op, Constant):
             return constant(op.value)
-        return self.place(op.place)[0]
+        text, ty = self.place(op.place)
+        cloned = isinstance(op, Copy) and not is_copy(ty) and not is_reference(self.body, op.place)
+        return f"tt_copy_{mangle(ty)}(&{text})" if cloned else text
 
     def statement(self, stmt: Statement) -> None:
         if isinstance(stmt, Drop):

@@ -23,7 +23,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `unicode.py` | Unicode property tables read from the running CPython | |
 | `drops.py` | each drop elaborated by what is initialized there: kept, removed, opened into fields or guarded by a flag; each unwind edge pointed into a shared drop chain | `rustc_mir_transform::elaborate_drops`, `rustc_mir_build::builder::scope::DropTree` |
 | `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
-| `copies.py` | which places a value can be moved out of, and which locals a later statement uses | `rustc_borrowck` |
+| `copies.py` | a move of an immutable value that is borrowed, a field or element, or used again becomes a copy | Mojo implicit copies, moved on last use |
 | `dataflow.py` | forward and backward worklist solver | `rustc_mir_dataflow` |
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
 | `build_loops.py` | the builder's blocks, locals and temporaries, and `for` and `while` as counted loops | `rustc_mir_build::builder` |
