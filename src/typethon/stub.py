@@ -1,4 +1,4 @@
-from typethon.extension import crossing, exported, exported_names, methods
+from typethon.extension import crossing, dataclass_source, exported, exported_names, methods
 from typethon.program import Func, Program
 from typethon.types import NONE, ClassT, show
 
@@ -11,11 +11,7 @@ def signature(func: Func, indent: str) -> str:
 
 
 def class_stub(prog: Program, t: ClassT) -> str:
-    cls = prog.classes[t.name]
-    fields = [f"    {n}: {show(ft)}{' = ...' if n in cls.defaults else ''}" for n, ft in cls.fields.items()]
-    calls = [signature(f, "    ") for f in methods(prog, t)]
-    body = [*fields, *([""] if fields and calls else []), *calls] or ["    pass"]
-    return "\n".join(["@dataclass", f"class {t.name}:", *body])
+    return dataclass_source(prog, t, lambda _: "...", [signature(f, "    ") for f in methods(prog, t)])
 
 
 def exception_stubs(prog: Program) -> list[str]:

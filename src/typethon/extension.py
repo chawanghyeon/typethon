@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Callable
 from importlib.resources import files
 
 from typethon.c_types import ctype, drop, live_entry, mangle, prototype
@@ -378,6 +379,14 @@ def exception_types(name: str, prog: Program) -> str:
         f"{f'tt_py_exceptions[{order.index(b)}]' if b in bases else f'PyExc_{b}'}, {int(e in public)}))"
         for k, (e, b) in enumerate(bases.items())
     )
+
+
+def dataclass_source(prog: Program, t: ClassT, value: Callable[[ast.expr], str], calls: list[str]) -> str:
+    cls = prog.classes[t.name]
+    given = {n: f" = {value(e)}" for n, e in cls.defaults.items()}
+    fields = [f"    {n}: {show(ft)}{given.get(n, '')}" for n, ft in cls.fields.items()]
+    body = [*fields, *([""] if fields and calls else []), *calls] or ["    pass"]
+    return "\n".join(["@dataclass", f"class {t.name}:", *body])
 
 
 def module_init(name: str, prog: Program, funcs: list[Func], classes: list[ClassT]) -> str:
