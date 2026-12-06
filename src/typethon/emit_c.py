@@ -602,8 +602,13 @@ def value_test(op: str, t: Type, args: list[str]) -> str:
 
 def tuple_member(t: Type, args: list[str]) -> str:
     tup, item = args
-    tests = [f"({item} == {x})" if is_copy(e) else f"tt_str_eq({item}, &{x})" for e, x in tuple_fields(t, tup)]
-    return f"({' || '.join(tests)})"
+    return f"({' || '.join(same_item(e, item, x) for e, x in tuple_fields(t, tup))})"
+
+
+def same_item(t: Type, item: str, x: str) -> str:
+    if isinstance(t, TupleT):
+        return value_test("Eq", t, [item, x if is_copy(t) else f"&{x}"])
+    return f"({item} == {x})" if is_copy(t) else f"tt_str_eq({item}, &{x})"
 
 
 def length(types: list[Type], args: list[str], line: int) -> str:

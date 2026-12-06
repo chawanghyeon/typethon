@@ -33,6 +33,8 @@ def main() -> None:
     open_cells = reachable(walls, 5)
     print(len(open_cells), open_cells)
     print(sorted(open_cells)[:6], (4, 4) in open_cells)
+    corner, named = (4, 4), ("b", 2)
+    print(corner in ((1, 2), (4, 4)), (5, 6) not in ((1, 2), corner), named in (("a", 1), ("b", 2)))
     dist = distances(walls, 5)
     print(dist[(4, 4)], dist.get((1, 1), -1), len(dist), [(k, v) for k, v in dist.items()][:4])
     print({(1, 2), (3, -4), (5, 6)}, {((5, 6), True), ((1, -2), False), ((0, 0), True)})
