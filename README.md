@@ -88,8 +88,8 @@ references, such as graphs, hold list indices instead.
 
 ### Types and syntax
 
-- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, `set[T]` with
-  `int`, `str` or `bool` items, `T | None`,
+- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` and `set[T]` whose keys and items are `int`, `str`,
+  `bool` or tuples of them, such as `set[tuple[int, int]]`, `T | None`,
   `tuple[A, B, ...]`, and classes with fields and methods. A class needs `@dataclass`, because CPython builds
   `P(1, "a")` only through the constructor `@dataclass` writes.
 - Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
@@ -103,7 +103,7 @@ references, such as graphs, hold list indices instead.
   here (`sep`, `end`, `reverse`, `start`, `strict=False`).
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
   `for i, x in enumerate(xs, start)`, `for i, c in enumerate(s)`, `for a, b in zip(xs, ys)`, `for x in reversed(xs)`,
-  `for i in reversed(range(n))`, `for a, b in pairs`, `for i in range(a, b, step)`, `break`, `continue`, `return`,
+  `for i in reversed(range(n))`, `for a, b in pairs` over a list or set of tuples, `for i in range(a, b, step)`, `break`, `continue`, `return`,
   and an `else` block on `for` and `while` that runs when the loop ends without `break`. `zip` stops at the shortest
   list, as CPython does; `strict=True` is rejected.
 - `assert c` and `assert c, message` panic with the message, or with the failed condition as Rust's `assert!` does.
@@ -204,13 +204,14 @@ references, such as graphs, hold list indices instead.
   does in Rust, so it costs time proportional to the dict.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
   a loop adds a key.
-- A set of `int` or `bool` iterates and prints in CPython's order, because `sets.py` builds the same table as
-  CPython's `setobject.c`: the same hash, ten linear probes before a perturbed jump, deleted slots reused, growth at
+- A set of `int`, `bool` or tuples of them iterates and prints in CPython's order, because `sets.py` builds the same
+  table as CPython's `setobject.c`: the same hash (a tuple's is CPython's `tuplehash`), ten linear probes before a perturbed jump, deleted slots reused, growth at
   three fifths full, `pop` from the same search finger, and `copy`, `|`, `&`, `-` and `^` walking the tables in the
   same order. A display of three or more constants is built as the frozenset constant CPython's compiler makes, so
   `{1, 2, 3}` and `{1, 2, n}` can order differently, as they do in CPython; CPython 3.11 to 3.13 rebuild that
   constant once more, and the generated code follows the CPython that runs typethon. A set of `str` prints in a
-  fixed order of its own, because CPython seeds `str` hashes randomly in each process.
+  fixed order of its own, because CPython seeds `str` hashes randomly in each process. A float, or a tuple holding
+  one, is no key, because `nan` is not equal to itself, as Rust's `f64` is not `Hash`.
 - Sets take `add`, `discard`, `remove` (`KeyError` when missing), `pop`, `clear`, `copy`, `len`, `|`, `&`, `-`, `^`
   and their in-place forms, `<`, `<=`, `>`, `>=` as subset tests, `==`, set comprehensions and `set(x)` of a list,
   set, `str` or generator expression. `union`, `intersection`, `difference`, `update`, `intersection_update` and
@@ -316,9 +317,9 @@ prints as a program. A module function takes and returns `int`, `float`, `bool`,
 sets, tuples and optionals of them, and may return `None`; an `inout` parameter of another type than a class is a compile error for
 now. A list, dict, tuple or optional argument is copied into a typethon value, as PyO3 extracts a `Vec` or a
 `HashMap`, so the function never shares a Python object; a result is a new `list`, `dict` in insertion order,
-`tuple`, or `None` for an empty optional. A `set` of `int` or `bool` crosses slot for slot in both directions,
+`tuple`, or `None` for an empty optional. A `set` of `int`, `bool` or tuples of them crosses slot for slot in both directions,
 reading and writing CPython's `PySetObject` table with its deleted slots and `pop` finger, so the set iterates in
-the same order on both sides; a `set` of `str` is rebuilt item by item. A `list` parameter takes a `list`, a `tuple`
+the same order on both sides; a `set` holding `str` is rebuilt item by item. A `list` parameter takes a `list`, a `tuple`
 parameter a `tuple` of its length, a `dict` parameter a `dict` and a `set` parameter a `set`, as mypyc checks them. An argument
 of another type raises `TypeError` naming where the wrong value is, as typeguard does, as in
 `shout() argument 's' must be str, not int` or `total() argument 'xs' item 1 must be int, not str`; an `int` passed
@@ -329,7 +330,7 @@ raises; the module keeps working after it. Recursion that would run past the las
 its last 256 KiB, raises `RecursionError` before the frame starts, as CPython compares the stack address with a
 soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs to handle the exception. An `int` result outside 64 bits raises
 `OverflowError` where CPython would give a larger integer. A `KeyError` carries the missing key itself, as CPython's
-`dict` does, so `e.args[0]` is the key and a program's panic message is its `repr`. A `raise` reaches Python as the
+`dict` does, so `e.args[0]` is the key, a tuple key included, and a program's panic message is its `repr`. A `raise` reaches Python as the
 exception it names, with the message as its only argument or with none, and each exception class of the module is a
 Python exception type of that module built on its base, as PyO3's `create_exception!` makes one, so
 `except ValueError` catches a `ParseError` and `mod.ParseError` names it.
