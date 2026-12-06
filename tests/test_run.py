@@ -213,3 +213,9 @@ def test_an_assert_reads_its_message_without_taking_it(tmp_path: Path) -> None:
     code = '\ndef check(s: str) -> None:\n    assert s == "", s\n\n\ndef main() -> None:\n    check("abc")\n'
     got = run_native(code + GUARD, tmp_path)
     assert (got.returncode, got.stderr) == (101, "panic at line 3: abc\n")
+
+
+def test_a_user_exception_panics_with_its_message(tmp_path: Path) -> None:
+    code = '\nclass ParseError(ValueError):\n    pass\n\n\ndef main() -> None:\n    raise ParseError("bad input")\n'
+    got = run_native(code + GUARD, tmp_path)
+    assert (got.returncode, got.stdout, got.stderr) == (101, "", "panic at line 7: bad input\n")

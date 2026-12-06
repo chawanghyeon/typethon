@@ -132,3 +132,12 @@ def test_a_module_runs_on_the_oldest_macos_its_interpreter_runs_on(tmp_path: Pat
     out = build_extension(MODULE, tmp_path)
     loads = subprocess.run(["otool", "-l", str(out)], capture_output=True, text=True, check=True).stdout.split()
     assert loads[loads.index("minos") + 1] == sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
+
+
+def test_the_stub_declares_each_public_exception_with_its_base(tmp_path: Path) -> None:
+    module = "class ParseError(ValueError):\n    pass\n\n\nclass _Quiet(ParseError):\n    pass\n\n\n"
+    module += 'def parse(s: str) -> int:\n    if s == "":\n        raise _Quiet("empty")\n    return int(s)\n'
+    build_extension(module, tmp_path)
+    assert (tmp_path / "mod.pyi").read_text() == (
+        "class ParseError(ValueError): ...\n\n\ndef parse(s: str) -> int: ...\n"
+    )

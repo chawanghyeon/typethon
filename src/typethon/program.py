@@ -200,6 +200,7 @@ class Program:
     receivers: set[ast.Call]
     bindings: Bindings
     exports: list[str] | None
+    exceptions: dict[str, str] = field(default_factory=dict)
 
     def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}
@@ -208,6 +209,7 @@ class Program:
 class CheckContext:
     classes: dict[str, Class]
     funcs: dict[str, Func]
+    exceptions: dict[str, str]
     bindings: Bindings
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:

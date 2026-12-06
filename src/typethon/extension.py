@@ -42,10 +42,10 @@ def exported(prog: Program) -> list[Func]:
     return [f for f in prog.funcs.values() if f.owner is None and not f.name.startswith("_")]
 
 
-def exported_classes(prog: Program) -> list[str]:
+def exported_names(prog: Program, names: list[str]) -> list[str]:
     if prog.exports is not None:
-        return [name for name in prog.exports if name in prog.classes]
-    return [name for name in prog.class_order if not name.startswith("_")]
+        return [name for name in prog.exports if name in names]
+    return [name for name in names if not name.startswith("_")]
 
 
 def check_signature(func: Func) -> None:
@@ -185,7 +185,7 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
         if t not in SCALARS:
             seen.append(t)
 
-    for t in [*signature_types(funcs), *(ClassT(name) for name in exported_classes(prog))]:
+    for t in [*signature_types(funcs), *(ClassT(name) for name in exported_names(prog, prog.class_order))]:
         visit(t)
     return seen
 
@@ -295,8 +295,19 @@ def wrapper(func: Func, body: Body) -> str:
     return "\n    ".join(lines) + "\n}"
 
 
-def module_init(name: str, funcs: list[Func], classes: list[ClassT], public: list[str]) -> str:
+def exception_types(name: str, prog: Program) -> str:
+    bases, public = prog.exceptions, exported_names(prog, list(prog.exceptions))
+    order = list(bases)
+    return "".join(
+        f' || !(tt_py_exceptions[{k}] = tt_py_add_exception(m, "{name}.{e}", '
+        f"{f'tt_py_exceptions[{order.index(b)}]' if b in bases else f'PyExc_{b}'}, {int(e in public)}))"
+        for k, (e, b) in enumerate(bases.items())
+    )
+
+
+def module_init(name: str, prog: Program, funcs: list[Func], classes: list[ClassT]) -> str:
     rows = [method_row(f) for f in funcs]
+    public = exported_names(prog, prog.class_order)
     types = "".join(
         f" || !(tt_py_type_{mangle(t)} = tt_py_add_type(m, &tt_py_spec_{mangle(t)}, {int(t.name in public)}))"
         for t in classes
@@ -308,10 +319,12 @@ def module_init(name: str, funcs: list[Func], classes: list[ClassT], public: lis
             "{NULL, NULL, 0, NULL}};",
             "static struct PyModuleDef tt_py_module = {",
             f'PyModuleDef_HEAD_INIT, .m_name = "{name}", .m_size = -1, .m_methods = tt_py_methods}};',
+            f"static PyObject *tt_py_exceptions[{max(len(prog.exceptions), 1)}];",
             f"PyMODINIT_FUNC PyInit_{name.rpartition('.')[2]}(void) {{",
             "tt_out_sink = tt_py_write;",
+            "tt_py_user_errors = tt_py_exceptions;",
             "PyObject *m = PyModule_Create(&tt_py_module);",
-            f"if (!m{types}) {{ Py_XDECREF(m); return NULL; }}",
+            f"if (!m{types}{exception_types(name, prog)}) {{ Py_XDECREF(m); return NULL; }}",
             "return m; }",
         ]
     )
@@ -410,5 +423,5 @@ def extension_source(prog: Program, bodies: list[Body], name: str) -> str:
     glue += converters(types)
     glue += [wrapper(f, by_name[f.name]) for f in callable_funcs]
     glue += [python_class(prog, t) for t in classes]
-    glue.append(module_init(name, funcs, classes, exported_classes(prog)))
+    glue.append(module_init(name, prog, funcs, classes))
     return PRELUDE + generate(prog, bodies, entry=False) + "\n".join(glue) + "\n"

@@ -52,6 +52,7 @@ from typethon.mir import (
     project_type,
 )
 from typethon.program import FnDef, Intrinsic, Program
+from typethon.syntax import exception_root
 from typethon.types import (
     FLOAT,
     INT,
@@ -432,13 +433,15 @@ class FuncEmitter:
         return f"tt_raise({error_code(term.error)}, {literal}, {term.span[0]}); goto bb{term.unwind};"
 
     def raise_call(self, name: str, types: list[Type], args: list[str], line: int) -> str:
+        bases = self.prog.exceptions
+        code = f"(tt_error)(TT_USER + {list(bases).index(name)})" if name in bases else error_code(name)
         if not args:
-            return f'tt_raise({error_code(name)}, "{name}", {line}); tt_raised_key = TT_NO_ARGS;'
-        if name != "KeyError":
-            return f"tt_raise_str({error_code(name)}, *{args[0]}, {line});"
+            return f'tt_raise({code}, "{name}", {line}); tt_raised_key = TT_NO_ARGS;'
+        if exception_root(name, bases) != "KeyError":
+            return f"tt_raise_str({code}, *{args[0]}, {line});"
         if types[0] == STR:
             self.unicode.add("repr")
-        return f"tt_key_error_{mangle(types[0])}({args[0]}, {line});"
+        return f"tt_key_error_{mangle(types[0])}({args[0]}, {line}); tt_raised = {code};"
 
     def call(self, term: Call) -> None:
         types = [self.operand_type(op) for op in term.args]

@@ -1,7 +1,7 @@
 import ast
 import operator
 from collections.abc import Callable, Container
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypeGuard
 
 from typethon.errors import CompileError, error_at
@@ -52,6 +52,13 @@ class Module:
     constants: dict[str, Constant]
     guard: bool = False
     exports: list[str] | None = None
+    exceptions: list[ast.ClassDef] = field(default_factory=list)
+
+    def bases(self) -> dict[str, str]:
+        return {node.name: base_name(node) for node in self.exceptions}
+
+    def definitions(self) -> set[str]:
+        return {f.name for f in self.funcs} | {c.name for c in self.classes}
 
 
 class NegativeLiterals(ast.NodeTransformer):
@@ -75,6 +82,7 @@ def validate(tree: ast.Module, executable: bool = True) -> Module:
         elif not is_main_guard(node):
             top_level(node, module)
     module.guard = validate_guards(tree, executable)
+    validate_exception_names(module)
     validate_exports(tree, module)
     validate_imported_names(tree, names)
     if "annotations" not in names:
@@ -88,6 +96,9 @@ def top_level(node: ast.stmt, module: Module) -> None:
         module.exports = export_names(node, named[1].value, module.exports)
     elif named is not None:
         validate_constant(node, named[0], named[1], module.constants)
+    elif isinstance(node, ast.ClassDef) and node.bases:
+        validate_exception(node, module.bases())
+        module.exceptions.append(node)
     elif isinstance(node, ast.ClassDef):
         validate_class(node)
         module.classes.append(node)
@@ -115,16 +126,16 @@ def export_names(node: ast.stmt, value: ast.expr, earlier: list[str] | None) -> 
     items = value.elts if isinstance(value, ast.List | ast.Tuple) else [value]
     names = [name for e in items if (name := string_literal(e)) is not None]
     if len(names) != len(items):
-        raise error_at(node, "`__all__` is a list of function and class names as string literals")
+        raise error_at(node, "`__all__` is a list of function, class and exception names as string literals")
     return names
 
 
 def validate_exports(tree: ast.Module, module: Module) -> None:
     declared = next((n for n in tree.body if declares_exports(n)), None)
-    defined = {f.name for f in module.funcs} | {c.name for c in module.classes}
+    defined = module.definitions() | set(module.bases())
     for name in module.exports or []:
         if name not in defined:
-            raise error_at(declared or tree, f"`{name}` in `__all__` is not a top-level function or class")
+            raise error_at(declared or tree, f"`{name}` in `__all__` is not a top-level function, class or exception")
 
 
 def validate_guards(tree: ast.Module, required: bool) -> bool:
@@ -235,6 +246,44 @@ EXCEPTIONS = (
     "RuntimeError",
     "NotImplementedError",
 )
+
+
+def base_name(node: ast.ClassDef) -> str:
+    base = node.bases[0]
+    assert isinstance(base, ast.Name)
+    return base.id
+
+
+def exception_root(name: str, bases: dict[str, str]) -> str:
+    while name in bases:
+        name = bases[name]
+    return name
+
+
+def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
+    if len(node.bases) != 1 or node.keywords or not isinstance(node.bases[0], ast.Name):
+        raise error_at(node, "an exception class has one base exception, as in `class ParseError(ValueError): pass`")
+    base = base_name(node)
+    if base not in EXCEPTIONS and base not in known:
+        raise error_at(
+            node.bases[0],
+            f"`{base}` is neither an exception typethon raises nor an exception class defined above `{node.name}`; "
+            "a class inherits only from an exception",
+        )
+    if node.decorator_list:
+        raise error_at(node.decorator_list[0], "an exception class takes no decorator; `@dataclass` is for values")
+    if node.name in EXCEPTIONS:
+        raise error_at(node, f"`{node.name}` is a builtin exception; choose another exception name")
+    extra = [item for item in node.body if not isinstance(item, ast.Pass)]
+    if extra:
+        raise error_at(extra[0], "an exception class holds only `pass`; its message is the argument of `raise`")
+
+
+def validate_exception_names(module: Module) -> None:
+    taken = module.definitions() | set(module.constants)
+    for node in module.exceptions:
+        if node.name in taken:
+            raise error_at(node, f"`{node.name}` is already a name; choose another exception name")
 
 
 def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:

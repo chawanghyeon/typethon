@@ -1,0 +1,1 @@
+1: `SystemExit` is neither an exception typethon raises nor an exception class defined above `E`; a class inherits only from an exception

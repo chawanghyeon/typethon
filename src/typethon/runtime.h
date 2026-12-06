@@ -128,6 +128,7 @@ typedef enum {
     TT_TYPE_ERROR,
     TT_VALUE_ERROR,
     TT_ZERO_DIVISION_ERROR,
+    TT_USER,
 } tt_error;
 
 static bool tt_unwinding;

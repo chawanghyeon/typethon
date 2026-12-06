@@ -1,4 +1,4 @@
-from typethon.extension import crossing, exported, methods
+from typethon.extension import crossing, exported, exported_names, methods
 from typethon.program import Func, Program
 from typethon.types import NONE, ClassT, show
 
@@ -18,6 +18,14 @@ def class_stub(prog: Program, t: ClassT) -> str:
     return "\n".join(["@dataclass", f"class {t.name}:", *body])
 
 
+def exception_stubs(prog: Program) -> list[str]:
+    wanted = set(exported_names(prog, list(prog.exceptions)))
+    for name in reversed(prog.exceptions):
+        if name in wanted and prog.exceptions[name] in prog.exceptions:
+            wanted.add(prog.exceptions[name])
+    return [f"class {name}({base}): ..." for name, base in prog.exceptions.items() if name in wanted]
+
+
 def stub_source(prog: Program) -> str:
     funcs = exported(prog)
     reached = crossing(prog, funcs)
@@ -25,6 +33,7 @@ def stub_source(prog: Program) -> str:
     blocks = ["from dataclasses import dataclass"] if classes else []
     if prog.exports is not None:
         blocks.append("__all__ = [" + ", ".join(f'"{name}"' for name in prog.exports) + "]")
+    blocks += exception_stubs(prog)
     blocks += [class_stub(prog, t) for t in classes]
     if funcs:
         blocks.append("\n".join(signature(f, "") for f in funcs))

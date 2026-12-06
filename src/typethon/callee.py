@@ -4,7 +4,7 @@ import copy
 from typethon.conversions import CONVERSIONS
 from typethon.errors import error_at
 from typethon.program import CallTarget, CheckContext, DictView, FnDef, Func, Gather, Intrinsic
-from typethon.syntax import EXCEPTIONS, raised
+from typethon.syntax import EXCEPTIONS, exception_root, raised
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -464,12 +464,14 @@ class Callee(CheckContext):
 
     def stmt_Raise(self, s: ast.Raise) -> None:
         name, arg = raised(s)
-        if name not in EXCEPTIONS:
+        if name not in EXCEPTIONS and name not in self.exceptions:
             names = ", ".join(EXCEPTIONS)
-            raise error_at(s.exc or s, f"`{name}` is not an exception typethon raises; raise one of {names}")
+            raise error_at(
+                s.exc or s, f"`{name}` is not an exception typethon raises; raise one of {names} or an exception class"
+            )
         if arg is None:
             return
-        if name != "KeyError":
+        if exception_root(name, self.exceptions) != "KeyError":
             if self.expr(arg, STR, Mode.READ) != STR:
                 raise error_at(arg, "an exception message is a str")
             return

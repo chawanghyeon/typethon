@@ -1,0 +1,1 @@
+1: `B` is neither an exception typethon raises nor an exception class defined above `A`; a class inherits only from an exception

@@ -101,6 +101,7 @@ def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
 class Checker(Loops, Callee, Operators):
     def __init__(self, module: Module) -> None:
         self.module = module
+        self.exceptions = module.bases()
         self.classes: dict[str, Class] = {}
         self.funcs: dict[str, Func] = {}
         self.types: dict[ast.expr, Type] = {}
@@ -188,6 +189,7 @@ class Checker(Loops, Callee, Operators):
             receivers=self.receivers,
             bindings=self.bindings,
             exports=self.module.exports,
+            exceptions=self.exceptions,
         )
 
     def constants(self, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:

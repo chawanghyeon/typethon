@@ -1,0 +1,1 @@
+1: an exception class has one base exception, as in `class ParseError(ValueError): pass`

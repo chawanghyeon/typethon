@@ -223,6 +223,54 @@ def test_a_raise_reaches_python_as_the_exception_cpython_raises(tmp_path: Path) 
     assert got == want
 
 
+USER_EXCEPTIONS = """class ParseError(ValueError):
+    pass
+
+
+class EmptyError(ParseError):
+    pass
+
+
+class Missing(KeyError):
+    pass
+
+
+class _Hidden(RuntimeError):
+    pass
+
+
+def parse(s: str) -> int:
+    if s == "":
+        raise EmptyError("empty input")
+    if s == "?":
+        raise ParseError
+    if s == "!":
+        raise Missing(s)
+    if s == "_":
+        raise _Hidden("hidden")
+    return int(s)
+"""
+
+USER_EXCEPTION_CALLS = """import mod
+
+for s in ["", "?", "!", "_", "x"]:
+    try:
+        mod.parse(s)
+    except ValueError as e:
+        print("ValueError", type(e).__name__, type(e).__module__, repr(e.args), isinstance(e, mod.ParseError))
+    except LookupError as e:
+        print("LookupError", type(e).__name__, repr(e.args), str(e))
+    except Exception as e:
+        print("Exception", type(e).__name__, type(e).__mro__[1].__name__, repr(e.args))
+print(mod.parse("12"), issubclass(mod.EmptyError, mod.ParseError), mod.ParseError.__qualname__, mod.Missing)
+"""
+
+
+def test_a_user_exception_is_a_python_exception_type_of_the_module(tmp_path: Path) -> None:
+    got, want = both(tmp_path, USER_EXCEPTIONS, USER_EXCEPTION_CALLS)
+    assert got == want
+
+
 def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     program = (
         'def twice(n: int) -> int:\n    return 2 * n\n\n\ndef main() -> None:\n    print("main", twice(4))\n' + GUARD

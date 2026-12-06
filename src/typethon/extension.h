@@ -220,15 +220,24 @@ static PyObject *tt_py_raised(void) {
     return tt_py_from_utf8(tt_raised_key == TT_STR_KEY ? tt_raised_str : tt_raised_text);
 }
 
+static PyObject **tt_py_user_errors;
+
+static PyObject *tt_py_add_exception(PyObject *m, const char *qualified, PyObject *base, bool exported) {
+    PyObject *type = PyErr_NewException(qualified, base, NULL);
+    if (type && exported && PyModule_AddObjectRef(m, strrchr(qualified, '.') + 1, type) < 0) Py_CLEAR(type);
+    return type;
+}
+
 static PyObject *tt_py_raise(void) {
     tt_out_flush();
     tt_unwinding = false;
+    PyObject *type = tt_raised >= TT_USER ? tt_py_user_errors[tt_raised - TT_USER] : *tt_py_errors[tt_raised];
     if (tt_raised_key == TT_NO_ARGS) {
-        PyErr_SetNone(*tt_py_errors[tt_raised]);
+        PyErr_SetNone(type);
         return NULL;
     }
     PyObject *value = tt_py_raised();
-    if (value) PyErr_SetObject(*tt_py_errors[tt_raised], value);
+    if (value) PyErr_SetObject(type, value);
     Py_XDECREF(value);
     return NULL;
 }
