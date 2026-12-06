@@ -31,15 +31,24 @@ static void tt_out_write(int fd) {
 }
 
 static size_t (*tt_out_sink)(const char *p, size_t n);
+static void tt_panic(const char *msg, int line);
 
 static void tt_out_flush(void) {
     if (!tt_out_sink) {
         tt_out_write(1);
         return;
     }
-    size_t used = tt_out_sink(tt_out_buf, tt_out_len);
-    memmove(tt_out_buf, tt_out_buf + used, tt_out_len - used);
-    tt_out_len -= used;
+    size_t n = tt_out_len;
+    if (n == 0) return;
+    char *pending = malloc(n);
+    tt_out_len = 0;
+    if (!pending) tt_panic("out of memory", 0);
+    memcpy(pending, tt_out_buf, n);
+    size_t used = tt_out_sink(pending, n), kept = n - used;
+    memmove(tt_out_buf + kept, tt_out_buf, tt_out_len);
+    memcpy(tt_out_buf, pending + used, kept);
+    tt_out_len += kept;
+    free(pending);
 }
 
 typedef struct {

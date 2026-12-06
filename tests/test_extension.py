@@ -158,6 +158,32 @@ def test_a_call_that_prints_nothing_writes_nothing_to_sys_stdout(tmp_path: Path)
     assert got == want
 
 
+NESTED_CALL = """import sys, mod
+
+written = []
+
+
+class Out:
+    def write(self, text):
+        written.append((text, mod.two(), mod.parse("1")))
+        return len(text)
+
+
+sys.stdout = Out()
+mod.loud(50000)
+sys.stdout = sys.__stdout__
+print(len(written), "".join(w[0] for w in written) == "é\\n" * 50000, {w[1:] for w in written})
+"""
+
+
+def test_a_call_from_sys_stdout_write_during_a_call_writes_each_piece_once(tmp_path: Path) -> None:
+    module = 'def loud(n: int) -> None:\n    for _ in range(n):\n        print("é")\n\n\n'
+    module += "def two() -> int:\n    return 2\n\n\ndef parse(s: str) -> int:\n    return int(s)\n"
+    build_extension(module, tmp_path)
+    got = run_importing(NESTED_CALL, tmp_path)
+    assert (got.returncode, got.stdout) == (0, "3 True {(2, 1)}\n")
+
+
 def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     program = (
         'def twice(n: int) -> int:\n    return 2 * n\n\n\ndef main() -> None:\n    print("main", twice(4))\n' + GUARD
