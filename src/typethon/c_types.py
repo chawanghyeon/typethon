@@ -403,7 +403,7 @@ def dict_functions(t: DictT) -> list[str]:
         f"static void tt_set_{m}({ct} *d, {karg}, {v} v) {{ int64_t e = tt_find_{m}(d, {kptr}); "
         f"if (e >= 0) {{ {drop_value} d->vals.data[e] = v; return; }} tt_put_{m}(d, {owned_key}, v); }}",
         f"static int64_t tt_index_{m}({ct} *d, {karg}, int line) {{ int64_t e = tt_find_{m}(d, {kptr}); "
-        f'if (e < 0) tt_raise(TT_KEY_ERROR, "key not found in dict", line); return e; }}',
+        f"if (e < 0) tt_key_error_{km}(k, line); return e; }}",
         f"static bool tt_has_{m}({ct} *d, {karg}) {{ return tt_find_{m}(d, {kptr}) >= 0; }}",
         f"static {v} tt_dpop_{m}({ct} *d, {karg}, int line) {{ int64_t e = tt_index_{m}(d, k, line); "
         f"if (e < 0) return ({v}){{0}}; "

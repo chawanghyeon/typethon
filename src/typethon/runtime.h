@@ -111,15 +111,42 @@ static tt_error tt_raised;
 static int tt_raised_line;
 static tt_str tt_raised_text;
 
+typedef enum { TT_NO_KEY, TT_INT_KEY, TT_BOOL_KEY, TT_STR_KEY } tt_key_kind;
+
+static tt_key_kind tt_raised_key;
+static int64_t tt_raised_int;
+static tt_str tt_raised_str;
+
+static void tt_keep(tt_str *into, tt_str from, int line) {
+    char *text = realloc(into->ptr, (size_t)from.len + 1);
+    if (!text) tt_panic("out of memory", line);
+    memcpy(text, from.ptr, (size_t)from.len);
+    *into = (tt_str){text, from.len};
+}
+
 static void tt_raise_str(tt_error error, tt_str msg, int line) {
     if (tt_unwinding) return;
-    char *text = realloc(tt_raised_text.ptr, (size_t)msg.len + 1);
-    if (!text) tt_panic("out of memory", line);
-    memcpy(text, msg.ptr, (size_t)msg.len);
-    tt_raised_text = (tt_str){text, msg.len};
+    tt_keep(&tt_raised_text, msg, line);
     tt_raised = error;
     tt_raised_line = line;
+    tt_raised_key = TT_NO_KEY;
     tt_unwinding = true;
+}
+
+static void tt_raise_key(tt_key_kind kind, int64_t k, tt_str text, int line) {
+    if (tt_unwinding) return;
+    tt_raise_str(TT_KEY_ERROR, text, line);
+    tt_raised_key = kind;
+    tt_raised_int = k;
+}
+
+static void tt_key_error_int(int64_t k, int line) {
+    char text[24];
+    tt_raise_key(TT_INT_KEY, k, (tt_str){text, snprintf(text, sizeof text, "%lld", (long long)k)}, line);
+}
+
+static void tt_key_error_bool(bool k, int line) {
+    tt_raise_key(TT_BOOL_KEY, k, k ? (tt_str){(char *)"True", 4} : (tt_str){(char *)"False", 5}, line);
 }
 
 static void tt_raise(tt_error error, const char *msg, int line) {
@@ -931,3 +958,4 @@ static void tt_print_bool(bool x) { tt_out_text(x ? "True" : "False"); }
 static void tt_print_str(tt_str *s) { tt_out_put(s->ptr, (size_t)s->len); }
 
 static void tt_repr_str(tt_str *s);
+static void tt_key_error_str(tt_str *k, int line);

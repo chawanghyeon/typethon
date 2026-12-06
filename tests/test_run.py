@@ -38,8 +38,10 @@ PANICS = [
     ("print(divmod(1, 0))", "panic at line 3: integer division or modulo by zero"),
     ("n = 0\n    print(1 / n)", "panic at line 4: division by zero"),
     ('print("a".center(3, "ab"))', "panic at line 3: The fill character must be exactly one character long"),
-    ('d = {"a": 1}\n    print(d["b"])', "panic at line 4: key not found in dict"),
-    ('d = {"a": [1]}\n    del d["b"]', "panic at line 4: key not found in dict"),
+    ('d = {"a": 1}\n    print(d["b"])', "panic at line 4: 'b'"),
+    ('d = {"a": [1]}\n    del d["b"]', "panic at line 4: 'b'"),
+    ("d = {1: 2}\n    print(d.pop(3))", "panic at line 4: 3"),
+    ("d = {True: 2}\n    print(d[False])", "panic at line 4: False"),
     ("xs = [1]\n    xs.remove(5)", "panic at line 4: list.remove(x): x not in list"),
     ('xs = ["a"]\n    print(xs.index("b"))', "panic at line 4: x is not in list"),
     ("xs = [1]\n    del xs[1]", "panic at line 4: list assignment index out of range"),
@@ -134,7 +136,7 @@ def main() -> None:
 @pytest.mark.parametrize(
     ("failing", "message"),
     [
-        ("d[key][0]", "key not found in dict"),
+        ("d[key][0]", "'    3'"),
         ('int(key + "x")', "invalid literal for int() with base 10: '    3x'"),
         ('len(f"{len(key) + 1114107:>4c}")', "%c arg not in range(0x110000)"),
         ('d["x"].index(9)', "x is not in list"),

@@ -264,8 +264,8 @@ exception CPython raises there, such as `ValueError` for `int("abc")`, `ZeroDivi
 raises; the module keeps working after it. Recursion that would run past the last quarter of the thread's stack, or
 its last 256 KiB, raises `RecursionError` before the frame starts, as CPython compares the stack address with a
 soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs to handle the exception. An `int` result outside 64 bits raises
-`OverflowError` where CPython would give a larger integer. The message is the panic message, so a `KeyError` says
-`key not found in dict` where CPython shows the key.
+`OverflowError` where CPython would give a larger integer. A `KeyError` carries the missing key itself, as CPython's
+`dict` does, so `e.args[0]` is the key and a program's panic message is its `repr`.
 
 ## Benchmarks
 

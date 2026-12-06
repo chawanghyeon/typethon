@@ -112,6 +112,16 @@ def lookup(key: str) -> int:
     return d[key]
 
 
+def count(n: int) -> int:
+    d = {1: 2}
+    return d[n]
+
+
+def flag(b: bool) -> int:
+    d = {True: 1}
+    return d[b]
+
+
 def positive(n: int) -> int:
     assert n > 0
     return n
@@ -155,6 +165,9 @@ def swapped(n: int) -> int:
 PANIC_CALLS = [
     "mod.parse('abc')",
     "mod.lookup('b')",
+    "mod.lookup('it\\'s')",
+    "mod.count(5)",
+    "mod.flag(False)",
     "mod.positive(0)",
     "mod.code('x')",
     "mod.char(-1)",
@@ -173,7 +186,10 @@ def test_a_panic_raises_the_exception_cpython_raises_and_the_module_keeps_workin
     assert [line.split()[0] for line in got.splitlines()] == [line.split()[0] for line in want.splitlines()]
     assert got.splitlines() == [
         "ValueError invalid literal for int() with base 10: 'abc'",
-        "KeyError 'key not found in dict'",
+        "KeyError 'b'",
+        'KeyError "it\'s"',
+        "KeyError 5",
+        "KeyError False",
         "AssertionError assertion failed: n > 0",
         "TypeError ord() expected a character, but string of length 2 found",
         "ValueError chr() arg not in range(0x110000)",

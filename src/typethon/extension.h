@@ -153,11 +153,19 @@ static PyObject **const tt_py_errors[] = {
     [TT_ZERO_DIVISION_ERROR] = &PyExc_ZeroDivisionError,
 };
 
+static PyObject *tt_py_from_utf8(tt_str s) { return PyUnicode_DecodeUTF8(s.ptr, s.len, "replace"); }
+
+static PyObject *tt_py_raised(void) {
+    if (tt_raised_key == TT_INT_KEY) return PyLong_FromLongLong(tt_raised_int);
+    if (tt_raised_key == TT_BOOL_KEY) return PyBool_FromLong((long)tt_raised_int);
+    return tt_py_from_utf8(tt_raised_key == TT_STR_KEY ? tt_raised_str : tt_raised_text);
+}
+
 static PyObject *tt_py_raise(void) {
     tt_out_flush();
     tt_unwinding = false;
-    PyObject *text = PyUnicode_DecodeUTF8(tt_raised_text.ptr, tt_raised_text.len, "replace");
-    if (text) PyErr_SetObject(*tt_py_errors[tt_raised], text);
-    Py_XDECREF(text);
+    PyObject *value = tt_py_raised();
+    if (value) PyErr_SetObject(*tt_py_errors[tt_raised], value);
+    Py_XDECREF(value);
     return NULL;
 }
