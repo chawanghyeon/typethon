@@ -92,15 +92,17 @@ def sources(proj: Project) -> list[Path]:
     return [p for p in files if not generated(p, proj) or p in [m.path for m in proj.modules]]
 
 
+def compile_module(m: Module, out: Path) -> dict[str, bytes]:
+    target = out / Path(*m.name.split(".")).with_name(m.path.stem + sysconfig.get_config_var("EXT_SUFFIX"))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    driver.build_extension(m.path.read_text(), target, name=m.name)
+    return {
+        path.relative_to(out).as_posix(): path.read_bytes() for path in (target, target.with_name(m.path.stem + ".pyi"))
+    }
+
+
 def compiled(proj: Project, out: Path) -> dict[str, bytes]:
-    built: dict[str, bytes] = {}
-    for m in proj.modules:
-        target = out / Path(*m.name.split(".")).with_name(m.path.stem + sysconfig.get_config_var("EXT_SUFFIX"))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        driver.build_extension(m.path.read_text(), target, name=m.name)
-        for path in (target, target.with_name(m.path.stem + ".pyi")):
-            built[path.relative_to(out).as_posix()] = path.read_bytes()
-    return built
+    return {name: data for m in proj.modules for name, data in compile_module(m, out).items()}
 
 
 def packaged(proj: Project, out: Path) -> dict[str, bytes]:
@@ -171,3 +173,16 @@ def build_sdist(sdist_directory: str, config_settings: dict | None = None) -> st
         for path in files:
             add_file(sdist, f"{proj.stem()}/{path.relative_to(proj.root).as_posix()}", path.read_bytes())
     return name
+
+
+def build_editable(
+    wheel_directory: str, config_settings: dict | None = None, metadata_directory: str | None = None
+) -> str:
+    proj = project(Path.cwd())
+    for m in proj.modules:
+        with tempfile.TemporaryDirectory() as out:
+            for name, data in compile_module(m, Path(out)).items():
+                (m.top.parent / name).write_bytes(data)
+    roots = dict.fromkeys(str(m.top.parent) for m in proj.modules)
+    pth = {f"__editable__.{proj.stem()}.pth": "".join(f"{root}\n" for root in roots).encode()}
+    return write_wheel(wheel_directory, proj, pth)

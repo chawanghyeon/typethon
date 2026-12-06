@@ -159,3 +159,27 @@ def test_a_project_typethon_cannot_read_is_rejected_with_its_reason(
     entered(tmp_path, monkeypatch, {**FILES, "pyproject.toml": PYPROJECT.replace(old, new)})
     with pytest.raises(ValueError, match=re.escape(message)):
         backend.build_wheel(str(tmp_path / "dist"))
+
+
+def test_build_editable_compiles_beside_the_source_and_points_python_at_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = entered(tmp_path, monkeypatch, FILES)
+    name = backend.build_editable(str(tmp_path / "dist"))
+    assert name == f"my_proj-0.1.0-{TAG}.whl"
+    with zipfile.ZipFile(tmp_path / "dist" / name) as wheel:
+        assert sorted(wheel.namelist()) == [
+            "__editable__.my_proj-0.1.0.pth",
+            "my_proj-0.1.0.dist-info/METADATA",
+            "my_proj-0.1.0.dist-info/RECORD",
+            "my_proj-0.1.0.dist-info/WHEEL",
+            "my_proj-0.1.0.dist-info/entry_points.txt",
+        ]
+        assert wheel.read("__editable__.my_proj-0.1.0.pth").decode() == f"{project / 'src'}\n"
+    package = project / "src" / "myproj"
+    assert sorted(p.name for p in package.glob("fast*")) == sorted(["fast.py", "fast.pyi", f"fast{SUFFIX}"])
+    got = run_importing(CALLER + "print(fast.__file__.endswith('" + SUFFIX + "'))\n", project / "src")
+    assert (got.stdout, got.stderr) == ("3 Item(name='c', count=1)\nTrue\n", "")
+    wheel_name = backend.build_wheel(str(tmp_path / "again"))
+    with zipfile.ZipFile(tmp_path / "again" / wheel_name) as wheel:
+        assert len([n for n in wheel.namelist() if n.startswith("myproj/fast")]) == 2
