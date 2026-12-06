@@ -165,8 +165,13 @@ class SwitchInt:
 
 
 @dataclass(frozen=True)
+class Raise:
+    error: str
+
+
+@dataclass(frozen=True)
 class Call:
-    callee: Intrinsic | FnDef | FormatField
+    callee: Intrinsic | FnDef | FormatField | Raise
     args: tuple[Operand, ...]
     destination: Place | None
     target: BlockId
@@ -360,6 +365,8 @@ def show_terminator(term: Terminator) -> str:
         name = (
             "format"
             if isinstance(callee, FormatField)
+            else f"raise {callee.error}"
+            if isinstance(callee, Raise)
             else callee.value
             if isinstance(callee, Intrinsic)
             else callee.name

@@ -24,6 +24,7 @@ from typethon.mir import (
     MissingReturn,
     Operand,
     Place,
+    Raise,
     Ref,
     RefKind,
     Return,
@@ -32,6 +33,7 @@ from typethon.mir import (
     Statement,
     SwitchInt,
     Terminator,
+    Unreachable,
     Use,
     indexed,
     node_places,
@@ -120,7 +122,7 @@ class LoopBuilder(BuildContext):
     def push(self, stmt: Assign | Drop) -> None:
         self.blocks[self.current].statements.append(stmt)
 
-    def terminate(self, term: Goto | SwitchInt | Call | Assert | Return | MissingReturn) -> None:
+    def terminate(self, term: Goto | SwitchInt | Call | Assert | Return | MissingReturn | Unreachable) -> None:
         self.blocks[self.current].terminator = term
 
     def new_block(self) -> BlockId:
@@ -483,7 +485,7 @@ class LoopBuilder(BuildContext):
 
     def emit_call(
         self,
-        callee: Intrinsic | FnDef | FormatField,
+        callee: Intrinsic | FnDef | FormatField | Raise,
         args: list[Operand],
         dest: Place | None,
         call: int | None,

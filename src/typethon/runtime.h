@@ -117,11 +117,14 @@ static void tt_panic(const char *msg, int line) { tt_panic_str((tt_str){(char *)
 
 typedef enum {
     TT_ASSERTION_ERROR,
+    TT_EXCEPTION,
     TT_INDEX_ERROR,
     TT_KEY_ERROR,
     TT_MEMORY_ERROR,
+    TT_NOT_IMPLEMENTED_ERROR,
     TT_OVERFLOW_ERROR,
     TT_RECURSION_ERROR,
+    TT_RUNTIME_ERROR,
     TT_TYPE_ERROR,
     TT_VALUE_ERROR,
     TT_ZERO_DIVISION_ERROR,
@@ -132,7 +135,7 @@ static tt_error tt_raised;
 static int tt_raised_line;
 static tt_str tt_raised_text;
 
-typedef enum { TT_NO_KEY, TT_INT_KEY, TT_BOOL_KEY, TT_STR_KEY } tt_key_kind;
+typedef enum { TT_NO_KEY, TT_INT_KEY, TT_BOOL_KEY, TT_STR_KEY, TT_NO_ARGS } tt_key_kind;
 
 static tt_key_kind tt_raised_key;
 static int64_t tt_raised_int;

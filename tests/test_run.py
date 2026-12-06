@@ -74,6 +74,17 @@ PANICS = [
     ('xs = ["a"]\n    xs[3] = "b"', f"panic at line 4: {STORE_OUT_OF_RANGE}"),
     ("xs = [1]\n    xs[3] += 1", "panic at line 4: list index out of range"),
     ("a = [1, 2, 3]\n    j = 1\n    a[j], a[a[j]] = a[a[j]], a[j]", f"panic at line 5: {STORE_OUT_OF_RANGE}"),
+    ('raise ValueError("negative")', "panic at line 3: negative"),
+    ('n = 4\n    raise TypeError(f"bad {n}")', "panic at line 4: bad 4"),
+    ("raise RuntimeError", "panic at line 3: RuntimeError"),
+    ("raise NotImplementedError()", "panic at line 3: NotImplementedError"),
+    ('raise KeyError("k")', "panic at line 3: 'k'"),
+    ("raise KeyError(3)", "panic at line 3: 3"),
+    ('raise Exception("plain")', "panic at line 3: plain"),
+    ('raise IndexError("i")', "panic at line 3: i"),
+    ('raise OverflowError("o")', "panic at line 3: o"),
+    ('raise AssertionError("a")', "panic at line 3: a"),
+    ("raise ZeroDivisionError", "panic at line 3: ZeroDivisionError"),
 ]
 
 
@@ -157,3 +168,42 @@ def test_a_panic_frees_what_every_caller_owns(failing: str, message: str, tmp_pa
     got = run_native(NESTED.format(failing=failing) + GUARD, tmp_path)
     assert (got.returncode, got.stdout) == (101, "2\n")
     assert got.stderr == f"panic at line 4: {message}\n"
+
+
+RAISING = """
+def inner(words: list[str], n: int) -> int:
+    label = f"{n}"
+    if n > 2:
+        raise ValueError("too big: " + label)
+    return len(words)
+
+
+def main() -> None:
+    names = ["p", "q"]
+    print(len(names))
+    print(inner(names, 3))
+"""
+
+
+BORROWED_MESSAGE = """
+def check(s: str, k: str) -> None:
+    if s == "":
+        raise KeyError(k)
+    raise ValueError(s)
+
+
+def main() -> None:
+    word = "abc"
+    check(word if len(word) > {n} else "", "kk")
+"""
+
+
+@pytest.mark.parametrize(("n", "message"), [(1, "panic at line 5: abc"), (5, "panic at line 4: 'kk'")])
+def test_a_raise_reads_its_message_without_taking_it(n: int, message: str, tmp_path: Path) -> None:
+    got = run_native(BORROWED_MESSAGE.format(n=n) + GUARD, tmp_path)
+    assert (got.returncode, got.stderr) == (101, message + "\n")
+
+
+def test_a_raise_frees_what_every_caller_owns(tmp_path: Path) -> None:
+    got = run_native(RAISING + GUARD, tmp_path)
+    assert (got.returncode, got.stdout, got.stderr) == (101, "2\n", "panic at line 5: too big: 3\n")

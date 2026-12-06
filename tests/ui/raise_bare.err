@@ -1,0 +1,1 @@
+2: a bare `raise` re-raises the exception being handled, and typethon has no `except`

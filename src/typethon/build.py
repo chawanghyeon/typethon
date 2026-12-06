@@ -24,6 +24,7 @@ from typethon.mir import (
     Move,
     Operand,
     Place,
+    Raise,
     Ref,
     RefKind,
     Resume,
@@ -31,12 +32,13 @@ from typethon.mir import (
     Span,
     SwitchInt,
     UnaryOp,
+    Unreachable,
     Use,
     indexed,
 )
 from typethon.program import Collect, Gather, Intrinsic, Program
 from typethon.resolve import Bindings
-from typethon.syntax import access_path, call_args, compares_identity, same_expression
+from typethon.syntax import access_path, call_args, compares_identity, raised, same_expression
 from typethon.types import BOOL, INT, INT_MAX, NONE, STR, ClassT, DictT, Kind, ListT, Mode, TupleT, Type, is_copy
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
@@ -262,6 +264,13 @@ class Builder(LoopBuilder):
 
     def stmt_Pass(self, s: ast.Pass) -> None:
         pass
+
+    def stmt_Raise(self, s: ast.Raise) -> None:
+        name, arg = raised(s)
+        self.emit_call(Raise(name), [] if arg is None else [self.operand(arg)], None, None, span(s))
+        self.end_statement(s)
+        self.terminate(Unreachable())
+        self.current = self.new_block()
 
     def is_place(self, e: ast.expr) -> bool:
         return isinstance(e, MEMBER) and e not in self.prog.fresh_subscripts

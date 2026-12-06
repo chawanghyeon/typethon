@@ -1,0 +1,1 @@
+2: `raise ... from` chains exceptions, and typethon has no `except` that could catch one

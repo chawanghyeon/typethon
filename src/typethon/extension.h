@@ -199,11 +199,14 @@ static PyObject *tt_py_result(PyObject *r) {
 
 static PyObject **const tt_py_errors[] = {
     [TT_ASSERTION_ERROR] = &PyExc_AssertionError,
+    [TT_EXCEPTION] = &PyExc_Exception,
     [TT_INDEX_ERROR] = &PyExc_IndexError,
     [TT_KEY_ERROR] = &PyExc_KeyError,
     [TT_MEMORY_ERROR] = &PyExc_MemoryError,
+    [TT_NOT_IMPLEMENTED_ERROR] = &PyExc_NotImplementedError,
     [TT_OVERFLOW_ERROR] = &PyExc_OverflowError,
     [TT_RECURSION_ERROR] = &PyExc_RecursionError,
+    [TT_RUNTIME_ERROR] = &PyExc_RuntimeError,
     [TT_TYPE_ERROR] = &PyExc_TypeError,
     [TT_VALUE_ERROR] = &PyExc_ValueError,
     [TT_ZERO_DIVISION_ERROR] = &PyExc_ZeroDivisionError,
@@ -220,6 +223,10 @@ static PyObject *tt_py_raised(void) {
 static PyObject *tt_py_raise(void) {
     tt_out_flush();
     tt_unwinding = false;
+    if (tt_raised_key == TT_NO_ARGS) {
+        PyErr_SetNone(*tt_py_errors[tt_raised]);
+        return NULL;
+    }
     PyObject *value = tt_py_raised();
     if (value) PyErr_SetObject(*tt_py_errors[tt_raised], value);
     Py_XDECREF(value);

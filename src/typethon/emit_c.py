@@ -39,6 +39,7 @@ from typethon.mir import (
     MissingReturn,
     Operand,
     Place,
+    Raise,
     Ref,
     Resume,
     Return,
@@ -164,6 +165,10 @@ MAIN = """int main(void) {
     if (tt_unwinding) tt_report();
     return 0;
 }"""
+
+
+def error_code(name: str) -> str:
+    return "TT_" + re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()
 
 
 def c_string(s: str) -> tuple[str, int]:
@@ -425,14 +430,25 @@ class FuncEmitter:
         literal, _ = c_string(term.message)
         if term.unwind is None:
             return f"tt_panic({literal}, {term.span[0]});"
-        error = "TT_" + re.sub(r"(?<!^)(?=[A-Z])", "_", term.error).upper()
-        return f"tt_raise({error}, {literal}, {term.span[0]}); goto bb{term.unwind};"
+        return f"tt_raise({error_code(term.error)}, {literal}, {term.span[0]}); goto bb{term.unwind};"
+
+    def raise_call(self, name: str, types: list[Type], args: list[str], line: int) -> str:
+        if not args:
+            return f'tt_raise({error_code(name)}, "{name}", {line}); tt_raised_key = TT_NO_ARGS;'
+        if name != "KeyError":
+            return f"tt_raise_str({error_code(name)}, *{args[0]}, {line});"
+        if types[0] == STR:
+            self.unicode.add("repr")
+        return f"tt_key_error_{mangle(types[0])}({args[0]}, {line});"
 
     def call(self, term: Call) -> None:
         types = [self.operand_type(op) for op in term.args]
         args = [self.operand(op) for op in term.args]
         if isinstance(term.callee, FormatField):
             self.finish(term, format_value(term.callee, types[0], args[0], term.span[0]))
+            return
+        if isinstance(term.callee, Raise):
+            self.emit(self.raise_call(term.callee.error, types, args, term.span[0]))
             return
         assert isinstance(term.callee, Intrinsic | FnDef)
         if term.callee in STATEMENTS:

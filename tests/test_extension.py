@@ -184,6 +184,45 @@ def test_a_call_from_sys_stdout_write_during_a_call_writes_each_piece_once(tmp_p
     assert (got.returncode, got.stdout) == (0, "3 True {(2, 1)}\n")
 
 
+RAISES = """def check(n: int) -> int:
+    if n < 0:
+        raise ValueError(f"negative: {n}")
+    if n == 0:
+        raise ZeroDivisionError
+    if n == 1:
+        raise KeyError("one")
+    if n == 2:
+        raise RuntimeError()
+    return n
+
+
+def first(xs: list[int] | None) -> int:
+    if xs is None:
+        raise TypeError("no list")
+    return xs[0]
+
+
+def never(n: int) -> int:
+    raise NotImplementedError("never " + str(n))
+"""
+
+RAISE_CALLS = """import mod
+
+for call in (lambda: mod.check(-5), lambda: mod.check(0), lambda: mod.check(1), lambda: mod.check(2),
+             lambda: mod.first(None), lambda: mod.never(3)):
+    try:
+        call()
+    except Exception as e:
+        print(type(e).__name__, repr(e.args), str(e))
+print(mod.check(7), mod.first([4]))
+"""
+
+
+def test_a_raise_reaches_python_as_the_exception_cpython_raises(tmp_path: Path) -> None:
+    got, want = both(tmp_path, RAISES, RAISE_CALLS)
+    assert got == want
+
+
 def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     program = (
         'def twice(n: int) -> int:\n    return 2 * n\n\n\ndef main() -> None:\n    print("main", twice(4))\n' + GUARD

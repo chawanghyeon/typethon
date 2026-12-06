@@ -1,0 +1,1 @@
+2: a KeyError holds the missing key, an int, str or bool, not float

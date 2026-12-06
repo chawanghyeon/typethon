@@ -83,7 +83,7 @@ def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
 
 
 def exits(body: list[ast.stmt]) -> bool:
-    return bool(body) and isinstance(body[-1], ast.Return | ast.Break | ast.Continue)
+    return bool(body) and isinstance(body[-1], ast.Return | ast.Break | ast.Continue | ast.Raise)
 
 
 def assigned_names(body: list[ast.stmt], bindings: Bindings) -> set[str]:

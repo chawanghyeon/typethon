@@ -223,6 +223,35 @@ def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -
             raise error_at(part, f"{what} is built from literals, operators, tuples and earlier module constants")
 
 
+EXCEPTIONS = (
+    "Exception",
+    "ValueError",
+    "TypeError",
+    "IndexError",
+    "KeyError",
+    "ZeroDivisionError",
+    "OverflowError",
+    "AssertionError",
+    "RuntimeError",
+    "NotImplementedError",
+)
+
+
+def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
+    if s.exc is None:
+        raise error_at(s, "a bare `raise` re-raises the exception being handled, and typethon has no `except`")
+    if s.cause is not None:
+        raise error_at(s, "`raise ... from` chains exceptions, and typethon has no `except` that could catch one")
+    call = s.exc if isinstance(s.exc, ast.Call) else None
+    name = call.func if call is not None else s.exc
+    if not isinstance(name, ast.Name) or (call is not None and call.keywords):
+        raise error_at(s.exc, "`raise` takes an exception class or one call of it, as in `raise ValueError(message)`")
+    args = call.args if call is not None else []
+    if len(args) > 1:
+        raise error_at(args[1], "an exception takes at most one argument, its message")
+    return name.id, args[0] if args else None
+
+
 def imported(node: ast.stmt) -> str | None:
     if isinstance(node, ast.Import) and len(node.names) == 1 and node.names[0].asname is None:
         return node.names[0].name
