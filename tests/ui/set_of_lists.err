@@ -1,1 +1,1 @@
-2: set items must be int, str or bool, got list[int]
+2: set items must be int, str, bool or a tuple of them, got list[int]

@@ -55,6 +55,7 @@ PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR}
 SCALARS = tuple(PRIMS.values())
 NUMBERS = (INT, FLOAT)
 KEYS = (INT, STR, BOOL)
+KEY_KINDS = "int, str, bool or a tuple of them"
 
 
 Fields = dict[str, dict[str, Type]]
@@ -111,6 +112,10 @@ def immutable(t: Type) -> bool:
     return made_of(t, SCALARS, OptT | TupleT)
 
 
+def hashable(t: Type) -> bool:
+    return made_of(t, KEYS, TupleT)
+
+
 def sortable(t: Type) -> bool:
     return made_of(t, KEYS, ListT | TupleT)
 
@@ -130,14 +135,14 @@ def stored(t: Type, node: ast.AST) -> Type:
 
 
 def set_type(elem: Type, node: ast.AST) -> SetT:
-    if elem not in KEYS:
-        raise error_at(node, f"set items must be int, str or bool, got {show(elem)}")
+    if not hashable(elem):
+        raise error_at(node, f"set items must be {KEY_KINDS}, got {show(elem)}")
     return SetT(elem)
 
 
 def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
-    if key not in KEYS:
-        raise error_at(node, "dict keys must be int, str or bool")
+    if not hashable(key):
+        raise error_at(node, f"dict keys must be {KEY_KINDS}, got {show(key)}")
     return DictT(key, value)
 
 

@@ -7,7 +7,6 @@ from typethon.types import (
     BOOL,
     FLOAT,
     INT,
-    KEYS,
     NONE,
     NUMBERS,
     STR,
@@ -19,6 +18,7 @@ from typethon.types import (
     TupleT,
     Type,
     copied_items,
+    hashable,
     ordered,
     shared_items,
     show,
@@ -41,7 +41,7 @@ def contains(container: Type, item: Type) -> bool:
         return container.elem == item
     if container == STR:
         return item == STR
-    if item not in KEYS:
+    if not hashable(item):
         return False
     if isinstance(container, ListT):
         return container.elem == item

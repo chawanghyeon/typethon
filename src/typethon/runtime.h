@@ -133,7 +133,7 @@ typedef enum {
     TT_USER,
 } tt_error;
 
-typedef enum { TT_NO_KEY, TT_INT_KEY, TT_BOOL_KEY, TT_STR_KEY, TT_NO_ARGS } tt_key_kind;
+typedef enum { TT_NO_KEY, TT_INT_KEY, TT_BOOL_KEY, TT_STR_KEY, TT_TUPLE_KEY, TT_NO_ARGS } tt_key_kind;
 
 typedef struct {
     tt_error error;

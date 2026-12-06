@@ -1,14 +1,9 @@
 import sys
 
-from typethon.c_types import compare_head, ctype, drop, mangle, repr_item
+from typethon.c_types import compare_head, ctype, drop, mangle, python_hash, repr_item
 from typethon.program import SET_CHAINS, Intrinsic
 from typethon.types import BOOL, INT, STR, ListT, SetT, Type, is_copy
 
-HASHES = {
-    INT: "uint64_t a = *k < 0 ? -(uint64_t)*k : (uint64_t)*k; int64_t h = (int64_t)(a % 2305843009213693951ULL); "
-    "if (*k < 0) h = -h; return h == -1 ? -2 : h;",
-    BOOL: "return *k;",
-}
 REBUILT = sys.version_info < (3, 14)
 REDUCERS: dict[Type, tuple[str, ...]] = {INT: ("min", "max", "sum"), STR: ("min", "max"), BOOL: ("any", "all")}
 
@@ -37,7 +32,7 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
     grow = f"tt_sresize_{m}(s, s->used > 50000 ? s->used * 2 : s->used * 4);"
     own = n.own("k")
     return [
-        f"static int64_t tt_shash_{m}({e} *k) {{ {HASHES.get(t.elem, 'return (int64_t)tt_hash_str(k);')} }}",
+        f"static int64_t tt_shash_{m}({e} *k) {{ int64_t h; {python_hash(t.elem, '(*k)', 'h')} return h; }}",
         f"static bool tt_sprobe_{m}({ct} *s, {e} *k, int64_t h, int64_t *slot) {{ "
         "uint64_t mask = (uint64_t)s->keys.len - 1, perturb = (uint64_t)h, i = (uint64_t)h & mask; int64_t free = -1; "
         "for (;;) { uint64_t last = i + 9 <= mask ? i + 9 : i; for (uint64_t j = i; j <= last; j++) { "

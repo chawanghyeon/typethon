@@ -23,6 +23,7 @@ from typethon.types import (
     Type,
     components,
     embedded,
+    hashable,
     is_copy,
     ordered,
     printable,
@@ -428,6 +429,45 @@ def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
     )
 
 
+def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
+    if t == INT:
+        return (
+            f"{{ uint64_t a = {value} < 0 ? -(uint64_t){value} : (uint64_t){value}; "
+            f"{out} = (int64_t)(a % 2305843009213693951ULL); if ({value} < 0) {out} = -{out}; "
+            f"if ({out} == -1) {out} = -2; }}"
+        )
+    if t == BOOL:
+        return f"{out} = {value};"
+    if t == STR:
+        return f"{out} = (int64_t)tt_hash_str(&{value});"
+    assert isinstance(t, TupleT)
+    acc, lane = f"acc{depth}", f"lane{depth}"
+    lanes = " ".join(
+        f"{{ int64_t {lane}; {python_hash(e, f'{value}.f{i}', lane, depth + 1)} "
+        f"{acc} += (uint64_t){lane} * 14029467366897019727ULL; {acc} = ({acc} << 31) | ({acc} >> 33); "
+        f"{acc} *= 11400714785074694791ULL; }}"
+        for i, e in enumerate(t.elems)
+    )
+    return (
+        f"{{ uint64_t {acc} = 2870177450012600261ULL; {lanes} "
+        f"{acc} += {len(t.elems)}ULL ^ (2870177450012600261ULL ^ 3527539ULL); "
+        f"{out} = {acc} == UINT64_MAX ? 1546275796 : (int64_t){acc}; }}"
+    )
+
+
+def key_functions(t: TupleT) -> list[str]:
+    m, ct = mangle(t), ctype(t)
+    karg, kptr = (f"{ct} k", "&k") if is_copy(t) else (f"{ct} *k", "k")
+    return [
+        f"static uint64_t tt_hash_{m}({ct} *k) {{ int64_t h; {python_hash(t, '(*k)', 'h')} "
+        "return tt_mix((uint64_t)h); }",
+        f"static void tt_key_error_{m}({karg}, int line) {{ if (tt_unwinding) return; tt_text *was = tt_out_into; "
+        f"tt_text text = {{0}}; tt_out_into = &text; tt_repr_{m}({kptr}); tt_out_into = was; "
+        "tt_raise_str(TT_KEY_ERROR, (tt_str){text.ptr, (int64_t)text.len}, line); tt_raised.key = TT_TUPLE_KEY; "
+        "tt_free(text.ptr); }",
+    ]
+
+
 def tuple_functions(t: TupleT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     owned = [(i, e) for i, e in enumerate(t.elems) if not is_copy(e)]
@@ -443,7 +483,7 @@ def tuple_functions(t: TupleT) -> list[str]:
         items = ' tt_out_text(", "); '.join(repr_item(e, f"&p->f{i}") for i, e in enumerate(t.elems))
         tail = 'tt_out_text(",)");' if len(t.elems) == 1 else "tt_out_char(')');"
         defs.append(f"static void tt_repr_{m}({ct} *p) {{ tt_out_char('('); {items} {tail} }}")
-    return defs
+    return defs + (key_functions(t) if hashable(t) else [])
 
 
 def struct_order(prog: Program, roots: list[Type]) -> list[Type]:
@@ -505,7 +545,7 @@ def opt_functions(t: OptT) -> list[str]:
 
 def dict_functions(t: DictT) -> list[str]:
     m, ct, k, v = mangle(t), ctype(t), ctype(t.key), ctype(t.value)
-    km, lk, lv = t.key.name if isinstance(t.key, Prim) else "", mangle(ListT(t.key)), mangle(ListT(t.value))
+    km, lk, lv = mangle(t.key), mangle(ListT(t.key)), mangle(ListT(t.value))
     karg, kptr = (f"{k} k", "&k") if is_copy(t.key) else (f"{k} *k", "k")
     owned_key = "k" if is_copy(t.key) else "tt_copy_str(k)"
     drop_value = "" if is_copy(t.value) else drop(t.value, "&d->vals.data[e]")

@@ -358,7 +358,7 @@ def empty_set(e: ast.expr) -> bool:
 
 
 def folded(e: ast.expr) -> bool:
-    kinds = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.unaryop, ast.operator)
+    kinds = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.unaryop, ast.operator, ast.Load)
     return all(isinstance(n, kinds) for n in ast.walk(e))
 
 

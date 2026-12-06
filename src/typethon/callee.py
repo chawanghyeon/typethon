@@ -22,7 +22,7 @@ from typethon.types import (
     EXCEPTION,
     FLOAT,
     INT,
-    KEYS,
+    KEY_KINDS,
     NONE,
     NUMBERS,
     STR,
@@ -35,6 +35,7 @@ from typethon.types import (
     copied_items,
     copy_call,
     dict_type,
+    hashable,
     is_copy,
     ordered,
     printable,
@@ -396,8 +397,8 @@ class Callee(CheckContext):
         return recv.elem
 
     def list_search(self, e: ast.Call, recv: ListT, name: str) -> Type:
-        if recv.elem not in KEYS:
-            raise error_at(e, f"`{name}` looks for int, str or bool items, as `in` does; got {show(recv)}")
+        if not hashable(recv.elem):
+            raise error_at(e, f"`{name}` looks for items that are {KEY_KINDS}, as `in` does; got {show(recv)}")
         self.args(e, [(recv.elem, Mode.READ)], f"`{name}`")
         self.calls[e], ret = LIST_SEARCHES[name]
         return ret
@@ -638,5 +639,5 @@ class Callee(CheckContext):
                 raise error_at(arg, "an exception message is a str")
             return
         t = self.expr(arg, None, Mode.READ)
-        if t not in KEYS:
-            raise error_at(arg, f"a KeyError holds the missing key, an int, str or bool, not {show(t)}")
+        if not hashable(t):
+            raise error_at(arg, f"a KeyError holds the missing key, an {KEY_KINDS}, not {show(t)}")

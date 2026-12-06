@@ -63,8 +63,8 @@ class Loops(Collector):
         if calls_builtin(it, "zip"):
             return self.zip_elements(it)
         t = self.expr(it, None, Mode.READ)
-        if not (isinstance(t, ListT) and isinstance(t.elem, TupleT)):
-            raise error_at(it, f"can only unpack a list of tuples, `items()` or `enumerate(...)`, got {show(t)}")
+        if not (isinstance(t, ListT | SetT) and isinstance(t.elem, TupleT)):
+            raise error_at(it, f"can only unpack a list or set of tuples, `items()` or `enumerate(...)`, got {show(t)}")
         return TupleLoop.LIST, [Kind.LOOP] * len(t.elem.elems), list(t.elem.elems)
 
     def enumerate_elements(self, it: ast.Call) -> tuple[TupleLoop, list[Kind], list[Type]]:

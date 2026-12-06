@@ -1,0 +1,1 @@
+2: set items must be int, str, bool or a tuple of them, got tuple[float, int]
