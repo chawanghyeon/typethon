@@ -154,6 +154,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.STR_PUSH: "tt_str_push({0}, {1})",
     Intrinsic.DICT_SET: "tt_set_{m}({0}, {1}, {2})",
     Intrinsic.DICT_INDEX: "tt_index_{m}({0}, {1}, {line})",
+    Intrinsic.SET_SLOT: "tt_slot_{m}({0}, {1})",
     Intrinsic.REPEAT: "tt_repeat_{m}({0}, {1}, {line})",
     Intrinsic.ANY: "({0})",
     Intrinsic.ALL: "({0})",

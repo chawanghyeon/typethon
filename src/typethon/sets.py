@@ -45,6 +45,8 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
         "if (s->live[j] == 2) free = (int64_t)j; "
         f"else if (s->hashes[j] == h && tt_eq_{em}(&s->keys.data[j], k)) {{ *slot = (int64_t)j; return true; }} }} "
         "perturb >>= 5; i = (i * 5 + 1 + perturb) & mask; } }",
+        f"static int64_t tt_slot_{m}({ct} *s, int64_t i) {{ int64_t j = 0; "
+        "for (;; j++) if (s->live[j] == 1 && i-- == 0) return j; }",
         f"static void tt_sput_{m}({ct} *s, int64_t j, {e} k, int64_t h) {{ "
         "s->keys.data[j] = k; s->hashes[j] = h; s->live[j] = 1; }",
         f"static void tt_stable_{m}({ct} *s, int64_t n) {{ s->keys = tt_new_{mangle(ListT(t.elem))}(n); "

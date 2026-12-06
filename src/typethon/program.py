@@ -91,6 +91,7 @@ class Intrinsic(Enum):
     FROZEN_SET = "frozen_set"
     SET_OF = "set_of"
     SET_ITEMS = "set_items"
+    SET_SLOT = "set_slot"
     UNION = "union"
     INTERSECTION = "intersection"
     DIFFERENCE = "difference"

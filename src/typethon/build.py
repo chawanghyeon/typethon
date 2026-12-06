@@ -350,16 +350,20 @@ class Builder(LoopBuilder):
         if isinstance(d, TupleT):
             return base.project(Field(str(self.prog.tuple_indexes[e])))
         index = self.temp(INT, e.slice)
-        if isinstance(d, DictT):
-            call, args = self.keyed(e, base, RefKind.SHARED)
-            self.emit_call(Intrinsic.DICT_INDEX, args, Place(index), call, span(e))
-            return base.project(Field("vals")).project(Index(index, e.lineno, checked=False))
+        if isinstance(d, DictT | SetT):
+            return self.slot_place(e, base, d, index)
         if isinstance(e.value, ast.Subscript) and isinstance(self.prog.types[e.value.value], ListT):
             self.check_bounds(*indexed(base)[-1])
         self.into(e.slice, Place(index))
         length = self.length_of_place(base, span(e))
         self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span(e)))
         return base.project(Index(index, e.lineno))
+
+    def slot_place(self, e: ast.Subscript, base: Place, d: DictT | SetT, index: Local) -> Place:
+        call, args = self.keyed(e, base, RefKind.SHARED)
+        valued = isinstance(d, DictT)
+        self.emit_call(Intrinsic.DICT_INDEX if valued else Intrinsic.SET_SLOT, args, Place(index), call, span(e))
+        return base.project(Field("vals" if valued else "keys")).project(Index(index, e.lineno, checked=False))
 
     def address(self, e: ast.expr) -> Place:
         return self.place(e) if self.is_place(e) else self.temp_place(e)

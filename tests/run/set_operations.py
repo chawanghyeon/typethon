@@ -20,6 +20,15 @@ def numbers(seed: int, size: int) -> list[int]:
     return out
 
 
+def farthest(s: set[int]) -> int:
+    return max(s, key=lambda v: (v * v, v))
+
+
+def extremes(seed: int, a: set[int], b: set[int], g: set[int]) -> None:
+    print(min(a, key=lambda v: (v % 7, -v)), max(b, key=lambda v: v % 11), farthest(a), min(g, key=abs))
+    print(min(build(seed, 30, 40), key=lambda v: v % 9), max(a | b, key=lambda v: -v))
+
+
 def show(a: set[int], b: set[int]) -> None:
     print(a | b, a & b, a - b, b - a, a ^ b, b ^ a)
     print(a < b, a <= b, a > b, a >= b, a == b, a != b, a.isdisjoint(b), b.issubset(a), a.issuperset(b))
@@ -65,6 +74,7 @@ def main() -> None:
         first = g.pop()
         second = g.pop()
         print(first, second, g)
+        extremes(seed, a, b, g)
     small = {-1, 3}
     big = build(9, 300, 400)
     print(big - small, len(big - small), small - big, {-2, -1} | {1 << 61, -(1 << 61)})
@@ -74,6 +84,8 @@ def main() -> None:
     words ^= {"a", "q"}
     words -= {"b"}
     print(len(words), "q" in words, "a" in words)
+    sized = {"tree", "a", "seven", "bb"}
+    print(min(sized, key=len), max(sized, key=len), min(sized, key=lambda w: w[-1]))
 
 
 if __name__ == "__main__":

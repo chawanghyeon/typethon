@@ -501,7 +501,8 @@ class Callee(CheckContext):
 
     def keyed_index(self, e: ast.Call, name: str, keys: ast.ListComp) -> Type:
         source = keys.generators[0].iter
-        self.listed(source, name, self.types[source])
+        if not isinstance(self.types[source], SetT):
+            self.listed(source, name, self.types[source])
         self.calls[e] = KEYED_INDEXES[name]
         self.arguments[e] = [keys]
         return INT
