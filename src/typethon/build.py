@@ -240,7 +240,7 @@ class Builder(LoopBuilder):
         message = s.msg
 
         def fail() -> None:
-            self.emit_call(Intrinsic.ASSERT_FAIL, [self.value(message)], None, None, span(s))
+            self.emit_call(Raise("AssertionError"), [self.operand(message)], None, None, span(s))
             self.end_statement(s)
 
         self.diamond(cond, lambda: None, fail, span(s))

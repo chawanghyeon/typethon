@@ -82,7 +82,6 @@ class Intrinsic(Enum):
     REPEAT = "repeat"
     RANGE_LEN = "range_len"
     RANGE_AT = "range_at"
-    ASSERT_FAIL = "assert_fail"
     STR_PUSH = "str_push"
     STR_INDEX = "str_index"
     STR_SLICE = "str_slice"

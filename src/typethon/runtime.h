@@ -299,11 +299,6 @@ static tt_str tt_str_new(const char *s, int64_t n) {
 
 static void tt_drop_str(tt_str *s) { tt_free(s->ptr); }
 
-static void tt_raise_owned(tt_error error, tt_str msg, int line) {
-    tt_raise_str(error, msg, line);
-    tt_drop_str(&msg);
-}
-
 static tt_str tt_copy_str(tt_str *s) { return tt_str_new(s->ptr, s->len); }
 
 static void tt_extend_str(tt_str *a, tt_str *b) {

@@ -137,7 +137,6 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.RSTRIP_CHARS: "tt_str_strip({0}, {1}, TT_RIGHT)",
     Intrinsic.CONCAT: "tt_concat_{m}({0}, {1})",
     Intrinsic.RANGE_LEN: "tt_range_len({0}, {1}, {2})",
-    Intrinsic.ASSERT_FAIL: "tt_raise_owned(TT_ASSERTION_ERROR, {0}, {line})",
     Intrinsic.RANGE_AT: "tt_range_at({0}, {1}, {2})",
     Intrinsic.STR_PUSH: "tt_str_push({0}, {1})",
     Intrinsic.DICT_SET: "tt_set_{m}({0}, {1}, {2})",

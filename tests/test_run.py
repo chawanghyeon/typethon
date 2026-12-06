@@ -207,3 +207,9 @@ def test_a_raise_reads_its_message_without_taking_it(n: int, message: str, tmp_p
 def test_a_raise_frees_what_every_caller_owns(tmp_path: Path) -> None:
     got = run_native(RAISING + GUARD, tmp_path)
     assert (got.returncode, got.stdout, got.stderr) == (101, "2\n", "panic at line 5: too big: 3\n")
+
+
+def test_an_assert_reads_its_message_without_taking_it(tmp_path: Path) -> None:
+    code = '\ndef check(s: str) -> None:\n    assert s == "", s\n\n\ndef main() -> None:\n    check("abc")\n'
+    got = run_native(code + GUARD, tmp_path)
+    assert (got.returncode, got.stderr) == (101, "panic at line 3: abc\n")
