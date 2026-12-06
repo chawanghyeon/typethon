@@ -1,1 +1,1 @@
-2: unsupported expression `{1, 'cost $12'}`
+2: unsupported expression `{k: 'cost $12' for k in [1]}`

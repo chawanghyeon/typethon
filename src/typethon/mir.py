@@ -3,7 +3,7 @@ from enum import Enum
 
 from typethon.format_spec import FormatField
 from typethon.program import FnDef, Intrinsic
-from typethon.types import BOOL, NONE, ClassT, DictT, Fields, Kind, ListT, OptT, TupleT, Type, is_copy, show
+from typethon.types import BOOL, NONE, ClassT, DictT, Fields, Kind, ListT, OptT, SetT, TupleT, Type, is_copy, show
 
 Local = int
 BlockId = int
@@ -247,6 +247,8 @@ def project_type(ty: Type, proj: Projection, fields: Fields) -> Type:
         return ty.elems[int(proj.name)]
     if isinstance(ty, OptT):
         return ty.inner if proj.name == "val" else BOOL
+    if isinstance(ty, SetT):
+        ty = DictT(ty.elem, ty.elem)
     if isinstance(ty, DictT):
         return ListT(ty.key if proj.name == "keys" else ty.value)
     assert isinstance(ty, ClassT)

@@ -18,6 +18,7 @@ from typethon.types import (
     DictT,
     ListT,
     Mode,
+    SetT,
     Type,
     copied_items,
     copy_call,
@@ -25,6 +26,7 @@ from typethon.types import (
     is_copy,
     ordered,
     printable,
+    set_type,
     shared_items,
     show,
     sized,
@@ -101,7 +103,9 @@ METHOD_OWNERS = {
     "list": LIST_METHODS,
     "str": {*STR_OPTIONAL, *STR_SIGNATURES, "join"},
     "dict": {"get", "pop", "items", *DICT_VIEWS},
+    "set": {"add", "discard", "remove", "pop", "clear"},
 }
+SET_UPDATES = {"add": Intrinsic.SET_ADD, "discard": Intrinsic.DISCARD, "remove": Intrinsic.SET_REMOVE}
 
 
 def no_keywords(e: ast.Call) -> None:
@@ -184,6 +188,8 @@ class Callee(CheckContext):
             return ClassT(name)
         if e in self.bindings.keyed:
             return self.keyed_call(e, name)
+        if name == "set":
+            raise error_at(e, "`set(x)` is not supported yet; build the set with `add`")
         if name in BUILTINS:
             if name in LOOP_BUILTINS:
                 raise error_at(e, f"{name}(...) can only be used in a for loop")
@@ -223,6 +229,14 @@ class Callee(CheckContext):
             no_keywords(e)
             self.calls[e] = Intrinsic.APPEND
             return self.fill_list(e, f, partial)
+        started = self.partial_kind(f.value, ast.Call)
+        if started is not None and f.attr == "add":
+            no_keywords(e)
+            self.calls[e] = Intrinsic.SET_ADD
+            (item,) = self.args(e, [(None, Mode.OWN)], "`add`")
+            self.fill(started, set_type(item, e.args[0]))
+            self.expr(f.value, None, Mode.INOUT)
+            return NONE
         recv = self.base_type(f.value)
         if isinstance(recv, ClassT) and f"{recv.name}.{f.attr}" in self.funcs:
             return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"], recv)
@@ -298,6 +312,8 @@ class Callee(CheckContext):
             return self.list_method(e, f, name, recv)
         if recv == STR and name in METHOD_OWNERS["str"]:
             return self.str_method(e, f, name, recv)
+        if isinstance(recv, SetT) and name in METHOD_OWNERS["set"]:
+            return self.set_method(e, f, name, recv)
         if name == "copy":
             self.receive(f.value, recv, Mode.READ)
             self.require_owned_copy(f, recv)
@@ -314,6 +330,8 @@ class Callee(CheckContext):
         self.define_local(name, t, target.id)
         self.types[target] = t
         self.types[literal] = t
+        if isinstance(t, SetT) and isinstance(literal, ast.Call):
+            self.calls[literal] = t
 
     def fill_list(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
         (item,) = self.args(e, [(None, Mode.OWN)], "`append`")
@@ -487,7 +505,7 @@ class Callee(CheckContext):
         hint = copy_call(t, ast.unparse(f.value))
         if t == STR:
             raise error_at(f, f"a str has no `.copy()` in CPython; use `{hint}`")
-        if not isinstance(t, ListT | DictT):
+        if not isinstance(t, ListT | DictT | SetT):
             raise error_at(f, f"{show(t)} has no `.copy()` in CPython; use `{hint}`")
         if shared_items(t):
             raise error_at(f, f"`.copy()` copies only the outer {show(t)} in CPython; use `{hint}`")
@@ -532,6 +550,15 @@ class Callee(CheckContext):
         self.args(e, [(p, Mode.READ) for p in [*required, STR][: len(required) + given]], f"`{name}`")
         self.calls[e] = full if given else short
         return ret
+
+    def set_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: SetT) -> Type:
+        self.receive(f.value, recv, Mode.INOUT)
+        if name in SET_UPDATES:
+            self.args(e, [(recv.elem, Mode.OWN if name == "add" else Mode.READ)], f"`{name}`")
+            self.calls[e] = SET_UPDATES[name]
+            return NONE
+        self.args(e, [], f"`{name}`")
+        return recv.elem if name == "pop" else NONE
 
     def known_exception(self, node: ast.AST, name: str) -> None:
         if name not in EXCEPTIONS and name not in self.exceptions:

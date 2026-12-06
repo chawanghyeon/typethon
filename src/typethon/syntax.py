@@ -350,6 +350,19 @@ def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
 
 
+def empty_set(e: ast.expr) -> bool:
+    return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "set" and not call_args(e)
+
+
+def folded(e: ast.expr) -> bool:
+    kinds = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.unaryop, ast.operator)
+    return all(isinstance(n, kinds) for n in ast.walk(e))
+
+
+def frozen_displays(root: ast.AST) -> set[ast.Set]:
+    return {n for n in ast.walk(root) if isinstance(n, ast.Set) and len(n.elts) >= 3 and all(map(folded, n.elts))}
+
+
 def loaded(name: str, node: ast.AST) -> ast.Name:
     return ast.copy_location(ast.Name(name, ast.Load()), node)
 

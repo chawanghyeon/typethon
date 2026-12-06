@@ -19,6 +19,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
 | `extension.py` | an extension module: argument binding and conversions at the Python boundary, with `extension.h` | mypyc, PyO3 |
 | `emit_c.py` | MIR → C, one label per basic block | |
+| `sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order | CPython `Objects/setobject.c` |
 | `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
 | `unicode.py` | Unicode property tables read from the running CPython | |
 | `drops.py` | each drop elaborated by what is initialized there: kept, removed, opened into fields or guarded by a flag; each unwind edge pointed into a shared drop chain | `rustc_mir_transform::elaborate_drops`, `rustc_mir_build::builder::scope::DropTree` |

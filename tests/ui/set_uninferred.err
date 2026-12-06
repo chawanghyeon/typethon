@@ -1,0 +1,1 @@
+3: `s` is used before its item type is known; add to it first or annotate it like `s: set[int] = set()`

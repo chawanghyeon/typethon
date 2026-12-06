@@ -41,7 +41,7 @@ from typethon.mir import (
 )
 from typethon.program import DictView, FnDef, Func, Intrinsic, Program, TupleLoop, Var
 from typethon.syntax import call_args, method_call
-from typethon.types import BOOL, INT, STR, DictT, Kind, ListT, Type, is_copy
+from typethon.types import BOOL, INT, STR, DictT, Kind, ListT, SetT, Type, is_copy
 
 ZERO_DIVISION = {
     "FloorDiv": "integer division or modulo by zero",
@@ -216,6 +216,8 @@ class LoopBuilder(BuildContext):
             self.list_loop(s)
         elif self.prog.types[self.loop_source(s)] == STR:
             self.str_loop(s)
+        elif isinstance(self.prog.types[self.loop_source(s)], SetT):
+            self.set_loop(s)
         else:
             self.list_loop(s)
 
@@ -300,11 +302,15 @@ class LoopBuilder(BuildContext):
         self.push(Drop(char, where))
         self.emit_call(Intrinsic.STR_NEXT, [Copy(Place(text)), cursor], char, None, where)
 
-    def list_loop(self, s: ast.For) -> None:
+    def loop_ref(self, s: ast.For) -> tuple[Local, RefKind]:
         assert isinstance(s.target, ast.Name)
         elem = self.variable(s.target)
         kind = self.locals[elem].ref
         assert kind is not None
+        return elem, kind
+
+    def list_loop(self, s: ast.For) -> None:
+        elem, kind = self.loop_ref(s)
         view = self.prog.dict_loops.get(s)
         iterable = self.loop_source(s)
         if view is not None and isinstance(iterable, ast.Call):
@@ -315,6 +321,23 @@ class LoopBuilder(BuildContext):
             self.element_ref(elem, self.item_at(s, items[0], counter), span(s.target))
 
         self.sequence_loop(s, [(iterable, view, kind)], enter, True)
+
+    def set_loop(self, s: ast.For) -> None:
+        elem, kind = self.loop_ref(s)
+
+        def enter(items: list[Local], counter: Local) -> None:
+            live = self.temp(BOOL, s.iter)
+            self.emit_call(
+                Intrinsic.SET_LIVE, [Copy(Place(items[0])), Copy(Place(counter))], Place(live), None, span(s)
+            )
+            body, skip = self.new_block(), self.new_block()
+            self.terminate(SwitchInt(Copy(Place(live)), body, skip, span(s)))
+            self.loops[-1].continues.append(skip)
+            self.current = body
+            slot = Index(counter, s.lineno, checked=False)
+            self.element_ref(elem, Place(items[0], (Deref(), Field("keys"), slot)), span(s.target))
+
+        self.sequence_loop(s, [(s.iter, None, kind)], enter, True)
 
     def str_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
@@ -384,7 +407,8 @@ class LoopBuilder(BuildContext):
         return [(it, None, RefKind.MUT if RefKind.MUT in kinds else RefKind.SHARED)]
 
     def length_of(self, items: Local, where: Span) -> Operand:
-        return self.length_of_place(Place(items, (Deref(),)), where)
+        slots = (Field("keys"),) if isinstance(self.locals[items].ty, SetT) else ()
+        return self.length_of_place(Place(items, (Deref(), *slots)), where)
 
     def length_of_place(self, items: Place, where: Span) -> Operand:
         length = self.temp(INT, f"len({self.locals[items.local].text})")

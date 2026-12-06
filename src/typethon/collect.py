@@ -5,11 +5,24 @@ from typethon.consteval import fold
 from typethon.errors import CompileError, error_at
 from typethon.program import CheckContext, Func, Param, Var
 from typethon.syntax import is_field, is_none, unquoted, validate_constant_shape
-from typethon.types import NONE, PRIMS, ClassT, Kind, ListT, Mode, OptT, TupleT, Type, dict_type, embedded, show
-
-RESERVED = (
-    BUILTINS | set(PRIMS) | {"list", "dict", "tuple", "inout", "own", "math", "copy", "None", "True", "False", "Self"}
+from typethon.types import (
+    NONE,
+    PRIMS,
+    ClassT,
+    Kind,
+    ListT,
+    Mode,
+    OptT,
+    TupleT,
+    Type,
+    dict_type,
+    embedded,
+    set_type,
+    show,
 )
+
+GENERICS = ("list", "dict", "set", "tuple")
+RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | {"inout", "own", "math", "copy", "None", "True", "False", "Self"}
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
@@ -87,14 +100,19 @@ class Collector(CheckContext):
             return NONE
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             return self.resolve_optional(node)
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "list":
-            return ListT(self.resolve(node.slice))
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "dict":
-            return self.resolve_dict(node)
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "tuple":
-            parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
-            return TupleT(tuple(self.resolve(e) for e in parts))
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in GENERICS:
+            return getattr(self, f"generic_{node.value.id}")(node)
         raise error_at(node, f"unknown type `{ast.unparse(node)}`")
+
+    def generic_list(self, node: ast.Subscript) -> Type:
+        return ListT(self.resolve(node.slice))
+
+    def generic_set(self, node: ast.Subscript) -> Type:
+        return set_type(self.resolve(node.slice), node)
+
+    def generic_tuple(self, node: ast.Subscript) -> Type:
+        parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+        return TupleT(tuple(self.resolve(e) for e in parts))
 
     def named_type(self, name: str) -> Type | None:
         if name == "Self":
@@ -111,7 +129,7 @@ class Collector(CheckContext):
             raise error_at(node, "`None` appears twice in this type")
         return OptT(inner)
 
-    def resolve_dict(self, node: ast.Subscript) -> Type:
+    def generic_dict(self, node: ast.Subscript) -> Type:
         if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
             raise error_at(node, "a dict type needs a key and a value type, like `dict[str, int]`")
         key, value = (self.resolve(e) for e in node.slice.elts)

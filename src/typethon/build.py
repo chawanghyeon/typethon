@@ -53,6 +53,7 @@ from typethon.types import (
     Kind,
     ListT,
     Mode,
+    SetT,
     TupleT,
     Type,
     is_copy,
@@ -613,11 +614,22 @@ class Builder(LoopBuilder):
             text = joined
         self.push(Assign(dest, Use(Move(Place(text))), span(e)))
 
-    def into_List(self, e: ast.List | ast.Tuple, dest: Place) -> None:
+    def into_List(self, e: ast.List | ast.Tuple | ast.Set, dest: Place) -> None:
         ops = tuple(self.operand(el) for el in e.elts)
         self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span(e)))
 
     into_Tuple = into_List
+
+    def into_Set(self, e: ast.Set, dest: Place) -> None:
+        if e not in self.prog.frozen:
+            self.into_List(e, dest)
+            return
+        t = self.prog.types[e]
+        items = self.temp(t, e)
+        self.into_List(e, Place(items))
+        frozen = self.ref_to(Place(items), t, RefKind.SHARED, None, span(e))
+        self.emit_call(Intrinsic.FROZEN_SET, [frozen], dest, None, span(e))
+        self.scope.append(items)
 
     def into_Dict(self, e: ast.Dict, dest: Place) -> None:
         ops: list[Operand] = []
@@ -643,7 +655,7 @@ class Builder(LoopBuilder):
         written = [a for a in [*receiver, *call_args(e)] if a in args]
         evaluated = {a: self.operand(a, call) for a in [*written, *(a for a in args if a not in written)]}
         ops = [evaluated[a] for a in args]
-        if isinstance(target, ClassT):
+        if isinstance(target, ClassT | SetT):
             assert dest is not None
             self.push(Assign(dest, Aggregate(target, tuple(ops)), span(e)))
             return

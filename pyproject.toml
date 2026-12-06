@@ -52,6 +52,7 @@ layers = [
     "stub",
     "extension",
     "emit_c",
+    "sets",
     "c_types",
     "unicode",
     "drops",

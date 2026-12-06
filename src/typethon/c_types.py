@@ -1,4 +1,5 @@
 import sys
+from dataclasses import dataclass
 
 from typethon.mir import (
     Body,
@@ -6,6 +7,7 @@ from typethon.mir import (
 from typethon.program import Program
 from typethon.types import (
     BOOL,
+    COMPOUND,
     EXCEPTION,
     FLOAT,
     INT,
@@ -16,6 +18,7 @@ from typethon.types import (
     ListT,
     OptT,
     Prim,
+    SetT,
     TupleT,
     Type,
     components,
@@ -41,15 +44,16 @@ STR_LIST_DEFS = [
 ]
 
 
+PREFIXES: dict[type, str] = {ListT: "L_", SetT: "S_", OptT: "O_"}
+
+
 def mangle(t: Type) -> str:
-    if isinstance(t, ListT):
-        return "L_" + mangle(t.elem)
+    if isinstance(t, ListT | SetT | OptT):
+        return PREFIXES[type(t)] + mangle(components(t)[0])
     if isinstance(t, DictT):
         return f"D_{mangle(t.key)}_{mangle(t.value)}"
     if isinstance(t, ClassT):
         return "C_" + t.name
-    if isinstance(t, OptT):
-        return "O_" + mangle(t.inner)
     if isinstance(t, TupleT):
         return "T" + "".join(f"{len(m)}{m}" for m in map(mangle, t.elems))
     return t.name
@@ -72,7 +76,7 @@ def str_item(t: Type, ptr: str) -> str:
 
 
 def repr_item(t: Type, ptr: str) -> str:
-    if isinstance(t, ListT | DictT | OptT | TupleT | ClassT):
+    if isinstance(t, COMPOUND):
         return f"tt_repr_{mangle(t)}({ptr});"
     if t == STR:
         return f"tt_repr_str({ptr});"
@@ -242,6 +246,12 @@ def equality_body(t: Type, fields: Fields) -> str:
             f"{{ int64_t e = tt_find_{mangle(t)}(b, &a->keys.data[i]); if (e < 0) return false; "
             f"{unequal(t.value, 'a->vals.data[i]', 'b->vals.data[e]')} }}"
         )
+    if isinstance(t, SetT):
+        key = "a->keys.data[i]" if is_copy(t.elem) else "&a->keys.data[i]"
+        return (
+            "if (a->used != b->used) return false; for (int64_t i = 0; i < a->keys.len; i++) "
+            f"if (a->live[i] == 1 && !tt_has_{mangle(t)}(b, {key})) return false;"
+        )
     return " ".join(unequal(e, f"a->{name}", f"b->{name}") for e, name in members(t, fields))
 
 
@@ -379,10 +389,19 @@ def order_functions(t: ListT | TupleT) -> list[str]:
 
 def contained(t: Type) -> list[Type]:
     parts = components(t)
-    return [ListT(p) for p in parts] if isinstance(t, DictT) else parts
+    return [ListT(p) for p in parts] if isinstance(t, DictT | SetT) else parts
 
 
-def collect_containers(prog: Program, bodies: list[Body]) -> tuple[list[ListT], list[DictT], list[OptT], list[TupleT]]:
+@dataclass
+class Containers:
+    lists: list[ListT]
+    dicts: list[DictT]
+    sets: list[SetT]
+    opts: list[OptT]
+    tuples: list[TupleT]
+
+
+def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
     seen: dict[Type, None] = {}
 
     def add(t: Type) -> None:
@@ -398,9 +417,10 @@ def collect_containers(prog: Program, bodies: list[Body]) -> tuple[list[ListT], 
     for body in bodies:
         for decl in body.locals:
             add(decl.ty)
-    return (
+    return Containers(
         [t for t in seen if isinstance(t, ListT)],
         [t for t in seen if isinstance(t, DictT)],
+        [t for t in seen if isinstance(t, SetT)],
         [t for t in seen if isinstance(t, OptT)],
         [t for t in seen if isinstance(t, TupleT)],
     )
@@ -429,7 +449,7 @@ def struct_order(prog: Program, roots: list[Type]) -> list[Type]:
     seen: set[Type] = set()
 
     def visit(t: Type) -> None:
-        if not isinstance(t, ClassT | DictT | OptT | TupleT) or t in seen:
+        if not isinstance(t, ClassT | DictT | SetT | OptT | TupleT) or t in seen:
             return
         seen.add(t)
         for dep in prog.classes[t.name].fields.values() if isinstance(t, ClassT) else embedded(t):
@@ -449,6 +469,11 @@ def struct_def(prog: Program, t: Type) -> str:
         return (
             f"struct {ctype(t)} {{ {ctype(ListT(t.key))} keys; {ctype(ListT(t.value))} vals; int64_t *slots; "
             "int64_t nslots; };"
+        )
+    if isinstance(t, SetT):
+        return (
+            f"struct {ctype(t)} {{ {ctype(ListT(t.elem))} keys; int64_t *hashes; uint8_t *live; "
+            "int64_t fill, used, finger; };"
         )
     if isinstance(t, OptT):
         return f"struct {ctype(t)} {{ bool has; {ctype(t.inner)} val; }};"

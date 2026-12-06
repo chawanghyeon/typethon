@@ -5,7 +5,7 @@ from typethon.collect import Collector
 from typethon.errors import error_at
 from typethon.program import DictView, TupleLoop
 from typethon.syntax import call_args, calls_builtin, is_constant, method_call
-from typethon.types import INT, STR, DictT, Kind, ListT, Mode, TupleT, Type, show
+from typethon.types import INT, STR, DictT, Kind, ListT, Mode, SetT, TupleT, Type, show
 
 
 class Loops(Collector):
@@ -104,7 +104,8 @@ class Loops(Collector):
     def loop_element(self, s: ast.For) -> tuple[Kind, Type]:
         it = self.loop_source(s)
         kind, elem = self.loop_over(s, it)
-        if s in self.reversed_loops and (s in self.dict_loops or self.types.get(it) == STR):
+        source = self.types.get(it)
+        if s in self.reversed_loops and (s in self.dict_loops or source == STR or isinstance(source, SetT)):
             raise error_at(s.iter, "`reversed` takes a list or range(...)")
         return kind, elem
 
@@ -132,9 +133,9 @@ class Loops(Collector):
             return Kind.LOOP, t.key
         if t == STR:
             return Kind.LOCAL, STR
-        if isinstance(t, ListT):
+        if isinstance(t, ListT | SetT):
             return Kind.LOOP, t.elem
-        raise error_at(it, f"can only loop over a list, a str or range(...), got {show(t)}")
+        raise error_at(it, f"can only loop over a list, a set, a str or range(...), got {show(t)}")
 
     def dict_view(self, it: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
         view = method_call(it)

@@ -4,7 +4,7 @@ from enum import Enum
 
 from typethon.format_spec import FormatField
 from typethon.resolve import Bindings
-from typethon.types import ClassT, Fields, Kind, Mode, OptT, Type
+from typethon.types import ClassT, Fields, Kind, Mode, OptT, SetT, Type
 
 
 class TupleLoop(Enum):
@@ -83,6 +83,11 @@ class Intrinsic(Enum):
     DICT_POP = "dict_pop"
     DICT_SET = "dict_set"
     DICT_INDEX = "dict_index"
+    SET_ADD = "add"
+    DISCARD = "discard"
+    SET_REMOVE = "set_remove"
+    SET_LIVE = "set_live"
+    FROZEN_SET = "frozen_set"
     CONCAT = "concat"
     TUPLE_CONCAT = "tuple_concat"
     REPEAT = "repeat"
@@ -131,7 +136,7 @@ class FnDef:
     name: str
 
 
-CallTarget = Intrinsic | FnDef | ClassT
+CallTarget = Intrinsic | FnDef | ClassT | SetT
 
 
 class Collect(ast.stmt):
@@ -204,6 +209,7 @@ class Program:
     formats: dict[ast.FormattedValue, FormatField]
     joins: set[ast.Call]
     receivers: set[ast.Call]
+    frozen: set[ast.Set]
     bindings: Bindings
     exports: list[str] | None
     exceptions: dict[str, str] = field(default_factory=dict)

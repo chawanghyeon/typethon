@@ -1,1 +1,1 @@
-3: `clear` needs a list, got dict[int, int]
+3: `clear` needs a list or set, got dict[int, int]

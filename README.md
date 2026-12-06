@@ -277,7 +277,9 @@ references, such as graphs, hold list indices instead.
    and then outward, as CPython's handler tests `CHECK_EXC_MATCH` and ends in `RERAISE`.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
    owner lets go. `c_types.py` writes a struct and helper functions per class, list, dict, tuple and optional type,
-   and `unicode.py` writes the Unicode tables read from the running CPython.
+   `sets.py` writes each set type's table as CPython's `setobject.c` lays it out: the same int hash, linear probes
+   of ten slots, perturbed jumps, deleted slots reused, and growth at three fifths full, so a set of ints prints in
+   CPython's order, and `unicode.py` writes the Unicode tables read from the running CPython.
 6. `extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one
    wrapper per top-level function and method binds positional and keyword arguments with CPython's messages, copies
    or lends each argument into a typethon value and the result back into a Python object, each class becomes a type

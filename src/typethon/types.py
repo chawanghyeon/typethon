@@ -23,6 +23,11 @@ class DictT:
 
 
 @dataclass(frozen=True)
+class SetT:
+    elem: "Type"
+
+
+@dataclass(frozen=True)
 class ClassT:
     name: str
 
@@ -37,7 +42,7 @@ class TupleT:
     elems: tuple["Type", ...]
 
 
-Type = Prim | ListT | DictT | ClassT | OptT | TupleT
+Type = Prim | ListT | DictT | SetT | ClassT | OptT | TupleT
 
 INT = Prim("int")
 FLOAT = Prim("float")
@@ -89,7 +94,7 @@ def embedded(t: Type) -> list[Type]:
 
 
 def components(t: Type) -> list[Type]:
-    if isinstance(t, ListT):
+    if isinstance(t, ListT | SetT):
         return [t.elem]
     if isinstance(t, DictT):
         return [t.key, t.value]
@@ -124,6 +129,12 @@ def stored(t: Type, node: ast.AST) -> Type:
     return t
 
 
+def set_type(elem: Type, node: ast.AST) -> SetT:
+    if elem not in KEYS:
+        raise error_at(node, f"set items must be int, str or bool, got {show(elem)}")
+    return SetT(elem)
+
+
 def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
     if key not in KEYS:
         raise error_at(node, "dict keys must be int, str or bool")
@@ -145,13 +156,13 @@ def copied_items(seq: ListT | TupleT, node: ast.AST, operation: str = "`+`") -> 
 def copy_call(t: Type, text: str) -> str:
     if t == STR:
         return f"str({text})"
-    if isinstance(t, ListT | DictT) and not shared_items(t):
+    if isinstance(t, ListT | DictT | SetT) and not shared_items(t):
         return f"{text}.copy()"
     return f"copy.deepcopy({text})"
 
 
 def sized(t: Type) -> bool:
-    return t == STR or isinstance(t, ListT | DictT | TupleT)
+    return t == STR or isinstance(t, ListT | DictT | SetT | TupleT)
 
 
 def is_copy(t: Type) -> bool:
@@ -163,6 +174,8 @@ def show(t: Type) -> str:
         return f"list[{show(t.elem)}]"
     if isinstance(t, DictT):
         return f"dict[{show(t.key)}, {show(t.value)}]"
+    if isinstance(t, SetT):
+        return f"set[{show(t.elem)}]"
     if isinstance(t, OptT):
         return f"{show(t.inner)} | None"
     if isinstance(t, TupleT):
@@ -170,5 +183,8 @@ def show(t: Type) -> str:
     return t.name
 
 
+COMPOUND = ListT | DictT | SetT | OptT | TupleT | ClassT
+
+
 def printable(t: Type) -> bool:
-    return made_of(t, SCALARS, ListT | DictT | OptT | TupleT | ClassT)
+    return made_of(t, SCALARS, COMPOUND)

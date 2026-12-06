@@ -15,6 +15,7 @@ from typethon.types import (
     ListT,
     Mode,
     OptT,
+    SetT,
     TupleT,
     Type,
     copied_items,
@@ -36,6 +37,8 @@ OPERATORS: dict[Type, tuple[type[ast.operator], ...]] = {
 def contains(container: Type, item: Type) -> bool:
     if isinstance(container, DictT):
         return container.key == item
+    if isinstance(container, SetT):
+        return container.elem == item
     if container == STR:
         return item == STR
     if item not in KEYS:

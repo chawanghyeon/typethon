@@ -56,6 +56,7 @@ from typethon.mir import (
     project_type,
 )
 from typethon.program import FnDef, Intrinsic, Program
+from typethon.sets import set_functions
 from typethon.syntax import EXCEPTIONS, ancestors
 from typethon.types import (
     FLOAT,
@@ -68,6 +69,7 @@ from typethon.types import (
     ListT,
     OptT,
     Prim,
+    SetT,
     TupleT,
     Type,
     components,
@@ -113,6 +115,11 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.COPY: "tt_copy_{m}({0})",
     Intrinsic.GET: "tt_get_{m}({0}, {1}, {2})",
     Intrinsic.DICT_POP: "tt_dpop_{m}({0}, {1}, {line})",
+    Intrinsic.SET_ADD: "tt_add_{m}({0}, {1})",
+    Intrinsic.DISCARD: "tt_discard_{m}({0}, {1})",
+    Intrinsic.SET_REMOVE: "tt_remove_{m}({0}, {1}, {line})",
+    Intrinsic.SET_LIVE: "(({0})->live[{1}] == 1)",
+    Intrinsic.FROZEN_SET: "tt_frozen_{m}({0})",
     Intrinsic.SPLIT: "tt_str_split({0})",
     Intrinsic.SPLIT_SEP: "tt_str_split_sep({0}, {1}, {line})",
     Intrinsic.JOIN: "tt_str_join({0}, ({1})->data, ({1})->len)",
@@ -207,13 +214,13 @@ def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str
         return f"tt_str_eq({left}, {right})" if op == "Eq" else f"(!tt_str_eq({left}, {right}))"
     if t == STR:
         return f"(tt_str_cmp({left}, {right}) {SYMBOLS[op]} 0)"
-    if isinstance(t, ListT | TupleT | ClassT | DictT | OptT):
+    if isinstance(t, ListT | TupleT | ClassT | DictT | SetT | OptT):
         return value_test(op, t, [left, right])
     return None
 
 
 def membership(t: Type, container: str, item: str) -> str:
-    if isinstance(t, DictT):
+    if isinstance(t, DictT | SetT):
         return f"tt_has_{mangle(t)}({container}, {item})"
     if isinstance(t, ListT):
         return f"tt_in_{mangle(t)}({container}, {item})"
@@ -347,10 +354,8 @@ class FuncEmitter:
         rv = stmt.rvalue
         if isinstance(rv, Ref):
             self.emit(f"{dest} = &{self.place(rv.place)[0]};")
-        elif isinstance(rv, Aggregate) and isinstance(rv.ty, ListT):
-            self.list_literal(dest, rv.ty, rv.operands)
-        elif isinstance(rv, Aggregate) and isinstance(rv.ty, DictT):
-            self.dict_literal(dest, rv.ty, rv.operands)
+        elif isinstance(rv, Aggregate) and isinstance(rv.ty, ListT | DictT | SetT):
+            self.literal(dest, rv.ty, rv.operands)
         else:
             self.emit(f"{dest} = {self.rvalue(rv)};")
 
@@ -382,18 +387,21 @@ class FuncEmitter:
             values = "true, " + values
         return f"(({ctype(rv.ty)}){{{values}}})"
 
-    def list_literal(self, dest: str, t: ListT, operands: tuple[Operand, ...]) -> None:
-        n = len(operands)
-        items, item = self.item_array("tt_items", t.elem, operands)
-        fill = f"{items} for (int64_t i = 0; i < {n}; i++) tt_v.data[i] = {item}; tt_v.len = {n};" if n else ""
-        self.emit(f"{{ {ctype(t)} tt_v = tt_new_{mangle(t)}({n}); {fill} {dest} = tt_v; }}")
-
-    def dict_literal(self, dest: str, t: DictT, operands: tuple[Operand, ...]) -> None:
-        n = len(operands) // 2
-        keys, key = self.item_array("tt_keys", t.key, operands[::2])
-        values, value = self.item_array("tt_vals", t.value, operands[1::2])
-        fill = f"{keys} {values} for (int64_t i = 0; i < {n}; i++) tt_put_{mangle(t)}(&tt_v, {key}, {value});"
-        self.emit(f"{{ {ctype(t)} tt_v = ({ctype(t)}){{0}}; {fill if n else ''} {dest} = tt_v; }}")
+    def literal(self, dest: str, t: ListT | DictT | SetT, operands: tuple[Operand, ...]) -> None:
+        m, n = mangle(t), len(operands)
+        start, after = f"({ctype(t)}){{0}}", ""
+        if isinstance(t, DictT):
+            n //= 2
+            keys, key = self.item_array("tt_keys", t.key, operands[::2])
+            values, value = self.item_array("tt_vals", t.value, operands[1::2])
+            items, put = f"{keys} {values}", f"tt_put_{m}(&tt_v, {key}, {value});"
+        else:
+            items, item = self.item_array("tt_items", t.elem, operands)
+            put = f"tt_add_{m}(&tt_v, {item});"
+        if isinstance(t, ListT):
+            start, put, after = f"tt_new_{m}({n})", f"tt_v.data[i] = {item};", f" tt_v.len = {n};"
+        fill = f"{items} for (int64_t i = 0; i < {n}; i++) {put}{after}" if n else ""
+        self.emit(f"{{ {ctype(t)} tt_v = {start}; {fill} {dest} = tt_v; }}")
 
     def item_array(self, name: str, t: Type, operands: tuple[Operand, ...]) -> tuple[str, str]:
         texts = [op.value for op in operands if isinstance(op, Constant) and isinstance(op.value, str)]
@@ -576,8 +584,8 @@ def length(types: list[Type], args: list[str], line: int) -> str:
     t, arg = types[0], args[0]
     if isinstance(t, TupleT):
         return constant(len(t.elems))
-    if isinstance(t, DictT):
-        return f"({arg})->keys.len"
+    if isinstance(t, DictT | SetT):
+        return f"({arg})->{'used' if isinstance(t, SetT) else 'keys.len'}"
     return f"tt_str_len({arg})" if t == STR else f"({arg})->len"
 
 
@@ -585,7 +593,9 @@ def nonempty(types: list[Type], args: list[str], line: int) -> str:
     t, arg = types[0], args[0]
     if isinstance(t, TupleT):
         return constant(bool(t.elems))
-    return f"(({arg})->{'keys.len' if isinstance(t, DictT) else 'len'} > 0)"
+    if isinstance(t, DictT | SetT):
+        return f"({length(types, args, line)} > 0)"
+    return f"(({arg})->len > 0)"
 
 
 Render = str | Callable[[list[Type], list[str], int], str]
@@ -614,13 +624,14 @@ def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], li
 
 def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
     out = [files("typethon").joinpath("runtime.h").read_text()]
-    lists, dicts, opts, tuples = collect_containers(prog, bodies)
-    values = struct_order(prog, [*(ClassT(name) for name in prog.class_order), *dicts, *opts, *tuples])
+    found = collect_containers(prog, bodies)
+    lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
+    values = struct_order(prog, [*(ClassT(name) for name in prog.class_order), *dicts, *sets, *opts, *tuples])
     out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*lists, *values]]
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in lists]
     out += [struct_def(prog, t) for t in values]
     helpers = [exception_functions(bodies), class_functions(prog), *map(list_functions, lists)]
-    helpers += map(dict_functions, dicts)
+    helpers += [*map(dict_functions, dicts), *map(set_functions, sets)]
     helpers += [*map(opt_functions, opts), *map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
     fields = prog.fields()
     helpers += [equality_functions(t, fields) for t in [*values, *lists]]
@@ -630,7 +641,7 @@ def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
     out += map(prototype, defs)
     out += [e.prototype() + ";" for e in emitters]
     out += defs
-    shown = [item for t in [*lists, *dicts, *opts, *tuples] for item in components(t)]
+    shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples] for item in components(t)]
     reprs = {"repr"} if STR in shown + [t for f in fields.values() for t in f.values()] else set()
     out += definitions(set().union(reprs, *(e.unicode for e in emitters)))
     out += functions

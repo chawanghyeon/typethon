@@ -21,6 +21,8 @@ from typethon.syntax import (
     access_path,
     caught,
     compares_identity,
+    empty_set,
+    frozen_displays,
     index_names,
     is_none,
     is_store,
@@ -43,6 +45,7 @@ from typethon.types import (
     ListT,
     Mode,
     OptT,
+    SetT,
     TupleT,
     Type,
     copied_items,
@@ -50,6 +53,7 @@ from typethon.types import (
     dict_type,
     is_copy,
     leaves_64_bits,
+    set_type,
     show,
     sized,
     stored,
@@ -77,11 +81,16 @@ def condition_error(test: ast.expr, t: Type) -> str:
     return f"a condition must be bool, got {show(t)}"
 
 
+PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
+    ast.List: (ListT, "append to it", "list[int] = []"),
+    ast.Dict: (DictT, "set a key", "dict[str, int] = {}"),
+    ast.Call: (SetT, "add to it", "set[int] = set()"),
+}
+
+
 def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
-    is_list = isinstance(literal, ast.List)
-    how = ("append to it" if is_list else "set a key") + (" first" if first else "")
-    example = "list[int] = []" if is_list else "dict[str, int] = {}"
-    return f"{how} or annotate it like `{target.id}: {example}`"
+    _, how, example = PARTIALS[type(literal)]
+    return f"{how}{' first' if first else ''} or annotate it like `{target.id}: {example}`"
 
 
 def exits(body: list[ast.stmt]) -> bool:
@@ -130,6 +139,7 @@ class Checker(Loops, Callee, Operators):
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.joins: set[ast.Call] = set()
         self.receivers: set[ast.Call] = set()
+        self.frozen: set[ast.Set] = set()
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
         self.narrowed: dict[str, Type] = {}
@@ -191,6 +201,7 @@ class Checker(Loops, Callee, Operators):
             formats=self.formats,
             joins=self.joins,
             receivers=self.receivers,
+            frozen=self.frozen,
             bindings=self.bindings,
             exports=self.module.exports,
             exceptions=self.exceptions,
@@ -198,6 +209,8 @@ class Checker(Loops, Callee, Operators):
 
     def constants(self, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:
         declared = self.module.constants
+        for node in [*func_nodes, *class_nodes]:
+            self.frozen |= frozen_displays(node)
         values = resolve_constants({name: c.value for name, c in declared.items()})
         for name, value in values.items():
             if name in RESERVED or name in self.classes or name in [f.name for f in func_nodes]:
@@ -539,7 +552,11 @@ class Checker(Loops, Callee, Operators):
         self.types[target] = t
 
     def starts_partial(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
-        empty = (isinstance(value, ast.List) and not value.elts) or (isinstance(value, ast.Dict) and not value.keys)
+        empty = (
+            (isinstance(value, ast.List) and not value.elts)
+            or (isinstance(value, ast.Dict) and not value.keys)
+            or empty_set(value)
+        )
         if var is not None or annot is not None or not empty or self.bindings.key(target) in self.partial:
             return False
         self.check_name(target.id, target)
@@ -550,8 +567,7 @@ class Checker(Loops, Callee, Operators):
         name = self.bindings.key(target)
         literal = self.partial[name][1]
         t = self.stored_value(value, None)
-        kind = ListT if isinstance(literal, ast.List) else DictT
-        if not isinstance(t, kind):
+        if not isinstance(t, PARTIALS[type(literal)][0]):
             raise error_at(value, f"`{target.id}` started as `{ast.unparse(literal)}`, so it cannot hold {show(t)}")
         self.fill(name, t)
         self.types[target] = t
@@ -899,7 +915,24 @@ class Checker(Loops, Callee, Operators):
         return t
 
     def infer_Call(self, e: ast.Call, expected: Type | None, use: Mode) -> Type:
+        if empty_set(e):
+            if not isinstance(expected, SetT):
+                raise error_at(e, "cannot infer the type of `set()`; annotate it like `s: set[int] = set()`")
+            self.calls[e] = expected
+            return expected
         return self.call(e)
+
+    def infer_Set(self, e: ast.Set, expected: Type | None, use: Mode) -> Type:
+        elem = expected.elem if isinstance(expected, SetT) else None
+        for el in e.elts:
+            if isinstance(el, ast.Starred):
+                raise error_at(el, "`*` in a set display is not supported")
+            t = self.stored_value(el, elem)
+            if elem is not None and t != elem:
+                raise error_at(el, f"set items must share one type, got {show(elem)} and {show(t)}")
+            elem = t
+        assert elem is not None
+        return set_type(elem, e)
 
     def infer_Lambda(self, e: ast.Lambda, expected: Type | None, use: Mode) -> Type:
         raise error_at(e, "a lambda is supported only as the `key` of sorted, list.sort, min and max")
