@@ -88,13 +88,14 @@ references, such as graphs, hold list indices instead.
 
 ### Types and syntax
 
-- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, `T | None`,
+- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` with `int`, `str` or `bool` keys, `set[T]` with
+  `int`, `str` or `bool` items, `T | None`,
   `tuple[A, B, ...]`, and classes with fields and methods. A class needs `@dataclass`, because CPython builds
   `P(1, "a")` only through the constructor `@dataclass` writes.
 - Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
   `{}` takes its item type from the first `xs.append(x)`, `d[k] = v` or assignment of a filled literal to the same
-  name, as mypy's partial types do; using the name before that, or never filling it, asks for an annotation like
-  `xs: list[int] = []`.
+  name, as mypy's partial types do, and an empty `set()` takes it from the first `s.add(x)`; using the name before
+  that, or never filling it, asks for an annotation like `xs: list[int] = []`.
 - A parameter or a `@dataclass` field may have a default built from literals, operators, tuples, `None` and module
   constants, so evaluating it at each call gives what CPython's single evaluation gives. Calls to functions, methods
   and constructors take keyword arguments (`greet("ann", times=3)`, `Box(height=4, width=2)`); arguments run left to
@@ -128,7 +129,7 @@ references, such as graphs, hold list indices instead.
   CPython would share one mutable object between all calls.
 - `+ - * / // %` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
   two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
-- `x in c` and `x not in c` look up a dict key, a substring (`"ee" in name`), or an `int`, `str` or `bool` in a list
+- `x in c` and `x not in c` look up a dict key, a set item, a substring (`"ee" in name`), or an `int`, `str` or `bool` in a list
   or tuple (`op in ("+", "-")`). A `float` cannot be looked up, because CPython's `nan in [nan]` depends on object
   identity, which a value does not have.
 - Comparisons chain as in CPython: `0 <= r < n` evaluates `r` once and stops at the first false test.
@@ -142,7 +143,7 @@ references, such as graphs, hold list indices instead.
 - An `int` and a `float` combine into a `float`, and compare exactly, as in CPython: `qty * price`, `n < 0.5`.
   A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print
   `1` where Typethon prints `1.0`.
-- A condition is a `bool`, or a `str`, list or dict that is false when empty, as PEP 8 recommends for sequences:
+- A condition is a `bool`, or a `str`, list, dict or set that is false when empty, as PEP 8 recommends for sequences:
   `if not xs:`, `while stack:`. An `int`, a `float` or a `T | None` must be compared, like `n != 0` or
   `x is not None`, as PEP 8 warns against `if x:` when `x is not None` is meant. Outside a condition, `and` and
   `or` take `bool` operands, because CPython gives back an operand: `name or "anon"` is a `str`.
@@ -203,6 +204,19 @@ references, such as graphs, hold list indices instead.
   does in Rust, so it costs time proportional to the dict.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
   a loop adds a key.
+- A set of `int` or `bool` iterates and prints in CPython's order, because `sets.py` builds the same table as
+  CPython's `setobject.c`: the same hash, ten linear probes before a perturbed jump, deleted slots reused, growth at
+  three fifths full, `pop` from the same search finger, and `copy`, `|`, `&`, `-` and `^` walking the tables in the
+  same order. A display of three or more constants is built as the frozenset constant CPython's compiler makes, so
+  `{1, 2, 3}` and `{1, 2, n}` can order differently, as they do in CPython; CPython 3.11 to 3.13 rebuild that
+  constant once more, and the generated code follows the CPython that runs typethon. A set of `str` prints in a
+  fixed order of its own, because CPython seeds `str` hashes randomly in each process.
+- Sets take `add`, `discard`, `remove` (`KeyError` when missing), `pop`, `clear`, `copy`, `len`, `|`, `&`, `-`, `^`
+  and their in-place forms, `<`, `<=`, `>`, `>=` as subset tests, `==`, set comprehensions and `set(x)` of a list,
+  set or `str`. `union`, `intersection`, `difference`, `symmetric_difference`, their `_update` forms, `update`,
+  `issubset`, `issuperset` and `isdisjoint` take one set or list. `sorted`, `min`, `max`, `sum`, `any` and `all` take a
+  set, and `sorted` takes a key. A loop over a set cannot add or remove items, as CPython raises `RuntimeError` when
+  the size changes; `frozenset` is not a type yet.
 - A `T | None` value is used as `T` after `if x is not None:`, in the `else` of `if x is None:`, and after
   `if x is None: return` (or `break`, `continue`, `raise`) or `assert x is not None`, as mypy narrows it.
   The tests combine with `and`, `or` and `not` the way mypy combines them: after `if a is None or b is None: return`, both are `T`, and
@@ -297,12 +311,14 @@ name does not start with `_` is visible from Python, unless the module sets `__a
 then exactly the functions and classes it lists are visible, so helpers taking types Python cannot pass yet stay inside. The
 file needs no `main` or guard; a guard that is there does not run on import, as in CPython. Every program in
 `tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
-prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, classes, and lists, dicts, tuples and
-optionals of them, and may return `None`; an `inout` parameter of another type than a class is a compile error for
+prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, classes, and lists, dicts,
+sets, tuples and optionals of them, and may return `None`; an `inout` parameter of another type than a class is a compile error for
 now. A list, dict, tuple or optional argument is copied into a typethon value, as PyO3 extracts a `Vec` or a
 `HashMap`, so the function never shares a Python object; a result is a new `list`, `dict` in insertion order,
-`tuple`, or `None` for an empty optional. A `list` parameter takes a
-`list`, a `tuple` parameter a `tuple` of its length and a `dict` parameter a `dict`, as mypyc checks them. An argument
+`tuple`, or `None` for an empty optional. A `set` of `int` or `bool` crosses slot for slot in both directions,
+reading and writing CPython's `PySetObject` table with its deleted slots and `pop` finger, so the set iterates in
+the same order on both sides; a `set` of `str` is rebuilt item by item. A `list` parameter takes a `list`, a `tuple`
+parameter a `tuple` of its length, a `dict` parameter a `dict` and a `set` parameter a `set`, as mypyc checks them. An argument
 of another type raises `TypeError` naming where the wrong value is, as typeguard does, as in
 `shout() argument 's' must be str, not int` or `total() argument 'xs' item 1 must be int, not str`; an `int` passed
 for a `float` becomes a `float`, as mypyc does, and an `int` outside 64 bits raises `OverflowError`. A panic unwinds to the module function Python called and raises the
