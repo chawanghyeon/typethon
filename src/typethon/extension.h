@@ -138,6 +138,10 @@ static int tt_py_wrong(const tt_py_at *at, const char *expected, PyObject *o) {
     return tt_py_fail(at, expected, PyUnicode_FromFormat("%.200s", Py_TYPE(o)->tp_name));
 }
 
+static int tt_py_unlike(const tt_py_at *at, const char *expected, PyObject *o, const char *why) {
+    return tt_py_fail(at, expected, PyUnicode_FromFormat("%.200s %s", Py_TYPE(o)->tp_name, why));
+}
+
 static PyObject *tt_py_set_dummy(void) {
     static PyObject *dummy;
     if (dummy) return dummy;
@@ -169,7 +173,7 @@ static int tt_py_int(const tt_py_at *at, PyObject *o, int64_t *out) {
 
 static int tt_py_float(const tt_py_at *at, PyObject *o, double *out) {
     if (!PyFloat_Check(o) && !PyLong_Check(o)) return tt_py_wrong(at, "float", o);
-    double v = PyFloat_AsDouble(o);
+    double v = PyFloat_Check(o) ? PyFloat_AS_DOUBLE(o) : PyLong_AsDouble(o);
     if (v == -1.0 && PyErr_Occurred()) return 0;
     *out = v;
     return 1;

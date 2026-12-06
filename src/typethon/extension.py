@@ -132,13 +132,16 @@ def from_tuple(t: TupleT) -> str:
 def from_dict(t: DictT) -> str:
     m, undo = mangle(t), dropped([(t.key, "&key")])
     key, value = from_python(t.key, "&kat", "k", "&key"), from_python(t.value, "&vat", "x", "&val")
+    twin = unlike(t.key, "&kat", "k", "equal to another key")
     return (
         f'if (!PyDict_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
-        f"{ctype(t)} r = ({ctype(t)}){{0}}; Py_ssize_t pos = 0; PyObject *k, *x; "
+        f"{ctype(t)} r = ({ctype(t)}){{0}}; Py_ssize_t pos = 0; int64_t n = 0; PyObject *k, *x; "
         f"while (PyDict_Next(o, &pos, &k, &x)) {{ {ctype(t.key)} key; {ctype(t.value)} val; "
         'tt_py_at kat = {.up = at, .step = "key", .key = k}, vat = {.up = at, .step = "value of key", .key = k}; '
         f"if (!{key}) {{ tt_drop_{m}(&r); return 0; }} "
-        f"if (!{value}) {{ {undo} tt_drop_{m}(&r); return 0; }} tt_put_{m}(&r, key, val); }} *out = r; return 1;"
+        f"if (!{value}) {{ {undo} tt_drop_{m}(&r); return 0; }} tt_put_{m}(&r, key, val); "
+        f"if (r.keys.len != ++n) {{ tt_drop_{m}(&r); return {twin}; }} }} "
+        "*out = r; return 1;"
     )
 
 
@@ -167,6 +170,10 @@ def mirrored_set(t: SetT) -> str:
     )
 
 
+def unlike(t: Type, at: str, o: str, why: str) -> str:
+    return f'tt_py_unlike({at}, "{show(t)}", {o}, "{why}")'
+
+
 def from_mirrored_set(t: SetT) -> str:
     m, item = mangle(t), from_python(t.elem, "&in", "e->key", "&r.keys.data[i]")
     return (
@@ -175,7 +182,9 @@ def from_mirrored_set(t: SetT) -> str:
         "for (Py_ssize_t i = 0, k = 0; so->fill && i <= so->mask; i++) { setentry *e = &so->table[i]; "
         "if (!e->key) continue; if (e->hash == -1) { r.live[i] = 2; continue; } "
         f"tt_py_at in = {{.up = at, .item = k++}}; if (!{item}) {{ tt_drop_{m}(&r); return 0; }} "
-        "r.hashes[i] = e->hash; r.live[i] = 1; } *out = r; return 1;"
+        "r.hashes[i] = e->hash; r.live[i] = 1; "
+        f"if (tt_shash_{m}(&r.keys.data[i]) != e->hash) {{ tt_drop_{m}(&r); "
+        f"return {unlike(t.elem, '&in', 'e->key', 'with its own __hash__')}; }} }} *out = r; return 1;"
     )
 
 
@@ -187,8 +196,9 @@ def from_set(t: SetT) -> str:
     return (
         wrong + f"{ctype(t)} r = ({ctype(t)}){{0}}; PyObject *it = PyObject_GetIter(o), *x; if (!it) return 0; "
         f"for (Py_ssize_t i = 0; (x = PyIter_Next(it)); i++) {{ {ctype(t.elem)} v; "
-        f"tt_py_at in = {{.up = at, .item = i}}; int ok = {item}; Py_DECREF(x); "
-        f"if (!ok) {{ Py_DECREF(it); tt_drop_{m}(&r); return 0; }} tt_add_{m}(&r, v); }} "
+        f"tt_py_at in = {{.up = at, .item = i}}; int ok = {item}; if (ok) tt_add_{m}(&r, v); "
+        f"if (ok && r.used != i + 1) ok = {unlike(t.elem, '&in', 'x', 'equal to another item')}; Py_DECREF(x); "
+        f"if (!ok) {{ Py_DECREF(it); tt_drop_{m}(&r); return 0; }} }} "
         f"Py_DECREF(it); if (PyErr_Occurred()) {{ tt_drop_{m}(&r); return 0; }} *out = r; return 1;"
     )
 

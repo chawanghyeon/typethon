@@ -593,6 +593,58 @@ def test_tuple_keys_cross_the_module_boundary(tmp_path: Path) -> None:
     ]
 
 
+SUBCLASSES = """def total(xs: list[float]) -> float:
+    t = 0.0
+    for x in xs:
+        t += x
+    return t
+
+
+def width(d: dict[int, str]) -> int:
+    return len(d)
+
+
+def size(s: set[int]) -> int:
+    return len(s)
+
+
+def names(s: set[str]) -> int:
+    return len(s)
+"""
+
+SUBCLASS_TYPES = """class Clears(int):
+    def __float__(self) -> float:
+        xs.clear()
+        return 99.0
+
+
+class Odd(int):
+    def __hash__(self) -> int:
+        return 7
+
+
+class Word(str):
+    def __hash__(self) -> int:
+        return 1
+
+
+"""
+
+
+def test_a_subclass_converts_without_running_python_code_and_never_loses_an_entry(tmp_path: Path) -> None:
+    build_extension(SUBCLASSES, tmp_path)
+    calls = ["mod.width({Odd(3): 'a', 3: 'b'})", "mod.size({Odd(3), 5})", "mod.names({Word('a'), 'a'})"]
+    floats = "xs = [Clears(1)] + [2.5] * 100\nprint(mod.total(xs), len(xs))\n"
+    got = run_importing(SUBCLASS_TYPES + reported(calls) + floats, tmp_path)
+    assert (got.returncode, got.stderr) == (0, "")
+    assert got.stdout.splitlines() == [
+        "TypeError width() argument 'd' key 3 must be int, not int equal to another key",
+        "TypeError size() argument 's' item 1 must be int, not Odd with its own __hash__",
+        "TypeError names() argument 's' item 1 must be str, not str equal to another item",
+        "251.0 101",
+    ]
+
+
 PANICS = """def parse(s: str) -> int:
     return int(s)
 
