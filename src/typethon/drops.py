@@ -1,6 +1,6 @@
 import dataclasses
 
-from typethon.borrowck import moves_whole
+from typethon.copies import moves_whole
 from typethon.dataflow import solve, states_before
 from typethon.mir import (
     Assign,

@@ -254,7 +254,7 @@ references, such as graphs, hold list indices instead.
    rustc's MIR checks bounds next to the access; nothing runs between the check and the access, so a list that
    changed length in between cannot be read out of bounds. A loop's own element access and a dict lookup's slot are
    in range by construction and carry no check, as Rust's slice iterators carry none.
-   `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a move, changes through a
+   `borrowck.py` runs dataflow analyses over it (`dataflow.py`, with the move rules and liveness in `copies.py`) and rejects use after a move, changes through a
    read-only borrow, aliasing inout arguments and changes to a list during a loop over it. `drops.py` then keeps,
    removes or opens each drop by what is initialized there, and guards a drop with a flag where a value is moved on
    one path only, as rustc's drop elaboration does. Every call and `assert` has an unwind edge to a cleanup block

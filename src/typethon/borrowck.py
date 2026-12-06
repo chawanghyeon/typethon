@@ -1,6 +1,7 @@
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from typethon.copies import Liveness, defined, movable, moves_whole
 from typethon.dataflow import reverse_postorder, solve, states_after, states_before
 from typethon.errors import CompileError
 from typethon.mir import (
@@ -26,13 +27,12 @@ from typethon.mir import (
     Statement,
     SwitchInt,
     Terminator,
-    node_places,
     place_type,
     project_type,
     rvalue_operands,
     terminator_operands,
 )
-from typethon.types import ClassT, Fields, Kind, OptT, TupleT, copy_call
+from typethon.types import ClassT, Fields, Kind, TupleT, copy_call
 
 Uninit = dict[Local, str] | None
 TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW)
@@ -81,12 +81,6 @@ def through_reference(written: Place, loan: Place) -> bool:
     return len(loan.projection) > depth and isinstance(loan.projection[depth], Deref)
 
 
-def moves_whole(body: Body, place: Place) -> bool:
-    if not place.projection:
-        return True
-    return place.projection == (Field("val"),) and isinstance(body.locals[place.local].ty, OptT)
-
-
 def place_text(body: Body, place: Place, fields: Fields) -> str:
     ty = body.locals[place.local].ty
     text = body.locals[place.local].text
@@ -99,18 +93,6 @@ def place_text(body: Body, place: Place, fields: Fields) -> str:
             text += f".{proj.name}"
         ty = project_type(ty, proj, fields)
     return text
-
-
-def whole(place: Place) -> Local | None:
-    return place.local if not place.projection else None
-
-
-def defined(stmt: Statement | Terminator) -> Local | None:
-    if isinstance(stmt, Assign):
-        return whole(stmt.place)
-    if isinstance(stmt, Call) and stmt.destination is not None:
-        return whole(stmt.destination)
-    return None
 
 
 class MaybeUninit:
@@ -156,39 +138,6 @@ class MaybeUninit:
         if local is not None:
             out.pop(local, None)
         return out
-
-
-def statement_uses(stmt: Statement | Terminator) -> list[Local]:
-    places, target = node_places(stmt)
-    used = [local for p in places for local in p.locals()]
-    if target is not None:
-        used += target.locals() if target.projection else []
-    return used
-
-
-class Liveness:
-    backward = True
-
-    def __init__(self, body: Body) -> None:
-        self.refs = {i for i, d in enumerate(body.locals) if d.ref is not None}
-
-    def bottom(self) -> frozenset[Local]:
-        return frozenset()
-
-    def boundary(self) -> frozenset[Local]:
-        return frozenset()
-
-    def join(self, a: frozenset[Local], b: frozenset[Local]) -> frozenset[Local]:
-        return a | b
-
-    def transfer(self, state: frozenset[Local], node: Statement | Terminator) -> frozenset[Local]:
-        local = defined(node)
-        if local is not None:
-            state = state - {local}
-        return state | (set(statement_uses(node)) & self.refs)
-
-    def unwind(self, state: frozenset[Local], node: Terminator, cleanup: BlockId) -> frozenset[Local]:
-        return self.transfer(state, node)
 
 
 Kept = frozenset[tuple[int, Local]]
@@ -245,7 +194,7 @@ class BorrowChecker:
                     self.loans.append(loan)
                     by_stmt[id(stmt)] = loan
         self.uninit_analysis = MaybeUninit(body)
-        self.live_analysis = Liveness(body)
+        self.live_analysis = Liveness({i for i, d in enumerate(body.locals) if d.ref is not None})
         self.uninit = solve(body, self.uninit_analysis)
         self.live = solve(body, self.live_analysis)
         self.loan_analysis = ReachingLoans(by_stmt, self.live_after(), self.live)
@@ -349,16 +298,11 @@ class BorrowChecker:
             raise CompileError(f"`{self.name(place.local)}` {reason}", *span)
 
     def check_move(self, place: Place, span: Span) -> None:
-        if place.projection and moves_whole(self.body, place):
-            return
-        decl = self.body.locals[place.local]
-        if decl.kind is Kind.TEMP and decl.ref is None and all(isinstance(p, Field) for p in place.projection):
+        if movable(self.body, place):
             return
         if any(isinstance(p, Field | Index) for p in place.projection):
             hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
             raise CompileError(f"cannot move out of a field or a list element; copy it with `{hint}`", *span)
-        if not place.projection:
-            return
         decl = self.body.locals[place.local]
         name = self.name(place.local)
         if decl.kind is Kind.BORROW:

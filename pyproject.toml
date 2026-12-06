@@ -56,6 +56,7 @@ layers = [
     "unicode",
     "drops",
     "borrowck",
+    "copies",
     "dataflow",
     "build",
     "build_loops",
