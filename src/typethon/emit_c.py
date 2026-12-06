@@ -133,7 +133,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     },
     Intrinsic.REPLACE: "tt_str_replace({0}, {1}, {2})",
     Intrinsic.REVERSE: "tt_reverse_{m}({0})",
-    Intrinsic.SORT: "tt_sort_{m}({0}, {1})",
+    Intrinsic.SORT: "tt_sort_{m}({0}, {1}, {line})",
     **{Intrinsic(name): f"tt_str_{name}({{0}})" for name in STR_PREDICATES},
     **{Intrinsic(name): f"{name}({{0}})" for name in MATH_FUNCS},
     Intrinsic.LSTRIP_CHARS: "tt_str_strip({0}, {1}, TT_LEFT)",
@@ -527,7 +527,7 @@ def sum_of(types: list[Type], args: list[str], line: int) -> str:
 def sorted_of(types: list[Type], args: list[str], line: int) -> str:
     t = types[0]
     items, listed = (f"&({args[0]})->keys", ListT(t.key)) if isinstance(t, DictT) else (args[0], t)
-    return f"tt_sorted_{mangle(listed)}({items}, {args[1]})"
+    return f"tt_sorted_{mangle(listed)}({items}, {args[1]}, {line})"
 
 
 def tuple_fields(t: Type, arg: str) -> list[tuple[Type, str]]:

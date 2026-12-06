@@ -19,6 +19,7 @@ EMPTY_MIN = f"min() {EMPTY}"
 STORE_OUT_OF_RANGE = "list assignment index out of range"
 TOO_BIG = "integer result does not fit in 64 bits"
 SURROGATE = "a surrogate cannot be a character of a UTF-8 string"
+NAN_ORDER = "a sort key is nan, which has no order"
 PANICS = [
     ("grid = [[1], [2]]\n    z = 0\n    print(grid[5][1 // z])", "panic at line 5: list index out of range"),
     ("grid = [[1], [2]]\n    z = 0\n    grid[5][1 // z] = 3", "panic at line 5: list index out of range"),
@@ -206,6 +207,21 @@ def main() -> None:
     word = "abc"
     check(word if len(word) > {n} else "", "kk")
 """
+
+
+NAN_SORT = """
+def main() -> None:
+    big = 1e308 * 10.0
+    xs = [1.0, big - big, 0.5]
+    print(len(xs))
+    xs.sort()
+    print(xs)
+"""
+
+
+def test_sorting_a_nan_panics_as_its_order_is_undefined(tmp_path: Path) -> None:
+    got = run_native(NAN_SORT + GUARD, tmp_path)
+    assert (got.returncode, got.stdout, got.stderr) == (101, "3\n", f"panic at line 6: {NAN_ORDER}\n")
 
 
 @pytest.mark.parametrize(("n", "message"), [(1, "panic at line 5: abc"), (5, "panic at line 4: 'kk'")])

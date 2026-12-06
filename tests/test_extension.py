@@ -347,6 +347,14 @@ def test_a_reraised_exception_reaches_python_as_it_was_raised(tmp_path: Path) ->
     assert got == want
 
 
+def test_sorting_a_nan_raises_value_error(tmp_path: Path) -> None:
+    build_extension("def order(xs: list[float]) -> list[float]:\n    return sorted(xs)\n", tmp_path)
+    caller = "import mod\n\ntry:\n    mod.order([1.0, float('nan')])\nexcept ValueError as e:\n    print(e)\n"
+    caller += "print(mod.order([2.0, -0.0, 0.0]))\n"
+    got = run_importing(caller, tmp_path)
+    assert (got.stdout, got.stderr) == ("a sort key is nan, which has no order\n[-0.0, 0.0, 2.0]\n", "")
+
+
 def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     program = (
         'def twice(n: int) -> int:\n    return 2 * n\n\n\ndef main() -> None:\n    print("main", twice(4))\n' + GUARD

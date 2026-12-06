@@ -23,11 +23,11 @@ from typethon.types import (
     copy_call,
     dict_type,
     is_copy,
+    ordered,
     printable,
     shared_items,
     show,
     sized,
-    sortable,
     stored,
 )
 
@@ -399,8 +399,8 @@ class Callee(CheckContext):
         return BOOL if name in ("any", "all") else items.elem
 
     def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
-        if not isinstance(items, ListT) or not sortable(items.elem):
-            orderable = "int, str or bool items, or lists and tuples of them"
+        if not isinstance(items, ListT) or not ordered(items.elem):
+            orderable = "int, float, str or bool items, or lists and tuples of them"
             raise error_at(e, f"`{what}` orders {orderable}; got {show(items)}")
         reverse: ast.expr = ast.copy_location(ast.Constant(False), e)
         for kw in e.keywords:

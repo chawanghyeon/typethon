@@ -178,15 +178,8 @@ def list_functions(t: ListT) -> list[str]:
         f"static {ct} tt_concat_{m}({ct} *a, {ct} *b) {{ {ct} r = tt_new_{m}(a->len + b->len); "
         f"tt_extend_{m}(&r, a); tt_extend_{m}(&r, b); return r; }}",
     ]
+    defs += order_by_functions(t)
     if sortable(t.elem):
-        order = sort_order(t.elem)
-        defs += [
-            f"static int tt_sort_order_{m}(const void *a, const void *b) {{ return {order}; }}",
-            f"static void tt_sort_{m}({ct} *l, bool desc) {{ if (l->len > 1) "
-            f"qsort(l->data, (size_t)l->len, sizeof({e}), tt_sort_order_{m}); if (desc) tt_reverse_{m}(l); }}",
-            f"static {ct} tt_sorted_{m}({ct} *l, bool desc) {{ {ct} r = tt_copy_{m}(l); "
-            f"tt_sort_{m}(&r, desc); return r; }}",
-        ]
         key, item = (f"{e} v", "&v") if is_copy(t.elem) else (f"{e} *v", "v")
         find = f"tt_find_in_{m}(l, {item})"
         searches = [
@@ -251,6 +244,18 @@ def equality_functions(t: Type, fields: Fields) -> list[str]:
     return [f"{head} {{ (void)a; (void)b; {equality_body(t, fields)} return true; }}"]
 
 
+def nan_test(t: Type, ptr: str) -> str | None:
+    if t == FLOAT:
+        return f"isnan(*{ptr})"
+    if isinstance(t, TupleT):
+        tests = [nan_test(e, f"&({ptr})->{name}") for e, name in members(t, {})]
+        found = [x for x in tests if x is not None]
+        return " || ".join(found) if found else None
+    if isinstance(t, ListT) and nan_test(t.elem, "x") is not None:
+        return f"tt_nan_{mangle(t)}({ptr})"
+    return None
+
+
 def sort_order(elem: Type) -> str:
     e = ctype(elem)
     if elem == STR:
@@ -259,6 +264,79 @@ def sort_order(elem: Type) -> str:
         return f"tt_sign(*({e} *)a, *({e} *)b)"
     less = f"tt_cmp_{mangle(elem)}"
     return f"{less}(({e} *)a, ({e} *)b, TT_LT) ? -1 : {less}(({e} *)b, ({e} *)a, TT_LT)"
+
+
+def sort_body(t: ListT, check: str) -> list[str]:
+    m, ct, e = list_names(t)
+    head = f"static void tt_sort_{m}({ct} *l, bool desc, int line) {{ "
+    if check:
+        return [head + f"{check}tt_order_{m}(l, NULL, desc, line); }}"]
+    return [
+        f"static int tt_sort_order_{m}(const void *a, const void *b) {{ return {sort_order(t.elem)}; }}",
+        head + f"(void)line; if (l->len > 1) qsort(l->data, (size_t)l->len, sizeof({e}), tt_sort_order_{m}); "
+        f"if (desc) tt_reverse_{m}(l); }}",
+    ]
+
+
+def less_than(t: Type, a: str, b: str) -> str:
+    if t in (INT, FLOAT, BOOL):
+        return f"{a} < {b}"
+    if t == STR:
+        return f"tt_str_cmp(&{a}, &{b}) < 0"
+    return f"tt_cmp_{mangle(t)}(&{a}, &{b}, TT_LT)"
+
+
+def order_by_functions(t: ListT) -> list[str]:
+    if not ordered(t.elem):
+        return []
+    m, ct, e = list_names(t)
+    nan = nan_test(t.elem, "&k->data[i]")
+    found = (
+        []
+        if nan is None
+        else [
+            f"static bool tt_nan_{m}({ct} *k) {{ for (int64_t i = 0; i < k->len; i++) if ({nan}) return true; "
+            "return false; }"
+        ]
+    )
+    check = (
+        ""
+        if nan is None
+        else (
+            f'if (tt_nan_{m}(l)) {{ tt_raise(TT_VALUE_ERROR, "a sort key is nan, which has no order", line); '
+            "return; } "
+        )
+    )
+
+    def before(a: str, b: str) -> str:
+        return f"(desc ? {less_than(t.elem, b, a)} : {less_than(t.elem, a, b)})"
+
+    move = "if (p) {0}; "
+    return [
+        *found,
+        f"static void tt_order_{m}({ct} *k, int64_t *p, bool desc, int line) {{ int64_t n = k->len; "
+        "for (int64_t lo = 0; lo < n; lo += 24) { int64_t hi = lo + 24 < n ? lo + 24 : n; "
+        f"for (int64_t i = lo + 1; i < hi; i++) {{ {e} x = k->data[i]; int64_t xi = p ? p[i] : 0, j = i; "
+        f"while (j > lo && {before('x', 'k->data[j - 1]')}) {{ k->data[j] = k->data[j - 1]; "
+        + move.format("p[j] = p[j - 1]")
+        + "j--; } k->data[j] = x; "
+        + move.format("p[j] = xi")
+        + "} } "
+        f"{e} *te = tt_alloc((size_t)tt_size(0, n + 1, sizeof({e}), line)); "
+        "int64_t *tp = p ? tt_alloc((size_t)tt_size(0, n + 1, sizeof(int64_t), line)) : NULL; "
+        "for (int64_t w = 24; w < n; w *= 2) for (int64_t lo = 0; lo + w < n; lo += 2 * w) { "
+        "int64_t mid = lo + w, hi = lo + 2 * w < n ? lo + 2 * w : n, i = lo, j = mid, o = lo; "
+        f"while (i < mid && j < hi) {{ int64_t s = {before('k->data[j]', 'k->data[i]')} ? j++ : i++; "
+        "te[o] = k->data[s]; " + move.format("tp[o] = p[s]") + "o++; } "
+        "while (i < mid) { te[o] = k->data[i]; " + move.format("tp[o] = p[i]") + "o++; i++; } "
+        "while (j < hi) { te[o] = k->data[j]; " + move.format("tp[o] = p[j]") + "o++; j++; } "
+        f"memcpy(&k->data[lo], &te[lo], sizeof({e}) * (size_t)(hi - lo)); "
+        + move.format("memcpy(&p[lo], &tp[lo], sizeof(int64_t) * (size_t)(hi - lo))")
+        + "} tt_free(te); tt_free(tp); }",
+        *sort_body(t, check),
+        f"static {ct} tt_sorted_{m}({ct} *l, bool desc, int line) {{ {ct} r = tt_copy_{m}(l); "
+        f"tt_sort_{m}(&r, desc, line); return r; }}",
+    ]
 
 
 def order_functions(t: ListT | TupleT) -> list[str]:
