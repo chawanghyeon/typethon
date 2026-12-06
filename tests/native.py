@@ -45,3 +45,22 @@ def expected_output(path: Path) -> str:
     want = run_cpython(path.read_text())
     assert want.returncode == 0, want.stderr
     return want.stdout
+
+
+def reported(calls: list[str]) -> str:
+    lines = ["import mod", ""]
+    for call in calls:
+        lines += ["try:", f"    {call}", "except Exception as e:", "    print(type(e).__name__, e)"]
+    return "\n".join(lines) + "\n"
+
+
+def both(tmp_path: Path, module: str, caller: str) -> tuple[str, str]:
+    compiled, source = tmp_path / "compiled", tmp_path / "source"
+    compiled.mkdir()
+    source.mkdir()
+    build_extension(module, compiled)
+    (source / "mod.py").write_text(module)
+    got, want = run_importing(caller, compiled), run_importing(caller, source)
+    assert (got.returncode, got.stderr) == (0, "")
+    assert want.returncode == 0, want.stderr
+    return got.stdout, want.stdout

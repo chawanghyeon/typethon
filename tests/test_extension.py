@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from native import GUARD, PROGRAMS, build_extension, expected_output, run_importing
+from native import GUARD, PROGRAMS, both, build_extension, expected_output, reported, run_importing
 
 from typethon.errors import CompileError
 
@@ -45,25 +45,6 @@ BAD_CALLS = [
     "mod.scale(1.0, 2, 3)",
     "mod.greet(name='a', other=1)",
 ]
-
-
-def reported(calls: list[str]) -> str:
-    lines = ["import mod", ""]
-    for call in calls:
-        lines += ["try:", f"    {call}", "except Exception as e:", "    print(type(e).__name__, e)"]
-    return "\n".join(lines) + "\n"
-
-
-def both(tmp_path: Path, module: str, caller: str) -> tuple[str, str]:
-    compiled, source = tmp_path / "compiled", tmp_path / "source"
-    compiled.mkdir()
-    source.mkdir()
-    build_extension(module, compiled)
-    (source / "mod.py").write_text(module)
-    got, want = run_importing(caller, compiled), run_importing(caller, source)
-    assert (got.returncode, got.stderr) == (0, "")
-    assert want.returncode == 0, want.stderr
-    return got.stdout, want.stdout
 
 
 def test_a_compiled_module_returns_what_the_source_returns(tmp_path: Path) -> None:
