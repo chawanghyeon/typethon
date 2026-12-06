@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from native import GUARD, PROGRAMS, build_extension, expected_output, run_importing, run_native
+from native import GUARD, PROGRAMS, build_extension, expected_output, run_cpython, run_importing, run_native
 
 
 @pytest.mark.parametrize("sanitize", [True, False], ids=["sanitized", "release"])
@@ -11,6 +11,12 @@ def test_output(path: Path, sanitize: bool, tmp_path: Path) -> None:
     got = run_native(path.read_text(), tmp_path, path.stem, sanitize)
     assert got.returncode == 0, got.stderr
     assert got.stdout == expected_output(path)
+
+
+@pytest.mark.parametrize("path", [p for p in PROGRAMS if p.with_suffix(".out").exists()], ids=lambda p: p.stem)
+def test_an_out_file_records_where_cpython_prints_something_else(path: Path) -> None:
+    cpython = run_cpython(path.read_text())
+    assert (cpython.returncode, cpython.stdout) != (0, path.with_suffix(".out").read_text())
 
 
 EMPTY = "arg is an empty sequence" if sys.version_info < (3, 12) else "iterable argument is empty"
