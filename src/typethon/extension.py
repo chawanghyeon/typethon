@@ -1,7 +1,7 @@
 import ast
 from importlib.resources import files
 
-from typethon.c_types import ctype, drop, mangle, prototype
+from typethon.c_types import ctype, drop, live_entry, mangle, prototype
 from typethon.emit_c import c_function, constant, generate
 from typethon.errors import error_at
 from typethon.mir import Body
@@ -97,7 +97,8 @@ def to_python_body(t: Type) -> str:
     if isinstance(t, DictT):
         key, value = to_python(t.key, "&v->keys.data[i]"), to_python(t.value, "&v->vals.data[i]")
         fill = (
-            f"for (int64_t i = 0; i < v->keys.len; i++) {{ PyObject *k = {key}; x = k ? {value} : NULL; "
+            f"for (int64_t i = 0; i < v->keys.len; i++) if ({live_entry('&v->gone', 'i')}) {{ "
+            f"PyObject *k = {key}; x = k ? {value} : NULL; "
             "int bad = !x || PyDict_SetItem(r, k, x) < 0; Py_XDECREF(k); Py_XDECREF(x); "
             "if (bad) { Py_DECREF(r); return NULL; } } "
         )
@@ -140,7 +141,7 @@ def from_dict(t: DictT) -> str:
         'tt_py_at kat = {.up = at, .step = "key", .key = k}, vat = {.up = at, .step = "value of key", .key = k}; '
         f"if (!{key}) {{ tt_drop_{m}(&r); return 0; }} "
         f"if (!{value}) {{ {undo} tt_drop_{m}(&r); return 0; }} tt_put_{m}(&r, key, val); "
-        f"if (r.keys.len != ++n) {{ tt_drop_{m}(&r); return {twin}; }} }} "
+        f"if (r.used != ++n) {{ tt_drop_{m}(&r); return {twin}; }} }} "
         "*out = r; return 1;"
     )
 

@@ -41,7 +41,7 @@ from typethon.mir import (
 )
 from typethon.program import DictView, FnDef, Func, Intrinsic, Program, TupleLoop, Var
 from typethon.syntax import call_args, method_call
-from typethon.types import BOOL, INT, STR, DictT, Kind, ListT, SetT, Type, is_copy
+from typethon.types import BOOL, INT, STR, DictT, Kind, SetT, Type, dict_fields, is_copy
 
 ZERO_DIVISION = {
     "FloorDiv": "integer division or modulo by zero",
@@ -101,6 +101,7 @@ class LoopBuilder(BuildContext):
         self.landings: list[BlockId] = []
         self.handling: list[Local] = []
         self.landing_of: dict[BlockId, BlockId] = {}
+        self.gone: dict[Local, Local] = {}
 
     def variable(self, n: ast.Name) -> Local:
         return self.vars[self.prog.bindings.key(n)]
@@ -297,18 +298,20 @@ class LoopBuilder(BuildContext):
 
     def item_at(self, s: ast.For, items: Local, counter: Local) -> Place:
         if isinstance(self.locals[items].ty, SetT):
-            return self.live_slot(s, items, counter)
+            self.skip_unless(s, Intrinsic.SET_LIVE, items, counter)
+            return Place(items, (Deref(), Field("keys"), Index(counter, s.lineno, checked=False)))
+        if items in self.gone:
+            self.skip_unless(s, Intrinsic.DICT_LIVE, self.gone[items], counter)
         index = self.position(s, counter, lambda: self.length_of(items, span(s)))
         return Place(items, (Deref(), Index(index, s.lineno, checked=False)))
 
-    def live_slot(self, s: ast.For, items: Local, counter: Local) -> Place:
-        live = self.temp(BOOL, s.iter)
-        self.emit_call(Intrinsic.SET_LIVE, [Copy(Place(items)), Copy(Place(counter))], Place(live), None, span(s))
+    def skip_unless(self, s: ast.For, live: Intrinsic, entries: Local, counter: Local) -> None:
+        flag = self.temp(BOOL, s.iter)
+        self.emit_call(live, [Copy(Place(entries)), Copy(Place(counter))], Place(flag), None, span(s))
         body, skip = self.new_block(), self.new_block()
-        self.terminate(SwitchInt(Copy(Place(live)), body, skip, span(s)))
+        self.terminate(SwitchInt(Copy(Place(flag)), body, skip, span(s)))
         self.loops[-1].continues.append(skip)
         self.current = body
-        return Place(items, (Deref(), Field("keys"), Index(counter, s.lineno, checked=False)))
 
     def next_char(self, char: Place, text: Local, offset: Local, where: Span) -> None:
         cursor = self.ref_to(Place(offset), INT, RefKind.MUT, None, where)
@@ -427,13 +430,23 @@ class LoopBuilder(BuildContext):
         heads: dict[ast.expr, Local] = {}
         for iterable, view, kind in sources:
             place, ty = places[iterable], self.prog.types[iterable]
+            gone = None
             if view is not None:
                 assert isinstance(ty, DictT)
-                place, ty = place.project(Field(view.value)), ListT(ty.key if view is DictView.KEYS else ty.value)
-            items.append(self.temp(ty, iterable, kind, Kind.ITER))
-            self.push(Assign(Place(items[-1]), Ref(place, kind), span(iterable)))
+                if iterable not in heads:
+                    entries = place.project(Field("gone"))
+                    gone = self.iterated(entries, dict_fields(ty)["gone"], iterable, RefKind.SHARED)
+                place, ty = place.project(Field(view.value)), dict_fields(ty)[view.value]
+            items.append(self.iterated(place, ty, iterable, kind))
+            if gone is not None:
+                self.gone[items[-1]] = gone
             heads.setdefault(iterable, items[-1])
         return Sources(items, list(heads.values()), owned)
+
+    def iterated(self, place: Place, ty: Type, iterable: ast.expr, kind: RefKind) -> Local:
+        local = self.temp(ty, iterable, kind, Kind.ITER)
+        self.push(Assign(Place(local), Ref(place, kind), span(iterable)))
+        return local
 
     def iterate(self, s: ast.For, sources: Sources, enter: Callable[[list[Local], Local], None], stepped: bool) -> None:
         self.end_statement(s)

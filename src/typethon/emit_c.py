@@ -8,9 +8,11 @@ from typethon.c_types import (
     collect_containers,
     ctype,
     drop,
+    duplicate,
     equality_functions,
     exception_functions,
     list_functions,
+    live_entry,
     mangle,
     opt_functions,
     order_functions,
@@ -119,6 +121,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.DISCARD: "tt_discard_{m}({0}, {1})",
     Intrinsic.SET_REMOVE: "tt_remove_{m}({0}, {1}, {line})",
     Intrinsic.SET_LIVE: "(({0})->live[{1}] == 1)",
+    Intrinsic.DICT_LIVE: live_entry("{0}", "{1}"),
     Intrinsic.FROZEN_SET: "tt_frozen_{m}({0})",
     Intrinsic.SET_ITEMS: "tt_items_{m}({0})",
     Intrinsic.SPLIT: "tt_str_split({0})",
@@ -542,8 +545,7 @@ def sum_of(types: list[Type], args: list[str], line: int) -> str:
 
 def sorted_of(types: list[Type], args: list[str], line: int) -> str:
     t = types[0]
-    items, listed = (f"&({args[0]})->keys", ListT(t.key)) if isinstance(t, DictT) else (args[0], t)
-    return f"tt_sorted_{mangle(listed)}({items}, {args[1]}, {line})"
+    return f"tt_sorted_{mangle(t)}({args[0]}, {args[1]}, {line})"
 
 
 def keyed_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
@@ -587,7 +589,7 @@ def tuple_fields(t: Type, arg: str) -> list[tuple[Type, str]]:
 def tuple_concat(types: list[Type], args: list[str], line: int) -> str:
     fields: list[str] = []
     for t, arg in zip(types, args, strict=True):
-        fields += [x if is_copy(e) else f"tt_copy_{mangle(e)}(&{x})" for e, x in tuple_fields(t, arg)]
+        fields += [duplicate(e, x) for e, x in tuple_fields(t, arg)]
     joined = TupleT(tuple(e for t in types if isinstance(t, TupleT) for e in t.elems))
     return f"(({ctype(joined)}){{{', '.join(fields)}}})"
 
@@ -616,7 +618,7 @@ def length(types: list[Type], args: list[str], line: int) -> str:
     if isinstance(t, TupleT):
         return constant(len(t.elems))
     if isinstance(t, DictT | SetT):
-        return f"({arg})->{'used' if isinstance(t, SetT) else 'keys.len'}"
+        return f"({arg})->used"
     return f"tt_str_len({arg})" if t == STR else f"({arg})->len"
 
 

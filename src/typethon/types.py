@@ -95,6 +95,10 @@ def embedded(t: Type) -> list[Type]:
     return []
 
 
+def dict_fields(t: DictT) -> dict[str, ListT]:
+    return {"keys": ListT(t.key), "vals": ListT(t.value), "gone": ListT(BOOL)}
+
+
 def components(t: Type) -> list[Type]:
     if isinstance(t, ListT | SetT):
         return [t.elem]

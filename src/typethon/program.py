@@ -88,6 +88,7 @@ class Intrinsic(Enum):
     DISCARD = "discard"
     SET_REMOVE = "set_remove"
     SET_LIVE = "set_live"
+    DICT_LIVE = "dict_live"
     FROZEN_SET = "frozen_set"
     SET_OF = "set_of"
     SET_ITEMS = "set_items"

@@ -22,6 +22,7 @@ from typethon.types import (
     TupleT,
     Type,
     components,
+    dict_fields,
     embedded,
     hashable,
     is_copy,
@@ -139,8 +140,7 @@ def reduce_functions(t: ListT) -> list[str]:
 
 def list_functions(t: ListT) -> list[str]:
     m, ct, e = list_names(t)
-    copy_from = "r->data[i]" if is_copy(t.elem) else f"tt_copy_{mangle(t.elem)}(&r->data[i])"
-    item_copy = "l->data[i]" if is_copy(t.elem) else f"tt_copy_{mangle(t.elem)}(&l->data[i])"
+    copy_from, item_copy = duplicate(t.elem, "r->data[i]"), duplicate(t.elem, "l->data[i]")
     elem_drop = "" if is_copy(t.elem) else f"for (int64_t i = 0; i < l->len; i++) {drop(t.elem, '&l->data[i]')} "
     if is_copy(t.elem):
         copy = f"if (l->len) memcpy(r.data, l->data, sizeof({e}) * (size_t)l->len);"
@@ -243,7 +243,8 @@ def equality_body(t: Type, fields: Fields) -> str:
         return f"if (a->has != b->has) return false; if (!a->has) return true; {unequal(t.inner, 'a->val', 'b->val')}"
     if isinstance(t, DictT):
         return (
-            "if (a->keys.len != b->keys.len) return false; for (int64_t i = 0; i < a->keys.len; i++) "
+            "if (a->used != b->used) return false; for (int64_t i = 0; i < a->keys.len; i++) "
+            f"if ({live_entry('&a->gone', 'i')}) "
             f"{{ int64_t e = tt_find_{mangle(t)}(b, &a->keys.data[i]); if (e < 0) return false; "
             f"{unequal(t.value, 'a->vals.data[i]', 'b->vals.data[e]')} }}"
         )
@@ -391,8 +392,9 @@ def compare_head(t: Type) -> str:
 
 
 def contained(t: Type) -> list[Type]:
-    parts = components(t)
-    return [ListT(p) for p in parts] if isinstance(t, DictT | SetT) else parts
+    if isinstance(t, DictT):
+        return list(dict_fields(t).values())
+    return [ListT(t.elem)] if isinstance(t, SetT) else components(t)
 
 
 @dataclass
@@ -427,6 +429,14 @@ def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
         [t for t in seen if isinstance(t, OptT)],
         [t for t in seen if isinstance(t, TupleT)],
     )
+
+
+def duplicate(t: Type, item: str) -> str:
+    return item if is_copy(t) else f"tt_copy_{mangle(t)}(&{item})"
+
+
+def live_entry(gone: str, i: str) -> str:
+    return f"(!({gone})->len || !({gone})->data[{i}])"
 
 
 def passed(t: Type, name: str) -> tuple[str, str]:
@@ -513,8 +523,8 @@ def struct_def(prog: Program, t: Type) -> str:
         return f"struct {ctype(t)} {{ {fields or 'char unused;'} }};"
     if isinstance(t, DictT):
         return (
-            f"struct {ctype(t)} {{ {ctype(ListT(t.key))} keys; {ctype(ListT(t.value))} vals; int64_t *slots; "
-            "int64_t nslots; };"
+            f"struct {ctype(t)} {{ {' '.join(f'{ctype(ft)} {name};' for name, ft in dict_fields(t).items())} "
+            "int64_t *slots; int64_t nslots; int64_t used; };"
         )
     if isinstance(t, SetT):
         return (
