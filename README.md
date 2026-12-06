@@ -246,6 +246,8 @@ references, such as graphs, hold list indices instead.
    wrapper per top-level function binds positional and keyword arguments with CPython's messages, copies each
    argument into a typethon value and the result back into a Python object, and `extension.h` holds those
    conversions. `print` inside the module writes to `sys.stdout`, so it keeps its order with the caller's output.
+7. `stub.py` writes `NAME.pyi` next to the module, as mypy's `stubgen` does: each public function and class with
+   the types Python passes, without `inout` and `own`, so a type checker such as mypy, pyright or ty checks the caller.
 
 ## Python modules
 

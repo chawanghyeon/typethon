@@ -15,6 +15,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 |---|---|---|
 | `cli.py` | command line | |
 | `driver.py` | runs the stages, calls clang | |
+| `stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
 | `extension.py` | an extension module: argument binding and conversions at the Python boundary, with `extension.h` | mypyc, PyO3 |
 | `emit_c.py` | MIR → C, one label per basic block | |
 | `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |

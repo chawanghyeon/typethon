@@ -16,6 +16,7 @@ from typethon.errors import CompileError
 from typethon.extension import extension_source
 from typethon.mir import Body, show_body
 from typethon.program import Program
+from typethon.stub import stub_source
 
 STACK_BYTES = 1 << 30
 RECURSION_LIMIT = 200_000
@@ -96,9 +97,11 @@ def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = F
     return compile_c(to_c(source), out.with_suffix(".c"), flags, out, cc)
 
 
-def build_extension(source: str, out: Path, cc: str = "clang") -> Path:
-    name = out.name.split(".")[0]
-    code = deep(lambda: extension_source(*lower(source, executable=False), name))
+def build_extension(source: str, out: Path, cc: str = "clang", name: str | None = None) -> Path:
+    stem = out.name.split(".")[0]
+    prog, bodies = deep(lambda: lower(source, executable=False))
+    code = deep(lambda: extension_source(prog, bodies, name or stem))
+    out.with_name(f"{stem}.pyi").write_text(stub_source(prog))
     link = ["-undefined", "dynamic_lookup"] if sys.platform == "darwin" else []
     flags = [*C_FLAGS, *RELEASE_FLAGS, "-fPIC", "-shared", *link, f"-I{sysconfig.get_paths()['include']}"]
-    return compile_c(code, out.with_name(f"{name}.c"), flags, out, cc)
+    return compile_c(code, out.with_name(f"{stem}.c"), flags, out, cc)

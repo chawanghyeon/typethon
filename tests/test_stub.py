@@ -1,0 +1,126 @@
+import subprocess
+import sys
+import sysconfig
+from pathlib import Path
+
+from native import build_extension, run_importing
+
+from typethon import driver
+
+MODULE = """from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout, own
+
+
+@dataclass
+class Item:
+    name: str
+    count: int = 1
+
+    def bump(self: inout[Self], by: int = 1) -> None:
+        self.count += by
+
+    def label(self) -> str:
+        return self.name + "!"
+
+    def _hidden(self) -> int:
+        return 1
+
+
+@dataclass
+class Empty:
+    pass
+
+
+@dataclass
+class _Inner:
+    x: float
+
+
+def total(items: list[Item], start: int = 0) -> int:
+    t = start
+    for item in items:
+        t += item.count
+    return t
+
+
+def taken(xs: own[list[str]], at: tuple[int, str] | None = None) -> dict[str, int]:
+    d: dict[str, int] = {}
+    for x in xs:
+        d[x + ""] = len(x)
+    return d
+
+
+def inner(x: float) -> _Inner:
+    return _Inner(x)
+
+
+def _helper() -> None:
+    pass
+"""
+
+STUB = """from dataclasses import dataclass
+
+
+@dataclass
+class Item:
+    name: str
+    count: int = ...
+
+    def bump(self, by: int = ...) -> None: ...
+    def label(self) -> str: ...
+
+
+@dataclass
+class Empty:
+    pass
+
+
+@dataclass
+class _Inner:
+    x: float
+
+
+def total(items: list[Item], start: int = ...) -> int: ...
+def taken(xs: list[str], at: tuple[int, str] | None = ...) -> dict[str, int]: ...
+def inner(x: float) -> _Inner: ...
+"""
+
+
+def test_a_module_build_writes_a_stub_with_the_types_python_sees(tmp_path: Path) -> None:
+    build_extension(MODULE, tmp_path)
+    assert (tmp_path / "mod.pyi").read_text() == STUB
+
+
+def test_a_type_checker_reads_the_stub_and_rejects_a_wrong_argument(tmp_path: Path) -> None:
+    build_extension(MODULE, tmp_path)
+    (tmp_path / "good.py").write_text("import mod\n\nn: int = mod.total([mod.Item('a')], 2)\nmod.Item('a').bump()\n")
+    (tmp_path / "bad.py").write_text("import mod\n\nmod.total(['a'])\n")
+    ty = Path(sys.executable).parent / "ty"
+    checked = [
+        subprocess.run([str(ty), "check", name], cwd=tmp_path, capture_output=True, text=True, check=False)
+        for name in ("good.py", "bad.py")
+    ]
+    assert [c.returncode for c in checked] == [0, 1], checked[0].stdout
+    assert "invalid-argument-type" in checked[1].stdout
+
+
+def test_a_module_built_inside_a_package_carries_its_full_name(tmp_path: Path) -> None:
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    driver.build_extension(MODULE, package / f"fast{sysconfig.get_config_var('EXT_SUFFIX')}", name="pkg.fast")
+    caller = "from pkg import fast\n\nprint(fast.__name__, type(fast.Item('a')).__module__, fast.Item.__module__)\n"
+    got = run_importing(caller, tmp_path)
+    assert (got.stdout, got.stderr) == ("pkg.fast pkg.fast pkg.fast\n", "")
+
+
+def test_the_stub_of_a_module_with_all_lists_what_all_lists(tmp_path: Path) -> None:
+    build_extension(MODULE + '\n\n__all__ = ["total"]\n', tmp_path)
+    stub = (tmp_path / "mod.pyi").read_text()
+    assert stub.startswith('from dataclasses import dataclass\n\n\n__all__ = ["total"]\n\n\n@dataclass\nclass Item:\n')
+    assert "class Empty" not in stub
+    assert stub.endswith("\n\n\ndef total(items: list[Item], start: int = ...) -> int: ...\n")

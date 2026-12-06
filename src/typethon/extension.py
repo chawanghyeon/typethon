@@ -308,7 +308,7 @@ def module_init(name: str, funcs: list[Func], classes: list[ClassT], public: lis
             "{NULL, NULL, 0, NULL}};",
             "static struct PyModuleDef tt_py_module = {",
             f'PyModuleDef_HEAD_INIT, .m_name = "{name}", .m_size = -1, .m_methods = tt_py_methods}};',
-            f"PyMODINIT_FUNC PyInit_{name}(void) {{",
+            f"PyMODINIT_FUNC PyInit_{name.rpartition('.')[2]}(void) {{",
             "tt_out_sink = tt_py_write;",
             "PyObject *m = PyModule_Create(&tt_py_module);",
             f"if (!m{types}) {{ Py_XDECREF(m); return NULL; }}",
