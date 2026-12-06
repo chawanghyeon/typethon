@@ -116,10 +116,12 @@ static void tt_panic_str(tt_str msg, int line) {
 static void tt_panic(const char *msg, int line) { tt_panic_str((tt_str){(char *)msg, (int64_t)strlen(msg)}, line); }
 
 typedef enum {
+    TT_ARITHMETIC_ERROR,
     TT_ASSERTION_ERROR,
     TT_EXCEPTION,
     TT_INDEX_ERROR,
     TT_KEY_ERROR,
+    TT_LOOKUP_ERROR,
     TT_MEMORY_ERROR,
     TT_NOT_IMPLEMENTED_ERROR,
     TT_OVERFLOW_ERROR,

@@ -1,0 +1,1 @@
+5: typethon has no `finally`; every value is dropped on each way out of `try` already

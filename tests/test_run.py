@@ -85,6 +85,16 @@ PANICS = [
     ('raise OverflowError("o")', "panic at line 3: o"),
     ('raise AssertionError("a")', "panic at line 3: a"),
     ("raise ZeroDivisionError", "panic at line 3: ZeroDivisionError"),
+    ("try:\n        print([1][2])\n    except KeyError:\n        print(0)", "panic at line 4: list index out of range"),
+    ('try:\n        print([1][2])\n    except IndexError:\n        raise LookupError("no")', "panic at line 6: no"),
+    (
+        'try:\n        print({"a": 1}["b"])\n    except KeyError:\n        print([1][3])',
+        "panic at line 6: list index out of range",
+    ),
+    (
+        "try:\n        print(2)\n    except ValueError:\n        print(0)\n    else:\n        print([1][2])",
+        "panic at line 8: list index out of range",
+    ),
 ]
 
 

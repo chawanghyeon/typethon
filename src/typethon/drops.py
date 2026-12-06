@@ -201,23 +201,22 @@ class DropElaborator:
 
     def build_drop_trees(self) -> None:
         edges = self.unwind_states()
-        if not edges:
-            return
-        base = edges[0][1]
-        cleanup = self.body.blocks[base]
-        drops = [d for d in cleanup.statements if isinstance(d, Drop)]
-        cleanup.statements = []
+        bases = list(dict.fromkeys(base for _, base, _ in edges))
+        pending = {base: [d for d in self.body.blocks[base].statements if isinstance(d, Drop)] for base in bases}
+        for base in bases:
+            self.body.blocks[base].statements = []
         rank: dict[Local, int] = {}
-        tree: Tree = {}
-        for block, _, state in edges:
+        trees: dict[BlockId, Tree] = {base: {} for base in bases}
+        for block, base, state in edges:
             if state is not None:
-                live = [d for d in drops if (d.place.local, ()) in state[0]]
+                live = [d for d in pending[base] if (d.place.local, ()) in state[0]]
                 for d in live:
                     rank.setdefault(d.place.local, len(rank))
                 live.sort(key=lambda d: rank[d.place.local])
-                unwind = self.drop_tree(live, base, state, tree)
+                unwind = self.drop_tree(live, base, state, trees[base])
                 block.terminator = dataclasses.replace(block.terminator, unwind=unwind)
-        self.entry = solve(self.body, self.analysis)
+        if edges:
+            self.entry = solve(self.body, self.analysis)
 
     def run(self) -> None:
         self.build_drop_trees()

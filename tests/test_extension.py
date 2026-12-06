@@ -271,6 +271,50 @@ def test_a_user_exception_is_a_python_exception_type_of_the_module(tmp_path: Pat
     assert got == want
 
 
+CATCHES = """class Missing(LookupError):
+    pass
+
+
+def get(table: dict[str, int], key: str) -> int:
+    try:
+        return table[key]
+    except KeyError:
+        return -1
+
+
+def pick(xs: list[int], i: int) -> int:
+    try:
+        return xs[i] // xs[0]
+    except ZeroDivisionError:
+        raise ArithmeticError("first is zero")  # noqa: B904
+
+
+def find(xs: list[str], s: str) -> int:
+    for i in range(len(xs)):
+        if xs[i] == s:
+            return i
+    raise Missing(s)
+"""
+
+CATCH_CALLS = """import mod
+
+print(mod.get({"a": 1}, "a"), mod.get({"a": 1}, "b"))
+for call in (lambda: mod.pick([0, 1], 1), lambda: mod.pick([1], 4), lambda: mod.find(["a"], "z")):
+    try:
+        call()
+    except LookupError as e:
+        print("lookup", type(e).__name__, e.args)
+    except ArithmeticError as e:
+        print("arithmetic", type(e).__name__, e.args)
+print(mod.find(["a", "z"], "z"), issubclass(mod.Missing, LookupError))
+"""
+
+
+def test_a_caught_exception_stays_inside_and_an_uncaught_one_reaches_python(tmp_path: Path) -> None:
+    got, want = both(tmp_path, CATCHES, CATCH_CALLS)
+    assert got == want
+
+
 def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     program = (
         'def twice(n: int) -> int:\n    return 2 * n\n\n\ndef main() -> None:\n    print("main", twice(4))\n' + GUARD

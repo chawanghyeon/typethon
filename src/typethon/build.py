@@ -11,6 +11,8 @@ from typethon.mir import (
     BinaryOp,
     BlockId,
     Body,
+    Call,
+    Catch,
     Constant,
     Copy,
     Deref,
@@ -38,7 +40,7 @@ from typethon.mir import (
 )
 from typethon.program import Collect, Gather, Intrinsic, Program
 from typethon.resolve import Bindings
-from typethon.syntax import access_path, call_args, compares_identity, raised, same_expression
+from typethon.syntax import access_path, call_args, caught, compares_identity, raised, same_expression
 from typethon.types import BOOL, INT, INT_MAX, NONE, STR, ClassT, DictT, Kind, ListT, Mode, TupleT, Type, is_copy
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
@@ -264,6 +266,28 @@ class Builder(LoopBuilder):
 
     def stmt_Pass(self, s: ast.Pass) -> None:
         pass
+
+    def stmt_Try(self, s: ast.Try) -> None:
+        landing, first = self.new_block(), len(self.locals)
+        self.landings.append(landing)
+        self.current = self.jump_to_new([self.current])
+        self.block(s.body)
+        self.landings.pop()
+        owned: list[Assign | Drop] = [
+            Drop(Place(t), span(s)) for t in range(first, len(self.locals)) if self.locals[t].owns_heap
+        ]
+        self.current = self.jump_to_new([self.current])
+        self.block(s.orelse)
+        ends, test = [self.current], self.new_block()
+        self.blocks[landing] = BasicBlock(owned, Goto(test))
+        for k, handler in enumerate(s.handlers):
+            self.current, body = test, self.new_block()
+            test = self.new_block() if k + 1 < len(s.handlers) else self.cleanup()
+            self.terminate(Call(Catch(tuple(caught(handler))), (), None, body, self.next_call(), span(handler), test))
+            self.current = body
+            self.block(handler.body)
+            ends.append(self.current)
+        self.current = self.jump_to_new(ends)
 
     def stmt_Raise(self, s: ast.Raise) -> None:
         name, arg = raised(s)

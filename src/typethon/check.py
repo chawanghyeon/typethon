@@ -19,6 +19,7 @@ from typethon.resolve import (
 from typethon.syntax import (
     Module,
     access_path,
+    caught,
     compares_identity,
     index_names,
     is_none,
@@ -441,6 +442,21 @@ class Checker(Loops, Callee, Operators):
         t = self.expr(s.value, func.ret, Mode.OWN)
         if t != func.ret:
             raise error_at(s, f"`{func.name}` must return {show(func.ret)}, got {show(t)}")
+
+    def stmt_Try(self, s: ast.Try) -> None:
+        if s.finalbody:
+            raise error_at(
+                s.finalbody[0], "typethon has no `finally`; every value is dropped on each way out of `try` already"
+            )
+        self.kill(assigned_names(s.body, self.bindings))
+        self.block(s.body)
+        for handler in s.handlers:
+            for name in caught(handler):
+                self.known_exception(handler.type or handler, name)
+            if handler.name is not None:
+                raise error_at(handler, "`except ... as` is not supported yet")
+            self.block(handler.body)
+        self.block(s.orelse)
 
     def stmt_Break(self, s: ast.Break | ast.Continue) -> None:
         if not self.loops:

@@ -1,1 +1,1 @@
-2: `SystemExit` is not an exception typethon raises; raise one of Exception, ValueError, TypeError, IndexError, KeyError, ZeroDivisionError, OverflowError, AssertionError, RuntimeError, NotImplementedError or an exception class
+2: `SystemExit` is not an exception typethon knows; use one of Exception, ArithmeticError, ZeroDivisionError, OverflowError, LookupError, IndexError, KeyError, ValueError, TypeError, AssertionError, RuntimeError, NotImplementedError, RecursionError, MemoryError or an exception class

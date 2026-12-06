@@ -170,8 +170,13 @@ class Raise:
 
 
 @dataclass(frozen=True)
+class Catch:
+    errors: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Call:
-    callee: Intrinsic | FnDef | FormatField | Raise
+    callee: Intrinsic | FnDef | FormatField | Raise | Catch
     args: tuple[Operand, ...]
     destination: Place | None
     target: BlockId
@@ -367,6 +372,8 @@ def show_terminator(term: Terminator) -> str:
             if isinstance(callee, FormatField)
             else f"raise {callee.error}"
             if isinstance(callee, Raise)
+            else f"catch {' | '.join(callee.errors)}"
+            if isinstance(callee, Catch)
             else callee.value
             if isinstance(callee, Intrinsic)
             else callee.name

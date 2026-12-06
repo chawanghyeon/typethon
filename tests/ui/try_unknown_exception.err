@@ -1,0 +1,1 @@
+4: `SystemExit` is not an exception typethon knows; use one of Exception, ArithmeticError, ZeroDivisionError, OverflowError, LookupError, IndexError, KeyError, ValueError, TypeError, AssertionError, RuntimeError, NotImplementedError, RecursionError, MemoryError or an exception class

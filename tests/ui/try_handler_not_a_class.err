@@ -1,0 +1,1 @@
+4: `except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`

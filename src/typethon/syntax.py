@@ -234,18 +234,22 @@ def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -
             raise error_at(part, f"{what} is built from literals, operators, tuples and earlier module constants")
 
 
-EXCEPTIONS = (
-    "Exception",
-    "ValueError",
-    "TypeError",
-    "IndexError",
-    "KeyError",
-    "ZeroDivisionError",
-    "OverflowError",
-    "AssertionError",
-    "RuntimeError",
-    "NotImplementedError",
-)
+EXCEPTIONS = {
+    "Exception": "BaseException",
+    "ArithmeticError": "Exception",
+    "ZeroDivisionError": "ArithmeticError",
+    "OverflowError": "ArithmeticError",
+    "LookupError": "Exception",
+    "IndexError": "LookupError",
+    "KeyError": "LookupError",
+    "ValueError": "Exception",
+    "TypeError": "Exception",
+    "AssertionError": "Exception",
+    "RuntimeError": "Exception",
+    "NotImplementedError": "RuntimeError",
+    "RecursionError": "RuntimeError",
+    "MemoryError": "Exception",
+}
 
 
 def base_name(node: ast.ClassDef) -> str:
@@ -254,10 +258,24 @@ def base_name(node: ast.ClassDef) -> str:
     return base.id
 
 
-def exception_root(name: str, bases: dict[str, str]) -> str:
-    while name in bases:
-        name = bases[name]
-    return name
+def ancestors(name: str, bases: dict[str, str]) -> list[str]:
+    parents = {**EXCEPTIONS, **bases}
+    line = [name]
+    while line[-1] in parents:
+        line.append(parents[line[-1]])
+    return line
+
+
+def caught(handler: ast.ExceptHandler) -> list[str]:
+    if handler.type is None:
+        raise error_at(handler, "a bare `except:` names no exception; catch what you mean, as in `except Exception:`")
+    names = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    for n in names:
+        if not isinstance(n, ast.Name):
+            raise error_at(
+                n, "`except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`"
+            )
+    return [n.id for n in names if isinstance(n, ast.Name)]
 
 
 def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
@@ -290,7 +308,7 @@ def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
     if s.exc is None:
         raise error_at(s, "a bare `raise` re-raises the exception being handled, and typethon has no `except`")
     if s.cause is not None:
-        raise error_at(s, "`raise ... from` chains exceptions, and typethon has no `except` that could catch one")
+        raise error_at(s, "`raise ... from` is not supported; raise the new exception on its own")
     call = s.exc if isinstance(s.exc, ast.Call) else None
     name = call.func if call is not None else s.exc
     if not isinstance(name, ast.Name) or (call is not None and call.keywords):

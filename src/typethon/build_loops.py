@@ -10,6 +10,7 @@ from typethon.mir import (
     BinaryOp,
     BlockId,
     Call,
+    Catch,
     Constant,
     Copy,
     Deref,
@@ -97,6 +98,8 @@ class LoopBuilder(BuildContext):
         self.calls = 0
         self.joins: dict[str, tuple[Operand, Local]] = {}
         self.unwind: BlockId | None = None
+        self.landings: list[BlockId] = []
+        self.landing_of: dict[BlockId, BlockId] = {}
 
     def variable(self, n: ast.Name) -> Local:
         return self.vars[self.prog.bindings.key(n)]
@@ -127,6 +130,8 @@ class LoopBuilder(BuildContext):
 
     def new_block(self) -> BlockId:
         self.blocks.append(BasicBlock())
+        if self.landings:
+            self.landing_of[len(self.blocks) - 1] = self.landings[-1]
         return len(self.blocks) - 1
 
     def jump_to_new(self, sources: list[BlockId]) -> BlockId:
@@ -136,6 +141,8 @@ class LoopBuilder(BuildContext):
         return target
 
     def cleanup(self) -> BlockId:
+        if self.landings:
+            return self.landings[-1]
         if self.unwind is None:
             self.unwind = self.new_block()
         return self.unwind
@@ -468,12 +475,14 @@ class LoopBuilder(BuildContext):
         for b in range(len(self.blocks)):
             block = self.blocks[b]
             statements, term, self.current = block.statements, block.terminator, b
+            self.landings = [self.landing_of[b]] if b in self.landing_of else []
             block.statements = []
             for stmt in statements:
                 self.check_node_bounds(stmt)
                 self.push(stmt)
             self.check_node_bounds(term)
             self.blocks[self.current].terminator = term
+        self.landings = []
 
     def arithmetic(self, op: str, operands: tuple[Operand, Operand], dest: Place, origin: ast.AST, where: Span) -> None:
         self.guard_int(op, operands, origin, where)
@@ -485,7 +494,7 @@ class LoopBuilder(BuildContext):
 
     def emit_call(
         self,
-        callee: Intrinsic | FnDef | FormatField | Raise,
+        callee: Intrinsic | FnDef | FormatField | Raise | Catch,
         args: list[Operand],
         dest: Place | None,
         call: int | None,

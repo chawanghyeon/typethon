@@ -198,10 +198,12 @@ static PyObject *tt_py_result(PyObject *r) {
 }
 
 static PyObject **const tt_py_errors[] = {
+    [TT_ARITHMETIC_ERROR] = &PyExc_ArithmeticError,
     [TT_ASSERTION_ERROR] = &PyExc_AssertionError,
     [TT_EXCEPTION] = &PyExc_Exception,
     [TT_INDEX_ERROR] = &PyExc_IndexError,
     [TT_KEY_ERROR] = &PyExc_KeyError,
+    [TT_LOOKUP_ERROR] = &PyExc_LookupError,
     [TT_MEMORY_ERROR] = &PyExc_MemoryError,
     [TT_NOT_IMPLEMENTED_ERROR] = &PyExc_NotImplementedError,
     [TT_OVERFLOW_ERROR] = &PyExc_OverflowError,

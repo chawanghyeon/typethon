@@ -29,6 +29,7 @@ from typethon.mir import (
     BinaryOp,
     Body,
     Call,
+    Catch,
     Constant,
     Deref,
     Drop,
@@ -52,7 +53,7 @@ from typethon.mir import (
     project_type,
 )
 from typethon.program import FnDef, Intrinsic, Program
-from typethon.syntax import exception_root
+from typethon.syntax import EXCEPTIONS, ancestors
 from typethon.types import (
     FLOAT,
     INT,
@@ -432,12 +433,21 @@ class FuncEmitter:
             return f"tt_panic({literal}, {term.span[0]});"
         return f"tt_raise({error_code(term.error)}, {literal}, {term.span[0]}); goto bb{term.unwind};"
 
-    def raise_call(self, name: str, types: list[Type], args: list[str], line: int) -> str:
+    def exception_code(self, name: str) -> str:
         bases = self.prog.exceptions
-        code = f"(tt_error)(TT_USER + {list(bases).index(name)})" if name in bases else error_code(name)
+        return f"(tt_error)(TT_USER + {list(bases).index(name)})" if name in bases else error_code(name)
+
+    def catch_call(self, errors: tuple[str, ...]) -> str:
+        bases = self.prog.exceptions
+        names = [n for n in [*EXCEPTIONS, *bases] if set(ancestors(n, bases)) & set(errors)]
+        test = " || ".join(f"tt_raised.error == {self.exception_code(n)}" for n in names)
+        return f"if ({test}) tt_unwinding = false;"
+
+    def raise_call(self, name: str, types: list[Type], args: list[str], line: int) -> str:
+        code = self.exception_code(name)
         if not args:
             return f'tt_raise({code}, "{name}", {line}); tt_raised.key = TT_NO_ARGS;'
-        if exception_root(name, bases) != "KeyError":
+        if "KeyError" not in ancestors(name, self.prog.exceptions):
             return f"tt_raise_str({code}, *{args[0]}, {line});"
         if types[0] == STR:
             self.unicode.add("repr")
@@ -451,6 +461,9 @@ class FuncEmitter:
             return
         if isinstance(term.callee, Raise):
             self.emit(self.raise_call(term.callee.error, types, args, term.span[0]))
+            return
+        if isinstance(term.callee, Catch):
+            self.emit(self.catch_call(term.callee.errors))
             return
         assert isinstance(term.callee, Intrinsic | FnDef)
         if term.callee in STATEMENTS:
