@@ -170,10 +170,15 @@ def converters(funcs: list[Func]) -> list[str]:
 
 
 def default_value(t: Type, value: ast.expr) -> str:
+    if isinstance(t, OptT):
+        empty = isinstance(value, ast.Constant) and value.value is None
+        return f"({ctype(t)}){{0}}" if empty else f"({ctype(t)}){{true, {default_value(t.inner, value)}}}"
+    if isinstance(t, TupleT):
+        assert isinstance(value, ast.Tuple)
+        items = ", ".join(default_value(e, v) for e, v in zip(t.elems, value.elts, strict=True))
+        return f"({ctype(t)}){{{items}}}"
     assert isinstance(value, ast.Constant)
     v = value.value
-    if isinstance(t, OptT):
-        return f"({ctype(t)}){{0}}" if v is None else f"({ctype(t)}){{true, {default_value(t.inner, value)}}}"
     return constant(float(v) if t == FLOAT and isinstance(v, int) else v)
 
 

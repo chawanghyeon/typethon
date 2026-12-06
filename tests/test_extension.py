@@ -261,6 +261,12 @@ def tagged(xs: own[list[str]], tag: str) -> list[str]:
 
 def maybe(n: int | None = None) -> str:
     return "none" if n is None else str(n)
+
+
+def corner(
+    p: own[tuple[int, str]] = (1, "a"), q: tuple[int, int] | None = (2, -3), k: int = -1
+) -> tuple[tuple[int, str], tuple[int, int] | None, int]:
+    return p, q, k
 """
 
 ARGUMENT_CALLS = """import mod
@@ -269,6 +275,7 @@ print(mod.total([1, 2, 3]), mod.total([]), mod.lengths(["ab", "é", "ab"]), mod.
 print(mod.swap((4, "x")), mod.first(None), mod.first([]), mod.first([7, 8]), mod.norm([1, 2.5]))
 print(mod.grid_sum([[1, 2], [], [3]]), mod.trues({3: True, 1: False, 2: True}), mod.taken(["a"]))
 print(mod.tagged(["x"], "y"), mod.maybe(), mod.maybe(None), mod.maybe(5), mod.total([True, 2]))
+print(mod.corner(), mod.corner((5, "b"), None, 2))
 """
 
 BAD_ARGUMENTS = [
