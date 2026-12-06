@@ -6,7 +6,24 @@ from typethon.emit_c import c_function, constant, generate
 from typethon.errors import error_at
 from typethon.mir import Body
 from typethon.program import Func, Program
-from typethon.types import BOOL, FLOAT, INT, NONE, SCALARS, STR, DictT, ListT, Mode, OptT, TupleT, Type, is_copy, show
+from typethon.types import (
+    BOOL,
+    FLOAT,
+    INT,
+    NONE,
+    SCALARS,
+    STR,
+    DictT,
+    ListT,
+    Mode,
+    OptT,
+    TupleT,
+    Type,
+    components,
+    is_copy,
+    made_of,
+    show,
+)
 
 PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
 INTO: dict[Type, str] = {INT: "tt_py_int", FLOAT: "tt_py_float", BOOL: "tt_py_bool", STR: "tt_py_str"}
@@ -37,20 +54,8 @@ def check_signature(func: Func) -> None:
         raise error_at(func.node, f"`{func.name}` cannot be called from Python: it returns {show(func.ret)}; {TAKEN}")
 
 
-def parts(t: Type) -> tuple[Type, ...]:
-    if isinstance(t, ListT):
-        return (t.elem,)
-    if isinstance(t, DictT):
-        return (t.key, t.value)
-    if isinstance(t, OptT):
-        return (t.inner,)
-    return t.elems if isinstance(t, TupleT) else ()
-
-
 def crosses(t: Type) -> bool:
-    if isinstance(t, ListT | DictT | OptT | TupleT):
-        return all(map(crosses, parts(t)))
-    return t in SCALARS
+    return made_of(t, SCALARS, ListT | DictT | OptT | TupleT)
 
 
 def to_python(t: Type, v: str) -> str:
@@ -90,7 +95,7 @@ def converters(roots: list[Type]) -> list[str]:
     seen: list[Type] = []
 
     def visit(t: Type) -> None:
-        for part in parts(t):
+        for part in components(t):
             visit(part)
         if t not in TO_PYTHON and t not in seen:
             seen.append(t)
