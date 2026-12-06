@@ -255,10 +255,14 @@ does not start with `_` is callable from Python, unless the module sets `__all__
 then exactly the functions it lists are callable, so helpers taking types Python cannot pass yet stay inside. The
 file needs no `main` or guard; a guard that is there does not run on import, as in CPython. Every program in
 `tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
-prints as a program. A module function takes and returns `int`, `float`, `bool` and `str` for now, and
-any other parameter or result type is a compile error. An argument of another type raises `TypeError`, as in
-`shout() argument 's' must be str, not int`; an `int` passed for a `float` becomes a `float`, as mypyc does, and an
-`int` outside 64 bits raises `OverflowError`. A panic unwinds to the module function Python called and raises the
+prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, and lists, dicts, tuples and
+optionals of them, and may return `None`; a class or an `inout` parameter is a compile error for now. An argument is
+copied into a typethon value, as PyO3 extracts a `Vec` or a `HashMap`, so the function never shares a Python object; a
+result is a new `list`, `dict` in insertion order, `tuple`, or `None` for an empty optional. A `list` parameter takes a
+`list`, a `tuple` parameter a `tuple` of its length and a `dict` parameter a `dict`, as mypyc checks them. An argument
+of another type raises `TypeError` naming where the wrong value is, as typeguard does, as in
+`shout() argument 's' must be str, not int` or `total() argument 'xs' item 1 must be int, not str`; an `int` passed
+for a `float` becomes a `float`, as mypyc does, and an `int` outside 64 bits raises `OverflowError`. A panic unwinds to the module function Python called and raises the
 exception CPython raises there, such as `ValueError` for `int("abc")`, `ZeroDivisionError` for `1 // 0`,
 `IndexError` for `xs[5]` or `KeyError` for a missing key, as code compiled by mypyc raises what the interpreted code
 raises; the module keeps working after it. Recursion that would run past the last quarter of the thread's stack, or
