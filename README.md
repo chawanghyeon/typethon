@@ -213,10 +213,11 @@ references, such as graphs, hold list indices instead.
   fixed order of its own, because CPython seeds `str` hashes randomly in each process.
 - Sets take `add`, `discard`, `remove` (`KeyError` when missing), `pop`, `clear`, `copy`, `len`, `|`, `&`, `-`, `^`
   and their in-place forms, `<`, `<=`, `>`, `>=` as subset tests, `==`, set comprehensions and `set(x)` of a list,
-  set or `str`. `union`, `intersection`, `difference`, `symmetric_difference`, their `_update` forms, `update`,
-  `issubset`, `issuperset` and `isdisjoint` take one set or list. `sorted`, `min`, `max`, `sum`, `any` and `all` take a
-  set, and `sorted` takes a key. A loop over a set cannot add or remove items, as CPython raises `RuntimeError` when
-  the size changes; `frozenset` is not a type yet.
+  set, `str` or generator expression. `union`, `intersection`, `difference`, `update`, `intersection_update` and
+  `difference_update` take one or more sets or lists, applied left to right as CPython applies them;
+  `symmetric_difference`, its `_update` form, `issubset`, `issuperset` and `isdisjoint` take one. `sorted`, `min`,
+  `max`, `sum`, `any` and `all` take a set, and `sorted`, `min` and `max` take a key. A loop over a set cannot add or
+  remove items, as CPython raises `RuntimeError` when the size changes; `frozenset` is not a type yet.
 - A `T | None` value is used as `T` after `if x is not None:`, in the `else` of `if x is None:`, and after
   `if x is None: return` (or `break`, `continue`, `raise`) or `assert x is not None`, as mypy narrows it.
   The tests combine with `and`, `or` and `not` the way mypy combines them: after `if a is None or b is None: return`, both are `T`, and
