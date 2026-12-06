@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from typethon import driver
-from typethon.errors import CompileError
+from typethon.errors import CompileError, InternalError
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,11 +37,8 @@ def main(argv: list[str] | None = None) -> int:
             driver.check(source)
         elif args.command == "mir":
             print(driver.mir(source), end="")
-        elif args.command == "build" and args.module:
-            suffix = sysconfig.get_config_var("EXT_SUFFIX")
-            driver.build_extension(source, args.out or args.file.with_name(args.file.stem + suffix))
         elif args.command == "build":
-            driver.build(source, args.out or args.file.with_suffix(""), args.sanitize)
+            return build_file(args, source)
         else:
             with tempfile.TemporaryDirectory() as tmp:
                 exe = Path(tmp) / args.file.stem
@@ -50,6 +47,23 @@ def main(argv: list[str] | None = None) -> int:
     except CompileError as e:
         print(f"{args.file}:{e}", file=sys.stderr)
         return 1
+    except InternalError as e:
+        print(f"typethon: internal compiler error: {e}", file=sys.stderr)
+        return 101
+    return 0
+
+
+def build_file(args: argparse.Namespace, source: str) -> int:
+    extension = args.file.with_name(args.file.stem + sysconfig.get_config_var("EXT_SUFFIX"))
+    out = args.out or (extension if args.module else args.file.with_suffix(""))
+    written = driver.extension_paths(out) if args.module else driver.executable_paths(out)
+    if args.file.resolve() in [p.resolve() for p in written]:
+        print(f"typethon: building would overwrite the source file '{args.file}'; pass -o", file=sys.stderr)
+        return 1
+    if args.module:
+        driver.build_extension(source, out)
+    else:
+        driver.build(source, out, args.sanitize)
     return 0
 
 

@@ -13,7 +13,7 @@ from typethon.check import check_types
 from typethon.copies import implicit_copies
 from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
-from typethon.errors import CompileError
+from typethon.errors import CompileError, InternalError
 from typethon.extension import extension_source
 from typethon.mir import Body, show_body
 from typethon.program import Program
@@ -89,22 +89,31 @@ def compile_c(code: str, c_path: Path, flags: list[str], out: Path, cc: str) -> 
         [cc, *flags, str(c_path), "-o", str(out), "-lm"], check=False, capture_output=True, text=True
     )
     if result.returncode != 0:
-        raise RuntimeError(f"the C compiler rejected {c_path}:\n{result.stderr}")
+        raise InternalError(f"the C compiler rejected {c_path}:\n{result.stderr}")
     return c_path
 
 
 def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = False, cc: str = "clang") -> Path:
     checks = SANITIZE_FLAGS if sanitize else RELEASE_FLAGS
     flags = [*C_FLAGS, *checks, *(["-DTT_COUNT_ALLOCS"] if count_allocs else [])]
-    return compile_c(to_c(source), out.with_suffix(".c"), flags, out, cc)
+    return compile_c(to_c(source), executable_paths(out)[0], flags, out, cc)
+
+
+def executable_paths(out: Path) -> list[Path]:
+    return [out.with_suffix(".c"), out]
+
+
+def extension_paths(out: Path) -> list[Path]:
+    stem = out.name.split(".")[0]
+    return [out.with_name(f"{stem}.c"), out.with_name(f"{stem}.pyi"), out]
 
 
 def build_extension(source: str, out: Path, cc: str = "clang", name: str | None = None) -> Path:
-    stem = out.name.split(".")[0]
+    c_path, stub, _ = extension_paths(out)
     prog, bodies = deep(lambda: lower(source, executable=False))
-    code = deep(lambda: extension_source(prog, bodies, name or stem))
-    out.with_name(f"{stem}.pyi").write_text(stub_source(prog))
+    code = deep(lambda: extension_source(prog, bodies, name or c_path.stem))
+    stub.write_text(stub_source(prog))
     target = sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
     link = ["-undefined", "dynamic_lookup", f"-mmacosx-version-min={target}"] if sys.platform == "darwin" else []
     flags = [*C_FLAGS, *RELEASE_FLAGS, "-fPIC", "-shared", *link, f"-I{sysconfig.get_paths()['include']}"]
-    return compile_c(code, out.with_name(f"{stem}.c"), flags, out, cc)
+    return compile_c(code, c_path, flags, out, cc)
