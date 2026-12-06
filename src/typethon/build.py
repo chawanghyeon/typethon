@@ -547,6 +547,7 @@ class Builder(LoopBuilder):
             if mode in GATHERED
             else Use(Constant("" if mode is Gather.JOIN else mode is Gather.ALL, t))
         )
+        self.drop_owned(local, span(e))
         self.push(Assign(Place(local), start, span(e)))
         self.stmt_For(loop)
         self.scope = saved
