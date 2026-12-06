@@ -7,14 +7,22 @@ static int tt_py_unexpected(const char *fn, const char *const *names, Py_ssize_t
     return 1;
 }
 
-static void tt_py_too_many(const char *fn, Py_ssize_t n, Py_ssize_t required, Py_ssize_t nargs) {
+typedef struct {
+    const char *fn;
+    const char *const *names;
+    Py_ssize_t n, required, self;
+} tt_py_sig;
+
+static void tt_py_too_many(const tt_py_sig *sig, Py_ssize_t nargs) {
+    Py_ssize_t n = sig->n + sig->self, required = sig->required + sig->self;
+    nargs += sig->self;
     const char *was = nargs == 1 ? "was" : "were";
     if (required < n)
-        PyErr_Format(PyExc_TypeError, "%s() takes from %zd to %zd positional arguments but %zd %s given", fn, required, n,
-                     nargs, was);
+        PyErr_Format(PyExc_TypeError, "%s() takes from %zd to %zd positional arguments but %zd %s given", sig->fn,
+                     required, n, nargs, was);
     else
-        PyErr_Format(PyExc_TypeError, "%s() takes %zd positional argument%s but %zd %s given", fn, n, n == 1 ? "" : "s",
-                     nargs, was);
+        PyErr_Format(PyExc_TypeError, "%s() takes %zd positional argument%s but %zd %s given", sig->fn, n,
+                     n == 1 ? "" : "s", nargs, was);
 }
 
 static void tt_py_missing(const char *fn, const char *const *names, Py_ssize_t required, PyObject **given) {
@@ -51,31 +59,51 @@ static void tt_py_missing(const char *fn, const char *const *names, Py_ssize_t r
     Py_DECREF(list);
 }
 
-static int tt_py_bind(const char *fn, const char *const *names, Py_ssize_t n, Py_ssize_t required,
-                      PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames, PyObject **given) {
-    for (Py_ssize_t i = 0; i < n; i++) given[i] = i < nargs ? args[i] : NULL;
-    Py_ssize_t nkw = kwnames ? PyTuple_GET_SIZE(kwnames) : 0;
-    for (Py_ssize_t k = 0; k < nkw; k++) {
-        PyObject *key = PyTuple_GET_ITEM(kwnames, k);
-        if (tt_py_unexpected(fn, names, n, key)) return 0;
-        for (Py_ssize_t i = 0; i < n; i++) {
-            if (!tt_py_name_is(key, names[i])) continue;
-            if (i < nargs || given[i]) {
-                PyErr_Format(PyExc_TypeError, "%s() got multiple values for argument '%s'", fn, names[i]);
-                return 0;
-            }
-            given[i] = args[nargs + k];
+static int tt_py_keyword(const tt_py_sig *sig, Py_ssize_t nargs, PyObject *key, PyObject *value, PyObject **given) {
+    if (tt_py_unexpected(sig->fn, sig->names, sig->n, key)) return 0;
+    for (Py_ssize_t i = 0; i < sig->n; i++) {
+        if (!tt_py_name_is(key, sig->names[i])) continue;
+        if (i < nargs || given[i]) {
+            PyErr_Format(PyExc_TypeError, "%s() got multiple values for argument '%s'", sig->fn, sig->names[i]);
+            return 0;
         }
+        given[i] = value;
     }
-    if (nargs > n) {
-        tt_py_too_many(fn, n, required, nargs);
+    return 1;
+}
+
+static Py_ssize_t tt_py_positional(const tt_py_sig *sig, PyObject *const *args, Py_ssize_t nargs, PyObject **given) {
+    for (Py_ssize_t i = 0; i < sig->n; i++) given[i] = i < nargs ? args[i] : NULL;
+    return nargs;
+}
+
+static int tt_py_bound(const tt_py_sig *sig, Py_ssize_t nargs, PyObject **given) {
+    if (nargs > sig->n) {
+        tt_py_too_many(sig, nargs);
         return 0;
     }
     Py_ssize_t bound = 0;
-    while (bound < required && given[bound]) bound++;
-    if (bound == required) return 1;
-    tt_py_missing(fn, names, required, given);
+    while (bound < sig->required && given[bound]) bound++;
+    if (bound == sig->required) return 1;
+    tt_py_missing(sig->fn, sig->names, sig->required, given);
     return 0;
+}
+
+static int tt_py_bind(const tt_py_sig *sig, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames,
+                      PyObject **given) {
+    tt_py_positional(sig, args, nargs, given);
+    Py_ssize_t nkw = kwnames ? PyTuple_GET_SIZE(kwnames) : 0;
+    for (Py_ssize_t k = 0; k < nkw; k++)
+        if (!tt_py_keyword(sig, nargs, PyTuple_GET_ITEM(kwnames, k), args[nargs + k], given)) return 0;
+    return tt_py_bound(sig, nargs, given);
+}
+
+static int tt_py_bind_dict(const tt_py_sig *sig, PyObject *args, PyObject *kw, PyObject **given) {
+    Py_ssize_t nargs = tt_py_positional(sig, PySequence_Fast_ITEMS(args), PyTuple_GET_SIZE(args), given), pos = 0;
+    PyObject *key, *value;
+    while (kw && PyDict_Next(kw, &pos, &key, &value))
+        if (!tt_py_keyword(sig, nargs, key, value, given)) return 0;
+    return tt_py_bound(sig, nargs, given);
 }
 
 typedef struct tt_py_at {
@@ -87,7 +115,8 @@ typedef struct tt_py_at {
 } tt_py_at;
 
 static PyObject *tt_py_where(const tt_py_at *at) {
-    if (!at->up) return PyUnicode_FromFormat("%s() argument '%s'", at->fn, at->name);
+    if (!at->up) return at->fn ? PyUnicode_FromFormat("%s() argument '%s'", at->fn, at->name)
+                               : PyUnicode_FromString(at->name);
     PyObject *up = tt_py_where(at->up);
     if (!up) return NULL;
     PyObject *r = at->key ? PyUnicode_FromFormat("%U %s %R", up, at->step, at->key)
@@ -194,5 +223,94 @@ static PyObject *tt_py_raise(void) {
     PyObject *value = tt_py_raised();
     if (value) PyErr_SetObject(*tt_py_errors[tt_raised], value);
     Py_XDECREF(value);
+    return NULL;
+}
+
+typedef struct {
+    PyObject_HEAD
+    Py_ssize_t borrows;
+} tt_py_object;
+
+static int tt_py_borrow(tt_py_object *o, bool exclusive) {
+    if (exclusive ? o->borrows != 0 : o->borrows < 0) {
+        PyErr_SetString(PyExc_RuntimeError, exclusive ? "Already borrowed" : "Already mutably borrowed");
+        return 0;
+    }
+    o->borrows = exclusive ? -1 : o->borrows + 1;
+    return 1;
+}
+
+static void tt_py_release(tt_py_object *o) { o->borrows = o->borrows < 0 ? 0 : o->borrows - 1; }
+
+static tt_py_object *tt_py_lend(const tt_py_at *at, PyObject *o, PyTypeObject *type, const char *name, bool exclusive) {
+    if (!Py_IS_TYPE(o, type)) {
+        tt_py_wrong(at, name, o);
+        return NULL;
+    }
+    return tt_py_borrow((tt_py_object *)o, exclusive) ? (tt_py_object *)o : NULL;
+}
+
+static tt_py_object *tt_py_alloc(PyTypeObject *type, size_t size) {
+    tt_py_object *o = (tt_py_object *)PyObject_Malloc(size);
+    if (!o) return (tt_py_object *)PyErr_NoMemory();
+    PyObject_Init((PyObject *)o, type);
+    o->borrows = 0;
+    return o;
+}
+
+static void tt_py_free(PyObject *o) {
+    PyTypeObject *type = Py_TYPE(o);
+    PyObject_Free(o);
+    Py_DECREF(type);
+}
+
+static int tt_py_undeletable(PyObject *value) {
+    if (value) return 1;
+    PyErr_SetString(PyExc_TypeError, "can't delete attribute");
+    return 0;
+}
+
+typedef struct {
+    tt_text text;
+    tt_text *was;
+    tt_py_object *o;
+} tt_py_render;
+
+static int tt_py_render_begin(tt_py_render *r, PyObject *o) {
+    *r = (tt_py_render){.was = tt_out_into, .o = (tt_py_object *)o};
+    if (!tt_py_borrow(r->o, false)) return 0;
+    tt_out_into = &r->text;
+    return 1;
+}
+
+static PyObject *tt_py_render_end(tt_py_render *r) {
+    tt_out_into = r->was;
+    tt_py_release(r->o);
+    PyObject *s = PyUnicode_DecodeUTF8(r->text.ptr, (Py_ssize_t)r->text.len, NULL);
+    tt_free(r->text.ptr);
+    return s;
+}
+
+static int tt_py_compared(PyObject *a, PyObject *b, int op) {
+    if ((op != Py_EQ && op != Py_NE) || !Py_IS_TYPE(b, Py_TYPE(a))) return 0;
+    if (!tt_py_borrow((tt_py_object *)a, false)) return -1;
+    if (tt_py_borrow((tt_py_object *)b, false)) return 1;
+    tt_py_release((tt_py_object *)a);
+    return -1;
+}
+
+static PyObject *tt_py_equal(PyObject *a, PyObject *b, int op, bool eq) {
+    tt_py_release((tt_py_object *)a);
+    tt_py_release((tt_py_object *)b);
+    return PyBool_FromLong(eq == (op == Py_EQ));
+}
+
+static PyTypeObject *tt_py_add_type(PyObject *m, PyType_Spec *spec, bool exported) {
+    PyObject *type = PyType_FromSpec(spec), *name = PyModule_GetNameObject(m);
+    int bad = !type || !name || PyObject_SetAttrString(type, "__module__", name) < 0 ||
+              (exported && PyModule_AddObjectRef(m, spec->name, type) < 0);
+    Py_XDECREF(name);
+    if (!bad) return (PyTypeObject *)type;
+    Py_XDECREF(type);
     return NULL;
 }

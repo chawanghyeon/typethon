@@ -111,20 +111,20 @@ def string_literal(e: ast.expr) -> str | None:
 
 def export_names(node: ast.stmt, value: ast.expr, earlier: list[str] | None) -> list[str]:
     if earlier is not None:
-        raise error_at(node, "`__all__` is already set; list every exported function once")
+        raise error_at(node, "`__all__` is already set; list every exported name once")
     items = value.elts if isinstance(value, ast.List | ast.Tuple) else [value]
     names = [name for e in items if (name := string_literal(e)) is not None]
     if len(names) != len(items):
-        raise error_at(node, "`__all__` is a list of function names as string literals")
+        raise error_at(node, "`__all__` is a list of function and class names as string literals")
     return names
 
 
 def validate_exports(tree: ast.Module, module: Module) -> None:
     declared = next((n for n in tree.body if declares_exports(n)), None)
-    defined = {f.name for f in module.funcs}
+    defined = {f.name for f in module.funcs} | {c.name for c in module.classes}
     for name in module.exports or []:
         if name not in defined:
-            raise error_at(declared or tree, f"`{name}` in `__all__` is not a top-level function")
+            raise error_at(declared or tree, f"`{name}` in `__all__` is not a top-level function or class")
 
 
 def validate_guards(tree: ast.Module, required: bool) -> bool:

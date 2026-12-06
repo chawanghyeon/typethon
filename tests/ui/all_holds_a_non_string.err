@@ -1,1 +1,1 @@
-5: `__all__` is a list of function names as string literals
+5: `__all__` is a list of function and class names as string literals
