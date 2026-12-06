@@ -156,6 +156,12 @@ SET_METHODS = {
     **{i.value: i for pair in SET_OPERATORS.values() for i in pair},
     **{i.value: i for i in (Intrinsic.ISSUBSET, Intrinsic.ISSUPERSET, Intrinsic.ISDISJOINT)},
 }
+SET_CHAINS = {
+    Intrinsic.UNION: Intrinsic.UPDATE,
+    Intrinsic.INTERSECTION: Intrinsic.INTERSECTION_UPDATE,
+    Intrinsic.DIFFERENCE: Intrinsic.DIFFERENCE_UPDATE,
+}
+SET_MANY = {*SET_CHAINS, *SET_CHAINS.values()}
 SET_RESULTS = {Intrinsic.ISSUBSET, Intrinsic.ISSUPERSET, Intrinsic.ISDISJOINT}
 SET_CHANGES = {pair[1] for pair in SET_OPERATORS.values()}
 

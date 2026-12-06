@@ -5,6 +5,7 @@ from typethon.conversions import CONVERSIONS
 from typethon.errors import error_at
 from typethon.program import (
     SET_CHANGES,
+    SET_MANY,
     SET_METHODS,
     SET_RESULTS,
     CallTarget,
@@ -593,13 +594,15 @@ class Callee(CheckContext):
     def set_operation(self, e: ast.Call, f: ast.Attribute, op: Intrinsic, recv: SetT) -> Type:
         self.receive(f.value, recv, Mode.INOUT if op in SET_CHANGES else Mode.READ)
         no_keywords(e)
-        if len(e.args) != 1:
+        if op in SET_MANY and not e.args:
+            raise error_at(e, f"`{op.value}` takes at least one set or list, got 0 arguments")
+        if op not in SET_MANY and len(e.args) != 1:
             raise error_at(e, f"`{op.value}` takes one set or list, got {len(e.args)} arguments")
-        a = e.args[0]
-        hint = recv if isinstance(a, ast.Call) else ListT(recv.elem) if isinstance(a, ast.List) else None
-        t = self.expr(a, hint, Mode.READ)
-        if t not in (recv, ListT(recv.elem)):
-            raise error_at(a, f"`{op.value}` takes a {show(recv)} or a list[{show(recv.elem)}], got {show(t)}")
+        for a in e.args:
+            hint = recv if isinstance(a, ast.Call) else ListT(recv.elem) if isinstance(a, ast.List) else None
+            t = self.expr(a, hint, Mode.READ)
+            if t not in (recv, ListT(recv.elem)):
+                raise error_at(a, f"`{op.value}` takes a {show(recv)} or a list[{show(recv.elem)}], got {show(t)}")
         self.calls[e] = op
         return BOOL if op in SET_RESULTS else NONE if op in SET_CHANGES else recv
 

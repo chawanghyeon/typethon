@@ -55,7 +55,7 @@ from typethon.mir import (
     is_reference,
     project_type,
 )
-from typethon.program import SET_METHODS, FnDef, Intrinsic, Program
+from typethon.program import SET_CHAINS, SET_METHODS, FnDef, Intrinsic, Program
 from typethon.sets import set_functions
 from typethon.syntax import EXCEPTIONS, ancestors
 from typethon.types import (
@@ -563,8 +563,18 @@ def set_of(types: list[Type], args: list[str], line: int) -> str:
 
 
 def set_operation(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
-    listed = "_L" if isinstance(types[1], ListT) else ""
-    return f"tt_{intrinsic.value}_{mangle(types[0])}{listed}({args[0]}, {args[1]})"
+    m = mangle(types[0])
+
+    def call(name: str, i: int, first: str) -> str:
+        listed = "_L" if isinstance(types[i], ListT) else ""
+        return f"tt_{name}_{m}{listed}({first}, {args[i]})"
+
+    if intrinsic not in SET_CHAINS:
+        return f"({', '.join(call(intrinsic.value, i, args[0]) for i in range(1, len(args)))})"
+    out = call(intrinsic.value, 1, args[0])
+    for i in range(2, len(args)):
+        out = call(f"{intrinsic.value}_more", i, f"{out}, {args[0]}")
+    return out
 
 
 def tuple_fields(t: Type, arg: str) -> list[tuple[Type, str]]:

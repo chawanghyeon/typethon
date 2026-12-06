@@ -1,6 +1,7 @@
 import sys
 
 from typethon.c_types import compare_head, ctype, drop, mangle, repr_item
+from typethon.program import SET_CHAINS, Intrinsic
 from typethon.types import BOOL, INT, STR, ListT, SetT, Type, is_copy
 
 HASHES = {
@@ -153,7 +154,13 @@ def operation_functions(n: SetNames, source: str) -> list[str]:
     bodies["intersection_update"] = f"tt_sreplace_{m}(s, tt_intersection_{m}{sfx}(s, o));"
     results = {"union": ct, "intersection": ct, "difference": ct, "symmetric_difference": ct}
     results |= {"issubset": "bool", "issuperset": "bool", "isdisjoint": "bool"}
-    return [f"static {results.get(name, 'void')} tt_{name}_{m}{sfx}({head}) {{ {b} }}" for name, b in bodies.items()]
+    chains = [
+        f"static {ct} tt_{op.value}_more_{m}{sfx}({ct} r, {head}) {{ "
+        f"{alias if op is Intrinsic.UNION else ''}tt_{update.value}_{m}{sfx}(&r, o); return r; }}"
+        for op, update in SET_CHAINS.items()
+    ]
+    defs = [f"static {results.get(name, 'void')} tt_{name}_{m}{sfx}({head}) {{ {b} }}" for name, b in bodies.items()]
+    return defs + chains
 
 
 def listed_functions(t: SetT, n: SetNames) -> list[str]:
