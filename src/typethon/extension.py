@@ -1,7 +1,7 @@
 import ast
 from importlib.resources import files
 
-from typethon.c_types import ctype, drop, mangle
+from typethon.c_types import ctype, drop, mangle, prototype
 from typethon.emit_c import c_function, constant, generate
 from typethon.errors import error_at
 from typethon.mir import Body
@@ -161,25 +161,37 @@ def from_python_body(t: Type) -> str:
     )
 
 
+def methods(prog: Program, t: ClassT) -> list[Func]:
+    return [f for f in prog.funcs.values() if f.owner == t.name and not f.name.rpartition(".")[2].startswith("_")]
+
+
+def signature_types(funcs: list[Func]) -> list[Type]:
+    return [*(p.type for f in funcs for p in f.params), *(f.ret for f in funcs if f.ret != NONE)]
+
+
 def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
     seen: list[Type] = []
+    entered: set[Type] = set()
 
     def visit(t: Type) -> None:
-        fields = list(prog.classes[t.name].fields.values()) if isinstance(t, ClassT) else []
-        for part in [*components(t), *fields]:
+        if t in entered:
+            return
+        entered.add(t)
+        parts = components(t)
+        if isinstance(t, ClassT):
+            parts = [*prog.classes[t.name].fields.values(), *signature_types(methods(prog, t))]
+        for part in parts:
             visit(part)
-        if t not in SCALARS and t not in seen:
+        if t not in SCALARS:
             seen.append(t)
 
-    for t in [*(p.type for f in funcs for p in f.params), *(f.ret for f in funcs if f.ret != NONE)]:
+    for t in [*signature_types(funcs), *(ClassT(name) for name in exported_classes(prog))]:
         visit(t)
-    for name in exported_classes(prog):
-        visit(ClassT(name))
     return seen
 
 
 def converters(types: list[Type]) -> list[str]:
-    return [
+    defs = [
         *(
             f"static int tt_py_into_{mangle(t)}(const tt_py_at *at, PyObject *o, {ctype(t)} *out) {{ "
             f"{from_python_body(t)} }}"
@@ -187,6 +199,7 @@ def converters(types: list[Type]) -> list[str]:
         ),
         *(f"static PyObject *tt_py_of_{mangle(t)}({ctype(t)} *v) {{ {to_python_body(t)} }}" for t in types),
     ]
+    return [*map(prototype, defs), *defs]
 
 
 def default_value(t: Type, value: ast.expr) -> str:
@@ -233,23 +246,33 @@ def arguments(label: str, params: list[Param], refs: list[bool]) -> tuple[list[s
     return lines, undo
 
 
-def binding(label: str, params: list[Param], self: int) -> list[str]:
-    names = ", ".join(f'"{p.name}"' for p in params) or "NULL"
-    required = sum(p.default is None for p in params)
+def binding(label: str, named: list[Param], self: int, slots: int) -> list[str]:
+    names = ", ".join(f'"{p.name}"' for p in named) or "NULL"
+    required = sum(p.default is None for p in named)
     return [
         f"static const char *const names[] = {{{names}}};",
-        f'static const tt_py_sig sig = {{"{label}", names, {len(params)}, {required}, {self}}};',
-        f"PyObject *given[{max(len(params), 1)}];",
+        f'static const tt_py_sig sig = {{"{label}", names, {len(named)}, {required}, {self}}};',
+        f"PyObject *given[{max(slots, 1)}];",
     ]
 
 
+def python_name(func: Func) -> str:
+    return f"tt_py_{c_function(func.name)}"
+
+
+def method_row(func: Func) -> str:
+    name = func.name.rpartition(".")[2]
+    return f'{{"{name}", (PyCFunction)(void (*)(void)){python_name(func)}, METH_FASTCALL | METH_KEYWORDS, NULL}},'
+
+
 def wrapper(func: Func, body: Body) -> str:
-    n = len(func.params)
+    n, self = len(func.params), int(func.owner is not None)
     lines = [
-        f"static PyObject *tt_py_fn_{func.name}(PyObject *self, PyObject *const *args, Py_ssize_t nargs, "
+        f"static PyObject *{python_name(func)}(PyObject *self, PyObject *const *args, Py_ssize_t nargs, "
         "PyObject *kw) {",
-        *binding(func.name, func.params, 0),
-        "if (!tt_py_bind(&sig, args, nargs, kw, given)) return NULL;",
+        *binding(func.name, func.params[self:], self, n),
+        "given[0] = self;" if self else "",
+        f"if (!tt_py_bind(&sig, args, nargs, kw, given + {self})) return NULL;",
         "tt_find_stack_floor();",
     ]
     refs = [body.locals[i].ref is not None for i in range(1, n + 1)]
@@ -273,10 +296,7 @@ def wrapper(func: Func, body: Body) -> str:
 
 
 def module_init(name: str, funcs: list[Func], classes: list[ClassT], public: list[str]) -> str:
-    rows = [
-        f'{{"{f.name}", (PyCFunction)(void (*)(void))tt_py_fn_{f.name}, METH_FASTCALL | METH_KEYWORDS, NULL}},'
-        for f in funcs
-    ]
+    rows = [method_row(f) for f in funcs]
     types = "".join(
         f" || !(tt_py_type_{mangle(t)} = tt_py_add_type(m, &tt_py_spec_{mangle(t)}, {int(t.name in public)}))"
         for t in classes
@@ -315,7 +335,7 @@ def constructor(prog: Program, t: ClassT) -> str:
         "\n    ".join(
             [
                 f"static PyObject *tt_py_new_{m}(PyTypeObject *type, PyObject *args, PyObject *kw) {{",
-                *binding(label, params, 1),
+                *binding(label, params, 1, len(params)),
                 "if (!tt_py_bind_dict(&sig, args, kw, given)) return NULL;",
                 *converted,
                 f"tt_py_object *o = tt_py_alloc(type, sizeof(tt_py_{m}));",
@@ -345,6 +365,7 @@ def accessors(t: ClassT, name: str, ft: Type) -> list[str]:
 def python_class(prog: Program, t: ClassT) -> str:
     m, fields = mangle(t), prog.classes[t.name].fields
     rows = [f'{{"{n}", tt_py_get_{m}_{n}, tt_py_set_{m}_{n}, NULL, NULL}},' for n in fields]
+    calls = " ".join(method_row(f) for f in methods(prog, t))
     slots = {
         "new": f"tt_py_new_{m}",
         "dealloc": f"tt_py_dealloc_{m}",
@@ -352,12 +373,14 @@ def python_class(prog: Program, t: ClassT) -> str:
         "richcompare": f"tt_py_compare_{m}",
         "hash": "PyObject_HashNotImplemented",
         "getset": f"tt_py_fields_{m}",
+        "methods": f"tt_py_methods_{m}",
     }
     value = value_of(t, "self")
     return "\n".join(
         [
             constructor(prog, t),
             *(line for name, ft in fields.items() for line in accessors(t, name, ft)),
+            f"static PyMethodDef tt_py_methods_{m}[] = {{{calls} {{NULL, NULL, 0, NULL}}}};",
             f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(rows)} {{NULL, NULL, NULL, NULL, NULL}}}};",
             f"static void tt_py_dealloc_{m}(PyObject *self) {{ {drop(t, '&' + value)} tt_py_free(self); }}",
             f"static PyObject *tt_py_repr_{m}(PyObject *self) {{ tt_py_render r; "
@@ -376,15 +399,16 @@ def python_class(prog: Program, t: ClassT) -> str:
 
 def extension_source(prog: Program, bodies: list[Body], name: str) -> str:
     funcs = exported(prog)
-    for func in funcs:
-        check_signature(func)
     by_name = {body.name: body for body in bodies}
     types = crossing(prog, funcs)
     classes = [t for t in types if isinstance(t, ClassT)]
+    callable_funcs = [*funcs, *(f for t in classes for f in methods(prog, t))]
+    for func in callable_funcs:
+        check_signature(func)
     glue = [files("typethon").joinpath("extension.h").read_text()]
     glue += [line for t in classes for line in object_struct(t)]
     glue += converters(types)
+    glue += [wrapper(f, by_name[f.name]) for f in callable_funcs]
     glue += [python_class(prog, t) for t in classes]
-    glue += [wrapper(f, by_name[f.name]) for f in funcs]
     glue.append(module_init(name, funcs, classes, exported_classes(prog)))
     return PRELUDE + generate(prog, bodies, entry=False) + "\n".join(glue) + "\n"

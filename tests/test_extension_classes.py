@@ -241,3 +241,99 @@ def test_an_instance_lent_to_a_call_is_not_lent_again_or_changed_from_python(tmp
     ]
     got = run_importing(REENTRANT, tmp_path)
     assert got.stdout == ("['RuntimeError Already borrowed', 'RuntimeError Already mutably borrowed'] 0\n")
+
+
+METHODS = """from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout, own
+
+
+@dataclass
+class Account:
+    owner: str
+    balance: int
+    log: list[str]
+
+    def deposit(self: inout[Self], n: int = 1) -> None:
+        self.balance += n
+        self.log.append("+" + str(n))
+
+    def can_pay(self, n: int) -> bool:
+        return self.balance >= n
+
+    def summary(self) -> str:
+        return self.owner + ": " + str(self.balance)
+
+    def into_bank(self: own[Self]) -> Bank:
+        return Bank([self])
+
+    def renamed(self, owner: str) -> Account:
+        return Account(owner + "", self.balance, self.log.copy())
+
+    def _secret(self) -> int:
+        return 1
+
+
+@dataclass
+class Bank:
+    accounts: list[Account]
+
+    def total(self) -> int:
+        t = 0
+        for a in self.accounts:
+            t += a.balance
+        return t
+
+    def pay_all(self: inout[Self], n: int) -> int:
+        paid = 0
+        for a in self.accounts:
+            if a.can_pay(n):
+                a.balance -= n
+                paid += 1
+        return paid
+"""
+
+METHOD_CALLS = """import mod
+
+a = mod.Account("ann", 10, [])
+a.deposit(5)
+a.deposit()
+a.deposit(n=2)
+print(a, a.can_pay(3), a.can_pay(100), a.summary(), mod.Account.summary(a))
+b = a.renamed("bea")
+print(b, b is a)
+bank = mod.Bank([mod.Account("x", 9, []), mod.Account("y", 2, [])])
+print(bank.pay_all(5), bank.total(), bank)
+print(mod.Account("cy", 1, []).into_bank())
+"""
+
+BAD_METHOD_CALLS = ["a.deposit(1, 2)", "a.can_pay()", "a.deposit(m=1)", "mod.Bank([]).total(1)"]
+
+TYPED_METHOD_CALLS = ["a.can_pay('x')", "mod.Account.summary(1)", "a._secret()"]
+
+
+def test_a_method_is_called_from_python_with_self_lent_or_copied_by_its_mode(tmp_path: Path) -> None:
+    got, want = both(tmp_path, METHODS, METHOD_CALLS)
+    assert got == want
+
+
+def test_a_wrong_method_call_raises_what_the_method_raises(tmp_path: Path) -> None:
+    caller = "import mod\n\na = mod.Account('ann', 1, [])\n"
+    got, want = both(tmp_path, METHODS, reported(BAD_METHOD_CALLS).replace("import mod\n", caller, 1))
+    assert got == want
+
+
+def test_a_method_refuses_an_argument_of_the_wrong_type_and_hides_a_private_one(tmp_path: Path) -> None:
+    build_extension(METHODS, tmp_path)
+    caller = reported(["a = mod.Account('ann', 1, [])", *TYPED_METHOD_CALLS])
+    caller += "bank = a.into_bank()\na.balance = 5\nprint(bank.total(), a.balance)\n"
+    got = run_importing(caller, tmp_path)
+    assert got.stdout.splitlines() == [
+        "TypeError Account.can_pay() argument 'n' must be int, not str",
+        "TypeError descriptor 'summary' for 'Account' objects doesn't apply to a 'int' object",
+        "AttributeError 'Account' object has no attribute '_secret'",
+        "1 5",
+    ]
