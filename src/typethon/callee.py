@@ -1,7 +1,7 @@
 import ast
 import copy
 
-from typethon.conversions import CONVERSIONS
+from typethon.conversions import CONVERSIONS, REDUCIBLE
 from typethon.errors import error_at
 from typethon.program import (
     SET_CHANGES,
@@ -24,7 +24,6 @@ from typethon.types import (
     INT,
     KEY_KINDS,
     NONE,
-    NUMBERS,
     STR,
     ClassT,
     DictT,
@@ -426,7 +425,7 @@ class Callee(CheckContext):
         return self.reduced(e, name, items)
 
     def sum_start(self, e: ast.Call, elem: Type) -> Type:
-        if elem not in NUMBERS:
+        if elem not in REDUCIBLE["sum"]:
             raise error_at(e, f"`sum` adds int or float items; got {show(elem)}")
         if len(e.args) == 2 and self.expr(e.args[1], elem, Mode.READ) != elem:
             raise error_at(e.args[1], f"the start of this sum must be {show(elem)}")
@@ -435,7 +434,7 @@ class Callee(CheckContext):
         return elem
 
     def reduced(self, e: ast.Call, name: str, items: ListT) -> Type:
-        allowed = (BOOL,) if name in ("any", "all") else (INT, FLOAT, STR)
+        allowed = REDUCIBLE[name]
         if items.elem not in allowed:
             raise error_at(e, f"`{name}` takes items of {' or '.join(show(t) for t in allowed)}; got {show(items)}")
         self.calls[e] = REDUCED[name]

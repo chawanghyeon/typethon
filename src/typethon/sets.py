@@ -1,11 +1,11 @@
 import sys
 
-from typethon.c_types import compare_head, ctype, drop, mangle, python_hash, repr_item
+from typethon.c_types import compare_head, ctype, drop, mangle, passed, python_hash, repr_item
+from typethon.conversions import REDUCIBLE
 from typethon.program import SET_CHAINS, Intrinsic
-from typethon.types import BOOL, INT, STR, ListT, SetT, Type, is_copy
+from typethon.types import STR, ListT, SetT, is_copy
 
 REBUILT = sys.version_info < (3, 14)
-REDUCERS: dict[Type, tuple[str, ...]] = {INT: ("min", "max", "sum"), STR: ("min", "max"), BOOL: ("any", "all")}
 
 
 class SetNames:
@@ -35,7 +35,7 @@ def shared_functions() -> list[str]:
 
 def table_functions(t: SetT, n: SetNames) -> list[str]:
     m, ct, e, em = n.m, n.ct, n.e, n.em
-    karg, kptr = (f"{e} k", "&k") if n.copied else (f"{e} *k", "k")
+    karg, kptr = passed(t.elem, "k")
     drop_key = "" if n.copied else drop(t.elem, "&s->keys.data[j]")
     drop_new = "" if n.copied else drop(t.elem, "&k")
     alloc = "tt_alloc((size_t)tt_size(0, n, {}, 0))"
@@ -188,7 +188,7 @@ def listed_functions(t: SetT, n: SetNames) -> list[str]:
         f"static {lt} tt_sorted_{m}({ct} *s, bool desc, int line) {{ {items} "
         f"tt_sort_{lk}(&l, desc, line); return l; }}",
     ]
-    for name in REDUCERS.get(t.elem, ()):
+    for name in (name for name, items in REDUCIBLE.items() if t.elem in items):
         ret, params, args = signatures[name]
         call = f"tt_{name}_{lk}(&l{', ' if args else ''}{args})"
         defs.append(

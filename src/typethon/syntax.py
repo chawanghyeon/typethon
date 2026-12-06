@@ -34,7 +34,8 @@ CONSTANT_OPERATORS: dict[type[ast.AST], Callable[..., object]] = {
     ast.Invert: operator.invert,
     ast.Not: operator.not_,
 }
-CONSTANT_PARTS = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.Name, ast.Load, *CONSTANT_OPERATORS)
+LITERAL_PARTS = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.Load)
+CONSTANT_PARTS = (*LITERAL_PARTS, ast.Name, *CONSTANT_OPERATORS)
 
 
 @dataclass
@@ -360,8 +361,7 @@ def empty_set(e: ast.expr) -> bool:
 
 
 def folded(e: ast.expr) -> bool:
-    kinds = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.unaryop, ast.operator, ast.Load)
-    return all(isinstance(n, kinds) for n in ast.walk(e))
+    return all(isinstance(n, (*LITERAL_PARTS, ast.unaryop, ast.operator)) for n in ast.walk(e))
 
 
 def frozen_displays(root: ast.AST) -> set[ast.Set]:

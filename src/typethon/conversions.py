@@ -2,7 +2,15 @@ from dataclasses import dataclass
 
 from typethon.format_spec import FormatField, field
 from typethon.program import Intrinsic
-from typethon.types import BOOL, EXCEPTION, FLOAT, INT, NUMBERS, STR, TupleT, Type
+from typethon.types import BOOL, EXCEPTION, FLOAT, INT, NUMBERS, STR, Prim, TupleT, Type
+
+REDUCIBLE: dict[str, tuple[Prim, ...]] = {
+    "min": (INT, FLOAT, STR),
+    "max": (INT, FLOAT, STR),
+    "sum": NUMBERS,
+    "any": (BOOL,),
+    "all": (BOOL,),
+}
 
 
 @dataclass(frozen=True)
@@ -43,7 +51,7 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     **{
         (Intrinsic(name), t, t): Conversion(t, f"tt_{name}_{t.name}({{0}}, {{1}})")
         for name in ("min", "max")
-        for t in (INT, FLOAT, STR)
+        for t in REDUCIBLE[name]
     },
     (Intrinsic.DIVMOD, INT, INT): Conversion(
         TupleT((INT, INT)), "(({result}){{tt_floordiv({0}, {1}), tt_mod({0}, {1})}})", "FloorDiv"

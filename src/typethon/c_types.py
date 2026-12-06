@@ -192,7 +192,7 @@ def list_functions(t: ListT) -> list[str]:
     ]
     defs += order_by_functions(t)
     if searchable(t.elem):
-        key, item = (f"{e} v", "&v") if is_copy(t.elem) else (f"{e} *v", "v")
+        key, item = passed(t.elem, "v")
         find = f"tt_find_in_{m}(l, {item})"
         searches = [
             f"static int64_t tt_find_in_{m}({ct} *l, {e} *v) {{ for (int64_t i = 0; i < l->len; i++) "
@@ -429,6 +429,10 @@ def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
     )
 
 
+def passed(t: Type, name: str) -> tuple[str, str]:
+    return (f"{ctype(t)} {name}", f"&{name}") if is_copy(t) else (f"{ctype(t)} *{name}", name)
+
+
 def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
     if t == INT:
         return (
@@ -457,7 +461,7 @@ def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
 
 def key_functions(t: TupleT) -> list[str]:
     m, ct = mangle(t), ctype(t)
-    karg, kptr = (f"{ct} k", "&k") if is_copy(t) else (f"{ct} *k", "k")
+    karg, kptr = passed(t, "k")
     return [
         f"static uint64_t tt_hash_{m}({ct} *k) {{ int64_t h; {python_hash(t, '(*k)', 'h')} "
         "return tt_mix((uint64_t)h); }",
@@ -546,7 +550,7 @@ def opt_functions(t: OptT) -> list[str]:
 def dict_functions(t: DictT) -> list[str]:
     m, ct, k, v = mangle(t), ctype(t), ctype(t.key), ctype(t.value)
     km, lk, lv = mangle(t.key), mangle(ListT(t.key)), mangle(ListT(t.value))
-    karg, kptr = (f"{k} k", "&k") if is_copy(t.key) else (f"{k} *k", "k")
+    karg, kptr = passed(t.key, "k")
     owned_key = "k" if is_copy(t.key) else f"tt_copy_{km}(k)"
     drop_value = "" if is_copy(t.value) else drop(t.value, "&d->vals.data[e]")
     drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
