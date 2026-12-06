@@ -547,7 +547,7 @@ def dict_functions(t: DictT) -> list[str]:
     m, ct, k, v = mangle(t), ctype(t), ctype(t.key), ctype(t.value)
     km, lk, lv = mangle(t.key), mangle(ListT(t.key)), mangle(ListT(t.value))
     karg, kptr = (f"{k} k", "&k") if is_copy(t.key) else (f"{k} *k", "k")
-    owned_key = "k" if is_copy(t.key) else "tt_copy_str(k)"
+    owned_key = "k" if is_copy(t.key) else f"tt_copy_{km}(k)"
     drop_value = "" if is_copy(t.value) else drop(t.value, "&d->vals.data[e]")
     drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
     drop_owned_key = "" if is_copy(t.key) else drop(t.key, "&k")

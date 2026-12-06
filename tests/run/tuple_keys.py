@@ -58,6 +58,10 @@ def main() -> None:
         print("missing", e)
     names = {("ann", 3), ("bo", 1), ("ann", 3)}
     print(len(names), ("bo", 1) in names, sorted(names), sorted(names, key=lambda p: p[1]))
+    tally: dict[tuple[str, int], int] = {}
+    for p in [("ann", 3), ("bo", 1), ("ann", 3), ("cy", 0)]:
+        tally[p] = tally.get(p, 0) + 1
+    print(tally, tally[("ann", 3)], ("bo", 2) in tally)
     pairs = [(1, 2), (3, 4), (1, 2)]
     print((1, 2) in pairs, pairs.index((3, 4)), pairs.count((1, 2)), (5, 6) not in pairs)
     try:
