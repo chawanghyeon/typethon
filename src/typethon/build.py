@@ -299,6 +299,7 @@ class Builder(LoopBuilder):
             self.current, body = test, self.new_block()
             test = self.new_block() if k + 1 < len(s.handlers) else self.cleanup()
             held = self.handled(handler)
+            self.push(Drop(Place(held), span(handler)))
             catch = Catch(tuple(caught(handler)))
             self.terminate(Call(catch, (), Place(held), body, self.next_call(), span(handler), test))
             self.current = body
