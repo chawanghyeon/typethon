@@ -158,8 +158,7 @@ class Builder(LoopBuilder):
         removed = self.typed_temp(target)
         name = Intrinsic.LIST_DEL if isinstance(self.prog.types[target.value], ListT) else Intrinsic.DICT_POP
         self.emit_call(name, ops, Place(removed), call, span(s))
-        if self.locals[removed].owns_heap:
-            self.push(Drop(Place(removed), span(s)))
+        self.drop_owned(removed, span(s))
         self.end_statement(s)
 
     def swap(self, s: ast.Assign | ast.AnnAssign) -> None:

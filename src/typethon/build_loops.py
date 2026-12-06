@@ -126,6 +126,10 @@ class LoopBuilder(BuildContext):
     def push(self, stmt: Assign | Drop) -> None:
         self.blocks[self.current].statements.append(stmt)
 
+    def drop_owned(self, local: Local, where: Span) -> None:
+        if self.locals[local].owns_heap:
+            self.push(Drop(Place(local), where))
+
     def terminate(self, term: Goto | SwitchInt | Call | Assert | Return | MissingReturn | Unreachable) -> None:
         self.blocks[self.current].terminator = term
 
