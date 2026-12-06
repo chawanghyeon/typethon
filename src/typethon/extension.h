@@ -234,6 +234,13 @@ static PyObject *tt_py_from_utf8(tt_str s) { return PyUnicode_DecodeUTF8(s.ptr, 
 static PyObject *tt_py_raised(void) {
     if (tt_raised.key == TT_INT_KEY) return PyLong_FromLongLong(tt_raised.key_int);
     if (tt_raised.key == TT_BOOL_KEY) return PyBool_FromLong((long)tt_raised.key_int);
+    if (tt_raised.key == TT_TUPLE_KEY) {
+        PyObject *ast = PyImport_ImportModule("ast"), *text = tt_py_from_utf8(tt_raised.text), *r = NULL;
+        if (ast && text) r = PyObject_CallMethod(ast, "literal_eval", "O", text);
+        Py_XDECREF(ast);
+        Py_XDECREF(text);
+        return r;
+    }
     return tt_py_from_utf8(tt_raised.key == TT_STR_KEY ? tt_raised.key_str : tt_raised.text);
 }
 
@@ -254,9 +261,10 @@ static PyObject *tt_py_raise(void) {
         PyErr_SetNone(type);
         return NULL;
     }
-    PyObject *value = tt_py_raised();
-    if (value) PyErr_SetObject(type, value);
+    PyObject *value = tt_py_raised(), *args = value ? PyTuple_Pack(1, value) : NULL;
+    if (args) PyErr_SetObject(type, args);
     Py_XDECREF(value);
+    Py_XDECREF(args);
     return NULL;
 }
 

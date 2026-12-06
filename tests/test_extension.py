@@ -541,6 +541,58 @@ def test_a_function_takes_and_returns_sets(tmp_path: Path) -> None:
     ]
 
 
+TUPLE_KEYS = """def reachable(walls: set[tuple[int, int]], size: int) -> set[tuple[int, int]]:
+    seen = {(0, 0)}
+    todo = [(0, 0)]
+    while todo:
+        x, y = todo.pop()
+        for p in [(x + 1, y), (x, y + 1)]:
+            if p[0] < size and p[1] < size and p not in walls and p not in seen:
+                seen.add(p)
+                todo.append(p)
+    return seen
+
+
+def counts(pairs: list[tuple[str, int]]) -> dict[tuple[str, int], int]:
+    out: dict[tuple[str, int], int] = {}
+    for p in pairs:
+        out[p] = out.get(p, 0) + 1
+    return out
+
+
+def weight(d: dict[tuple[int, int], int], x: int, y: int) -> int:
+    return d[(x, y)]
+
+
+def tagged(s: set[tuple[str, bool]]) -> int:
+    return len(s) * 2 + (1 if ("a", True) in s else 0)
+"""
+
+TUPLE_KEY_CALLS = """import mod
+
+print(mod.reachable({(1, 1), (0, 2), (5, 5)}, 4), mod.reachable(set(), 2))
+print(mod.counts([("a", 1), ("b", 2), ("a", 1)]), mod.weight({(1, 2): 5, (2, 1): 6}, 2, 1))
+print(mod.tagged({("a", True), ("b", False)}), mod.tagged(set()))
+try:
+    mod.weight({(1, 2): 5}, 3, -4)
+except KeyError as e:
+    print(type(e).__name__, e, e.args[0] == (3, -4), type(e.args[0]).__name__)
+"""
+
+
+def test_tuple_keys_cross_the_module_boundary(tmp_path: Path) -> None:
+    got, want = both(tmp_path, TUPLE_KEYS, TUPLE_KEY_CALLS)
+    assert got == want
+    build_extension(TUPLE_KEYS, tmp_path)
+    bad = ["mod.reachable({(1, 'a')}, 3)", "mod.reachable({(1, 2, 3)}, 3)", "mod.weight({(1,): 2}, 1, 1)"]
+    got = run_importing(reported(bad), tmp_path)
+    assert got.stdout.splitlines() == [
+        "TypeError reachable() argument 'walls' item 0 item 1 must be int, not str",
+        "TypeError reachable() argument 'walls' item 0 must be tuple[int, int], not tuple of length 3",
+        "TypeError weight() argument 'd' key (1,) must be tuple[int, int], not tuple of length 1",
+    ]
+
+
 PANICS = """def parse(s: str) -> int:
     return int(s)
 

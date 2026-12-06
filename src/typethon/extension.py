@@ -23,6 +23,7 @@ from typethon.types import (
     Type,
     components,
     is_copy,
+    made_of,
     show,
 )
 
@@ -35,6 +36,12 @@ TO_PYTHON: dict[Type, str] = {
     STR: "PyUnicode_DecodeUTF8(({v})->ptr, ({v})->len, NULL)",
 }
 MIRRORED = (INT, BOOL)
+
+
+def mirrored(t: Type) -> bool:
+    return made_of(t, MIRRORED, TupleT)
+
+
 TAKEN = "only a class instance passes as inout, as Python sees it change, for now"
 
 
@@ -136,7 +143,7 @@ def from_dict(t: DictT) -> str:
 
 
 def set_to_python(t: SetT) -> str:
-    if t.elem in MIRRORED:
+    if mirrored(t.elem):
         return mirrored_set(t)
     fill = (
         "for (int64_t j = 0; j < v->keys.len; j++) if (v->live[j] == 1) { "
@@ -175,7 +182,7 @@ def from_mirrored_set(t: SetT) -> str:
 def from_set(t: SetT) -> str:
     m, item = mangle(t), from_python(t.elem, "&in", "x", "&v")
     wrong = f'if (!PySet_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
-    if t.elem in MIRRORED:
+    if mirrored(t.elem):
         return wrong + from_mirrored_set(t)
     return (
         wrong + f"{ctype(t)} r = ({ctype(t)}){{0}}; PyObject *it = PyObject_GetIter(o), *x; if (!it) return 0; "
