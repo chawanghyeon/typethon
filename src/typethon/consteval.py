@@ -5,11 +5,16 @@ from typethon.syntax import CONSTANT_OPERATORS
 from typethon.types import leaves_64_bits
 
 MAX_ITEMS = 2**20
+SHIFT_LIMIT = 64
+
+
+def wide(node: ast.AST) -> Exception:
+    return error_at(node, "integer result does not fit in 64 bits")
 
 
 def checked(value: object, node: ast.AST) -> object:
     if leaves_64_bits(value):
-        raise error_at(node, "integer result does not fit in 64 bits")
+        raise wide(node)
     if isinstance(value, str | tuple) and len(value) > MAX_ITEMS:
         raise too_long(len(value), node)
     return value
@@ -45,6 +50,8 @@ class Evaluator:
         left, right = self.value(e.left), self.value(e.right)
         if isinstance(e.op, ast.Mult) and repeated_size(left, right) > MAX_ITEMS:
             raise too_long(repeated_size(left, right), e)
+        if isinstance(e.op, ast.LShift) and left and isinstance(right, int) and right >= SHIFT_LIMIT:
+            raise wide(e)
         try:
             result = CONSTANT_OPERATORS[type(e.op)](left, right)
         except (ZeroDivisionError, ValueError) as err:
