@@ -360,3 +360,68 @@ static PyTypeObject *tt_py_add_type(PyObject *m, PyType_Spec *spec, bool exporte
     Py_XDECREF(type);
     return NULL;
 }
+
+static PyObject *tt_py_reduce(PyObject *self, PyObject *unused) {
+    PyGetSetDef *fields = Py_TYPE(self)->tp_getset;
+    Py_ssize_t n = 0;
+    while (fields[n].name) n++;
+    PyObject *args = PyTuple_New(n);
+    for (Py_ssize_t k = 0; args && k < n; k++) {
+        PyObject *v = fields[k].get(self, fields[k].closure);
+        if (!v) Py_CLEAR(args);
+        else PyTuple_SET_ITEM(args, k, v);
+    }
+    return args ? Py_BuildValue("(ON)", (PyObject *)Py_TYPE(self), args) : NULL;
+}
+
+static const char *const tt_py_described[] = {"__dataclass_fields__", "__dataclass_params__", "__match_args__",
+                                              "__annotations__",      "__doc__",              "__replace__"};
+
+static bool tt_py_copy_description(PyObject *from, PyObject *type) {
+    for (size_t k = 0; k < sizeof tt_py_described / sizeof *tt_py_described; k++) {
+        PyObject *v = PyObject_GetAttrString(from, tt_py_described[k]);
+        if (!v && !PyErr_ExceptionMatches(PyExc_AttributeError)) return false;
+        PyErr_Clear();
+        int bad = v && PyObject_SetAttrString(type, tt_py_described[k], v) < 0;
+        Py_XDECREF(v);
+        if (bad) return false;
+    }
+    return true;
+}
+
+static void tt_py_unregister(PyObject *modules, PyObject *name) {
+#if PY_VERSION_HEX >= 0x030C0000
+    PyObject *raised = PyErr_GetRaisedException();
+#else
+    PyObject *type, *raised, *trace;
+    PyErr_Fetch(&type, &raised, &trace);
+#endif
+    if (PyDict_DelItem(modules, name) < 0) PyErr_Clear();
+#if PY_VERSION_HEX >= 0x030C0000
+    PyErr_SetRaisedException(raised);
+#else
+    PyErr_Restore(type, raised, trace);
+#endif
+}
+
+static bool tt_py_describe(PyObject *m, const char *source, PyTypeObject *const *types, size_t n) {
+    PyObject *globals = PyDict_New(), *locals = PyDict_New(), *name = PyModule_GetNameObject(m), *done = NULL;
+    bool ok = globals && locals && name && PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) == 0 &&
+              PyDict_SetItemString(globals, "__name__", name) == 0;
+    for (size_t k = 0; ok && k < n; k++)
+        ok = PyDict_SetItemString(globals, types[k]->tp_name, (PyObject *)types[k]) == 0;
+    PyObject *modules = PyImport_GetModuleDict();
+    int present = ok ? PyDict_Contains(modules, name) : -1;
+    ok = present == 1 || (present == 0 && PyDict_SetItem(modules, name, m) == 0);
+    ok = ok && (done = PyRun_String(source, Py_file_input, globals, locals));
+    if (present == 0) tt_py_unregister(modules, name);
+    for (size_t k = 0; ok && k < n; k++) {
+        PyObject *from = PyDict_GetItemString(locals, types[k]->tp_name);
+        ok = from && tt_py_copy_description(from, (PyObject *)types[k]);
+    }
+    Py_XDECREF(done);
+    Py_XDECREF(name);
+    Py_XDECREF(locals);
+    Py_XDECREF(globals);
+    return ok;
+}

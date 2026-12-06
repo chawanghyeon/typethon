@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from native import both, build_extension, reported, run_importing
 
 CLASSES = """from dataclasses import dataclass
@@ -94,6 +95,29 @@ def test_a_field_of_the_wrong_type_raises_type_error_naming_where_it_is(tmp_path
         "AttributeError 'Item' object has no attribute 'other'",
         "AttributeError module 'mod' has no attribute '_Hidden'",
     ]
+
+
+COPIED_CALLS = """import copy, dataclasses, pickle, mod
+
+s = mod.Shelf("A", [mod.Item("apple", 3)], note="x")
+for c in (copy.copy(s), copy.deepcopy(s), pickle.loads(pickle.dumps(s)), dataclasses.replace(s, label="B")):
+    print(c, c == s, c is s, type(c) is mod.Shelf)
+print(pickle.loads(pickle.dumps([mod.Empty(), mod.Item("a")], protocol=0)), copy.copy(mod.Empty()))
+fields = [(f.name, f.type, f.default is dataclasses.MISSING or f.default) for f in dataclasses.fields(mod.Item)]
+print(dataclasses.is_dataclass(s), fields)
+print(dataclasses.asdict(s), dataclasses.astuple(s), mod.Shelf.__match_args__, mod.Item.__doc__)
+match s:
+    case mod.Shelf(label, [mod.Item(name, count)]):
+        print(label, name, count)
+print(mod.Shelf.__annotations__, getattr(copy, "replace", dataclasses.replace)(s, note=None))
+"""
+
+
+@pytest.mark.parametrize("postponed", [False, True])
+def test_an_instance_copies_pickles_and_is_a_dataclass_to_python(tmp_path: Path, postponed: bool) -> None:
+    module = ("from __future__ import annotations\n" if postponed else "") + CLASSES
+    got, want = both(tmp_path, module, COPIED_CALLS)
+    assert got == want
 
 
 def test_a_field_read_from_python_is_a_copy(tmp_path: Path) -> None:

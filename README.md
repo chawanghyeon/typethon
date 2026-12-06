@@ -377,6 +377,16 @@ optional argument is copied. Each object counts its borrows, so passing one obje
 call, or setting its field from `sys.stdout.write` while a call holds it, raises `RuntimeError`, as PyO3's borrow
 flag does.
 
+A class is also a dataclass to Python: when the module is imported, `@dataclass` runs on a Python class with the
+same fields and defaults, and the type takes its `__dataclass_fields__`, `__dataclass_params__`, `__match_args__`,
+`__annotations__`, `__doc__` and `__replace__`, as mypyc's `CPyDataclass_SleightOfHand` does for a native class. So
+`dataclasses.replace`, `fields`, `asdict` and `astuple` and a `case Item(name, count)` pattern work as on the
+dataclass, and each annotation is the type CPython gives it, a string under `from __future__ import annotations`.
+`__reduce__` returns the type and the fields, as the `pickle` documentation asks of an extension type, so
+`copy.copy`, `copy.deepcopy` and `pickle` build a new object through the constructor; a copy shares no list with
+the original, because the fields it reads are copies. Pickle finds a class by its module and name, so an object of a
+class left out of the module, by a leading `_` or `__all__`, does not pickle.
+
 ## Benchmarks
 
 `uv run python bench/run.py` on an Apple M3 Pro with Apple clang 21.0.0, rustc 1.97.1 and CPython 3.11.17:

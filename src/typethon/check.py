@@ -207,6 +207,7 @@ class Checker(Loops, Callee, Operators):
             bindings=self.bindings,
             exports=self.module.exports,
             exceptions=self.exceptions,
+            postponed=self.module.postponed,
         )
 
     def constants(self, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:

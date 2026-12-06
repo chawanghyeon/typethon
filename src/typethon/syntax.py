@@ -54,6 +54,7 @@ class Module:
     guard: bool = False
     exports: list[str] | None = None
     exceptions: list[ast.ClassDef] = field(default_factory=list)
+    postponed: bool = False
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
@@ -86,7 +87,8 @@ def validate(tree: ast.Module, executable: bool = True) -> Module:
     validate_exception_names(module)
     validate_exports(tree, module)
     validate_imported_names(tree, names)
-    if "annotations" not in names:
+    module.postponed = "annotations" in names
+    if not module.postponed:
         validate_annotation_order(tree)
     return module
 

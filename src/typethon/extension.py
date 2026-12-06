@@ -3,7 +3,7 @@ from collections.abc import Callable
 from importlib.resources import files
 
 from typethon.c_types import ctype, drop, live_entry, mangle, prototype
-from typethon.emit_c import c_function, constant, generate
+from typethon.emit_c import c_function, c_string, constant, generate
 from typethon.errors import error_at
 from typethon.mir import Body
 from typethon.program import Func, Param, Program
@@ -389,13 +389,22 @@ def dataclass_source(prog: Program, t: ClassT, value: Callable[[ast.expr], str],
     return "\n".join(["@dataclass", f"class {t.name}:", *body])
 
 
+def described(prog: Program, classes: list[ClassT]) -> str:
+    if not classes:
+        return ""
+    head = ["from __future__ import annotations"] if prog.postponed else []
+    lines = [*head, "from dataclasses import dataclass", *(dataclass_source(prog, t, ast.unparse, []) for t in classes)]
+    types = ", ".join(f"tt_py_type_{mangle(t)}" for t in classes)
+    return f" || !tt_py_describe(m, {c_string(chr(10).join(lines))[0]}, (PyTypeObject *[]){{{types}}}, {len(classes)})"
+
+
 def module_init(name: str, prog: Program, funcs: list[Func], classes: list[ClassT]) -> str:
     rows = [method_row(f) for f in funcs]
     public = exported_names(prog, prog.class_order)
     types = "".join(
         f" || !(tt_py_type_{mangle(t)} = tt_py_add_type(m, &tt_py_spec_{mangle(t)}, {int(t.name in public)}))"
         for t in classes
-    )
+    ) + described(prog, classes)
     return "\n".join(
         [
             "static PyMethodDef tt_py_methods[] = {",
@@ -462,7 +471,7 @@ def accessors(t: ClassT, name: str, ft: Type) -> list[str]:
 def python_class(prog: Program, t: ClassT) -> str:
     m, fields = mangle(t), prog.classes[t.name].fields
     rows = [f'{{"{n}", tt_py_get_{m}_{n}, tt_py_set_{m}_{n}, NULL, NULL}},' for n in fields]
-    calls = " ".join(method_row(f) for f in methods(prog, t))
+    calls = " ".join([*(method_row(f) for f in methods(prog, t)), '{"__reduce__", tt_py_reduce, METH_NOARGS, NULL},'])
     slots = {
         "new": f"tt_py_new_{m}",
         "dealloc": f"tt_py_dealloc_{m}",

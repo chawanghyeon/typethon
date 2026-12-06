@@ -251,6 +251,7 @@ class Program:
     bindings: Bindings
     exports: list[str] | None
     exceptions: dict[str, str] = field(default_factory=dict)
+    postponed: bool = False
 
     def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}
