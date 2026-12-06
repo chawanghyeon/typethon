@@ -102,9 +102,14 @@ def test_typethon_rejects_what_cpython_rejects() -> None:
     assert wrong == []
 
 
-def test_every_accepted_operator_compiles_and_prints_what_cpython_prints(tmp_path: Path) -> None:
-    accepted = [b for b in snippets() if typethon_accepts(b) and cpython_outcome(b) == "printed"]
-    code = combined(accepted)
+ACCEPTED = [b for b in snippets() if typethon_accepts(b) and cpython_outcome(b) == "printed"]
+BATCH = 300
+BATCHES = [ACCEPTED[i : i + BATCH] for i in range(0, len(ACCEPTED), BATCH)]
+
+
+@pytest.mark.parametrize("batch", BATCHES, ids=[f"batch{i}" for i in range(len(BATCHES))])
+def test_every_accepted_operator_compiles_and_prints_what_cpython_prints(batch: list[str], tmp_path: Path) -> None:
+    code = combined(batch)
     got = run_native(code, tmp_path, "ops")
     want = run_cpython(code)
     assert (got.returncode, want.returncode) == (0, 0), got.stderr + want.stderr
