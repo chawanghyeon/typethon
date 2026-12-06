@@ -195,6 +195,12 @@ class ConstantInliner(ast.NodeTransformer):
     visit_GeneratorExp = visit_ListComp
     visit_SetComp = visit_ListComp
 
+    def visit_Lambda(self, node: ast.Lambda) -> ast.expr:
+        self.generic_visit(node.args)
+        bound = {a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)}
+        node.body = ConstantInliner(self.constants, self.local | bound).visit(node.body)
+        return node
+
 
 def inline_value(e: ast.expr, constants: dict[str, ast.expr]) -> ast.expr:
     return ConstantInliner(constants, frozenset()).visit(e)
@@ -219,6 +225,8 @@ def scope_names(node: ast.AST) -> set[str]:
             names |= scope_names(child.generators[0].iter)
         elif is_store(child):
             names.add(child.id)
+        elif isinstance(child, ast.ExceptHandler) and child.name is not None:
+            names |= {child.name, *scope_names(child)}
         else:
             names |= scope_names(child)
     return names
