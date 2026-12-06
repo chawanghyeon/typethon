@@ -13,6 +13,14 @@ GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*.py")), ROOT / "examples" / "hello.py", *BENCHES]
 
 
+def long_function(steps: int) -> str:
+    lines = ["def main() -> None:", "    words: list[str] = []"]
+    for i in range(steps):
+        lines += [f"    x{i} = len(words) + {i}", f"    if x{i} % 3 == 0:", f'        words.append("w" + str(x{i}))']
+    lines.append("    print(len(words))")
+    return "\n".join(lines) + GUARD
+
+
 def run_native(code: str, workdir: Path, name: str = "prog", sanitize: bool = True) -> subprocess.CompletedProcess[str]:
     exe = workdir / (name if sanitize else f"{name}-release")
     driver.build(code, exe, sanitize=sanitize, count_allocs=sanitize)
