@@ -1,46 +1,42 @@
-import re
 import sys
 import unicodedata
+from collections.abc import Callable
 from functools import cache
-from itertools import accumulate, compress, count, repeat
-from operator import add, gt, itemgetter, ne, sub
-
-
-@cache
-def every_char() -> str:
-    return "".join(map(chr, range(sys.maxunicode + 1)))
-
-
-def runs(flags: bytes) -> tuple[tuple[int, int], ...]:
-    return tuple((m.start(), m.end() - 1) for m in re.finditer(b"\x01+", flags))
 
 
 @cache
 def ranges(prop: str) -> tuple[tuple[int, int], ...]:
-    return runs(bytes(map(getattr(str, prop), every_char())))
+    return ranges_where(getattr(str, prop))
 
 
-@cache
-def lowers_final_sigma(prefix: str) -> bytes:
-    chars = every_char()
-    lowered = (prefix + ("\u03a3 " + prefix).join(chars) + "\u03a3 ").lower()
-    widths = map(len, map(str.lower, chars))
-    sigmas = map(sub, accumulate(map(add, widths, repeat(len(prefix.lower()) + 2))), repeat(2))
-    return bytes(map("\u03c2".__eq__, itemgetter(*sigmas)(lowered)))
+def lowers_final_sigma(prefix: str) -> bool:
+    return (prefix + "\u03a3").lower()[-1] == "\u03c2"
 
 
-def cased() -> bytes:
-    return lowers_final_sigma("")
+def is_cased(c: str) -> bool:
+    return lowers_final_sigma(c)
 
 
-def case_ignorable() -> bytes:
-    return bytes(map(gt, lowers_final_sigma("A"), cased()))
+def is_case_ignorable(c: str) -> bool:
+    return not lowers_final_sigma(c) and lowers_final_sigma("A" + c)
+
+
+def ranges_where(test: Callable[[str], bool]) -> tuple[tuple[int, int], ...]:
+    out: list[tuple[int, int]] = []
+    start = -1
+    for c in range(sys.maxunicode + 2):
+        inside = c <= sys.maxunicode and test(chr(c))
+        if inside and start < 0:
+            start = c
+        elif not inside and start >= 0:
+            out.append((start, c - 1))
+            start = -1
+    return tuple(out)
 
 
 @cache
 def decimal_zeros() -> tuple[int, ...]:
-    digits = (c for low, high in ranges("isdecimal") for c in range(low, high + 1))
-    return tuple(c for c in digits if unicodedata.decimal(chr(c)) == 0)
+    return tuple(c for c in range(sys.maxunicode + 1) if unicodedata.decimal(chr(c), -1) == 0)
 
 
 def table(name: str, values: list[int]) -> str:
@@ -144,9 +140,8 @@ def repr_str() -> str:
 
 @cache
 def case_changes(kind: str) -> tuple[tuple[int, str], ...]:
-    chars = every_char()
-    mapped = list(map(getattr(str, kind), chars))
-    return tuple(compress(zip(count(), mapped), map(ne, mapped, chars)))
+    chars = (chr(c) for c in range(sys.maxunicode + 1) if not 0xD800 <= c <= 0xDFFF)
+    return tuple((ord(c), getattr(c, kind)()) for c in chars if getattr(c, kind)() != c)
 
 
 def c_bytes(text: str) -> str:
@@ -213,10 +208,10 @@ static tt_str tt_recase(tt_str *s, const uint32_t *keys, const uint32_t *spans, 
 
 
 def recase() -> str:
-    cased_runs = [v for pair in runs(cased()) for v in pair]
-    ignorable = [v for pair in runs(case_ignorable()) for v in pair]
-    body = RECASE.replace("NIGNORABLE", str(len(ignorable) // 2)).replace("NCASED", str(len(cased_runs) // 2))
-    return "\n".join([table("tt_cased_ranges", cased_runs), table("tt_case_ignorable_ranges", ignorable), body])
+    cased = [v for pair in ranges_where(is_cased) for v in pair]
+    ignorable = [v for pair in ranges_where(is_case_ignorable) for v in pair]
+    body = RECASE.replace("NIGNORABLE", str(len(ignorable) // 2)).replace("NCASED", str(len(cased) // 2))
+    return "\n".join([table("tt_cased_ranges", cased), table("tt_case_ignorable_ranges", ignorable), body])
 
 
 CASES = {"upper", "lower"}
