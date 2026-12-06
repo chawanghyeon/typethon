@@ -154,8 +154,15 @@ references, such as graphs, hold list indices instead.
   `divmod`, `round` (half to even, and with digits), `hex`, `bin`, `oct`, `math.floor`, `math.ceil`, `math.sqrt`,
   `math.sin`, `math.cos`, `math.exp`, `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,
   `count` and `remove` for the item types `in` takes. `del xs[i]` removes an item. `sort`
-  and `sorted` order `int`, `str` and `bool` items and take a bool `reverse`; a `float` list is left out because
-  CPython's order with `nan` depends on its merge algorithm. `sorted(d)` gives a dict's keys in order.
+  and `sorted` order `int`, `float`, `str` and `bool` items, and lists and tuples of them, and take a bool
+  `reverse`; the sort is stable, as CPython's is, and a `nan` stops the program with `ValueError`, because
+  CPython's order with `nan` depends on its merge steps. `sorted(d)` gives a dict's keys in order.
+- `sort`, `sorted`, `min` and `max` take `key=`, a one-parameter lambda or a function name, as in
+  `items.sort(key=lambda i: (-i.stock, i.name))`. The key runs once per item in order, as in CPython, and its
+  values decide the order, so the items themselves can be objects. `min` and `max` with a key give the item
+  itself: `max(items, key=lambda i: i.price).name` reads the item in the list, and `m = max(...)` borrows it,
+  as CPython shares the object. A key that reads the list `sort` is reordering is rejected, because CPython
+  empties the list while it sorts. A lambda anywhere else is rejected, because typethon has no function values.
 - `[f(x) for x in xs if c]` with any number of `for` and `if` clauses builds a list; its variables exist only inside
   it, as in Python 3. A generator expression can be passed to `sum`, `min`, `max`, `any`, `all`, `sorted` and
   `join`; `any` and `all` stop at the first answer, and `join` reads each item and appends it to one growing
