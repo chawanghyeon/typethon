@@ -127,7 +127,8 @@ def wrapper(func: Func, body: Body) -> str:
     n, required = len(func.params), sum(p.default is None for p in func.params)
     names = ", ".join(f'"{p.name}"' for p in func.params) or "NULL"
     lines = [
-        f"static PyObject *tt_py_{func.name}(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kw) {{",
+        f"static PyObject *tt_py_fn_{func.name}(PyObject *self, PyObject *const *args, Py_ssize_t nargs, "
+        "PyObject *kw) {",
         f"static const char *const names[] = {{{names}}};",
         f"PyObject *given[{max(n, 1)}];",
         f'if (!tt_py_bind("{func.name}", names, {n}, {required}, args, nargs, kw, given)) return NULL;',
@@ -154,7 +155,7 @@ def wrapper(func: Func, body: Body) -> str:
 
 def module_init(name: str, funcs: list[Func]) -> str:
     rows = [
-        f'{{"{f.name}", (PyCFunction)(void (*)(void))tt_py_{f.name}, METH_FASTCALL | METH_KEYWORDS, NULL}},'
+        f'{{"{f.name}", (PyCFunction)(void (*)(void))tt_py_fn_{f.name}, METH_FASTCALL | METH_KEYWORDS, NULL}},'
         for f in funcs
     ]
     return "\n".join(

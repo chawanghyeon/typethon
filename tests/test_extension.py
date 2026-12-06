@@ -146,6 +146,12 @@ def test_a_function_returns_lists_dicts_tuples_and_optionals_to_python(tmp_path:
     assert got == want
 
 
+def test_a_function_may_share_a_name_with_a_helper_of_the_module(tmp_path: Path) -> None:
+    module = "def result(n: int) -> int:\n    return n + 1\n\n\ndef bind(s: str) -> str:\n    return s + s\n"
+    got, want = both(tmp_path, module, "import mod\n\nprint(mod.result(1), mod.bind('a'))\n")
+    assert got == want == "2 aa\n"
+
+
 def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     program = (
         'def twice(n: int) -> int:\n    return 2 * n\n\n\ndef main() -> None:\n    print("main", twice(4))\n' + GUARD
