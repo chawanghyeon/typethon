@@ -277,8 +277,8 @@ references, such as graphs, hold list indices instead.
 - `print` and `str` of a `float` give CPython's `repr`, the shortest digits that read back as the same float and,
   among those, the closest. A normal float takes its digits from Raffaello Giulietti's Schubfach algorithm, which
   JDK 19's `Double.toString` uses, with its 617 powers of ten computed by the compiler from Python's exact integers;
-  a subnormal float, which has fewer than 15 significant digits, tries each length from one digit up with `snprintf`
-  and `strtod`.
+  a subnormal float tries each length from one digit up with `snprintf` and `strtod`, because JDK states Schubfach
+  with at least two digits, and CPython prints the smallest subnormal as `5e-324`.
 
 ## How it is built
 
@@ -435,15 +435,18 @@ class left out of the module, by a leading `_` or `__all__`, does not pickle.
 
 | program | Typethon | Rust | CPython (estimated) | Typethon / Rust |
 |---|---|---|---|---|
-| nbody (steps=5,000,000) | 0.120s | 0.123s | 16.3s | 0.98x |
-| sort (rounds=50) | 0.612s | 0.515s | 9.3s | 1.19x |
-| words (n_words=2,000,000) | 0.273s | 0.190s | 0.5s | 1.43x |
+| nbody (steps=5,000,000) | 0.115s | 0.120s | 15.9s | 0.96x |
+| sort (rounds=50) | 0.596s | 0.503s | 8.2s | 1.19x |
+| words (n_words=2,000,000) | 0.268s | 0.182s | 0.5s | 1.47x |
+| scan (n_lines=2,000,000) | 1.830s | 0.464s | 4.3s | 3.94x |
 
 Each program's size is a literal in its source, and `bench/run.py` rewrites that literal in the typethon and the Rust
 source alike, so both compilers see the same constant. CPython runs the program at a smaller size; the estimate
 subtracts the interpreter's start-up time, measured with `python -c pass`, scales the rest by the size ratio and
 adds the start-up back. In `words`, typethon hashes strings with FNV-1a and a 64-bit finalizer, which an attacker
 who picks the keys can make collide; Rust's `HashMap` uses SipHash-1-3, which resists that and costs more per key.
+In `scan`, `src[i]` and `c.isalpha()` build and test a one-character string for each character, where Rust indexes
+a `Vec<char>`.
 
 ## Checks
 
