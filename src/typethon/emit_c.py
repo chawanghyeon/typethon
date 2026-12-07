@@ -672,8 +672,19 @@ def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], li
     return render(types, args, line)
 
 
+def pow10_table() -> str:
+    rows = []
+    for k in range(-324, 293):
+        num, den = (10**-k, 1) if k <= 0 else (1, 10**k)
+        shift = ((-k * 913124641741) >> 38) - 125
+        g = (num << max(-shift, 0)) // (den << max(shift, 0)) + 1
+        rows.append(f"{{{g >> 63}ULL, {g & (2**63 - 1)}ULL}}")
+    return f"static const uint64_t tt_pow10[{len(rows)}][2] = {{{', '.join(rows)}}};"
+
+
 def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
     out = [files("typethon").joinpath(name).read_text() for name in RUNTIME]
+    out.insert(1, pow10_table())
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
     values = struct_order(prog, [*(ClassT(name) for name in prog.class_order), *dicts, *sets, *opts, *tuples])

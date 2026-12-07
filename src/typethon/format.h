@@ -1,5 +1,57 @@
+static int64_t tt_flog10_pow2(int64_t e) { return (e * 661971961083LL) >> 41; }
+static int64_t tt_flog10_three_quarters_pow2(int64_t e) { return (e * 661971961083LL - 274743187321LL) >> 41; }
+static int64_t tt_flog2_pow10(int64_t e) { return (e * 913124641741LL) >> 38; }
+
+static uint64_t tt_round_odd(const uint64_t *g, uint64_t cp) {
+    uint64_t x1 = (uint64_t)(((unsigned __int128)g[1] * cp) >> 64);
+    unsigned __int128 y = (unsigned __int128)g[0] * cp;
+    uint64_t z = ((uint64_t)y >> 1) + x1;
+    return ((uint64_t)(y >> 64) + (z >> 63)) | (((z & INT64_MAX) + INT64_MAX) >> 63);
+}
+
+static uint64_t tt_schubfach(double v, int64_t *k) {
+    uint64_t bits;
+    memcpy(&bits, &v, sizeof bits);
+    int64_t q = (int64_t)(bits >> 52) - 1075;
+    uint64_t c = (bits & ((1ULL << 52) - 1)) | 1ULL << 52, out = c & 1, cb = c << 2, cbr = cb + 2, cbl = cb - 2;
+    *k = tt_flog10_pow2(q);
+    if (c == 1ULL << 52) {
+        cbl = cb - 1;
+        *k = tt_flog10_three_quarters_pow2(q);
+    }
+    int64_t h = q + tt_flog2_pow10(-*k) + 2;
+    const uint64_t *g = tt_pow10[*k + 324];
+    uint64_t vb = tt_round_odd(g, cb << h), vbl = tt_round_odd(g, cbl << h), vbr = tt_round_odd(g, cbr << h);
+    uint64_t s = vb >> 2, sp10 = s / 10 * 10, tp10 = sp10 + 10, t = s + 1;
+    bool upin = vbl + out <= sp10 << 2, wpin = (tp10 << 2) + out <= vbr;
+    if (upin != wpin) return upin ? sp10 : tp10;
+    bool uin = vbl + out <= s << 2, win = (t << 2) + out <= vbr;
+    if (uin != win) return uin ? s : t;
+    uint64_t twice = (s + t) << 1;
+    return vb < twice || (vb == twice && (s & 1) == 0) ? s : t;
+}
+
+static int tt_put_digits(char *out, uint64_t d, int width) {
+    char tmp[20];
+    int n = 0;
+    do {
+        tmp[n++] = (char)('0' + d % 10);
+        d /= 10;
+    } while (d || n < width);
+    for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+    return n;
+}
+
 static int tt_shortest_digits(double ax, char *digits, size_t size) {
     char buf[40];
+    if (ax >= DBL_MIN) {
+        int64_t k;
+        uint64_t d = tt_schubfach(ax, &k);
+        for (; d % 10 == 0; d /= 10) k++;
+        int n = tt_put_digits(digits, d, 1);
+        digits[n] = '\0';
+        return (int)k + n - 1;
+    }
     for (int p = 1;; p++) {
         snprintf(buf, sizeof buf, "%.*e", p - 1, ax);
         double near = strtod(buf, NULL);
@@ -30,21 +82,27 @@ static void tt_format_float(char *buf, size_t size, double x) {
     }
     char digits[24];
     int exponent = tt_shortest_digits(fabs(x), digits, sizeof digits);
-    int n = (int)strlen(digits);
-    int at = snprintf(buf, size, "%s", signbit(x) ? "-" : "");
+    int n = (int)strlen(digits), at = 0;
+    if (signbit(x)) buf[at++] = '-';
     if (exponent < -4 || exponent >= 16) {
-        snprintf(buf + at, size - (size_t)at, "%c%s%se%c%02d", digits[0], n > 1 ? "." : "", digits + 1,
-                 exponent < 0 ? '-' : '+', abs(exponent));
-        return;
-    }
-    if (exponent < 0) {
-        at += snprintf(buf + at, size - (size_t)at, "0.");
+        buf[at++] = digits[0];
+        if (n > 1) buf[at++] = '.';
+        at = (int)tt_put(buf, at, digits + 1, n - 1);
+        buf[at++] = 'e';
+        buf[at++] = exponent < 0 ? '-' : '+';
+        at += tt_put_digits(buf + at, (uint64_t)abs(exponent), 2);
+    } else if (exponent < 0) {
+        buf[at++] = '0';
+        buf[at++] = '.';
         for (int i = 1; i < -exponent; i++) buf[at++] = '0';
-        snprintf(buf + at, size - (size_t)at, "%s", digits);
-        return;
+        at = (int)tt_put(buf, at, digits, n);
+    } else {
+        for (int i = 0; i <= exponent; i++) buf[at++] = i < n ? digits[i] : '0';
+        buf[at++] = '.';
+        if (n > exponent + 1) at = (int)tt_put(buf, at, digits + exponent + 1, n - exponent - 1);
+        else buf[at++] = '0';
     }
-    for (int i = 0; i <= exponent; i++) buf[at++] = i < n ? digits[i] : '0';
-    snprintf(buf + at, size - (size_t)at, ".%s", n > exponent + 1 ? digits + exponent + 1 : "0");
+    buf[at] = '\0';
 }
 
 static tt_str tt_str_from_int(int64_t x) {
