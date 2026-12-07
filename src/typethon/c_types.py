@@ -39,8 +39,8 @@ STR_LIST_DEFS = [
     "while (tt_str_split_next(s, &i, &w)) tt_push_L_str(&r, w); return r; }",
     "static tt_L_str tt_str_split_sep(tt_str *s, tt_str *sep, int line) { "
     'if (sep->len == 0) { tt_raise(TT_VALUE_ERROR, "empty separator", line); return (tt_L_str){0}; } '
-    "tt_L_str r = tt_new_L_str(0); int64_t i = 0; "
-    "for (int64_t k; (k = tt_str_find_from(s, sep, i)) >= 0; i = k + sep->len) "
+    "tt_L_str r = tt_new_L_str(0); int64_t i = 0; tt_needle nd = tt_needle_of(sep); "
+    "for (int64_t k; (k = tt_needle_find(&nd, s, i)) >= 0; i = k + sep->len) "
     "tt_push_L_str(&r, tt_str_new(s->ptr + i, k - i)); "
     "tt_push_L_str(&r, tt_str_new(s->ptr + i, s->len - i)); return r; }",
 ]

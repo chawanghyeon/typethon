@@ -273,10 +273,23 @@ def test_a_user_exception_panics_with_its_message(tmp_path: Path) -> None:
 PRINTING = f"\ndef main() -> None:\n    for i in range(200000):\n        print(i)\n{GUARD}"
 
 
-def built(tmp_path: Path) -> Path:
+def built(tmp_path: Path, source: str = PRINTING) -> Path:
     exe = tmp_path / "prog"
-    driver.build(PRINTING, exe, sanitize=False, count_allocs=False)
+    driver.build(source, exe, sanitize=False, count_allocs=False)
     return exe
+
+
+NEAR_MISSES = f"""
+def main() -> None:
+    s = "a" * 1000000
+    sub = "a" * 500000 + "b"
+    print(s.find(sub), s.count(sub), sub in s, len(s.replace(sub, "")), len(s.split(sub)), (s + sub).find(sub))
+{GUARD}"""
+
+
+def test_a_substring_search_takes_linear_time(tmp_path: Path) -> None:
+    got = subprocess.run([built(tmp_path, NEAR_MISSES)], capture_output=True, text=True, timeout=5, check=False)
+    assert got.stdout == "-1 0 False 1000000 1 1000000\n"
 
 
 def test_a_write_to_a_closed_pipe_panics(tmp_path: Path) -> None:

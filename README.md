@@ -196,7 +196,9 @@ references, such as graphs, hold list indices instead.
   `Σ` lowers to `ς`), `ljust`, `rjust`, `center`, `zfill`, `index`, `strip`,
   `lstrip` and `rstrip`,
   with or without the characters to remove, follow CPython, Unicode whitespace included. `startswith`, `endswith`,
-  `find`, `count` and `replace` follow CPython, with `find` counting characters. `isalpha`, `isdigit`, `isdecimal`,
+  `find`, `count` and `replace` follow CPython, with `find` counting characters. These, `index`, `split(sep)` and `in`
+  search with the two-way algorithm, as Rust's `str::find` does and CPython's `fastsearch.h` does for long
+  substrings, so a search takes time linear in the lengths of both strings. `isalpha`, `isdigit`, `isdecimal`,
   `isalnum`, `isnumeric` and `isspace` use tables the compiler reads from the CPython that runs it, so they agree
   with that CPython's Unicode version. `int(s)` accepts what CPython's `int(s)` accepts in base 10: surrounding
   whitespace, a sign, `_` between digits and decimal digits of any script.
