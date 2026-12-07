@@ -473,6 +473,7 @@ class Checker(Loops, Callee, Operators):
             for name in caught(handler):
                 self.known_exception(handler.type or handler, name)
             if handler.name is not None:
+                self.check_name(handler.name, handler)
                 self.current().vars[self.bindings.handlers[handler]] = Var(Kind.LOCAL, EXCEPTION, handler.name)
             self.handling += 1
             self.block(handler.body)
