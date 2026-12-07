@@ -5,6 +5,7 @@ from typethon.collect import RESERVED, mismatch
 from typethon.errors import error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
+from typethon.lower import KeyRewriter
 from typethon.operators import Operators, require_value
 from typethon.program import GATHERED, CallTarget, Class, Collect, ForLoop, Func, Gather, Program, Var
 from typethon.resolve import (
@@ -172,7 +173,8 @@ class Checker(Loops, Callee, Operators):
             self.loops = 0
             self.partial = {}
             self.aliases = []
-            resolve_scopes(func.node, self.fresh, self.bindings, BUILTINS.union(self.funcs))
+            KeyRewriter(self.fresh, self.bindings.keyed, BUILTINS.union(self.funcs)).visit(func.node)
+            resolve_scopes(func.node, self.fresh, self.bindings)
             self.block(func.node.body)
             self.unfilled()
             self.share_mutability(func)

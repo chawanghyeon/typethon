@@ -39,7 +39,8 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `callee.py` | calls, builtins and methods, mixed into the checker | `rustc_hir_typeck::callee` |
 | `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, read by the checker and the emitter | |
 | `program.py` | the typed program: functions, classes and side tables | `rustc_middle::ty` |
-| `resolve.py` | which variable each name refers to: comprehension and loop scopes | `rustc_resolve` |
+| `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
+| `lower.py` | each `key=` of `sorted`, `min`, `max` and `list.sort` desugared into a list comprehension of keys, before names are resolved | `rustc_ast_lowering` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
 | `syntax.py` | top-level, class and signature shape | CPython `Python/ast.c` |
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |

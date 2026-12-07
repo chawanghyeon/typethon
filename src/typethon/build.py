@@ -4,6 +4,7 @@ from functools import partial
 
 from typethon.build_loops import LoopBuilder, span
 from typethon.conversions import CONVERSIONS
+from typethon.lower import impure
 from typethon.mir import (
     Aggregate,
     Assign,
@@ -39,7 +40,7 @@ from typethon.mir import (
     indexed,
 )
 from typethon.program import GATHERED, IN_PLACE, SET_OPERATORS, Collect, Gather, Intrinsic, Program
-from typethon.resolve import Bindings, impure
+from typethon.resolve import Bindings
 from typethon.syntax import Comprehension, access_path, call_args, caught, compares_identity, raised, same_expression
 from typethon.types import (
     BOOL,
