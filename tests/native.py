@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -8,7 +9,11 @@ from pathlib import Path
 from typethon import driver
 
 ROOT = Path(__file__).parent.parent
-BENCHES = [p for p in sorted((ROOT / "bench").glob("*.py")) if p.name != "run.py"]
+RUNNER = importlib.util.spec_from_file_location("bench_run", ROOT / "bench" / "run.py")
+assert RUNNER is not None and RUNNER.loader is not None
+BENCH = importlib.util.module_from_spec(RUNNER)
+RUNNER.loader.exec_module(BENCH)
+BENCHES = [ROOT / "bench" / f"{name}.py" for name, *_ in BENCH.BENCHES]
 TIMEOUT = 60
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 

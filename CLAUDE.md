@@ -59,7 +59,8 @@ A new stage is a new module added to the `layers` list at its place in the pipel
   compiletest keeps `NAME.32bit.stderr` beside `NAME.64bit.stderr`.
 - `tests/run/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when
   the language deliberately differs from CPython.
-- `bench/NAME.py`: a benchmark; its size variable stays small, `bench/run.py` raises it for timing, and the test
+- `bench/NAME.py`: a benchmark listed in `BENCHES` of `bench/run.py`, the one list both timing and the tests read;
+  its size variable stays small, `bench/run.py` raises it for timing, and the test
   suite compares its output with CPython's.
 - `tests/test_operators.py`: every operator on every pair of sample values, several per type; whatever the checker
   accepts must compile and print what CPython prints, or stop with a panic where CPython raises or its `int` result
