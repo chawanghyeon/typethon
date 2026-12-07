@@ -2,7 +2,7 @@ import ast
 
 from typethon.callee import BUILTINS, Callee
 from typethon.collect import RESERVED, mismatch
-from typethon.errors import error_at
+from typethon.errors import already_named, error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
 from typethon.lower import Keyed, KeyRewriter
@@ -156,7 +156,7 @@ class Checker(Loops, Callee, Operators):
         class_nodes, func_nodes = self.module.classes, self.module.funcs
         for node in class_nodes:
             if node.name in RESERVED or node.name in self.classes:
-                raise error_at(node, f"`{node.name}` is already a name; choose another class name")
+                raise already_named(node, node.name, "class")
             self.classes[node.name] = Class(node.name, {}, node)
         self.constants(func_nodes, class_nodes)
         for node in class_nodes:
@@ -214,7 +214,7 @@ class Checker(Loops, Callee, Operators):
         values = resolve_constants({name: c.value for name, c in declared.items()})
         for name, value in values.items():
             if name in RESERVED or name in self.classes or name in [f.name for f in func_nodes]:
-                raise error_at(declared[name].value, f"`{name}` is already a name; choose another constant name")
+                raise already_named(declared[name].value, name, "constant")
             annotation = declared[name].annotation
             values[name] = self.constant_value(value, None if annotation is None else self.resolve(annotation), name)
         for cls in class_nodes:
@@ -244,7 +244,7 @@ class Checker(Loops, Callee, Operators):
 
     def check_name(self, name: str, node: ast.AST) -> None:
         if name in RESERVED or name in self.classes or (name in self.funcs and self.func is not None):
-            raise error_at(node, f"`{name}` is already a name; choose another variable name")
+            raise already_named(node, name, "variable")
 
     def fresh(self) -> str:
         self.hidden += 1

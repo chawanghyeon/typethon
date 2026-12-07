@@ -22,3 +22,7 @@ class CompileError(Exception):
 
 def error_at(node: ast.AST, message: str) -> CompileError:
     return CompileError(message, getattr(node, "lineno", 0), getattr(node, "col_offset", -1) + 1)
+
+
+def already_named(node: ast.AST, name: str, kind: str) -> CompileError:
+    return error_at(node, f"`{name}` is already a name; choose another {kind} name")
