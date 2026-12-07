@@ -318,11 +318,10 @@ static int tt_py_undeletable(PyObject *value) {
 
 static PyObject *tt_py_render(PyObject *o, void (*show)(PyObject *)) {
     if (!tt_py_borrow((tt_py_object *)o, false)) return NULL;
-    tt_text *was = tt_out_into;
     tt_text text = {0};
-    tt_out_into = &text;
+    tt_text *was = tt_capture(&text);
     show(o);
-    tt_out_into = was;
+    tt_capture(was);
     tt_py_release((tt_py_object *)o);
     PyObject *s = PyUnicode_DecodeUTF8(text.ptr, (Py_ssize_t)text.len, NULL);
     tt_free(text.ptr);

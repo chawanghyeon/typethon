@@ -236,6 +236,12 @@ static void tt_key_error_bool(bool k, int line) {
     tt_raise_key(TT_BOOL_KEY, k, k ? tt_str_view("True", 4) : tt_str_view("False", 5), line);
 }
 
+static tt_text *tt_capture(tt_text *into) {
+    tt_text *was = tt_out_into;
+    tt_out_into = into;
+    return was;
+}
+
 static void tt_raise(tt_error error, const char *msg, int line) {
     tt_raise_str(error, tt_str_view(msg, (int64_t)strlen(msg)), line);
 }
@@ -346,6 +352,11 @@ static bool tt_size_fits(int64_t base, int64_t count, int64_t each, int line) {
 static void tt_free(void *p) {
     if (p) TT_COUNT(-1);
     free(p);
+}
+
+static void tt_raise_text(tt_error error, tt_text *text, size_t end, int line) {
+    tt_raise_str(error, tt_str_view(text->ptr, (int64_t)end), line);
+    tt_free(text->ptr);
 }
 
 static tt_str tt_str_alloc(int64_t n, int64_t chars) { return (tt_str){tt_alloc((size_t)n), n, chars}; }
