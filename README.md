@@ -131,17 +131,19 @@ references, such as graphs, hold list indices instead.
   CPython would share one mutable object between all calls.
 - `+ - * / // %` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
   two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
-- `x in c` and `x not in c` look up a dict key, a set item, a substring (`"ee" in name`), or an `int`, `str` or `bool` in a list
-  or tuple (`op in ("+", "-")`). A `float` cannot be looked up, because CPython's `nan in [nan]` depends on object
-  identity, which a value does not have.
+- `x in c` and `x not in c` look up a dict key, a set item, a substring (`"ee" in name`), or an `int`, `str`, `bool`
+  or tuple of them in a list or tuple (`op in ("+", "-")`, `(1, "a") in pairs`). A `float` cannot be looked up,
+  because CPython's `nan in [nan]` depends on object identity, which a value does not have.
 - Comparisons chain as in CPython: `0 <= r < n` evaluates `r` once and stops at the first false test.
 - Lists and tuples of `int`, `float`, `bool` and `str`, nested in any depth, compare with `==`, `!=`, `<`, `<=`, `>`
   and `>=` item by item, as CPython does: the first unequal pair decides, then the shorter one is smaller.
-  `[nan] == [nan]` is false and `(x, 1) < (x, 2)` with `x` a `nan` is false, as in Rust's `Vec<f64>` and tuples;
-  CPython gives true for both only when both sides hold the same `nan` object, because it skips identical items.
 - `==` and `!=` compare any two values of one type field by field: objects as `@dataclass` writes `__eq__`, dicts
   by keys and values in any order, optionals by `None` or their value. `<` on objects is rejected, as `@dataclass`
   writes no order without `order=True`.
+- A `nan` is unequal to every value wherever it sits: with `x` a `nan`, `[x] == [x]`, `(x, 1) < (x, 2)`, `p == p`
+  for an object with a `nan` field and `d == d` for a dict with a `nan` value are false, as Rust's derived
+  `PartialEq` for `Vec<f64>`, tuples and structs gives. CPython gives true when both sides hold the same `nan` object, because its containers
+  skip identical items, and a value has no identity.
 - An `int` and a `float` combine into a `float`, and compare exactly, as in CPython: `qty * price`, `n < 0.5`.
   A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print
   `1` where Typethon prints `1.0`.
@@ -205,8 +207,8 @@ references, such as graphs, hold list indices instead.
 - A dict keeps insertion order, as CPython does. `d[k]` is a place like a list element: `d[k] += 1` and
   `d[k].append(x)` change it in place, and naming it borrows it. `d[k] = v` adds or replaces, `k in d`, `del d[k]`,
   `d.pop(k)`, `d.get(k, default)` for `int`, `float` or `bool` values, `len(d)` and `d.copy()` work as in CPython.
-  `keys()` and `values()` can only be looped over. Removing a key shifts the later entries, as `IndexMap::shift_remove`
-  does in Rust, so it costs time proportional to the dict.
+  `keys()` and `values()` can only be looped over. Removing a key takes constant time and keeps the order of the
+  rest, as in CPython.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
   a loop adds a key.
 - A set of `int`, `bool` or tuples of them iterates and prints in CPython's order, because `sets.py` builds the same
