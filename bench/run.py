@@ -17,11 +17,11 @@ BENCHES = [
 ]
 
 
-def best(cmd: list[str], runs: int) -> tuple[float, str]:
+def best(cmd: list[str], runs: int, timeout: float | None = None) -> tuple[float, str]:
     times, output = [], ""
     for _ in range(runs):
         start = time.perf_counter()
-        output = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+        output = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=timeout).stdout
         times.append(time.perf_counter() - start)
     return min(times), output
 

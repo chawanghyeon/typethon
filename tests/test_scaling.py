@@ -1,8 +1,6 @@
-import subprocess
-import time
 from pathlib import Path
 
-from native import GUARD, TIMEOUT
+from native import BENCH, GUARD, TIMEOUT
 
 from typethon import driver
 
@@ -24,12 +22,7 @@ def popping(n: int) -> str:
 
 def seconds(code: str, exe: Path) -> float:
     driver.build(code, exe)
-    times = []
-    for _ in range(3):
-        start = time.perf_counter()
-        subprocess.run([str(exe)], check=True, capture_output=True, timeout=TIMEOUT)
-        times.append(time.perf_counter() - start)
-    return min(times)
+    return BENCH.best([str(exe)], 3, TIMEOUT)[0]
 
 
 def test_popping_every_key_of_a_dict_takes_linear_time(tmp_path: Path) -> None:
