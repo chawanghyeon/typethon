@@ -132,11 +132,11 @@ def test_the_stub_of_a_module_with_all_lists_what_all_lists(tmp_path: Path) -> N
     assert stub.endswith("\n\n\ndef total(items: list[Item], start: int = ...) -> int: ...\n")
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="LC_BUILD_VERSION is a Mach-O load command")
 def macos_version(text: str) -> tuple[int, ...]:
     return tuple(map(int, f"{text}.0.0".split(".")[:3]))
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="LC_BUILD_VERSION is a Mach-O load command")
 def test_a_module_runs_on_the_oldest_macos_its_interpreter_runs_on(tmp_path: Path) -> None:
     out = build_extension(MODULE, tmp_path)
     loads = subprocess.run(["otool", "-l", str(out)], capture_output=True, text=True, check=True).stdout.split()
