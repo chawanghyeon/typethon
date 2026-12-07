@@ -107,7 +107,7 @@ static void tt_format_float(char *buf, size_t size, double x) {
 
 static tt_str tt_float_text(char buf[64], double x) {
     tt_format_float(buf, 64, x);
-    return tt_str_view(buf, (int64_t)strlen(buf));
+    return tt_ascii_view(buf, (int64_t)strlen(buf));
 }
 
 static tt_str tt_str_from_int(int64_t x) {
@@ -299,19 +299,19 @@ static tt_str tt_str_zfill(tt_str *s, int64_t width, int line) {
 
 static void tt_print_str(tt_str *s) { tt_out_put(s->ptr, (size_t)s->len); }
 
-static void tt_print_int(int64_t x) {
+__attribute__((noinline)) static void tt_print_int(int64_t x) {
     char buf[24];
     tt_str text = tt_int_text(buf, x);
     tt_print_str(&text);
 }
 
-static void tt_print_float(double x) {
+__attribute__((noinline)) static void tt_print_float(double x) {
     char buf[64];
     tt_str text = tt_float_text(buf, x);
     tt_print_str(&text);
 }
 
-static void tt_print_bool(bool x) {
+__attribute__((noinline)) static void tt_print_bool(bool x) {
     tt_str text = tt_bool_text(x);
     tt_print_str(&text);
 }
