@@ -38,7 +38,7 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
     karg, kptr = passed(t.elem, "k")
     drop_key = "" if n.copied else drop(t.elem, "&s->keys.data[j]")
     drop_new = "" if n.copied else drop(t.elem, "&k")
-    alloc = "tt_alloc((size_t)tt_size(0, n, {}, 0))"
+    alloc = "tt_alloc((size_t)tt_size(0, n, {}))"
     grow = f"tt_sresize_{m}(s, s->used > 50000 ? s->used * 2 : s->used * 4);"
     own = n.own("k")
     return [

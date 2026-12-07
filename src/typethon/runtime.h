@@ -50,6 +50,7 @@ static void tt_out_write(int fd) {
 
 static size_t (*tt_out_sink)(const char *p, size_t n);
 static void tt_panic(const char *msg, int line);
+static _Noreturn void tt_out_of_memory(void);
 
 static void tt_out_flush(void) {
     if (!tt_out_sink) {
@@ -60,13 +61,20 @@ static void tt_out_flush(void) {
     if (n == 0) return;
     char *pending = malloc(n);
     tt_out_len = 0;
-    if (!pending) tt_panic("out of memory", 0);
+    if (!pending) tt_out_of_memory();
     memcpy(pending, tt_out_buf, n);
     size_t used = tt_out_sink(pending, n), kept = n - used;
     memmove(tt_out_buf + kept, tt_out_buf, tt_out_len);
     memcpy(tt_out_buf, pending + used, kept);
     tt_out_len += kept;
     free(pending);
+}
+
+static _Noreturn void tt_out_of_memory(void) {
+    tt_out_flush();
+    static const char msg[] = "panic: out of memory\n";
+    write(2, msg, sizeof msg - 1);
+    tt_panic_exit();
 }
 
 static void tt_out_printed(void) {
@@ -181,7 +189,7 @@ static void tt_drop_exception(tt_exception *e) {
 
 static void tt_keep(tt_str *into, tt_str from, int line) {
     char *text = realloc(into->ptr, (size_t)from.len + 1);
-    if (!text) tt_panic("out of memory", line);
+    if (!text) tt_out_of_memory();
     memcpy(text, from.ptr, (size_t)from.len);
     *into = (tt_str){text, from.len};
 }
@@ -280,7 +288,7 @@ static void tt_runtime_init(char *stack_top) {
 
 static void *tt_realloc(void *old, size_t n) {
     void *p = realloc(old, n ? n : 1);
-    if (!p) tt_panic("out of memory", 0);
+    if (!p) tt_out_of_memory();
     if (!old) TT_COUNT(1);
     return p;
 }
@@ -297,10 +305,10 @@ static void tt_text_put(tt_text *t, const char *p, size_t n) {
     t->len += n;
 }
 
-static int64_t tt_size(int64_t base, int64_t count, int64_t each, int line) {
+static int64_t tt_size(int64_t base, int64_t count, int64_t each) {
     int64_t product = 0, total = 0;
     bool overflow = __builtin_mul_overflow(count, each, &product);
-    if (overflow || __builtin_add_overflow(base, product, &total) || total < 0) tt_panic("out of memory", line);
+    if (overflow || __builtin_add_overflow(base, product, &total) || total < 0) tt_out_of_memory();
     return total;
 }
 
@@ -340,24 +348,24 @@ static void tt_drop_str(tt_str *s) { tt_free(s->ptr); }
 static tt_str tt_copy_str(tt_str *s) { return tt_str_new(s->ptr, s->len); }
 
 static void tt_extend_str(tt_str *a, tt_str *b) {
-    a->ptr = tt_realloc(a->ptr, (size_t)tt_size(a->len, 1, b->len, 0));
+    a->ptr = tt_realloc(a->ptr, (size_t)tt_size(a->len, 1, b->len));
     a->len = tt_put(a->ptr, a->len, b->ptr, b->len);
 }
 
 static tt_str tt_concat_str(tt_str *a, tt_str *b) {
-    tt_str r = tt_str_alloc(tt_size(a->len, 1, b->len, 0));
+    tt_str r = tt_str_alloc(tt_size(a->len, 1, b->len));
     tt_put(r.ptr, tt_put(r.ptr, 0, a->ptr, a->len), b->ptr, b->len);
     return r;
 }
 
 static int64_t tt_str_capacity(int64_t n) {
     int64_t c = 16;
-    while (c < n) c = tt_size(0, c, 2, 0);
+    while (c < n) c = tt_size(0, c, 2);
     return c;
 }
 
 static void tt_str_push(tt_str *acc, tt_str *piece) {
-    int64_t n = tt_size(acc->len, 1, piece->len, 0);
+    int64_t n = tt_size(acc->len, 1, piece->len);
     if (acc->len == 0 || tt_str_capacity(acc->len) < n) acc->ptr = tt_realloc(acc->ptr, (size_t)tt_str_capacity(n));
     if (piece->len) memcpy(acc->ptr + acc->len, piece->ptr, (size_t)piece->len);
     acc->len = n;
@@ -420,7 +428,7 @@ static bool tt_cmp_float(double *a, double *b, tt_op op) {
 }
 
 static int64_t *tt_new_slots(int64_t n) {
-    int64_t *s = tt_alloc((size_t)tt_size(0, n, sizeof(int64_t), 0));
+    int64_t *s = tt_alloc((size_t)tt_size(0, n, sizeof(int64_t)));
     for (int64_t i = 0; i < n; i++) s[i] = -1;
     return s;
 }
@@ -613,7 +621,7 @@ static int64_t tt_str_count(tt_str *s, tt_str *sub) {
 
 static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
     int64_t n = tt_str_count(s, old);
-    tt_str r = tt_str_alloc(tt_size(s->len, n, repl->len - old->len, 0));
+    tt_str r = tt_str_alloc(tt_size(s->len, n, repl->len - old->len));
     tt_needle nd = tt_needle_of(old);
     int64_t at = 0, from = 0, search = 0, k;
     while ((k = tt_needle_find(&nd, s, search)) >= 0) {
@@ -635,14 +643,14 @@ static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {
         return (tt_str){0};
     }
     if (!tt_size_fits(0, k, s->len, line)) return (tt_str){0};
-    tt_str r = tt_str_alloc(tt_size(0, k, s->len, line));
+    tt_str r = tt_str_alloc(tt_size(0, k, s->len));
     for (int64_t c = 0; c < k; c++) memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
     return r;
 }
 
 static tt_str tt_str_join(tt_str *sep, tt_str *parts, int64_t n) {
-    int64_t total = n > 0 ? tt_size(0, n - 1, sep->len, 0) : 0;
-    for (int64_t k = 0; k < n; k++) total = tt_size(total, 1, parts[k].len, 0);
+    int64_t total = n > 0 ? tt_size(0, n - 1, sep->len) : 0;
+    for (int64_t k = 0; k < n; k++) total = tt_size(total, 1, parts[k].len);
     tt_str r = tt_str_alloc(total);
     int64_t at = 0;
     for (int64_t k = 0; k < n; k++) {

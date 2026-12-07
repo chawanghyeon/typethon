@@ -161,10 +161,10 @@ def list_functions(t: ListT) -> list[str]:
         copy = f"for (int64_t i = 0; i < l->len; i++) r.data[i] = tt_copy_{mangle(t.elem)}(&l->data[i]);"
     defs = [
         f"static {ct} tt_new_{m}(int64_t cap) {{ {ct} l; l.len = 0; l.cap = cap; "
-        f"l.data = cap ? tt_alloc((size_t)tt_size(0, cap, sizeof({e}), 0)) : NULL; return l; }}",
+        f"l.data = cap ? tt_alloc((size_t)tt_size(0, cap, sizeof({e}))) : NULL; return l; }}",
         f"static void tt_push_{m}({ct} *l, {e} v) {{ if (l->len == l->cap) {{ "
-        f"l->cap = l->cap ? tt_size(0, l->cap, 2, 0) : 4; "
-        f"l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof({e}), 0)); }} l->data[l->len++] = v; }}",
+        f"l->cap = l->cap ? tt_size(0, l->cap, 2) : 4; "
+        f"l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof({e}))); }} l->data[l->len++] = v; }}",
         f"static {e} tt_pop_{m}({ct} *l, int line) {{ "
         f'if (l->len == 0) {{ tt_raise(TT_INDEX_ERROR, "pop from empty list", line); return ({e}){{0}}; }} '
         "return l->data[--l->len]; }",
@@ -179,7 +179,7 @@ def list_functions(t: ListT) -> list[str]:
         f"return; {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }}",
         f"static {e} *tt_at_{m}({ct} *l, int64_t i) {{ return &l->data[i]; }}",
         f"static void tt_permute_{m}({ct} *l, int64_t *p) {{ if (!p) return; "
-        f"{e} *t = tt_alloc((size_t)tt_size(0, l->len + 1, sizeof({e}), 0)); "
+        f"{e} *t = tt_alloc((size_t)tt_size(0, l->len + 1, sizeof({e}))); "
         "for (int64_t i = 0; i < l->len; i++) t[i] = l->data[p[i]]; "
         f"if (l->len) memcpy(l->data, t, sizeof({e}) * (size_t)l->len); tt_free(t); tt_free(p); }}",
         f"static {ct} tt_permuted_{m}({ct} l, int64_t *p) {{ tt_permute_{m}(&l, p); return l; }}",
@@ -361,8 +361,8 @@ def order_by_functions(t: ListT) -> list[str]:
         + "j--; } k->data[j] = x; "
         + move.format("p[j] = xi")
         + "} } "
-        f"{e} *te = tt_alloc((size_t)tt_size(0, n + 1, sizeof({e}), line)); "
-        "int64_t *tp = p ? tt_alloc((size_t)tt_size(0, n + 1, sizeof(int64_t), line)) : NULL; "
+        f"{e} *te = tt_alloc((size_t)tt_size(0, n + 1, sizeof({e}))); "
+        "int64_t *tp = p ? tt_alloc((size_t)tt_size(0, n + 1, sizeof(int64_t))) : NULL; "
         "for (int64_t w = 24; w < n; w *= 2) for (int64_t lo = 0; lo + w < n; lo += 2 * w) { "
         "int64_t mid = lo + w, hi = lo + 2 * w < n ? lo + 2 * w : n, i = lo, j = mid, o = lo; "
         f"while (i < mid && j < hi) {{ int64_t s = {before('k->data[j]', 'k->data[i]')} ? j++ : i++; "
@@ -374,7 +374,7 @@ def order_by_functions(t: ListT) -> list[str]:
         + "} tt_free(te); tt_free(tp); }",
         *sort_body(t, check("l", "")),
         f"static int64_t *tt_rank_{m}({ct} *k, bool desc, int line) {{ {check('k', ' NULL')}"
-        "int64_t *p = tt_alloc((size_t)tt_size(0, k->len + 1, sizeof(int64_t), line)); "
+        "int64_t *p = tt_alloc((size_t)tt_size(0, k->len + 1, sizeof(int64_t))); "
         f"for (int64_t i = 0; i < k->len; i++) p[i] = i; tt_order_{m}(k, p, desc, line); return p; }}",
         best("max", less_than(t.elem, "k->data[b]", "k->data[i]")),
         best("min", less_than(t.elem, "k->data[i]", "k->data[b]")),

@@ -1,5 +1,6 @@
 import functools
 import os
+import resource
 import signal
 import subprocess
 import sys
@@ -285,6 +286,23 @@ def main() -> None:
     sub = "a" * 500000 + "b"
     print(s.find(sub), s.count(sub), sub in s, len(s.replace(sub, "")), len(s.split(sub)), (s + sub).find(sub))
 {GUARD}"""
+
+
+GROWING = f"""
+def main() -> None:
+    xs: list[int] = []
+    for i in range(1000000000000):
+        xs.append(i)
+    print(len(xs))
+{GUARD}"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux enforces RLIMIT_AS")
+def test_running_out_of_memory_panics_without_a_line(tmp_path: Path) -> None:
+    limit = functools.partial(resource.setrlimit, resource.RLIMIT_AS, (1 << 28, 1 << 28))
+    exe = built(tmp_path, GROWING)
+    got = subprocess.run([exe], capture_output=True, text=True, preexec_fn=limit, timeout=TIMEOUT, check=False)
+    assert (got.returncode, got.stderr) == (101, "panic: out of memory\n")
 
 
 def test_a_substring_search_takes_linear_time(tmp_path: Path) -> None:

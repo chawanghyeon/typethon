@@ -125,7 +125,10 @@ references, such as graphs, hold list indices instead.
   variable assigned inside `try` may be unassigned in a handler, so reading it after the `try` needs an assignment on
   every path. `finally` is rejected, because every value is dropped on each way out of `try` already, as Rust's
   `Drop` replaces it; a bare `except:` is rejected as PEP 8 advises, in favour of `except Exception:`. A panic that
-  ends the process, such as running out of stack in an executable, is not an exception and cannot be caught.
+  ends the process, such as running out of stack in an executable, is not an exception and cannot be caught. An
+  allocation the system refuses ends the process with `panic: out of memory`, as Rust's allocator aborts, while a
+  repeat count or width too large to allocate, as in `[0] * 2**62`, raises `MemoryError` before allocating, as in
+  CPython.
 - A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples and earlier constants is
   a constant; every use reads that value, as Rust's `const` does. A list or dict at module level is rejected, because
   CPython would share one mutable object between all calls.
