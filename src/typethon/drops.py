@@ -19,9 +19,10 @@ from typethon.mir import (
     Statement,
     Terminator,
     Use,
+    node_operands,
     place_type,
-    rvalue_operands,
     unwind_of,
+    written,
 )
 from typethon.types import BOOL, ClassT, Fields, Kind, OptT, TupleT, Type, is_copy
 
@@ -52,14 +53,13 @@ def path_place(path: Path) -> Place:
 def moves(body: Body, node: Statement | Terminator) -> list[Path]:
     if isinstance(node, Drop):
         return [p for p in [field_path(node.place)] if p is not None]
-    ops = (
-        rvalue_operands(node.rvalue) if isinstance(node, Assign) else list(node.args) if isinstance(node, Call) else []
-    )
-    return [p for op in ops if isinstance(op, Move) for p in [moved_path(body, op.place)] if p is not None]
+    return [
+        p for op in node_operands(node) if isinstance(op, Move) for p in [moved_path(body, op.place)] if p is not None
+    ]
 
 
 def assigns(node: Statement | Terminator) -> list[Path]:
-    place = node.place if isinstance(node, Assign) else node.destination if isinstance(node, Call) else None
+    place = written(node)
     path = None if place is None else field_path(place)
     return [] if path is None else [path]
 
