@@ -33,6 +33,7 @@ from typethon.mir import (
     Resume,
     Return,
     Span,
+    Statement,
     SwitchInt,
     UnaryOp,
     Unreachable,
@@ -278,6 +279,7 @@ class Builder(LoopBuilder):
         if s.value is not None:
             self.push(Assign(Place(0), Use(self.value(s.value)), span(s)))
         self.end_statement(s)
+        self.leave_handlers(0)
         self.returns.append(self.current)
         self.current = self.new_block()
 
@@ -290,7 +292,7 @@ class Builder(LoopBuilder):
         self.current = self.jump_to_new([self.current])
         self.block(s.body)
         self.landings.pop()
-        owned: list[Assign | Drop] = [
+        owned: list[Statement] = [
             Drop(Place(t), span(s)) for t in range(first, len(self.locals)) if self.locals[t].owns_heap
         ]
         self.current = self.jump_to_new([self.current])
@@ -306,13 +308,28 @@ class Builder(LoopBuilder):
             self.terminate(Call(catch, (), Place(held), body, self.next_call(), span(handler), test))
             self.current = body
             self.handling.append(held)
-            self.block(handler.body)
+            self.handler_body(handler)
             self.handling.pop()
             self.push(Drop(Place(held), span(handler)))
-            if handler.name in self.vars:
-                self.push(Drop(Place(self.vars[handler.name]), span(handler), deletes=True))
             ends.append(self.current)
         self.current = self.jump_to_new(ends)
+
+    def handler_body(self, handler: ast.ExceptHandler) -> None:
+        if handler.name not in self.vars:
+            self.block(handler.body)
+            return
+        local, outer, leaving = self.vars[handler.name], self.cleanup(), self.new_block()
+        self.landings.append(leaving)
+        self.deleting.append((local, span(handler), len(self.loops)))
+        self.block(handler.body)
+        self.deleting.pop()
+        self.landings.pop()
+        self.delete(local, span(handler))
+        end = self.current
+        self.current = leaving
+        self.delete(local, span(handler))
+        self.terminate(Goto(outer))
+        self.current = end
 
     def handled(self, handler: ast.ExceptHandler) -> Local:
         held = self.temp(EXCEPTION, handler.name or "the exception being handled")

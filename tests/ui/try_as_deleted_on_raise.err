@@ -1,0 +1,1 @@
+9: `e` was deleted on leaving the `except` block at line 6, as CPython deletes it
