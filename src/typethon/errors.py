@@ -5,6 +5,10 @@ class InternalError(Exception):
     pass
 
 
+class UsageError(ValueError):
+    pass
+
+
 class CompileError(Exception):
     def __init__(self, message: str, line: int, col: int) -> None:
         super().__init__(message)

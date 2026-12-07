@@ -48,6 +48,21 @@ def test_build_module_writes_an_extension_python_can_import(tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize(
+    ("stem", "suggested"),
+    [("my-mod", "my_mod"), ("2fast", "_2fast"), ("a.b", "a_b"), ("class", "class_"), ("café", "caf_")],
+)
+def test_a_module_python_cannot_import_by_its_name_is_refused(
+    stem: str, suggested: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / f"{stem}.py"
+    source.write_text("def twice(n: int) -> int:\n    return 2 * n\n")
+    assert main(["build", "--module", str(source)]) == 1
+    assert capsys.readouterr().err == (
+        f"typethon: `{stem}` cannot name a module: Python imports a module by an identifier, such as `{suggested}`\n"
+    )
+
+
+@pytest.mark.parametrize(
     ("name", "flags"), [("prog", []), ("prog.py", ["-o", "prog.py"]), ("prog.c", []), ("mod.c", ["--module"])]
 )
 def test_build_never_writes_over_its_source(

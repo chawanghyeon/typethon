@@ -1,10 +1,13 @@
 import ast
+import keyword
 import platform
+import re
 import subprocess
 import sys
 import sysconfig
 import threading
 from collections.abc import Callable
+from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 from typing import TypeVar
 
@@ -14,7 +17,7 @@ from typethon.check import check_types
 from typethon.copies import implicit_copies
 from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
-from typethon.errors import CompileError, InternalError
+from typethon.errors import CompileError, InternalError, UsageError
 from typethon.extension import extension_source
 from typethon.mir import Body, show_body
 from typethon.program import Program
@@ -116,10 +119,29 @@ def macos_target() -> tuple[int, int]:
     return (major, minor) if major < 11 else (major, 0)
 
 
+def imported_as(out: Path) -> str:
+    suffixes = sorted((s for s in EXTENSION_SUFFIXES if out.name.endswith(s)), key=len, reverse=True)
+    return out.name.removesuffix(suffixes[0]) if suffixes else out.name.split(".")[0]
+
+
+def module_name(out: Path, name: str | None) -> str:
+    parts = name.split(".") if name else [imported_as(out)]
+    for part in parts:
+        if not (part.isascii() and part.isidentifier()) or keyword.iskeyword(part):
+            suggested = re.sub(r"[^A-Za-z0-9_]", "_", part)
+            suggested = f"_{suggested}" if suggested[:1].isdigit() else suggested
+            suggested = f"{suggested}_" if keyword.iskeyword(suggested) else suggested
+            raise UsageError(
+                f"`{part}` cannot name a module: Python imports a module by an identifier, such as `{suggested}`"
+            )
+    return name or parts[0]
+
+
 def build_extension(source: str, out: Path, cc: str = "clang", name: str | None = None) -> Path:
+    name = module_name(out, name)
     c_path, stub, _ = extension_paths(out)
     prog, bodies = deep(lambda: lower(source, executable=False))
-    code = deep(lambda: extension_source(prog, bodies, name or c_path.stem))
+    code = deep(lambda: extension_source(prog, bodies, name))
     stub.write_text(stub_source(prog))
     darwin = sys.platform == "darwin"
     link = ["-undefined", "dynamic_lookup", "-mmacosx-version-min={}.{}".format(*macos_target())] if darwin else []
