@@ -199,7 +199,7 @@ class Callee(CheckContext):
             self.args(e, [(t, Mode.OWN) for t in fields.values()], f"`{name}`")
             self.calls[e] = ClassT(name)
             return ClassT(name)
-        if e in self.bindings.keyed:
+        if e in self.keyed:
             return self.keyed_call(e, name)
         if name == "set":
             return self.set_of(e)
@@ -230,7 +230,7 @@ class Callee(CheckContext):
         if isinstance(f.value, ast.Name) and f.value.id == "copy" and "copy" not in self.current().vars:
             no_keywords(e)
             return self.deepcopy(e, f)
-        if e in self.bindings.keyed:
+        if e in self.keyed:
             return self.keyed_call(e, "sort")
         t = self.bound_call(e, f)
         self.receivers.add(e)
@@ -455,7 +455,7 @@ class Callee(CheckContext):
                 raise error_at(kw.value, f"`{what}` takes only the {names} keyword{'s' * (len(allowed) > 1)}")
             if kw.arg == "reverse":
                 reverse = kw.value
-            elif e not in self.bindings.keyed:
+            elif e not in self.keyed:
                 raise error_at(kw.value, NOT_A_KEY)
         t = self.expr(reverse, BOOL, Mode.READ)
         if t != BOOL:
@@ -463,7 +463,7 @@ class Callee(CheckContext):
         return reverse
 
     def keyed_call(self, e: ast.Call, name: str) -> Type:
-        keyed = self.bindings.keyed[e]
+        keyed = self.keyed[e]
         reverse = self.sort_keywords(e, name)
         hidden = self.hidden_list(e, name, keyed.hidden)
         keys = self.expr(keyed.keys, None, Mode.READ)
