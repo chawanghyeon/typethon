@@ -407,6 +407,9 @@ same fields and defaults, and the type takes its `__dataclass_fields__`, `__data
 `__annotations__`, `__doc__` and `__replace__`, as mypyc's `CPyDataclass_SleightOfHand` does for a native class. So
 `dataclasses.replace`, `fields`, `asdict` and `astuple` and a `case Item(name, count)` pattern work as on the
 dataclass, and each annotation is the type CPython gives it, a string under `from __future__ import annotations`.
+`inspect.signature` reads each function, method and class constructor from a text signature in the Argument Clinic form
+CPython's own C functions carry, such as `total($module, /, items, label='a')`: the parameter names and defaults
+without annotations, which a text signature cannot hold; the `.pyi` stub has the types.
 `__reduce__` returns the type and the fields, as the `pickle` documentation asks of an extension type, so
 `copy.copy`, `copy.deepcopy` and `pickle` build a new object through the constructor; a copy shares no list with
 the original, because the fields it reads are copies. Pickle finds a class by its module and name, so an object of a
