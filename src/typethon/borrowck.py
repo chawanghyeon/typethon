@@ -28,10 +28,10 @@ from typethon.mir import (
     Statement,
     SwitchInt,
     Terminator,
+    node_operands,
     place_type,
     project_type,
     rvalue_operands,
-    terminator_operands,
 )
 from typethon.types import ClassT, Fields, Kind, TupleT, copy_call
 
@@ -152,7 +152,7 @@ class MaybeUninit:
             return Unset(state.unassigned, {**state.moved, node.place.local: reason})
         if state is None or not isinstance(node, Assign | Call):
             return state
-        moved = self.moved(rvalue_operands(node.rvalue) if isinstance(node, Assign) else list(node.args), node.span)
+        moved = self.moved(node_operands(node), node.span)
         cleared = sum(1 << m for m in moved) | (0 if local is None else 1 << local)
         if not moved and not (state.unassigned & cleared or local in state.moved):
             return state
@@ -269,7 +269,7 @@ class BorrowChecker:
         elif isinstance(stmt, Call):
             self.check_call(stmt, uninit, loans)
         elif isinstance(stmt, SwitchInt | Assert):
-            for op in terminator_operands(stmt):
+            for op in node_operands(stmt):
                 self.operand(op, uninit, loans, stmt.span)
 
     def check_assign(self, stmt: Assign, uninit: Unset, loans: list[Loan]) -> None:

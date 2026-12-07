@@ -317,16 +317,29 @@ def rvalue_operands(rv: Rvalue) -> list[Operand]:
     return []
 
 
-def node_places(node: Statement | Terminator) -> tuple[list[Place], Place | None]:
+def node_operands(node: Statement | Terminator) -> list[Operand]:
     if isinstance(node, Assign):
-        reads = [p for op in rvalue_operands(node.rvalue) for p in operand_places(op)]
-        if isinstance(node.rvalue, Ref | Len):
-            reads.append(node.rvalue.place)
-        return reads, node.place
-    if isinstance(node, Drop | Delete):
-        return [], node.place
-    reads = [p for op in terminator_operands(node) for p in operand_places(op)]
-    return reads, node.destination if isinstance(node, Call) else None
+        return rvalue_operands(node.rvalue)
+    if isinstance(node, SwitchInt):
+        return [node.discr]
+    if isinstance(node, Call):
+        return list(node.args)
+    if isinstance(node, Assert):
+        return [node.cond]
+    return []
+
+
+def written(node: Statement | Terminator) -> Place | None:
+    if isinstance(node, Assign):
+        return node.place
+    return node.destination if isinstance(node, Call) else None
+
+
+def node_places(node: Statement | Terminator) -> tuple[list[Place], Place | None]:
+    reads = [p for op in node_operands(node) for p in operand_places(op)]
+    if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Len):
+        reads.append(node.rvalue.place)
+    return reads, node.place if isinstance(node, Drop | Delete) else written(node)
 
 
 def indexed(place: Place) -> list[tuple[Place, Index]]:
@@ -335,16 +348,6 @@ def indexed(place: Place) -> list[tuple[Place, Index]]:
         for k, proj in enumerate(place.projection)
         if isinstance(proj, Index) and proj.checked
     ]
-
-
-def terminator_operands(term: Terminator) -> list[Operand]:
-    if isinstance(term, SwitchInt):
-        return [term.discr]
-    if isinstance(term, Call):
-        return list(term.args)
-    if isinstance(term, Assert):
-        return [term.cond]
-    return []
 
 
 def show_place(p: Place) -> str:

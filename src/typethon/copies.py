@@ -21,6 +21,7 @@ from typethon.mir import (
     is_reference,
     node_places,
     place_type,
+    written,
 )
 from typethon.types import Fields, Kind, OptT, immutable, is_copy
 
@@ -42,11 +43,8 @@ def whole(place: Place) -> Local | None:
 
 
 def defined(stmt: Statement | Terminator) -> Local | None:
-    if isinstance(stmt, Assign):
-        return whole(stmt.place)
-    if isinstance(stmt, Call) and stmt.destination is not None:
-        return whole(stmt.destination)
-    return None
+    place = written(stmt)
+    return None if place is None else whole(place)
 
 
 def statement_uses(stmt: Statement | Terminator) -> list[Local]:
