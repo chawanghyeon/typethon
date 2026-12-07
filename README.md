@@ -274,6 +274,11 @@ references, such as graphs, hold list indices instead.
   is waited on, so the output is never cut short.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
   `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.
+- `print` and `str` of a `float` give CPython's `repr`, the shortest digits that read back as the same float and,
+  among those, the closest. A normal float takes its digits from Raffaello Giulietti's Schubfach algorithm, which
+  JDK 19's `Double.toString` uses, with its 617 powers of ten computed by the compiler from Python's exact integers;
+  a subnormal float, which has fewer than 15 significant digits, tries each length from one digit up with `snprintf`
+  and `strtod`.
 
 ## How it is built
 
