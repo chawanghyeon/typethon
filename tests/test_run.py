@@ -34,6 +34,12 @@ STORE_OUT_OF_RANGE = "list assignment index out of range"
 TOO_BIG = "integer result does not fit in 64 bits"
 SURROGATE = "a surrogate cannot be a character of a UTF-8 string"
 NAN_ORDER = "a sort key is nan, which has no order"
+
+
+def not_in_list(shown: str) -> str:
+    return f"{shown} is not in list" if sys.version_info < (3, 14) else "list.index(x): x not in list"
+
+
 PANICS = [
     ("grid = [[1], [2]]\n    z = 0\n    print(grid[5][1 // z])", "panic at line 5: list index out of range"),
     ("grid = [[1], [2]]\n    z = 0\n    grid[5][1 // z] = 3", "panic at line 5: list index out of range"),
@@ -58,7 +64,7 @@ PANICS = [
     ("d = {1: 2}\n    print(d.pop(3))", "panic at line 4: 3"),
     ("d = {True: 2}\n    print(d[False])", "panic at line 4: False"),
     ("xs = [1]\n    xs.remove(5)", "panic at line 4: list.remove(x): x not in list"),
-    ('xs = ["a"]\n    print(xs.index("b"))', "panic at line 4: x is not in list"),
+    ('xs = ["a"]\n    print(xs.index("b"))', "panic at line 4: " + not_in_list("'b'")),
     ("xs = [1]\n    del xs[1]", "panic at line 4: list assignment index out of range"),
     ("n = 2\n    assert n > 5", "panic at line 4: assertion failed: n > 5"),
     ('n = 2\n    assert n > 5, f"n is {n}"', "panic at line 4: n is 2"),
@@ -183,7 +189,7 @@ def main() -> None:
         ("d[key][0]", "'    3'"),
         ('int(key + "x")', "invalid literal for int() with base 10: '    3x'"),
         ('len(f"{len(key) + 1114107:>4c}")', "%c arg not in range(0x110000)"),
-        ('d["x"].index(9)', "x is not in list"),
+        ('d["x"].index(9)', not_in_list("9")),
         ("len(key) * 4611686018427387904", "integer result does not fit in 64 bits"),
         ("len(words) // (len(key) - 5)", FLOOR_BY_ZERO),
         ("abs(len(key) - 9223372036854775807 - 6)", "integer result does not fit in 64 bits"),

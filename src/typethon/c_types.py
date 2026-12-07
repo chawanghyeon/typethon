@@ -86,6 +86,19 @@ def repr_item(t: Type, ptr: str) -> str:
     return f"tt_print_{t.name}(*{ptr});"
 
 
+def raise_shown(error: str, shown: str, after: str) -> str:
+    return (
+        f"tt_text *was = tt_out_into; tt_text text = {{0}}; tt_out_into = &text; {shown} tt_out_into = was; "
+        f"tt_raise_str({error}, (tt_str){{text.ptr, (int64_t)text.len}}, line); {after} tt_free(text.ptr);"
+    )
+
+
+def not_in_list(t: Type, ptr: str) -> str:
+    if sys.version_info >= (3, 14):
+        return 'tt_raise(TT_VALUE_ERROR, "list.index(x): x not in list", line);'
+    return raise_shown("TT_VALUE_ERROR", f'{repr_item(t, ptr)} tt_out_text(" is not in list");', "")
+
+
 EMPTY = "arg is an empty sequence" if sys.version_info < (3, 12) else "iterable argument is empty"
 
 
@@ -199,7 +212,7 @@ def list_functions(t: ListT) -> list[str]:
             f"if (tt_eq_{mangle(t.elem)}(&l->data[i], v)) return i; return -1; }}",
             f"static bool tt_in_{m}({ct} *l, {key}) {{ return {find} >= 0; }}",
             f"static int64_t tt_index_{m}({ct} *l, {key}, int line) {{ int64_t i = {find}; "
-            f'if (i < 0) tt_raise(TT_VALUE_ERROR, "x is not in list", line); return i; }}',
+            f"if (i < 0) {{ {not_in_list(t.elem, item)} }} return i; }}",
             f"static int64_t tt_count_{m}({ct} *l, {key}) {{ int64_t n = 0; for (int64_t i = 0; i < l->len; i++) "
             f"n += tt_eq_{mangle(t.elem)}(&l->data[i], {item}); return n; }}",
             f"static void tt_remove_{m}({ct} *l, {key}, int line) {{ int64_t i = {find}; "
@@ -475,10 +488,8 @@ def key_functions(t: TupleT) -> list[str]:
     return [
         f"static uint64_t tt_hash_{m}({ct} *k) {{ int64_t h; {python_hash(t, '(*k)', 'h')} "
         "return tt_mix((uint64_t)h); }",
-        f"static void tt_key_error_{m}({karg}, int line) {{ if (tt_unwinding) return; tt_text *was = tt_out_into; "
-        f"tt_text text = {{0}}; tt_out_into = &text; tt_repr_{m}({kptr}); tt_out_into = was; "
-        "tt_raise_str(TT_KEY_ERROR, (tt_str){text.ptr, (int64_t)text.len}, line); tt_raised.key = TT_TUPLE_KEY; "
-        "tt_free(text.ptr); }",
+        f"static void tt_key_error_{m}({karg}, int line) {{ if (tt_unwinding) return; "
+        f"{raise_shown('TT_KEY_ERROR', repr_item(t, kptr), 'tt_raised.key = TT_TUPLE_KEY;')} }}",
     ]
 
 
