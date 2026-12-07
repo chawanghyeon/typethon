@@ -89,7 +89,7 @@ def repr_item(t: Type, ptr: str) -> str:
 def raise_shown(error: str, shown: str, after: str) -> str:
     return (
         f"tt_text *was = tt_out_into; tt_text text = {{0}}; tt_out_into = &text; {shown} tt_out_into = was; "
-        f"tt_raise_str({error}, (tt_str){{text.ptr, (int64_t)text.len}}, line); {after} tt_free(text.ptr);"
+        f"tt_raise_str({error}, tt_str_view(text.ptr, (int64_t)text.len), line); {after} tt_free(text.ptr);"
     )
 
 

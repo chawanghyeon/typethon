@@ -126,7 +126,7 @@ static void tt_raise_repr(tt_error error, const char *msg, tt_str *s, int64_t li
     tt_out_into = NULL;
     for (int64_t n = 0; end < text.len && (n < limit || tt_is_continuation((unsigned char)text.ptr[end])); end++)
         n += !tt_is_continuation((unsigned char)text.ptr[end]);
-    tt_raise_str(error, (tt_str){text.ptr, (int64_t)end}, line);
+    tt_raise_str(error, tt_str_view(text.ptr, (int64_t)end), line);
     tt_free(text.ptr);
 }
 
@@ -197,12 +197,13 @@ static const char *tt_mapped(uint32_t c, tt_str *s, int64_t b, int64_t w, const 
 
 static tt_str tt_recase(tt_str *s, const uint32_t *keys, const uint32_t *spans, const char *pool, int64_t n,
                         bool lower) {
-    int64_t total = 0, w, len;
+    int64_t total = 0, chars = 0, w, len;
     for (int64_t b = 0; b < s->len; b += w) {
-        tt_mapped(tt_char_at(s, b, &w), s, b, w, keys, spans, pool, n, lower, &len);
+        const char *src = tt_mapped(tt_char_at(s, b, &w), s, b, w, keys, spans, pool, n, lower, &len);
         total = tt_size(total, 1, len);
+        chars += tt_count_chars(src, len);
     }
-    tt_str r = tt_str_alloc(total);
+    tt_str r = tt_str_alloc(total, chars);
     int64_t at = 0;
     for (int64_t b = 0; b < s->len; b += w) {
         const char *src = tt_mapped(tt_char_at(s, b, &w), s, b, w, keys, spans, pool, n, lower, &len);

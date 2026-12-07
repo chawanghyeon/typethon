@@ -28,8 +28,8 @@ def shared_functions() -> list[str]:
     message = "pop from an empty set"
     return [
         "static void tt_empty_pop(int line) { if (tt_unwinding) return; "
-        f"tt_raise_key(TT_STR_KEY, 0, (tt_str){{(char *)\"'{message}'\", {len(message) + 2}}}, line); "
-        f'tt_keep(&tt_raised.key_str, (tt_str){{(char *)"{message}", {len(message)}}}, line); }}'
+        f"tt_raise_key(TT_STR_KEY, 0, tt_str_view(\"'{message}'\", {len(message) + 2}), line); "
+        f'tt_keep(&tt_raised.key_str, tt_str_view("{message}", {len(message)}), line); }}'
     ]
 
 

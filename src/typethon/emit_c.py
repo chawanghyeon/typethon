@@ -144,7 +144,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     **{
         Intrinsic(f"{name}{suffix}"): f"tt_str_justify({{0}}, {{1}}, {fill}, '{how}', {{line}})"
         for name, how in (("ljust", "<"), ("rjust", ">"), ("center", "^"))
-        for suffix, fill in (("", "{2}"), ("_space", '&(tt_str){{(char *)" ", 1}}'))
+        for suffix, fill in (("", "{2}"), ("_space", '&(tt_str){{(char *)" ", 1, 1}}'))
     },
     Intrinsic.REPLACE: "tt_str_replace({0}, {1}, {2})",
     Intrinsic.REVERSE: "tt_reverse_{m}({0})",
