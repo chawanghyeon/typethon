@@ -1,4 +1,5 @@
 import ast
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -43,11 +44,11 @@ from typethon.program import DictView, FnDef, Func, Intrinsic, Program, TupleLoo
 from typethon.syntax import call_args, method_call
 from typethon.types import BOOL, INT, STR, DictT, Kind, SetT, Type, dict_fields, is_copy
 
-ZERO_DIVISION = {
-    "FloorDiv": "integer division or modulo by zero",
-    "Mod": "integer modulo by zero",
-    "Div": "division by zero",
-}
+ZERO_DIVISION = (
+    dict.fromkeys(("FloorDiv", "Mod", "Div"), "division by zero")
+    if sys.version_info >= (3, 14)
+    else {"FloorDiv": "integer division or modulo by zero", "Mod": "integer modulo by zero", "Div": "division by zero"}
+)
 SHIFTS = ("LShift", "RShift")
 OVERFLOWING = ("Add", "Sub", "Mult", "FloorDiv", "LShift", "USub")
 TOO_BIG = "integer result does not fit in 64 bits"

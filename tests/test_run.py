@@ -20,6 +20,7 @@ def test_an_out_file_records_where_cpython_prints_something_else(path: Path) -> 
 
 
 EMPTY = "arg is an empty sequence" if sys.version_info < (3, 12) else "iterable argument is empty"
+FLOOR_BY_ZERO = "integer division or modulo by zero" if sys.version_info < (3, 14) else "division by zero"
 EMPTY_MAX = f"max() {EMPTY}"
 EMPTY_MIN = f"min() {EMPTY}"
 STORE_OUT_OF_RANGE = "list assignment index out of range"
@@ -31,7 +32,7 @@ PANICS = [
     ("grid = [[1], [2]]\n    z = 0\n    grid[5][1 // z] = 3", "panic at line 5: list index out of range"),
     ("xs = [1]\n    print(xs[1])", "panic at line 4: list index out of range"),
     ("xs = [1]\n    print(xs[-2])", "panic at line 4: list index out of range"),
-    ("n = 0\n    print(1 // n)", "panic at line 4: integer division or modulo by zero"),
+    ("n = 0\n    print(1 // n)", f"panic at line 4: {FLOOR_BY_ZERO}"),
     ("xs: list[int] = []\n    xs.pop()", "panic at line 4: pop from empty list"),
     ("xs = [1]\n    xs.pop(3)", "panic at line 4: pop index out of range"),
     ('s = "ab"\n    print(s[2])', "panic at line 4: string index out of range"),
@@ -42,7 +43,7 @@ PANICS = [
     ("print(chr(55296))", "panic at line 3: a surrogate cannot be a character of a UTF-8 string"),
     ('n = 57343\n    print(f"{n:c}")', "panic at line 4: a surrogate cannot be a character of a UTF-8 string"),
     ('print(ord("ab"))', "panic at line 3: ord() expected a character, but string of length 2 found"),
-    ("print(divmod(1, 0))", "panic at line 3: integer division or modulo by zero"),
+    ("print(divmod(1, 0))", f"panic at line 3: {FLOOR_BY_ZERO}"),
     ("n = 0\n    print(1 / n)", "panic at line 4: division by zero"),
     ('print("a".center(3, "ab"))', "panic at line 3: The fill character must be exactly one character long"),
     ('d = {"a": 1}\n    print(d["b"])', "panic at line 4: 'b'"),
@@ -177,7 +178,7 @@ def main() -> None:
         ('len(f"{len(key) + 1114107:>4c}")', "%c arg not in range(0x110000)"),
         ('d["x"].index(9)', "x is not in list"),
         ("len(key) * 4611686018427387904", "integer result does not fit in 64 bits"),
-        ("len(words) // (len(key) - 5)", "integer division or modulo by zero"),
+        ("len(words) // (len(key) - 5)", FLOOR_BY_ZERO),
         ("abs(len(key) - 9223372036854775807 - 6)", "integer result does not fit in 64 bits"),
         ("len(words[len(key)])", "list index out of range"),
         ("len(key[9])", "string index out of range"),

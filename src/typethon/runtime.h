@@ -712,8 +712,8 @@ static double tt_round_digits(double x, int64_t n, int line) {
 
 static tt_str tt_encode_char(int64_t c, int line);
 
-static tt_str tt_chr(int64_t c, int line) {
-    if (c < INT32_MIN || c > INT32_MAX) tt_raise(TT_OVERFLOW_ERROR, "Python int too large to convert to C int", line);
+static tt_str tt_chr(int64_t c, bool c_int, int line) {
+    if (c_int && (c < INT32_MIN || c > INT32_MAX)) tt_raise(TT_OVERFLOW_ERROR, "Python int too large to convert to C int", line);
     else if (c < 0 || c > 0x10FFFF) tt_raise(TT_VALUE_ERROR, "chr() arg not in range(0x110000)", line);
     else return tt_encode_char(c, line);
     return (tt_str){0};

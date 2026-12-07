@@ -244,7 +244,9 @@ references, such as graphs, hold list indices instead.
 - Out-of-range indexes, integer division by zero, a negative shift count, an `int` result that does not fit in 64
   bits (`+`, `-`, `*`, `//`, unary `-`, `abs`, `<<`, `sum`, or `int(x)` of a string or float), `min` or `max` of
   nothing, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key, a repetition too long to allocate
-  and `split("")` stop the program with `panic at line N` and exit code 101. CPython would give a larger integer
+  and `split("")` stop the program with `panic at line N` and exit code 101, with the message the CPython that runs
+  typethon gives: `1 // 0` says `integer division or modulo by zero` under 3.11 to 3.13 and `division by zero` under
+  3.14, and `chr(2**40)` raises `OverflowError` under 3.11 and 3.12. CPython would give a larger integer
   where this language stops; it never gives a wrapped one, as Swift traps on overflow. A panic unwinds as a Rust
   panic does: each function on the way out drops what it owns, so the program leaves no allocation behind before it
   prints the message. A size too large to compute, as in `[0] * 2**62`, is a panic, as Rust's capacity overflow is;

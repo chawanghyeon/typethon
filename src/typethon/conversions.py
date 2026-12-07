@@ -1,3 +1,4 @@
+import sys
 from dataclasses import dataclass
 
 from typethon.format_spec import FormatField, field
@@ -11,6 +12,8 @@ REDUCIBLE: dict[str, tuple[Prim, ...]] = {
     "any": (BOOL,),
     "all": (BOOL,),
 }
+
+C_INT_CHR = sys.version_info < (3, 13)
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,7 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     (Intrinsic.FLOAT, FLOAT): Conversion(FLOAT, "{0}"),
     (Intrinsic.ABS, INT): Conversion(INT, "tt_abs_int({0})", "USub"),
     (Intrinsic.ABS, FLOAT): Conversion(FLOAT, "fabs({0})"),
-    (Intrinsic.CHR, INT): Conversion(STR, "tt_chr({0}, {line})"),
+    (Intrinsic.CHR, INT): Conversion(STR, f"tt_chr({{0}}, {str(C_INT_CHR).lower()}, {{line}})"),
     (Intrinsic.ORD, STR): Conversion(INT, "tt_ord({0}, {line})"),
     (Intrinsic.ROUND, INT): Conversion(INT, "{0}"),
     (Intrinsic.ROUND, FLOAT): Conversion(INT, "tt_float_to_int(rint({0}), {line})"),
