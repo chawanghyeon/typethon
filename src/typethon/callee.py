@@ -3,6 +3,7 @@ import copy
 
 from typethon.conversions import CONVERSIONS, REDUCIBLE
 from typethon.errors import error_at
+from typethon.lower import NOT_A_KEY
 from typethon.program import (
     SET_CHANGES,
     SET_MANY,
@@ -16,7 +17,6 @@ from typethon.program import (
     Gather,
     Intrinsic,
 )
-from typethon.resolve import NOT_A_KEY
 from typethon.syntax import EXCEPTIONS, ancestors, loaded, raised
 from typethon.types import (
     BOOL,

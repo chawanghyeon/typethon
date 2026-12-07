@@ -71,6 +71,7 @@ layers = [
     "conversions",
     "program",
     "resolve",
+    "lower",
     "consteval",
     "syntax",
     "format_spec",
