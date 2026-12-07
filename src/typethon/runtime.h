@@ -539,7 +539,7 @@ static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
 }
 
 static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {
-    int64_t k = n > 0 ? n : 0;
+    int64_t k = n > 0 && s->len ? n : 0;
     if (k && tt_str_len(s) > INT64_MAX / k) {
         tt_raise(TT_OVERFLOW_ERROR, "repeated string is too long", line);
         return (tt_str){0};

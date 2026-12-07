@@ -180,7 +180,7 @@ def list_functions(t: ListT) -> list[str]:
         f"for (int64_t i = a; i < b; i++) tt_push_{m}(&r, {item_copy}); return r; }}",
         f"static void tt_reverse_{m}({ct} *l) {{ for (int64_t i = 0, j = l->len - 1; i < j; i++, j--) "
         f"{{ {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }} }}",
-        f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line) {{ int64_t k = n > 0 ? n : 0; "
+        f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line) {{ int64_t k = n > 0 && l->len ? n : 0; "
         f"if (!tt_size_fits(0, l->len, k, line) || !tt_size_fits(0, l->len * k, sizeof({e}), line)) "
         f"return ({ct}){{0}}; "
         f"{ct} r = tt_new_{m}(l->len * k); for (int64_t c = 0; c < k; c++) "
