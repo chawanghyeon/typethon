@@ -68,7 +68,7 @@ static tt_str tt_fmt_group(tt_str s, char sep, int every) {
     while (e < s.len && (isxdigit((unsigned char)s.ptr[e]) && (every == 4 || isdigit((unsigned char)s.ptr[e])))) e++;
     int64_t n = e - b, extra = n > 0 ? (n - 1) / every : 0;
     if (!sep || extra == 0) return s;
-    tt_str r = tt_str_alloc(tt_size(s.len, 1, extra));
+    tt_str r = tt_str_alloc(tt_size(s.len, 1, extra), s.chars + extra);
     int64_t at = tt_put(r.ptr, 0, s.ptr, b);
     for (int64_t i = b; i < e; i++) {
         if (i > b && (e - i) % every == 0) r.ptr[at++] = sep;
@@ -87,6 +87,7 @@ static tt_str tt_fmt_trim(tt_str s, bool keep_digit) {
     if (s.ptr[cut - 1] == '.') cut = keep_digit ? cut + 1 : cut - 1;
     memmove(s.ptr + cut, s.ptr + end, (size_t)(s.len - end));
     s.len -= end - cut;
+    s.chars -= end - cut;
     return s;
 }
 
@@ -94,8 +95,7 @@ static tt_str tt_fmt_printf(const char *head, bool alt, int64_t digits, char con
     char fmt[32];
     snprintf(fmt, sizeof fmt, "%%%s%s.%lld%c", head, alt ? "#" : "", (long long)digits, conv);
     int n = snprintf(NULL, 0, fmt, x);
-    tt_str s;
-    s.ptr = tt_alloc((size_t)tt_size(n, 1, 3));
+    tt_str s = tt_str_alloc(tt_size(n, 1, 3), n);
     snprintf(s.ptr, (size_t)n + 1, fmt, x);
     s.len = n;
     return s;
@@ -127,7 +127,7 @@ static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool al
         tt_str r = tt_str_from_float(v);
         char *e = alt ? memchr(r.ptr, 'e', (size_t)r.len) : NULL;
         if (e && !memchr(r.ptr, '.', (size_t)(e - r.ptr))) {
-            tt_str d = tt_str_alloc(tt_size(r.len, 1, 1));
+            tt_str d = tt_str_alloc(tt_size(r.len, 1, 1), r.chars + 1);
             int64_t k = tt_put(d.ptr, 0, r.ptr, e - r.ptr);
             d.ptr[k] = '.';
             tt_put(d.ptr, k + 1, r.ptr + k, r.len - k);
@@ -136,7 +136,7 @@ static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool al
         }
         if (!head[0] || v < 0 || (v == 0 && signbit(v))) s = r;
         else {
-            s = tt_str_alloc(tt_size(r.len, 1, 1));
+            s = tt_str_alloc(tt_size(r.len, 1, 1), r.chars + 1);
             s.ptr[0] = head[0];
             tt_put(s.ptr, 1, r.ptr, r.len);
             tt_free(r.ptr);
@@ -146,7 +146,10 @@ static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool al
     } else {
         char conv = type == '%' || !type ? 'f' : type;
         s = tt_fmt_printf(head, alt, prec < 0 ? 6 : prec, conv, type == '%' ? v * 100.0 : v);
-        if (type == '%') s.ptr[s.len++] = '%';
+        if (type == '%') {
+            s.ptr[s.len++] = '%';
+            s.chars++;
+        }
     }
     return sep ? tt_fmt_group(s, sep, 3) : s;
 }
@@ -178,9 +181,9 @@ static tt_str tt_fmt_int(int64_t v, char type, char sign, bool alt, char sep, in
 
 static tt_str tt_fmt_cut(tt_str s, int64_t prec) {
     if (prec < 0) return s;
-    int64_t b = 0;
-    while (b < s.len && prec-- > 0) b += tt_utf8_width((unsigned char)s.ptr[b]);
-    s.len = b;
+    if (prec >= s.chars) return s;
+    s.len = tt_str_offset(&s, s.chars, prec);
+    s.chars = prec;
     return s;
 }
 
@@ -190,7 +193,7 @@ static tt_str tt_pad_around(tt_str s, const char *fill, int64_t fill_len, int64_
         tt_free(s.ptr);
         return (tt_str){0};
     }
-    tt_str r = tt_str_alloc(tt_size(s.len, pad, fill_len));
+    tt_str r = tt_str_alloc(tt_size(s.len, pad, fill_len), s.chars + pad);
     int64_t at = tt_put(r.ptr, 0, s.ptr, k);
     for (int64_t i = 0; i < left; i++) at = tt_put(r.ptr, at, fill, fill_len);
     at = tt_put(r.ptr, at, s.ptr + k, s.len - k);

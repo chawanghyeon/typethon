@@ -190,7 +190,7 @@ static int tt_py_str(const tt_py_at *at, PyObject *o, tt_str *out) {
     Py_ssize_t n;
     const char *p = PyUnicode_AsUTF8AndSize(o, &n);
     if (!p) return 0;
-    *out = tt_str_new(p, n);
+    *out = tt_str_known(p, n, PyUnicode_GET_LENGTH(o));
     return 1;
 }
 

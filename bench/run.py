@@ -9,7 +9,12 @@ from typethon import driver
 
 HERE = Path(__file__).parent
 OUT = HERE / "out"
-BENCHES = [("nbody", "steps", 5_000_000, 100), ("sort", "rounds", 50, 50), ("words", "n_words", 2_000_000, 20)]
+BENCHES = [
+    ("nbody", "steps", 5_000_000, 100),
+    ("sort", "rounds", 50, 50),
+    ("words", "n_words", 2_000_000, 20),
+    ("scan", "n_lines", 2_000_000, 20),
+]
 
 
 def best(cmd: list[str], runs: int) -> tuple[float, str]:
