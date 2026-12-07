@@ -738,6 +738,8 @@ class Checker(Loops, Callee, Operators):
         handler = getattr(self, f"infer_{type(e).__name__}", None)
         if handler is None:
             raise error_at(e, f"unsupported expression `{ast.unparse(e)}`")
+        if isinstance(expected, OptT) and (isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e)):
+            expected = expected.inner
         return handler(e, expected, use)
 
     def infer_Constant(self, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
