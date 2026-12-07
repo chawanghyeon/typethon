@@ -121,7 +121,7 @@ def build_extension(source: str, out: Path, cc: str = "clang", name: str | None 
     prog, bodies = deep(lambda: lower(source, executable=False))
     code = deep(lambda: extension_source(prog, bodies, name or c_path.stem))
     stub.write_text(stub_source(prog))
-    link = ["-undefined", "dynamic_lookup", "-mmacosx-version-min={}.{}".format(*macos_target())]
-    link = link if sys.platform == "darwin" else []
+    darwin = sys.platform == "darwin"
+    link = ["-undefined", "dynamic_lookup", "-mmacosx-version-min={}.{}".format(*macos_target())] if darwin else []
     flags = [*C_FLAGS, *RELEASE_FLAGS, "-fPIC", "-shared", *link, f"-I{sysconfig.get_paths()['include']}"]
     return compile_c(code, c_path, flags, out, cc)
