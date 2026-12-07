@@ -295,21 +295,27 @@ static void *tt_realloc(void *old, size_t n) {
 
 static void *tt_alloc(size_t n) { return tt_realloc(NULL, n); }
 
-static void tt_text_put(tt_text *t, const char *p, size_t n) {
-    if (n == 0) return;
-    if (t->len + n > t->cap) {
-        t->cap = (t->len + n) * 2;
-        t->ptr = tt_realloc(t->ptr, t->cap);
-    }
-    memcpy(t->ptr + t->len, p, n);
-    t->len += n;
-}
-
 static int64_t tt_size(int64_t base, int64_t count, int64_t each) {
     int64_t product = 0, total = 0;
     bool overflow = __builtin_mul_overflow(count, each, &product);
     if (overflow || __builtin_add_overflow(base, product, &total) || total < 0) tt_out_of_memory();
     return total;
+}
+
+static int64_t tt_grown(int64_t cap, int64_t need, int64_t least) {
+    int64_t c = cap ? cap : least;
+    while (c < need) c = tt_size(0, c, 2);
+    return c;
+}
+
+static void tt_text_put(tt_text *t, const char *p, size_t n) {
+    if (n == 0) return;
+    if (t->len + n > t->cap) {
+        t->cap = (size_t)tt_grown((int64_t)t->cap, tt_size((int64_t)t->len, 1, (int64_t)n), 64);
+        t->ptr = tt_realloc(t->ptr, t->cap);
+    }
+    memcpy(t->ptr + t->len, p, n);
+    t->len += n;
 }
 
 static bool tt_size_fits(int64_t base, int64_t count, int64_t each, int line) {
@@ -358,15 +364,9 @@ static tt_str tt_concat_str(tt_str *a, tt_str *b) {
     return r;
 }
 
-static int64_t tt_str_capacity(int64_t n) {
-    int64_t c = 16;
-    while (c < n) c = tt_size(0, c, 2);
-    return c;
-}
-
 static void tt_str_push(tt_str *acc, tt_str *piece) {
     int64_t n = tt_size(acc->len, 1, piece->len);
-    if (acc->len == 0 || tt_str_capacity(acc->len) < n) acc->ptr = tt_realloc(acc->ptr, (size_t)tt_str_capacity(n));
+    if (acc->len == 0 || tt_grown(0, acc->len, 16) < n) acc->ptr = tt_realloc(acc->ptr, (size_t)tt_grown(0, n, 16));
     if (piece->len) memcpy(acc->ptr + acc->len, piece->ptr, (size_t)piece->len);
     acc->len = n;
 }

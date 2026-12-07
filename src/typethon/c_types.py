@@ -163,7 +163,7 @@ def list_functions(t: ListT) -> list[str]:
         f"static {ct} tt_new_{m}(int64_t cap) {{ {ct} l; l.len = 0; l.cap = cap; "
         f"l.data = cap ? tt_alloc((size_t)tt_size(0, cap, sizeof({e}))) : NULL; return l; }}",
         f"static void tt_push_{m}({ct} *l, {e} v) {{ if (l->len == l->cap) {{ "
-        f"l->cap = l->cap ? tt_size(0, l->cap, 2) : 4; "
+        "l->cap = tt_grown(l->cap, l->len + 1, 4); "
         f"l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof({e}))); }} l->data[l->len++] = v; }}",
         f"static {e} tt_pop_{m}({ct} *l, int line) {{ "
         f'if (l->len == 0) {{ tt_raise(TT_INDEX_ERROR, "pop from empty list", line); return ({e}){{0}}; }} '
