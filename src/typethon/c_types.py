@@ -367,9 +367,15 @@ def order_by_functions(t: ListT) -> list[str]:
         f"for (int64_t i = 0; i < k->len; i++) p[i] = i; tt_order_{m}(k, p, desc, line); return p; }}",
         best("max", less_than(t.elem, "k->data[b]", "k->data[i]")),
         best("min", less_than(t.elem, "k->data[i]", "k->data[b]")),
-        f"static {ct} tt_sorted_{m}({ct} *l, bool desc, int line) {{ {ct} r = tt_copy_{m}(l); "
-        f"tt_sort_{m}(&r, desc, line); return r; }}",
+        sorted_function(m, ct, t, f"tt_copy_{m}(c)"),
     ]
+
+
+def sorted_function(m: str, ct: str, t: ListT, items: str) -> str:
+    return (
+        f"static {ctype(t)} tt_sorted_{m}({ct} *c, bool desc, int line) {{ {ctype(t)} l = {items}; "
+        f"tt_sort_{mangle(t)}(&l, desc, line); return l; }}"
+    )
 
 
 def order_functions(t: ListT | TupleT) -> list[str]:

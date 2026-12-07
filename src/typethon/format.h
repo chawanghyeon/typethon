@@ -105,19 +105,27 @@ static void tt_format_float(char *buf, size_t size, double x) {
     buf[at] = '\0';
 }
 
+static tt_str tt_float_text(char buf[64], double x) {
+    tt_format_float(buf, 64, x);
+    return tt_str_view(buf, (int64_t)strlen(buf));
+}
+
 static tt_str tt_str_from_int(int64_t x) {
-    char buf[32];
-    int n = snprintf(buf, sizeof buf, "%lld", (long long)x);
-    return tt_str_new(buf, n);
+    char buf[24];
+    tt_str text = tt_int_text(buf, x);
+    return tt_copy_str(&text);
 }
 
 static tt_str tt_str_from_float(double x) {
     char buf[64];
-    tt_format_float(buf, sizeof buf, x);
-    return tt_str_new(buf, (int64_t)strlen(buf));
+    tt_str text = tt_float_text(buf, x);
+    return tt_copy_str(&text);
 }
 
-static tt_str tt_str_from_bool(bool x) { return x ? tt_str_new("True", 4) : tt_str_new("False", 5); }
+static tt_str tt_str_from_bool(bool x) {
+    tt_str text = tt_bool_text(x);
+    return tt_copy_str(&text);
+}
 
 static tt_str tt_fmt_group(tt_str s, char sep, int every) {
     int64_t b = (s.len && (s.ptr[0] == '-' || s.ptr[0] == '+' || s.ptr[0] == ' ')) ? 1 : 0;
@@ -289,14 +297,21 @@ static tt_str tt_str_zfill(tt_str *s, int64_t width, int line) {
     return tt_pad_around(tt_copy_str(s), "0", 1, k, width - n, width - n, line);
 }
 
-static void tt_print_int(int64_t x) { tt_out_format("%lld", (long long)x); }
+static void tt_print_str(tt_str *s) { tt_out_put(s->ptr, (size_t)s->len); }
+
+static void tt_print_int(int64_t x) {
+    char buf[24];
+    tt_str text = tt_int_text(buf, x);
+    tt_print_str(&text);
+}
 
 static void tt_print_float(double x) {
     char buf[64];
-    tt_format_float(buf, sizeof buf, x);
-    tt_out_text(buf);
+    tt_str text = tt_float_text(buf, x);
+    tt_print_str(&text);
 }
 
-static void tt_print_bool(bool x) { tt_out_text(x ? "True" : "False"); }
-
-static void tt_print_str(tt_str *s) { tt_out_put(s->ptr, (size_t)s->len); }
+static void tt_print_bool(bool x) {
+    tt_str text = tt_bool_text(x);
+    tt_print_str(&text);
+}

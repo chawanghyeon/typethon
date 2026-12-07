@@ -1,4 +1,4 @@
-from typethon.c_types import ctype, drop, duplicate, live_entry, mangle, passed, printable, repr_item
+from typethon.c_types import ctype, drop, duplicate, live_entry, mangle, passed, printable, repr_item, sorted_function
 from typethon.types import DictT, ListT, dict_fields, is_copy, ordered
 
 EMPTY = -1
@@ -92,11 +92,11 @@ def read_functions(t: DictT) -> list[str]:
         )
     if ordered(t.key):
         defs.append(
-            f"static {ctype(ListT(t.key))} tt_sorted_{m}({ct} *d, bool desc, int line) {{ "
+            f"static {ctype(ListT(t.key))} tt_keys_{m}({ct} *d) {{ "
             f"{ctype(ListT(t.key))} l = tt_new_{lk}(d->used); for (int64_t e = 0; e < d->keys.len; e++) "
-            f"if ({live}) tt_push_{lk}(&l, {duplicate(t.key, 'd->keys.data[e]')}); "
-            f"tt_sort_{lk}(&l, desc, line); return l; }}"
+            f"if ({live}) tt_push_{lk}(&l, {duplicate(t.key, 'd->keys.data[e]')}); return l; }}"
         )
+        defs.append(sorted_function(m, ct, ListT(t.key), f"tt_keys_{m}(c)"))
     if printable(t):
         defs.append(
             f"static void tt_repr_{m}({ct} *d) {{ tt_out_char('{{'); bool first = true; "
