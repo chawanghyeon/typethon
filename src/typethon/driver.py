@@ -30,7 +30,7 @@ RECURSION_LIMIT = 200_000
 T = TypeVar("T")
 
 C_FLAGS = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno", "-Wall", "-Wextra"]
-C_FLAGS += ["-Wno-unused", "-Wno-unused-parameter", "-Wno-infinite-recursion", "-Wno-uninitialized"]
+C_FLAGS += ["-Wno-unused", "-Wno-unused-parameter", "-Wno-uninitialized"]
 RELEASE_FLAGS = ["-fwrapv"]
 SANITIZE_FLAGS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-g"]
 

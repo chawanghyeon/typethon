@@ -15,7 +15,12 @@ uv run typethon build --module examples/hello.py
 
 `--sanitize` builds with AddressSanitizer and UBSan. The C compiler is `CC` if it is set, otherwise the one CPython was
 built with (`sysconfig`'s `CC`), and `CFLAGS` is added after typethon's flags, as setuptools reads them; warnings stay
-warnings, so a newer compiler's new warning does not stop an install, while the test suite adds `-Werror`. `mir` prints each function's MIR
+warnings, so a newer compiler's new warning does not stop an install, while the test suite adds `-Werror`. Two
+warnings stay off. Unused functions and parameters: the runtime and each list, dict, set, tuple and optional type's
+helpers are emitted whole, whether or not the program calls them, and each takes the source line whether or not it
+raises. Uninitialized
+reads: the borrow checker proves every read follows an assignment, clang's own analysis tripled its memory on long
+functions, and `tests/test_emit.py` still runs it on every test program. `mir` prints each function's MIR
 before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program can be inspected. `build` refuses an output path that would write over the source file or its C, as gcc refuses an input that is
 also its output. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
 rustc reports one.
