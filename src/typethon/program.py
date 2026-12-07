@@ -20,6 +20,11 @@ class LoopKind(Enum):
     ITEMS = "items"
 
 
+class Destructure(Enum):
+    SWAP = "swap"
+    UNPACK = "unpack"
+
+
 class Gather(Enum):
     LIST = "list"
     ANY = "any"
@@ -247,16 +252,14 @@ class Program:
     calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]
     tuple_indexes: dict[ast.Subscript, int]
-    swaps: set[ast.Assign]
+    destructures: dict[ast.Assign, Destructure]
     fresh_subscripts: set[ast.Subscript]
     wraps: dict[ast.expr, OptT]
     unwrapped: set[ast.Name]
-    unpacks: set[ast.Assign]
     for_loops: dict[ast.For, ForLoop]
     truthy: set[ast.expr]
     comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]]
     formats: dict[ast.FormattedValue, FormatField]
-    joins: set[ast.Call]
     receivers: set[ast.Call]
     frozen: set[ast.Set]
     bindings: Bindings

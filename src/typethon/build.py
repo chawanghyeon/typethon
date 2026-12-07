@@ -40,7 +40,7 @@ from typethon.mir import (
     Use,
     indexed,
 )
-from typethon.program import GATHERED, IN_PLACE, SET_OPERATORS, Collect, Gather, Intrinsic, Program
+from typethon.program import GATHERED, IN_PLACE, SET_OPERATORS, Collect, Destructure, Gather, Intrinsic, Program
 from typethon.resolve import Bindings
 from typethon.syntax import Comprehension, access_path, call_args, caught, compares_identity, raised, same_expression
 from typethon.types import (
@@ -120,10 +120,11 @@ class Builder(LoopBuilder):
     def stmt_Assign(self, s: ast.Assign | ast.AnnAssign) -> None:
         target = s.targets[0] if isinstance(s, ast.Assign) else s.target
         assert s.value is not None
-        if s in self.prog.swaps:
+        kind = self.prog.destructures.get(s)
+        if kind is Destructure.SWAP:
             self.swap(s)
             return
-        if s in self.prog.unpacks:
+        if kind is Destructure.UNPACK:
             self.unpack(s)
             return
         t = self.prog.types[s.value]
@@ -683,13 +684,13 @@ class Builder(LoopBuilder):
         self.call_expr(e, dest)
 
     def call_expr(self, e: ast.Call, dest: Place | None) -> None:
-        if e in self.prog.joins:
+        target = self.prog.calls[e]
+        if target is Intrinsic.JOIN and isinstance(e.args[0], ast.GeneratorExp):
             self.join_items(e, dest)
             return
         keyed = self.prog.keyed.get(e)
         if keyed is not None and keyed.hidden is not None:
             self.hide(*keyed.hidden)
-        target = self.prog.calls[e]
         if target is Intrinsic.SET_OF and isinstance(e.args[0], ast.GeneratorExp):
             assert dest is not None
             self.into(e.args[0], dest)
