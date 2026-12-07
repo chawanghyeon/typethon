@@ -1,4 +1,5 @@
 import ast
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -257,7 +258,7 @@ class Program:
         return {name: c.fields for name, c in self.classes.items()}
 
 
-class CheckContext:
+class CheckContext(ABC):
     classes: dict[str, Class]
     funcs: dict[str, Func]
     exceptions: dict[str, str]
@@ -265,44 +266,44 @@ class CheckContext:
     exception_reads: set[ast.Name]
     handling: int
 
-    def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
-        raise NotImplementedError
+    @abstractmethod
+    def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...
 
-    def condition(self, test: ast.expr) -> None:
-        raise NotImplementedError
+    @abstractmethod
+    def condition(self, test: ast.expr) -> None: ...
 
-    def place_type(self, e: ast.expr) -> Type:
-        raise NotImplementedError
+    @abstractmethod
+    def place_type(self, e: ast.expr) -> Type: ...
 
-    def is_variable_place(self, e: ast.expr) -> bool:
-        raise NotImplementedError
+    @abstractmethod
+    def is_variable_place(self, e: ast.expr) -> bool: ...
 
-    def base_type(self, base: ast.expr) -> Type:
-        raise NotImplementedError
+    @abstractmethod
+    def base_type(self, base: ast.expr) -> Type: ...
 
-    def variable_place(self, e: ast.expr) -> Type | None:
-        raise NotImplementedError
+    @abstractmethod
+    def variable_place(self, e: ast.expr) -> Type | None: ...
 
-    def unnarrowed(self, e: ast.expr) -> Type:
-        raise NotImplementedError
+    @abstractmethod
+    def unnarrowed(self, e: ast.expr) -> Type: ...
 
-    def current(self) -> Func:
-        raise NotImplementedError
+    @abstractmethod
+    def current(self) -> Func: ...
 
-    def check_name(self, name: str, node: ast.AST) -> None:
-        raise NotImplementedError
+    @abstractmethod
+    def check_name(self, name: str, node: ast.AST) -> None: ...
 
-    def loop(self, body: list[ast.stmt]) -> None:
-        raise NotImplementedError
+    @abstractmethod
+    def loop(self, body: list[ast.stmt]) -> None: ...
 
-    def block(self, body: list[ast.stmt]) -> None:
-        raise NotImplementedError
+    @abstractmethod
+    def block(self, body: list[ast.stmt]) -> None: ...
 
-    def variable(self, target: ast.Name) -> tuple[Func, Var | None]:
-        raise NotImplementedError
+    @abstractmethod
+    def variable(self, target: ast.Name) -> tuple[Func, Var | None]: ...
 
-    def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type:
-        raise NotImplementedError
+    @abstractmethod
+    def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type: ...
 
     def define_local(self, name: str, t: Type, spelling: str) -> None:
         self.current().vars[name] = Var(Kind.LOCAL, t, spelling)

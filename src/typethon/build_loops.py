@@ -1,5 +1,6 @@
 import ast
 import sys
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -71,15 +72,15 @@ class Loop:
     breaks: list[BlockId] = field(default_factory=list)
 
 
-class BuildContext:
-    def value(self, e: ast.expr) -> Operand:
-        raise NotImplementedError
+class BuildContext(ABC):
+    @abstractmethod
+    def value(self, e: ast.expr) -> Operand: ...
 
-    def address(self, e: ast.expr) -> Place:
-        raise NotImplementedError
+    @abstractmethod
+    def address(self, e: ast.expr) -> Place: ...
 
-    def condition(self, s: ast.If | ast.While | ast.Assert) -> Operand:
-        raise NotImplementedError
+    @abstractmethod
+    def condition(self, s: ast.If | ast.While | ast.Assert) -> Operand: ...
 
 
 class LoopBuilder(BuildContext):
