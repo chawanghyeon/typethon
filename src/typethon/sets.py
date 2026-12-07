@@ -1,6 +1,6 @@
 import sys
 
-from typethon.c_types import compare_head, ctype, drop, mangle, passed, python_hash, repr_item
+from typethon.c_types import compare_head, ctype, drop, mangle, passed, python_hash, repr_item, sorted_function
 from typethon.conversions import REDUCIBLE
 from typethon.program import SET_CHAINS, Intrinsic
 from typethon.types import STR, ListT, SetT, is_copy
@@ -184,8 +184,7 @@ def listed_functions(t: SetT, n: SetNames) -> list[str]:
         f"static {lt} tt_items_{m}({ct} *s) {{ {lt} l = tt_new_{lk}(s->used); "
         f"for (int64_t j = 0; j < s->keys.len; j++) if (s->live[j] == 1) "
         f"tt_push_{lk}(&l, {n.own('&s->keys.data[j]')}); return l; }}",
-        f"static {lt} tt_sorted_{m}({ct} *s, bool desc, int line) {{ {items} "
-        f"tt_sort_{lk}(&l, desc, line); return l; }}",
+        sorted_function(m, ct, ListT(t.elem), f"tt_items_{m}(c)"),
     ]
     for name in (name for name, items in REDUCIBLE.items() if t.elem in items):
         ret, params, args = signatures[name]

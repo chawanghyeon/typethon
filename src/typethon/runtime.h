@@ -227,13 +227,17 @@ static void tt_raise_key(tt_key_kind kind, int64_t k, tt_str text, int line) {
     tt_raised.key_int = k;
 }
 
+static tt_str tt_int_text(char buf[24], int64_t x) { return tt_str_view(buf, snprintf(buf, 24, "%lld", (long long)x)); }
+
+static tt_str tt_bool_text(bool x) { return x ? tt_str_view("True", 4) : tt_str_view("False", 5); }
+
 static void tt_key_error_int(int64_t k, int line) {
     char text[24];
-    tt_raise_key(TT_INT_KEY, k, tt_str_view(text, snprintf(text, sizeof text, "%lld", (long long)k)), line);
+    tt_raise_key(TT_INT_KEY, k, tt_int_text(text, k), line);
 }
 
 static void tt_key_error_bool(bool k, int line) {
-    tt_raise_key(TT_BOOL_KEY, k, k ? tt_str_view("True", 4) : tt_str_view("False", 5), line);
+    tt_raise_key(TT_BOOL_KEY, k, tt_bool_text(k), line);
 }
 
 static tt_text *tt_capture(tt_text *into) {
