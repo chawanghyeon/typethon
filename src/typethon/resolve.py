@@ -26,9 +26,6 @@ class Bindings:
     def key(self, n: ast.Name) -> str:
         return self.keys.get(n, n.id)
 
-    def rename(self, n: ast.Name, suffix: str) -> None:
-        self.keys[n] = self.key(n) + suffix
-
     def names_in(self, roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
         return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
 
@@ -36,12 +33,74 @@ class Bindings:
         return {self.key(n) for n in ast.walk(target) if isinstance(n, ast.Name)}
 
 
-def rename_targets(e: Comprehension, suffix: str, bindings: Bindings) -> None:
-    names = {name for g in e.generators for name in bindings.targets(g.target)}
-    gens = e.generators
-    roots = [e.elt, *(g.target for g in gens), *(c for g in gens for c in g.ifs), *(g.iter for g in gens[1:])]
-    for n in bindings.names_in(roots, names):
-        bindings.rename(n, suffix)
+class Resolver:
+    def __init__(self, fresh: Callable[[], str], bindings: Bindings, split: dict[ast.For, set[str]]) -> None:
+        self.fresh = fresh
+        self.bindings = bindings
+        self.split = split
+        self.ribs: list[dict[str, str]] = []
+        self.bound: set[str] = set()
+        self.caught: set[str] = set()
+        self.reads: list[ast.Name] = []
+
+    def visit(self, node: ast.AST) -> None:
+        getattr(self, f"scope_{type(node).__name__}", self.generic)(node)
+
+    def visit_all(self, nodes: Iterable[ast.AST]) -> None:
+        for node in nodes:
+            self.visit(node)
+
+    def generic(self, node: ast.AST) -> None:
+        self.visit_all(ast.iter_child_nodes(node))
+
+    def scope_Name(self, n: ast.Name) -> None:
+        key = next((rib[n.id] for rib in reversed(self.ribs) if n.id in rib), None)
+        if key is not None:
+            self.bindings.keys[n] = key
+        elif is_store(n):
+            self.bound.add(n.id)
+        else:
+            self.reads.append(n)
+
+    def bind(self, target: ast.expr, rib: dict[str, str]) -> None:
+        for n in ast.walk(target):
+            if isinstance(n, ast.Name):
+                rib[n.id] = n.id + self.fresh()
+        self.visit(target)
+
+    def scope_ListComp(self, e: Comprehension) -> None:
+        gens = e.generators
+        self.visit(gens[0].iter)
+        rib: dict[str, str] = {}
+        self.ribs.append(rib)
+        for k, g in enumerate(gens):
+            if k:
+                self.visit(g.iter)
+            self.bind(g.target, rib)
+            self.visit_all(g.ifs)
+        self.visit(e.elt)
+        self.ribs.pop()
+
+    scope_GeneratorExp = scope_ListComp
+    scope_SetComp = scope_ListComp
+
+    def scope_For(self, s: ast.For) -> None:
+        self.visit(s.iter)
+        rib = {name: name + self.fresh() for name in sorted(self.split.get(s, ()))}
+        self.ribs.append(rib)
+        self.visit_all([s.target, *s.body])
+        self.ribs.pop()
+        self.visit_all(s.orelse)
+
+    def scope_ExceptHandler(self, h: ast.ExceptHandler) -> None:
+        self.visit_all([] if h.type is None else [h.type])
+        rib = {}
+        if h.name is not None:
+            rib[h.name] = self.bindings.handlers[h] = h.name + self.fresh()
+            self.caught.add(h.name)
+        self.ribs.append(rib)
+        self.visit_all(h.body)
+        self.ribs.pop()
 
 
 def bound_inside(loop: ast.For, name: str, bindings: Bindings) -> list[ast.Name]:
@@ -146,36 +205,25 @@ def resolve_scopes(
     func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings, callables: Container[str]
 ) -> None:
     KeyRewriter(fresh, bindings, callables).visit(func)
-    for node in ast.walk(func):
-        if isinstance(node, Comprehension):
-            rename_targets(node, fresh(), bindings)
-    split_loop_variables(func, fresh, bindings)
-    rename_handlers(func, fresh, bindings)
+    probe = Resolver(fresh, Bindings(), {})
+    probe.visit_all(func.body)
+    resolver = Resolver(fresh, bindings, loop_splits(func, probe.bindings))
+    resolver.visit_all(func.body)
+    outside = parameters(func) | resolver.bound
+    for n in resolver.reads:
+        if n.id in resolver.caught and n.id not in outside:
+            raise error_at(n, f"the caught exception `{n.id}` exists only inside its `except` block")
 
 
-def rename_handlers(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:
-    handlers = [n for n in ast.walk(func) if isinstance(n, ast.ExceptHandler) and n.name is not None]
-    for h in reversed(handlers):
-        assert h.name is not None
-        suffix = fresh()
-        bindings.handlers[h] = h.name + suffix
-        for n in bindings.names_in(h.body, {h.name}):
-            bindings.rename(n, suffix)
-    for n in bindings.names_in([func], {h.name for h in handlers}):
-        raise error_at(n, f"the caught exception `{n.id}` exists only inside its `except` block")
-
-
-def split_loop_variables(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:
+def loop_splits(func: ast.FunctionDef, bindings: Bindings) -> dict[ast.For, set[str]]:
     loops = [n for n in ast.walk(func) if isinstance(n, ast.For)]
-    params = parameters(func)
-    for name in sorted({x for loop in loops for x in bindings.targets(loop.target)} - params):
+    split: dict[ast.For, set[str]] = {}
+    for name in sorted({x for loop in loops for x in bindings.targets(loop.target)} - parameters(func)):
         own = [loop for loop in loops if name in bindings.targets(loop.target)]
-        if not separable(func, name, own, bindings):
-            continue
-        for loop in own:
-            suffix = fresh()
-            for n in bound_inside(loop, name, bindings):
-                bindings.rename(n, suffix)
+        if separable(func, name, own, bindings):
+            for loop in own:
+                split.setdefault(loop, set()).add(name)
+    return split
 
 
 class ConstantInliner(ast.NodeTransformer):

@@ -179,7 +179,7 @@ class DropElaborator:
 
     def elaborate(self, drop: Drop, state: State) -> list[Statement]:
         root = field_path(drop.place)
-        if state is None:
+        if state is None or (drop.deletes and is_copy(self.body.locals[drop.place.local].ty)):
             return []
         if root is None or root not in self.analysis.bit:
             return [drop]

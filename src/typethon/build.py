@@ -308,6 +308,8 @@ class Builder(LoopBuilder):
             self.block(handler.body)
             self.handling.pop()
             self.push(Drop(Place(held), span(handler)))
+            if handler.name in self.vars:
+                self.push(Drop(Place(self.vars[handler.name]), span(handler), deletes=True))
             ends.append(self.current)
         self.current = self.jump_to_new(ends)
 
