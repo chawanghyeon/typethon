@@ -45,21 +45,17 @@ def impure(e: ast.expr) -> bool:
     return any(isinstance(n, IMPURE) for n in ast.walk(e))
 
 
-def simple_place(e: ast.expr) -> bool:
+def simple_root(e: ast.expr) -> ast.Name | None:
     if isinstance(e, ast.Name):
-        return True
-    if isinstance(e, ast.Attribute):
-        return simple_place(e.value)
-    if isinstance(e, ast.Subscript):
-        return not impure(e.slice) and simple_place(e.value)
-    return False
+        return e
+    if isinstance(e, ast.Attribute) or (isinstance(e, ast.Subscript) and not impure(e.slice)):
+        return simple_root(e.value)
+    return None
 
 
 def sorted_root(receiver: ast.expr, param: str, body: ast.expr) -> None:
-    root = receiver
-    while isinstance(root, ast.Attribute | ast.Subscript):
-        root = root.value
-    if not isinstance(root, ast.Name) or not simple_place(receiver):
+    root = simple_root(receiver)
+    if root is None:
         raise error_at(receiver, "`sort` with a key sorts a variable, a field or a list element")
     for n in ast.walk(body):
         if isinstance(n, ast.Name) and n.id == root.id != param:
@@ -85,7 +81,7 @@ class KeyRewriter(ast.NodeTransformer):
             items = copy.deepcopy(node.func.value)
         elif len(node.args) != 1:
             raise error_at(node, f"`{name}` with a key takes one list")
-        elif name != "sorted" and simple_place(node.args[0]):
+        elif name != "sorted" and simple_root(node.args[0]) is not None:
             items = copy.deepcopy(node.args[0])
         else:
             hidden = (f"$s{self.fresh()}", node.args[0])

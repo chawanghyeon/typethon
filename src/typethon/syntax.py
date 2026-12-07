@@ -4,7 +4,7 @@ from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from typing import TypeGuard
 
-from typethon.errors import CompileError, error_at
+from typethon.errors import CompileError, already_named, error_at
 
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
@@ -310,7 +310,7 @@ def validate_exception_names(module: Module) -> None:
     taken = module.definitions() | set(module.constants)
     for node in module.exceptions:
         if node.name in taken:
-            raise error_at(node, f"`{node.name}` is already a name; choose another exception name")
+            raise already_named(node, node.name, "exception")
 
 
 def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:

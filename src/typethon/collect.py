@@ -2,7 +2,7 @@ import ast
 
 from typethon.callee import BUILTINS
 from typethon.consteval import fold
-from typethon.errors import CompileError, error_at
+from typethon.errors import CompileError, already_named, error_at
 from typethon.program import CheckContext, Func, Param, Var
 from typethon.syntax import is_field, is_none, unquoted, validate_constant_shape
 from typethon.types import (
@@ -151,7 +151,7 @@ class Collector(CheckContext):
     def signature(self, node: ast.FunctionDef, owner: str | None = None) -> None:
         name = node.name if owner is None else f"{owner}.{node.name}"
         if owner is None and (name in RESERVED or name in self.classes or name in self.funcs):
-            raise error_at(node, f"`{name}` is already a name; choose another function name")
+            raise already_named(node, name, "function")
         assert node.returns is not None
         func = Func(name, [], self.resolve(node.returns, allow_none=True), node, owner=owner)
         args = node.args.args
