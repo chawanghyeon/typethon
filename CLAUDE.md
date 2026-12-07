@@ -1,6 +1,8 @@
 # typethon
 
-`scripts/check` must pass before every commit; the pre-commit hook runs it. While editing, run `scripts/check --quick`:
+`scripts/check` must pass before every commit; the pre-commit hook runs it on the staged files alone, which
+`scripts/export-index` copies to `~/.cache/typethon/staged`, so a commit of part of the work tree is checked as
+committed, as the pre-commit framework stashes what is unstaged. While editing, run `scripts/check --quick`:
 the same lint, type and import checks, the duplicate, layout and `tests/ui` tests, and the `tests/run` and `bench`
 programs that changed, in about two seconds. Run `git config core.hooksPath .githooks` once per clone.
 `scripts/check-linux` runs it in an Ubuntu container through `docker`, which colima provides on this machine; it starts
