@@ -72,6 +72,12 @@ class Resolver:
     scope_GeneratorExp = scope_ListComp
     scope_SetComp = scope_ListComp
 
+    def scope_Lambda(self, e: ast.Lambda) -> None:
+        self.visit(e.args)
+        self.ribs.append({a.arg: a.arg + self.fresh() for a in ast.walk(e.args) if isinstance(a, ast.arg)})
+        self.visit(e.body)
+        self.ribs.pop()
+
     def scope_For(self, s: ast.For) -> None:
         self.visit(s.iter)
         rib = {name: name + self.fresh() for name in sorted(self.split.get(s, ()))}
@@ -106,7 +112,7 @@ def parameters(func: ast.FunctionDef) -> set[str]:
     return {a.arg for a in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]}
 
 
-def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:
+def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> list[ast.Name]:
     probe = Resolver(fresh, Bindings(), {})
     probe.visit_all(func.body)
     resolver = Resolver(fresh, bindings, loop_splits(func, probe.bindings))
@@ -115,6 +121,7 @@ def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bi
     for n in resolver.reads:
         if n.id in resolver.caught and n.id not in outside:
             raise error_at(n, f"the caught exception `{n.id}` exists only inside its `except` block")
+    return [n for n in resolver.reads if n.id not in outside]
 
 
 def loop_splits(func: ast.FunctionDef, bindings: Bindings) -> dict[ast.For, set[str]]:
@@ -128,40 +135,19 @@ def loop_splits(func: ast.FunctionDef, bindings: Bindings) -> dict[ast.For, set[
     return split
 
 
-class ConstantInliner(ast.NodeTransformer):
-    def __init__(self, constants: dict[str, ast.expr], local: frozenset[str]) -> None:
-        self.constants = constants
-        self.local = local
+class Substitute(ast.NodeTransformer):
+    def __init__(self, free: list[ast.Name], constants: dict[str, ast.expr]) -> None:
+        self.values = {id(n): constants[n.id] for n in free if n.id in constants}
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
-        if isinstance(node.ctx, ast.Load) and node.id in self.constants and node.id not in self.local:
-            return ast.copy_location(copy.deepcopy(self.constants[node.id]), node)
-        return node
-
-    def visit_ListComp(self, node: Comprehension) -> ast.expr:
-        gens = node.generators
-        gens[0].iter = self.visit(gens[0].iter)
-        bound = {n.id for g in gens for n in ast.walk(g.target) if isinstance(n, ast.Name)}
-        inner = ConstantInliner(self.constants, self.local | bound)
-        for g in gens[1:]:
-            g.iter = inner.visit(g.iter)
-        for g in gens:
-            g.ifs = [inner.visit(c) for c in g.ifs]
-        node.elt = inner.visit(node.elt)
-        return node
-
-    visit_GeneratorExp = visit_ListComp
-    visit_SetComp = visit_ListComp
-
-    def visit_Lambda(self, node: ast.Lambda) -> ast.expr:
-        self.generic_visit(node.args)
-        bound = {a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)}
-        node.body = ConstantInliner(self.constants, self.local | bound).visit(node.body)
-        return node
+        value = self.values.get(id(node))
+        return node if value is None else ast.copy_location(copy.deepcopy(value), node)
 
 
 def inline_value(e: ast.expr, constants: dict[str, ast.expr]) -> ast.expr:
-    return ConstantInliner(constants, frozenset()).visit(e)
+    resolver = Resolver(lambda: "", Bindings(), {})
+    resolver.visit(e)
+    return Substitute(resolver.reads, constants).visit(e)
 
 
 def resolve_constants(values: dict[str, ast.expr]) -> dict[str, ast.expr]:
@@ -176,22 +162,8 @@ def local_names(func: ast.FunctionDef) -> set[str]:
     return parameters(func) | stored
 
 
-def scope_names(node: ast.AST) -> set[str]:
-    names: set[str] = set()
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, Comprehension):
-            names |= scope_names(child.generators[0].iter)
-        elif is_store(child):
-            names.add(child.id)
-        elif isinstance(child, ast.ExceptHandler) and child.name is not None:
-            names |= {child.name, *scope_names(child)}
-        else:
-            names |= scope_names(child)
-    return names
-
-
-def inline_constants(func: ast.FunctionDef, constants: dict[str, ast.expr]) -> None:
-    inliner = ConstantInliner(constants, frozenset(parameters(func) | scope_names(func)))
+def inline_constants(func: ast.FunctionDef, free: list[ast.Name], constants: dict[str, ast.expr]) -> None:
+    inliner = Substitute(free, constants)
     func.body = [inliner.visit(s) for s in func.body]
 
 
@@ -203,10 +175,9 @@ def inline_defaults(func: ast.FunctionDef, scope: dict[str, ast.expr]) -> None:
     func.args.defaults = [inline_value(d, scope) for d in func.args.defaults]
 
 
-def inline_class_body(cls: ast.ClassDef, scope: dict[str, ast.expr], constants: dict[str, ast.expr]) -> None:
+def inline_class_body(cls: ast.ClassDef, scope: dict[str, ast.expr]) -> None:
     for item in cls.body:
         if isinstance(item, ast.FunctionDef):
             inline_defaults(item, scope)
-            inline_constants(item, constants)
         elif isinstance(item, ast.AnnAssign) and (named := constant(item)) is not None:
             item.value = scope[named[0]] = inline_value(named[1].value, scope)

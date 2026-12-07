@@ -140,6 +140,7 @@ class Checker(Loops, Callee, Operators):
         self.joins: set[ast.Call] = set()
         self.receivers: set[ast.Call] = set()
         self.frozen: set[ast.Set] = set()
+        self.constant_values: dict[str, ast.expr] = {}
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
         self.narrowed: dict[str, Type] = {}
@@ -175,7 +176,7 @@ class Checker(Loops, Callee, Operators):
             self.partial = {}
             self.aliases = []
             KeyRewriter(self.fresh, self.keyed, BUILTINS.union(self.funcs)).visit(func.node)
-            resolve_scopes(func.node, self.fresh, self.bindings)
+            inline_constants(func.node, resolve_scopes(func.node, self.fresh, self.bindings), self.constant_values)
             self.block(func.node.body)
             self.unfilled()
             self.share_mutability(func)
@@ -218,10 +219,10 @@ class Checker(Loops, Callee, Operators):
             annotation = declared[name].annotation
             values[name] = self.constant_value(value, None if annotation is None else self.resolve(annotation), name)
         for cls in class_nodes:
-            inline_class_body(cls, defined_before(values, declared, cls), values)
+            inline_class_body(cls, defined_before(values, declared, cls))
         for func in func_nodes:
             inline_defaults(func, defined_before(values, declared, func))
-            inline_constants(func, values)
+        self.constant_values = values
 
     def is_variable_place(self, e: ast.expr) -> bool:
         return isinstance(e, ast.Name) or (
