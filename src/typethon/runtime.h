@@ -400,7 +400,14 @@ static uint64_t tt_mix(uint64_t x) {
     return x ^ (x >> 31);
 }
 
-static uint64_t tt_hash_int(int64_t *k) { return tt_mix((uint64_t)*k); }
+static int64_t tt_pyhash_int(int64_t v) {
+    uint64_t a = v < 0 ? -(uint64_t)v : (uint64_t)v;
+    int64_t h = (int64_t)(a % 2305843009213693951ULL);
+    if (v < 0) h = -h;
+    return h == -1 ? -2 : h;
+}
+
+static uint64_t tt_hash_int(int64_t *k) { return tt_mix((uint64_t)tt_pyhash_int(*k)); }
 static uint64_t tt_hash_bool(bool *k) { return tt_mix((uint64_t)*k); }
 
 static uint64_t tt_hash_str(tt_str *k) {

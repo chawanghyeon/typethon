@@ -441,11 +441,7 @@ def passed(t: Type, name: str) -> tuple[str, str]:
 
 def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
     if t == INT:
-        return (
-            f"{{ uint64_t a = {value} < 0 ? -(uint64_t){value} : (uint64_t){value}; "
-            f"{out} = (int64_t)(a % 2305843009213693951ULL); if ({value} < 0) {out} = -{out}; "
-            f"if ({out} == -1) {out} = -2; }}"
-        )
+        return f"{out} = tt_pyhash_int({value});"
     if t == BOOL:
         return f"{out} = {value};"
     if t == STR:
