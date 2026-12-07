@@ -62,10 +62,12 @@ from typethon.program import SET_CHAINS, SET_METHODS, FnDef, Intrinsic, Program
 from typethon.sets import set_functions, shared_functions
 from typethon.syntax import EXCEPTIONS, ancestors
 from typethon.types import (
+    BOOL,
     FLOAT,
     INT,
     INT_MIN,
     NONE,
+    NUMBERS,
     STR,
     ClassT,
     DictT,
@@ -215,7 +217,7 @@ def constant(v: object) -> str:
 
 def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str | None:
     if op in ("In", "NotIn"):
-        found = membership(right_type, right, left)
+        found = membership(right_type, right, left, t)
         return found if op == "In" else f"(!{found})"
     if t == STR and op in ("Eq", "NotEq"):
         return f"tt_str_eq({left}, {right})" if op == "Eq" else f"(!tt_str_eq({left}, {right}))"
@@ -226,13 +228,14 @@ def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str
     return None
 
 
-def membership(t: Type, container: str, item: str) -> str:
+def membership(t: Type, container: str, item: str, item_type: Type) -> str:
     if isinstance(t, DictT | SetT):
         return f"tt_has_{mangle(t)}({container}, {item})"
     if isinstance(t, ListT):
-        return f"tt_in_{mangle(t)}({container}, {item})"
+        exact = "" if t.elem == item_type else "_mixed"
+        return f"tt_in{exact}_{mangle(t)}({container}, {item})"
     if isinstance(t, TupleT):
-        return tuple_member(t, [container, item])
+        return f"({' || '.join(same_item(e, item, x, item_type) for e, x in tuple_fields(t, container))})"
     return f"(tt_str_find_from({container}, {item}, 0) >= 0)"
 
 
@@ -252,6 +255,7 @@ INTEGER = {
     "IndexFrom": "tt_index_from",
     "LShift": "tt_lshift",
     "RShift": "tt_rshift",
+    "Pow": "tt_pow_int",
 }
 
 
@@ -262,6 +266,8 @@ def binop(op: str, t: Type, left: str, right: str) -> str:
         return f"tt_ffloordiv({left}, {right})"
     if op == "Mod":
         return f"tt_fmod({left}, {right})"
+    if op == "Pow":
+        return f"pow({left}, {right})"
     return f"({left} {SYMBOLS[op]} {right})"
 
 
@@ -391,8 +397,11 @@ class FuncEmitter:
         return f"({UNARY[rv.op]}{self.operand(rv.operand)})"
 
     def binary(self, rv: BinaryOp) -> str:
-        t, right = self.operand_type(rv.left), self.operand_type(rv.right)
+        t, right = map(self.operand_type, (rv.left, rv.right))
         a, b = self.operand(rv.left), self.operand(rv.right)
+        if BOOL in (t, right) and {t, right} & set(NUMBERS):
+            a, b = (f"((int64_t)({v}))" if x == BOOL else v for v, x in ((a, t), (b, right)))
+            t, right = (INT if x == BOOL else x for x in (t, right))
         compared = comparison(rv.op, t, right, a, b)
         if compared is not None:
             return compared
@@ -617,12 +626,9 @@ def value_test(op: str, t: Type, args: list[str]) -> str:
     return test if op == "Eq" else f"(!{test})"
 
 
-def tuple_member(t: Type, args: list[str]) -> str:
-    tup, item = args
-    return f"({' || '.join(same_item(e, item, x) for e, x in tuple_fields(t, tup))})"
-
-
-def same_item(t: Type, item: str, x: str) -> str:
+def same_item(t: Type, item: str, x: str, item_type: Type) -> str:
+    if t != item_type:
+        return f"(tt_cmp_if({x}, {item}) == 0)" if t == INT else f"(tt_cmp_fi({x}, {item}) == 0)"
     if isinstance(t, TupleT):
         return value_test("Eq", t, [item, x if is_copy(t) else f"&{x}"])
     return f"({item} == {x})" if is_copy(t) else f"tt_str_eq({item}, &{x})"

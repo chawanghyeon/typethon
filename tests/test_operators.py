@@ -8,6 +8,7 @@ import pytest
 from native import GUARD, run_cpython, run_native
 
 from typethon import driver
+from typethon.build_loops import NONNEGATIVE, TOO_BIG
 from typethon.errors import CompileError
 from typethon.types import leaves_64_bits
 
@@ -22,7 +23,7 @@ VALUES = {
     "list[float]": ["[1.5, 2.0]"],
     "tuple[int, str]": ['(1, "a")'],
 }
-BINARY = ["+", "-", "*", "/", "//", "%", "<<", ">>", "&", "|", "^"]
+BINARY = ["+", "-", "*", "/", "//", "%", "**", "<<", ">>", "&", "|", "^"]
 COMPARE = ["==", "!=", "<", "<=", ">", ">=", "in", "not in"]
 SAMPLES = [v for values in VALUES.values() for v in values]
 PAIRS = list(itertools.product(SAMPLES, repeat=2))
@@ -63,7 +64,24 @@ def failing_line(body: str) -> int:
     return first + next(i for i, line in enumerate(lines) if not line.startswith(("a = ", "b = ")))
 
 
+def int_power(body: str) -> tuple[str, str] | None:
+    if "**" not in body:
+        return None
+    scope: dict[str, object] = {}
+    exec("\n".join(line for line in body.split("\n    ") if line.startswith(("a = ", "b = "))), scope)
+    a, b = scope["a"], scope["b"]
+    if type(a) is not int or type(b) is not int:
+        return None
+    if b < 0:
+        return "raised", NONNEGATIVE["Pow"]
+    return ("overflowed", TOO_BIG) if abs(a) > 1 and b > 64 else None
+
+
 def cpython_run(body: str) -> tuple[str, str]:
+    return int_power(body) or executed(body)
+
+
+def executed(body: str) -> tuple[str, str]:
     scope: dict[str, object] = {"math": math}
     try:
         with contextlib.redirect_stdout(io.StringIO()):
@@ -75,11 +93,11 @@ def cpython_run(body: str) -> tuple[str, str]:
     except (ArithmeticError, ValueError) as err:
         if str(err) == "too many digits in integer":
             return "raised", "integer result does not fit in 64 bits"
-        floats = isinstance(err, ZeroDivisionError) and float in map(type, scope.values())
+        floats = isinstance(err, ZeroDivisionError | OverflowError) and float in map(type, scope.values())
         return ("deviates" if floats else "raised"), str(err)
     if leaves_64_bits(scope["r"]):
         return "overflowed", "integer result does not fit in 64 bits"
-    return "printed", ""
+    return ("deviates" if isinstance(scope["r"], complex) else "printed"), ""
 
 
 def cpython_outcome(body: str) -> str:

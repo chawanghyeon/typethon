@@ -751,6 +751,23 @@ static bool tt_fits_mult(int64_t a, int64_t b) {
 
 static bool tt_fits_floordiv(int64_t a, int64_t b) { return a != INT64_MIN || b != -1; }
 
+static bool tt_fits_pow(int64_t a, int64_t b) {
+    int64_t r = 1;
+    if (a == 0 || a == 1 || a == -1) return true;
+    for (; b; b >>= 1) {
+        if ((b & 1) && __builtin_mul_overflow(r, a, &r)) return false;
+        if (b > 1 && __builtin_mul_overflow(a, a, &a)) return false;
+    }
+    return true;
+}
+
+static int64_t tt_pow_int(int64_t a, int64_t b) {
+    uint64_t r = 1, x = (uint64_t)a;
+    for (; b; b >>= 1, x *= x)
+        if (b & 1) r *= x;
+    return (int64_t)r;
+}
+
 static bool tt_fits_usub(int64_t a) { return a != INT64_MIN; }
 
 static bool tt_fits_lshift(int64_t a, int64_t n) { return a == 0 || (n < 64 && ((int64_t)((uint64_t)a << n) >> n) == a); }

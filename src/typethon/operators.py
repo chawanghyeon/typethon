@@ -27,11 +27,27 @@ from typethon.types import (
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
 OPERATORS: dict[Type, tuple[type[ast.operator], ...]] = {
-    INT: (*ARITHMETIC, *BITS, ast.LShift, ast.RShift),
-    FLOAT: ARITHMETIC,
+    INT: (*ARITHMETIC, *BITS, ast.LShift, ast.RShift, ast.Pow),
+    FLOAT: (*ARITHMETIC, ast.Pow),
     BOOL: BITS,
     STR: (ast.Add,),
 }
+
+
+COMBINED = frozenset((INT, FLOAT))
+COMPARED = frozenset((INT, FLOAT, BOOL))
+
+
+def joined(left: Type, right: Type, numbers: frozenset[Type]) -> Type | None:
+    if left == right:
+        return left
+    if {left, right} <= numbers:
+        return FLOAT if FLOAT in (left, right) else INT
+    return None
+
+
+def found_by_equality(elem: Type, item: Type) -> bool:
+    return (elem == item and hashable(item)) or {elem, item} == COMBINED
 
 
 def contains(container: Type, item: Type) -> bool:
@@ -41,11 +57,9 @@ def contains(container: Type, item: Type) -> bool:
         return container.elem == item
     if container == STR:
         return item == STR
-    if not hashable(item):
-        return False
     if isinstance(container, ListT):
-        return container.elem == item
-    return isinstance(container, TupleT) and all(e == item for e in container.elems)
+        return found_by_equality(container.elem, item)
+    return isinstance(container, TupleT) and all(found_by_equality(e, item) for e in container.elems)
 
 
 def repeated(seq: Type, node: ast.AST) -> Type:
@@ -59,12 +73,27 @@ def require_value(t: Type, node: ast.AST) -> None:
         raise error_at(node, f"this value is {show(t)}; check `is not None` first")
 
 
-def same_type(left: Type, right: Type, node: ast.AST, message: str) -> Type:
-    if {left, right} == {INT, FLOAT}:
-        return FLOAT
-    if left != right:
+def same_type(left: Type, right: Type, numbers: frozenset[Type], node: ast.AST, message: str) -> Type:
+    t = joined(left, right, numbers)
+    if t is None:
         raise error_at(node, message)
-    return left
+    return t
+
+
+def exponent(node: ast.AST) -> ast.expr | None:
+    return node.right if isinstance(node, ast.BinOp) else node.value if isinstance(node, ast.AugAssign) else None
+
+
+def negative_literal(e: ast.expr | None) -> bool:
+    negated = isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub)
+    literal = e.operand if isinstance(e, ast.UnaryOp) and negated else e
+    if not isinstance(literal, ast.Constant) or not isinstance(literal.value, int):
+        return False
+    return (-literal.value if negated else literal.value) < 0
+
+
+def gives_float(op: ast.operator, node: ast.AST) -> bool:
+    return isinstance(op, ast.Div) or (isinstance(op, ast.Pow) and negative_literal(exponent(node)))
 
 
 class Operators(CheckContext):
@@ -96,12 +125,12 @@ class Operators(CheckContext):
             return repeated(right if left == INT else left, node)
         if isinstance(left, TupleT) and isinstance(right, TupleT) and isinstance(op, ast.Add):
             return copied_items(TupleT(left.elems + right.elems), node)
-        left = same_type(left, right, node, f"unsupported operand types {show(left)} and {show(right)}")
+        left = same_type(left, right, COMBINED, node, f"unsupported operand types {show(left)} and {show(right)}")
         if isinstance(left, ListT) and isinstance(op, ast.Add):
             return copied_items(left, node)
         if isinstance(left, SetT) and type(op) in SET_OPERATORS:
             return left
-        if left in NUMBERS and isinstance(op, ast.Div):
+        if left in NUMBERS and gives_float(op, node):
             return FLOAT
         if isinstance(op, OPERATORS.get(left, ())):
             return left
@@ -118,7 +147,8 @@ class Operators(CheckContext):
             if not contains(right, left):
                 raise error_at(
                     e,
-                    "`in` takes a dict key, a substring, or an int, str or bool in a list or tuple; "
+                    "`in` takes a dict key, a substring, an int, str or bool in a list or tuple, "
+                    "or an int among floats or a float among ints; "
                     f"got {show(left)} in {show(right)}",
                 )
             return BOOL
@@ -140,7 +170,7 @@ class Operators(CheckContext):
         return BOOL
 
     def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
-        left = same_type(left, right, e, f"cannot compare {show(left)} with {show(right)}")
+        left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
         if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
             return BOOL
         raise error_at(e, f"unsupported comparison for {show(left)}")

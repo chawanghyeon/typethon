@@ -46,6 +46,7 @@ from typethon.syntax import Comprehension, access_path, call_args, caught, compa
 from typethon.types import (
     BOOL,
     EXCEPTION,
+    FLOAT,
     INT,
     INT_MAX,
     NONE,
@@ -491,9 +492,13 @@ class Builder(LoopBuilder):
             self.emit_call(concatenation(types[0]), [left, right], dest, None, span(e))
         elif isinstance(types[0], SetT):
             self.emit_call(SET_OPERATORS[type(e.op)][0], [left, right], dest, None, span(e))
-        elif types == (INT, INT):
+        elif types == (INT, INT) and not (isinstance(e.op, ast.Pow) and self.prog.types[e] == FLOAT):
             self.arithmetic(op_name(e.op), (left, right), dest, e, span(e))
         else:
+            if types == (INT, INT):
+                base = self.temp(FLOAT, e.left)
+                self.emit_call(Intrinsic.FLOAT, [left], Place(base), None, span(e))
+                left = Copy(Place(base))
             self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span(e)))
 
     def into_Compare(self, e: ast.Compare, dest: Place) -> None:

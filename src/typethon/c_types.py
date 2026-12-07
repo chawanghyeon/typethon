@@ -221,6 +221,12 @@ def list_functions(t: ListT) -> list[str]:
             f"{'(void)x;' if is_copy(t.elem) else drop(t.elem, '&x')} }}",
         ]
         defs += searches
+    if t.elem in (INT, FLOAT):
+        other, cmp = ("double", "tt_cmp_if") if t.elem == INT else ("int64_t", "tt_cmp_fi")
+        defs.append(
+            f"static bool tt_in_mixed_{m}({ct} *l, {other} v) {{ for (int64_t i = 0; i < l->len; i++) "
+            f"if ({cmp}(l->data[i], v) == 0) return true; return false; }}"
+        )
     defs += reduce_functions(t)
     if t == ListT(STR):
         defs += STR_LIST_DEFS

@@ -51,8 +51,12 @@ ZERO_DIVISION = (
     if sys.version_info >= (3, 14)
     else {"FloorDiv": "integer division or modulo by zero", "Mod": "integer modulo by zero", "Div": "division by zero"}
 )
-SHIFTS = ("LShift", "RShift")
-OVERFLOWING = ("Add", "Sub", "Mult", "FloorDiv", "LShift", "USub")
+NONNEGATIVE = {
+    "LShift": "negative shift count",
+    "RShift": "negative shift count",
+    "Pow": "an int to a negative power is a float; convert the base with float()",
+}
+OVERFLOWING = ("Add", "Sub", "Mult", "FloorDiv", "LShift", "USub", "Pow")
 TOO_BIG = "integer result does not fit in 64 bits"
 
 
@@ -495,9 +499,9 @@ class LoopBuilder(BuildContext):
         if op in ZERO_DIVISION:
             nonzero = BinaryOp("NotEq", operands[1], Constant(0, INT), where[0])
             self.assert_holds(nonzero, origin, ZERO_DIVISION[op], where, "ZeroDivisionError")
-        if op in SHIFTS:
+        if op in NONNEGATIVE:
             counted = BinaryOp("GtE", operands[1], Constant(0, INT), where[0])
-            self.assert_holds(counted, origin, "negative shift count", where, "ValueError")
+            self.assert_holds(counted, origin, NONNEGATIVE[op], where, "ValueError")
         if op in OVERFLOWING:
             self.assert_holds(Fits(op, operands), origin, TOO_BIG, where, "OverflowError")
 

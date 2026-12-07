@@ -136,10 +136,14 @@ references, such as graphs, hold list indices instead.
 - A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples and earlier constants is
   a constant; every use reads that value, as Rust's `const` does. A list or dict at module level is rejected, because
   CPython would share one mutable object between all calls.
-- `+ - * / // %` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
+- `+ - * / // % **` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
   two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
+- `int ** int` is an `int`, as mypy types it for a non-negative literal exponent, and a negative exponent stops the
+  program, because CPython's result would be a `float`; with a negative literal exponent, `n ** -1`, it is a
+  `float`, as in CPython. A `float` on either side gives a `float` from C's `pow`.
 - `x in c` and `x not in c` look up a dict key, a set item, a substring (`"ee" in name`), or an `int`, `str`, `bool`
-  or tuple of them in a list or tuple (`op in ("+", "-")`, `(1, "a") in pairs`). A `float` cannot be looked up,
+  or tuple of them in a list or tuple (`op in ("+", "-")`, `(1, "a") in pairs`). An `int` among floats or a
+  `float` among ints compares exactly, as `==` does: `1 in [1.0]`. A `float` among floats cannot be looked up,
   because CPython's `nan in [nan]` depends on object identity, which a value does not have.
 - Comparisons chain as in CPython: `0 <= r < n` evaluates `r` once and stops at the first false test.
 - Lists and tuples of `int`, `float`, `bool` and `str`, nested in any depth, compare with `==`, `!=`, `<`, `<=`, `>`
@@ -152,6 +156,7 @@ references, such as graphs, hold list indices instead.
   `PartialEq` for `Vec<f64>`, tuples and structs gives. CPython gives true when both sides hold the same `nan` object, because its containers
   skip identical items, and a value has no identity.
 - An `int` and a `float` combine into a `float`, and compare exactly, as in CPython: `qty * price`, `n < 0.5`.
+  A `bool` compares with an `int` or a `float` as `0` or `1`, as CPython's `bool` subclasses `int`: `flag < 2`.
   A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print
   `1` where Typethon prints `1.0`.
 - A condition is a `bool`, or a `str`, list, dict or set that is false when empty, as PEP 8 recommends for sequences:
@@ -273,7 +278,8 @@ references, such as graphs, hold list indices instead.
   panics; CPython raises `BrokenPipeError`. A write interrupted by a signal is retried and a full non-blocking pipe
   is waited on, so the output is never cut short.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
-  `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.
+  `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases. `1e300 ** 2` is `inf`
+  where CPython raises `OverflowError`, and `(-8.0) ** 0.5` is `nan` where CPython gives a complex number.
 - `print` and `str` of a `float` give CPython's `repr`, the shortest digits that read back as the same float and,
   among those, the closest. A normal float takes its digits from Raffaello Giulietti's Schubfach algorithm, which
   JDK 19's `Double.toString` uses, with its 617 powers of ten computed by the compiler from Python's exact integers;
