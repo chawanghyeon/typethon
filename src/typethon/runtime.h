@@ -25,10 +25,15 @@ static size_t tt_out_start, tt_out_len;
 
 static _Noreturn void tt_panic_exit(void) { _exit(101); }
 
+static void tt_write_error(const char *msg, size_t n) {
+    ssize_t written = write(2, msg, n);
+    (void)written;
+}
+
 static _Noreturn void tt_out_failed(int error) {
     char msg[160];
     int n = snprintf(msg, sizeof msg, "panic: failed writing to stdout: %s\n", strerror(error));
-    write(2, msg, (size_t)n);
+    tt_write_error(msg, (size_t)n);
     tt_panic_exit();
 }
 
@@ -73,7 +78,7 @@ static void tt_out_flush(void) {
 static _Noreturn void tt_out_of_memory(void) {
     tt_out_flush();
     static const char msg[] = "panic: out of memory\n";
-    write(2, msg, sizeof msg - 1);
+    tt_write_error(msg, sizeof msg - 1);
     tt_panic_exit();
 }
 
@@ -266,7 +271,7 @@ static void tt_on_fault(int sig, siginfo_t *info, void *context) {
     if (at <= top && top - at <= tt_stack_span) {
         static const char msg[] = "panic: stack overflow, the recursion is too deep\n";
         tt_out_flush();
-        write(2, msg, sizeof msg - 1);
+        tt_write_error(msg, sizeof msg - 1);
         tt_panic_exit();
     }
     (void)context;
@@ -373,7 +378,7 @@ static void tt_str_push(tt_str *acc, tt_str *piece) {
 
 static int tt_str_cmp(tt_str *a, tt_str *b) {
     int64_t n = a->len < b->len ? a->len : b->len;
-    int c = n ? memcmp(a->ptr, b->ptr, (size_t)n) : 0;
+    int c = n > 0 ? memcmp(a->ptr, b->ptr, (size_t)n) : 0;
     if (c) return c;
     return (a->len > b->len) - (a->len < b->len);
 }

@@ -8,7 +8,18 @@ import time
 from pathlib import Path
 
 import pytest
-from native import GUARD, PROGRAMS, TIMEOUT, build_extension, expected_output, run_cpython, run_importing, run_native
+from native import (
+    GNU_GCC,
+    GUARD,
+    PROGRAMS,
+    TIMEOUT,
+    build_extension,
+    expected_output,
+    run_as_module,
+    run_cpython,
+    run_importing,
+    run_native,
+)
 
 from typethon import driver
 
@@ -19,6 +30,16 @@ def test_output(path: Path, sanitize: bool, tmp_path: Path) -> None:
     got = run_native(path.read_text(), tmp_path, path.stem, sanitize)
     assert got.returncode == 0, got.stderr
     assert got.stdout == expected_output(path)
+
+
+@pytest.mark.skipif(not GNU_GCC, reason="gcc is not GNU gcc here; on macOS it is clang")
+@pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
+def test_gcc_builds_each_program_and_module_without_a_warning(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CC", "gcc")
+    for got in [run_native(path.read_text(), tmp_path, path.stem, sanitize=False), run_as_module(path, tmp_path)]:
+        assert (got.returncode, got.stderr, got.stdout) == (0, "", expected_output(path))
 
 
 @pytest.mark.parametrize("path", [p for p in PROGRAMS if p.with_suffix(".out").exists()], ids=lambda p: p.stem)

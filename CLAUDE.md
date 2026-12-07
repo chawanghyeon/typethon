@@ -17,7 +17,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 |---|---|---|
 | `cli.py` | command line | |
 | `backend.py` | the PEP 517 build backend: wheels and sdists of a project with typethon modules | maturin |
-| `driver.py` | runs the stages, calls clang | |
+| `driver.py` | runs the stages, calls the C compiler `CC` names | setuptools |
 | `stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
 | `extension.py` | an extension module: argument binding and conversions at the Python boundary, with `extension.h` | mypyc, PyO3 |
 | `emit_c.py` | MIR → C, one label per basic block | |

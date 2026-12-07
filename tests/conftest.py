@@ -1,9 +1,12 @@
+import os
+import shlex
 import sys
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
+os.environ["CFLAGS"] = shlex.join(dict.fromkeys([*shlex.split(os.environ.get("CFLAGS", "")), "-Werror"]))
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

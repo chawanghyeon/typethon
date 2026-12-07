@@ -507,8 +507,8 @@ def python_class(prog: Program, t: ClassT) -> str:
             f"static PyMethodDef tt_py_methods_{m}[] = {{{calls} {{NULL, NULL, 0, NULL}}}};",
             f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(rows)} {{NULL, NULL, NULL, NULL, NULL}}}};",
             f"static void tt_py_dealloc_{m}(PyObject *self) {{ {drop(t, '&' + value)} tt_py_free(self); }}",
-            f"static PyObject *tt_py_repr_{m}(PyObject *self) {{ tt_py_render r; "
-            f"if (!tt_py_render_begin(&r, self)) return NULL; tt_repr_{m}(&{value}); return tt_py_render_end(&r); }}",
+            f"static void tt_py_show_{m}(PyObject *self) {{ tt_repr_{m}(&{value}); }}",
+            f"static PyObject *tt_py_repr_{m}(PyObject *self) {{ return tt_py_render(self, tt_py_show_{m}); }}",
             f"static PyObject *tt_py_compare_{m}(PyObject *self, PyObject *other, int op) {{ "
             "int c = tt_py_compared(self, other, op); if (c <= 0) return c < 0 ? NULL : Py_NewRef(Py_NotImplemented); "
             f"return tt_py_equal(self, other, op, tt_eq_{m}(&{value}, &{value_of(t, 'other')})); }}",
