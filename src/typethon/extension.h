@@ -195,25 +195,20 @@ static int tt_py_str(const tt_py_at *at, PyObject *o, tt_str *out) {
 }
 
 static size_t tt_py_write(const char *p, size_t n) {
-    Py_ssize_t used;
+    if (tt_unwinding) return n;
+    Py_ssize_t used = 0;
     PyObject *text = PyUnicode_DecodeUTF8Stateful(p, (Py_ssize_t)n, NULL, &used);
-    PyObject *out = PySys_GetObject("stdout");
-    if (!text || PyErr_Occurred()) {
-        Py_XDECREF(text);
+    PyObject *out = text ? Py_XNewRef(PySys_GetObject("stdout")) : NULL;
+    bool skip = text && (!out || out == Py_None || PyUnicode_GET_LENGTH(text) == 0);
+    PyObject *r = skip ? Py_NewRef(Py_None) : text && out ? PyObject_CallMethod(out, "write", "O", text) : NULL;
+    Py_XDECREF(out);
+    Py_XDECREF(text);
+    if (!r) {
+        tt_raise(TT_PYTHON_ERROR, "", 0);
         return n;
     }
-    bool empty = PyUnicode_GET_LENGTH(text) == 0;
-    PyObject *r = out && out != Py_None && !empty ? PyObject_CallMethod(out, "write", "O", text) : NULL;
-    Py_XDECREF(r);
-    Py_DECREF(text);
+    Py_DECREF(r);
     return (size_t)used;
-}
-
-static PyObject *tt_py_result(PyObject *r) {
-    tt_out_flush();
-    if (!PyErr_Occurred()) return r;
-    Py_XDECREF(r);
-    return NULL;
 }
 
 static PyObject **const tt_py_errors[] = {
@@ -235,17 +230,17 @@ static PyObject **const tt_py_errors[] = {
 
 static PyObject *tt_py_from_utf8(tt_str s) { return PyUnicode_DecodeUTF8(s.ptr, s.len, "replace"); }
 
-static PyObject *tt_py_raised(void) {
-    if (tt_raised.key == TT_INT_KEY) return PyLong_FromLongLong(tt_raised.key_int);
-    if (tt_raised.key == TT_BOOL_KEY) return PyBool_FromLong((long)tt_raised.key_int);
-    if (tt_raised.key == TT_TUPLE_KEY) {
-        PyObject *ast = PyImport_ImportModule("ast"), *text = tt_py_from_utf8(tt_raised.text), *r = NULL;
+static PyObject *tt_py_raised(const tt_exception *e) {
+    if (e->key == TT_INT_KEY) return PyLong_FromLongLong(e->key_int);
+    if (e->key == TT_BOOL_KEY) return PyBool_FromLong((long)e->key_int);
+    if (e->key == TT_TUPLE_KEY) {
+        PyObject *ast = PyImport_ImportModule("ast"), *text = tt_py_from_utf8(e->text), *r = NULL;
         if (ast && text) r = PyObject_CallMethod(ast, "literal_eval", "O", text);
         Py_XDECREF(ast);
         Py_XDECREF(text);
         return r;
     }
-    return tt_py_from_utf8(tt_raised.key == TT_STR_KEY ? tt_raised.key_str : tt_raised.text);
+    return tt_py_from_utf8(e->key == TT_STR_KEY ? e->key_str : e->text);
 }
 
 static PyObject **tt_py_user_errors;
@@ -257,15 +252,20 @@ static PyObject *tt_py_add_exception(PyObject *m, const char *qualified, PyObjec
 }
 
 static PyObject *tt_py_raise(void) {
-    tt_out_flush();
     tt_unwinding = false;
-    tt_error error = tt_raised.error;
-    PyObject *type = error >= TT_USER ? tt_py_user_errors[error - TT_USER] : *tt_py_errors[error];
-    if (tt_raised.key == TT_NO_ARGS) {
-        PyErr_SetNone(type);
+    tt_exception e = tt_take();
+    if (e.error == TT_PYTHON_ERROR) {
+        tt_drop_exception(&e);
         return NULL;
     }
-    PyObject *value = tt_py_raised(), *args = value ? PyTuple_Pack(1, value) : NULL;
+    PyObject *type = e.error >= TT_USER ? tt_py_user_errors[e.error - TT_USER] : *tt_py_errors[e.error];
+    if (e.key == TT_NO_ARGS) {
+        PyErr_SetNone(type);
+        tt_drop_exception(&e);
+        return NULL;
+    }
+    PyObject *value = tt_py_raised(&e), *args = value ? PyTuple_Pack(1, value) : NULL;
+    tt_drop_exception(&e);
     if (args) PyErr_SetObject(type, args);
     Py_XDECREF(value);
     Py_XDECREF(args);

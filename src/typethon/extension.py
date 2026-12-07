@@ -363,11 +363,11 @@ def wrapper(func: Func, body: Body) -> str:
     lines += [u for u, p in zip(undo, func.params, strict=True) if p.mode != Mode.OWN]
     lines.append("if (tt_unwinding) return tt_py_raise();")
     if func.ret == NONE:
-        lines.append("return tt_py_result(Py_NewRef(Py_None));")
+        lines.append("Py_RETURN_NONE;")
         return "\n    ".join(lines) + "\n}"
     lines.append(f"PyObject *o = {to_python(func.ret, '&r')};")
     lines.append(dropped([(func.ret, "&r")]))
-    lines.append("return tt_py_result(o);")
+    lines.append("return o;")
     return "\n    ".join(lines) + "\n}"
 
 

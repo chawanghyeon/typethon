@@ -558,9 +558,6 @@ def opt_functions(t: OptT) -> list[str]:
 
 
 EXCEPTION_FUNCTIONS = [
-    "static tt_exception tt_take(void) { tt_exception e = tt_raised; "
-    "tt_raised.text = tt_raised.key_str = (tt_str){0}; return e; }",
-    "static void tt_drop_exception(tt_exception *e) { free(e->text.ptr); free(e->key_str.ptr); }",
     "static tt_str tt_exception_str(tt_exception *e) { "
     'return e->key == TT_NO_ARGS ? tt_str_new("", 0) : tt_copy_str(&e->text); }',
     "static void tt_print_exception(tt_exception *e) { if (e->key != TT_NO_ARGS) tt_print_str(&e->text); }",

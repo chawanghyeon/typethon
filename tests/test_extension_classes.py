@@ -275,7 +275,7 @@ def test_an_instance_lent_to_a_call_is_not_lent_again_or_changed_from_python(tmp
         "Item(name='a', count=1) Item(name='a', count=2) False",
     ]
     got = run_importing(REENTRANT, tmp_path)
-    assert got.stdout == ("['RuntimeError Already borrowed', 'RuntimeError Already mutably borrowed'] 0\n")
+    assert got.stdout == ("['RuntimeError Already borrowed', 'RuntimeError Already mutably borrowed'] 2\n")
 
 
 METHODS = """from __future__ import annotations

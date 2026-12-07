@@ -312,7 +312,12 @@ references, such as graphs, hold list indices instead.
 6. `extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one
    wrapper per top-level function and method binds positional and keyword arguments with CPython's messages, copies
    or lends each argument into a typethon value and the result back into a Python object, each class becomes a type
-   whose objects hold its value, and `extension.h` holds those conversions. `print` inside the module writes to `sys.stdout`, so it keeps its order with the caller's output.
+   whose objects hold its value, and `extension.h` holds those conversions. `print` inside the module calls
+   `sys.stdout.write` for each argument, separator and end as CPython's `print` does, at the `print`, so its output
+   keeps its order with the caller's. A write that raises stops the call there with that exception; `except` inside
+   the module does not catch it, as the module knows only the exceptions it names. The module holds the GIL, as it
+   does not declare free-threading support, and a panic is taken out of the runtime before any Python code runs, so
+   a call made from `sys.stdout.write` or from another thread never sees another call's panic.
 7. `stub.py` writes `NAME.pyi` next to the module, as mypy's `stubgen` does: each public function and class with
    the types Python passes, without `inout` and `own`, so a type checker such as mypy, pyright or ty checks the caller.
 8. `backend.py` is a PEP 517 build backend, as maturin is for PyO3: it compiles the files `[tool.typethon] modules`

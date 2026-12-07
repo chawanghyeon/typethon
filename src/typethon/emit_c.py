@@ -509,9 +509,9 @@ class FuncEmitter:
         *values, sep, end = zip(term.args, types, args, strict=True)
         for i, (_, t, v) in enumerate(values):
             if i:
-                self.emit(print_text(*sep))
-            self.emit(print_call(t, v))
-        self.emit(print_text(*end))
+                self.emit(print_text(*sep) + " tt_out_printed();")
+            self.emit(print_call(t, v) + " tt_out_printed();")
+        self.emit(print_text(*end) + " tt_out_printed();")
 
     def swap(self, term: Call, types: list[Type], args: list[str]) -> None:
         ct = ctype(types[0])

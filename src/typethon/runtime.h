@@ -69,6 +69,10 @@ static void tt_out_flush(void) {
     free(pending);
 }
 
+static void tt_out_printed(void) {
+    if (tt_out_sink) tt_out_flush();
+}
+
 typedef struct {
     char *ptr;
     size_t len, cap;
@@ -146,6 +150,7 @@ typedef enum {
     TT_TYPE_ERROR,
     TT_VALUE_ERROR,
     TT_ZERO_DIVISION_ERROR,
+    TT_PYTHON_ERROR,
     TT_USER,
 } tt_error;
 
@@ -162,6 +167,17 @@ typedef struct {
 
 static bool tt_unwinding;
 static tt_exception tt_raised;
+
+static tt_exception tt_take(void) {
+    tt_exception e = tt_raised;
+    tt_raised.text = tt_raised.key_str = (tt_str){0};
+    return e;
+}
+
+static void tt_drop_exception(tt_exception *e) {
+    free(e->text.ptr);
+    free(e->key_str.ptr);
+}
 
 static void tt_keep(tt_str *into, tt_str from, int line) {
     char *text = realloc(into->ptr, (size_t)from.len + 1);

@@ -190,7 +190,7 @@ def test_a_call_from_sys_stdout_write_during_a_call_writes_each_piece_once(tmp_p
     module += "def two() -> int:\n    return 2\n\n\ndef parse(s: str) -> int:\n    return int(s)\n"
     build_extension(module, tmp_path)
     got = run_importing(NESTED_CALL, tmp_path)
-    assert (got.returncode, got.stdout) == (0, "3 True {(2, 1)}\n")
+    assert (got.returncode, got.stdout) == (0, "100000 True {(2, 1)}\n")
 
 
 RAISES = """def check(n: int) -> int:
@@ -848,3 +848,94 @@ def test_a_program_imported_as_a_module_prints_what_it_prints_as_a_program(path:
     got = run_importing("import mod\n\nmod.main()\n", tmp_path)
     assert (got.returncode, got.stderr) == (0, "")
     assert got.stdout == expected_output(path)
+
+
+WRITER = """from dataclasses import dataclass
+
+from typethon import inout
+
+
+@dataclass
+class Box:
+    n: int
+
+
+def grow(box: inout[Box]) -> None:
+    print("grow")
+    box.n += 1
+
+
+def boom(n: int) -> int:
+    print("boom")
+    return 1 // n
+
+
+def add(a: int, b: int) -> int:
+    return a + b
+"""
+
+FAILED_WRITE = """import sys, mod
+
+
+class Broken:
+    def write(self, text):
+        raise BrokenPipeError("pipe")
+
+
+box = mod.Box(0)
+sys.stdout = Broken()
+try:
+    mod.grow(box)
+except BrokenPipeError as e:
+    sys.stdout = sys.__stdout__
+    print(type(e).__name__, e, box.n)
+"""
+
+
+def test_a_failed_print_raises_where_it_prints_and_stops_the_call(tmp_path: Path) -> None:
+    got, want = both(tmp_path, WRITER, FAILED_WRITE)
+    assert got == want == "BrokenPipeError pipe 0\n"
+
+
+CALL_WHILE_WRITING = """import sys, threading, mod
+
+seen = []
+writing, added = threading.Event(), threading.Event()
+
+
+class Out:
+    def write(self, text):
+        if threading.current_thread().name == "other":
+            writing.set()
+            added.wait(10)
+        else:
+            seen.append(("nested", mod.add(1, 2)))
+        return len(text)
+
+
+def other():
+    try:
+        mod.boom(0)
+    except ZeroDivisionError:
+        seen.append(("other", "ZeroDivisionError"))
+
+
+sys.stdout = Out()
+try:
+    mod.boom(0)
+except ZeroDivisionError:
+    seen.append(("same", "ZeroDivisionError"))
+thread = threading.Thread(target=other, name="other")
+thread.start()
+writing.wait(10)
+seen.append(("main", mod.add(3, 4)))
+added.set()
+thread.join()
+sys.stdout = sys.__stdout__
+print(seen)
+"""
+
+
+def test_a_call_made_while_another_call_writes_runs_on_its_own(tmp_path: Path) -> None:
+    got, want = both(tmp_path, WRITER, CALL_WHILE_WRITING)
+    assert got == want
