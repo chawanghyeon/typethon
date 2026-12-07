@@ -119,15 +119,14 @@ static void tt_repr_str(tt_str *s) {
 
 static void tt_raise_repr(tt_error error, const char *msg, tt_str *s, int64_t limit, int line) {
     tt_text text = {0};
-    tt_out_into = &text;
+    tt_text *was = tt_capture(&text);
     tt_out_text(msg);
     size_t end = text.len;
     tt_repr_str(s);
-    tt_out_into = NULL;
+    tt_capture(was);
     for (int64_t n = 0; end < text.len && (n < limit || tt_is_continuation((unsigned char)text.ptr[end])); end++)
         n += !tt_is_continuation((unsigned char)text.ptr[end]);
-    tt_raise_str(error, tt_str_view(text.ptr, (int64_t)end), line);
-    tt_free(text.ptr);
+    tt_raise_text(error, &text, end, line);
 }
 
 static void tt_key_error_str(tt_str *k, int line) {
