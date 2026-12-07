@@ -161,6 +161,7 @@ class Drop:
     place: Place
     span: Span
     flag: Local | None = None
+    deletes: bool = False
 
 
 Statement = Assign | Drop

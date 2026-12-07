@@ -146,6 +146,9 @@ class MaybeUninit:
         return self.effect(state, node, None)
 
     def effect(self, state: Uninit, node: Statement | Terminator, local: Local | None) -> Uninit:
+        if state is not None and isinstance(node, Drop) and node.deletes:
+            reason = f"was deleted at the end of the `except` block at line {node.span[0]}, as CPython deletes it"
+            return Unset(state.unassigned, {**state.moved, node.place.local: reason})
         if state is None or not isinstance(node, Assign | Call):
             return state
         moved = self.moved(rvalue_operands(node.rvalue) if isinstance(node, Assign) else list(node.args), node.span)

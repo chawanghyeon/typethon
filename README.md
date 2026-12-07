@@ -123,7 +123,8 @@ references, such as graphs, hold list indices instead.
   CPython's hierarchy, including the `IndexError`, `KeyError`, `ZeroDivisionError` and others that operations
   raise; the first handler that matches runs, and an exception no handler matches keeps unwinding. `e` holds the
   caught exception for `print(e)`, `str(e)`, `f"{e}"` and `raise e`, and exists only inside its handler, as CPython
-  deletes the name when the handler ends. A bare `raise` inside a handler re-raises the exception it handles. A
+  deletes the name when the handler ends: a variable `e` of the function is a different variable, which the end of the
+  handler deletes, so it can be assigned again after the handler but not read before that. A bare `raise` inside a handler re-raises the exception it handles. A
   variable assigned inside `try` may be unassigned in a handler, so reading it after the `try` needs an assignment on
   every path. `finally` is rejected, because every value is dropped on each way out of `try` already, as Rust's
   `Drop` replaces it; a bare `except:` is rejected as PEP 8 advises, in favour of `except Exception:`. A panic that
@@ -276,8 +277,10 @@ references, such as graphs, hold list indices instead.
 
 1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. `driver.py` runs the stages below
    and calls the C compiler; `cli.py` is the command line.
-2. `syntax.py` rejects top-level statements, classes and signatures outside the subset, and `resolve.py` gives each
-   comprehension and loop its own variables and replaces each module constant with its value. `consteval.py`
+2. `syntax.py` rejects top-level statements, classes and signatures outside the subset, and `resolve.py` walks each
+   function once with a stack of scopes, as rustc_resolve keeps a stack of ribs: each generator of a comprehension,
+   each handler's `as` name and each loop whose variable is used only inside it binds its own variable, and it
+   replaces each module constant with its value. `consteval.py`
    evaluates module constants and default values once, at compile time, as CPython does when it loads the module
    or runs the `def`: a division by zero, a result outside 64 bits or a text or tuple of more than 2**20 items is
    a compile error.
