@@ -24,6 +24,7 @@ EXCLUDED_DIRECTORIES = {
     ".tox",
     ".nox",
     ".ruff_cache",
+    ".import_linter_cache",
     ".pytest_cache",
     ".mypy_cache",
 }
