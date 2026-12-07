@@ -227,9 +227,11 @@ static void tt_raise_key(tt_key_kind kind, int64_t k, tt_str text, int line) {
     tt_raised.key_int = k;
 }
 
-static tt_str tt_int_text(char buf[24], int64_t x) { return tt_str_view(buf, snprintf(buf, 24, "%lld", (long long)x)); }
+static tt_str tt_ascii_view(const char *p, int64_t n) { return (tt_str){(char *)p, n, n}; }
 
-static tt_str tt_bool_text(bool x) { return x ? tt_str_view("True", 4) : tt_str_view("False", 5); }
+static tt_str tt_int_text(char buf[24], int64_t x) { return tt_ascii_view(buf, snprintf(buf, 24, "%lld", (long long)x)); }
+
+static tt_str tt_bool_text(bool x) { return x ? tt_ascii_view("True", 4) : tt_ascii_view("False", 5); }
 
 static void tt_key_error_int(int64_t k, int line) {
     char text[24];
