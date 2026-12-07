@@ -56,7 +56,11 @@ FILES = {
     "src/myproj/cli.py": "def main() -> None:\n    print('hello')\n",
     "src/myproj/fast.py": FAST,
     "src/myproj/data.txt": "x\n",
+    "src/myproj/fast.json": "{}\n",
     "src/myproj/__pycache__/cli.cpython-311.pyc": "",
+    "src/myproj/cli.pyc": "",
+    "src/myproj/.DS_Store": "",
+    "src/myproj/.mypy_cache/cache.json": "",
     "tests/test_fast.py": "",
 }
 
@@ -136,6 +140,7 @@ def test_build_wheel_holds_the_compiled_module_its_stub_and_the_rest_of_the_pack
             "myproj/cli.py",
             "myproj/data.txt",
             f"myproj/fast{SUFFIX}",
+            "myproj/fast.json",
             "myproj/fast.pyi",
             "myproj/py.typed",
         ]
@@ -167,6 +172,7 @@ def test_build_sdist_holds_the_sources_and_pkg_info(tmp_path: Path, monkeypatch:
             "my_proj-0.1.0/src/myproj/__init__.py",
             "my_proj-0.1.0/src/myproj/cli.py",
             "my_proj-0.1.0/src/myproj/data.txt",
+            "my_proj-0.1.0/src/myproj/fast.json",
             "my_proj-0.1.0/src/myproj/fast.py",
         ]
         info = sdist.extractfile("my_proj-0.1.0/PKG-INFO")
@@ -206,9 +212,13 @@ def test_build_editable_compiles_beside_the_source_and_points_python_at_it(
         ]
         assert wheel.read("__editable__.my_proj-0.1.0.pth").decode() == f"{project / 'src'}\n"
     package = project / "src" / "myproj"
-    assert sorted(p.name for p in package.glob("fast*")) == sorted(["fast.py", "fast.pyi", f"fast{SUFFIX}"])
+    assert sorted(p.name for p in package.glob("fast*")) == sorted(
+        ["fast.json", "fast.py", "fast.pyi", f"fast{SUFFIX}"]
+    )
     got = run_importing(CALLER + "print(fast.__file__.endswith('" + SUFFIX + "'))\n", project / "src")
     assert (got.stdout, got.stderr) == ("3 Item(name='c', count=1)\nTrue\n", "")
     wheel_name = backend.build_wheel(str(tmp_path / "again"))
     with zipfile.ZipFile(tmp_path / "again" / wheel_name) as wheel:
-        assert len([n for n in wheel.namelist() if n.startswith("myproj/fast")]) == 2
+        assert sorted(n for n in wheel.namelist() if n.startswith("myproj/fast")) == sorted(
+            [f"myproj/fast{SUFFIX}", "myproj/fast.json", "myproj/fast.pyi"]
+        )

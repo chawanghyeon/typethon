@@ -16,6 +16,20 @@ from typethon import driver
 
 READ = {"name", "version", "description", "readme", "requires-python", "dependencies", "scripts"}
 README_TYPES = {".md": "text/markdown", ".rst": "text/x-rst"}
+EXCLUDED_DIRECTORIES = {
+    "__pycache__",
+    ".venv",
+    ".git",
+    ".hg",
+    ".tox",
+    ".nox",
+    ".ruff_cache",
+    ".pytest_cache",
+    ".mypy_cache",
+}
+EXCLUDED_FILES = {".DS_Store", ".git"}
+EXCLUDED_SUFFIXES = {".pyc", ".pyo"}
+EXTENSION_SUFFIXES = {".so", ".pyd"}
 
 
 @dataclass
@@ -83,16 +97,31 @@ def tag() -> str:
     return f"cp{version}-cp{version}-{platform}"
 
 
-def generated(path: Path, proj: Project) -> bool:
-    return "__pycache__" in path.parts or any(
-        path.parent == m.path.parent and path.name.split(".")[0] == m.path.stem for m in proj.modules
+def built_from(path: Path, m: Module) -> bool:
+    if path.parent != m.path.parent:
+        return False
+    stem = m.path.stem
+    return path.name == f"{stem}.pyi" or (path.name.startswith(f"{stem}.") and path.suffix in EXTENSION_SUFFIXES)
+
+
+def excluded(path: Path, top: Path) -> bool:
+    folders = path.relative_to(top.parent).parts[:-1]
+    return (
+        bool(EXCLUDED_DIRECTORIES.intersection(folders))
+        or path.name in EXCLUDED_FILES
+        or (path.suffix in EXCLUDED_SUFFIXES)
     )
 
 
 def sources(proj: Project) -> list[Path]:
     tops = list(dict.fromkeys(m.top for m in proj.modules))
-    files = [p for top in tops for p in ([top] if top.is_file() else sorted(top.rglob("*"))) if p.is_file()]
-    return [p for p in files if not generated(p, proj) or p in [m.path for m in proj.modules]]
+    files = [
+        p
+        for top in tops
+        for p in ([top] if top.is_file() else sorted(top.rglob("*")))
+        if p.is_file() and not excluded(p, top)
+    ]
+    return [p for p in files if not any(built_from(p, m) for m in proj.modules)]
 
 
 def compile_module(m: Module, out: Path) -> dict[str, bytes]:
