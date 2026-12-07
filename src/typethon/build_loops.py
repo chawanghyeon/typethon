@@ -41,7 +41,7 @@ from typethon.mir import (
     indexed,
     node_places,
 )
-from typethon.program import DictView, FnDef, Func, Intrinsic, Program, TupleLoop, Var
+from typethon.program import DictView, FnDef, Func, Intrinsic, LoopKind, Program, Var
 from typethon.syntax import call_args, method_call
 from typethon.types import BOOL, INT, STR, DictT, Kind, SetT, Type, dict_fields, is_copy
 
@@ -212,28 +212,23 @@ class LoopBuilder(BuildContext):
             self.blocks[b].terminator = Goto(self.current)
 
     def stmt_For(self, s: ast.For) -> None:
-        how = self.prog.tuple_loops.get(s)
-        if how is TupleLoop.ENUMERATE:
+        how = self.prog.for_loops[s].kind
+        if how is LoopKind.ENUMERATE:
             self.enumerate_loop(s)
-        elif how is not None:
+        elif how in (LoopKind.ROWS, LoopKind.ZIP, LoopKind.ITEMS):
             self.tuple_loop(s, how)
-        elif s in self.prog.range_loops:
+        elif how is LoopKind.RANGE:
             self.range_loop(s)
-        elif s in self.prog.dict_loops:
-            self.list_loop(s)
-        elif self.prog.types[self.loop_source(s)] == STR:
+        elif how is LoopKind.STR:
             self.str_loop(s)
         else:
             self.list_loop(s)
 
     def loop_source(self, s: ast.For) -> ast.expr:
-        if s in self.prog.reversed_loops:
-            assert isinstance(s.iter, ast.Call)
-            return s.iter.args[0]
-        return s.iter
+        return self.prog.for_loops[s].source
 
     def position(self, s: ast.For, counter: Local, length: Callable[[], Operand]) -> Local:
-        if s not in self.prog.reversed_loops:
+        if not self.prog.for_loops[s].backward:
             return counter
         index = self.temp(INT, s.iter)
         self.push(Assign(Place(index), BinaryOp("Sub", length(), Constant(1, INT), s.lineno), span(s)))
@@ -255,7 +250,7 @@ class LoopBuilder(BuildContext):
             nonzero = BinaryOp("NotEq", step, Constant(0, INT), s.lineno)
             self.assert_holds(nonzero, it, "range() step must not be zero", span(s), "ValueError")
         self.end_statement(s)
-        if len(ops) == 3 or s in self.prog.reversed_loops:
+        if len(ops) == 3 or self.prog.for_loops[s].backward:
             self.stepped_range(s, start, stop, step)
             return
         target = self.var_place(s.target)
@@ -329,7 +324,7 @@ class LoopBuilder(BuildContext):
 
     def list_loop(self, s: ast.For) -> None:
         elem, kind = self.loop_ref(s)
-        view = self.prog.dict_loops.get(s)
+        view = self.prog.for_loops[s].view
         iterable = self.loop_source(s)
         if view is not None and isinstance(iterable, ast.Call):
             assert isinstance(iterable.func, ast.Attribute)
@@ -380,13 +375,13 @@ class LoopBuilder(BuildContext):
 
         self.iterate(s, sources, enter_text if text else enter_list, not text)
 
-    def tuple_loop(self, s: ast.For, how: TupleLoop) -> None:
+    def tuple_loop(self, s: ast.For, how: LoopKind) -> None:
         names = self.loop_names(s)
         kinds = [self.locals[n].ref for n in names]
         sources = self.tuple_sources(self.loop_source(s), how, kinds)
 
         def enter(items: list[Local], counter: Local) -> None:
-            row = self.item_at(s, items[0], counter) if how is TupleLoop.LIST else None
+            row = self.item_at(s, items[0], counter) if how is LoopKind.ROWS else None
             for j, local in enumerate(names):
                 element = self.item_at(s, items[j], counter) if row is None else row.project(Field(str(j)))
                 self.element_ref(local, element, span(s.target))
@@ -394,14 +389,14 @@ class LoopBuilder(BuildContext):
         self.sequence_loop(s, sources, enter, True)
 
     def tuple_sources(
-        self, it: ast.expr, how: TupleLoop, kinds: list[RefKind | None]
+        self, it: ast.expr, how: LoopKind, kinds: list[RefKind | None]
     ) -> list[tuple[ast.expr, DictView | None, RefKind]]:
-        if how is TupleLoop.ITEMS:
+        if how is LoopKind.ITEMS:
             view = method_call(it)
             assert view is not None
             d = view[1].value
             return [(d, DictView.KEYS, RefKind.SHARED), (d, DictView.VALS, kinds[-1] or RefKind.SHARED)]
-        if how is TupleLoop.ZIP:
+        if how is LoopKind.ZIP:
             assert isinstance(it, ast.Call)
             return [(a, None, k or RefKind.SHARED) for a, k in zip(it.args, kinds, strict=True)]
         return [(it, None, RefKind.MUT if RefKind.MUT in kinds else RefKind.SHARED)]

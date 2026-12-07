@@ -3,7 +3,7 @@ import ast
 from typethon.callee import DICT_VIEWS
 from typethon.collect import Collector
 from typethon.errors import error_at
-from typethon.program import DictView, TupleLoop
+from typethon.program import DictView, ForLoop, LoopKind
 from typethon.syntax import call_args, calls_builtin, is_constant, method_call
 from typethon.types import INT, STR, DictT, Kind, ListT, Mode, SetT, TupleT, Type, show
 
@@ -11,10 +11,7 @@ from typethon.types import INT, STR, DictT, Kind, ListT, Mode, SetT, TupleT, Typ
 class Loops(Collector):
     types: dict[ast.expr, Type]
     uses: dict[ast.expr, Mode]
-    range_loops: set[ast.For]
-    dict_loops: dict[ast.For, DictView]
-    tuple_loops: dict[ast.For, TupleLoop]
-    reversed_loops: set[ast.For]
+    for_loops: dict[ast.For, ForLoop]
 
     def stmt_For(self, s: ast.For) -> None:
         if isinstance(s.target, ast.Tuple):
@@ -39,17 +36,16 @@ class Loops(Collector):
         self.types[target] = elem
 
     def tuple_loop(self, s: ast.For, target: ast.Tuple) -> None:
-        it = self.loop_source(s)
+        it, backward = self.loop_source(s)
         how, kinds, elems = self.tuple_elements(it)
-        self.reversible(s, it)
+        self.record(s, ForLoop(how, it, backward))
         if len(elems) != len(target.elts):
             raise error_at(target, f"cannot unpack {len(elems)} values into {len(target.elts)} names")
         for name, kind, elem in zip(target.elts, kinds, elems, strict=True):
             self.loop_var(name, kind, elem)
-        self.tuple_loops[s] = how
         self.loop(s.body)
 
-    def tuple_elements(self, it: ast.expr) -> tuple[TupleLoop, list[Kind], list[Type]]:
+    def tuple_elements(self, it: ast.expr) -> tuple[LoopKind, list[Kind], list[Type]]:
         view = self.dict_view(it)
         if view is not None and view[1].attr == "items":
             call, f = view
@@ -57,7 +53,7 @@ class Loops(Collector):
             if call.args or call.keywords:
                 raise error_at(call, "`items()` takes no arguments")
             assert isinstance(t, DictT)
-            return TupleLoop.ITEMS, [Kind.LOOP, Kind.LOOP], [t.key, t.value]
+            return LoopKind.ITEMS, [Kind.LOOP, Kind.LOOP], [t.key, t.value]
         if calls_builtin(it, "enumerate"):
             return self.enumerate_elements(it)
         if calls_builtin(it, "zip"):
@@ -65,9 +61,9 @@ class Loops(Collector):
         t = self.expr(it, None, Mode.READ)
         if not (isinstance(t, ListT | SetT) and isinstance(t.elem, TupleT)):
             raise error_at(it, f"can only unpack a list or set of tuples, `items()` or `enumerate(...)`, got {show(t)}")
-        return TupleLoop.LIST, [Kind.LOOP] * len(t.elem.elems), list(t.elem.elems)
+        return LoopKind.ROWS, [Kind.LOOP] * len(t.elem.elems), list(t.elem.elems)
 
-    def enumerate_elements(self, it: ast.Call) -> tuple[TupleLoop, list[Kind], list[Type]]:
+    def enumerate_elements(self, it: ast.Call) -> tuple[LoopKind, list[Kind], list[Type]]:
         args = call_args(it)
         if not 1 <= len(args) <= 2 or len(it.args) < 1 or any(kw.arg != "start" for kw in it.keywords):
             raise error_at(it, "`enumerate` takes a list or a str and an optional int start")
@@ -75,12 +71,12 @@ class Loops(Collector):
         if len(args) == 2 and self.expr(args[1], INT, Mode.READ) != INT:
             raise error_at(args[1], "the `enumerate` start must be an int")
         if t == STR:
-            return TupleLoop.ENUMERATE, [Kind.LOCAL, Kind.LOCAL], [INT, STR]
+            return LoopKind.ENUMERATE, [Kind.LOCAL, Kind.LOCAL], [INT, STR]
         if not isinstance(t, ListT):
             raise error_at(it, f"`enumerate` takes a list or a str, got {show(t)}")
-        return TupleLoop.ENUMERATE, [Kind.LOCAL, Kind.LOOP], [INT, t.elem]
+        return LoopKind.ENUMERATE, [Kind.LOCAL, Kind.LOOP], [INT, t.elem]
 
-    def zip_elements(self, it: ast.Call) -> tuple[TupleLoop, list[Kind], list[Type]]:
+    def zip_elements(self, it: ast.Call) -> tuple[LoopKind, list[Kind], list[Type]]:
         strict = [kw for kw in it.keywords if kw.arg == "strict" and is_constant(kw.value, False)]
         if not it.args or len(strict) != len(it.keywords):
             raise error_at(it, "`zip` takes lists and an optional `strict=False`")
@@ -90,54 +86,52 @@ class Loops(Collector):
             if not isinstance(t, ListT):
                 raise error_at(a, f"`zip` takes lists, got {show(t)}")
             elems.append(t.elem)
-        return TupleLoop.ZIP, [Kind.LOOP] * len(elems), elems
+        return LoopKind.ZIP, [Kind.LOOP] * len(elems), elems
 
-    def loop_source(self, s: ast.For) -> ast.expr:
+    def loop_source(self, s: ast.For) -> tuple[ast.expr, bool]:
         it = s.iter
         if calls_builtin(it, "reversed"):
             if len(it.args) != 1 or it.keywords:
                 raise error_at(it, "`reversed` takes one list or range(...)")
-            self.reversed_loops.add(s)
-            return it.args[0]
-        return it
+            return it.args[0], True
+        return it, False
 
     def loop_element(self, s: ast.For) -> tuple[Kind, Type]:
-        it = self.loop_source(s)
-        kind, elem = self.loop_over(s, it)
-        self.reversible(s, it)
+        it, backward = self.loop_source(s)
+        kind, elem, how, view = self.loop_over(it)
+        self.record(s, ForLoop(how, it, backward, view))
         return kind, elem
 
-    def reversible(self, s: ast.For, it: ast.expr) -> None:
-        listed = isinstance(self.types.get(it), ListT) and s not in self.dict_loops
-        if s in self.reversed_loops and s not in self.range_loops and not listed:
+    def record(self, s: ast.For, loop: ForLoop) -> None:
+        listed = isinstance(self.types.get(loop.source), ListT) and loop.view is None
+        if loop.backward and loop.kind is not LoopKind.RANGE and not listed:
             raise error_at(s.iter, "`reversed` takes a list or range(...)")
+        self.for_loops[s] = loop
 
-    def loop_over(self, s: ast.For, it: ast.expr) -> tuple[Kind, Type]:
+    def loop_over(self, it: ast.expr) -> tuple[Kind, Type, LoopKind, DictView | None]:
         if calls_builtin(it, "range"):
             if not 1 <= len(it.args) <= 3 or it.keywords:
                 raise error_at(it, "range takes one to three int arguments")
             for a in it.args:
                 if self.expr(a, INT, Mode.READ) != INT:
                     raise error_at(a, "range arguments must be int")
-            self.range_loops.add(s)
-            return Kind.LOCAL, INT
+            return Kind.LOCAL, INT, LoopKind.RANGE, None
         view = self.dict_view(it)
         if view is not None and view[1].attr in DICT_VIEWS:
-            return self.dict_view_loop(s, *view)
+            return self.dict_view_loop(*view)
         if isinstance(it, ast.Tuple):
             t = self.list_literal(it, None)
             self.types[it] = t
             self.uses[it] = Mode.READ
             assert isinstance(t, ListT)
-            return Kind.LOOP, t.elem
+            return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
         t = self.expr(it, None, Mode.READ)
         if isinstance(t, DictT):
-            self.dict_loops[s] = DictView.KEYS
-            return Kind.LOOP, t.key
+            return Kind.LOOP, t.key, LoopKind.VIEW, DictView.KEYS
         if t == STR:
-            return Kind.LOCAL, STR
+            return Kind.LOCAL, STR, LoopKind.STR, None
         if isinstance(t, ListT | SetT):
-            return Kind.LOOP, t.elem
+            return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
         raise error_at(it, f"can only loop over a list, a set, a str or range(...), got {show(t)}")
 
     def dict_view(self, it: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
@@ -146,10 +140,9 @@ class Loops(Collector):
             return None
         return view if isinstance(self.base_type(view[1].value), DictT) else None
 
-    def dict_view_loop(self, s: ast.For, it: ast.Call, f: ast.Attribute) -> tuple[Kind, Type]:
+    def dict_view_loop(self, it: ast.Call, f: ast.Attribute) -> tuple[Kind, Type, LoopKind, DictView]:
         if it.args or it.keywords:
             raise error_at(it, f"`{f.attr}` takes no arguments")
         t = self.expr(f.value, None, Mode.READ)
         assert isinstance(t, DictT)
-        self.dict_loops[s] = DICT_VIEWS[f.attr]
-        return Kind.LOOP, t.key if f.attr == "keys" else t.value
+        return Kind.LOOP, t.key if f.attr == "keys" else t.value, LoopKind.VIEW, DICT_VIEWS[f.attr]

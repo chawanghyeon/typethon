@@ -8,8 +8,12 @@ from typethon.resolve import Bindings
 from typethon.types import ClassT, Fields, Kind, Mode, OptT, SetT, Type
 
 
-class TupleLoop(Enum):
-    LIST = "list"
+class LoopKind(Enum):
+    RANGE = "range"
+    STR = "str"
+    ELEMENTS = "elements"
+    VIEW = "view"
+    ROWS = "rows"
     ENUMERATE = "enumerate"
     ZIP = "zip"
     ITEMS = "items"
@@ -26,6 +30,14 @@ class Gather(Enum):
 class DictView(Enum):
     KEYS = "keys"
     VALS = "vals"
+
+
+@dataclass(frozen=True)
+class ForLoop:
+    kind: LoopKind
+    source: ast.expr
+    backward: bool
+    view: DictView | None = None
 
 
 class Intrinsic(Enum):
@@ -234,15 +246,12 @@ class Program:
     calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]
     tuple_indexes: dict[ast.Subscript, int]
-    range_loops: set[ast.For]
     swaps: set[ast.Assign]
     fresh_subscripts: set[ast.Subscript]
-    dict_loops: dict[ast.For, DictView]
     wraps: dict[ast.expr, OptT]
     unwrapped: set[ast.Name]
     unpacks: set[ast.Assign]
-    tuple_loops: dict[ast.For, TupleLoop]
-    reversed_loops: set[ast.For]
+    for_loops: dict[ast.For, ForLoop]
     truthy: set[ast.expr]
     comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]]
     formats: dict[ast.FormattedValue, FormatField]

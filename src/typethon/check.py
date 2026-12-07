@@ -6,7 +6,7 @@ from typethon.errors import error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
 from typethon.operators import Operators, require_value
-from typethon.program import GATHERED, CallTarget, Class, Collect, DictView, Func, Gather, Program, TupleLoop, Var
+from typethon.program import GATHERED, CallTarget, Class, Collect, ForLoop, Func, Gather, Program, Var
 from typethon.resolve import (
     Bindings,
     defined_before,
@@ -121,15 +121,12 @@ class Checker(Loops, Callee, Operators):
         self.calls: dict[ast.Call, CallTarget] = {}
         self.arguments: dict[ast.Call, list[ast.expr]] = {}
         self.tuple_indexes: dict[ast.Subscript, int] = {}
-        self.range_loops: set[ast.For] = set()
         self.swaps: set[ast.Assign] = set()
         self.fresh_subscripts: set[ast.Subscript] = set()
-        self.dict_loops: dict[ast.For, DictView] = {}
         self.wraps: dict[ast.expr, OptT] = {}
         self.unwrapped: set[ast.Name] = set()
         self.unpacks: set[ast.Assign] = set()
-        self.tuple_loops: dict[ast.For, TupleLoop] = {}
-        self.reversed_loops: set[ast.For] = set()
+        self.for_loops: dict[ast.For, ForLoop] = {}
         self.truthy: set[ast.expr] = set()
         self.tests: set[ast.BoolOp] = set()
         self.comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]] = {}
@@ -188,15 +185,12 @@ class Checker(Loops, Callee, Operators):
             calls=self.calls,
             arguments=self.arguments,
             tuple_indexes=self.tuple_indexes,
-            range_loops=self.range_loops,
             swaps=self.swaps,
             fresh_subscripts=self.fresh_subscripts,
-            dict_loops=self.dict_loops,
             wraps=self.wraps,
             unwrapped=self.unwrapped,
             unpacks=self.unpacks,
-            tuple_loops=self.tuple_loops,
-            reversed_loops=self.reversed_loops,
+            for_loops=self.for_loops,
             truthy=self.truthy,
             comprehensions=self.comprehensions,
             formats=self.formats,
