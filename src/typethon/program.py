@@ -166,7 +166,7 @@ SET_CHAINS = {
 SET_MANY = {*SET_CHAINS, *SET_CHAINS.values()}
 SET_RESULTS = {Intrinsic.ISSUBSET, Intrinsic.ISSUPERSET, Intrinsic.ISDISJOINT}
 SET_CHANGES = {pair[1] for pair in SET_OPERATORS.values()}
-IN_PLACE = {Intrinsic.EXTEND, *SET_CHANGES}
+IN_PLACE = {Intrinsic.EXTEND, Intrinsic.LIST_REMOVE, *SET_CHANGES}
 
 
 @dataclass(frozen=True)

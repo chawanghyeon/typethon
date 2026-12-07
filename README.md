@@ -183,6 +183,8 @@ references, such as graphs, hold list indices instead.
   CPython puts the same inner objects in both lists. When the right side reads the target, as in `xs += xs`,
   `grid[0] += grid[1]`, `xs.extend(xs)` or `s.update(s)`, it is copied before the change, as CPython's `list.extend`
   copies a list extended by itself and the case Rust serves with `Vec::extend_from_within`.
+  `names.remove(names[0])` copies the item it looks for before the list changes, as Swift passes a value argument
+  as a copy where the same array is `inout`.
   `for x in (a, b, c)` loops over a tuple of one type.
 - `s += t` grows `s` in place, as CPython does when nothing else refers to `s`, so a loop of appends takes linear
   time; `s + t` builds a new string.
