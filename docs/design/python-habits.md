@@ -32,6 +32,7 @@ The programs are `tests/run/habits_*.py`, each with the workarounds it still nee
 | `for dr in (-1, 0, 1)` | `can only loop over a list` | a tuple literal of one type |
 | `out.reverse()`, `sorted(groups)` | `unknown method`, `sorted is not defined` | `reverse`, `sort` and `sorted` for `int`, `str`, `bool` |
 | `[i.name for i in items]`, `sum(x for x in xs)` | `unsupported expression` | comprehensions and generator arguments lower to the loops already supported |
+| `max(items, key=lambda i: i.price)` | `keyword arguments are not supported` | a `key=` lambda or function name becomes a list comprehension of keys, so functions need not be values |
 | `f"{cat}: {total:.2f}"` | `unsupported expression` | f-strings with the format mini-language; a random test compares the output with CPython's `format` |
 | `out = []` then `out.append(node)` | `cannot infer the type of []` | the first `append` or `d[k] = v` gives the item type, as mypy's partial types do |
 | `richest = a` where `a` is a loop variable | `richest borrows a field or a list element` | `richest` borrows what `a` borrows, as Rust's reborrow `&*a` does |
@@ -44,7 +45,6 @@ The programs are `tests/run/habits_*.py`, each with the workarounds it still nee
 |---|---|
 | `graph[a] = []` guarded by `if a not in graph` | keep the annotation on `graph`; mypy also asks for one when the first use is `in` |
 | `graph.get(best, [])` for list values | keep rejected; write `if best in graph:`. `get` returns a value, and a default list would be a hidden copy |
-| `max(items, key=lambda i: i.price)` | keep rejected until functions are values |
 
 ## Ownership rules that stay
 
