@@ -1,7 +1,7 @@
 import ast
 import copy
 
-from typethon.conversions import CONVERSIONS, REDUCIBLE
+from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, STR_PREDICATES
 from typethon.errors import error_at
 from typethon.lower import NOT_A_KEY
 from typethon.program import (
@@ -46,15 +46,11 @@ from typethon.types import (
     stored,
 )
 
-MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
-MATH_ROUNDING = {"floor", "ceil"}
 STR_OPTIONAL: dict[str, tuple[list[Type], Type, Intrinsic, Intrinsic]] = {
     "split": ([], ListT(STR), Intrinsic.SPLIT_SEP, Intrinsic.SPLIT),
     **{name: ([], STR, Intrinsic(f"{name}_chars"), Intrinsic(name)) for name in ("strip", "lstrip", "rstrip")},
     **{name: ([INT], STR, Intrinsic(name), Intrinsic(f"{name}_space")) for name in ("ljust", "rjust", "center")},
 }
-STR_PREDICATES = ("isalpha", "isdigit", "isdecimal", "isalnum", "isnumeric", "isspace")
-UNICODE_METHODS = (*STR_PREDICATES, "upper", "lower")
 STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     **{name: ([], BOOL) for name in STR_PREDICATES},
     "startswith": ([STR], BOOL),
