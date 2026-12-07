@@ -222,3 +222,19 @@ def test_build_editable_compiles_beside_the_source_and_points_python_at_it(
         assert sorted(n for n in wheel.namelist() if n.startswith("myproj/fast")) == sorted(
             [f"myproj/fast{SUFFIX}", "myproj/fast.json", "myproj/fast.pyi"]
         )
+
+
+def test_a_module_builds_with_the_compiler_cc_names_and_warnings_left_as_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    called = tmp_path / "called"
+    compiler = tmp_path / "my-cc"
+    compiler.write_text(f'#!/bin/sh\necho "$@" > {called}\nexec cc "$@"\n')
+    compiler.chmod(0o755)
+    monkeypatch.setenv("CC", f"{compiler} -pthread")
+    monkeypatch.delenv("CFLAGS", raising=False)
+    entered(tmp_path, monkeypatch, FILES)
+    backend.build_wheel(str(tmp_path / "dist"))
+    flags = called.read_text().split()
+    assert "-pthread" in flags
+    assert "-Werror" not in flags

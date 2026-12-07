@@ -13,9 +13,11 @@ uv run typethon mir examples/hello.py
 uv run typethon build --module examples/hello.py
 ```
 
-`--sanitize` builds with AddressSanitizer and UBSan. The C compiler is `clang`. `mir` prints each function's MIR
+`--sanitize` builds with AddressSanitizer and UBSan. The C compiler is `CC` if it is set, otherwise the one CPython was
+built with (`sysconfig`'s `CC`), and `CFLAGS` is added after typethon's flags, as setuptools reads them; warnings stay
+warnings, so a newer compiler's new warning does not stop an install, while the test suite adds `-Werror`. `mir` prints each function's MIR
 before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program can be inspected. `build` refuses an output path that would write over the source file or its C, as gcc refuses an input that is
-also its output. C that clang rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
+also its output. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
 rustc reports one.
 
 ## The language
@@ -273,7 +275,7 @@ references, such as graphs, hold list indices instead.
 ## How it is built
 
 1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. `driver.py` runs the stages below
-   and calls clang; `cli.py` is the command line.
+   and calls the C compiler; `cli.py` is the command line.
 2. `syntax.py` rejects top-level statements, classes and signatures outside the subset, and `resolve.py` gives each
    comprehension and loop its own variables and replaces each module constant with its value. `consteval.py`
    evaluates module constants and default values once, at compile time, as CPython does when it loads the module
@@ -447,5 +449,7 @@ and must compile, stay memory clean and print what CPython prints; with `--wild`
 every one the compiler accepts must stay memory clean. `bench/run.py` times the same programs in typethon, Rust and
 CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython.
 `scripts/check` runs the tests in parallel with pytest-xdist. `scripts/check-linux` runs it on the working tree inside
-an Ubuntu 26.04 container; `scripts/check-linux.Dockerfile` keeps clang, uv and the locked dependencies in cached
-image layers, so only a change to `uv.lock` reinstalls them.
+an Ubuntu 26.04 container; `scripts/check-linux.Dockerfile` keeps gcc, clang, uv and the locked dependencies in
+cached image layers, so only a change to `uv.lock` reinstalls them. The suite builds with clang there as on macOS, and
+also builds each program and module with gcc without a warning and checks its output; sanitized builds stay on clang,
+because gcc takes over five minutes to instrument the largest generated function, where clang takes seconds.

@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from native import GUARD, PROGRAMS, both, build_extension, expected_output, reported, run_importing
+from native import GUARD, PROGRAMS, both, build_extension, expected_output, reported, run_as_module, run_importing
 
 from typethon.errors import CompileError
 
@@ -843,9 +843,7 @@ def test_all_lists_the_functions_python_can_call(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
 def test_a_program_imported_as_a_module_prints_what_it_prints_as_a_program(path: Path, tmp_path: Path) -> None:
-    guard = '\nif __name__ == "__main__":'
-    build_extension(path.read_text().replace(guard, f'\n__all__ = ["main"]\n{guard}'), tmp_path)
-    got = run_importing("import mod\n\nmod.main()\n", tmp_path)
+    got = run_as_module(path, tmp_path)
     assert (got.returncode, got.stderr) == (0, "")
     assert got.stdout == expected_output(path)
 

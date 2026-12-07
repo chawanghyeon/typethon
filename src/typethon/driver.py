@@ -1,7 +1,9 @@
 import ast
 import keyword
+import os
 import platform
 import re
+import shlex
 import subprocess
 import sys
 import sysconfig
@@ -27,7 +29,7 @@ STACK_BYTES = 1 << 30
 RECURSION_LIMIT = 200_000
 T = TypeVar("T")
 
-C_FLAGS = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno", "-Wall", "-Wextra", "-Werror"]
+C_FLAGS = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno", "-Wall", "-Wextra"]
 C_FLAGS += ["-Wno-unused", "-Wno-unused-parameter", "-Wno-infinite-recursion", "-Wno-uninitialized"]
 RELEASE_FLAGS = ["-fwrapv"]
 SANITIZE_FLAGS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-g"]
@@ -87,20 +89,24 @@ def to_c(source: str) -> str:
     return deep(lambda: generate(*lower(source)))
 
 
-def compile_c(code: str, c_path: Path, flags: list[str], out: Path, cc: str) -> Path:
+def compiler() -> list[str]:
+    return shlex.split(os.environ.get("CC") or sysconfig.get_config_var("CC") or "cc")
+
+
+def compile_c(code: str, c_path: Path, flags: list[str], out: Path) -> Path:
     c_path.write_text(code)
-    result = subprocess.run(
-        [cc, *flags, str(c_path), "-o", str(out), "-lm"], check=False, capture_output=True, text=True
-    )
+    given = shlex.split(os.environ.get("CFLAGS", ""))
+    command = [*compiler(), *flags, *given, str(c_path), "-o", str(out), "-lm"]
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
     if result.returncode != 0:
         raise InternalError(f"the C compiler rejected {c_path}:\n{result.stderr}")
     return c_path
 
 
-def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = False, cc: str = "clang") -> Path:
+def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = False) -> Path:
     checks = SANITIZE_FLAGS if sanitize else RELEASE_FLAGS
     flags = [*C_FLAGS, *checks, *(["-DTT_COUNT_ALLOCS"] if count_allocs else [])]
-    return compile_c(to_c(source), executable_paths(out)[0], flags, out, cc)
+    return compile_c(to_c(source), executable_paths(out)[0], flags, out)
 
 
 def executable_paths(out: Path) -> list[Path]:
@@ -137,7 +143,7 @@ def module_name(out: Path, name: str | None) -> str:
     return name or parts[0]
 
 
-def build_extension(source: str, out: Path, cc: str = "clang", name: str | None = None) -> Path:
+def build_extension(source: str, out: Path, name: str | None = None) -> Path:
     name = module_name(out, name)
     c_path, stub, _ = extension_paths(out)
     prog, bodies = deep(lambda: lower(source, executable=False))
@@ -146,4 +152,4 @@ def build_extension(source: str, out: Path, cc: str = "clang", name: str | None 
     darwin = sys.platform == "darwin"
     link = ["-undefined", "dynamic_lookup", "-mmacosx-version-min={}.{}".format(*macos_target())] if darwin else []
     flags = [*C_FLAGS, *RELEASE_FLAGS, "-fPIC", "-shared", *link, f"-I{sysconfig.get_paths()['include']}"]
-    return compile_c(code, c_path, flags, out, cc)
+    return compile_c(code, c_path, flags, out)

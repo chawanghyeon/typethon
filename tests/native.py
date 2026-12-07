@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -10,6 +11,17 @@ ROOT = Path(__file__).parent.parent
 BENCHES = [p for p in sorted((ROOT / "bench").glob("*.py")) if p.name != "run.py"]
 TIMEOUT = 60
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
+
+
+def gnu_gcc() -> bool:
+    found = shutil.which("gcc")
+    if found is None:
+        return False
+    version = subprocess.run([found, "--version"], check=False, capture_output=True, text=True).stdout
+    return "Free Software Foundation" in version
+
+
+GNU_GCC = gnu_gcc()
 PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*.py")), ROOT / "examples" / "hello.py", *BENCHES]
 
 
@@ -19,6 +31,12 @@ def long_function(steps: int) -> str:
         lines += [f"    x{i} = len(words) + {i}", f"    if x{i} % 3 == 0:", f'        words.append("w" + str(x{i}))']
     lines.append("    print(len(words))")
     return "\n".join(lines) + GUARD
+
+
+def run_as_module(path: Path, workdir: Path) -> subprocess.CompletedProcess[str]:
+    guard = '\nif __name__ == "__main__":'
+    build_extension(path.read_text().replace(guard, f'\n__all__ = ["main"]\n{guard}'), workdir)
+    return run_importing("import mod\n\nmod.main()\n", workdir)
 
 
 def run_native(code: str, workdir: Path, name: str = "prog", sanitize: bool = True) -> subprocess.CompletedProcess[str]:
