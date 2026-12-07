@@ -1,8 +1,7 @@
 from dataclasses import dataclass, replace
 from enum import Enum
 
-from typethon.copies import Liveness, defined, movable, moves_whole
-from typethon.dataflow import join_reached, reverse_postorder, solve, states_after, states_before
+from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
 from typethon.errors import CompileError
 from typethon.mir import (
     Assert,
@@ -28,6 +27,9 @@ from typethon.mir import (
     Statement,
     SwitchInt,
     Terminator,
+    defined,
+    movable,
+    moves_whole,
     node_operands,
     place_type,
     project_type,

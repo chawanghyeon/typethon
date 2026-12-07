@@ -436,3 +436,34 @@ def show_body(body: Body) -> str:
         lines.append(f"        {show_terminator(block.terminator)};")
         lines.append("    }")
     return "\n".join(lines)
+
+
+def moves_whole(body: Body, place: Place) -> bool:
+    if not place.projection:
+        return True
+    return place.projection == (Field("val"),) and isinstance(body.locals[place.local].ty, OptT)
+
+
+def movable(body: Body, place: Place) -> bool:
+    decl = body.locals[place.local]
+    temporary = decl.kind is Kind.TEMP and decl.ref is None
+    return moves_whole(body, place) or (temporary and all(isinstance(p, Field) for p in place.projection))
+
+
+def whole(place: Place) -> Local | None:
+    return place.local if not place.projection else None
+
+
+def defined(stmt: Statement | Terminator) -> Local | None:
+    place = written(stmt)
+    return None if place is None else whole(place)
+
+
+def statement_uses(stmt: Statement | Terminator) -> list[Local]:
+    if isinstance(stmt, Drop | Delete) and not stmt.place.projection:
+        return []
+    places, target = node_places(stmt)
+    used = [local for p in places for local in p.locals()]
+    if target is not None:
+        used += target.locals() if target.projection else []
+    return used

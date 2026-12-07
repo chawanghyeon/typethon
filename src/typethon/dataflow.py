@@ -2,7 +2,19 @@ from collections import deque
 from collections.abc import Callable
 from typing import Protocol, TypeVar
 
-from typethon.mir import BasicBlock, BlockId, Body, Return, Statement, Terminator, successors, unwind_of
+from typethon.mir import (
+    BasicBlock,
+    BlockId,
+    Body,
+    Local,
+    Return,
+    Statement,
+    Terminator,
+    defined,
+    statement_uses,
+    successors,
+    unwind_of,
+)
 
 S = TypeVar("S")
 
@@ -136,3 +148,28 @@ def states_before(body: Body, analysis: Analysis[S], results: list[S], b: BlockI
 
 def states_after(body: Body, analysis: Analysis[S], results: list[S], b: BlockId) -> list[S]:
     return program_order(body, analysis, results, b)[1:]
+
+
+class Liveness:
+    backward = True
+
+    def __init__(self, tracked: set[Local]) -> None:
+        self.tracked = tracked
+
+    def bottom(self) -> frozenset[Local]:
+        return frozenset()
+
+    def boundary(self) -> frozenset[Local]:
+        return frozenset()
+
+    def join(self, a: frozenset[Local], b: frozenset[Local]) -> frozenset[Local]:
+        return a | b
+
+    def transfer(self, state: frozenset[Local], node: Statement | Terminator) -> frozenset[Local]:
+        local = defined(node)
+        if local is not None:
+            state = state - {local}
+        return state | (set(statement_uses(node)) & self.tracked)
+
+    def unwind(self, state: frozenset[Local], node: Terminator, cleanup: BlockId) -> frozenset[Local]:
+        return self.transfer(state, node)

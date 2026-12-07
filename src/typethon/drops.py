@@ -1,6 +1,5 @@
 import dataclasses
 
-from typethon.copies import moves_whole
 from typethon.dataflow import join_reached, solve, states_before
 from typethon.mir import (
     Assign,
@@ -19,6 +18,7 @@ from typethon.mir import (
     Statement,
     Terminator,
     Use,
+    moves_whole,
     node_operands,
     place_type,
     unwind_of,

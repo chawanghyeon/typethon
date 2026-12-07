@@ -22,8 +22,7 @@ from typethon.c_types import (
     struct_order,
     tuple_functions,
 )
-from typethon.callee import MATH_FUNCS, STR_PREDICATES, UNICODE_METHODS
-from typethon.conversions import CONVERSIONS
+from typethon.conversions import CONVERSIONS, MATH_FUNCS, STR_PREDICATES, UNICODE_METHODS
 from typethon.dicts import dict_functions
 from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.mir import (

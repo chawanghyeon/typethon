@@ -14,6 +14,10 @@ REDUCIBLE: dict[str, tuple[Prim, ...]] = {
 }
 
 C_INT_CHR = sys.version_info < (3, 13)
+MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
+MATH_ROUNDING = {"floor", "ceil"}
+STR_PREDICATES = ("isalpha", "isdigit", "isdecimal", "isalnum", "isnumeric", "isspace")
+UNICODE_METHODS = (*STR_PREDICATES, "upper", "lower")
 
 
 @dataclass(frozen=True)
