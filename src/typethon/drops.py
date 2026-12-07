@@ -190,11 +190,15 @@ class DropElaborator:
         mark = [(f, True) for path, f in self.flags.items() if any(within(path, root) for root in born)]
         return [Assign(Place(f), Use(Constant(value, BOOL)), self.body.span) for f, value in [*clear, *mark]]
 
-    def rewrite(self, block: BasicBlock, states: list[State]) -> None:
+    def opened(self, block: BasicBlock, states: list[State]) -> list[list[Statement] | None]:
+        pairs = zip(block.statements, states, strict=False)
+        return [self.elaborate(stmt, state) if isinstance(stmt, Drop) else None for stmt, state in pairs]
+
+    def rewrite(self, block: BasicBlock, opened: list[list[Statement] | None]) -> None:
         out: list[Statement] = []
-        for stmt, state in zip(block.statements, states, strict=False):
-            if isinstance(stmt, Drop):
-                out += self.elaborate(stmt, state)
+        for stmt, drops in zip(block.statements, opened, strict=True):
+            if drops is not None:
+                out += drops
                 out += self.updates(moves(self.body, stmt), [])
             else:
                 out += [stmt, *self.updates(moves(self.body, stmt), assigns(stmt))]
@@ -254,14 +258,12 @@ class DropElaborator:
 
     def run(self) -> None:
         self.build_drop_trees()
-        blocks = list(enumerate(self.body.blocks))
-        staged = [(block, states_before(self.body, self.analysis, self.entry, b)) for b, block in blocks]
-        for block, states in staged:
-            for stmt, state in zip(block.statements, states, strict=False):
-                if isinstance(stmt, Drop):
-                    self.elaborate(stmt, state)
-        for block, states in staged:
-            self.rewrite(block, states)
+        blocks = list(self.body.blocks)
+        opened = [
+            self.opened(block, states_before(self.body, self.analysis, self.entry, b)) for b, block in enumerate(blocks)
+        ]
+        for block, drops in zip(blocks, opened, strict=True):
+            self.rewrite(block, drops)
         start = self.analysis.boundary()
         assert start is not None
         entry = [
