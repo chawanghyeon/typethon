@@ -185,11 +185,15 @@ def eager_annotations(node: ast.stmt) -> list[ast.expr]:
     return [node.annotation] if isinstance(node, ast.AnnAssign) else []
 
 
+def named(e: ast.AST | None, names: Container[str]) -> TypeGuard[ast.Name]:
+    return isinstance(e, ast.Name) and e.id in names
+
+
 def validate_annotation_order(tree: ast.Module) -> None:
     later = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
     for node in tree.body:
         for part in (n for e in eager_annotations(node) for n in ast.walk(e)):
-            if isinstance(part, ast.Name) and part.id in later:
+            if named(part, later):
                 raise error_at(
                     part,
                     f"`{part.id}` is not defined yet where CPython evaluates this annotation; "
