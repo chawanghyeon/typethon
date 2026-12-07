@@ -79,6 +79,7 @@ from typethon.types import (
 )
 from typethon.unicode import definitions
 
+RUNTIME = ("runtime.h", "format.h")
 SYMBOLS = {
     "Add": "+",
     "Sub": "-",
@@ -658,7 +659,7 @@ def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], li
 
 
 def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
-    out = [files("typethon").joinpath("runtime.h").read_text()]
+    out = [files("typethon").joinpath(name).read_text() for name in RUNTIME]
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
     values = struct_order(prog, [*(ClassT(name) for name in prog.class_order), *dicts, *sets, *opts, *tuples])

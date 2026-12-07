@@ -4,6 +4,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from typethon import emit_c
 from typethon.resolve import Bindings, local_names
 
 ROOT = Path(__file__).parent.parent
@@ -65,7 +66,7 @@ def test_no_code_is_written_twice() -> None:
 
 
 def runtime_lines() -> list[str]:
-    texts = [(PACKAGE / name).read_text() for name in ("runtime.h", "extension.h")]
+    texts = [(PACKAGE / name).read_text() for name in (*emit_c.RUNTIME, "extension.h")]
     lines = [line.strip() for text in texts for line in text.splitlines()]
     return [line for line in lines if len(line) >= MIN_C_LINE]
 
