@@ -23,8 +23,9 @@ def index_functions(t: DictT) -> list[str]:
         f"for (int64_t e = 0; e < d->keys.len; e++) if (!d->gone.data[e]) {{ d->keys.data[w] = d->keys.data[e]; "
         f"d->vals.data[w] = d->vals.data[e]; w++; }} d->keys.len = d->vals.len = w; "
         f"tt_drop_{lb}(&d->gone); d->gone = (tt_{lb}){{0}}; }}",
-        f"static void tt_reindex_{m}({ct} *d) {{ tt_compact_{m}(d); int64_t n = 8; "
-        f"while (n < d->keys.len * 2 + 2) n *= 2; tt_free(d->slots); d->slots = tt_new_slots(n); d->nslots = n; "
+        f"static void tt_reindex_{m}({ct} *d) {{ tt_compact_{m}(d); "
+        "int64_t n = tt_grown(0, d->keys.len * 2 + 2, 8); "
+        "tt_free(d->slots); d->slots = tt_new_slots(n); d->nslots = n; "
         f"for (int64_t e = 0; e < d->keys.len; e++) tt_slot_{m}(d, e); }}",
         f"static int64_t tt_probe_{m}({ct} *d, {k} *k) {{ if (!d->nslots) return -1; "
         f"uint64_t mask = (uint64_t)d->nslots - 1; for (uint64_t h = tt_hash_{km}(k) & mask;; h = (h + 1) & mask) "

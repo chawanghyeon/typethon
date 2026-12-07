@@ -710,7 +710,7 @@ def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
     out += [e.prototype() + ";" for e in emitters]
     out += defs
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples] for item in components(t)]
-    reprs = {"repr"} if STR in shown + [t for f in fields.values() for t in f.values()] else set()
+    reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
     out += definitions(set().union(reprs, *(e.unicode for e in emitters)))
     out.insert(0, literals.definition())
     out += functions
