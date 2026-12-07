@@ -1,6 +1,6 @@
 import ast
 
-from typethon.callee import Callee
+from typethon.callee import BUILTINS, Callee
 from typethon.collect import RESERVED, mismatch
 from typethon.errors import error_at
 from typethon.format_spec import FormatField, field
@@ -13,7 +13,6 @@ from typethon.resolve import (
     inline_class_body,
     inline_constants,
     inline_defaults,
-    keyed_name,
     resolve_constants,
     resolve_scopes,
 )
@@ -176,7 +175,7 @@ class Checker(Loops, Callee, Operators):
             self.loops = 0
             self.partial = {}
             self.aliases = []
-            resolve_scopes(func.node, self.fresh, self.bindings)
+            resolve_scopes(func.node, self.fresh, self.bindings, BUILTINS.union(self.funcs))
             self.block(func.node.body)
             self.unfilled()
             self.share_mutability(func)
@@ -679,7 +678,7 @@ class Checker(Loops, Callee, Operators):
             return self.list_item(ListT(base.elem), keyed)
         if not isinstance(base, ListT):
             if keyed is not None:
-                raise error_at(keyed, f"`{keyed_name(keyed)}` with a key takes a list, got {show(base)}")
+                raise error_at(keyed, f"`{ast.unparse(keyed.func)}` with a key takes a list, got {show(base)}")
             raise error_at(e, f"only lists can be indexed, got {show(base)}")
         if isinstance(e.slice, ast.Slice):
             raise error_at(e, "slices are not supported as assignment targets; build a new list")

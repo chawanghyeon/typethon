@@ -16,6 +16,7 @@ from typethon.program import (
     Gather,
     Intrinsic,
 )
+from typethon.resolve import NOT_A_KEY
 from typethon.syntax import EXCEPTIONS, ancestors, loaded, raised
 from typethon.types import (
     BOOL,
@@ -454,6 +455,8 @@ class Callee(CheckContext):
                 raise error_at(kw.value, f"`{what}` takes only the {names} keyword{'s' * (len(allowed) > 1)}")
             if kw.arg == "reverse":
                 reverse = kw.value
+            elif e not in self.bindings.keyed:
+                raise error_at(kw.value, NOT_A_KEY)
         t = self.expr(reverse, BOOL, Mode.READ)
         if t != BOOL:
             raise error_at(reverse, f"`reverse` must be a bool, got {show(t)}")

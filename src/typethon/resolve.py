@@ -4,9 +4,10 @@ from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 
 from typethon.errors import error_at
-from typethon.syntax import Comprehension, Constant, constant, is_store, loaded
+from typethon.syntax import Comprehension, Constant, constant, is_store, loaded, named
 
 KEYED = ("sorted", "min", "max")
+NOT_A_KEY = "`key` takes a lambda or the name of a function"
 IMPURE = (ast.Call, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
 
 
@@ -58,11 +59,15 @@ def parameters(func: ast.FunctionDef) -> set[str]:
     return {a.arg for a in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]}
 
 
-def keyed_name(node: ast.Call) -> str | None:
+def keyed_name(node: ast.Call, callables: Container[str]) -> str | None:
     f = node.func
     if isinstance(f, ast.Name) and f.id in KEYED:
         return f.id
-    return "sort" if isinstance(f, ast.Attribute) and f.attr == "sort" else None
+    if not isinstance(f, ast.Attribute) or f.attr != "sort":
+        return None
+    key = next((kw.value for kw in node.keywords if kw.arg == "key"), None)
+    function = isinstance(key, ast.Lambda) or named(key, callables)
+    return "sort" if function else None
 
 
 def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr]:
@@ -72,7 +77,7 @@ def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr
             raise error_at(key, "a key lambda takes exactly one parameter")
         return a.args[0].arg, key.body
     if not isinstance(key, ast.Name):
-        raise error_at(key, "`key` takes a lambda or the name of a function")
+        raise error_at(key, NOT_A_KEY)
     param = f"$k{fresh()}"
     call = ast.Call(func=key, args=[loaded(param, key)], keywords=[])
     return param, ast.copy_location(call, key)
@@ -104,13 +109,14 @@ def sorted_root(receiver: ast.expr, param: str, body: ast.expr) -> None:
 
 
 class KeyRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], bindings: Bindings) -> None:
+    def __init__(self, fresh: Callable[[], str], bindings: Bindings, callables: Container[str]) -> None:
         self.fresh = fresh
         self.bindings = bindings
+        self.callables = callables
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
-        name = keyed_name(node)
+        name = keyed_name(node, self.callables)
         key = next((kw for kw in node.keywords if kw.arg == "key"), None)
         if name is None or key is None:
             return node
@@ -136,8 +142,10 @@ class KeyRewriter(ast.NodeTransformer):
         return ast.copy_location(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
 
 
-def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> None:
-    KeyRewriter(fresh, bindings).visit(func)
+def resolve_scopes(
+    func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings, callables: Container[str]
+) -> None:
+    KeyRewriter(fresh, bindings, callables).visit(func)
     for node in ast.walk(func):
         if isinstance(node, Comprehension):
             rename_targets(node, fresh(), bindings)
