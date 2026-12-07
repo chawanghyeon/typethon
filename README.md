@@ -468,9 +468,10 @@ The program tests build with AddressSanitizer, UBSan and an allocation counter t
 still allocated at exit. `tests/fuzz.py` generates random programs: by default they follow the ownership rules
 and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random, and
 every one the compiler accepts must stay memory clean. `bench/run.py` times the same programs in typethon, Rust and
-CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython.
-`scripts/check` runs the tests in parallel with pytest-xdist. `scripts/check-linux` runs it on the working tree inside
-an Ubuntu 26.04 container; `scripts/check-linux.Dockerfile` keeps gcc, clang, uv and the locked dependencies in
+CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython,
+and the Rust version too when `rustc` is installed.
+`scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. `scripts/check-linux`
+runs it on the working tree inside an Ubuntu 26.04 container with CPython 3.14, where macOS runs 3.11; `scripts/check-linux.Dockerfile` keeps gcc, clang, uv and the locked dependencies in
 cached image layers, so only a change to `uv.lock` reinstalls them. The suite builds with clang there as on macOS, and
 also builds each program and module with gcc without a warning and checks its output; sanitized builds stay on clang,
 because gcc takes over five minutes to instrument the largest generated function, where clang takes seconds.
