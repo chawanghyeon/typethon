@@ -129,7 +129,6 @@ class Callee(CheckContext):
     copy_module: bool
     generators: dict[ast.GeneratorExp, Gather]
     partial: dict[str, tuple[ast.Name, ast.expr]]
-    joins: set[ast.Call]
     receivers: set[ast.Call]
     types: dict[ast.expr, Type]
 
@@ -551,7 +550,6 @@ class Callee(CheckContext):
             if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp):
                 self.generators[e.args[0]] = Gather.JOIN
                 self.expr(e.args[0], None, Mode.OWN)
-                self.joins.add(e)
                 return STR
             self.args(e, [(ListT(STR), Mode.READ)], "`join`")
             return STR

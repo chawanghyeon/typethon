@@ -7,7 +7,7 @@ from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
 from typethon.lower import Keyed, KeyRewriter
 from typethon.operators import Operators, require_value
-from typethon.program import GATHERED, CallTarget, Class, Collect, ForLoop, Func, Gather, Program, Var
+from typethon.program import GATHERED, CallTarget, Class, Collect, Destructure, ForLoop, Func, Gather, Program, Var
 from typethon.resolve import (
     Bindings,
     defined_before,
@@ -122,11 +122,10 @@ class Checker(Loops, Callee, Operators):
         self.calls: dict[ast.Call, CallTarget] = {}
         self.arguments: dict[ast.Call, list[ast.expr]] = {}
         self.tuple_indexes: dict[ast.Subscript, int] = {}
-        self.swaps: set[ast.Assign] = set()
+        self.destructures: dict[ast.Assign, Destructure] = {}
         self.fresh_subscripts: set[ast.Subscript] = set()
         self.wraps: dict[ast.expr, OptT] = {}
         self.unwrapped: set[ast.Name] = set()
-        self.unpacks: set[ast.Assign] = set()
         self.for_loops: dict[ast.For, ForLoop] = {}
         self.truthy: set[ast.expr] = set()
         self.tests: set[ast.BoolOp] = set()
@@ -137,7 +136,6 @@ class Checker(Loops, Callee, Operators):
         self.bindings = Bindings()
         self.keyed: dict[ast.Call, Keyed] = {}
         self.formats: dict[ast.FormattedValue, FormatField] = {}
-        self.joins: set[ast.Call] = set()
         self.receivers: set[ast.Call] = set()
         self.frozen: set[ast.Set] = set()
         self.constant_values: dict[str, ast.expr] = {}
@@ -189,16 +187,14 @@ class Checker(Loops, Callee, Operators):
             calls=self.calls,
             arguments=self.arguments,
             tuple_indexes=self.tuple_indexes,
-            swaps=self.swaps,
+            destructures=self.destructures,
             fresh_subscripts=self.fresh_subscripts,
             wraps=self.wraps,
             unwrapped=self.unwrapped,
-            unpacks=self.unpacks,
             for_loops=self.for_loops,
             truthy=self.truthy,
             comprehensions=self.comprehensions,
             formats=self.formats,
-            joins=self.joins,
             receivers=self.receivers,
             frozen=self.frozen,
             bindings=self.bindings,
@@ -372,7 +368,7 @@ class Checker(Loops, Callee, Operators):
             if var is not None and (var.kind is not Kind.LOCAL or var.type != elem):
                 raise mismatch(part, elem, part.id, var.type)
             self.bind_local(func, part, var, elem)
-        self.unpacks.add(s)
+        self.destructures[s] = Destructure.UNPACK
 
     def target_type(self, target: ast.expr) -> Type | None:
         if isinstance(target, ast.Name):
@@ -408,7 +404,7 @@ class Checker(Loops, Callee, Operators):
         self.check_writable(right)
         if lt != rt:
             raise error_at(s, f"cannot swap {show(lt)} with {show(rt)}")
-        self.swaps.add(s)
+        self.destructures[s] = Destructure.SWAP
 
     def stmt_AnnAssign(self, s: ast.AnnAssign) -> None:
         if not isinstance(s.target, ast.Name):
