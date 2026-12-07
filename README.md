@@ -300,7 +300,8 @@ references, such as graphs, hold list indices instead.
    or runs the `def`: a division by zero, a result outside 64 bits or a text or tuple of more than 2**20 items is
    a compile error.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
-   class fields and signatures before any body, `loops.py` types `for` loops, `operators.py` and `callee.py` type
+   class fields and signatures before any body, `narrow.py` narrows an optional after an `is None` test, `loops.py`
+   types `for` loops, `operators.py` and `callee.py` type
    operators and calls, `conversions.py` lists each builtin conversion with its types and its C, `format_spec.py`
    parses f-string format specs, and the result is the typed program in `program.py`, over the type model in
    `types.py`. Rejections are `CompileError`s from `errors.py`.

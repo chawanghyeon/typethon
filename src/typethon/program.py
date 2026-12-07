@@ -315,6 +315,9 @@ class CheckContext(ABC):
     def block(self, body: list[ast.stmt]) -> None: ...
 
     @abstractmethod
+    def stmt(self, s: ast.stmt) -> None: ...
+
+    @abstractmethod
     def variable(self, target: ast.Name) -> tuple[Func, Var | None]: ...
 
     @abstractmethod

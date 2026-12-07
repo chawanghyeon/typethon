@@ -64,6 +64,7 @@ layers = [
     "build_loops",
     "mir",
     "check",
+    "narrow",
     "loops",
     "collect",
     "operators",
