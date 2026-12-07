@@ -335,7 +335,9 @@ references, such as graphs, hold list indices instead.
 ## Python modules
 
 `typethon build --module NAME.py` writes `NAME` plus the running interpreter's extension suffix, such as
-`NAME.cpython-311-darwin.so`, which that interpreter imports as `import NAME`. Every top-level function and class whose
+`NAME.cpython-311-darwin.so`, which that interpreter imports as `import NAME`. `NAME` is an ASCII identifier and not a
+keyword, as Cargo limits a crate name to ASCII; `my-mod.py` is refused with `my_mod` suggested, because a non-ASCII
+name needs the multi-phase initialization of PEP 489 and other names cannot be imported. Every top-level function and class whose
 name does not start with `_` is visible from Python, unless the module sets `__all__`, as PEP 8 declares a public API;
 then exactly the functions and classes it lists are visible, so helpers taking types Python cannot pass yet stay inside. The
 file needs no `main` or guard; a guard that is there does not run on import, as in CPython. Every program in

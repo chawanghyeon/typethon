@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from typethon import driver
-from typethon.errors import CompileError, InternalError
+from typethon.errors import CompileError, InternalError, UsageError
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,23 +33,30 @@ def main(argv: list[str] | None = None) -> int:
         print(f"typethon: can't open file '{args.file}': [Errno {e.errno}] {e.strerror}", file=sys.stderr)
         return 2
     try:
-        if args.command == "check":
-            driver.check(source)
-        elif args.command == "mir":
-            print(driver.mir(source), end="")
-        elif args.command == "build":
-            return build_file(args, source)
-        else:
-            with tempfile.TemporaryDirectory() as tmp:
-                exe = Path(tmp) / args.file.stem
-                driver.build(source, exe, args.sanitize)
-                return subprocess.run([str(exe)], check=False).returncode
+        return command(args, source)
     except CompileError as e:
         print(f"{args.file}:{e}", file=sys.stderr)
+        return 1
+    except UsageError as e:
+        print(f"typethon: {e}", file=sys.stderr)
         return 1
     except InternalError as e:
         print(f"typethon: internal compiler error: {e}", file=sys.stderr)
         return 101
+
+
+def command(args: argparse.Namespace, source: str) -> int:
+    if args.command == "check":
+        driver.check(source)
+    elif args.command == "mir":
+        print(driver.mir(source), end="")
+    elif args.command == "build":
+        return build_file(args, source)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / args.file.stem
+            driver.build(source, exe, args.sanitize)
+            return subprocess.run([str(exe)], check=False).returncode
     return 0
 
 
