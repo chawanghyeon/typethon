@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from typethon import emit_c
+from typethon import emit_c, unicode
 
 ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "typethon"
 TOOL_COMMENT = re.compile(r"#\s*(noqa|type:\s*ignore)\b")
 ALLOCATION = re.compile(r"\btt_(str_)?(?:re)?alloc\(")
 PARAMETER = re.compile(r"(size_t|int64_t) \w+")
-RUNTIMES = [*emit_c.RUNTIME, "extension.h"]
+RUNTIMES = [*emit_c.RUNTIME, "extension.h", unicode.CODE]
 C_SOURCES = [*RUNTIMES, "c_types.py", "unicode.py", "emit_c.py", "extension.py"]
 MAX_LINES = 1000
 TEST_HELPERS = {"conftest.py", "fuzz.py", "native.py"}

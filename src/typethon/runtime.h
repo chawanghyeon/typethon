@@ -646,6 +646,8 @@ static int64_t tt_str_find_from(tt_str *s, tt_str *sub, int64_t from) {
     return tt_needle_find(&nd, s, from);
 }
 
+#define TT_LEN(table) ((int64_t)(sizeof(table) / sizeof((table)[0])))
+
 static int64_t tt_lower_bound(const uint32_t *keys, int64_t n, int64_t stride, uint32_t c) {
     int64_t lo = 0, hi = n;
     while (lo < hi) {
