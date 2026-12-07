@@ -161,10 +161,15 @@ class Drop:
     place: Place
     span: Span
     flag: Local | None = None
-    deletes: bool = False
 
 
-Statement = Assign | Drop
+@dataclass(frozen=True)
+class Delete:
+    place: Place
+    span: Span
+
+
+Statement = Assign | Drop | Delete
 
 
 @dataclass(frozen=True)
@@ -318,7 +323,7 @@ def node_places(node: Statement | Terminator) -> tuple[list[Place], Place | None
         if isinstance(node.rvalue, Ref | Len):
             reads.append(node.rvalue.place)
         return reads, node.place
-    if isinstance(node, Drop):
+    if isinstance(node, Drop | Delete):
         return [], node.place
     reads = [p for op in terminator_operands(node) for p in operand_places(op)]
     return reads, node.destination if isinstance(node, Call) else None
@@ -421,6 +426,8 @@ def show_body(body: Body) -> str:
             if isinstance(stmt, Drop):
                 when = "" if stmt.flag is None else f" if _{stmt.flag}"
                 lines.append(f"        drop({show_place(stmt.place)}){when};")
+            elif isinstance(stmt, Delete):
+                lines.append(f"        delete({show_place(stmt.place)});")
             else:
                 lines.append(f"        {show_place(stmt.place)} = {show_rvalue(stmt.rvalue)};")
         lines.append(f"        {show_terminator(block.terminator)};")

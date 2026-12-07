@@ -1,1 +1,1 @@
-7: `e` was deleted at the end of the `except` block at line 5, as CPython deletes it
+7: `e` was deleted on leaving the `except` block at line 5, as CPython deletes it

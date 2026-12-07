@@ -8,6 +8,7 @@ from typethon.mir import (
     Body,
     Call,
     Copy,
+    Delete,
     Drop,
     Field,
     Local,
@@ -49,7 +50,7 @@ def defined(stmt: Statement | Terminator) -> Local | None:
 
 
 def statement_uses(stmt: Statement | Terminator) -> list[Local]:
-    if isinstance(stmt, Drop) and not stmt.place.projection:
+    if isinstance(stmt, Drop | Delete) and not stmt.place.projection:
         return []
     places, target = node_places(stmt)
     used = [local for p in places for local in p.locals()]

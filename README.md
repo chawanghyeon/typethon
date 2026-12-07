@@ -123,8 +123,9 @@ references, such as graphs, hold list indices instead.
   CPython's hierarchy, including the `IndexError`, `KeyError`, `ZeroDivisionError` and others that operations
   raise; the first handler that matches runs, and an exception no handler matches keeps unwinding. `e` holds the
   caught exception for `print(e)`, `str(e)`, `f"{e}"` and `raise e`, and exists only inside its handler, as CPython
-  deletes the name when the handler ends: a variable `e` of the function is a different variable, which the end of the
-  handler deletes, so it can be assigned again after the handler but not read before that. A bare `raise` inside a handler re-raises the exception it handles. A
+  deletes the name when the handler ends: a variable `e` of the function is a different variable, which leaving the
+  handler deletes, whether it ends, raises, breaks, continues or returns, so it can be assigned again after the handler
+  but not read before that. A bare `raise` inside a handler re-raises the exception it handles. A
   variable assigned inside `try` may be unassigned in a handler, so reading it after the `try` needs an assignment on
   every path. `finally` is rejected, because every value is dropped on each way out of `try` already, as Rust's
   `Drop` replaces it; a bare `except:` is rejected as PEP 8 advises, in favour of `except Exception:`. A panic that

@@ -179,7 +179,7 @@ class DropElaborator:
 
     def elaborate(self, drop: Drop, state: State) -> list[Statement]:
         root = field_path(drop.place)
-        if state is None or (drop.deletes and is_copy(self.body.locals[drop.place.local].ty)):
+        if state is None:
             return []
         if root is None or root not in self.analysis.bit:
             return [drop]
@@ -242,7 +242,9 @@ class DropElaborator:
         bases = list(dict.fromkeys(base for _, base, _ in edges))
         pending = {base: self.pending_drops(base) for base in bases}
         for base in bases:
-            self.body.blocks[base].statements = []
+            taken = {i for drops in pending[base].values() for i, _ in drops}
+            kept = self.body.blocks[base].statements
+            self.body.blocks[base].statements = [s for i, s in enumerate(kept) if i not in taken]
         rank: dict[Local, int] = {}
         trees: dict[BlockId, Tree] = {base: {} for base in bases}
         for block, base, state in edges:

@@ -15,6 +15,7 @@ from typethon.mir import (
     Catch,
     Constant,
     Copy,
+    Delete,
     Deref,
     Drop,
     Field,
@@ -102,6 +103,7 @@ class LoopBuilder(BuildContext):
         self.unwind: BlockId | None = None
         self.landings: list[BlockId] = []
         self.handling: list[Local] = []
+        self.deleting: list[tuple[Local, Span, int]] = []
         self.landing_of: dict[BlockId, BlockId] = {}
         self.gone: dict[Local, Local] = {}
 
@@ -126,12 +128,21 @@ class LoopBuilder(BuildContext):
             ref = RefKind.SHARED
         return LocalDecl(var.type, kind, var.name, var.name, ref)
 
-    def push(self, stmt: Assign | Drop) -> None:
+    def push(self, stmt: Statement) -> None:
         self.blocks[self.current].statements.append(stmt)
 
     def drop_owned(self, local: Local, where: Span) -> None:
         if self.locals[local].owns_heap:
             self.push(Drop(Place(local), where))
+
+    def delete(self, local: Local, where: Span) -> None:
+        self.drop_owned(local, where)
+        self.push(Delete(Place(local), where))
+
+    def leave_handlers(self, depth: int) -> None:
+        for local, where, entered in reversed(self.deleting):
+            if entered >= depth:
+                self.delete(local, where)
 
     def terminate(self, term: Goto | SwitchInt | Call | Assert | Return | MissingReturn | Unreachable) -> None:
         self.blocks[self.current].terminator = term
@@ -463,6 +474,7 @@ class LoopBuilder(BuildContext):
             self.push(Drop(Place(local), span(s)))
 
     def stmt_Break(self, s: ast.Break) -> None:
+        self.leave_handlers(len(self.loops))
         self.break_loop()
 
     def break_loop(self) -> None:
@@ -519,6 +531,7 @@ class LoopBuilder(BuildContext):
         self.push(Assign(dest, BinaryOp(op, *operands, where[0]), where))
 
     def stmt_Continue(self, s: ast.Continue) -> None:
+        self.leave_handlers(len(self.loops))
         self.loops[-1].continues.append(self.current)
         self.current = self.new_block()
 

@@ -11,6 +11,7 @@ from typethon.mir import (
     Body,
     Call,
     Copy,
+    Delete,
     Deref,
     Drop,
     Field,
@@ -146,8 +147,8 @@ class MaybeUninit:
         return self.effect(state, node, None)
 
     def effect(self, state: Uninit, node: Statement | Terminator, local: Local | None) -> Uninit:
-        if state is not None and isinstance(node, Drop) and node.deletes:
-            reason = f"was deleted at the end of the `except` block at line {node.span[0]}, as CPython deletes it"
+        if state is not None and isinstance(node, Delete):
+            reason = f"was deleted on leaving the `except` block at line {node.span[0]}, as CPython deletes it"
             return Unset(state.unassigned, {**state.moved, node.place.local: reason})
         if state is None or not isinstance(node, Assign | Call):
             return state
@@ -261,7 +262,7 @@ class BorrowChecker:
     def check(self, stmt: Statement | Terminator, uninit: Unset, loans: list[Loan]) -> None:
         if isinstance(stmt, Assign):
             self.check_assign(stmt, uninit, loans)
-        elif isinstance(stmt, Drop):
+        elif isinstance(stmt, Drop | Delete):
             self.write(stmt.place, uninit, loans, stmt.span)
         elif isinstance(stmt, MissingReturn):
             raise CompileError(f"`{self.body.name}` can reach its end without returning a value", *stmt.span)

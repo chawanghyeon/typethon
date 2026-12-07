@@ -35,6 +35,7 @@ from typethon.mir import (
     Catch,
     Constant,
     Copy,
+    Delete,
     Deref,
     Drop,
     Fits,
@@ -352,6 +353,8 @@ class FuncEmitter:
         return f"tt_copy_{mangle(ty)}(&{text})" if cloned else text
 
     def statement(self, stmt: Statement) -> None:
+        if isinstance(stmt, Delete):
+            return
         if isinstance(stmt, Drop):
             text, ty = self.place(stmt.place)
             self.emit(drop(ty, "&" + text) if stmt.flag is None else f"if (_{stmt.flag}) {drop(ty, '&' + text)}")
