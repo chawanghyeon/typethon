@@ -354,7 +354,12 @@ static int64_t tt_put(char *dst, int64_t at, const char *src, int64_t n) {
     return at + n;
 }
 
+static tt_str tt_literal(int64_t at, int64_t n, int64_t chars) { return (tt_str){(char *)tt_literals + at, n, chars}; }
+
+static bool tt_str_static(tt_str *s) { return (uintptr_t)s->ptr - (uintptr_t)tt_literals < sizeof tt_literals; }
+
 static tt_str tt_str_known(const char *s, int64_t n, int64_t chars) {
+    if (n == 0 || (n == 1 && (unsigned char)s[0] < 0x80)) return tt_literal(n ? s[0] : 0, n, n);
     tt_str r = tt_str_alloc(n, chars);
     if (n) memcpy(r.ptr, s, (size_t)n);
     return r;
@@ -370,15 +375,25 @@ static void tt_check_chars(tt_str *s) {
 static void tt_check_chars(tt_str *s) { (void)s; }
 #endif
 
-static void tt_drop_str(tt_str *s) {
+__attribute__((noinline)) static void tt_drop_str(tt_str *s) {
     tt_check_chars(s);
-    tt_free(s->ptr);
+    if (!tt_str_static(s)) tt_free(s->ptr);
+}
+
+static void tt_str_reserve(tt_str *s, int64_t cap) {
+    if (!tt_str_static(s)) {
+        s->ptr = tt_realloc(s->ptr, (size_t)cap);
+        return;
+    }
+    char *p = tt_alloc((size_t)cap);
+    tt_put(p, 0, s->ptr, s->len);
+    s->ptr = p;
 }
 
 static tt_str tt_copy_str(tt_str *s) { return tt_str_known(s->ptr, s->len, s->chars); }
 
 static void tt_extend_str(tt_str *a, tt_str *b) {
-    a->ptr = tt_realloc(a->ptr, (size_t)tt_size(a->len, 1, b->len));
+    tt_str_reserve(a, tt_size(a->len, 1, b->len));
     a->len = tt_put(a->ptr, a->len, b->ptr, b->len);
     a->chars += b->chars;
 }
@@ -391,7 +406,7 @@ static tt_str tt_concat_str(tt_str *a, tt_str *b) {
 
 static void tt_str_push(tt_str *acc, tt_str *piece) {
     int64_t n = tt_size(acc->len, 1, piece->len);
-    if (acc->len == 0 || tt_grown(0, acc->len, 16) < n) acc->ptr = tt_realloc(acc->ptr, (size_t)tt_grown(0, n, 16));
+    if (acc->len == 0 || tt_str_static(acc) || tt_grown(0, acc->len, 16) < n) tt_str_reserve(acc, tt_grown(0, n, 16));
     if (piece->len) memcpy(acc->ptr + acc->len, piece->ptr, (size_t)piece->len);
     acc->len = n;
     acc->chars += piece->chars;

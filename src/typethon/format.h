@@ -75,7 +75,7 @@ static tt_str tt_fmt_group(tt_str s, char sep, int every) {
         r.ptr[at++] = s.ptr[i];
     }
     tt_put(r.ptr, at, s.ptr + e, s.len - e);
-    tt_free(s.ptr);
+    tt_drop_str(&s);
     return r;
 }
 
@@ -105,7 +105,7 @@ static tt_str tt_fmt_general(double v, int64_t p, const char *head, bool alt) {
     if (p == 0) p = 1;
     tt_str probe = tt_fmt_printf("", false, p - 1, 'e', v);
     int x = atoi(memchr(probe.ptr, 'e', (size_t)probe.len) + 1);
-    tt_free(probe.ptr);
+    tt_drop_str(&probe);
     if (x < -4 || x >= p - 1) {
         tt_str s = tt_fmt_printf(head, alt, p - 1, 'e', v);
         return alt ? s : tt_fmt_trim(s, false);
@@ -131,7 +131,7 @@ static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool al
             int64_t k = tt_put(d.ptr, 0, r.ptr, e - r.ptr);
             d.ptr[k] = '.';
             tt_put(d.ptr, k + 1, r.ptr + k, r.len - k);
-            tt_free(r.ptr);
+            tt_drop_str(&r);
             r = d;
         }
         if (!head[0] || v < 0 || (v == 0 && signbit(v))) s = r;
@@ -139,7 +139,7 @@ static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool al
             s = tt_str_alloc(tt_size(r.len, 1, 1), r.chars + 1);
             s.ptr[0] = head[0];
             tt_put(s.ptr, 1, r.ptr, r.len);
-            tt_free(r.ptr);
+            tt_drop_str(&r);
         }
     } else if (!type && !isinf(v)) {
         s = tt_fmt_general(v, prec, head, alt);
@@ -190,7 +190,7 @@ static tt_str tt_fmt_cut(tt_str s, int64_t prec) {
 static tt_str tt_pad_around(tt_str s, const char *fill, int64_t fill_len, int64_t k, int64_t left, int64_t pad,
                             int line) {
     if (!tt_size_fits(s.len, pad, fill_len, line)) {
-        tt_free(s.ptr);
+        tt_drop_str(&s);
         return (tt_str){0};
     }
     tt_str r = tt_str_alloc(tt_size(s.len, pad, fill_len), s.chars + pad);
@@ -198,7 +198,7 @@ static tt_str tt_pad_around(tt_str s, const char *fill, int64_t fill_len, int64_
     for (int64_t i = 0; i < left; i++) at = tt_put(r.ptr, at, fill, fill_len);
     at = tt_put(r.ptr, at, s.ptr + k, s.len - k);
     for (int64_t i = left; i < pad; i++) at = tt_put(r.ptr, at, fill, fill_len);
-    tt_free(s.ptr);
+    tt_drop_str(&s);
     return r;
 }
 

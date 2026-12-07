@@ -289,10 +289,29 @@ def print_call(t: Type, v: str) -> str:
     return str_item(t, "&" + v if is_copy(t) else v)
 
 
+class Literals:
+    def __init__(self) -> None:
+        self.offsets = {chr(c): c for c in range(128)}
+        self.offsets[""] = 0
+        self.size = 128
+
+    def view(self, text: str) -> str:
+        n = len(text.encode())
+        if text not in self.offsets:
+            self.offsets[text] = self.size
+            self.size += n
+        return f"tt_literal({self.offsets[text]}, {n}, {len(text)})"
+
+    def definition(self) -> str:
+        pool = " ".join(c_string(text)[0] for text in self.offsets if text)
+        return f"static const char tt_literals[] = {pool};"
+
+
 class FuncEmitter:
-    def __init__(self, prog: Program, body: Body) -> None:
+    def __init__(self, prog: Program, body: Body, literals: Literals) -> None:
         self.prog = prog
         self.body = body
+        self.literals = literals
         self.fields = prog.fields()
         self.unicode: set[str] = set()
         self.lines: list[str] = []
@@ -347,7 +366,7 @@ class FuncEmitter:
 
     def operand(self, op: Operand) -> str:
         if isinstance(op, Constant):
-            return constant(op.value)
+            return self.literals.view(op.value) if isinstance(op.value, str) else constant(op.value)
         text, ty = self.place(op.place)
         cloned = isinstance(op, Copy) and not is_copy(ty) and not is_reference(self.body, op.place)
         return f"tt_copy_{mangle(ty)}(&{text})" if cloned else text
@@ -413,15 +432,7 @@ class FuncEmitter:
         self.emit(f"{{ {ctype(t)} tt_v = {start}; {fill} {dest} = tt_v; }}")
 
     def item_array(self, name: str, t: Type, operands: tuple[Operand, ...]) -> tuple[str, str]:
-        texts = [op.value for op in operands if isinstance(op, Constant) and isinstance(op.value, str)]
-        if t != STR or len(texts) != len(operands):
-            return f"{ctype(t)} {name}[] = {{{', '.join(self.operand(op) for op in operands)}}};", f"{name}[i]"
-        literals = [c_string(text) for text in texts]
-        decl = (
-            f"static const char *const {name}_texts[] = {{{', '.join(c for c, _ in literals)}}}; "
-            f"static const int64_t {name}_lens[] = {{{', '.join(str(k) for _, k in literals)}}};"
-        )
-        return decl, f"tt_str_new({name}_texts[i], {name}_lens[i])"
+        return f"{ctype(t)} {name}[] = {{{', '.join(self.operand(op) for op in operands)}}};", f"{name}[i]"
 
     def terminator(self, term: Terminator) -> None:
         if isinstance(term, Goto):
@@ -675,7 +686,8 @@ def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
     fields = prog.fields()
     helpers += [equality_functions(t, fields) for t in [*values, *lists]]
     defs = [d for type_defs in helpers for d in type_defs]
-    emitters = [FuncEmitter(prog, body) for body in bodies]
+    literals = Literals()
+    emitters = [FuncEmitter(prog, body, literals) for body in bodies]
     functions = [e.run() for e in emitters]
     out += map(prototype, defs)
     out += [e.prototype() + ";" for e in emitters]
@@ -683,6 +695,7 @@ def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples] for item in components(t)]
     reprs = {"repr"} if STR in shown + [t for f in fields.values() for t in f.values()] else set()
     out += definitions(set().union(reprs, *(e.unicode for e in emitters)))
+    out.insert(0, literals.definition())
     out += functions
     if entry:
         out.append(MAIN)
