@@ -336,9 +336,26 @@ def python_name(func: Func) -> str:
     return f"tt_py_{c_function(func.name)}"
 
 
+def default_text(e: ast.expr) -> str:
+    text = ast.unparse(e)
+    try:
+        ast.literal_eval(text)
+    except ValueError:
+        return "..."
+    return text
+
+
+def text_signature(name: str, bound: list[str], params: dict[str, ast.expr | None]) -> str:
+    shown = [n if e is None else f"{n}={default_text(e)}" for n, e in params.items()]
+    return c_string(f"{name}({', '.join([*bound, *shown])})\n--\n\n")[0]
+
+
 def method_row(func: Func) -> str:
     name = func.name.rpartition(".")[2]
-    return f'{{"{name}", (PyCFunction)(void (*)(void)){python_name(func)}, METH_FASTCALL | METH_KEYWORDS, NULL}},'
+    bound = ["$self" if func.owner is not None else "$module", "/"]
+    params = {p.name: p.default for p in func.params[int(func.owner is not None) :]}
+    function = f"(PyCFunction)(void (*)(void)){python_name(func)}"
+    return f'{{"{name}", {function}, METH_FASTCALL | METH_KEYWORDS, {text_signature(name, bound, params)}}},'
 
 
 def wrapper(func: Func, body: Body) -> str:
@@ -478,6 +495,7 @@ def python_class(prog: Program, t: ClassT) -> str:
         "repr": f"tt_py_repr_{m}",
         "richcompare": f"tt_py_compare_{m}",
         "hash": "PyObject_HashNotImplemented",
+        "doc": text_signature(t.name, [], {n: prog.classes[t.name].defaults.get(n) for n in fields}),
         "getset": f"tt_py_fields_{m}",
         "methods": f"tt_py_methods_{m}",
     }

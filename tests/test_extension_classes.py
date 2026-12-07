@@ -372,3 +372,52 @@ def test_a_method_refuses_an_argument_of_the_wrong_type_and_hides_a_private_one(
         "AttributeError 'Account' object has no attribute '_secret'",
         "1 5",
     ]
+
+
+SIGNED = """from dataclasses import dataclass
+
+LIMIT = 9
+
+
+@dataclass
+class Item:
+    name: str
+    count: int = -1
+    spot: tuple[int, float] = (0, 0.5)
+
+    def bump(self, by: int = LIMIT) -> int:
+        return self.count + by
+
+
+@dataclass
+class Empty:
+    pass
+
+
+def total(items: list[Item], label: str = "a), b", note: str | None = None) -> int:
+    return len(items)
+"""
+
+SIGNATURES = """import inspect
+import mod
+
+for f in [mod.total, mod.Item, mod.Empty, mod.Item.bump, mod.Item("a").bump]:
+    print(inspect.signature(f))
+print(mod.total.__doc__, mod.Item.__doc__)
+"""
+
+
+def test_inspect_reads_the_parameters_of_each_function_class_and_method(tmp_path: Path) -> None:
+    build_extension(SIGNED, tmp_path)
+    got = run_importing(SIGNATURES, tmp_path)
+    assert (got.stderr, got.stdout.splitlines()) == (
+        "",
+        [
+            "(items, label='a), b', note=None)",
+            "(name, count=-1, spot=(0, 0.5))",
+            "()",
+            "(self, /, by=9)",
+            "(by=9)",
+            "None Item(name: str, count: int = -1, spot: tuple[int, float] = (0, 0.5))",
+        ],
+    )
