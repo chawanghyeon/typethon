@@ -3,9 +3,8 @@
 `scripts/check` must pass before every commit; the pre-commit hook runs it. While editing, run `scripts/check --quick`:
 the same lint, type and import checks, the duplicate, layout and `tests/ui` tests, and the `tests/run` and `bench`
 programs that changed, in about two seconds. Run `git config core.hooksPath .githooks` once per clone.
-CI runs `scripts/check` on Linux and macOS with each CPython from 3.11 to 3.15; `scripts/check-linux` runs it locally in an Ubuntu container through
-`docker`, which colima provides on this machine; it starts colima when docker is down and stops it afterward, so the
-4 GiB VM does not stay running.
+`scripts/check-linux` runs it in an Ubuntu container through `docker`, which colima provides on this machine; it starts
+colima when docker is down and stops it afterward, so the 4 GiB VM does not stay running.
 
 ## Compiler stages
 
