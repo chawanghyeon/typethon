@@ -27,9 +27,8 @@ class SetNames:
 def shared_functions() -> list[str]:
     message = "pop from an empty set"
     return [
-        "static void tt_empty_pop(int line) { if (tt_unwinding) return; "
-        f"tt_raise_key(TT_STR_KEY, 0, tt_str_view(\"'{message}'\", {len(message) + 2}), line); "
-        f'tt_keep(&tt_raised.key_str, tt_str_view("{message}", {len(message)}), line); }}'
+        f'static void tt_empty_pop(int line) {{ tt_str k = tt_str_view("{message}", {len(message)}); '
+        "tt_key_error_str(&k, line); }"
     ]
 
 
@@ -57,7 +56,7 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
         f"static void tt_stable_{m}({ct} *s, int64_t n) {{ s->keys = tt_new_{mangle(ListT(t.elem))}(n); "
         f"s->keys.len = n; s->hashes = {alloc.format('sizeof(int64_t)')}; s->live = {alloc.format('1')}; "
         "memset(s->live, 0, (size_t)n); }",
-        f"static void tt_sresize_{m}({ct} *s, int64_t minused) {{ int64_t n = 8; while (n <= minused) n *= 2; "
+        f"static void tt_sresize_{m}({ct} *s, int64_t minused) {{ int64_t n = tt_grown(0, minused + 1, 8); "
         "if (n == 8 && s->keys.len == 8 && s->fill == s->used) return; "
         f"{ct} o = *s; tt_stable_{m}(s, n); s->fill = s->used; "
         "for (int64_t j = 0; j < o.keys.len; j++) if (o.live[j] == 1) { int64_t at; "

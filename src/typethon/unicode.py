@@ -66,14 +66,13 @@ def to_int() -> str:
     return "\n".join(
         [
             table("tt_decimal_zeros", zeros),
-            f"static int tt_decimal(uint32_t c) {{ int64_t lo = 0, hi = {len(zeros)}; while (lo < hi) {{ "
-            "int64_t mid = (lo + hi) / 2; if (tt_decimal_zeros[mid] <= c) lo = mid + 1; else hi = mid; } "
+            "static int tt_decimal(uint32_t c) { "
+            f"int64_t lo = tt_lower_bound(tt_decimal_zeros, {len(zeros)}, 1, c + 1); "
             "return lo && c - tt_decimal_zeros[lo - 1] < 10 ? (int)(c - tt_decimal_zeros[lo - 1]) : -1; }",
             "static void tt_bad_literal(tt_str *s, int line) { "
             "tt_raise_repr(TT_VALUE_ERROR, TT_INT_LITERAL, s, 200, line); }",
-            "static int64_t tt_str_to_int(tt_str *s, int line) { int64_t b = tt_skip(s, 0, true), e = s->len, w; "
-            "while (e > b) { int64_t p = e - 1; while (p > b && tt_is_continuation((unsigned char)s->ptr[p])) p--; "
-            "if (!tt_is_space(tt_char_at(s, p, &w))) break; e = p; } "
+            "static int64_t tt_str_to_int(tt_str *s, int line) { int64_t b = tt_skip(s, 0, true), w, "
+            "e = tt_strip_end(s, NULL, b, s->len); "
             "bool neg = false; if (b < e && (s->ptr[b] == '+' || s->ptr[b] == '-')) { neg = s->ptr[b] == '-'; b++; } "
             "uint64_t limit = neg ? 9223372036854775808ULL : 9223372036854775807ULL, v = 0; bool digit = false; "
             "for (; b < e; b += w) { uint32_t c = tt_char_at(s, b, &w); "
@@ -173,7 +172,7 @@ def case_table(kind: str) -> str:
 RECASE = r"""static bool tt_cased_near(tt_str *s, int64_t b, int step) {
     int64_t w;
     while (step < 0 ? b > 0 : b < s->len) {
-        if (step < 0) { do b--; while (b > 0 && tt_is_continuation((unsigned char)s->ptr[b])); }
+        if (step < 0) b = tt_char_before(s, b, 0);
         uint32_t c = tt_char_at(s, b, &w);
         if (step > 0) b += w;
         if (!tt_in_ranges(c, tt_case_ignorable_ranges, NIGNORABLE)) return tt_in_ranges(c, tt_cased_ranges, NCASED);
@@ -187,8 +186,7 @@ static const char *tt_mapped(uint32_t c, tt_str *s, int64_t b, int64_t w, const 
         *len = 2;
         return tt_cased_near(s, b, -1) && !tt_cased_near(s, b + w, 1) ? "\xcf\x82" : "\xcf\x83";
     }
-    int64_t lo = 0, hi = n;
-    while (lo < hi) { int64_t mid = (lo + hi) / 2; if (keys[mid] < c) lo = mid + 1; else hi = mid; }
+    int64_t lo = tt_lower_bound(keys, n, 1, c);
     if (lo < n && keys[lo] == c) { *len = spans[lo] & 0xff; return pool + (spans[lo] >> 8); }
     *len = w;
     return s->ptr + b;

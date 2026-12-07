@@ -557,6 +557,12 @@ static uint32_t tt_char_at(tt_str *s, int64_t b, int64_t *w) {
     return tt_utf8_decode(s->ptr + b, *w);
 }
 
+static int64_t tt_char_before(tt_str *s, int64_t e, int64_t b) {
+    int64_t k = e - 1;
+    while (k > b && tt_is_continuation((unsigned char)s->ptr[k])) k--;
+    return k;
+}
+
 static int64_t tt_skip(tt_str *s, int64_t b, bool space) {
     int64_t w;
     while (b < s->len && tt_is_space(tt_char_at(s, b, &w)) == space) b += w;
@@ -634,13 +640,18 @@ static int64_t tt_str_find_from(tt_str *s, tt_str *sub, int64_t from) {
     return tt_needle_find(&nd, s, from);
 }
 
-static bool tt_in_ranges(uint32_t c, const uint32_t *r, int64_t n) {
+static int64_t tt_lower_bound(const uint32_t *keys, int64_t n, int64_t stride, uint32_t c) {
     int64_t lo = 0, hi = n;
     while (lo < hi) {
         int64_t mid = (lo + hi) / 2;
-        if (r[2 * mid + 1] < c) lo = mid + 1;
+        if (keys[stride * mid] < c) lo = mid + 1;
         else hi = mid;
     }
+    return lo;
+}
+
+static bool tt_in_ranges(uint32_t c, const uint32_t *r, int64_t n) {
+    int64_t lo = tt_lower_bound(r + 1, n, 2, c);
     return lo < n && r[2 * lo] <= c;
 }
 
@@ -728,15 +739,19 @@ static bool tt_strip_hit(tt_str *chars, uint32_t c) {
 
 typedef enum { TT_LEFT = 1, TT_RIGHT = 2, TT_BOTH = TT_LEFT | TT_RIGHT } tt_sides;
 
-static tt_str tt_str_strip(tt_str *s, tt_str *chars, tt_sides sides) {
-    int64_t b = 0, e = s->len, w;
-    while ((sides & TT_LEFT) && b < e && tt_strip_hit(chars, tt_char_at(s, b, &w))) b += w;
-    while ((sides & TT_RIGHT) && e > b) {
-        int64_t k = e - 1;
-        while (k > b && tt_is_continuation((unsigned char)s->ptr[k])) k--;
+static int64_t tt_strip_end(tt_str *s, tt_str *chars, int64_t b, int64_t e) {
+    while (e > b) {
+        int64_t k = tt_char_before(s, e, b);
         if (!tt_strip_hit(chars, tt_utf8_decode(s->ptr + k, e - k))) break;
         e = k;
     }
+    return e;
+}
+
+static tt_str tt_str_strip(tt_str *s, tt_str *chars, tt_sides sides) {
+    int64_t b = 0, e = s->len, w;
+    while ((sides & TT_LEFT) && b < e && tt_strip_hit(chars, tt_char_at(s, b, &w))) b += w;
+    if (sides & TT_RIGHT) e = tt_strip_end(s, chars, b, e);
     return tt_str_new(s->ptr + b, e - b);
 }
 
