@@ -34,11 +34,12 @@ def test_no_local_is_read_before_it_is_assigned(path: Path, tmp_path: Path) -> N
 
 
 STDIO_OUTPUT = re.compile(r"\b(putchar|fputs|fwrite|printf)\(|\bstdout\b")
+C_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 
 
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
 def test_output_goes_through_the_runtime_buffer(path: Path) -> None:
-    assert STDIO_OUTPUT.findall(driver.to_c(path.read_text())) == []
+    assert STDIO_OUTPUT.findall(C_LITERAL.sub("''", driver.to_c(path.read_text()))) == []
 
 
 def test_a_literal_is_filled_by_one_loop() -> None:

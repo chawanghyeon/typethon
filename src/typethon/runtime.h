@@ -2,7 +2,9 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include <ctype.h>
+#include <errno.h>
 #include <math.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -21,11 +23,27 @@ typedef struct tt_str {
 static char tt_out_buf[1 << 16];
 static size_t tt_out_start, tt_out_len;
 
+static _Noreturn void tt_panic_exit(void) { _exit(101); }
+
+static _Noreturn void tt_out_failed(int error) {
+    char msg[160];
+    int n = snprintf(msg, sizeof msg, "panic: failed writing to stdout: %s\n", strerror(error));
+    write(2, msg, (size_t)n);
+    tt_panic_exit();
+}
+
 static void tt_out_write(int fd) {
     while (tt_out_start < tt_out_len) {
         ssize_t n = write(fd, tt_out_buf + tt_out_start, tt_out_len - tt_out_start);
-        if (n <= 0) break;
-        tt_out_start += (size_t)n;
+        if (n > 0) {
+            tt_out_start += (size_t)n;
+        } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            struct pollfd ready = {.fd = fd, .events = POLLOUT};
+            poll(&ready, 1, -1);
+        } else if (n == 0 || errno != EINTR) {
+            tt_out_start = tt_out_len = 0;
+            tt_out_failed(n == 0 ? EIO : errno);
+        }
     }
     tt_out_start = tt_out_len = 0;
 }
@@ -104,8 +122,6 @@ static void tt_check_allocs(void) {
 #define TT_COUNT(n) ((void)0)
 static void tt_check_allocs(void) {}
 #endif
-
-static _Noreturn void tt_panic_exit(void) { _exit(101); }
 
 static void tt_panic_str(tt_str msg, int line) {
     tt_out_flush();

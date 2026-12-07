@@ -1,8 +1,15 @@
+import functools
+import os
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
-from native import GUARD, PROGRAMS, build_extension, expected_output, run_cpython, run_importing, run_native
+from native import GUARD, PROGRAMS, TIMEOUT, build_extension, expected_output, run_cpython, run_importing, run_native
+
+from typethon import driver
 
 
 @pytest.mark.parametrize("sanitize", [True, False], ids=["sanitized", "release"])
@@ -255,3 +262,32 @@ def test_a_user_exception_panics_with_its_message(tmp_path: Path) -> None:
     code = '\nclass ParseError(ValueError):\n    pass\n\n\ndef main() -> None:\n    raise ParseError("bad input")\n'
     got = run_native(code + GUARD, tmp_path)
     assert (got.returncode, got.stdout, got.stderr) == (101, "", "panic at line 7: bad input\n")
+
+
+PRINTING = f"\ndef main() -> None:\n    for i in range(200000):\n        print(i)\n{GUARD}"
+
+
+def built(tmp_path: Path) -> Path:
+    exe = tmp_path / "prog"
+    driver.build(PRINTING, exe, sanitize=False, count_allocs=False)
+    return exe
+
+
+def test_a_write_to_a_closed_pipe_panics(tmp_path: Path) -> None:
+    read, write = os.pipe()
+    os.close(read)
+    ignore = functools.partial(signal.signal, signal.SIGPIPE, signal.SIG_IGN)
+    got = subprocess.run([built(tmp_path)], stdout=write, stderr=subprocess.PIPE, preexec_fn=ignore, check=False)
+    os.close(write)
+    assert (got.returncode, got.stderr) == (101, b"panic: failed writing to stdout: Broken pipe\n")
+
+
+def test_a_full_non_blocking_pipe_waits_for_the_reader(tmp_path: Path) -> None:
+    read, write = os.pipe()
+    os.set_blocking(write, False)
+    proc = subprocess.Popen([built(tmp_path)], stdout=write)
+    os.close(write)
+    time.sleep(0.2)
+    with os.fdopen(read, "rb") as out:
+        got = out.read()
+    assert (proc.wait(TIMEOUT), got) == (0, "".join(f"{i}\n" for i in range(200000)).encode())

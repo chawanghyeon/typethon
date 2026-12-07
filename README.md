@@ -254,6 +254,10 @@ references, such as graphs, hold list indices instead.
 - Recursion stops only when the stack runs out, with `panic: stack overflow, the recursion is too deep` and exit
   code 101. CPython raises `RecursionError` at 1000 frames, so a program that recurses deeper than that runs here and
   fails under CPython.
+- Output is buffered and written when the buffer fills and at exit. A write that fails stops the program with
+  `panic: failed writing to stdout: Broken pipe` (or the system's reason) and exit code 101, as Rust's `print!`
+  panics; CPython raises `BrokenPipeError`. A write interrupted by a signal is retried and a full non-blocking pipe
+  is waited on, so the output is never cut short.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
   `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases.
 
