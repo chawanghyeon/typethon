@@ -1,6 +1,8 @@
 import base64
 import hashlib
+import platform
 import re
+import subprocess
 import sys
 import sysconfig
 import tarfile
@@ -73,7 +75,7 @@ Description-Content-Type: text/markdown
 CALLER = "import myproj\nfrom myproj import fast\n\n"
 CALLER += "print(myproj.total([fast.Item('a', 2), fast.Item('b')]), fast.Item('c'))\n"
 VERSION = f"{sys.version_info.major}{sys.version_info.minor}"
-TAG = f"cp{VERSION}-cp{VERSION}-{sysconfig.get_platform().replace('-', '_').replace('.', '_')}"
+TAG = backend.tag()
 SUFFIX = sysconfig.get_config_var("EXT_SUFFIX")
 
 
@@ -89,6 +91,33 @@ def entered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, st
 def recorded_hash(data: bytes) -> str:
     digest = hashlib.sha256(data).digest()
     return "sha256=" + base64.urlsafe_b64encode(digest).decode().rstrip("=")
+
+
+def built_for(module: Path) -> str:
+    if sys.platform != "darwin":
+        return sysconfig.get_platform().replace("-", "_").replace(".", "_")
+    arch = platform.machine()
+    loads = subprocess.run(["otool", "-arch", arch, "-l", str(module)], capture_output=True, text=True, check=True)
+    words = loads.stdout.split()
+    major, minor = (words[words.index("minos") + 1] + ".0").split(".")[:2]
+    archs = subprocess.run(["lipo", "-archs", str(module)], capture_output=True, text=True, check=True).stdout.split()
+    return f"macosx_{major}_{minor}_{'_'.join(archs)}"
+
+
+@pytest.mark.parametrize("interpreter", [None, ("10.9", "macosx-10.9-universal2")], ids=["running", "universal2"])
+def test_a_wheel_is_tagged_with_the_platform_its_module_is_built_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interpreter: tuple[str, str] | None
+) -> None:
+    if interpreter is not None:
+        if sys.platform != "darwin":
+            pytest.skip("a universal2 interpreter runs only on macOS")
+        monkeypatch.setitem(sysconfig.get_config_vars(), "MACOSX_DEPLOYMENT_TARGET", interpreter[0])
+        monkeypatch.setattr(sysconfig, "get_platform", lambda: interpreter[1])
+    entered(tmp_path, monkeypatch, FILES)
+    name = backend.build_wheel(str(tmp_path / "dist"))
+    with zipfile.ZipFile(tmp_path / "dist" / name) as wheel:
+        module = Path(wheel.extract(f"myproj/fast{SUFFIX}", tmp_path / "site"))
+    assert name.removesuffix(".whl").split("-")[-1] == built_for(module)
 
 
 def test_build_wheel_holds_the_compiled_module_its_stub_and_the_rest_of_the_package(

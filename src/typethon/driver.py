@@ -1,4 +1,5 @@
 import ast
+import platform
 import subprocess
 import sys
 import sysconfig
@@ -108,12 +109,19 @@ def extension_paths(out: Path) -> list[Path]:
     return [out.with_name(f"{stem}.c"), out.with_name(f"{stem}.pyi"), out]
 
 
+def macos_target() -> tuple[int, int]:
+    target = sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
+    given = [int(part) for part in f"{target}.0".split(".")[:2]]
+    major, minor = max((given[0], given[1]), (11, 0) if platform.machine() == "arm64" else (0, 0))
+    return (major, minor) if major < 11 else (major, 0)
+
+
 def build_extension(source: str, out: Path, cc: str = "clang", name: str | None = None) -> Path:
     c_path, stub, _ = extension_paths(out)
     prog, bodies = deep(lambda: lower(source, executable=False))
     code = deep(lambda: extension_source(prog, bodies, name or c_path.stem))
     stub.write_text(stub_source(prog))
-    target = sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
-    link = ["-undefined", "dynamic_lookup", f"-mmacosx-version-min={target}"] if sys.platform == "darwin" else []
+    link = ["-undefined", "dynamic_lookup", "-mmacosx-version-min={}.{}".format(*macos_target())]
+    link = link if sys.platform == "darwin" else []
     flags = [*C_FLAGS, *RELEASE_FLAGS, "-fPIC", "-shared", *link, f"-I{sysconfig.get_paths()['include']}"]
     return compile_c(code, c_path, flags, out, cc)

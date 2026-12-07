@@ -361,7 +361,10 @@ modules = ["src/myproj/fast.py"]
 `py.typed`, and the rest of its package as it is; the listed `.py` stays out, as the compiled module replaces it. A
 module's name is its path from the first folder without an `__init__.py`, as mypy finds a module's name, so
 `src/myproj/fast.py` is `myproj.fast`. On macOS the module is compiled for the oldest macOS the interpreter runs on,
-as setuptools does, so the wheel's tag holds. `uv sync` or `pip install -e .` compiles each module beside its source
+as setuptools does, raised to 11.0 on Apple silicon, where macOS starts, as maturin does, and rounded to `11.0`,
+`12.0` and so on from macOS 11, the only versions pip's tags name. The wheel is tagged with that version and the
+architecture the module is built for, as `wheel` tags a wheel by its binaries, so a `macosx-10.9-universal2`
+interpreter on Apple silicon makes a `macosx_11_0_arm64` wheel that an Intel Mac does not install. `uv sync` or `pip install -e .` compiles each module beside its source
 and installs a `.pth` naming the source folder, as PEP 660 and `maturin develop` do; build again after changing a
 module, and leave the `.so` and `.pyi` it writes out of version control. The backend reads `name`, `version`,
 `description`, `readme`, `requires-python`, `dependencies` and `scripts` from `[project]` and rejects any other key,

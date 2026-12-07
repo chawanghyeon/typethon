@@ -10,6 +10,7 @@ import tomllib
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from platform import machine
 
 from typethon import driver
 
@@ -77,6 +78,8 @@ def project(root: Path) -> Project:
 def tag() -> str:
     version = f"{sys.version_info.major}{sys.version_info.minor}"
     platform = sysconfig.get_platform().replace("-", "_").replace(".", "_")
+    if sys.platform == "darwin":
+        platform = "macosx_{}_{}_".format(*driver.macos_target()) + machine()
     return f"cp{version}-cp{version}-{platform}"
 
 
