@@ -373,9 +373,9 @@ class Callee(CheckContext):
         self.receive(f.value, recv, Mode.READ if name in ("index", "count") else Mode.INOUT)
         if name in LIST_SEARCHES:
             return self.list_search(e, recv, name)
-        if name in ("extend", "clear"):
-            self.args(e, [(recv, Mode.READ)] if name == "extend" else [], f"`{name}`")
-            copied_items(recv, e, f"`{name}`")
+        if name == "extend":
+            self.args(e, [(recv, Mode.READ)], "`extend`")
+            copied_items(recv, e, "`extend`")
             return NONE
         if name == "append":
             self.args(e, [(recv.elem, Mode.OWN)], "`append`")
@@ -383,7 +383,7 @@ class Callee(CheckContext):
         if name == "insert":
             self.args(e, [(INT, Mode.READ), (recv.elem, Mode.OWN)], "`insert`")
             return NONE
-        if name in ("reverse", "sort"):
+        if name in ("reverse", "sort", "clear"):
             self.args(e, [], f"`{name}`")
             if name == "sort":
                 self.sort_order(e, recv, "sort", [])
