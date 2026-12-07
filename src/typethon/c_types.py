@@ -288,26 +288,9 @@ def nan_test(t: Type, ptr: str) -> str | None:
     return None
 
 
-def sort_order(elem: Type) -> str:
-    e = ctype(elem)
-    if elem == STR:
-        return "tt_str_cmp((tt_str *)a, (tt_str *)b)"
-    if elem in (INT, BOOL):
-        return f"tt_sign(*({e} *)a, *({e} *)b)"
-    less = f"tt_cmp_{mangle(elem)}"
-    return f"{less}(({e} *)a, ({e} *)b, TT_LT) ? -1 : {less}(({e} *)b, ({e} *)a, TT_LT)"
-
-
-def sort_body(t: ListT, check: str) -> list[str]:
-    m, ct, e = list_names(t)
-    head = f"static void tt_sort_{m}({ct} *l, bool desc, int line) {{ "
-    if check:
-        return [head + f"{check}tt_order_{m}(l, NULL, desc, line); }}"]
-    return [
-        f"static int tt_sort_order_{m}(const void *a, const void *b) {{ return {sort_order(t.elem)}; }}",
-        head + f"(void)line; if (l->len > 1) qsort(l->data, (size_t)l->len, sizeof({e}), tt_sort_order_{m}); "
-        f"if (desc) tt_reverse_{m}(l); }}",
-    ]
+def sort_body(t: ListT, check: str) -> str:
+    m, ct, _ = list_names(t)
+    return f"static void tt_sort_{m}({ct} *l, bool desc, int line) {{ {check}tt_order_{m}(l, NULL, desc, line); }}"
 
 
 def less_than(t: Type, a: str, b: str) -> str:
@@ -372,7 +355,7 @@ def order_by_functions(t: ListT) -> list[str]:
         f"memcpy(&k->data[lo], &te[lo], sizeof({e}) * (size_t)(hi - lo)); "
         + move.format("memcpy(&p[lo], &tp[lo], sizeof(int64_t) * (size_t)(hi - lo))")
         + "} tt_free(te); tt_free(tp); }",
-        *sort_body(t, check("l", "")),
+        sort_body(t, check("l", "")),
         f"static int64_t *tt_rank_{m}({ct} *k, bool desc, int line) {{ {check('k', ' NULL')}"
         "int64_t *p = tt_alloc((size_t)tt_size(0, k->len + 1, sizeof(int64_t))); "
         f"for (int64_t i = 0; i < k->len; i++) p[i] = i; tt_order_{m}(k, p, desc, line); return p; }}",
