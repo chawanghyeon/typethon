@@ -5,7 +5,7 @@ from typethon.collect import RESERVED, mismatch
 from typethon.errors import error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
-from typethon.lower import KeyRewriter
+from typethon.lower import Keyed, KeyRewriter
 from typethon.operators import Operators, require_value
 from typethon.program import GATHERED, CallTarget, Class, Collect, ForLoop, Func, Gather, Program, Var
 from typethon.resolve import (
@@ -135,6 +135,7 @@ class Checker(Loops, Callee, Operators):
         self.generators: dict[ast.GeneratorExp, Gather] = {}
         self.hidden = 0
         self.bindings = Bindings()
+        self.keyed: dict[ast.Call, Keyed] = {}
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.joins: set[ast.Call] = set()
         self.receivers: set[ast.Call] = set()
@@ -173,7 +174,7 @@ class Checker(Loops, Callee, Operators):
             self.loops = 0
             self.partial = {}
             self.aliases = []
-            KeyRewriter(self.fresh, self.bindings.keyed, BUILTINS.union(self.funcs)).visit(func.node)
+            KeyRewriter(self.fresh, self.keyed, BUILTINS.union(self.funcs)).visit(func.node)
             resolve_scopes(func.node, self.fresh, self.bindings)
             self.block(func.node.body)
             self.unfilled()
@@ -200,6 +201,7 @@ class Checker(Loops, Callee, Operators):
             receivers=self.receivers,
             frozen=self.frozen,
             bindings=self.bindings,
+            keyed=self.keyed,
             exports=self.module.exports,
             exceptions=self.exceptions,
             postponed=self.module.postponed,
@@ -669,7 +671,7 @@ class Checker(Loops, Callee, Operators):
         if isinstance(base, DictT):
             self.key_of(base, e.slice)
             return base.value
-        keyed = e.slice if isinstance(e.slice, ast.Call) and e.slice in self.bindings.keyed else None
+        keyed = e.slice if isinstance(e.slice, ast.Call) and e.slice in self.keyed else None
         if isinstance(base, SetT) and keyed is not None:
             return self.list_item(ListT(base.elem), keyed)
         if not isinstance(base, ListT):

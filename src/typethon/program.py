@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from typethon.format_spec import FormatField
+from typethon.lower import Keyed
 from typethon.resolve import Bindings
 from typethon.types import ClassT, Fields, Kind, Mode, OptT, SetT, Type
 
@@ -259,6 +260,7 @@ class Program:
     receivers: set[ast.Call]
     frozen: set[ast.Set]
     bindings: Bindings
+    keyed: dict[ast.Call, Keyed]
     exports: list[str] | None
     exceptions: dict[str, str] = field(default_factory=dict)
     postponed: bool = False
@@ -272,6 +274,7 @@ class CheckContext(ABC):
     funcs: dict[str, Func]
     exceptions: dict[str, str]
     bindings: Bindings
+    keyed: dict[ast.Call, Keyed]
     exception_reads: set[ast.Name]
     handling: int
 

@@ -3,7 +3,6 @@ import copy
 from collections.abc import Callable, Container, Iterable
 
 from typethon.errors import error_at
-from typethon.lower import Keyed
 from typethon.syntax import Comprehension, Constant, constant, is_store
 
 
@@ -11,7 +10,6 @@ class Bindings:
     def __init__(self) -> None:
         self.keys: dict[ast.Name, str] = {}
         self.handlers: dict[ast.ExceptHandler, str] = {}
-        self.keyed: dict[ast.Call, Keyed] = {}
 
     def key(self, n: ast.Name) -> str:
         return self.keys.get(n, n.id)

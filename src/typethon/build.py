@@ -664,7 +664,7 @@ class Builder(LoopBuilder):
         if e in self.prog.joins:
             self.join_items(e, dest)
             return
-        keyed = self.prog.bindings.keyed.get(e)
+        keyed = self.prog.keyed.get(e)
         if keyed is not None and keyed.hidden is not None:
             self.hide(*keyed.hidden)
         target = self.prog.calls[e]
