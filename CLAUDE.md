@@ -25,20 +25,20 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `dicts.py` | each dict type's entries in insertion order and an index into them probed linearly, as CPython's compact dict keeps entries apart from its index | CPython `Objects/dictobject.c` |
 | `sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order | CPython `Objects/setobject.c` |
 | `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
-| `unicode.py` | Unicode property tables read from the running CPython | |
+| `unicode.py` | Unicode property tables read from the running CPython, emitted before the C of `unicode.h` that reads them | |
 | `drops.py` | each drop elaborated by what is initialized there: kept, removed, opened into fields or guarded by a flag; each unwind edge pointed into a shared drop chain | `rustc_mir_transform::elaborate_drops`, `rustc_mir_build::builder::scope::DropTree` |
 | `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
 | `copies.py` | a move of an immutable value that is borrowed, a field or element, or used again becomes a copy | Mojo implicit copies, moved on last use |
-| `dataflow.py` | forward and backward worklist solver | `rustc_mir_dataflow` |
+| `dataflow.py` | forward and backward worklist solver, and liveness | `rustc_mir_dataflow` |
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
 | `build_loops.py` | the builder's blocks, locals and temporaries, and `for` and `while` as counted loops | `rustc_mir_build::builder` |
-| `mir.py` | places, operands, rvalues, statements, terminators | `rustc_middle::mir` |
+| `mir.py` | places, operands, rvalues, statements, terminators, and what each reads, writes and moves | `rustc_middle::mir` |
 | `check.py` | types and use modes as side tables | `rustc_hir_typeck` |
 | `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls, builtins and methods, mixed into the checker | `rustc_hir_typeck::callee` |
-| `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, read by the checker and the emitter | |
+| `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions and `str` methods by name, read by the checker and the emitter | |
 | `program.py` | the typed program: functions, classes and side tables | `rustc_middle::ty` |
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `lower.py` | each `key=` of `sorted`, `min`, `max` and `list.sort` desugared into a list comprehension of keys, before names are resolved | `rustc_ast_lowering` |
