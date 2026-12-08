@@ -52,12 +52,17 @@ def table(name: str, values: list[int]) -> str:
 
 def predicate(prop: str) -> str:
     flat = [v for pair in ranges(prop) for v in pair]
+    ascii_bits = sum(1 << c for c in range(128) if getattr(chr(c), prop)())
+    low, high = ascii_bits & (2**64 - 1), ascii_bits >> 64
+    test = CHAR_TESTS.get(prop, f"tt_char_{prop}")
     return "\n".join(
         [
             table(f"tt_{prop}_ranges", flat),
+            f"static bool {test}(uint32_t c) {{ if (c < 64) return (UINT64_C({low}) >> c) & 1; "
+            f"if (c < 128) return (UINT64_C({high}) >> (c - 64)) & 1; "
+            f"return tt_in_ranges(c, tt_{prop}_ranges, {len(flat) // 2}); }}",
             f"static bool tt_str_{prop}(tt_str *s) {{ if (s->len == 0) return false; int64_t b = 0, w; "
-            f"while (b < s->len) {{ if (!tt_in_ranges(tt_char_at(s, b, &w), tt_{prop}_ranges, {len(flat) // 2})) "
-            "return false; b += w; } return true; }",
+            f"while (b < s->len) {{ if (!{test}(tt_char_at(s, b, &w))) return false; b += w; }} return true; }}",
         ]
     )
 
@@ -105,26 +110,13 @@ def recase() -> str:
 
 
 CASES = {"upper", "lower"}
+CHAR_TESTS = {"isspace": "tt_is_space"}
 CODE = "unicode.h"
-
-
-def space() -> str:
-    ascii_bits = sum(1 << c for c in range(128) if chr(c).isspace())
-    low, high = ascii_bits & (2**64 - 1), ascii_bits >> 64
-    n = len(ranges("isspace"))
-    return "\n".join(
-        [
-            predicate("isspace"),
-            f"static bool tt_is_space(uint32_t c) {{ if (c < 64) return (UINT64_C({low}) >> c) & 1; "
-            f"if (c < 128) return (UINT64_C({high}) >> (c - 64)) & 1; "
-            f"return tt_in_ranges(c, tt_isspace_ranges, {n}); }}",
-        ]
-    )
 
 
 def definitions(uses: set[str]) -> list[str]:
     cases = sorted(uses & CASES)
-    out = [space(), *(predicate(prop) for prop in sorted(uses - {"int", "repr", "isspace", *CASES}))]
+    out = [predicate("isspace"), *(predicate(prop) for prop in sorted(uses - {"int", "repr", "isspace", *CASES}))]
     groups = [kind.upper() for kind in cases]
     if cases:
         out += [recase(), *map(case_table, cases)]

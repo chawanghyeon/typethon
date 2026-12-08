@@ -682,6 +682,10 @@ static int64_t tt_needle_find(tt_needle *nd, tt_str *s, int64_t from) {
 }
 
 static int64_t tt_str_find_from(tt_str *s, tt_str *sub, int64_t from) {
+    if (sub->len == 1) {
+        const char *hit = from < s->len ? memchr(s->ptr + from, sub->ptr[0], (size_t)(s->len - from)) : NULL;
+        return hit ? hit - s->ptr : -1;
+    }
     tt_needle nd = tt_needle_of(sub);
     return tt_needle_find(&nd, s, from);
 }
