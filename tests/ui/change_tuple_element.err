@@ -1,7 +1,8 @@
-error[invalid-assignment]: a tuple cannot be changed in place; build a new tuple
+error[invalid-assignment]: a tuple cannot be changed in place
  --> change_tuple_element.py:3:5
   |
 3 |     t[0] = 5
   |     ^^^^
+  = help: build a new tuple
 
 1 error

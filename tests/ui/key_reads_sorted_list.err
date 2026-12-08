@@ -1,7 +1,8 @@
-error[borrow-conflict]: the key reads `xs`, which CPython empties while `sort` runs; use `sorted`
+error[borrow-conflict]: the key reads `xs`, which CPython empties while `sort` runs
  --> key_reads_sorted_list.py:2:31
   |
 2 |     xs.sort(key=lambda s: len(xs))
   |                               ^^
+  = help: use `sorted`
 
 1 error

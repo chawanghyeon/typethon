@@ -4,7 +4,7 @@ import copy
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, STR_PREDICATES, shown
-from typethon.errors import Applicability, Fix, error_at, inserted, replaced
+from typethon.errors import Applicability, Fix, error_at, help_only, inserted, replaced
 from typethon.lower import NOT_A_KEY
 from typethon.program import (
     SET_CHANGES,
@@ -258,7 +258,12 @@ class Callee(CheckContext):
                 f, Code.MISSING_IMPORT, f"`copy.{f.attr}` is used without `import copy`", self.import_fix("copy")
             )
         if f.attr != "deepcopy":
-            raise error_at(f, Code.UNRESOLVED_IMPORT, f"`copy.{f.attr}` is not supported; use `copy.deepcopy`")
+            raise error_at(
+                f,
+                Code.UNRESOLVED_IMPORT,
+                f"`copy.{f.attr}` is not supported",
+                Fix("use `copy.deepcopy`", Applicability.UNSAFE, (replaced(f, "copy.deepcopy"),)),
+            )
         (t,) = self.args(e, [(None, Mode.READ)], "`copy.deepcopy`")
         self.require_owned_copy(e, e, e.args[0], t)
         self.calls[e] = Intrinsic.COPY
@@ -273,7 +278,9 @@ class Callee(CheckContext):
             owner = f.value.id
         callee = self.funcs.get(f"{owner}.{f.attr}")
         if var is None and owner is not None and (callee is None or callee.receiver):
-            raise error_at(f, Code.INVALID_CALL, f"`{owner}.{f.attr}` is not a static method; call it on an instance")
+            raise error_at(
+                f, Code.INVALID_CALL, f"`{owner}.{f.attr}` is not a static method", help_only("call it on an instance")
+            )
         return callee if callee is not None and not callee.receiver else None
 
     def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
@@ -614,7 +621,8 @@ class Callee(CheckContext):
             raise error_at(
                 f,
                 Code.INVALID_CALL,
-                "`get` returns a copy, so it needs int, float, bool or str values; use `k in d` and `d[k]`",
+                "`get` returns a copy, so it needs int, float, bool or str values",
+                help_only("use `k in d` and `d[k]`"),
             )
         if len(e.args) == 1:
             self.args(e, [(recv.key, Mode.READ)], "`get`")
@@ -707,7 +715,8 @@ class Callee(CheckContext):
             raise error_at(
                 node,
                 Code.INVALID_RAISE,
-                f"`{name}` is not an exception typethon knows; use one of {names} or an exception class",
+                f"`{name}` is not an exception typethon knows",
+                help_only(f"use one of {names} or an exception class"),
             )
 
     def reads_exception(self, e: ast.expr) -> None:

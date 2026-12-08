@@ -1,7 +1,8 @@
-error[shared-reference]: `a = b = [1]` makes every target one list[int] in CPython; assign each its own
+error[shared-reference]: `a = b = [1]` makes every target one list[int] in CPython
  --> chained_assignment_shared.py:2:5
   |
 2 |     a = b = [1]
   |     ^^^^^^^^^^^
+  = help: assign each its own
 
 1 error

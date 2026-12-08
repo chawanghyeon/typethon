@@ -5,7 +5,7 @@ from typethon.callee import Callee
 from typethon.codes import Code
 from typethon.collect import RESERVED, mismatch
 from typethon.displays import Displays
-from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, replaced
+from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, help_only, replaced
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
 from typethon.lower import Lowered
@@ -294,7 +294,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             raise error_at(
                 chain,
                 Code.SHARED_REFERENCE,
-                f"`{text}` makes every target one {shared} in CPython; assign each its own",
+                f"`{text}` makes every target one {shared} in CPython",
+                help_only("assign each its own"),
             )
 
     def is_swap(self, s: ast.Assign) -> bool:
@@ -553,7 +554,9 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
 
     def check_writable(self, target: ast.expr) -> None:
         if isinstance(target, ast.Subscript) and isinstance(self.types.get(target.value), TupleT):
-            raise error_at(target, Code.INVALID_ASSIGNMENT, "a tuple cannot be changed in place; build a new tuple")
+            raise error_at(
+                target, Code.INVALID_ASSIGNMENT, "a tuple cannot be changed in place", help_only("build a new tuple")
+            )
 
     def share_mutability(self, func: Func) -> None:
         changed = True
@@ -588,7 +591,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             raise error_at(
                 target,
                 Code.BORROWED_MUTATION,
-                f"`{target.id}` borrows a field or a list element; give the new value another name",
+                f"`{target.id}` borrows a field or a list element",
+                help_only("give the new value another name"),
             )
         t = self.expr(value, var.type if var else None, Mode.READ)
         if var is None:
@@ -638,7 +642,9 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         if isinstance(e, ast.Attribute):
             return self.field_type(e, base)
         if base == STR:
-            raise error_at(e, Code.INVALID_ASSIGNMENT, "a string cannot be changed in place; build a new string")
+            raise error_at(
+                e, Code.INVALID_ASSIGNMENT, "a string cannot be changed in place", help_only("build a new string")
+            )
         if isinstance(base, TupleT):
             return base.elems[self.tuple_index(e, base)]
         if isinstance(base, DictT):
@@ -657,7 +663,10 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             raise error_at(e, Code.INVALID_INDEX, f"only lists can be indexed, got {show(base)}")
         if isinstance(e.slice, ast.Slice):
             raise error_at(
-                e, Code.UNSUPPORTED_SYNTAX, "slices are not supported as assignment targets; build a new list"
+                e,
+                Code.UNSUPPORTED_SYNTAX,
+                "slices are not supported as assignment targets",
+                help_only("build a new list"),
             )
         return self.list_item(base, e.slice)
 
@@ -781,12 +790,14 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             raise error_at(
                 v,
                 Code.IMPLICIT_TRUTHINESS,
-                f"`or` gives back one of its operands in CPython; write `{first} if {first} else ...`",
+                "`or` gives back one of its operands in CPython",
+                help_only(f"write `{first} if {first} else ...`"),
             )
         raise error_at(
             v,
             Code.IMPLICIT_TRUTHINESS,
-            f"`and` gives back one of its operands in CPython; write `... if {first} else {first}`",
+            "`and` gives back one of its operands in CPython",
+            help_only(f"write `... if {first} else {first}`"),
         )
 
     def infer_JoinedStr(self, e: ast.JoinedStr, expected: Type | None, use: Mode) -> Type:
@@ -812,7 +823,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             raise error_at(
                 spec,
                 Code.INVALID_FORMAT,
-                f"{show(t)} takes no format spec, as in CPython; write `!s` to format its text",
+                f"{show(t)} takes no format spec, as in CPython",
+                help_only("write `!s` to format its text"),
             )
         assert spec is None or isinstance(spec, ast.JoinedStr)
         if spec is not None and not all(isinstance(p, ast.Constant) for p in spec.values):
@@ -861,7 +873,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
                 raise error_at(
                     e,
                     Code.MISSING_ANNOTATION,
-                    "cannot infer the type of `set()`; annotate it like `s: set[int] = set()`",
+                    "cannot infer the type of `set()`",
+                    help_only("annotate it like `s: set[int] = set()`"),
                 )
             self.calls[e] = expected
             return expected

@@ -2,7 +2,7 @@ import ast
 
 from typethon.codes import Code
 from typethon.context import CheckContext
-from typethon.errors import error_at
+from typethon.errors import error_at, help_only
 from typethon.program import SET_OPERATORS
 from typethon.syntax import empty_set, is_none
 from typethon.types import (
@@ -69,14 +69,15 @@ def repeated(seq: Type, node: ast.AST) -> Type:
         raise error_at(
             node,
             Code.SHARED_REFERENCE,
-            f"`*` repeats the same {show(seq.elem)} object in CPython; build each item in a loop",
+            f"`*` repeats the same {show(seq.elem)} object in CPython",
+            help_only("build each item in a loop"),
         )
     return seq
 
 
 def require_value(t: Type, node: ast.AST) -> None:
     if isinstance(t, OptT):
-        raise error_at(node, Code.OPTIONAL_VALUE, f"this value is {show(t)}; check `is not None` first")
+        raise error_at(node, Code.OPTIONAL_VALUE, f"this value is {show(t)}", help_only("check `is not None` first"))
 
 
 def same_type(left: Type, right: Type, numbers: frozenset[Type], node: ast.AST, message: str) -> Type:
@@ -170,7 +171,9 @@ class Operators(CheckContext):
 
     def chain(self, e: ast.Compare) -> Type:
         if any(isinstance(op, ast.In | ast.NotIn | ast.Is | ast.IsNot) for op in e.ops):
-            raise error_at(e, Code.UNSUPPORTED_OPERATOR, "`in` and `is` cannot be chained; split the test with `and`")
+            raise error_at(
+                e, Code.UNSUPPORTED_OPERATOR, "`in` and `is` cannot be chained", help_only("split the test with `and`")
+            )
         types = [self.expr(x, None, Mode.READ) for x in [e.left, *e.comparators]]
         for op, left, right in zip(e.ops, types, types[1:], strict=False):
             self.order(op, left, right, e)

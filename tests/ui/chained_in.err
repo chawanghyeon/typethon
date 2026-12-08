@@ -1,7 +1,8 @@
-error[unsupported-operator]: `in` and `is` cannot be chained; split the test with `and`
+error[unsupported-operator]: `in` and `is` cannot be chained
  --> chained_in.py:3:11
   |
 3 |     print(1 in d in d)
   |           ^^^^^^^^^^^
+  = help: split the test with `and`
 
 1 error

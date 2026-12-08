@@ -1,7 +1,8 @@
-error[optional-value]: this value is int | None; check `is not None` first
+error[optional-value]: this value is int | None
   --> narrowed_then_reassigned_in_loop.py:11:19
    |
 11 |             print(x + 1)
    |                   ^^^^^
+   = help: check `is not None` first
 
 1 error

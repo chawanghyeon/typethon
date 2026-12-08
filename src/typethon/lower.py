@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from typethon.astutil import impure
 from typethon.codes import Code
-from typethon.errors import Diagnostics, error_at
+from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.program import Keyed
 from typethon.syntax import BUILTINS, Module, is_field, loaded, method_decorator, named, store_name
 
@@ -57,7 +57,8 @@ def sorted_root(receiver: ast.expr, param: str, body: ast.expr) -> None:
             raise error_at(
                 n,
                 Code.BORROW_CONFLICT,
-                f"the key reads `{n.id}`, which CPython empties while `sort` runs; use `sorted`",
+                f"the key reads `{n.id}`, which CPython empties while `sort` runs",
+                help_only("use `sorted`"),
             )
 
 
@@ -155,7 +156,8 @@ def lower_methods(module: Module) -> None:
                     raise error_at(
                         item,
                         Code.NAME_CONFLICT,
-                        f"property `{item.name}` is also a field of `{fields[item.name]}`; rename one",
+                        f"property `{item.name}` is also a field of `{fields[item.name]}`",
+                        help_only("rename one"),
                     )
                 properties.add(item.name)
     if properties:
@@ -177,7 +179,12 @@ class PropertyReads(ast.NodeTransformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if isinstance(node.func, ast.Attribute) and node.func.attr in self.properties:
-            raise error_at(node, Code.INVALID_CALL, f"`{node.func.attr}` is a property; read it without `()`")
+            raise error_at(
+                node,
+                Code.INVALID_CALL,
+                f"`{node.func.attr}` is a property",
+                Fix("read it without `()`", Applicability.UNSAFE, (replaced(node, ast.unparse(node.func)),)),
+            )
         self.generic_visit(node)
         return node
 

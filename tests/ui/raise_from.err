@@ -1,7 +1,8 @@
-error[unsupported-syntax]: `raise ... from` is not supported; raise the new exception on its own
+error[unsupported-syntax]: `raise ... from` is not supported
  --> raise_from.py:2:5
   |
 2 |     raise ValueError("a") from None
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: raise the new exception on its own (unsafe fix)
 
 1 error

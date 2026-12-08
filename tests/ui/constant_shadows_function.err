@@ -1,7 +1,8 @@
-error[name-conflict]: `main` is already a name; choose another constant name
+error[name-conflict]: `main` is already a name
  --> constant_shadows_function.py:1:8
   |
 1 | main = 3
   |        ^
+  = help: choose another constant name
 
 1 error

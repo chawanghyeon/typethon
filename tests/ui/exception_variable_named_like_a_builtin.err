@@ -1,7 +1,8 @@
-error[name-conflict]: `len` is already a name; choose another variable name
+error[name-conflict]: `len` is already a name
  --> exception_variable_named_like_a_builtin.py:5:5
   |
 5 |     except IndexError as len:
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: choose another variable name
 
 1 error

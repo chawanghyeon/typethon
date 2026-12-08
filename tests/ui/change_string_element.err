@@ -1,7 +1,8 @@
-error[invalid-assignment]: a string cannot be changed in place; build a new string
+error[invalid-assignment]: a string cannot be changed in place
  --> change_string_element.py:3:5
   |
 3 |     s[0] = "x"
   |     ^^^^
+  = help: build a new string
 
 1 error

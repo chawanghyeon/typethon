@@ -109,6 +109,10 @@ def error_at(node: ast.AST, code: Code, message: str, fix: Fix | None = None) ->
     return error_in(span_of(node), code, message, (), fix)
 
 
+def help_only(message: str) -> Fix:
+    return Fix(message, Applicability.DISPLAY, ())
+
+
 def inserted(line: int, text: str, col: int = 0) -> Edit:
     return Edit(Span(line, col, line, col), text)
 
@@ -123,7 +127,7 @@ def deleted_lines(node: ast.AST) -> Edit:
 
 
 def already_named(node: ast.AST, name: str, kind: str) -> CompileError:
-    return error_at(node, Code.NAME_CONFLICT, f"`{name}` is already a name; choose another {kind} name")
+    return error_at(node, Code.NAME_CONFLICT, f"`{name}` is already a name", help_only(f"choose another {kind} name"))
 
 
 def syntax_span(source: str, e: SyntaxError) -> Span:

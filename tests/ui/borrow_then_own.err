@@ -1,7 +1,8 @@
-error[borrowed-mutation]: `first` borrows a field or a list element; give the new value another name
+error[borrowed-mutation]: `first` borrows a field or a list element
  --> borrow_then_own.py:4:5
   |
 4 |     first = "z"
   |     ^^^^^
+  = help: give the new value another name
 
 1 error

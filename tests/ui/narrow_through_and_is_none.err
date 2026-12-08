@@ -1,7 +1,8 @@
-error[optional-value]: this value is int | None; check `is not None` first
+error[optional-value]: this value is int | None
  --> narrow_through_and_is_none.py:4:12
   |
 4 |     return a + 1
   |            ^^^^^
+  = help: check `is not None` first
 
 1 error
