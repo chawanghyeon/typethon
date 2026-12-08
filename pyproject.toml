@@ -64,6 +64,7 @@ layers = [
     "build_loops",
     "mir",
     "check",
+    "displays",
     "narrow",
     "loops",
     "collect",
@@ -103,6 +104,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "typethon.check",
+    "typethon.displays",
     "typethon.narrow",
     "typethon.loops",
     "typethon.collect",

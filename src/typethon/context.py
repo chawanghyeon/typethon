@@ -1,7 +1,7 @@
 import ast
 from abc import ABC, abstractmethod
 
-from typethon.program import Bindings, Class, Func, Keyed, Var
+from typethon.program import Bindings, Class, Fresh, Func, Gather, Keyed, Var
 from typethon.types import Kind, Mode, Type
 
 
@@ -14,6 +14,11 @@ class CheckContext(ABC):
     exception_reads: set[ast.Name]
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     handling: int
+    comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]]
+    collected: dict[str, Type | None]
+    generators: dict[ast.GeneratorExp, Gather]
+    fresh: Fresh
+    copied_calls: dict[ast.expr, str]
 
     @abstractmethod
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...
@@ -53,6 +58,12 @@ class CheckContext(ABC):
 
     @abstractmethod
     def variable(self, target: ast.Name) -> tuple[Func, Var | None]: ...
+
+    @abstractmethod
+    def stored_value(self, value: ast.expr, expected: Type | None) -> Type: ...
+
+    @abstractmethod
+    def reads_exception(self, e: ast.expr) -> None: ...
 
     @abstractmethod
     def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type: ...
