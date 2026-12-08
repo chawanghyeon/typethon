@@ -629,6 +629,20 @@ static int64_t tt_skip(tt_str *s, int64_t b, bool space) {
     return b;
 }
 
+static int64_t tt_skip_back(tt_str *s, int64_t e, bool space) {
+    while (e > 0) {
+        int64_t b = e - 1, w;
+        while (b > 0 && ((unsigned char)s->ptr[b] & 0xC0) == 0x80) b--;
+        if (tt_is_space(tt_char_at(s, b, &w)) != space) break;
+        e = b;
+    }
+    return e;
+}
+
+static bool tt_line_break(uint32_t c) {
+    return (c >= 0x0A && c <= 0x0D) || (c >= 0x1C && c <= 0x1E) || c == 0x85 || c == 0x2028 || c == 0x2029;
+}
+
 static bool tt_str_split_next(tt_str *s, int64_t *i, tt_str *out) {
     int64_t b = tt_skip(s, *i, true);
     int64_t e = tt_skip(s, b, false);

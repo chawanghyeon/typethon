@@ -36,16 +36,47 @@ C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
 IDENTIFIER = re.compile(r"\b[A-Za-z_]\w*")
 
 
+EMPTY_SEPARATOR = 'if (sep && sep->len == 0) { tt_raise(TT_VALUE_ERROR, "empty separator", line); return r; } '
 STR_LIST_DEFS = [
-    "static tt_L_str tt_str_split(tt_str *s) { tt_L_str r = tt_new_L_str(0); int64_t i = 0; tt_str w; "
-    "while (tt_str_split_next(s, &i, &w)) tt_push_L_str(&r, w); return r; }",
-    "static tt_L_str tt_str_split_sep(tt_str *s, tt_str *sep, int line) { "
-    'if (sep->len == 0) { tt_raise(TT_VALUE_ERROR, "empty separator", line); return (tt_L_str){0}; } '
-    "tt_L_str r = tt_new_L_str(0); int64_t i = 0; tt_needle nd = tt_needle_of(sep); "
-    "for (int64_t k; (k = tt_needle_find(&nd, s, i)) >= 0; i = k + sep->len) "
+    "static tt_L_str tt_str_split(tt_str *s, tt_str *sep, int64_t limit, int line) { tt_L_str r = {0}; "
+    f"{EMPTY_SEPARATOR}r = tt_new_L_str(0); int64_t i = 0; if (limit < 0) limit = INT64_MAX; "
+    "if (!sep) { tt_str w; while (limit-- != 0 && tt_str_split_next(s, &i, &w)) tt_push_L_str(&r, w); "
+    "i = tt_skip(s, i, true); if (i < s->len) tt_push_L_str(&r, tt_str_new(s->ptr + i, s->len - i)); return r; } "
+    "tt_needle nd = tt_needle_of(sep); "
+    "for (int64_t k; limit-- != 0 && (k = tt_needle_find(&nd, s, i)) >= 0; i = k + sep->len) "
     "tt_push_L_str(&r, tt_str_new(s->ptr + i, k - i)); "
     "tt_push_L_str(&r, tt_str_new(s->ptr + i, s->len - i)); return r; }",
+    "static tt_L_str tt_str_rsplit(tt_str *s, tt_str *sep, int64_t limit, int line) { tt_L_str r = {0}; "
+    f"{EMPTY_SEPARATOR}r = tt_new_L_str(0); int64_t n = s->len, e = n; if (limit < 0) limit = INT64_MAX; "
+    "if (!sep) { while (limit-- != 0 && (e = tt_skip_back(s, e, true)) > 0) { int64_t b = tt_skip_back(s, e, false); "
+    "tt_push_L_str(&r, tt_str_new(s->ptr + b, e - b)); e = b; } e = tt_skip_back(s, e, true); "
+    "if (e > 0) tt_push_L_str(&r, tt_str_new(s->ptr, e)); } else { "
+    "tt_str rs = tt_reversed_bytes(s), rp = tt_reversed_bytes(sep); tt_needle nd = tt_needle_of(&rp); int64_t i = 0; "
+    "for (int64_t k; limit-- != 0 && (k = tt_needle_find(&nd, &rs, i)) >= 0; i = k + sep->len) "
+    "tt_push_L_str(&r, tt_str_new(s->ptr + n - k, k - i)); "
+    "tt_push_L_str(&r, tt_str_new(s->ptr, n - i)); tt_free(rs.ptr); tt_free(rp.ptr); } "
+    "tt_reverse_L_str(&r); return r; }",
+    "static tt_L_str tt_str_splitlines(tt_str *s) { tt_L_str r = tt_new_L_str(0); int64_t start = 0, b = 0, w; "
+    "while (b < s->len) { uint32_t c = tt_char_at(s, b, &w); b += w; if (!tt_line_break(c)) continue; "
+    "tt_push_L_str(&r, tt_str_new(s->ptr + start, b - w - start)); "
+    "if (c == '\\r' && b < s->len && s->ptr[b] == '\\n') b++; start = b; } "
+    "if (start < s->len) tt_push_L_str(&r, tt_str_new(s->ptr + start, s->len - start)); return r; }",
 ]
+PARTED = TupleT((STR, STR, STR))
+
+
+def partition_functions(ct: str) -> list[str]:
+    empty, whole = 'tt_str_new("", 0)', "tt_str_new(s->ptr, s->len)"
+    return [
+        f"static {ct} tt_str_{name}(tt_str *s, tt_str *sep, int line) {{ {ct} r = {{0}}; {EMPTY_SEPARATOR}"
+        f"int64_t k = {find}; if (k < 0) return ({ct}){{{missing}}}; "
+        f"return ({ct}){{tt_str_new(s->ptr, k), tt_str_new(sep->ptr, sep->len), "
+        "tt_str_new(s->ptr + k + sep->len, s->len - k - sep->len)}; }"
+        for name, find, missing in (
+            ("partition", "tt_str_find_from(s, sep, 0)", f"{whole}, {empty}, {empty}"),
+            ("rpartition", "tt_str_rfind(s, sep)", f"{empty}, {empty}, {whole}"),
+        )
+    ]
 
 
 PREFIXES: dict[type, str] = {ListT: "L_", SetT: "S_", OptT: "O_"}
@@ -517,6 +548,8 @@ def tuple_functions(t: TupleT) -> list[str]:
         items = ' tt_out_text(", "); '.join(repr_item(e, f"&p->f{i}") for i, e in enumerate(t.elems))
         tail = 'tt_out_text(",)");' if len(t.elems) == 1 else "tt_out_char(')');"
         defs.append(f"static void tt_repr_{m}({ct} *p) {{ tt_out_char('('); {items} {tail} }}")
+    if t == PARTED:
+        defs += partition_functions(ct)
     return defs + (key_functions(t) if hashable(t) else [])
 
 

@@ -129,8 +129,9 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.DICT_LIVE: live_entry("{0}", "{1}"),
     Intrinsic.FROZEN_SET: "tt_frozen_{m}({0})",
     Intrinsic.SET_ITEMS: "tt_items_{m}({0})",
-    Intrinsic.SPLIT: "tt_str_split({0})",
-    Intrinsic.SPLIT_SEP: "tt_str_split_sep({0}, {1}, {line})",
+    Intrinsic.SPLITLINES: "tt_str_splitlines({0})",
+    Intrinsic.PARTITION: "tt_str_partition({0}, {1}, {line})",
+    Intrinsic.RPARTITION: "tt_str_rpartition({0}, {1}, {line})",
     Intrinsic.JOIN: "tt_str_join({0}, ({1})->data, ({1})->len)",
     Intrinsic.STRIP: "tt_str_strip({0}, NULL, TT_BOTH)",
     Intrinsic.LSTRIP: "tt_str_strip({0}, NULL, TT_LEFT)",
@@ -585,6 +586,12 @@ def keyed_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int
     return f"tt_permute{'d' if intrinsic is Intrinsic.SORTED_BY else ''}_{items}({args[1]}, {rank})"
 
 
+def split_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
+    sep = args[1] if len(types) > 1 and types[1] == STR else "NULL"
+    limit = args[-1] if types[-1] == INT and len(types) > 1 else "-1"
+    return f"tt_str_{intrinsic.value}({args[0]}, {sep}, {limit}, {line})"
+
+
 def set_of(types: list[Type], args: list[str], line: int) -> str:
     t = types[0]
     if isinstance(t, SetT):
@@ -668,6 +675,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.STR_BUILD: str_build,
     Intrinsic.SORTED: sorted_of,
     Intrinsic.SET_OF: set_of,
+    **{i: partial(split_of, i) for i in (Intrinsic.SPLIT, Intrinsic.RSPLIT)},
     **{i: partial(set_operation, i) for i in SET_METHODS.values()},
     **{i: partial(keyed_of, i) for i in (Intrinsic.SORT_BY, Intrinsic.SORTED_BY, Intrinsic.MIN_BY, Intrinsic.MAX_BY)},
 }

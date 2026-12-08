@@ -1,5 +1,5 @@
 def main() -> None:
-    print("a,b".split(sep=","))
+    print("a,b".startswith(prefix="a"))
 
 
 if __name__ == "__main__":

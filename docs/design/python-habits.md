@@ -72,7 +72,7 @@ in many files first.
 | 2 | `d.get(k)` giving `V \| None`, `d.get(k, "")` for `str` values | 20.3% | 14.3% | accepted for values that never change; the value found is copied, as moves of `str` already are |
 | 3 | `list(xs)`, `tuple(xs)`, `dict(pairs)`, `sorted(d.items())` | 5.6% | 10.0% | `list(x)` and the dict views accepted as the comprehension `[v for v in x]`; `tuple(xs)` waits for tuples of any length |
 | 4 | `{k: v for ...}` | 7.3% | 4.2% | accepted, with `dict(pairs)` as the comprehension `{k: v for k, v in pairs}` |
-| 5 | `split(sep, maxsplit)`, `rsplit`, `splitlines`, `partition` | 3.8% | 12.1% | next |
+| 5 | `split(sep, maxsplit)`, `rsplit`, `splitlines`, `partition` | 3.8% | 12.1% | accepted; `rsplit(sep)` and `rpartition` search a byte-reversed copy with the same two-way search, so they stay linear |
 | 6 | `@staticmethod`, `@classmethod`, `@property` | 9.6% | 9.6% | next |
 | 7 | `repr`, `next`, `max(xs, default=0)`, `float("inf")`, `int(s, 16)`, `a = b = 0`, `s[::-1]`, `f"{x!r}"` | 1.5% | 3.9% | next |
 | 8 | `"{}".format(x)`, `"%d" % n` | 0.5% | 9.0% | later; f-strings cover both |
