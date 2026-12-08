@@ -45,6 +45,7 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     (Intrinsic.INT, BOOL): Conversion(INT, "((int64_t)({0}))"),
     (Intrinsic.FLOAT, INT): Conversion(FLOAT, "((double)({0}))"),
     (Intrinsic.FLOAT, FLOAT): Conversion(FLOAT, "{0}"),
+    (Intrinsic.FLOAT, STR): Conversion(FLOAT, "tt_str_to_float({0}, {line})"),
     (Intrinsic.ABS, INT): Conversion(INT, "tt_abs_int({0})", "USub"),
     (Intrinsic.ABS, FLOAT): Conversion(FLOAT, "fabs({0})"),
     (Intrinsic.CHR, INT): Conversion(STR, f"tt_chr({{0}}, {str(C_INT_CHR).lower()}, {{line}})"),

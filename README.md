@@ -236,7 +236,10 @@ references, such as graphs, hold list indices instead.
   at character starts. `isalpha`, `isdigit`, `isdecimal`,
   `isalnum`, `isnumeric` and `isspace` use tables the compiler reads from the CPython that runs it, so they agree
   with that CPython's Unicode version. `int(s)` accepts what CPython's `int(s)` accepts in base 10: surrounding
-  whitespace, a sign, `_` between digits and decimal digits of any script.
+  whitespace, a sign, `_` between digits and decimal digits of any script. `float(s)` accepts what CPython's
+  `float(s)` accepts: the same whitespace, signs, underscores and digits, a fraction and an exponent, and `inf`,
+  `infinity` and `nan` in any case; the digits are rewritten in ASCII and read by C's `strtod`, which rounds
+  correctly as CPython's `dtoa.c` does. Hexadecimal and `nan(...)`, which `strtod` reads, are rejected as in CPython.
 - f-strings format `int`, `float`, `bool` and `str` with CPython's format spec mini-language: fill, alignment,
   sign, `#`, `0`, width, `,` and `_` grouping, precision and the types `bcdoxX` and `eEfFgG%`. Output matches
   CPython's `format`, and a random test compares the two. A spec is a literal, `!s` and `!r` are the conversions,
