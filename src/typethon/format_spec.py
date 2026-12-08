@@ -32,6 +32,9 @@ class FormatField:
     spec: Spec | None
 
 
+AS_IS = FormatField("str", None)
+
+
 def field(t: Type, converted: bool, text: str) -> FormatField:
     kind = "str" if converted or t in (STR, EXCEPTION) else "float" if t == FLOAT else "int"
     return FormatField(kind, parse(text, kind) if text else None)

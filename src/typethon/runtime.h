@@ -437,11 +437,18 @@ static void tt_extend_str(tt_str *a, tt_str *b) {
     a->chars += b->chars;
 }
 
-static tt_str tt_concat_str(tt_str *a, tt_str *b) {
-    tt_str r = tt_str_alloc(tt_size(a->len, 1, b->len), a->chars + b->chars);
-    tt_put(r.ptr, tt_put(r.ptr, 0, a->ptr, a->len), b->ptr, b->len);
+static tt_str tt_str_build(tt_str **pieces, int64_t n) {
+    int64_t len = 0, chars = 0;
+    for (int64_t i = 0; i < n; i++) {
+        len = tt_size(len, 1, pieces[i]->len);
+        chars += pieces[i]->chars;
+    }
+    tt_str r = tt_str_alloc(len, chars);
+    for (int64_t i = 0, at = 0; i < n; i++) at = tt_put(r.ptr, at, pieces[i]->ptr, pieces[i]->len);
     return r;
 }
+
+static tt_str tt_concat_str(tt_str *a, tt_str *b) { return tt_str_build((tt_str *[]){a, b}, 2); }
 
 static void tt_str_push(tt_str *acc, tt_str *piece) {
     int64_t n = tt_size(acc->len, 1, piece->len);
