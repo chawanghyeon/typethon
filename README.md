@@ -174,6 +174,8 @@ references, such as graphs, hold list indices instead.
   `if not xs:`, `while stack:`. An `int`, a `float` or a `T | None` must be compared, like `n != 0` or
   `x is not None`, as PEP 8 warns against `if x:` when `x is not None` is meant. Outside a condition, `and` and
   `or` take `bool` operands, because CPython gives back an operand: `name or "anon"` is a `str`.
+- `a = b = 0` evaluates the value once and stores it into each target left to right, as CPython does, for values
+  that never change; `a = b = []` is rejected, because CPython makes both names one list.
 - `a, b = b, a` swaps two variables, fields, list elements or dict values in place, so owned values swap without a
   copy, when no index in the targets reads a swapped name. Any other tuple assignment builds the tuple and stores
   into each target left to right, as CPython does: `q, r = divide(a, b)`, `a, b = b, a + b`, `i, xs[i] = xs[i], i`.

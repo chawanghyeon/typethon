@@ -416,6 +416,10 @@ def loaded(name: str, node: ast.AST) -> ast.Name:
     return ast.copy_location(ast.Name(name, ast.Load()), node)
 
 
+def store_name(name: str, node: ast.AST) -> ast.Name:
+    return ast.copy_location(ast.Name(name, ast.Store()), node)
+
+
 def call_args(e: ast.Call) -> list[ast.expr]:
     return [*e.args, *(kw.value for kw in e.keywords)]
 

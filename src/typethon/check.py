@@ -5,7 +5,7 @@ from typethon.collect import RESERVED, mismatch
 from typethon.errors import already_named, error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
-from typethon.lower import IterableRewriter, Keyed, KeyRewriter, lower_methods
+from typethon.lower import ChainRewriter, IterableRewriter, Keyed, KeyRewriter, lower_methods
 from typethon.narrow import Narrowing
 from typethon.operators import Operators, require_value
 from typethon.program import GATHERED, CallTarget, Class, Collect, Destructure, ForLoop, Func, Gather, Program, Var
@@ -53,6 +53,7 @@ from typethon.types import (
     copied_items,
     copy_call,
     dict_type,
+    immutable,
     is_copy,
     leaves_64_bits,
     printable,
@@ -128,6 +129,7 @@ class Checker(Narrowing, Loops, Callee, Operators):
         self.bindings = Bindings()
         self.keyed: dict[ast.Call, Keyed] = {}
         self.copied_calls: dict[ast.expr, str] = {}
+        self.chained: dict[str, ast.Assign] = {}
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
         self.frozen: set[ast.Set] = set()
@@ -166,6 +168,7 @@ class Checker(Narrowing, Loops, Callee, Operators):
             self.loops = 0
             self.partial = {}
             self.aliases = []
+            ChainRewriter(self.fresh, self.chained).visit(func.node)
             IterableRewriter(self.fresh, self.copied_calls).visit(func.node)
             KeyRewriter(self.fresh, self.keyed, BUILTINS.union(self.funcs)).visit(func.node)
             inline_constants(func.node, resolve_scopes(func.node, self.fresh, self.bindings), self.constant_values)
@@ -254,8 +257,6 @@ class Checker(Narrowing, Loops, Callee, Operators):
             self.kill_assigned([s])
 
     def stmt_Assign(self, s: ast.Assign) -> None:
-        if len(s.targets) != 1:
-            raise error_at(s, "chained assignment is not supported")
         if isinstance(s.targets[0], ast.Tuple) and self.is_swap(s):
             self.swap(s)
             return
@@ -263,6 +264,10 @@ class Checker(Narrowing, Loops, Callee, Operators):
             self.unpack(s, s.targets[0])
             return
         self.assign(s.targets[0], s.value, None)
+        chain = self.chained.get(s.targets[0].id) if isinstance(s.targets[0], ast.Name) else None
+        if chain is not None and not immutable(self.types[s.value]):
+            text, shared = ast.unparse(chain), show(self.types[s.value])
+            raise error_at(chain, f"`{text}` makes every target one {shared} in CPython; assign each its own")
 
     def is_swap(self, s: ast.Assign) -> bool:
         target, value = s.targets[0], s.value

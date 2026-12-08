@@ -1,0 +1,1 @@
+2: `a = b = [1]` makes every target one list[int] in CPython; assign each its own
