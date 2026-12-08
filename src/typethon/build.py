@@ -2,10 +2,10 @@ import ast
 from collections.abc import Callable, Sequence
 from functools import partial
 
+from typethon.astutil import Comprehension, access_path, call_args, compares_identity, impure, same_expression
 from typethon.build_loops import LoopBuilder, span
 from typethon.conversions import CONVERSIONS
 from typethon.format_spec import AS_IS
-from typethon.lower import impure
 from typethon.mir import (
     Aggregate,
     Assign,
@@ -41,9 +41,18 @@ from typethon.mir import (
     Use,
     indexed,
 )
-from typethon.program import GATHERED, IN_PLACE, SET_OPERATORS, Collect, Destructure, Gather, Intrinsic, Program
-from typethon.resolve import Bindings
-from typethon.syntax import Comprehension, access_path, call_args, caught, compares_identity, raised, same_expression
+from typethon.program import (
+    GATHERED,
+    IN_PLACE,
+    SET_OPERATORS,
+    Bindings,
+    Collect,
+    Destructure,
+    Gather,
+    Intrinsic,
+    Program,
+)
+from typethon.syntax import caught, raised
 from typethon.types import (
     BOOL,
     EXCEPTION,

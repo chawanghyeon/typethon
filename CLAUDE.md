@@ -11,7 +11,7 @@ colima when docker is down and stops it afterward, so the 4 GiB VM does not stay
 
 ## Compiler stages
 
-Each stage is one module in `src/typethon/`, and a module imports only the modules below it. `lint-imports` fails
+Each stage is one module in `src/typethon/`, and a module imports only the modules below it. The front end, `check.py` down to `syntax.py`, fills `program.py`; the middle and back end read `program.py`, `types.py` and `astutil.py` and never a front-end module, as `rustc_codegen_ssa` depends on `rustc_middle` and not on `rustc_hir_typeck`. `lint-imports` fails
 on any other import, and `tests/test_layout.py` fails on a module missing from the `layers` list in `pyproject.toml`.
 
 | module | stage | modeled on |
@@ -39,14 +39,16 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls, builtins and methods, mixed into the checker | `rustc_hir_typeck::callee` |
-| `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions and `str` methods by name, read by the checker and the emitter | |
-| `program.py` | the typed program: functions, classes and side tables | `rustc_middle::ty` |
-| `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
+| `context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
 | `lower.py` | desugaring before names are resolved: each `key=` into a list comprehension of keys, `list(x)` and `dict(x)` into comprehensions, `a = b = v` into one temporary stored into each target, `@classmethod` into `@staticmethod` and each property read into a call | `rustc_ast_lowering` |
+| `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
 | `syntax.py` | top-level, class and signature shape | CPython `Python/ast.c` |
+| `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions and `str` methods by name, read by the checker and the emitter | |
+| `program.py` | the typed program: functions, classes and side tables, with the bindings `resolve.py` and the keys `lower.py` fill | `rustc_middle::ty` |
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
-| `types.py` | type model | |
+| `types.py` | type model and the exception hierarchy | |
+| `astutil.py` | shape helpers on Python AST nodes every stage reads: call arguments, access paths, structural equality | `rustc_ast::util` |
 | `errors.py` | `CompileError` | |
 
 A new language feature touches the stages in this order: `check.py` types it, `build.py` lowers it to existing MIR

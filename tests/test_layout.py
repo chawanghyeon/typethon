@@ -106,7 +106,7 @@ def test_mixin_stubs_live_only_in_stage_contexts() -> None:
         for node in owner.body
         if isinstance(node, ast.FunctionDef)
         and [ast.unparse(s) for s in node.body] == ["raise NotImplementedError"]
-        and (path.stem, owner.name) not in (("program", "CheckContext"), ("build_loops", "BuildContext"))
+        and (path.stem, owner.name) not in (("context", "CheckContext"), ("build_loops", "BuildContext"))
     ]
     assert stubs == []
 

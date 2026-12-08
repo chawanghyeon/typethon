@@ -4,7 +4,9 @@ from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from typing import TypeGuard
 
+from typethon.astutil import Comprehension, access_path, call_args
 from typethon.errors import CompileError, already_named, error_at
+from typethon.types import EXCEPTIONS
 
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
@@ -260,36 +262,10 @@ def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -
             raise error_at(part, f"{what} is built from literals, operators, tuples and earlier module constants")
 
 
-EXCEPTIONS = {
-    "Exception": "BaseException",
-    "ArithmeticError": "Exception",
-    "ZeroDivisionError": "ArithmeticError",
-    "OverflowError": "ArithmeticError",
-    "LookupError": "Exception",
-    "IndexError": "LookupError",
-    "KeyError": "LookupError",
-    "ValueError": "Exception",
-    "TypeError": "Exception",
-    "AssertionError": "Exception",
-    "RuntimeError": "Exception",
-    "NotImplementedError": "RuntimeError",
-    "RecursionError": "RuntimeError",
-    "MemoryError": "Exception",
-}
-
-
 def base_name(node: ast.ClassDef) -> str:
     base = node.bases[0]
     assert isinstance(base, ast.Name)
     return base.id
-
-
-def ancestors(name: str, bases: dict[str, str]) -> list[str]:
-    parents = {**EXCEPTIONS, **bases}
-    line = [name]
-    while line[-1] in parents:
-        line.append(parents[line[-1]])
-    return line
 
 
 def caught(handler: ast.ExceptHandler) -> list[str]:
@@ -365,10 +341,6 @@ def imported(node: ast.stmt) -> str | None:
     return None
 
 
-def compares_identity(e: ast.Compare) -> bool:
-    return isinstance(e.ops[0], ast.Is | ast.IsNot)
-
-
 def is_constant(e: ast.AST, value: bool | None) -> bool:
     return isinstance(e, ast.Constant) and e.value is value
 
@@ -381,17 +353,8 @@ def is_store(n: ast.AST) -> TypeGuard[ast.Name]:
     return isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
 
 
-def method_call(e: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
-    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute):
-        return e, e.func
-    return None
-
-
 def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
-
-
-Comprehension = ast.ListComp | ast.GeneratorExp | ast.SetComp | ast.DictComp
 
 
 def collected(e: Comprehension) -> ast.expr:
@@ -418,10 +381,6 @@ def loaded(name: str, node: ast.AST) -> ast.Name:
 
 def store_name(name: str, node: ast.AST) -> ast.Name:
     return ast.copy_location(ast.Name(name, ast.Store()), node)
-
-
-def call_args(e: ast.Call) -> list[ast.expr]:
-    return [*e.args, *(kw.value for kw in e.keywords)]
 
 
 def unquoted(e: ast.expr) -> ast.expr:
@@ -529,23 +488,6 @@ def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
         seen.add(arg.arg)
         if arg.annotation is None and not (receiver and i == 0):
             raise error_at(arg, f"parameter `{arg.arg}` needs a type annotation")
-
-
-def same_expression(a: object, b: object) -> bool:
-    if type(a) is not type(b):
-        return False
-    if isinstance(a, ast.AST):
-        return all(same_expression(getattr(a, f), getattr(b, f)) for f in a._fields if f != "ctx")
-    if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(map(same_expression, a, b))
-    return a == b
-
-
-def access_path(e: ast.expr) -> list[ast.expr]:
-    path = [e]
-    while isinstance(path[0], ast.Attribute | ast.Subscript):
-        path.insert(0, path[0].value)
-    return path
 
 
 def stored_roots(targets: list[ast.expr]) -> set[str]:

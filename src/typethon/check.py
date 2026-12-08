@@ -1,16 +1,29 @@
 import ast
 
+from typethon.astutil import Comprehension, access_path, same_expression
 from typethon.callee import BUILTINS, Callee
 from typethon.collect import RESERVED, mismatch
 from typethon.errors import already_named, error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
-from typethon.lower import ChainRewriter, IterableRewriter, Keyed, KeyRewriter, lower_methods
+from typethon.lower import ChainRewriter, IterableRewriter, KeyRewriter, lower_methods
 from typethon.narrow import Narrowing
 from typethon.operators import Operators, require_value
-from typethon.program import GATHERED, CallTarget, Class, Collect, Destructure, ForLoop, Func, Gather, Program, Var
-from typethon.resolve import (
+from typethon.program import (
+    GATHERED,
     Bindings,
+    CallTarget,
+    Class,
+    Collect,
+    Destructure,
+    ForLoop,
+    Func,
+    Gather,
+    Keyed,
+    Program,
+    Var,
+)
+from typethon.resolve import (
     defined_before,
     inline_class_body,
     inline_constants,
@@ -19,16 +32,13 @@ from typethon.resolve import (
     resolve_scopes,
 )
 from typethon.syntax import (
-    Comprehension,
     Module,
-    access_path,
     caught,
     collected,
     empty_set,
     frozen_displays,
     index_names,
     is_none,
-    same_expression,
     stored_roots,
     validate,
 )

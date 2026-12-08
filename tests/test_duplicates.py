@@ -5,7 +5,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from typethon import emit_c, unicode
-from typethon.resolve import Bindings, local_names
+from typethon.program import Bindings
+from typethon.resolve import local_names
 
 ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "typethon"

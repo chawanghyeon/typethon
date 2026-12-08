@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from typethon.astutil import call_args, method_call
 from typethon.format_spec import FormatField
 from typethon.mir import (
     Assert,
@@ -43,7 +44,6 @@ from typethon.mir import (
     node_places,
 )
 from typethon.program import DictView, FnDef, Func, Intrinsic, LoopKind, Program, Var
-from typethon.syntax import call_args, method_call
 from typethon.types import BOOL, INT, STR, DictT, Kind, SetT, Type, dict_fields, is_copy
 
 ZERO_DIVISION = (

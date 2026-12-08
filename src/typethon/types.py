@@ -201,3 +201,29 @@ COMPOUND = ListT | DictT | SetT | OptT | TupleT | ClassT
 
 def printable(t: Type) -> bool:
     return made_of(t, SCALARS, COMPOUND)
+
+
+EXCEPTIONS = {
+    "Exception": "BaseException",
+    "ArithmeticError": "Exception",
+    "ZeroDivisionError": "ArithmeticError",
+    "OverflowError": "ArithmeticError",
+    "LookupError": "Exception",
+    "IndexError": "LookupError",
+    "KeyError": "LookupError",
+    "ValueError": "Exception",
+    "TypeError": "Exception",
+    "AssertionError": "Exception",
+    "RuntimeError": "Exception",
+    "NotImplementedError": "RuntimeError",
+    "RecursionError": "RuntimeError",
+    "MemoryError": "Exception",
+}
+
+
+def ancestors(name: str, bases: dict[str, str]) -> list[str]:
+    parents = {**EXCEPTIONS, **bases}
+    line = [name]
+    while line[-1] in parents:
+        line.append(parents[line[-1]])
+    return line

@@ -1,24 +1,11 @@
 import ast
 import copy
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Iterable
 
+from typethon.astutil import Comprehension
 from typethon.errors import error_at
-from typethon.syntax import Comprehension, Constant, collected, constant, is_store
-
-
-class Bindings:
-    def __init__(self) -> None:
-        self.keys: dict[ast.Name, str] = {}
-        self.handlers: dict[ast.ExceptHandler, str] = {}
-
-    def key(self, n: ast.Name) -> str:
-        return self.keys.get(n, n.id)
-
-    def names_in(self, roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
-        return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
-
-    def targets(self, target: ast.expr) -> set[str]:
-        return {self.key(n) for n in ast.walk(target) if isinstance(n, ast.Name)}
+from typethon.program import Bindings
+from typethon.syntax import Constant, collected, constant, is_store
 
 
 class Resolver:
