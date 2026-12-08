@@ -410,6 +410,12 @@ static tt_str tt_str_known(const char *s, int64_t n, int64_t chars) {
 
 static tt_str tt_str_new(const char *s, int64_t n) { return tt_str_known(s, n, tt_count_chars(s, n)); }
 
+static tt_str tt_text_str(tt_text *text) {
+    tt_str r = tt_str_new(text->ptr, (int64_t)text->len);
+    tt_free(text->ptr);
+    return r;
+}
+
 #ifdef TT_COUNT_ALLOCS
 static void tt_check_chars(tt_str *s) {
     if (s->chars != tt_count_chars(s->ptr, s->len)) tt_panic("internal error: a string holds a wrong length", 0);

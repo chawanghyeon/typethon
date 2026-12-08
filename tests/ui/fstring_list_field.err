@@ -1,1 +1,1 @@
-3: an f-string field takes int, float, bool or str; got list[int]
+3: list[int] takes no format spec, as in CPython; write `!s` to format its text

@@ -119,11 +119,20 @@ def repr_item(t: Type, ptr: str) -> str:
     return f"tt_print_{t.name}(*{ptr});"
 
 
+def captured(shown: str) -> str:
+    return f"tt_text text = {{0}}; tt_text *was = tt_capture(&text); {shown} tt_capture(was);"
+
+
 def raise_shown(error: str, shown: str, after: str) -> str:
-    return (
-        f"tt_text text = {{0}}; tt_text *was = tt_capture(&text); {shown} tt_capture(was); "
-        f"tt_raise_text({error}, &text, text.len, line); {after}"
-    )
+    return f"{captured(shown)} tt_raise_text({error}, &text, text.len, line); {after}"
+
+
+def shown_functions(t: Type) -> list[str]:
+    arg, ptr = passed(t, "p")
+    return [
+        f"static tt_str tt_{name}_of_{mangle(t)}({arg}) {{ {captured(item(t, ptr))} return tt_text_str(&text); }}"
+        for name, item in (("str", str_item), ("repr", repr_item))
+    ]
 
 
 def not_in_list(t: Type, ptr: str) -> str:

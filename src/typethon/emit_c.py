@@ -17,13 +17,14 @@ from typethon.c_types import (
     opt_functions,
     order_functions,
     prototype,
+    shown_functions,
     str_item,
     struct_def,
     struct_order,
     tuple_functions,
     used_definitions,
 )
-from typethon.conversions import CONVERSIONS, MATH_FUNCS, STR_PREDICATES, UNICODE_METHODS
+from typethon.conversions import CONVERSIONS, MATH_FUNCS, STR_PREDICATES, UNICODE_METHODS, shown
 from typethon.dicts import dict_functions
 from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.mir import (
@@ -79,6 +80,7 @@ from typethon.types import (
     Type,
     components,
     is_copy,
+    printable,
 )
 from typethon.unicode import definitions
 
@@ -274,6 +276,8 @@ def binop(op: str, t: Type, left: str, right: str) -> str:
 
 
 def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
+    if shown(intrinsic, types[0]):
+        return f"tt_{intrinsic.value}_of_{mangle(types[0])}({args[0]})"
     conversion = CONVERSIONS[(intrinsic, *types)]
     if isinstance(conversion.c, FormatField):
         return format_value(conversion.c, types[0], args[0], line)
@@ -519,6 +523,8 @@ class FuncEmitter:
         if term.callee in STATEMENTS:
             STATEMENTS[term.callee](self, term, types, args)
             return
+        if term.callee is Intrinsic.REPR and types[0] == STR:
+            self.unicode.add("repr")
         if term.callee in UNICODE or (term.callee is Intrinsic.INT and types[0] == STR):
             assert isinstance(term.callee, Intrinsic)
             self.unicode.add(term.callee.value)
@@ -714,6 +720,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     helpers = [exception_functions(bodies), class_functions(prog), *map(list_functions, lists)]
     helpers += [*map(dict_functions, dicts), *map(set_functions, sets), shared_functions() if sets else []]
     helpers += [*map(opt_functions, opts), *map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
+    helpers += [shown_functions(t) for t in [STR, *lists, *values] if printable(t)]
     fields = prog.fields()
     helpers += [equality_functions(t, fields) for t in [*values, *lists]]
     literals = Literals()

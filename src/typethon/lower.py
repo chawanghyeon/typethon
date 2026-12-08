@@ -107,6 +107,13 @@ class IterableRewriter(ast.NodeTransformer):
         self.fresh = fresh
         self.listed = listed
 
+    def visit_FormattedValue(self, node: ast.FormattedValue) -> ast.FormattedValue:
+        self.generic_visit(node)
+        if node.conversion == ord("r"):
+            call = ast.Call(func=loaded("repr", node.value), args=[node.value], keywords=[])
+            node.value, node.conversion = ast.copy_location(call, node.value), -1
+        return node
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
         if named(node.func, ("list",)) and len(node.args) == 1 and not node.keywords:
