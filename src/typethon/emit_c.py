@@ -59,7 +59,7 @@ from typethon.mir import (
     is_reference,
     project_type,
 )
-from typethon.program import SET_CHAINS, SET_METHODS, FnDef, Intrinsic, Program
+from typethon.program import SET_CHAINS, SET_METHODS, SUPER, FnDef, Intrinsic, Program
 from typethon.sets import set_functions, shared_functions
 from typethon.types import (
     BOOL,
@@ -290,6 +290,9 @@ def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int)
 
 def c_function(name: str) -> str:
     owner, _, method = name.rpartition(".")
+    method, _, base = method.partition(SUPER)
+    if base:
+        return f"tt_s{len(owner)}_{owner}{len(base)}_{base}_{method}"
     return f"tt_m{len(owner)}_{owner}_{method}" if owner else f"tt_fn_{name}"
 
 

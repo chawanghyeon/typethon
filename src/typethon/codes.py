@@ -18,6 +18,7 @@ class Code(StrEnum):
     INVALID_TYPE_FORM = "invalid-type-form"
     MISSING_ANNOTATION = "missing-annotation"
     INVALID_CLASS_DEFINITION = "invalid-class-definition"
+    SUBCLASS_AS_BASE = "subclass-as-base"
     INVALID_CONSTANT = "invalid-constant"
     NAME_CONFLICT = "name-conflict"
     UNRESOLVED_REFERENCE = "unresolved-reference"

@@ -260,6 +260,18 @@ def field_local(name: str) -> str:
     return FIELD_LOCAL + name
 
 
+SUPER = "$"
+
+
+def inherited(name: str, base: str) -> str:
+    return f"{name}{SUPER}{base}"
+
+
+def public(name: str) -> bool:
+    method = name.rpartition(".")[2]
+    return not method.startswith("_") and SUPER not in method
+
+
 @dataclass
 class Var:
     kind: Kind
@@ -298,6 +310,7 @@ class Class:
     node: ast.ClassDef
     defaults: dict[str, ast.expr] = field(default_factory=dict)
     dataclass: bool = True
+    base: str | None = None
 
 
 @dataclass

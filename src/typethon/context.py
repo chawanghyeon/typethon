@@ -21,6 +21,7 @@ class CheckContext(ABC):
     fresh: Fresh
     copied_calls: dict[ast.expr, str]
     assembled: set[ast.Call]
+    unpacked: set[ast.Assign]
     types: dict[ast.expr, Type]
     destructures: dict[ast.Assign, Destructure]
     chained: dict[str, ast.Assign]

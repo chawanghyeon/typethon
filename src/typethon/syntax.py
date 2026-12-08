@@ -107,6 +107,7 @@ class Module:
     exceptions: list[ast.ClassDef] = field(default_factory=list)
     postponed: bool = False
     import_line: int = 1
+    executable: bool = True
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
@@ -129,7 +130,7 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
     NegativeLiterals().visit(tree)
     with errors.within():
         validate_text(tree)
-    module = Module([], [], False, False, {}, import_line=import_line(tree))
+    module = Module([], [], False, False, {}, import_line=import_line(tree), executable=executable)
     names: set[str] = set()
     for node in tree.body:
         with errors.within():
@@ -190,7 +191,7 @@ def top_level(node: ast.stmt, module: Module) -> None:
         module.exports = export_names(node, named[1].value, module.exports)
     elif named is not None:
         validate_constant(node, named[0], named[1], module.constants)
-    elif isinstance(node, ast.ClassDef) and node.bases:
+    elif isinstance(node, ast.ClassDef) and node.bases and not subclass(node, module):
         validate_exception(node, module.bases())
         module.exceptions.append(node)
     elif isinstance(node, ast.ClassDef):
@@ -375,6 +376,11 @@ def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -
             )
 
 
+def subclass(node: ast.ClassDef, module: Module) -> bool:
+    base = node.bases[0]
+    return isinstance(base, ast.Name) and base.id in {c.name for c in module.classes}
+
+
 def base_name(node: ast.ClassDef) -> str:
     base = node.bases[0]
     assert isinstance(base, ast.Name)
@@ -416,8 +422,7 @@ def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
         raise error_at(
             node.bases[0],
             Code.INVALID_CLASS_DEFINITION,
-            f"`{base}` is neither an exception typethon raises nor an exception class defined above `{node.name}`; "
-            "a class inherits only from an exception",
+            f"`{base}` is neither an exception typethon raises nor a class defined above `{node.name}`",
         )
     if node.decorator_list:
         raise error_at(
@@ -592,18 +597,22 @@ def validate_guard(node: ast.If) -> None:
 
 
 def validate_class(node: ast.ClassDef) -> None:
-    if node.bases or node.keywords:
-        raise error_at(node, Code.INVALID_CLASS_DEFINITION, "classes cannot inherit")
+    if len(node.bases) > 1 or node.keywords or not all(isinstance(b, ast.Name) for b in node.bases):
+        raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has one base class, as in `class Square(Shape):`")
     for deco in node.decorator_list:
         if not (isinstance(deco, ast.Name) and deco.id == "dataclass"):
             raise error_at(deco, Code.INVALID_CLASS_DEFINITION, "the only class decorator allowed is `@dataclass`")
     init = initializer(node)
-    if not node.decorator_list and init is None:
+    if not node.decorator_list and init is None and not node.bases:
         raise error_at(
             node,
             Code.INVALID_CLASS_DEFINITION,
             "a class needs `@dataclass` or an `__init__` method, either of which builds its objects",
         )
+    validate_class_body(node, init)
+
+
+def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> None:
     for item in node.body:
         if isinstance(item, ast.Pass):
             continue
@@ -616,7 +625,7 @@ def validate_class(node: ast.ClassDef) -> None:
                 Code.INVALID_CLASS_DEFINITION,
                 "a class body holds only field annotations like `x: int` and methods",
             )
-        if init is not None and item.value is not None:
+        if (init is not None or not node.decorator_list) and item.value is not None:
             raise error_at(
                 item,
                 Code.INVALID_CLASS_DEFINITION,

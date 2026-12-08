@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `@dataclass` builds `Dog` from its annotated fields and those of dataclass bases, so `Animal.__init__` never runs
+ --> inherit_dataclass_from_init_class.py:9:2
+  |
+9 | @dataclass
+  |  ^^^^^^^^^
+  = help: write `Dog.__init__` and call `super().__init__()` in it
+
+1 error

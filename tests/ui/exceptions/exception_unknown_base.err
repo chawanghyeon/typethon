@@ -1,4 +1,4 @@
-error[invalid-class-definition]: `SystemExit` is neither an exception typethon raises nor an exception class defined above `E`; a class inherits only from an exception
+error[invalid-class-definition]: `SystemExit` is neither an exception typethon raises nor a class defined above `E`
  --> exception_unknown_base.py:1:9
   |
 1 | class E(SystemExit):

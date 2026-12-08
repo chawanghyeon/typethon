@@ -1,6 +1,6 @@
 # invalid-class-definition
 
-A class is a `@dataclass` of annotated fields and methods, or a class whose `__init__` assigns its fields, either of which gives it the constructor CPython calls; an exception class names one exception base and holds only `pass`.
+A class is a `@dataclass` of annotated fields and methods, or a class whose `__init__` assigns its fields, either of which gives it the constructor CPython calls, or takes the constructor of the one class it names as its base; an exception class names one exception base and holds only `pass`.
 
 ## Rejected
 

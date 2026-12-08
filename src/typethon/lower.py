@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typethon.astutil import impure
 from typethon.codes import Code
 from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
+from typethon.inherit import Copies, inherit_classes
 from typethon.program import FIELD_LOCAL, Keyed, field_local
 from typethon.syntax import (
     BUILTINS,
@@ -248,6 +249,8 @@ class Lowered:
     chained: dict[str, ast.Assign] = field(default_factory=dict)
     copied_calls: dict[ast.expr, str] = field(default_factory=dict)
     keyed: dict[ast.Call, Keyed] = field(default_factory=dict)
+    unpacked: set[ast.Assign] = field(default_factory=set)
+    copies: Copies = field(default_factory=dict)
 
 
 class FieldLocals(ast.NodeTransformer):
@@ -361,6 +364,7 @@ def functions(module: Module) -> list[ast.FunctionDef]:
 
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
     lowered = Lowered()
+    inherit_classes(module, lowered.unpacked, lowered.copies, errors)
     with errors.within():
         lower_methods(module)
     for cls in module.classes:

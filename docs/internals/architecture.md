@@ -25,7 +25,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
 | `build_loops.py` | the builder's blocks, locals and temporaries, and `for` and `while` as counted loops | `rustc_mir_build::builder` |
 | `mir.py` | places, operands, rvalues, statements, terminators, and what each reads, writes and moves | `rustc_middle::mir` |
-| `check.py` | types and use modes as side tables | `rustc_hir_typeck` |
+| `check.py` | types and use modes as side tables; a method a subclass inherits is checked only when something calls it | `rustc_hir_typeck` |
 | `statements.py` | assignments, `if`, `while`, `try`, `return`, `del` and the other statements, mixed into the checker | `rustc_hir_typeck::fn_ctxt::checks` `check_stmt` |
 | `displays.py` | list, set, dict and tuple displays and comprehensions, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
 | `narrow.py` | which optional variables a condition narrows to their inner type, and which assignments end that, mixed into the checker | mypy `binder.py` |
@@ -35,6 +35,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `callee.py` | calls, builtins and methods, mixed into the checker | `rustc_hir_typeck::callee` |
 | `context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
 | `lower.py` | desugaring before names are resolved: each `key=` into a list comprehension of keys, `list(x)` and `dict(x)` into comprehensions, `a = b = v` into one temporary stored into each target, `@classmethod` into `@staticmethod` and each property read into a call | `rustc_ast_lowering` |
+| `inherit.py` | each subclass given copies of its base's fields and methods, each method compiled again for the subclass, `super().m()` turned into a hidden copy of the base's `m` and `super().__init__(...)` into the base's object unpacked into the subclass's fields | Rust's default trait methods, compiled for each implementing type; C++ class templates, whose member functions are instantiated only when used |
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
 | `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use | CPython `Python/ast.c` |
@@ -57,7 +58,9 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `syntax.py` rejects
    top-level statements, classes and signatures outside the subset. `lower.py` rewrites each
    `key=` of `sorted`, `min`, `max` and `list.sort` into a list comprehension of keys, as rustc_ast_lowering desugars
-   `for` before type checking; functions are not values, so the rewrite needs no types. `resolve.py` then walks each
+   `for` before type checking; functions are not values, so the rewrite needs no types. Before that, `inherit.py`
+   copies each base's fields and methods into its subclass, so every later stage sees classes without bases and
+   `self.area()` in an inherited method calls the subclass's `area`, as CPython's lookup does. `resolve.py` then walks each
    function once with a stack of scopes, as rustc_resolve keeps a stack of ribs: each generator of a comprehension,
    each handler's `as` name and each loop whose variable is used only inside it binds its own variable, and it
    replaces each module constant with its value. `consteval.py`

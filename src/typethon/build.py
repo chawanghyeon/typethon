@@ -203,9 +203,11 @@ class Builder(LoopBuilder):
         targets, value = tuple_targets(s)
         whole = self.typed_temp(value)
         self.into(value, Place(whole))
+        source = self.prog.types[value]
+        names = list(self.prog.classes[source.name].fields) if isinstance(source, ClassT) else None
         for j, target in enumerate(targets):
             t = self.prog.types[target]
-            self.store(target, moved(Place(whole, (Field(str(j)),)), t), t)
+            self.store(target, moved(Place(whole, (Field(names[j] if names else str(j)),)), t), t)
         self.end_statement(s)
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
