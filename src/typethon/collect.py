@@ -1,11 +1,11 @@
 import ast
 
-from typethon.callee import BUILTINS
 from typethon.consteval import fold
 from typethon.context import CheckContext
 from typethon.errors import CompileError, already_named, error_at
 from typethon.program import Func, Param, Var
 from typethon.syntax import (
+    BUILTINS,
     IMPORTED_MODULES,
     IMPORTED_NAMES,
     final_type,

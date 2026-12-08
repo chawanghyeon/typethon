@@ -18,7 +18,7 @@ from typethon.program import (
     Intrinsic,
     Param,
 )
-from typethon.syntax import is_none, loaded, raised
+from typethon.syntax import BUILTINS, is_none, loaded, raised
 from typethon.types import (
     BOOL,
     EXCEPTION,
@@ -73,33 +73,6 @@ STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     "partition": ([STR], TupleT((STR, STR, STR))),
     "rpartition": ([STR], TupleT((STR, STR, STR))),
     "splitlines": ([], ListT(STR)),
-}
-BUILTINS = {
-    "len",
-    "bool",
-    "chr",
-    "ord",
-    "divmod",
-    "round",
-    "hex",
-    "bin",
-    "oct",
-    "print",
-    "str",
-    "repr",
-    "int",
-    "float",
-    "abs",
-    "min",
-    "max",
-    "range",
-    "enumerate",
-    "zip",
-    "reversed",
-    "sorted",
-    "sum",
-    "any",
-    "all",
 }
 LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
 SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}

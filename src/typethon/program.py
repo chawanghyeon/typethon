@@ -7,6 +7,15 @@ from typethon.format_spec import FormatField
 from typethon.types import ClassT, Fields, Kind, Mode, OptT, SetT, Type
 
 
+class Fresh:
+    def __init__(self) -> None:
+        self.count = 0
+
+    def __call__(self) -> str:
+        self.count += 1
+        return f"${self.count}"
+
+
 @dataclass
 class Keyed:
     keys: ast.ListComp

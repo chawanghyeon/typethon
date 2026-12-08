@@ -1,11 +1,12 @@
 import ast
 import copy
 from collections.abc import Callable, Container
+from dataclasses import dataclass, field
 
 from typethon.astutil import impure
 from typethon.errors import error_at
 from typethon.program import Keyed
-from typethon.syntax import Module, is_field, loaded, method_decorator, named, store_name
+from typethon.syntax import BUILTINS, Module, is_field, loaded, method_decorator, named, store_name
 
 KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"
@@ -212,3 +213,26 @@ class KeyRewriter(ast.NodeTransformer):
             return node
         source, node.args = node.args[0], []
         return ast.copy_location(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
+
+
+@dataclass
+class Lowered:
+    chained: dict[str, ast.Assign] = field(default_factory=dict)
+    copied_calls: dict[ast.expr, str] = field(default_factory=dict)
+    keyed: dict[ast.Call, Keyed] = field(default_factory=dict)
+
+
+def functions(module: Module) -> list[ast.FunctionDef]:
+    methods = [item for c in module.classes for item in c.body if isinstance(item, ast.FunctionDef)]
+    return [*module.funcs, *methods]
+
+
+def lower_module(module: Module, fresh: Callable[[], str]) -> Lowered:
+    lower_methods(module)
+    lowered = Lowered()
+    callables = BUILTINS | {f.name for f in module.funcs}
+    for func in functions(module):
+        ChainRewriter(fresh, lowered.chained).visit(func)
+        IterableRewriter(fresh, lowered.copied_calls).visit(func)
+        KeyRewriter(fresh, lowered.keyed, callables).visit(func)
+    return lowered

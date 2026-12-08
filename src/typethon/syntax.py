@@ -20,6 +20,33 @@ ALLOWED_IMPORTS = {
 }
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
 IMPORTED_MODULES = ("copy", "math")
+BUILTINS = {
+    "len",
+    "bool",
+    "chr",
+    "ord",
+    "divmod",
+    "round",
+    "hex",
+    "bin",
+    "oct",
+    "print",
+    "str",
+    "repr",
+    "int",
+    "float",
+    "abs",
+    "min",
+    "max",
+    "range",
+    "enumerate",
+    "zip",
+    "reversed",
+    "sorted",
+    "sum",
+    "any",
+    "all",
+}
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
 GUARD = '`if __name__ == "__main__"` guard'
 

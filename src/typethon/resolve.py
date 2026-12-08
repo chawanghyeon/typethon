@@ -1,6 +1,7 @@
 import ast
 import copy
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 
 from typethon.astutil import Comprehension
 from typethon.errors import error_at
@@ -169,3 +170,16 @@ def inline_class_body(cls: ast.ClassDef, scope: dict[str, ast.expr]) -> None:
             inline_defaults(item, scope)
         elif isinstance(item, ast.AnnAssign) and (named := constant(item)) is not None:
             item.value = scope[named[0]] = inline_value(named[1].value, scope)
+
+
+@dataclass
+class Resolved:
+    bindings: Bindings = field(default_factory=Bindings)
+    free: dict[ast.FunctionDef, list[ast.Name]] = field(default_factory=dict)
+
+
+def resolve_module(funcs: list[ast.FunctionDef], fresh: Callable[[], str]) -> Resolved:
+    resolved = Resolved()
+    for func in funcs:
+        resolved.free[func] = resolve_scopes(func, fresh, resolved.bindings)
+    return resolved
