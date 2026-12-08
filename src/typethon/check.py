@@ -55,6 +55,7 @@ from typethon.types import (
     dict_type,
     is_copy,
     leaves_64_bits,
+    printable,
     set_type,
     show,
     sized,
@@ -724,20 +725,23 @@ class Checker(Narrowing, Loops, Callee, Operators):
 
     def formatted(self, v: ast.FormattedValue) -> None:
         if v.conversion not in (-1, ord("s")):
-            raise error_at(v, "an f-string field takes only the `!s` conversion")
+            raise error_at(v, "an f-string field takes only the `!s` and `!r` conversions")
         self.reads_exception(v.value)
         t = self.expr(v.value, None, Mode.READ)
         spec = v.format_spec
         if t == EXCEPTION and spec is not None:
             raise error_at(spec, "a caught exception takes no format spec, as CPython's exceptions do not")
-        if t not in (*SCALARS, EXCEPTION):
-            raise error_at(v.value, f"an f-string field takes int, float, bool or str; got {show(t)}")
+        compound = t not in (*SCALARS, EXCEPTION)
+        if compound and not printable(t):
+            raise error_at(v.value, f"an f-string field cannot show {show(t)}")
+        if compound and spec is not None and v.conversion != ord("s"):
+            raise error_at(spec, f"{show(t)} takes no format spec, as in CPython; write `!s` to format its text")
         assert spec is None or isinstance(spec, ast.JoinedStr)
         if spec is not None and not all(isinstance(p, ast.Constant) for p in spec.values):
             raise error_at(spec, "a format spec cannot contain `{...}`")
         text = "".join(str(p.value) for p in spec.values if isinstance(p, ast.Constant)) if spec else ""
         try:
-            self.formats[v] = field(t, v.conversion == ord("s"), text)
+            self.formats[v] = field(t, compound or v.conversion == ord("s"), text)
         except ValueError as err:
             raise error_at(v, str(err)) from None
 

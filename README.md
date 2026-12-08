@@ -183,7 +183,7 @@ references, such as graphs, hold list indices instead.
   because CPython puts the same inner objects in both.
 - `print` writes any value as CPython does, an object as its `@dataclass` repr: `Point(x=1, y=2.5)`, and takes
   `sep=` and `end=` strings.
-- `len`, `print`, `str`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,
+- `len`, `print`, `str`, `repr`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,
   `divmod`, `round` (half to even, and with digits), `hex`, `bin`, `oct`, `math.floor`, `math.ceil`, `math.sqrt`,
   `math.sin`, `math.cos`, `math.exp`, `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,
   `count` and `remove` for the item types `in` takes. `del xs[i]` removes an item. `sort`
@@ -239,8 +239,13 @@ references, such as graphs, hold list indices instead.
   whitespace, a sign, `_` between digits and decimal digits of any script.
 - f-strings format `int`, `float`, `bool` and `str` with CPython's format spec mini-language: fill, alignment,
   sign, `#`, `0`, width, `,` and `_` grouping, precision and the types `bcdoxX` and `eEfFgG%`. Output matches
-  CPython's `format`, and a random test compares the two. A spec is a literal, `!s` is the only conversion, and
-  the `z` option, the `n` type, and zero padding together with grouping are rejected.
+  CPython's `format`, and a random test compares the two. A spec is a literal, `!s` and `!r` are the conversions,
+  and the `z` option, the `n` type, and zero padding together with grouping are rejected. A list, dict, set, tuple,
+  optional or object field shows what `print` shows, and takes a spec only after `!s`, as CPython's `object.__format__`
+  rejects one.
+- `str(x)` and `repr(x)` take any value `print` takes and give the text `print` writes for it, `repr` quoting a
+  string as CPython does; the text is written into a buffer by the same code as `print`, as CPython's `repr` of a
+  list calls each item's `repr`.
 - A dict keeps insertion order, as CPython does. `d[k]` is a place like a list element: `d[k] += 1` and
   `d[k].append(x)` change it in place, and naming it borrows it. `d[k] = v` adds or replaces, `k in d`, `del d[k]`,
   `d.pop(k)`, `len(d)` and `d.copy()` work as in CPython. `d.get(k)` gives `V | None` and `d.get(k, default)` gives

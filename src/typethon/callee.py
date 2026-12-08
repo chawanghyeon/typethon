@@ -1,7 +1,7 @@
 import ast
 import copy
 
-from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, STR_PREDICATES
+from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, STR_PREDICATES, shown
 from typethon.errors import error_at
 from typethon.lower import NOT_A_KEY
 from typethon.program import (
@@ -84,6 +84,7 @@ BUILTINS = {
     "oct",
     "print",
     "str",
+    "repr",
     "int",
     "float",
     "abs",
@@ -321,6 +322,8 @@ class Callee(CheckContext):
             return result
         if (intrinsic, t) in CONVERSIONS:
             return CONVERSIONS[(intrinsic, t)].result
+        if shown(intrinsic, t):
+            return STR
         raise error_at(e, f"`{name}` does not take {show(t)}")
 
     def print_keywords(self, e: ast.Call) -> None:

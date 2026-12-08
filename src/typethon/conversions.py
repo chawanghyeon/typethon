@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from typethon.format_spec import FormatField, field
 from typethon.program import Intrinsic
-from typethon.types import BOOL, EXCEPTION, FLOAT, INT, NUMBERS, STR, Prim, TupleT, Type
+from typethon.types import BOOL, EXCEPTION, FLOAT, INT, NUMBERS, STR, Prim, TupleT, Type, printable
 
 REDUCIBLE: dict[str, tuple[Prim, ...]] = {
     "min": (INT, FLOAT, STR),
@@ -20,6 +20,10 @@ STR_PREDICATES = ("isalpha", "isdigit", "isdecimal", "isalnum", "isnumeric", "is
 UNICODE_METHODS = (*STR_PREDICATES, "upper", "lower")
 
 
+def shown(intrinsic: Intrinsic, t: Type) -> bool:
+    return intrinsic in (Intrinsic.STR, Intrinsic.REPR) and printable(t) and (intrinsic, t) not in CONVERSIONS
+
+
 @dataclass(frozen=True)
 class Conversion:
     result: Type
@@ -30,7 +34,11 @@ class Conversion:
 CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     (Intrinsic.STR, STR): Conversion(STR, "tt_copy_str({0})"),
     (Intrinsic.STR, EXCEPTION): Conversion(STR, "tt_exception_str({0})"),
-    **{(Intrinsic.STR, t): Conversion(STR, f"tt_str_from_{t.name}({{0}})") for t in (INT, FLOAT, BOOL)},
+    **{
+        (intrinsic, t): Conversion(STR, f"tt_str_from_{t.name}({{0}})")
+        for intrinsic in (Intrinsic.STR, Intrinsic.REPR)
+        for t in (INT, FLOAT, BOOL)
+    },
     (Intrinsic.INT, STR): Conversion(INT, "tt_str_to_int({0}, {line})"),
     (Intrinsic.INT, FLOAT): Conversion(INT, "tt_float_to_int({0}, {line})"),
     (Intrinsic.INT, INT): Conversion(INT, "((int64_t)({0}))"),

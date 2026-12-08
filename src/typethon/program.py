@@ -138,6 +138,7 @@ class Intrinsic(Enum):
     STR_NEXT = "str_next"
     LIST_SWAP = "list_swap"
     SPLIT = "split"
+    REPR = "repr"
     RSPLIT = "rsplit"
     SPLITLINES = "splitlines"
     PARTITION = "partition"
