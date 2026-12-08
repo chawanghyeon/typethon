@@ -24,6 +24,9 @@ The stage table and the test kinds live in the docs, one place for people and ag
 - No `_name` functions, methods or classes; a module boundary is the unit of privacy.
 - No comments or docstrings, except `# noqa` and `# type: ignore`.
 - At most 1000 lines per file.
+- No C call in `runtime/` passes a variable's address to a nested call in one argument and reads the variable in another,
+  because C11 6.5.2.2p10 leaves the order of argument evaluation unspecified: x86_64 gcc evaluates right to left.
+  `tests/test_layout.py` checks it.
 - Dispatch on AST node kinds with one method per kind (`stmt_If`, `into_BinOp`), as `ast.NodeVisitor` does.
 - One implementation lives in one place: `tests/test_duplicates.py` fails when a function fragment of 20 or more AST
   nodes, with local names renamed, appears twice in `src`, `tests` or `bench/run.py`, or when a `runtime/` header line of

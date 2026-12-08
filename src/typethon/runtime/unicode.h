@@ -189,7 +189,8 @@ static tt_str tt_recase(tt_str *s, const uint32_t *keys, const uint32_t *spans, 
     tt_str r = tt_str_known("", 0, 0);
     int64_t w, len;
     for (int64_t b = 0; b < s->len; b += w) {
-        const char *src = tt_mapped(tt_char_at(s, b, &w), s, b, w, keys, spans, pool, n, lower, &len);
+        uint32_t c = tt_char_at(s, b, &w);
+        const char *src = tt_mapped(c, s, b, w, keys, spans, pool, n, lower, &len);
         tt_str piece = tt_str_view(src, len);
         tt_str_push(&r, &piece);
     }

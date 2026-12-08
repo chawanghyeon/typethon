@@ -144,3 +144,24 @@ def test_allocation_sizes_use_checked_arithmetic(path: Path) -> None:
         for m in ALLOCATION.finditer(text)
     ]
     assert [size for size in sizes if re.search(r"[+*]|-(?!>)", size) and not PARAMETER.fullmatch(size.strip())] == []
+
+
+def unsequenced(text: str) -> list[str]:
+    text = re.sub(r'"(\\.|[^"\\])*"', '""', re.sub(r"'(\\.|[^'\\])'", "0", text))
+    found = []
+    for call in re.finditer(r"\b\w+\(", text):
+        args = call_arguments(text, call.end())
+        for inner in re.finditer(r"\b\w+\(", args):
+            nested = call_arguments(args, inner.end())
+            outside = args[: inner.start()] + args[inner.end() + len(nested) + 1 :]
+            found += [
+                f"{call.group()}{args})"
+                for name in re.findall(r"(?<!&)&(\w+)\b(?![.\[]|->)", nested)
+                if re.search(rf"(?<![\w.>&]){name}\b", outside)
+            ]
+    return found
+
+
+@pytest.mark.parametrize("path", HEADER_PATHS, ids=lambda p: p.name)
+def test_no_argument_reads_a_variable_another_argument_writes(path: Path) -> None:
+    assert unsequenced(path.read_text()) == []
