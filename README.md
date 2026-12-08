@@ -359,7 +359,7 @@ references, such as graphs, hold list indices instead.
    a compile error.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
    class fields and signatures before any body, `narrow.py` narrows an optional after an `is None` test, `loops.py`
-   types `for` loops, `operators.py` and `callee.py` type operators and calls, `displays.py` types list, set, dict
+   types `for` loops, `operators.py` and `callee.py` type operators and calls, `statements.py` types statements, `displays.py` types list, set, dict
    and tuple displays and comprehensions, `conversions.py` lists each builtin
    conversion with its types and its C, `format_spec.py` parses f-string format specs, and `context.py` declares the
    checker state those mixins read. The result is the typed program in `program.py`, over the type model and

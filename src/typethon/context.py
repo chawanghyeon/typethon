@@ -1,8 +1,8 @@
 import ast
 from abc import ABC, abstractmethod
 
-from typethon.program import Bindings, Class, Fresh, Func, Gather, Keyed, Var
-from typethon.types import Kind, Mode, Type
+from typethon.program import Bindings, Class, Destructure, Fresh, Func, Gather, Keyed, Var
+from typethon.types import Kind, ListT, Mode, Type
 
 
 class CheckContext(ABC):
@@ -19,6 +19,11 @@ class CheckContext(ABC):
     generators: dict[ast.GeneratorExp, Gather]
     fresh: Fresh
     copied_calls: dict[ast.expr, str]
+    types: dict[ast.expr, Type]
+    destructures: dict[ast.Assign, Destructure]
+    chained: dict[str, ast.Assign]
+    loops: int
+    catches: dict[ast.ExceptHandler, tuple[str, ...]]
 
     @abstractmethod
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...
@@ -64,6 +69,42 @@ class CheckContext(ABC):
 
     @abstractmethod
     def reads_exception(self, e: ast.expr) -> None: ...
+
+    @abstractmethod
+    def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None: ...
+
+    @abstractmethod
+    def bind_local(self, func: Func, target: ast.Name, var: Var | None, t: Type) -> None: ...
+
+    @abstractmethod
+    def check_writable(self, target: ast.expr) -> None: ...
+
+    @abstractmethod
+    def list_item(self, t: ListT, index: ast.expr) -> Type: ...
+
+    @abstractmethod
+    def note_change(self, e: ast.expr) -> None: ...
+
+    @abstractmethod
+    def resolve(self, node: ast.expr, allow_none: bool = False) -> Type: ...
+
+    @abstractmethod
+    def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type: ...
+
+    @abstractmethod
+    def narrowing(self, test: ast.expr) -> tuple[set[str], set[str]]: ...
+
+    @abstractmethod
+    def narrowed_block(self, body: list[ast.stmt], names: set[str]) -> None: ...
+
+    @abstractmethod
+    def kill_assigned(self, body: list[ast.stmt]) -> None: ...
+
+    @abstractmethod
+    def partial_kind(self, e: ast.expr, kind: type[ast.expr]) -> str | None: ...
+
+    @abstractmethod
+    def known_exception(self, node: ast.AST, name: str) -> None: ...
 
     @abstractmethod
     def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type: ...
