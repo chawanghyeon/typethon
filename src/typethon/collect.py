@@ -10,6 +10,7 @@ from typethon.syntax import (
     final_type,
     is_field,
     is_none,
+    method_decorator,
     unquoted,
     validate_constant_shape,
 )
@@ -178,7 +179,8 @@ class Collector(CheckContext):
         if owner is None and (name in RESERVED or name in self.classes or name in self.funcs):
             raise already_named(node, name, "function")
         assert node.returns is not None
-        func = Func(name, [], self.resolve(node.returns, allow_none=True), node, owner=owner)
+        ret = self.resolve(node.returns, allow_none=True)
+        func = Func(name, [], ret, node, owner=owner, decorator=method_decorator(node))
         args = node.args.args
         defaults: list[ast.expr | None] = [None] * (len(args) - len(node.args.defaults))
         for arg, default in zip(args, [*defaults, *node.args.defaults], strict=True):
@@ -187,7 +189,7 @@ class Collector(CheckContext):
                 mode, ann = Mode(ann.value.id), ann.slice
             t = self.resolve(ann) if ann is not None else self.self_type
             assert t is not None
-            if owner is not None and not func.params and t != self.self_type:
+            if func.receiver and not func.params and t != self.self_type:
                 raise error_at(arg, f"`self` is a `{owner}`; annotate it as `{owner}` or leave it unannotated")
             if default is not None and mode == Mode.INOUT:
                 raise error_at(default, "an `inout` parameter has no default; it changes the caller's variable")

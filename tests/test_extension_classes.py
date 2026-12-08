@@ -311,6 +311,18 @@ class Account:
     def _secret(self) -> int:
         return 1
 
+    @property
+    def rich(self) -> bool:
+        return self.balance > 100
+
+    @staticmethod
+    def fee(n: int) -> int:
+        return n // 10
+
+    @classmethod
+    def opened(cls, owner: str) -> Account:
+        return cls(owner, cls.fee(55), [])
+
 
 @dataclass
 class Bank:
@@ -343,6 +355,7 @@ print(b, b is a)
 bank = mod.Bank([mod.Account("x", 9, []), mod.Account("y", 2, [])])
 print(bank.pay_all(5), bank.total(), bank)
 print(mod.Account("cy", 1, []).into_bank())
+print(a.rich, mod.Account("rich", 500, []).rich, mod.Account.fee(55), a.fee(n=7), mod.Account.opened("dee"))
 """
 
 BAD_METHOD_CALLS = ["a.deposit(1, 2)", "a.can_pay()", "a.deposit(m=1)", "mod.Bank([]).total(1)"]

@@ -4,7 +4,7 @@ from collections.abc import Callable, Container
 from dataclasses import dataclass
 
 from typethon.errors import error_at
-from typethon.syntax import loaded, named
+from typethon.syntax import Module, is_field, loaded, method_decorator, named
 
 KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"
@@ -123,6 +123,49 @@ class IterableRewriter(ast.NodeTransformer):
         if named(node.func, CONSUMERS) and node.args and loop_only(node.args[0]):
             node.args[0] = items_of(node.args[0], self.fresh)
         return node
+
+
+def lower_methods(module: Module) -> None:
+    fields = {ast.unparse(item.target): c.name for c in module.classes for item in c.body if is_field(item)}
+    properties: set[str] = set()
+    for c in module.classes:
+        for item in c.body:
+            if isinstance(item, ast.FunctionDef) and method_decorator(item) == "classmethod":
+                as_static(item, c.name)
+            elif isinstance(item, ast.FunctionDef) and method_decorator(item) == "property":
+                if item.name in fields:
+                    raise error_at(item, f"property `{item.name}` is also a field of `{fields[item.name]}`; rename one")
+                properties.add(item.name)
+    if properties:
+        for node in [*module.classes, *module.funcs]:
+            PropertyReads(properties).visit(node)
+
+
+def as_static(node: ast.FunctionDef, owner: str) -> None:
+    cls = node.args.args.pop(0).arg
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name) and n.id == cls:
+            n.id = owner
+    node.decorator_list = [ast.copy_location(ast.Name("staticmethod", ast.Load()), node.decorator_list[0])]
+
+
+class PropertyReads(ast.NodeTransformer):
+    def __init__(self, properties: set[str]) -> None:
+        self.properties = properties
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        if isinstance(node.func, ast.Attribute) and node.func.attr in self.properties:
+            raise error_at(node, f"`{node.func.attr}` is a property; read it without `()`")
+        self.generic_visit(node)
+        return node
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        self.generic_visit(node)
+        if node.attr not in self.properties:
+            return node
+        if not isinstance(node.ctx, ast.Load):
+            raise error_at(node, f"property `{node.attr}` has no setter")
+        return ast.copy_location(ast.Call(func=node, args=[], keywords=[]), node)
 
 
 class KeyRewriter(ast.NodeTransformer):

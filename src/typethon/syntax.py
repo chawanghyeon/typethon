@@ -113,6 +113,8 @@ def top_level(node: ast.stmt, module: Module) -> None:
         validate_class(node)
         module.classes.append(node)
     elif isinstance(node, ast.FunctionDef):
+        if node.decorator_list:
+            raise error_at(node, "function decorators are not supported")
         validate_function(node)
         module.funcs.append(node)
     elif imported(node) in IMPORTED_MODULES:
@@ -484,18 +486,33 @@ def is_field(item: ast.stmt) -> TypeGuard[ast.AnnAssign]:
     return isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
 
 
+METHOD_DECORATORS = ("staticmethod", "classmethod", "property")
+FIRST_PARAMETERS = {None: "self", "classmethod": "cls", "property": "self"}
+
+
+def method_decorator(node: ast.FunctionDef) -> str | None:
+    if not node.decorator_list:
+        return None
+    deco = node.decorator_list[0]
+    if len(node.decorator_list) > 1 or not named(deco, METHOD_DECORATORS):
+        raise error_at(deco, "a method takes one decorator, `@staticmethod`, `@classmethod` or `@property`")
+    return deco.id
+
+
 def validate_method(node: ast.FunctionDef) -> None:
     if node.name.startswith("__") and node.name.endswith("__"):
         raise error_at(node, f"special method `{node.name}` is not supported")
+    kind = method_decorator(node)
     args = node.args.args
-    if not args or args[0].arg != "self":
-        raise error_at(node, f"method `{node.name}` needs `self` as its first parameter")
-    validate_function(node, receiver=True)
+    first = FIRST_PARAMETERS.get(kind)
+    if first is not None and (not args or args[0].arg != first):
+        raise error_at(node, f"method `{node.name}` needs `{first}` as its first parameter")
+    if kind == "property" and len(args) > 1:
+        raise error_at(args[1], f"property `{node.name}` takes only `self`")
+    validate_function(node, receiver=first is not None)
 
 
 def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
-    if node.decorator_list:
-        raise error_at(node, "function decorators are not supported")
     args = node.args
     if args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg:
         raise error_at(node, "only plain positional parameters are supported")

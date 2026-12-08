@@ -244,6 +244,11 @@ class Func:
     vars: dict[str, Var] = field(default_factory=dict)
     mutable_borrows: set[str] = field(default_factory=set)
     owner: str | None = None
+    decorator: str | None = None
+
+    @property
+    def receiver(self) -> bool:
+        return self.owner is not None and self.decorator != "staticmethod"
 
 
 @dataclass

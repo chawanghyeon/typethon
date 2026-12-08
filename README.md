@@ -281,6 +281,11 @@ references, such as graphs, hold list indices instead.
   value holds that place until its value is computed, so `d[k] += f(d)` is rejected when `f` changes `d`: CPython
   binds the target before the value runs, and holding it is how that binding stays valid without a reference count.
   Special methods such as `__eq__` are rejected.
+- A method may take one decorator. `@staticmethod` has no `self` and is called as `Cls.m()` or `obj.m()`.
+  `@classmethod` takes `cls`, which is always the class itself because classes cannot inherit, so `cls(...)` builds
+  one. `@property` takes only `self` and is read as `obj.name`; it has no setter, and a property cannot share its
+  name with a field of any class, because a read is found by name before types are known. An extension module
+  gives Python callers a static method and a read-only attribute for each.
 - `len(s)` counts characters. Strings are UTF-8, as Rust's `String` is, and carry their character count beside the
   byte count, as PyPy's UTF-8 strings do, so `len(s)` takes constant time, and so do `s[i]` and `s[a:b]` on a string
   of ASCII characters alone, whose character count equals its byte count. On a string with any other character they
