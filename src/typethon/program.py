@@ -137,6 +137,8 @@ class Intrinsic(Enum):
     STR_INDEX = "str_index"
     STR_SLICE = "str_slice"
     LIST_SLICE = "list_slice"
+    STR_STEP = "str_step"
+    LIST_STEP = "list_step"
     STR_NEXT = "str_next"
     LIST_SWAP = "list_swap"
     SPLIT = "split"

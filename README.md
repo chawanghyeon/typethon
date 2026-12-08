@@ -225,9 +225,9 @@ references, such as graphs, hold list indices instead.
   `for x in (a, b, c)` loops over a tuple of one type.
 - `s += t` grows `s` in place, as CPython does when nothing else refers to `s`, so a loop of appends takes linear
   time; `s + t` builds a new string.
-- `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed
-  in place, and a slice takes no step. `split` and `rsplit` with `sep` and `maxsplit`, positional or by keyword,
-  `splitlines()` with CPython's line boundaries, `partition`, `rpartition`, `sep.join(parts)`, `upper` and `lower` with
+- `s[i]`, `s[a:b]`, `s[a:b:step]` and `for c in s` give new strings of whole characters, as CPython does, and
+  `xs[a:b:step]` a new list; a string cannot be changed in place. `split` and `rsplit` with `sep` and `maxsplit`,
+  positional or by keyword, `splitlines()` with CPython's line boundaries, `partition`, `rpartition`, `sep.join(parts)`, `upper` and `lower` with
   CPython's full Unicode case mapping, read from the running CPython (`"straße".upper()` is `"STRASSE"`, a final
   `Σ` lowers to `ς`), `ljust`, `rjust`, `center`, `zfill`, `index`, `strip`,
   `lstrip` and `rstrip`,

@@ -238,6 +238,9 @@ def list_functions(t: ListT) -> list[str]:
         f"static {ct} tt_slice_{m}({ct} *l, int64_t a, int64_t b) {{ a = tt_clamp_index(a, l->len); "
         f"b = tt_clamp_index(b, l->len); {ct} r = tt_new_{m}(b > a ? b - a : 0); "
         f"for (int64_t i = a; i < b; i++) tt_push_{m}(&r, {item_copy}); return r; }}",
+        f"static {ct} tt_step_{m}({ct} *l, int64_t a, int64_t b, int64_t step, int64_t given, int line) {{ "
+        f"int64_t k = tt_slice_count(&a, &step, b, given, l->len, line); {ct} r = tt_new_{m}(k); "
+        f"for (int64_t j = 0; j < k; j++) {{ int64_t i = a + j * step; tt_push_{m}(&r, {item_copy}); }} return r; }}",
         f"static void tt_reverse_{m}({ct} *l) {{ for (int64_t i = 0, j = l->len - 1; i < j; i++, j--) "
         f"{{ {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }} }}",
         f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line) {{ int64_t k = n > 0 && l->len ? n : 0; "
