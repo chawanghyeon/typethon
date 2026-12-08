@@ -1,7 +1,8 @@
-error[invalid-raise]: `SystemExit` is not an exception typethon knows; use one of Exception, ArithmeticError, ZeroDivisionError, OverflowError, LookupError, IndexError, KeyError, ValueError, TypeError, AssertionError, RuntimeError, NotImplementedError, RecursionError, MemoryError or an exception class
+error[invalid-raise]: `SystemExit` is not an exception typethon knows
  --> raise_not_an_exception.py:2:11
   |
 2 |     raise SystemExit
   |           ^^^^^^^^^^
+  = help: use one of Exception, ArithmeticError, ZeroDivisionError, OverflowError, LookupError, IndexError, KeyError, ValueError, TypeError, AssertionError, RuntimeError, NotImplementedError, RecursionError, MemoryError or an exception class
 
 1 error

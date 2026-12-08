@@ -4,7 +4,7 @@ from typethon.astutil import call_args, method_call
 from typethon.callee import DICT_VIEWS
 from typethon.codes import Code
 from typethon.collect import Collector
-from typethon.errors import error_at
+from typethon.errors import error_at, help_only
 from typethon.program import DictView, ForLoop, LoopKind
 from typethon.syntax import calls_builtin, is_constant
 from typethon.types import INT, STR, DictT, Kind, ListT, Mode, SetT, TupleT, Type, show
@@ -34,7 +34,7 @@ class Loops(Collector):
             self.declare(func, target, kind, elem)
         elif var.kind != kind or var.type != elem:
             known = f"`{target.id}` is already a {var.kind.value} of type {show(var.type)}"
-            raise error_at(target, Code.NAME_CONFLICT, f"{known}; give this loop another variable name")
+            raise error_at(target, Code.NAME_CONFLICT, f"{known}", help_only("give this loop another variable name"))
         self.types[target] = elem
 
     def tuple_loop(self, s: ast.For, target: ast.Tuple) -> None:

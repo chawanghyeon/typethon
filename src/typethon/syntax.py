@@ -16,6 +16,7 @@ from typethon.errors import (
     deleted_lines,
     error_at,
     error_in,
+    help_only,
     inserted,
     replaced,
 )
@@ -219,7 +220,9 @@ def string_literal(e: ast.expr) -> str | None:
 
 def export_names(node: ast.stmt, value: ast.expr, earlier: list[str] | None) -> list[str]:
     if earlier is not None:
-        raise error_at(node, Code.INVALID_TOP_LEVEL, "`__all__` is already set; list every exported name once")
+        raise error_at(
+            node, Code.INVALID_TOP_LEVEL, "`__all__` is already set", help_only("list every exported name once")
+        )
     items = value.elts if isinstance(value, ast.List | ast.Tuple) else [value]
     names = [name for e in items if (name := string_literal(e)) is not None]
     if len(names) != len(items):
@@ -350,7 +353,9 @@ def final_type(annotation: ast.expr) -> ast.expr | None:
 
 def validate_constant(node: ast.stmt, name: str, value: Constant, constants: dict[str, Constant]) -> None:
     if name in constants:
-        raise error_at(node, Code.NAME_CONFLICT, f"`{name}` is already a module constant; bind each constant once")
+        raise error_at(
+            node, Code.NAME_CONFLICT, f"`{name}` is already a module constant", help_only("bind each constant once")
+        )
     none = next((part for part in ast.walk(value.value) if is_none(part)), None)
     if none is not None:
         raise error_at(none, Code.INVALID_CONSTANT, "a module constant cannot be None")
@@ -381,7 +386,12 @@ def caught(handler: ast.ExceptHandler) -> list[str]:
         raise error_at(
             handler,
             Code.INVALID_EXCEPT,
-            "a bare `except:` names no exception; catch what you mean, as in `except Exception:`",
+            "a bare `except:` names no exception",
+            Fix(
+                "catch `Exception`, as CPython's bare `except:` also catches `KeyboardInterrupt`",
+                Applicability.UNSAFE,
+                (inserted(handler.lineno, " Exception", handler.col_offset + len("except")),),
+            ),
         )
     names = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
     for n in names:
@@ -416,7 +426,12 @@ def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
             "an exception class takes no decorator; `@dataclass` is for values",
         )
     if node.name in EXCEPTIONS:
-        raise error_at(node, Code.NAME_CONFLICT, f"`{node.name}` is a builtin exception; choose another exception name")
+        raise error_at(
+            node,
+            Code.NAME_CONFLICT,
+            f"`{node.name}` is a builtin exception",
+            help_only("choose another exception name"),
+        )
     extra = [item for item in node.body if not isinstance(item, ast.Pass)]
     if extra:
         raise error_at(
@@ -437,7 +452,14 @@ def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
     assert s.exc is not None
     if s.cause is not None:
         raise error_at(
-            s, Code.UNSUPPORTED_SYNTAX, "`raise ... from` is not supported; raise the new exception on its own"
+            s,
+            Code.UNSUPPORTED_SYNTAX,
+            "`raise ... from` is not supported",
+            Fix(
+                "raise the new exception on its own",
+                Applicability.UNSAFE,
+                (replaced(s, f"raise {ast.unparse(s.exc)}" if s.exc else "raise"),),
+            ),
         )
     call = s.exc if isinstance(s.exc, ast.Call) else None
     name = call.func if call is not None else s.exc

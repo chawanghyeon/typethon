@@ -3,7 +3,17 @@ import ast
 from typethon.codes import Code
 from typethon.consteval import fold
 from typethon.context import CheckContext
-from typethon.errors import FILE_START, CompileError, already_named, error_at, error_in
+from typethon.errors import (
+    FILE_START,
+    Applicability,
+    CompileError,
+    Fix,
+    already_named,
+    error_at,
+    error_in,
+    help_only,
+    replaced,
+)
 from typethon.program import Func, Param, Var
 from typethon.syntax import (
     BUILTINS,
@@ -98,7 +108,8 @@ class Collector(CheckContext):
                 raise error_at(
                     self.classes[name].node,
                     Code.INVALID_CLASS_DEFINITION,
-                    f"class `{name}` contains itself by value; hold it in a list instead",
+                    f"class `{name}` contains itself by value",
+                    help_only("hold it in a list instead"),
                 )
             state[name] = "active"
             work = list(self.classes[name].fields.values())
@@ -182,7 +193,8 @@ class Collector(CheckContext):
                 raise error_at(
                     item,
                     Code.NAME_CONFLICT,
-                    f"`{item.name}` is already a field of `{node.name}`; choose another method name",
+                    f"`{item.name}` is already a field of `{node.name}`",
+                    help_only("choose another method name"),
                 )
             if f"{node.name}.{item.name}" in self.funcs:
                 raise error_at(item, Code.NAME_CONFLICT, f"`{node.name}` already has a method `{item.name}`")
@@ -208,7 +220,10 @@ class Collector(CheckContext):
                 raise error_at(
                     arg,
                     Code.INVALID_TYPE_FORM,
-                    f"`self` is a `{owner}`; annotate it as `{owner}` or leave it unannotated",
+                    f"`self` is a `{owner}`",
+                    Fix(f"annotate it as `{owner}`", Applicability.SAFE, (replaced(ann, owner),))
+                    if ann and owner
+                    else None,
                 )
             if default is not None and mode == Mode.INOUT:
                 raise error_at(

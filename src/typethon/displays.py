@@ -3,7 +3,7 @@ import ast
 from typethon.astutil import Comprehension
 from typethon.codes import Code
 from typethon.context import CheckContext
-from typethon.errors import error_at
+from typethon.errors import error_at, help_only
 from typethon.program import (
     GATHERED,
     Collect,
@@ -133,7 +133,8 @@ class Displays(CheckContext):
                 raise error_at(
                     e,
                     Code.MISSING_ANNOTATION,
-                    "cannot infer the type of `{}`; annotate it like `d: dict[str, int] = {}`",
+                    "cannot infer the type of `{}`",
+                    help_only("annotate it like `d: dict[str, int] = {}`"),
                 )
             return expected
         key_t = expected.key if isinstance(expected, DictT) else None
@@ -172,7 +173,10 @@ class Displays(CheckContext):
         if not e.elts:
             if not isinstance(expected, ListT):
                 raise error_at(
-                    e, Code.MISSING_ANNOTATION, "cannot infer the type of `[]`; annotate it like `xs: list[int] = []`"
+                    e,
+                    Code.MISSING_ANNOTATION,
+                    "cannot infer the type of `[]`",
+                    help_only("annotate it like `xs: list[int] = []`"),
                 )
             return expected
         elem = expected.elem if isinstance(expected, ListT) else None

@@ -1,7 +1,8 @@
-error[invalid-type-form]: `self` is a `B`; annotate it as `B` or leave it unannotated
+error[invalid-type-form]: `self` is a `B`
   --> method_receiver_other_class.py:13:14
    |
 13 |     def show(self: A) -> int:
    |              ^^^^^^^
+   = help: annotate it as `B` (safe fix)
 
 1 error

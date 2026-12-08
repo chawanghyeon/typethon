@@ -1,7 +1,8 @@
-error[invalid-class-definition]: class `Node` contains itself by value; hold it in a list instead
+error[invalid-class-definition]: class `Node` contains itself by value
  --> class_contains_itself_optional.py:6:1
   |
 6 | class Node:
   | ^^^^^^^^^^^
+  = help: hold it in a list instead
 
 1 error

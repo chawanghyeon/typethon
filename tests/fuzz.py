@@ -8,14 +8,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from native import GUARD, run_cpython, run_native
+from native import GUARD, PANIC, run_cpython, run_native
 
 from typethon import driver
 from typethon.errors import CompileError
 from typethon.format_spec import parse
 
 RISKY = 0.1
-PANIC = {0: 0, 1: 101}
 RAISED = re.compile(r"^(IndexError|ZeroDivisionError): ", re.MULTILINE)
 HEADER = """from __future__ import annotations
 

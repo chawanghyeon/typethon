@@ -1,7 +1,8 @@
-error[name-conflict]: `f` is already a name; choose another exception name
+error[name-conflict]: `f` is already a name
  --> exception_named_like_a_function.py:1:1
   |
 1 | class f(Exception):
   | ^^^^^^^^^^^^^^^^^^^
+  = help: choose another exception name
 
 1 error

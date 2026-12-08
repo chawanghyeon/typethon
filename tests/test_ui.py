@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from native import run_cpython, run_native
+from native import PANIC, run_cpython, run_native
 
 from typethon import driver
 from typethon.errors import CompileError, Diagnostic, apply_fixes, render_text
@@ -65,4 +65,4 @@ def test_each_fix_gives_the_expected_source_and_removes_its_error(path: Path, bl
     assert not {(d.code, d.message) for d in found if d.fix} & {(d.code, d.message) for d in left}
     if not left and not path.stem.startswith("module_"):
         got, want = run_native(fixed, tmp_path), run_cpython(fixed)
-        assert (got.returncode, got.stdout) == (want.returncode, want.stdout)
+        assert (got.returncode, got.stdout) == (PANIC[want.returncode], want.stdout)

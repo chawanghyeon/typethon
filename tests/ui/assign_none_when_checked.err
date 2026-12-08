@@ -1,7 +1,8 @@
-error[optional-value]: this value is int | None; check `is not None` first
+error[optional-value]: this value is int | None
  --> assign_none_when_checked.py:5:15
   |
 5 |         print(x + 1)
   |               ^^^^^
+  = help: check `is not None` first
 
 1 error

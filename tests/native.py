@@ -15,6 +15,7 @@ BENCH = importlib.util.module_from_spec(RUNNER)
 RUNNER.loader.exec_module(BENCH)
 BENCHES = [ROOT / "bench" / f"{name}.py" for name, *_ in BENCH.BENCHES]
 TIMEOUT = 60
+PANIC = {0: 0, 1: 101}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 
 

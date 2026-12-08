@@ -1,7 +1,8 @@
-error[name-conflict]: `ValueError` is a builtin exception; choose another exception name
+error[name-conflict]: `ValueError` is a builtin exception
  --> exception_named_like_a_builtin.py:1:1
   |
 1 | class ValueError(Exception):
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: choose another exception name
 
 1 error

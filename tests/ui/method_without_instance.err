@@ -1,7 +1,8 @@
-error[invalid-call]: `P.double` is not a static method; call it on an instance
+error[invalid-call]: `P.double` is not a static method
   --> method_without_instance.py:13:11
    |
 13 |     print(P.double())
    |           ^^^^^^^^
+   = help: call it on an instance
 
 1 error
