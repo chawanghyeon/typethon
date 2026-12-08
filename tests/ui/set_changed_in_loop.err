@@ -1,1 +1,7 @@
-4: cannot change `s` while looping over it
+error[borrow-conflict]: cannot change `s` while looping over it
+ --> set_changed_in_loop.py:4:9
+  |
+4 |         s.add(x + 10)
+  |         ^^^^^^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-2: `join` takes str items, got int
+error[invalid-argument-type]: `join` takes str items, got int
+ --> join_int_generator.py:2:21
+  |
+2 |     print(", ".join(n for n in range(3)))
+  |                     ^
+
+1 error

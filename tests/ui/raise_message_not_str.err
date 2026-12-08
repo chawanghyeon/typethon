@@ -1,1 +1,7 @@
-2: an exception message is a str
+error[invalid-raise]: an exception message is a str
+ --> raise_message_not_str.py:2:22
+  |
+2 |     raise ValueError(5)
+  |                      ^
+
+1 error

@@ -1,1 +1,7 @@
-5: unsupported comparison for int | None
+error[unsupported-operator]: unsupported comparison for int | None
+ --> narrow_killed_before_while_condition.py:5:15
+  |
+5 |         while x > 0:
+  |               ^^^^^
+
+1 error

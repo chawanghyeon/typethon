@@ -1,1 +1,7 @@
-3: `s` is used before its item type is known; add to it first or annotate it like `s: set[int] = set()`
+error[missing-annotation]: `s` is used before its item type is known; add to it first or annotate it like `s: set[int] = set()`
+ --> set_uninferred.py:3:15
+  |
+3 |     print(len(s))
+  |               ^
+
+1 error

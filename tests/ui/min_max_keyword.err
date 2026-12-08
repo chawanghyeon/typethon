@@ -1,1 +1,7 @@
-3: `min` takes only the `key` or the `default` keyword
+error[invalid-arguments]: `min` takes only the `key` or the `default` keyword
+ --> min_max_keyword.py:3:25
+  |
+3 |     print(min(xs, start=0))
+  |                         ^
+
+1 error

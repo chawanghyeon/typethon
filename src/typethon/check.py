@@ -2,6 +2,7 @@ import ast
 
 from typethon.astutil import access_path, same_expression
 from typethon.callee import Callee
+from typethon.codes import Code
 from typethon.collect import RESERVED, mismatch
 from typethon.displays import Displays
 from typethon.errors import already_named, error_at
@@ -91,7 +92,7 @@ def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
 
 def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
     if t != place:
-        raise error_at(node, f"cannot assign {show(t)} to a place of type {show(place)}")
+        raise error_at(node, Code.INVALID_ASSIGNMENT, f"cannot assign {show(t)} to a place of type {show(place)}")
 
 
 class Checker(Narrowing, Loops, Callee, Operators, Displays):
@@ -239,7 +240,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
     def stmt(self, s: ast.stmt) -> None:
         handler = getattr(self, f"stmt_{type(s).__name__}", None)
         if handler is None:
-            raise error_at(s, f"unsupported statement `{type(s).__name__}`")
+            raise error_at(s, Code.UNSUPPORTED_SYNTAX, f"unsupported statement `{type(s).__name__}`")
         handler(s)
         if isinstance(s, ast.Assign | ast.AnnAssign):
             self.kill_assigned([s])
@@ -255,7 +256,11 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         chain = self.chained.get(s.targets[0].id) if isinstance(s.targets[0], ast.Name) else None
         if chain is not None and not immutable(self.types[s.value]):
             text, shared = ast.unparse(chain), show(self.types[s.value])
-            raise error_at(chain, f"`{text}` makes every target one {shared} in CPython; assign each its own")
+            raise error_at(
+                chain,
+                Code.SHARED_REFERENCE,
+                f"`{text}` makes every target one {shared} in CPython; assign each its own",
+            )
 
     def is_swap(self, s: ast.Assign) -> bool:
         target, value = s.targets[0], s.value
@@ -275,7 +280,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
         t = self.expr(s.value, expected, Mode.OWN)
         if not isinstance(t, TupleT) or len(t.elems) != len(target.elts):
-            raise error_at(s, f"cannot unpack {show(t)} into {len(target.elts)} targets")
+            raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)} into {len(target.elts)} targets")
         for part, elem in zip(target.elts, t.elems, strict=True):
             if not isinstance(part, ast.Name):
                 self.store_part(part, elem)
@@ -296,7 +301,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             or not self.is_variable_place(target)
             or self.partial_kind(target.value, ast.Dict) is not None
         ):
-            raise error_at(target, "a tuple assigns variables, fields and list or dict items")
+            raise error_at(target, Code.INVALID_ASSIGNMENT, "a tuple assigns variables, fields and list or dict items")
         return self.place_type(target)
 
     def store_part(self, target: ast.expr, t: Type) -> None:
@@ -312,7 +317,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         target = s.targets[0]
         assert isinstance(target, ast.Tuple)
         if any(isinstance(n, ast.Call) for n in ast.walk(target)):
-            raise error_at(s, "the places in a swap cannot contain calls")
+            raise error_at(s, Code.INVALID_ASSIGNMENT, "the places in a swap cannot contain calls")
         left, right = target.elts
         self.note_change(left)
         self.note_change(right)
@@ -320,14 +325,14 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         self.check_writable(left)
         self.check_writable(right)
         if lt != rt:
-            raise error_at(s, f"cannot swap {show(lt)} with {show(rt)}")
+            raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot swap {show(lt)} with {show(rt)}")
         self.destructures[s] = Destructure.SWAP
 
     def stmt_AnnAssign(self, s: ast.AnnAssign) -> None:
         if not isinstance(s.target, ast.Name):
-            raise error_at(s, "an annotated assignment needs a plain variable")
+            raise error_at(s, Code.INVALID_ASSIGNMENT, "an annotated assignment needs a plain variable")
         if s.value is None:
-            raise error_at(s, f"`{s.target.id}` needs a value")
+            raise error_at(s, Code.INVALID_ASSIGNMENT, f"`{s.target.id}` needs a value")
         self.assign(s.target, s.value, self.resolve(s.annotation))
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
@@ -337,11 +342,13 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         value = self.expr(s.value, target, Mode.READ)
         result = self.binop_type(s.op, target, value, s)
         if result != target:
-            raise error_at(s, f"this would change the type from {show(target)} to {show(result)}")
+            raise error_at(
+                s, Code.INVALID_ASSIGNMENT, f"this would change the type from {show(target)} to {show(result)}"
+            )
 
     def stmt_Expr(self, s: ast.Expr) -> None:
         if not isinstance(s.value, ast.Call):
-            raise error_at(s, "an expression statement must be a call")
+            raise error_at(s, Code.UNSUPPORTED_SYNTAX, "an expression statement must be a call")
         self.expr(s.value, None, Mode.OWN)
 
     def stmt_If(self, s: ast.If) -> None:
@@ -353,7 +360,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
     def stmt_Assert(self, s: ast.Assert) -> None:
         self.condition(s.test)
         if s.msg is not None and self.expr(s.msg, STR, Mode.READ) != STR:
-            raise error_at(s.msg, "an assert message must be a str")
+            raise error_at(s.msg, Code.INVALID_ARGUMENT_TYPE, "an assert message must be a str")
 
     def stmt_While(self, s: ast.While) -> None:
         self.kill_assigned(s.body)
@@ -365,18 +372,20 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         func = self.current()
         if s.value is None:
             if func.ret != NONE:
-                raise error_at(s, f"`{func.name}` must return {show(func.ret)}")
+                raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(func.ret)}")
             return
         if func.ret == NONE:
-            raise error_at(s, f"`{func.name}` returns None and cannot return a value")
+            raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` returns None and cannot return a value")
         t = self.expr(s.value, func.ret, Mode.OWN)
         if t != func.ret:
-            raise error_at(s, f"`{func.name}` must return {show(func.ret)}, got {show(t)}")
+            raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(func.ret)}, got {show(t)}")
 
     def stmt_Try(self, s: ast.Try) -> None:
         if s.finalbody:
             raise error_at(
-                s.finalbody[0], "typethon has no `finally`; every value is dropped on each way out of `try` already"
+                s.finalbody[0],
+                Code.UNSUPPORTED_SYNTAX,
+                "typethon has no `finally`; every value is dropped on each way out of `try` already",
             )
         self.kill_assigned(s.body)
         self.block(s.body)
@@ -394,7 +403,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
 
     def stmt_Break(self, s: ast.Break | ast.Continue) -> None:
         if not self.loops:
-            raise error_at(s, "`break` and `continue` must be inside a loop")
+            raise error_at(s, Code.INVALID_LOOP, "`break` and `continue` must be inside a loop")
 
     stmt_Continue = stmt_Break
 
@@ -404,19 +413,19 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
     def stmt_Delete(self, s: ast.Delete) -> None:
         target = s.targets[0]
         if len(s.targets) != 1 or not isinstance(target, ast.Subscript):
-            raise error_at(s, "`del` removes one dict key, like `del d[k]`")
+            raise error_at(s, Code.INVALID_INDEX, "`del` removes one dict key, like `del d[k]`")
         t = self.expr(target.value, None, Mode.INOUT)
         if isinstance(t, ListT):
             self.types[target] = self.list_item(t, target.slice)
             return
         if not isinstance(t, DictT):
-            raise error_at(target, f"`del` removes a dict key or a list item, got {show(t)}")
+            raise error_at(target, Code.INVALID_INDEX, f"`del` removes a dict key or a list item, got {show(t)}")
         self.key_of(t, target.slice)
         self.types[target] = t.value
 
     def key_of(self, t: DictT, key: ast.expr) -> None:
         if self.expr(key, t.key, Mode.READ) != t.key:
-            raise error_at(key, f"a key of {show(t)} must be {show(t.key)}")
+            raise error_at(key, Code.INVALID_INDEX, f"a key of {show(t)} must be {show(t.key)}")
 
     def loop(self, body: list[ast.stmt]) -> None:
         self.kill_assigned(body)
@@ -431,7 +440,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         if sized(t):
             self.truthy.add(test)
         elif t != BOOL:
-            raise error_at(test, condition_error(test, t))
+            raise error_at(test, Code.IMPLICIT_TRUTHINESS, condition_error(test, t))
 
     def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
         if isinstance(target, ast.Name):
@@ -451,7 +460,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             self.fill_by_assignment(target, value)
             return
         if var is not None and annot is not None and annot != var.type:
-            raise error_at(target, f"`{target.id}` was already declared as {show(var.type)}")
+            raise error_at(target, Code.INVALID_ASSIGNMENT, f"`{target.id}` was already declared as {show(var.type)}")
         if self.borrows(var, value, annot):
             self.borrow(target, value, var)
             return
@@ -484,13 +493,21 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         literal = self.partial[name][1]
         t = self.stored_value(value, None)
         if not isinstance(t, PARTIALS[type(literal)][0]):
-            raise error_at(value, f"`{target.id}` started as `{ast.unparse(literal)}`, so it cannot hold {show(t)}")
+            raise error_at(
+                value,
+                Code.INVALID_ASSIGNMENT,
+                f"`{target.id}` started as `{ast.unparse(literal)}`, so it cannot hold {show(t)}",
+            )
         self.fill(name, t)
         self.types[target] = t
 
     def unfilled(self) -> None:
         for target, literal in self.partial.values():
-            raise error_at(target, f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}")
+            raise error_at(
+                target,
+                Code.MISSING_ANNOTATION,
+                f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}",
+            )
 
     def assign_place(self, target: ast.expr, value: ast.expr) -> None:
         if isinstance(target, ast.Subscript) and (name := self.partial_kind(target.value, ast.Dict)) is not None:
@@ -501,7 +518,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
 
     def check_writable(self, target: ast.expr) -> None:
         if isinstance(target, ast.Subscript) and isinstance(self.types.get(target.value), TupleT):
-            raise error_at(target, "a tuple cannot be changed in place; build a new tuple")
+            raise error_at(target, Code.INVALID_ASSIGNMENT, "a tuple cannot be changed in place; build a new tuple")
 
     def share_mutability(self, func: Func) -> None:
         changed = True
@@ -533,7 +550,11 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         if isinstance(value, ast.Name) and self.is_reference(value):
             self.aliases.append((self.bindings.key(target), self.bindings.key(value)))
         elif not (isinstance(value, ast.Attribute | ast.Subscript) and self.is_variable_place(value)):
-            raise error_at(target, f"`{target.id}` borrows a field or a list element; give the new value another name")
+            raise error_at(
+                target,
+                Code.BORROWED_MUTATION,
+                f"`{target.id}` borrows a field or a list element; give the new value another name",
+            )
         t = self.expr(value, var.type if var else None, Mode.READ)
         if var is None:
             self.declare(self.current(), target, Kind.BORROW, t)
@@ -547,7 +568,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         elif isinstance(e, ast.Attribute | ast.Subscript) and (base := self.variable_place(e.value)) is not None:
             t = self.member_type(e, base)
         else:
-            raise error_at(e, "can only assign to a variable, a field or a list element")
+            raise error_at(e, Code.INVALID_ASSIGNMENT, "can only assign to a variable, a field or a list element")
         self.types[e] = t
         return t
 
@@ -555,7 +576,9 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         name = self.bindings.key(e)
         if name in self.partial:
             raise error_at(
-                e, f"`{e.id}` is used before its item type is known; {partial_hint(*self.partial[name], True)}"
+                e,
+                Code.MISSING_ANNOTATION,
+                f"`{e.id}` is used before its item type is known; {partial_hint(*self.partial[name], True)}",
             )
         var = self.current().vars.get(name)
         if var is not None and name in self.narrowed:
@@ -564,15 +587,15 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         if var is not None:
             return var.type
         if e.id in self.funcs or e.id in self.classes:
-            raise error_at(e, f"`{e.id}` must be called")
-        raise error_at(e, f"`{e.id}` is not defined")
+            raise error_at(e, Code.INVALID_CALL, f"`{e.id}` must be called")
+        raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
 
     def field_type(self, e: ast.Attribute, base: Type) -> Type:
         if not isinstance(base, ClassT):
-            raise error_at(e, f"{show(base)} has no fields")
+            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields")
         fields = self.classes[base.name].fields
         if e.attr not in fields:
-            raise error_at(e, f"`{base.name}` has no field `{e.attr}`")
+            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{base.name}` has no field `{e.attr}`")
         return fields[e.attr]
 
     def member_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
@@ -580,7 +603,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         if isinstance(e, ast.Attribute):
             return self.field_type(e, base)
         if base == STR:
-            raise error_at(e, "a string cannot be changed in place; build a new string")
+            raise error_at(e, Code.INVALID_ASSIGNMENT, "a string cannot be changed in place; build a new string")
         if isinstance(base, TupleT):
             return base.elems[self.tuple_index(e, base)]
         if isinstance(base, DictT):
@@ -591,23 +614,29 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             return self.list_item(ListT(base.elem), keyed)
         if not isinstance(base, ListT):
             if keyed is not None:
-                raise error_at(keyed, f"`{ast.unparse(keyed.func)}` with a key takes a list, got {show(base)}")
-            raise error_at(e, f"only lists can be indexed, got {show(base)}")
+                raise error_at(
+                    keyed,
+                    Code.INVALID_ARGUMENT_TYPE,
+                    f"`{ast.unparse(keyed.func)}` with a key takes a list, got {show(base)}",
+                )
+            raise error_at(e, Code.INVALID_INDEX, f"only lists can be indexed, got {show(base)}")
         if isinstance(e.slice, ast.Slice):
-            raise error_at(e, "slices are not supported as assignment targets; build a new list")
+            raise error_at(
+                e, Code.UNSUPPORTED_SYNTAX, "slices are not supported as assignment targets; build a new list"
+            )
         return self.list_item(base, e.slice)
 
     def list_item(self, t: ListT, index: ast.expr) -> Type:
         if self.expr(index, INT, Mode.READ) != INT:
-            raise error_at(index, "a list index must be int")
+            raise error_at(index, Code.INVALID_INDEX, "a list index must be int")
         return t.elem
 
     def tuple_index(self, e: ast.Subscript, base: TupleT) -> int:
         part = e.slice
         if not (isinstance(part, ast.Constant) and type(part.value) is int):
-            raise error_at(e, "a tuple index must be an int literal")
+            raise error_at(e, Code.INVALID_INDEX, "a tuple index must be an int literal")
         if not -len(base.elems) <= part.value < len(base.elems):
-            raise error_at(e, f"tuple index {part.value} is out of range for {show(base)}")
+            raise error_at(e, Code.INVALID_INDEX, f"tuple index {part.value} is out of range for {show(base)}")
         self.tuple_indexes[e] = part.value % len(base.elems)
         return self.tuple_indexes[e]
 
@@ -621,11 +650,13 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         if isinstance(expected, OptT) and t == expected.inner and use is not Mode.INOUT:
             if use is Mode.READ and not is_copy(t) and self.is_variable_place(e):
                 hint = f"pass `{copy_call(t, ast.unparse(e))}` or declare the parameter `own[{show(expected)}]`"
-                raise error_at(e, f"a read parameter of type {show(expected)} needs its own value; {hint}")
+                raise error_at(
+                    e, Code.MOVE_OUT_OF_BORROW, f"a read parameter of type {show(expected)} needs its own value; {hint}"
+                )
             self.wraps[e] = expected
             return expected
         if use is Mode.INOUT and not self.is_variable_place(e):
-            raise error_at(e, "an inout argument must be a variable, a field or a list element")
+            raise error_at(e, Code.INVALID_INOUT, "an inout argument must be a variable, a field or a list element")
         if use is Mode.INOUT:
             self.note_change(e)
         return t
@@ -639,9 +670,13 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):
             return
         if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT and var.kind is Kind.LOOP:
-            raise error_at(e, f"cannot change loop variable `{var.name}`; it borrows a list element")
+            raise error_at(
+                e, Code.BORROWED_MUTATION, f"cannot change loop variable `{var.name}`; it borrows a list element"
+            )
         if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT:
-            raise error_at(e, f"cannot change `{var.name}`; it borrows a field or a list element")
+            raise error_at(
+                e, Code.BORROWED_MUTATION, f"cannot change `{var.name}`; it borrows a field or a list element"
+            )
         inner = var.type.inner if isinstance(var.type, OptT) else var.type
         if isinstance(inner, ClassT | ListT | DictT):
             self.current().mutable_borrows.add(name)
@@ -649,7 +684,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
     def infer(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         handler = getattr(self, f"infer_{type(e).__name__}", None)
         if handler is None:
-            raise error_at(e, f"unsupported expression `{ast.unparse(e)}`")
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported expression `{ast.unparse(e)}`")
         if isinstance(expected, OptT) and (isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e)):
             expected = expected.inner
         return handler(e, expected, use)
@@ -663,7 +698,9 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         t = self.name_type(e)
         if t == EXCEPTION and e not in self.exception_reads:
             raise error_at(
-                e, f"the caught exception `{e.id}` can only be printed, passed to `str()`, put in an f-string or raised"
+                e,
+                Code.INVALID_EXCEPT,
+                f"the caught exception `{e.id}` can only be printed, passed to `str()`, put in an f-string or raised",
             )
         return t
 
@@ -686,7 +723,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             bounds = [b for b in (part.lower, part.upper, part.step) if b is not None]
         for b in bounds:
             if self.expr(b, INT, Mode.READ) != INT:
-                raise error_at(b, f"a {kind} index must be int")
+                raise error_at(b, Code.INVALID_INDEX, f"a {kind} index must be int")
         self.fresh_subscripts.add(e)
 
     def infer_BoolOp(self, e: ast.BoolOp, expected: Type | None, use: Mode) -> Type:
@@ -706,8 +743,16 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             return
         first = ast.unparse(e.values[0])
         if isinstance(e.op, ast.Or):
-            raise error_at(v, f"`or` gives back one of its operands in CPython; write `{first} if {first} else ...`")
-        raise error_at(v, f"`and` gives back one of its operands in CPython; write `... if {first} else {first}`")
+            raise error_at(
+                v,
+                Code.IMPLICIT_TRUTHINESS,
+                f"`or` gives back one of its operands in CPython; write `{first} if {first} else ...`",
+            )
+        raise error_at(
+            v,
+            Code.IMPLICIT_TRUTHINESS,
+            f"`and` gives back one of its operands in CPython; write `... if {first} else {first}`",
+        )
 
     def infer_JoinedStr(self, e: ast.JoinedStr, expected: Type | None, use: Mode) -> Type:
         for v in e.values:
@@ -717,25 +762,31 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
 
     def formatted(self, v: ast.FormattedValue) -> None:
         if v.conversion not in (-1, ord("s")):
-            raise error_at(v, "an f-string field takes only the `!s` and `!r` conversions")
+            raise error_at(v, Code.INVALID_FORMAT, "an f-string field takes only the `!s` and `!r` conversions")
         self.reads_exception(v.value)
         t = self.expr(v.value, None, Mode.READ)
         spec = v.format_spec
         if t == EXCEPTION and spec is not None:
-            raise error_at(spec, "a caught exception takes no format spec, as CPython's exceptions do not")
+            raise error_at(
+                spec, Code.INVALID_FORMAT, "a caught exception takes no format spec, as CPython's exceptions do not"
+            )
         compound = t not in (*SCALARS, EXCEPTION)
         if compound and not printable(t):
-            raise error_at(v.value, f"an f-string field cannot show {show(t)}")
+            raise error_at(v.value, Code.INVALID_FORMAT, f"an f-string field cannot show {show(t)}")
         if compound and spec is not None and v.conversion != ord("s"):
-            raise error_at(spec, f"{show(t)} takes no format spec, as in CPython; write `!s` to format its text")
+            raise error_at(
+                spec,
+                Code.INVALID_FORMAT,
+                f"{show(t)} takes no format spec, as in CPython; write `!s` to format its text",
+            )
         assert spec is None or isinstance(spec, ast.JoinedStr)
         if spec is not None and not all(isinstance(p, ast.Constant) for p in spec.values):
-            raise error_at(spec, "a format spec cannot contain `{...}`")
+            raise error_at(spec, Code.INVALID_FORMAT, "a format spec cannot contain `{...}`")
         text = "".join(str(p.value) for p in spec.values if isinstance(p, ast.Constant)) if spec else ""
         try:
             self.formats[v] = field(t, compound or v.conversion == ord("s"), text)
         except ValueError as err:
-            raise error_at(v, str(err)) from None
+            raise error_at(v, Code.INVALID_FORMAT, str(err)) from None
 
     def infer_IfExp(self, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
         self.condition(e.test)
@@ -746,7 +797,9 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         body = self.branch(e.body, expected, use, narrowed[0])
         orelse = self.branch(e.orelse, expected or body, use, narrowed[1])
         if body != orelse:
-            raise error_at(e, f"both branches must have one type, got {show(body)} and {show(orelse)}")
+            raise error_at(
+                e, Code.MISMATCHED_TYPES, f"both branches must have one type, got {show(body)} and {show(orelse)}"
+            )
         return body
 
     def optional_branches(self, e: ast.IfExp, use: Mode, narrowed: tuple[set[str], set[str]]) -> Type | None:
@@ -770,13 +823,19 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
     def infer_Call(self, e: ast.Call, expected: Type | None, use: Mode) -> Type:
         if empty_set(e):
             if not isinstance(expected, SetT):
-                raise error_at(e, "cannot infer the type of `set()`; annotate it like `s: set[int] = set()`")
+                raise error_at(
+                    e,
+                    Code.MISSING_ANNOTATION,
+                    "cannot infer the type of `set()`; annotate it like `s: set[int] = set()`",
+                )
             self.calls[e] = expected
             return expected
         return self.call(e)
 
     def infer_Lambda(self, e: ast.Lambda, expected: Type | None, use: Mode) -> Type:
-        raise error_at(e, "a lambda is supported only as the `key` of sorted, list.sort, min and max")
+        raise error_at(
+            e, Code.UNSUPPORTED_SYNTAX, "a lambda is supported only as the `key` of sorted, list.sort, min and max"
+        )
 
     def constant(self, e: ast.Constant) -> Type:
         v = e.value
@@ -784,15 +843,15 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             return BOOL
         if isinstance(v, int):
             if leaves_64_bits(v):
-                raise error_at(e, "integer literal does not fit in 64 bits")
+                raise error_at(e, Code.INTEGER_OVERFLOW, "integer literal does not fit in 64 bits")
             return INT
         if isinstance(v, float):
             return FLOAT
         if isinstance(v, str):
             return STR
         if v is None:
-            raise error_at(e, "`None` needs a `T | None` type here")
-        raise error_at(e, f"unsupported literal `{ast.unparse(e)}`")
+            raise error_at(e, Code.OPTIONAL_VALUE, "`None` needs a `T | None` type here")
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{ast.unparse(e)}`")
 
 
 def check_types(module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh) -> Program:

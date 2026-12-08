@@ -1,1 +1,7 @@
-3: `xs` started as `[]`, so it cannot hold dict[int, int]
+error[invalid-assignment]: `xs` started as `[]`, so it cannot hold dict[int, int]
+ --> empty_list_reassigned_dict.py:3:10
+  |
+3 |     xs = {1: 2}
+  |          ^^^^^^
+
+1 error

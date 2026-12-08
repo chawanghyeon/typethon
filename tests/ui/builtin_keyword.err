@@ -1,1 +1,7 @@
-2: keyword arguments are not supported
+error[unsupported-syntax]: keyword arguments are not supported
+ --> builtin_keyword.py:2:11
+  |
+2 |     print("a,b".startswith(prefix="a"))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

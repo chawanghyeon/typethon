@@ -1,1 +1,7 @@
-2: `split` takes at most 2 arguments, got 3
+error[invalid-arguments]: `split` takes at most 2 arguments, got 3
+ --> split_arguments.py:2:11
+  |
+2 |     print("a b".split(" ", 1, 2))
+  |           ^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-4: cannot change `d` while looping over it
+error[borrow-conflict]: cannot change `d` while looping over it
+ --> change_dict_in_items_loop.py:4:9
+  |
+4 |         d[k] = v + 1
+  |         ^^^^
+
+1 error

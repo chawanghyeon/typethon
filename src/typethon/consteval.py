@@ -1,5 +1,6 @@
 import ast
 
+from typethon.codes import Code
 from typethon.errors import error_at
 from typethon.syntax import CONSTANT_OPERATORS
 from typethon.types import leaves_64_bits
@@ -9,7 +10,7 @@ SHIFT_LIMIT = 64
 
 
 def wide(node: ast.AST) -> Exception:
-    return error_at(node, "integer result does not fit in 64 bits")
+    return error_at(node, Code.INTEGER_OVERFLOW, "integer result does not fit in 64 bits")
 
 
 def checked(value: object, node: ast.AST) -> object:
@@ -22,7 +23,9 @@ def checked(value: object, node: ast.AST) -> object:
 
 def too_long(size: int, node: ast.AST) -> Exception:
     return error_at(
-        node, f"this constant would hold {size} characters or items; the limit is {MAX_ITEMS}, so build it at run time"
+        node,
+        Code.LIMIT_EXCEEDED,
+        f"this constant would hold {size} characters or items; the limit is {MAX_ITEMS}, so build it at run time",
     )
 
 
@@ -55,7 +58,9 @@ class Evaluator:
         try:
             result = CONSTANT_OPERATORS[type(e.op)](left, right)
         except (ZeroDivisionError, ValueError) as err:
-            raise error_at(e, f"evaluating this constant raises {type(err).__name__} in CPython: {err}") from None
+            raise error_at(
+                e, Code.INVALID_CONSTANT, f"evaluating this constant raises {type(err).__name__} in CPython: {err}"
+            ) from None
         return checked(result, e)
 
 

@@ -1,1 +1,7 @@
-18: cannot change `xs` while `xs[0].n` waits for the value of its augmented assignment
+error[borrow-conflict]: cannot change `xs` while `xs[0].n` waits for the value of its augmented assignment
+  --> augmented_target_in_list_changed.py:18:16
+   |
+18 |     xs[0].n += bump(xs)
+   |                ^^^^^^^^
+
+1 error

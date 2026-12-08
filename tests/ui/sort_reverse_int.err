@@ -1,1 +1,7 @@
-3: `reverse` must be a bool, got int
+error[invalid-argument-type]: `reverse` must be a bool, got int
+ --> sort_reverse_int.py:3:21
+  |
+3 |     xs.sort(reverse=1)
+  |                     ^
+
+1 error

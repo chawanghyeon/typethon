@@ -1,1 +1,7 @@
-1: integer result does not fit in 64 bits
+error[integer-overflow]: integer result does not fit in 64 bits
+ --> constant_huge_shift.py:1:5
+  |
+1 | K = 1 << (1 << 40)
+  |     ^^^^^^^^^^^^^^
+
+1 error

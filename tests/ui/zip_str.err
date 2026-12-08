@@ -1,1 +1,7 @@
-2: `zip` takes lists, got str
+error[invalid-argument-type]: `zip` takes lists, got str
+ --> zip_str.py:2:29
+  |
+2 |     for a, b in zip([1, 2], "ab"):
+  |                             ^^^^
+
+1 error

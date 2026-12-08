@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from typethon import driver
-from typethon.errors import CompileError
+from typethon.errors import CompileError, render_text
 
 CASES = sorted((Path(__file__).parent / "ui").glob("*.py"))
 
@@ -20,10 +20,11 @@ def expected_file(path: Path) -> Path:
 
 @pytest.mark.parametrize("path", CASES, ids=lambda p: p.stem)
 def test_rejected_with_expected_error(path: Path, bless: bool) -> None:
+    source = path.read_text()
     with pytest.raises(CompileError) as info:
-        driver.check(path.read_text())
-    got = f"{info.value.line}: {info.value.message}"
+        driver.check_module(source) if path.stem.startswith("module_") else driver.check(source)
+    got = render_text(info.value.diagnostics, source, path.name)
     expected = expected_file(path)
     if bless:
-        expected.write_text(got + "\n")
-    assert got == expected.read_text().strip()
+        expected.write_text(got)
+    assert got == expected.read_text()

@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from enum import Enum
 
+from typethon.errors import Span
 from typethon.format_spec import FormatField
 from typethon.program import FnDef, Intrinsic
 from typethon.types import (
@@ -22,7 +23,6 @@ from typethon.types import (
 
 Local = int
 BlockId = int
-Span = tuple[int, int]
 
 
 class RefKind(Enum):

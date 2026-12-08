@@ -1,1 +1,7 @@
-3: int values are copied automatically
+error[invalid-copy]: int values are copied automatically
+ --> copy_on_int.py:3:9
+  |
+3 |     y = x.copy()
+  |         ^^^^^^
+
+1 error

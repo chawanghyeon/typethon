@@ -1,1 +1,7 @@
-5: the caught exception `e` can only be printed, passed to `str()`, put in an f-string or raised
+error[invalid-except]: the caught exception `e` can only be printed, passed to `str()`, put in an f-string or raised
+ --> try_as_stored.py:5:16
+  |
+5 |         kept = e
+  |                ^
+
+1 error

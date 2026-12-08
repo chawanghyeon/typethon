@@ -1,1 +1,7 @@
-1: duplicate argument 'x' in function definition
+error[invalid-syntax]: duplicate argument 'x' in function definition
+ --> duplicate_parameter.py:1:15
+  |
+1 | def f(x: int, x: int) -> None:
+  |               ^^^^^^
+
+1 error

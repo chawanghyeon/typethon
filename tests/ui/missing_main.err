@@ -1,1 +1,7 @@
-1: missing `def main() -> None`
+error[invalid-entry-point]: missing `def main() -> None`
+ --> missing_main.py:1:1
+  |
+1 | def f() -> None:
+  | ^
+
+1 error

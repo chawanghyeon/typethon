@@ -1,1 +1,7 @@
-3: this call returns None and has no value to store
+error[invalid-assignment]: this call returns None and has no value to store
+ --> conditional_branch_none.py:3:24
+  |
+3 |     x = None if c else print("z")
+  |                        ^^^^^^^^^^
+
+1 error

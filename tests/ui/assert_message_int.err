@@ -1,1 +1,7 @@
-2: an assert message must be a str
+error[invalid-argument-type]: an assert message must be a str
+ --> assert_message_int.py:2:19
+  |
+2 |     assert 1 > 0, 5
+  |                   ^
+
+1 error

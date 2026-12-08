@@ -1,1 +1,7 @@
-4: a tuple index must be an int literal
+error[invalid-index]: a tuple index must be an int literal
+ --> tuple_index_not_constant.py:4:11
+  |
+4 |     print(t[i])
+  |           ^^^^
+
+1 error

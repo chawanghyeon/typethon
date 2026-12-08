@@ -1,1 +1,7 @@
-3: `.copy()` copies only the outer list[list[int]] in CPython; use `copy.deepcopy(xs)`
+error[shared-reference]: `.copy()` copies only the outer list[list[int]] in CPython; use `copy.deepcopy(xs)`
+ --> shallow_copy_of_nested_list.py:3:10
+  |
+3 |     ys = xs.copy()
+  |          ^^^^^^^
+
+1 error

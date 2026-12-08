@@ -1,1 +1,7 @@
-3: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got float in list[float]
+error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got float in list[float]
+ --> float_in_list.py:3:11
+  |
+3 |     print(0.5 in xs)
+  |           ^^^^^^^^^
+
+1 error

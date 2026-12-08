@@ -1,1 +1,7 @@
-8: add `from typing import Self` to use `Self`
+error[missing-import]: add `from typing import Self` to use `Self`
+ --> self_not_imported.py:8:24
+  |
+8 |     def moved(self) -> Self:
+  |                        ^^^^
+
+1 error

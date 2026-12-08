@@ -1,1 +1,7 @@
-16: cannot change `accounts` while `richest` borrows it
+error[borrow-conflict]: cannot change `accounts` while `richest` borrows it
+  --> borrow_from_loop_variable_then_change.py:16:5
+   |
+16 |     accounts.append(Account("dee", 5))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

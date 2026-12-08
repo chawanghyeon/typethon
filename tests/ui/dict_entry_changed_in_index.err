@@ -1,1 +1,7 @@
-11: cannot change `d` while its item `d[3]` waits for an index
+error[borrow-conflict]: cannot change `d` while its item `d[3]` waits for an index
+  --> dict_entry_changed_in_index.py:11:10
+   |
+11 |     d[3][wipe(d)] = 9
+   |          ^^^^^^^
+
+1 error

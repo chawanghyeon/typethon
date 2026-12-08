@@ -1,1 +1,7 @@
-3: a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items
+error[invalid-argument-type]: a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items
+ --> float_sum_without_start.py:3:11
+  |
+3 |     print(sum(xs))
+  |           ^^^^^^^
+
+1 error

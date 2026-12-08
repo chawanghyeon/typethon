@@ -1,1 +1,7 @@
-11: Box has no `.copy()` in CPython; use `copy.deepcopy(b)`
+error[invalid-copy]: Box has no `.copy()` in CPython; use `copy.deepcopy(b)`
+  --> copy_object_with_method.py:11:9
+   |
+11 |     c = b.copy()
+   |         ^^^^^^
+
+1 error

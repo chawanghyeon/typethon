@@ -1,1 +1,7 @@
-2: `reversed` takes a list or range(...)
+error[invalid-arguments]: `reversed` takes a list or range(...)
+ --> reversed_enumerate.py:2:17
+  |
+2 |     for i, x in reversed(enumerate([1, 2])):
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

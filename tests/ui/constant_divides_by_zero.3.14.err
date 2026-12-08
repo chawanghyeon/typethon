@@ -1,1 +1,7 @@
-1: evaluating this constant raises ZeroDivisionError in CPython: division by zero
+error[invalid-constant]: evaluating this constant raises ZeroDivisionError in CPython: division by zero
+ --> constant_divides_by_zero.py:1:5
+  |
+1 | X = 1 // 0
+  |     ^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-4: cannot use `rows` while `row` borrows it
+error[borrow-conflict]: cannot use `rows` while `row` borrows it
+ --> read_root_while_borrow_changes.py:4:15
+  |
+4 |     print(len(rows))
+  |               ^^^^
+
+1 error

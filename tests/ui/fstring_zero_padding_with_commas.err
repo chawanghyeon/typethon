@@ -1,1 +1,7 @@
-3: zero padding together with `,` or `_` is not supported
+error[invalid-format]: zero padding together with `,` or `_` is not supported
+ --> fstring_zero_padding_with_commas.py:3:11
+  |
+3 |     print(f"{n:012,}")
+  |           ^^^^^^^^^^^
+
+1 error

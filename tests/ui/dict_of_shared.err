@@ -1,1 +1,7 @@
-3: `dict(groups.items())` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+error[shared-reference]: `dict(groups.items())` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+ --> dict_of_shared.py:3:14
+  |
+3 |     copied = dict(groups.items())
+  |              ^^^^^^^^^^^^^^^^^^^^
+
+1 error

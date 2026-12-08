@@ -1,1 +1,7 @@
-4: `key` takes a lambda or the name of a function
+error[invalid-argument-type]: `key` takes a lambda or the name of a function
+ --> sort_key_is_not_a_function.py:4:17
+  |
+4 |     xs.sort(key=k)
+  |                 ^
+
+1 error

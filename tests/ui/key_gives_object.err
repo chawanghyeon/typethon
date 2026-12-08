@@ -1,1 +1,7 @@
-10: a key must give int, float, str or bool, or lists and tuples of them; got Box
+error[invalid-argument-type]: a key must give int, float, str or bool, or lists and tuples of them; got Box
+  --> key_gives_object.py:10:26
+   |
+10 |     print(sorted(xs, key=lambda s: Box(s)))
+   |                          ^^^^^^^^^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-3: `get` returns a copy, so it needs int, float, bool or str values; use `k in d` and `d[k]`
+error[invalid-call]: `get` returns a copy, so it needs int, float, bool or str values; use `k in d` and `d[k]`
+ --> dict_get_owned_value.py:3:10
+  |
+3 |     xs = d.get("a", [])
+  |          ^^^^^
+
+1 error

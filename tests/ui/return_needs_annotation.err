@@ -1,1 +1,7 @@
-1: function `main` needs a return annotation like `-> None`
+error[missing-annotation]: function `main` needs a return annotation like `-> None`
+ --> return_needs_annotation.py:1:1
+  |
+1 | def main():
+  | ^^^^^^^^^^^
+
+1 error

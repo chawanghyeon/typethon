@@ -1,1 +1,7 @@
-6: cannot change loop variable `a`; it borrows a list element
+error[borrowed-mutation]: cannot change loop variable `a`; it borrows a list element
+ --> split_loop_variable_reassigned.py:6:9
+  |
+6 |         a = [3]
+  |         ^
+
+1 error

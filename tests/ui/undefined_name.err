@@ -1,1 +1,7 @@
-2: `y` is not defined
+error[unresolved-reference]: `y` is not defined
+ --> undefined_name.py:2:11
+  |
+2 |     print(y)
+  |           ^
+
+1 error

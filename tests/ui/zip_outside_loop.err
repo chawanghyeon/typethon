@@ -1,1 +1,7 @@
-2: zip(...) can only be used in a for loop
+error[invalid-call]: zip(...) can only be used in a for loop
+ --> zip_outside_loop.py:2:13
+  |
+2 |     pairs = zip([1], [2])
+  |             ^^^^^^^^^^^^^
+
+1 error

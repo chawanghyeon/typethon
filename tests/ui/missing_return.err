@@ -1,1 +1,7 @@
-17: `f` can reach its end without returning a value
+error[invalid-return-type]: `f` can reach its end without returning a value
+  --> missing_return.py:17:1
+   |
+17 | def f(x: int) -> int:
+   | ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

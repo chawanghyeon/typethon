@@ -1,1 +1,7 @@
-2: an exception class holds only `pass`; its message is the argument of `raise`
+error[invalid-class-definition]: an exception class holds only `pass`; its message is the argument of `raise`
+ --> exception_with_a_field.py:2:5
+  |
+2 |     code: int
+  |     ^^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-3: list[int] takes no format spec, as in CPython; write `!s` to format its text
+error[invalid-format]: list[int] takes no format spec, as in CPython; write `!s` to format its text
+ --> fstring_list_field.py:3:11
+  |
+3 |     print(f"{xs:>5}")
+  |           ^^^^^^^^^^
+
+1 error

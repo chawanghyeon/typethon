@@ -1,1 +1,7 @@
-1: an exception class has one base exception, as in `class ParseError(ValueError): pass`
+error[invalid-class-definition]: an exception class has one base exception, as in `class ParseError(ValueError): pass`
+ --> exception_two_bases.py:1:1
+  |
+1 | class E(ValueError, TypeError):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

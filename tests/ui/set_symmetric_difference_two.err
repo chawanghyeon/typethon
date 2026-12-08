@@ -1,1 +1,7 @@
-3: `symmetric_difference` takes one set or list, got 2 arguments
+error[invalid-arguments]: `symmetric_difference` takes one set or list, got 2 arguments
+ --> set_symmetric_difference_two.py:3:11
+  |
+3 |     print(s.symmetric_difference({3}, {4}))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

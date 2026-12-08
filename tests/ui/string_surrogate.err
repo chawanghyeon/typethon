@@ -1,1 +1,7 @@
-2: a string cannot hold a lone surrogate; strings are UTF-8
+error[invalid-syntax]: a string cannot hold a lone surrogate; strings are UTF-8
+ --> string_surrogate.py:2:9
+  |
+2 |     s = "\ud800"
+  |         ^^^^^^^^
+
+1 error

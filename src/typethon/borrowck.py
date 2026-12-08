@@ -1,8 +1,9 @@
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from typethon.codes import Code
 from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
-from typethon.errors import CompileError
+from typethon.errors import Span, error_in
 from typethon.mir import (
     Assert,
     Assign,
@@ -23,7 +24,6 @@ from typethon.mir import (
     Place,
     Ref,
     RefKind,
-    Span,
     Statement,
     SwitchInt,
     Terminator,
@@ -37,15 +37,16 @@ from typethon.mir import (
 )
 from typethon.types import ClassT, Fields, Kind, TupleT, copy_call
 
-UNASSIGNED = "is used before it is assigned"
+Reason = tuple[Code, str]
+UNASSIGNED = (Code.UNBOUND_VARIABLE, "is used before it is assigned")
 
 
 @dataclass(frozen=True)
 class Unset:
     unassigned: int
-    moved: dict[Local, str]
+    moved: dict[Local, Reason]
 
-    def reason(self, local: Local) -> str | None:
+    def reason(self, local: Local) -> Reason | None:
         return self.moved.get(local) or (UNASSIGNED if self.unassigned >> local & 1 else None)
 
 
@@ -133,13 +134,13 @@ class MaybeUninit:
     def join(self, a: Uninit, b: Uninit) -> Uninit:
         return join_reached(a, b, merged_unset)
 
-    def moved(self, ops: list[Operand], span: Span) -> dict[Local, str]:
-        out: dict[Local, str] = {}
+    def moved(self, ops: list[Operand], span: Span) -> dict[Local, Reason]:
+        out: dict[Local, Reason] = {}
         for op in ops:
             if isinstance(op, Move) and moves_whole(self.body, op.place) and self.body.locals[op.place.local].name:
                 decl = self.body.locals[op.place.local]
                 hint = copy_call(decl.ty, decl.name or "it")
-                out[op.place.local] = f"was moved at line {span[0]}; use `{hint}` to keep it"
+                out[op.place.local] = (Code.MOVED_VALUE, f"was moved at line {span.line}; use `{hint}` to keep it")
         return out
 
     def transfer(self, state: Uninit, node: Statement | Terminator) -> Uninit:
@@ -150,7 +151,10 @@ class MaybeUninit:
 
     def effect(self, state: Uninit, node: Statement | Terminator, local: Local | None) -> Uninit:
         if state is not None and isinstance(node, Delete):
-            reason = f"was deleted on leaving the `except` block at line {node.span[0]}, as CPython deletes it"
+            reason = (
+                Code.UNBOUND_VARIABLE,
+                f"was deleted on leaving the `except` block at line {node.span.line}, as CPython deletes it",
+            )
             return Unset(state.unassigned, {**state.moved, node.place.local: reason})
         if state is None or not isinstance(node, Assign | Call):
             return state
@@ -267,7 +271,9 @@ class BorrowChecker:
         elif isinstance(stmt, Drop | Delete):
             self.write(stmt.place, uninit, loans, stmt.span)
         elif isinstance(stmt, MissingReturn):
-            raise CompileError(f"`{self.body.name}` can reach its end without returning a value", *stmt.span)
+            raise error_in(
+                stmt.span, Code.INVALID_RETURN_TYPE, f"`{self.body.name}` can reach its end without returning a value"
+            )
         elif isinstance(stmt, Call):
             self.check_call(stmt, uninit, loans)
         elif isinstance(stmt, SwitchInt | Assert):
@@ -319,20 +325,24 @@ class BorrowChecker:
     def require_init(self, place: Place, uninit: Unset, span: Span) -> None:
         reason = uninit.reason(place.local)
         if reason is not None:
-            raise CompileError(f"`{self.name(place.local)}` {reason}", *span)
+            raise error_in(span, reason[0], f"`{self.name(place.local)}` {reason[1]}")
 
     def check_move(self, place: Place, span: Span) -> None:
         if movable(self.body, place):
             return
         if any(isinstance(p, Field | Index) for p in place.projection):
             hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
-            raise CompileError(f"cannot move out of a field or a list element; copy it with `{hint}`", *span)
+            raise error_in(
+                span, Code.MOVE_OUT_OF_BORROW, f"cannot move out of a field or a list element; copy it with `{hint}`"
+            )
         decl = self.body.locals[place.local]
         name = self.name(place.local)
         if decl.kind is Kind.BORROW:
-            raise CompileError(f"cannot move out of `{name}`; it borrows a field or a list element", *span)
+            raise error_in(
+                span, Code.MOVE_OUT_OF_BORROW, f"cannot move out of `{name}`; it borrows a field or a list element"
+            )
         hint = copy_call(place_type(self.body, place, self.fields), name)
-        raise CompileError(f"cannot move out of {decl.kind.value} `{name}`; use `{hint}`", *span)
+        raise error_in(span, Code.MOVE_OUT_OF_BORROW, f"cannot move out of {decl.kind.value} `{name}`; use `{hint}`")
 
     def check_mutable(self, place: Place, span: Span) -> None:
         if not place.projection or not isinstance(place.projection[0], Deref):
@@ -342,10 +352,14 @@ class BorrowChecker:
             return
         name = self.name(place.local)
         if decl.kind is Kind.READ:
-            raise CompileError(f"cannot change read-only parameter `{name}`; declare it `inout[...]`", *span)
+            raise error_in(
+                span, Code.READONLY_PARAMETER, f"cannot change read-only parameter `{name}`; declare it `inout[...]`"
+            )
         if decl.kind is Kind.LOOP:
-            raise CompileError(f"cannot change loop variable `{name}`; it borrows a list element", *span)
-        raise CompileError(f"cannot change `{name}`; it borrows a field or a list element", *span)
+            raise error_in(
+                span, Code.BORROWED_MUTATION, f"cannot change loop variable `{name}`; it borrows a list element"
+            )
+        raise error_in(span, Code.BORROWED_MUTATION, f"cannot change `{name}`; it borrows a field or a list element")
 
     def access(
         self,
@@ -366,7 +380,7 @@ class BorrowChecker:
         ]
         if blocking:
             iterating = [loan for loan in blocking if self.body.locals[loan.holder].kind is Kind.ITER]
-            raise CompileError(self.conflict(kind, [*iterating, *blocking][0], call), *span)
+            raise error_in(span, Code.BORROW_CONFLICT, self.conflict(kind, [*iterating, *blocking][0], call))
 
     def conflict(self, kind: Access, loan: Loan, call: int | None) -> str:
         root = self.name(loan.place.local)

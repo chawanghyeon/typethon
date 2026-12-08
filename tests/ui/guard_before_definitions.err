@@ -1,1 +1,7 @@
-1: the `if __name__ == "__main__"` guard must be the last statement; CPython runs it before the definitions below it exist
+error[invalid-entry-point]: the `if __name__ == "__main__"` guard must be the last statement; CPython runs it before the definitions below it exist
+ --> guard_before_definitions.py:1:1
+  |
+1 | if __name__ == "__main__":
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

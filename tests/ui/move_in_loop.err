@@ -1,1 +1,7 @@
-20: `xs` was moved at line 20; use `xs.copy()` to keep it
+error[moved-value]: `xs` was moved at line 20; use `xs.copy()` to keep it
+  --> move_in_loop.py:20:14
+   |
+20 |         take(xs)
+   |              ^^
+
+1 error

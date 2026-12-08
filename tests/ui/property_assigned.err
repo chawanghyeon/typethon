@@ -1,1 +1,7 @@
-15: property `double` has no setter
+error[invalid-assignment]: property `double` has no setter
+  --> property_assigned.py:15:5
+   |
+15 |     p.double = 3
+   |     ^^^^^^^^
+
+1 error

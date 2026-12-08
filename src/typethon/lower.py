@@ -4,6 +4,7 @@ from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 
 from typethon.astutil import impure
+from typethon.codes import Code
 from typethon.errors import error_at
 from typethon.program import Keyed
 from typethon.syntax import BUILTINS, Module, is_field, loaded, method_decorator, named, store_name
@@ -30,10 +31,10 @@ def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr
     if isinstance(key, ast.Lambda):
         a = key.args
         if len(a.args) != 1 or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults:
-            raise error_at(key, "a key lambda takes exactly one parameter")
+            raise error_at(key, Code.INVALID_ARGUMENTS, "a key lambda takes exactly one parameter")
         return a.args[0].arg, key.body
     if not isinstance(key, ast.Name):
-        raise error_at(key, NOT_A_KEY)
+        raise error_at(key, Code.INVALID_ARGUMENT_TYPE, NOT_A_KEY)
     param = f"$k{fresh()}"
     call = ast.Call(func=key, args=[loaded(param, key)], keywords=[])
     return param, ast.copy_location(call, key)
@@ -50,10 +51,14 @@ def simple_root(e: ast.expr) -> ast.Name | None:
 def sorted_root(receiver: ast.expr, param: str, body: ast.expr) -> None:
     root = simple_root(receiver)
     if root is None:
-        raise error_at(receiver, "`sort` with a key sorts a variable, a field or a list element")
+        raise error_at(receiver, Code.INVALID_CALL, "`sort` with a key sorts a variable, a field or a list element")
     for n in ast.walk(body):
         if isinstance(n, ast.Name) and n.id == root.id != param:
-            raise error_at(n, f"the key reads `{n.id}`, which CPython empties while `sort` runs; use `sorted`")
+            raise error_at(
+                n,
+                Code.BORROW_CONFLICT,
+                f"the key reads `{n.id}`, which CPython empties while `sort` runs; use `sorted`",
+            )
 
 
 def loop_only(e: ast.expr) -> bool:
@@ -147,7 +152,11 @@ def lower_methods(module: Module) -> None:
                 as_static(item, c.name)
             elif isinstance(item, ast.FunctionDef) and method_decorator(item) == "property":
                 if item.name in fields:
-                    raise error_at(item, f"property `{item.name}` is also a field of `{fields[item.name]}`; rename one")
+                    raise error_at(
+                        item,
+                        Code.NAME_CONFLICT,
+                        f"property `{item.name}` is also a field of `{fields[item.name]}`; rename one",
+                    )
                 properties.add(item.name)
     if properties:
         for node in [*module.classes, *module.funcs]:
@@ -168,7 +177,7 @@ class PropertyReads(ast.NodeTransformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if isinstance(node.func, ast.Attribute) and node.func.attr in self.properties:
-            raise error_at(node, f"`{node.func.attr}` is a property; read it without `()`")
+            raise error_at(node, Code.INVALID_CALL, f"`{node.func.attr}` is a property; read it without `()`")
         self.generic_visit(node)
         return node
 
@@ -177,7 +186,7 @@ class PropertyReads(ast.NodeTransformer):
         if node.attr not in self.properties:
             return node
         if not isinstance(node.ctx, ast.Load):
-            raise error_at(node, f"property `{node.attr}` has no setter")
+            raise error_at(node, Code.INVALID_ASSIGNMENT, f"property `{node.attr}` has no setter")
         return ast.copy_location(ast.Call(func=node, args=[], keywords=[]), node)
 
 
@@ -199,7 +208,7 @@ class KeyRewriter(ast.NodeTransformer):
             sorted_root(node.func.value, param, body)
             items = copy.deepcopy(node.func.value)
         elif len(node.args) != 1:
-            raise error_at(node, f"`{name}` with a key takes one list")
+            raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` with a key takes one list")
         elif name != "sorted" and simple_root(node.args[0]) is not None:
             items = copy.deepcopy(node.args[0])
         else:

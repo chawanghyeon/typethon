@@ -1,1 +1,7 @@
-3: `sorted` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+error[shared-reference]: `sorted` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+ --> sorted_shares_items.py:3:9
+  |
+3 |     b = sorted(a)
+  |         ^^^^^^^^^
+
+1 error

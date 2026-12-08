@@ -1,1 +1,7 @@
-3: argument 1 of `discard` must be int, got str
+error[invalid-argument-type]: argument 1 of `discard` must be int, got str
+ --> set_remove_missing_type.py:3:15
+  |
+3 |     s.discard("a")
+  |               ^^^
+
+1 error

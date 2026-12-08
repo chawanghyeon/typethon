@@ -1,1 +1,7 @@
-3: `union` takes a set[int] or a list[int], got list[str]
+error[invalid-argument-type]: `union` takes a set[int] or a list[int], got list[str]
+ --> set_method_items.py:3:19
+  |
+3 |     print(s.union(["a"]))
+  |                   ^^^^^
+
+1 error

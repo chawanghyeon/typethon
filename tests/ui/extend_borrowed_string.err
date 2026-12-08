@@ -1,1 +1,7 @@
-4: cannot change `name`; it borrows a field or a list element
+error[borrowed-mutation]: cannot change `name`; it borrows a field or a list element
+ --> extend_borrowed_string.py:4:5
+  |
+4 |     name += "c"
+  |     ^^^^
+
+1 error

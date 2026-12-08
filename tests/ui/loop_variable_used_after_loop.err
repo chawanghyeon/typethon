@@ -1,1 +1,7 @@
-5: cannot change `xs` while `x` still refers to one of its items after the loop
+error[borrow-conflict]: cannot change `xs` while `x` still refers to one of its items after the loop
+ --> loop_variable_used_after_loop.py:5:5
+  |
+5 |     xs = ["q"]
+  |     ^^
+
+1 error

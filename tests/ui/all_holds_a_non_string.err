@@ -1,1 +1,7 @@
-5: `__all__` is a list of function, class and exception names as string literals
+error[invalid-top-level]: `__all__` is a list of function, class and exception names as string literals
+ --> all_holds_a_non_string.py:5:1
+  |
+5 | __all__ = [main]
+  | ^^^^^^^^^^^^^^^^
+
+1 error

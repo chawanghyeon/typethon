@@ -1,1 +1,7 @@
-2: `max` takes `default` only without `key`
+error[invalid-arguments]: `max` takes `default` only without `key`
+ --> key_min_max_keywords.py:2:36
+  |
+2 |     print(max(xs, key=len, default="x"))
+  |                                    ^^^
+
+1 error

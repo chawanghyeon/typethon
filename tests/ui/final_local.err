@@ -1,1 +1,7 @@
-5: `Final` marks a module constant; a local or a field cannot be declared final
+error[invalid-type-form]: `Final` marks a module constant; a local or a field cannot be declared final
+ --> final_local.py:5:8
+  |
+5 |     n: Final = 3
+  |        ^^^^^
+
+1 error

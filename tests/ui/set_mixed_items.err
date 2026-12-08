@@ -1,1 +1,7 @@
-2: set items must share one type, got int and str
+error[mismatched-types]: set items must share one type, got int and str
+ --> set_mixed_items.py:2:15
+  |
+2 |     print({1, "a"})
+  |               ^^^
+
+1 error

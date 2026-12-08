@@ -1,1 +1,7 @@
-20: `xs` was moved at line 19; use `xs.copy()` to keep it
+error[moved-value]: `xs` was moved at line 19; use `xs.copy()` to keep it
+  --> use_after_move_to_own.py:20:11
+   |
+20 |     print(xs)
+   |           ^^
+
+1 error

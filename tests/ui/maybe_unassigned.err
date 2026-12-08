@@ -1,1 +1,7 @@
-20: `y` is used before it is assigned
+error[unbound-variable]: `y` is used before it is assigned
+  --> maybe_unassigned.py:20:11
+   |
+20 |     print(y)
+   |           ^
+
+1 error

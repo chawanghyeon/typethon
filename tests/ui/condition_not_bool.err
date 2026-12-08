@@ -1,1 +1,7 @@
-2: a condition must be bool, got int; compare it, like `1 != 0`
+error[implicit-truthiness]: a condition must be bool, got int; compare it, like `1 != 0`
+ --> condition_not_bool.py:2:8
+  |
+2 |     if 1:
+  |        ^
+
+1 error

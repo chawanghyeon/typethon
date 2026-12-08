@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 from typing import TypeGuard
 
 from typethon.astutil import Comprehension, access_path, call_args
-from typethon.errors import CompileError, already_named, error_at
+from typethon.codes import Code
+from typethon.errors import FILE_START, CompileError, already_named, error_at, error_in
 from typethon.types import EXCEPTIONS
 
 ALLOWED_IMPORTS = {
@@ -143,13 +144,15 @@ def top_level(node: ast.stmt, module: Module) -> None:
         module.classes.append(node)
     elif isinstance(node, ast.FunctionDef):
         if node.decorator_list:
-            raise error_at(node, "function decorators are not supported")
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
         validate_function(node)
         module.funcs.append(node)
     elif imported(node) in IMPORTED_MODULES:
         setattr(module, str(imported(node)), True)
     else:
-        raise error_at(node, f"only def, class, imports and the {GUARD} may appear at the top level")
+        raise error_at(
+            node, Code.INVALID_TOP_LEVEL, f"only def, class, imports and the {GUARD} may appear at the top level"
+        )
 
 
 def declares_exports(node: ast.stmt) -> bool:
@@ -163,11 +166,15 @@ def string_literal(e: ast.expr) -> str | None:
 
 def export_names(node: ast.stmt, value: ast.expr, earlier: list[str] | None) -> list[str]:
     if earlier is not None:
-        raise error_at(node, "`__all__` is already set; list every exported name once")
+        raise error_at(node, Code.INVALID_TOP_LEVEL, "`__all__` is already set; list every exported name once")
     items = value.elts if isinstance(value, ast.List | ast.Tuple) else [value]
     names = [name for e in items if (name := string_literal(e)) is not None]
     if len(names) != len(items):
-        raise error_at(node, "`__all__` is a list of function, class and exception names as string literals")
+        raise error_at(
+            node,
+            Code.INVALID_TOP_LEVEL,
+            "`__all__` is a list of function, class and exception names as string literals",
+        )
     return names
 
 
@@ -176,7 +183,11 @@ def validate_exports(tree: ast.Module, module: Module) -> None:
     defined = module.definitions() | set(module.bases())
     for name in module.exports or []:
         if name not in defined:
-            raise error_at(declared or tree, f"`{name}` in `__all__` is not a top-level function, class or exception")
+            raise error_at(
+                declared or tree,
+                Code.INVALID_TOP_LEVEL,
+                f"`{name}` in `__all__` is not a top-level function, class or exception",
+            )
 
 
 def validate_guards(tree: ast.Module, required: bool) -> bool:
@@ -184,14 +195,20 @@ def validate_guards(tree: ast.Module, required: bool) -> bool:
     if not guards and not required:
         return False
     if not guards:
-        raise CompileError(
-            'add `if __name__ == "__main__": main()` as the last statement; without it CPython never runs `main`', 1, 1
+        raise error_in(
+            FILE_START,
+            Code.INVALID_ENTRY_POINT,
+            'add `if __name__ == "__main__": main()` as the last statement; without it CPython never runs `main`',
         )
     if len(guards) > 1:
-        raise error_at(guards[1], f"the {GUARD} appears twice; CPython would run `main` twice")
+        raise error_at(
+            guards[1], Code.INVALID_ENTRY_POINT, f"the {GUARD} appears twice; CPython would run `main` twice"
+        )
     if tree.body[-1] is not guards[0]:
         raise error_at(
-            guards[0], f"the {GUARD} must be the last statement; CPython runs it before the definitions below it exist"
+            guards[0],
+            Code.INVALID_ENTRY_POINT,
+            f"the {GUARD} must be the last statement; CPython runs it before the definitions below it exist",
         )
     validate_guard(guards[0])
     return True
@@ -212,7 +229,9 @@ def annotations(tree: ast.AST) -> list[ast.expr]:
 def validate_imported_names(tree: ast.Module, names: set[str]) -> None:
     for part in (n for e in annotations(tree) for n in ast.walk(e)):
         if isinstance(part, ast.Name) and part.id in IMPORTED_NAMES and part.id not in names:
-            raise error_at(part, f"add `from {IMPORTED_NAMES[part.id]} import {part.id}` to use `{part.id}`")
+            raise error_at(
+                part, Code.MISSING_IMPORT, f"add `from {IMPORTED_NAMES[part.id]} import {part.id}` to use `{part.id}`"
+            )
 
 
 def eager_annotations(node: ast.stmt) -> list[ast.expr]:
@@ -234,6 +253,7 @@ def validate_annotation_order(tree: ast.Module) -> None:
             if named(part, later):
                 raise error_at(
                     part,
+                    Code.FORWARD_REFERENCE,
                     f"`{part.id}` is not defined yet where CPython evaluates this annotation; "
                     "add `from __future__ import annotations`",
                 )
@@ -244,7 +264,7 @@ def validate_annotation_order(tree: ast.Module) -> None:
 def validate_text(tree: ast.Module) -> None:
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and not utf8(node.value):
-            raise error_at(node, "a string cannot hold a lone surrogate; strings are UTF-8")
+            raise error_at(node, Code.INVALID_SYNTAX, "a string cannot hold a lone surrogate; strings are UTF-8")
 
 
 def utf8(text: str) -> bool:
@@ -273,10 +293,10 @@ def final_type(annotation: ast.expr) -> ast.expr | None:
 
 def validate_constant(node: ast.stmt, name: str, value: Constant, constants: dict[str, Constant]) -> None:
     if name in constants:
-        raise error_at(node, f"`{name}` is already a module constant; bind each constant once")
+        raise error_at(node, Code.NAME_CONFLICT, f"`{name}` is already a module constant; bind each constant once")
     none = next((part for part in ast.walk(value.value) if is_none(part)), None)
     if none is not None:
-        raise error_at(none, "a module constant cannot be None")
+        raise error_at(none, Code.INVALID_CONSTANT, "a module constant cannot be None")
     validate_constant_shape(value.value, constants, "a module constant")
     constants[name] = value
 
@@ -286,7 +306,11 @@ def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -
         unknown = isinstance(part, ast.Name) and part.id not in known
         operator = getattr(part, "op", None)
         if not isinstance(part, CONSTANT_PARTS) or unknown or (operator and type(operator) not in CONSTANT_OPERATORS):
-            raise error_at(part, f"{what} is built from literals, operators, tuples and earlier module constants")
+            raise error_at(
+                part,
+                Code.INVALID_CONSTANT,
+                f"{what} is built from literals, operators, tuples and earlier module constants",
+            )
 
 
 def base_name(node: ast.ClassDef) -> str:
@@ -297,33 +321,52 @@ def base_name(node: ast.ClassDef) -> str:
 
 def caught(handler: ast.ExceptHandler) -> list[str]:
     if handler.type is None:
-        raise error_at(handler, "a bare `except:` names no exception; catch what you mean, as in `except Exception:`")
+        raise error_at(
+            handler,
+            Code.INVALID_EXCEPT,
+            "a bare `except:` names no exception; catch what you mean, as in `except Exception:`",
+        )
     names = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
     for n in names:
         if not isinstance(n, ast.Name):
             raise error_at(
-                n, "`except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`"
+                n,
+                Code.INVALID_EXCEPT,
+                "`except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`",
             )
     return [n.id for n in names if isinstance(n, ast.Name)]
 
 
 def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
     if len(node.bases) != 1 or node.keywords or not isinstance(node.bases[0], ast.Name):
-        raise error_at(node, "an exception class has one base exception, as in `class ParseError(ValueError): pass`")
+        raise error_at(
+            node,
+            Code.INVALID_CLASS_DEFINITION,
+            "an exception class has one base exception, as in `class ParseError(ValueError): pass`",
+        )
     base = base_name(node)
     if base not in EXCEPTIONS and base not in known:
         raise error_at(
             node.bases[0],
+            Code.INVALID_CLASS_DEFINITION,
             f"`{base}` is neither an exception typethon raises nor an exception class defined above `{node.name}`; "
             "a class inherits only from an exception",
         )
     if node.decorator_list:
-        raise error_at(node.decorator_list[0], "an exception class takes no decorator; `@dataclass` is for values")
+        raise error_at(
+            node.decorator_list[0],
+            Code.INVALID_CLASS_DEFINITION,
+            "an exception class takes no decorator; `@dataclass` is for values",
+        )
     if node.name in EXCEPTIONS:
-        raise error_at(node, f"`{node.name}` is a builtin exception; choose another exception name")
+        raise error_at(node, Code.NAME_CONFLICT, f"`{node.name}` is a builtin exception; choose another exception name")
     extra = [item for item in node.body if not isinstance(item, ast.Pass)]
     if extra:
-        raise error_at(extra[0], "an exception class holds only `pass`; its message is the argument of `raise`")
+        raise error_at(
+            extra[0],
+            Code.INVALID_CLASS_DEFINITION,
+            "an exception class holds only `pass`; its message is the argument of `raise`",
+        )
 
 
 def validate_exception_names(module: Module) -> None:
@@ -336,14 +379,20 @@ def validate_exception_names(module: Module) -> None:
 def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
     assert s.exc is not None
     if s.cause is not None:
-        raise error_at(s, "`raise ... from` is not supported; raise the new exception on its own")
+        raise error_at(
+            s, Code.UNSUPPORTED_SYNTAX, "`raise ... from` is not supported; raise the new exception on its own"
+        )
     call = s.exc if isinstance(s.exc, ast.Call) else None
     name = call.func if call is not None else s.exc
     if not isinstance(name, ast.Name) or (call is not None and call.keywords):
-        raise error_at(s.exc, "`raise` takes an exception class or one call of it, as in `raise ValueError(message)`")
+        raise error_at(
+            s.exc,
+            Code.INVALID_RAISE,
+            "`raise` takes an exception class or one call of it, as in `raise ValueError(message)`",
+        )
     args = call.args if call is not None else []
     if len(args) > 1:
-        raise error_at(args[1], "an exception takes at most one argument, its message")
+        raise error_at(args[1], Code.INVALID_RAISE, "an exception takes at most one argument, its message")
     return name.id, args[0] if args else None
 
 
@@ -352,14 +401,18 @@ def unavailable_import(node: ast.Import | ast.ImportFrom) -> CompileError:
     names = [(module_name, a) for a in node.names]
     module, alias = next((m, a) for m, a in names if (m, a.name) not in ALLOWED_IMPORTS or a.asname is not None)
     if alias.asname is not None:
-        return error_at(node, f"`{alias.name}` is imported under its own name, without `as`")
+        return error_at(node, Code.INVALID_IMPORT, f"`{alias.name}` is imported under its own name, without `as`")
     if module == "typing" and alias.name in DEPRECATED_ALIASES:
         builtin = DEPRECATED_ALIASES[alias.name]
-        return error_at(node, f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585); write `{builtin}[...]`")
+        return error_at(
+            node,
+            Code.DEPRECATED_ALIAS,
+            f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585); write `{builtin}[...]`",
+        )
     found = f"{module}.{alias.name}" if module else alias.name
     provided = [f"`import {m}`" for m in IMPORTED_MODULES]
     provided += [f"`from {m} import {n}`" for m, n in sorted(ALLOWED_IMPORTS)]
-    return error_at(node, f"typethon has no `{found}`; it provides {', '.join(provided)}")
+    return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; it provides {', '.join(provided)}")
 
 
 def imported(node: ast.stmt) -> str | None:
@@ -417,7 +470,7 @@ def unquoted(e: ast.expr) -> ast.expr:
     try:
         inner = ast.parse(text, mode="eval").body
     except SyntaxError:
-        raise error_at(e, f"the quoted type `{text}` is not a valid expression") from None
+        raise error_at(e, Code.INVALID_TYPE_FORM, f"the quoted type `{text}` is not a valid expression") from None
     for node in ast.walk(inner):
         ast.copy_location(node, e)
     return inner
@@ -451,17 +504,21 @@ def calls_main(s: ast.stmt) -> bool:
 def validate_guard(node: ast.If) -> None:
     extra = [s for i, s in enumerate(node.body) if i or not calls_main(s)]
     if extra:
-        raise error_at(extra[0], f"the {GUARD} may only call `main()`")
+        raise error_at(extra[0], Code.INVALID_ENTRY_POINT, f"the {GUARD} may only call `main()`")
 
 
 def validate_class(node: ast.ClassDef) -> None:
     if node.bases or node.keywords:
-        raise error_at(node, "classes cannot inherit")
+        raise error_at(node, Code.INVALID_CLASS_DEFINITION, "classes cannot inherit")
     for deco in node.decorator_list:
         if not (isinstance(deco, ast.Name) and deco.id == "dataclass"):
-            raise error_at(deco, "the only class decorator allowed is `@dataclass`")
+            raise error_at(deco, Code.INVALID_CLASS_DEFINITION, "the only class decorator allowed is `@dataclass`")
     if not node.decorator_list:
-        raise error_at(node, "a class needs `@dataclass`, which writes the constructor CPython calls")
+        raise error_at(
+            node,
+            Code.INVALID_CLASS_DEFINITION,
+            "a class needs `@dataclass`, which writes the constructor CPython calls",
+        )
     for item in node.body:
         if isinstance(item, ast.Pass):
             continue
@@ -469,7 +526,11 @@ def validate_class(node: ast.ClassDef) -> None:
             validate_method(item)
             continue
         if not is_field(item):
-            raise error_at(item, "a class body holds only field annotations like `x: int` and methods")
+            raise error_at(
+                item,
+                Code.INVALID_CLASS_DEFINITION,
+                "a class body holds only field annotations like `x: int` and methods",
+            )
 
 
 def is_field(item: ast.stmt) -> TypeGuard[ast.AnnAssign]:
@@ -485,36 +546,44 @@ def method_decorator(node: ast.FunctionDef) -> str | None:
         return None
     deco = node.decorator_list[0]
     if len(node.decorator_list) > 1 or not named(deco, METHOD_DECORATORS):
-        raise error_at(deco, "a method takes one decorator, `@staticmethod`, `@classmethod` or `@property`")
+        raise error_at(
+            deco,
+            Code.INVALID_CLASS_DEFINITION,
+            "a method takes one decorator, `@staticmethod`, `@classmethod` or `@property`",
+        )
     return deco.id
 
 
 def validate_method(node: ast.FunctionDef) -> None:
     if node.name.startswith("__") and node.name.endswith("__"):
-        raise error_at(node, f"special method `{node.name}` is not supported")
+        raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"special method `{node.name}` is not supported")
     kind = method_decorator(node)
     args = node.args.args
     first = FIRST_PARAMETERS.get(kind)
     if first is not None and (not args or args[0].arg != first):
-        raise error_at(node, f"method `{node.name}` needs `{first}` as its first parameter")
+        raise error_at(
+            node, Code.INVALID_CLASS_DEFINITION, f"method `{node.name}` needs `{first}` as its first parameter"
+        )
     if kind == "property" and len(args) > 1:
-        raise error_at(args[1], f"property `{node.name}` takes only `self`")
+        raise error_at(args[1], Code.INVALID_CLASS_DEFINITION, f"property `{node.name}` takes only `self`")
     validate_function(node, receiver=first is not None)
 
 
 def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
     args = node.args
     if args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg:
-        raise error_at(node, "only plain positional parameters are supported")
+        raise error_at(node, Code.UNSUPPORTED_SYNTAX, "only plain positional parameters are supported")
     if node.returns is None:
-        raise error_at(node, f"function `{node.name}` needs a return annotation like `-> None`")
+        raise error_at(
+            node, Code.MISSING_ANNOTATION, f"function `{node.name}` needs a return annotation like `-> None`"
+        )
     seen: set[str] = set()
     for i, arg in enumerate(args.args):
         if arg.arg in seen:
-            raise error_at(arg, f"duplicate argument '{arg.arg}' in function definition")
+            raise error_at(arg, Code.INVALID_SYNTAX, f"duplicate argument '{arg.arg}' in function definition")
         seen.add(arg.arg)
         if arg.annotation is None and not (receiver and i == 0):
-            raise error_at(arg, f"parameter `{arg.arg}` needs a type annotation")
+            raise error_at(arg, Code.MISSING_ANNOTATION, f"parameter `{arg.arg}` needs a type annotation")
 
 
 def stored_roots(targets: list[ast.expr]) -> set[str]:

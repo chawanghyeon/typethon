@@ -3,8 +3,9 @@ from collections.abc import Callable, Sequence
 from functools import partial
 
 from typethon.astutil import Comprehension, access_path, call_args, compares_identity, impure, same_expression
-from typethon.build_loops import LoopBuilder, span
+from typethon.build_loops import LoopBuilder
 from typethon.conversions import CONVERSIONS
+from typethon.errors import Span, span_of
 from typethon.format_spec import AS_IS
 from typethon.mir import (
     Aggregate,
@@ -33,7 +34,6 @@ from typethon.mir import (
     RefKind,
     Resume,
     Return,
-    Span,
     Statement,
     SwitchInt,
     UnaryOp,
@@ -106,20 +106,24 @@ def op_name(op: ast.AST) -> str:
 class Builder(LoopBuilder):
     def run(self) -> Body:
         node = self.func.node
-        self.assert_holds(Fits("Stack", ()), "stack", "maximum recursion depth exceeded", span(node), "RecursionError")
+        self.assert_holds(
+            Fits("Stack", ()), "stack", "maximum recursion depth exceeded", span_of(node), "RecursionError"
+        )
         self.block(node.body)
         if self.func.ret == NONE:
             self.returns.append(self.current)
         else:
-            self.terminate(MissingReturn(span(node)))
+            self.terminate(MissingReturn(span_of(node)))
         self.current = self.jump_to_new(self.returns)
-        drops = [Drop(Place(local), span(node)) for local, decl in enumerate(self.locals) if local and decl.owns_heap]
+        drops = [
+            Drop(Place(local), span_of(node)) for local, decl in enumerate(self.locals) if local and decl.owns_heap
+        ]
         self.blocks[self.current].statements += drops
         self.terminate(Return())
         self.check_all_bounds()
         if self.unwind is not None:
             self.blocks[self.unwind] = BasicBlock(list(drops), Resume())
-        return Body(self.func.name, self.locals, len(self.func.params), self.blocks, span(node))
+        return Body(self.func.name, self.locals, len(self.func.params), self.blocks, span_of(node))
 
     def overwrite(self, dest: Place, op: Operand, t: Type, where: Span) -> None:
         if not is_copy(t):
@@ -139,7 +143,7 @@ class Builder(LoopBuilder):
         t = self.prog.types[s.value]
         if isinstance(target, ast.Name) and self.locals[self.variable(target)].kind is Kind.BORROW:
             ref = self.locals[self.variable(target)].ref or RefKind.SHARED
-            self.push(Assign(Place(self.variable(target)), Ref(self.place(s.value), ref), span(target)))
+            self.push(Assign(Place(self.variable(target)), Ref(self.place(s.value), ref), span_of(target)))
             self.end_statement(s)
             return
         self.store(target, self.value(s.value), t)
@@ -153,14 +157,14 @@ class Builder(LoopBuilder):
             end = dest.projection[-1:]
             if end and isinstance(end[0], Index):
                 dest = Place(dest.local, (*dest.projection[:-1], Index(end[0].local, end[0].line, store=True)))
-            self.overwrite(dest, op, t, span(target))
+            self.overwrite(dest, op, t, span_of(target))
             return
         call, args = self.keyed(target, self.place(target.value), RefKind.MUT)
-        self.emit_call(Intrinsic.DICT_SET, [*args, op], None, call, span(target))
+        self.emit_call(Intrinsic.DICT_SET, [*args, op], None, call, span_of(target))
 
     def keyed(self, e: ast.Subscript, table: Place, kind: RefKind) -> tuple[int, list[Operand]]:
         call = self.next_call()
-        ref = self.ref_to(table, self.prog.types[e.value], kind, call, span(e))
+        ref = self.ref_to(table, self.prog.types[e.value], kind, call, span_of(e))
         return call, [ref, self.operand(e.slice, call)]
 
     def stmt_Delete(self, s: ast.Delete) -> None:
@@ -170,8 +174,8 @@ class Builder(LoopBuilder):
         ops = [self.operand(target.value, call), self.operand(target.slice, call)]
         removed = self.typed_temp(target)
         name = Intrinsic.LIST_DEL if isinstance(self.prog.types[target.value], ListT) else Intrinsic.DICT_POP
-        self.emit_call(name, ops, Place(removed), call, span(s))
-        self.drop_owned(removed, span(s))
+        self.emit_call(name, ops, Place(removed), call, span_of(s))
+        self.drop_owned(removed, span_of(s))
         self.end_statement(s)
 
     def swap(self, s: ast.Assign | ast.AnnAssign) -> None:
@@ -187,12 +191,12 @@ class Builder(LoopBuilder):
         ):
             i, j = a.projection[-1], b.projection[-1]
             assert isinstance(i, Index) and isinstance(j, Index)
-            items = self.ref_to(Place(a.local, a.projection[:-1]), ListT(t), RefKind.MUT, call, span(left))
+            items = self.ref_to(Place(a.local, a.projection[:-1]), ListT(t), RefKind.MUT, call, span_of(left))
             args = [items, Copy(Place(i.local)), Copy(Place(j.local))]
-            self.emit_call(Intrinsic.LIST_SWAP, args, None, call, span(s))
+            self.emit_call(Intrinsic.LIST_SWAP, args, None, call, span_of(s))
         else:
-            args = [self.ref_to(a, t, RefKind.MUT, call, span(left)), self.ref_to(b, t, RefKind.MUT, call, span(right))]
-            self.emit_call(Intrinsic.SWAP, args, None, call, span(s))
+            args = [self.ref_to(p, t, RefKind.MUT, call, span_of(e)) for p, e in ((a, left), (b, right))]
+            self.emit_call(Intrinsic.SWAP, args, None, call, span_of(s))
         self.end_statement(s)
 
     def unpack(self, s: ast.Assign | ast.AnnAssign) -> None:
@@ -207,7 +211,7 @@ class Builder(LoopBuilder):
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
         t = self.prog.types[s.target]
         dest = self.place(s.target)
-        where = span(s.target)
+        where = span_of(s.target)
         if any(isinstance(step, Index) for step in dest.projection):
             held = self.temp(t, s.target, RefKind.MUT, Kind.UPDATE)
             self.push(Assign(Place(held), Ref(dest, RefKind.MUT, self.next_call()), where))
@@ -236,7 +240,7 @@ class Builder(LoopBuilder):
 
     def detached_from(self, target: ast.expr, values: list[ast.expr]) -> dict[ast.expr, Operand]:
         apart = [v for v in values if may_overlap(v, target, self.prog.bindings)]
-        return {v: self.detached(v, span(v)) for v in apart}
+        return {v: self.detached(v, span_of(v)) for v in apart}
 
     def detached(self, e: ast.expr, where: Span) -> Operand:
         t = self.ty(e)
@@ -256,7 +260,7 @@ class Builder(LoopBuilder):
 
     def stmt_If(self, s: ast.If) -> None:
         cond = self.condition(s)
-        self.diamond(cond, lambda: self.block(s.body), lambda: self.block(s.orelse), span(s))
+        self.diamond(cond, lambda: self.block(s.body), lambda: self.block(s.orelse), span_of(s))
 
     def condition(self, s: ast.If | ast.While | ast.Assert) -> Operand:
         cond = self.test(s.test)
@@ -266,15 +270,15 @@ class Builder(LoopBuilder):
     def stmt_Assert(self, s: ast.Assert) -> None:
         cond = self.condition(s)
         if s.msg is None:
-            self.assert_that(cond, f"assertion failed: {ast.unparse(s.test)}", span(s))
+            self.assert_that(cond, f"assertion failed: {ast.unparse(s.test)}", span_of(s))
             return
         message = s.msg
 
         def fail() -> None:
-            self.emit_call(Raise("AssertionError"), [self.operand(message)], None, None, span(s))
+            self.emit_call(Raise("AssertionError"), [self.operand(message)], None, None, span_of(s))
             self.end_statement(s)
 
-        self.diamond(cond, lambda: None, fail, span(s))
+        self.diamond(cond, lambda: None, fail, span_of(s))
 
     def diamond(self, cond: Operand, then_arm: Callable[[], None], else_arm: Callable[[], None], where: Span) -> None:
         head = self.current
@@ -288,7 +292,7 @@ class Builder(LoopBuilder):
 
     def stmt_Return(self, s: ast.Return) -> None:
         if s.value is not None:
-            self.push(Assign(Place(0), Use(self.value(s.value)), span(s)))
+            self.push(Assign(Place(0), Use(self.value(s.value)), span_of(s)))
         self.end_statement(s)
         self.leave_handlers(0)
         self.returns.append(self.current)
@@ -304,7 +308,7 @@ class Builder(LoopBuilder):
         self.block(s.body)
         self.landings.pop()
         owned: list[Statement] = [
-            Drop(Place(t), span(s)) for t in range(first, len(self.locals)) if self.locals[t].owns_heap
+            Drop(Place(t), span_of(s)) for t in range(first, len(self.locals)) if self.locals[t].owns_heap
         ]
         self.current = self.jump_to_new([self.current])
         self.block(s.orelse)
@@ -314,14 +318,14 @@ class Builder(LoopBuilder):
             self.current, body = test, self.new_block()
             test = self.new_block() if k + 1 < len(s.handlers) else self.cleanup()
             held = self.handled(handler)
-            self.push(Drop(Place(held), span(handler)))
+            self.push(Drop(Place(held), span_of(handler)))
             catch = Catch(self.prog.catches[handler])
-            self.terminate(Call(catch, (), Place(held), body, self.next_call(), span(handler), test))
+            self.terminate(Call(catch, (), Place(held), body, self.next_call(), span_of(handler), test))
             self.current = body
             self.handling.append(held)
             self.handler_body(handler)
             self.handling.pop()
-            self.push(Drop(Place(held), span(handler)))
+            self.push(Drop(Place(held), span_of(handler)))
             ends.append(self.current)
         self.current = self.jump_to_new(ends)
 
@@ -331,14 +335,14 @@ class Builder(LoopBuilder):
             return
         local, outer, leaving = self.vars[handler.name], self.cleanup(), self.new_block()
         self.landings.append(leaving)
-        self.deleting.append((local, span(handler), len(self.loops)))
+        self.deleting.append((local, span_of(handler), len(self.loops)))
         self.block(handler.body)
         self.deleting.pop()
         self.landings.pop()
-        self.delete(local, span(handler))
+        self.delete(local, span_of(handler))
         end = self.current
         self.current = leaving
-        self.delete(local, span(handler))
+        self.delete(local, span_of(handler))
         self.terminate(Goto(outer))
         self.current = end
 
@@ -350,13 +354,13 @@ class Builder(LoopBuilder):
 
     def stmt_Raise(self, s: ast.Raise) -> None:
         if s.exc is None:
-            held = self.ref_to(Place(self.handling[-1]), EXCEPTION, RefKind.SHARED, None, span(s))
-            self.emit_call(Raise(None), [held], None, None, span(s))
+            held = self.ref_to(Place(self.handling[-1]), EXCEPTION, RefKind.SHARED, None, span_of(s))
+            self.emit_call(Raise(None), [held], None, None, span_of(s))
         elif self.prog.types.get(s.exc) == EXCEPTION:
-            self.emit_call(Raise(None), [self.operand(s.exc)], None, None, span(s))
+            self.emit_call(Raise(None), [self.operand(s.exc)], None, None, span_of(s))
         else:
             name, arg = self.prog.raises[s]
-            self.emit_call(Raise(name), [] if arg is None else [self.operand(arg)], None, None, span(s))
+            self.emit_call(Raise(name), [] if arg is None else [self.operand(arg)], None, None, span_of(s))
         self.end_statement(s)
         self.terminate(Unreachable())
         self.current = self.new_block()
@@ -386,21 +390,21 @@ class Builder(LoopBuilder):
             self.check_bounds(*indexed(base)[-1])
         items = self.guarded(e, base, d)
         self.into(e.slice, Place(index))
-        length = self.length_of_place(items, span(e))
-        self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span(e)))
+        length = self.length_of_place(items, span_of(e))
+        self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span_of(e)))
         return base.project(Index(index, e.lineno))
 
     def guarded(self, e: ast.Subscript, base: Place, d: Type) -> Place:
         if not isinstance(e.value, ast.Attribute | ast.Subscript) or not impure(e.slice):
             return base
         guard = self.temp(d, e.value, RefKind.SHARED, Kind.INDEXED)
-        self.push(Assign(Place(guard), Ref(base, RefKind.SHARED), span(e)))
+        self.push(Assign(Place(guard), Ref(base, RefKind.SHARED), span_of(e)))
         return Place(guard, (Deref(),))
 
     def slot_place(self, e: ast.Subscript, base: Place, d: DictT | SetT, index: Local) -> Place:
         call, args = self.keyed(e, base, RefKind.SHARED)
         valued = isinstance(d, DictT)
-        self.emit_call(Intrinsic.DICT_INDEX if valued else Intrinsic.SET_NTH, args, Place(index), call, span(e))
+        self.emit_call(Intrinsic.DICT_INDEX if valued else Intrinsic.SET_NTH, args, Place(index), call, span_of(e))
         return base.project(Field("vals" if valued else "keys")).project(Index(index, e.lineno, checked=False))
 
     def address(self, e: ast.expr) -> Place:
@@ -417,7 +421,7 @@ class Builder(LoopBuilder):
         use = self.prog.uses[e]
         t = self.ty(e)
         if use is Mode.INOUT:
-            return self.ref_to(self.place(e), t, RefKind.MUT, call, span(e))
+            return self.ref_to(self.place(e), t, RefKind.MUT, call, span_of(e))
         if use is Mode.READ and not is_copy(t):
             ref = self.temp(t, e, RefKind.SHARED)
             self.borrow_into(e, ref, call)
@@ -436,7 +440,7 @@ class Builder(LoopBuilder):
         if e not in self.prog.truthy:
             return self.value(e)
         flag = self.temp(BOOL, e)
-        self.emit_call(Intrinsic.NONEMPTY, [self.operand(e)], Place(flag), None, span(e))
+        self.emit_call(Intrinsic.NONEMPTY, [self.operand(e)], Place(flag), None, span_of(e))
         return Copy(Place(flag))
 
     def borrow_into(self, e: ast.expr, ref: Local, call: int | None) -> None:
@@ -444,11 +448,11 @@ class Builder(LoopBuilder):
             self.branches(e, lambda branch: self.borrow_into(branch, ref, call))
             return
         source = self.address(e)
-        self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call), span(e)))
+        self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call), span_of(e)))
 
     def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
         cond = self.test(e.test)
-        self.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span(e))
+        self.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
 
     def into(self, e: ast.expr, dest: Place) -> None:
         wrap = self.prog.wraps.get(e)
@@ -458,19 +462,19 @@ class Builder(LoopBuilder):
         inner = self.temp(wrap.inner, e)
         getattr(self, f"into_{type(e).__name__}")(e, Place(inner))
         op = moved(Place(inner), wrap.inner)
-        self.push(Assign(dest, Aggregate(wrap, (op,)), span(e)))
+        self.push(Assign(dest, Aggregate(wrap, (op,)), span_of(e)))
 
     def into_Constant(self, e: ast.Constant, dest: Place) -> None:
         t = self.prog.types[e]
         if e.value is None:
-            self.push(Assign(dest, Aggregate(t, ()), span(e)))
+            self.push(Assign(dest, Aggregate(t, ()), span_of(e)))
             return
-        self.push(Assign(dest, Use(Constant(e.value, t)), span(e)))
+        self.push(Assign(dest, Use(Constant(e.value, t)), span_of(e)))
 
     def into_Name(self, e: ast.expr, dest: Place) -> None:
         place = self.place(e)
         op = moved(place, self.prog.types[e])
-        self.push(Assign(dest, Use(op), span(e)))
+        self.push(Assign(dest, Use(op), span_of(e)))
 
     into_Attribute = into_Name
 
@@ -487,14 +491,14 @@ class Builder(LoopBuilder):
             given = (part.lower is not None) + 2 * (part.upper is not None)
             bounds = [Constant(0, INT) if b is None else self.value(b) for b in (part.lower, part.upper, part.step)]
             name = Intrinsic.STR_STEP if t == STR else Intrinsic.LIST_STEP
-            self.emit_call(name, [Copy(Place(seq)), *bounds, Constant(given, INT)], dest, call, span(e))
+            self.emit_call(name, [Copy(Place(seq)), *bounds, Constant(given, INT)], dest, call, span_of(e))
         elif isinstance(part, ast.Slice):
             lower = Constant(0, INT) if part.lower is None else self.value(part.lower)
             upper = Constant(INT_MAX, INT) if part.upper is None else self.value(part.upper)
             name = Intrinsic.STR_SLICE if t == STR else Intrinsic.LIST_SLICE
-            self.emit_call(name, [Copy(Place(seq)), lower, upper], dest, call, span(e))
+            self.emit_call(name, [Copy(Place(seq)), lower, upper], dest, call, span_of(e))
         else:
-            self.emit_call(Intrinsic.STR_INDEX, [Copy(Place(seq)), self.value(part)], dest, call, span(e))
+            self.emit_call(Intrinsic.STR_INDEX, [Copy(Place(seq)), self.value(part)], dest, call, span_of(e))
 
     def into_BinOp(self, e: ast.BinOp, dest: Place) -> None:
         left = self.operand(e.left)
@@ -502,26 +506,26 @@ class Builder(LoopBuilder):
         types = (self.prog.types[e.left], self.prog.types[e.right])
         if isinstance(e.op, ast.Mult) and any(t == STR or isinstance(t, ListT) for t in types):
             seq_first = types[1] == INT
-            self.emit_call(Intrinsic.REPEAT, [left, right] if seq_first else [right, left], dest, None, span(e))
+            self.emit_call(Intrinsic.REPEAT, [left, right] if seq_first else [right, left], dest, None, span_of(e))
         elif types[0] == STR or isinstance(types[0], ListT | TupleT):
-            self.emit_call(concatenation(types[0]), [left, right], dest, None, span(e))
+            self.emit_call(concatenation(types[0]), [left, right], dest, None, span_of(e))
         elif isinstance(types[0], SetT):
-            self.emit_call(SET_OPERATORS[type(e.op)][0], [left, right], dest, None, span(e))
+            self.emit_call(SET_OPERATORS[type(e.op)][0], [left, right], dest, None, span_of(e))
         elif types == (INT, INT) and not (isinstance(e.op, ast.Pow) and self.prog.types[e] == FLOAT):
-            self.arithmetic(op_name(e.op), (left, right), dest, e, span(e))
+            self.arithmetic(op_name(e.op), (left, right), dest, e, span_of(e))
         else:
             if types == (INT, INT):
                 base = self.temp(FLOAT, e.left)
-                self.emit_call(Intrinsic.FLOAT, [left], Place(base), None, span(e))
+                self.emit_call(Intrinsic.FLOAT, [left], Place(base), None, span_of(e))
                 left = Copy(Place(base))
-            self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span(e)))
+            self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span_of(e)))
 
     def into_Compare(self, e: ast.Compare, dest: Place) -> None:
         if compares_identity(e):
             base = self.address(e.left)
             has = Copy(base.project(Field("has")))
             rv = Use(has) if isinstance(e.ops[0], ast.IsNot) else UnaryOp("Not", has)
-            self.push(Assign(dest, rv, span(e)))
+            self.push(Assign(dest, rv, span_of(e)))
             return
         previous = [self.operand(e.left)]
 
@@ -534,7 +538,7 @@ class Builder(LoopBuilder):
             return run
 
         links = [link(op, part) for op, part in zip(e.ops, e.comparators, strict=True)]
-        self.short_circuit(links, dest, True, span(e))
+        self.short_circuit(links, dest, True, span_of(e))
 
     def short_circuit(self, parts: Sequence[Callable[[], None]], dest: Place, continue_when: bool, where: Span) -> None:
         parts[0]()
@@ -556,23 +560,23 @@ class Builder(LoopBuilder):
         self, name: str, operands: tuple[Operand, Operand], right_type: Type, dest: Place, e: ast.Compare
     ) -> None:
         left, right = operands
-        self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span(e)))
+        self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span_of(e)))
 
     def into_UnaryOp(self, e: ast.UnaryOp, dest: Place) -> None:
         operand = self.test(e.operand) if isinstance(e.op, ast.Not) else self.operand(e.operand)
         if self.prog.types[e.operand] == INT:
-            self.guard_int(op_name(e.op), (operand,), e, span(e))
-        self.push(Assign(dest, UnaryOp(op_name(e.op), operand, e.lineno), span(e)))
+            self.guard_int(op_name(e.op), (operand,), e, span_of(e))
+        self.push(Assign(dest, UnaryOp(op_name(e.op), operand, e.lineno), span_of(e)))
 
     def test_into(self, e: ast.expr, dest: Place) -> None:
         if e in self.prog.truthy:
-            self.push(Assign(dest, Use(self.test(e)), span(e)))
+            self.push(Assign(dest, Use(self.test(e)), span_of(e)))
         else:
             self.into(e, dest)
 
     def into_BoolOp(self, e: ast.BoolOp, dest: Place) -> None:
         parts = [partial(self.test_into, v, dest) for v in e.values]
-        self.short_circuit(parts, dest, isinstance(e.op, ast.And), span(e))
+        self.short_circuit(parts, dest, isinstance(e.op, ast.And), span_of(e))
 
     def into_IfExp(self, e: ast.IfExp, dest: Place) -> None:
         self.branches(e, lambda branch: self.into(branch, dest))
@@ -587,11 +591,11 @@ class Builder(LoopBuilder):
             if mode in GATHERED
             else Use(Constant("" if mode is Gather.JOIN else mode is Gather.ALL, t))
         )
-        self.drop_owned(local, span(e))
-        self.push(Assign(Place(local), start, span(e)))
+        self.drop_owned(local, span_of(e))
+        self.push(Assign(Place(local), start, span_of(e)))
         self.stmt_For(loop)
         self.scope = saved
-        self.push(Assign(dest, Use(moved(Place(local), t)), span(e)))
+        self.push(Assign(dest, Use(moved(Place(local), t)), span_of(e)))
 
     into_GeneratorExp = into_ListComp
     into_SetComp = into_ListComp
@@ -607,15 +611,15 @@ class Builder(LoopBuilder):
             return
         call = self.next_call()
         ops = [self.operand(part, call) for part in s.parts()]
-        ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, call, span(s))
-        self.emit_call(GATHERED[s.mode], [ref, *ops], None, call, span(s))
+        ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, call, span_of(s))
+        self.emit_call(GATHERED[s.mode], [ref, *ops], None, call, span_of(s))
         self.end_statement(s)
 
     def join_items(self, e: ast.Call, dest: Place | None) -> None:
         assert isinstance(e.func, ast.Attribute)
         sep = self.operand(e.func.value)
         flag = self.temp(BOOL, e)
-        self.push(Assign(Place(flag), Use(Constant(True, BOOL)), span(e)))
+        self.push(Assign(Place(flag), Use(Constant(True, BOOL)), span_of(e)))
         generator = e.args[0]
         self.joins[self.prog.comprehensions[generator][0]] = (sep, flag)
         self.into(generator, dest or Place(self.temp(STR, e)))
@@ -624,50 +628,50 @@ class Builder(LoopBuilder):
         sep, flag = self.joins[s.target]
 
         def separate() -> None:
-            target = self.ref_to(acc, STR, RefKind.MUT, None, span(s))
-            self.emit_call(Intrinsic.STR_PUSH, [target, sep], None, None, span(s))
+            target = self.ref_to(acc, STR, RefKind.MUT, None, span_of(s))
+            self.emit_call(Intrinsic.STR_PUSH, [target, sep], None, None, span_of(s))
 
-        self.diamond(Copy(Place(flag)), lambda: None, separate, span(s))
-        self.push(Assign(Place(flag), Use(Constant(False, BOOL)), span(s)))
+        self.diamond(Copy(Place(flag)), lambda: None, separate, span_of(s))
+        self.push(Assign(Place(flag), Use(Constant(False, BOOL)), span_of(s)))
         call = self.next_call()
         item = self.operand(s.value, call)
-        ref = self.ref_to(acc, STR, RefKind.MUT, call, span(s))
-        self.emit_call(Intrinsic.STR_PUSH, [ref, item], None, call, span(s))
+        ref = self.ref_to(acc, STR, RefKind.MUT, call, span_of(s))
+        self.emit_call(Intrinsic.STR_PUSH, [ref, item], None, call, span_of(s))
         self.end_statement(s)
 
     def found(self, s: Collect, local: Local) -> None:
         hit = self.test(s.value)
         if s.mode is Gather.ALL:
             miss = self.temp(BOOL, s.value)
-            self.push(Assign(Place(miss), UnaryOp("Not", hit), span(s)))
+            self.push(Assign(Place(miss), UnaryOp("Not", hit), span_of(s)))
             hit = Copy(Place(miss))
         self.end_statement(s)
 
         def stop() -> None:
-            self.push(Assign(Place(local), Use(Constant(s.mode is Gather.ANY, BOOL)), span(s)))
+            self.push(Assign(Place(local), Use(Constant(s.mode is Gather.ANY, BOOL)), span_of(s)))
             self.break_loop()
 
-        self.diamond(hit, stop, lambda: None, span(s))
+        self.diamond(hit, stop, lambda: None, span_of(s))
 
     def into_JoinedStr(self, e: ast.JoinedStr, dest: Place) -> None:
-        parts = [self.ref_to(self.piece(v), STR, RefKind.SHARED, None, span(e)) for v in e.values]
-        self.emit_call(Intrinsic.STR_BUILD, parts, dest, None, span(e))
+        parts = [self.ref_to(self.piece(v), STR, RefKind.SHARED, None, span_of(e)) for v in e.values]
+        self.emit_call(Intrinsic.STR_BUILD, parts, dest, None, span_of(e))
 
     def piece(self, v: ast.expr) -> Place:
         if isinstance(v, ast.FormattedValue) and self.prog.formats[v] == AS_IS and self.ty(v.value) == STR:
             return self.address(v.value)
         piece = self.temp(STR, v)
         if isinstance(v, ast.FormattedValue):
-            self.emit_call(self.prog.formats[v], [self.operand(v.value)], Place(piece), None, span(v))
+            self.emit_call(self.prog.formats[v], [self.operand(v.value)], Place(piece), None, span_of(v))
         else:
             assert isinstance(v, ast.Constant)
-            self.push(Assign(Place(piece), Use(Constant(v.value, STR)), span(v)))
+            self.push(Assign(Place(piece), Use(Constant(v.value, STR)), span_of(v)))
         self.scope.append(piece)
         return Place(piece)
 
     def into_List(self, e: ast.List | ast.Tuple | ast.Set, dest: Place) -> None:
         ops = tuple(self.operand(el) for el in e.elts)
-        self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span(e)))
+        self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span_of(e)))
 
     into_Tuple = into_List
 
@@ -678,8 +682,8 @@ class Builder(LoopBuilder):
         t = self.prog.types[e]
         items = self.temp(t, e)
         self.into_List(e, Place(items))
-        frozen = self.ref_to(Place(items), t, RefKind.SHARED, None, span(e))
-        self.emit_call(Intrinsic.FROZEN_SET, [frozen], dest, None, span(e))
+        frozen = self.ref_to(Place(items), t, RefKind.SHARED, None, span_of(e))
+        self.emit_call(Intrinsic.FROZEN_SET, [frozen], dest, None, span_of(e))
         self.scope.append(items)
 
     def into_Dict(self, e: ast.Dict, dest: Place) -> None:
@@ -687,7 +691,7 @@ class Builder(LoopBuilder):
         for k, v in zip(e.keys, e.values, strict=True):
             assert k is not None
             ops += [self.operand(k), self.operand(v)]
-        self.push(Assign(dest, Aggregate(self.prog.types[e], tuple(ops)), span(e)))
+        self.push(Assign(dest, Aggregate(self.prog.types[e], tuple(ops)), span_of(e)))
 
     def into_Call(self, e: ast.Call, dest: Place) -> None:
         self.call_expr(e, dest)
@@ -714,27 +718,27 @@ class Builder(LoopBuilder):
         ops = [evaluated[a] for a in args]
         if isinstance(target, ClassT | SetT):
             assert dest is not None
-            self.push(Assign(dest, Aggregate(target, tuple(ops)), span(e)))
+            self.push(Assign(dest, Aggregate(target, tuple(ops)), span_of(e)))
             return
         conversion = CONVERSIONS.get((target, *(self.prog.types[a] for a in args)))
         if conversion is not None and conversion.guard is not None:
-            self.guard_int(conversion.guard, tuple(ops), e, span(e))
-        self.emit_call(target, ops, dest, call, span(e))
+            self.guard_int(conversion.guard, tuple(ops), e, span_of(e))
+        self.emit_call(target, ops, dest, call, span_of(e))
 
     def hide(self, name: str, source: ast.expr) -> None:
         local = self.vars[name]
-        self.push(Drop(Place(local), span(source)))
+        self.push(Drop(Place(local), span_of(source)))
         t = self.prog.types[source]
         if isinstance(t, SetT):
             op = self.operand(source)
             if isinstance(op, Move):
                 self.scope.append(op.place.local)
-                op = self.ref_to(op.place, t, RefKind.SHARED, None, span(source))
-            self.emit_call(Intrinsic.SET_ITEMS, [op], Place(local), None, span(source))
+                op = self.ref_to(op.place, t, RefKind.SHARED, None, span_of(source))
+            self.emit_call(Intrinsic.SET_ITEMS, [op], Place(local), None, span_of(source))
         elif self.prog.uses[source] is Mode.OWN:
             self.into(source, Place(local))
         else:
-            self.emit_call(Intrinsic.COPY, [self.operand(source)], Place(local), None, span(source))
+            self.emit_call(Intrinsic.COPY, [self.operand(source)], Place(local), None, span_of(source))
 
 
 def build(prog: Program) -> list[Body]:

@@ -24,7 +24,11 @@ clang drops an unused static function cheaply. Uninitialized
 reads: the borrow checker proves every read follows an assignment, clang's own analysis tripled its memory on long
 functions, and `tests/test_emit.py` still runs it on every test program. `mir` prints each function's MIR
 before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program can be inspected. `build` refuses an output path that would write over the source file or its C, as gcc refuses an input that is
-also its output. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
+also its output. A rejected program prints each error with its code, its source line and a
+mark under the span, as rustc does; `--format json` prints the same errors to stdout as a list of objects with
+`code`, `message`, `file`, `start` and `end` (lines and columns from 1, columns in characters, the end exclusive, as
+ruff's JSON output and LSP ranges count them), `notes` and `fix`. `check --module` checks an extension module
+without building it. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
 rustc reports one.
 
 ## The language
@@ -353,7 +357,7 @@ references, such as graphs, hold list indices instead.
    conversion with its types and its C, `format_spec.py` parses f-string format specs, and `context.py` declares the
    checker state those mixins read. The result is the typed program in `program.py`, over the type model and
    exception hierarchy in `types.py`; `astutil.py` holds the AST shape helpers every stage reads. Rejections are
-   `CompileError`s from `errors.py`.
+   `CompileError`s from `errors.py`, each diagnostic named by a code from `codes.py`.
 4. `build.py` lowers each function to MIR (`mir.py`): basic blocks of places, operands, explicit borrows and drops,
    in the shape of Rust's MIR. `build_loops.py` holds the blocks, locals and temporaries and lowers loops. An `int`
    operation that can fail is preceded by an `assert` that its divisor is not zero, its shift count is not negative

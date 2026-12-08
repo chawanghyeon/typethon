@@ -13,6 +13,7 @@ import pytest
 from native import run_importing
 
 from typethon import backend
+from typethon.errors import CompileError
 
 PYPROJECT = """[project]
 name = "My-Proj"
@@ -194,6 +195,23 @@ def test_a_project_typethon_cannot_read_is_rejected_with_its_reason(
     entered(tmp_path, monkeypatch, {**FILES, "pyproject.toml": PYPROJECT.replace(old, new)})
     with pytest.raises(ValueError, match=re.escape(message)):
         backend.build_wheel(str(tmp_path / "dist"))
+
+
+def test_a_module_typethon_rejects_prints_each_error_with_its_file_and_source_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entered(tmp_path, monkeypatch, {**FILES, "src/myproj/fast.py": FAST.replace("t = 0", 't = ""')})
+    with pytest.raises(CompileError):
+        backend.build_wheel(str(tmp_path / "dist"))
+    assert capsys.readouterr().err == (
+        "error[unsupported-operator]: unsupported operand types str and int\n"
+        "  --> src/myproj/fast.py:13:9\n"
+        "   |\n"
+        "13 |         t += item.count\n"
+        "   |         ^^^^^^^^^^^^^^^\n"
+        "\n"
+        "1 error\n"
+    )
 
 
 def test_build_editable_compiles_beside_the_source_and_points_python_at_it(

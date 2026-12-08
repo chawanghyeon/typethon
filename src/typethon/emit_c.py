@@ -486,8 +486,8 @@ class FuncEmitter:
     def raised(self, term: Assert) -> str:
         literal, _ = c_string(term.message)
         if term.unwind is None:
-            return f"tt_panic({literal}, {term.span[0]});"
-        return f"tt_raise({error_code(term.error)}, {literal}, {term.span[0]}); goto bb{term.unwind};"
+            return f"tt_panic({literal}, {term.span.line});"
+        return f"tt_raise({error_code(term.error)}, {literal}, {term.span.line}); goto bb{term.unwind};"
 
     def exception_code(self, name: str) -> str:
         bases = self.prog.exceptions
@@ -515,10 +515,10 @@ class FuncEmitter:
         types = [self.operand_type(op) for op in term.args]
         args = [self.operand(op) for op in term.args]
         if isinstance(term.callee, FormatField):
-            self.finish(term, format_value(term.callee, types[0], args[0], term.span[0]))
+            self.finish(term, format_value(term.callee, types[0], args[0], term.span.line))
             return
         if isinstance(term.callee, Raise):
-            self.emit(self.raise_call(term.callee.error, types, args, term.span[0]))
+            self.emit(self.raise_call(term.callee.error, types, args, term.span.line))
             return
         if isinstance(term.callee, Catch):
             assert term.destination is not None
@@ -535,7 +535,7 @@ class FuncEmitter:
         elif term.callee in UNICODE:
             assert isinstance(term.callee, Intrinsic)
             self.unicode.add(term.callee.value)
-        self.finish(term, call_value(term.callee, types, args, term.span[0]))
+        self.finish(term, call_value(term.callee, types, args, term.span.line))
 
     def finish(self, term: Call, value: str) -> None:
         if term.destination is None:

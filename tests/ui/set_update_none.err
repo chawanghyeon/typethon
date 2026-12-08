@@ -1,1 +1,7 @@
-3: `update` takes at least one set or list, got 0 arguments
+error[invalid-arguments]: `update` takes at least one set or list, got 0 arguments
+ --> set_update_none.py:3:5
+  |
+3 |     s.update()
+  |     ^^^^^^^^^^
+
+1 error

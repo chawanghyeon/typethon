@@ -1,1 +1,7 @@
-6: class `P` contains itself by value; hold it in a list instead
+error[invalid-class-definition]: class `P` contains itself by value; hold it in a list instead
+ --> class_contains_itself.py:6:1
+  |
+6 | class P:
+  | ^^^^^^^^
+
+1 error

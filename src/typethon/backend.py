@@ -13,6 +13,7 @@ from pathlib import Path
 from platform import machine
 
 from typethon import driver
+from typethon.errors import CompileError, render_text
 
 READ = {"name", "version", "description", "readme", "requires-python", "dependencies", "scripts"}
 README_TYPES = {".md": "text/markdown", ".rst": "text/x-rst"}
@@ -38,6 +39,7 @@ class Module:
     path: Path
     name: str
     top: Path
+    listed: str
 
 
 @dataclass
@@ -62,7 +64,7 @@ def found(root: Path, relative: str) -> Module:
     while (top.parent / "__init__.py").exists():
         top = top.parent
     dotted = path.relative_to(top.parent).with_suffix("")
-    return Module(path, ".".join(dotted.parts), top)
+    return Module(path, ".".join(dotted.parts), top, relative)
 
 
 def metadata(root: Path, table: dict) -> tuple[str, Path | None]:
@@ -128,7 +130,12 @@ def sources(proj: Project) -> list[Path]:
 def compile_module(m: Module, out: Path) -> dict[str, bytes]:
     target = out / Path(*m.name.split(".")).with_name(m.path.stem + sysconfig.get_config_var("EXT_SUFFIX"))
     target.parent.mkdir(parents=True, exist_ok=True)
-    driver.build_extension(m.path.read_text(), target, name=m.name)
+    source = m.path.read_text()
+    try:
+        driver.build_extension(source, target, name=m.name)
+    except CompileError as e:
+        print(render_text(e.diagnostics, source, m.listed), end="", file=sys.stderr)
+        raise
     return {
         path.relative_to(out).as_posix(): path.read_bytes() for path in (target, target.with_name(m.path.stem + ".pyi"))
     }

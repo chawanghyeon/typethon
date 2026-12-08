@@ -1,8 +1,9 @@
 import ast
 
+from typethon.codes import Code
 from typethon.consteval import fold
 from typethon.context import CheckContext
-from typethon.errors import CompileError, already_named, error_at
+from typethon.errors import FILE_START, CompileError, already_named, error_at, error_in
 from typethon.program import Func, Param, Var
 from typethon.syntax import (
     BUILTINS,
@@ -38,12 +39,12 @@ MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
 def mismatch(node: ast.AST, got: Type, name: str, declared: Type) -> CompileError:
-    return error_at(node, f"cannot assign {show(got)} to `{name}` of type {show(declared)}")
+    return error_at(node, Code.INVALID_ASSIGNMENT, f"cannot assign {show(got)} to `{name}` of type {show(declared)}")
 
 
 def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
     if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
-        raise error_at(node, message)
+        raise error_at(node, Code.INVALID_TYPE_FORM, message)
     return node.slice.elts
 
 
@@ -58,9 +59,9 @@ class Collector(CheckContext):
     def check_main(self) -> None:
         main = self.funcs.get("main")
         if main is None:
-            raise CompileError("missing `def main() -> None`", 1, 1)
+            raise error_in(FILE_START, Code.INVALID_ENTRY_POINT, "missing `def main() -> None`")
         if main.params or main.ret != NONE:
-            raise error_at(main.node, "`main` takes no parameters and returns None")
+            raise error_at(main.node, Code.INVALID_ENTRY_POINT, "`main` takes no parameters and returns None")
 
     def class_fields(self, node: ast.ClassDef) -> None:
         cls = self.classes[node.name]
@@ -73,7 +74,11 @@ class Collector(CheckContext):
             if item.value is not None:
                 cls.defaults[name] = self.constant_value(item.value, cls.fields[name], name)
             elif cls.defaults:
-                raise error_at(item, f"field `{name}` needs a default because an earlier field has one, as in CPython")
+                raise error_at(
+                    item,
+                    Code.INVALID_CLASS_DEFINITION,
+                    f"field `{name}` needs a default because an earlier field has one, as in CPython",
+                )
 
     def constant_value(self, value: ast.expr, expected: Type | None, name: str) -> ast.expr:
         validate_constant_shape(value, (), "a default value")
@@ -92,6 +97,7 @@ class Collector(CheckContext):
             if state.get(name) == "active":
                 raise error_at(
                     self.classes[name].node,
+                    Code.INVALID_CLASS_DEFINITION,
                     f"class `{name}` contains itself by value; hold it in a list instead",
                 )
             state[name] = "active"
@@ -120,8 +126,12 @@ class Collector(CheckContext):
         if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in GENERICS:
             return getattr(self, f"generic_{node.value.id}")(node)
         if final_type(node) is not node:
-            raise error_at(node, "`Final` marks a module constant; a local or a field cannot be declared final")
-        raise error_at(node, f"unknown type `{ast.unparse(node)}`")
+            raise error_at(
+                node,
+                Code.INVALID_TYPE_FORM,
+                "`Final` marks a module constant; a local or a field cannot be declared final",
+            )
+        raise error_at(node, Code.INVALID_TYPE_FORM, f"unknown type `{ast.unparse(node)}`")
 
     def generic_list(self, node: ast.Subscript) -> Type:
         return ListT(self.resolve(node.slice))
@@ -151,10 +161,10 @@ class Collector(CheckContext):
 
     def optional(self, node: ast.expr, left: ast.expr, right: ast.expr) -> Type:
         if not is_none(right):
-            raise error_at(node, "the only union type is `T | None`")
+            raise error_at(node, Code.INVALID_TYPE_FORM, "the only union type is `T | None`")
         inner = self.resolve(left)
         if isinstance(inner, OptT):
-            raise error_at(node, "`None` appears twice in this type")
+            raise error_at(node, Code.INVALID_TYPE_FORM, "`None` appears twice in this type")
         return OptT(inner)
 
     def generic_dict(self, node: ast.Subscript) -> Type:
@@ -169,9 +179,13 @@ class Collector(CheckContext):
             if not isinstance(item, ast.FunctionDef):
                 continue
             if item.name in fields:
-                raise error_at(item, f"`{item.name}` is already a field of `{node.name}`; choose another method name")
+                raise error_at(
+                    item,
+                    Code.NAME_CONFLICT,
+                    f"`{item.name}` is already a field of `{node.name}`; choose another method name",
+                )
             if f"{node.name}.{item.name}" in self.funcs:
-                raise error_at(item, f"`{node.name}` already has a method `{item.name}`")
+                raise error_at(item, Code.NAME_CONFLICT, f"`{node.name}` already has a method `{item.name}`")
             self.signature(item, node.name)
         self.self_type = None
 
@@ -191,9 +205,15 @@ class Collector(CheckContext):
             t = self.resolve(ann) if ann is not None else self.self_type
             assert t is not None
             if func.receiver and not func.params and t != self.self_type:
-                raise error_at(arg, f"`self` is a `{owner}`; annotate it as `{owner}` or leave it unannotated")
+                raise error_at(
+                    arg,
+                    Code.INVALID_TYPE_FORM,
+                    f"`self` is a `{owner}`; annotate it as `{owner}` or leave it unannotated",
+                )
             if default is not None and mode == Mode.INOUT:
-                raise error_at(default, "an `inout` parameter has no default; it changes the caller's variable")
+                raise error_at(
+                    default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
+                )
             value = None if default is None else self.constant_value(default, t, arg.arg)
             func.params.append(Param(arg.arg, t, mode, value))
             self.declare(func, arg, MODE_KIND[mode], t)

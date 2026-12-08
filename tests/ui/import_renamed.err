@@ -1,0 +1,7 @@
+error[invalid-import]: `dataclass` is imported under its own name, without `as`
+ --> import_renamed.py:1:1
+  |
+1 | from dataclasses import dataclass as dc
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

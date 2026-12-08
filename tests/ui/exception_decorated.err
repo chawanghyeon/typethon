@@ -1,1 +1,7 @@
-4: an exception class takes no decorator; `@dataclass` is for values
+error[invalid-class-definition]: an exception class takes no decorator; `@dataclass` is for values
+ --> exception_decorated.py:4:2
+  |
+4 | @dataclass
+  |  ^^^^^^^^^
+
+1 error

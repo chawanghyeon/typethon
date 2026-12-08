@@ -1,1 +1,7 @@
-2: a key lambda takes exactly one parameter
+error[invalid-arguments]: a key lambda takes exactly one parameter
+ --> key_lambda_two_parameters.py:2:26
+  |
+2 |     print(sorted(xs, key=lambda a, b: a))
+  |                          ^^^^^^^^^^^^^^
+
+1 error

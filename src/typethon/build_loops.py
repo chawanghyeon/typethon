@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from typethon.astutil import call_args, method_call
+from typethon.errors import Span, span_of
 from typethon.format_spec import FormatField
 from typethon.mir import (
     Assert,
@@ -34,7 +35,6 @@ from typethon.mir import (
     RefKind,
     Return,
     Rvalue,
-    Span,
     Statement,
     SwitchInt,
     Terminator,
@@ -58,10 +58,6 @@ NONNEGATIVE = {
 }
 OVERFLOWING = ("Add", "Sub", "Mult", "FloorDiv", "LShift", "USub", "Pow")
 TOO_BIG = "integer result does not fit in 64 bits"
-
-
-def span(node: ast.AST) -> Span:
-    return (getattr(node, "lineno", 0), getattr(node, "col_offset", -1) + 1)
 
 
 @dataclass
@@ -183,7 +179,7 @@ class LoopBuilder(BuildContext):
 
     def end_statement(self, node: ast.AST) -> None:
         for local in self.scope:
-            self.push(Drop(Place(local), span(node)))
+            self.push(Drop(Place(local), span_of(node)))
         self.scope = []
 
     def block(self, body: list[ast.stmt]) -> None:
@@ -214,11 +210,11 @@ class LoopBuilder(BuildContext):
         self.current = self.jump_to_new([self.current, *loop.continues])
         if step is not None:
             counter, amount = step
-            self.push(Assign(Place(counter), BinaryOp("Add", Copy(Place(counter)), amount, s.lineno), span(s)))
+            self.push(Assign(Place(counter), BinaryOp("Add", Copy(Place(counter)), amount, s.lineno), span_of(s)))
         self.terminate(Goto(latch_target))
         exit_block = self.new_block()
         endless = isinstance(cond, Constant) and cond.value is True
-        self.blocks[head].terminator = Goto(start) if endless else SwitchInt(cond, start, exit_block, span(s))
+        self.blocks[head].terminator = Goto(start) if endless else SwitchInt(cond, start, exit_block, span_of(s))
         self.current = exit_block
         if s.orelse:
             self.block(s.orelse)
@@ -246,8 +242,8 @@ class LoopBuilder(BuildContext):
         if not self.prog.for_loops[s].backward:
             return counter
         index = self.temp(INT, s.iter)
-        self.push(Assign(Place(index), BinaryOp("Sub", length(), Constant(1, INT), s.lineno), span(s)))
-        self.push(Assign(Place(index), BinaryOp("Sub", Copy(Place(index)), Copy(Place(counter)), s.lineno), span(s)))
+        self.push(Assign(Place(index), BinaryOp("Sub", length(), Constant(1, INT), s.lineno), span_of(s)))
+        self.push(Assign(Place(index), BinaryOp("Sub", Copy(Place(index)), Copy(Place(counter)), s.lineno), span_of(s)))
         return index
 
     def range_loop(self, s: ast.For) -> None:
@@ -263,7 +259,7 @@ class LoopBuilder(BuildContext):
         else:
             start, stop, step = ops
             nonzero = BinaryOp("NotEq", step, Constant(0, INT), s.lineno)
-            self.assert_holds(nonzero, it, "range() step must not be zero", span(s), "ValueError")
+            self.assert_holds(nonzero, it, "range() step must not be zero", span_of(s), "ValueError")
         self.end_statement(s)
         if len(ops) == 3 or self.prog.for_loops[s].backward:
             self.stepped_range(s, start, stop, step)
@@ -271,7 +267,7 @@ class LoopBuilder(BuildContext):
         target = self.var_place(s.target)
 
         def enter(counter: Local) -> None:
-            self.push(Assign(target, Use(Copy(Place(counter))), span(s.target)))
+            self.push(Assign(target, Use(Copy(Place(counter))), span_of(s.target)))
 
         self.counted_loop(s, start, lambda: stop, enter, True)
 
@@ -284,22 +280,22 @@ class LoopBuilder(BuildContext):
         stepped: bool,
     ) -> None:
         counter = self.temp(INT, s.iter)
-        self.push(Assign(Place(counter), Use(start), span(s)))
+        self.push(Assign(Place(counter), Use(start), span_of(s)))
         header = self.current = self.jump_to_new([self.current])
         below = self.temp(BOOL, s.iter)
-        self.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(counter)), bound(), s.lineno), span(s)))
+        self.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(counter)), bound(), s.lineno), span_of(s)))
         step = (counter, Constant(1, INT)) if stepped else None
         self.loop_body(s, Copy(Place(below)), header, lambda: enter(counter), step)
 
     def stepped_range(self, s: ast.For, start: Operand, stop: Operand, step: Operand) -> None:
         assert isinstance(s.target, ast.Name)
         count = self.temp(INT, s.iter)
-        self.emit_call(Intrinsic.RANGE_LEN, [start, stop, step], Place(count), None, span(s))
+        self.emit_call(Intrinsic.RANGE_LEN, [start, stop, step], Place(count), None, span_of(s))
         target = self.var_place(s.target)
 
         def enter(k: Local) -> None:
             at = self.position(s, k, lambda: Copy(Place(count)))
-            self.emit_call(Intrinsic.RANGE_AT, [start, step, Copy(Place(at))], target, None, span(s.target))
+            self.emit_call(Intrinsic.RANGE_AT, [start, step, Copy(Place(at))], target, None, span_of(s.target))
 
         self.counted_loop(s, Constant(0, INT), lambda: Copy(Place(count)), enter, True)
 
@@ -314,14 +310,14 @@ class LoopBuilder(BuildContext):
             return Place(items, (Deref(), Field("keys"), Index(counter, s.lineno, checked=False)))
         if items in self.gone:
             self.skip_unless(s, Intrinsic.DICT_LIVE, self.gone[items], counter)
-        index = self.position(s, counter, lambda: self.length_of(items, span(s)))
+        index = self.position(s, counter, lambda: self.length_of(items, span_of(s)))
         return Place(items, (Deref(), Index(index, s.lineno, checked=False)))
 
     def skip_unless(self, s: ast.For, live: Intrinsic, entries: Local, counter: Local) -> None:
         flag = self.temp(BOOL, s.iter)
-        self.emit_call(live, [Copy(Place(entries)), Copy(Place(counter))], Place(flag), None, span(s))
+        self.emit_call(live, [Copy(Place(entries)), Copy(Place(counter))], Place(flag), None, span_of(s))
         body, skip = self.new_block(), self.new_block()
-        self.terminate(SwitchInt(Copy(Place(flag)), body, skip, span(s)))
+        self.terminate(SwitchInt(Copy(Place(flag)), body, skip, span_of(s)))
         self.loops[-1].continues.append(skip)
         self.current = body
 
@@ -346,7 +342,7 @@ class LoopBuilder(BuildContext):
             iterable = iterable.func.value
 
         def enter(items: list[Local], counter: Local) -> None:
-            self.element_ref(elem, self.item_at(s, items[0], counter), span(s.target))
+            self.element_ref(elem, self.item_at(s, items[0], counter), span_of(s.target))
 
         self.sequence_loop(s, [(iterable, view, kind)], enter, True)
 
@@ -355,7 +351,7 @@ class LoopBuilder(BuildContext):
         char = self.var_place(s.target)
 
         def enter(items: list[Local], offset: Local) -> None:
-            self.next_char(char, items[0], offset, span(s.target))
+            self.next_char(char, items[0], offset, span_of(s.target))
 
         self.sequence_loop(s, [(s.iter, None, RefKind.SHARED)], enter, False)
 
@@ -367,7 +363,7 @@ class LoopBuilder(BuildContext):
         assert isinstance(s.iter, ast.Call)
         first, second = self.loop_names(s)
         args = call_args(s.iter)
-        where = span(s.target)
+        where = span_of(s.target)
         text = self.prog.types[args[0]] == STR
         kind = self.locals[second].ref or RefKind.SHARED
         sources = self.loop_sources([(args[0], None, kind)])
@@ -399,7 +395,7 @@ class LoopBuilder(BuildContext):
             row = self.item_at(s, items[0], counter) if how is LoopKind.ROWS else None
             for j, local in enumerate(names):
                 element = self.item_at(s, items[j], counter) if row is None else row.project(Field(str(j)))
-                self.element_ref(local, element, span(s.target))
+                self.element_ref(local, element, span_of(s.target))
 
         self.sequence_loop(s, sources, enter, True)
 
@@ -457,7 +453,7 @@ class LoopBuilder(BuildContext):
 
     def iterated(self, place: Place, ty: Type, iterable: ast.expr, kind: RefKind) -> Local:
         local = self.temp(ty, iterable, kind, Kind.ITER)
-        self.push(Assign(Place(local), Ref(place, kind), span(iterable)))
+        self.push(Assign(Place(local), Ref(place, kind), span_of(iterable)))
         return local
 
     def iterate(self, s: ast.For, sources: Sources, enter: Callable[[list[Local], Local], None], stepped: bool) -> None:
@@ -466,16 +462,18 @@ class LoopBuilder(BuildContext):
         first, *others = sources.heads
 
         def bound() -> Operand:
-            length = self.length_of(first, span(s))
+            length = self.length_of(first, span_of(s))
             for other in others:
                 shorter = self.temp(INT, s.iter)
-                self.emit_call(Intrinsic.MIN, [length, self.length_of(other, span(s))], Place(shorter), None, span(s))
+                self.emit_call(
+                    Intrinsic.MIN, [length, self.length_of(other, span_of(s))], Place(shorter), None, span_of(s)
+                )
                 length = Copy(Place(shorter))
             return length
 
         self.counted_loop(s, Constant(0, INT), bound, lambda counter: enter(items, counter), stepped)
         for local in sources.owned:
-            self.push(Drop(Place(local), span(s)))
+            self.push(Drop(Place(local), span_of(s)))
 
     def stmt_Break(self, s: ast.Break) -> None:
         self.leave_handlers(len(self.loops))
@@ -497,16 +495,16 @@ class LoopBuilder(BuildContext):
 
     def guard_int(self, op: str, operands: tuple[Operand, ...], origin: ast.AST, where: Span) -> None:
         if op in ZERO_DIVISION:
-            nonzero = BinaryOp("NotEq", operands[1], Constant(0, INT), where[0])
+            nonzero = BinaryOp("NotEq", operands[1], Constant(0, INT), where.line)
             self.assert_holds(nonzero, origin, ZERO_DIVISION[op], where, "ZeroDivisionError")
         if op in NONNEGATIVE:
-            counted = BinaryOp("GtE", operands[1], Constant(0, INT), where[0])
+            counted = BinaryOp("GtE", operands[1], Constant(0, INT), where.line)
             self.assert_holds(counted, origin, NONNEGATIVE[op], where, "ValueError")
         if op in OVERFLOWING:
             self.assert_holds(Fits(op, operands), origin, TOO_BIG, where, "OverflowError")
 
     def check_bounds(self, items: Place, index: Index) -> None:
-        where = (index.line, 0)
+        where = Span(index.line, 0, index.line, 0)
         inside = Fits("Index", (Copy(Place(index.local)), self.length_of_place(items, where)))
         message = "list assignment index out of range" if index.store else "list index out of range"
         self.assert_holds(inside, f"{self.locals[index.local].text} in range", message, where, "IndexError")
@@ -532,7 +530,7 @@ class LoopBuilder(BuildContext):
 
     def arithmetic(self, op: str, operands: tuple[Operand, Operand], dest: Place, origin: ast.AST, where: Span) -> None:
         self.guard_int(op, operands, origin, where)
-        self.push(Assign(dest, BinaryOp(op, *operands, where[0]), where))
+        self.push(Assign(dest, BinaryOp(op, *operands, where.line), where))
 
     def stmt_Continue(self, s: ast.Continue) -> None:
         self.leave_handlers(len(self.loops))

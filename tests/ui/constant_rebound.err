@@ -1,1 +1,7 @@
-2: `LIMIT` is already a module constant; bind each constant once
+error[name-conflict]: `LIMIT` is already a module constant; bind each constant once
+ --> constant_rebound.py:2:1
+  |
+2 | LIMIT = 2
+  | ^^^^^^^^^
+
+1 error

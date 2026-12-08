@@ -1,1 +1,7 @@
-1: the quoted type `list[` is not a valid expression
+error[invalid-type-form]: the quoted type `list[` is not a valid expression
+ --> quoted_annotation_syntax.py:1:10
+  |
+1 | def f(x: "list[") -> None:
+  |          ^^^^^^^
+
+1 error

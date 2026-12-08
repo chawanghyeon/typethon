@@ -1,1 +1,7 @@
-9: cannot change read-only parameter `self`; declare it `inout[...]`
+error[readonly-parameter]: cannot change read-only parameter `self`; declare it `inout[...]`
+ --> change_self_in_read_method.py:9:9
+  |
+9 |         self.n += 1
+  |         ^^^^^^
+
+1 error

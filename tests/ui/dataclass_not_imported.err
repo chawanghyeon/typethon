@@ -1,1 +1,7 @@
-1: add `from dataclasses import dataclass` to use `dataclass`
+error[missing-import]: add `from dataclasses import dataclass` to use `dataclass`
+ --> dataclass_not_imported.py:1:2
+  |
+1 | @dataclass
+  |  ^^^^^^^^^
+
+1 error

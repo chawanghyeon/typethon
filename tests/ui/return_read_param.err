@@ -1,1 +1,7 @@
-18: cannot move out of read parameter `xs`; use `xs.copy()`
+error[move-out-of-borrow]: cannot move out of read parameter `xs`; use `xs.copy()`
+  --> return_read_param.py:18:12
+   |
+18 |     return xs
+   |            ^^
+
+1 error

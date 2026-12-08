@@ -1,1 +1,7 @@
-4: a bare `except:` names no exception; catch what you mean, as in `except Exception:`
+error[invalid-except]: a bare `except:` names no exception; catch what you mean, as in `except Exception:`
+ --> try_bare_except.py:4:5
+  |
+4 |     except:
+  |     ^^^^^^^
+
+1 error

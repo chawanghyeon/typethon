@@ -1,1 +1,7 @@
-5: `helper` in `__all__` is not a top-level function, class or exception
+error[invalid-top-level]: `helper` in `__all__` is not a top-level function, class or exception
+ --> all_names_a_missing_function.py:5:1
+  |
+5 | __all__ = ["main", "helper"]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

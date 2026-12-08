@@ -1,1 +1,7 @@
-6: the `if __name__ == "__main__"` guard may only call `main()`
+error[invalid-entry-point]: the `if __name__ == "__main__"` guard may only call `main()`
+ --> guard_holds_other_code.py:6:5
+  |
+6 |     print("start")
+  |     ^^^^^^^^^^^^^^
+
+1 error

@@ -81,6 +81,7 @@ layers = [
     "types",
     "astutil",
     "errors",
+    "codes",
 ]
 
 [[tool.importlinter.contracts]]

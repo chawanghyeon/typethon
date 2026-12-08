@@ -1,1 +1,7 @@
-11: `xs` is passed as inout and also passed again in this call
+error[borrow-conflict]: `xs` is passed as inout and also passed again in this call
+  --> inout_with_borrowed_branch.py:11:5
+   |
+11 |     grow(xs, xs[0] if len(xs) > 0 else other)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

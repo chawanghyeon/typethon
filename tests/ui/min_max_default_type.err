@@ -1,1 +1,7 @@
-3: the default of `max` must be int, the type of its items
+error[invalid-argument-type]: the default of `max` must be int, the type of its items
+ --> min_max_default_type.py:3:27
+  |
+3 |     print(max(xs, default="none"))
+  |                           ^^^^^^
+
+1 error

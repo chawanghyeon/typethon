@@ -1,6 +1,7 @@
 import ast
 import copy
 
+from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, STR_PREDICATES, shown
 from typethon.errors import error_at
@@ -105,7 +106,7 @@ SET_UPDATES = {"add": Intrinsic.SET_ADD, "discard": Intrinsic.DISCARD, "remove":
 
 def no_keywords(e: ast.Call) -> None:
     if e.keywords:
-        raise error_at(e, "keyword arguments are not supported")
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, "keyword arguments are not supported")
 
 
 class Callee(CheckContext):
@@ -121,12 +122,14 @@ class Callee(CheckContext):
     def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
         given = self.arguments.get(e, e.args)
         if len(given) != len(expected):
-            raise error_at(e, f"{what} takes {len(expected)} argument(s), got {len(given)}")
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes {len(expected)} argument(s), got {len(given)}")
         types = []
         for i, (a, (t, mode)) in enumerate(zip(given, expected, strict=True)):
             got = self.expr(a, t, mode)
             if t is not None and got != t:
-                raise error_at(a, f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}")
+                raise error_at(
+                    a, Code.INVALID_ARGUMENT_TYPE, f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}"
+                )
             types.append(got)
         return types
 
@@ -137,7 +140,7 @@ class Callee(CheckContext):
         given = self.keyword_values(e, names, what)
         missing = [name for name, default in params if name not in given and default is None]
         if missing:
-            raise error_at(e, f"{what} is missing argument `{missing[0]}`")
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} is missing argument `{missing[0]}`")
         self.arguments[e] = [
             given[name] if default is None else given.get(name) or ast.copy_location(copy.deepcopy(default), e)
             for name, default in params
@@ -147,26 +150,26 @@ class Callee(CheckContext):
         given = dict(zip(names, e.args, strict=False))
         for kw in e.keywords:
             if kw.arg is None:
-                raise error_at(kw.value, "`**kwargs` is not supported")
+                raise error_at(kw.value, Code.UNSUPPORTED_SYNTAX, "`**kwargs` is not supported")
             if kw.arg not in names:
-                raise error_at(kw.value, f"{what} has no parameter `{kw.arg}`")
+                raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"{what} has no parameter `{kw.arg}`")
             if kw.arg in given:
-                raise error_at(kw.value, f"{what} got two values for `{kw.arg}`")
+                raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"{what} got two values for `{kw.arg}`")
             given[kw.arg] = kw.value
         return given
 
     def call(self, e: ast.Call) -> Type:
         if any(isinstance(a, ast.Starred) for a in e.args):
-            raise error_at(e, "`*args` is not supported")
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`*args` is not supported")
         if isinstance(e.func, ast.Name):
             return self.call_name(e, e.func.id)
         if isinstance(e.func, ast.Attribute):
             return self.call_attribute(e, e.func)
-        raise error_at(e, "unsupported call")
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, "unsupported call")
 
     def call_name(self, e: ast.Call, name: str) -> Type:
         if name in self.current().vars:
-            raise error_at(e.func, f"`{name}` is not a function")
+            raise error_at(e.func, Code.INVALID_CALL, f"`{name}` is not a function")
         if name in self.funcs:
             callee = self.funcs[name]
             return self.invoke(e, callee, callee.params, f"`{name}`")
@@ -183,11 +186,11 @@ class Callee(CheckContext):
             return self.set_of(e)
         if name in BUILTINS:
             return self.builtin_call(e, name)
-        raise error_at(e.func, f"`{name}` is not defined")
+        raise error_at(e.func, Code.UNRESOLVED_REFERENCE, f"`{name}` is not defined")
 
     def builtin_call(self, e: ast.Call, name: str) -> Type:
         if name in LOOP_BUILTINS:
-            raise error_at(e, f"{name}(...) can only be used in a for loop")
+            raise error_at(e, Code.INVALID_CALL, f"{name}(...) can only be used in a for loop")
         self.calls[e] = Intrinsic(name)
         if name in DEFAULTED and len(e.args) == 1:
             return self.extreme(e, name)
@@ -201,12 +204,12 @@ class Callee(CheckContext):
         if isinstance(f.value, ast.Name) and f.value.id == "math" and "math" not in self.current().vars:
             no_keywords(e)
             if not self.math:
-                raise error_at(f, "add `import math` to use math functions")
+                raise error_at(f, Code.MISSING_IMPORT, "add `import math` to use math functions")
             if f.attr in MATH_ROUNDING:
                 self.calls[e] = Intrinsic(f.attr)
                 return self.builtin(e, f.attr)
             if f.attr not in MATH_FUNCS:
-                raise error_at(f, f"`math.{f.attr}` is not supported")
+                raise error_at(f, Code.UNRESOLVED_IMPORT, f"`math.{f.attr}` is not supported")
             self.args(e, [(FLOAT, Mode.READ)], f"`math.{f.attr}`")
             self.calls[e] = Intrinsic(f.attr)
             return FLOAT
@@ -248,9 +251,9 @@ class Callee(CheckContext):
 
     def deepcopy(self, e: ast.Call, f: ast.Attribute) -> Type:
         if not self.copy_module:
-            raise error_at(f, "add `import copy` to use `copy.deepcopy`")
+            raise error_at(f, Code.MISSING_IMPORT, "add `import copy` to use `copy.deepcopy`")
         if f.attr != "deepcopy":
-            raise error_at(f, f"`copy.{f.attr}` is not supported; use `copy.deepcopy`")
+            raise error_at(f, Code.UNRESOLVED_IMPORT, f"`copy.{f.attr}` is not supported; use `copy.deepcopy`")
         (t,) = self.args(e, [(None, Mode.READ)], "`copy.deepcopy`")
         self.require_owned_copy(e, t)
         self.calls[e] = Intrinsic.COPY
@@ -265,7 +268,7 @@ class Callee(CheckContext):
             owner = f.value.id
         callee = self.funcs.get(f"{owner}.{f.attr}")
         if var is None and owner is not None and (callee is None or callee.receiver):
-            raise error_at(f, f"`{owner}.{f.attr}` is not a static method; call it on an instance")
+            raise error_at(f, Code.INVALID_CALL, f"`{owner}.{f.attr}` is not a static method; call it on an instance")
         return callee if callee is not None and not callee.receiver else None
 
     def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
@@ -285,7 +288,7 @@ class Callee(CheckContext):
                 self.reads_exception(a)
                 t = self.expr(a, None, Mode.READ)
                 if not printable(t) and t != EXCEPTION:
-                    raise error_at(a, f"cannot print {show(t)}")
+                    raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"cannot print {show(t)}")
             self.print_keywords(e)
             return NONE
         intrinsic = Intrinsic(name)
@@ -294,7 +297,7 @@ class Callee(CheckContext):
         if len(e.args) == 2 and any(len(key) == 3 and key[0] is intrinsic for key in CONVERSIONS):
             left, right = self.args(e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
             if (intrinsic, left, right) not in CONVERSIONS:
-                raise error_at(e, f"`{name}` does not take {show(left)} and {show(right)}")
+                raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(left)} and {show(right)}")
             return CONVERSIONS[(intrinsic, left, right)].result
         (t,) = self.args(e, [(None, Mode.READ)], f"`{name}`")
         if name in SIZED_BUILTINS and sized(t):
@@ -305,18 +308,18 @@ class Callee(CheckContext):
             return CONVERSIONS[(intrinsic, t)].result
         if shown(intrinsic, t):
             return STR
-        raise error_at(e, f"`{name}` does not take {show(t)}")
+        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(t)}")
 
     def print_keywords(self, e: ast.Call) -> None:
         names = [kw.arg for kw in e.keywords]
         if any(n not in ("sep", "end") for n in names) or len(set(names)) != len(names):
-            raise error_at(e, "`print` takes only the `sep` and `end` keywords, each once")
+            raise error_at(e, Code.INVALID_ARGUMENTS, "`print` takes only the `sep` and `end` keywords, each once")
         given = {kw.arg: kw.value for kw in e.keywords}
         separators: list[ast.expr] = []
         for name, text in PRINT_DEFAULTS:
             value = given.get(name) or ast.copy_location(ast.Constant(text), e)
             if self.expr(value, STR, Mode.READ) != STR:
-                raise error_at(value, f"`{name}` must be a str")
+                raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{name}` must be a str")
             separators.append(value)
         self.arguments[e] = [*e.args, *separators]
 
@@ -338,8 +341,8 @@ class Callee(CheckContext):
             return recv
         owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]
         if not owners:
-            raise error_at(f, f"unknown method `{name}`")
-        raise error_at(f, f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}")
+            raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}")
 
     def fill(self, name: str, t: Type) -> None:
         target, literal = self.partial.pop(name)
@@ -401,7 +404,11 @@ class Callee(CheckContext):
 
     def list_search(self, e: ast.Call, recv: ListT, name: str) -> Type:
         if not hashable(recv.elem):
-            raise error_at(e, f"`{name}` looks for items that are {KEY_KINDS}, as `in` does; got {show(recv)}")
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"`{name}` looks for items that are {KEY_KINDS}, as `in` does; got {show(recv)}",
+            )
         self.args(e, [(recv.elem, Mode.READ)], f"`{name}`")
         self.calls[e], ret = LIST_SEARCHES[name]
         return ret
@@ -412,7 +419,7 @@ class Callee(CheckContext):
             self.generators[arg] = Gather(name)
             return self.expr(arg, None, Mode.READ)
         if arg is None or len(e.args) > (2 if name == "sum" else 1):
-            raise error_at(e, f"`{name}` takes one list or generator")
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes one list or generator")
         if isinstance(arg, ast.GeneratorExp):
             self.generators[arg] = Gather.LIST
         given = self.expr(arg, None, Mode.READ)
@@ -423,7 +430,9 @@ class Callee(CheckContext):
             assert isinstance(items, ListT)
             return copied_items(items, e, "`sorted`")
         if not isinstance(items, ListT):
-            raise error_at(arg, f"`{name}` takes a list, a set or a generator, got {show(items)}")
+            raise error_at(
+                arg, Code.INVALID_ARGUMENT_TYPE, f"`{name}` takes a list, a set or a generator, got {show(items)}"
+            )
         if name == "sum":
             return self.sum_start(e, items.elem)
         return self.reduced(e, name, items)
@@ -431,34 +440,52 @@ class Callee(CheckContext):
     def extreme(self, e: ast.Call, name: str) -> Type:
         for kw in e.keywords:
             if kw.arg != "default":
-                raise error_at(kw.value, f"`{name}` takes only the `key` or the `default` keyword")
+                raise error_at(
+                    kw.value, Code.INVALID_ARGUMENTS, f"`{name}` takes only the `key` or the `default` keyword"
+                )
         elem = self.reduce_call(e, name)
         for kw in e.keywords:
             if self.expr(kw.value, elem, Mode.OWN) != elem:
-                raise error_at(kw.value, f"the default of `{name}` must be {show(elem)}, the type of its items")
+                raise error_at(
+                    kw.value,
+                    Code.INVALID_ARGUMENT_TYPE,
+                    f"the default of `{name}` must be {show(elem)}, the type of its items",
+                )
             self.calls[e] = DEFAULTED[name]
             self.arguments[e] = [e.args[0], kw.value]
         return elem
 
     def sum_start(self, e: ast.Call, elem: Type) -> Type:
         if elem not in REDUCIBLE["sum"]:
-            raise error_at(e, f"`sum` adds int or float items; got {show(elem)}")
+            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`sum` adds int or float items; got {show(elem)}")
         if len(e.args) == 2 and self.expr(e.args[1], elem, Mode.READ) != elem:
-            raise error_at(e.args[1], f"the start of this sum must be {show(elem)}")
+            raise error_at(e.args[1], Code.INVALID_ARGUMENT_TYPE, f"the start of this sum must be {show(elem)}")
         if len(e.args) == 1 and elem == FLOAT:
-            raise error_at(e, "a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items")
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                "a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items",
+            )
         return elem
 
     def reduced(self, e: ast.Call, name: str, items: ListT) -> Type:
         allowed = REDUCIBLE[name]
         if items.elem not in allowed:
-            raise error_at(e, f"`{name}` takes items of {' or '.join(show(t) for t in allowed)}; got {show(items)}")
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"`{name}` takes items of {' or '.join(show(t) for t in allowed)}; got {show(items)}",
+            )
         self.calls[e] = REDUCED[name]
         return BOOL if name in ("any", "all") else items.elem
 
     def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
         if not isinstance(items, ListT) or not ordered(items.elem):
-            raise error_at(e, f"`{what}` orders {ORDERABLE} items, or lists and tuples of them; got {show(items)}")
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"`{what}` orders {ORDERABLE} items, or lists and tuples of them; got {show(items)}",
+            )
         self.arguments[e] = [*operands, self.sort_keywords(e, what)]
 
     def sort_keywords(self, e: ast.Call, what: str) -> ast.expr:
@@ -466,17 +493,21 @@ class Callee(CheckContext):
         reverse: ast.expr = ast.copy_location(ast.Constant(False), e)
         for kw in e.keywords:
             if kw.arg == "default" and what in DEFAULTED:
-                raise error_at(kw.value, f"`{what}` takes `default` only without `key`")
+                raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"`{what}` takes `default` only without `key`")
             if kw.arg not in allowed:
                 names = " and ".join(f"`{a}`" for a in allowed)
-                raise error_at(kw.value, f"`{what}` takes only the {names} keyword{'s' * (len(allowed) > 1)}")
+                raise error_at(
+                    kw.value,
+                    Code.INVALID_ARGUMENTS,
+                    f"`{what}` takes only the {names} keyword{'s' * (len(allowed) > 1)}",
+                )
             if kw.arg == "reverse":
                 reverse = kw.value
             elif e not in self.keyed:
-                raise error_at(kw.value, NOT_A_KEY)
+                raise error_at(kw.value, Code.INVALID_ARGUMENT_TYPE, NOT_A_KEY)
         t = self.expr(reverse, BOOL, Mode.READ)
         if t != BOOL:
-            raise error_at(reverse, f"`reverse` must be a bool, got {show(t)}")
+            raise error_at(reverse, Code.INVALID_ARGUMENT_TYPE, f"`reverse` must be a bool, got {show(t)}")
         return reverse
 
     def keyed_call(self, e: ast.Call, name: str) -> Type:
@@ -487,7 +518,9 @@ class Callee(CheckContext):
         assert isinstance(keys, ListT)
         if not ordered(keys.elem):
             raise error_at(
-                keyed.keys, f"a key must give {ORDERABLE}, or lists and tuples of them; got {show(keys.elem)}"
+                keyed.keys,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"a key must give {ORDERABLE}, or lists and tuples of them; got {show(keys.elem)}",
             )
         if isinstance(e.func, ast.Attribute):
             return self.sort_by(e, e.func.value, [keyed.keys, e.func.value, reverse])
@@ -529,21 +562,23 @@ class Callee(CheckContext):
 
     def listed(self, source: ast.expr, name: str, t: Type) -> ListT:
         if not isinstance(t, ListT):
-            raise error_at(source, f"`{name}` with a key takes a list, got {show(t)}")
+            raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`{name}` with a key takes a list, got {show(t)}")
         return t
 
     def require_owned_copy(self, node: ast.AST, t: Type) -> None:
         if is_copy(t):
-            raise error_at(node, f"{show(t)} values are copied automatically")
+            raise error_at(node, Code.INVALID_COPY, f"{show(t)} values are copied automatically")
 
     def check_shallow_copy(self, f: ast.Attribute, t: Type) -> None:
         hint = copy_call(t, ast.unparse(f.value))
         if t == STR:
-            raise error_at(f, f"a str has no `.copy()` in CPython; use `{hint}`")
+            raise error_at(f, Code.INVALID_COPY, f"a str has no `.copy()` in CPython; use `{hint}`")
         if not isinstance(t, ListT | DictT | SetT):
-            raise error_at(f, f"{show(t)} has no `.copy()` in CPython; use `{hint}`")
+            raise error_at(f, Code.INVALID_COPY, f"{show(t)} has no `.copy()` in CPython; use `{hint}`")
         if shared_items(t):
-            raise error_at(f, f"`.copy()` copies only the outer {show(t)} in CPython; use `{hint}`")
+            raise error_at(
+                f, Code.SHARED_REFERENCE, f"`.copy()` copies only the outer {show(t)} in CPython; use `{hint}`"
+            )
 
     def base_type(self, base: ast.expr) -> Type:
         t = self.variable_place(base)
@@ -555,7 +590,7 @@ class Callee(CheckContext):
 
     def dict_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: DictT) -> Type:
         if name in DICT_VIEWS or name == "items":
-            raise error_at(f, "`keys()`, `values()` and `items()` can only be looped over")
+            raise error_at(f, Code.INVALID_CALL, "`keys()`, `values()` and `items()` can only be looped over")
         self.receive(f.value, recv, Mode.INOUT if name == "pop" else Mode.READ)
         if name == "pop":
             self.args(e, [(recv.key, Mode.READ)], "`pop`")
@@ -563,7 +598,9 @@ class Callee(CheckContext):
             return recv.value
         if not immutable(recv.value):
             raise error_at(
-                f, "`get` returns a copy, so it needs int, float, bool or str values; use `k in d` and `d[k]`"
+                f,
+                Code.INVALID_CALL,
+                "`get` returns a copy, so it needs int, float, bool or str values; use `k in d` and `d[k]`",
             )
         if len(e.args) == 1:
             self.args(e, [(recv.key, Mode.READ)], "`get`")
@@ -595,7 +632,7 @@ class Callee(CheckContext):
 
     def split(self, e: ast.Call, name: str) -> Type:
         if len(e.args) > len(SPLIT_PARAMS):
-            raise error_at(e, f"`{name}` takes at most 2 arguments, got {len(e.args)}")
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes at most 2 arguments, got {len(e.args)}")
         given = self.keyword_values(e, [p for p, _ in SPLIT_PARAMS], f"`{name}`")
         passed = [(given[p], t) for p, t in SPLIT_PARAMS if p in given and not is_none(given[p])]
         self.arguments[e] = [a for a, _ in passed]
@@ -617,7 +654,7 @@ class Callee(CheckContext):
     def set_of(self, e: ast.Call) -> Type:
         no_keywords(e)
         if len(e.args) != 1:
-            raise error_at(e, f"`set` takes one list, set or str, got {len(e.args)} arguments")
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"`set` takes one list, set or str, got {len(e.args)} arguments")
         arg = e.args[0]
         if isinstance(arg, ast.GeneratorExp):
             self.generators[arg] = Gather.SET
@@ -626,21 +663,27 @@ class Callee(CheckContext):
         if isinstance(t, ListT | SetT):
             return set_type(t.elem, e)
         if t != STR:
-            raise error_at(e.args[0], f"`set` takes a list, a set or a str, got {show(t)}")
+            raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`set` takes a list, a set or a str, got {show(t)}")
         return SetT(STR)
 
     def set_operation(self, e: ast.Call, f: ast.Attribute, op: Intrinsic, recv: SetT) -> Type:
         self.receive(f.value, recv, Mode.INOUT if op in SET_CHANGES else Mode.READ)
         no_keywords(e)
         if op in SET_MANY and not e.args:
-            raise error_at(e, f"`{op.value}` takes at least one set or list, got 0 arguments")
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"`{op.value}` takes at least one set or list, got 0 arguments")
         if op not in SET_MANY and len(e.args) != 1:
-            raise error_at(e, f"`{op.value}` takes one set or list, got {len(e.args)} arguments")
+            raise error_at(
+                e, Code.INVALID_ARGUMENTS, f"`{op.value}` takes one set or list, got {len(e.args)} arguments"
+            )
         for a in e.args:
             hint = recv if isinstance(a, ast.Call) else ListT(recv.elem) if isinstance(a, ast.List) else None
             t = self.expr(a, hint, Mode.READ)
             if t not in (recv, ListT(recv.elem)):
-                raise error_at(a, f"`{op.value}` takes a {show(recv)} or a list[{show(recv.elem)}], got {show(t)}")
+                raise error_at(
+                    a,
+                    Code.INVALID_ARGUMENT_TYPE,
+                    f"`{op.value}` takes a {show(recv)} or a list[{show(recv.elem)}], got {show(t)}",
+                )
         self.calls[e] = op
         return BOOL if op in SET_RESULTS else NONE if op in SET_CHANGES else recv
 
@@ -648,7 +691,9 @@ class Callee(CheckContext):
         if name not in EXCEPTIONS and name not in self.exceptions:
             names = ", ".join(EXCEPTIONS)
             raise error_at(
-                node, f"`{name}` is not an exception typethon knows; use one of {names} or an exception class"
+                node,
+                Code.INVALID_RAISE,
+                f"`{name}` is not an exception typethon knows; use one of {names} or an exception class",
             )
 
     def reads_exception(self, e: ast.expr) -> None:
@@ -658,7 +703,11 @@ class Callee(CheckContext):
     def stmt_Raise(self, s: ast.Raise) -> None:
         if s.exc is None:
             if not self.handling:
-                raise error_at(s, "a bare `raise` re-raises the exception being handled, so it belongs inside `except`")
+                raise error_at(
+                    s,
+                    Code.INVALID_RAISE,
+                    "a bare `raise` re-raises the exception being handled, so it belongs inside `except`",
+                )
             return
         if isinstance(s.exc, ast.Name) and s.cause is None:
             _, var = self.variable(s.exc)
@@ -672,8 +721,8 @@ class Callee(CheckContext):
             return
         if "KeyError" not in ancestors(name, self.exceptions):
             if self.expr(arg, STR, Mode.READ) != STR:
-                raise error_at(arg, "an exception message is a str")
+                raise error_at(arg, Code.INVALID_RAISE, "an exception message is a str")
             return
         t = self.expr(arg, None, Mode.READ)
         if not hashable(t):
-            raise error_at(arg, f"a KeyError holds the missing key, an {KEY_KINDS}, not {show(t)}")
+            raise error_at(arg, Code.INVALID_RAISE, f"a KeyError holds the missing key, an {KEY_KINDS}, not {show(t)}")

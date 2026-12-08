@@ -1,1 +1,7 @@
-2: `f` must return int, got str
+error[invalid-return-type]: `f` must return int, got str
+ --> wrong_return_type.py:2:5
+  |
+2 |     return 'a'
+  |     ^^^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-2: a generator expression can only be passed to sum, min, max, any, all, sorted, set or join
+error[invalid-call]: a generator expression can only be passed to sum, min, max, any, all, sorted, set or join
+ --> generator_outside_call.py:2:9
+  |
+2 |     g = (x for x in range(3))
+  |         ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

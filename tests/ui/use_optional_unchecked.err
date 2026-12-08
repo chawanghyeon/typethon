@@ -1,1 +1,7 @@
-3: this value is int | None; check `is not None` first
+error[optional-value]: this value is int | None; check `is not None` first
+ --> use_optional_unchecked.py:3:11
+  |
+3 |     print(x + 1)
+  |           ^^^^^
+
+1 error

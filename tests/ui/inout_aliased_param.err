@@ -1,1 +1,7 @@
-18: `xs` is passed as inout and also passed again in this call
+error[borrow-conflict]: `xs` is passed as inout and also passed again in this call
+  --> inout_aliased_param.py:18:5
+   |
+18 |     f(xs, xs)
+   |     ^^^^^^^^^
+
+1 error

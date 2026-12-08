@@ -1,1 +1,7 @@
-1: evaluating this constant raises ZeroDivisionError in CPython: integer division or modulo by zero
+error[invalid-constant]: evaluating this constant raises ZeroDivisionError in CPython: integer division or modulo by zero
+ --> default_divides_by_zero.py:1:16
+  |
+1 | def f(n: int = 1 // 0) -> int:
+  |                ^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-1: parameter `x` needs a type annotation
+error[missing-annotation]: parameter `x` needs a type annotation
+ --> param_needs_annotation.py:1:7
+  |
+1 | def f(x) -> None:
+  |       ^
+
+1 error

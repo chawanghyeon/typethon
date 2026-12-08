@@ -1,1 +1,7 @@
-2: the `enumerate` start must be an int
+error[invalid-argument-type]: the `enumerate` start must be an int
+ --> enumerate_start_float.py:2:35
+  |
+2 |     for i, x in enumerate([1, 2], 0.5):
+  |                                   ^^^
+
+1 error

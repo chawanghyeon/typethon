@@ -6,26 +6,31 @@ import tempfile
 from pathlib import Path
 
 from typethon import driver
-from typethon.errors import CompileError, InternalError, UsageError
+from typethon.errors import CompileError, InternalError, UsageError, render_json, render_text
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="typethon")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("file", type=Path)
+    common.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="text prints each error with its source line to stderr; json prints the list of errors to stdout",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
-    check = sub.add_parser("check", help="check types and ownership without building")
-    check.add_argument("file", type=Path)
-    mir = sub.add_parser("mir", help="print each function's MIR before the borrow check")
-    mir.add_argument("file", type=Path)
-    build = sub.add_parser("build", help="compile to a native executable through C")
-    build.add_argument("file", type=Path)
+    check = sub.add_parser("check", parents=[common], help="check types and ownership without building")
+    check.add_argument("--module", action="store_true", help="check an extension module Python imports")
+    sub.add_parser("mir", parents=[common], help="print each function's MIR before the borrow check")
+    build = sub.add_parser("build", parents=[common], help="compile to a native executable through C")
     build.add_argument("-o", "--out", type=Path, help="output path (default: next to the source file)")
     build.add_argument("--module", action="store_true", help="build an extension module Python can import")
     build.add_argument("--sanitize", action="store_true", help="build with AddressSanitizer and UBSan")
-    run = sub.add_parser("run", help="build into a temporary folder and run")
-    run.add_argument("file", type=Path)
+    run = sub.add_parser("run", parents=[common], help="build into a temporary folder and run")
     run.add_argument("--sanitize", action="store_true", help="build with AddressSanitizer and UBSan")
     args = parser.parse_args(argv)
-    if getattr(args, "module", False) and args.sanitize:
+    if getattr(args, "module", False) and getattr(args, "sanitize", False):
         parser.error("--sanitize needs an interpreter built with AddressSanitizer; build the module without it")
     try:
         source = args.file.read_text()
@@ -35,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return command(args, source)
     except CompileError as e:
-        print(f"{args.file}:{e}", file=sys.stderr)
+        report(args, source, e)
         return 1
     except UsageError as e:
         print(f"typethon: {e}", file=sys.stderr)
@@ -45,9 +50,18 @@ def main(argv: list[str] | None = None) -> int:
         return 101
 
 
+def report(args: argparse.Namespace, source: str, error: CompileError) -> None:
+    if args.format == "json":
+        print(render_json(error.diagnostics, source, str(args.file)), end="")
+    else:
+        print(render_text(error.diagnostics, source, str(args.file)), end="", file=sys.stderr)
+
+
 def command(args: argparse.Namespace, source: str) -> int:
     if args.command == "check":
-        driver.check(source)
+        driver.check_module(source) if args.module else driver.check(source)
+        if args.format == "json":
+            print(render_json([], source, str(args.file)), end="")
     elif args.command == "mir":
         print(driver.mir(source), end="")
     elif args.command == "build":

@@ -1,1 +1,7 @@
-6: `c` is used before it is assigned
+error[unbound-variable]: `c` is used before it is assigned
+ --> try_maybe_unassigned.py:6:11
+  |
+6 |     print(c)
+  |           ^
+
+1 error

@@ -1,1 +1,7 @@
-1: cannot assign str to `x` of type int
+error[invalid-assignment]: cannot assign str to `x` of type int
+ --> default_type.py:1:16
+  |
+1 | def f(x: int = "a") -> None:
+  |                ^^^
+
+1 error

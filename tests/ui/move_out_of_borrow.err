@@ -1,1 +1,7 @@
-5: cannot move out of `first`; it borrows a field or a list element
+error[move-out-of-borrow]: cannot move out of `first`; it borrows a field or a list element
+ --> move_out_of_borrow.py:5:19
+  |
+5 |     others.append(first)
+  |                   ^^^^^
+
+1 error

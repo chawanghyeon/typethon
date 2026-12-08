@@ -1,1 +1,7 @@
-11: `sort` orders int, float, str or bool items, or lists and tuples of them; got list[Item]
+error[invalid-argument-type]: `sort` orders int, float, str or bool items, or lists and tuples of them; got list[Item]
+  --> sort_objects.py:11:5
+   |
+11 |     xs.sort()
+   |     ^^^^^^^^^
+
+1 error
