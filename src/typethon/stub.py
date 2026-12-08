@@ -4,10 +4,11 @@ from typethon.types import NONE, ClassT, show
 
 
 def signature(func: Func, indent: str) -> str:
-    params = ["self"] if func.owner is not None else []
+    params = ["self"] if func.receiver else []
     params += [f"{p.name}: {show(p.type)}{'' if p.default is None else ' = ...'}" for p in func.params[len(params) :]]
     ret = "None" if func.ret == NONE else show(func.ret)
-    return f"{indent}def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}: ..."
+    decorator = f"{indent}@{func.decorator}\n" if func.decorator else ""
+    return f"{decorator}{indent}def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}: ..."
 
 
 def class_stub(prog: Program, t: ClassT) -> str:

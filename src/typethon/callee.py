@@ -16,6 +16,7 @@ from typethon.program import (
     Func,
     Gather,
     Intrinsic,
+    Param,
 )
 from typethon.syntax import EXCEPTIONS, ancestors, is_none, loaded, raised
 from typethon.types import (
@@ -191,10 +192,7 @@ class Callee(CheckContext):
             raise error_at(e.func, f"`{name}` is not a function")
         if name in self.funcs:
             callee = self.funcs[name]
-            self.bind(e, [(p.name, p.default) for p in callee.params], f"`{name}`")
-            self.args(e, [(p.type, p.mode) for p in callee.params], f"`{name}`")
-            self.calls[e] = FnDef(name)
-            return callee.ret
+            return self.invoke(e, callee, callee.params, f"`{name}`")
         if name in self.classes:
             cls = self.classes[name]
             fields = cls.fields
@@ -235,6 +233,9 @@ class Callee(CheckContext):
             return self.deepcopy(e, f)
         if e in self.keyed:
             return self.keyed_call(e, "sort")
+        static = self.static_method(f)
+        if static is not None:
+            return self.invoke(e, static, static.params, f"`{f.attr}`")
         t = self.bound_call(e, f)
         self.receivers.add(e)
         return t
@@ -273,11 +274,26 @@ class Callee(CheckContext):
         self.calls[e] = Intrinsic.COPY
         return t
 
+    def static_method(self, f: ast.Attribute) -> Func | None:
+        if not isinstance(f.value, ast.Name):
+            return None
+        var = self.current().vars.get(self.bindings.key(f.value))
+        owner = var.type.name if var is not None and isinstance(var.type, ClassT) else None
+        if var is None and f.value.id in self.classes:
+            owner = f.value.id
+        callee = self.funcs.get(f"{owner}.{f.attr}")
+        if var is None and owner is not None and (callee is None or callee.receiver):
+            raise error_at(f, f"`{owner}.{f.attr}` is not a static method; call it on an instance")
+        return callee if callee is not None and not callee.receiver else None
+
     def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
         receiver, *params = callee.params
         self.receive(f.value, recv, receiver.mode)
-        self.bind(e, [(p.name, p.default) for p in params], f"`{f.attr}`")
-        self.args(e, [(p.type, p.mode) for p in params], f"`{f.attr}`")
+        return self.invoke(e, callee, params, f"`{f.attr}`")
+
+    def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
+        self.bind(e, [(p.name, p.default) for p in params], what)
+        self.args(e, [(p.type, p.mode) for p in params], what)
         self.calls[e] = FnDef(callee.name)
         return callee.ret
 

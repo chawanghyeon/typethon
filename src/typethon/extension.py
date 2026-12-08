@@ -336,6 +336,10 @@ def python_name(func: Func) -> str:
     return f"tt_py_{c_function(func.name)}"
 
 
+def getter(func: Func) -> str:
+    return f"tt_py_prop_{c_function(func.name)}"
+
+
 def default_text(e: ast.expr) -> str:
     text = ast.unparse(e)
     try:
@@ -352,14 +356,15 @@ def text_signature(name: str, bound: list[str], params: dict[str, ast.expr | Non
 
 def method_row(func: Func) -> str:
     name = func.name.rpartition(".")[2]
-    bound = ["$self" if func.owner is not None else "$module", "/"]
-    params = {p.name: p.default for p in func.params[int(func.owner is not None) :]}
+    bound = ["$self" if func.receiver else "$module", "/"]
+    params = {p.name: p.default for p in func.params[int(func.receiver) :]}
     function = f"(PyCFunction)(void (*)(void)){python_name(func)}"
-    return f'{{"{name}", {function}, METH_FASTCALL | METH_KEYWORDS, {text_signature(name, bound, params)}}},'
+    flags = "METH_FASTCALL | METH_KEYWORDS" + (" | METH_STATIC" if func.decorator == "staticmethod" else "")
+    return f'{{"{name}", {function}, {flags}, {text_signature(name, bound, params)}}},'
 
 
 def wrapper(func: Func, body: Body) -> str:
-    n, self = len(func.params), int(func.owner is not None)
+    n, self = len(func.params), int(func.receiver)
     lines = [
         f"static PyObject *{python_name(func)}(PyObject *self, PyObject *const *args, Py_ssize_t nargs, "
         "PyObject *kw) {",
@@ -487,8 +492,11 @@ def accessors(t: ClassT, name: str, ft: Type) -> list[str]:
 
 def python_class(prog: Program, t: ClassT) -> str:
     m, fields = mangle(t), prog.classes[t.name].fields
+    props = [f for f in methods(prog, t) if f.decorator == "property"]
     rows = [f'{{"{n}", tt_py_get_{m}_{n}, tt_py_set_{m}_{n}, NULL, NULL}},' for n in fields]
-    calls = " ".join([*(method_row(f) for f in methods(prog, t)), '{"__reduce__", tt_py_reduce, METH_NOARGS, NULL},'])
+    rows += [f'{{"{f.name.rpartition(".")[2]}", {getter(f)}, NULL, NULL, NULL}},' for f in props]
+    rows_methods = [method_row(f) for f in methods(prog, t) if f not in props]
+    calls = " ".join([*rows_methods, '{"__reduce__", tt_py_reduce, METH_NOARGS, NULL},'])
     slots = {
         "new": f"tt_py_new_{m}",
         "dealloc": f"tt_py_dealloc_{m}",
@@ -504,6 +512,11 @@ def python_class(prog: Program, t: ClassT) -> str:
         [
             constructor(prog, t),
             *(line for name, ft in fields.items() for line in accessors(t, name, ft)),
+            *(
+                f"static PyObject *{getter(f)}(PyObject *self, void *c) {{ "
+                f"return {python_name(f)}(self, NULL, 0, NULL); }}"
+                for f in props
+            ),
             f"static PyMethodDef tt_py_methods_{m}[] = {{{calls} {{NULL, NULL, 0, NULL}}}};",
             f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(rows)} {{NULL, NULL, NULL, NULL, NULL}}}};",
             f"static void tt_py_dealloc_{m}(PyObject *self) {{ {drop(t, '&' + value)} tt_py_free(self); }}",

@@ -31,6 +31,14 @@ class Item:
     def _hidden(self) -> int:
         return 1
 
+    @property
+    def size(self) -> int:
+        return self.count * 2
+
+    @staticmethod
+    def blank() -> Item:
+        return Item("", 0)
+
 
 @dataclass
 class Empty:
@@ -78,6 +86,10 @@ class Item:
 
     def bump(self, by: int = ...) -> None: ...
     def label(self) -> str: ...
+    @property
+    def size(self) -> int: ...
+    @staticmethod
+    def blank() -> Item: ...
 
 
 @dataclass

@@ -5,7 +5,7 @@ from typethon.collect import RESERVED, mismatch
 from typethon.errors import already_named, error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
-from typethon.lower import IterableRewriter, Keyed, KeyRewriter
+from typethon.lower import IterableRewriter, Keyed, KeyRewriter, lower_methods
 from typethon.narrow import Narrowing
 from typethon.operators import Operators, require_value
 from typethon.program import GATHERED, CallTarget, Class, Collect, Destructure, ForLoop, Func, Gather, Program, Var
@@ -103,6 +103,7 @@ def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
 
 class Checker(Narrowing, Loops, Callee, Operators):
     def __init__(self, module: Module) -> None:
+        lower_methods(module)
         self.module = module
         self.exceptions = module.bases()
         self.classes: dict[str, Class] = {}
