@@ -82,18 +82,28 @@ def width(e: ast.expr) -> int:
     return 2 if pairs and loop_only(e) else 1
 
 
-def items_of(source: ast.expr, fresh: Callable[[], str]) -> ast.ListComp:
-    names = [f"$v{fresh()}" for _ in range(width(source))]
+def bound_names(source: ast.expr, count: int, fresh: Callable[[], str]) -> tuple[ast.comprehension, list[ast.expr]]:
+    names = [f"$v{fresh()}" for _ in range(count)]
     stored: list[ast.expr] = [ast.copy_location(ast.Name(n, ast.Store()), source) for n in names]
-    loads: list[ast.expr] = [loaded(n, source) for n in names]
-    target: ast.expr = stored[0] if len(names) == 1 else ast.Tuple(stored, ast.Store())
-    elt: ast.expr = loads[0] if len(names) == 1 else ast.Tuple(loads, ast.Load())
-    generator = ast.comprehension(ast.copy_location(target, source), source, [], 0)
-    return ast.copy_location(ast.ListComp(ast.copy_location(elt, source), [generator]), source)
+    target = stored[0] if count == 1 else ast.copy_location(ast.Tuple(stored, ast.Store()), source)
+    return ast.comprehension(target, source, [], 0), [loaded(n, source) for n in names]
+
+
+def items_of(source: ast.expr, fresh: Callable[[], str]) -> ast.ListComp:
+    generator, loads = bound_names(source, width(source), fresh)
+    elt = loads[0] if len(loads) == 1 else ast.copy_location(ast.Tuple(loads, ast.Load()), source)
+    return ast.copy_location(ast.ListComp(elt, [generator]), source)
+
+
+def entries_of(source: ast.expr, fresh: Callable[[], str]) -> ast.DictComp:
+    if isinstance(source, ast.GeneratorExp) and isinstance(source.elt, ast.Tuple) and len(source.elt.elts) == 2:
+        return ast.DictComp(*source.elt.elts, source.generators)
+    generator, (key, value) = bound_names(source, 2, fresh)
+    return ast.DictComp(key, value, [generator])
 
 
 class IterableRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], listed: dict[ast.ListComp, str]) -> None:
+    def __init__(self, fresh: Callable[[], str], listed: dict[ast.expr, str]) -> None:
         self.fresh = fresh
         self.listed = listed
 
@@ -104,6 +114,10 @@ class IterableRewriter(ast.NodeTransformer):
             if isinstance(arg, ast.GeneratorExp):
                 return ast.copy_location(ast.ListComp(arg.elt, arg.generators), node)
             comp = ast.copy_location(items_of(arg, self.fresh), node)
+            self.listed[comp] = ast.unparse(node)
+            return comp
+        if named(node.func, ("dict",)) and len(node.args) == 1 and not node.keywords:
+            comp = ast.copy_location(entries_of(node.args[0], self.fresh), node)
             self.listed[comp] = ast.unparse(node)
             return comp
         if named(node.func, CONSUMERS) and node.args and loop_only(node.args[0]):

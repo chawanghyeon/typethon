@@ -1,5 +1,5 @@
 def main() -> None:
-    x = {k: "cost $12" for k in [1]}
+    x = (y := "cost $12")
     print(x)
 
 

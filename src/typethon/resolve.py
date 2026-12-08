@@ -3,7 +3,7 @@ import copy
 from collections.abc import Callable, Container, Iterable
 
 from typethon.errors import error_at
-from typethon.syntax import Comprehension, Constant, constant, is_store
+from typethon.syntax import Comprehension, Constant, collected, constant, is_store
 
 
 class Bindings:
@@ -66,11 +66,12 @@ class Resolver:
                 self.visit(g.iter)
             self.bind(g.target, rib)
             self.visit_all(g.ifs)
-        self.visit(e.elt)
+        self.visit(collected(e))
         self.ribs.pop()
 
     scope_GeneratorExp = scope_ListComp
     scope_SetComp = scope_ListComp
+    scope_DictComp = scope_ListComp
 
     def scope_Lambda(self, e: ast.Lambda) -> None:
         self.visit(e.args)

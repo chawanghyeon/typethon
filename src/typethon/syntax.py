@@ -389,7 +389,13 @@ def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
 
 
-Comprehension = ast.ListComp | ast.GeneratorExp | ast.SetComp
+Comprehension = ast.ListComp | ast.GeneratorExp | ast.SetComp | ast.DictComp
+
+
+def collected(e: Comprehension) -> ast.expr:
+    if isinstance(e, ast.DictComp):
+        return ast.copy_location(ast.Tuple([e.key, e.value], ast.Load()), e.key)
+    return e.elt
 
 
 def empty_set(e: ast.expr) -> bool:

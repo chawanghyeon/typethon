@@ -23,6 +23,7 @@ from typethon.syntax import (
     Module,
     access_path,
     caught,
+    collected,
     empty_set,
     frozen_displays,
     index_names,
@@ -64,7 +65,8 @@ COLLECTED: dict[Gather, Type] = {Gather.ANY: BOOL, Gather.ALL: BOOL, Gather.JOIN
 
 
 def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
-    inner: ast.stmt = Collect(name, e.elt, mode, e.elt)
+    value = collected(e)
+    inner: ast.stmt = Collect(name, value, mode, value)
     for g in reversed(e.generators):
         for c in reversed(g.ifs):
             inner = ast.copy_location(ast.If(test=c, body=[inner], orelse=[]), c)
@@ -123,7 +125,7 @@ class Checker(Narrowing, Loops, Callee, Operators):
         self.hidden = 0
         self.bindings = Bindings()
         self.keyed: dict[ast.Call, Keyed] = {}
-        self.list_calls: dict[ast.ListComp, str] = {}
+        self.copied_calls: dict[ast.expr, str] = {}
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
         self.frozen: set[ast.Set] = set()
@@ -162,7 +164,7 @@ class Checker(Narrowing, Loops, Callee, Operators):
             self.loops = 0
             self.partial = {}
             self.aliases = []
-            IterableRewriter(self.fresh, self.list_calls).visit(func.node)
+            IterableRewriter(self.fresh, self.copied_calls).visit(func.node)
             KeyRewriter(self.fresh, self.keyed, BUILTINS.union(self.funcs)).visit(func.node)
             inline_constants(func.node, resolve_scopes(func.node, self.fresh, self.bindings), self.constant_values)
             self.block(func.node.body)
@@ -739,10 +741,14 @@ class Checker(Narrowing, Loops, Callee, Operators):
             raise error_at(v, str(err)) from None
 
     def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
-        t = self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
-        if e in self.list_calls:
-            assert isinstance(t, ListT)
-            copied_items(t, e, f"`{self.list_calls[e]}`")
+        return self.copied(
+            e, self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
+        )
+
+    def copied(self, e: ast.expr, t: Type) -> Type:
+        if e in self.copied_calls:
+            assert isinstance(t, ListT | DictT)
+            copied_items(t, e, f"`{self.copied_calls[e]}`")
         return t
 
     def infer_GeneratorExp(self, e: ast.GeneratorExp, expected: Type | None, use: Mode) -> Type:
@@ -755,6 +761,9 @@ class Checker(Narrowing, Loops, Callee, Operators):
 
     def infer_SetComp(self, e: ast.SetComp, expected: Type | None, use: Mode) -> Type:
         return self.comprehension(e, expected.elem if isinstance(expected, SetT) else None, Gather.SET)
+
+    def infer_DictComp(self, e: ast.DictComp, expected: Type | None, use: Mode) -> Type:
+        return self.copied(e, self.comprehension(e, expected if isinstance(expected, DictT) else None, Gather.DICT))
 
     def comprehension(self, e: Comprehension, elem: Type | None, mode: Gather) -> Type:
         if any(g.is_async for g in e.generators):
@@ -781,10 +790,23 @@ class Checker(Narrowing, Loops, Callee, Operators):
         if s.mode not in GATHERED:
             self.condition(s.value)
             return
+        if s.mode is Gather.DICT:
+            self.collect_entry(s)
+            return
         prior = self.collected[s.target]
         t = self.stored_value(s.value, prior)
         if prior is not None and t != prior:
             raise error_at(s.value, f"items must share one type, got {show(prior)} and {show(t)}")
+        self.collected[s.target] = t
+
+    def collect_entry(self, s: Collect) -> None:
+        key, value = s.parts()
+        prior = self.collected[s.target]
+        assert prior is None or isinstance(prior, DictT)
+        k = self.expr(key, None if prior is None else prior.key, Mode.READ)
+        t = dict_type(k, self.stored_value(value, None if prior is None else prior.value), key)
+        if prior is not None and t != prior:
+            raise error_at(s.value, f"entries must share one type, got {show(prior)} and {show(t)}")
         self.collected[s.target] = t
 
     def infer_IfExp(self, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
