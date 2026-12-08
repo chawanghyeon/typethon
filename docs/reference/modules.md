@@ -1,0 +1,82 @@
+# Python modules
+
+`typethon build --module NAME.py` writes `NAME` plus the running interpreter's extension suffix, such as
+`NAME.cpython-311-darwin.so`, which that interpreter imports as `import NAME`. `NAME` is an ASCII identifier and not a
+keyword, as Cargo limits a crate name to ASCII; `my-mod.py` is refused with `my_mod` suggested, because a non-ASCII
+name needs the multi-phase initialization of PEP 489 and other names cannot be imported. Every top-level function and class whose
+name does not start with `_` is visible from Python, unless the module sets `__all__`, as PEP 8 declares a public API;
+then exactly the functions and classes it lists are visible, so helpers taking types Python cannot pass yet stay inside. The
+file needs no `main` or guard; a guard that is there does not run on import, as in CPython. Every program in
+`tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
+prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, classes, and lists, dicts,
+sets, tuples and optionals of them, and may return `None`; an `inout` parameter of another type than a class is a compile error for
+now. A list, dict, tuple or optional argument is copied into a typethon value, as PyO3 extracts a `Vec` or a
+`HashMap`, so the function never shares a Python object; a result is a new `list`, `dict` in insertion order,
+`tuple`, or `None` for an empty optional. A `set` of `int`, `bool` or tuples of them crosses slot for slot in both directions,
+reading and writing CPython's `PySetObject` table with its deleted slots and `pop` finger, so the set iterates in
+the same order on both sides; a `set` holding `str` is rebuilt item by item. A `list` parameter takes a `list`, a `tuple`
+parameter a `tuple` of its length, a `dict` parameter a `dict` and a `set` parameter a `set`, as mypyc checks them. An argument
+of another type raises `TypeError` naming where the wrong value is, as typeguard does, as in
+`shout() argument 's' must be str, not int` or `total() argument 'xs' item 1 must be int, not str`; an `int` passed
+for a `float` becomes a `float` by its value, without calling a subclass's `__float__`, so no Python code runs while an argument is read, and an `int` outside 64 bits raises `OverflowError`. A key or item that a subclass makes hash or compare unlike its type raises `TypeError` instead of losing an entry, as in `width() argument 'd' key 3 must be int, not int equal to another key` or `size() argument 's' item 1 must be int, not Odd with its own __hash__`. A panic unwinds to the module function Python called and raises the
+exception CPython raises there, such as `ValueError` for `int("abc")`, `ZeroDivisionError` for `1 // 0`,
+`IndexError` for `xs[5]` or `KeyError` for a missing key, as code compiled by mypyc raises what the interpreted code
+raises; the module keeps working after it. Recursion that would run past the last quarter of the thread's stack, or
+its last 256 KiB, raises `RecursionError` before the frame starts, as CPython compares the stack address with a
+soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs to handle the exception. An `int` result outside 64 bits raises
+`OverflowError` where CPython would give a larger integer. A `KeyError` carries the missing key itself, as CPython's
+`dict` does, so `e.args[0]` is the key, a tuple key included, and a program's panic message is its `repr`. A `raise` reaches Python as the
+exception it names, with the message as its only argument or with none, and each exception class of the module is a
+Python exception type of that module built on its base, as PyO3's `create_exception!` makes one, so
+`except ValueError` catches a `ParseError` and `mod.ParseError` names it.
+
+A project ships its typethon modules through `typethon.backend`, a PEP 517 build backend, as a PyO3 project ships
+through maturin:
+
+```toml
+[build-system]
+requires = ["typethon"]
+build-backend = "typethon.backend"
+
+[tool.typethon]
+modules = ["src/myproj/fast.py"]
+```
+
+`uv build` writes an sdist of the sources and a wheel tagged for the running interpreter, such as
+`myproj-0.1.0-cp311-cp311-macosx_11_0_arm64.whl`, which holds each listed module compiled with its `.pyi`, a
+`py.typed`, and the rest of its package as it is; the listed `.py` stays out, as the compiled module replaces it. A
+module's name is its path from the first folder without an `__init__.py`, as mypy finds a module's name, so
+`src/myproj/fast.py` is `myproj.fast`. On macOS the module is compiled for the oldest macOS the interpreter runs on,
+as setuptools does, raised to 11.0 on Apple silicon, where macOS starts, as maturin does, and rounded to `11.0`,
+`12.0` and so on from macOS 11, the only versions pip's tags name. The wheel is tagged with that version and the
+architecture the module is built for, as `wheel` tags a wheel by its binaries, so a `macosx-10.9-universal2`
+interpreter on Apple silicon makes a `macosx_11_0_arm64` wheel that an Intel Mac does not install. `uv sync` or `pip install -e .` compiles each module beside its source
+and installs a `.pth` naming the source folder, as PEP 660 and `maturin develop` do; build again after changing a
+module, and leave the `.so` and `.pyi` it writes out of version control. The backend reads `name`, `version`,
+`description`, `readme`, `requires-python`, `dependencies` and `scripts` from `[project]` and rejects any other key,
+`dynamic` included, so a wheel never leaves out metadata the project declares.
+
+Each class is a Python type whose objects hold the typethon value itself, as PyO3 makes a `#[pyclass]`. It is built
+with the dataclass's `__init__` signature, shows as the dataclass's `repr`, compares with `==` field by field and is
+unhashable, as `@dataclass` with `eq=True` makes it; it takes no other attributes and no subclasses, as a PyO3 class
+does by default. Its public methods are Python methods, as `#[pymethods]` are. A field reads as a copy, as
+`#[pyo3(get)]` clones it, so `shelf.items.append(item)` changes a new list and not the shelf, and a field set to a
+value of the wrong type raises `TypeError`, as in `Item.count must be int, not str`. A read parameter or `self`
+borrows the object's value for the call and an `inout` one changes it in place, so Python sees the change, as PyO3
+lends `PyRef` and `PyRefMut`; an `own` parameter or `self` takes a copy, and a class inside a list, dict, tuple or
+optional argument is copied. Each object counts its borrows, so passing one object as `inout` and again in the same
+call, or setting its field from `sys.stdout.write` while a call holds it, raises `RuntimeError`, as PyO3's borrow
+flag does.
+
+A class is also a dataclass to Python: when the module is imported, `@dataclass` runs on a Python class with the
+same fields and defaults, and the type takes its `__dataclass_fields__`, `__dataclass_params__`, `__match_args__`,
+`__annotations__`, `__doc__` and `__replace__`, as mypyc's `CPyDataclass_SleightOfHand` does for a native class. So
+`dataclasses.replace`, `fields`, `asdict` and `astuple` and a `case Item(name, count)` pattern work as on the
+dataclass, and each annotation is the type CPython gives it, a string under `from __future__ import annotations`.
+`inspect.signature` reads each function, method and class constructor from a text signature in the Argument Clinic form
+CPython's own C functions carry, such as `total($module, /, items, label='a')`: the parameter names and defaults
+without annotations, which a text signature cannot hold; the `.pyi` stub has the types.
+`__reduce__` returns the type and the fields, as the `pickle` documentation asks of an extension type, so
+`copy.copy`, `copy.deepcopy` and `pickle` build a new object through the constructor; a copy shares no list with
+the original, because the fields it reads are copies. Pickle finds a class by its module and name, so an object of a
+class left out of the module, by a leading `_` or `__all__`, does not pickle.

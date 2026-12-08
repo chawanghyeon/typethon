@@ -1,0 +1,304 @@
+# The language
+
+A typethon file is a valid Python file. Programs that do not rely on the rules below print the same output under
+CPython, and the test suite checks that for every program in `tests/run/` that has no `.out` file. The compiled
+program runs `main()`; CPython runs it from the `if __name__ == "__main__":` guard, so every program ends with exactly
+one guard that holds only `main()`, and nothing else runs in one and not the other. A name CPython would look up
+must exist when CPython looks it up: `dataclass`, `inout`, `own` and `Self` need their imports, and a signature or
+field annotation may name a later class, or its own class, only under `from __future__ import annotations`, because
+CPython 3.11 evaluates those annotations when it runs the `def` or `class`.
+
+```python
+from typethon import inout, own
+
+
+def push_twice(v: inout[list[int]], n: int) -> None:
+    v.append(n)
+    v.append(n)
+
+
+def main() -> None:
+    nums = [1, 2, 3]
+    backup = nums.copy()
+    push_twice(nums, 4)
+    print(nums, backup)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## Values and ownership
+
+- A variable holds a value, never a reference. `b = a` moves the value: `a` cannot be used again until it is
+  assigned. Copies are spelled as in CPython and are always independent: `str(s)` for a string, `xs.copy()` for a
+  list or dict whose elements are `int`, `float`, `bool`, `str` or tuples of them, and `copy.deepcopy(x)` after
+  `import copy` for everything else. The compiler rejects `.copy()` where CPython would share inner objects, and
+  every move error names the copy that fits the type.
+- `int`, `float` and `bool` are copied on every use.
+- A `str`, and a tuple or optional made only of `int`, `float`, `bool` and `str`, never changes, so sharing it and
+  copying it look the same, as CPython shares strings. Such a value moves on its last use and is copied where a
+  move would be rejected: `[i.name for i in items]`, `out.append(w)` in a loop over `words`, `t = s` followed by
+  a use of `s`, or `seen.append(s)` for a read parameter `s`. Mojo copies its implicitly copyable values the same
+  way and moves them on their last use.
+- A value is freed when its owner is reassigned or the function returns.
+- Fields and list elements of lists, dicts and objects cannot be moved out; copy them.
+- `x = xs[i]` or `x = obj.field` borrows the element or field until `x`'s last use, and `xs` or `obj` cannot change
+  until then. Changes through `x`, such as `x.balance += 1`, `x.append(0)` or passing `x` as `inout`, change the
+  element in place, and then `xs` or `obj` cannot be read either until `x`'s last use, as with Rust's
+  `let x = &mut xs[i]`. A name that borrows can borrow another place later but cannot hold a new value.
+  `x = a`, where `a` is a loop variable, another borrowing name or a parameter, borrows what `a` borrows, so
+  `richest = a` inside a loop keeps the list borrowed until `richest`'s last use, as Rust's reborrow `&*a` does.
+
+## Parameters
+
+| annotation | the function gets | the caller |
+|---|---|---|
+| `x: T` | a read-only borrow (`int`, `float`, `bool` arrive as a local copy) | keeps the value |
+| `x: inout[T]` | a mutable borrow; changes are seen by the caller | keeps the value |
+| `x: own[T]` | the value itself | loses the value |
+
+A value passed as `inout` cannot be passed again, or moved, in the same call. A list cannot be changed while a
+`for` loop runs over it; the loop variable borrows each element. Changes through the loop variable, such as
+`p.x += 1`, `row.append(0)` or passing it as `inout`, change the element in place, and the list cannot be read
+inside that loop. Reassigning the loop variable is rejected. When a name is used only inside the loops that bind it, each
+loop gets its own variable, as Rust's `for` binds a new one, so `for a in accounts` can read in one loop, change in
+the next and loop over strings in a third. A name also used outside its loops keeps one variable and one type.
+
+Functions return owned values only, so a borrow never outlives the call that made it. Structures that would hold
+references, such as graphs, hold list indices instead.
+
+## Types and syntax
+
+- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` and `set[T]` whose keys and items are `int`, `str`,
+  `bool` or tuples of them, such as `set[tuple[int, int]]`, `T | None`,
+  `tuple[A, B, ...]`, and classes with fields and methods. A class needs `@dataclass`, because CPython builds
+  `P(1, "a")` only through the constructor `@dataclass` writes.
+- `Optional[T]` and `Union[T, None]` from `typing` mean `T | None`, and `NAME: Final = value` or
+  `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
+  `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as
+  `import sys`, is rejected with the list of those it does.
+- Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
+  `{}` takes its item type from the first `xs.append(x)`, `d[k] = v` or assignment of a filled literal to the same
+  name, as mypy's partial types do, and an empty `set()` takes it from the first `s.add(x)`; using the name before
+  that, or never filling it, asks for an annotation like `xs: list[int] = []`.
+- A parameter or a `@dataclass` field may have a default built from literals, operators, tuples, `None` and module
+  constants, so evaluating it at each call gives what CPython's single evaluation gives. Calls to functions, methods
+  and constructors take keyword arguments (`greet("ann", times=3)`, `Box(height=4, width=2)`); arguments run left to
+  right as written, as in CPython, and are then passed in parameter order. Builtins take only the keywords listed
+  here (`sep`, `end`, `reverse`, `start`, `maxsplit`, `strict=False`).
+- `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
+  `for i, x in enumerate(xs, start)`, `for i, c in enumerate(s)`, `for a, b in zip(xs, ys)`, `for x in reversed(xs)`,
+  `for i in reversed(range(n))`, `for a, b in pairs` over a list or set of tuples, `for i in range(a, b, step)`, `break`, `continue`, `return`,
+  and an `else` block on `for` and `while` that runs when the loop ends without `break`. `zip` stops at the shortest
+  list, as CPython does; `strict=True` is rejected.
+- `assert c` and `assert c, message` panic with the message, or with the failed condition as Rust's `assert!` does.
+- `raise E`, `raise E()` and `raise E(message)` raise the exception; uncaught, it panics with the message, or with
+  the exception's name when there is none. `E` is `Exception`, `ArithmeticError` (`ZeroDivisionError`,
+  `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `AssertionError`,
+  `RuntimeError` (`NotImplementedError`, `RecursionError`), `MemoryError`, or a class of the module such as
+  `class ParseError(ValueError): pass`, which names one base exception defined above it and holds only `pass`. The
+  message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
+  key instead, an `int`, `str` or `bool`. A `raise` ends its path as `return` does, and `if x is None: raise ...`
+  narrows `x` after it. `raise ... from` is rejected.
+- `try` with `except E:`, `except (A, B):`, `except E as e:` and `else:` catches an exception by class through
+  CPython's hierarchy, including the `IndexError`, `KeyError`, `ZeroDivisionError` and others that operations
+  raise; the first handler that matches runs, and an exception no handler matches keeps unwinding. `e` holds the
+  caught exception for `print(e)`, `str(e)`, `f"{e}"` and `raise e`, and exists only inside its handler, as CPython
+  deletes the name when the handler ends: a variable `e` of the function is a different variable, which leaving the
+  handler deletes, whether it ends, raises, breaks, continues or returns, so it can be assigned again after the handler
+  but not read before that. A bare `raise` inside a handler re-raises the exception it handles. A
+  variable assigned inside `try` may be unassigned in a handler, so reading it after the `try` needs an assignment on
+  every path. `finally` is rejected, because every value is dropped on each way out of `try` already, as Rust's
+  `Drop` replaces it; a bare `except:` is rejected as PEP 8 advises, in favour of `except Exception:`. A panic that
+  ends the process, such as running out of stack in an executable, is not an exception and cannot be caught. An
+  allocation the system refuses ends the process with `panic: out of memory`, as Rust's allocator aborts, while a
+  repeat count or width too large to allocate, as in `[0] * 2**62`, raises `MemoryError` before allocating, as in
+  CPython.
+- A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples and earlier constants is
+  a constant; every use reads that value, as Rust's `const` does. A list or dict at module level is rejected, because
+  CPython would share one mutable object between all calls.
+- `+ - * / // % **` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
+  two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
+- `int ** int` is an `int`, as mypy types it for a non-negative literal exponent, and a negative exponent stops the
+  program, because CPython's result would be a `float`; with a negative literal exponent, `n ** -1`, it is a
+  `float`, as in CPython. A `float` on either side gives a `float` from C's `pow`.
+- `x in c` and `x not in c` look up a dict key, a set item, a substring (`"ee" in name`), or an `int`, `str`, `bool`
+  or tuple of them in a list or tuple (`op in ("+", "-")`, `(1, "a") in pairs`). An `int` among floats or a
+  `float` among ints compares exactly, as `==` does: `1 in [1.0]`. A `float` among floats cannot be looked up,
+  because CPython's `nan in [nan]` depends on object identity, which a value does not have.
+- Comparisons chain as in CPython: `0 <= r < n` evaluates `r` once and stops at the first false test.
+- Lists and tuples of `int`, `float`, `bool` and `str`, nested in any depth, compare with `==`, `!=`, `<`, `<=`, `>`
+  and `>=` item by item, as CPython does: the first unequal pair decides, then the shorter one is smaller.
+- `==` and `!=` compare any two values of one type field by field: objects as `@dataclass` writes `__eq__`, dicts
+  by keys and values in any order, optionals by `None` or their value. `<` on objects is rejected, as `@dataclass`
+  writes no order without `order=True`.
+- A `nan` is unequal to every value wherever it sits: with `x` a `nan`, `[x] == [x]`, `(x, 1) < (x, 2)`, `p == p`
+  for an object with a `nan` field and `d == d` for a dict with a `nan` value are false, as Rust's derived
+  `PartialEq` for `Vec<f64>`, tuples and structs gives. CPython gives true when both sides hold the same `nan` object, because its containers
+  skip identical items, and a value has no identity.
+- An `int` and a `float` combine into a `float`, and compare exactly, as in CPython: `qty * price`, `n < 0.5`.
+  A `bool` compares with an `int` or a `float` as `0` or `1`, as CPython's `bool` subclasses `int`: `flag < 2`.
+  A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print
+  `1` where Typethon prints `1.0`.
+- A condition is a `bool`, or a `str`, list, dict or set that is false when empty, as PEP 8 recommends for sequences:
+  `if not xs:`, `while stack:`. An `int`, a `float` or a `T | None` must be compared, like `n != 0` or
+  `x is not None`, as PEP 8 warns against `if x:` when `x is not None` is meant. Outside a condition, `and` and
+  `or` take `bool` operands, because CPython gives back an operand: `name or "anon"` is a `str`.
+- `a = b = 0` evaluates the value once and stores it into each target left to right, as CPython does, for values
+  that never change; `a = b = []` is rejected, because CPython makes both names one list.
+- `a, b = b, a` swaps two variables, fields, list elements or dict values in place, so owned values swap without a
+  copy, when no index in the targets reads a swapped name. Any other tuple assignment builds the tuple and stores
+  into each target left to right, as CPython does: `q, r = divide(a, b)`, `a, b = b, a + b`, `i, xs[i] = xs[i], i`.
+- A tuple is a value like a class without names: `return lo, hi`, `t[0]` with an int literal, and printing as CPython
+  does. A tuple cannot be changed in place. A tuple of `int`, `float` and `bool` is copied like an `int`.
+  `a + b` joins two tuples and `len(t)` gives the item count; tuples holding lists, dicts or objects do not join,
+  because CPython puts the same inner objects in both.
+- `print` writes any value as CPython does, an object as its `@dataclass` repr: `Point(x=1, y=2.5)`, and takes
+  `sep=` and `end=` strings.
+- `len`, `print`, `str`, `repr`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,
+  `divmod`, `round` (half to even, and with digits), `hex`, `bin`, `oct`, `math.floor`, `math.ceil`, `math.sqrt`,
+  `math.sin`, `math.cos`, `math.exp`, `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,
+  `count` and `remove` for the item types `in` takes. `del xs[i]` removes an item. `sort`
+  and `sorted` order `int`, `float`, `str` and `bool` items, and lists and tuples of them, and take a bool
+  `reverse`; the sort is stable, as CPython's is, and a `nan` stops the program with `ValueError`, because
+  CPython's order with `nan` depends on its merge steps. `sorted(d)` gives a dict's keys in order.
+- `sort`, `sorted`, `min` and `max` take `key=`, a one-parameter lambda or a function name, as in
+  `items.sort(key=lambda i: (-i.stock, i.name))`. The key runs once per item in order, as in CPython, and its
+  values decide the order, so the items themselves can be objects. `min` and `max` with a key give the item
+  itself: `max(items, key=lambda i: i.price).name` reads the item in the list, and `m = max(...)` borrows it,
+  as CPython shares the object. A key that reads the list `sort` is reordering is rejected, because CPython
+  empties the list while it sorts. A lambda anywhere else is rejected, because typethon has no function values.
+- `[f(x) for x in xs if c]` with any number of `for` and `if` clauses builds a list; its variables exist only inside
+  it, as in Python 3. A generator expression can be passed to `sum`, `min`, `max`, `any`, `all`, `sorted` and
+  `join`; `any` and `all` stop at the first answer, and `join` reads each item and appends it to one growing
+  string, so `", ".join(i.name for i in items)` copies no item. `sum` adds `int` or `float` items and needs a start for floats,
+  `sum(xs, 0.0)`, because CPython returns the int `0` for no items; float sums follow the running CPython, which
+  compensates rounding from 3.12. `min` and `max` of one list take `int`, `float` or `str` items, and `default=`, a
+  value of the item type given back for no items, as `max(xs, default=0)`; with `key=` they take no default yet.
+- `list(x)` is the list comprehension `[v for v in x]`, as CPython defines it, so it takes whatever a `for` loop
+  takes: `list(range(n))`, `list(s)`, `list(d)`, `list(d.items())`, `list(enumerate(xs))`, a set or a generator
+  expression. `sorted`, `set`, `sum`, `min`, `max`, `any` and `all` take `range`, `enumerate`, `zip`, `reversed`
+  and the dict views the same way: `sorted(d.items(), key=lambda kv: kv[1])`. `list(xs)` of a list of lists, dicts
+  or objects is rejected, because CPython puts the same inner objects in both lists.
+- `{k: v for k in xs if c}` builds a dict with the clauses of a list comprehension, evaluating each key before its
+  value, as CPython 3.8 does. `dict(x)` is `{k: v for k, v in x}`, so it takes pairs from `zip`, `enumerate`,
+  `d.items()`, a list of tuples or a generator of pairs; it is rejected when the values are lists, dicts or objects,
+  because CPython puts the same values in both dicts.
+- `[0] * n` and `"-" * n` repeat as in CPython. Repeating a list of lists, dicts or objects is rejected, because
+  CPython repeats the same inner object. `xs + ys` builds a new list and `xs += ys` appends to `xs` in place, as
+  CPython's `list.__iadd__` does, for the same item types; lists of lists, dicts or objects are rejected, because
+  CPython puts the same inner objects in both lists. When the right side reads the target, as in `xs += xs`,
+  `grid[0] += grid[1]`, `xs.extend(xs)` or `s.update(s)`, it is copied before the change, as CPython's `list.extend`
+  copies a list extended by itself and the case Rust serves with `Vec::extend_from_within`.
+  `names.remove(names[0])` copies the item it looks for before the list changes, as Swift passes a value argument
+  as a copy where the same array is `inout`.
+  `for x in (a, b, c)` loops over a tuple of one type.
+- `s += t` grows `s` in place, as CPython does when nothing else refers to `s`, so a loop of appends takes linear
+  time; `s + t` builds a new string.
+- `s[i]`, `s[a:b]`, `s[a:b:step]` and `for c in s` give new strings of whole characters, as CPython does, and
+  `xs[a:b:step]` a new list; a string cannot be changed in place. `split` and `rsplit` with `sep` and `maxsplit`,
+  positional or by keyword, `splitlines()` with CPython's line boundaries, `partition`, `rpartition`, `sep.join(parts)`, `upper` and `lower` with
+  CPython's full Unicode case mapping, read from the running CPython (`"straße".upper()` is `"STRASSE"`, a final
+  `Σ` lowers to `ς`), `ljust`, `rjust`, `center`, `zfill`, `index`, `strip`,
+  `lstrip` and `rstrip`,
+  with or without the characters to remove, follow CPython, Unicode whitespace included. `startswith`, `endswith`,
+  `find`, `count` and `replace` follow CPython, with `find` counting characters. These, `index`, `split(sep)`,
+  `partition` and `in` search with the two-way algorithm, as Rust's `str::find` does and CPython's `fastsearch.h`
+  does for long substrings, so a search takes time linear in the lengths of both strings; `rsplit(sep)` and
+  `rpartition` run the same search over byte-reversed copies, which UTF-8 allows because a valid needle matches only
+  at character starts. `isalpha`, `isdigit`, `isdecimal`,
+  `isalnum`, `isnumeric` and `isspace` use tables the compiler reads from the CPython that runs it, so they agree
+  with that CPython's Unicode version. `int(s)` and `int(s, base)` accept what CPython's accept: surrounding
+  whitespace, a sign, `_` between digits, decimal digits of any script and ASCII letters below the base, a `0x`,
+  `0o` or `0b` prefix matching the base, and base `0`, which reads the base from the prefix and rejects leading zeros. `float(s)` accepts what CPython's
+  `float(s)` accepts: the same whitespace, signs, underscores and digits, a fraction and an exponent, and `inf`,
+  `infinity` and `nan` in any case; the digits are rewritten in ASCII and read by C's `strtod`, which rounds
+  correctly as CPython's `dtoa.c` does. Hexadecimal and `nan(...)`, which `strtod` reads, are rejected as in CPython.
+- f-strings format `int`, `float`, `bool` and `str` with CPython's format spec mini-language: fill, alignment,
+  sign, `#`, `0`, width, `,` and `_` grouping, precision and the types `bcdoxX` and `eEfFgG%`. Output matches
+  CPython's `format`, and a random test compares the two. A spec is a literal, `!s` and `!r` are the conversions,
+  and the `z` option, the `n` type, and zero padding together with grouping are rejected. A list, dict, set, tuple,
+  optional or object field shows what `print` shows, and takes a spec only after `!s`, as CPython's `object.__format__`
+  rejects one.
+- `str(x)` and `repr(x)` take any value `print` takes and give the text `print` writes for it, `repr` quoting a
+  string as CPython does; the text is written into a buffer by the same code as `print`, as CPython's `repr` of a
+  list calls each item's `repr`.
+- A dict keeps insertion order, as CPython does. `d[k]` is a place like a list element: `d[k] += 1` and
+  `d[k].append(x)` change it in place, and naming it borrows it. `d[k] = v` adds or replaces, `k in d`, `del d[k]`,
+  `d.pop(k)`, `len(d)` and `d.copy()` work as in CPython. `d.get(k)` gives `V | None` and `d.get(k, default)` gives
+  `V`, for values that never change (`int`, `float`, `bool`, `str` and tuples or optionals of them); the value found
+  is copied, as a `str` is copied where a move would be rejected. A list, dict or object value is read with `k in d`
+  and `d[k]`, because CPython's `get` returns the stored object itself and a copy would hide the difference.
+  `keys()` and `values()` can only be looped over. Removing a key takes constant time and keeps the order of the
+  rest, as in CPython.
+- Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
+  a loop adds a key.
+- A set of `int`, `bool` or tuples of them iterates and prints in CPython's order, because `sets.py` builds the same
+  table as CPython's `setobject.c`: the same hash (a tuple's is CPython's `tuplehash`), ten linear probes before a perturbed jump, deleted slots reused, growth at
+  three fifths full, `pop` from the same search finger, and `copy`, `|`, `&`, `-` and `^` walking the tables in the
+  same order. A display of three or more constants is built as the frozenset constant CPython's compiler makes, so
+  `{1, 2, 3}` and `{1, 2, n}` can order differently, as they do in CPython; CPython 3.11 to 3.13 rebuild that
+  constant once more, and the generated code follows the CPython that runs typethon. A set of `str` prints in a
+  fixed order of its own, because CPython seeds `str` hashes randomly in each process. A float, or a tuple holding
+  one, is no key, because `nan` is not equal to itself, as Rust's `f64` is not `Hash`.
+- Sets take `add`, `discard`, `remove` (`KeyError` when missing), `pop`, `clear`, `copy`, `len`, `|`, `&`, `-`, `^`
+  and their in-place forms, `<`, `<=`, `>`, `>=` as subset tests, `==`, set comprehensions and `set(x)` of a list,
+  set, `str` or generator expression. `union`, `intersection`, `difference`, `update`, `intersection_update` and
+  `difference_update` take one or more sets or lists, applied left to right as CPython applies them;
+  `symmetric_difference`, its `_update` form, `issubset`, `issuperset` and `isdisjoint` take one. `sorted`, `min`,
+  `max`, `sum`, `any` and `all` take a set, and `sorted`, `min` and `max` take a key. A loop over a set cannot add or
+  remove items, as CPython raises `RuntimeError` when the size changes; `frozenset` is not a type yet.
+- A `T | None` value is used as `T` after `if x is not None:`, in the `else` of `if x is None:`, and after
+  `if x is None: return` (or `break`, `continue`, `raise`) or `assert x is not None`, as mypy narrows it.
+  The tests combine with `and`, `or` and `not` the way mypy combines them: after `if a is None or b is None: return`, both are `T`, and
+  `a is not None and a > 0` checks `a > 0` only when `a` holds a value. `y if x is not None else z` narrows `x`
+  in `y`. Narrowing applies to plain variables and ends
+  when the variable is assigned; a loop that assigns it is not narrowed. `x if c else None` has type `T | None`.
+  Moving a narrowed variable moves the whole variable. Rust's `Option<T>` and Swift's optionals have the same
+  layout: a flag and the value, with no heap allocation.
+- A method takes `self` as a read borrow; `self: inout[Self]` changes the object and `self: own[Self]` consumes it,
+  with `Self` from `typing` (PEP 673). The mode is written in the signature, as Rust writes `&mut self` and Swift
+  writes `mutating`, so changing a method body never changes what its callers may do. `obj.m(obj.n)` works for an
+  `inout` receiver, as Rust's two-phase borrows allow `v.push(v.len())`. An augmented assignment to a list item or dict
+  value holds that place until its value is computed, so `d[k] += f(d)` is rejected when `f` changes `d`: CPython
+  binds the target before the value runs, and holding it is how that binding stays valid without a reference count.
+  Special methods such as `__eq__` are rejected.
+- A method may take one decorator. `@staticmethod` has no `self` and is called as `Cls.m()` or `obj.m()`.
+  `@classmethod` takes `cls`, which is always the class itself because classes cannot inherit, so `cls(...)` builds
+  one. `@property` takes only `self` and is read as `obj.name`; it has no setter, and a property cannot share its
+  name with a field of any class, because a read is found by name before types are known. An extension module
+  gives Python callers a static method and a read-only attribute for each.
+- `len(s)` counts characters. Strings are UTF-8, as Rust's `String` is, and carry their character count beside the
+  byte count, as PyPy's UTF-8 strings do, so `len(s)` takes constant time, and so do `s[i]` and `s[a:b]` on a string
+  of ASCII characters alone, whose character count equals its byte count. On a string with any other character they
+  walk from the nearest of its start, its end and the last position indexed, as Emacs's `buf_charpos_to_bytepos`
+  walks from its cached position, so reading a string in order, or near the last index, takes constant time per
+  character and a jump far from all three takes time in proportion to the distance; freeing or growing a string
+  forgets its position. `for c in s` and `enumerate(s)` read each character once. A string cannot hold a lone surrogate: a literal with one is rejected, and
+  `chr` or a `:c` format of one stops the program, where CPython would build a string UTF-8 cannot encode.
+- Out-of-range indexes, integer division by zero, a negative shift count, an `int` result that does not fit in 64
+  bits (`+`, `-`, `*`, `//`, unary `-`, `abs`, `<<`, `sum`, or `int(x)` of a string or float), `min` or `max` of
+  nothing without a default, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key, a repetition too long to allocate
+  and `split("")` stop the program with `panic at line N` and exit code 101, with the message the CPython that runs
+  typethon gives: `1 // 0` says `integer division or modulo by zero` under 3.11 to 3.13 and `division by zero` under
+  3.14, and `chr(2**40)` raises `OverflowError` under 3.11 and 3.12. CPython would give a larger integer
+  where this language stops; it never gives a wrapped one, as Swift traps on overflow. A panic unwinds as a Rust
+  panic does: each function on the way out drops what it owns, so the program leaves no allocation behind before it
+  prints the message. A size too large to compute, as in `[0] * 2**62`, is a panic, as Rust's capacity overflow is;
+  an allocation the system refuses and running out of stack stop at once, as Rust aborts on both.
+- Recursion stops only when the stack runs out, with `panic: stack overflow, the recursion is too deep` and exit
+  code 101. CPython raises `RecursionError` at 1000 frames, so a program that recurses deeper than that runs here and
+  fails under CPython.
+- Output is buffered and written when the buffer fills and at exit. A write that fails stops the program with
+  `panic: failed writing to stdout: Broken pipe` (or the system's reason) and exit code 101, as Rust's `print!`
+  panics; CPython raises `BrokenPipeError`. A write interrupted by a signal is retried and a full non-blocking pipe
+  is waited on, so the output is never cut short.
+- `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
+  `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases. `1e300 ** 2` is `inf`
+  where CPython raises `OverflowError`, and `(-8.0) ** 0.5` is `nan` where CPython gives a complex number.
+- `print` and `str` of a `float` give CPython's `repr`, the shortest digits that read back as the same float and,
+  among those, the closest. A normal float takes its digits from Raffaello Giulietti's Schubfach algorithm, which
+  JDK 19's `Double.toString` uses, with its 617 powers of ten computed by the compiler from Python's exact integers;
+  a subnormal float tries each length from one digit up with `snprintf` and `strtod`, because JDK states Schubfach
+  with at least two digits, and CPython prints the smallest subnormal as `5e-324`.

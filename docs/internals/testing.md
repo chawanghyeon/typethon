@@ -1,0 +1,51 @@
+# Testing
+
+## Kinds of tests
+
+`tests/ui` and `tests/run` hold one folder per language area, as rustc's `tests/ui` does: `ownership`, `optionals`,
+`classes`, `collections`, `strings`, `numbers`, `functions`, `control`, `exceptions`, `constants`, `modules`, and
+`diagnostics` for error recovery or `programs` for whole programs. A case goes in the area of the rule it tests.
+
+- `tests/ui/AREA/NAME.py` with `NAME.err`: a rejected program and the errors `typethon check` prints for it; a
+  `module_NAME.py` is checked as an extension module, as `typethon check --module` does. `pytest tests/test_ui.py --bless`
+  rewrites each `.err` with the errors the compiler gives, as rustc's compiletest `--bless` does; review the diff.
+  `NAME.fixed` holds the source with every fix applied, safe and unsafe; the test applies the fixes, compares, checks
+  that no fixed error comes back, and, when nothing is left, runs the fixed program natively and under CPython and
+  compares their output, a step past compiletest's `run-rustfix`, which only compiles the `.fixed` file.
+  `tests/test_codes.py` fails on a code no error raises or no `.err` shows.
+  `NAME.3.14.err` holds the error from CPython 3.14 on, when CPython changed the message it quotes or, as 3.12 did for
+  f-string fields, the position the AST reports, as
+  compiletest keeps `NAME.32bit.stderr` beside `NAME.64bit.stderr`.
+- `tests/run/AREA/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when
+  the language deliberately differs from CPython.
+- `bench/NAME.py`: a benchmark listed in `BENCHES` of `bench/run.py`, the one list both timing and the tests read;
+  its size variable stays small, `bench/run.py` raises it for timing, and the test
+  suite compares its output with CPython's.
+- `tests/test_operators.py`: every operator on every pair of sample values, several per type; whatever the checker
+  accepts must compile and print what CPython prints, or stop with a panic where CPython raises or its `int` result
+  leaves 64 bits, and whatever CPython rejects with `TypeError` must be rejected.
+- `tests/test_*.py`: test modules. `tests/fuzz.py`, `tests/native.py` (building and running a program natively and under CPython) and
+  `tests/conftest.py` are the only helpers.
+- A bug fix starts with a failing `tests/ui` or `tests/run` case.
+
+## Checks
+
+```bash
+scripts/check
+scripts/check-linux
+uv run python bench/run.py
+uv run python tests/fuzz.py --count 1000
+uv run python tests/fuzz.py --wild --count 1000
+```
+
+The program tests build with AddressSanitizer, UBSan and an allocation counter that fails the run if any block is
+still allocated at exit. `tests/fuzz.py` generates random programs: by default they follow the ownership rules
+and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random, and
+every one the compiler accepts must stay memory clean. `bench/run.py` times the same programs in typethon, Rust and
+CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython,
+and the Rust version too when `rustc` is installed.
+`scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. `scripts/check-linux`
+runs it on the working tree inside an Ubuntu 26.04 container with CPython 3.14, where macOS runs 3.11; `scripts/check-linux.Dockerfile` keeps gcc, clang, uv and the locked dependencies in
+cached image layers, so only a change to `uv.lock` reinstalls them. The suite builds with clang there as on macOS, and
+also builds each program and module with gcc without a warning and checks its output; sanitized builds stay on clang,
+because gcc takes over five minutes to instrument the largest generated function, where clang takes seconds.
