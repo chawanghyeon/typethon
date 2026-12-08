@@ -1,0 +1,8 @@
+error[invalid-class-definition]: field `self.area` of a dataclass needs an annotation in the class body
+  --> init_dataclass_unannotated_field.py:10:9
+   |
+10 |         self.area = width * width
+   |         ^^^^^^^^^
+   = help: the repr and `==` that `@dataclass` writes read only the annotated fields
+
+1 error

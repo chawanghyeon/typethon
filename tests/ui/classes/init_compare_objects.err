@@ -1,0 +1,8 @@
+error[unsupported-operator]: `Box` objects compare by identity in CPython
+ --> init_compare_objects.py:7:11
+  |
+7 |     print(Box(3) == Box(3))
+  |           ^^^^^^^^^^^^^^^^
+  = help: add `@dataclass` to compare fields
+
+1 error

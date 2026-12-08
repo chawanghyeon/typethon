@@ -1,18 +1,29 @@
-from typethon.extension import crossing, dataclass_source, exported, exported_names, methods
-from typethon.program import Func, Program
+from typethon.extension import crossing, dataclass_source, exported, exported_names, initializer, methods
+from typethon.program import Func, Param, Program
 from typethon.types import NONE, ClassT, show
+
+
+def parameters(params: list[Param]) -> list[str]:
+    return [f"{p.name}: {show(p.type)}{'' if p.default is None else ' = ...'}" for p in params]
 
 
 def signature(func: Func, indent: str) -> str:
     params = ["self"] if func.receiver else []
-    params += [f"{p.name}: {show(p.type)}{'' if p.default is None else ' = ...'}" for p in func.params[len(params) :]]
+    params += parameters(func.params[len(params) :])
     ret = "None" if func.ret == NONE else show(func.ret)
     decorator = f"{indent}@{func.decorator}\n" if func.decorator else ""
     return f"{decorator}{indent}def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}: ..."
 
 
+def init_signature(func: Func) -> str:
+    return f"    def __init__({', '.join(['self', *parameters(func.params)])}) -> None: ..."
+
+
 def class_stub(prog: Program, t: ClassT) -> str:
-    return dataclass_source(prog, t, lambda _: "...", [signature(f, "    ") for f in methods(prog, t)])
+    init = initializer(prog, t)
+    calls = [*([init_signature(init)] if init else []), *(signature(f, "    ") for f in methods(prog, t))]
+    source = dataclass_source(prog, t, lambda _: "...", calls)
+    return source if prog.classes[t.name].dataclass else source.removeprefix("@dataclass\n")
 
 
 def exception_stubs(prog: Program) -> list[str]:
@@ -27,7 +38,7 @@ def stub_source(prog: Program) -> str:
     funcs = exported(prog)
     reached = crossing(prog, funcs)
     classes = [ClassT(name) for name in prog.class_order if ClassT(name) in reached]
-    blocks = ["from dataclasses import dataclass"] if classes else []
+    blocks = ["from dataclasses import dataclass"] if any(prog.classes[t.name].dataclass for t in classes) else []
     if prog.exports is not None:
         blocks.append("__all__ = [" + ", ".join(f'"{name}"' for name in prog.exports) + "]")
     blocks += exception_stubs(prog)

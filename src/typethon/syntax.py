@@ -597,11 +597,12 @@ def validate_class(node: ast.ClassDef) -> None:
     for deco in node.decorator_list:
         if not (isinstance(deco, ast.Name) and deco.id == "dataclass"):
             raise error_at(deco, Code.INVALID_CLASS_DEFINITION, "the only class decorator allowed is `@dataclass`")
-    if not node.decorator_list:
+    init = initializer(node)
+    if not node.decorator_list and init is None:
         raise error_at(
             node,
             Code.INVALID_CLASS_DEFINITION,
-            "a class needs `@dataclass`, which writes the constructor CPython calls",
+            "a class needs `@dataclass` or an `__init__` method, either of which builds its objects",
         )
     for item in node.body:
         if isinstance(item, ast.Pass):
@@ -615,6 +616,27 @@ def validate_class(node: ast.ClassDef) -> None:
                 Code.INVALID_CLASS_DEFINITION,
                 "a class body holds only field annotations like `x: int` and methods",
             )
+        if init is not None and item.value is not None:
+            raise error_at(
+                item,
+                Code.INVALID_CLASS_DEFINITION,
+                "a class attribute is shared by every object",
+                help_only(f"assign `self.{ast.unparse(item.target)}` in `__init__`"),
+            )
+
+
+INIT_RETURNS = "`__init__` returns None, as CPython requires"
+
+
+def initializer(node: ast.ClassDef) -> ast.FunctionDef | None:
+    return next((i for i in node.body if isinstance(i, ast.FunctionDef) and i.name == "__init__"), None)
+
+
+def validate_initializer(node: ast.FunctionDef) -> None:
+    if node.decorator_list:
+        raise error_at(node.decorator_list[0], Code.INVALID_CLASS_DEFINITION, "`__init__` takes no decorator")
+    if node.returns is not None and not is_none(node.returns):
+        raise error_at(node.returns, Code.INVALID_RETURN_TYPE, INIT_RETURNS)
 
 
 def is_field(item: ast.stmt) -> TypeGuard[ast.AnnAssign]:
@@ -639,7 +661,9 @@ def method_decorator(node: ast.FunctionDef) -> str | None:
 
 
 def validate_method(node: ast.FunctionDef) -> None:
-    if node.name.startswith("__") and node.name.endswith("__"):
+    if node.name == "__init__":
+        validate_initializer(node)
+    elif node.name.startswith("__") and node.name.endswith("__"):
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"special method `{node.name}` is not supported")
     kind = method_decorator(node)
     args = node.args.args

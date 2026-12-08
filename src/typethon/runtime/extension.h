@@ -352,17 +352,32 @@ static PyTypeObject *tt_py_add_type(PyObject *m, PyType_Spec *spec, bool exporte
     return NULL;
 }
 
-static PyObject *tt_py_reduce(PyObject *self, PyObject *unused) {
+static PyObject *tt_py_field_values(PyObject *self) {
     PyGetSetDef *fields = Py_TYPE(self)->tp_getset;
     Py_ssize_t n = 0;
-    while (fields[n].name) n++;
+    while (fields[n].set) n++;
     PyObject *args = PyTuple_New(n);
     for (Py_ssize_t k = 0; args && k < n; k++) {
         PyObject *v = fields[k].get(self, fields[k].closure);
         if (!v) Py_CLEAR(args);
         else PyTuple_SET_ITEM(args, k, v);
     }
+    return args;
+}
+
+static PyObject *tt_py_reduce(PyObject *self, PyObject *unused) {
+    PyObject *args = tt_py_field_values(self);
     return args ? Py_BuildValue("(ON)", (PyObject *)Py_TYPE(self), args) : NULL;
+}
+
+static PyObject *tt_py_reduce_restored(PyObject *self, PyObject *unused) {
+    PyObject *restore = PyObject_GetAttrString((PyObject *)Py_TYPE(self), "_typethon_restore");
+    PyObject *args = restore ? tt_py_field_values(self) : NULL;
+    if (!args) {
+        Py_XDECREF(restore);
+        return NULL;
+    }
+    return Py_BuildValue("(NN)", restore, args);
 }
 
 static const char *const tt_py_described[] = {"__dataclass_fields__", "__dataclass_params__", "__match_args__",

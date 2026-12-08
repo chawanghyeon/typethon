@@ -1,0 +1,8 @@
+error[unbound-variable]: `self` is used whole before `__init__` returns
+ --> init_uses_self_whole.py:8:14
+  |
+8 |         show(self)
+  |              ^^^^
+  = help: read its fields instead
+
+1 error

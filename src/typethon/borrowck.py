@@ -36,6 +36,7 @@ from typethon.mir import (
     project_type,
     rvalue_operands,
 )
+from typethon.program import FIELD_LOCAL
 from typethon.types import ClassT, Fields, Kind, TupleT, copy_call
 
 
@@ -352,7 +353,11 @@ class BorrowChecker:
             notes = tuple(
                 Note(n.span, f"{n.message}, in the previous iteration") if n.span == span else n for n in reason.notes
             )
-            raise error_in(span, reason.code, f"`{self.name(place.local)}` {reason.text}", notes, reason.fix)
+            name = self.name(place.local)
+            text = f"`{name}` {reason.text}"
+            if reason is UNASSIGNED and name.startswith(FIELD_LOCAL):
+                text = f"field `{name}` is not assigned on every path of `__init__`"
+            raise error_in(span, reason.code, text, notes, reason.fix)
 
     def check_move(self, op: Move, span: Span) -> None:
         place, where = op.place, op.span or span

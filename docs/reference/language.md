@@ -72,8 +72,20 @@ references, such as graphs, hold list indices instead.
 
 - `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` and `set[T]` whose keys and items are `int`, `str`,
   `bool` or tuples of them, such as `set[tuple[int, int]]`, `T | None`,
-  `tuple[A, B, ...]`, and classes with fields and methods. A class needs `@dataclass`, because CPython builds
-  `P(1, "a")` only through the constructor `@dataclass` writes.
+  `tuple[A, B, ...]`, and classes with fields and methods. A class needs `@dataclass` or an `__init__` method,
+  because CPython builds `P(1, "a")` only through one of them.
+- In a class with `__init__`, the first `self.x = value` in `__init__` declares the field `x` and its type, as mypy
+  infers an attribute from `__init__`; an annotation in the class body, `x: int`, fixes the type instead. The
+  compiler turns `__init__` into a function whose fields are locals and which returns them as one object at every
+  exit, as Rust's `fn new() -> Self { Self { x, y } }` does, so a field left unassigned on one path is the error
+  for an unassigned variable, as Swift requires every stored property before `init` returns and TypeScript reports
+  TS2564. Inside `__init__`, `self` is read only through its fields: passing it whole or calling its methods is
+  rejected until it is complete, as Swift's first initialization phase forbids. A method cannot add a field, as
+  PyO3's classes take no new attribute. A class value in the body with `__init__` is rejected, because CPython
+  shares it among all objects. Without `@dataclass` an object prints as its address and compares by identity in
+  CPython, so `print`, `str`, f-strings and `==` reject it, as Rust prints or compares a struct only with
+  `#[derive(Debug, PartialEq)]`; with both, `@dataclass` writes the repr and `==` from the annotated fields, every
+  field needs a body annotation, and `__init__` builds the object, as CPython keeps a user's `__init__`.
 - `Optional[T]` and `Union[T, None]` from `typing` mean `T | None`, and `NAME: Final = value` or
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
   `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as

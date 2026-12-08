@@ -1,0 +1,7 @@
+error[invalid-return-type]: `__init__` returns None, as CPython requires
+ --> init_return_annotation.py:2:39
+  |
+2 |     def __init__(self, width: int) -> int:
+  |                                       ^^^
+
+1 error

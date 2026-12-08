@@ -6,8 +6,18 @@ from dataclasses import dataclass, field
 from typethon.astutil import impure
 from typethon.codes import Code
 from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
-from typethon.program import Keyed
-from typethon.syntax import BUILTINS, Module, is_field, loaded, method_decorator, named, store_name
+from typethon.program import FIELD_LOCAL, Keyed, field_local
+from typethon.syntax import (
+    BUILTINS,
+    INIT_RETURNS,
+    Module,
+    initializer,
+    is_field,
+    loaded,
+    method_decorator,
+    named,
+    store_name,
+)
 
 KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"
@@ -233,9 +243,115 @@ class KeyRewriter(ast.NodeTransformer):
 
 @dataclass
 class Lowered:
+    fields: dict[str, list[str]] = field(default_factory=dict)
+    assembled: set[ast.Call] = field(default_factory=set)
     chained: dict[str, ast.Assign] = field(default_factory=dict)
     copied_calls: dict[ast.expr, str] = field(default_factory=dict)
     keyed: dict[ast.Call, Keyed] = field(default_factory=dict)
+
+
+class FieldLocals(ast.NodeTransformer):
+    def __init__(self, receiver: str) -> None:
+        self.receiver = receiver
+        self.assigned: dict[str, ast.Attribute] = {}
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if not named(node.value, (self.receiver,)):
+            self.generic_visit(node)
+            return node
+        if isinstance(node.ctx, ast.Store):
+            first = self.assigned.setdefault(node.attr, node)
+            if (node.lineno, node.col_offset) < (first.lineno, first.col_offset):
+                self.assigned[node.attr] = node
+        return ast.copy_location(ast.Name(field_local(node.attr), node.ctx), node)
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        if node.id == self.receiver:
+            raise error_at(
+                node,
+                Code.UNBOUND_VARIABLE,
+                f"`{node.id}` is used whole before `__init__` returns",
+                help_only("read its fields instead"),
+            )
+        return node
+
+    def visit_Return(self, node: ast.Return) -> ast.stmt:
+        if node.value is not None:
+            raise error_at(node.value, Code.INVALID_RETURN_TYPE, INIT_RETURNS)
+        return node
+
+
+class Assembled(ast.NodeTransformer):
+    def __init__(self, cls: str, fields: list[str], assembled: set[ast.Call]) -> None:
+        self.cls = cls
+        self.fields = fields
+        self.assembled = assembled
+
+    def built(self, node: ast.AST) -> ast.Call:
+        call = ast.Call(
+            func=loaded(self.cls, node), args=[loaded(field_local(f), node) for f in self.fields], keywords=[]
+        )
+        self.assembled.add(call)
+        return ast.copy_location(call, node)
+
+    def visit_Return(self, node: ast.Return) -> ast.stmt:
+        node.value = self.built(node)
+        return node
+
+
+def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered) -> None:
+    receiver = init.args.args.pop(0).arg
+    locals_ = FieldLocals(receiver)
+    locals_.visit(init)
+    declared = {ast.unparse(item.target): item for item in cls.body if is_field(item)}
+    fields = sorted(
+        locals_.assigned, key=lambda name: (locals_.assigned[name].lineno, locals_.assigned[name].col_offset)
+    )
+    undeclared = [name for name in fields if name not in declared]
+    if cls.decorator_list and undeclared:
+        raise error_at(
+            locals_.assigned[undeclared[0]],
+            Code.INVALID_CLASS_DEFINITION,
+            f"field `self.{undeclared[0]}` of a dataclass needs an annotation in the class body",
+            help_only("the repr and `==` that `@dataclass` writes read only the annotated fields"),
+        )
+    if cls.decorator_list:
+        fields = list(declared)
+    missing = [item for name, item in declared.items() if name not in fields]
+    if missing:
+        name = ast.unparse(missing[0].target)
+        raise error_at(missing[0], Code.UNBOUND_VARIABLE, f"field `self.{name}` is not assigned in `__init__`")
+    DeclaredFields({name: item.annotation for name, item in declared.items()}).visit(init)
+    lowered.fields[cls.name] = fields
+    if not isinstance(init.body[-1], ast.Return | ast.Raise):
+        end = ast.Return(None, lineno=init.lineno, end_lineno=init.lineno)
+        end.col_offset, end.end_col_offset = init.col_offset + 4, init.col_offset + 4 + len(init.name)
+        init.body.append(end)
+    Assembled(cls.name, fields, lowered.assembled).visit(init)
+    init.returns = loaded(cls.name, init.returns or init)
+    init.decorator_list = [loaded("staticmethod", init)]
+
+
+class DeclaredFields(ast.NodeTransformer):
+    def __init__(self, declared: dict[str, ast.expr]) -> None:
+        self.declared = declared
+        self.seen: set[str] = set()
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.stmt:
+        self.seen.add(ast.unparse(node.target))
+        return node
+
+    def visit_Assign(self, node: ast.Assign) -> ast.stmt:
+        self.generic_visit(node)
+        target = node.targets[0]
+        if not isinstance(target, ast.Name) or len(node.targets) > 1 or target.id in self.seen:
+            return node
+        field_name = target.id.removeprefix(FIELD_LOCAL)
+        if field_name == target.id or field_name not in self.declared:
+            return node
+        self.seen.add(target.id)
+        annotation = copy.deepcopy(self.declared[field_name])
+        return ast.copy_location(ast.AnnAssign(target, annotation, node.value, 1), node)
 
 
 def functions(module: Module) -> list[ast.FunctionDef]:
@@ -244,10 +360,15 @@ def functions(module: Module) -> list[ast.FunctionDef]:
 
 
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
+    lowered = Lowered()
     with errors.within():
         lower_methods(module)
+    for cls in module.classes:
+        init = initializer(cls)
+        if init is not None:
+            with errors.within(init):
+                lower_constructor(cls, init, lowered)
     errors.abort_if_errors()
-    lowered = Lowered()
     callables = BUILTINS | {f.name for f in module.funcs}
     for func in functions(module):
         with errors.within(func):

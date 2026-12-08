@@ -1,0 +1,7 @@
+error[unbound-variable]: field `self.height` is not assigned in `__init__`
+ --> init_declared_field_unassigned.py:3:5
+  |
+3 |     height: int
+  |     ^^^^^^^^^^^
+
+1 error

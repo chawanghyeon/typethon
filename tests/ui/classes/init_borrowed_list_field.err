@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: cannot move out of read parameter `items`
+ --> init_borrowed_list_field.py:3:22
+  |
+3 |         self.items = items
+  |                      ^^^^^
+  = help: copy it: `items.copy()` (unsafe fix)
+
+1 error

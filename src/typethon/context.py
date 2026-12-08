@@ -1,6 +1,7 @@
 import ast
 from abc import ABC, abstractmethod
 
+from typethon.codes import Code
 from typethon.program import Bindings, Class, Destructure, Fresh, Func, Gather, Keyed, Var
 from typethon.types import Kind, ListT, Mode, Type
 
@@ -19,6 +20,7 @@ class CheckContext(ABC):
     generators: dict[ast.GeneratorExp, Gather]
     fresh: Fresh
     copied_calls: dict[ast.expr, str]
+    assembled: set[ast.Call]
     types: dict[ast.expr, Type]
     destructures: dict[ast.Assign, Destructure]
     chained: dict[str, ast.Assign]
@@ -105,6 +107,12 @@ class CheckContext(ABC):
 
     @abstractmethod
     def known_exception(self, node: ast.AST, name: str) -> None: ...
+
+    @abstractmethod
+    def plain_class(self, t: Type) -> str | None: ...
+
+    @abstractmethod
+    def require_shown(self, t: Type, node: ast.expr, code: Code) -> None: ...
 
     @abstractmethod
     def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type: ...

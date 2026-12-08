@@ -190,16 +190,19 @@ class Collector(CheckContext):
             if not isinstance(item, ast.FunctionDef):
                 continue
             if item.name in fields:
-                raise error_at(
-                    item,
-                    Code.NAME_CONFLICT,
-                    f"`{item.name}` is already a field of `{node.name}`",
-                    help_only("choose another method name"),
-                )
+                raise self.field_conflict(item, node.name)
             if f"{node.name}.{item.name}" in self.funcs:
                 raise error_at(item, Code.NAME_CONFLICT, f"`{node.name}` already has a method `{item.name}`")
             self.signature(item, node.name)
         self.self_type = None
+
+    def field_conflict(self, item: ast.FunctionDef, owner: str) -> CompileError:
+        return error_at(
+            item,
+            Code.NAME_CONFLICT,
+            f"`{item.name}` is already a field of `{owner}`",
+            help_only("choose another method name"),
+        )
 
     def signature(self, node: ast.FunctionDef, owner: str | None = None) -> None:
         name = node.name if owner is None else f"{owner}.{node.name}"

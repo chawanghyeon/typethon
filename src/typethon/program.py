@@ -253,6 +253,13 @@ class Collect(ast.stmt):
         return [self.value]
 
 
+FIELD_LOCAL = "self."
+
+
+def field_local(name: str) -> str:
+    return FIELD_LOCAL + name
+
+
 @dataclass
 class Var:
     kind: Kind
@@ -290,6 +297,7 @@ class Class:
     fields: dict[str, Type]
     node: ast.ClassDef
     defaults: dict[str, ast.expr] = field(default_factory=dict)
+    dataclass: bool = True
 
 
 @dataclass

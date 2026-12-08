@@ -168,3 +168,49 @@ def test_the_stub_declares_each_public_exception_with_its_base(tmp_path: Path) -
     assert (tmp_path / "mod.pyi").read_text() == (
         "class ParseError(ValueError): ...\n\n\ndef parse(s: str) -> int: ...\n"
     )
+
+
+INIT_MODULE = """from dataclasses import dataclass
+
+
+class Account:
+    def __init__(self, owner: str, balance: int = 0) -> None:
+        self.owner = owner
+        self.balance = balance
+        self.history: list[int] = []
+
+    def total(self) -> int:
+        return self.balance + sum(self.history)
+
+
+@dataclass
+class Scaled:
+    x: int
+
+    def __init__(self, x: int) -> None:
+        self.x = x * 2
+"""
+
+INIT_STUB = """from dataclasses import dataclass
+
+
+class Account:
+    owner: str
+    balance: int
+    history: list[int]
+
+    def __init__(self, owner: str, balance: int = ...) -> None: ...
+    def total(self) -> int: ...
+
+
+@dataclass
+class Scaled:
+    x: int
+
+    def __init__(self, x: int) -> None: ...
+"""
+
+
+def test_the_stub_of_a_class_with_init_declares_its_fields_and_init(tmp_path: Path) -> None:
+    build_extension(INIT_MODULE, tmp_path)
+    assert (tmp_path / "mod.pyi").read_text() == INIT_STUB

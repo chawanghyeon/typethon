@@ -78,5 +78,9 @@ CPython's own C functions carry, such as `total($module, /, items, label='a')`: 
 without annotations, which a text signature cannot hold; the `.pyi` stub has the types.
 `__reduce__` returns the type and the fields, as the `pickle` documentation asks of an extension type, so
 `copy.copy`, `copy.deepcopy` and `pickle` build a new object through the constructor; a copy shares no list with
-the original, because the fields it reads are copies. Pickle finds a class by its module and name, so an object of a
+the original, because the fields it reads are copies. A class with `__init__` is built from Python through
+`__init__`'s parameters, and its `__reduce__` returns the class's `_typethon_restore` with the fields, which sets
+them without running `__init__`, as CPython's `object.__reduce_ex__` restores a plain object through
+`cls.__new__` and its state; such a class is not a dataclass to Python unless it has `@dataclass`, and prints
+and compares as `object` does. Pickle finds a class by its module and name, so an object of a
 class left out of the module, by a leading `_` or `__all__`, does not pickle.

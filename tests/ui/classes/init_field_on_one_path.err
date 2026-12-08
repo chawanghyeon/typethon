@@ -1,0 +1,7 @@
+error[unbound-variable]: field `self.width` is not assigned on every path of `__init__`
+ --> init_field_on_one_path.py:2:9
+  |
+2 |     def __init__(self, width: int) -> None:
+  |         ^^^^^^^^
+
+1 error
