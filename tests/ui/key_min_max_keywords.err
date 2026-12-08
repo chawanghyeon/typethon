@@ -1,1 +1,1 @@
-2: `max` takes only the `key` keyword
+2: `max` takes `default` only without `key`

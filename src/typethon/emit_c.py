@@ -173,6 +173,8 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.ALL_OF: "tt_all_{m}({0})",
     Intrinsic.MAX_OF: "tt_max_{m}({0}, {line})",
     Intrinsic.MIN_OF: "tt_min_{m}({0}, {line})",
+    Intrinsic.MAX_OR: "tt_max_or_{m}({0}, {1})",
+    Intrinsic.MIN_OR: "tt_min_or_{m}({0}, {1})",
     Intrinsic.MAX_AT: "tt_max_at_{m}({0}, {line})",
     Intrinsic.MIN_AT: "tt_min_at_{m}({0}, {line})",
     Intrinsic.STR_INDEX: "tt_str_index({0}, {1}, {line})",

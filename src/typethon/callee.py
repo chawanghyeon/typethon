@@ -108,6 +108,7 @@ LIST_SEARCHES = {
     "remove": (Intrinsic.LIST_REMOVE, NONE),
 }
 REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
+DEFAULTED = {"min": Intrinsic.MIN_OR, "max": Intrinsic.MAX_OR}
 REDUCERS = {"sorted", "sum", "any", "all"}
 KEYED_TARGETS = {
     "sorted": Intrinsic.SORTED_BY,
@@ -206,15 +207,20 @@ class Callee(CheckContext):
         if name == "set":
             return self.set_of(e)
         if name in BUILTINS:
-            if name in LOOP_BUILTINS:
-                raise error_at(e, f"{name}(...) can only be used in a for loop")
-            if name not in ("sorted", "print"):
-                no_keywords(e)
-            self.calls[e] = Intrinsic(name)
-            if name in REDUCERS or (name in ("min", "max") and len(e.args) == 1):
-                return self.reduce_call(e, name)
-            return self.builtin(e, name)
+            return self.builtin_call(e, name)
         raise error_at(e.func, f"`{name}` is not defined")
+
+    def builtin_call(self, e: ast.Call, name: str) -> Type:
+        if name in LOOP_BUILTINS:
+            raise error_at(e, f"{name}(...) can only be used in a for loop")
+        self.calls[e] = Intrinsic(name)
+        if name in DEFAULTED and len(e.args) == 1:
+            return self.extreme(e, name)
+        if name not in ("sorted", "print"):
+            no_keywords(e)
+        if name in REDUCERS:
+            return self.reduce_call(e, name)
+        return self.builtin(e, name)
 
     def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
         if isinstance(f.value, ast.Name) and f.value.id == "math" and "math" not in self.current().vars:
@@ -447,6 +453,18 @@ class Callee(CheckContext):
             return self.sum_start(e, items.elem)
         return self.reduced(e, name, items)
 
+    def extreme(self, e: ast.Call, name: str) -> Type:
+        for kw in e.keywords:
+            if kw.arg != "default":
+                raise error_at(kw.value, f"`{name}` takes only the `key` or the `default` keyword")
+        elem = self.reduce_call(e, name)
+        for kw in e.keywords:
+            if self.expr(kw.value, elem, Mode.OWN) != elem:
+                raise error_at(kw.value, f"the default of `{name}` must be {show(elem)}, the type of its items")
+            self.calls[e] = DEFAULTED[name]
+            self.arguments[e] = [e.args[0], kw.value]
+        return elem
+
     def sum_start(self, e: ast.Call, elem: Type) -> Type:
         if elem not in REDUCIBLE["sum"]:
             raise error_at(e, f"`sum` adds int or float items; got {show(elem)}")
@@ -472,6 +490,8 @@ class Callee(CheckContext):
         allowed = ("key", "reverse") if what in ("sort", "sorted") else ("key",)
         reverse: ast.expr = ast.copy_location(ast.Constant(False), e)
         for kw in e.keywords:
+            if kw.arg == "default" and what in DEFAULTED:
+                raise error_at(kw.value, f"`{what}` takes `default` only without `key`")
             if kw.arg not in allowed:
                 names = " and ".join(f"`{a}`" for a in allowed)
                 raise error_at(kw.value, f"`{what}` takes only the {names} keyword{'s' * (len(allowed) > 1)}")
