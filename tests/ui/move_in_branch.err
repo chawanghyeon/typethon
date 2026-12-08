@@ -1,7 +1,10 @@
-error[moved-value]: `xs` was moved at line 20; use `xs.copy()` to keep it
+error[moved-value]: `xs` is used after it was moved
   --> move_in_branch.py:21:11
    |
+20 |         take(xs)
+   |              -- moved here
 21 |     print(xs)
    |           ^^
+   = help: keep a copy: `xs.copy()` (unsafe fix)
 
 1 error

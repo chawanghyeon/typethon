@@ -1,7 +1,10 @@
-error[moved-value]: `xs` was moved at line 19; use `xs.copy()` to keep it
+error[moved-value]: `xs` is used after it was moved
   --> use_after_move_by_assign.py:20:10
    |
+19 |     ys = xs
+   |          -- moved here
 20 |     grow(xs)
    |          ^^
+   = help: keep a copy: `xs.copy()` (unsafe fix)
 
 1 error

@@ -1,7 +1,8 @@
-error[move-out-of-borrow]: cannot move out of a field or a list element; copy it with `i.name.copy()`
+error[move-out-of-borrow]: cannot move out of a field or a list element
   --> comprehension_moves_field.py:11:14
    |
 11 |     names = [i.name for i in items]
    |              ^^^^^^
+   = help: copy it: `i.name.copy()` (unsafe fix)
 
 1 error

@@ -1,7 +1,8 @@
-error[readonly-parameter]: cannot change read-only parameter `rows`; declare it `inout[...]`
+error[readonly-parameter]: cannot change read-only parameter `rows`
  --> change_borrow_of_read_param.py:2:5
   |
 2 |     row = rows[0]
   |     ^^^
+  = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
 
 1 error

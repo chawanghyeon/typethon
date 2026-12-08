@@ -1,7 +1,10 @@
-error[moved-value]: `xs` was moved at line 18; use `xs.copy()` to keep it
+error[moved-value]: `xs` is used after it was moved
   --> own_param_moved_twice.py:19:10
    |
+18 |     take(xs)
+   |          -- moved here
 19 |     take(xs)
    |          ^^
+   = help: keep a copy: `xs.copy()` (unsafe fix)
 
 1 error

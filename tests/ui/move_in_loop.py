@@ -16,7 +16,7 @@ def look(xs: list[int]) -> int:
     return len(xs)
 def main() -> None:
     xs = [1]
-    while True:
+    for _ in range(2):
         take(xs)
 
 
