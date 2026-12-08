@@ -535,4 +535,4 @@ def extension_source(prog: Program, bodies: list[Body], name: str) -> str:
     glue += [wrapper(f, by_name[f.name]) for f in callable_funcs]
     glue += [python_class(prog, t) for t in classes]
     glue.append(module_init(name, prog, funcs, classes))
-    return PRELUDE + generate(prog, bodies, entry=False) + "\n".join(glue) + "\n"
+    return PRELUDE + generate(prog, bodies, glue)

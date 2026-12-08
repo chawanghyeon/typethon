@@ -16,9 +16,11 @@ uv run typethon build --module examples/hello.py
 `--sanitize` builds with AddressSanitizer and UBSan. The C compiler is `CC` if it is set, otherwise the one CPython was
 built with (`sysconfig`'s `CC`), and `CFLAGS` is added after typethon's flags, as setuptools reads them; warnings stay
 warnings, so a newer compiler's new warning does not stop an install, while the test suite adds `-Werror`. Two
-warnings stay off. Unused functions and parameters: the runtime and each list, dict, set, tuple and optional type's
-helpers are emitted whole, whether or not the program calls them, and each takes the source line whether or not it
-raises. Uninitialized
+warnings stay off. Unused functions and parameters: the runtime is emitted whole, whether or not the program calls each
+of its functions, and each helper takes the source line whether or not it raises. The helpers of each list, dict, set,
+tuple and optional type are emitted only when the program, the runtime or another emitted helper names them, as a
+linker's `--gc-sections` keeps only reachable sections; that leaves a fifth less C and the same compile time, since
+clang drops an unused static function cheaply. Uninitialized
 reads: the borrow checker proves every read follows an assignment, clang's own analysis tripled its memory on long
 functions, and `tests/test_emit.py` still runs it on every test program. `mir` prints each function's MIR
 before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program can be inspected. `build` refuses an output path that would write over the source file or its C, as gcc refuses an input that is

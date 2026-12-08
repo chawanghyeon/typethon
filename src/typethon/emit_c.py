@@ -21,6 +21,7 @@ from typethon.c_types import (
     struct_def,
     struct_order,
     tuple_functions,
+    used_definitions,
 )
 from typethon.conversions import CONVERSIONS, MATH_FUNCS, STR_PREDICATES, UNICODE_METHODS
 from typethon.dicts import dict_functions
@@ -687,7 +688,7 @@ def pow10_table() -> str:
     return f"static const uint64_t tt_pow10[{len(rows)}][2] = {{{', '.join(rows)}}};"
 
 
-def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
+def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
     out = [files("typethon").joinpath(name).read_text() for name in RUNTIME]
     out.insert(1, pow10_table())
     found = collect_containers(prog, bodies)
@@ -701,18 +702,16 @@ def generate(prog: Program, bodies: list[Body], entry: bool = True) -> str:
     helpers += [*map(opt_functions, opts), *map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
     fields = prog.fields()
     helpers += [equality_functions(t, fields) for t in [*values, *lists]]
-    defs = [d for type_defs in helpers for d in type_defs]
     literals = Literals()
     emitters = [FuncEmitter(prog, body, literals) for body in bodies]
     functions = [e.run() for e in emitters]
-    out += map(prototype, defs)
-    out += [e.prototype() + ";" for e in emitters]
-    out += defs
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
-    out += definitions(set().union(reprs, *(e.unicode for e in emitters)))
+    unicode = definitions(set().union(reprs, *(e.unicode for e in emitters)))
+    tail = [MAIN] if glue is None else glue
+    defs = used_definitions([d for type_defs in helpers for d in type_defs], [*out, *unicode, *functions, *tail])
+    out += map(prototype, defs)
+    out += [e.prototype() + ";" for e in emitters]
+    out += [*defs, *unicode]
     out.insert(0, literals.definition())
-    out += functions
-    if entry:
-        out.append(MAIN)
-    return "\n".join(out) + "\n"
+    return "\n".join([*out, *functions, *tail]) + "\n"
