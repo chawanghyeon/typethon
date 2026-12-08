@@ -617,6 +617,52 @@ static tt_str tt_str_slice(tt_str *s, int64_t a, int64_t b) {
     return tt_str_known(s->ptr + from, to - from, b - a);
 }
 
+static int64_t tt_slice_bound(int64_t i, int64_t n, bool back) {
+    if (i < 0) {
+        i += n;
+        return i < 0 ? -back : i;
+    }
+    return i >= n ? n - back : i;
+}
+
+static int64_t tt_slice_count(int64_t *start, int64_t *step, int64_t stop, int64_t given, int64_t n, int line) {
+    if (*step == 0) {
+        tt_raise(TT_VALUE_ERROR, "slice step cannot be zero", line);
+        return 0;
+    }
+    if (*step < -INT64_MAX) *step = -INT64_MAX;
+    bool back = *step < 0;
+    if (!(given & 1)) *start = back ? INT64_MAX : 0;
+    if (!(given & 2)) stop = back ? INT64_MIN : INT64_MAX;
+    *start = tt_slice_bound(*start, n, back);
+    stop = tt_slice_bound(stop, n, back);
+    if (back) return stop < *start ? (*start - stop - 1) / -*step + 1 : 0;
+    return *start < stop ? (stop - *start - 1) / *step + 1 : 0;
+}
+
+static int64_t tt_str_stride(tt_str *s, int64_t o, int64_t step, int64_t k, char *out) {
+    int64_t bytes = 0, skip = step > 0 ? step : -step;
+    for (int64_t taken = 0; taken < k; taken++) {
+        int w = tt_utf8_width((unsigned char)s->ptr[o]);
+        if (out) memcpy(out + bytes, s->ptr + o, (size_t)w);
+        bytes += w;
+        for (int64_t q = 0; taken + 1 < k && q < skip; q++) {
+            if (step > 0) o += tt_utf8_width((unsigned char)s->ptr[o]);
+            else do o--; while (o > 0 && tt_is_continuation((unsigned char)s->ptr[o]));
+        }
+    }
+    return bytes;
+}
+
+static tt_str tt_str_step(tt_str *s, int64_t a, int64_t b, int64_t step, int64_t given, int line) {
+    int64_t n = tt_str_len(s), k = tt_slice_count(&a, &step, b, given, n, line);
+    if (k == 0) return tt_str_known("", 0, 0);
+    int64_t o = tt_str_offset(s, n, a);
+    tt_str r = tt_str_alloc(tt_str_stride(s, o, step, k, NULL), k);
+    tt_str_stride(s, o, step, k, r.ptr);
+    return r;
+}
+
 static tt_str tt_str_next(tt_str *s, int64_t *i) {
     int w = tt_utf8_width((unsigned char)s->ptr[*i]);
     tt_str r = tt_str_known(s->ptr + *i, w, 1);

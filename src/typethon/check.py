@@ -694,9 +694,7 @@ class Checker(Narrowing, Loops, Callee, Operators):
         part = e.slice
         bounds = [part]
         if isinstance(part, ast.Slice):
-            if part.step is not None:
-                raise error_at(e, f"{kind} slices take no step")
-            bounds = [b for b in (part.lower, part.upper) if b is not None]
+            bounds = [b for b in (part.lower, part.upper, part.step) if b is not None]
         for b in bounds:
             if self.expr(b, INT, Mode.READ) != INT:
                 raise error_at(b, f"a {kind} index must be int")

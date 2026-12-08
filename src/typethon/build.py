@@ -475,7 +475,12 @@ class Builder(LoopBuilder):
         seq = self.temp(t, e.value, RefKind.SHARED)
         self.borrow_into(e.value, seq, call)
         part = e.slice
-        if isinstance(part, ast.Slice):
+        if isinstance(part, ast.Slice) and part.step is not None:
+            given = (part.lower is not None) + 2 * (part.upper is not None)
+            bounds = [Constant(0, INT) if b is None else self.value(b) for b in (part.lower, part.upper, part.step)]
+            name = Intrinsic.STR_STEP if t == STR else Intrinsic.LIST_STEP
+            self.emit_call(name, [Copy(Place(seq)), *bounds, Constant(given, INT)], dest, call, span(e))
+        elif isinstance(part, ast.Slice):
             lower = Constant(0, INT) if part.lower is None else self.value(part.lower)
             upper = Constant(INT_MAX, INT) if part.upper is None else self.value(part.upper)
             name = Intrinsic.STR_SLICE if t == STR else Intrinsic.LIST_SLICE
