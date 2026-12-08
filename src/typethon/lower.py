@@ -4,7 +4,7 @@ from collections.abc import Callable, Container
 from dataclasses import dataclass
 
 from typethon.errors import error_at
-from typethon.syntax import Module, is_field, loaded, method_decorator, named
+from typethon.syntax import Module, is_field, loaded, method_decorator, named, store_name
 
 KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"
@@ -84,7 +84,7 @@ def width(e: ast.expr) -> int:
 
 def bound_names(source: ast.expr, count: int, fresh: Callable[[], str]) -> tuple[ast.comprehension, list[ast.expr]]:
     names = [f"$v{fresh()}" for _ in range(count)]
-    stored: list[ast.expr] = [ast.copy_location(ast.Name(n, ast.Store()), source) for n in names]
+    stored: list[ast.expr] = [store_name(n, source) for n in names]
     target = stored[0] if count == 1 else ast.copy_location(ast.Tuple(stored, ast.Store()), source)
     return ast.comprehension(target, source, [], 0), [loaded(n, source) for n in names]
 
@@ -100,6 +100,21 @@ def entries_of(source: ast.expr, fresh: Callable[[], str]) -> ast.DictComp:
         return ast.DictComp(*source.elt.elts, source.generators)
     generator, (key, value) = bound_names(source, 2, fresh)
     return ast.DictComp(key, value, [generator])
+
+
+class ChainRewriter(ast.NodeTransformer):
+    def __init__(self, fresh: Callable[[], str], chained: dict[str, ast.Assign]) -> None:
+        self.fresh = fresh
+        self.chained = chained
+
+    def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
+        if len(node.targets) == 1:
+            return node
+        temp = f"$t{self.fresh()}"
+        self.chained[temp] = node
+        value = ast.Assign([store_name(temp, node)], node.value)
+        stores = [ast.Assign([target], loaded(temp, node.value)) for target in node.targets]
+        return [ast.copy_location(s, node) for s in [value, *stores]]
 
 
 class IterableRewriter(ast.NodeTransformer):
@@ -199,7 +214,7 @@ class KeyRewriter(ast.NodeTransformer):
         else:
             hidden = (f"$s{self.fresh()}", node.args[0])
             items = loaded(hidden[0], node.args[0])
-        target = ast.copy_location(ast.Name(param, ast.Store()), key.value)
+        target = store_name(param, key.value)
         keys = ast.ListComp(elt=body, generators=[ast.comprehension(target, items, [], 0)])
         key.value = ast.copy_location(keys, key.value)
         self.keyed[node] = Keyed(keys, hidden)
