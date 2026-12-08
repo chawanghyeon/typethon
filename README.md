@@ -202,6 +202,11 @@ references, such as graphs, hold list indices instead.
   string, so `", ".join(i.name for i in items)` copies no item. `sum` adds `int` or `float` items and needs a start for floats,
   `sum(xs, 0.0)`, because CPython returns the int `0` for no items; float sums follow the running CPython, which
   compensates rounding from 3.12. `min` and `max` of one list take `int`, `float` or `str` items.
+- `list(x)` is the list comprehension `[v for v in x]`, as CPython defines it, so it takes whatever a `for` loop
+  takes: `list(range(n))`, `list(s)`, `list(d)`, `list(d.items())`, `list(enumerate(xs))`, a set or a generator
+  expression. `sorted`, `set`, `sum`, `min`, `max`, `any` and `all` take `range`, `enumerate`, `zip`, `reversed`
+  and the dict views the same way: `sorted(d.items(), key=lambda kv: kv[1])`. `list(xs)` of a list of lists, dicts
+  or objects is rejected, because CPython puts the same inner objects in both lists.
 - `[0] * n` and `"-" * n` repeat as in CPython. Repeating a list of lists, dicts or objects is rejected, because
   CPython repeats the same inner object. `xs + ys` builds a new list and `xs += ys` appends to `xs` in place, as
   CPython's `list.__iadd__` does, for the same item types; lists of lists, dicts or objects are rejected, because

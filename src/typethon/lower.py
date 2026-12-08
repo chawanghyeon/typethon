@@ -9,6 +9,9 @@ from typethon.syntax import loaded, named
 KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"
 IMPURE = (ast.Call, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
+LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
+DICT_VIEWS = ("items", "keys", "values")
+CONSUMERS = ("sorted", "set", "sum", "min", "max", "any", "all")
 
 
 @dataclass
@@ -60,6 +63,52 @@ def sorted_root(receiver: ast.expr, param: str, body: ast.expr) -> None:
     for n in ast.walk(body):
         if isinstance(n, ast.Name) and n.id == root.id != param:
             raise error_at(n, f"the key reads `{n.id}`, which CPython empties while `sort` runs; use `sorted`")
+
+
+def loop_only(e: ast.expr) -> bool:
+    if not isinstance(e, ast.Call):
+        return False
+    if isinstance(e.func, ast.Attribute):
+        return e.func.attr in DICT_VIEWS and not e.args
+    return named(e.func, LOOP_ONLY)
+
+
+def width(e: ast.expr) -> int:
+    if not isinstance(e, ast.Call):
+        return 1
+    if named(e.func, ("zip",)):
+        return len(e.args)
+    pairs = named(e.func, ("enumerate",)) or (isinstance(e.func, ast.Attribute) and e.func.attr == "items")
+    return 2 if pairs and loop_only(e) else 1
+
+
+def items_of(source: ast.expr, fresh: Callable[[], str]) -> ast.ListComp:
+    names = [f"$v{fresh()}" for _ in range(width(source))]
+    stored: list[ast.expr] = [ast.copy_location(ast.Name(n, ast.Store()), source) for n in names]
+    loads: list[ast.expr] = [loaded(n, source) for n in names]
+    target: ast.expr = stored[0] if len(names) == 1 else ast.Tuple(stored, ast.Store())
+    elt: ast.expr = loads[0] if len(names) == 1 else ast.Tuple(loads, ast.Load())
+    generator = ast.comprehension(ast.copy_location(target, source), source, [], 0)
+    return ast.copy_location(ast.ListComp(ast.copy_location(elt, source), [generator]), source)
+
+
+class IterableRewriter(ast.NodeTransformer):
+    def __init__(self, fresh: Callable[[], str], listed: dict[ast.ListComp, str]) -> None:
+        self.fresh = fresh
+        self.listed = listed
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        if named(node.func, ("list",)) and len(node.args) == 1 and not node.keywords:
+            arg = node.args[0]
+            if isinstance(arg, ast.GeneratorExp):
+                return ast.copy_location(ast.ListComp(arg.elt, arg.generators), node)
+            comp = ast.copy_location(items_of(arg, self.fresh), node)
+            self.listed[comp] = ast.unparse(node)
+            return comp
+        if named(node.func, CONSUMERS) and node.args and loop_only(node.args[0]):
+            node.args[0] = items_of(node.args[0], self.fresh)
+        return node
 
 
 class KeyRewriter(ast.NodeTransformer):
