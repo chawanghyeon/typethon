@@ -190,6 +190,11 @@ def reduce_functions(t: ListT) -> list[str]:
                 f'tt_raise(TT_VALUE_ERROR, "{name}() {EMPTY}", line); return ({e}){{0}}; }} '
                 f"int64_t best = 0; for (int64_t i = 1; i < l->len; i++) if ({better}) best = i; return {result}; }}"
             )
+            unused = "" if is_copy(t.elem) else drop(t.elem, "&dflt")
+            defs.append(
+                f"static {e} tt_{name}_or_{m}({ct} *l, {e} dflt) {{ if (l->len == 0) return dflt; "
+                f"{unused} return tt_{name}_{m}(l, 0); }}"
+            )
     return defs
 
 

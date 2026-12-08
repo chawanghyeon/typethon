@@ -76,6 +76,8 @@ class Intrinsic(Enum):
     ALL_OF = "all_of"
     MIN_OF = "min_of"
     MAX_OF = "max_of"
+    MIN_OR = "min_or"
+    MAX_OR = "max_or"
     SORT_BY = "sort_by"
     SORTED_BY = "sorted_by"
     MIN_BY = "min_by"

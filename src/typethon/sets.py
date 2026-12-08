@@ -176,6 +176,8 @@ def listed_functions(t: SetT, n: SetNames) -> list[str]:
     signatures = {
         "min": (e, ", int line", "line"),
         "max": (e, ", int line", "line"),
+        "min_or": (e, f", {e} dflt", "dflt"),
+        "max_or": (e, f", {e} dflt", "dflt"),
         "sum": ("int64_t", ", int64_t start, int line", "start, line"),
         "any": ("bool", "", ""),
         "all": ("bool", "", ""),
@@ -186,7 +188,7 @@ def listed_functions(t: SetT, n: SetNames) -> list[str]:
         f"tt_push_{lk}(&l, {n.own('&s->keys.data[j]')}); return l; }}",
         sorted_function(m, ct, ListT(t.elem), f"tt_items_{m}(c)"),
     ]
-    for name in (name for name, items in REDUCIBLE.items() if t.elem in items):
+    for name in (name for name in signatures if t.elem in REDUCIBLE[name.removesuffix("_or")]):
         ret, params, args = signatures[name]
         call = f"tt_{name}_{lk}(&l{', ' if args else ''}{args})"
         defs.append(

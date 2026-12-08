@@ -203,7 +203,8 @@ references, such as graphs, hold list indices instead.
   `join`; `any` and `all` stop at the first answer, and `join` reads each item and appends it to one growing
   string, so `", ".join(i.name for i in items)` copies no item. `sum` adds `int` or `float` items and needs a start for floats,
   `sum(xs, 0.0)`, because CPython returns the int `0` for no items; float sums follow the running CPython, which
-  compensates rounding from 3.12. `min` and `max` of one list take `int`, `float` or `str` items.
+  compensates rounding from 3.12. `min` and `max` of one list take `int`, `float` or `str` items, and `default=`, a
+  value of the item type given back for no items, as `max(xs, default=0)`; with `key=` they take no default yet.
 - `list(x)` is the list comprehension `[v for v in x]`, as CPython defines it, so it takes whatever a `for` loop
   takes: `list(range(n))`, `list(s)`, `list(d)`, `list(d.items())`, `list(enumerate(xs))`, a set or a generator
   expression. `sorted`, `set`, `sum`, `min`, `max`, `any` and `all` take `range`, `enumerate`, `zip`, `reversed`
@@ -306,7 +307,7 @@ references, such as graphs, hold list indices instead.
   `chr` or a `:c` format of one stops the program, where CPython would build a string UTF-8 cannot encode.
 - Out-of-range indexes, integer division by zero, a negative shift count, an `int` result that does not fit in 64
   bits (`+`, `-`, `*`, `//`, unary `-`, `abs`, `<<`, `sum`, or `int(x)` of a string or float), `min` or `max` of
-  nothing, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key, a repetition too long to allocate
+  nothing without a default, `pop` on an empty list, an out-of-range `pop(i)`, a missing dict key, a repetition too long to allocate
   and `split("")` stop the program with `panic at line N` and exit code 101, with the message the CPython that runs
   typethon gives: `1 // 0` says `integer division or modulo by zero` under 3.11 to 3.13 and `division by zero` under
   3.14, and `chr(2**40)` raises `OverflowError` under 3.11 and 3.12. CPython would give a larger integer
