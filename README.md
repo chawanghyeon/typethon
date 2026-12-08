@@ -207,6 +207,10 @@ references, such as graphs, hold list indices instead.
   expression. `sorted`, `set`, `sum`, `min`, `max`, `any` and `all` take `range`, `enumerate`, `zip`, `reversed`
   and the dict views the same way: `sorted(d.items(), key=lambda kv: kv[1])`. `list(xs)` of a list of lists, dicts
   or objects is rejected, because CPython puts the same inner objects in both lists.
+- `{k: v for k in xs if c}` builds a dict with the clauses of a list comprehension, evaluating each key before its
+  value, as CPython 3.8 does. `dict(x)` is `{k: v for k, v in x}`, so it takes pairs from `zip`, `enumerate`,
+  `d.items()`, a list of tuples or a generator of pairs; it is rejected when the values are lists, dicts or objects,
+  because CPython puts the same values in both dicts.
 - `[0] * n` and `"-" * n` repeat as in CPython. Repeating a list of lists, dicts or objects is rejected, because
   CPython repeats the same inner object. `xs + ys` builds a new list and `xs += ys` appends to `xs` in place, as
   CPython's `list.__iadd__` does, for the same item types; lists of lists, dicts or objects are rejected, because

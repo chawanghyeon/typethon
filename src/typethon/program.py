@@ -31,6 +31,7 @@ class Gather(Enum):
     ALL = "all"
     JOIN = "join"
     SET = "set"
+    DICT = "dict"
 
 
 class DictView(Enum):
@@ -168,7 +169,7 @@ class Intrinsic(Enum):
     ISSPACE = "isspace"
 
 
-GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD}
+GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
 SET_OPERATORS: dict[type[ast.operator], tuple[Intrinsic, Intrinsic]] = {
     ast.BitOr: (Intrinsic.UNION, Intrinsic.UPDATE),
     ast.BitAnd: (Intrinsic.INTERSECTION, Intrinsic.INTERSECTION_UPDATE),
@@ -208,6 +209,12 @@ class Collect(ast.stmt):
         self.target = target
         self.mode = mode
         ast.copy_location(self, node)
+
+    def parts(self) -> list[ast.expr]:
+        if self.mode is Gather.DICT:
+            assert isinstance(self.value, ast.Tuple)
+            return self.value.elts
+        return [self.value]
 
 
 @dataclass

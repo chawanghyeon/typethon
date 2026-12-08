@@ -151,14 +151,17 @@ def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
     return DictT(key, value)
 
 
-def copied_items(seq: ListT | TupleT, node: ast.AST, operation: str = "`+`") -> Type:
+COPIED_KINDS: dict[type, tuple[str, str]] = {
+    ListT: ("lists", "append `copy.deepcopy` of each item in a loop"),
+    TupleT: ("tuples", "build the tuple from `copy.deepcopy` of each item"),
+    DictT: ("dicts", "store `copy.deepcopy` of each value in a loop"),
+}
+
+
+def copied_items(seq: ListT | TupleT | DictT, node: ast.AST, operation: str = "`+`") -> Type:
     shared = shared_items(seq)
     if shared:
-        kind, advice = (
-            ("lists", "append `copy.deepcopy` of each item in a loop")
-            if isinstance(seq, ListT)
-            else ("tuples", "build the tuple from `copy.deepcopy` of each item")
-        )
+        kind, advice = COPIED_KINDS[type(seq)]
         raise error_at(node, f"{operation} puts the same {show(shared[0])} objects in both {kind} in CPython; {advice}")
     return seq
 

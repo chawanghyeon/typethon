@@ -582,6 +582,7 @@ class Builder(LoopBuilder):
 
     into_GeneratorExp = into_ListComp
     into_SetComp = into_ListComp
+    into_DictComp = into_ListComp
 
     def stmt_Collect(self, s: Collect) -> None:
         local = self.vars[s.target]
@@ -592,9 +593,9 @@ class Builder(LoopBuilder):
             self.found(s, local)
             return
         call = self.next_call()
-        value = self.operand(s.value)
+        ops = [self.operand(part, call) for part in s.parts()]
         ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, call, span(s))
-        self.emit_call(GATHERED[s.mode], [ref, value], None, call, span(s))
+        self.emit_call(GATHERED[s.mode], [ref, *ops], None, call, span(s))
         self.end_statement(s)
 
     def join_items(self, e: ast.Call, dest: Place | None) -> None:
