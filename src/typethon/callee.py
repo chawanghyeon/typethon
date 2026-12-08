@@ -693,7 +693,7 @@ class Callee(CheckContext):
                 self.reads_exception(s.exc)
                 self.expr(s.exc, None, Mode.READ)
                 return
-        name, arg = raised(s)
+        name, arg = self.raises[s] = raised(s)
         self.known_exception(s.exc or s, name)
         if arg is None:
             return

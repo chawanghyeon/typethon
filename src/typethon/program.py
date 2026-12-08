@@ -305,6 +305,8 @@ class Program:
     frozen: set[ast.Set]
     bindings: Bindings
     keyed: dict[ast.Call, Keyed]
+    raises: dict[ast.Raise, tuple[str, ast.expr | None]]
+    catches: dict[ast.ExceptHandler, tuple[str, ...]]
     exports: list[str] | None
     exceptions: dict[str, str] = field(default_factory=dict)
     postponed: bool = False

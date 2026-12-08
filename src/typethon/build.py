@@ -52,7 +52,6 @@ from typethon.program import (
     Intrinsic,
     Program,
 )
-from typethon.syntax import caught, raised
 from typethon.types import (
     BOOL,
     EXCEPTION,
@@ -316,7 +315,7 @@ class Builder(LoopBuilder):
             test = self.new_block() if k + 1 < len(s.handlers) else self.cleanup()
             held = self.handled(handler)
             self.push(Drop(Place(held), span(handler)))
-            catch = Catch(tuple(caught(handler)))
+            catch = Catch(self.prog.catches[handler])
             self.terminate(Call(catch, (), Place(held), body, self.next_call(), span(handler), test))
             self.current = body
             self.handling.append(held)
@@ -356,7 +355,7 @@ class Builder(LoopBuilder):
         elif self.prog.types.get(s.exc) == EXCEPTION:
             self.emit_call(Raise(None), [self.operand(s.exc)], None, None, span(s))
         else:
-            name, arg = raised(s)
+            name, arg = self.prog.raises[s]
             self.emit_call(Raise(name), [] if arg is None else [self.operand(arg)], None, None, span(s))
         self.end_statement(s)
         self.terminate(Unreachable())

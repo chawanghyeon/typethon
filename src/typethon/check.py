@@ -155,6 +155,8 @@ class Checker(Narrowing, Loops, Callee, Operators):
         self.loops = 0
         self.handling = 0
         self.exception_reads: set[ast.Name] = set()
+        self.raises: dict[ast.Raise, tuple[str, ast.expr | None]] = {}
+        self.catches: dict[ast.ExceptHandler, tuple[str, ...]] = {}
 
     def run(self) -> Program:
         class_nodes, func_nodes = self.module.classes, self.module.funcs
@@ -206,6 +208,8 @@ class Checker(Narrowing, Loops, Callee, Operators):
             frozen=self.frozen,
             bindings=self.bindings,
             keyed=self.keyed,
+            raises=self.raises,
+            catches=self.catches,
             exports=self.module.exports,
             exceptions=self.exceptions,
             postponed=self.module.postponed,
@@ -403,7 +407,8 @@ class Checker(Narrowing, Loops, Callee, Operators):
         self.kill_assigned(s.body)
         self.block(s.body)
         for handler in s.handlers:
-            for name in caught(handler):
+            self.catches[handler] = tuple(caught(handler))
+            for name in self.catches[handler]:
                 self.known_exception(handler.type or handler, name)
             if handler.name is not None:
                 self.check_name(handler.name, handler)
