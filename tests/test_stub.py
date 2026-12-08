@@ -214,3 +214,50 @@ class Scaled:
 def test_the_stub_of_a_class_with_init_declares_its_fields_and_init(tmp_path: Path) -> None:
     build_extension(INIT_MODULE, tmp_path)
     assert (tmp_path / "mod.pyi").read_text() == INIT_STUB
+
+
+SUBCLASS_MODULE = """from typing import Self
+
+
+class Shape:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def describe(self) -> str:
+        return self.name
+
+    @classmethod
+    def named(cls, name: str) -> Self:
+        return cls(name)
+
+
+class Square(Shape):
+    def __init__(self, side: float) -> None:
+        super().__init__("square")
+        self.side = side
+
+    def describe(self) -> str:
+        return "a " + super().describe()
+"""
+
+SUBCLASS_STUB = """class Shape:
+    name: str
+
+    def __init__(self, name: str) -> None: ...
+    def describe(self) -> str: ...
+    @staticmethod
+    def named(name: str) -> Shape: ...
+
+
+class Square:
+    name: str
+    side: float
+
+    def __init__(self, side: float) -> None: ...
+    def describe(self) -> str: ...
+"""
+
+
+def test_the_stub_of_a_subclass_names_no_base_and_only_inherited_methods_that_compile_for_it(tmp_path: Path) -> None:
+    build_extension(SUBCLASS_MODULE, tmp_path)
+    assert (tmp_path / "mod.pyi").read_text() == SUBCLASS_STUB

@@ -1,0 +1,8 @@
+error[invalid-call]: `super().__init__()` builds the fields of `Animal` only inside `__init__`
+  --> inherit_super_init_in_method.py:11:9
+   |
+11 |         super().__init__(name)
+   |         ^^^^^^^^^^^^^^^^^^^^^^
+   = help: assign the fields this method changes
+
+1 error

@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `y` is a field of `Point2` only with `@dataclass`
+  --> inherit_undecorated_field.py:10:5
+   |
+10 |     y: int
+   |     ^^^^^^
+   = help: add `@dataclass` to `Point2`
+
+1 error

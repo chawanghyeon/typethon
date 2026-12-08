@@ -487,3 +487,56 @@ print(s, s == mod.Scaled(3), copy.copy(s), pickle.loads(pickle.dumps(s)), params
 def test_a_class_with_init_is_built_by_init_and_copied_without_it(tmp_path: Path) -> None:
     got, want = both(tmp_path, INIT_CLASSES, INIT_CALLS)
     assert got == want
+
+
+SUBCLASSES = """from dataclasses import dataclass
+
+
+class Shape:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def area(self) -> float:
+        return 0.0
+
+    def describe(self) -> str:
+        return f"{self.name} of area {self.area()}"
+
+
+class Square(Shape):
+    def __init__(self, side: float) -> None:
+        super().__init__("square")
+        self.side = side
+
+    def area(self) -> float:
+        return self.side * self.side
+
+    def describe(self) -> str:
+        return "a " + super().describe()
+
+
+@dataclass
+class Point:
+    x: int
+
+
+@dataclass
+class Point2(Point):
+    y: int = 0
+"""
+
+SUBCLASS_CALLS = """import copy, pickle, mod
+
+s = mod.Square(1.5)
+print(s.name, s.side, s.area(), s.describe(), mod.Shape("blob").describe())
+print(sorted(n for n in dir(s) if not n.startswith("_")))
+c = pickle.loads(pickle.dumps(s))
+print(c.describe(), copy.copy(s).side)
+p = mod.Point2(1, 2)
+print(p, p == mod.Point2(1, 2), mod.Point2(3), pickle.loads(pickle.dumps(p)))
+"""
+
+
+def test_a_subclass_reaches_python_with_its_inherited_methods_and_none_of_its_hidden_ones(tmp_path: Path) -> None:
+    got, want = both(tmp_path, SUBCLASSES, SUBCLASS_CALLS)
+    assert got == want

@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `Animal` has no method `speak`
+ --> inherit_super_unknown_method.py:8:16
+  |
+8 |         return super().speak() + "!"
+  |                ^^^^^^^^^^^^^
+
+1 error

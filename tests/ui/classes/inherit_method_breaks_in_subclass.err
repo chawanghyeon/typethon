@@ -1,0 +1,9 @@
+error[invalid-argument-type]: argument 1 of `Square` must be float, got str
+  --> inherit_method_breaks_in_subclass.py:10:20
+   |
+10 |         return cls(name)
+   |                    ^^^^
+13 | class Square(Shape):
+   |              ----- `Square` inherits this method from `Shape`
+
+1 error

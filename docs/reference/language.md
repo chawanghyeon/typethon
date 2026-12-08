@@ -86,6 +86,17 @@ references, such as graphs, hold list indices instead.
   CPython, so `print`, `str`, f-strings and `==` reject it, as Rust prints or compares a struct only with
   `#[derive(Debug, PartialEq)]`; with both, `@dataclass` writes the repr and `==` from the annotated fields, every
   field needs a body annotation, and `__init__` builds the object, as CPython keeps a user's `__init__`.
+- A class may name one class defined above it as its base: `class Square(Shape):`. The subclass takes a copy of
+  each base method it does not define and compiles it again with `self` as the subclass, as Rust compiles a trait's
+  default methods for each implementing type, so `self.area()` in an inherited method calls the subclass's `area`, as
+  CPython's lookup does. An inherited method is checked only when something calls it, as C++ instantiates a class
+  template's member function only when it is used, because CPython fails only when the call runs.
+  `super().m(...)` calls the base's `m`, and `super().__init__(...)` builds the base's object and moves its fields
+  into the subclass, so it is a statement of `__init__`. A `@dataclass` subclass of a `@dataclass` adds its fields
+  after the base's, a subclass without `__init__` or `@dataclass` takes the base's, and a `@dataclass` subclass of a
+  class with `__init__` is rejected, because CPython's generated `__init__` never runs the base's. A subclass
+  object holds its own fields, so it is not passed where its base is expected, as Rust passes no struct for another;
+  an extension module gives Python callers the subclass as a type of its own.
 - `Optional[T]` and `Union[T, None]` from `typing` mean `T | None`, and `NAME: Final = value` or
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
   `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as
@@ -277,8 +288,8 @@ references, such as graphs, hold list indices instead.
   binds the target before the value runs, and holding it is how that binding stays valid without a reference count.
   Special methods such as `__eq__` are rejected.
 - A method may take one decorator. `@staticmethod` has no `self` and is called as `Cls.m()` or `obj.m()`.
-  `@classmethod` takes `cls`, which is always the class itself because classes cannot inherit, so `cls(...)` builds
-  one. `@property` takes only `self` and is read as `obj.name`; it has no setter, and a property cannot share its
+  `@classmethod` takes `cls`, the class whose copy of the method runs, so `cls(...)` builds
+  one of that class. `@property` takes only `self` and is read as `obj.name`; it has no setter, and a property cannot share its
   name with a field of any class, because a read is found by name before types are known. An extension module
   gives Python callers a static method and a read-only attribute for each.
 - `len(s)` counts characters. Strings are UTF-8, as Rust's `String` is, and carry their character count beside the

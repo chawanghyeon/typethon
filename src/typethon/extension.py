@@ -7,7 +7,7 @@ from typethon.emit_c import c_function, c_string, constant, generate
 from typethon.errors import error_at
 from typethon.headers import EXTENSION, header
 from typethon.mir import Body
-from typethon.program import Func, Param, Program
+from typethon.program import Func, Param, Program, public
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -243,7 +243,7 @@ def from_python_body(t: Type) -> str:
 
 
 def methods(prog: Program, t: ClassT) -> list[Func]:
-    return [f for f in prog.funcs.values() if f.owner == t.name and not f.name.rpartition(".")[2].startswith("_")]
+    return [f for f in prog.funcs.values() if f.owner == t.name and public(f.name)]
 
 
 def signature_types(funcs: list[Func]) -> list[Type]:

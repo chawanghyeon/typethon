@@ -16,6 +16,7 @@ from typethon.program import (
     CallTarget,
     Class,
     Destructure,
+    FnDef,
     ForLoop,
     Fresh,
     Func,
@@ -23,6 +24,7 @@ from typethon.program import (
     Program,
     Var,
     field_local,
+    public,
 )
 from typethon.resolve import (
     Resolved,
@@ -35,6 +37,7 @@ from typethon.resolve import (
 from typethon.statements import Statements, require_assignable
 from typethon.syntax import (
     Module,
+    base_name,
     empty_set,
     frozen_displays,
     is_none,
@@ -128,6 +131,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         self.chained = lowered.chained
         self.constructed = lowered.fields
         self.assembled = lowered.assembled
+        self.unpacked = lowered.unpacked
+        self.copies = lowered.copies
         self.checked: set[str] = set()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
@@ -150,10 +155,11 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
 
     def run(self) -> Program:
         order = self.collect_items()
-        for func in self.funcs.values():
-            if func.node not in self.errors.broken and func.name not in self.checked:
-                with self.errors.within(func.node):
-                    self.check_body(func)
+        self.check_all([f for f in self.funcs.values() if f.node not in self.copies])
+        if not self.module.executable:
+            for func in [f for f in self.funcs.values() if f.node in self.copies and public(f.name)]:
+                self.trial(func)
+        self.funcs = {name: f for name, f in self.funcs.items() if name in self.checked}
         return Program(
             classes=self.classes,
             class_order=order,
@@ -181,6 +187,32 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
             exceptions=self.exceptions,
             postponed=self.module.postponed,
         )
+
+    def check_once(self, func: Func) -> None:
+        if func.node in self.errors.broken or func.name in self.checked:
+            return
+        self.checked.add(func.name)
+        with self.errors.within(func.node, self.copies.get(func.node)):
+            self.check_body(func)
+
+    def check_all(self, pending: list[Func]) -> None:
+        while pending:
+            for func in pending:
+                self.check_once(func)
+            pending = self.called_copies(pending)
+
+    def called_copies(self, funcs: list[Func]) -> list[Func]:
+        targets = [self.calls.get(n) for f in funcs for n in ast.walk(f.node) if isinstance(n, ast.Call)]
+        called = dict.fromkeys(t.name for t in targets if isinstance(t, FnDef))
+        return [self.funcs[name] for name in called if name in self.funcs and name not in self.checked]
+
+    def trial(self, func: Func) -> None:
+        errors, before = self.errors, set(self.checked)
+        self.errors = Diagnostics()
+        self.check_all([func])
+        if self.errors.found:
+            self.checked = before
+        self.errors = errors
 
     def collect_items(self) -> list[str]:
         class_nodes, func_nodes = self.module.classes, self.module.funcs
@@ -247,7 +279,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
     def declare_class(self, node: ast.ClassDef) -> None:
         if node.name in RESERVED or node.name in self.classes:
             raise already_named(node, node.name, "class")
-        self.classes[node.name] = Class(node.name, {}, node, dataclass=bool(node.decorator_list))
+        base = base_name(node) if node.bases else None
+        self.classes[node.name] = Class(node.name, {}, node, dataclass=bool(node.decorator_list), base=base)
 
     def check_body(self, func: Func) -> None:
         self.func = func
@@ -537,7 +570,18 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         t = self.infer(e, expected, use)
         self.types[e] = t
         self.uses[e] = use
+        if isinstance(t, ClassT) and isinstance(expected, ClassT) and expected.name in self.ancestors(t.name):
+            raise error_at(
+                e,
+                Code.SUBCLASS_AS_BASE,
+                f"`{t.name}` inherits from `{expected.name}` but does not stand in for it",
+                help_only(f"take `{t.name}` here, or build `{expected.name}` from the fields it needs"),
+            )
         return self.coerce(e, t, expected, use)
+
+    def ancestors(self, name: str) -> list[str]:
+        base = self.classes[name].base
+        return [] if base is None else [base, *self.ancestors(base)]
 
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
         if isinstance(expected, OptT) and t == expected.inner and use is not Mode.INOUT:

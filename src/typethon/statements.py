@@ -18,6 +18,7 @@ from typethon.types import (
     EXCEPTION,
     NONE,
     STR,
+    ClassT,
     DictT,
     Kind,
     ListT,
@@ -77,10 +78,11 @@ class Statements(CheckContext):
         func = self.current()
         known = [self.target_type(e) for e in target.elts]
         expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
-        t = self.expr(s.value, expected, Mode.OWN)
-        if not isinstance(t, TupleT) or len(t.elems) != len(target.elts):
+        t = self.expr(s.value, None if s in self.unpacked else expected, Mode.OWN)
+        elems = self.unpacked_fields(s, t)
+        if len(elems) != len(target.elts):
             raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)} into {len(target.elts)} targets")
-        for part, elem in zip(target.elts, t.elems, strict=True):
+        for part, elem in zip(target.elts, elems, strict=True):
             if not isinstance(part, ast.Name):
                 self.store_part(part, elem)
                 continue
@@ -90,6 +92,11 @@ class Statements(CheckContext):
                 raise mismatch(part, elem, part.id, var.type)
             self.bind_local(func, part, var, elem)
         self.destructures[s] = Destructure.UNPACK
+
+    def unpacked_fields(self, s: ast.Assign, t: Type) -> tuple[Type, ...]:
+        if isinstance(t, ClassT) and s in self.unpacked:
+            return tuple(self.classes[t.name].fields.values())
+        return t.elems if isinstance(t, TupleT) else ()
 
     def target_type(self, target: ast.expr) -> Type | None:
         if isinstance(target, ast.Name):

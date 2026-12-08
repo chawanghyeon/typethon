@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from typethon.codes import Code
@@ -78,11 +78,13 @@ class Diagnostics:
         self.broken: set[ast.AST] = set()
 
     @contextmanager
-    def within(self, node: ast.AST | None = None) -> Generator[None]:
+    def within(self, node: ast.AST | None = None, note: Note | None = None) -> Generator[None]:
         try:
             yield
         except CompileError as e:
-            self.found += e.diagnostics
+            noted = [replace(d, notes=(*d.notes, note)) for d in e.diagnostics] if note else e.diagnostics
+            seen = {(d.code, d.message, d.span) for d in self.found}
+            self.found += [d for d in noted if (d.code, d.message, d.span) not in seen]
             if node is not None:
                 self.broken.add(node)
 
