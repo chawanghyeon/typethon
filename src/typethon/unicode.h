@@ -90,6 +90,47 @@ static int64_t tt_str_to_int(tt_str *s, int line) {
     }
     return neg ? (int64_t)(0 - v) : (int64_t)v;
 }
+
+static bool tt_ascii_word(const char *p, const char *word) {
+    while (*word && tolower((unsigned char)*p) == *word) { p++; word++; }
+    return !*word && !*p;
+}
+
+static bool tt_float_syntax(const char *p) {
+    if (*p == '+' || *p == '-') p++;
+    if (tt_ascii_word(p, "inf") || tt_ascii_word(p, "infinity") || tt_ascii_word(p, "nan")) return true;
+    int64_t digits = 0;
+    while (isdigit((unsigned char)*p)) { p++; digits++; }
+    if (*p == '.') for (p++; isdigit((unsigned char)*p); p++) digits++;
+    if (!digits) return false;
+    if (*p == 'e' || *p == 'E') {
+        p++;
+        if (*p == '+' || *p == '-') p++;
+        if (!isdigit((unsigned char)*p)) return false;
+        while (isdigit((unsigned char)*p)) p++;
+    }
+    return !*p;
+}
+
+static double tt_str_to_float(tt_str *s, int line) {
+    int64_t b = tt_skip(s, 0, true), w, e = tt_strip_end(s, NULL, b, s->len), n = 0;
+    char *p = tt_alloc((size_t)tt_size(e - b, 1, 1));
+    bool ok = true;
+    for (; ok && b < e; b += w) {
+        uint32_t c = tt_char_at(s, b, &w);
+        int d = tt_decimal(c);
+        int64_t after;
+        bool split = c == '_' && n && isdigit((unsigned char)p[n - 1]) && b + w < e;
+        if (d >= 0) p[n++] = (char)('0' + d);
+        else if (!split || tt_decimal(tt_char_at(s, b + w, &after)) < 0) { ok = c > 0 && c < 0x80; p[n++] = (char)c; }
+    }
+    p[n] = 0;
+    ok = ok && tt_float_syntax(p);
+    double v = ok ? strtod(p, NULL) : 0.0;
+    if (!ok) tt_raise_repr(TT_VALUE_ERROR, "could not convert string to float: ", s, INT64_MAX, line);
+    tt_free(p);
+    return v;
+}
 #endif
 
 #ifdef TT_UNICODE_CASE

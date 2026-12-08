@@ -525,7 +525,9 @@ class FuncEmitter:
             return
         if term.callee is Intrinsic.REPR and types[0] == STR:
             self.unicode.add("repr")
-        if term.callee in UNICODE or (term.callee is Intrinsic.INT and types[0] == STR):
+        if term.callee in (Intrinsic.INT, Intrinsic.FLOAT) and types[0] == STR:
+            self.unicode.add("int")
+        elif term.callee in UNICODE:
             assert isinstance(term.callee, Intrinsic)
             self.unicode.add(term.callee.value)
         self.finish(term, call_value(term.callee, types, args, term.span[0]))
