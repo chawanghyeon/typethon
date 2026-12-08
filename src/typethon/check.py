@@ -5,7 +5,7 @@ from typethon.collect import RESERVED, mismatch
 from typethon.errors import already_named, error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
-from typethon.lower import Keyed, KeyRewriter
+from typethon.lower import IterableRewriter, Keyed, KeyRewriter
 from typethon.narrow import Narrowing
 from typethon.operators import Operators, require_value
 from typethon.program import GATHERED, CallTarget, Class, Collect, Destructure, ForLoop, Func, Gather, Program, Var
@@ -123,6 +123,7 @@ class Checker(Narrowing, Loops, Callee, Operators):
         self.hidden = 0
         self.bindings = Bindings()
         self.keyed: dict[ast.Call, Keyed] = {}
+        self.list_calls: dict[ast.ListComp, str] = {}
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
         self.frozen: set[ast.Set] = set()
@@ -161,6 +162,7 @@ class Checker(Narrowing, Loops, Callee, Operators):
             self.loops = 0
             self.partial = {}
             self.aliases = []
+            IterableRewriter(self.fresh, self.list_calls).visit(func.node)
             KeyRewriter(self.fresh, self.keyed, BUILTINS.union(self.funcs)).visit(func.node)
             inline_constants(func.node, resolve_scopes(func.node, self.fresh, self.bindings), self.constant_values)
             self.block(func.node.body)
@@ -737,7 +739,11 @@ class Checker(Narrowing, Loops, Callee, Operators):
             raise error_at(v, str(err)) from None
 
     def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
-        return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
+        t = self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
+        if e in self.list_calls:
+            assert isinstance(t, ListT)
+            copied_items(t, e, f"`{self.list_calls[e]}`")
+        return t
 
     def infer_GeneratorExp(self, e: ast.GeneratorExp, expected: Type | None, use: Mode) -> Type:
         mode = self.generators.get(e)
