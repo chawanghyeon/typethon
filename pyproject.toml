@@ -81,3 +81,36 @@ layers = [
     "astutil",
     "errors",
 ]
+
+[[tool.importlinter.contracts]]
+name = "the middle and back end read the program, never a front-end module"
+type = "forbidden"
+source_modules = [
+    "typethon.stub",
+    "typethon.extension",
+    "typethon.emit_c",
+    "typethon.dicts",
+    "typethon.sets",
+    "typethon.c_types",
+    "typethon.unicode",
+    "typethon.drops",
+    "typethon.borrowck",
+    "typethon.copies",
+    "typethon.dataflow",
+    "typethon.build",
+    "typethon.build_loops",
+    "typethon.mir",
+]
+forbidden_modules = [
+    "typethon.check",
+    "typethon.narrow",
+    "typethon.loops",
+    "typethon.collect",
+    "typethon.operators",
+    "typethon.callee",
+    "typethon.context",
+    "typethon.lower",
+    "typethon.resolve",
+    "typethon.consteval",
+    "typethon.syntax",
+]

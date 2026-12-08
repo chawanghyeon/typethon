@@ -27,7 +27,7 @@ def compiler_sources() -> list[Path]:
 
 def layers() -> list[str]:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    (contract,) = config["tool"]["importlinter"]["contracts"]
+    (contract,) = [c for c in config["tool"]["importlinter"]["contracts"] if c["type"] == "layers"]
     return contract["layers"]
 
 
