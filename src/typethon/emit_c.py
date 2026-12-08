@@ -563,6 +563,10 @@ def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
     return f"tt_fmt_pad({body}, {fill}, {size}, '{spec.align}', {spec.width}, {line})"
 
 
+def str_build(types: list[Type], args: list[str], line: int) -> str:
+    return f"tt_str_build((tt_str *[]){{{', '.join(args)}}}, {len(args)})"
+
+
 def sum_of(types: list[Type], args: list[str], line: int) -> str:
     return f"tt_sum_{mangle(types[0])}({args[0]}, {args[1] if len(args) > 1 else '0'}, {line})"
 
@@ -660,6 +664,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.NONEMPTY: nonempty,
     Intrinsic.TUPLE_CONCAT: tuple_concat,
     Intrinsic.SUM: sum_of,
+    Intrinsic.STR_BUILD: str_build,
     Intrinsic.SORTED: sorted_of,
     Intrinsic.SET_OF: set_of,
     **{i: partial(set_operation, i) for i in SET_METHODS.values()},

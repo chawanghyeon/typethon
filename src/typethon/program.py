@@ -129,6 +129,7 @@ class Intrinsic(Enum):
     RANGE_LEN = "range_len"
     RANGE_AT = "range_at"
     STR_PUSH = "str_push"
+    STR_BUILD = "str_build"
     STR_INDEX = "str_index"
     STR_SLICE = "str_slice"
     LIST_SLICE = "list_slice"

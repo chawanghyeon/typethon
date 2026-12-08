@@ -4,6 +4,7 @@ from functools import partial
 
 from typethon.build_loops import LoopBuilder, span
 from typethon.conversions import CONVERSIONS
+from typethon.format_spec import AS_IS
 from typethon.lower import impure
 from typethon.mir import (
     Aggregate,
@@ -635,26 +636,20 @@ class Builder(LoopBuilder):
         self.diamond(hit, stop, lambda: None, span(s))
 
     def into_JoinedStr(self, e: ast.JoinedStr, dest: Place) -> None:
-        pieces: list[Local] = []
-        for v in e.values:
-            piece = self.temp(STR, v)
-            if isinstance(v, ast.FormattedValue):
-                self.emit_call(self.prog.formats[v], [self.operand(v.value)], Place(piece), None, span(v))
-            else:
-                assert isinstance(v, ast.Constant)
-                self.push(Assign(Place(piece), Use(Constant(v.value, STR)), span(e)))
-            pieces.append(piece)
-        if not pieces:
-            self.push(Assign(dest, Use(Constant("", STR)), span(e)))
-            return
-        text = pieces[0]
-        for piece in pieces[1:]:
-            joined = self.temp(STR, e)
-            parts = [self.ref_to(Place(p), STR, RefKind.SHARED, None, span(e)) for p in (text, piece)]
-            self.emit_call(Intrinsic.CONCAT, parts, Place(joined), None, span(e))
-            self.scope += [text, piece]
-            text = joined
-        self.push(Assign(dest, Use(Move(Place(text))), span(e)))
+        parts = [self.ref_to(self.piece(v), STR, RefKind.SHARED, None, span(e)) for v in e.values]
+        self.emit_call(Intrinsic.STR_BUILD, parts, dest, None, span(e))
+
+    def piece(self, v: ast.expr) -> Place:
+        if isinstance(v, ast.FormattedValue) and self.prog.formats[v] == AS_IS and self.ty(v.value) == STR:
+            return self.address(v.value)
+        piece = self.temp(STR, v)
+        if isinstance(v, ast.FormattedValue):
+            self.emit_call(self.prog.formats[v], [self.operand(v.value)], Place(piece), None, span(v))
+        else:
+            assert isinstance(v, ast.Constant)
+            self.push(Assign(Place(piece), Use(Constant(v.value, STR)), span(v)))
+        self.scope.append(piece)
+        return Place(piece)
 
     def into_List(self, e: ast.List | ast.Tuple | ast.Set, dest: Place) -> None:
         ops = tuple(self.operand(el) for el in e.elts)
