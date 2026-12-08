@@ -624,72 +624,6 @@ static bool tt_str_split_next(tt_str *s, int64_t *i, tt_str *out) {
     return true;
 }
 
-static int64_t tt_max_suffix(const unsigned char *x, int64_t m, bool flip, int64_t *period) {
-    int64_t ms = -1, j = 0, k = 1, p = 1;
-    while (j + k < m) {
-        unsigned char a = x[j + k], b = x[ms + k];
-        if (a == b) {
-            if (k == p) { j += p; k = 1; }
-            else k++;
-        } else if ((a < b) != flip) { j += k; k = 1; p = j - ms; }
-        else { ms = j; j = ms + 1; k = p = 1; }
-    }
-    *period = p;
-    return ms;
-}
-
-typedef struct {
-    const unsigned char *x;
-    int64_t m, ell, per;
-    bool periodic;
-} tt_needle;
-
-static tt_needle tt_needle_of(tt_str *sub) {
-    tt_needle nd = {(const unsigned char *)sub->ptr, sub->len, -1, 1, true};
-    if (nd.m == 0) return nd;
-    int64_t p, q, i = tt_max_suffix(nd.x, nd.m, false, &p), j = tt_max_suffix(nd.x, nd.m, true, &q);
-    nd.ell = i > j ? i : j;
-    nd.per = i > j ? p : q;
-    nd.periodic = memcmp(nd.x, nd.x + nd.per, (size_t)(nd.ell + 1)) == 0;
-    if (!nd.periodic) nd.per = (nd.ell + 1 > nd.m - nd.ell - 1 ? nd.ell + 1 : nd.m - nd.ell - 1) + 1;
-    return nd;
-}
-
-static int64_t tt_needle_find(tt_needle *nd, tt_str *s, int64_t from) {
-    const unsigned char *x = nd->x, *y = (const unsigned char *)s->ptr;
-    int64_t m = nd->m, n = s->len, ell = nd->ell, memory = -1;
-    if (m == 0) return from <= n ? from : -1;
-    for (int64_t at = from; at <= n - m;) {
-        if (memory < 0) {
-            const unsigned char *hit = memchr(y + at + ell + 1, x[ell + 1], (size_t)(n - m - at + 1));
-            if (!hit) return -1;
-            at = hit - y - ell - 1;
-        }
-        int64_t k = (ell > memory ? ell : memory) + 1;
-        while (k < m && x[k] == y[at + k]) k++;
-        if (k < m) {
-            at += k - ell;
-            memory = -1;
-            continue;
-        }
-        k = ell;
-        while (k > memory && x[k] == y[at + k]) k--;
-        if (k <= memory) return at;
-        at += nd->per;
-        memory = nd->periodic ? m - nd->per - 1 : -1;
-    }
-    return -1;
-}
-
-static int64_t tt_str_find_from(tt_str *s, tt_str *sub, int64_t from) {
-    if (sub->len == 1) {
-        const char *hit = from < s->len ? memchr(s->ptr + from, sub->ptr[0], (size_t)(s->len - from)) : NULL;
-        return hit ? hit - s->ptr : -1;
-    }
-    tt_needle nd = tt_needle_of(sub);
-    return tt_needle_find(&nd, s, from);
-}
-
 #define TT_LEN(table) ((int64_t)(sizeof(table) / sizeof((table)[0])))
 
 static int64_t tt_lower_bound(const uint32_t *keys, int64_t n, int64_t stride, uint32_t c) {
@@ -705,53 +639,6 @@ static int64_t tt_lower_bound(const uint32_t *keys, int64_t n, int64_t stride, u
 static bool tt_in_ranges(uint32_t c, const uint32_t *r, int64_t n) {
     int64_t lo = tt_lower_bound(r + 1, n, 2, c);
     return lo < n && r[2 * lo] <= c;
-}
-
-static bool tt_str_startswith(tt_str *s, tt_str *p) {
-    return p->len <= s->len && memcmp(s->ptr, p->ptr, (size_t)p->len) == 0;
-}
-
-static bool tt_str_endswith(tt_str *s, tt_str *p) {
-    return p->len <= s->len && memcmp(s->ptr + s->len - p->len, p->ptr, (size_t)p->len) == 0;
-}
-
-static int64_t tt_str_find(tt_str *s, tt_str *sub) {
-    int64_t k = tt_str_find_from(s, sub, 0);
-    return k < 0 || s->chars == s->len ? k : tt_count_chars(s->ptr, k);
-}
-
-static int64_t tt_str_index_of(tt_str *s, tt_str *sub, int line) {
-    int64_t k = tt_str_find(s, sub);
-    if (k < 0) tt_raise(TT_VALUE_ERROR, "substring not found", line);
-    return k;
-}
-
-static int64_t tt_str_count(tt_str *s, tt_str *sub) {
-    if (sub->len == 0) return tt_str_len(s) + 1;
-    tt_needle nd = tt_needle_of(sub);
-    int64_t n = 0, k = 0;
-    while ((k = tt_needle_find(&nd, s, k)) >= 0) {
-        n++;
-        k += sub->len;
-    }
-    return n;
-}
-
-static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
-    int64_t n = tt_str_count(s, old);
-    tt_str r = tt_str_alloc(tt_size(s->len, n, repl->len - old->len), s->chars + n * (repl->chars - old->chars));
-    tt_needle nd = tt_needle_of(old);
-    int64_t at = 0, from = 0, search = 0, k;
-    while ((k = tt_needle_find(&nd, s, search)) >= 0) {
-        at = tt_put(r.ptr, at, s->ptr + from, k - from);
-        at = tt_put(r.ptr, at, repl->ptr, repl->len);
-        from = k + old->len;
-        if (old->len) search = from;
-        else if (k == s->len) break;
-        else search = k + tt_utf8_width((unsigned char)s->ptr[k]);
-    }
-    tt_put(r.ptr, at, s->ptr + from, s->len - from);
-    return r;
 }
 
 static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {

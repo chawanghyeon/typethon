@@ -82,7 +82,7 @@ from typethon.types import (
 )
 from typethon.unicode import definitions
 
-RUNTIME = ("runtime.h", "format.h")
+RUNTIME = ("runtime.h", "search.h", "format.h")
 SYMBOLS = {
     "Add": "+",
     "Sub": "-",
