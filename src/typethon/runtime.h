@@ -731,7 +731,6 @@ static tt_str tt_str_strip(tt_str *s, tt_str *chars, tt_sides sides) {
 #define TT_TOO_BIG "integer result does not fit in 64 bits"
 
 static void tt_too_big(int line) { tt_raise(TT_OVERFLOW_ERROR, TT_TOO_BIG, line); }
-#define TT_INT_LITERAL "invalid literal for int() with base 10: "
 
 static bool tt_fits_add(int64_t a, int64_t b) {
     int64_t r;
