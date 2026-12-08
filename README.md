@@ -348,8 +348,10 @@ references, such as graphs, hold list indices instead.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
    class fields and signatures before any body, `narrow.py` narrows an optional after an `is None` test, `loops.py`
    types `for` loops, `operators.py` and `callee.py` type operators and calls, `conversions.py` lists each builtin
-   conversion with its types and its C, `format_spec.py` parses f-string format specs, and the result is the typed program in `program.py`, over the type model in
-   `types.py`. Rejections are `CompileError`s from `errors.py`.
+   conversion with its types and its C, `format_spec.py` parses f-string format specs, and `context.py` declares the
+   checker state those mixins read. The result is the typed program in `program.py`, over the type model and
+   exception hierarchy in `types.py`; `astutil.py` holds the AST shape helpers every stage reads. Rejections are
+   `CompileError`s from `errors.py`.
 4. `build.py` lowers each function to MIR (`mir.py`): basic blocks of places, operands, explicit borrows and drops,
    in the shape of Rust's MIR. `build_loops.py` holds the blocks, locals and temporaries and lowers loops. An `int`
    operation that can fail is preceded by an `assert` that its divisor is not zero, its shift count is not negative

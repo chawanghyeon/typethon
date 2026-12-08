@@ -1,8 +1,9 @@
 import ast
 
-from typethon.program import CheckContext
-from typethon.resolve import Bindings
-from typethon.syntax import compares_identity, is_none, is_store
+from typethon.astutil import compares_identity
+from typethon.context import CheckContext
+from typethon.program import Bindings
+from typethon.syntax import is_none, is_store
 from typethon.types import Mode, OptT, Type
 
 

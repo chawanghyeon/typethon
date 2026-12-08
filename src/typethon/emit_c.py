@@ -61,9 +61,9 @@ from typethon.mir import (
 )
 from typethon.program import SET_CHAINS, SET_METHODS, FnDef, Intrinsic, Program
 from typethon.sets import set_functions, shared_functions
-from typethon.syntax import EXCEPTIONS, ancestors
 from typethon.types import (
     BOOL,
+    EXCEPTIONS,
     FLOAT,
     INT,
     INT_MIN,
@@ -78,6 +78,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    ancestors,
     components,
     is_copy,
     printable,

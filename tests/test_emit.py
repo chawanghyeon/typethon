@@ -9,7 +9,7 @@ from native import GUARD, PROGRAMS
 from typethon import driver, emit_c
 from typethon.callee import BUILTINS, LOOP_BUILTINS, MATH_FUNCS, MATH_ROUNDING, METHOD_OWNERS
 from typethon.program import Intrinsic
-from typethon.syntax import EXCEPTIONS
+from typethon.types import EXCEPTIONS
 
 INITIALIZED = re.compile(r"^    \S.* _\d+ = (NULL|\{0\});$", re.MULTILINE)
 

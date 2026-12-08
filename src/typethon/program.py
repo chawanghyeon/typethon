@@ -1,12 +1,31 @@
 import ast
-from abc import ABC, abstractmethod
+from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 
 from typethon.format_spec import FormatField
-from typethon.lower import Keyed
-from typethon.resolve import Bindings
 from typethon.types import ClassT, Fields, Kind, Mode, OptT, SetT, Type
+
+
+@dataclass
+class Keyed:
+    keys: ast.ListComp
+    hidden: tuple[str, ast.expr] | None
+
+
+class Bindings:
+    def __init__(self) -> None:
+        self.keys: dict[ast.Name, str] = {}
+        self.handlers: dict[ast.ExceptHandler, str] = {}
+
+    def key(self, n: ast.Name) -> str:
+        return self.keys.get(n, n.id)
+
+    def names_in(self, roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
+        return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
+
+    def targets(self, target: ast.expr) -> set[str]:
+        return {self.key(n) for n in ast.walk(target) if isinstance(n, ast.Name)}
 
 
 class LoopKind(Enum):
@@ -292,58 +311,3 @@ class Program:
 
     def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}
-
-
-class CheckContext(ABC):
-    classes: dict[str, Class]
-    funcs: dict[str, Func]
-    exceptions: dict[str, str]
-    bindings: Bindings
-    keyed: dict[ast.Call, Keyed]
-    exception_reads: set[ast.Name]
-    handling: int
-
-    @abstractmethod
-    def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...
-
-    @abstractmethod
-    def condition(self, test: ast.expr) -> None: ...
-
-    @abstractmethod
-    def place_type(self, e: ast.expr) -> Type: ...
-
-    @abstractmethod
-    def is_variable_place(self, e: ast.expr) -> bool: ...
-
-    @abstractmethod
-    def base_type(self, base: ast.expr) -> Type: ...
-
-    @abstractmethod
-    def variable_place(self, e: ast.expr) -> Type | None: ...
-
-    @abstractmethod
-    def unnarrowed(self, e: ast.expr) -> Type: ...
-
-    @abstractmethod
-    def current(self) -> Func: ...
-
-    @abstractmethod
-    def check_name(self, name: str, node: ast.AST) -> None: ...
-
-    @abstractmethod
-    def loop(self, body: list[ast.stmt]) -> None: ...
-
-    @abstractmethod
-    def block(self, body: list[ast.stmt]) -> None: ...
-
-    @abstractmethod
-    def stmt(self, s: ast.stmt) -> None: ...
-
-    @abstractmethod
-    def variable(self, target: ast.Name) -> tuple[Func, Var | None]: ...
-
-    @abstractmethod
-    def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type: ...
-
-    def define_local(self, name: str, t: Type, spelling: str) -> None:
-        self.current().vars[name] = Var(Kind.LOCAL, t, spelling)

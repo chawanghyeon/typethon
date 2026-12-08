@@ -1,23 +1,17 @@
 import ast
 import copy
 from collections.abc import Callable, Container
-from dataclasses import dataclass
 
+from typethon.astutil import impure
 from typethon.errors import error_at
+from typethon.program import Keyed
 from typethon.syntax import Module, is_field, loaded, method_decorator, named, store_name
 
 KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"
-IMPURE = (ast.Call, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
 DICT_VIEWS = ("items", "keys", "values")
 CONSUMERS = ("sorted", "set", "sum", "min", "max", "any", "all")
-
-
-@dataclass
-class Keyed:
-    keys: ast.ListComp
-    hidden: tuple[str, ast.expr] | None
 
 
 def keyed_name(node: ast.Call, callables: Container[str]) -> str | None:
@@ -42,10 +36,6 @@ def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr
     param = f"$k{fresh()}"
     call = ast.Call(func=key, args=[loaded(param, key)], keywords=[])
     return param, ast.copy_location(call, key)
-
-
-def impure(e: ast.expr) -> bool:
-    return any(isinstance(n, IMPURE) for n in ast.walk(e))
 
 
 def simple_root(e: ast.expr) -> ast.Name | None:

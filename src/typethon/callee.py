@@ -1,6 +1,7 @@
 import ast
 import copy
 
+from typethon.context import CheckContext
 from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, STR_PREDICATES, shown
 from typethon.errors import error_at
 from typethon.lower import NOT_A_KEY
@@ -10,7 +11,6 @@ from typethon.program import (
     SET_METHODS,
     SET_RESULTS,
     CallTarget,
-    CheckContext,
     DictView,
     FnDef,
     Func,
@@ -18,10 +18,11 @@ from typethon.program import (
     Intrinsic,
     Param,
 )
-from typethon.syntax import EXCEPTIONS, ancestors, is_none, loaded, raised
+from typethon.syntax import is_none, loaded, raised
 from typethon.types import (
     BOOL,
     EXCEPTION,
+    EXCEPTIONS,
     FLOAT,
     INT,
     KEY_KINDS,
@@ -35,6 +36,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    ancestors,
     copied_items,
     copy_call,
     dict_type,
