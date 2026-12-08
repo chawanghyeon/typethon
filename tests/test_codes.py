@@ -10,7 +10,7 @@ from typethon.errors import CompileError
 ROOT = Path(__file__).parent.parent
 SOURCE = "\n".join(p.read_text() for p in (ROOT / "src" / "typethon").glob("*.py") if p.name != "codes.py")
 HEADER = re.compile(r"^error\[([a-z-]+)\]", re.MULTILINE)
-SHOWN = {m for p in (ROOT / "tests" / "ui").glob("*.err") for m in HEADER.findall(p.read_text())}
+SHOWN = {m for p in (ROOT / "tests" / "ui").glob("*/*.err") for m in HEADER.findall(p.read_text())}
 
 
 @pytest.mark.parametrize("code", list(Code), ids=str)

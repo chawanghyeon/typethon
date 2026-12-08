@@ -7,7 +7,7 @@ from native import PANIC, run_cpython, run_native
 from typethon import driver
 from typethon.errors import CompileError, Diagnostic, apply_fixes, render_text
 
-CASES = sorted((Path(__file__).parent / "ui").glob("*.py"))
+CASES = sorted((Path(__file__).parent / "ui").glob("*/*.py"))
 
 
 def version(path: Path) -> tuple[int, ...]:

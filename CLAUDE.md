@@ -61,7 +61,11 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 
 ## Tests
 
-- `tests/ui/NAME.py` with `tests/ui/NAME.err`: a rejected program and the errors `typethon check` prints for it; a
+`tests/ui` and `tests/run` hold one folder per language area, as rustc's `tests/ui` does: `ownership`, `optionals`,
+`classes`, `collections`, `strings`, `numbers`, `functions`, `control`, `exceptions`, `constants`, `modules`, and
+`diagnostics` for error recovery or `programs` for whole programs. A case goes in the area of the rule it tests.
+
+- `tests/ui/AREA/NAME.py` with `NAME.err`: a rejected program and the errors `typethon check` prints for it; a
   `module_NAME.py` is checked as an extension module, as `typethon check --module` does. `pytest tests/test_ui.py --bless`
   rewrites each `.err` with the errors the compiler gives, as rustc's compiletest `--bless` does; review the diff.
   `NAME.fixed` holds the source with every fix applied, safe and unsafe; the test applies the fixes, compares, checks
@@ -71,7 +75,7 @@ A new stage is a new module added to the `layers` list at its place in the pipel
   `NAME.3.14.err` holds the error from CPython 3.14 on, when CPython changed the message it quotes or, as 3.12 did for
   f-string fields, the position the AST reports, as
   compiletest keeps `NAME.32bit.stderr` beside `NAME.64bit.stderr`.
-- `tests/run/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when
+- `tests/run/AREA/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when
   the language deliberately differs from CPython.
 - `bench/NAME.py`: a benchmark listed in `BENCHES` of `bench/run.py`, the one list both timing and the tests read;
   its size variable stays small, `bench/run.py` raises it for timing, and the test
