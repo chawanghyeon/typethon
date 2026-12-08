@@ -49,6 +49,34 @@ def test_check_module_reports_what_python_cannot_call(tmp_path: Path, capsys: py
     assert capsys.readouterr().err.startswith("error[invalid-export]: `grow` cannot be called from Python")
 
 
+UNFIXED = "from typing import List\n\n\ndef main() -> None:\n    xs: List[int] = []\n"
+UNFIXED += "    n: int | None = 0\n    if n:\n        print(n)\r\n"
+
+
+FIXED = UNFIXED.replace("from typing import List\n", "").replace("List[int]", "list[int]")
+
+
+def test_fix_applies_only_safe_fixes_and_reports_what_is_left(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "prog.py"
+    source.write_bytes(UNFIXED.encode())
+    assert main(["check", "--fix", str(source)]) == 1
+    assert source.read_bytes().decode() == FIXED + GUARD
+    err = capsys.readouterr().err
+    assert err.startswith("fixed 2 errors\nerror[implicit-truthiness]: a condition must be bool, got int | None\n")
+    assert f"--> {source}:6:8\n  |\n6 |     if n:\n" in err
+    assert "= help: test for None: `n is not None` (unsafe fix)\n" in err
+
+
+def test_unsafe_fixes_apply_the_rest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "prog.py"
+    source.write_bytes(UNFIXED.encode())
+    assert main(["check", "--fix", "--unsafe-fixes", str(source)]) == 0
+    assert source.read_bytes().decode() == FIXED.replace("if n:", "if n is not None:") + GUARD
+    assert capsys.readouterr().err == "fixed 3 errors\n"
+
+
 def test_json_of_a_valid_program_is_an_empty_list(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     source = tmp_path / "ok.py"
     source.write_text(VALID)

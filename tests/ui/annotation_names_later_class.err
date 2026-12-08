@@ -1,7 +1,8 @@
-error[forward-reference]: `P` is not defined yet where CPython evaluates this annotation; add `from __future__ import annotations`
+error[forward-reference]: `P` is not defined yet where CPython evaluates this annotation
  --> annotation_names_later_class.py:4:15
   |
 4 | def make() -> P:
   |               ^
+  = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
 
 1 error

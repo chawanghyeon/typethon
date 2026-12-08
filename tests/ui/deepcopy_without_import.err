@@ -1,7 +1,8 @@
-error[missing-import]: add `import copy` to use `copy.deepcopy`
+error[missing-import]: `copy.deepcopy` is used without `import copy`
  --> deepcopy_without_import.py:3:10
   |
 3 |     ys = copy.deepcopy(xs)
   |          ^^^^^^^^^^^^^
+  = help: add `import copy` (safe fix)
 
 1 error

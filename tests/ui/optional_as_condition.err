@@ -1,7 +1,8 @@
-error[implicit-truthiness]: a condition must be bool; write `n is not None` to test for None
+error[implicit-truthiness]: a condition must be bool, got int | None
  --> optional_as_condition.py:3:8
   |
 3 |     if n:
   |        ^
+  = help: test for None: `n is not None` (unsafe fix)
 
 1 error

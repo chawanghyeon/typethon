@@ -1,0 +1,7 @@
+def main() -> None:
+    if 1 != 0:
+        pass
+
+
+if __name__ == "__main__":
+    main()

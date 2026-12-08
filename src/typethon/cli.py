@@ -6,7 +6,9 @@ import tempfile
 from pathlib import Path
 
 from typethon import driver
-from typethon.errors import CompileError, InternalError, UsageError, render_json, render_text
+from typethon.errors import CompileError, InternalError, UsageError, apply_fixes, render_json, render_text
+
+FIX_ROUNDS = 10
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,6 +24,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check", parents=[common], help="check types and ownership without building")
     check.add_argument("--module", action="store_true", help="check an extension module Python imports")
+    check.add_argument("--fix", action="store_true", help="apply each safe fix to the file, then report what is left")
+    check.add_argument("--unsafe-fixes", action="store_true", help="with --fix, apply unsafe fixes too")
     sub.add_parser("mir", parents=[common], help="print each function's MIR before the borrow check")
     build = sub.add_parser("build", parents=[common], help="compile to a native executable through C")
     build.add_argument("-o", "--out", type=Path, help="output path (default: next to the source file)")
@@ -38,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"typethon: can't open file '{args.file}': [Errno {e.errno}] {e.strerror}", file=sys.stderr)
         return 2
     try:
+        source = fix_file(args) if getattr(args, "fix", False) else source
         return command(args, source)
     except CompileError as e:
         report(args, source, e)
@@ -57,9 +62,37 @@ def report(args: argparse.Namespace, source: str, error: CompileError) -> None:
         print(render_text(error.diagnostics, source, str(args.file)), end="", file=sys.stderr)
 
 
+def checked(args: argparse.Namespace, source: str) -> None:
+    driver.check_module(source) if args.module else driver.check(source)
+
+
+def fixes_applied(args: argparse.Namespace, source: str) -> tuple[str, int]:
+    total = 0
+    for _ in range(FIX_ROUNDS):
+        try:
+            checked(args, source)
+        except CompileError as e:
+            source, count = apply_fixes(source, e.diagnostics, args.unsafe_fixes)
+            total += count
+            if count:
+                continue
+        break
+    return source, total
+
+
+def fix_file(args: argparse.Namespace) -> str:
+    with args.file.open(encoding="utf-8", newline="") as f:
+        source, total = fixes_applied(args, f.read())
+    if total:
+        with args.file.open("w", encoding="utf-8", newline="") as f:
+            f.write(source)
+        print(f"fixed {total} error{'s' * (total != 1)}", file=sys.stderr)
+    return source
+
+
 def command(args: argparse.Namespace, source: str) -> int:
     if args.command == "check":
-        driver.check_module(source) if args.module else driver.check(source)
+        checked(args, source)
         if args.format == "json":
             print(render_json([], source, str(args.file)), end="")
     elif args.command == "mir":

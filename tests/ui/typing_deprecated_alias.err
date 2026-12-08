@@ -1,7 +1,8 @@
-error[deprecated-alias]: `typing.List` is deprecated since Python 3.9 (PEP 585); write `list[...]`
+error[deprecated-alias]: `typing.List` is deprecated since Python 3.9 (PEP 585)
  --> typing_deprecated_alias.py:1:1
   |
 1 | from typing import List
   | ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `list[...]` (safe fix)
 
 1 error

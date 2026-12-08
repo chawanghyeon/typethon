@@ -1,7 +1,8 @@
-error[missing-import]: add `from typethon import inout` to use `inout`
+error[missing-import]: `inout` is used without an import
  --> inout_not_imported.py:1:11
   |
 1 | def f(xs: inout[list[int]]) -> None:
   |           ^^^^^
+  = help: add `from typethon import inout` (safe fix)
 
 1 error

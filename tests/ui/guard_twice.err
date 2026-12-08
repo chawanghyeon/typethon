@@ -3,5 +3,6 @@ error[invalid-entry-point]: the `if __name__ == "__main__"` guard appears twice;
   |
 8 | if __name__ == "__main__":
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: remove the second `if __name__ == "__main__"` guard (unsafe fix)
 
 1 error

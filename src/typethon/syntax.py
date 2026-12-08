@@ -6,7 +6,19 @@ from typing import TypeGuard
 
 from typethon.astutil import Comprehension, access_path, call_args
 from typethon.codes import Code
-from typethon.errors import FILE_START, CompileError, Diagnostics, already_named, error_at, error_in
+from typethon.errors import (
+    FILE_START,
+    Applicability,
+    CompileError,
+    Diagnostics,
+    Fix,
+    already_named,
+    deleted_lines,
+    error_at,
+    error_in,
+    inserted,
+    replaced,
+)
 from typethon.types import EXCEPTIONS
 
 ALLOWED_IMPORTS = {
@@ -50,6 +62,9 @@ BUILTINS = {
 }
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
 GUARD = '`if __name__ == "__main__"` guard'
+FUTURE_IMPORT = "from __future__ import annotations"
+FUTURE_HELP = f"add `{FUTURE_IMPORT}`, so CPython does not evaluate annotations"
+GUARD_TEXT = '\n\nif __name__ == "__main__":\n    main()\n'
 
 
 CONSTANT_OPERATORS: dict[type[ast.AST], Callable[..., object]] = {
@@ -90,6 +105,7 @@ class Module:
     exports: list[str] | None = None
     exceptions: list[ast.ClassDef] = field(default_factory=list)
     postponed: bool = False
+    import_line: int = 1
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
@@ -112,11 +128,11 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
     NegativeLiterals().visit(tree)
     with errors.within():
         validate_text(tree)
-    module = Module([], [], False, False, {})
+    module = Module([], [], False, False, {}, import_line=import_line(tree))
     names: set[str] = set()
     for node in tree.body:
         with errors.within():
-            names |= top_level_item(node, module)
+            names |= top_level_item(node, module, tree)
     errors.abort_if_errors()
     with errors.within():
         module.guard = validate_guards(tree, executable)
@@ -125,7 +141,7 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
     with errors.within():
         validate_exports(tree, module)
     with errors.within():
-        validate_imported_names(tree, names)
+        validate_imported_names(tree, names, module.import_line)
     module.postponed = "annotations" in names
     if not module.postponed:
         with errors.within():
@@ -134,11 +150,34 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
     return module
 
 
-def top_level_item(node: ast.stmt, module: Module) -> set[str]:
+def first_statement(tree: ast.Module, skipped: Callable[[ast.stmt], bool]) -> int:
+    rest = [node for node in tree.body if not skipped(node)]
+    return (
+        min([rest[0].lineno, *(d.lineno for d in getattr(rest[0], "decorator_list", []))]) if rest else end_line(tree)
+    )
+
+
+def is_docstring(node: ast.stmt) -> bool:
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+
+
+def is_future_import(node: ast.stmt) -> bool:
+    return isinstance(node, ast.ImportFrom) and node.module == "__future__"
+
+
+def import_line(tree: ast.Module) -> int:
+    return first_statement(tree, lambda node: is_docstring(node) or is_future_import(node))
+
+
+def end_line(tree: ast.Module) -> int:
+    return (tree.body[-1].end_lineno or 0) + 1 if tree.body else 1
+
+
+def top_level_item(node: ast.stmt, module: Module, tree: ast.Module) -> set[str]:
     if isinstance(node, ast.ImportFrom) and is_allowed_import(node):
         return {a.name for a in node.names}
     if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in IMPORTED_MODULES:
-        raise unavailable_import(node)
+        raise unavailable_import(node, tree)
     if not is_main_guard(node):
         top_level(node, module)
     return set()
@@ -209,20 +248,22 @@ def validate_guards(tree: ast.Module, required: bool) -> bool:
     if not guards and not required:
         return False
     if not guards:
+        fix = Fix(f"add the {GUARD} as the last statement", Applicability.SAFE, (inserted(end_line(tree), GUARD_TEXT),))
         raise error_in(
-            FILE_START,
-            Code.INVALID_ENTRY_POINT,
-            'add `if __name__ == "__main__": main()` as the last statement; without it CPython never runs `main`',
+            FILE_START, Code.INVALID_ENTRY_POINT, f"the program has no {GUARD}, so CPython never runs `main`", fix=fix
         )
     if len(guards) > 1:
+        fix = Fix(f"remove the second {GUARD}", Applicability.UNSAFE, (deleted_lines(guards[1]),))
         raise error_at(
-            guards[1], Code.INVALID_ENTRY_POINT, f"the {GUARD} appears twice; CPython would run `main` twice"
+            guards[1], Code.INVALID_ENTRY_POINT, f"the {GUARD} appears twice; CPython would run `main` twice", fix
         )
     if tree.body[-1] is not guards[0]:
+        moved = (deleted_lines(guards[0]), inserted(end_line(tree), GUARD_TEXT))
         raise error_at(
             guards[0],
             Code.INVALID_ENTRY_POINT,
             f"the {GUARD} must be the last statement; CPython runs it before the definitions below it exist",
+            Fix(f"move the {GUARD} to the end", Applicability.UNSAFE, moved),
         )
     validate_guard(guards[0])
     return True
@@ -240,12 +281,12 @@ def annotations(tree: ast.AST) -> list[ast.expr]:
     return found
 
 
-def validate_imported_names(tree: ast.Module, names: set[str]) -> None:
+def validate_imported_names(tree: ast.Module, names: set[str], line: int) -> None:
     for part in (n for e in annotations(tree) for n in ast.walk(e)):
         if isinstance(part, ast.Name) and part.id in IMPORTED_NAMES and part.id not in names:
-            raise error_at(
-                part, Code.MISSING_IMPORT, f"add `from {IMPORTED_NAMES[part.id]} import {part.id}` to use `{part.id}`"
-            )
+            statement = f"from {IMPORTED_NAMES[part.id]} import {part.id}"
+            fix = Fix(f"add `{statement}`", Applicability.SAFE, (inserted(line, statement + "\n"),))
+            raise error_at(part, Code.MISSING_IMPORT, f"`{part.id}` is used without an import", fix)
 
 
 def eager_annotations(node: ast.stmt) -> list[ast.expr]:
@@ -265,11 +306,13 @@ def validate_annotation_order(tree: ast.Module) -> None:
     for node in tree.body:
         for part in (n for e in eager_annotations(node) for n in ast.walk(e)):
             if named(part, later):
+                line = first_statement(tree, is_docstring)
+                fix = Fix(FUTURE_HELP, Applicability.SAFE, (inserted(line, FUTURE_IMPORT + "\n"),))
                 raise error_at(
                     part,
                     Code.FORWARD_REFERENCE,
-                    f"`{part.id}` is not defined yet where CPython evaluates this annotation; "
-                    "add `from __future__ import annotations`",
+                    f"`{part.id}` is not defined yet where CPython evaluates this annotation",
+                    fix,
                 )
         if isinstance(node, ast.ClassDef):
             later.discard(node.name)
@@ -410,18 +453,23 @@ def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
     return name.id, args[0] if args else None
 
 
-def unavailable_import(node: ast.Import | ast.ImportFrom) -> CompileError:
+def without_alias(node: ast.ImportFrom, alias: ast.alias, tree: ast.Module, builtin: str) -> Fix:
+    kept = [a.name for a in node.names if a is not alias]
+    statement = replaced(node, f"from typing import {', '.join(kept)}") if kept else deleted_lines(node)
+    uses = [replaced(n, builtin) for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == alias.name]
+    return Fix(f"write `{builtin}[...]`", Applicability.SAFE, (statement, *uses))
+
+
+def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> CompileError:
     module_name = node.module if isinstance(node, ast.ImportFrom) else None
     names = [(module_name, a) for a in node.names]
     module, alias = next((m, a) for m, a in names if (m, a.name) not in ALLOWED_IMPORTS or a.asname is not None)
     if alias.asname is not None:
         return error_at(node, Code.INVALID_IMPORT, f"`{alias.name}` is imported under its own name, without `as`")
-    if module == "typing" and alias.name in DEPRECATED_ALIASES:
-        builtin = DEPRECATED_ALIASES[alias.name]
+    if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name in DEPRECATED_ALIASES:
+        fix = without_alias(node, alias, tree, DEPRECATED_ALIASES[alias.name])
         return error_at(
-            node,
-            Code.DEPRECATED_ALIAS,
-            f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585); write `{builtin}[...]`",
+            node, Code.DEPRECATED_ALIAS, f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585)", fix
         )
     found = f"{module}.{alias.name}" if module else alias.name
     provided = [f"`import {m}`" for m in IMPORTED_MODULES]

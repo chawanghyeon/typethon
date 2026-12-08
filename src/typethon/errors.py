@@ -99,12 +99,27 @@ def span_of(node: ast.AST) -> Span:
     return Span(line, col, end_line, col if end_col is None else end_col)
 
 
-def error_in(span: Span, code: Code, message: str, notes: tuple[Note, ...] = ()) -> CompileError:
-    return CompileError(Diagnostic(code, message, span, notes))
+def error_in(
+    span: Span, code: Code, message: str, notes: tuple[Note, ...] = (), fix: Fix | None = None
+) -> CompileError:
+    return CompileError(Diagnostic(code, message, span, notes, fix))
 
 
-def error_at(node: ast.AST, code: Code, message: str) -> CompileError:
-    return error_in(span_of(node), code, message)
+def error_at(node: ast.AST, code: Code, message: str, fix: Fix | None = None) -> CompileError:
+    return error_in(span_of(node), code, message, (), fix)
+
+
+def inserted(line: int, text: str) -> Edit:
+    return Edit(Span(line, 0, line, 0), text)
+
+
+def replaced(node: ast.AST, text: str) -> Edit:
+    return Edit(span_of(node), text)
+
+
+def deleted_lines(node: ast.AST) -> Edit:
+    span = span_of(node)
+    return Edit(Span(span.line, 0, span.end_line + 1, 0), "")
 
 
 def already_named(node: ast.AST, name: str, kind: str) -> CompileError:
@@ -178,8 +193,46 @@ def block(d: Diagnostic, lines: list[str], path: str) -> str:
     where = f"{path}:{d.span.line}:{char_column(lines, d.span.line, d.span.col)}" if d.span.line else path
     out = [f"error[{d.code}]: {d.message}", f"{' ' * gutter}--> {where}", *snippet(labels, lines, gutter)]
     if d.fix is not None:
-        out.append(f"{' ' * gutter} = help: {d.fix.message}")
+        kind = f" ({d.fix.applicability} fix)" if d.fix.edits and d.fix.applicability != Applicability.DISPLAY else ""
+        out.append(f"{' ' * gutter} = help: {d.fix.message}{kind}")
     return "\n".join(out) + "\n"
+
+
+def position(source: str, starts: list[int], line: int, col: int) -> int:
+    if line > len(starts):
+        return len(source)
+    end = starts[line] if line < len(starts) else len(source)
+    text = source[starts[line - 1] : end]
+    return starts[line - 1] + len(text.encode()[:col].decode(errors="ignore"))
+
+
+def overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    return a[0] < b[1] and b[0] < a[1]
+
+
+def apply_fixes(source: str, diagnostics: list[Diagnostic], unsafe: bool) -> tuple[str, int]:
+    allowed = {Applicability.SAFE, Applicability.UNSAFE} if unsafe else {Applicability.SAFE}
+    starts = [0, *(m.end() for m in re.finditer(r"\r\n|\r|\n", source))]
+    taken: list[tuple[int, int, str]] = []
+    count = 0
+    for d in diagnostics:
+        if d.fix is None or d.fix.applicability not in allowed or not d.fix.edits:
+            continue
+        ranges = [
+            (
+                position(source, starts, e.span.line, e.span.col),
+                position(source, starts, e.span.end_line, e.span.end_col),
+                e.content,
+            )
+            for e in d.fix.edits
+        ]
+        if any(overlaps(r[:2], t[:2]) for r in ranges for t in taken):
+            continue
+        taken += ranges
+        count += 1
+    for _, (start, end, content) in sorted(enumerate(taken), key=lambda r: (r[1][0], r[0]), reverse=True):
+        source = source[:start] + content + source[end:]
+    return source, count
 
 
 def render_text(diagnostics: list[Diagnostic], source: str, path: str) -> str:

@@ -29,7 +29,11 @@ top-level shape, otherwise all problems in class fields and signatures, otherwis
 function and the first borrow error of each function that type-checks. It prints each error with its code, its source line and a
 mark under the span, as rustc does; `--format json` prints the same errors to stdout as a list of objects with
 `code`, `message`, `file`, `start` and `end` (lines and columns from 1, columns in characters, the end exclusive, as
-ruff's JSON output and LSP ranges count them), `notes` and `fix`. `check --module` checks an extension module
+ruff's JSON output and LSP ranges count them), `notes` and `fix`. Each fix is `safe` when the fixed program
+behaves under CPython as the original was meant to and there is one way to write it, `unsafe` when it may change
+what CPython does or guesses one of several intents, and `display` when only a person can choose, as ruff
+classifies its fixes; the help line names the kind. `check --fix` applies the safe fixes to the file and reports
+what is left, and `--unsafe-fixes` applies the unsafe ones too. `check --module` checks an extension module
 without building it. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
 rustc reports one.
 
