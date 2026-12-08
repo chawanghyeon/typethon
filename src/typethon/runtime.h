@@ -30,6 +30,21 @@ static int64_t tt_count_chars(const char *p, int64_t n) {
     return k;
 }
 
+static int64_t tt_char_before(tt_str *s, int64_t e, int64_t b) {
+    int64_t k = e - 1;
+    while (k > b && tt_is_continuation((unsigned char)s->ptr[k])) k--;
+    return k;
+}
+
+static struct {
+    const char *ptr;
+    int64_t len, index, byte;
+} tt_cursor;
+
+static void tt_forget_cursor(const char *p) {
+    if (tt_cursor.ptr == p) tt_cursor.ptr = NULL;
+}
+
 static tt_str tt_str_view(const char *p, int64_t n) { return (tt_str){(char *)p, n, tt_count_chars(p, n)}; }
 
 static char tt_out_buf[1 << 16];
@@ -200,11 +215,14 @@ static tt_exception tt_take(void) {
 }
 
 static void tt_drop_exception(tt_exception *e) {
+    tt_forget_cursor(e->text.ptr);
+    tt_forget_cursor(e->key_str.ptr);
     free(e->text.ptr);
     free(e->key_str.ptr);
 }
 
 static void tt_keep(tt_str *into, tt_str from, int line) {
+    tt_forget_cursor(into->ptr);
     char *text = realloc(into->ptr, (size_t)from.len + 1);
     if (!text) tt_out_of_memory();
     memcpy(text, from.ptr, (size_t)from.len);
@@ -395,11 +413,14 @@ static void tt_check_chars(tt_str *s) { (void)s; }
 
 __attribute__((noinline)) static void tt_drop_str(tt_str *s) {
     tt_check_chars(s);
-    if (!tt_str_static(s)) tt_free(s->ptr);
+    if (tt_str_static(s)) return;
+    tt_forget_cursor(s->ptr);
+    tt_free(s->ptr);
 }
 
 static void tt_str_reserve(tt_str *s, int64_t cap) {
     if (!tt_str_static(s)) {
+        tt_forget_cursor(s->ptr);
         s->ptr = tt_realloc(s->ptr, (size_t)cap);
         return;
     }
@@ -505,10 +526,35 @@ static uint32_t tt_utf8_decode(const char *p, int64_t w) {
     return c;
 }
 
+#ifdef TT_COUNT_ALLOCS
+static void tt_check_offset(tt_str *s, int64_t index, int64_t b) {
+    int64_t k = 0;
+    for (int64_t i = 0; i < index; i++) k += tt_utf8_width((unsigned char)s->ptr[k]);
+    if (k != b) tt_panic("internal error: a string index lost its place", 0);
+}
+#else
+static void tt_check_offset(tt_str *s, int64_t index, int64_t b) { (void)s, (void)index, (void)b; }
+#endif
+
 static int64_t tt_str_offset(tt_str *s, int64_t count, int64_t index) {
     if (count == s->len) return index;
-    int64_t b = 0;
-    while (index-- > 0) b += tt_utf8_width((unsigned char)s->ptr[b]);
+    int64_t from = 0, b = 0;
+    if (count - index < index) {
+        from = count;
+        b = s->len;
+    }
+    bool near = tt_cursor.ptr == s->ptr && tt_cursor.len == s->len;
+    if (near && llabs(tt_cursor.index - index) < llabs(from - index)) {
+        from = tt_cursor.index;
+        b = tt_cursor.byte;
+    }
+    for (; from < index; from++) b += tt_utf8_width((unsigned char)s->ptr[b]);
+    for (; from > index; from--) b = tt_char_before(s, b, 0);
+    tt_cursor.ptr = s->ptr;
+    tt_cursor.len = s->len;
+    tt_cursor.index = index;
+    tt_cursor.byte = b;
+    tt_check_offset(s, index, b);
     return b;
 }
 
@@ -561,12 +607,6 @@ static tt_str tt_str_next(tt_str *s, int64_t *i) {
 static uint32_t tt_char_at(tt_str *s, int64_t b, int64_t *w) {
     *w = tt_utf8_width((unsigned char)s->ptr[b]);
     return tt_utf8_decode(s->ptr + b, *w);
-}
-
-static int64_t tt_char_before(tt_str *s, int64_t e, int64_t b) {
-    int64_t k = e - 1;
-    while (k > b && tt_is_continuation((unsigned char)s->ptr[k])) k--;
-    return k;
 }
 
 static int64_t tt_skip(tt_str *s, int64_t b, bool space) {

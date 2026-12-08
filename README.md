@@ -264,8 +264,11 @@ references, such as graphs, hold list indices instead.
   Special methods such as `__eq__` are rejected.
 - `len(s)` counts characters. Strings are UTF-8, as Rust's `String` is, and carry their character count beside the
   byte count, as PyPy's UTF-8 strings do, so `len(s)` takes constant time, and so do `s[i]` and `s[a:b]` on a string
-  of ASCII characters alone, whose character count equals its byte count; on a string with any other character they
-  scan from the start, as Ruby's UTF-8 strings do, and `for c in s` and `enumerate(s)` read each character once. A string cannot hold a lone surrogate: a literal with one is rejected, and
+  of ASCII characters alone, whose character count equals its byte count. On a string with any other character they
+  walk from the nearest of its start, its end and the last position indexed, as Emacs's `buf_charpos_to_bytepos`
+  walks from its cached position, so reading a string in order, or near the last index, takes constant time per
+  character and a jump far from all three takes time in proportion to the distance; freeing or growing a string
+  forgets its position. `for c in s` and `enumerate(s)` read each character once. A string cannot hold a lone surrogate: a literal with one is rejected, and
   `chr` or a `:c` format of one stops the program, where CPython would build a string UTF-8 cannot encode.
 - Out-of-range indexes, integer division by zero, a negative shift count, an `int` result that does not fit in 64
   bits (`+`, `-`, `*`, `//`, unary `-`, `abs`, `<<`, `sum`, or `int(x)` of a string or float), `min` or `max` of
