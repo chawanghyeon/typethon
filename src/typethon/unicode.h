@@ -55,37 +55,64 @@ static int tt_decimal(uint32_t c) {
     return lo && c - tt_decimal_zeros[lo - 1] < 10 ? (int)(c - tt_decimal_zeros[lo - 1]) : -1;
 }
 
-static void tt_bad_literal(tt_str *s, int line) { tt_raise_repr(TT_VALUE_ERROR, TT_INT_LITERAL, s, 200, line); }
+static void tt_bad_literal(tt_str *s, int64_t base, int line) {
+    char msg[64];
+    snprintf(msg, sizeof msg, "invalid literal for int() with base %lld: ", (long long)base);
+    tt_raise_repr(TT_VALUE_ERROR, msg, s, 200, line);
+}
 
-static int64_t tt_str_to_int(tt_str *s, int line) {
-    int64_t b = tt_skip(s, 0, true), w, e = tt_strip_end(s, NULL, b, s->len);
+static int tt_digit_value(uint32_t c) {
+    int d = tt_decimal(c);
+    if (d >= 0) return d;
+    if (c < 0x80 && isalpha((int)c)) return tolower((int)c) - 'a' + 10;
+    return 99;
+}
+
+static int64_t tt_base_prefix(tt_str *s, int64_t b, int64_t e, int64_t *base) {
+    if (e - b < 2 || s->ptr[b] != '0') return b;
+    int p = tolower((unsigned char)s->ptr[b + 1]);
+    int64_t named = p == 'x' ? 16 : p == 'o' ? 8 : p == 'b' ? 2 : 0;
+    if (!named || (*base != 0 && *base != named)) return b;
+    *base = named;
+    return b + 2;
+}
+
+static int64_t tt_str_to_int(tt_str *s, int64_t given, int line) {
+    if (given != 0 && (given < 2 || given > 36)) {
+        tt_raise(TT_VALUE_ERROR, "int() base must be >= 2 and <= 36, or 0", line);
+        return 0;
+    }
+    int64_t base = given, b = tt_skip(s, 0, true), w, e = tt_strip_end(s, NULL, b, s->len);
     bool neg = false;
     if (b < e && (s->ptr[b] == '+' || s->ptr[b] == '-')) {
         neg = s->ptr[b] == '-';
         b++;
     }
+    int64_t first = tt_base_prefix(s, b, e, &base);
+    bool prefixed = first > b, digit = prefixed, any = false, zero_led = false;
+    base = base ? base : 10;
     uint64_t limit = neg ? 9223372036854775808ULL : 9223372036854775807ULL, v = 0;
-    bool digit = false;
-    for (; b < e; b += w) {
+    for (b = first; b < e; b += w) {
         uint32_t c = tt_char_at(s, b, &w);
         if (c == '_' && digit && b + 1 < e) {
             digit = false;
             continue;
         }
-        int d = tt_decimal(c);
-        if (d < 0) {
-            tt_bad_literal(s, line);
+        int d = tt_digit_value(c);
+        if (d >= base) {
+            tt_bad_literal(s, given, line);
             return 0;
         }
-        if (v > (limit - (uint64_t)d) / 10) {
+        if (v > (limit - (uint64_t)d) / (uint64_t)base) {
             tt_too_big(line);
             return 0;
         }
-        v = v * 10 + (uint64_t)d;
-        digit = true;
+        zero_led |= !any && d == 0 && given == 0 && !prefixed;
+        v = v * (uint64_t)base + (uint64_t)d;
+        digit = any = true;
     }
-    if (!digit) {
-        tt_bad_literal(s, line);
+    if (!any || (zero_led && v != 0)) {
+        tt_bad_literal(s, given, line);
         return 0;
     }
     return neg ? (int64_t)(0 - v) : (int64_t)v;

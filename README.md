@@ -238,8 +238,9 @@ references, such as graphs, hold list indices instead.
   `rpartition` run the same search over byte-reversed copies, which UTF-8 allows because a valid needle matches only
   at character starts. `isalpha`, `isdigit`, `isdecimal`,
   `isalnum`, `isnumeric` and `isspace` use tables the compiler reads from the CPython that runs it, so they agree
-  with that CPython's Unicode version. `int(s)` accepts what CPython's `int(s)` accepts in base 10: surrounding
-  whitespace, a sign, `_` between digits and decimal digits of any script. `float(s)` accepts what CPython's
+  with that CPython's Unicode version. `int(s)` and `int(s, base)` accept what CPython's accept: surrounding
+  whitespace, a sign, `_` between digits, decimal digits of any script and ASCII letters below the base, a `0x`,
+  `0o` or `0b` prefix matching the base, and base `0`, which reads the base from the prefix and rejects leading zeros. `float(s)` accepts what CPython's
   `float(s)` accepts: the same whitespace, signs, underscores and digits, a fraction and an exponent, and `inf`,
   `infinity` and `nan` in any case; the digits are rewritten in ASCII and read by C's `strtod`, which rounds
   correctly as CPython's `dtoa.c` does. Hexadecimal and `nan(...)`, which `strtod` reads, are rejected as in CPython.

@@ -39,7 +39,8 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
         for intrinsic in (Intrinsic.STR, Intrinsic.REPR)
         for t in (INT, FLOAT, BOOL)
     },
-    (Intrinsic.INT, STR): Conversion(INT, "tt_str_to_int({0}, {line})"),
+    (Intrinsic.INT, STR): Conversion(INT, "tt_str_to_int({0}, 10, {line})"),
+    (Intrinsic.INT, STR, INT): Conversion(INT, "tt_str_to_int({0}, {1}, {line})"),
     (Intrinsic.INT, FLOAT): Conversion(INT, "tt_float_to_int({0}, {line})"),
     (Intrinsic.INT, INT): Conversion(INT, "((int64_t)({0}))"),
     (Intrinsic.INT, BOOL): Conversion(INT, "((int64_t)({0}))"),
