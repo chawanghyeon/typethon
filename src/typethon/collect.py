@@ -4,7 +4,15 @@ from typethon.callee import BUILTINS
 from typethon.consteval import fold
 from typethon.errors import CompileError, already_named, error_at
 from typethon.program import CheckContext, Func, Param, Var
-from typethon.syntax import is_field, is_none, unquoted, validate_constant_shape
+from typethon.syntax import (
+    IMPORTED_MODULES,
+    IMPORTED_NAMES,
+    final_type,
+    is_field,
+    is_none,
+    unquoted,
+    validate_constant_shape,
+)
 from typethon.types import (
     NONE,
     PRIMS,
@@ -21,13 +29,20 @@ from typethon.types import (
     show,
 )
 
-GENERICS = ("list", "dict", "set", "tuple")
-RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | {"inout", "own", "math", "copy", "None", "True", "False", "Self"}
+GENERICS = ("list", "dict", "set", "tuple", "Optional", "Union")
+RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | set(IMPORTED_NAMES) | set(IMPORTED_MODULES)
+RESERVED |= {"None", "True", "False"}
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
 def mismatch(node: ast.AST, got: Type, name: str, declared: Type) -> CompileError:
     return error_at(node, f"cannot assign {show(got)} to `{name}` of type {show(declared)}")
+
+
+def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
+    if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
+        raise error_at(node, message)
+    return node.slice.elts
 
 
 class Collector(CheckContext):
@@ -102,6 +117,8 @@ class Collector(CheckContext):
             return self.resolve_optional(node)
         if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in GENERICS:
             return getattr(self, f"generic_{node.value.id}")(node)
+        if final_type(node) is not node:
+            raise error_at(node, "`Final` marks a module constant; a local or a field cannot be declared final")
         raise error_at(node, f"unknown type `{ast.unparse(node)}`")
 
     def generic_list(self, node: ast.Subscript) -> Type:
@@ -122,17 +139,25 @@ class Collector(CheckContext):
         return PRIMS.get(name)
 
     def resolve_optional(self, node: ast.BinOp) -> Type:
-        if not is_none(node.right):
+        return self.optional(node, node.left, node.right)
+
+    def generic_Optional(self, node: ast.Subscript) -> Type:
+        return self.optional(node, node.slice, ast.Constant(None))
+
+    def generic_Union(self, node: ast.Subscript) -> Type:
+        return self.optional(node, *pair(node, "the only union type is `T | None`"))
+
+    def optional(self, node: ast.expr, left: ast.expr, right: ast.expr) -> Type:
+        if not is_none(right):
             raise error_at(node, "the only union type is `T | None`")
-        inner = self.resolve(node.left)
+        inner = self.resolve(left)
         if isinstance(inner, OptT):
             raise error_at(node, "`None` appears twice in this type")
         return OptT(inner)
 
     def generic_dict(self, node: ast.Subscript) -> Type:
-        if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
-            raise error_at(node, "a dict type needs a key and a value type, like `dict[str, int]`")
-        key, value = (self.resolve(e) for e in node.slice.elts)
+        parts = pair(node, "a dict type needs a key and a value type, like `dict[str, int]`")
+        key, value = (self.resolve(e) for e in parts)
         return dict_type(key, value, node)
 
     def method_signatures(self, node: ast.ClassDef) -> None:

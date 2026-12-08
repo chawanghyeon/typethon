@@ -11,9 +11,14 @@ ALLOWED_IMPORTS = {
     ("dataclasses", "dataclass"),
     ("typethon", "inout"),
     ("typethon", "own"),
+    ("typing", "Final"),
+    ("typing", "Optional"),
     ("typing", "Self"),
+    ("typing", "Union"),
 }
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
+IMPORTED_MODULES = ("copy", "math")
+DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
 GUARD = '`if __name__ == "__main__"` guard'
 
 
@@ -81,6 +86,8 @@ def validate(tree: ast.Module, executable: bool = True) -> Module:
     for node in tree.body:
         if isinstance(node, ast.ImportFrom) and is_allowed_import(node):
             names |= {a.name for a in node.names}
+        elif isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in IMPORTED_MODULES:
+            raise unavailable_import(node)
         elif not is_main_guard(node):
             top_level(node, module)
     module.guard = validate_guards(tree, executable)
@@ -108,7 +115,7 @@ def top_level(node: ast.stmt, module: Module) -> None:
     elif isinstance(node, ast.FunctionDef):
         validate_function(node)
         module.funcs.append(node)
-    elif imported(node) in ("math", "copy"):
+    elif imported(node) in IMPORTED_MODULES:
         setattr(module, str(imported(node)), True)
     else:
         raise error_at(node, f"only def, class, imports and the {GUARD} may appear at the top level")
@@ -221,8 +228,16 @@ def constant(node: ast.stmt) -> tuple[str, Constant] | None:
     if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
         return node.targets[0].id, Constant(node.value, None)
     if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
-        return node.target.id, Constant(node.value, node.annotation)
+        return node.target.id, Constant(node.value, final_type(node.annotation))
     return None
+
+
+def final_type(annotation: ast.expr) -> ast.expr | None:
+    if isinstance(annotation, ast.Name) and annotation.id == "Final":
+        return None
+    if isinstance(annotation, ast.Subscript) and final_type(annotation.value) is None:
+        return annotation.slice
+    return annotation
 
 
 def validate_constant(node: ast.stmt, name: str, value: Constant, constants: dict[str, Constant]) -> None:
@@ -325,6 +340,21 @@ def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
     if len(args) > 1:
         raise error_at(args[1], "an exception takes at most one argument, its message")
     return name.id, args[0] if args else None
+
+
+def unavailable_import(node: ast.Import | ast.ImportFrom) -> CompileError:
+    module_name = node.module if isinstance(node, ast.ImportFrom) else None
+    names = [(module_name, a) for a in node.names]
+    module, alias = next((m, a) for m, a in names if (m, a.name) not in ALLOWED_IMPORTS or a.asname is not None)
+    if alias.asname is not None:
+        return error_at(node, f"`{alias.name}` is imported under its own name, without `as`")
+    if module == "typing" and alias.name in DEPRECATED_ALIASES:
+        builtin = DEPRECATED_ALIASES[alias.name]
+        return error_at(node, f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585); write `{builtin}[...]`")
+    found = f"{module}.{alias.name}" if module else alias.name
+    provided = [f"`import {m}`" for m in IMPORTED_MODULES]
+    provided += [f"`from {m} import {n}`" for m, n in sorted(ALLOWED_IMPORTS)]
+    return error_at(node, f"typethon has no `{found}`; it provides {', '.join(provided)}")
 
 
 def imported(node: ast.stmt) -> str | None:

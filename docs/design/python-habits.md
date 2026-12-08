@@ -57,3 +57,31 @@ The programs are `tests/run/habits_*.py`, each with the workarounds it still nee
 
 The `inout` annotation on `deposit`, `restock` and the parser methods is the one concept the language adds; each
 error names it.
+
+## Second survey
+
+On 2026-12-08, 94 one-habit programs ran through `typethon check`, and each rejected construct was counted in two
+corpora with `ast`: 2,394 application files (FastAPI services, data scripts, tools) and 670 library files (the
+packages the test suite installs: pytest, rich, pygments, click, packaging). The share is the files that use the
+construct at least once, and a row of several habits gives the share of its most common one. 80 programs were rejected; the order below puts constructs that cost no safety and appear
+in many files first.
+
+| order | habit | app files | library files | decision |
+|---|---|---|---|---|
+| 1 | `Optional[T]`, `Union[T, None]`, `NAME: Final = v` | 18.8% | 6.6% | accepted as `T \| None` and a module constant; `List`, `Dict`, `Set`, `Tuple` stay rejected, deprecated by PEP 585 |
+| 2 | `d.get(k)` giving `V \| None`, `d.get(k, "")` for `str` values | 20.3% | 14.3% | next: an immutable value is copied, as moves of `str` already are |
+| 3 | `list(xs)`, `tuple(xs)`, `dict(pairs)`, `sorted(d.items())` | 5.6% | 10.0% | next |
+| 4 | `{k: v for ...}` | 7.3% | 4.2% | next |
+| 5 | `split(sep, maxsplit)`, `rsplit`, `splitlines`, `partition` | 3.8% | 12.1% | next |
+| 6 | `@staticmethod`, `@classmethod`, `@property` | 9.6% | 9.6% | next |
+| 7 | `repr`, `next`, `max(xs, default=0)`, `float("inf")`, `int(s, 16)`, `a = b = 0`, `s[::-1]`, `f"{x!r}"` | 1.5% | 3.9% | next |
+| 8 | `"{}".format(x)`, `"%d" % n` | 0.5% | 9.0% | later; f-strings cover both |
+| 9 | nested `def`, `isinstance` over a union, `yield`, `NamedTuple`, `*args`, a class with its own `__init__` | 6.5% | 25.8% | each a design of its own |
+| 10 | `with open(...)`, `sys.argv`, `input()` | 5.5% | 9.0% | later; an extension module receives its data from Python |
+
+An unavailable import such as `import sys` reported "only def, class, imports and the guard may appear at the top
+level", which reads as if imports were allowed; it now names the import and lists the ones typethon provides.
+
+The habits that stay rejected by decision are unchanged: `if n:` on an `int` or an optional, changing a parameter
+without `inout`, two names for one list, `finally`, statements at the top level, a lambda stored in a variable and
+`global`.

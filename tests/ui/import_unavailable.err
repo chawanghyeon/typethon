@@ -1,0 +1,1 @@
+1: typethon has no `sys`; it provides `import copy`, `import math`, `from __future__ import annotations`, `from dataclasses import dataclass`, `from typethon import inout`, `from typethon import own`, `from typing import Final`, `from typing import Optional`, `from typing import Self`, `from typing import Union`

@@ -103,6 +103,10 @@ references, such as graphs, hold list indices instead.
   `bool` or tuples of them, such as `set[tuple[int, int]]`, `T | None`,
   `tuple[A, B, ...]`, and classes with fields and methods. A class needs `@dataclass`, because CPython builds
   `P(1, "a")` only through the constructor `@dataclass` writes.
+- `Optional[T]` and `Union[T, None]` from `typing` mean `T | None`, and `NAME: Final = value` or
+  `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
+  `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as
+  `import sys`, is rejected with the list of those it does.
 - Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
   `{}` takes its item type from the first `xs.append(x)`, `d[k] = v` or assignment of a filled literal to the same
   name, as mypy's partial types do, and an empty `set()` takes it from the first `s.add(x)`; using the name before
