@@ -3,8 +3,9 @@ import sys
 import unicodedata
 from collections.abc import Iterator
 from functools import cache
-from importlib.resources import files
 from operator import gt
+
+from typethon.headers import UNICODE, header
 
 FINAL_SIGMA = bytes(b == 0xC2 for b in range(256))
 
@@ -111,7 +112,6 @@ def recase() -> str:
 
 CASES = {"upper", "lower"}
 CHAR_TESTS = {"isspace": "tt_is_space"}
-CODE = "unicode.h"
 
 
 def definitions(uses: set[str]) -> list[str]:
@@ -127,4 +127,4 @@ def definitions(uses: set[str]) -> list[str]:
     if "int" in uses:
         out.append(to_int())
         groups.append("INT")
-    return [*out, *(f"#define TT_UNICODE_{group}" for group in groups), files("typethon").joinpath(CODE).read_text()]
+    return [*out, *(f"#define TT_UNICODE_{group}" for group in groups), header(UNICODE)]

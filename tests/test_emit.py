@@ -8,6 +8,7 @@ from native import GUARD, PROGRAMS
 
 from typethon import driver, emit_c
 from typethon.callee import BUILTINS, LOOP_BUILTINS, MATH_FUNCS, MATH_ROUNDING, METHOD_OWNERS
+from typethon.headers import EXTENSION, header
 from typethon.program import Intrinsic
 from typethon.types import EXCEPTIONS
 
@@ -62,8 +63,7 @@ def test_every_name_the_checker_accepts_names_an_intrinsic() -> None:
 
 
 def test_each_exception_typethon_knows_has_a_c_code_and_a_python_type() -> None:
-    source = Path(emit_c.__file__).parent
-    runtime, extension = (source / "runtime.h").read_text(), (source / "extension.h").read_text()
+    runtime, extension = header("exceptions.h"), header(EXTENSION)
     for name in EXCEPTIONS:
         code = emit_c.error_code(name)
         assert f"    {code},\n" in runtime and f"[{code}] = &PyExc_{name}," in extension

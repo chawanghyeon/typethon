@@ -26,6 +26,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order | CPython `Objects/setobject.c` |
 | `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
 | `unicode.py` | Unicode property tables read from the running CPython, emitted before the C of `unicode.h` that reads them | |
+| `headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted | CPython `Include/`, `Objects/` |
 | `drops.py` | each drop elaborated by what is initialized there: kept, removed, opened into fields or guarded by a flag; each unwind edge pointed into a shared drop chain | `rustc_mir_transform::elaborate_drops`, `rustc_mir_build::builder::scope::DropTree` |
 | `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
 | `copies.py` | a move of an immutable value that is borrowed, a field or element, or used again becomes a copy | Mojo implicit copies, moved on last use |
@@ -91,6 +92,6 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 - At most 1000 lines per file.
 - Dispatch on AST node kinds with one method per kind (`stmt_If`, `into_BinOp`), as `ast.NodeVisitor` does.
 - One implementation lives in one place: `tests/test_duplicates.py` fails when a function fragment of 20 or more AST
-  nodes, with local names renamed, appears twice in `src`, `tests` or `bench/run.py`, or when a `runtime.h` line of
+  nodes, with local names renamed, appears twice in `src`, `tests` or `bench/run.py`, or when a `runtime/` header line of
   40 or more characters appears twice, or when a string of 40 or more characters between `;`, `{` and `}` in `src`
-  (generated C or a message) appears twice or repeats a `runtime.h` line.
+  (generated C or a message) appears twice or repeats a `runtime/` header line.
