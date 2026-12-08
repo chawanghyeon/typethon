@@ -6,7 +6,7 @@ from typing import TypeGuard
 
 from typethon.astutil import Comprehension, access_path, call_args
 from typethon.codes import Code
-from typethon.errors import FILE_START, CompileError, already_named, error_at, error_in
+from typethon.errors import FILE_START, CompileError, Diagnostics, already_named, error_at, error_in
 from typethon.types import EXCEPTIONS
 
 ALLOWED_IMPORTS = {
@@ -108,26 +108,40 @@ class NegativeLiterals(ast.NodeTransformer):
         return node
 
 
-def validate(tree: ast.Module, executable: bool = True) -> Module:
+def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> Module:
     NegativeLiterals().visit(tree)
-    validate_text(tree)
+    with errors.within():
+        validate_text(tree)
     module = Module([], [], False, False, {})
     names: set[str] = set()
     for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and is_allowed_import(node):
-            names |= {a.name for a in node.names}
-        elif isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in IMPORTED_MODULES:
-            raise unavailable_import(node)
-        elif not is_main_guard(node):
-            top_level(node, module)
-    module.guard = validate_guards(tree, executable)
-    validate_exception_names(module)
-    validate_exports(tree, module)
-    validate_imported_names(tree, names)
+        with errors.within():
+            names |= top_level_item(node, module)
+    errors.abort_if_errors()
+    with errors.within():
+        module.guard = validate_guards(tree, executable)
+    with errors.within():
+        validate_exception_names(module)
+    with errors.within():
+        validate_exports(tree, module)
+    with errors.within():
+        validate_imported_names(tree, names)
     module.postponed = "annotations" in names
     if not module.postponed:
-        validate_annotation_order(tree)
+        with errors.within():
+            validate_annotation_order(tree)
+    errors.abort_if_errors()
     return module
+
+
+def top_level_item(node: ast.stmt, module: Module) -> set[str]:
+    if isinstance(node, ast.ImportFrom) and is_allowed_import(node):
+        return {a.name for a in node.names}
+    if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in IMPORTED_MODULES:
+        raise unavailable_import(node)
+    if not is_main_guard(node):
+        top_level(node, module)
+    return set()
 
 
 def top_level(node: ast.stmt, module: Module) -> None:

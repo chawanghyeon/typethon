@@ -741,5 +741,5 @@ class Builder(LoopBuilder):
             self.emit_call(Intrinsic.COPY, [self.operand(source)], Place(local), None, span_of(source))
 
 
-def build(prog: Program) -> list[Body]:
-    return [Builder(prog, func).run() for func in prog.funcs.values()]
+def build(prog: Program, broken: set[ast.AST]) -> list[Body]:
+    return [Builder(prog, func).run() for func in prog.funcs.values() if func.node not in broken]
