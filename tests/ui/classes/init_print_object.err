@@ -1,0 +1,8 @@
+error[invalid-argument-type]: cannot show `Box`: CPython prints its address
+ --> init_print_object.py:7:11
+  |
+7 |     print(Box(3))
+  |           ^^^^^^
+  = help: add `@dataclass` for a repr
+
+1 error

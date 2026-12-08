@@ -1,0 +1,8 @@
+error[invalid-class-definition]: a class attribute is shared by every object
+ --> init_class_attribute.py:2:5
+  |
+2 |     count: int = 0
+  |     ^^^^^^^^^^^^^^
+  = help: assign `self.count` in `__init__`
+
+1 error

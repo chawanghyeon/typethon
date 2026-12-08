@@ -1,4 +1,4 @@
-error[invalid-class-definition]: a class needs `@dataclass`, which writes the constructor CPython calls
+error[invalid-class-definition]: a class needs `@dataclass` or an `__init__` method, either of which builds its objects
  --> class_without_dataclass.py:1:1
   |
 1 | class P:

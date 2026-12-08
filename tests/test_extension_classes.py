@@ -434,3 +434,56 @@ def test_inspect_reads_the_parameters_of_each_function_class_and_method(tmp_path
             "None Item(name: str, count: int = -1, spot: tuple[int, float] = (0, 0.5))",
         ],
     )
+
+
+INIT_CLASSES = """from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout
+
+
+class Account:
+    def __init__(self, owner: str, balance: int = 0) -> None:
+        if balance < 0:
+            raise ValueError("negative balance")
+        self.owner = owner
+        self.balance = balance
+        self.history: list[int] = []
+
+    def deposit(self: inout[Self], amount: int) -> None:
+        self.balance += amount
+        self.history.append(amount)
+
+
+@dataclass
+class Scaled:
+    x: int
+
+    def __init__(self, x: int) -> None:
+        self.x = x * 2
+"""
+
+INIT_CALLS = """import copy, inspect, pickle, mod
+
+def params(f):
+    return [(p.name, p.default) for p in inspect.signature(f).parameters.values()]
+
+a = mod.Account("kim", 10)
+a.deposit(5)
+print(a.owner, a.balance, a.history, repr(a).startswith("<mod.Account object at "), a == a)
+print(a == mod.Account("kim", 10), hash(a) == hash(a), params(mod.Account))
+for c in (copy.copy(a), copy.deepcopy(a), pickle.loads(pickle.dumps(a))):
+    print(c.owner, c.balance, c.history, c is a, type(c) is mod.Account)
+for call in (lambda: mod.Account("x", -1), lambda: mod.Account(), lambda: mod.Account("x", balance="y")):
+    try:
+        call()
+    except (TypeError, ValueError) as e:
+        print(type(e).__name__)
+s = mod.Scaled(3)
+print(s, s == mod.Scaled(3), copy.copy(s), pickle.loads(pickle.dumps(s)), params(mod.Scaled))
+"""
+
+
+def test_a_class_with_init_is_built_by_init_and_copied_without_it(tmp_path: Path) -> None:
+    got, want = both(tmp_path, INIT_CLASSES, INIT_CALLS)
+    assert got == want

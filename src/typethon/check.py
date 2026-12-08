@@ -12,6 +12,7 @@ from typethon.lower import Lowered
 from typethon.narrow import Narrowing
 from typethon.operators import Operators, require_value
 from typethon.program import (
+    FIELD_LOCAL,
     CallTarget,
     Class,
     Destructure,
@@ -21,6 +22,7 @@ from typethon.program import (
     Gather,
     Program,
     Var,
+    field_local,
 )
 from typethon.resolve import (
     Resolved,
@@ -54,6 +56,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    components,
     copied_items,
     copy_call,
     is_copy,
@@ -123,6 +126,9 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         self.keyed = lowered.keyed
         self.copied_calls = lowered.copied_calls
         self.chained = lowered.chained
+        self.constructed = lowered.fields
+        self.assembled = lowered.assembled
+        self.checked: set[str] = set()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
         self.frozen: set[ast.Set] = set()
@@ -145,7 +151,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
     def run(self) -> Program:
         order = self.collect_items()
         for func in self.funcs.values():
-            if func.node not in self.errors.broken:
+            if func.node not in self.errors.broken and func.name not in self.checked:
                 with self.errors.within(func.node):
                     self.check_body(func)
         return Program(
@@ -188,7 +194,6 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
             with self.errors.within():
                 self.class_fields(node)
         self.errors.abort_if_errors()
-        order = self.class_order()
         for node in func_nodes:
             with self.errors.within():
                 self.signature(node)
@@ -199,12 +204,50 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
             with self.errors.within():
                 self.check_main()
         self.errors.abort_if_errors()
-        return order
+        for node in class_nodes:
+            if node.name in self.constructed:
+                self.constructor_fields(node)
+        self.errors.abort_if_errors()
+        return self.class_order()
+
+    def plain_class(self, t: Type) -> str | None:
+        work, seen = [t], set()
+        while work:
+            t = work.pop()
+            work += components(t)
+            if isinstance(t, ClassT) and t.name not in seen:
+                seen.add(t.name)
+                if not self.classes[t.name].dataclass:
+                    return t.name
+                work += self.classes[t.name].fields.values()
+        return None
+
+    def require_shown(self, t: Type, node: ast.expr, code: Code) -> None:
+        name = self.plain_class(t)
+        if name is not None:
+            raise error_at(
+                node,
+                code,
+                f"cannot show `{name}`: CPython prints its address",
+                help_only("add `@dataclass` for a repr"),
+            )
+
+    def constructor_fields(self, node: ast.ClassDef) -> None:
+        func = self.funcs[f"{node.name}.__init__"]
+        with self.errors.within(func.node):
+            self.check_body(func)
+            self.checked.add(func.name)
+            spelled = {var.name: var.type for var in func.vars.values()}
+            fields = {name: spelled[field_local(name)] for name in self.constructed[node.name]}
+            self.classes[node.name].fields = fields
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and item.name in fields:
+                    raise self.field_conflict(item, node.name)
 
     def declare_class(self, node: ast.ClassDef) -> None:
         if node.name in RESERVED or node.name in self.classes:
             raise already_named(node, node.name, "class")
-        self.classes[node.name] = Class(node.name, {}, node)
+        self.classes[node.name] = Class(node.name, {}, node, dataclass=bool(node.decorator_list))
 
     def check_body(self, func: Func) -> None:
         self.func = func
@@ -297,7 +340,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
             return
         if var is not None and annot is not None and annot != var.type:
             raise error_at(target, Code.INVALID_ASSIGNMENT, f"`{target.id}` was already declared as {show(var.type)}")
-        if self.borrows(var, value, annot):
+        if not target.id.startswith(FIELD_LOCAL) and self.borrows(var, value, annot):
             self.borrow(target, value, var)
             return
         self.note_change(target)
@@ -434,7 +477,13 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
             raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields")
         fields = self.classes[base.name].fields
         if e.attr not in fields:
-            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{base.name}` has no field `{e.attr}`")
+            first = isinstance(e.ctx, ast.Store) and base.name in self.constructed
+            raise error_at(
+                e,
+                Code.UNRESOLVED_ATTRIBUTE,
+                f"`{base.name}` has no field `{e.attr}`",
+                help_only(f"assign `self.{e.attr}` in `__init__` first") if first else None,
+            )
         return fields[e.attr]
 
     def member_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
@@ -619,6 +668,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         compound = t not in (*SCALARS, EXCEPTION)
         if compound and not printable(t):
             raise error_at(v.value, Code.INVALID_FORMAT, f"an f-string field cannot show {show(t)}")
+        self.require_shown(t, v.value, Code.INVALID_FORMAT)
         if compound and spec is not None and v.conversion != ord("s"):
             raise error_at(
                 spec,

@@ -171,16 +171,11 @@ class Callee(CheckContext):
     def call_name(self, e: ast.Call, name: str) -> Type:
         if name in self.current().vars:
             raise error_at(e.func, Code.INVALID_CALL, f"`{name}` is not a function")
-        if name in self.funcs:
-            callee = self.funcs[name]
+        callee = self.funcs.get(name) or (None if e in self.assembled else self.funcs.get(f"{name}.__init__"))
+        if callee is not None:
             return self.invoke(e, callee, callee.params, f"`{name}`")
         if name in self.classes:
-            cls = self.classes[name]
-            fields = cls.fields
-            self.bind(e, [(field, cls.defaults.get(field)) for field in fields], f"`{name}`")
-            self.args(e, [(t, Mode.OWN) for t in fields.values()], f"`{name}`")
-            self.calls[e] = ClassT(name)
-            return ClassT(name)
+            return self.construct(e, name)
         if e in self.keyed:
             return self.keyed_call(e, name)
         if name == "set":
@@ -188,6 +183,17 @@ class Callee(CheckContext):
         if name in BUILTINS:
             return self.builtin_call(e, name)
         raise error_at(e.func, Code.UNRESOLVED_REFERENCE, f"`{name}` is not defined")
+
+    def construct(self, e: ast.Call, name: str) -> ClassT:
+        if e in self.assembled:
+            for a in e.args:
+                self.expr(a, None, Mode.OWN)
+        else:
+            cls = self.classes[name]
+            self.bind(e, [(field, cls.defaults.get(field)) for field in cls.fields], f"`{name}`")
+            self.args(e, [(t, Mode.OWN) for t in cls.fields.values()], f"`{name}`")
+        self.calls[e] = ClassT(name)
+        return ClassT(name)
 
     def builtin_call(self, e: ast.Call, name: str) -> Type:
         if name in LOOP_BUILTINS:
@@ -301,6 +307,7 @@ class Callee(CheckContext):
                 t = self.expr(a, None, Mode.READ)
                 if not printable(t) and t != EXCEPTION:
                     raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"cannot print {show(t)}")
+                self.require_shown(t, a, Code.INVALID_ARGUMENT_TYPE)
             self.print_keywords(e)
             return NONE
         intrinsic = Intrinsic(name)
@@ -319,6 +326,7 @@ class Callee(CheckContext):
         if (intrinsic, t) in CONVERSIONS:
             return CONVERSIONS[(intrinsic, t)].result
         if shown(intrinsic, t):
+            self.require_shown(t, e.args[0], Code.INVALID_ARGUMENT_TYPE)
             return STR
         raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(t)}")
 

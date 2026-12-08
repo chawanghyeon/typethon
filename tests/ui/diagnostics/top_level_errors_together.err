@@ -10,7 +10,7 @@ error[unresolved-import]: typethon has no `sys`; it provides `import copy`, `imp
 2 | import sys
   | ^^^^^^^^^^
 
-error[invalid-class-definition]: a class needs `@dataclass`, which writes the constructor CPython calls
+error[invalid-class-definition]: a class needs `@dataclass` or an `__init__` method, either of which builds its objects
  --> top_level_errors_together.py:5:1
   |
 5 | class Point:

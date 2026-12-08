@@ -181,6 +181,14 @@ class Operators(CheckContext):
 
     def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
         left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
+        plain = self.plain_class(left)
+        if plain is not None:
+            raise error_at(
+                e,
+                Code.UNSUPPORTED_OPERATOR,
+                f"`{plain}` objects compare by identity in CPython",
+                help_only("add `@dataclass` to compare fields"),
+            )
         if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
             return BOOL
         raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported comparison for {show(left)}")

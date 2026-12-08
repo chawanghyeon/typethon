@@ -250,6 +250,15 @@ def signature_types(funcs: list[Func]) -> list[Type]:
     return [*(p.type for f in funcs for p in f.params), *(f.ret for f in funcs if f.ret != NONE)]
 
 
+def initializer(prog: Program, t: ClassT) -> Func | None:
+    return prog.funcs.get(f"{t.name}.__init__")
+
+
+def constructed_by(prog: Program, t: ClassT) -> list[Func]:
+    init = initializer(prog, t)
+    return [*methods(prog, t), *([init] if init else [])]
+
+
 def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
     seen: list[Type] = []
     entered: set[Type] = set()
@@ -260,7 +269,7 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
         entered.add(t)
         parts = components(t)
         if isinstance(t, ClassT):
-            parts = [*prog.classes[t.name].fields.values(), *signature_types(methods(prog, t))]
+            parts = [*prog.classes[t.name].fields.values(), *signature_types(constructed_by(prog, t))]
         for part in parts:
             visit(part)
         if t not in SCALARS:
@@ -368,14 +377,22 @@ def method_row(func: Func) -> str:
     return f'{{"{name}", {function}, {flags}, {text_signature(name, bound, params)}}},'
 
 
-def wrapper(func: Func, body: Body) -> str:
+BIND_DICT = "if (!tt_py_bind_dict(&sig, args, kw, given)) return NULL;"
+
+
+def wrapper(func: Func, body: Body, new: ClassT | None = None) -> str:
     n, self = len(func.params), int(func.receiver)
+    head = f"static PyObject *{python_name(func)}(PyObject *self, PyObject *const *args, Py_ssize_t nargs, "
+    head += "PyObject *kw) {"
+    bind = f"if (!tt_py_bind(&sig, args, nargs, kw, given + {self})) return NULL;"
+    if new is not None:
+        head = f"static PyObject *tt_py_new_{mangle(new)}(PyTypeObject *type, PyObject *args, PyObject *kw) {{"
+        bind = BIND_DICT
     lines = [
-        f"static PyObject *{python_name(func)}(PyObject *self, PyObject *const *args, Py_ssize_t nargs, "
-        "PyObject *kw) {",
+        head,
         *binding(func.name, func.params[self:], self, n),
         "given[0] = self;" if self else "",
-        f"if (!tt_py_bind(&sig, args, nargs, kw, given + {self})) return NULL;",
+        bind,
         "tt_find_stack_floor();",
     ]
     refs = [body.locals[i].ref is not None for i in range(1, n + 1)]
@@ -420,6 +437,9 @@ def described(prog: Program, classes: list[ClassT]) -> str:
     if not classes:
         return ""
     head = ["from __future__ import annotations"] if prog.postponed else []
+    classes = [t for t in classes if prog.classes[t.name].dataclass]
+    if not classes:
+        return ""
     lines = [*head, "from dataclasses import dataclass", *(dataclass_source(prog, t, ast.unparse, []) for t in classes)]
     types = ", ".join(f"tt_py_type_{mangle(t)}" for t in classes)
     return f" || !tt_py_describe(m, {c_string(chr(10).join(lines))[0]}, (PyTypeObject *[]){{{types}}}, {len(classes)})"
@@ -458,7 +478,7 @@ def object_struct(t: ClassT) -> list[str]:
     ]
 
 
-def constructor(prog: Program, t: ClassT) -> str:
+def constructor(prog: Program, t: ClassT, head: str) -> str:
     m, cls = mangle(t), prog.classes[t.name]
     params = [Param(name, ft, Mode.OWN, cls.defaults.get(name)) for name, ft in cls.fields.items()]
     label = f"{t.name}.__init__"
@@ -467,9 +487,9 @@ def constructor(prog: Program, t: ClassT) -> str:
     return (
         "\n    ".join(
             [
-                f"static PyObject *tt_py_new_{m}(PyTypeObject *type, PyObject *args, PyObject *kw) {{",
+                head,
                 *binding(label, params, 1, len(params)),
-                "if (!tt_py_bind_dict(&sig, args, kw, given)) return NULL;",
+                BIND_DICT,
                 *converted,
                 f"tt_py_object *o = tt_py_alloc(type, sizeof(tt_py_{m}));",
                 f"if (!o) {{ {' '.join(undo)} return NULL; }}",
@@ -495,41 +515,70 @@ def accessors(t: ClassT, name: str, ft: Type) -> list[str]:
     ]
 
 
-def python_class(prog: Program, t: ClassT) -> str:
+def built(prog: Program, t: ClassT, bodies: dict[str, Body]) -> list[str]:
+    m, init = mangle(t), initializer(prog, t)
+    params = "PyObject *args, PyObject *kw"
+    if init is None:
+        return [constructor(prog, t, f"static PyObject *tt_py_new_{m}(PyTypeObject *type, {params}) {{")]
+    restore = (
+        f"static PyObject *tt_py_restore_{m}(PyObject *cls, {params}) {{ PyTypeObject *type = (PyTypeObject *)cls;"
+    )
+    return [wrapper(init, bodies[init.name], t), constructor(prog, t, restore)]
+
+
+def shown_and_compared(t: ClassT) -> list[str]:
+    m, value = mangle(t), value_of(t, "self")
+    return [
+        f"static void tt_py_show_{m}(PyObject *self) {{ tt_repr_{m}(&{value}); }}",
+        f"static PyObject *tt_py_repr_{m}(PyObject *self) {{ return tt_py_render(self, tt_py_show_{m}); }}",
+        f"static PyObject *tt_py_compare_{m}(PyObject *self, PyObject *other, int op) {{ "
+        "int c = tt_py_compared(self, other, op); if (c <= 0) return c < 0 ? NULL : Py_NewRef(Py_NotImplemented); "
+        f"return tt_py_equal(self, other, op, tt_eq_{m}(&{value}, &{value_of(t, 'other')})); }}",
+    ]
+
+
+def class_slots(prog: Program, t: ClassT) -> dict[str, str]:
+    m, cls, init = mangle(t), prog.classes[t.name], initializer(prog, t)
+    params = {p.name: p.default for p in init.params} if init else {n: cls.defaults.get(n) for n in cls.fields}
+    slots = {"new": f"tt_py_new_{m}", "dealloc": f"tt_py_dealloc_{m}"}
+    if cls.dataclass:
+        slots |= {"repr": f"tt_py_repr_{m}", "richcompare": f"tt_py_compare_{m}", "hash": "PyObject_HashNotImplemented"}
+    return slots | {
+        "doc": text_signature(t.name, [], params),
+        "getset": f"tt_py_fields_{m}",
+        "methods": f"tt_py_methods_{m}",
+    }
+
+
+def python_class(prog: Program, t: ClassT, bodies: dict[str, Body]) -> str:
     m, fields = mangle(t), prog.classes[t.name].fields
     props = [f for f in methods(prog, t) if f.decorator == "property"]
     rows = [f'{{"{n}", tt_py_get_{m}_{n}, tt_py_set_{m}_{n}, NULL, NULL}},' for n in fields]
     rows += [f'{{"{f.name.rpartition(".")[2]}", {getter(f)}, NULL, NULL, NULL}},' for f in props]
     rows_methods = [method_row(f) for f in methods(prog, t) if f not in props]
-    calls = " ".join([*rows_methods, '{"__reduce__", tt_py_reduce, METH_NOARGS, NULL},'])
-    slots = {
-        "new": f"tt_py_new_{m}",
-        "dealloc": f"tt_py_dealloc_{m}",
-        "repr": f"tt_py_repr_{m}",
-        "richcompare": f"tt_py_compare_{m}",
-        "hash": "PyObject_HashNotImplemented",
-        "doc": text_signature(t.name, [], {n: prog.classes[t.name].defaults.get(n) for n in fields}),
-        "getset": f"tt_py_fields_{m}",
-        "methods": f"tt_py_methods_{m}",
-    }
+    if initializer(prog, t) is None:
+        rows_methods.append('{"__reduce__", tt_py_reduce, METH_NOARGS, NULL},')
+    else:
+        rows_methods.append('{"__reduce__", tt_py_reduce_restored, METH_NOARGS, NULL},')
+        rows_methods.append(
+            f'{{"_typethon_restore", (PyCFunction)(void (*)(void))tt_py_restore_{m}, '
+            "METH_VARARGS | METH_KEYWORDS | METH_CLASS, NULL},"
+        )
+    slots = class_slots(prog, t)
     value = value_of(t, "self")
     return "\n".join(
         [
-            constructor(prog, t),
+            *built(prog, t, bodies),
             *(line for name, ft in fields.items() for line in accessors(t, name, ft)),
             *(
                 f"static PyObject *{getter(f)}(PyObject *self, void *c) {{ "
                 f"return {python_name(f)}(self, NULL, 0, NULL); }}"
                 for f in props
             ),
-            f"static PyMethodDef tt_py_methods_{m}[] = {{{calls} {{NULL, NULL, 0, NULL}}}};",
+            f"static PyMethodDef tt_py_methods_{m}[] = {{{' '.join(rows_methods)} {{NULL, NULL, 0, NULL}}}};",
             f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(rows)} {{NULL, NULL, NULL, NULL, NULL}}}};",
             f"static void tt_py_dealloc_{m}(PyObject *self) {{ {drop(t, '&' + value)} tt_py_free(self); }}",
-            f"static void tt_py_show_{m}(PyObject *self) {{ tt_repr_{m}(&{value}); }}",
-            f"static PyObject *tt_py_repr_{m}(PyObject *self) {{ return tt_py_render(self, tt_py_show_{m}); }}",
-            f"static PyObject *tt_py_compare_{m}(PyObject *self, PyObject *other, int op) {{ "
-            "int c = tt_py_compared(self, other, op); if (c <= 0) return c < 0 ? NULL : Py_NewRef(Py_NotImplemented); "
-            f"return tt_py_equal(self, other, op, tt_eq_{m}(&{value}, &{value_of(t, 'other')})); }}",
+            *(shown_and_compared(t) if prog.classes[t.name].dataclass else []),
             f"static PyType_Slot tt_py_slots_{m}[] = {{"
             + " ".join(f"{{Py_tp_{slot}, (void *){f}}}," for slot, f in slots.items())
             + " {0, NULL}};",
@@ -551,6 +600,6 @@ def extension_source(prog: Program, bodies: list[Body], name: str) -> str:
     glue += [line for t in classes for line in object_struct(t)]
     glue += converters(types)
     glue += [wrapper(f, by_name[f.name]) for f in callable_funcs]
-    glue += [python_class(prog, t) for t in classes]
+    glue += [python_class(prog, t, by_name) for t in classes]
     glue.append(module_init(name, prog, funcs, classes))
     return PRELUDE + generate(prog, bodies, glue)

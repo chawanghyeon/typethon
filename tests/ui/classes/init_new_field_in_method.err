@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `Box` has no field `last`
+  --> init_new_field_in_method.py:11:9
+   |
+11 |         self.last = self.width
+   |         ^^^^^^^^^
+   = help: assign `self.last` in `__init__` first
+
+1 error

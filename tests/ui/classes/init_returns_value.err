@@ -1,0 +1,7 @@
+error[invalid-return-type]: `__init__` returns None, as CPython requires
+ --> init_returns_value.py:4:16
+  |
+4 |         return width
+  |                ^^^^^
+
+1 error
