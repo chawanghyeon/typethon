@@ -63,7 +63,8 @@ A new stage is a new module added to the `layers` list at its place in the pipel
   `module_NAME.py` is checked as an extension module, as `typethon check --module` does. `pytest tests/test_ui.py --bless`
   rewrites each `.err` with the errors the compiler gives, as rustc's compiletest `--bless` does; review the diff.
   `tests/test_codes.py` fails on a code no error raises or no `.err` shows.
-  `NAME.3.14.err` holds the error from CPython 3.14 on, when the message quotes CPython and CPython changed it, as
+  `NAME.3.14.err` holds the error from CPython 3.14 on, when CPython changed the message it quotes or, as 3.12 did for
+  f-string fields, the position the AST reports, as
   compiletest keeps `NAME.32bit.stderr` beside `NAME.64bit.stderr`.
 - `tests/run/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when
   the language deliberately differs from CPython.
