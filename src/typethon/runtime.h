@@ -247,7 +247,14 @@ static void tt_raise_key(tt_key_kind kind, int64_t k, tt_str text, int line) {
 
 static tt_str tt_ascii_view(const char *p, int64_t n) { return (tt_str){(char *)p, n, n}; }
 
-static tt_str tt_int_text(char buf[24], int64_t x) { return tt_ascii_view(buf, snprintf(buf, 24, "%lld", (long long)x)); }
+static tt_str tt_int_text(char buf[24], int64_t x) {
+    char *end = buf + 24, *p = end;
+    uint64_t u = x < 0 ? 0 - (uint64_t)x : (uint64_t)x;
+    do *--p = (char)('0' + u % 10);
+    while (u /= 10);
+    if (x < 0) *--p = '-';
+    return tt_ascii_view(p, end - p);
+}
 
 static tt_str tt_bool_text(bool x) { return x ? tt_ascii_view("True", 4) : tt_ascii_view("False", 5); }
 
