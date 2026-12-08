@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import access_path, same_expression
+from typethon.astutil import access_path
 from typethon.callee import Callee
 from typethon.codes import Code
 from typethon.collect import RESERVED, mismatch
@@ -30,21 +30,18 @@ from typethon.resolve import (
     inline_defaults,
     resolve_constants,
 )
+from typethon.statements import Statements, require_assignable
 from typethon.syntax import (
     Module,
-    caught,
     empty_set,
     frozen_displays,
-    index_names,
     is_none,
-    stored_roots,
 )
 from typethon.types import (
     BOOL,
     EXCEPTION,
     FLOAT,
     INT,
-    NONE,
     NUMBERS,
     SCALARS,
     STR,
@@ -59,7 +56,6 @@ from typethon.types import (
     Type,
     copied_items,
     copy_call,
-    immutable,
     is_copy,
     leaves_64_bits,
     printable,
@@ -99,12 +95,7 @@ def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
     return f"{how}{' first' if first else ''} or annotate it like `{target.id}: {example}`"
 
 
-def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
-    if t != place:
-        raise error_at(node, Code.INVALID_ASSIGNMENT, f"cannot assign {show(t)} to a place of type {show(place)}")
-
-
-class Checker(Narrowing, Loops, Callee, Operators, Displays):
+class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
     def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
         self.errors = errors
         self.module = module
@@ -271,197 +262,6 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
     def current(self) -> Func:
         assert self.func is not None
         return self.func
-
-    def stmt(self, s: ast.stmt) -> None:
-        handler = getattr(self, f"stmt_{type(s).__name__}", None)
-        if handler is None:
-            raise error_at(s, Code.UNSUPPORTED_SYNTAX, f"unsupported statement `{type(s).__name__}`")
-        handler(s)
-        if isinstance(s, ast.Assign | ast.AnnAssign):
-            self.kill_assigned([s])
-
-    def stmt_Assign(self, s: ast.Assign) -> None:
-        if isinstance(s.targets[0], ast.Tuple) and self.is_swap(s):
-            self.swap(s)
-            return
-        if isinstance(s.targets[0], ast.Tuple):
-            self.unpack(s, s.targets[0])
-            return
-        self.assign(s.targets[0], s.value, None)
-        chain = self.chained.get(s.targets[0].id) if isinstance(s.targets[0], ast.Name) else None
-        if chain is not None and not immutable(self.types[s.value]):
-            text, shared = ast.unparse(chain), show(self.types[s.value])
-            raise error_at(
-                chain,
-                Code.SHARED_REFERENCE,
-                f"`{text}` makes every target one {shared} in CPython",
-                help_only("assign each its own"),
-            )
-
-    def is_swap(self, s: ast.Assign) -> bool:
-        target, value = s.targets[0], s.value
-        return (
-            isinstance(target, ast.Tuple)
-            and isinstance(value, ast.Tuple)
-            and len(target.elts) == len(value.elts) == 2
-            and all(self.is_variable_place(e) for e in target.elts)
-            and same_expression(target.elts[0], value.elts[1])
-            and same_expression(target.elts[1], value.elts[0])
-            and not stored_roots(target.elts) & index_names(target.elts)
-        )
-
-    def unpack(self, s: ast.Assign, target: ast.Tuple) -> None:
-        func = self.current()
-        known = [self.target_type(e) for e in target.elts]
-        expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
-        t = self.expr(s.value, expected, Mode.OWN)
-        if not isinstance(t, TupleT) or len(t.elems) != len(target.elts):
-            raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)} into {len(target.elts)} targets")
-        for part, elem in zip(target.elts, t.elems, strict=True):
-            if not isinstance(part, ast.Name):
-                self.store_part(part, elem)
-                continue
-            self.note_change(part)
-            var = self.variable(part)[1]
-            if var is not None and (var.kind is not Kind.LOCAL or var.type != elem):
-                raise mismatch(part, elem, part.id, var.type)
-            self.bind_local(func, part, var, elem)
-        self.destructures[s] = Destructure.UNPACK
-
-    def target_type(self, target: ast.expr) -> Type | None:
-        if isinstance(target, ast.Name):
-            var = self.variable(target)[1]
-            return None if var is None else var.type
-        if (
-            not isinstance(target, ast.Attribute | ast.Subscript)
-            or not self.is_variable_place(target)
-            or self.partial_kind(target.value, ast.Dict) is not None
-        ):
-            raise error_at(target, Code.INVALID_ASSIGNMENT, "a tuple assigns variables, fields and list or dict items")
-        return self.place_type(target)
-
-    def store_part(self, target: ast.expr, t: Type) -> None:
-        require_assignable(target, t, self.writable_place(target))
-        self.types[target] = t
-
-    def writable_place(self, target: ast.expr) -> Type:
-        self.note_change(target)
-        self.check_writable(target)
-        return self.place_type(target)
-
-    def swap(self, s: ast.Assign) -> None:
-        target = s.targets[0]
-        assert isinstance(target, ast.Tuple)
-        if any(isinstance(n, ast.Call) for n in ast.walk(target)):
-            raise error_at(s, Code.INVALID_ASSIGNMENT, "the places in a swap cannot contain calls")
-        left, right = target.elts
-        self.note_change(left)
-        self.note_change(right)
-        lt, rt = self.place_type(left), self.place_type(right)
-        self.check_writable(left)
-        self.check_writable(right)
-        if lt != rt:
-            raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot swap {show(lt)} with {show(rt)}")
-        self.destructures[s] = Destructure.SWAP
-
-    def stmt_AnnAssign(self, s: ast.AnnAssign) -> None:
-        if not isinstance(s.target, ast.Name):
-            raise error_at(s, Code.INVALID_ASSIGNMENT, "an annotated assignment needs a plain variable")
-        if s.value is None:
-            raise error_at(s, Code.INVALID_ASSIGNMENT, f"`{s.target.id}` needs a value")
-        self.assign(s.target, s.value, self.resolve(s.annotation))
-
-    def stmt_AugAssign(self, s: ast.AugAssign) -> None:
-        self.note_change(s.target)
-        target = self.place_type(s.target)
-        self.check_writable(s.target)
-        value = self.expr(s.value, target, Mode.READ)
-        result = self.binop_type(s.op, target, value, s)
-        if result != target:
-            raise error_at(
-                s, Code.INVALID_ASSIGNMENT, f"this would change the type from {show(target)} to {show(result)}"
-            )
-
-    def stmt_Expr(self, s: ast.Expr) -> None:
-        if not isinstance(s.value, ast.Call):
-            raise error_at(s, Code.UNSUPPORTED_SYNTAX, "an expression statement must be a call")
-        self.expr(s.value, None, Mode.OWN)
-
-    def stmt_If(self, s: ast.If) -> None:
-        self.condition(s.test)
-        when_true, when_false = self.narrowing(s.test)
-        self.narrowed_block(s.body, when_true)
-        self.narrowed_block(s.orelse, when_false)
-
-    def stmt_Assert(self, s: ast.Assert) -> None:
-        self.condition(s.test)
-        if s.msg is not None and self.expr(s.msg, STR, Mode.READ) != STR:
-            raise error_at(s.msg, Code.INVALID_ARGUMENT_TYPE, "an assert message must be a str")
-
-    def stmt_While(self, s: ast.While) -> None:
-        self.kill_assigned(s.body)
-        self.condition(s.test)
-        self.loop(s.body)
-        self.block(s.orelse)
-
-    def stmt_Return(self, s: ast.Return) -> None:
-        func = self.current()
-        if s.value is None:
-            if func.ret != NONE:
-                raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(func.ret)}")
-            return
-        if func.ret == NONE:
-            raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` returns None and cannot return a value")
-        t = self.expr(s.value, func.ret, Mode.OWN)
-        if t != func.ret:
-            raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(func.ret)}, got {show(t)}")
-
-    def stmt_Try(self, s: ast.Try) -> None:
-        if s.finalbody:
-            raise error_at(
-                s.finalbody[0],
-                Code.UNSUPPORTED_SYNTAX,
-                "typethon has no `finally`; every value is dropped on each way out of `try` already",
-            )
-        self.kill_assigned(s.body)
-        self.block(s.body)
-        for handler in s.handlers:
-            self.catches[handler] = tuple(caught(handler))
-            for name in self.catches[handler]:
-                self.known_exception(handler.type or handler, name)
-            if handler.name is not None:
-                self.check_name(handler.name, handler)
-                self.current().vars[self.bindings.handlers[handler]] = Var(Kind.LOCAL, EXCEPTION, handler.name)
-            self.handling += 1
-            self.block(handler.body)
-            self.handling -= 1
-        self.block(s.orelse)
-
-    def stmt_Break(self, s: ast.Break | ast.Continue) -> None:
-        if not self.loops:
-            raise error_at(s, Code.INVALID_LOOP, "`break` and `continue` must be inside a loop")
-
-    stmt_Continue = stmt_Break
-
-    def stmt_Pass(self, s: ast.Pass) -> None:
-        pass
-
-    def stmt_Delete(self, s: ast.Delete) -> None:
-        target = s.targets[0]
-        if len(s.targets) != 1 or not isinstance(target, ast.Subscript):
-            raise error_at(s, Code.INVALID_INDEX, "`del` removes one dict key, like `del d[k]`")
-        t = self.expr(target.value, None, Mode.INOUT)
-        if isinstance(t, ListT):
-            self.types[target] = self.list_item(t, target.slice)
-            return
-        if not isinstance(t, DictT):
-            raise error_at(target, Code.INVALID_INDEX, f"`del` removes a dict key or a list item, got {show(t)}")
-        self.key_of(t, target.slice)
-        self.types[target] = t.value
-
-    def key_of(self, t: DictT, key: ast.expr) -> None:
-        if self.expr(key, t.key, Mode.READ) != t.key:
-            raise error_at(key, Code.INVALID_INDEX, f"a key of {show(t)} must be {show(t.key)}")
 
     def loop(self, body: list[ast.stmt]) -> None:
         self.kill_assigned(body)

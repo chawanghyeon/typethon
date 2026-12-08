@@ -34,6 +34,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `build_loops.py` | the builder's blocks, locals and temporaries, and `for` and `while` as counted loops | `rustc_mir_build::builder` |
 | `mir.py` | places, operands, rvalues, statements, terminators, and what each reads, writes and moves | `rustc_middle::mir` |
 | `check.py` | types and use modes as side tables | `rustc_hir_typeck` |
+| `statements.py` | assignments, `if`, `while`, `try`, `return`, `del` and the other statements, mixed into the checker | `rustc_hir_typeck::fn_ctxt::checks` `check_stmt` |
 | `displays.py` | list, set, dict and tuple displays and comprehensions, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
 | `narrow.py` | which optional variables a condition narrows to their inner type, and which assignments end that, mixed into the checker | mypy `binder.py` |
 | `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |
