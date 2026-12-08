@@ -34,7 +34,8 @@ behaves under CPython as the original was meant to and there is one way to write
 what CPython does or guesses one of several intents, and `display` when only a person can choose, as ruff
 classifies its fixes; the help line names the kind. `check --fix` applies the safe fixes to the file and reports
 what is left, and `--unsafe-fixes` applies the unsafe ones too. `check --module` checks an extension module
-without building it. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
+without building it. `typethon explain CODE` prints what a code means, with a rejected program and the accepted one,
+as `rustc --explain` does, and `typethon explain` lists every code. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
 rustc reports one.
 
 ## The language

@@ -7,6 +7,7 @@ from native import GUARD, run_importing
 
 from typethon import driver
 from typethon.cli import main
+from typethon.codes import Code, explanation, summary
 
 VALID = "def main() -> None:\n    print(1)\n" + GUARD
 
@@ -75,6 +76,24 @@ def test_unsafe_fixes_apply_the_rest(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert main(["check", "--fix", "--unsafe-fixes", str(source)]) == 0
     assert source.read_bytes().decode() == FIXED.replace("if n:", "if n is not None:") + GUARD
     assert capsys.readouterr().err == "fixed 3 errors\n"
+
+
+def test_explain_prints_the_explanation_of_a_code(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["explain", "moved-value"]) == 0
+    assert capsys.readouterr().out == explanation(Code.MOVED_VALUE)
+
+
+def test_explain_without_a_code_lists_every_code_with_its_first_sentence(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["explain"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == len(Code)
+    assert lines[0] == f"invalid-syntax            {summary(Code.INVALID_SYNTAX)}"
+    assert lines[4] == "invalid-entry-point       A program runs `def main() -> None`."
+
+
+def test_explain_rejects_an_unknown_code(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["explain", "E0382"]) == 1
+    assert capsys.readouterr().err == "typethon: unknown error code `E0382`; `typethon explain` lists them\n"
 
 
 def test_json_of_a_valid_program_is_an_empty_list(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
