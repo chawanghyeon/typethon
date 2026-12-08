@@ -12,6 +12,7 @@ class CheckContext(ABC):
     bindings: Bindings
     keyed: dict[ast.Call, Keyed]
     exception_reads: set[ast.Name]
+    raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     handling: int
 
     @abstractmethod
