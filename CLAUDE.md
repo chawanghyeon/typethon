@@ -51,7 +51,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `types.py` | type model and the exception hierarchy | |
 | `astutil.py` | shape helpers on Python AST nodes every stage reads: call arguments, access paths, structural equality | `rustc_ast::util` |
 | `errors.py` | `CompileError` and its diagnostics: code, span, notes and fix, printed as text or JSON | `rustc_errors` |
-| `codes.py` | the error codes, one kebab-case name per rule | ty and mypy error codes, `rustc_error_codes` |
+| `codes.py` | the error codes, one kebab-case name per rule, each explained in `explain/CODE.md` with a rejected and an accepted program that `tests/test_codes.py` compiles | ty and mypy error codes, `rustc_error_codes` |
 
 A new language feature touches the stages in this order: `check.py` types it, `build.py` lowers it to existing MIR
 constructs, `borrowck.py` learns a rule only if the feature adds a new kind of access, and `emit_c.py` prints it.

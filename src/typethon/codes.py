@@ -1,4 +1,6 @@
+import re
 from enum import StrEnum
+from importlib.resources import files
 
 
 class Code(StrEnum):
@@ -45,3 +47,11 @@ class Code(StrEnum):
     BORROW_CONFLICT = "borrow-conflict"
     INVALID_INOUT = "invalid-inout"
     INVALID_EXPORT = "invalid-export"
+
+
+def explanation(code: Code) -> str:
+    return files("typethon").joinpath("explain", f"{code}.md").read_text()
+
+
+def summary(code: Code) -> str:
+    return re.split(r"(?<=\.) ", explanation(code).split("\n\n")[1])[0]

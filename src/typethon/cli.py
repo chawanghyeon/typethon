@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 from typethon import driver
+from typethon.codes import Code, explanation, summary
 from typethon.errors import CompileError, InternalError, UsageError, apply_fixes, render_json, render_text
 
 FIX_ROUNDS = 10
@@ -31,9 +32,12 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("-o", "--out", type=Path, help="output path (default: next to the source file)")
     build.add_argument("--module", action="store_true", help="build an extension module Python can import")
     build.add_argument("--sanitize", action="store_true", help="build with AddressSanitizer and UBSan")
+    sub.add_parser("explain", help="explain an error code, or list them all").add_argument("code", nargs="?")
     run = sub.add_parser("run", parents=[common], help="build into a temporary folder and run")
     run.add_argument("--sanitize", action="store_true", help="build with AddressSanitizer and UBSan")
     args = parser.parse_args(argv)
+    if args.command == "explain":
+        return explain(args.code)
     if getattr(args, "module", False) and getattr(args, "sanitize", False):
         parser.error("--sanitize needs an interpreter built with AddressSanitizer; build the module without it")
     try:
@@ -53,6 +57,18 @@ def main(argv: list[str] | None = None) -> int:
     except InternalError as e:
         print(f"typethon: internal compiler error: {e}", file=sys.stderr)
         return 101
+
+
+def explain(name: str | None) -> int:
+    if name is None:
+        width = max(map(len, Code)) + 2
+        print("".join(f"{code:<{width}}{summary(code)}\n" for code in Code), end="")
+        return 0
+    if name not in set(map(str, Code)):
+        print(f"typethon: unknown error code `{name}`; `typethon explain` lists them", file=sys.stderr)
+        return 1
+    print(explanation(Code(name)), end="")
+    return 0
 
 
 def report(args: argparse.Namespace, source: str, error: CompileError) -> None:

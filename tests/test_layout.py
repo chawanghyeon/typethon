@@ -41,7 +41,7 @@ def test_every_module_is_a_declared_layer() -> None:
 
 
 def test_package_holds_only_modules_and_the_runtime() -> None:
-    extra = [p.name for p in files_in(PACKAGE) if p.suffix != ".py" and p.name not in RUNTIMES]
+    extra = [p.name for p in files_in(PACKAGE) if p.suffix != ".py" and p.name not in [*RUNTIMES, "explain"]]
     assert extra == []
 
 
