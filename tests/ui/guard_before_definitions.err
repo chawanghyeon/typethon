@@ -3,5 +3,6 @@ error[invalid-entry-point]: the `if __name__ == "__main__"` guard must be the la
   |
 1 | if __name__ == "__main__":
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: move the `if __name__ == "__main__"` guard to the end (unsafe fix)
 
 1 error

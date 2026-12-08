@@ -1,0 +1,16 @@
+import copy
+from dataclasses import dataclass
+
+
+@dataclass
+class Box:
+    n: int
+
+
+def main() -> None:
+    b = Box(1)
+    c = copy.deepcopy(b)
+
+
+if __name__ == "__main__":
+    main()

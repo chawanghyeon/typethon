@@ -62,6 +62,9 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 - `tests/ui/NAME.py` with `tests/ui/NAME.err`: a rejected program and the errors `typethon check` prints for it; a
   `module_NAME.py` is checked as an extension module, as `typethon check --module` does. `pytest tests/test_ui.py --bless`
   rewrites each `.err` with the errors the compiler gives, as rustc's compiletest `--bless` does; review the diff.
+  `NAME.fixed` holds the source with every fix applied, safe and unsafe; the test applies the fixes, compares, checks
+  that no fixed error comes back, and, when nothing is left, runs the fixed program natively and under CPython and
+  compares their output, a step past compiletest's `run-rustfix`, which only compiles the `.fixed` file.
   `tests/test_codes.py` fails on a code no error raises or no `.err` shows.
   `NAME.3.14.err` holds the error from CPython 3.14 on, when CPython changed the message it quotes or, as 3.12 did for
   f-string fields, the position the AST reports, as

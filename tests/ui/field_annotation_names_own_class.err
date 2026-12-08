@@ -1,7 +1,8 @@
-error[forward-reference]: `Node` is not defined yet where CPython evaluates this annotation; add `from __future__ import annotations`
+error[forward-reference]: `Node` is not defined yet where CPython evaluates this annotation
  --> field_annotation_names_own_class.py:7:11
   |
 7 |     next: Node | None = None
   |           ^^^^
+  = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
 
 1 error

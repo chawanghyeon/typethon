@@ -5,7 +5,7 @@ from typethon.callee import Callee
 from typethon.codes import Code
 from typethon.collect import RESERVED, mismatch
 from typethon.displays import Displays
-from typethon.errors import Diagnostics, already_named, error_at
+from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, replaced
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
 from typethon.lower import Lowered
@@ -69,13 +69,22 @@ from typethon.types import (
 )
 
 
-def condition_error(test: ast.expr, t: Type) -> str:
+def condition_error(test: ast.expr, t: Type) -> CompileError:
     text = ast.unparse(test)
+    operand = text if isinstance(test, ATOMS) else f"({text})"
+    message = f"a condition must be bool, got {show(t)}"
     if isinstance(t, OptT):
-        return f"a condition must be bool; write `{text} is not None` to test for None"
+        tested = f"{operand} is not None"
+        fix = Fix(f"test for None: `{tested}`", Applicability.UNSAFE, (replaced(test, tested),))
+        return error_at(test, Code.IMPLICIT_TRUTHINESS, message, fix)
     if t in NUMBERS:
-        return f"a condition must be bool, got {show(t)}; compare it, like `{text} != 0`"
-    return f"a condition must be bool, got {show(t)}"
+        compared = f"{operand} != 0"
+        fix = Fix(f"compare it with zero: `{compared}`", Applicability.SAFE, (replaced(test, compared),))
+        return error_at(test, Code.IMPLICIT_TRUTHINESS, message, fix)
+    return error_at(test, Code.IMPLICIT_TRUTHINESS, message)
+
+
+ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
 
 
 PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
@@ -133,6 +142,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         self.killed: list[set[str]] = []
         self.math = module.math
         self.copy_module = module.copy
+        self.import_line = module.import_line
         self.func: Func | None = None
         self.self_type: ClassT | None = None
         self.loops = 0
@@ -465,7 +475,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         if sized(t):
             self.truthy.add(test)
         elif t != BOOL:
-            raise error_at(test, Code.IMPLICIT_TRUTHINESS, condition_error(test, t))
+            raise condition_error(test, t)
 
     def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
         if isinstance(target, ast.Name):

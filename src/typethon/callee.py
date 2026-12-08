@@ -4,7 +4,7 @@ import copy
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, STR_PREDICATES, shown
-from typethon.errors import error_at
+from typethon.errors import Applicability, Fix, error_at, inserted, replaced
 from typethon.lower import NOT_A_KEY
 from typethon.program import (
     SET_CHANGES,
@@ -114,6 +114,7 @@ class Callee(CheckContext):
     arguments: dict[ast.Call, list[ast.expr]]
     math: bool
     copy_module: bool
+    import_line: int
     generators: dict[ast.GeneratorExp, Gather]
     partial: dict[str, tuple[ast.Name, ast.expr]]
     receivers: set[ast.Call]
@@ -204,7 +205,9 @@ class Callee(CheckContext):
         if isinstance(f.value, ast.Name) and f.value.id == "math" and "math" not in self.current().vars:
             no_keywords(e)
             if not self.math:
-                raise error_at(f, Code.MISSING_IMPORT, "add `import math` to use math functions")
+                raise error_at(
+                    f, Code.MISSING_IMPORT, f"`math.{f.attr}` is used without `import math`", self.import_fix("math")
+                )
             if f.attr in MATH_ROUNDING:
                 self.calls[e] = Intrinsic(f.attr)
                 return self.builtin(e, f.attr)
@@ -251,11 +254,13 @@ class Callee(CheckContext):
 
     def deepcopy(self, e: ast.Call, f: ast.Attribute) -> Type:
         if not self.copy_module:
-            raise error_at(f, Code.MISSING_IMPORT, "add `import copy` to use `copy.deepcopy`")
+            raise error_at(
+                f, Code.MISSING_IMPORT, f"`copy.{f.attr}` is used without `import copy`", self.import_fix("copy")
+            )
         if f.attr != "deepcopy":
             raise error_at(f, Code.UNRESOLVED_IMPORT, f"`copy.{f.attr}` is not supported; use `copy.deepcopy`")
         (t,) = self.args(e, [(None, Mode.READ)], "`copy.deepcopy`")
-        self.require_owned_copy(e, t)
+        self.require_owned_copy(e, e, e.args[0], t)
         self.calls[e] = Intrinsic.COPY
         return t
 
@@ -335,8 +340,8 @@ class Callee(CheckContext):
             return self.set_method(e, f, name, recv)
         if name == "copy":
             self.receive(f.value, recv, Mode.READ)
-            self.require_owned_copy(f, recv)
-            self.check_shallow_copy(f, recv)
+            self.require_owned_copy(f, e, f.value, recv)
+            self.check_shallow_copy(e, f, recv)
             self.args(e, [], "`copy`")
             return recv
         owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]
@@ -565,20 +570,29 @@ class Callee(CheckContext):
             raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`{name}` with a key takes a list, got {show(t)}")
         return t
 
-    def require_owned_copy(self, node: ast.AST, t: Type) -> None:
-        if is_copy(t):
-            raise error_at(node, Code.INVALID_COPY, f"{show(t)} values are copied automatically")
+    def import_fix(self, module: str) -> Fix:
+        return Fix(f"add `import {module}`", Applicability.SAFE, (inserted(self.import_line, f"import {module}\n"),))
 
-    def check_shallow_copy(self, f: ast.Attribute, t: Type) -> None:
-        hint = copy_call(t, ast.unparse(f.value))
+    def require_owned_copy(self, node: ast.AST, call: ast.Call, value: ast.expr, t: Type) -> None:
+        if is_copy(t):
+            text = ast.unparse(value)
+            fix = Fix(f"use `{text}` itself", Applicability.UNSAFE, (replaced(call, text),))
+            raise error_at(node, Code.INVALID_COPY, f"{show(t)} values are copied automatically", fix)
+
+    def copy_fix(self, call: ast.Call, hint: str) -> Fix:
+        edits = (replaced(call, hint),)
+        if hint.startswith("copy.") and not self.copy_module:
+            edits += self.import_fix("copy").edits
+        return Fix(f"use `{hint}`", Applicability.UNSAFE, edits)
+
+    def check_shallow_copy(self, call: ast.Call, f: ast.Attribute, t: Type) -> None:
+        fix = self.copy_fix(call, copy_call(t, ast.unparse(f.value)))
         if t == STR:
-            raise error_at(f, Code.INVALID_COPY, f"a str has no `.copy()` in CPython; use `{hint}`")
+            raise error_at(f, Code.INVALID_COPY, "a str has no `.copy()` in CPython", fix)
         if not isinstance(t, ListT | DictT | SetT):
-            raise error_at(f, Code.INVALID_COPY, f"{show(t)} has no `.copy()` in CPython; use `{hint}`")
+            raise error_at(f, Code.INVALID_COPY, f"{show(t)} has no `.copy()` in CPython", fix)
         if shared_items(t):
-            raise error_at(
-                f, Code.SHARED_REFERENCE, f"`.copy()` copies only the outer {show(t)} in CPython; use `{hint}`"
-            )
+            raise error_at(f, Code.SHARED_REFERENCE, f"`.copy()` copies only the outer {show(t)} in CPython", fix)
 
     def base_type(self, base: ast.expr) -> Type:
         t = self.variable_place(base)

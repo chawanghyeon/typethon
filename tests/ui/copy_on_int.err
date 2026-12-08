@@ -3,5 +3,6 @@ error[invalid-copy]: int values are copied automatically
   |
 3 |     y = x.copy()
   |         ^^^^^^
+  = help: use `x` itself (unsafe fix)
 
 1 error

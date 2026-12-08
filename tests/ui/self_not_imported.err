@@ -1,7 +1,8 @@
-error[missing-import]: add `from typing import Self` to use `Self`
+error[missing-import]: `Self` is used without an import
  --> self_not_imported.py:8:24
   |
 8 |     def moved(self) -> Self:
   |                        ^^^^
+  = help: add `from typing import Self` (safe fix)
 
 1 error

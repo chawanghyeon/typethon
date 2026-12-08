@@ -1,7 +1,8 @@
-error[invalid-copy]: a str has no `.copy()` in CPython; use `str(s)`
+error[invalid-copy]: a str has no `.copy()` in CPython
  --> copy_string_with_method.py:3:9
   |
 3 |     t = s.copy()
   |         ^^^^^^
+  = help: use `str(s)` (unsafe fix)
 
 1 error
