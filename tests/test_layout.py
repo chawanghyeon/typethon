@@ -45,8 +45,14 @@ def test_package_holds_only_modules_and_the_runtime() -> None:
     assert extra == []
 
 
-def test_rejected_programs_come_with_their_error() -> None:
-    folder = ROOT / "tests" / "ui"
+def area_folders(kind: str) -> list[Path]:
+    folder = ROOT / "tests" / kind
+    assert [p.name for p in files_in(folder) if not p.is_dir()] == []
+    return files_in(folder)
+
+
+@pytest.mark.parametrize("folder", area_folders("ui"), ids=lambda p: p.name)
+def test_rejected_programs_come_with_their_error(folder: Path) -> None:
     stems = {p.name.split(".")[0] for p in files_in(folder)}
     pairs = [p.name for p in files_in(folder) if p.suffix not in (".py", ".err", ".fixed")]
     pairs += [p.name for p in folder.glob("*.fixed") if not p.with_suffix(".py").exists()]
@@ -55,8 +61,8 @@ def test_rejected_programs_come_with_their_error() -> None:
     assert pairs == []
 
 
-def test_run_programs_hold_only_sources_and_expected_output() -> None:
-    folder = ROOT / "tests" / "run"
+@pytest.mark.parametrize("folder", area_folders("run"), ids=lambda p: p.name)
+def test_run_programs_hold_only_sources_and_expected_output(folder: Path) -> None:
     wrong = [p.name for p in files_in(folder) if p.suffix not in (".py", ".out")]
     wrong += [p.name for p in folder.glob("*.out") if not p.with_suffix(".py").exists()]
     assert wrong == []

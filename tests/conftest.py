@@ -10,7 +10,9 @@ os.environ["CFLAGS"] = shlex.join(dict.fromkeys([*shlex.split(os.environ.get("CF
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption("--bless", action="store_true", help="rewrite tests/ui/*.err with the errors the compiler gives")
+    parser.addoption(
+        "--bless", action="store_true", help="rewrite tests/ui/AREA/*.err with the errors the compiler gives"
+    )
 
 
 @pytest.fixture

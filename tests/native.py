@@ -28,7 +28,7 @@ def gnu_gcc() -> bool:
 
 
 GNU_GCC = gnu_gcc()
-PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*.py")), ROOT / "examples" / "hello.py", *BENCHES]
+PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*/*.py")), ROOT / "examples" / "hello.py", *BENCHES]
 
 
 def long_function(steps: int) -> str:
