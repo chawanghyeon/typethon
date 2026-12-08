@@ -116,10 +116,9 @@ def test_mixin_stubs_live_only_in_stage_contexts() -> None:
     assert stubs == []
 
 
-@pytest.mark.parametrize("doc", ["README.md", "CLAUDE.md"])
-def test_every_module_is_documented(doc: str) -> None:
-    text = (ROOT / doc).read_text()
-    assert [m for m in layers() if f"`{m}.py`" not in text] == []
+def test_every_module_has_a_row_in_the_stage_table() -> None:
+    text = (ROOT / "docs" / "internals" / "architecture.md").read_text()
+    assert [m for m in layers() if f"| `{m}.py` |" not in text] == []
 
 
 def call_arguments(text: str, start: int) -> str:

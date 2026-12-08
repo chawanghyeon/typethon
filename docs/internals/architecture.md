@@ -1,0 +1,127 @@
+# Architecture
+
+## Stages
+
+Each stage is one module in `src/typethon/`, and a module imports only the modules below it. The front end, `check.py` down to `syntax.py`, fills `program.py`; the middle and back end read `program.py`, `types.py` and `astutil.py` and never a front-end module, as `rustc_codegen_ssa` depends on `rustc_middle` and not on `rustc_hir_typeck`. `driver.front_end` runs the front end as stages, each taking the output of the one before: `syntax.validate`, `lower.lower_module`, `resolve.resolve_module`, `check.check_types`, as `rustc_interface` runs lowering, resolution and type checking in turn. `lint-imports` fails
+on any other import, and `tests/test_layout.py` fails on a module missing from the `layers` list in `pyproject.toml`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `cli.py` | command line | |
+| `backend.py` | the PEP 517 build backend: wheels and sdists of a project with typethon modules | maturin |
+| `driver.py` | runs the stages with one `Diagnostics` that collects each stage's errors and skips a function that failed, calls the C compiler `CC` names | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
+| `stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
+| `extension.py` | an extension module: argument binding and conversions at the Python boundary, with `extension.h` | mypyc, PyO3 |
+| `emit_c.py` | MIR → C, one label per basic block | |
+| `dicts.py` | each dict type's entries in insertion order and an index into them probed linearly, as CPython's compact dict keeps entries apart from its index | CPython `Objects/dictobject.c` |
+| `sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order | CPython `Objects/setobject.c` |
+| `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
+| `unicode.py` | Unicode property tables read from the running CPython, emitted before the C of `unicode.h` that reads them | |
+| `headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted, and the `list.h` and `set.h` templates whose `//// name` sections are instantiated per element type with `$name` values | CPython `Include/`, `Objects/`; Cython `Utility/` |
+| `drops.py` | each drop elaborated by what is initialized there: kept, removed, opened into fields or guarded by a flag; each unwind edge pointed into a shared drop chain | `rustc_mir_transform::elaborate_drops`, `rustc_mir_build::builder::scope::DropTree` |
+| `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
+| `copies.py` | a move of an immutable value that is borrowed, a field or element, or used again becomes a copy | Mojo implicit copies, moved on last use |
+| `dataflow.py` | forward and backward worklist solver, and liveness | `rustc_mir_dataflow` |
+| `build.py` | typed AST → MIR | `rustc_mir_build` |
+| `build_loops.py` | the builder's blocks, locals and temporaries, and `for` and `while` as counted loops | `rustc_mir_build::builder` |
+| `mir.py` | places, operands, rvalues, statements, terminators, and what each reads, writes and moves | `rustc_middle::mir` |
+| `check.py` | types and use modes as side tables | `rustc_hir_typeck` |
+| `statements.py` | assignments, `if`, `while`, `try`, `return`, `del` and the other statements, mixed into the checker | `rustc_hir_typeck::fn_ctxt::checks` `check_stmt` |
+| `displays.py` | list, set, dict and tuple displays and comprehensions, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
+| `narrow.py` | which optional variables a condition narrows to their inner type, and which assignments end that, mixed into the checker | mypy `binder.py` |
+| `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |
+| `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
+| `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
+| `callee.py` | calls, builtins and methods, mixed into the checker | `rustc_hir_typeck::callee` |
+| `context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
+| `lower.py` | desugaring before names are resolved: each `key=` into a list comprehension of keys, `list(x)` and `dict(x)` into comprehensions, `a = b = v` into one temporary stored into each target, `@classmethod` into `@staticmethod` and each property read into a call | `rustc_ast_lowering` |
+| `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
+| `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
+| `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use | CPython `Python/ast.c` |
+| `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions and `str` methods by name, read by the checker and the emitter | |
+| `program.py` | the typed program: functions, classes and side tables, with the bindings `resolve.py` and the keys `lower.py` fill | `rustc_middle::ty` |
+| `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
+| `types.py` | type model and the exception hierarchy | |
+| `astutil.py` | shape helpers on Python AST nodes every stage reads: call arguments, access paths, structural equality | `rustc_ast::util` |
+| `errors.py` | `CompileError` and its diagnostics: code, span, notes and fix, printed as text or JSON | `rustc_errors` |
+| `codes.py` | the error codes, one kebab-case name per rule, each explained in `explain/CODE.md` with a rejected and an accepted program that `tests/test_codes.py` compiles | ty and mypy error codes, `rustc_error_codes` |
+
+A new language feature touches the stages in this order: `check.py` types it, `build.py` lowers it to existing MIR
+constructs, `borrowck.py` learns a rule only if the feature adds a new kind of access, and `emit_c.py` prints it.
+A new stage is a new module added to the `layers` list at its place in the pipeline.
+
+## How it is built
+
+1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. `driver.py` runs the stages below
+   and calls the C compiler; `cli.py` is the command line.
+2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `syntax.py` rejects
+   top-level statements, classes and signatures outside the subset. `lower.py` rewrites each
+   `key=` of `sorted`, `min`, `max` and `list.sort` into a list comprehension of keys, as rustc_ast_lowering desugars
+   `for` before type checking; functions are not values, so the rewrite needs no types. `resolve.py` then walks each
+   function once with a stack of scopes, as rustc_resolve keeps a stack of ribs: each generator of a comprehension,
+   each handler's `as` name and each loop whose variable is used only inside it binds its own variable, and it
+   replaces each module constant with its value. `consteval.py`
+   evaluates module constants and default values once, at compile time, as CPython does when it loads the module
+   or runs the `def`: a division by zero, a result outside 64 bits or a text or tuple of more than 2**20 items is
+   a compile error.
+3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
+   class fields and signatures before any body, `narrow.py` narrows an optional after an `is None` test, `loops.py`
+   types `for` loops, `operators.py` and `callee.py` type operators and calls, `statements.py` types statements, `displays.py` types list, set, dict
+   and tuple displays and comprehensions, `conversions.py` lists each builtin
+   conversion with its types and its C, `format_spec.py` parses f-string format specs, and `context.py` declares the
+   checker state those mixins read. The result is the typed program in `program.py`, over the type model and
+   exception hierarchy in `types.py`; `astutil.py` holds the AST shape helpers every stage reads. Rejections are
+   `CompileError`s from `errors.py`, each diagnostic named by a code from `codes.py`.
+4. `build.py` lowers each function to MIR (`mir.py`): basic blocks of places, operands, explicit borrows and drops,
+   in the shape of Rust's MIR. `build_loops.py` holds the blocks, locals and temporaries and lowers loops. An `int`
+   operation that can fail is preceded by an `assert` that its divisor is not zero, its shift count is not negative
+   and its result fits in 64 bits, as rustc's MIR asserts before an overflowing operation, so the operation itself
+   is plain C arithmetic. A subscript turns a negative index into a position once, and after lowering a pass puts an
+   `assert` that the position is below the list's length right before every statement that reaches into a list, as
+   rustc's MIR checks bounds next to the access; nothing runs between the check and the access, so a list that
+   changed length in between cannot be read out of bounds. A loop's own element access and a dict lookup's slot are
+   in range by construction and carry no check, as Rust's slice iterators carry none.
+   `copies.py` turns a move of a `str`, or of a tuple or optional of scalars and strings, into a copy where the
+   moved place is borrowed, a field or an element, or is used again later by a liveness analysis; a move the borrow
+   checker accepts stays a move, so no program that compiled before gains a copy.
+   `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a move, changes through a
+   read-only borrow, aliasing inout arguments and changes to a list during a loop over it. `drops.py` then keeps,
+   removes or opens each drop by what is initialized there, and guards a drop with a flag where a value is moved on
+   one path only, as rustc's drop elaboration does. Every call and `assert` has an unwind edge to a cleanup block
+   that drops every owned local and ends in `resume`, as rustc's MIR does; dataflow treats a call's result as
+   assigned only on its return edge, and the emitted C checks a raised flag after each call. `drops.py` points each
+   unwind edge into a drop tree instead: a chain of one drop per local initialized at that edge, ordered by when each
+   local first holds a value, so edges that leave the same locals initialized share their chain, as rustc's
+   `DropTree` shares unwind paths and no drop on an unwind path needs a flag that only joining paths would add.
+   Inside `try`, the unwind edges land in that `try`'s own block instead, which drops the temporaries made inside
+   it and runs one catch per handler: a catch tests the raised class against every class the handler covers,
+   takes the exception into the handler's local and clears the raised flag, or keeps unwinding to the next handler
+   and then outward, as CPython's handler tests `CHECK_EXC_MATCH` and ends in `RERAISE`.
+5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
+   owner lets go. `c_types.py` writes a struct and helper functions per class, list, tuple and optional type,
+   `dicts.py` writes each dict type's entries in insertion order with an open-addressing index over them; a
+   deleted key leaves a marked hole in the entries and a deleted slot in the index, and the entries are compacted
+   when holes outnumber keys or the index grows, as CPython's `dictobject.c` leaves `DKIX_DUMMY`, so `pop` takes
+   constant time,
+   `sets.py` writes each set type's table as CPython's `setobject.c` lays it out: the same int hash, linear probes
+   of ten slots, perturbed jumps, deleted slots reused, and growth at three fifths full, so a set of ints prints in
+   CPython's order, and `unicode.py` writes the Unicode tables read from the running CPython. `headers.py` lists
+   the hand-written C of the `runtime/` folder in the order it is emitted, one header per concern as CPython
+   keeps one file per object type: output and panics, exceptions, memory, `str`, hashing, indexing, `str`
+   methods, arithmetic, builtins, substring search and float formatting, then `extension.h` for extension modules
+   and `unicode.h` for the Unicode tables. `list.h` and `set.h` hold the per-type list and set functions as C
+   templates, as Cython keeps its utility code in `Cython/Utility/`: each `//// name` section is filled in for one
+   element type, so the C reads as C and only the parts that differ by type stay in Python.
+6. `extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one
+   wrapper per top-level function and method binds positional and keyword arguments with CPython's messages, copies
+   or lends each argument into a typethon value and the result back into a Python object, each class becomes a type
+   whose objects hold its value, and `extension.h` holds those conversions. `print` inside the module calls
+   `sys.stdout.write` for each argument, separator and end as CPython's `print` does, at the `print`, so its output
+   keeps its order with the caller's. A write that raises stops the call there with that exception; `except` inside
+   the module does not catch it, as the module knows only the exceptions it names. The module holds the GIL, as it
+   does not declare free-threading support, and a panic is taken out of the runtime before any Python code runs, so
+   a call made from `sys.stdout.write` or from another thread never sees another call's panic.
+7. `stub.py` writes `NAME.pyi` next to the module, as mypy's `stubgen` does: each public function and class with
+   the types Python passes, without `inout` and `own`, so a type checker such as mypy, pyright or ty checks the caller.
+8. `backend.py` is a PEP 517 build backend, as maturin is for PyO3: it compiles the files `[tool.typethon] modules`
+   lists and packs them with the rest of their package into a wheel, or the sources into an sdist.
