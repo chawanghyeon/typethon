@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from typethon import emit_c, unicode
+from typethon.headers import HEADERS, header
 from typethon.program import Bindings
 from typethon.resolve import local_names
 
@@ -67,7 +67,7 @@ def test_no_code_is_written_twice() -> None:
 
 
 def runtime_lines() -> list[str]:
-    texts = [(PACKAGE / name).read_text() for name in (*emit_c.RUNTIME, "extension.h", unicode.CODE)]
+    texts = [header(name) for name in HEADERS]
     lines = [line.strip() for text in texts for line in text.splitlines()]
     return [line for line in lines if len(line) >= MIN_C_LINE]
 

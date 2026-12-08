@@ -1,0 +1,98 @@
+static tt_str tt_str_alloc(int64_t n, int64_t chars) { return (tt_str){tt_alloc((size_t)n), n, chars}; }
+
+static int64_t tt_put(char *dst, int64_t at, const char *src, int64_t n) {
+    if (n) memcpy(dst + at, src, (size_t)n);
+    return at + n;
+}
+
+static tt_str tt_literal(int64_t at, int64_t n, int64_t chars) { return (tt_str){(char *)tt_literals + at, n, chars}; }
+
+static bool tt_str_static(tt_str *s) { return (uintptr_t)s->ptr - (uintptr_t)tt_literals < sizeof tt_literals; }
+
+static tt_str tt_str_known(const char *s, int64_t n, int64_t chars) {
+    if (n == 0 || (n == 1 && (unsigned char)s[0] < 0x80)) return tt_literal(n ? s[0] : 0, n, n);
+    tt_str r = tt_str_alloc(n, chars);
+    if (n) memcpy(r.ptr, s, (size_t)n);
+    return r;
+}
+
+static tt_str tt_str_new(const char *s, int64_t n) { return tt_str_known(s, n, tt_count_chars(s, n)); }
+
+static tt_str tt_text_str(tt_text *text) {
+    tt_str r = tt_str_new(text->ptr, (int64_t)text->len);
+    tt_free(text->ptr);
+    return r;
+}
+
+#ifdef TT_COUNT_ALLOCS
+static void tt_check_chars(tt_str *s) {
+    if (s->chars != tt_count_chars(s->ptr, s->len)) tt_panic("internal error: a string holds a wrong length", 0);
+}
+#else
+static void tt_check_chars(tt_str *s) { (void)s; }
+#endif
+
+__attribute__((noinline)) static void tt_drop_str(tt_str *s) {
+    tt_check_chars(s);
+    if (tt_str_static(s)) return;
+    tt_forget_cursor(s->ptr);
+    tt_free(s->ptr);
+}
+
+static void tt_str_reserve(tt_str *s, int64_t cap) {
+    if (!tt_str_static(s)) {
+        tt_forget_cursor(s->ptr);
+        s->ptr = tt_realloc(s->ptr, (size_t)cap);
+        return;
+    }
+    char *p = tt_alloc((size_t)cap);
+    tt_put(p, 0, s->ptr, s->len);
+    s->ptr = p;
+}
+
+static tt_str tt_copy_str(tt_str *s) { return tt_str_known(s->ptr, s->len, s->chars); }
+
+static void tt_extend_str(tt_str *a, tt_str *b) {
+    tt_str_reserve(a, tt_size(a->len, 1, b->len));
+    a->len = tt_put(a->ptr, a->len, b->ptr, b->len);
+    a->chars += b->chars;
+}
+
+static tt_str tt_str_build(tt_str **pieces, int64_t n) {
+    int64_t len = 0, chars = 0;
+    for (int64_t i = 0; i < n; i++) {
+        len = tt_size(len, 1, pieces[i]->len);
+        chars += pieces[i]->chars;
+    }
+    tt_str r = tt_str_alloc(len, chars);
+    for (int64_t i = 0, at = 0; i < n; i++) at = tt_put(r.ptr, at, pieces[i]->ptr, pieces[i]->len);
+    return r;
+}
+
+static tt_str tt_concat_str(tt_str *a, tt_str *b) { return tt_str_build((tt_str *[]){a, b}, 2); }
+
+static void tt_str_push(tt_str *acc, tt_str *piece) {
+    int64_t n = tt_size(acc->len, 1, piece->len);
+    if (acc->len == 0 || tt_str_static(acc) || tt_grown(0, acc->len, 16) < n) tt_str_reserve(acc, tt_grown(0, n, 16));
+    if (piece->len) memcpy(acc->ptr + acc->len, piece->ptr, (size_t)piece->len);
+    acc->len = n;
+    acc->chars += piece->chars;
+}
+
+static int tt_str_cmp(tt_str *a, tt_str *b) {
+    int64_t n = a->len < b->len ? a->len : b->len;
+    int c = n > 0 ? memcmp(a->ptr, b->ptr, (size_t)n) : 0;
+    if (c) return c;
+    return (a->len > b->len) - (a->len < b->len);
+}
+
+static int tt_utf8_width(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
+
+static bool tt_is_space(uint32_t c);
+
+static int64_t tt_str_len(tt_str *s) {
+    tt_check_chars(s);
+    return s->chars;
+}
+
+static bool tt_str_eq(tt_str *a, tt_str *b) { return a->len == b->len && tt_str_cmp(a, b) == 0; }

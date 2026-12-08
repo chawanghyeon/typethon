@@ -398,7 +398,11 @@ references, such as graphs, hold list indices instead.
    constant time,
    `sets.py` writes each set type's table as CPython's `setobject.c` lays it out: the same int hash, linear probes
    of ten slots, perturbed jumps, deleted slots reused, and growth at three fifths full, so a set of ints prints in
-   CPython's order, and `unicode.py` writes the Unicode tables read from the running CPython.
+   CPython's order, and `unicode.py` writes the Unicode tables read from the running CPython. `headers.py` lists
+   the hand-written C of the `runtime/` folder in the order it is emitted, one header per concern as CPython
+   keeps one file per object type: output and panics, exceptions, memory, `str`, hashing, indexing, `str`
+   methods, arithmetic, builtins, substring search and float formatting, then `extension.h` for extension modules
+   and `unicode.h` for the Unicode tables.
 6. `extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one
    wrapper per top-level function and method binds positional and keyword arguments with CPython's messages, copies
    or lends each argument into a typethon value and the result back into a Python object, each class becomes a type

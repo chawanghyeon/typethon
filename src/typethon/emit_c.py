@@ -1,7 +1,6 @@
 import re
 from collections.abc import Callable
 from functools import partial
-from importlib.resources import files
 
 from typethon.c_types import (
     class_functions,
@@ -27,6 +26,7 @@ from typethon.c_types import (
 from typethon.conversions import CONVERSIONS, MATH_FUNCS, STR_PREDICATES, UNICODE_METHODS, shown
 from typethon.dicts import dict_functions
 from typethon.format_spec import FLOAT_TYPES, FormatField
+from typethon.headers import RUNTIME, header
 from typethon.mir import (
     Aggregate,
     Assert,
@@ -85,7 +85,6 @@ from typethon.types import (
 )
 from typethon.unicode import definitions
 
-RUNTIME = ("runtime.h", "search.h", "format.h")
 SYMBOLS = {
     "Add": "+",
     "Sub": "-",
@@ -716,8 +715,8 @@ def pow10_table() -> str:
 
 
 def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
-    out = [files("typethon").joinpath(name).read_text() for name in RUNTIME]
-    out.insert(1, pow10_table())
+    out = [header(name) for name in RUNTIME]
+    out.insert(RUNTIME.index("format.h"), pow10_table())
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
     values = struct_order(prog, [*(ClassT(name) for name in prog.class_order), *dicts, *sets, *opts, *tuples])

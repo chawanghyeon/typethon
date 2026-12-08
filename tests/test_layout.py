@@ -7,15 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from typethon import emit_c, unicode
+from typethon.headers import HEADERS
 
 ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "typethon"
 TOOL_COMMENT = re.compile(r"#\s*(noqa|type:\s*ignore)\b")
 ALLOCATION = re.compile(r"\btt_(str_)?(?:re)?alloc\(")
 PARAMETER = re.compile(r"(size_t|int64_t) \w+")
-RUNTIMES = [*emit_c.RUNTIME, "extension.h", unicode.CODE]
-C_SOURCES = [*RUNTIMES, "c_types.py", "unicode.py", "emit_c.py", "extension.py"]
+HEADER_PATHS = [PACKAGE / "runtime" / name for name in HEADERS]
+C_SOURCES = [*HEADER_PATHS, *(PACKAGE / name for name in ("c_types.py", "unicode.py", "emit_c.py", "extension.py"))]
 MAX_LINES = 1000
 TEST_HELPERS = {"conftest.py", "fuzz.py", "native.py"}
 DEFINITIONS = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
@@ -41,7 +41,7 @@ def test_every_module_is_a_declared_layer() -> None:
 
 
 def test_package_holds_only_modules_and_the_runtime() -> None:
-    extra = [p.name for p in files_in(PACKAGE) if p.suffix != ".py" and p.name not in [*RUNTIMES, "explain"]]
+    extra = [p.name for p in files_in(PACKAGE) if p.suffix != ".py" and p.name not in ["runtime", "explain"]]
     assert extra == []
 
 
@@ -91,9 +91,7 @@ def test_no_comments_or_docstrings(path: Path) -> None:
     assert (comments, docstrings) == ([], [])
 
 
-@pytest.mark.parametrize(
-    "path", [*compiler_sources(), *(PACKAGE / r for r in RUNTIMES)], ids=lambda p: str(p.relative_to(ROOT))
-)
+@pytest.mark.parametrize("path", [*compiler_sources(), *HEADER_PATHS], ids=lambda p: str(p.relative_to(ROOT)))
 def test_files_stay_under_the_line_limit(path: Path) -> None:
     assert len(path.read_text().splitlines()) <= MAX_LINES
 
@@ -133,9 +131,9 @@ def without_checked_sizes(argument: str) -> str:
     return argument
 
 
-@pytest.mark.parametrize("name", C_SOURCES)
-def test_allocation_sizes_use_checked_arithmetic(name: str) -> None:
-    text = (PACKAGE / name).read_text()
+@pytest.mark.parametrize("path", C_SOURCES, ids=lambda p: p.name)
+def test_allocation_sizes_use_checked_arithmetic(path: Path) -> None:
+    text = path.read_text()
     sizes = [
         without_checked_sizes(call_arguments(text, m.end())).split(",")[0 if m.group(1) else -1]
         for m in ALLOCATION.finditer(text)

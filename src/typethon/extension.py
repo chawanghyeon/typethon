@@ -1,11 +1,11 @@
 import ast
 from collections.abc import Callable
-from importlib.resources import files
 
 from typethon.c_types import ctype, drop, live_entry, mangle, prototype
 from typethon.codes import Code
 from typethon.emit_c import c_function, c_string, constant, generate
 from typethon.errors import error_at
+from typethon.headers import EXTENSION, header
 from typethon.mir import Body
 from typethon.program import Func, Param, Program
 from typethon.types import (
@@ -547,7 +547,7 @@ def extension_source(prog: Program, bodies: list[Body], name: str) -> str:
     callable_funcs = [*funcs, *(f for t in classes for f in methods(prog, t))]
     for func in callable_funcs:
         check_signature(func)
-    glue = [files("typethon").joinpath("extension.h").read_text()]
+    glue = [header(EXTENSION)]
     glue += [line for t in classes for line in object_struct(t)]
     glue += converters(types)
     glue += [wrapper(f, by_name[f.name]) for f in callable_funcs]
