@@ -402,7 +402,9 @@ references, such as graphs, hold list indices instead.
    the hand-written C of the `runtime/` folder in the order it is emitted, one header per concern as CPython
    keeps one file per object type: output and panics, exceptions, memory, `str`, hashing, indexing, `str`
    methods, arithmetic, builtins, substring search and float formatting, then `extension.h` for extension modules
-   and `unicode.h` for the Unicode tables.
+   and `unicode.h` for the Unicode tables. `list.h` and `set.h` hold the per-type list and set functions as C
+   templates, as Cython keeps its utility code in `Cython/Utility/`: each `//// name` section is filled in for one
+   element type, so the C reads as C and only the parts that differ by type stay in Python.
 6. `extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one
    wrapper per top-level function and method binds positional and keyword arguments with CPython's messages, copies
    or lends each argument into a typethon value and the result back into a Python object, each class becomes a type

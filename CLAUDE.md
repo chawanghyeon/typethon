@@ -26,7 +26,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order | CPython `Objects/setobject.c` |
 | `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
 | `unicode.py` | Unicode property tables read from the running CPython, emitted before the C of `unicode.h` that reads them | |
-| `headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted | CPython `Include/`, `Objects/` |
+| `headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted, and the `list.h` and `set.h` templates whose `//// name` sections are instantiated per element type with `$name` values | CPython `Include/`, `Objects/`; Cython `Utility/` |
 | `drops.py` | each drop elaborated by what is initialized there: kept, removed, opened into fields or guarded by a flag; each unwind edge pointed into a shared drop chain | `rustc_mir_transform::elaborate_drops`, `rustc_mir_build::builder::scope::DropTree` |
 | `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
 | `copies.py` | a move of an immutable value that is borrowed, a field or element, or used again becomes a copy | Mojo implicit copies, moved on last use |
