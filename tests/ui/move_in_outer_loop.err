@@ -1,7 +1,9 @@
-error[moved-value]: `xs` was moved at line 8; use `xs.copy()` to keep it
+error[moved-value]: `xs` is used after it was moved
  --> move_in_outer_loop.py:8:14
   |
 8 |         ys = xs
   |              ^^
+  |              -- moved here, in the previous iteration
+  = help: keep a copy: `xs.copy()` (unsafe fix)
 
 1 error

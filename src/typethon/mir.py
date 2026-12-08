@@ -37,6 +37,7 @@ class LocalDecl:
     source: str
     name: str | None = None
     ref: RefKind | None = None
+    annotation: Span | None = None
 
     def __post_init__(self) -> None:
         assert self.source, "every local names the expression it holds"
@@ -91,6 +92,7 @@ class Copy:
 @dataclass(frozen=True)
 class Move:
     place: Place
+    span: Span | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

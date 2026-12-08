@@ -1,6 +1,8 @@
-error[unbound-variable]: `e` was deleted on leaving the `except` block at line 5, as CPython deletes it
+error[unbound-variable]: `e` is used after CPython deleted it on leaving the `except` block
  --> try_as_deletes_the_name.py:7:11
   |
+5 |     except IndexError as e:
+  |     ----------------------- deleted here
 7 |     print(e)
   |           ^
 

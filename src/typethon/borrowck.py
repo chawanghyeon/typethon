@@ -3,7 +3,7 @@ from enum import Enum
 
 from typethon.codes import Code
 from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
-from typethon.errors import Diagnostics, Span, error_in
+from typethon.errors import Applicability, Diagnostics, Edit, Fix, Note, Span, error_in, inserted
 from typethon.mir import (
     Assert,
     Assign,
@@ -18,6 +18,7 @@ from typethon.mir import (
     Index,
     Len,
     Local,
+    LocalDecl,
     MissingReturn,
     Move,
     Operand,
@@ -37,8 +38,29 @@ from typethon.mir import (
 )
 from typethon.types import ClassT, Fields, Kind, TupleT, copy_call
 
-Reason = tuple[Code, str]
-UNASSIGNED = (Code.UNBOUND_VARIABLE, "is used before it is assigned")
+
+def copy_fix(hint: str, where: Span | None, verb: str) -> Fix | None:
+    return None if where is None else Fix(f"{verb}: `{hint}`", Applicability.UNSAFE, (Edit(where, hint),))
+
+
+def inout_fix(decl: LocalDecl) -> Fix:
+    message = "declare it `inout[...]`, so the caller sees the change"
+    if decl.annotation is None:
+        return Fix(message, Applicability.DISPLAY, ())
+    a = decl.annotation
+    edits = (inserted(a.line, "inout[", a.col), inserted(a.end_line, "]", a.end_col))
+    return Fix(message, Applicability.UNSAFE, edits)
+
+
+@dataclass(frozen=True)
+class Reason:
+    code: Code
+    text: str
+    notes: tuple[Note, ...] = ()
+    fix: Fix | None = None
+
+
+UNASSIGNED = Reason(Code.UNBOUND_VARIABLE, "is used before it is assigned")
 
 
 @dataclass(frozen=True)
@@ -139,8 +161,9 @@ class MaybeUninit:
         for op in ops:
             if isinstance(op, Move) and moves_whole(self.body, op.place) and self.body.locals[op.place.local].name:
                 decl = self.body.locals[op.place.local]
-                hint = copy_call(decl.ty, decl.name or "it")
-                out[op.place.local] = (Code.MOVED_VALUE, f"was moved at line {span.line}; use `{hint}` to keep it")
+                notes = (Note(op.span or span, "moved here"),)
+                fix = copy_fix(copy_call(decl.ty, decl.name or "it"), op.span, "keep a copy")
+                out[op.place.local] = Reason(Code.MOVED_VALUE, "is used after it was moved", notes, fix)
         return out
 
     def transfer(self, state: Uninit, node: Statement | Terminator) -> Uninit:
@@ -151,9 +174,10 @@ class MaybeUninit:
 
     def effect(self, state: Uninit, node: Statement | Terminator, local: Local | None) -> Uninit:
         if state is not None and isinstance(node, Delete):
-            reason = (
+            reason = Reason(
                 Code.UNBOUND_VARIABLE,
-                f"was deleted on leaving the `except` block at line {node.span.line}, as CPython deletes it",
+                "is used after CPython deleted it on leaving the `except` block",
+                (Note(node.span, "deleted here"),),
             )
             return Unset(state.unassigned, {**state.moved, node.place.local: reason})
         if state is None or not isinstance(node, Assign | Call):
@@ -319,30 +343,33 @@ class BorrowChecker:
         if isinstance(op, Copy):
             self.use(op.place, Access.READ, uninit, loans, span)
         elif isinstance(op, Move):
-            self.check_move(op.place, span)
+            self.check_move(op, span)
             self.use(op.place, Access.MOVE, uninit, loans, span)
 
     def require_init(self, place: Place, uninit: Unset, span: Span) -> None:
         reason = uninit.reason(place.local)
         if reason is not None:
-            raise error_in(span, reason[0], f"`{self.name(place.local)}` {reason[1]}")
+            notes = tuple(
+                Note(n.span, f"{n.message}, in the previous iteration") if n.span == span else n for n in reason.notes
+            )
+            raise error_in(span, reason.code, f"`{self.name(place.local)}` {reason.text}", notes, reason.fix)
 
-    def check_move(self, place: Place, span: Span) -> None:
+    def check_move(self, op: Move, span: Span) -> None:
+        place, where = op.place, op.span or span
         if movable(self.body, place):
             return
         if any(isinstance(p, Field | Index) for p in place.projection):
             hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
-            raise error_in(
-                span, Code.MOVE_OUT_OF_BORROW, f"cannot move out of a field or a list element; copy it with `{hint}`"
-            )
+            fix = copy_fix(hint, op.span, "copy it")
+            raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)
         decl = self.body.locals[place.local]
         name = self.name(place.local)
         if decl.kind is Kind.BORROW:
             raise error_in(
-                span, Code.MOVE_OUT_OF_BORROW, f"cannot move out of `{name}`; it borrows a field or a list element"
+                where, Code.MOVE_OUT_OF_BORROW, f"cannot move out of `{name}`; it borrows a field or a list element"
             )
-        hint = copy_call(place_type(self.body, place, self.fields), name)
-        raise error_in(span, Code.MOVE_OUT_OF_BORROW, f"cannot move out of {decl.kind.value} `{name}`; use `{hint}`")
+        fix = copy_fix(copy_call(place_type(self.body, place, self.fields), name), op.span, "copy it")
+        raise error_in(where, Code.MOVE_OUT_OF_BORROW, f"cannot move out of {decl.kind.value} `{name}`", fix=fix)
 
     def check_mutable(self, place: Place, span: Span) -> None:
         if not place.projection or not isinstance(place.projection[0], Deref):
@@ -353,7 +380,7 @@ class BorrowChecker:
         name = self.name(place.local)
         if decl.kind is Kind.READ:
             raise error_in(
-                span, Code.READONLY_PARAMETER, f"cannot change read-only parameter `{name}`; declare it `inout[...]`"
+                span, Code.READONLY_PARAMETER, f"cannot change read-only parameter `{name}`", fix=inout_fix(decl)
             )
         if decl.kind is Kind.LOOP:
             raise error_in(

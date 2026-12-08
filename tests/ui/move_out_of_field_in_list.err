@@ -1,7 +1,8 @@
-error[move-out-of-borrow]: cannot move out of a field or a list element; copy it with `b.name.copy()`
+error[move-out-of-borrow]: cannot move out of a field or a list element
   --> move_out_of_field_in_list.py:20:14
    |
 20 |     names = [b.name]
    |              ^^^^^^
+   = help: copy it: `b.name.copy()` (unsafe fix)
 
 1 error

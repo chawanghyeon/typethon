@@ -79,8 +79,8 @@ def tuple_targets(s: ast.Assign | ast.AnnAssign) -> tuple[list[ast.expr], ast.ex
     return s.targets[0].elts, s.value
 
 
-def moved(place: Place, t: Type) -> Operand:
-    return Copy(place) if is_copy(t) else Move(place)
+def moved(place: Place, t: Type, where: Span | None = None) -> Operand:
+    return Copy(place) if is_copy(t) else Move(place, where)
 
 
 def may_overlap(a: ast.expr, b: ast.expr, bindings: Bindings) -> bool:
@@ -473,7 +473,7 @@ class Builder(LoopBuilder):
 
     def into_Name(self, e: ast.expr, dest: Place) -> None:
         place = self.place(e)
-        op = moved(place, self.prog.types[e])
+        op = moved(place, self.prog.types[e], span_of(e))
         self.push(Assign(dest, Use(op), span_of(e)))
 
     into_Attribute = into_Name

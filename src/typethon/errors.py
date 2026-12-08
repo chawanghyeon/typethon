@@ -109,8 +109,8 @@ def error_at(node: ast.AST, code: Code, message: str, fix: Fix | None = None) ->
     return error_in(span_of(node), code, message, (), fix)
 
 
-def inserted(line: int, text: str) -> Edit:
-    return Edit(Span(line, 0, line, 0), text)
+def inserted(line: int, text: str, col: int = 0) -> Edit:
+    return Edit(Span(line, col, line, col), text)
 
 
 def replaced(node: ast.AST, text: str) -> Edit:
