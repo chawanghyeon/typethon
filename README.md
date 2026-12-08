@@ -336,7 +336,8 @@ references, such as graphs, hold list indices instead.
 
 1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. `driver.py` runs the stages below
    and calls the C compiler; `cli.py` is the command line.
-2. `syntax.py` rejects top-level statements, classes and signatures outside the subset. `lower.py` rewrites each
+2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `syntax.py` rejects
+   top-level statements, classes and signatures outside the subset. `lower.py` rewrites each
    `key=` of `sorted`, `min`, `max` and `list.sort` into a list comprehension of keys, as rustc_ast_lowering desugars
    `for` before type checking; functions are not values, so the rewrite needs no types. `resolve.py` then walks each
    function once with a stack of scopes, as rustc_resolve keeps a stack of ribs: each generator of a comprehension,

@@ -11,7 +11,7 @@ colima when docker is down and stops it afterward, so the 4 GiB VM does not stay
 
 ## Compiler stages
 
-Each stage is one module in `src/typethon/`, and a module imports only the modules below it. The front end, `check.py` down to `syntax.py`, fills `program.py`; the middle and back end read `program.py`, `types.py` and `astutil.py` and never a front-end module, as `rustc_codegen_ssa` depends on `rustc_middle` and not on `rustc_hir_typeck`. `lint-imports` fails
+Each stage is one module in `src/typethon/`, and a module imports only the modules below it. The front end, `check.py` down to `syntax.py`, fills `program.py`; the middle and back end read `program.py`, `types.py` and `astutil.py` and never a front-end module, as `rustc_codegen_ssa` depends on `rustc_middle` and not on `rustc_hir_typeck`. `driver.front_end` runs the front end as stages, each taking the output of the one before: `syntax.validate`, `lower.lower_module`, `resolve.resolve_module`, `check.check_types`, as `rustc_interface` runs lowering, resolution and type checking in turn. `lint-imports` fails
 on any other import, and `tests/test_layout.py` fails on a module missing from the `layers` list in `pyproject.toml`.
 
 | module | stage | modeled on |
@@ -43,7 +43,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `lower.py` | desugaring before names are resolved: each `key=` into a list comprehension of keys, `list(x)` and `dict(x)` into comprehensions, `a = b = v` into one temporary stored into each target, `@classmethod` into `@staticmethod` and each property read into a call | `rustc_ast_lowering` |
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
-| `syntax.py` | top-level, class and signature shape | CPython `Python/ast.c` |
+| `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use | CPython `Python/ast.c` |
 | `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions and `str` methods by name, read by the checker and the emitter | |
 | `program.py` | the typed program: functions, classes and side tables, with the bindings `resolve.py` and the keys `lower.py` fill | `rustc_middle::ty` |
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |

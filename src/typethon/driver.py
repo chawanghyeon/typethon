@@ -21,9 +21,12 @@ from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
 from typethon.errors import CompileError, InternalError, UsageError
 from typethon.extension import extension_source
+from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
-from typethon.program import Program
+from typethon.program import Fresh, Program
+from typethon.resolve import resolve_module
 from typethon.stub import stub_source
+from typethon.syntax import validate
 
 STACK_BYTES = 1 << 30
 RECURSION_LIMIT = 200_000
@@ -68,8 +71,16 @@ def parse(source: str) -> ast.Module:
         raise CompileError(e.msg, e.lineno or 0, e.offset or 0) from None
 
 
+def front_end(source: str, executable: bool = True) -> Program:
+    module = validate(parse(source), executable)
+    fresh = Fresh()
+    lowered = lower_module(module, fresh)
+    resolved = resolve_module(functions(module), fresh)
+    return check_types(module, lowered, resolved, fresh)
+
+
 def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:
-    prog = check_types(parse(source), executable)
+    prog = front_end(source, executable)
     bodies = build_mir(prog)
     implicit_copies(bodies, prog.fields())
     check_borrows(bodies, prog.fields())
@@ -82,7 +93,7 @@ def check(source: str) -> Program:
 
 
 def mir(source: str) -> str:
-    return deep(lambda: "\n\n".join(show_body(body) for body in build_mir(check_types(parse(source)))) + "\n")
+    return deep(lambda: "\n\n".join(show_body(body) for body in build_mir(front_end(source))) + "\n")
 
 
 def to_c(source: str) -> str:

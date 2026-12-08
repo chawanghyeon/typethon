@@ -1,35 +1,34 @@
 import ast
 
 from typethon.astutil import Comprehension, access_path, same_expression
-from typethon.callee import BUILTINS, Callee
+from typethon.callee import Callee
 from typethon.collect import RESERVED, mismatch
 from typethon.errors import already_named, error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
-from typethon.lower import ChainRewriter, IterableRewriter, KeyRewriter, lower_methods
+from typethon.lower import Lowered
 from typethon.narrow import Narrowing
 from typethon.operators import Operators, require_value
 from typethon.program import (
     GATHERED,
-    Bindings,
     CallTarget,
     Class,
     Collect,
     Destructure,
     ForLoop,
+    Fresh,
     Func,
     Gather,
-    Keyed,
     Program,
     Var,
 )
 from typethon.resolve import (
+    Resolved,
     defined_before,
     inline_class_body,
     inline_constants,
     inline_defaults,
     resolve_constants,
-    resolve_scopes,
 )
 from typethon.syntax import (
     Module,
@@ -40,7 +39,6 @@ from typethon.syntax import (
     index_names,
     is_none,
     stored_roots,
-    validate,
 )
 from typethon.types import (
     BOOL,
@@ -114,8 +112,7 @@ def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
 
 
 class Checker(Narrowing, Loops, Callee, Operators):
-    def __init__(self, module: Module) -> None:
-        lower_methods(module)
+    def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh) -> None:
         self.module = module
         self.exceptions = module.bases()
         self.classes: dict[str, Class] = {}
@@ -135,11 +132,12 @@ class Checker(Narrowing, Loops, Callee, Operators):
         self.comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]] = {}
         self.collected: dict[str, Type | None] = {}
         self.generators: dict[ast.GeneratorExp, Gather] = {}
-        self.hidden = 0
-        self.bindings = Bindings()
-        self.keyed: dict[ast.Call, Keyed] = {}
-        self.copied_calls: dict[ast.expr, str] = {}
-        self.chained: dict[str, ast.Assign] = {}
+        self.fresh = fresh
+        self.bindings = resolved.bindings
+        self.free = resolved.free
+        self.keyed = lowered.keyed
+        self.copied_calls = lowered.copied_calls
+        self.chained = lowered.chained
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
         self.frozen: set[ast.Set] = set()
@@ -180,10 +178,7 @@ class Checker(Narrowing, Loops, Callee, Operators):
             self.loops = 0
             self.partial = {}
             self.aliases = []
-            ChainRewriter(self.fresh, self.chained).visit(func.node)
-            IterableRewriter(self.fresh, self.copied_calls).visit(func.node)
-            KeyRewriter(self.fresh, self.keyed, BUILTINS.union(self.funcs)).visit(func.node)
-            inline_constants(func.node, resolve_scopes(func.node, self.fresh, self.bindings), self.constant_values)
+            inline_constants(func.node, self.free[func.node], self.constant_values)
             self.block(func.node.body)
             self.unfilled()
             self.share_mutability(func)
@@ -253,10 +248,6 @@ class Checker(Narrowing, Loops, Callee, Operators):
     def check_name(self, name: str, node: ast.AST) -> None:
         if name in RESERVED or name in self.classes or (name in self.funcs and self.func is not None):
             raise already_named(node, name, "variable")
-
-    def fresh(self) -> str:
-        self.hidden += 1
-        return f"${self.hidden}"
 
     def current(self) -> Func:
         assert self.func is not None
@@ -946,5 +937,5 @@ class Checker(Narrowing, Loops, Callee, Operators):
         return ListT(first)
 
 
-def check_types(tree: ast.Module, executable: bool = True) -> Program:
-    return Checker(validate(tree, executable)).run()
+def check_types(module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh) -> Program:
+    return Checker(module, lowered, resolved, fresh).run()
