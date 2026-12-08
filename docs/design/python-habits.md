@@ -69,7 +69,7 @@ in many files first.
 | order | habit | app files | library files | decision |
 |---|---|---|---|---|
 | 1 | `Optional[T]`, `Union[T, None]`, `NAME: Final = v` | 18.8% | 6.6% | accepted as `T \| None` and a module constant; `List`, `Dict`, `Set`, `Tuple` stay rejected, deprecated by PEP 585 |
-| 2 | `d.get(k)` giving `V \| None`, `d.get(k, "")` for `str` values | 20.3% | 14.3% | next: an immutable value is copied, as moves of `str` already are |
+| 2 | `d.get(k)` giving `V \| None`, `d.get(k, "")` for `str` values | 20.3% | 14.3% | accepted for values that never change; the value found is copied, as moves of `str` already are |
 | 3 | `list(xs)`, `tuple(xs)`, `dict(pairs)`, `sorted(d.items())` | 5.6% | 10.0% | next |
 | 4 | `{k: v for ...}` | 7.3% | 4.2% | next |
 | 5 | `split(sep, maxsplit)`, `rsplit`, `splitlines`, `partition` | 3.8% | 12.1% | next |

@@ -1,5 +1,5 @@
 from typethon.c_types import ctype, drop, duplicate, live_entry, mangle, passed, printable, repr_item, sorted_function
-from typethon.types import DictT, ListT, dict_fields, is_copy, ordered
+from typethon.types import DictT, ListT, OptT, dict_fields, immutable, is_copy, ordered
 
 EMPTY = -1
 DELETED = -2
@@ -85,11 +85,16 @@ def read_functions(t: DictT) -> list[str]:
     karg, kptr = passed(t.key, "k")
     live = live_entry("&d->gone", "e")
     defs = []
-    if is_copy(t.value):
-        defs.append(
+    if immutable(t.value):
+        opt = ctype(OptT(t.value))
+        found = duplicate(t.value, "d->vals.data[e]")
+        drop_default = "" if is_copy(t.value) else drop(t.value, "&dflt")
+        defs += [
             f"static {v} tt_get_{m}({ct} *d, {karg}, {v} dflt) {{ int64_t e = tt_find_{m}(d, {kptr}); "
-            f"return e < 0 ? dflt : d->vals.data[e]; }}"
-        )
+            f"if (e < 0) return dflt; {drop_default} return {found}; }}",
+            f"static {opt} tt_dget_{m}({ct} *d, {karg}) {{ int64_t e = tt_find_{m}(d, {kptr}); "
+            f"return e < 0 ? ({opt}){{0}} : ({opt}){{true, {found}}}; }}",
+        ]
     if ordered(t.key):
         defs.append(
             f"static {ctype(ListT(t.key))} tt_keys_{m}({ct} *d) {{ "

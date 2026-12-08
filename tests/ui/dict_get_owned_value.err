@@ -1,1 +1,1 @@
-3: `get` returns a copy, so it needs int, float or bool values; use `k in d` and `d[k]`
+3: `get` returns a copy, so it needs int, float, bool or str values; use `k in d` and `d[k]`

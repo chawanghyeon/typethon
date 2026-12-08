@@ -120,6 +120,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.LIST_REMOVE: "tt_remove_{m}({0}, {1}, {line})",
     Intrinsic.COPY: "tt_copy_{m}({0})",
     Intrinsic.GET: "tt_get_{m}({0}, {1}, {2})",
+    Intrinsic.DICT_GET: "tt_dget_{m}({0}, {1})",
     Intrinsic.DICT_POP: "tt_dpop_{m}({0}, {1}, {line})",
     Intrinsic.SET_ADD: "tt_add_{m}({0}, {1})",
     Intrinsic.DISCARD: "tt_discard_{m}({0}, {1})",

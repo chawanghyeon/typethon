@@ -231,7 +231,10 @@ references, such as graphs, hold list indices instead.
   the `z` option, the `n` type, and zero padding together with grouping are rejected.
 - A dict keeps insertion order, as CPython does. `d[k]` is a place like a list element: `d[k] += 1` and
   `d[k].append(x)` change it in place, and naming it borrows it. `d[k] = v` adds or replaces, `k in d`, `del d[k]`,
-  `d.pop(k)`, `d.get(k, default)` for `int`, `float` or `bool` values, `len(d)` and `d.copy()` work as in CPython.
+  `d.pop(k)`, `len(d)` and `d.copy()` work as in CPython. `d.get(k)` gives `V | None` and `d.get(k, default)` gives
+  `V`, for values that never change (`int`, `float`, `bool`, `str` and tuples or optionals of them); the value found
+  is copied, as a `str` is copied where a move would be rejected. A list, dict or object value is read with `k in d`
+  and `d[k]`, because CPython's `get` returns the stored object itself and a copy would hide the difference.
   `keys()` and `values()` can only be looped over. Removing a key takes constant time and keeps the order of the
   rest, as in CPython.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
