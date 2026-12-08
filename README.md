@@ -24,7 +24,9 @@ clang drops an unused static function cheaply. Uninitialized
 reads: the borrow checker proves every read follows an assignment, clang's own analysis tripled its memory on long
 functions, and `tests/test_emit.py` still runs it on every test program. `mir` prints each function's MIR
 before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program can be inspected. `build` refuses an output path that would write over the source file or its C, as gcc refuses an input that is
-also its output. A rejected program prints each error with its code, its source line and a
+also its output. A rejected program reports every error that does not follow from another, as rustc does: all problems in the
+top-level shape, otherwise all problems in class fields and signatures, otherwise the first type error of each
+function and the first borrow error of each function that type-checks. It prints each error with its code, its source line and a
 mark under the span, as rustc does; `--format json` prints the same errors to stdout as a list of objects with
 `code`, `message`, `file`, `start` and `end` (lines and columns from 1, columns in characters, the end exclusive, as
 ruff's JSON output and LSP ranges count them), `notes` and `fix`. `check --module` checks an extension module

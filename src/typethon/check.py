@@ -5,7 +5,7 @@ from typethon.callee import Callee
 from typethon.codes import Code
 from typethon.collect import RESERVED, mismatch
 from typethon.displays import Displays
-from typethon.errors import already_named, error_at
+from typethon.errors import Diagnostics, already_named, error_at
 from typethon.format_spec import FormatField, field
 from typethon.loops import Loops
 from typethon.lower import Lowered
@@ -96,7 +96,8 @@ def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
 
 
 class Checker(Narrowing, Loops, Callee, Operators, Displays):
-    def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh) -> None:
+    def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
+        self.errors = errors
         self.module = module
         self.exceptions = module.bases()
         self.classes: dict[str, Class] = {}
@@ -141,31 +142,11 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         self.catches: dict[ast.ExceptHandler, tuple[str, ...]] = {}
 
     def run(self) -> Program:
-        class_nodes, func_nodes = self.module.classes, self.module.funcs
-        for node in class_nodes:
-            if node.name in RESERVED or node.name in self.classes:
-                raise already_named(node, node.name, "class")
-            self.classes[node.name] = Class(node.name, {}, node)
-        self.constants(func_nodes, class_nodes)
-        for node in class_nodes:
-            self.class_fields(node)
-        order = self.class_order()
-        for node in func_nodes:
-            self.signature(node)
-        for node in class_nodes:
-            self.method_signatures(node)
-        if self.module.guard:
-            self.check_main()
+        order = self.collect_items()
         for func in self.funcs.values():
-            self.func = func
-            self.self_type = ClassT(func.owner) if func.owner else None
-            self.loops = 0
-            self.partial = {}
-            self.aliases = []
-            inline_constants(func.node, self.free[func.node], self.constant_values)
-            self.block(func.node.body)
-            self.unfilled()
-            self.share_mutability(func)
+            if func.node not in self.errors.broken:
+                with self.errors.within(func.node):
+                    self.check_body(func)
         return Program(
             classes=self.classes,
             class_order=order,
@@ -193,6 +174,50 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
             exceptions=self.exceptions,
             postponed=self.module.postponed,
         )
+
+    def collect_items(self) -> list[str]:
+        class_nodes, func_nodes = self.module.classes, self.module.funcs
+        for node in class_nodes:
+            with self.errors.within():
+                self.declare_class(node)
+        with self.errors.within():
+            self.constants(func_nodes, class_nodes)
+        self.errors.abort_if_errors()
+        for node in class_nodes:
+            with self.errors.within():
+                self.class_fields(node)
+        self.errors.abort_if_errors()
+        order = self.class_order()
+        for node in func_nodes:
+            with self.errors.within():
+                self.signature(node)
+        for node in class_nodes:
+            with self.errors.within():
+                self.method_signatures(node)
+        if self.module.guard:
+            with self.errors.within():
+                self.check_main()
+        self.errors.abort_if_errors()
+        return order
+
+    def declare_class(self, node: ast.ClassDef) -> None:
+        if node.name in RESERVED or node.name in self.classes:
+            raise already_named(node, node.name, "class")
+        self.classes[node.name] = Class(node.name, {}, node)
+
+    def check_body(self, func: Func) -> None:
+        self.func = func
+        self.self_type = ClassT(func.owner) if func.owner else None
+        self.loops = 0
+        self.handling = 0
+        self.partial = {}
+        self.aliases = []
+        self.narrowed = {}
+        self.killed = []
+        inline_constants(func.node, self.free[func.node], self.constant_values)
+        self.block(func.node.body)
+        self.unfilled()
+        self.share_mutability(func)
 
     def constants(self, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:
         declared = self.module.constants
@@ -854,5 +879,5 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays):
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{ast.unparse(e)}`")
 
 
-def check_types(module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh) -> Program:
-    return Checker(module, lowered, resolved, fresh).run()
+def check_types(module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> Program:
+    return Checker(module, lowered, resolved, fresh, errors).run()

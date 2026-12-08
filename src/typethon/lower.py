@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from typethon.astutil import impure
 from typethon.codes import Code
-from typethon.errors import error_at
+from typethon.errors import Diagnostics, error_at
 from typethon.program import Keyed
 from typethon.syntax import BUILTINS, Module, is_field, loaded, method_decorator, named, store_name
 
@@ -236,12 +236,15 @@ def functions(module: Module) -> list[ast.FunctionDef]:
     return [*module.funcs, *methods]
 
 
-def lower_module(module: Module, fresh: Callable[[], str]) -> Lowered:
-    lower_methods(module)
+def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
+    with errors.within():
+        lower_methods(module)
+    errors.abort_if_errors()
     lowered = Lowered()
     callables = BUILTINS | {f.name for f in module.funcs}
     for func in functions(module):
-        ChainRewriter(fresh, lowered.chained).visit(func)
-        IterableRewriter(fresh, lowered.copied_calls).visit(func)
-        KeyRewriter(fresh, lowered.keyed, callables).visit(func)
+        with errors.within(func):
+            ChainRewriter(fresh, lowered.chained).visit(func)
+            IterableRewriter(fresh, lowered.copied_calls).visit(func)
+            KeyRewriter(fresh, lowered.keyed, callables).visit(func)
     return lowered

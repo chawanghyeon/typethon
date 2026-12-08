@@ -2,6 +2,8 @@ import ast
 import json
 import re
 import unicodedata
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -68,6 +70,25 @@ class CompileError(Exception):
 
 
 FILE_START = Span(1, 0, 1, 0)
+
+
+class Diagnostics:
+    def __init__(self) -> None:
+        self.found: list[Diagnostic] = []
+        self.broken: set[ast.AST] = set()
+
+    @contextmanager
+    def within(self, node: ast.AST | None = None) -> Generator[None]:
+        try:
+            yield
+        except CompileError as e:
+            self.found += e.diagnostics
+            if node is not None:
+                self.broken.add(node)
+
+    def abort_if_errors(self) -> None:
+        if self.found:
+            raise CompileError(*sorted(self.found, key=lambda d: (d.span.line, d.span.col)))
 
 
 def span_of(node: ast.AST) -> Span:

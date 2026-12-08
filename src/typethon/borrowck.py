@@ -3,7 +3,7 @@ from enum import Enum
 
 from typethon.codes import Code
 from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
-from typethon.errors import Span, error_in
+from typethon.errors import Diagnostics, Span, error_in
 from typethon.mir import (
     Assert,
     Assign,
@@ -411,6 +411,7 @@ def loop_conflict(kind: Access, root: str) -> str:
     return f"cannot change `{root}` while looping over it"
 
 
-def check_borrows(bodies: list[Body], fields: Fields) -> None:
+def check_borrows(bodies: list[Body], fields: Fields, errors: Diagnostics) -> None:
     for body in bodies:
-        BorrowChecker(body, fields).run()
+        with errors.within():
+            BorrowChecker(body, fields).run()

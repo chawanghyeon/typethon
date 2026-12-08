@@ -20,7 +20,7 @@ from typethon.codes import Code
 from typethon.copies import implicit_copies
 from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
-from typethon.errors import FILE_START, InternalError, UsageError, error_in, syntax_span
+from typethon.errors import FILE_START, Diagnostics, InternalError, UsageError, error_in, syntax_span
 from typethon.extension import extension_source
 from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
@@ -72,19 +72,21 @@ def parse(source: str) -> ast.Module:
         raise error_in(syntax_span(source, e), Code.INVALID_SYNTAX, e.msg) from None
 
 
-def front_end(source: str, executable: bool = True) -> Program:
-    module = validate(parse(source), executable)
+def front_end(source: str, errors: Diagnostics, executable: bool = True) -> Program:
+    module = validate(parse(source), errors, executable)
     fresh = Fresh()
-    lowered = lower_module(module, fresh)
-    resolved = resolve_module(functions(module), fresh)
-    return check_types(module, lowered, resolved, fresh)
+    lowered = lower_module(module, fresh, errors)
+    resolved = resolve_module(functions(module), fresh, errors)
+    return check_types(module, lowered, resolved, fresh, errors)
 
 
 def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:
-    prog = front_end(source, executable)
-    bodies = build_mir(prog)
+    errors = Diagnostics()
+    prog = front_end(source, errors, executable)
+    bodies = build_mir(prog, errors.broken)
     implicit_copies(bodies, prog.fields())
-    check_borrows(bodies, prog.fields())
+    check_borrows(bodies, prog.fields(), errors)
+    errors.abort_if_errors()
     elaborate_drops(bodies, prog.fields())
     return prog, bodies
 
@@ -100,7 +102,14 @@ def check_module(source: str) -> Program:
 
 
 def mir(source: str) -> str:
-    return deep(lambda: "\n\n".join(show_body(body) for body in build_mir(front_end(source))) + "\n")
+    return deep(lambda: "\n\n".join(show_body(body) for body in checked_mir(source)) + "\n")
+
+
+def checked_mir(source: str) -> list[Body]:
+    errors = Diagnostics()
+    prog = front_end(source, errors)
+    errors.abort_if_errors()
+    return build_mir(prog, errors.broken)
 
 
 def to_c(source: str) -> str:

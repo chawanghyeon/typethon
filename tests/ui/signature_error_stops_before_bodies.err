@@ -1,0 +1,7 @@
+error[invalid-type-form]: unknown type `Missing`
+ --> signature_error_stops_before_bodies.py:1:14
+  |
+1 | def first(n: Missing) -> int:
+  |              ^^^^^^^
+
+1 error

@@ -1,0 +1,25 @@
+error[invalid-assignment]: cannot assign str to `x` of type int
+ --> errors_in_separate_functions.py:2:14
+  |
+2 |     x: int = "a"
+  |              ^^^
+
+error[invalid-assignment]: cannot assign int to `y` of type str
+ --> errors_in_separate_functions.py:7:14
+  |
+7 |     y: str = 1
+  |              ^
+
+error[readonly-parameter]: cannot change read-only parameter `xs`; declare it `inout[...]`
+  --> errors_in_separate_functions.py:12:5
+   |
+12 |     xs.append(1)
+   |     ^^
+
+error[moved-value]: `zs` was moved at line 17; use `zs.copy()` to keep it
+  --> errors_in_separate_functions.py:18:11
+   |
+18 |     print(zs, total, first(), second())
+   |           ^^
+
+4 errors

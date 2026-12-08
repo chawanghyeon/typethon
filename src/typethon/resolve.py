@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from typethon.astutil import Comprehension
 from typethon.codes import Code
-from typethon.errors import error_at
+from typethon.errors import Diagnostics, error_at
 from typethon.program import Bindings
 from typethon.syntax import Constant, collected, constant, is_store
 
@@ -181,8 +181,10 @@ class Resolved:
     free: dict[ast.FunctionDef, list[ast.Name]] = field(default_factory=dict)
 
 
-def resolve_module(funcs: list[ast.FunctionDef], fresh: Callable[[], str]) -> Resolved:
+def resolve_module(funcs: list[ast.FunctionDef], fresh: Callable[[], str], errors: Diagnostics) -> Resolved:
     resolved = Resolved()
     for func in funcs:
-        resolved.free[func] = resolve_scopes(func, fresh, resolved.bindings)
+        if func not in errors.broken:
+            with errors.within(func):
+                resolved.free[func] = resolve_scopes(func, fresh, resolved.bindings)
     return resolved
