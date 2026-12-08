@@ -30,12 +30,14 @@ from typethon.types import (
     DictT,
     ListT,
     Mode,
+    OptT,
     SetT,
     Type,
     copied_items,
     copy_call,
     dict_type,
     hashable,
+    immutable,
     is_copy,
     ordered,
     printable,
@@ -539,8 +541,14 @@ class Callee(CheckContext):
             self.args(e, [(recv.key, Mode.READ)], "`pop`")
             self.calls[e] = Intrinsic.DICT_POP
             return recv.value
-        if not is_copy(recv.value):
-            raise error_at(f, "`get` returns a copy, so it needs int, float or bool values; use `k in d` and `d[k]`")
+        if not immutable(recv.value):
+            raise error_at(
+                f, "`get` returns a copy, so it needs int, float, bool or str values; use `k in d` and `d[k]`"
+            )
+        if len(e.args) == 1:
+            self.args(e, [(recv.key, Mode.READ)], "`get`")
+            self.calls[e] = Intrinsic.DICT_GET
+            return OptT(recv.value)
         self.args(e, [(recv.key, Mode.READ), (recv.value, Mode.OWN)], "`get`")
         return recv.value
 

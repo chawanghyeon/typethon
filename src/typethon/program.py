@@ -100,6 +100,7 @@ class Intrinsic(Enum):
     LIST_REMOVE = "list_remove"
     COPY = "copy"
     GET = "get"
+    DICT_GET = "dict_get"
     DICT_POP = "dict_pop"
     DICT_SET = "dict_set"
     DICT_INDEX = "dict_index"
