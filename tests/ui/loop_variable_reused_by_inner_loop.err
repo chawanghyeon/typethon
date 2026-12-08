@@ -1,1 +1,7 @@
-5: cannot use `other` while `r` still refers to one of its items after the loop
+error[borrow-conflict]: cannot use `other` while `r` still refers to one of its items after the loop
+ --> loop_variable_reused_by_inner_loop.py:5:9
+  |
+5 |         for r in other:
+  |         ^^^^^^^^^^^^^^^
+
+1 error

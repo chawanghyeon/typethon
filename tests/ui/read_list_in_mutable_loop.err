@@ -1,1 +1,7 @@
-4: cannot use `rows` while a loop changes its elements
+error[borrow-conflict]: cannot use `rows` while a loop changes its elements
+ --> read_list_in_mutable_loop.py:4:24
+  |
+4 |         row.append(len(rows))
+  |                        ^^^^
+
+1 error

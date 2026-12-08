@@ -1,1 +1,7 @@
-3: `+` puts the same list[int] objects in both tuples in CPython; build the tuple from `copy.deepcopy` of each item
+error[shared-reference]: `+` puts the same list[int] objects in both tuples in CPython; build the tuple from `copy.deepcopy` of each item
+ --> tuple_concat_shares_items.py:3:9
+  |
+3 |     b = a + (3,)
+  |         ^^^^^^^^
+
+1 error

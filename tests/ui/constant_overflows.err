@@ -1,1 +1,7 @@
-1: integer result does not fit in 64 bits
+error[integer-overflow]: integer result does not fit in 64 bits
+ --> constant_overflows.py:1:5
+  |
+1 | X = 9223372036854775807 + 1
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-2: a lambda is supported only as the `key` of sorted, list.sort, min and max
+error[unsupported-syntax]: a lambda is supported only as the `key` of sorted, list.sort, min and max
+ --> key_lambda_outside.py:2:11
+  |
+2 |     key = lambda s: len(s)
+  |           ^^^^^^^^^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-3: slices are not supported as assignment targets; build a new list
+error[unsupported-syntax]: slices are not supported as assignment targets; build a new list
+ --> assign_to_slice.py:3:5
+  |
+3 |     xs[1:] = [4]
+  |     ^^^^^^
+
+1 error

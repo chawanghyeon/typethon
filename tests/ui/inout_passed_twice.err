@@ -1,1 +1,7 @@
-19: `xs` is passed as inout and also passed again in this call
+error[borrow-conflict]: `xs` is passed as inout and also passed again in this call
+  --> inout_passed_twice.py:19:5
+   |
+19 |     both(xs, xs)
+   |     ^^^^^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-1: a default value is built from literals, operators, tuples and earlier module constants
+error[invalid-constant]: a default value is built from literals, operators, tuples and earlier module constants
+ --> default_list.py:1:23
+  |
+1 | def f(xs: list[int] = []) -> None:
+  |                       ^^
+
+1 error

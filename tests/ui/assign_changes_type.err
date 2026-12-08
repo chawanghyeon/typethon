@@ -1,1 +1,7 @@
-3: cannot assign str to `x` of type int
+error[invalid-assignment]: cannot assign str to `x` of type int
+ --> assign_changes_type.py:3:9
+  |
+3 |     x = 'a'
+  |         ^^^
+
+1 error

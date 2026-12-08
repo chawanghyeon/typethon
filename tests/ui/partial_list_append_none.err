@@ -1,1 +1,7 @@
-7: this call returns None and has no value to store
+error[invalid-assignment]: this call returns None and has no value to store
+ --> partial_list_append_none.py:7:16
+  |
+7 |     out.append(nothing())
+  |                ^^^^^^^^^
+
+1 error

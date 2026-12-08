@@ -1,1 +1,7 @@
-2: set items must be int, str, bool or a tuple of them, got list[int]
+error[invalid-key-type]: set items must be int, str, bool or a tuple of them, got list[int]
+ --> set_of_lists.py:2:8
+  |
+2 |     s: set[list[int]] = set()
+  |        ^^^^^^^^^^^^^^
+
+1 error

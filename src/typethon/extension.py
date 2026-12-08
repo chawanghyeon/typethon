@@ -3,6 +3,7 @@ from collections.abc import Callable
 from importlib.resources import files
 
 from typethon.c_types import ctype, drop, live_entry, mangle, prototype
+from typethon.codes import Code
 from typethon.emit_c import c_function, c_string, constant, generate
 from typethon.errors import error_at
 from typethon.mir import Body
@@ -62,7 +63,11 @@ def check_signature(func: Func) -> None:
     for p in func.params:
         if p.mode == Mode.INOUT and not isinstance(p.type, ClassT):
             what = f"inout {show(p.type)}"
-            raise error_at(func.node, f"`{func.name}` cannot be called from Python: `{p.name}` is {what}; {TAKEN}")
+            raise error_at(
+                func.node,
+                Code.INVALID_EXPORT,
+                f"`{func.name}` cannot be called from Python: `{p.name}` is {what}; {TAKEN}",
+            )
 
 
 def lends(p: Param, ref: bool) -> bool:

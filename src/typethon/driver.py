@@ -16,10 +16,11 @@ from typing import TypeVar
 from typethon.borrowck import check_borrows
 from typethon.build import build as build_mir
 from typethon.check import check_types
+from typethon.codes import Code
 from typethon.copies import implicit_copies
 from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
-from typethon.errors import CompileError, InternalError, UsageError
+from typethon.errors import FILE_START, InternalError, UsageError, error_in, syntax_span
 from typethon.extension import extension_source
 from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
@@ -46,7 +47,7 @@ def deep(stage: Callable[[], T]) -> T:
         try:
             results.append(stage())
         except RecursionError:
-            errors.append(CompileError("the program nests too deeply to compile", 1, 1))
+            errors.append(error_in(FILE_START, Code.LIMIT_EXCEEDED, "the program nests too deeply to compile"))
         except Exception as e:
             errors.append(e)
 
@@ -68,7 +69,7 @@ def parse(source: str) -> ast.Module:
     try:
         return ast.parse(source)
     except SyntaxError as e:
-        raise CompileError(e.msg, e.lineno or 0, e.offset or 0) from None
+        raise error_in(syntax_span(source, e), Code.INVALID_SYNTAX, e.msg) from None
 
 
 def front_end(source: str, executable: bool = True) -> Program:
@@ -90,6 +91,12 @@ def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:
 
 def check(source: str) -> Program:
     return deep(lambda: lower(source))[0]
+
+
+def check_module(source: str) -> Program:
+    prog, bodies = deep(lambda: lower(source, executable=False))
+    deep(lambda: extension_source(prog, bodies, "module"))
+    return prog
 
 
 def mir(source: str) -> str:

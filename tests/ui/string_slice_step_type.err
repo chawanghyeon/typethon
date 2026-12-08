@@ -1,1 +1,7 @@
-3: a string index must be int
+error[invalid-index]: a string index must be int
+ --> string_slice_step_type.py:3:15
+  |
+3 |     print(s[::0.5])
+  |               ^^^
+
+1 error

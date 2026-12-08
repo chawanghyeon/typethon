@@ -1,1 +1,7 @@
-4: `extend` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+error[shared-reference]: `extend` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+ --> extend_method_shares_items.py:4:5
+  |
+4 |     a.extend(b)
+  |     ^^^^^^^^^^^
+
+1 error

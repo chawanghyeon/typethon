@@ -1,3 +1,4 @@
+import json
 import sysconfig
 from pathlib import Path
 
@@ -14,7 +15,45 @@ def test_check_reports_syntax_error_with_line(tmp_path: Path, capsys: pytest.Cap
     source = tmp_path / "bad.py"
     source.write_text("def main() -> None:\n    x = (\n")
     assert main(["check", str(source)]) == 1
-    assert f"{source}:2:" in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        f"error[invalid-syntax]: '(' was never closed\n --> {source}:2:9\n"
+        "  |\n2 |     x = (\n  |         ^\n\n1 error\n"
+    )
+
+
+def test_json_lists_each_error_with_columns_counted_in_characters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "wide.py"
+    source.write_text('def main() -> None:\n    print("가", 1 + "a")\n' + GUARD)
+    assert main(["check", "--format", "json", str(source)]) == 1
+    assert json.loads(capsys.readouterr().out) == [
+        {
+            "code": "unsupported-operator",
+            "message": "unsupported operand types int and str",
+            "file": str(source),
+            "start": {"line": 2, "column": 16},
+            "end": {"line": 2, "column": 23},
+            "notes": [],
+            "fix": None,
+        }
+    ]
+
+
+def test_check_module_reports_what_python_cannot_call(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "mod.py"
+    source.write_text("from typethon import inout\n\n\ndef grow(xs: inout[list[int]]) -> None:\n    xs.append(1)\n")
+    assert main(["check", str(source)]) == 1
+    assert capsys.readouterr().err.startswith("error[invalid-entry-point]: ")
+    assert main(["check", "--module", str(source)]) == 1
+    assert capsys.readouterr().err.startswith("error[invalid-export]: `grow` cannot be called from Python")
+
+
+def test_json_of_a_valid_program_is_an_empty_list(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "ok.py"
+    source.write_text(VALID)
+    assert main(["check", "--format", "json", str(source)]) == 0
+    assert json.loads(capsys.readouterr().out) == []
 
 
 def test_check_accepts_valid_source(tmp_path: Path) -> None:

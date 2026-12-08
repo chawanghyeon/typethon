@@ -1,1 +1,7 @@
-3: Unknown format code 'd' for object of type 'float'
+error[invalid-format]: Unknown format code 'd' for object of type 'float'
+ --> fstring_int_code_for_float.py:3:11
+  |
+3 |     print(f"{x:d}")
+  |           ^^^^^^^^
+
+1 error

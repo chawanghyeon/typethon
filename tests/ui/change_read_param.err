@@ -1,1 +1,7 @@
-18: cannot change read-only parameter `xs`; declare it `inout[...]`
+error[readonly-parameter]: cannot change read-only parameter `xs`; declare it `inout[...]`
+  --> change_read_param.py:18:5
+   |
+18 |     xs.append(1)
+   |     ^^
+
+1 error

@@ -1,1 +1,7 @@
-16: cannot change read-only parameter `c`; declare it `inout[...]`
+error[readonly-parameter]: cannot change read-only parameter `c`; declare it `inout[...]`
+  --> inout_method_on_read_param.py:16:5
+   |
+16 |     c.bump()
+   |     ^
+
+1 error

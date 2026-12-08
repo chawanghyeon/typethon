@@ -1,1 +1,7 @@
-8: the `if __name__ == "__main__"` guard appears twice; CPython would run `main` twice
+error[invalid-entry-point]: the `if __name__ == "__main__"` guard appears twice; CPython would run `main` twice
+ --> guard_twice.py:8:1
+  |
+8 | if __name__ == "__main__":
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

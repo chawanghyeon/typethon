@@ -1,1 +1,7 @@
-8: `e` was deleted on leaving the `except` block at line 6, as CPython deletes it
+error[unbound-variable]: `e` was deleted on leaving the `except` block at line 6, as CPython deletes it
+ --> try_as_deleted_on_break.py:8:11
+  |
+8 |     print(e)
+  |           ^
+
+1 error

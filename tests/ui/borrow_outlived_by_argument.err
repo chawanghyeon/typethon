@@ -1,1 +1,7 @@
-17: cannot change `names` while `first` borrows it
+error[borrow-conflict]: cannot change `names` while `first` borrows it
+  --> borrow_outlived_by_argument.py:17:17
+   |
+17 |     show(first, grow(names))
+   |                 ^^^^^^^^^^^
+
+1 error

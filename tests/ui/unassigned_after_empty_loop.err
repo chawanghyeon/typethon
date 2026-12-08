@@ -1,1 +1,7 @@
-5: `y` is used before it is assigned
+error[unbound-variable]: `y` is used before it is assigned
+ --> unassigned_after_empty_loop.py:5:11
+  |
+5 |     print(y)
+  |           ^
+
+1 error

@@ -1,5 +1,6 @@
 import ast
 
+from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at
 from typethon.program import SET_OPERATORS
@@ -65,19 +66,23 @@ def contains(container: Type, item: Type) -> bool:
 
 def repeated(seq: Type, node: ast.AST) -> Type:
     if isinstance(seq, ListT) and shared_items(seq):
-        raise error_at(node, f"`*` repeats the same {show(seq.elem)} object in CPython; build each item in a loop")
+        raise error_at(
+            node,
+            Code.SHARED_REFERENCE,
+            f"`*` repeats the same {show(seq.elem)} object in CPython; build each item in a loop",
+        )
     return seq
 
 
 def require_value(t: Type, node: ast.AST) -> None:
     if isinstance(t, OptT):
-        raise error_at(node, f"this value is {show(t)}; check `is not None` first")
+        raise error_at(node, Code.OPTIONAL_VALUE, f"this value is {show(t)}; check `is not None` first")
 
 
 def same_type(left: Type, right: Type, numbers: frozenset[Type], node: ast.AST, message: str) -> Type:
     t = joined(left, right, numbers)
     if t is None:
-        raise error_at(node, message)
+        raise error_at(node, Code.UNSUPPORTED_OPERATOR, message)
     return t
 
 
@@ -110,7 +115,7 @@ class Operators(CheckContext):
         t = self.expr(e.operand, None, Mode.READ)
         if (isinstance(e.op, ast.USub | ast.UAdd) and t in NUMBERS) or (isinstance(e.op, ast.Invert) and t == INT):
             return t
-        raise error_at(e, f"unsupported operand type {show(t)}")
+        raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported operand type {show(t)}")
 
     def infer_Compare(self, e: ast.Compare, expected: Type | None, use: Mode) -> Type:
         return self.compare(e)
@@ -135,7 +140,7 @@ class Operators(CheckContext):
             return FLOAT
         if isinstance(op, OPERATORS.get(left, ())):
             return left
-        raise error_at(node, f"unsupported operator for {show(left)}")
+        raise error_at(node, Code.UNSUPPORTED_OPERATOR, f"unsupported operator for {show(left)}")
 
     def compare(self, e: ast.Compare) -> Type:
         if len(e.ops) != 1:
@@ -148,6 +153,7 @@ class Operators(CheckContext):
             if not contains(right, left):
                 raise error_at(
                     e,
+                    Code.UNSUPPORTED_OPERATOR,
                     "`in` takes a dict key, a substring, an int, str or bool in a list or tuple, "
                     "or an int among floats or a float among ints; "
                     f"got {show(left)} in {show(right)}",
@@ -164,7 +170,7 @@ class Operators(CheckContext):
 
     def chain(self, e: ast.Compare) -> Type:
         if any(isinstance(op, ast.In | ast.NotIn | ast.Is | ast.IsNot) for op in e.ops):
-            raise error_at(e, "`in` and `is` cannot be chained; split the test with `and`")
+            raise error_at(e, Code.UNSUPPORTED_OPERATOR, "`in` and `is` cannot be chained; split the test with `and`")
         types = [self.expr(x, None, Mode.READ) for x in [e.left, *e.comparators]]
         for op, left, right in zip(e.ops, types, types[1:], strict=False):
             self.order(op, left, right, e)
@@ -174,13 +180,13 @@ class Operators(CheckContext):
         left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
         if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
             return BOOL
-        raise error_at(e, f"unsupported comparison for {show(left)}")
+        raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported comparison for {show(left)}")
 
     def none_test(self, e: ast.Compare) -> Type:
         right = e.comparators[0]
         if not is_none(right):
-            raise error_at(e, "`is` only compares with None, like `x is None`")
+            raise error_at(e, Code.UNSUPPORTED_OPERATOR, "`is` only compares with None, like `x is None`")
         t = self.unnarrowed(e.left)
         if not isinstance(t, OptT):
-            raise error_at(e, f"this value is {show(t)} and never None")
+            raise error_at(e, Code.OPTIONAL_VALUE, f"this value is {show(t)} and never None")
         return BOOL

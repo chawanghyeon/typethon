@@ -1,1 +1,7 @@
-2: this call returns None and has no value to store
+error[invalid-assignment]: this call returns None and has no value to store
+ --> tuple_item_none.py:2:10
+  |
+2 |     t = (print("a"), 1)
+  |          ^^^^^^^^^^
+
+1 error

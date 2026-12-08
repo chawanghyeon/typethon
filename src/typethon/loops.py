@@ -2,6 +2,7 @@ import ast
 
 from typethon.astutil import call_args, method_call
 from typethon.callee import DICT_VIEWS
+from typethon.codes import Code
 from typethon.collect import Collector
 from typethon.errors import error_at
 from typethon.program import DictView, ForLoop, LoopKind
@@ -22,18 +23,18 @@ class Loops(Collector):
             self.loop_var(s.target, kind, elem)
             self.loop(s.body)
         else:
-            raise error_at(s.target, "a for loop needs a loop variable or a tuple of them")
+            raise error_at(s.target, Code.INVALID_LOOP, "a for loop needs a loop variable or a tuple of them")
         self.block(s.orelse)
 
     def loop_var(self, target: ast.expr, kind: Kind, elem: Type) -> None:
         if not isinstance(target, ast.Name):
-            raise error_at(target, "a loop unpacks into plain variables")
+            raise error_at(target, Code.INVALID_LOOP, "a loop unpacks into plain variables")
         func, var = self.variable(target)
         if var is None:
             self.declare(func, target, kind, elem)
         elif var.kind != kind or var.type != elem:
             known = f"`{target.id}` is already a {var.kind.value} of type {show(var.type)}"
-            raise error_at(target, f"{known}; give this loop another variable name")
+            raise error_at(target, Code.NAME_CONFLICT, f"{known}; give this loop another variable name")
         self.types[target] = elem
 
     def tuple_loop(self, s: ast.For, target: ast.Tuple) -> None:
@@ -41,7 +42,9 @@ class Loops(Collector):
         how, kinds, elems = self.tuple_elements(it)
         self.record(s, ForLoop(how, it, backward))
         if len(elems) != len(target.elts):
-            raise error_at(target, f"cannot unpack {len(elems)} values into {len(target.elts)} names")
+            raise error_at(
+                target, Code.INVALID_LOOP, f"cannot unpack {len(elems)} values into {len(target.elts)} names"
+            )
         for name, kind, elem in zip(target.elts, kinds, elems, strict=True):
             self.loop_var(name, kind, elem)
         self.loop(s.body)
@@ -52,7 +55,7 @@ class Loops(Collector):
             call, f = view
             t = self.expr(f.value, None, Mode.READ)
             if call.args or call.keywords:
-                raise error_at(call, "`items()` takes no arguments")
+                raise error_at(call, Code.INVALID_ARGUMENTS, "`items()` takes no arguments")
             assert isinstance(t, DictT)
             return LoopKind.ITEMS, [Kind.LOOP, Kind.LOOP], [t.key, t.value]
         if calls_builtin(it, "enumerate"):
@@ -61,31 +64,35 @@ class Loops(Collector):
             return self.zip_elements(it)
         t = self.expr(it, None, Mode.READ)
         if not (isinstance(t, ListT | SetT) and isinstance(t.elem, TupleT)):
-            raise error_at(it, f"can only unpack a list or set of tuples, `items()` or `enumerate(...)`, got {show(t)}")
+            raise error_at(
+                it,
+                Code.INVALID_LOOP,
+                f"can only unpack a list or set of tuples, `items()` or `enumerate(...)`, got {show(t)}",
+            )
         return LoopKind.ROWS, [Kind.LOOP] * len(t.elem.elems), list(t.elem.elems)
 
     def enumerate_elements(self, it: ast.Call) -> tuple[LoopKind, list[Kind], list[Type]]:
         args = call_args(it)
         if not 1 <= len(args) <= 2 or len(it.args) < 1 or any(kw.arg != "start" for kw in it.keywords):
-            raise error_at(it, "`enumerate` takes a list or a str and an optional int start")
+            raise error_at(it, Code.INVALID_ARGUMENTS, "`enumerate` takes a list or a str and an optional int start")
         t = self.expr(args[0], None, Mode.READ)
         if len(args) == 2 and self.expr(args[1], INT, Mode.READ) != INT:
-            raise error_at(args[1], "the `enumerate` start must be an int")
+            raise error_at(args[1], Code.INVALID_ARGUMENT_TYPE, "the `enumerate` start must be an int")
         if t == STR:
             return LoopKind.ENUMERATE, [Kind.LOCAL, Kind.LOCAL], [INT, STR]
         if not isinstance(t, ListT):
-            raise error_at(it, f"`enumerate` takes a list or a str, got {show(t)}")
+            raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`enumerate` takes a list or a str, got {show(t)}")
         return LoopKind.ENUMERATE, [Kind.LOCAL, Kind.LOOP], [INT, t.elem]
 
     def zip_elements(self, it: ast.Call) -> tuple[LoopKind, list[Kind], list[Type]]:
         strict = [kw for kw in it.keywords if kw.arg == "strict" and is_constant(kw.value, False)]
         if not it.args or len(strict) != len(it.keywords):
-            raise error_at(it, "`zip` takes lists and an optional `strict=False`")
+            raise error_at(it, Code.INVALID_ARGUMENTS, "`zip` takes lists and an optional `strict=False`")
         elems = []
         for a in it.args:
             t = self.expr(a, None, Mode.READ)
             if not isinstance(t, ListT):
-                raise error_at(a, f"`zip` takes lists, got {show(t)}")
+                raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"`zip` takes lists, got {show(t)}")
             elems.append(t.elem)
         return LoopKind.ZIP, [Kind.LOOP] * len(elems), elems
 
@@ -93,7 +100,7 @@ class Loops(Collector):
         it = s.iter
         if calls_builtin(it, "reversed"):
             if len(it.args) != 1 or it.keywords:
-                raise error_at(it, "`reversed` takes one list or range(...)")
+                raise error_at(it, Code.INVALID_ARGUMENTS, "`reversed` takes one list or range(...)")
             return it.args[0], True
         return it, False
 
@@ -106,16 +113,16 @@ class Loops(Collector):
     def record(self, s: ast.For, loop: ForLoop) -> None:
         listed = isinstance(self.types.get(loop.source), ListT) and loop.view is None
         if loop.backward and loop.kind is not LoopKind.RANGE and not listed:
-            raise error_at(s.iter, "`reversed` takes a list or range(...)")
+            raise error_at(s.iter, Code.INVALID_ARGUMENTS, "`reversed` takes a list or range(...)")
         self.for_loops[s] = loop
 
     def loop_over(self, it: ast.expr) -> tuple[Kind, Type, LoopKind, DictView | None]:
         if calls_builtin(it, "range"):
             if not 1 <= len(it.args) <= 3 or it.keywords:
-                raise error_at(it, "range takes one to three int arguments")
+                raise error_at(it, Code.INVALID_ARGUMENTS, "range takes one to three int arguments")
             for a in it.args:
                 if self.expr(a, INT, Mode.READ) != INT:
-                    raise error_at(a, "range arguments must be int")
+                    raise error_at(a, Code.INVALID_ARGUMENT_TYPE, "range arguments must be int")
             return Kind.LOCAL, INT, LoopKind.RANGE, None
         view = self.dict_view(it)
         if view is not None and view[1].attr in DICT_VIEWS:
@@ -133,7 +140,7 @@ class Loops(Collector):
             return Kind.LOCAL, STR, LoopKind.STR, None
         if isinstance(t, ListT | SetT):
             return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
-        raise error_at(it, f"can only loop over a list, a set, a str or range(...), got {show(t)}")
+        raise error_at(it, Code.INVALID_LOOP, f"can only loop over a list, a set, a str or range(...), got {show(t)}")
 
     def dict_view(self, it: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
         view = method_call(it)
@@ -143,7 +150,7 @@ class Loops(Collector):
 
     def dict_view_loop(self, it: ast.Call, f: ast.Attribute) -> tuple[Kind, Type, LoopKind, DictView]:
         if it.args or it.keywords:
-            raise error_at(it, f"`{f.attr}` takes no arguments")
+            raise error_at(it, Code.INVALID_ARGUMENTS, f"`{f.attr}` takes no arguments")
         t = self.expr(f.value, None, Mode.READ)
         assert isinstance(t, DictT)
         return Kind.LOOP, t.key if f.attr == "keys" else t.value, LoopKind.VIEW, DICT_VIEWS[f.attr]

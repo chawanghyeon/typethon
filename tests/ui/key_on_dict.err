@@ -1,1 +1,7 @@
-3: `sorted` with a key takes a list, got dict[str, int]
+error[invalid-argument-type]: `sorted` with a key takes a list, got dict[str, int]
+ --> key_on_dict.py:3:18
+  |
+3 |     print(sorted(d, key=lambda k: d[k]), xs)
+  |                  ^
+
+1 error

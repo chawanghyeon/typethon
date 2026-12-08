@@ -1,1 +1,7 @@
-2: this call returns None and has no value to store
+error[invalid-assignment]: this call returns None and has no value to store
+ --> list_item_none.py:2:14
+  |
+2 |     xs = [1, print("a")]
+  |              ^^^^^^^^^^
+
+1 error

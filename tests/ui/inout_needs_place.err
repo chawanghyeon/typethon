@@ -1,1 +1,7 @@
-7: an inout argument must be a variable, a field or a list element
+error[invalid-inout]: an inout argument must be a variable, a field or a list element
+ --> inout_needs_place.py:7:7
+  |
+7 |     f([1])
+  |       ^^^
+
+1 error

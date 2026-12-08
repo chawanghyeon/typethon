@@ -1,1 +1,7 @@
-2: `zip` takes lists and an optional `strict=False`
+error[invalid-arguments]: `zip` takes lists and an optional `strict=False`
+ --> zip_strict.py:2:17
+  |
+2 |     for a, b in zip([1], [2], strict=True):
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

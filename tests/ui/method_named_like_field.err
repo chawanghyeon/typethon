@@ -1,1 +1,7 @@
-8: `n` is already a field of `C`; choose another method name
+error[name-conflict]: `n` is already a field of `C`; choose another method name
+ --> method_named_like_field.py:8:5
+  |
+8 |     def n(self) -> int:
+  |     ^^^^^^^^^^^^^^^^^^^
+
+1 error

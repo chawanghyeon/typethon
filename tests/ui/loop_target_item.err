@@ -1,0 +1,7 @@
+error[invalid-loop]: a for loop needs a loop variable or a tuple of them
+ --> loop_target_item.py:3:9
+  |
+3 |     for xs[0] in [2]:
+  |         ^^^^^
+
+1 error

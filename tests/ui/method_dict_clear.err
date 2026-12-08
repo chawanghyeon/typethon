@@ -1,1 +1,7 @@
-3: `clear` needs a list or set, got dict[int, int]
+error[unresolved-attribute]: `clear` needs a list or set, got dict[int, int]
+ --> method_dict_clear.py:3:5
+  |
+3 |     d.clear()
+  |     ^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-2: an exception takes at most one argument, its message
+error[invalid-raise]: an exception takes at most one argument, its message
+ --> raise_two_messages.py:2:27
+  |
+2 |     raise ValueError("a", "b")
+  |                           ^^^
+
+1 error

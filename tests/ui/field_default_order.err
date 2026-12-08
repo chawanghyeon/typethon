@@ -1,1 +1,7 @@
-7: field `y` needs a default because an earlier field has one, as in CPython
+error[invalid-class-definition]: field `y` needs a default because an earlier field has one, as in CPython
+ --> field_default_order.py:7:5
+  |
+7 |     y: int
+  |     ^^^^^^
+
+1 error

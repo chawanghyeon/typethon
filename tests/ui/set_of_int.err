@@ -1,1 +1,7 @@
-2: `set` takes a list, a set or a str, got int
+error[invalid-argument-type]: `set` takes a list, a set or a str, got int
+ --> set_of_int.py:2:15
+  |
+2 |     print(set(5))
+  |               ^
+
+1 error

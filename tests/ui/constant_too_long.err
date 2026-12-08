@@ -1,1 +1,7 @@
-1: this constant would hold 2000000000000 characters or items; the limit is 1048576, so build it at run time
+error[limit-exceeded]: this constant would hold 2000000000000 characters or items; the limit is 1048576, so build it at run time
+ --> constant_too_long.py:1:5
+  |
+1 | X = "ab" * 1000000000000
+  |     ^^^^^^^^^^^^^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-2: list elements must share one type, got int and str
+error[mismatched-types]: list elements must share one type, got int and str
+ --> mixed_list.py:2:13
+  |
+2 |     x = [1, 'a']
+  |             ^^^
+
+1 error

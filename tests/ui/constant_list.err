@@ -1,1 +1,7 @@
-1: a module constant is built from literals, operators, tuples and earlier module constants
+error[invalid-constant]: a module constant is built from literals, operators, tuples and earlier module constants
+ --> constant_list.py:1:9
+  |
+1 | ITEMS = [1, 2]
+  |         ^^^^^^
+
+1 error

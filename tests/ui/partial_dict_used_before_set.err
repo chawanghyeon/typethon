@@ -1,1 +1,7 @@
-3: `seen` is used before its item type is known; set a key first or annotate it like `seen: dict[str, int] = {}`
+error[missing-annotation]: `seen` is used before its item type is known; set a key first or annotate it like `seen: dict[str, int] = {}`
+ --> partial_dict_used_before_set.py:3:15
+  |
+3 |     if "a" in seen:
+  |               ^^^^
+
+1 error

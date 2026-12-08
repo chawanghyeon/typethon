@@ -1,0 +1,7 @@
+error[invalid-export]: `grow` cannot be called from Python: `xs` is inout list[int]; only a class instance passes as inout, as Python sees it change, for now
+ --> module_inout_list.py:4:1
+  |
+4 | def grow(xs: inout[list[int]]) -> None:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

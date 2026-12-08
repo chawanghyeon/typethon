@@ -1,1 +1,7 @@
-3: this would change the type from int to float
+error[invalid-assignment]: this would change the type from int to float
+ --> int_variable_takes_float.py:3:5
+  |
+3 |     n += 0.5
+  |     ^^^^^^^^
+
+1 error

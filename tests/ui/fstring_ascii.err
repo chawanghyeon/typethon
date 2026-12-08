@@ -1,1 +1,7 @@
-3: an f-string field takes only the `!s` and `!r` conversions
+error[invalid-format]: an f-string field takes only the `!s` and `!r` conversions
+ --> fstring_ascii.py:3:11
+  |
+3 |     print(f"{s!a}")
+  |           ^^^^^^^^
+
+1 error

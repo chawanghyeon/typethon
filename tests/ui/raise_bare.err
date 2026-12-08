@@ -1,1 +1,7 @@
-2: a bare `raise` re-raises the exception being handled, so it belongs inside `except`
+error[invalid-raise]: a bare `raise` re-raises the exception being handled, so it belongs inside `except`
+ --> raise_bare.py:2:5
+  |
+2 |     raise
+  |     ^^^^^
+
+1 error

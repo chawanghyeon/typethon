@@ -1,1 +1,7 @@
-3: `out` is used before its item type is known; append to it first or annotate it like `out: list[int] = []`
+error[missing-annotation]: `out` is used before its item type is known; append to it first or annotate it like `out: list[int] = []`
+ --> partial_list_used_before_append.py:3:15
+  |
+3 |     print(len(out))
+  |               ^^^
+
+1 error

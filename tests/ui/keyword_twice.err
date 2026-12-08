@@ -1,1 +1,7 @@
-6: `f` got two values for `x`
+error[invalid-arguments]: `f` got two values for `x`
+ --> keyword_twice.py:6:12
+  |
+6 |     f(1, x=2)
+  |            ^
+
+1 error

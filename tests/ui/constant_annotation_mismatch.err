@@ -1,1 +1,7 @@
-1: cannot assign int to `RATE` of type float
+error[invalid-assignment]: cannot assign int to `RATE` of type float
+ --> constant_annotation_mismatch.py:1:15
+  |
+1 | RATE: float = 1
+  |               ^
+
+1 error

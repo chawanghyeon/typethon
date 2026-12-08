@@ -1,1 +1,7 @@
-5: `a` is already a loop variable of type list[int]; give this loop another variable name
+error[name-conflict]: `a` is already a loop variable of type list[int]; give this loop another variable name
+ --> loop_variable_used_after_loops.py:5:9
+  |
+5 |     for a in ["s"]:
+  |         ^
+
+1 error

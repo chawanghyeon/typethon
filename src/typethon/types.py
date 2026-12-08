@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from enum import Enum
 from types import UnionType
 
+from typethon.codes import Code
 from typethon.errors import error_at
 
 
@@ -135,19 +136,19 @@ def shared_items(t: Type) -> list[Type]:
 
 def stored(t: Type, node: ast.AST) -> Type:
     if t == NONE:
-        raise error_at(node, "this call returns None and has no value to store")
+        raise error_at(node, Code.INVALID_ASSIGNMENT, "this call returns None and has no value to store")
     return t
 
 
 def set_type(elem: Type, node: ast.AST) -> SetT:
     if not hashable(elem):
-        raise error_at(node, f"set items must be {KEY_KINDS}, got {show(elem)}")
+        raise error_at(node, Code.INVALID_KEY_TYPE, f"set items must be {KEY_KINDS}, got {show(elem)}")
     return SetT(elem)
 
 
 def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
     if not hashable(key):
-        raise error_at(node, f"dict keys must be {KEY_KINDS}, got {show(key)}")
+        raise error_at(node, Code.INVALID_KEY_TYPE, f"dict keys must be {KEY_KINDS}, got {show(key)}")
     return DictT(key, value)
 
 
@@ -162,7 +163,11 @@ def copied_items(seq: ListT | TupleT | DictT, node: ast.AST, operation: str = "`
     shared = shared_items(seq)
     if shared:
         kind, advice = COPIED_KINDS[type(seq)]
-        raise error_at(node, f"{operation} puts the same {show(shared[0])} objects in both {kind} in CPython; {advice}")
+        raise error_at(
+            node,
+            Code.SHARED_REFERENCE,
+            f"{operation} puts the same {show(shared[0])} objects in both {kind} in CPython; {advice}",
+        )
     return seq
 
 

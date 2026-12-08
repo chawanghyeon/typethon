@@ -1,1 +1,7 @@
-1: only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level
+error[invalid-top-level]: only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level
+ --> top_level_statement.py:1:1
+  |
+1 | print(1)
+  | ^^^^^^^^
+
+1 error

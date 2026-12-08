@@ -1,1 +1,7 @@
-2: set items must be int, str, bool or a tuple of them, got float
+error[invalid-key-type]: set items must be int, str, bool or a tuple of them, got float
+ --> set_comprehension_floats.py:2:11
+  |
+2 |     print({x / 2 for x in [1, 2]})
+  |           ^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

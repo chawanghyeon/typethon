@@ -1,1 +1,7 @@
-19: cannot change `accounts` while `richest` borrows it
+error[borrow-conflict]: cannot change `accounts` while `richest` borrows it
+  --> borrow_from_loop_variable_then_inout.py:19:14
+   |
+19 |     for a in accounts:
+   |              ^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-1: a class needs `@dataclass`, which writes the constructor CPython calls
+error[invalid-class-definition]: a class needs `@dataclass`, which writes the constructor CPython calls
+ --> class_without_dataclass.py:1:1
+  |
+1 | class P:
+  | ^^^^^^^^
+
+1 error

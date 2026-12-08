@@ -1,1 +1,7 @@
-6: `__all__` is already set; list every exported name once
+error[invalid-top-level]: `__all__` is already set; list every exported name once
+ --> all_set_twice.py:6:1
+  |
+6 | __all__ = ["main"]
+  | ^^^^^^^^^^^^^^^^^^
+
+1 error

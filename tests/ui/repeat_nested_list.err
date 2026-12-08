@@ -1,1 +1,7 @@
-2: `*` repeats the same list[int] object in CPython; build each item in a loop
+error[shared-reference]: `*` repeats the same list[int] object in CPython; build each item in a loop
+ --> repeat_nested_list.py:2:12
+  |
+2 |     grid = [[0]] * 3
+  |            ^^^^^^^^^
+
+1 error

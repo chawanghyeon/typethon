@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from typethon.astutil import Comprehension
+from typethon.codes import Code
 from typethon.errors import error_at
 from typethon.program import Bindings
 from typethon.syntax import Constant, collected, constant, is_store
@@ -109,7 +110,9 @@ def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bi
     outside = parameters(func) | resolver.bound
     for n in resolver.reads:
         if n.id in resolver.caught and n.id not in outside:
-            raise error_at(n, f"the caught exception `{n.id}` exists only inside its `except` block")
+            raise error_at(
+                n, Code.UNRESOLVED_REFERENCE, f"the caught exception `{n.id}` exists only inside its `except` block"
+            )
     return [n for n in resolver.reads if n.id not in outside]
 
 

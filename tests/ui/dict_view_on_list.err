@@ -1,1 +1,7 @@
-3: `values` needs a dict, got list[int]
+error[unresolved-attribute]: `values` needs a dict, got list[int]
+ --> dict_view_on_list.py:3:14
+  |
+3 |     for x in xs.values():
+  |              ^^^^^^^^^
+
+1 error

@@ -1,1 +1,7 @@
-20: cannot change `xs` while looping over it
+error[borrow-conflict]: cannot change `xs` while looping over it
+  --> inout_while_looping.py:20:9
+   |
+20 |         grow(xs)
+   |         ^^^^^^^^
+
+1 error

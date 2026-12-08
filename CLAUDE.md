@@ -50,7 +50,8 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
 | `types.py` | type model and the exception hierarchy | |
 | `astutil.py` | shape helpers on Python AST nodes every stage reads: call arguments, access paths, structural equality | `rustc_ast::util` |
-| `errors.py` | `CompileError` | |
+| `errors.py` | `CompileError` and its diagnostics: code, span, notes and fix, printed as text or JSON | `rustc_errors` |
+| `codes.py` | the error codes, one kebab-case name per rule | ty and mypy error codes, `rustc_error_codes` |
 
 A new language feature touches the stages in this order: `check.py` types it, `build.py` lowers it to existing MIR
 constructs, `borrowck.py` learns a rule only if the feature adds a new kind of access, and `emit_c.py` prints it.
@@ -58,8 +59,10 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 
 ## Tests
 
-- `tests/ui/NAME.py` with `tests/ui/NAME.err`: a rejected program and `LINE: message`. `pytest tests/test_ui.py --bless`
-  rewrites each `.err` with the error the compiler gives, as rustc's compiletest `--bless` does; review the diff.
+- `tests/ui/NAME.py` with `tests/ui/NAME.err`: a rejected program and the errors `typethon check` prints for it; a
+  `module_NAME.py` is checked as an extension module, as `typethon check --module` does. `pytest tests/test_ui.py --bless`
+  rewrites each `.err` with the errors the compiler gives, as rustc's compiletest `--bless` does; review the diff.
+  `tests/test_codes.py` fails on a code no error raises or no `.err` shows.
   `NAME.3.14.err` holds the error from CPython 3.14 on, when the message quotes CPython and CPython changed it, as
   compiletest keeps `NAME.32bit.stderr` beside `NAME.64bit.stderr`.
 - `tests/run/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when

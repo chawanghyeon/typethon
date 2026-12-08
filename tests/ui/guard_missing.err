@@ -1,1 +1,7 @@
-1: add `if __name__ == "__main__": main()` as the last statement; without it CPython never runs `main`
+error[invalid-entry-point]: add `if __name__ == "__main__": main()` as the last statement; without it CPython never runs `main`
+ --> guard_missing.py:1:1
+  |
+1 | def main() -> None:
+  | ^
+
+1 error

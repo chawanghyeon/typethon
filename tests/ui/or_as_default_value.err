@@ -1,1 +1,7 @@
-3: `or` gives back one of its operands in CPython; write `name if name else ...`
+error[implicit-truthiness]: `or` gives back one of its operands in CPython; write `name if name else ...`
+ --> or_as_default_value.py:3:13
+  |
+3 |     label = name or "anon"
+  |             ^^^^
+
+1 error

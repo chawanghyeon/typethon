@@ -1,1 +1,7 @@
-2: set items must be int, str, bool or a tuple of them, got float
+error[invalid-key-type]: set items must be int, str, bool or a tuple of them, got float
+ --> set_of_floats.py:2:11
+  |
+2 |     print({1.5, 2.5})
+  |           ^^^^^^^^^^
+
+1 error

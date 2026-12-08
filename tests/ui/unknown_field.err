@@ -1,1 +1,7 @@
-9: `P` has no field `y`
+error[unresolved-attribute]: `P` has no field `y`
+ --> unknown_field.py:9:11
+  |
+9 |     print(p.y)
+  |           ^^^
+
+1 error

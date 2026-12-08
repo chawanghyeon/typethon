@@ -1,1 +1,7 @@
-5: cannot change loop variable `row`; it borrows a list element
+error[borrowed-mutation]: cannot change loop variable `row`; it borrows a list element
+ --> reassign_mutable_loop_variable.py:5:9
+  |
+5 |         row = [5]
+  |         ^^^
+
+1 error

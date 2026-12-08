@@ -1,1 +1,7 @@
-5: `x` was moved at line 4; use `copy.deepcopy(x)` to keep it
+error[moved-value]: `x` was moved at line 4; use `copy.deepcopy(x)` to keep it
+ --> use_optional_after_move.py:5:11
+  |
+5 |     print(x)
+  |           ^
+
+1 error

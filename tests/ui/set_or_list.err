@@ -1,1 +1,7 @@
-3: unsupported operand types set[int] and list[int]
+error[unsupported-operator]: unsupported operand types set[int] and list[int]
+ --> set_or_list.py:3:11
+  |
+3 |     print(s | [3])
+  |           ^^^^^^^
+
+1 error

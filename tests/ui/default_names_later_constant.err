@@ -1,1 +1,7 @@
-1: a default value is built from literals, operators, tuples and earlier module constants
+error[invalid-constant]: a default value is built from literals, operators, tuples and earlier module constants
+ --> default_names_later_constant.py:1:16
+  |
+1 | def f(x: int = K) -> int:
+  |                ^
+
+1 error

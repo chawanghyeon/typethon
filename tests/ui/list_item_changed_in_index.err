@@ -1,1 +1,7 @@
-11: cannot change `xs` while its item `xs[0]` waits for an index
+error[borrow-conflict]: cannot change `xs` while its item `xs[0]` waits for an index
+  --> list_item_changed_in_index.py:11:17
+   |
+11 |     print(xs[0][shrink(xs)])
+   |                 ^^^^^^^^^^
+
+1 error

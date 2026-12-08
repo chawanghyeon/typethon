@@ -1,1 +1,7 @@
-1: `B` is neither an exception typethon raises nor an exception class defined above `A`; a class inherits only from an exception
+error[invalid-class-definition]: `B` is neither an exception typethon raises nor an exception class defined above `A`; a class inherits only from an exception
+ --> exception_base_defined_later.py:1:9
+  |
+1 | class A(B):
+  |         ^
+
+1 error

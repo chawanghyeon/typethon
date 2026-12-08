@@ -1,1 +1,7 @@
-4: `except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`
+error[invalid-except]: `except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`
+ --> try_handler_not_a_class.py:4:25
+  |
+4 |     except (IndexError, ValueError()):
+  |                         ^^^^^^^^^^^^
+
+1 error

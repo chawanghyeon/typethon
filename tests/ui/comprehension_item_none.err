@@ -1,1 +1,7 @@
-2: this call returns None and has no value to store
+error[invalid-assignment]: this call returns None and has no value to store
+ --> comprehension_item_none.py:2:11
+  |
+2 |     xs = [print(i) for i in range(2)]
+  |           ^^^^^^^^
+
+1 error

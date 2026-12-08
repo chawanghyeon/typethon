@@ -1,1 +1,7 @@
-3: `list(rows)` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+error[shared-reference]: `list(rows)` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+ --> list_of_shared.py:3:14
+  |
+3 |     copied = list(rows)
+  |              ^^^^^^^^^^
+
+1 error

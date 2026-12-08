@@ -1,1 +1,7 @@
-6: `f` has no parameter `y`
+error[invalid-arguments]: `f` has no parameter `y`
+ --> keyword_unknown.py:6:12
+  |
+6 |     f(1, y=2)
+  |            ^
+
+1 error

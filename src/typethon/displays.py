@@ -1,6 +1,7 @@
 import ast
 
 from typethon.astutil import Comprehension
+from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at
 from typethon.program import (
@@ -56,7 +57,9 @@ class Displays(CheckContext):
         mode = self.generators.get(e)
         if mode is None:
             raise error_at(
-                e, "a generator expression can only be passed to sum, min, max, any, all, sorted, set or join"
+                e,
+                Code.INVALID_CALL,
+                "a generator expression can only be passed to sum, min, max, any, all, sorted, set or join",
             )
         return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, mode)
 
@@ -68,9 +71,9 @@ class Displays(CheckContext):
 
     def comprehension(self, e: Comprehension, elem: Type | None, mode: Gather) -> Type:
         if any(g.is_async for g in e.generators):
-            raise error_at(e, "async comprehensions are not supported")
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, "async comprehensions are not supported")
         if mode in (Gather.ANY, Gather.ALL) and len(e.generators) != 1:
-            raise error_at(e, f"`{mode.value}` takes a generator with one `for`")
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"`{mode.value}` takes a generator with one `for`")
         name = f"$c{self.fresh()}"
         loop = comprehension_loop(e, name, mode)
         self.collected[name] = COLLECTED.get(mode, elem)
@@ -86,7 +89,7 @@ class Displays(CheckContext):
         if s.mode is Gather.JOIN:
             t = self.expr(s.value, STR, Mode.READ)
             if t != STR:
-                raise error_at(s.value, f"`join` takes str items, got {show(t)}")
+                raise error_at(s.value, Code.INVALID_ARGUMENT_TYPE, f"`join` takes str items, got {show(t)}")
             return
         if s.mode not in GATHERED:
             self.condition(s.value)
@@ -97,7 +100,9 @@ class Displays(CheckContext):
         prior = self.collected[s.target]
         t = self.stored_value(s.value, prior)
         if prior is not None and t != prior:
-            raise error_at(s.value, f"items must share one type, got {show(prior)} and {show(t)}")
+            raise error_at(
+                s.value, Code.MISMATCHED_TYPES, f"items must share one type, got {show(prior)} and {show(t)}"
+            )
         self.collected[s.target] = t
 
     def collect_entry(self, s: Collect) -> None:
@@ -107,12 +112,14 @@ class Displays(CheckContext):
         k = self.expr(key, None if prior is None else prior.key, Mode.READ)
         t = dict_type(k, self.stored_value(value, None if prior is None else prior.value), key)
         if prior is not None and t != prior:
-            raise error_at(s.value, f"entries must share one type, got {show(prior)} and {show(t)}")
+            raise error_at(
+                s.value, Code.MISMATCHED_TYPES, f"entries must share one type, got {show(prior)} and {show(t)}"
+            )
         self.collected[s.target] = t
 
     def infer_Tuple(self, e: ast.Tuple, expected: Type | None, use: Mode) -> Type:
         if not e.elts:
-            raise error_at(e, "the empty tuple is not supported")
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, "the empty tuple is not supported")
         known = expected.elems if isinstance(expected, TupleT) and len(expected.elems) == len(e.elts) else None
         hints = known or [None] * len(e.elts)
         return TupleT(tuple(self.stored_value(el, hint) for el, hint in zip(e.elts, hints, strict=True)))
@@ -123,13 +130,17 @@ class Displays(CheckContext):
     def infer_Dict(self, e: ast.Dict, expected: Type | None, use: Mode) -> Type:
         if not e.keys:
             if not isinstance(expected, DictT):
-                raise error_at(e, "cannot infer the type of `{}`; annotate it like `d: dict[str, int] = {}`")
+                raise error_at(
+                    e,
+                    Code.MISSING_ANNOTATION,
+                    "cannot infer the type of `{}`; annotate it like `d: dict[str, int] = {}`",
+                )
             return expected
         key_t = expected.key if isinstance(expected, DictT) else None
         value_t = expected.value if isinstance(expected, DictT) else None
         for k, v in zip(e.keys, e.values, strict=True):
             if k is None:
-                raise error_at(e, "`**` in a dict literal is not supported")
+                raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`**` in a dict literal is not supported")
             key_t = self.literal_part(k, key_t, "keys")
             value_t = self.literal_part(v, value_t, "values")
         assert key_t is not None and value_t is not None
@@ -138,17 +149,21 @@ class Displays(CheckContext):
     def literal_part(self, e: ast.expr, expected: Type | None, what: str) -> Type:
         t = self.stored_value(e, expected)
         if expected is not None and t != expected:
-            raise error_at(e, f"dict {what} must share one type, got {show(expected)} and {show(t)}")
+            raise error_at(
+                e, Code.MISMATCHED_TYPES, f"dict {what} must share one type, got {show(expected)} and {show(t)}"
+            )
         return t
 
     def infer_Set(self, e: ast.Set, expected: Type | None, use: Mode) -> Type:
         elem = expected.elem if isinstance(expected, SetT) else None
         for el in e.elts:
             if isinstance(el, ast.Starred):
-                raise error_at(el, "`*` in a set display is not supported")
+                raise error_at(el, Code.UNSUPPORTED_SYNTAX, "`*` in a set display is not supported")
             t = self.stored_value(el, elem)
             if elem is not None and t != elem:
-                raise error_at(el, f"set items must share one type, got {show(elem)} and {show(t)}")
+                raise error_at(
+                    el, Code.MISMATCHED_TYPES, f"set items must share one type, got {show(elem)} and {show(t)}"
+                )
             elem = t
         assert elem is not None
         return set_type(elem, e)
@@ -156,12 +171,16 @@ class Displays(CheckContext):
     def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type:
         if not e.elts:
             if not isinstance(expected, ListT):
-                raise error_at(e, "cannot infer the type of `[]`; annotate it like `xs: list[int] = []`")
+                raise error_at(
+                    e, Code.MISSING_ANNOTATION, "cannot infer the type of `[]`; annotate it like `xs: list[int] = []`"
+                )
             return expected
         elem = expected.elem if isinstance(expected, ListT) else None
         first = self.stored_value(e.elts[0], elem)
         for el in e.elts[1:]:
             t = self.stored_value(el, first)
             if t != first:
-                raise error_at(el, f"list elements must share one type, got {show(first)} and {show(t)}")
+                raise error_at(
+                    el, Code.MISMATCHED_TYPES, f"list elements must share one type, got {show(first)} and {show(t)}"
+                )
         return ListT(first)

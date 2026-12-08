@@ -1,1 +1,7 @@
-2: cannot infer the type of `xs`; append to it or annotate it like `xs: list[int] = []`
+error[missing-annotation]: cannot infer the type of `xs`; append to it or annotate it like `xs: list[int] = []`
+ --> empty_list_untyped.py:2:5
+  |
+2 |     xs = []
+  |     ^^
+
+1 error

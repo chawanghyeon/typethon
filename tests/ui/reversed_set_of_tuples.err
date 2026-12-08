@@ -1,1 +1,7 @@
-3: `reversed` takes a list or range(...)
+error[invalid-arguments]: `reversed` takes a list or range(...)
+ --> reversed_set_of_tuples.py:3:17
+  |
+3 |     for a, b in reversed(s):
+  |                 ^^^^^^^^^^^
+
+1 error

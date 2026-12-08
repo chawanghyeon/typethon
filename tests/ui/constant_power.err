@@ -1,1 +1,7 @@
-1: a module constant is built from literals, operators, tuples and earlier module constants
+error[invalid-constant]: a module constant is built from literals, operators, tuples and earlier module constants
+ --> constant_power.py:1:7
+  |
+1 | BIG = 2 ** 3
+  |       ^^^^^^
+
+1 error

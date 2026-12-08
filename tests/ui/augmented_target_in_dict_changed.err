@@ -1,1 +1,7 @@
-11: cannot change `d` while `d['a']` waits for the value of its augmented assignment
+error[borrow-conflict]: cannot change `d` while `d['a']` waits for the value of its augmented assignment
+  --> augmented_target_in_dict_changed.py:11:15
+   |
+11 |     d["a"] += clear(d)
+   |               ^^^^^^^^
+
+1 error

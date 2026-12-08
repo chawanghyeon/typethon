@@ -1,1 +1,7 @@
-6: cannot change loop variable `word`; it borrows a list element
+error[borrowed-mutation]: cannot change loop variable `word`; it borrows a list element
+ --> split_loop_variable_named_as_written.py:6:9
+  |
+6 |         word = [3]
+  |         ^^^^
+
+1 error

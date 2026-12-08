@@ -1,1 +1,7 @@
-6: the caught exception `e` exists only inside its `except` block
+error[unresolved-reference]: the caught exception `e` exists only inside its `except` block
+ --> try_as_outside_handler.py:6:11
+  |
+6 |     print(e)
+  |           ^
+
+1 error

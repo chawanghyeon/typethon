@@ -1,1 +1,7 @@
-4: cannot change `s` while looping over it
+error[borrow-conflict]: cannot change `s` while looping over it
+ --> change_string_while_looping.py:4:9
+  |
+4 |         s += c
+  |         ^
+
+1 error

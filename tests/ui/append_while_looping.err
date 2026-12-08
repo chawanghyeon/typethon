@@ -1,1 +1,7 @@
-20: cannot change `xs` while looping over it
+error[borrow-conflict]: cannot change `xs` while looping over it
+  --> append_while_looping.py:20:9
+   |
+20 |         xs.append(x)
+   |         ^^^^^^^^^^^^
+
+1 error

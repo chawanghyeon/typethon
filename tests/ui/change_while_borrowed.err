@@ -1,1 +1,7 @@
-4: cannot change `names` while `first` borrows it
+error[borrow-conflict]: cannot change `names` while `first` borrows it
+ --> change_while_borrowed.py:4:5
+  |
+4 |     names.append("c")
+  |     ^^^^^^^^^^^^^^^^^
+
+1 error

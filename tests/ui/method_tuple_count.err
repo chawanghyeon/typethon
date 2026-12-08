@@ -1,1 +1,7 @@
-3: `count` needs a list or str, got tuple[int, int, int]
+error[unresolved-attribute]: `count` needs a list or str, got tuple[int, int, int]
+ --> method_tuple_count.py:3:11
+  |
+3 |     print(t.count(1))
+  |           ^^^^^^^
+
+1 error

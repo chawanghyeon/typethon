@@ -1,1 +1,7 @@
-15: cannot move out of a field or a list element; copy it with `make().items[i + 0].copy()`
+error[move-out-of-borrow]: cannot move out of a field or a list element; copy it with `make().items[i + 0].copy()`
+  --> move_element_of_temporary.py:15:14
+   |
+15 |     words = [make().items[i + 0]]
+   |              ^^^^^^^^^^^^^^^^^^^
+
+1 error
