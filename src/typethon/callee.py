@@ -17,7 +17,7 @@ from typethon.program import (
     Gather,
     Intrinsic,
 )
-from typethon.syntax import EXCEPTIONS, ancestors, loaded, raised
+from typethon.syntax import EXCEPTIONS, ancestors, is_none, loaded, raised
 from typethon.types import (
     BOOL,
     EXCEPTION,
@@ -32,6 +32,7 @@ from typethon.types import (
     Mode,
     OptT,
     SetT,
+    TupleT,
     Type,
     copied_items,
     copy_call,
@@ -48,8 +49,10 @@ from typethon.types import (
     stored,
 )
 
+SPLITS = ("split", "rsplit")
+SPLIT_PARAMS = (("sep", STR), ("maxsplit", INT))
+KEYWORD_METHODS = ("sort", *SPLITS)
 STR_OPTIONAL: dict[str, tuple[list[Type], Type, Intrinsic, Intrinsic]] = {
-    "split": ([], ListT(STR), Intrinsic.SPLIT_SEP, Intrinsic.SPLIT),
     **{name: ([], STR, Intrinsic(f"{name}_chars"), Intrinsic(name)) for name in ("strip", "lstrip", "rstrip")},
     **{name: ([INT], STR, Intrinsic(name), Intrinsic(f"{name}_space")) for name in ("ljust", "rjust", "center")},
 }
@@ -64,6 +67,9 @@ STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     "upper": ([], STR),
     "lower": ([], STR),
     "replace": ([STR, STR], STR),
+    "partition": ([STR], TupleT((STR, STR, STR))),
+    "rpartition": ([STR], TupleT((STR, STR, STR))),
+    "splitlines": ([], ListT(STR)),
 }
 BUILTINS = {
     "len",
@@ -112,7 +118,7 @@ PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
 DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
 METHOD_OWNERS = {
     "list": LIST_METHODS,
-    "str": {*STR_OPTIONAL, *STR_SIGNATURES, "join"},
+    "str": {*STR_OPTIONAL, *STR_SIGNATURES, *SPLITS, "join"},
     "dict": {"get", "pop", "items", *DICT_VIEWS},
     "set": {"add", "discard", "remove", "pop", "clear", *SET_METHODS},
 }
@@ -250,7 +256,7 @@ class Callee(CheckContext):
         recv = self.base_type(f.value)
         if isinstance(recv, ClassT) and f"{recv.name}.{f.attr}" in self.funcs:
             return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"], recv)
-        if f.attr != "sort":
+        if f.attr not in KEYWORD_METHODS:
             no_keywords(e)
         t = self.method(e, f, recv)
         if e not in self.calls:
@@ -561,6 +567,8 @@ class Callee(CheckContext):
                 return STR
             self.args(e, [(ListT(STR), Mode.READ)], "`join`")
             return STR
+        if name in SPLITS:
+            return self.split(e, name)
         if name in STR_SIGNATURES:
             params, ret = STR_SIGNATURES[name]
             self.args(e, [(p, Mode.READ) for p in params], f"`{name}`")
@@ -570,6 +578,16 @@ class Callee(CheckContext):
         self.args(e, [(p, Mode.READ) for p in [*required, STR][: len(required) + given]], f"`{name}`")
         self.calls[e] = full if given else short
         return ret
+
+    def split(self, e: ast.Call, name: str) -> Type:
+        if len(e.args) > len(SPLIT_PARAMS):
+            raise error_at(e, f"`{name}` takes at most 2 arguments, got {len(e.args)}")
+        given = self.keyword_values(e, [p for p, _ in SPLIT_PARAMS], f"`{name}`")
+        passed = [(given[p], t) for p, t in SPLIT_PARAMS if p in given and not is_none(given[p])]
+        self.arguments[e] = [a for a, _ in passed]
+        self.args(e, [(t, Mode.READ) for _, t in passed], f"`{name}`")
+        self.calls[e] = Intrinsic(name)
+        return ListT(STR)
 
     def set_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: SetT) -> Type:
         if name in SET_METHODS:

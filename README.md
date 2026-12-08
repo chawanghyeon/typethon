@@ -115,7 +115,7 @@ references, such as graphs, hold list indices instead.
   constants, so evaluating it at each call gives what CPython's single evaluation gives. Calls to functions, methods
   and constructors take keyword arguments (`greet("ann", times=3)`, `Box(height=4, width=2)`); arguments run left to
   right as written, as in CPython, and are then passed in parameter order. Builtins take only the keywords listed
-  here (`sep`, `end`, `reverse`, `start`, `strict=False`).
+  here (`sep`, `end`, `reverse`, `start`, `maxsplit`, `strict=False`).
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
   `for i, x in enumerate(xs, start)`, `for i, c in enumerate(s)`, `for a, b in zip(xs, ys)`, `for x in reversed(xs)`,
   `for i in reversed(range(n))`, `for a, b in pairs` over a list or set of tuples, `for i in range(a, b, step)`, `break`, `continue`, `return`,
@@ -223,14 +223,17 @@ references, such as graphs, hold list indices instead.
 - `s += t` grows `s` in place, as CPython does when nothing else refers to `s`, so a loop of appends takes linear
   time; `s + t` builds a new string.
 - `s[i]`, `s[a:b]` and `for c in s` give new strings of whole characters, as CPython does; a string cannot be changed
-  in place, and a slice takes no step. `split()`, `split(sep)`, `sep.join(parts)`, `upper` and `lower` with
+  in place, and a slice takes no step. `split` and `rsplit` with `sep` and `maxsplit`, positional or by keyword,
+  `splitlines()` with CPython's line boundaries, `partition`, `rpartition`, `sep.join(parts)`, `upper` and `lower` with
   CPython's full Unicode case mapping, read from the running CPython (`"straße".upper()` is `"STRASSE"`, a final
   `Σ` lowers to `ς`), `ljust`, `rjust`, `center`, `zfill`, `index`, `strip`,
   `lstrip` and `rstrip`,
   with or without the characters to remove, follow CPython, Unicode whitespace included. `startswith`, `endswith`,
-  `find`, `count` and `replace` follow CPython, with `find` counting characters. These, `index`, `split(sep)` and `in`
-  search with the two-way algorithm, as Rust's `str::find` does and CPython's `fastsearch.h` does for long
-  substrings, so a search takes time linear in the lengths of both strings. `isalpha`, `isdigit`, `isdecimal`,
+  `find`, `count` and `replace` follow CPython, with `find` counting characters. These, `index`, `split(sep)`,
+  `partition` and `in` search with the two-way algorithm, as Rust's `str::find` does and CPython's `fastsearch.h`
+  does for long substrings, so a search takes time linear in the lengths of both strings; `rsplit(sep)` and
+  `rpartition` run the same search over byte-reversed copies, which UTF-8 allows because a valid needle matches only
+  at character starts. `isalpha`, `isdigit`, `isdecimal`,
   `isalnum`, `isnumeric` and `isspace` use tables the compiler reads from the CPython that runs it, so they agree
   with that CPython's Unicode version. `int(s)` accepts what CPython's `int(s)` accepts in base 10: surrounding
   whitespace, a sign, `_` between digits and decimal digits of any script.

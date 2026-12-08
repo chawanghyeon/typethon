@@ -64,6 +64,21 @@ static int64_t tt_str_find_from(tt_str *s, tt_str *sub, int64_t from) {
     return tt_needle_find(&nd, s, from);
 }
 
+static tt_str tt_reversed_bytes(tt_str *s) {
+    tt_str r = {tt_alloc((size_t)tt_size(s->len, 1, 1)), s->len, s->len};
+    for (int64_t i = 0; i < s->len; i++) r.ptr[i] = s->ptr[s->len - 1 - i];
+    return r;
+}
+
+static int64_t tt_str_rfind(tt_str *s, tt_str *sub) {
+    tt_str rs = tt_reversed_bytes(s), rp = tt_reversed_bytes(sub);
+    tt_needle nd = tt_needle_of(&rp);
+    int64_t k = tt_needle_find(&nd, &rs, 0);
+    tt_free(rs.ptr);
+    tt_free(rp.ptr);
+    return k < 0 ? -1 : s->len - k - sub->len;
+}
+
 static bool tt_str_startswith(tt_str *s, tt_str *p) {
     return p->len <= s->len && memcmp(s->ptr, p->ptr, (size_t)p->len) == 0;
 }
