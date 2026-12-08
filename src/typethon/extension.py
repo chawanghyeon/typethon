@@ -156,7 +156,7 @@ def set_to_python(t: SetT) -> str:
     if mirrored(t.elem):
         return mirrored_set(t)
     fill = (
-        "for (int64_t j = 0; j < v->keys.len; j++) if (v->live[j] == 1) { "
+        "TT_EACH_LIVE(v, j) { "
         f"x = {to_python(t.elem, '&v->keys.data[j]')}; "
         "int bad = !x || PySet_Add(r, x) < 0; Py_XDECREF(x); if (bad) { Py_DECREF(r); return NULL; } } "
     )

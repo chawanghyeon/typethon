@@ -39,3 +39,5 @@ static bool tt_cmp_str(tt_str *a, tt_str *b, tt_op op) { return tt_order(tt_str_
 static bool tt_cmp_float(double *a, double *b, tt_op op) {
     return op == TT_LT ? *a < *b : op == TT_LE ? *a <= *b : op == TT_GT ? *a > *b : *a >= *b;
 }
+
+#define TT_EACH_LIVE(s, j) for (int64_t j = 0; j < (s)->keys.len; j++) if ((s)->live[j] == 1)

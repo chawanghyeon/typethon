@@ -2,6 +2,7 @@ import re
 import sys
 from dataclasses import dataclass
 
+from typethon.headers import instantiate
 from typethon.mir import (
     Body,
 )
@@ -155,138 +156,51 @@ def list_names(t: ListT) -> tuple[str, str, str]:
     return mangle(t), ctype(t), ctype(t.elem)
 
 
-def reduce_functions(t: ListT) -> list[str]:
+def list_values(t: ListT) -> dict[str, str]:
     m, ct, e = list_names(t)
-    defs: list[str] = []
-    if t.elem == INT:
-        defs.append(
-            f"static int64_t tt_sum_{m}({ct} *l, int64_t s, int line) {{ "
-            "for (int64_t i = 0; i < l->len; i++) "
-            "if (__builtin_add_overflow(s, l->data[i], &s)) { tt_too_big(line); break; } "
-            "return s; }"
-        )
-    if t.elem == FLOAT:
-        defs.append(
-            f"static double tt_sum_{m}({ct} *l, double s, int line) {{ double c = 0.0; "
-            "for (int64_t i = 0; i < l->len; i++) "
-            f"{{ double x = l->data[i]; {COMPENSATE} }} if (c != 0.0 && isfinite(c)) s += c; return s; }}"
-        )
-    if t.elem == BOOL:
-        for name, hit, found in (("any", "l->data[i]", "true"), ("all", "!l->data[i]", "false")):
-            missing = "false" if found == "true" else "true"
-            defs.append(
-                f"static bool tt_{name}_{m}({ct} *l) {{ for (int64_t i = 0; i < l->len; i++) "
-                f"if ({hit}) return {found}; return {missing}; }}"
-            )
-    if t.elem in (INT, FLOAT, STR):
-        less = f"tt_lt_{mangle(t.elem)}"
-        for name, better in (
-            ("max", f"{less}(&l->data[best], &l->data[i])"),
-            ("min", f"{less}(&l->data[i], &l->data[best])"),
-        ):
-            result = "tt_copy_str(&l->data[best])" if t.elem == STR else "l->data[best]"
-            defs.append(
-                f"static {e} tt_{name}_{m}({ct} *l, int line) {{ if (l->len == 0) {{ "
-                f'tt_raise(TT_VALUE_ERROR, "{name}() {EMPTY}", line); return ({e}){{0}}; }} '
-                f"int64_t best = 0; for (int64_t i = 1; i < l->len; i++) if ({better}) best = i; return {result}; }}"
-            )
-            unused = "" if is_copy(t.elem) else drop(t.elem, "&dflt")
-            defs.append(
-                f"static {e} tt_{name}_or_{m}({ct} *l, {e} dflt) {{ if (l->len == 0) return dflt; "
-                f"{unused} return tt_{name}_{m}(l, 0); }}"
-            )
-    return defs
+    em, copied = mangle(t.elem), is_copy(t.elem)
+    key, item = passed(t.elem, "v")
+    if copied:
+        copy_items = f"if (l->len) memcpy(r.data, l->data, sizeof({e}) * (size_t)l->len);"
+    else:
+        copy_items = f"for (int64_t i = 0; i < l->len; i++) r.data[i] = tt_copy_{em}(&l->data[i]);"
+    return {
+        "m": m,
+        "ct": ct,
+        "e": e,
+        "em": em,
+        "key": key,
+        "item": item,
+        "copy_items": copy_items,
+        "drop_items": "" if copied else f"for (int64_t i = 0; i < l->len; i++) {drop(t.elem, '&l->data[i]')}",
+        "item_copy": duplicate(t.elem, "l->data[i]"),
+        "copy_from": duplicate(t.elem, "r->data[i]"),
+        "drop_x": "(void)x;" if copied else drop(t.elem, "&x"),
+        "drop_default": "" if copied else drop(t.elem, "&dflt"),
+        "best": "tt_copy_str(&l->data[best])" if t.elem == STR else "l->data[best]",
+        "empty": EMPTY,
+        "compensate": COMPENSATE,
+    }
+
+
+def reduce_sections(t: ListT) -> list[str]:
+    sections = {INT: ["sum int"], FLOAT: ["sum float"], BOOL: ["any all"]}.get(t.elem, [])
+    return sections + (["extremes"] if t.elem in (INT, FLOAT, STR) else [])
 
 
 def list_functions(t: ListT) -> list[str]:
-    m, ct, e = list_names(t)
-    copy_from, item_copy = duplicate(t.elem, "r->data[i]"), duplicate(t.elem, "l->data[i]")
-    elem_drop = "" if is_copy(t.elem) else f"for (int64_t i = 0; i < l->len; i++) {drop(t.elem, '&l->data[i]')} "
-    if is_copy(t.elem):
-        copy = f"if (l->len) memcpy(r.data, l->data, sizeof({e}) * (size_t)l->len);"
-    else:
-        copy = f"for (int64_t i = 0; i < l->len; i++) r.data[i] = tt_copy_{mangle(t.elem)}(&l->data[i]);"
-    defs = [
-        f"static {ct} tt_new_{m}(int64_t cap) {{ {ct} l; l.len = 0; l.cap = cap; "
-        f"l.data = cap ? tt_alloc((size_t)tt_size(0, cap, sizeof({e}))) : NULL; return l; }}",
-        f"static void tt_push_{m}({ct} *l, {e} v) {{ if (l->len == l->cap) {{ "
-        "l->cap = tt_grown(l->cap, l->len + 1, 4); "
-        f"l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof({e}))); }} l->data[l->len++] = v; }}",
-        f"static {e} tt_pop_{m}({ct} *l, int line) {{ "
-        f'if (l->len == 0) {{ tt_raise(TT_INDEX_ERROR, "pop from empty list", line); return ({e}){{0}}; }} '
-        "return l->data[--l->len]; }",
-        f"static {e} tt_pop_at_{m}({ct} *l, int64_t i, const char *msg, int line) {{ "
-        f"if (!tt_check_index(&i, l->len, msg, line)) return ({e}){{0}}; {e} v = l->data[i]; "
-        f"memmove(&l->data[i], &l->data[i + 1], sizeof({e}) * (size_t)(l->len - i - 1)); l->len--; return v; }}",
-        f"static void tt_insert_{m}({ct} *l, int64_t i, {e} v) {{ i = tt_clamp_index(i, l->len); "
-        f"tt_push_{m}(l, v); "
-        f"memmove(&l->data[i + 1], &l->data[i], sizeof({e}) * (size_t)(l->len - 1 - i)); l->data[i] = v; }}",
-        f"static void tt_swap_{m}({ct} *l, int64_t i, int64_t j, int line) {{ "
-        "if (!tt_check_index(&i, l->len, TT_LIST_INDEX, line) || !tt_check_index(&j, l->len, TT_LIST_INDEX, line)) "
-        f"return; {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }}",
-        f"static {e} *tt_at_{m}({ct} *l, int64_t i) {{ return &l->data[i]; }}",
-        f"static void tt_permute_{m}({ct} *l, int64_t *p) {{ if (!p) return; "
-        f"{e} *t = tt_alloc((size_t)tt_size(0, l->len + 1, sizeof({e}))); "
-        "for (int64_t i = 0; i < l->len; i++) t[i] = l->data[p[i]]; "
-        f"if (l->len) memcpy(l->data, t, sizeof({e}) * (size_t)l->len); tt_free(t); tt_free(p); }}",
-        f"static {ct} tt_permuted_{m}({ct} l, int64_t *p) {{ tt_permute_{m}(&l, p); return l; }}",
-        f"static {e} tt_take_{m}({ct} l, int64_t i, int line) {{ "
-        f'{e} v = i < 0 ? ({e}){{0}} : tt_pop_at_{m}(&l, i, "", line); tt_drop_{m}(&l); return v; }}',
-        f"static void tt_drop_{m}({ct} *l) {{ {elem_drop}tt_free(l->data); }}",
-        f"static void tt_clear_{m}({ct} *l) {{ {elem_drop}l->len = 0; }}",
-        f"static {ct} tt_copy_{m}({ct} *l) {{ {ct} r = tt_new_{m}(l->len); {copy} r.len = l->len; return r; }}",
-        f"static {ct} tt_slice_{m}({ct} *l, int64_t a, int64_t b) {{ a = tt_clamp_index(a, l->len); "
-        f"b = tt_clamp_index(b, l->len); {ct} r = tt_new_{m}(b > a ? b - a : 0); "
-        f"for (int64_t i = a; i < b; i++) tt_push_{m}(&r, {item_copy}); return r; }}",
-        f"static {ct} tt_step_{m}({ct} *l, int64_t a, int64_t b, int64_t step, int64_t given, int line) {{ "
-        f"int64_t k = tt_slice_count(&a, &step, b, given, l->len, line); {ct} r = tt_new_{m}(k); "
-        f"for (int64_t j = 0; j < k; j++) {{ int64_t i = a + j * step; tt_push_{m}(&r, {item_copy}); }} return r; }}",
-        f"static void tt_reverse_{m}({ct} *l) {{ for (int64_t i = 0, j = l->len - 1; i < j; i++, j--) "
-        f"{{ {e} t = l->data[i]; l->data[i] = l->data[j]; l->data[j] = t; }} }}",
-        f"static {ct} tt_repeat_{m}({ct} *l, int64_t n, int line) {{ int64_t k = n > 0 && l->len ? n : 0; "
-        f"if (!tt_size_fits(0, l->len, k, line) || !tt_size_fits(0, l->len * k, sizeof({e}), line)) "
-        f"return ({ct}){{0}}; "
-        f"{ct} r = tt_new_{m}(l->len * k); for (int64_t c = 0; c < k; c++) "
-        f"for (int64_t i = 0; i < l->len; i++) tt_push_{m}(&r, {item_copy}); return r; }}",
-        f"static void tt_extend_{m}({ct} *l, {ct} *r) {{ int64_t n = r->len; "
-        f"for (int64_t i = 0; i < n; i++) tt_push_{m}(l, {copy_from}); }}",
-        f"static {ct} tt_concat_{m}({ct} *a, {ct} *b) {{ {ct} r = tt_new_{m}(a->len + b->len); "
-        f"tt_extend_{m}(&r, a); tt_extend_{m}(&r, b); return r; }}",
-    ]
-    defs += order_by_functions(t)
-    if searchable(t.elem):
-        key, item = passed(t.elem, "v")
-        find = f"tt_find_in_{m}(l, {item})"
-        searches = [
-            f"static int64_t tt_find_in_{m}({ct} *l, {e} *v) {{ for (int64_t i = 0; i < l->len; i++) "
-            f"if (tt_eq_{mangle(t.elem)}(&l->data[i], v)) return i; return -1; }}",
-            f"static bool tt_in_{m}({ct} *l, {key}) {{ return {find} >= 0; }}",
-            f"static int64_t tt_index_{m}({ct} *l, {key}, int line) {{ int64_t i = {find}; "
-            f"if (i < 0) {{ {not_in_list(t.elem, item)} }} return i; }}",
-            f"static int64_t tt_count_{m}({ct} *l, {key}) {{ int64_t n = 0; for (int64_t i = 0; i < l->len; i++) "
-            f"n += tt_eq_{mangle(t.elem)}(&l->data[i], {item}); return n; }}",
-            f"static void tt_remove_{m}({ct} *l, {key}, int line) {{ int64_t i = {find}; "
-            f'if (i < 0) {{ tt_raise(TT_VALUE_ERROR, "list.remove(x): x not in list", line); return; }} '
-            f'{e} x = tt_pop_at_{m}(l, i, "", line); '
-            f"{'(void)x;' if is_copy(t.elem) else drop(t.elem, '&x')} }}",
-        ]
-        defs += searches
+    values = list_values(t)
+    sections = ["list"] + (["search"] if searchable(t.elem) else []) + reduce_sections(t)
     if t.elem in (INT, FLOAT):
-        other, cmp = ("double", "tt_cmp_if") if t.elem == INT else ("int64_t", "tt_cmp_fi")
-        defs.append(
-            f"static bool tt_in_mixed_{m}({ct} *l, {other} v) {{ for (int64_t i = 0; i < l->len; i++) "
-            f"if ({cmp}(l->data[i], v) == 0) return true; return false; }}"
-        )
-    defs += reduce_functions(t)
-    if t == ListT(STR):
-        defs += STR_LIST_DEFS
+        sections.append("mixed")
+        values |= {"other": "double", "cmp": "tt_cmp_if"} if t.elem == INT else {"other": "int64_t", "cmp": "tt_cmp_fi"}
+    if searchable(t.elem):
+        values["not_in_list"] = not_in_list(t.elem, values["item"])
     if printable(t):
-        item = repr_item(t.elem, "&l->data[i]")
-        defs.append(
-            f"static void tt_repr_{m}({ct} *l) {{ tt_out_char('['); for (int64_t i = 0; i < l->len; i++) "
-            f"{{ if (i) tt_out_text(\", \"); {item} }} tt_out_char(']'); }}"
-        )
-    return defs
+        sections.append("repr")
+        values["repr_item"] = repr_item(t.elem, "&l->data[i]")
+    defs = [d for section in sections for d in instantiate("list.h", section, values)]
+    return defs + order_by_functions(t) + (STR_LIST_DEFS if t == ListT(STR) else [])
 
 
 def prototype(definition: str) -> str:
