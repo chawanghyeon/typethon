@@ -552,6 +552,8 @@ def opt_functions(t: OptT, boxed: bool) -> list[str]:
     defs = [
         f"static {ct} tt_some_{m}({inner} v) {{ {held}return ({ct}){{true, {'p' if boxed else 'v'}}}; }}",
         f"static {inner} *tt_val_{m}({arg}) {{ return {'o->val' if boxed else '&o->val'}; }}",
+        f"static {ct} *tt_lent_{m}({inner} *p, {arg}) {{ if (p) *o = ({ct}){{true, {'p' if boxed else '*p'}}}; "
+        "return o; }",
         f"static {inner} tt_take_{m}({arg}) {{ {inner} v = *{val}; {'tt_free(o->val); ' if boxed else ''}return v; }}",
     ]
     if not is_copy(t):

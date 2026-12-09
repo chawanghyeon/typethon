@@ -84,7 +84,10 @@ def read_functions(t: DictT) -> list[str]:
     m, ct, v, lk = n.m, n.ct, n.v, n.lk
     karg, kptr = passed(t.key, "k")
     live = live_entry("&d->gone", "e")
-    defs = []
+    defs = [
+        f"static {v} *tt_lend_{m}({ct} *d, {karg}) {{ int64_t e = tt_find_{m}(d, {kptr}); "
+        "return e < 0 ? NULL : &d->vals.data[e]; }"
+    ]
     if immutable(t.value):
         opt = ctype(OptT(t.value))
         found = duplicate(t.value, "d->vals.data[e]")

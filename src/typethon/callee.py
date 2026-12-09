@@ -112,6 +112,7 @@ def no_keywords(e: ast.Call) -> None:
 
 class Callee(CheckContext):
     calls: dict[ast.Call, CallTarget]
+    lookups: set[ast.Call]
     arguments: dict[ast.Call, list[ast.expr]]
     math: bool
     copy_module: bool
@@ -637,13 +638,16 @@ class Callee(CheckContext):
             self.args(e, [(recv.key, Mode.READ)], "`pop`")
             self.calls[e] = Intrinsic.DICT_POP
             return recv.value
-        if not immutable(recv.value):
+        if not immutable(recv.value) and len(e.args) != 1:
             raise error_at(
                 f,
                 Code.INVALID_CALL,
-                "`get` returns a copy, so it needs int, float, bool or str values",
+                "`get` with a default returns the stored object or the default, so it needs int, float, bool or str "
+                "values",
                 help_only("use `k in d` and `d[k]`"),
             )
+        if not immutable(recv.value):
+            self.lookups.add(e)
         if len(e.args) == 1:
             self.args(e, [(recv.key, Mode.READ)], "`get`")
             self.calls[e] = Intrinsic.DICT_GET

@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `d` while `x` borrows it
+ --> dict_get_borrow_then_store.py:4:5
+  |
+4 |     d["a"] = [9]
+  |     ^^^^^^
+
+1 error

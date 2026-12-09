@@ -39,6 +39,7 @@ class LocalDecl:
     name: str | None = None
     ref: RefKind | None = None
     annotation: Span | None = None
+    nullable: bool = False
 
     def __post_init__(self) -> None:
         assert self.source, "every local names the expression it holds"
@@ -161,7 +162,15 @@ class ClassTest:
     cls: str
 
 
-Rvalue = Use | Ref | BinaryOp | UnaryOp | Aggregate | Len | ClassTest | Fits
+@dataclass(frozen=True)
+class Lookup:
+    place: Place
+    key: Operand
+    kind: RefKind
+    call: int | None = None
+
+
+Rvalue = Use | Ref | Lookup | BinaryOp | UnaryOp | Aggregate | Len | ClassTest | Fits
 
 
 @dataclass(frozen=True)
@@ -329,7 +338,7 @@ def rvalue_operands(rv: Rvalue) -> list[Operand]:
         return [rv.operand]
     if isinstance(rv, Aggregate | Fits):
         return list(rv.operands)
-    return []
+    return [rv.key] if isinstance(rv, Lookup) else []
 
 
 def node_operands(node: Statement | Terminator) -> list[Operand]:
@@ -352,7 +361,7 @@ def written(node: Statement | Terminator) -> Place | None:
 
 def node_places(node: Statement | Terminator) -> tuple[list[Place], Place | None]:
     reads = [p for op in node_operands(node) for p in operand_places(op)]
-    if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Len | ClassTest):
+    if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Lookup | Len | ClassTest):
         reads.append(node.rvalue.place)
     return reads, node.place if isinstance(node, Drop | Delete) else written(node)
 
@@ -388,9 +397,10 @@ def show_operand(op: Operand) -> str:
 
 
 def show_rvalue(rv: Rvalue) -> str:
-    if isinstance(rv, Ref):
+    if isinstance(rv, Ref | Lookup):
         prefix = "&mut " if rv.kind is RefKind.MUT else "&"
-        return prefix + show_place(rv.place)
+        key = f"[{show_operand(rv.key)}]?" if isinstance(rv, Lookup) else ""
+        return prefix + show_place(rv.place) + key
     if isinstance(rv, Len | ClassTest):
         place = show_place(rv.place)
         return f"Len({place})" if isinstance(rv, Len) else f"IsInstance({place}, {rv.cls})"

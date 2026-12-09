@@ -1,0 +1,8 @@
+error[readonly-parameter]: cannot change read-only parameter `d`
+ --> dict_get_change_read_parameter.py:2:5
+  |
+2 |     x = d.get("a")
+  |     ^
+  = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
+
+1 error

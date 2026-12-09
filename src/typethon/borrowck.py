@@ -21,6 +21,7 @@ from typethon.mir import (
     Len,
     Local,
     LocalDecl,
+    Lookup,
     MissingReturn,
     Move,
     Operand,
@@ -248,7 +249,7 @@ class BorrowChecker:
         by_stmt: dict[int, Loan] = {}
         for block in body.blocks:
             for stmt in block.statements:
-                if isinstance(stmt, Assign) and isinstance(stmt.rvalue, Ref):
+                if isinstance(stmt, Assign) and isinstance(stmt.rvalue, Ref | Lookup):
                     rv = stmt.rvalue
                     loan = Loan(len(self.loans), rv.place, rv.kind, stmt.place.local, rv.call)
                     self.loans.append(loan)
@@ -316,7 +317,7 @@ class BorrowChecker:
         rv = stmt.rvalue
         for op in rvalue_operands(rv):
             self.operand(op, uninit, loans, stmt.span)
-        if isinstance(rv, Ref):
+        if isinstance(rv, Ref | Lookup):
             mutable = Access.RESERVE if rv.call is not None else Access.MUT
             kind = Access.SHARED if rv.kind is RefKind.SHARED else mutable
             self.require_init(rv.place, uninit, stmt.span)
