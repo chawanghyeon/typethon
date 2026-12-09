@@ -414,7 +414,7 @@ class FuncEmitter:
         rv = stmt.rvalue
         if isinstance(rv, Ref) and rv.view is not None:
             source, t = self.place(rv.place)
-            self.emit(f"{dest} = &({ctype(rv.view)}){{{converted(rv.view, t, source, True)}}};")
+            self.emit(f"{dest} = &({ctype(rv.view)}){{{self.viewed(rv.view, t, source)}}};")
         elif isinstance(rv, Ref):
             self.emit(f"{dest} = &{self.place(rv.place)[0]};")
         elif isinstance(rv, Aggregate) and isinstance(rv.ty, ListT | DictT | SetT):
@@ -449,6 +449,14 @@ class FuncEmitter:
         if isinstance(rv, Fits):
             return f"tt_fits_{rv.op.lower()}({values})"
         return self.aggregate(rv, values)
+
+    def viewed(self, view: OptT | DynT, t: Type, source: str) -> str:
+        if isinstance(view, DynT):
+            return converted(view, t, source, True)
+        if view.inner != t:
+            assert isinstance(view.inner, DynT)
+            return f"true, ({ctype(view.inner)}){{{converted(view.inner, t, source, True)}}}"
+        return f"true, &({source})" if is_boxed(view, self.boxed) else f"true, {source}"
 
     def read_place(self, rv: Len | ClassTest) -> str:
         text = self.place(rv.place)[0]

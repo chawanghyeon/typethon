@@ -64,7 +64,6 @@ from typethon.types import (
     Type,
     components,
     copied_items,
-    copy_call,
     is_copy,
     leaves_64_bits,
     present,
@@ -600,11 +599,9 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
         if isinstance(expected, OptT) and t == expected.inner and use is not Mode.INOUT:
             if use is Mode.READ and not is_copy(t) and self.is_variable_place(e):
-                hint = f"pass `{copy_call(t, ast.unparse(e))}` or declare the parameter `own[{show(expected)}]`"
-                raise error_at(
-                    e, Code.MOVE_OUT_OF_BORROW, f"a read parameter of type {show(expected)} needs its own value; {hint}"
-                )
-            self.wraps[e] = expected
+                self.views[e] = expected
+            else:
+                self.wraps[e] = expected
             return expected
         if use is Mode.INOUT and not self.is_variable_place(e):
             raise error_at(e, Code.INVALID_INOUT, "an inout argument must be a variable, a field or a list element")

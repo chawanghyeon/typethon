@@ -120,7 +120,7 @@ class Ref:
     place: Place
     kind: RefKind
     call: int | None = None
-    view: DynT | None = None
+    view: OptT | DynT | None = None
 
 
 @dataclass(frozen=True)

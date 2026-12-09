@@ -1,7 +1,0 @@
-error[move-out-of-borrow]: a read parameter of type N | None needs its own value; pass `copy.deepcopy(n)` or declare the parameter `own[N | None]`
-  --> optional_read_place.py:15:17
-   |
-15 |     print(value(n))
-   |                 ^
-
-1 error
