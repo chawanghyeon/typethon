@@ -17,7 +17,7 @@ def recast(t: Type, target: Type | None) -> tuple[ClassT | DynT, DynT] | None:
 
 class Dispatch(CheckContext):
     boxes: dict[ast.expr, DynT]
-    views: dict[ast.expr, DynT]
+    views: dict[ast.expr, OptT | DynT]
     boxings: set[tuple[str, str]]
     upcasts: set[tuple[str, str]]
     virtual: dict[tuple[str, str], ast.Call]
@@ -134,8 +134,12 @@ class Dispatch(CheckContext):
         else:
             self.conform(e, t.name, target.name)
             self.boxings.add((t.name, target.name))
-        borrowed = use is not Mode.OWN and not isinstance(expected, OptT)
-        (self.views if borrowed else self.boxes)[e] = target
+        if isinstance(expected, OptT) and use is Mode.READ and self.is_variable_place(e):
+            self.views[e] = expected
+        elif use is not Mode.OWN and not isinstance(expected, OptT):
+            self.views[e] = target
+        else:
+            self.boxes[e] = target
         return target
 
     def conform(self, e: ast.expr, name: str, base: str) -> None:

@@ -308,6 +308,7 @@ references, such as graphs, hold list indices instead.
   has type `T | None`.
   Moving a narrowed variable moves the whole variable. Rust's `Option<T>` and Swift's optionals have the same
   layout: a flag and the value, with no heap allocation.
+- A `T` passed where a read `T | None` parameter is taken is lent, not copied: the callee sees an optional that holds the caller's value, as Rust passes `Some(&x)` to an `Option<&T>` parameter, and a subclass object is lent the same way where `Base | None` is taken. An `own[T | None]` parameter takes the value itself.
 - A class may hold itself, or a class that holds it, as `T | None`: `next: Node | None` makes a linked list and
   `left: Tree | None` a tree. Such an optional keeps its object on the heap, as Rust's `Option<Box<T>>` and Swift's
   `indirect enum` do, because the object cannot contain a copy of itself; every other optional keeps its value

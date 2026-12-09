@@ -380,7 +380,7 @@ class Program:
     exceptions: dict[str, str] = field(default_factory=dict)
     postponed: bool = False
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)
-    views: dict[ast.expr, DynT] = field(default_factory=dict)
+    views: dict[ast.expr, OptT | DynT] = field(default_factory=dict)
     boxings: set[tuple[str, str]] = field(default_factory=set)
 
     def fields(self) -> Fields:
