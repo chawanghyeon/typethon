@@ -60,8 +60,9 @@ class Dispatch(CheckContext):
         t = self.expr(value, None, Mode.READ)
         base = self.tested_class(value, t, cls)
         narrowed = DynT(cls) if cls in self.open_names else ClassT(cls)
-        if isinstance(value, ast.Name) and self.variable(value)[1] is not None:
-            self.instance_tests[e] = (self.bindings.key(value), narrowed)
+        key = self.path_key(value)
+        if key is not None:
+            self.instance_tests[e] = (key, narrowed)
             if isinstance(narrowed, DynT):
                 self.downcasts.setdefault((base, cls), e)
         self.calls[e] = InstanceOf(cls)

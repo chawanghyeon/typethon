@@ -298,8 +298,14 @@ references, such as graphs, hold list indices instead.
   `if x is None: return` (or `break`, `continue`, `raise`) or `assert x is not None`, as mypy narrows it.
   The tests combine with `and`, `or` and `not` the way mypy combines them: after `if a is None or b is None: return`, both are `T`, and
   `a is not None and a > 0` checks `a > 0` only when `a` holds a value. `y if x is not None else z` narrows `x`
-  in `y`. Narrowing applies to plain variables and ends
-  when the variable is assigned; a loop that assigns it is not narrowed. `x if c else None` has type `T | None`.
+  in `y`, and `while x is not None:` narrows `x` in the loop body. Narrowing applies to a variable and to a chain of
+  fields on one, such as `self.next` or `h.first.tag`, as mypy and Kotlin narrow a member path. It ends where the
+  path or a field above it is assigned, passed as `inout`, the receiver of a method that takes `self` as `inout`,
+  or borrowed into another name, because each of those may store `None` into it; a call that reads the object keeps
+  it. A loop is not narrowed on a path that its body assigns or hands to a call, since the next iteration would see
+  the change. Passing a narrowed path where `inout[T | None]` is taken ends its narrowing and passes the optional.
+  A list element is not narrowed, because its index may change between the test and the use. `x if c else None`
+  has type `T | None`.
   Moving a narrowed variable moves the whole variable. Rust's `Option<T>` and Swift's optionals have the same
   layout: a flag and the value, with no heap allocation.
 - A method takes `self` as a read borrow; `self: inout[Self]` changes the object and `self: own[Self]` consumes it,

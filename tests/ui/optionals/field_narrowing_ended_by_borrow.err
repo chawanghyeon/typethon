@@ -1,0 +1,8 @@
+error[optional-value]: this value is Node | None
+  --> field_narrowing_ended_by_borrow.py:30:15
+   |
+30 |         print(o.inner.first.label)
+   |               ^^^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first
+
+1 error

@@ -1,0 +1,8 @@
+error[optional-value]: this value is Node | None
+  --> field_narrowing_ended_by_new_object.py:24:15
+   |
+24 |         print(h.first.label)
+   |               ^^^^^^^^^^^^^
+   = help: check `is not None` first
+
+1 error
