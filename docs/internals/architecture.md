@@ -25,6 +25,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `copies.py` | a move of an immutable value that is borrowed, a field or element, or used again becomes a copy | Mojo implicit copies, moved on last use |
 | `dataflow.py` | forward and backward worklist solver, and liveness | `rustc_mir_dataflow` |
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
+| `build_displays.py` | list, set, dict and tuple displays, comprehensions and f-strings into MIR | `rustc_mir_build::builder::expr::into` |
 | `build_loops.py` | the builder's blocks, locals and temporaries, and `for` and `while` as counted loops | `rustc_mir_build::builder` |
 | `mir.py` | places, operands, rvalues, statements, terminators, and what each reads, writes and moves | `rustc_middle::mir` |
 | `check.py` | types and use modes as side tables; a method a subclass inherits is checked only when something calls it | `rustc_hir_typeck` |
@@ -81,7 +82,7 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    exception hierarchy in `types.py`; `astutil.py` holds the AST shape helpers every stage reads. Rejections are
    `CompileError`s from `errors.py`, each diagnostic named by a code from `codes.py`.
 4. `build.py` lowers each function to MIR (`mir.py`): basic blocks of places, operands, explicit borrows and drops,
-   in the shape of Rust's MIR. `build_loops.py` holds the blocks, locals and temporaries and lowers loops. An `int`
+   in the shape of Rust's MIR. `build_loops.py` holds the blocks, locals and temporaries and lowers loops, and `build_displays.py` lowers displays, comprehensions and f-strings. An `int`
    operation that can fail is preceded by an `assert` that its divisor is not zero, its shift count is not negative
    and its result fits in 64 bits, as rustc's MIR asserts before an overflowing operation, so the operation itself
    is plain C arithmetic. A subscript turns a negative index into a position once, and after lowering a pass puts an

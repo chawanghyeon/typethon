@@ -28,6 +28,7 @@ from typethon.mir import (
     Local,
     LocalDecl,
     MissingReturn,
+    Move,
     Operand,
     Place,
     Raise,
@@ -60,6 +61,10 @@ OVERFLOWING = ("Add", "Sub", "Mult", "FloorDiv", "LShift", "USub", "Pow")
 TOO_BIG = "integer result does not fit in 64 bits"
 
 
+def moved(place: Place, t: Type, where: Span | None = None) -> Operand:
+    return Copy(place) if is_copy(t) else Move(place, where)
+
+
 @dataclass
 class Sources:
     items: list[Local]
@@ -82,6 +87,23 @@ class BuildContext(ABC):
 
     @abstractmethod
     def condition(self, s: ast.If | ast.While | ast.Assert) -> Operand: ...
+
+    @abstractmethod
+    def diamond(
+        self, cond: Operand, then_arm: Callable[[], None], else_arm: Callable[[], None], where: Span
+    ) -> None: ...
+
+    @abstractmethod
+    def ty(self, e: ast.expr) -> Type: ...
+
+    @abstractmethod
+    def operand(self, e: ast.expr, call: int | None = None) -> Operand: ...
+
+    @abstractmethod
+    def test(self, e: ast.expr) -> Operand: ...
+
+    @abstractmethod
+    def into(self, e: ast.expr, dest: Place) -> None: ...
 
 
 class LoopBuilder(BuildContext):

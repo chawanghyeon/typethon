@@ -1,0 +1,144 @@
+import ast
+
+from typethon.astutil import (
+    Comprehension,
+)
+from typethon.build_loops import LoopBuilder, moved
+from typethon.errors import span_of
+from typethon.format_spec import AS_IS
+from typethon.mir import (
+    Aggregate,
+    Assign,
+    Constant,
+    Copy,
+    Local,
+    Operand,
+    Place,
+    RefKind,
+    UnaryOp,
+    Use,
+)
+from typethon.program import (
+    GATHERED,
+    Collect,
+    Gather,
+    Intrinsic,
+)
+from typethon.types import (
+    BOOL,
+    STR,
+)
+
+
+class DisplayBuilder(LoopBuilder):
+    def into_ListComp(self, e: Comprehension, dest: Place) -> None:
+        name, loop, mode = self.prog.comprehensions[e]
+        local = self.vars[name]
+        t = self.locals[local].ty
+        saved, self.scope = self.scope, []
+        start = (
+            Aggregate(t, ())
+            if mode in GATHERED
+            else Use(Constant("" if mode is Gather.JOIN else mode is Gather.ALL, t))
+        )
+        self.drop_owned(local, span_of(e))
+        self.push(Assign(Place(local), start, span_of(e)))
+        self.stmt_For(loop)
+        self.scope = saved
+        self.push(Assign(dest, Use(moved(Place(local), t)), span_of(e)))
+
+    def stmt_Collect(self, s: Collect) -> None:
+        local = self.vars[s.target]
+        if s.mode is Gather.JOIN:
+            self.join_item(s, Place(local))
+            return
+        if s.mode not in GATHERED:
+            self.found(s, local)
+            return
+        call = self.next_call()
+        ops = [self.operand(part, call) for part in s.parts()]
+        ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, call, span_of(s))
+        self.emit_call(GATHERED[s.mode], [ref, *ops], None, call, span_of(s))
+        self.end_statement(s)
+
+    def join_items(self, e: ast.Call, dest: Place | None) -> None:
+        assert isinstance(e.func, ast.Attribute)
+        sep = self.operand(e.func.value)
+        flag = self.temp(BOOL, e)
+        self.push(Assign(Place(flag), Use(Constant(True, BOOL)), span_of(e)))
+        generator = e.args[0]
+        self.joins[self.prog.comprehensions[generator][0]] = (sep, flag)
+        self.into(generator, dest or Place(self.temp(STR, e)))
+
+    def join_item(self, s: Collect, acc: Place) -> None:
+        sep, flag = self.joins[s.target]
+
+        def separate() -> None:
+            target = self.ref_to(acc, STR, RefKind.MUT, None, span_of(s))
+            self.emit_call(Intrinsic.STR_PUSH, [target, sep], None, None, span_of(s))
+
+        self.diamond(Copy(Place(flag)), lambda: None, separate, span_of(s))
+        self.push(Assign(Place(flag), Use(Constant(False, BOOL)), span_of(s)))
+        call = self.next_call()
+        item = self.operand(s.value, call)
+        ref = self.ref_to(acc, STR, RefKind.MUT, call, span_of(s))
+        self.emit_call(Intrinsic.STR_PUSH, [ref, item], None, call, span_of(s))
+        self.end_statement(s)
+
+    def found(self, s: Collect, local: Local) -> None:
+        hit = self.test(s.value)
+        if s.mode is Gather.ALL:
+            miss = self.temp(BOOL, s.value)
+            self.push(Assign(Place(miss), UnaryOp("Not", hit), span_of(s)))
+            hit = Copy(Place(miss))
+        self.end_statement(s)
+
+        def stop() -> None:
+            self.push(Assign(Place(local), Use(Constant(s.mode is Gather.ANY, BOOL)), span_of(s)))
+            self.break_loop()
+
+        self.diamond(hit, stop, lambda: None, span_of(s))
+
+    def into_JoinedStr(self, e: ast.JoinedStr, dest: Place) -> None:
+        parts = [self.ref_to(self.piece(v), STR, RefKind.SHARED, None, span_of(e)) for v in e.values]
+        self.emit_call(Intrinsic.STR_BUILD, parts, dest, None, span_of(e))
+
+    def piece(self, v: ast.expr) -> Place:
+        if isinstance(v, ast.FormattedValue) and self.prog.formats[v] == AS_IS and self.ty(v.value) == STR:
+            return self.address(v.value)
+        piece = self.temp(STR, v)
+        if isinstance(v, ast.FormattedValue):
+            self.emit_call(self.prog.formats[v], [self.operand(v.value)], Place(piece), None, span_of(v))
+        else:
+            assert isinstance(v, ast.Constant)
+            self.push(Assign(Place(piece), Use(Constant(v.value, STR)), span_of(v)))
+        self.scope.append(piece)
+        return Place(piece)
+
+    def into_List(self, e: ast.List | ast.Tuple | ast.Set, dest: Place) -> None:
+        ops = tuple(self.operand(el) for el in e.elts)
+        self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span_of(e)))
+
+    def into_Set(self, e: ast.Set, dest: Place) -> None:
+        if e not in self.prog.frozen:
+            self.into_List(e, dest)
+            return
+        t = self.prog.types[e]
+        items = self.temp(t, e)
+        self.into_List(e, Place(items))
+        frozen = self.ref_to(Place(items), t, RefKind.SHARED, None, span_of(e))
+        self.emit_call(Intrinsic.FROZEN_SET, [frozen], dest, None, span_of(e))
+        self.scope.append(items)
+
+    def into_Dict(self, e: ast.Dict, dest: Place) -> None:
+        ops: list[Operand] = []
+        for k, v in zip(e.keys, e.values, strict=True):
+            assert k is not None
+            ops += [self.operand(k), self.operand(v)]
+        self.push(Assign(dest, Aggregate(self.prog.types[e], tuple(ops)), span_of(e)))
+
+    into_GeneratorExp = into_ListComp
+    into_SetComp = into_ListComp
+    into_DictComp = into_ListComp
+
+    into_Tuple = into_List
