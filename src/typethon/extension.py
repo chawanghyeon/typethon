@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typethon.c_types import c_function, ctype, drop, live_entry, mangle, prototype
 from typethon.codes import Code
 from typethon.emit_c import c_string, constant, generate
-from typethon.errors import error_at
+from typethon.errors import error_at, help_only
 from typethon.headers import EXTENSION, header
 from typethon.mir import Body
 from typethon.program import Func, Param, Program, public
@@ -17,6 +17,7 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
+    DynT,
     ListT,
     Mode,
     OptT,
@@ -266,6 +267,14 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
     def visit(t: Type) -> None:
         if t in entered:
             return
+        if isinstance(t, DynT):
+            raise error_at(
+                prog.classes[t.name].node,
+                Code.INVALID_EXPORT,
+                f"`{t.name}` has subclasses, and a function or class Python reaches cannot take, return or hold "
+                "an object that may be any of them yet",
+                help_only("list in `__all__` only the functions and classes that do not"),
+            )
         entered.add(t)
         parts = components(t)
         if isinstance(t, ClassT):

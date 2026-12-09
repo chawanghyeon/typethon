@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `Pet` here may hold a `Dog`, which has no `@dataclass` of its own, so CPython shows and compares only the fields it inherits
+  --> dyn_print_plain_subclass.py:17:11
+   |
+17 |     print(pets)
+   |           ^^^^
+   = help: add `@dataclass` to `Dog`
+
+1 error

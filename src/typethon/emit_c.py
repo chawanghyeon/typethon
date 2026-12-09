@@ -73,6 +73,7 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
+    DynT,
     ListT,
     OptT,
     Prim,
@@ -85,6 +86,7 @@ from typethon.types import (
     printable,
 )
 from typethon.unicode import definitions
+from typethon.vtables import vtable_functions, vtable_instances, vtable_types
 
 SYMBOLS = {
     "Add": "+",
@@ -232,7 +234,7 @@ def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str
         return f"tt_str_eq({left}, {right})" if op == "Eq" else f"(!tt_str_eq({left}, {right}))"
     if t == STR:
         return f"(tt_str_cmp({left}, {right}) {SYMBOLS[op]} 0)"
-    if isinstance(t, ListT | TupleT | ClassT | DictT | SetT | OptT):
+    if isinstance(t, ListT | TupleT | ClassT | DynT | DictT | SetT | OptT):
         return value_test(op, t, [left, right])
     return None
 
@@ -366,6 +368,9 @@ class FuncEmitter:
                 text = f"{text}.f{proj.name}"
             elif isinstance(ty, ClassT):
                 text = f"{text}.f_{proj.name}"
+            elif isinstance(ty, DynT):
+                field = ctype(project_type(ty, proj, self.fields))
+                text = f"(*({field} *)((char *)({text}).data + ({text}).vt->o_{proj.name}))"
             else:
                 text = f"{text}.{proj.name}"
             ty = project_type(ty, proj, self.fields)
@@ -392,7 +397,10 @@ class FuncEmitter:
             return
         dest, ty = self.place(stmt.place)
         rv = stmt.rvalue
-        if isinstance(rv, Ref):
+        if isinstance(rv, Ref) and rv.view is not None:
+            source, t = self.place(rv.place)
+            self.emit(f"{dest} = &({ctype(rv.view)}){{{converted(rv.view, t, source, True)}}};")
+        elif isinstance(rv, Ref):
             self.emit(f"{dest} = &{self.place(rv.place)[0]};")
         elif isinstance(rv, Aggregate) and isinstance(rv.ty, ListT | DictT | SetT):
             self.literal(dest, rv.ty, rv.operands)
@@ -425,6 +433,11 @@ class FuncEmitter:
         values = ", ".join(self.operand(op) for op in rv.operands)
         if isinstance(rv, Fits):
             return f"tt_fits_{rv.op.lower()}({values})"
+        return self.aggregate(rv, values)
+
+    def aggregate(self, rv: Aggregate, values: str) -> str:
+        if isinstance(rv.ty, DynT):
+            return boxed(rv.ty, self.operand_type(rv.operands[0]), values)
         values = values or "0"
         if isinstance(rv.ty, OptT) and rv.operands:
             values = "true, " + values
@@ -691,7 +704,24 @@ STATEMENTS = {Intrinsic.PRINT: FuncEmitter.print_values, Intrinsic.SWAP: FuncEmi
 UNICODE = {Intrinsic(name) for name in UNICODE_METHODS}
 
 
+def boxed(target: DynT, source: Type, value: str) -> str:
+    if isinstance(source, ClassT):
+        return f"tt_box_{source.name}_as_{target.name}({value})"
+    return f"(({ctype(target)}){{{converted(target, source, value, False)}}})"
+
+
+def converted(target: DynT, source: Type, value: str, borrowed: bool) -> str:
+    vt = f"(const tt_vt_{target.name} *)"
+    if isinstance(source, DynT):
+        return f"{vt}({value}).vt, ({value}).data"
+    assert isinstance(source, ClassT) and borrowed
+    return f"{vt}&tt_vt_{source.name}_as_{target.name}, &({value})"
+
+
 def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], line: int) -> str:
+    if isinstance(callee, FnDef) and callee.virtual:
+        recv, rest = args[0], args[1:]
+        return f"({recv})->vt->m_{callee.name.rpartition('.')[2]}({', '.join([f'({recv})->data', *rest])})"
     if isinstance(callee, FnDef):
         return f"{c_function(callee.name)}({', '.join(args)})"
     render = INTRINSICS[callee]
@@ -716,10 +746,13 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
     values = struct_order(prog, [*(ClassT(name) for name in prog.class_order), *dicts, *sets, *opts, *tuples])
-    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*lists, *values]]
+    named = {body.name: body for body in bodies}
+    vt_typedefs, vt_structs = vtable_types(prog, named)
+    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*lists, *values]] + vt_typedefs
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in lists]
-    out += [struct_def(prog, t) for t in values]
+    out += vt_structs + [struct_def(prog, t) for t in values]
     helpers = [exception_functions(bodies), class_functions(prog), *map(list_functions, lists)]
+    helpers.append(vtable_functions(prog, named))
     helpers += [*map(dict_functions, dicts), *map(set_functions, sets), shared_functions() if sets else []]
     helpers += [*map(opt_functions, opts), *map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
     helpers += [shown_functions(t) for t in [STR, *lists, *values] if printable(t)]
@@ -732,9 +765,12 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
     unicode = definitions(set().union(reprs, *(e.unicode for e in emitters)))
     tail = [MAIN] if glue is None else glue
-    defs = used_definitions([d for type_defs in helpers for d in type_defs], [*out, *unicode, *functions, *tail])
+    instances = vtable_instances(prog)
+    defs = used_definitions(
+        [d for type_defs in helpers for d in type_defs], [*out, "\n".join(instances), *unicode, *functions, *tail]
+    )
     out += map(prototype, defs)
     out += [e.prototype() + ";" for e in emitters]
-    out += [*defs, *unicode]
+    out += [*instances, *defs, *unicode]
     out.insert(0, literals.definition())
     return "\n".join([*out, *functions, *tail]) + "\n"

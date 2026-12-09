@@ -13,6 +13,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
 | `extension.py` | an extension module: argument binding and conversions at the Python boundary, with `extension.h` | mypyc, PyO3 |
 | `emit_c.py` | MIR → C, one label per basic block | |
+| `vtables.py` | the vtable of each class with subclasses: field offsets and one slot per method, nested so a subclass's vtable starts with its base's, and the boxes, thunks and helpers each object needs | `rustc_codegen_ssa::meth`, the Itanium C++ ABI vtable |
 | `dicts.py` | each dict type's entries in insertion order and an index into them probed linearly, as CPython's compact dict keeps entries apart from its index | CPython `Objects/dictobject.c` |
 | `sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order | CPython `Objects/setobject.c` |
 | `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
@@ -27,6 +28,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `mir.py` | places, operands, rvalues, statements, terminators, and what each reads, writes and moves | `rustc_middle::mir` |
 | `check.py` | types and use modes as side tables; a method a subclass inherits is checked only when something calls it | `rustc_hir_typeck` |
 | `statements.py` | assignments, `if`, `while`, `try`, `return`, `del` and the other statements, mixed into the checker | `rustc_hir_typeck::fn_ctxt::checks` `check_stmt` |
+| `dispatch.py` | which subclass objects stand in for a base: where an object is boxed or lent as its base, the fields each needs and the methods each call on a base reaches, mixed into the checker | `rustc_hir_typeck::coercion` unsizing to `dyn Trait` |
 | `displays.py` | list, set, dict and tuple displays and comprehensions, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
 | `narrow.py` | which optional variables a condition narrows to their inner type, and which assignments end that, mixed into the checker | mypy `binder.py` |
 | `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |

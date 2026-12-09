@@ -30,6 +30,7 @@ from typethon.types import (
     NONE,
     PRIMS,
     ClassT,
+    DynT,
     Kind,
     ListT,
     Mode,
@@ -60,6 +61,7 @@ def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
 
 class Collector(CheckContext):
     self_type: ClassT | None
+    open_names: set[str]
 
     def declare(self, func: Func, node: ast.Name | ast.arg, kind: Kind, t: Type) -> None:
         name = node.id if isinstance(node, ast.Name) else node.arg
@@ -157,6 +159,8 @@ class Collector(CheckContext):
     def named_type(self, name: str) -> Type | None:
         if name == "Self":
             return self.self_type
+        if name in self.open_names:
+            return DynT(name)
         if name in self.classes:
             return ClassT(name)
         return PRIMS.get(name)

@@ -4,6 +4,7 @@ from typethon.astutil import access_path
 from typethon.callee import Callee
 from typethon.codes import Code
 from typethon.collect import RESERVED, mismatch
+from typethon.dispatch import Dispatch
 from typethon.displays import Displays
 from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, help_only, replaced
 from typethon.format_spec import FormatField, field
@@ -52,6 +53,7 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
+    DynT,
     Kind,
     ListT,
     Mode,
@@ -101,7 +103,7 @@ def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
     return f"{how}{' first' if first else ''} or annotate it like `{target.id}: {example}`"
 
 
-class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
+class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatch):
     def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
         self.errors = errors
         self.module = module
@@ -116,6 +118,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         self.destructures: dict[ast.Assign, Destructure] = {}
         self.fresh_subscripts: set[ast.Subscript] = set()
         self.wraps: dict[ast.expr, OptT] = {}
+        self.start_dispatch()
         self.unwrapped: set[ast.Name] = set()
         self.for_loops: dict[ast.For, ForLoop] = {}
         self.truthy: set[ast.expr] = set()
@@ -159,6 +162,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         if not self.module.executable:
             for func in [f for f in self.funcs.values() if f.node in self.copies and public(f.name)]:
                 self.trial(func)
+        with self.errors.within():
+            self.check_dispatch()
         self.funcs = {name: f for name, f in self.funcs.items() if name in self.checked}
         return Program(
             classes=self.classes,
@@ -186,6 +191,9 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
             exports=self.module.exports,
             exceptions=self.exceptions,
             postponed=self.module.postponed,
+            boxes=self.boxes,
+            views=self.views,
+            boxings=self.boxings,
         )
 
     def check_once(self, func: Func) -> None:
@@ -199,7 +207,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         while pending:
             for func in pending:
                 self.check_once(func)
-            pending = self.called_copies(pending)
+            found = {f.name: f for f in [*self.called_copies(pending), *self.dispatched()]}
+            pending = list(found.values())
 
     def called_copies(self, funcs: list[Func]) -> list[Func]:
         targets = [self.calls.get(n) for f in funcs for n in ast.walk(f.node) if isinstance(n, ast.Call)]
@@ -219,6 +228,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         for node in class_nodes:
             with self.errors.within():
                 self.declare_class(node)
+        self.open_names = {c.base for c in self.classes.values() if c.base is not None}
         with self.errors.within():
             self.constants(func_nodes, class_nodes)
         self.errors.abort_if_errors()
@@ -242,12 +252,14 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         self.errors.abort_if_errors()
         return self.class_order()
 
-    def plain_class(self, t: Type) -> str | None:
+    def plain_class(self, t: Type, node: ast.expr) -> str | None:
         work, seen = [t], set()
         while work:
             t = work.pop()
             work += components(t)
-            if isinstance(t, ClassT) and t.name not in seen:
+            if isinstance(t, DynT):
+                self.shown_dyn.setdefault(t.name, node)
+            if isinstance(t, ClassT | DynT) and t.name not in seen:
                 seen.add(t.name)
                 if not self.classes[t.name].dataclass:
                     return t.name
@@ -255,7 +267,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         return None
 
     def require_shown(self, t: Type, node: ast.expr, code: Code) -> None:
-        name = self.plain_class(t)
+        name = self.plain_class(t, node)
         if name is not None:
             raise error_at(
                 node,
@@ -373,6 +385,14 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
             return
         if var is not None and annot is not None and annot != var.type:
             raise error_at(target, Code.INVALID_ASSIGNMENT, f"`{target.id}` was already declared as {show(var.type)}")
+        if var is not None and var.kind is Kind.INOUT and isinstance(var.type, DynT):
+            raise error_at(
+                target,
+                Code.INVALID_ASSIGNMENT,
+                f"inout `{target.id}` may be a subclass object the caller passed as `{var.type.name}`, "
+                "so it changes field by field and is not replaced whole",
+                help_only(f"assign the fields of `{target.id}`"),
+            )
         if not target.id.startswith(FIELD_LOCAL) and self.borrows(var, value, annot):
             self.borrow(target, value, var)
             return
@@ -506,7 +526,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
 
     def field_type(self, e: ast.Attribute, base: Type) -> Type:
-        if not isinstance(base, ClassT):
+        if not isinstance(base, ClassT | DynT):
             raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields")
         fields = self.classes[base.name].fields
         if e.attr not in fields:
@@ -570,18 +590,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements):
         t = self.infer(e, expected, use)
         self.types[e] = t
         self.uses[e] = use
-        if isinstance(t, ClassT) and isinstance(expected, ClassT) and expected.name in self.ancestors(t.name):
-            raise error_at(
-                e,
-                Code.SUBCLASS_AS_BASE,
-                f"`{t.name}` inherits from `{expected.name}` but does not stand in for it",
-                help_only(f"take `{t.name}` here, or build `{expected.name}` from the fields it needs"),
-            )
+        t = self.stand_in(e, t, expected, use)
         return self.coerce(e, t, expected, use)
-
-    def ancestors(self, name: str) -> list[str]:
-        base = self.classes[name].base
-        return [] if base is None else [base, *self.ancestors(base)]
 
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
         if isinstance(expected, OptT) and t == expected.inner and use is not Mode.INOUT:

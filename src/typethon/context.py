@@ -3,7 +3,7 @@ from abc import ABC, abstractmethod
 
 from typethon.codes import Code
 from typethon.program import Bindings, Class, Destructure, Fresh, Func, Gather, Keyed, Var
-from typethon.types import Kind, ListT, Mode, Type
+from typethon.types import DynT, Kind, ListT, Mode, Type
 
 
 class CheckContext(ABC):
@@ -110,10 +110,13 @@ class CheckContext(ABC):
     def known_exception(self, node: ast.AST, name: str) -> None: ...
 
     @abstractmethod
-    def plain_class(self, t: Type) -> str | None: ...
+    def plain_class(self, t: Type, node: ast.expr) -> str | None: ...
 
     @abstractmethod
     def require_shown(self, t: Type, node: ast.expr, code: Code) -> None: ...
+
+    @abstractmethod
+    def virtual_call(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: DynT) -> None: ...
 
     @abstractmethod
     def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type: ...

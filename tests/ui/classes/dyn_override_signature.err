@@ -1,0 +1,9 @@
+error[subclass-as-base]: `Square.area` takes or returns other types than `Shape.area`, so a call on `Shape` cannot reach it
+  --> dyn_override_signature.py:15:17
+   |
+10 |     def area(self) -> int:
+   |     ---------------------- `Square.area` is declared here
+15 |     return sum((s.area() for s in shapes), 0.0)
+   |                 ^^^^^^^^
+
+1 error

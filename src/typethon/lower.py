@@ -331,7 +331,7 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
         end.col_offset, end.end_col_offset = init.col_offset + 4, init.col_offset + 4 + len(init.name)
         init.body.append(end)
     Assembled(cls.name, fields, lowered.assembled).visit(init)
-    init.returns = loaded(cls.name, init.returns or init)
+    init.returns = loaded("Self", init.returns or init)
     init.decorator_list = [loaded("staticmethod", init)]
 
 

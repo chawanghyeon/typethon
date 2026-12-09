@@ -34,6 +34,11 @@ class ClassT:
 
 
 @dataclass(frozen=True)
+class DynT:
+    name: str
+
+
+@dataclass(frozen=True)
 class OptT:
     inner: "Type"
 
@@ -43,7 +48,7 @@ class TupleT:
     elems: tuple["Type", ...]
 
 
-Type = Prim | ListT | DictT | SetT | ClassT | OptT | TupleT
+Type = Prim | ListT | DictT | SetT | ClassT | DynT | OptT | TupleT
 
 INT = Prim("int")
 FLOAT = Prim("float")
@@ -201,7 +206,7 @@ def show(t: Type) -> str:
     return t.name
 
 
-COMPOUND = ListT | DictT | SetT | OptT | TupleT | ClassT
+COMPOUND = ListT | DictT | SetT | OptT | TupleT | ClassT | DynT
 
 
 def printable(t: Type) -> bool:

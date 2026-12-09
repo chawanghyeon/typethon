@@ -31,6 +31,7 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
+    DynT,
     ListT,
     Mode,
     OptT,
@@ -249,7 +250,7 @@ class Callee(CheckContext):
             self.expr(f.value, None, Mode.INOUT)
             return NONE
         recv = self.base_type(f.value)
-        if isinstance(recv, ClassT) and f"{recv.name}.{f.attr}" in self.funcs:
+        if isinstance(recv, ClassT | DynT) and f"{recv.name}.{f.attr}" in self.funcs:
             return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"], recv)
         if f.attr not in KEYWORD_METHODS:
             no_keywords(e)
@@ -290,9 +291,18 @@ class Callee(CheckContext):
         return callee if callee is not None and not callee.receiver else None
 
     def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
+        if not callee.receiver:
+            raise error_at(
+                f, Code.INVALID_CALL, f"`{callee.name}` is a static method", help_only("call it on the class")
+            )
         receiver, *params = callee.params
+        if isinstance(recv, DynT):
+            self.virtual_call(e, f, callee, recv)
         self.receive(f.value, recv, receiver.mode)
-        return self.invoke(e, callee, params, f"`{f.attr}`")
+        ret = self.invoke(e, callee, params, f"`{f.attr}`")
+        if isinstance(recv, DynT):
+            self.calls[e] = FnDef(callee.name, virtual=True)
+        return ret
 
     def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
         self.bind(e, [(p.name, p.default) for p in params], what)

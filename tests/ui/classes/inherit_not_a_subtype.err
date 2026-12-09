@@ -1,8 +1,0 @@
-error[subclass-as-base]: `Dog` inherits from `Animal` but does not stand in for it
-  --> inherit_not_a_subtype.py:16:17
-   |
-16 |     print(greet(Dog("rex")))
-   |                 ^^^^^^^^^^
-   = help: take `Dog` here, or build `Animal` from the fields it needs
-
-1 error

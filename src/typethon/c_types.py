@@ -16,6 +16,7 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
+    DynT,
     Fields,
     ListT,
     OptT,
@@ -90,6 +91,8 @@ def mangle(t: Type) -> str:
         return f"D_{mangle(t.key)}_{mangle(t.value)}"
     if isinstance(t, ClassT):
         return "C_" + t.name
+    if isinstance(t, DynT):
+        return "V_" + t.name
     if isinstance(t, TupleT):
         return "T" + "".join(f"{len(m)}{m}" for m in map(mangle, t.elems))
     return t.name
