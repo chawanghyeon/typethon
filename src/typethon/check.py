@@ -13,6 +13,7 @@ from typethon.loops import Loops
 from typethon.lower import Lowered
 from typethon.narrow import Narrowing
 from typethon.operators import Operators, require_value
+from typethon.patterns import Patterns
 from typethon.program import (
     CallTarget,
     Class,
@@ -91,7 +92,7 @@ def condition_error(test: ast.expr, t: Type) -> CompileError:
 ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
 
 
-class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatch):
+class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patterns, Statements, Dispatch):
     def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
         self.errors = errors
         self.module = module
@@ -119,7 +120,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statem
         self.free = resolved.free
         self.keyed = lowered.keyed
         self.copied_calls = lowered.copied_calls
-        self.chained = lowered.chained
+        self.chained, self.matches = lowered.chained, lowered.matches
         self.constructed = lowered.fields
         self.assembled = lowered.assembled
         self.unpacked = lowered.unpacked

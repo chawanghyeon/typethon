@@ -1,0 +1,7 @@
+error[invalid-pattern]: a sequence pattern of 3 items can never match tuple[int, int]
+ --> match_tuple_length.py:4:14
+  |
+4 |         case (a, b, c):
+  |              ^^^^^^^^^
+
+1 error

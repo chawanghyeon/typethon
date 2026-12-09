@@ -163,6 +163,9 @@ class Statements(CheckContext):
         self.expr(s.value, None, Mode.OWN)
 
     def stmt_If(self, s: ast.If) -> None:
+        matched = self.matches.get(s)
+        if matched is not None:
+            self.check_match(matched)
         self.branches(s)
 
     def branches(self, s: ast.If | ast.While) -> None:

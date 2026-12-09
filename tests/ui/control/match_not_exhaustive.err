@@ -1,0 +1,8 @@
+error[non-exhaustive-match]: the cases do not cover `Color.BLUE`
+  --> match_not_exhaustive.py:11:11
+   |
+11 |     match c:
+   |           ^
+   = help: add `case Color.BLUE:` that raises (unsafe fix)
+
+1 error

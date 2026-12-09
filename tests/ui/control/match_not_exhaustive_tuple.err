@@ -1,0 +1,8 @@
+error[non-exhaustive-match]: the cases do not cover `(True, _)`
+ --> match_not_exhaustive_tuple.py:4:11
+  |
+4 |     match t:
+  |           ^
+  = help: add `case (True, _):` that raises (unsafe fix)
+
+1 error

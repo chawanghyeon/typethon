@@ -34,6 +34,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `statements.py` | assignments, `if`, `while`, `try`, `return`, `del` and the other statements, mixed into the checker | `rustc_hir_typeck::fn_ctxt::checks` `check_stmt` |
 | `dispatch.py` | which subclass objects stand in for a base: where an object is boxed or lent as its base, the fields each needs, the methods each call on a base reaches and the subclass each `isinstance` test narrows to, mixed into the checker | `rustc_hir_typeck::coercion` unsizing to `dyn Trait` |
 | `displays.py` | list, set, dict and tuple displays and comprehensions, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
+| `patterns.py` | which values each `case` of a `match` covers: a pattern's type, a value no case covers and a case earlier cases cover, by the usefulness algorithm, mixed into the checker | `rustc_pattern_analysis` |
 | `narrow.py` | which optional variables a condition narrows to their inner type, and which assignments end that, mixed into the checker | mypy `binder.py` |
 | `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
@@ -41,7 +42,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
 | `methods.py` | the methods of `list`, `str`, `dict` and `set`: the arguments each takes, the type it gives and the change it makes to its receiver, mixed into the checker | `rustc_hir_typeck::method` |
 | `context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
-| `lower.py` | desugaring before names are resolved: each `key=` into a list comprehension of keys, `list(x)` and `dict(x)` into comprehensions, `a = b = v` into one temporary stored into each target, `@classmethod` into `@staticmethod` and each property read into a call | `rustc_ast_lowering` |
+| `lower.py` | desugaring before names are resolved: each `match` into an `if`/`elif` chain of tests and capture assignments, each `key=` into a list comprehension of keys, `list(x)` and `dict(x)` into comprehensions, `a = b = v` into one temporary stored into each target, `@classmethod` into `@staticmethod` and each property read into a call | `rustc_ast_lowering` |
 | `inherit.py` | each subclass given copies of its base's fields and methods, each method compiled again for the subclass, `super().m()` turned into a hidden copy of the base's `m` and `super().__init__(...)` into the base's object unpacked into the subclass's fields | Rust's default trait methods, compiled for each implementing type; C++ class templates, whose member functions are instantiated only when used |
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
@@ -65,7 +66,9 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `syntax.py` rejects
    top-level statements, classes and signatures outside the subset. `lower.py` rewrites each
    `key=` of `sorted`, `min`, `max` and `list.sort` into a list comprehension of keys, as rustc_ast_lowering desugars
-   `for` before type checking; functions are not values, so the rewrite needs no types. Before that, `inherit.py`
+   `for` before type checking; functions are not values, so the rewrite needs no types. It also turns each `match`
+   into an `if`/`elif` chain whose tests compare the subject and whose captures are assignments, so narrowing, moves
+   and borrows of captures need no rule of their own. Before that, `inherit.py`
    copies each base's fields and methods into its subclass, so every later stage sees classes without bases and
    `self.area()` in an inherited method calls the subclass's `area`, as CPython's lookup does. `resolve.py` then walks each
    function once with a stack of scopes, as rustc_resolve keeps a stack of ribs: each generator of a comprehension,
@@ -76,7 +79,7 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    a compile error.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
    class fields and signatures before any body, `assignments.py` records what each assignment binds, moves or borrows, `narrow.py` narrows an optional after an `is None` test, `loops.py`
-   types `for` loops, `operators.py`, `callee.py` and `methods.py` type operators, calls and the methods of builtin types, `statements.py` types statements, `displays.py` types list, set, dict
+   types `for` loops, `operators.py`, `callee.py` and `methods.py` type operators, calls and the methods of builtin types, `statements.py` types statements, `patterns.py` checks each `match`'s patterns against its subject and finds a value no case covers or a case that can never run, `displays.py` types list, set, dict
    and tuple displays and comprehensions, `conversions.py` lists each builtin
    conversion with its types and its C, `format_spec.py` parses f-string format specs, and `context.py` declares the
    checker state those mixins read. The result is the typed program in `program.py`, over the type model and

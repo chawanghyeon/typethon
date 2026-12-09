@@ -1,0 +1,7 @@
+error[invalid-pattern]: `True` can never match int
+ --> match_bool_pattern_on_int.py:4:14
+  |
+4 |         case True:
+  |              ^^^^
+
+1 error

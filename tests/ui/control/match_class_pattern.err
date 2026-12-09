@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a class pattern is not supported yet; compare the fields with `==` in a guard
+  --> match_class_pattern.py:13:14
+   |
+13 |         case Point(x=0):
+   |              ^^^^^^^^^^
+
+1 error

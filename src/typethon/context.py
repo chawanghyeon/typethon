@@ -2,6 +2,7 @@ import ast
 from abc import ABC, abstractmethod
 
 from typethon.codes import Code
+from typethon.lower import Matched
 from typethon.program import Bindings, Class, Destructure, Enumeration, Fresh, Func, Gather, Keyed, Var
 from typethon.types import DynT, Kind, ListT, Mode, Type
 
@@ -31,6 +32,7 @@ class CheckContext(ABC):
     chained: dict[str, ast.Assign]
     loops: int
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
+    matches: dict[ast.If, Matched]
 
     @abstractmethod
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...
@@ -46,6 +48,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def receive(self, base: ast.expr, recv: Type, use: Mode) -> None: ...
+
+    @abstractmethod
+    def check_match(self, matched: Matched) -> None: ...
 
     @abstractmethod
     def declare(self, func: Func, node: ast.Name | ast.arg, kind: Kind, t: Type) -> None: ...
