@@ -1,5 +1,5 @@
 error[invalid-call]: `get` with a default returns the stored object or the default, so it needs int, float, bool or str values
- --> dict_get_owned_value.py:3:10
+ --> dict_get_default_list.py:3:10
   |
 3 |     xs = d.get("a", [])
   |          ^^^^^
