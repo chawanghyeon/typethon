@@ -93,7 +93,7 @@ def read_functions(t: DictT) -> list[str]:
             f"static {v} tt_get_{m}({ct} *d, {karg}, {v} dflt) {{ int64_t e = tt_find_{m}(d, {kptr}); "
             f"if (e < 0) return dflt; {drop_default} return {found}; }}",
             f"static {opt} tt_dget_{m}({ct} *d, {karg}) {{ int64_t e = tt_find_{m}(d, {kptr}); "
-            f"return e < 0 ? ({opt}){{0}} : ({opt}){{true, {found}}}; }}",
+            f"return e < 0 ? ({opt}){{0}} : tt_some_{mangle(OptT(t.value))}({found}); }}",
         ]
     if ordered(t.key):
         defs.append(

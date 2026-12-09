@@ -3,6 +3,6 @@ error[invalid-class-definition]: class `P` contains itself by value
   |
 6 | class P:
   | ^^^^^^^^
-  = help: hold it in a list instead
+  = help: make the field `P | None`, which holds it on the heap, or hold it in a list
 
 1 error

@@ -308,6 +308,11 @@ references, such as graphs, hold list indices instead.
   has type `T | None`.
   Moving a narrowed variable moves the whole variable. Rust's `Option<T>` and Swift's optionals have the same
   layout: a flag and the value, with no heap allocation.
+- A class may hold itself, or a class that holds it, as `T | None`: `next: Node | None` makes a linked list and
+  `left: Tree | None` a tree. Such an optional keeps its object on the heap, as Rust's `Option<Box<T>>` and Swift's
+  `indirect enum` do, because the object cannot contain a copy of itself; every other optional keeps its value
+  inline. A class that holds itself through a field that is never None, or through a tuple, is rejected, because
+  no such object can be built.
 - A method takes `self` as a read borrow; `self: inout[Self]` changes the object and `self: own[Self]` consumes it,
   with `Self` from `typing` (PEP 673). The mode is written in the signature, as Rust writes `&mut self` and Swift
   writes `mutating`, so changing a method body never changes what its callers may do. `obj.m(obj.n)` works for an

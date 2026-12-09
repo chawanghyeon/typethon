@@ -250,7 +250,9 @@ def equality_body(t: Type, fields: Fields) -> str:
         each = unequal(t.elem, "a->data[i]", "b->data[i]")
         return f"if (a->len != b->len) return false; for (int64_t i = 0; i < a->len; i++) {each}"
     if isinstance(t, OptT):
-        return f"if (a->has != b->has) return false; if (!a->has) return true; {unequal(t.inner, 'a->val', 'b->val')}"
+        m = mangle(t)
+        each = unequal(t.inner, f"(*tt_val_{m}(a))", f"(*tt_val_{m}(b))")
+        return f"if (a->has != b->has) return false; if (!a->has) return true; {each}"
     if isinstance(t, DictT):
         return (
             "if (a->used != b->used) return false; for (int64_t i = 0; i < a->keys.len; i++) "
@@ -495,15 +497,24 @@ def tuple_functions(t: TupleT) -> list[str]:
     return defs + (key_functions(t) if hashable(t) else [])
 
 
+def is_boxed(t: Type, boxed: set[str]) -> bool:
+    return isinstance(t, OptT) and isinstance(t.inner, ClassT) and t.inner.name in boxed
+
+
 def struct_order(prog: Program, roots: list[Type]) -> list[Type]:
     order: list[Type] = []
     seen: set[Type] = set()
+    boxed = prog.boxed()
 
     def visit(t: Type) -> None:
         if not isinstance(t, ClassT | DictT | SetT | OptT | TupleT) or t in seen:
             return
         seen.add(t)
-        for dep in prog.classes[t.name].fields.values() if isinstance(t, ClassT) else embedded(t):
+        if isinstance(t, ClassT):
+            deps = list(prog.classes[t.name].fields.values())
+        else:
+            deps = [] if is_boxed(t, boxed) else embedded(t)
+        for dep in deps:
             visit(dep)
         order.append(t)
 
@@ -527,26 +538,33 @@ def struct_def(prog: Program, t: Type) -> str:
             "int64_t fill, used, finger; };"
         )
     if isinstance(t, OptT):
-        return f"struct {ctype(t)} {{ bool has; {ctype(t.inner)} val; }};"
+        pointer = "*" if is_boxed(t, prog.boxed()) else ""
+        return f"struct {ctype(t)} {{ bool has; {ctype(t.inner)} {pointer}val; }};"
     assert isinstance(t, TupleT)
     fields = " ".join(f"{ctype(e)} f{i};" for i, e in enumerate(t.elems))
     return f"struct {ctype(t)} {{ {fields} }};"
 
 
-def opt_functions(t: OptT) -> list[str]:
-    m, ct = mangle(t), ctype(t)
-    arg = f"{ct} *o"
-    defs: list[str] = []
+def opt_functions(t: OptT, boxed: bool) -> list[str]:
+    m, ct, inner = mangle(t), ctype(t), ctype(t.inner)
+    arg, val = f"{ct} *o", f"tt_val_{m}(o)"
+    held = f"{inner} *p = tt_alloc(sizeof({inner})); *p = v; " if boxed else ""
+    defs = [
+        f"static {ct} tt_some_{m}({inner} v) {{ {held}return ({ct}){{true, {'p' if boxed else 'v'}}}; }}",
+        f"static {inner} *tt_val_{m}({arg}) {{ return {'o->val' if boxed else '&o->val'}; }}",
+        f"static {inner} tt_take_{m}({arg}) {{ {inner} v = *{val}; {'tt_free(o->val); ' if boxed else ''}return v; }}",
+    ]
     if not is_copy(t):
         defs += [
-            f"static void tt_drop_{m}({arg}) {{ if (o->has) {drop(t.inner, '&o->val')} }}",
-            f"static {ct} tt_copy_{m}({arg}) {{ {ct} r = *o; "
-            f"if (o->has) r.val = tt_copy_{mangle(t.inner)}(&o->val); return r; }}",
+            f"static void tt_drop_{m}({arg}) {{ if (o->has) {{ {drop(t.inner, val)}"
+            f"{' tt_free(o->val);' if boxed else ''} }} }}",
+            f"static {ct} tt_copy_{m}({arg}) {{ return o->has ? tt_some_{m}(tt_copy_{mangle(t.inner)}({val})) "
+            f": ({ct}){{0}}; }}",
         ]
     if printable(t):
         none = 'if (!o->has) tt_out_text("None"); else'
         defs += [
-            f"static void tt_{name}_{m}({arg}) {{ {none} {{ {item(t.inner, '&o->val')} }} }}"
+            f"static void tt_{name}_{m}({arg}) {{ {none} {{ {item(t.inner, val)} }} }}"
             for name, item in (("print", str_item), ("repr", repr_item))
         ]
     return defs

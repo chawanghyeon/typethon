@@ -14,7 +14,7 @@ from typethon.errors import (
     help_only,
     replaced,
 )
-from typethon.program import Func, Param, Var
+from typethon.program import Func, Param, Var, boxed_classes, held_classes
 from typethon.syntax import (
     BUILTINS,
     IMPORTED_MODULES,
@@ -38,7 +38,6 @@ from typethon.types import (
     TupleT,
     Type,
     dict_type,
-    embedded,
     set_type,
     show,
 )
@@ -102,6 +101,7 @@ class Collector(CheckContext):
     def class_order(self) -> list[str]:
         order: list[str] = []
         state: dict[str, str] = {}
+        boxed = boxed_classes(self.classes)
 
         def visit(name: str) -> None:
             if state.get(name) == "done":
@@ -111,15 +111,12 @@ class Collector(CheckContext):
                     self.classes[name].node,
                     Code.INVALID_CLASS_DEFINITION,
                     f"class `{name}` contains itself by value",
-                    help_only("hold it in a list instead"),
+                    help_only(f"make the field `{name} | None`, which holds it on the heap, or hold it in a list"),
                 )
             state[name] = "active"
-            work = list(self.classes[name].fields.values())
-            while work:
-                t = work.pop()
-                work += embedded(t)
-                if isinstance(t, ClassT):
-                    visit(t.name)
+            for target, optional in [e for t in self.classes[name].fields.values() for e in held_classes(t)]:
+                if not (optional and target in boxed):
+                    visit(target)
             state[name] = "done"
             order.append(name)
 

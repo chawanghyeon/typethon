@@ -11,6 +11,7 @@ from typethon.c_types import (
     duplicate,
     equality_functions,
     exception_functions,
+    is_boxed,
     list_functions,
     live_entry,
     mangle,
@@ -42,11 +43,13 @@ from typethon.mir import (
     Deref,
     Downcast,
     Drop,
+    Field,
     Fits,
     Goto,
     Index,
     Len,
     MissingReturn,
+    Move,
     Operand,
     Place,
     Raise,
@@ -330,6 +333,7 @@ class FuncEmitter:
         self.literals = literals
         self.fields = prog.fields()
         self.ranges = prog.class_ranges()
+        self.boxed = prog.boxed()
         self.unicode: set[str] = set()
         self.lines: list[str] = []
 
@@ -376,6 +380,8 @@ class FuncEmitter:
             elif isinstance(ty, DynT):
                 field = ctype(project_type(ty, proj, self.fields))
                 text = f"(*({field} *)((char *)({text}).data + ({text}).vt->o_{proj.name}))"
+            elif is_boxed(ty, self.boxed):
+                text = f"(*{text}.{proj.name})" if proj.name == "val" else f"{text}.{proj.name}"
             else:
                 text = f"{text}.{proj.name}"
             ty = project_type(ty, proj, self.fields)
@@ -389,6 +395,10 @@ class FuncEmitter:
     def operand(self, op: Operand) -> str:
         if isinstance(op, Constant):
             return self.literals.view(op.value) if isinstance(op.value, str) else constant(op.value)
+        if isinstance(op, Move) and op.place.projection[-1:] == (Field("val"),):
+            base, outer = self.place(Place(op.place.local, op.place.projection[:-1]))
+            if is_boxed(outer, self.boxed):
+                return f"tt_take_{mangle(outer)}(&{base})"
         text, ty = self.place(op.place)
         cloned = isinstance(op, Copy) and not is_copy(ty) and not is_reference(self.body, op.place)
         return f"tt_copy_{mangle(ty)}(&{text})" if cloned else text
@@ -450,10 +460,9 @@ class FuncEmitter:
     def aggregate(self, rv: Aggregate, values: str) -> str:
         if isinstance(rv.ty, DynT):
             return boxed(rv.ty, self.operand_type(rv.operands[0]), values)
-        values = values or "0"
         if isinstance(rv.ty, OptT) and rv.operands:
-            values = "true, " + values
-        return f"(({ctype(rv.ty)}){{{values}}})"
+            return f"tt_some_{mangle(rv.ty)}({values})"
+        return f"(({ctype(rv.ty)}){{{values or '0'}}})"
 
     def literal(self, dest: str, t: ListT | DictT | SetT, operands: tuple[Operand, ...]) -> None:
         m, n = mangle(t), len(operands)
@@ -772,7 +781,9 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     helpers = [exception_functions(bodies), class_functions(prog), *map(list_functions, lists)]
     helpers.append(vtable_functions(prog, named))
     helpers += [*map(dict_functions, dicts), *map(set_functions, sets), shared_functions() if sets else []]
-    helpers += [*map(opt_functions, opts), *map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
+    boxed = prog.boxed()
+    helpers += [opt_functions(t, is_boxed(t, boxed)) for t in opts]
+    helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
     helpers += [shown_functions(t) for t in [STR, *lists, *values] if printable(t)]
     fields = prog.fields()
     helpers += [equality_functions(t, fields) for t in [*values, *lists]]
