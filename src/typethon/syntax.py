@@ -60,6 +60,7 @@ BUILTINS = {
     "sum",
     "any",
     "all",
+    "isinstance",
 }
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
 GUARD = '`if __name__ == "__main__"` guard'

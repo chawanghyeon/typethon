@@ -199,6 +199,8 @@ class Callee(CheckContext):
     def builtin_call(self, e: ast.Call, name: str) -> Type:
         if name in LOOP_BUILTINS:
             raise error_at(e, Code.INVALID_CALL, f"{name}(...) can only be used in a for loop")
+        if name == "isinstance":
+            return self.instance_call(e)
         self.calls[e] = Intrinsic(name)
         if name in DEFAULTED and len(e.args) == 1:
             return self.extreme(e, name)

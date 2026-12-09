@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: `s` is a `Circle` only while the `isinstance` test holds, so it moves only where a `Shape` or another class `Circle` inherits from is taken
+  --> isinstance_narrowed_moved.py:23:24
+   |
+23 |         circles.append(s)
+   |                        ^
+   = help: copy it with `copy.deepcopy(s)`
+
+1 error

@@ -1,0 +1,8 @@
+error[optional-value]: `isinstance` tests an object, and this Shape | None may be None
+  --> isinstance_optional.py:21:22
+   |
+21 |     print(isinstance(s, Circle))
+   |                      ^
+   = help: test `s is not None and isinstance(...)`
+
+1 error

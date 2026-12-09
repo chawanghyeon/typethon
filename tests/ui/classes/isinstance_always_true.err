@@ -1,0 +1,8 @@
+error[invalid-argument-type]: every `Shape` is a `Shape`, so the test is always True
+  --> isinstance_always_true.py:21:22
+   |
+21 |     print(isinstance(s, Shape))
+   |                      ^
+   = help: remove the test
+
+1 error

@@ -35,10 +35,12 @@ from typethon.mir import (
     Body,
     Call,
     Catch,
+    ClassTest,
     Constant,
     Copy,
     Delete,
     Deref,
+    Downcast,
     Drop,
     Fits,
     Goto,
@@ -327,6 +329,7 @@ class FuncEmitter:
         self.body = body
         self.literals = literals
         self.fields = prog.fields()
+        self.ranges = prog.class_ranges()
         self.unicode: set[str] = set()
         self.lines: list[str] = []
 
@@ -362,6 +365,8 @@ class FuncEmitter:
         for proj in p.projection:
             if isinstance(proj, Deref):
                 text = f"(*{text})"
+            elif isinstance(proj, Downcast):
+                text = downcast(text, proj.ty)
             elif isinstance(proj, Index):
                 text = f"(*tt_at_{mangle(ty)}(&{text}, _{proj.local}))"
             elif isinstance(ty, TupleT):
@@ -421,19 +426,26 @@ class FuncEmitter:
             return compared
         return mixed(rv.op, t, a, b) if t != right else binop(rv.op, t, a, b)
 
-    def rvalue(self, rv: Use | BinaryOp | UnaryOp | Aggregate | Len | Fits) -> str:
+    def rvalue(self, rv: Use | BinaryOp | UnaryOp | Aggregate | Len | ClassTest | Fits) -> str:
         if isinstance(rv, Use):
             return self.operand(rv.operand)
         if isinstance(rv, BinaryOp):
             return self.binary(rv)
         if isinstance(rv, UnaryOp):
             return self.unary(rv)
-        if isinstance(rv, Len):
-            return f"{self.place(rv.place)[0]}.len"
+        if isinstance(rv, Len | ClassTest):
+            return self.read_place(rv)
         values = ", ".join(self.operand(op) for op in rv.operands)
         if isinstance(rv, Fits):
             return f"tt_fits_{rv.op.lower()}({values})"
         return self.aggregate(rv, values)
+
+    def read_place(self, rv: Len | ClassTest) -> str:
+        text = self.place(rv.place)[0]
+        if isinstance(rv, Len):
+            return f"{text}.len"
+        low, high = self.ranges[rv.cls]
+        return f"tt_isa((const tt_vt *)({text}).vt, {low}, {high})"
 
     def aggregate(self, rv: Aggregate, values: str) -> str:
         if isinstance(rv.ty, DynT):
@@ -704,6 +716,12 @@ STATEMENTS = {Intrinsic.PRINT: FuncEmitter.print_values, Intrinsic.SWAP: FuncEmi
 UNICODE = {Intrinsic(name) for name in UNICODE_METHODS}
 
 
+def downcast(text: str, t: ClassT | DynT) -> str:
+    if isinstance(t, ClassT):
+        return f"(*({ctype(t)} *)({text}).data)"
+    return f"(({ctype(t)}){{{converted(t, t, text, False)}}})"
+
+
 def boxed(target: DynT, source: Type, value: str) -> str:
     if isinstance(source, ClassT):
         return f"tt_box_{source.name}_as_{target.name}({value})"
@@ -715,7 +733,7 @@ def converted(target: DynT, source: Type, value: str, borrowed: bool) -> str:
     if isinstance(source, DynT):
         return f"{vt}({value}).vt, ({value}).data"
     assert isinstance(source, ClassT) and borrowed
-    return f"{vt}&tt_vt_{source.name}_as_{target.name}, &({value})"
+    return f"{vt}&tt_vi_{source.name}, &({value})"
 
 
 def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], line: int) -> str:

@@ -53,7 +53,7 @@ def vtable_types(prog: Program, bodies: dict[str, Body]) -> tuple[list[str], lis
 
 def head(prog: Program, cls: str) -> str:
     eq = f"tt_ve_{cls}" if prog.classes[cls].dataclass else "NULL"
-    ident = list(prog.classes).index(cls)
+    ident = prog.class_ranges()[cls][0]
     return f"{{{ident}, sizeof(tt_C_{cls}), tt_vd_{cls}, tt_vc_{cls}, tt_vr_{cls}, {eq}}}"
 
 
@@ -71,10 +71,19 @@ def initializer(prog: Program, cls: str, level: str) -> str:
     return f"{{{', '.join([first, *offsets, *methods])}}}"
 
 
+def level(prog: Program, cls: str) -> str:
+    base = prog.classes[cls].base
+    return cls if cls in prog.open_classes() or base is None else base
+
+
+def boxed_classes(prog: Program) -> list[str]:
+    return sorted({cls for cls, _ in prog.boxings})
+
+
 def vtable_instances(prog: Program) -> list[str]:
     return [
-        f"static const tt_vt_{level} tt_vt_{cls}_as_{level} = {initializer(prog, cls, level)};"
-        for cls, level in sorted(prog.boxings)
+        f"static const tt_vt_{level(prog, cls)} tt_vi_{cls} = {initializer(prog, cls, level(prog, cls))};"
+        for cls in boxed_classes(prog)
     ]
 
 
@@ -111,13 +120,19 @@ def box_functions(name: str) -> list[str]:
 
 def vtable_functions(prog: Program, bodies: dict[str, Body]) -> list[str]:
     defs = [d for n in open_order(prog) for d in box_functions(n)]
-    for cls, level in sorted(prog.boxings):
-        defs += class_thunks(cls)
+    if defs:
         defs.append(
-            f"static tt_V_{level} tt_box_{cls}_as_{level}(tt_C_{cls} v) {{ tt_V_{level} b = "
-            f"{{&tt_vt_{cls}_as_{level}, tt_alloc(sizeof v)}}; *(tt_C_{cls} *)b.data = v; return b; }}"
+            "static bool tt_isa(const tt_vt *vt, int64_t low, int64_t high) { "
+            "return vt->cls >= low && vt->cls < high; }"
         )
-        for f in [f for n in prog.chain(level) for f in slots(prog, n) if fits(prog, cls, f)]:
+    for cls, target in sorted(prog.boxings):
+        defs.append(
+            f"static tt_V_{target} tt_box_{cls}_as_{target}(tt_C_{cls} v) {{ tt_V_{target} b = "
+            f"{{(const tt_vt_{target} *)&tt_vi_{cls}, tt_alloc(sizeof v)}}; *(tt_C_{cls} *)b.data = v; return b; }}"
+        )
+    for cls in boxed_classes(prog):
+        defs += class_thunks(cls)
+        for f in [f for n in prog.chain(level(prog, cls)) for f in slots(prog, n) if fits(prog, cls, f)]:
             own = prog.funcs[f"{cls}.{method_name(f)}"]
             defs.append(thunk(cls, own, bodies[own.name], c_function(own.name)))
     return list(dict.fromkeys(defs))

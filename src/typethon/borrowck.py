@@ -10,9 +10,11 @@ from typethon.mir import (
     BlockId,
     Body,
     Call,
+    ClassTest,
     Copy,
     Delete,
     Deref,
+    Downcast,
     Drop,
     Field,
     Index,
@@ -23,6 +25,7 @@ from typethon.mir import (
     Move,
     Operand,
     Place,
+    Projection,
     Ref,
     RefKind,
     Statement,
@@ -112,10 +115,14 @@ class Loan:
         return self.kind is RefKind.MUT and self.call is not None
 
 
+def storage(place: Place) -> list[Projection]:
+    return [p for p in place.projection if not isinstance(p, Downcast)]
+
+
 def overlaps(a: Place, b: Place) -> bool:
     if a.local != b.local:
         return False
-    for x, y in zip(a.projection, b.projection, strict=False):
+    for x, y in zip(storage(a), storage(b), strict=False):
         if isinstance(x, Index) and isinstance(y, Index):
             continue
         if x != y:
@@ -314,7 +321,7 @@ class BorrowChecker:
             kind = Access.SHARED if rv.kind is RefKind.SHARED else mutable
             self.require_init(rv.place, uninit, stmt.span)
             self.access(rv.place, kind, loans, stmt.span, rv.call)
-        elif isinstance(rv, Len):
+        elif isinstance(rv, Len | ClassTest):
             self.use(rv.place, Access.READ, uninit, loans, stmt.span)
         self.write(stmt.place, uninit, loans, stmt.span)
 
@@ -363,7 +370,7 @@ class BorrowChecker:
         place, where = op.place, op.span or span
         if movable(self.body, place):
             return
-        if any(isinstance(p, Field | Index) for p in place.projection):
+        if any(isinstance(p, Field | Index | Downcast) for p in place.projection):
             hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
             fix = copy_fix(hint, op.span, "copy it")
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)

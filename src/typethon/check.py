@@ -4,6 +4,7 @@ from typethon.astutil import access_path
 from typethon.callee import Callee
 from typethon.codes import Code
 from typethon.collect import RESERVED, mismatch
+from typethon.context import Narrowed
 from typethon.dispatch import Dispatch
 from typethon.displays import Displays
 from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, help_only, replaced
@@ -66,6 +67,7 @@ from typethon.types import (
     copy_call,
     is_copy,
     leaves_64_bits,
+    present,
     printable,
     show,
     sized,
@@ -624,7 +626,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
             raise error_at(
                 e, Code.BORROWED_MUTATION, f"cannot change `{var.name}`; it borrows a field or a list element"
             )
-        inner = var.type.inner if isinstance(var.type, OptT) else var.type
+        inner = present(var.type)
         if isinstance(inner, ClassT | ListT | DictT):
             self.current().mutable_borrows.add(name)
 
@@ -649,7 +651,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
                 Code.INVALID_EXCEPT,
                 f"the caught exception `{e.id}` can only be printed, passed to `str()`, put in an f-string or raised",
             )
-        return t
+        return self.moved_whole(e, t, expected) if use is Mode.OWN else t
 
     def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
         base = self.base_type(e.value)
@@ -753,7 +755,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
             )
         return body
 
-    def optional_branches(self, e: ast.IfExp, use: Mode, narrowed: tuple[set[str], set[str]]) -> Type | None:
+    def optional_branches(self, e: ast.IfExp, use: Mode, narrowed: tuple[Narrowed, Narrowed]) -> Type | None:
         nones = [b for b in (e.body, e.orelse) if is_none(b)]
         if len(nones) != 1:
             return None
@@ -764,7 +766,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
         self.branch(nones[0], optional, use, narrowed[0] if nones[0] is e.body else narrowed[1])
         return optional
 
-    def branch(self, e: ast.expr, expected: Type | None, use: Mode, names: set[str]) -> Type:
+    def branch(self, e: ast.expr, expected: Type | None, use: Mode, names: Narrowed) -> Type:
         saved = dict(self.narrowed)
         self.narrow(names)
         t = self.expr(e, expected, use)
