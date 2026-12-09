@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import access_path
+from typethon.astutil import access_path, method_call
 from typethon.callee import Callee
 from typethon.codes import Code
 from typethon.collect import RESERVED, mismatch
@@ -64,6 +64,7 @@ from typethon.types import (
     Type,
     components,
     copied_items,
+    immutable,
     is_copy,
     leaves_64_bits,
     present,
@@ -120,7 +121,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
         self.fresh_subscripts: set[ast.Subscript] = set()
         self.wraps: dict[ast.expr, OptT] = {}
         self.start_dispatch()
-        self.unwrapped: dict[ast.expr, Type] = {}
+        self.unwrapped, self.lookups = {}, set()
         self.for_loops: dict[ast.For, ForLoop] = {}
         self.truthy: set[ast.expr] = set()
         self.tests: set[ast.BoolOp] = set()
@@ -194,6 +195,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
             postponed=self.module.postponed,
             boxes=self.boxes,
             views=self.views,
+            lookups=self.lookups,
             boxings=self.boxings,
         )
 
@@ -468,7 +470,16 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
             return False
         return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ)
 
+    def lends(self, value: ast.expr) -> bool:
+        call = method_call(value)
+        if call is None or call[1].attr != "get" or len(call[0].args) != 1:
+            return False
+        table = self.variable_place(call[1].value)
+        return isinstance(table, DictT) and not immutable(table.value)
+
     def borrows(self, var: Var | None, value: ast.expr, annot: Type | None) -> bool:
+        if self.lends(value):
+            return annot is None and (var is None or var.kind is Kind.BORROW)
         if var is not None:
             return var.kind is Kind.BORROW
         if annot is None and self.is_reference(value):
@@ -482,7 +493,19 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
         return not is_copy(self.place_type(value))
 
     def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
-        if isinstance(value, ast.Name) and self.is_reference(value):
+        key, lent = self.bindings.key(target), self.lends(value)
+        lent_names = self.current().lent
+        if var is not None and (key in lent_names) != lent:
+            what = "a value stored in a dict" if key in lent_names else "a field or a list element"
+            raise error_at(
+                target,
+                Code.BORROWED_MUTATION,
+                f"`{target.id}` borrows {what}",
+                help_only("give the new value another name"),
+            )
+        if lent:
+            lent_names.add(key)
+        elif isinstance(value, ast.Name) and self.is_reference(value):
             self.aliases.append((self.bindings.key(target), self.bindings.key(value)))
         elif not (isinstance(value, ast.Attribute | ast.Subscript) and self.is_variable_place(value)):
             raise error_at(
@@ -784,7 +807,15 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
                 )
             self.calls[e] = expected
             return expected
-        return self.call(e)
+        t = self.call(e)
+        if e in self.lookups and use is Mode.OWN:
+            raise error_at(
+                e,
+                Code.MOVE_OUT_OF_BORROW,
+                "`get` lends the value the dict stores, as CPython returns the stored object, so it cannot be moved",
+                help_only("bind it to a new name without an annotation, or copy it with `copy.deepcopy(...)`"),
+            )
+        return t
 
     def infer_Lambda(self, e: ast.Lambda, expected: Type | None, use: Mode) -> Type:
         raise error_at(

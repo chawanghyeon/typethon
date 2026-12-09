@@ -301,6 +301,7 @@ class Func:
     node: ast.FunctionDef
     vars: dict[str, Var] = field(default_factory=dict)
     mutable_borrows: set[str] = field(default_factory=set)
+    lent: set[str] = field(default_factory=set)
     owner: str | None = None
     decorator: str | None = None
 
@@ -381,6 +382,7 @@ class Program:
     postponed: bool = False
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)
     views: dict[ast.expr, OptT | DynT] = field(default_factory=dict)
+    lookups: set[ast.Call] = field(default_factory=set)
     boxings: set[tuple[str, str]] = field(default_factory=set)
 
     def fields(self) -> Fields:

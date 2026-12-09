@@ -126,7 +126,8 @@ class LoopBuilder(BuildContext):
             ref = RefKind.MUT
         elif var.kind in (Kind.LOOP, Kind.BORROW) or (var.kind is Kind.READ and not is_copy(var.type)):
             ref = RefKind.SHARED
-        return LocalDecl(var.type, kind, var.name, var.name, ref, self.annotation(name) if kind is Kind.READ else None)
+        annotation = self.annotation(name) if kind is Kind.READ else None
+        return LocalDecl(var.type, kind, var.name, var.name, ref, annotation, name in self.func.lent)
 
     def annotation(self, name: str) -> Span | None:
         args = [a for a in self.func.node.args.args if a.arg == name and a.annotation is not None]

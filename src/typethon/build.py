@@ -2,7 +2,15 @@ import ast
 from collections.abc import Callable, Sequence
 from functools import partial
 
-from typethon.astutil import Comprehension, access_path, call_args, compares_identity, impure, same_expression
+from typethon.astutil import (
+    Comprehension,
+    access_path,
+    call_args,
+    compares_identity,
+    impure,
+    method_call,
+    same_expression,
+)
 from typethon.build_loops import LoopBuilder
 from typethon.conversions import CONVERSIONS
 from typethon.errors import Span, span_of
@@ -27,6 +35,8 @@ from typethon.mir import (
     Goto,
     Index,
     Local,
+    LocalDecl,
+    Lookup,
     MissingReturn,
     Move,
     Operand,
@@ -148,7 +158,8 @@ class Builder(LoopBuilder):
         t = self.prog.types[s.value]
         if isinstance(target, ast.Name) and self.locals[self.variable(target)].kind is Kind.BORROW:
             ref = self.locals[self.variable(target)].ref or RefKind.SHARED
-            self.push(Assign(Place(self.variable(target)), Ref(self.place(s.value), ref), span_of(target)))
+            lent = self.lookup(s.value, ref) if s.value in self.prog.lookups else Ref(self.place(s.value), ref)
+            self.push(Assign(Place(self.variable(target)), lent, span_of(target)))
             self.end_statement(s)
             return
         self.store(target, self.value(s.value), t)
@@ -422,7 +433,17 @@ class Builder(LoopBuilder):
         return base.project(Field("vals" if valued else "keys")).project(Index(index, e.lineno, checked=False))
 
     def address(self, e: ast.expr) -> Place:
+        if isinstance(e, ast.Call) and e in self.prog.lookups:
+            lent = self.lookup(e, RefKind.SHARED)
+            self.locals.append(LocalDecl(self.ty(e), Kind.TEMP, ast.unparse(e), None, RefKind.SHARED, None, True))
+            self.push(Assign(Place(len(self.locals) - 1), lent, span_of(e)))
+            return Place(len(self.locals) - 1, (Deref(),))
         return self.place(e) if self.is_place(e) else self.temp_place(e)
+
+    def lookup(self, e: ast.expr, kind: RefKind) -> Lookup:
+        call = method_call(e)
+        assert call is not None
+        return Lookup(self.address(call[1].value), self.operand(call[0].args[0]), kind)
 
     def temp_place(self, e: ast.expr) -> Place:
         tmp = self.temp(self.ty(e), e)

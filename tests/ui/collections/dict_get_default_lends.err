@@ -1,0 +1,8 @@
+error[invalid-call]: `get` with a default returns the stored object or the default, so it needs int, float, bool or str values
+ --> dict_get_default_lends.py:3:11
+  |
+3 |     print(d.get("b", [0]))
+  |           ^^^^^
+  = help: use `k in d` and `d[k]`
+
+1 error

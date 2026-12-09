@@ -48,10 +48,12 @@ from typethon.mir import (
     Goto,
     Index,
     Len,
+    Lookup,
     MissingReturn,
     Move,
     Operand,
     Place,
+    Projection,
     Raise,
     Ref,
     Resume,
@@ -339,6 +341,9 @@ class FuncEmitter:
 
     def local_type(self, local: int) -> str:
         decl = self.body.locals[local]
+        if decl.nullable:
+            assert isinstance(decl.ty, OptT)
+            return ctype(decl.ty.inner) + " *"
         return ctype(decl.ty) + (" *" if decl.ref else "")
 
     def prototype(self) -> str:
@@ -366,7 +371,10 @@ class FuncEmitter:
     def place(self, p: Place) -> tuple[str, Type]:
         text = f"_{p.local}"
         ty = self.body.locals[p.local].ty
-        for proj in p.projection:
+        projection = p.projection
+        if self.body.locals[p.local].nullable and projection:
+            text, ty, projection = self.lent(text, ty, projection)
+        for proj in projection:
             if isinstance(proj, Deref):
                 text = f"(*{text})"
             elif isinstance(proj, Downcast):
@@ -386,6 +394,14 @@ class FuncEmitter:
                 text = f"{text}.{proj.name}"
             ty = project_type(ty, proj, self.fields)
         return text, ty
+
+    def lent(self, text: str, ty: Type, projection: tuple[Projection, ...]) -> tuple[str, Type, tuple[Projection, ...]]:
+        assert isinstance(ty, OptT) and isinstance(projection[0], Deref)
+        if projection[1:2] == (Field("val"),):
+            return f"(*{text})", ty.inner, projection[2:]
+        if projection[1:2] == (Field("has"),):
+            return f"({text} != NULL)", BOOL, projection[2:]
+        return f"(*tt_lent_{mangle(ty)}({text}, &({ctype(ty)}){{0}}))", ty, projection[1:]
 
     def operand_type(self, op: Operand) -> Type:
         if isinstance(op, Constant):
@@ -417,6 +433,9 @@ class FuncEmitter:
             self.emit(f"{dest} = &({ctype(rv.view)}){{{self.viewed(rv.view, t, source)}}};")
         elif isinstance(rv, Ref):
             self.emit(f"{dest} = &{self.place(rv.place)[0]};")
+        elif isinstance(rv, Lookup):
+            table, t = self.place(rv.place)
+            self.emit(f"{dest} = tt_lend_{mangle(t)}(&{table}, {self.operand(rv.key)});")
         elif isinstance(rv, Aggregate) and isinstance(rv.ty, ListT | DictT | SetT):
             self.literal(dest, rv.ty, rv.operands)
         else:

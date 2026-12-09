@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: `get` lends the value the dict stores, as CPython returns the stored object, so it cannot be moved
+ --> dict_get_lent_value_annotated.py:3:28
+  |
+3 |     xs: list[int] | None = d.get("a")
+  |                            ^^^^^^^^^^
+  = help: bind it to a new name without an annotation, or copy it with `copy.deepcopy(...)`
+
+1 error

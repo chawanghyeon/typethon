@@ -273,8 +273,11 @@ references, such as graphs, hold list indices instead.
   `d[k].append(x)` change it in place, and naming it borrows it. `d[k] = v` adds or replaces, `k in d`, `del d[k]`,
   `d.pop(k)`, `len(d)` and `d.copy()` work as in CPython. `d.get(k)` gives `V | None` and `d.get(k, default)` gives
   `V`, for values that never change (`int`, `float`, `bool`, `str` and tuples or optionals of them); the value found
-  is copied, as a `str` is copied where a move would be rejected. A list, dict or object value is read with `k in d`
-  and `d[k]`, because CPython's `get` returns the stored object itself and a copy would hide the difference.
+  is copied, as a `str` is copied where a move would be rejected. For a list, dict or object value, `d.get(k)` lends
+  the stored value, because CPython returns the stored object itself: `x = d.get(k)` borrows it as `d[k]` would, a
+  change through `x` changes the dict, and `d` cannot change while `x` is used, as Rust's `HashMap::get` returns
+  `Option<&V>` and `get_mut` `Option<&mut V>`. The borrow is a pointer that is null when the key is missing. Such a
+  `get` cannot be moved, given a default or bound to an annotated name, because each would need its own copy.
   `keys()` and `values()` can only be looped over. Removing a key takes constant time and keeps the order of the
   rest, as in CPython.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
