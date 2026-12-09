@@ -2,7 +2,7 @@
 
 ## Stages
 
-Each stage is one module in `src/typethon/`, and a module imports only the modules below it. The front end, `check.py` down to `syntax.py`, fills `program.py`; the middle and back end read `program.py`, `types.py` and `astutil.py` and never a front-end module, as `rustc_codegen_ssa` depends on `rustc_middle` and not on `rustc_hir_typeck`. `driver.front_end` runs the front end as stages, each taking the output of the one before: `syntax.validate`, `lower.lower_module`, `resolve.resolve_module`, `check.check_types`, as `rustc_interface` runs lowering, resolution and type checking in turn. `lint-imports` fails
+Each stage is one module in `src/typethon/`, and a module imports only the modules below it. The front end, `check.py` down to `syntax.py`, fills `program.py`; the middle and back end read `program.py` and the modules below `syntax.py` (`conversions.py`, `format_spec.py`, `types.py`, `astutil.py`, `errors.py` and `codes.py`) and never a front-end module, as `rustc_codegen_ssa` depends on `rustc_middle` and not on `rustc_hir_typeck`. `driver.front_end` runs the front end as stages, each taking the output of the one before: `syntax.validate`, `lower.lower_module`, `resolve.resolve_module`, `check.check_types`, as `rustc_interface` runs lowering, resolution and type checking in turn. `lint-imports` fails
 on any other import, and `tests/test_layout.py` fails on a module missing from the `layers` list in `pyproject.toml`.
 
 | module | stage | modeled on |

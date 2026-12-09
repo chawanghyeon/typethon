@@ -19,6 +19,10 @@ C_SOURCES = [*HEADER_PATHS, *(PACKAGE / name for name in ("c_types.py", "unicode
 MAX_LINES = 1000
 TEST_HELPERS = {"conftest.py", "fuzz.py", "native.py"}
 DEFINITIONS = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+REPO_PATH = re.compile(r"`((?:tests|bench|docs|scripts|examples|src/typethon)/[\w./-]*[\w/])`")
+DOCS = sorted(
+    [ROOT / "README.md", ROOT / "CLAUDE.md", *(ROOT / "docs").rglob("*.md"), *(PACKAGE / "explain").glob("*.md")]
+)
 
 
 def compiler_sources() -> list[Path]:
@@ -114,6 +118,18 @@ def test_mixin_stubs_live_only_in_stage_contexts() -> None:
         and (path.stem, owner.name) not in (("context", "CheckContext"), ("build_loops", "BuildContext"))
     ]
     assert stubs == []
+
+
+@pytest.mark.parametrize("doc", DOCS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_paths_named_in_docs_exist(doc: Path) -> None:
+    named = {m for m in REPO_PATH.findall(doc.read_text()) if not re.search(r"[A-Z]{2,}", m)}
+    assert sorted(m for m in named if not (ROOT / m).exists()) == []
+
+
+def test_every_doc_is_linked_from_the_readme() -> None:
+    readme = (ROOT / "README.md").read_text()
+    docs = [str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md")]
+    assert sorted(d for d in docs if f"]({d})" not in readme) == []
 
 
 def test_every_module_has_a_row_in_the_stage_table() -> None:
