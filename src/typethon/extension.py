@@ -100,7 +100,7 @@ def to_python_body(t: Type) -> str:
             f"{value_of(t, 'o')} = tt_copy_{mangle(t)}(v); return (PyObject *)o;"
         )
     if isinstance(t, OptT):
-        return f"if (!v->has) return Py_NewRef(Py_None); return {to_python(t.inner, '&v->val')};"
+        return f"if (!v->has) return Py_NewRef(Py_None); return {to_python(t.inner, f'tt_val_{mangle(t)}(v)')};"
     if isinstance(t, DictT):
         key, value = to_python(t.key, "&v->keys.data[i]"), to_python(t.value, "&v->vals.data[i]")
         fill = (
@@ -222,10 +222,11 @@ def from_python_body(t: Type) -> str:
             f"*out = tt_copy_{mangle(t)}(&{value_of(t, 'b')}); tt_py_release(b); return 1;"
         )
     if isinstance(t, OptT):
-        inner = from_python(t.inner, "&self", "o", "&out->val")
+        inner = from_python(t.inner, "&self", "o", "&v")
         return (
             f"if (o == Py_None) {{ *out = ({ctype(t)}){{0}}; return 1; }} "
-            f"tt_py_at self = *at; self.or_none = true; out->has = true; return {inner};"
+            f"tt_py_at self = *at; self.or_none = true; {ctype(t.inner)} v; if (!{inner}) return 0; "
+            f"*out = tt_some_{mangle(t)}(v); return 1;"
         )
     if isinstance(t, DictT):
         return from_dict(t)
@@ -304,7 +305,7 @@ def converters(types: list[Type]) -> list[str]:
 def default_value(t: Type, value: ast.expr) -> str:
     if isinstance(t, OptT):
         empty = isinstance(value, ast.Constant) and value.value is None
-        return f"({ctype(t)}){{0}}" if empty else f"({ctype(t)}){{true, {default_value(t.inner, value)}}}"
+        return f"({ctype(t)}){{0}}" if empty else f"tt_some_{mangle(t)}({default_value(t.inner, value)})"
     if isinstance(t, TupleT):
         assert isinstance(value, ast.Tuple)
         items = ", ".join(default_value(e, v) for e, v in zip(t.elems, value.elts, strict=True))

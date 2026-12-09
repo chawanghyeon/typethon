@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from typethon.format_spec import FormatField
-from typethon.types import ClassT, DynT, Fields, Kind, Mode, OptT, SetT, Type
+from typethon.types import ClassT, DynT, Fields, Kind, Mode, OptT, SetT, Type, embedded
 
 
 class Fresh:
@@ -328,6 +328,30 @@ class Class:
     base: str | None = None
 
 
+def held_classes(t: Type) -> list[tuple[str, bool]]:
+    if isinstance(t, ClassT):
+        return [(t.name, False)]
+    if isinstance(t, OptT) and isinstance(t.inner, ClassT):
+        return [(t.inner.name, True)]
+    return [edge for part in embedded(t) for edge in held_classes(part)]
+
+
+def boxed_classes(classes: dict[str, Class]) -> set[str]:
+    edges = {name: [e for t in c.fields.values() for e in held_classes(t)] for name, c in classes.items()}
+
+    def reaches(start: str) -> set[str]:
+        seen: set[str] = set()
+        work = [target for target, _ in edges[start]]
+        while work:
+            name = work.pop()
+            if name not in seen:
+                seen.add(name)
+                work += [target for target, _ in edges[name]]
+        return seen
+
+    return {name for name in classes if name in reaches(name)}
+
+
 @dataclass
 class Program:
     classes: dict[str, Class]
@@ -364,6 +388,9 @@ class Program:
 
     def open_classes(self) -> list[str]:
         return [name for name in self.classes if any(c.base == name for c in self.classes.values())]
+
+    def boxed(self) -> set[str]:
+        return boxed_classes(self.classes)
 
     def chain(self, name: str) -> list[str]:
         base = self.classes[name].base
