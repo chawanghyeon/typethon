@@ -7,7 +7,7 @@ from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import Applicability, CompileError, Edit, Fix, Span, error_at, inserted
 from typethon.lower import Matched
-from typethon.program import Enumeration
+from typethon.program import Class, Enumeration
 from typethon.types import BOOL, FLOAT, INT, NONE, STR, EnumT, Mode, OptT, TupleT, Type, show
 
 Ctor = tuple[str, object]
@@ -28,20 +28,37 @@ WILD = Pat()
 Row = list[Pat]
 
 
-def constructors(t: Type, enums: dict[str, Enumeration]) -> list[Ctor] | None:
-    if isinstance(t, OptT):
-        return [ABSENT, PRESENT]
-    if t == BOOL:
-        return [("bool", True), ("bool", False)]
-    if isinstance(t, EnumT):
-        return [("member", m) for m in enums[t.name].members]
-    return [TUPLE] if isinstance(t, TupleT) else None
+@dataclass(frozen=True)
+class Space:
+    enums: dict[str, Enumeration]
+    classes: dict[str, Class]
 
+    def constructors(self, t: Type) -> list[Ctor] | None:
+        if isinstance(t, OptT):
+            return [ABSENT, PRESENT]
+        if t == BOOL:
+            return [("bool", True), ("bool", False)]
+        if isinstance(t, EnumT):
+            return [("member", m) for m in self.enums[t.name].members]
+        return [TUPLE] if isinstance(t, TupleT) else None
 
-def fields(t: Type, c: Ctor) -> list[Type]:
-    if c == PRESENT and isinstance(t, OptT):
-        return [t.inner]
-    return list(t.elems) if c == TUPLE and isinstance(t, TupleT) else []
+    def fields(self, t: Type, c: Ctor) -> list[Type]:
+        if c == PRESENT and isinstance(t, OptT):
+            return [t.inner]
+        return list(t.elems) if c == TUPLE and isinstance(t, TupleT) else []
+
+    def shown(self, p: Pat, t: Type) -> str:
+        if p.ctor is None:
+            return "_"
+        kind, value = p.ctor
+        if kind == "some" and isinstance(t, OptT):
+            return self.shown(p.args[0], t.inner)
+        if kind == "member" and isinstance(t, EnumT):
+            return f"{t.name}.{value}"
+        if kind == "tuple" and isinstance(t, TupleT):
+            items = [self.shown(a, e) for a, e in zip(p.args, t.elems, strict=True)]
+            return f"({', '.join(items)}{',' if len(items) == 1 else ''})"
+        return "None" if kind == "none" else str(value)
 
 
 def expanded(rows: list[Row]) -> list[Row]:
@@ -67,69 +84,53 @@ def heads(rows: list[Row]) -> set[Ctor]:
     return {row[0].ctor for row in expanded(rows) if row[0].ctor is not None}
 
 
-def complete(rows: list[Row], t: Type, enums: dict[str, Enumeration]) -> list[Ctor] | None:
-    every = constructors(t, enums)
+def complete(rows: list[Row], t: Type, space: Space) -> list[Ctor] | None:
+    every = space.constructors(t)
     return every if every is not None and set(every) <= heads(rows) else None
 
 
-def useful(rows: list[Row], q: Row, types: list[Type], enums: dict[str, Enumeration]) -> bool:
+def useful(rows: list[Row], q: Row, types: list[Type], space: Space) -> bool:
     if not q:
         return not rows
     head, t = q[0], types[0]
     if head.alts:
-        return any(useful(rows, [alt, *q[1:]], types, enums) for alt in head.alts)
+        return any(useful(rows, [alt, *q[1:]], types, space) for alt in head.alts)
     if head.ctor is not None:
-        inner = fields(t, head.ctor)
-        return useful(specialized(rows, head.ctor, len(inner)), [*head.args, *q[1:]], [*inner, *types[1:]], enums)
-    every = complete(rows, t, enums)
+        inner = space.fields(t, head.ctor)
+        return useful(specialized(rows, head.ctor, len(inner)), [*head.args, *q[1:]], [*inner, *types[1:]], space)
+    every = complete(rows, t, space)
     if every is None:
-        return useful(defaulted(rows), q[1:], types[1:], enums)
+        return useful(defaulted(rows), q[1:], types[1:], space)
     for c in every:
-        inner = fields(t, c)
-        if useful(specialized(rows, c, len(inner)), [*(WILD,) * len(inner), *q[1:]], [*inner, *types[1:]], enums):
+        inner = space.fields(t, c)
+        if useful(specialized(rows, c, len(inner)), [*(WILD,) * len(inner), *q[1:]], [*inner, *types[1:]], space):
             return True
     return False
 
 
-def missing(rows: list[Row], types: list[Type], enums: dict[str, Enumeration]) -> Row | None:
+def missing(rows: list[Row], types: list[Type], space: Space) -> Row | None:
     if not types:
         return None if rows else []
     t = types[0]
-    every = complete(rows, t, enums)
+    every = complete(rows, t, space)
     for c in every or []:
-        inner = fields(t, c)
-        found = missing(specialized(rows, c, len(inner)), [*inner, *types[1:]], enums)
+        inner = space.fields(t, c)
+        found = missing(specialized(rows, c, len(inner)), [*inner, *types[1:]], space)
         if found is not None:
             return [Pat(c, tuple(found[: len(inner)])), *found[len(inner) :]]
     if every is not None:
         return None
-    found = missing(defaulted(rows), types[1:], enums)
+    found = missing(defaulted(rows), types[1:], space)
     if found is None:
         return None
     seen = heads(rows)
-    absent = [c for c in constructors(t, enums) or [] if c not in seen]
-    head = Pat(absent[0], (WILD,) * len(fields(t, absent[0]))) if seen and absent else WILD
+    absent = [c for c in space.constructors(t) or [] if c not in seen]
+    head = Pat(absent[0], (WILD,) * len(space.fields(t, absent[0]))) if seen and absent else WILD
     return [head, *found]
 
 
 def lifted(t: Type, inner: Callable[[Type], Pat]) -> Pat:
     return Pat(PRESENT, (inner(t.inner),)) if isinstance(t, OptT) else inner(t)
-
-
-def shown(p: Pat, t: Type) -> str:
-    if p.ctor is None:
-        return "_"
-    kind, value = p.ctor
-    if kind == "none":
-        return "None"
-    if kind == "some" and isinstance(t, OptT):
-        return shown(p.args[0], t.inner)
-    if kind == "member" and isinstance(t, EnumT):
-        return f"{t.name}.{value}"
-    if kind == "tuple" and isinstance(t, TupleT):
-        items = [shown(a, e) for a, e in zip(p.args, t.elems, strict=True)]
-        return f"({', '.join(items)}{',' if len(items) == 1 else ''})"
-    return str(value)
 
 
 def case_lines(case: ast.match_case) -> Span:
@@ -158,18 +159,18 @@ def mismatched(p: ast.pattern, what: str, t: Type) -> CompileError:
 
 class Patterns(CheckContext):
     def check_match(self, matched: Matched) -> None:
-        m = matched.node
+        m, space = matched.node, Space(self.enums, self.classes)
         t = NONE if matched.subject is None else self.expr(matched.subject, None, Mode.READ)
         rows: list[Row] = []
         for case in m.cases:
             p = self.pattern(case.pattern, t)
-            if not useful(rows, [p], [t], self.enums):
+            if not useful(rows, [p], [t], space):
                 raise unreachable(case)
             if case.guard is None:
                 rows.append([p])
-        witness = missing(rows, [t], self.enums)
+        witness = missing(rows, [t], space)
         if witness is not None:
-            raise not_covered(m, shown(witness[0], t))
+            raise not_covered(m, space.shown(witness[0], t))
 
     def pattern(self, p: ast.pattern, t: Type) -> Pat:
         return getattr(self, f"pattern_{type(p).__name__}")(p, t)
