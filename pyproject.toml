@@ -64,6 +64,7 @@ layers = [
     "copies",
     "dataflow",
     "build",
+    "build_displays",
     "build_loops",
     "mir",
     "check",
@@ -111,6 +112,7 @@ source_modules = [
     "typethon.copies",
     "typethon.dataflow",
     "typethon.build",
+    "typethon.build_displays",
     "typethon.build_loops",
     "typethon.mir",
 ]
