@@ -120,7 +120,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         self.free = resolved.free
         self.keyed = lowered.keyed
         self.copied_calls = lowered.copied_calls
-        self.chained, self.matches = lowered.chained, lowered.matches
+        self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.constructed = lowered.fields
         self.assembled = lowered.assembled
         self.unpacked = lowered.unpacked

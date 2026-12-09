@@ -651,9 +651,8 @@ class Builder(DisplayBuilder):
             self.into(e.args[0], dest)
             return
         if isinstance(target, InstanceOf):
-            tested = self.address(e.args[0])
             if dest is not None:
-                self.push(Assign(dest, ClassTest(tested, target.cls), span_of(e)))
+                self.instance_test(e, target, dest)
             return
         call = self.next_call()
         receiver = [e.func.value] if isinstance(e.func, ast.Attribute) and e in self.prog.receivers else []
@@ -674,6 +673,19 @@ class Builder(DisplayBuilder):
         if conversion is not None and conversion.guard is not None:
             self.guard_int(conversion.guard, tuple(ops), e, span_of(e))
         self.emit_call(target, ops, dest, call, span_of(e))
+
+    def instance_test(self, e: ast.Call, target: InstanceOf, dest: Place) -> None:
+        where = span_of(e)
+        if not target.optional:
+            test = Use(Constant(True, BOOL)) if target.always else ClassTest(self.address(e.args[0]), target.cls)
+            self.push(Assign(dest, test, where))
+            return
+        tested = self.address(e.args[0])
+        has = Copy(tested.project(Field("has")))
+        self.push(Assign(dest, Use(has), where))
+        if not target.always:
+            test = ClassTest(tested.project(Field("val")), target.cls)
+            self.diamond(has, lambda: self.push(Assign(dest, test, where)), lambda: None, where)
 
     def hide(self, name: str, source: ast.expr) -> None:
         local = self.vars[name]

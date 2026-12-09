@@ -67,7 +67,7 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    top-level statements, classes and signatures outside the subset. `lower.py` rewrites each
    `key=` of `sorted`, `min`, `max` and `list.sort` into a list comprehension of keys, as rustc_ast_lowering desugars
    `for` before type checking; functions are not values, so the rewrite needs no types. It also turns each `match`
-   into an `if`/`elif` chain whose tests compare the subject and whose captures are assignments, so narrowing, moves
+   into an `if`/`elif` chain whose tests compare the subject or call `isinstance` and whose captures are assignments, so narrowing, moves
    and borrows of captures need no rule of their own. Before that, `inherit.py`
    copies each base's fields and methods into its subclass, so every later stage sees classes without bases and
    `self.area()` in an inherited method calls the subclass's `area`, as CPython's lookup does. `resolve.py` then walks each

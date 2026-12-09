@@ -1,0 +1,7 @@
+error[invalid-pattern]: a `Circle` pattern can never match Point
+  --> match_class_unrelated.py:28:14
+   |
+28 |         case Circle():
+   |              ^^^^^^^^
+
+1 error

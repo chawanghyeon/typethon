@@ -26,6 +26,7 @@ class Dispatch(CheckContext):
     checked: set[str]
     downcasts: dict[tuple[str, str], ast.expr]
     instance_tests: dict[ast.Call, tuple[str, Type]]
+    class_tests: set[ast.Call]
     known: dict[ast.expr, str]
     calls: dict[ast.Call, CallTarget]
 
@@ -58,14 +59,17 @@ class Dispatch(CheckContext):
             )
         value, cls = e.args[0], e.args[1].id
         t = self.expr(value, None, Mode.READ)
-        base = self.tested_class(value, t, cls)
-        narrowed = DynT(cls) if cls in self.open_names else ClassT(cls)
+        pattern = e in self.class_tests
+        inner = t.inner if pattern and isinstance(t, OptT) else t
+        always = pattern and isinstance(inner, ClassT | DynT) and cls in self.lineage(inner.name)
+        base = None if always else self.tested_class(value, inner, cls)
+        narrowed = inner if always else DynT(cls) if cls in self.open_names else ClassT(cls)
         key = self.path_key(value)
-        if key is not None:
+        if key is not None and narrowed != t:
             self.instance_tests[e] = (key, narrowed)
-            if isinstance(narrowed, DynT):
+            if isinstance(narrowed, DynT) and base is not None:
                 self.downcasts.setdefault((base, cls), e)
-        self.calls[e] = InstanceOf(cls)
+        self.calls[e] = InstanceOf(cls, always, inner != t)
         return BOOL
 
     def tested_class(self, value: ast.expr, t: Type, cls: str) -> str:

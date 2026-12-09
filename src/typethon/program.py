@@ -240,6 +240,8 @@ class FnDef:
 @dataclass(frozen=True)
 class InstanceOf:
     cls: str
+    always: bool = False
+    optional: bool = False
 
 
 CallTarget = Intrinsic | FnDef | InstanceOf | ClassT | SetT | EnumT

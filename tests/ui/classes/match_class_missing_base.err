@@ -1,0 +1,8 @@
+error[non-exhaustive-match]: the cases do not cover `Shape()`
+  --> match_class_missing_base.py:21:11
+   |
+21 |     match s:
+   |           ^
+   = help: add `case Shape():` that raises (unsafe fix)
+
+1 error

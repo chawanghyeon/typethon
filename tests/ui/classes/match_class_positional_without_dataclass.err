@@ -1,0 +1,8 @@
+error[invalid-pattern]: `Point` has no `__match_args__`, which only `@dataclass` writes, so its pattern takes no positions
+ --> match_class_positional_without_dataclass.py:9:14
+  |
+9 |         case Point(1):
+  |              ^^^^^^^^
+  = help: name the fields, like `Point(field=...)`
+
+1 error

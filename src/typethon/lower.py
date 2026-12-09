@@ -7,7 +7,7 @@ from functools import partial
 from typethon.astutil import impure
 from typethon.codes import Code
 from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
-from typethon.inherit import Copies, inherit_classes
+from typethon.inherit import Copies, built_fields, inherit_classes
 from typethon.program import FIELD_LOCAL, Keyed, field_local
 from typethon.resolve import Substitute
 from typethon.syntax import (
@@ -113,7 +113,6 @@ def entries_of(source: ast.expr, fresh: Callable[[], str]) -> ast.DictComp:
 
 
 UNSUPPORTED_PATTERNS = {
-    "MatchClass": "a class pattern is not supported yet; compare the fields with `==` in a guard",
     "MatchMapping": "a mapping pattern is not supported yet; look the keys up with `in` and `get`",
     "MatchStar": "a starred pattern is not supported yet; a tuple pattern lists every item",
 }
@@ -140,9 +139,38 @@ def element(at: Callable[[], ast.expr], index: int, node: ast.AST) -> ast.expr:
     return ast.copy_location(ast.Subscript(at(), ast.Constant(index), ast.Load()), node)
 
 
+def attribute(at: Callable[[], ast.expr], name: str, node: ast.AST) -> ast.expr:
+    return ast.copy_location(ast.Attribute(at(), name, ast.Load()), node)
+
+
+@dataclass
+class ClassPatterns:
+    match_args: dict[str, list[str] | None]
+    tests: set[ast.Call]
+
+    def keywords(self, p: ast.MatchClass, cls: str) -> list[tuple[str, ast.pattern]]:
+        names = self.match_args[cls]
+        if p.patterns and names is None:
+            raise error_at(
+                p,
+                Code.INVALID_PATTERN,
+                f"`{cls}` has no `__match_args__`, which only `@dataclass` writes, so its pattern takes no positions",
+                help_only(f"name the fields, like `{cls}(field=...)`"),
+            )
+        if len(p.patterns) > len(names or []):
+            raise error_at(p, Code.INVALID_PATTERN, f"`{cls}` takes at most {len(names or [])} positional patterns")
+        attrs = [*(names or [])[: len(p.patterns)], *p.kwd_attrs]
+        repeated = next((a for k, a in enumerate(attrs) if a in attrs[:k]), None)
+        if repeated is not None:
+            raise error_at(p, Code.INVALID_PATTERN, f"the pattern matches `{cls}.{repeated}` twice")
+        p.kwd_attrs, p.kwd_patterns, p.patterns = attrs, [*p.patterns, *p.kwd_patterns], []
+        return list(zip(attrs, p.kwd_patterns, strict=True))
+
+
 class PatternLowering:
-    def __init__(self, subject: ast.expr) -> None:
+    def __init__(self, subject: ast.expr, classes: ClassPatterns) -> None:
         self.subject = subject
+        self.classes = classes
         self.copies: list[ast.expr] = []
 
     def access(self) -> ast.expr:
@@ -182,6 +210,24 @@ class PatternLowering:
             options.append(conjunction(tests, alternative))
         return [ast.copy_location(ast.BoolOp(ast.Or(), options), p)], []
 
+    def lower_MatchClass(self, p: ast.MatchClass, at: Callable[[], ast.expr]) -> tuple[list[ast.expr], list[Binding]]:
+        if not isinstance(p.cls, ast.Name) or p.cls.id not in self.classes.match_args:
+            raise error_at(
+                p.cls,
+                Code.UNSUPPORTED_SYNTAX,
+                "a class pattern names a class the program defines",
+                help_only("compare the value in a guard, like `case x if x > 0:`"),
+            )
+        test = ast.copy_location(ast.Call(loaded("isinstance", p), [at(), loaded(p.cls.id, p.cls)], []), p)
+        self.classes.tests.add(test)
+        tests: list[ast.expr] = [test]
+        binds: list[Binding] = []
+        for name, item in self.classes.keywords(p, p.cls.id):
+            more_tests, more_binds = self.lower(item, partial(attribute, at, name, item))
+            tests += more_tests
+            binds += more_binds
+        return tests, binds
+
     def lower_MatchSequence(
         self, p: ast.MatchSequence, at: Callable[[], ast.expr]
     ) -> tuple[list[ast.expr], list[Binding]]:
@@ -195,9 +241,10 @@ class PatternLowering:
 
 
 class MatchRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], matches: dict[ast.If, Matched]) -> None:
+    def __init__(self, fresh: Callable[[], str], matches: dict[ast.If, Matched], classes: ClassPatterns) -> None:
         self.fresh = fresh
         self.matches = matches
+        self.classes = classes
 
     def visit_Match(self, node: ast.Match) -> list[ast.stmt]:
         self.generic_visit(node)
@@ -207,7 +254,7 @@ class MatchRewriter(ast.NodeTransformer):
             temp = f"$m{self.fresh()}"
             before.append(ast.copy_location(ast.Assign([store_name(temp, node.subject)], node.subject), node))
             node.subject = loaded(temp, node.subject)
-        lowering = PatternLowering(node.subject)
+        lowering = PatternLowering(node.subject, self.classes)
         arms = [arm(lowering, case) for case in node.cases]
         orelse: list[ast.stmt] = []
         if len(arms) > 1 and node.cases[-1].guard is None:
@@ -373,6 +420,7 @@ class Lowered:
     unpacked: set[ast.Assign] = field(default_factory=set)
     copies: Copies = field(default_factory=dict)
     matches: dict[ast.If, Matched] = field(default_factory=dict)
+    class_tests: set[ast.Call] = field(default_factory=set)
 
 
 class FieldLocals(ast.NodeTransformer):
@@ -479,6 +527,10 @@ class DeclaredFields(ast.NodeTransformer):
         return ast.copy_location(ast.AnnAssign(target, annotation, node.value, 1), node)
 
 
+def match_args(cls: ast.ClassDef) -> list[str] | None:
+    return built_fields(cls) if cls.decorator_list else None
+
+
 def functions(module: Module) -> list[ast.FunctionDef]:
     methods = [item for c in module.classes for item in c.body if isinstance(item, ast.FunctionDef)]
     return [*module.funcs, *methods]
@@ -496,9 +548,10 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
                 lower_constructor(cls, init, lowered)
     errors.abort_if_errors()
     callables = BUILTINS | {f.name for f in module.funcs}
+    classes = ClassPatterns({c.name: match_args(c) for c in module.classes}, lowered.class_tests)
     for func in functions(module):
         with errors.within(func):
-            MatchRewriter(fresh, lowered.matches).visit(func)
+            MatchRewriter(fresh, lowered.matches, classes).visit(func)
             ChainRewriter(fresh, lowered.chained).visit(func)
             IterableRewriter(fresh, lowered.copied_calls).visit(func)
             KeyRewriter(fresh, lowered.keyed, callables).visit(func)

@@ -148,16 +148,23 @@ references, such as graphs, hold list indices instead.
   list, as CPython does; `strict=True` is rejected.
 - `match` takes literal patterns (`case 0:`, `case -1:`, `case "go":`), enum members (`case Color.RED:`), `None`,
   `True` and `False`, `_`, a capture (`case n:`), alternatives (`case 1 | 2:`), `as` (`case (0, y) as p:`), tuple
-  patterns with one item per tuple item (`case (0, y):`) and guards (`case n if n > 0:`). Before names are resolved
+  patterns with one item per tuple item (`case (0, y):`), class patterns (`case Circle(r=0):`, `case Point(x, y):`)
+  and guards (`case n if n > 0:`). A class pattern takes fields by name, or by position in a `@dataclass`, whose
+  `__match_args__` lists its fields in order; a class with its own `__init__` takes names only, as CPython raises
+  `TypeError` on positions it has no `__match_args__` for. On a value that may hold a subclass it tests the class
+  as `isinstance` does and narrows the subject, so its fields read the subclass's; on a `T | None` it is false for
+  `None`; a field it names must exist, where CPython would fail the match quietly. Before names are resolved
   the statement becomes an `if`/`elif` chain: each pattern a test of `==`, `is None` and the tuple items, each
   capture an assignment, so a capture moves, copies or borrows as `n = subject` would, and after `case None:` the
   subject is narrowed to `T` in the later cases. A subject that is not a variable, field or item, or one a guard
   could change through a call, is evaluated once into a hidden variable, as CPython evaluates it once. As in Rust,
-  every value must reach a case: a missing enum member, `None`, `True` or `False` is an error that names the value
+  every value must reach a case: a missing enum member, subclass, `None`, `True` or `False` is an error that names the value
   and offers a case that raises `NotImplementedError`, and a case that earlier unguarded cases cover is an error
   whose safe fix removes it, found by the usefulness algorithm of `rustc_pattern_analysis`. So the last case runs
-  without a test, and a function whose cases all return needs no `return` after the `match`. Class, mapping and
-  starred patterns, and `|` alternatives that bind names, are not supported yet.
+  without a test, and a function whose cases all return needs no `return` after the `match`. A class with
+  subclasses counts as one case per class, itself included, since its own objects exist too. Mapping and starred
+  patterns, `|` alternatives that bind names, a class pattern that tests a subclass of a tuple item, and patterns
+  of builtin classes such as `int(n)` are not supported yet.
 - `assert c` and `assert c, message` panic with the message, or with the failed condition as Rust's `assert!` does.
 - `raise E`, `raise E()` and `raise E(message)` raise the exception; uncaught, it panics with the message, or with
   the exception's name when there is none. `E` is `Exception`, `ArithmeticError` (`ZeroDivisionError`,
