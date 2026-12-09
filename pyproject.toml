@@ -66,6 +66,7 @@ layers = [
     "build_loops",
     "mir",
     "check",
+    "assignments",
     "statements",
     "dispatch",
     "displays",
@@ -113,6 +114,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "typethon.check",
+    "typethon.assignments",
     "typethon.statements",
     "typethon.dispatch",
     "typethon.displays",

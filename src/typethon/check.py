@@ -1,9 +1,9 @@
 import ast
 
-from typethon.astutil import access_path, method_call
+from typethon.assignments import Assignments, partial_hint
 from typethon.callee import Callee
 from typethon.codes import Code
-from typethon.collect import RESERVED, mismatch
+from typethon.collect import RESERVED
 from typethon.context import Narrowed
 from typethon.dispatch import Dispatch
 from typethon.displays import Displays
@@ -14,7 +14,6 @@ from typethon.lower import Lowered
 from typethon.narrow import Narrowing
 from typethon.operators import Operators, require_value
 from typethon.program import (
-    FIELD_LOCAL,
     CallTarget,
     Class,
     Destructure,
@@ -36,7 +35,7 @@ from typethon.resolve import (
     inline_defaults,
     resolve_constants,
 )
-from typethon.statements import Statements, require_assignable
+from typethon.statements import Statements
 from typethon.syntax import (
     Module,
     base_name,
@@ -55,7 +54,6 @@ from typethon.types import (
     ClassT,
     DictT,
     DynT,
-    Kind,
     ListT,
     Mode,
     OptT,
@@ -64,10 +62,8 @@ from typethon.types import (
     Type,
     components,
     copied_items,
-    immutable,
     is_copy,
     leaves_64_bits,
-    present,
     printable,
     show,
     sized,
@@ -93,19 +89,7 @@ def condition_error(test: ast.expr, t: Type) -> CompileError:
 ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
 
 
-PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
-    ast.List: (ListT, "append to it", "list[int] = []"),
-    ast.Dict: (DictT, "set a key", "dict[str, int] = {}"),
-    ast.Call: (SetT, "add to it", "set[int] = set()"),
-}
-
-
-def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
-    _, how, example = PARTIALS[type(literal)]
-    return f"{how}{' first' if first else ''} or annotate it like `{target.id}: {example}`"
-
-
-class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatch):
+class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatch):
     def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
         self.errors = errors
         self.module = module
@@ -369,158 +353,9 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
         elif t != BOOL:
             raise condition_error(test, t)
 
-    def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
-        if isinstance(target, ast.Name):
-            self.assign_name(target, value, annot)
-            return
-        self.assign_place(target, value)
-
     def variable(self, target: ast.Name) -> tuple[Func, Var | None]:
         func = self.current()
         return func, func.vars.get(self.bindings.key(target))
-
-    def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
-        func, var = self.variable(target)
-        if self.starts_partial(target, value, var, annot):
-            return
-        if var is None and annot is None and self.bindings.key(target) in self.partial:
-            self.fill_by_assignment(target, value)
-            return
-        if var is not None and annot is not None and annot != var.type:
-            raise error_at(target, Code.INVALID_ASSIGNMENT, f"`{target.id}` was already declared as {show(var.type)}")
-        if var is not None and var.kind is Kind.INOUT and isinstance(var.type, DynT):
-            raise error_at(
-                target,
-                Code.INVALID_ASSIGNMENT,
-                f"inout `{target.id}` may be a subclass object the caller passed as `{var.type.name}`, "
-                "so it changes field by field and is not replaced whole",
-                help_only(f"assign the fields of `{target.id}`"),
-            )
-        if not target.id.startswith(FIELD_LOCAL) and self.borrows(var, value, annot):
-            self.borrow(target, value, var)
-            return
-        self.note_change(target)
-        expected = annot or (var.type if var else None)
-        t = self.stored_value(value, expected)
-        if expected is not None and t != expected:
-            raise mismatch(value, t, target.id, expected)
-        self.bind_local(func, target, var, t)
-
-    def bind_local(self, func: Func, target: ast.Name, var: Var | None, t: Type) -> None:
-        if var is None:
-            self.declare(func, target, Kind.LOCAL, t)
-        self.types[target] = t
-
-    def starts_partial(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
-        empty = (
-            (isinstance(value, ast.List) and not value.elts)
-            or (isinstance(value, ast.Dict) and not value.keys)
-            or empty_set(value)
-        )
-        if var is not None or annot is not None or not empty or self.bindings.key(target) in self.partial:
-            return False
-        self.check_name(target.id, target)
-        self.partial[self.bindings.key(target)] = (target, value)
-        return True
-
-    def fill_by_assignment(self, target: ast.Name, value: ast.expr) -> None:
-        name = self.bindings.key(target)
-        literal = self.partial[name][1]
-        t = self.stored_value(value, None)
-        if not isinstance(t, PARTIALS[type(literal)][0]):
-            raise error_at(
-                value,
-                Code.INVALID_ASSIGNMENT,
-                f"`{target.id}` started as `{ast.unparse(literal)}`, so it cannot hold {show(t)}",
-            )
-        self.fill(name, t)
-        self.types[target] = t
-
-    def unfilled(self) -> None:
-        for target, literal in self.partial.values():
-            raise error_at(
-                target,
-                Code.MISSING_ANNOTATION,
-                f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}",
-            )
-
-    def assign_place(self, target: ast.expr, value: ast.expr) -> None:
-        if isinstance(target, ast.Subscript) and (name := self.partial_kind(target.value, ast.Dict)) is not None:
-            self.fill_dict(target, name, value)
-            return
-        place = self.writable_place(target)
-        require_assignable(value, self.expr(value, place, Mode.OWN), place)
-
-    def check_writable(self, target: ast.expr) -> None:
-        if isinstance(target, ast.Subscript) and isinstance(self.types.get(target.value), TupleT):
-            raise error_at(
-                target, Code.INVALID_ASSIGNMENT, "a tuple cannot be changed in place", help_only("build a new tuple")
-            )
-
-    def share_mutability(self, func: Func) -> None:
-        changed = True
-        while changed:
-            grown = {source for target, source in self.aliases if target in func.mutable_borrows}
-            changed = not grown <= func.mutable_borrows
-            func.mutable_borrows |= grown
-
-    def is_reference(self, value: ast.expr) -> bool:
-        var = self.variable(value)[1] if isinstance(value, ast.Name) else None
-        if var is None or is_copy(var.type):
-            return False
-        return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ)
-
-    def lends(self, value: ast.expr) -> bool:
-        call = method_call(value)
-        if call is None or call[1].attr != "get" or len(call[0].args) != 1:
-            return False
-        table = self.variable_place(call[1].value)
-        return isinstance(table, DictT) and not immutable(table.value)
-
-    def borrows(self, var: Var | None, value: ast.expr, annot: Type | None) -> bool:
-        if self.lends(value):
-            return annot is None and (var is None or var.kind is Kind.BORROW)
-        if var is not None:
-            return var.kind is Kind.BORROW
-        if annot is None and self.is_reference(value):
-            return True
-        if (
-            annot is not None
-            or not isinstance(value, ast.Attribute | ast.Subscript)
-            or not self.is_variable_place(value)
-        ):
-            return False
-        return not is_copy(self.place_type(value))
-
-    def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
-        key, lent = self.bindings.key(target), self.lends(value)
-        lent_names = self.current().lent
-        if var is not None and (key in lent_names) != lent:
-            what = "a value stored in a dict" if key in lent_names else "a field or a list element"
-            raise error_at(
-                target,
-                Code.BORROWED_MUTATION,
-                f"`{target.id}` borrows {what}",
-                help_only("give the new value another name"),
-            )
-        if lent:
-            lent_names.add(key)
-        elif isinstance(value, ast.Name) and self.is_reference(value):
-            self.aliases.append((self.bindings.key(target), self.bindings.key(value)))
-        elif not (isinstance(value, ast.Attribute | ast.Subscript) and self.is_variable_place(value)):
-            raise error_at(
-                target,
-                Code.BORROWED_MUTATION,
-                f"`{target.id}` borrows a field or a list element",
-                help_only("give the new value another name"),
-            )
-        t = self.expr(value, var.type if var else None, Mode.READ)
-        self.kill_paths(set(), {self.path_key(value)})
-        if var is None:
-            self.declare(self.current(), target, Kind.BORROW, t)
-        elif t != var.type:
-            raise mismatch(value, t, target.id, var.type)
-        self.types[target] = t
 
     def place_type(self, e: ast.expr) -> Type:
         if isinstance(e, ast.Name):
@@ -631,27 +466,6 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
         if use is Mode.INOUT:
             self.note_change(e)
         return t
-
-    def note_change(self, e: ast.expr) -> None:
-        self.kill_paths(set(), {self.path_key(e)})
-        root = access_path(e)[0]
-        if not self.is_variable_place(e) or not isinstance(root, ast.Name):
-            return
-        name = self.bindings.key(root)
-        var = self.current().vars.get(name)
-        if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):
-            return
-        if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT and var.kind is Kind.LOOP:
-            raise error_at(
-                e, Code.BORROWED_MUTATION, f"cannot change loop variable `{var.name}`; it borrows a list element"
-            )
-        if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT:
-            raise error_at(
-                e, Code.BORROWED_MUTATION, f"cannot change `{var.name}`; it borrows a field or a list element"
-            )
-        inner = present(var.type)
-        if isinstance(inner, ClassT | ListT | DictT):
-            self.current().mutable_borrows.add(name)
 
     def infer(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         handler = getattr(self, f"infer_{type(e).__name__}", None)
