@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from typethon.format_spec import FormatField
-from typethon.types import ClassT, Fields, Kind, Mode, OptT, SetT, Type
+from typethon.types import ClassT, DynT, Fields, Kind, Mode, OptT, SetT, Type
 
 
 class Fresh:
@@ -230,6 +230,7 @@ IN_PLACE = {Intrinsic.EXTEND, Intrinsic.LIST_REMOVE, *SET_CHANGES}
 @dataclass(frozen=True)
 class FnDef:
     name: str
+    virtual: bool = False
 
 
 CallTarget = Intrinsic | FnDef | ClassT | SetT
@@ -302,6 +303,15 @@ class Func:
     def receiver(self) -> bool:
         return self.owner is not None and self.decorator != "staticmethod"
 
+    @property
+    def signature(self) -> tuple[object, ...]:
+        return (*((p.type, p.mode) for p in self.params[1:]), self.params[0].mode, self.ret)
+
+    @property
+    def dispatchable(self) -> bool:
+        method = self.name.rpartition(".")[2]
+        return self.receiver and self.params[0].mode is not Mode.OWN and SUPER not in method and method != "__init__"
+
 
 @dataclass
 class Class:
@@ -340,6 +350,16 @@ class Program:
     exports: list[str] | None
     exceptions: dict[str, str] = field(default_factory=dict)
     postponed: bool = False
+    boxes: dict[ast.expr, DynT] = field(default_factory=dict)
+    views: dict[ast.expr, DynT] = field(default_factory=dict)
+    boxings: set[tuple[str, str]] = field(default_factory=set)
 
     def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}
+
+    def open_classes(self) -> list[str]:
+        return [name for name in self.classes if any(c.base == name for c in self.classes.values())]
+
+    def chain(self, name: str) -> list[str]:
+        base = self.classes[name].base
+        return [name] if base is None else [name, *self.chain(base)]

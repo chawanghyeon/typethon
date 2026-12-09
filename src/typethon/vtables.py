@@ -1,0 +1,123 @@
+from typethon.c_types import c_function, ctype, shown_functions
+from typethon.mir import Body
+from typethon.program import Func, Program
+from typethon.types import NONE, DynT
+
+HEAD = (
+    "struct tt_vt { int64_t cls; int64_t size; void (*drop)(void *); void (*copy)(void *, void *); "
+    "void (*repr)(void *); bool (*eq)(void *, void *); };"
+)
+
+
+def open_order(prog: Program) -> list[str]:
+    return sorted(prog.open_classes(), key=lambda name: len(prog.chain(name)))
+
+
+def slots(prog: Program, name: str) -> list[Func]:
+    return [f for f in prog.funcs.values() if f.owner == name and f.dispatchable]
+
+
+def parameters(body: Body) -> list[str]:
+    return [ctype(d.ty) + (" *" if d.ref else "") for d in body.locals[2 : body.arg_count + 1]]
+
+
+def returned(body: Body) -> str:
+    return "void" if body.ret == NONE else ctype(body.ret)
+
+
+def method_name(func: Func) -> str:
+    return func.name.rpartition(".")[2]
+
+
+def thunk_name(cls: str, func: Func) -> str:
+    return "tt_t" + c_function(f"{cls}.{method_name(func)}").removeprefix("tt_m")
+
+
+def vtable_types(prog: Program, bodies: dict[str, Body]) -> tuple[list[str], list[str]]:
+    names = open_order(prog)
+    typedefs = ["typedef struct tt_vt tt_vt;"]
+    typedefs += [f"typedef struct tt_vt_{n} tt_vt_{n}; typedef struct tt_V_{n} tt_V_{n};" for n in names]
+    structs = [HEAD] if names else []
+    for n in names:
+        base = prog.classes[n].base
+        first = "tt_vt head;" if base is None else f"tt_vt_{base} base;"
+        offsets = " ".join(f"int64_t o_{f};" for f in prog.classes[n].fields)
+        methods = " ".join(
+            f"{returned(bodies[f.name])} (*m_{method_name(f)})({', '.join(['void *', *parameters(bodies[f.name])])});"
+            for f in slots(prog, n)
+        )
+        structs.append(f"struct tt_vt_{n} {{ {first} {offsets} {methods} }};")
+        structs.append(f"struct tt_V_{n} {{ const tt_vt_{n} *vt; void *data; }};")
+    return typedefs, structs
+
+
+def head(prog: Program, cls: str) -> str:
+    eq = f"tt_ve_{cls}" if prog.classes[cls].dataclass else "NULL"
+    ident = list(prog.classes).index(cls)
+    return f"{{{ident}, sizeof(tt_C_{cls}), tt_vd_{cls}, tt_vc_{cls}, tt_vr_{cls}, {eq}}}"
+
+
+def fits(prog: Program, cls: str, slot: Func) -> bool:
+    own = prog.funcs.get(f"{cls}.{method_name(slot)}")
+    return own is not None and own.signature == slot.signature
+
+
+def initializer(prog: Program, cls: str, level: str) -> str:
+    base = prog.classes[level].base
+    first = head(prog, cls) if base is None else initializer(prog, cls, base)
+    fields = prog.classes[cls].fields
+    offsets = [f"offsetof(tt_C_{cls}, f_{f})" if f in fields else "0" for f in prog.classes[level].fields]
+    methods = [thunk_name(cls, f) if fits(prog, cls, f) else "NULL" for f in slots(prog, level)]
+    return f"{{{', '.join([first, *offsets, *methods])}}}"
+
+
+def vtable_instances(prog: Program) -> list[str]:
+    return [
+        f"static const tt_vt_{level} tt_vt_{cls}_as_{level} = {initializer(prog, cls, level)};"
+        for cls, level in sorted(prog.boxings)
+    ]
+
+
+def thunk(cls: str, func: Func, body: Body, callee: str) -> str:
+    params = parameters(body)
+    names = [f"a{i}" for i in range(len(params))]
+    declared = ", ".join(["void *self", *(f"{t} {n}" for t, n in zip(params, names, strict=True))])
+    call = f"{callee}({', '.join([f'(tt_C_{cls} *)self', *names])})"
+    ret = returned(body)
+    return f"static {ret} {thunk_name(cls, func)}({declared}) {{ {'' if ret == 'void' else 'return '}{call}; }}"
+
+
+def class_thunks(cls: str) -> list[str]:
+    return [
+        f"static void tt_vd_{cls}(void *p) {{ tt_drop_C_{cls}(p); }}",
+        f"static void tt_vc_{cls}(void *d, void *s) {{ *(tt_C_{cls} *)d = tt_copy_C_{cls}(s); }}",
+        f"static void tt_vr_{cls}(void *p) {{ tt_repr_C_{cls}(p); }}",
+        f"static bool tt_ve_{cls}(void *a, void *b) {{ return tt_eq_C_{cls}(a, b); }}",
+    ]
+
+
+def box_functions(name: str) -> list[str]:
+    v, h = f"tt_V_{name}", "const tt_vt *h = (const tt_vt *)p->vt;"
+    return [
+        f"static void tt_drop_{v[3:]}({v} *p) {{ {h} h->drop(p->data); tt_free(p->data); }}",
+        f"static {v} tt_copy_{v[3:]}({v} *p) {{ {h} {v} r = {{p->vt, tt_alloc(h->size)}}; h->copy(r.data, p->data); "
+        "return r; }",
+        f"static void tt_repr_{v[3:]}({v} *p) {{ {h} h->repr(p->data); }}",
+        f"static bool tt_eq_{v[3:]}({v} *a, {v} *b) {{ const tt_vt *x = (const tt_vt *)a->vt, "
+        "*y = (const tt_vt *)b->vt; return x->cls == y->cls && x->eq(a->data, b->data); }",
+        *shown_functions(DynT(name)),
+    ]
+
+
+def vtable_functions(prog: Program, bodies: dict[str, Body]) -> list[str]:
+    defs = [d for n in open_order(prog) for d in box_functions(n)]
+    for cls, level in sorted(prog.boxings):
+        defs += class_thunks(cls)
+        defs.append(
+            f"static tt_V_{level} tt_box_{cls}_as_{level}(tt_C_{cls} v) {{ tt_V_{level} b = "
+            f"{{&tt_vt_{cls}_as_{level}, tt_alloc(sizeof v)}}; *(tt_C_{cls} *)b.data = v; return b; }}"
+        )
+        for f in [f for n in prog.chain(level) for f in slots(prog, n) if fits(prog, cls, f)]:
+            own = prog.funcs[f"{cls}.{method_name(f)}"]
+            defs.append(thunk(cls, own, bodies[own.name], c_function(own.name)))
+    return list(dict.fromkeys(defs))

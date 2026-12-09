@@ -37,7 +37,7 @@ from typethon.mir import (
     rvalue_operands,
 )
 from typethon.program import FIELD_LOCAL
-from typethon.types import ClassT, Fields, Kind, TupleT, copy_call
+from typethon.types import ClassT, DynT, Fields, Kind, TupleT, copy_call
 
 
 def copy_fix(hint: str, where: Span | None, verb: str) -> Fix | None:
@@ -136,7 +136,7 @@ def place_text(body: Body, place: Place, fields: Fields) -> str:
             text += f"[{body.locals[proj.local].text}]"
         elif isinstance(ty, TupleT) and isinstance(proj, Field):
             text += f"[{proj.name}]"
-        elif isinstance(ty, ClassT) and isinstance(proj, Field):
+        elif isinstance(ty, ClassT | DynT) and isinstance(proj, Field):
             text += f".{proj.name}"
         ty = project_type(ty, proj, fields)
     return text

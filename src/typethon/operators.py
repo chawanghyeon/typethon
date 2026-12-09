@@ -181,7 +181,7 @@ class Operators(CheckContext):
 
     def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
         left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
-        plain = self.plain_class(left)
+        plain = self.plain_class(left, e)
         if plain is not None:
             raise error_at(
                 e,

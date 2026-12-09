@@ -9,6 +9,7 @@ from typethon.types import (
     NONE,
     ClassT,
     DictT,
+    DynT,
     Fields,
     Kind,
     ListT,
@@ -114,6 +115,7 @@ class Ref:
     place: Place
     kind: RefKind
     call: int | None = None
+    view: DynT | None = None
 
 
 @dataclass(frozen=True)
@@ -274,7 +276,7 @@ def project_type(ty: Type, proj: Projection, fields: Fields) -> Type:
         ty = DictT(ty.elem, ty.elem)
     if isinstance(ty, DictT):
         return dict_fields(ty)[proj.name]
-    assert isinstance(ty, ClassT)
+    assert isinstance(ty, ClassT | DynT)
     return fields[ty.name][proj.name]
 
 
@@ -448,7 +450,7 @@ def moves_whole(body: Body, place: Place) -> bool:
 
 def movable(body: Body, place: Place) -> bool:
     decl = body.locals[place.local]
-    temporary = decl.kind is Kind.TEMP and decl.ref is None
+    temporary = decl.kind is Kind.TEMP and decl.ref is None and not isinstance(decl.ty, DynT)
     return moves_whole(body, place) or (temporary and all(isinstance(p, Field) for p in place.projection))
 
 

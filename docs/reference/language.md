@@ -94,9 +94,21 @@ references, such as graphs, hold list indices instead.
   `super().m(...)` calls the base's `m`, and `super().__init__(...)` builds the base's object and moves its fields
   into the subclass, so it is a statement of `__init__`. A `@dataclass` subclass of a `@dataclass` adds its fields
   after the base's, a subclass without `__init__` or `@dataclass` takes the base's, and a `@dataclass` subclass of a
-  class with `__init__` is rejected, because CPython's generated `__init__` never runs the base's. A subclass
-  object holds its own fields, so it is not passed where its base is expected, as Rust passes no struct for another;
-  an extension module gives Python callers the subclass as a type of its own.
+  class with `__init__` is rejected, because CPython's generated `__init__` never runs the base's.
+- A class that has a subclass, named in an annotation, means that class or any subclass: `shapes: list[Shape]`
+  holds `Square` and `Circle` objects, and `s.area()` calls the `area` of the object's own class, as CPython's lookup
+  does. Such a value is a pointer to a vtable and a pointer to the object, as Rust's `Box<dyn Trait>` is: a field
+  is read through the offset the vtable holds and a method through its slot, as a C++ vtable with single
+  inheritance does. A class without a subclass stays a plain value, because the compiler sees the whole program,
+  as a sealed class lets Kotlin and Scala dispatch statically. An object becomes such a value where an annotation of
+  its base asks for one; passed as a read or inout argument it is lent in place, and stored, appended or returned
+  it moves to the heap. It stands in for the base only with each of the base's fields at the same type, and each
+  method a call on the base reaches must take and return the base method's types, as a Rust type coerces to
+  `dyn Trait` only when it implements every method. An inout parameter of such a type changes field by field and is
+  not assigned whole, because the caller may have lent a subclass object. `print` and `==` on it need every class
+  it may hold to be a `@dataclass`, and `==` is false between objects of different classes, as the `__eq__` that
+  `@dataclass` writes is. An extension module cannot pass such a value to or from Python yet, and gives Python
+  callers each subclass as a type of its own.
 - `Optional[T]` and `Union[T, None]` from `typing` mean `T | None`, and `NAME: Final = value` or
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
   `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as

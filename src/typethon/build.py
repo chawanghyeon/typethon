@@ -62,9 +62,11 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
+    DynT,
     Kind,
     ListT,
     Mode,
+    OptT,
     SetT,
     TupleT,
     Type,
@@ -371,7 +373,7 @@ class Builder(LoopBuilder):
         return isinstance(e, MEMBER) and e not in self.prog.fresh_subscripts
 
     def ty(self, e: ast.expr) -> Type:
-        return self.prog.wraps.get(e) or self.prog.types[e]
+        return self.prog.wraps.get(e) or self.prog.boxes.get(e) or self.prog.types[e]
 
     def place(self, e: ast.expr) -> Place:
         if isinstance(e, ast.Name) and e in self.prog.unwrapped:
@@ -422,6 +424,13 @@ class Builder(LoopBuilder):
     def operand(self, e: ast.expr, call: int | None = None) -> Operand:
         use = self.prog.uses[e]
         t = self.ty(e)
+        view = self.prog.views.get(e)
+        if view is not None:
+            kind = RefKind.MUT if use is Mode.INOUT else RefKind.SHARED
+            source = self.place(e) if use is Mode.INOUT else self.address(e)
+            ref = self.temp(view, e, kind)
+            self.push(Assign(Place(ref), Ref(source, kind, call, view), span_of(e)))
+            return Copy(Place(ref))
         if use is Mode.INOUT:
             return self.ref_to(self.place(e), t, RefKind.MUT, call, span_of(e))
         if use is Mode.READ and not is_copy(t):
@@ -457,14 +466,18 @@ class Builder(LoopBuilder):
         self.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
 
     def into(self, e: ast.expr, dest: Place) -> None:
-        wrap = self.prog.wraps.get(e)
-        if wrap is None:
+        steps = [t for t in (self.prog.wraps.get(e), self.prog.boxes.get(e)) if t is not None]
+        self.converted(e, dest, steps)
+
+    def converted(self, e: ast.expr, dest: Place, steps: list[OptT | DynT]) -> None:
+        if not steps:
             getattr(self, f"into_{type(e).__name__}")(e, dest)
             return
-        inner = self.temp(wrap.inner, e)
-        getattr(self, f"into_{type(e).__name__}")(e, Place(inner))
-        op = moved(Place(inner), wrap.inner)
-        self.push(Assign(dest, Aggregate(wrap, (op,)), span_of(e)))
+        outer, *rest = steps
+        inner_type = rest[0] if rest else self.prog.types[e]
+        inner = self.temp(inner_type, e)
+        self.converted(e, Place(inner), rest)
+        self.push(Assign(dest, Aggregate(outer, (moved(Place(inner), inner_type),)), span_of(e)))
 
     def into_Constant(self, e: ast.Constant, dest: Place) -> None:
         t = self.prog.types[e]

@@ -1,0 +1,8 @@
+error[invalid-export]: `Shape` has subclasses, and a function or class Python reaches cannot take, return or hold an object that may be any of them yet
+ --> module_polymorphic_export.py:1:1
+  |
+1 | class Shape:
+  | ^^^^^^^^^^^^
+  = help: list in `__all__` only the functions and classes that do not
+
+1 error

@@ -1,26 +1,26 @@
 # subclass-as-base
 
-A subclass takes its base's fields and methods, and each method is compiled again for the subclass, as Rust compiles a trait's default methods for each type that implements it; an object of the subclass holds the subclass's own fields, so it is not passed where its base is expected.
+An object stands in for its base class only when it has each of the base's fields at the same type and each method a call on the base reaches takes and returns the same types, as a Rust type coerces to `dyn Trait` only when it implements every method of the trait; a value whose type is the exact class, such as `Self`, takes no subclass object.
 
 ## Rejected
 
 ```python
-class Animal:
+class Shape:
     def __init__(self, name: str) -> None:
         self.name = name
 
 
-class Dog(Animal):
-    def bark(self) -> str:
-        return self.name + " barks"
+class Blank(Shape):
+    def __init__(self) -> None:
+        self.size = 0
 
 
-def greet(a: Animal) -> str:
-    return "hi " + a.name
+def show(s: Shape) -> str:
+    return s.name
 
 
 def main() -> None:
-    print(greet(Dog("rex")))
+    print(show(Blank()))
 
 
 if __name__ == "__main__":
@@ -30,21 +30,23 @@ if __name__ == "__main__":
 ## Accepted
 
 ```python
-class Animal:
+class Shape:
     def __init__(self, name: str) -> None:
         self.name = name
 
-    def greet(self) -> str:
-        return "hi " + self.name
+
+class Blank(Shape):
+    def __init__(self) -> None:
+        super().__init__("blank")
+        self.size = 0
 
 
-class Dog(Animal):
-    def bark(self) -> str:
-        return self.name + " barks"
+def show(s: Shape) -> str:
+    return s.name
 
 
 def main() -> None:
-    print(Dog("rex").greet())
+    print(show(Blank()))
 
 
 if __name__ == "__main__":

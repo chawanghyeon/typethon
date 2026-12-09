@@ -1,0 +1,8 @@
+error[invalid-assignment]: inout `s` may be a subclass object the caller passed as `Shape`, so it changes field by field and is not replaced whole
+  --> dyn_inout_replaced.py:15:5
+   |
+15 |     s = Shape("new")
+   |     ^
+   = help: assign the fields of `s`
+
+1 error
