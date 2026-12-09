@@ -3,9 +3,10 @@ from collections.abc import Callable
 
 from typethon.c_types import c_function, ctype, drop, live_entry, mangle, prototype
 from typethon.codes import Code
-from typethon.emit_c import c_string, constant, generate
+from typethon.emit_c import generate
 from typethon.errors import error_at, help_only
 from typethon.headers import EXTENSION, header
+from typethon.intrinsics import c_string, constant
 from typethon.mir import Body
 from typethon.program import Func, Param, Program, public
 from typethon.types import (
