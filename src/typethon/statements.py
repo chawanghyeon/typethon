@@ -12,10 +12,13 @@ from typethon.program import (
 from typethon.syntax import (
     caught,
     index_names,
+    raised,
     stored_roots,
 )
 from typethon.types import (
     EXCEPTION,
+    EXCEPTIONS,
+    KEY_KINDS,
     NONE,
     STR,
     ClassT,
@@ -25,6 +28,8 @@ from typethon.types import (
     Mode,
     TupleT,
     Type,
+    ancestors,
+    hashable,
     immutable,
     show,
 )
@@ -236,3 +241,40 @@ class Statements(CheckContext):
     def key_of(self, t: DictT, key: ast.expr) -> None:
         if self.expr(key, t.key, Mode.READ) != t.key:
             raise error_at(key, Code.INVALID_INDEX, f"a key of {show(t)} must be {show(t.key)}")
+
+    def known_exception(self, node: ast.AST, name: str) -> None:
+        if name not in EXCEPTIONS and name not in self.exceptions:
+            names = ", ".join(EXCEPTIONS)
+            raise error_at(
+                node,
+                Code.INVALID_RAISE,
+                f"`{name}` is not an exception typethon knows",
+                help_only(f"use one of {names} or an exception class"),
+            )
+
+    def stmt_Raise(self, s: ast.Raise) -> None:
+        if s.exc is None:
+            if not self.handling:
+                raise error_at(
+                    s,
+                    Code.INVALID_RAISE,
+                    "a bare `raise` re-raises the exception being handled, so it belongs inside `except`",
+                )
+            return
+        if isinstance(s.exc, ast.Name) and s.cause is None:
+            _, var = self.variable(s.exc)
+            if var is not None and var.type == EXCEPTION:
+                self.reads_exception(s.exc)
+                self.expr(s.exc, None, Mode.READ)
+                return
+        name, arg = self.raises[s] = raised(s)
+        self.known_exception(s.exc or s, name)
+        if arg is None:
+            return
+        if "KeyError" not in ancestors(name, self.exceptions):
+            if self.expr(arg, STR, Mode.READ) != STR:
+                raise error_at(arg, Code.INVALID_RAISE, "an exception message is a str")
+            return
+        t = self.expr(arg, None, Mode.READ)
+        if not hashable(t):
+            raise error_at(arg, Code.INVALID_RAISE, f"a KeyError holds the missing key, an {KEY_KINDS}, not {show(t)}")

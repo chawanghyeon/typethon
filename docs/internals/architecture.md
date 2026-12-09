@@ -34,7 +34,8 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
-| `callee.py` | calls, builtins and methods, mixed into the checker | `rustc_hir_typeck::callee` |
+| `callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
+| `methods.py` | the methods of `list`, `str`, `dict` and `set`: the arguments each takes, the type it gives and the change it makes to its receiver, mixed into the checker | `rustc_hir_typeck::method` |
 | `context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
 | `lower.py` | desugaring before names are resolved: each `key=` into a list comprehension of keys, `list(x)` and `dict(x)` into comprehensions, `a = b = v` into one temporary stored into each target, `@classmethod` into `@staticmethod` and each property read into a call | `rustc_ast_lowering` |
 | `inherit.py` | each subclass given copies of its base's fields and methods, each method compiled again for the subclass, `super().m()` turned into a hidden copy of the base's `m` and `super().__init__(...)` into the base's object unpacked into the subclass's fields | Rust's default trait methods, compiled for each implementing type; C++ class templates, whose member functions are instantiated only when used |
@@ -71,7 +72,7 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    a compile error.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
    class fields and signatures before any body, `narrow.py` narrows an optional after an `is None` test, `loops.py`
-   types `for` loops, `operators.py` and `callee.py` type operators and calls, `statements.py` types statements, `displays.py` types list, set, dict
+   types `for` loops, `operators.py`, `callee.py` and `methods.py` type operators, calls and the methods of builtin types, `statements.py` types statements, `displays.py` types list, set, dict
    and tuple displays and comprehensions, `conversions.py` lists each builtin
    conversion with its types and its C, `format_spec.py` parses f-string format specs, and `context.py` declares the
    checker state those mixins read. The result is the typed program in `program.py`, over the type model and
