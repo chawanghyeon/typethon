@@ -341,7 +341,7 @@ class Program:
     destructures: dict[ast.Assign, Destructure]
     fresh_subscripts: set[ast.Subscript]
     wraps: dict[ast.expr, OptT]
-    unwrapped: set[ast.Name]
+    unwrapped: dict[ast.expr, Type]
     for_loops: dict[ast.For, ForLoop]
     truthy: set[ast.expr]
     comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]]

@@ -158,9 +158,15 @@ class Statements(CheckContext):
         self.expr(s.value, None, Mode.OWN)
 
     def stmt_If(self, s: ast.If) -> None:
+        self.branches(s)
+
+    def branches(self, s: ast.If | ast.While) -> None:
         self.condition(s.test)
         when_true, when_false = self.narrowing(s.test)
-        self.narrowed_block(s.body, when_true)
+        if isinstance(s, ast.While):
+            self.loop(s.body, when_true)
+        else:
+            self.narrowed_block(s.body, when_true)
         self.narrowed_block(s.orelse, when_false)
 
     def stmt_Assert(self, s: ast.Assert) -> None:
@@ -169,10 +175,8 @@ class Statements(CheckContext):
             raise error_at(s.msg, Code.INVALID_ARGUMENT_TYPE, "an assert message must be a str")
 
     def stmt_While(self, s: ast.While) -> None:
-        self.kill_assigned(s.body)
-        self.condition(s.test)
-        self.loop(s.body)
-        self.block(s.orelse)
+        self.kill_assigned(s.body, lent=True)
+        self.branches(s)
 
     def stmt_Return(self, s: ast.Return) -> None:
         func = self.current()

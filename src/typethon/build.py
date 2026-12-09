@@ -379,14 +379,12 @@ class Builder(LoopBuilder):
         return self.prog.wraps.get(e) or self.prog.boxes.get(e) or self.prog.types[e]
 
     def place(self, e: ast.expr) -> Place:
-        if isinstance(e, ast.Name) and e in self.prog.unwrapped:
-            return self.narrowed_place(e)
         if isinstance(e, ast.Name):
-            return self.var_place(e)
+            return self.narrowed_place(e, self.var_place(e))
         assert isinstance(e, ast.Attribute | ast.Subscript)
         base = self.address(e.value)
         if isinstance(e, ast.Attribute):
-            return base.project(Field(e.attr))
+            return self.narrowed_place(e, base.project(Field(e.attr)))
         d = self.prog.types[e.value]
         if isinstance(d, TupleT):
             return base.project(Field(str(self.prog.tuple_indexes[e])))
@@ -401,9 +399,10 @@ class Builder(LoopBuilder):
         self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span_of(e)))
         return base.project(Index(index, e.lineno))
 
-    def narrowed_place(self, e: ast.Name) -> Place:
-        place = self.var_place(e)
-        declared = self.locals[place.local].ty
+    def narrowed_place(self, e: ast.Name | ast.Attribute, place: Place) -> Place:
+        declared = self.prog.unwrapped.get(e)
+        if declared is None:
+            return place
         if isinstance(declared, OptT):
             place, declared = place.project(Field("val")), declared.inner
         t = self.prog.types[e]

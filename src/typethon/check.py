@@ -121,7 +121,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
         self.fresh_subscripts: set[ast.Subscript] = set()
         self.wraps: dict[ast.expr, OptT] = {}
         self.start_dispatch()
-        self.unwrapped: set[ast.Name] = set()
+        self.unwrapped: dict[ast.expr, Type] = {}
         self.for_loops: dict[ast.For, ForLoop] = {}
         self.truthy: set[ast.expr] = set()
         self.tests: set[ast.BoolOp] = set()
@@ -353,10 +353,10 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
         assert self.func is not None
         return self.func
 
-    def loop(self, body: list[ast.stmt]) -> None:
-        self.kill_assigned(body)
+    def loop(self, body: list[ast.stmt], names: Narrowed | None = None) -> None:
+        self.kill_assigned(body, lent=True)
         self.loops += 1
-        self.block(body)
+        self.narrowed_block(body, names or {})
         self.loops -= 1
 
     def condition(self, test: ast.expr) -> None:
@@ -493,6 +493,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
                 help_only("give the new value another name"),
             )
         t = self.expr(value, var.type if var else None, Mode.READ)
+        self.kill_paths(set(), {self.path_key(value)})
         if var is None:
             self.declare(self.current(), target, Kind.BORROW, t)
         elif t != var.type:
@@ -518,11 +519,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
                 f"`{e.id}` is used before its item type is known; {partial_hint(*self.partial[name], True)}",
             )
         var = self.current().vars.get(name)
-        if var is not None and name in self.narrowed:
-            self.unwrapped.add(e)
-            return self.narrowed[name]
         if var is not None:
-            return var.type
+            return self.narrowed_type(e, var.type)
         if e.id in self.funcs or e.id in self.classes:
             raise error_at(e, Code.INVALID_CALL, f"`{e.id}` must be called")
         raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
@@ -543,6 +541,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
 
     def member_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
         require_value(base, e)
+        if isinstance(e, ast.Attribute) and isinstance(e.ctx, ast.Load):
+            return self.narrowed_type(e, self.field_type(e, base))
         if isinstance(e, ast.Attribute):
             return self.field_type(e, base)
         if base == STR:
@@ -589,6 +589,8 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
         return self.tuple_indexes[e]
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
+        if use is Mode.INOUT and isinstance(expected, OptT):
+            self.kill_paths({self.path_key(e)}, set())
         t = self.infer(e, expected, use)
         self.types[e] = t
         self.uses[e] = use
@@ -611,6 +613,7 @@ class Checker(Narrowing, Loops, Callee, Operators, Displays, Statements, Dispatc
         return t
 
     def note_change(self, e: ast.expr) -> None:
+        self.kill_paths(set(), {self.path_key(e)})
         root = access_path(e)[0]
         if not self.is_variable_place(e) or not isinstance(root, ast.Name):
             return

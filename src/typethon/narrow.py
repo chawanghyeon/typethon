@@ -2,8 +2,7 @@ import ast
 
 from typethon.astutil import compares_identity
 from typethon.context import CheckContext, Narrowed
-from typethon.program import Bindings
-from typethon.syntax import is_none, is_store
+from typethon.syntax import is_none
 from typethon.types import Mode, OptT, Type
 
 
@@ -19,17 +18,15 @@ def exits(body: list[ast.stmt]) -> bool:
     return bool(body) and isinstance(body[-1], ast.Return | ast.Break | ast.Continue | ast.Raise)
 
 
-def assigned_names(body: list[ast.stmt], bindings: Bindings) -> set[str]:
-    nodes = [n for s in body for n in ast.walk(s)]
-    updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
-    stored = [n for n in nodes if is_store(n) and n not in updated]
-    return {bindings.key(n) for n in stored}
+def within(key: str, roots: set[str | None], strict: bool) -> bool:
+    return any(root is not None and (key.startswith(root + ".") or (key == root and not strict)) for root in roots)
 
 
 class Narrowing(CheckContext):
     narrowed: Narrowed
     killed: list[set[str]]
     instance_tests: dict[ast.Call, tuple[str, Type]]
+    unwrapped: dict[ast.expr, Type]
 
     def block(self, body: list[ast.stmt]) -> None:
         saved = dict(self.narrowed)
@@ -45,6 +42,22 @@ class Narrowing(CheckContext):
             self.killed[-1] |= killed
         self.narrowed = {k: v for k, v in saved.items() if k not in killed}
 
+    def path_key(self, e: ast.expr) -> str | None:
+        if isinstance(e, ast.Name):
+            key = self.bindings.key(e)
+            return key if key in self.current().vars else None
+        if isinstance(e, ast.Attribute):
+            base = self.path_key(e.value)
+            return None if base is None else f"{base}.{e.attr}"
+        return None
+
+    def narrowed_type(self, e: ast.Name | ast.Attribute, t: Type) -> Type:
+        key = self.path_key(e)
+        if key is None or key not in self.narrowed:
+            return t
+        self.unwrapped[e] = t
+        return self.narrowed[key]
+
     def narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]:
         if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
             when_true, when_false = self.narrowing(test.operand)
@@ -57,34 +70,30 @@ class Narrowing(CheckContext):
                 return merged(trues), common(falses)
             return common(trues), merged(falses)
         if isinstance(test, ast.Call) and test in self.instance_tests:
-            name, t = self.instance_tests[test]
-            return {name: t}, {}
-        name, present = self.none_name(test)
-        if name is None:
-            return {}, {}
-        t = self.current().vars[name].type
-        assert isinstance(t, OptT)
-        return ({name: t.inner}, {}) if present else ({}, {name: t.inner})
+            key, t = self.instance_tests[test]
+            return {key: t}, {}
+        return self.none_narrowing(test)
 
-    def none_name(self, test: ast.expr) -> tuple[str | None, bool]:
+    def none_narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]:
         if not (
             isinstance(test, ast.Compare)
             and len(test.ops) == 1
             and compares_identity(test)
-            and isinstance(test.left, ast.Name)
             and is_none(test.comparators[0])
         ):
-            return None, False
-        name = self.bindings.key(test.left)
-        var = self.current().vars.get(name)
-        if var is None or not isinstance(var.type, OptT) or name in self.narrowed:
-            return None, False
-        return name, isinstance(test.ops[0], ast.IsNot)
+            return {}, {}
+        key = self.path_key(test.left)
+        t = self.types.get(test.left)
+        if key is None or key in self.narrowed or not isinstance(t, OptT):
+            return {}, {}
+        present = {key: t.inner}
+        return (present, {}) if isinstance(test.ops[0], ast.IsNot) else ({}, present)
 
     def unnarrowed(self, e: ast.expr) -> Type:
         saved = dict(self.narrowed)
-        if isinstance(e, ast.Name):
-            self.narrowed.pop(self.bindings.key(e), None)
+        key = self.path_key(e)
+        if key is not None:
+            self.narrowed.pop(key, None)
         t = self.expr(e, None, Mode.READ)
         self.narrowed = saved
         return t
@@ -92,10 +101,12 @@ class Narrowing(CheckContext):
     def narrow(self, names: Narrowed) -> None:
         self.narrowed.update(names)
 
-    def kill(self, names: set[str]) -> None:
-        for name in names:
-            self.narrowed.pop(name, None)
-        self.killed[-1] |= names
+    def kill_paths(self, changed: set[str | None], lent: set[str | None]) -> None:
+        keys = {k for k in self.narrowed if within(k, changed, False) or within(k, lent, True)}
+        for key in keys:
+            del self.narrowed[key]
+        if self.killed:
+            self.killed[-1] |= keys
 
     def narrowed_block(self, body: list[ast.stmt], names: Narrowed) -> None:
         saved = dict(self.narrowed)
@@ -103,5 +114,18 @@ class Narrowing(CheckContext):
         self.block(body)
         self.narrowed = {k: v for k, v in saved.items() if k in self.narrowed or k in names}
 
-    def kill_assigned(self, body: list[ast.stmt]) -> None:
-        self.kill(assigned_names(body, self.bindings))
+    def kill_assigned(self, body: list[ast.stmt], lent: bool = False) -> None:
+        nodes = [n for s in body for n in ast.walk(s)]
+        updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
+        stored = [n for n in nodes if isinstance(n, ast.Name | ast.Attribute) and isinstance(n.ctx, ast.Store)]
+        changed = {self.stored_key(n) for n in stored if n not in updated}
+        calls = [n for n in nodes if isinstance(n, ast.Call)]
+        receivers = [n.func.value for n in calls if isinstance(n.func, ast.Attribute)]
+        values = [n.value for n in nodes if isinstance(n, ast.Assign | ast.AnnAssign) and n.value is not None]
+        given = [*(a for n in calls for a in n.args), *receivers, *values] if lent else []
+        self.kill_paths(changed, {self.path_key(a) for a in given})
+
+    def stored_key(self, e: ast.Name | ast.Attribute) -> str | None:
+        if isinstance(e, ast.Name):
+            return self.bindings.key(e)
+        return self.path_key(e)
