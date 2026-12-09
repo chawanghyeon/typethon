@@ -15,7 +15,7 @@ def both(xs: inout[list[int]], ys: list[int]) -> None:
 def look(xs: list[int]) -> int:
     return len(xs)
 def main() -> None:
-    if True:
+    if look([1]) > 0:
         y = 1
     print(y)
 
