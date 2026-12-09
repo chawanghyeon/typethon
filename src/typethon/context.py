@@ -2,7 +2,7 @@ import ast
 from abc import ABC, abstractmethod
 
 from typethon.codes import Code
-from typethon.program import Bindings, Class, Destructure, Fresh, Func, Gather, Keyed, Var
+from typethon.program import Bindings, Class, Destructure, Enumeration, Fresh, Func, Gather, Keyed, Var
 from typethon.types import DynT, Kind, ListT, Mode, Type
 
 Narrowed = dict[str, Type]
@@ -10,6 +10,8 @@ Narrowed = dict[str, Type]
 
 class CheckContext(ABC):
     classes: dict[str, Class]
+    enums: dict[str, Enumeration]
+    members: dict[ast.Attribute, int]
     funcs: dict[str, Func]
     exceptions: dict[str, str]
     bindings: Bindings

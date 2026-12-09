@@ -13,6 +13,7 @@ from typethon.types import (
     NUMBERS,
     STR,
     DictT,
+    EnumT,
     ListT,
     Mode,
     OptT,
@@ -191,12 +192,24 @@ class Operators(CheckContext):
             )
         if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
             return BOOL
+        if isinstance(left, EnumT):
+            raise error_at(
+                e,
+                Code.UNSUPPORTED_OPERATOR,
+                f"the members of `{left.name}` have no order, as in CPython",
+                help_only("compare their `.value`s"),
+            )
         raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported comparison for {show(left)}")
 
     def none_test(self, e: ast.Compare) -> Type:
         right = e.comparators[0]
         if not is_none(right):
-            raise error_at(e, Code.UNSUPPORTED_OPERATOR, "`is` only compares with None, like `x is None`")
+            left, other = self.operand_pair(e.left, right)
+            if isinstance(left, EnumT) and left == other:
+                return BOOL
+            raise error_at(
+                e, Code.UNSUPPORTED_OPERATOR, "`is` compares with None, like `x is None`, or two members of one enum"
+            )
         t = self.unnarrowed(e.left)
         if not isinstance(t, OptT):
             raise error_at(e, Code.OPTIONAL_VALUE, f"this value is {show(t)} and never None")

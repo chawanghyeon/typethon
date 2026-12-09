@@ -1,0 +1,8 @@
+error[invalid-export]: `Color` is an enum, and a function or class Python reaches cannot take, return or hold one yet
+ --> module_enum_exported.py:6:1
+  |
+6 | class Color(Enum):
+  | ^^^^^^^^^^^^^^^^^^
+  = help: pass its `value` across, and build the member with `Color(value)` inside
+
+1 error

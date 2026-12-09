@@ -259,6 +259,8 @@ class LoopBuilder(BuildContext):
             self.range_loop(s)
         elif how is LoopKind.STR:
             self.str_loop(s)
+        elif how is LoopKind.MEMBERS:
+            self.member_loop(s)
         else:
             self.list_loop(s)
 
@@ -291,8 +293,16 @@ class LoopBuilder(BuildContext):
         if len(ops) == 3 or self.prog.for_loops[s].backward:
             self.stepped_range(s, start, stop, step)
             return
-        target = self.var_place(s.target)
+        self.counted_into(s, self.var_place(s.target), start, stop)
 
+    def member_loop(self, s: ast.For) -> None:
+        it = self.loop_source(s)
+        assert isinstance(it, ast.Name) and isinstance(s.target, ast.Name)
+        size = Constant(len(self.prog.enums[it.id].members), INT)
+        self.end_statement(s)
+        self.counted_into(s, self.var_place(s.target), Constant(0, INT), size)
+
+    def counted_into(self, s: ast.For, target: Place, start: Operand, stop: Operand) -> None:
         def enter(counter: Local) -> None:
             self.push(Assign(target, Use(Copy(Place(counter))), span_of(s.target)))
 

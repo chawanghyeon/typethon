@@ -1,0 +1,55 @@
+from typethon.c_types import raise_shown
+from typethon.intrinsics import c_string, constant
+from typethon.program import Enumeration
+
+
+def text_table(name: str, texts: list[str]) -> str:
+    literals = [c_string(text) for text in texts]
+    data = ", ".join(literal for literal, _ in literals)
+    sizes = ", ".join(f"INT64_C({n})" for _, n in literals)
+    return f"static const char *const {name}[] = {{{data}}}; static const int64_t {name}_n[] = {{{sizes}}};"
+
+
+def int_table(e: Enumeration) -> str:
+    return f"static const int64_t t[] = {{{', '.join(constant(v) for v in e.values)}}};"
+
+
+def lookup(e: Enumeration, m: str) -> str:
+    error = f'tt_out_text(" is not a valid {e.name}");'
+    if isinstance(e.values[0], int):
+        return (
+            f"static int64_t tt_enum_{m}(int64_t v, int line) {{ {int_table(e)} "
+            f"for (int64_t i = 0; i < {len(e.values)}; i++) if (t[i] == v) return i; "
+            f"{raise_shown('TT_VALUE_ERROR', 'tt_print_int(v); ' + error, 'return 0;')} }}"
+        )
+    return (
+        f"static int64_t tt_enum_{m}(tt_str *v, int line) {{ {text_table('t', [str(v) for v in e.values])} "
+        f"for (int64_t i = 0; i < {len(e.values)}; i++) "
+        "if (v->len == t_n[i] && (t_n[i] == 0 || memcmp(v->ptr, t[i], (size_t)t_n[i]) == 0)) return i; "
+        f"{raise_shown('TT_VALUE_ERROR', 'tt_repr_str(v); ' + error, 'return 0;')} }}"
+    )
+
+
+def value_function(e: Enumeration, m: str) -> str:
+    if isinstance(e.values[0], int):
+        return f"static int64_t tt_evalue_{m}(int64_t v) {{ {int_table(e)} return t[v]; }}"
+    table = text_table("t", [str(v) for v in e.values])
+    return f"static tt_str tt_evalue_{m}(int64_t v) {{ {table} return tt_str_new(t[v], t_n[v]); }}"
+
+
+def enum_functions(e: Enumeration) -> list[str]:
+    m = f"E_{e.name}"
+    shown = text_table("t", [f"{e.name}.{member}" for member in e.members])
+    names = text_table("t", list(e.members))
+    reprs = text_table("t", [f"<{e.name}.{member}: {v!r}>" for member, v in zip(e.members, e.values, strict=True)])
+    return [
+        f"static void tt_print_{m}(int64_t v) {{ {shown} tt_out_put(t[v], (size_t)t_n[v]); }}",
+        f"static void tt_repr_{m}(int64_t v) {{ {reprs} tt_out_put(t[v], (size_t)t_n[v]); }}",
+        f"static tt_str tt_ename_{m}(int64_t v) {{ {names} return tt_str_new(t[v], t_n[v]); }}",
+        value_function(e, m),
+        lookup(e, m),
+        f"static bool tt_eq_{m}(int64_t *a, int64_t *b) {{ return *a == *b; }}",
+        f"static uint64_t tt_hash_{m}(int64_t *k) {{ return tt_hash_int(k); }}",
+        f"static void tt_key_error_{m}(int64_t k, int line) {{ if (tt_unwinding) return; "
+        f"{raise_shown('TT_KEY_ERROR', f'tt_repr_{m}(k);', 'tt_raised.key = TT_TUPLE_KEY;')} }}",
+    ]

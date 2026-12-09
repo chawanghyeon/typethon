@@ -31,6 +31,7 @@ from typethon.types import (
     PRIMS,
     ClassT,
     DynT,
+    EnumT,
     Kind,
     ListT,
     Mode,
@@ -160,6 +161,8 @@ class Collector(CheckContext):
             return DynT(name)
         if name in self.classes:
             return ClassT(name)
+        if name in self.enums:
+            return EnumT(name)
         return PRIMS.get(name)
 
     def resolve_optional(self, node: ast.BinOp) -> Type:

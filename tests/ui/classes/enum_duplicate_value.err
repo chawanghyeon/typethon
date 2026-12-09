@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `MINIMUM` has the value of `LOW`, which CPython makes another name for `LOW`
+ --> enum_duplicate_value.py:5:5
+  |
+5 |     MINIMUM = 1
+  |     ^^^^^^^^^^^
+  = help: give each member its own value
+
+1 error

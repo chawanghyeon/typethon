@@ -39,6 +39,11 @@ class DynT:
 
 
 @dataclass(frozen=True)
+class EnumT:
+    name: str
+
+
+@dataclass(frozen=True)
 class OptT:
     inner: "Type"
 
@@ -48,7 +53,8 @@ class TupleT:
     elems: tuple["Type", ...]
 
 
-Type = Prim | ListT | DictT | SetT | ClassT | DynT | OptT | TupleT
+Type = Prim | ListT | DictT | SetT | ClassT | DynT | EnumT | OptT | TupleT
+Leaf = Type | type[EnumT]
 
 INT = Prim("int")
 FLOAT = Prim("float")
@@ -60,8 +66,9 @@ EXCEPTION = Prim("exception")
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR}
 SCALARS = tuple(PRIMS.values())
 NUMBERS = (INT, FLOAT)
-KEYS = (INT, STR, BOOL)
-KEY_KINDS = "int, str, bool or a tuple of them"
+KEYS: tuple[Leaf, ...] = (INT, STR, BOOL, EnumT)
+VALUES: tuple[Leaf, ...] = (*SCALARS, EnumT)
+KEY_KINDS = "int, str, bool, an enum or a tuple of them"
 
 
 Fields = dict[str, dict[str, Type]]
@@ -113,14 +120,14 @@ def components(t: Type) -> list[Type]:
     return embedded(t)
 
 
-def made_of(t: Type, leaves: tuple[Type, ...], through: type | UnionType) -> bool:
+def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> bool:
     if isinstance(t, through):
         return all(made_of(c, leaves, through) for c in components(t))
-    return t in leaves
+    return any(isinstance(t, leaf) if isinstance(leaf, type) else t == leaf for leaf in leaves)
 
 
 def immutable(t: Type) -> bool:
-    return made_of(t, SCALARS, OptT | TupleT)
+    return made_of(t, VALUES, OptT | TupleT)
 
 
 def hashable(t: Type) -> bool:
@@ -189,7 +196,7 @@ def sized(t: Type) -> bool:
 
 
 def is_copy(t: Type) -> bool:
-    return made_of(t, (INT, FLOAT, BOOL), OptT | TupleT)
+    return made_of(t, (INT, FLOAT, BOOL, EnumT), OptT | TupleT)
 
 
 def present(t: Type | None) -> Type | None:
@@ -214,7 +221,7 @@ COMPOUND = ListT | DictT | SetT | OptT | TupleT | ClassT | DynT
 
 
 def printable(t: Type) -> bool:
-    return made_of(t, SCALARS, COMPOUND)
+    return made_of(t, VALUES, COMPOUND)
 
 
 EXCEPTIONS = {

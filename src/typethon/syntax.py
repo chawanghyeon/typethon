@@ -20,11 +20,14 @@ from typethon.errors import (
     inserted,
     replaced,
 )
+from typethon.program import Enumeration
 from typethon.types import EXCEPTIONS
 
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
     ("dataclasses", "dataclass"),
+    ("enum", "Enum"),
+    ("enum", "auto"),
     ("typethon", "inout"),
     ("typethon", "own"),
     ("typing", "Final"),
@@ -109,12 +112,13 @@ class Module:
     postponed: bool = False
     import_line: int = 1
     executable: bool = True
+    enums: dict[str, Enumeration] = field(default_factory=dict)
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
 
     def definitions(self) -> set[str]:
-        return {f.name for f in self.funcs} | {c.name for c in self.classes}
+        return {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums)
 
 
 class NegativeLiterals(ast.NodeTransformer):
@@ -192,6 +196,10 @@ def top_level(node: ast.stmt, module: Module) -> None:
         module.exports = export_names(node, named[1].value, module.exports)
     elif named is not None:
         validate_constant(node, named[0], named[1], module.constants)
+    elif isinstance(node, ast.ClassDef) and is_enum(node):
+        if node.name in module.definitions():
+            raise already_named(node, node.name, "enum")
+        module.enums[node.name] = validate_enum(node)
     elif isinstance(node, ast.ClassDef) and node.bases and not subclass(node, module):
         validate_exception(node, module.bases())
         module.exceptions.append(node)
@@ -375,6 +383,68 @@ def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -
                 Code.INVALID_CONSTANT,
                 f"{what} is built from literals, operators, tuples and earlier module constants",
             )
+
+
+def is_enum(node: ast.ClassDef) -> bool:
+    return any(isinstance(b, ast.Name) and b.id == "Enum" for b in node.bases)
+
+
+def validate_enum(node: ast.ClassDef) -> Enumeration:
+    if node.keywords or node.decorator_list or len(node.bases) != 1:
+        raise error_at(
+            node, Code.INVALID_CLASS_DEFINITION, "an enum has the one base `Enum` and no decorator or keyword"
+        )
+    named = [enum_member(item, node.name) for item in node.body]
+    names = [name for name, _ in named]
+    for i, name in enumerate(names):
+        if name in names[:i]:
+            raise error_at(node.body[i], Code.NAME_CONFLICT, f"`{node.name}` already has a member `{name}`")
+    values = [value for _, value in named]
+    if None in values and any(v is not None for v in values):
+        raise error_at(
+            node,
+            Code.INVALID_CLASS_DEFINITION,
+            "an enum numbers its members with `auto()` only when every member uses it",
+            help_only("write `auto()` for every member, or a value for every member"),
+        )
+    numbered = [i + 1 if v is None else v for i, v in enumerate(values)]
+    if len({type(v) for v in numbered}) > 1:
+        raise error_at(node, Code.INVALID_CLASS_DEFINITION, "the members of an enum are all `int` or all `str`")
+    for i, v in enumerate(numbered):
+        if v in numbered[:i]:
+            first = names[numbered.index(v)]
+            raise error_at(
+                node.body[i],
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{names[i]}` has the value of `{first}`, which CPython makes another name for `{first}`",
+                help_only("give each member its own value"),
+            )
+    return Enumeration(node.name, tuple(names), tuple(numbered), node)
+
+
+def enum_member(item: ast.stmt, owner: str) -> tuple[str, int | str | None]:
+    shape = 'an enum body holds only members such as `RED = 1`, `RED = "red"` or `RED = auto()`'
+    if isinstance(item, ast.FunctionDef):
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            "an enum holds no methods yet",
+            help_only(f"write a top-level function that takes the member, such as `def {item.name}(m: {owner})`"),
+        )
+    named = constant(item) if isinstance(item, ast.Assign) else None
+    if named is None:
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, shape)
+    name, value = named[0], named[1].value
+    if name.startswith("_") or name in ("name", "value"):
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, f"`{name}` is not a member name an enum can use")
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "auto":
+        if value.args or value.keywords:
+            raise error_at(value, Code.INVALID_CLASS_DEFINITION, "`auto()` takes no arguments")
+        return name, None
+    found = value.value if isinstance(value, ast.Constant) else None
+    if not isinstance(found, int | str) or isinstance(found, bool):
+        raise error_at(value, Code.INVALID_CLASS_DEFINITION, shape)
+    return name, found
 
 
 def subclass(node: ast.ClassDef, module: Module) -> bool:

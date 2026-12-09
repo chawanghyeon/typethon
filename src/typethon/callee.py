@@ -29,6 +29,7 @@ from typethon.types import (
     ClassT,
     DictT,
     DynT,
+    EnumT,
     ListT,
     Mode,
     SetT,
@@ -123,6 +124,11 @@ class Callee(Methods):
             return self.invoke(e, callee, callee.params, f"`{name}`")
         if name in self.classes:
             return self.construct(e, name)
+        if name in self.enums:
+            no_keywords(e)
+            self.args(e, [(self.enums[name].value_type(), Mode.READ)], f"`{name}`")
+            self.calls[e] = EnumT(name)
+            return EnumT(name)
         if e in self.keyed:
             return self.keyed_call(e, name)
         if name == "set":

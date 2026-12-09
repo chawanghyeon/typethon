@@ -23,6 +23,7 @@ from typethon.c_types import (
 )
 from typethon.conversions import UNICODE_METHODS
 from typethon.dicts import dict_functions
+from typethon.enums import enum_functions
 from typethon.format_spec import FormatField
 from typethon.headers import RUNTIME, header
 from typethon.intrinsics import INTRINSICS, c_string, constant, format_value, same_item, tuple_fields, value_test
@@ -77,6 +78,7 @@ from typethon.types import (
     ClassT,
     DictT,
     DynT,
+    EnumT,
     ListT,
     OptT,
     Prim,
@@ -482,6 +484,13 @@ class FuncEmitter:
             self.unicode.add(term.callee.value)
         self.finish(term, call_value(term.callee, types, args, term.span.line))
 
+    def enum_of(self, term: Call, types: list[Type], args: list[str]) -> None:
+        assert term.destination is not None
+        if types[0] == STR:
+            self.unicode.add("repr")
+        enum = self.place(term.destination)[1]
+        self.finish(term, f"tt_enum_{mangle(enum)}({args[0]}, {term.span.line})")
+
     def finish(self, term: Call, value: str) -> None:
         if term.destination is None:
             self.emit(f"{value};")
@@ -501,7 +510,11 @@ class FuncEmitter:
         self.emit(f"{{ {ct} tt_s = *{args[0]}; *{args[0]} = *{args[1]}; *{args[1]} = tt_s; }}")
 
 
-STATEMENTS = {Intrinsic.PRINT: FuncEmitter.print_values, Intrinsic.SWAP: FuncEmitter.swap}
+STATEMENTS = {
+    Intrinsic.PRINT: FuncEmitter.print_values,
+    Intrinsic.SWAP: FuncEmitter.swap,
+    Intrinsic.ENUM_OF: FuncEmitter.enum_of,
+}
 UNICODE = {Intrinsic(name) for name in UNICODE_METHODS}
 
 
@@ -564,7 +577,9 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     boxed = prog.boxed()
     helpers += [opt_functions(t, is_boxed(t, boxed)) for t in opts]
     helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
-    helpers += [shown_functions(t) for t in [STR, *lists, *values] if printable(t)]
+    enums = [EnumT(name) for name in prog.enums]
+    helpers += [shown_functions(t) for t in [STR, *enums, *lists, *values] if printable(t)]
+    helpers += [enum_functions(e) for e in prog.enums.values()]
     fields = prog.fields()
     helpers += [equality_functions(t, fields) for t in [*values, *lists]]
     literals = Literals()

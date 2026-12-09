@@ -1,0 +1,8 @@
+error[invalid-class-definition]: an enum holds no methods yet
+ --> enum_method.py:6:5
+  |
+6 |     def label(self) -> str:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write a top-level function that takes the member, such as `def label(m: Level)`
+
+1 error

@@ -99,6 +99,8 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.RANGE_LEN: "tt_range_len({0}, {1}, {2})",
     Intrinsic.RANGE_AT: "tt_range_at({0}, {1}, {2})",
     Intrinsic.STR_PUSH: "tt_str_push({0}, {1})",
+    Intrinsic.ENUM_NAME: "tt_ename_{m}({0})",
+    Intrinsic.ENUM_VALUE: "tt_evalue_{m}({0})",
     Intrinsic.DICT_SET: "tt_set_{m}({0}, {1}, {2})",
     Intrinsic.DICT_INDEX: "tt_index_{m}({0}, {1}, {line})",
     Intrinsic.SET_NTH: "tt_nth_{m}({0}, {1})",

@@ -19,6 +19,7 @@ from typethon.types import (
     ClassT,
     DictT,
     DynT,
+    EnumT,
     ListT,
     Mode,
     OptT,
@@ -276,6 +277,13 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
                 f"`{t.name}` has subclasses, and a function or class Python reaches cannot take, return or hold "
                 "an object that may be any of them yet",
                 help_only("list in `__all__` only the functions and classes that do not"),
+            )
+        if isinstance(t, EnumT):
+            raise error_at(
+                prog.enums[t.name].node,
+                Code.INVALID_EXPORT,
+                f"`{t.name}` is an enum, and a function or class Python reaches cannot take, return or hold one yet",
+                help_only("pass its `value` across, and build the member with `" + t.name + "(value)` inside"),
             )
         entered.add(t)
         parts = components(t)

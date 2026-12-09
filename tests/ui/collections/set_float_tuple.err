@@ -1,4 +1,4 @@
-error[invalid-key-type]: set items must be int, str, bool or a tuple of them, got tuple[float, int]
+error[invalid-key-type]: set items must be int, str, bool, an enum or a tuple of them, got tuple[float, int]
  --> set_float_tuple.py:2:8
   |
 2 |     s: set[tuple[float, int]] = set()

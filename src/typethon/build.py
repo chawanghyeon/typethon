@@ -72,6 +72,7 @@ from typethon.types import (
     ClassT,
     DictT,
     DynT,
+    EnumT,
     Kind,
     ListT,
     Mode,
@@ -83,6 +84,7 @@ from typethon.types import (
 )
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
+IDENTITY = {"Is": "Eq", "IsNot": "NotEq"}
 
 
 def tuple_targets(s: ast.Assign | ast.AnnAssign) -> tuple[list[ast.expr], ast.expr]:
@@ -376,7 +378,10 @@ class Builder(DisplayBuilder):
         self.current = self.new_block()
 
     def is_place(self, e: ast.expr) -> bool:
-        return isinstance(e, MEMBER) and e not in self.prog.fresh_subscripts
+        return isinstance(e, MEMBER) and e not in self.prog.fresh_subscripts and not self.enum_read(e)
+
+    def enum_read(self, e: ast.expr) -> bool:
+        return isinstance(e, ast.Attribute) and (e in self.prog.members or isinstance(self.ty(e.value), EnumT))
 
     def ty(self, e: ast.expr) -> Type:
         return self.prog.wraps.get(e) or self.prog.boxes.get(e) or self.prog.types[e]
@@ -514,7 +519,14 @@ class Builder(DisplayBuilder):
         op = moved(place, self.prog.types[e], span_of(e))
         self.push(Assign(dest, Use(op), span_of(e)))
 
-    into_Attribute = into_Name
+    def into_Attribute(self, e: ast.Attribute, dest: Place) -> None:
+        if e in self.prog.members:
+            self.push(Assign(dest, Use(Constant(self.prog.members[e], self.prog.types[e])), span_of(e)))
+        elif self.enum_read(e):
+            read = Intrinsic.ENUM_NAME if e.attr == "name" else Intrinsic.ENUM_VALUE
+            self.emit_call(read, [self.operand(e.value)], dest, None, span_of(e))
+        else:
+            self.into_Name(e, dest)
 
     def into_Subscript(self, e: ast.Subscript, dest: Place) -> None:
         if e not in self.prog.fresh_subscripts:
@@ -559,7 +571,7 @@ class Builder(DisplayBuilder):
             self.push(Assign(dest, BinaryOp(op_name(e.op), left, right, e.lineno), span_of(e)))
 
     def into_Compare(self, e: ast.Compare, dest: Place) -> None:
-        if compares_identity(e):
+        if compares_identity(e) and not isinstance(self.prog.types[e.left], EnumT):
             base = self.address(e.left)
             has = Copy(base.project(Field("has")))
             rv = Use(has) if isinstance(e.ops[0], ast.IsNot) else UnaryOp("Not", has)
@@ -570,7 +582,8 @@ class Builder(DisplayBuilder):
         def link(op: ast.cmpop, part: ast.expr) -> Callable[[], None]:
             def run() -> None:
                 right = self.operand(part)
-                self.compare_into(op_name(op), (previous[0], right), self.prog.types[part], dest, e)
+                name = IDENTITY.get(op_name(op), op_name(op))
+                self.compare_into(name, (previous[0], right), self.prog.types[part], dest, e)
                 previous[0] = right
 
             return run
@@ -650,6 +663,9 @@ class Builder(DisplayBuilder):
         if isinstance(target, ClassT | SetT):
             assert dest is not None
             self.push(Assign(dest, Aggregate(target, tuple(ops)), span_of(e)))
+            return
+        if isinstance(target, EnumT):
+            self.emit_call(Intrinsic.ENUM_OF, ops, dest, call, span_of(e))
             return
         conversion = CONVERSIONS.get((target, *(self.prog.types[a] for a in args)))
         if conversion is not None and conversion.guard is not None:
