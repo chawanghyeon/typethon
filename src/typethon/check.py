@@ -17,6 +17,7 @@ from typethon.program import (
     CallTarget,
     Class,
     Destructure,
+    Enumeration,
     FnDef,
     ForLoop,
     Fresh,
@@ -54,6 +55,7 @@ from typethon.types import (
     ClassT,
     DictT,
     DynT,
+    EnumT,
     ListT,
     Mode,
     OptT,
@@ -131,7 +133,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statem
         self.aliases: list[tuple[str, str]] = []
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
-        self.math = module.math
+        self.math, self.enums, self.members = module.math, module.enums, {}
         self.copy_module = module.copy
         self.import_line = module.import_line
         self.func: Func | None = None
@@ -154,6 +156,8 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statem
         return Program(
             classes=self.classes,
             class_order=order,
+            enums=self.enums,
+            members=self.members,
             funcs=self.funcs,
             types=self.types,
             uses=self.uses,
@@ -317,8 +321,12 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statem
         )
 
     def place_base(self, e: ast.Attribute | ast.Subscript) -> Type | None:
+        if isinstance(e.value, ast.Name) and e.value.id in self.enums:
+            return None
         base = self.variable_place(e.value)
-        if base is None or (isinstance(e, ast.Subscript) and (base == STR or isinstance(e.slice, ast.Slice))):
+        if base is None or isinstance(base, EnumT):
+            return None
+        if isinstance(e, ast.Subscript) and (base == STR or isinstance(e.slice, ast.Slice)):
             return None
         return base
 
@@ -331,7 +339,12 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statem
         return self.types[e]
 
     def check_name(self, name: str, node: ast.AST) -> None:
-        if name in RESERVED or name in self.classes or (name in self.funcs and self.func is not None):
+        if (
+            name in RESERVED
+            or name in self.classes
+            or name in self.enums
+            or (name in self.funcs and self.func is not None)
+        ):
             raise already_named(node, name, "variable")
 
     def current(self) -> Func:
@@ -383,6 +396,8 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statem
         raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
 
     def field_type(self, e: ast.Attribute, base: Type) -> Type:
+        if isinstance(base, EnumT):
+            raise error_at(e, Code.INVALID_ASSIGNMENT, f"the `{e.attr}` of an enum member cannot be changed")
         if not isinstance(base, ClassT | DynT):
             raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields")
         fields = self.classes[base.name].fields
@@ -491,7 +506,11 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statem
         return self.moved_whole(e, t, expected) if use is Mode.OWN else t
 
     def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
+        if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id in self.enums:
+            return self.enum_member(e, self.enums[e.value.id])
         base = self.base_type(e.value)
+        if isinstance(e, ast.Attribute) and isinstance(base, EnumT):
+            return self.enum_attribute(e, base)
         if isinstance(e, ast.Subscript) and base == STR:
             self.index_bounds(e, "string")
             return STR
@@ -501,6 +520,20 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statem
         return self.member_type(e, base)
 
     infer_Subscript = infer_Attribute
+
+    def enum_member(self, e: ast.Attribute, enum: Enumeration) -> Type:
+        if e.attr not in enum.members:
+            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{enum.name}` has no member `{e.attr}`")
+        if not isinstance(e.ctx, ast.Load):
+            raise error_at(e, Code.INVALID_ASSIGNMENT, f"`{enum.name}.{e.attr}` is a member and cannot be changed")
+        self.members[e] = enum.members.index(e.attr)
+        return EnumT(enum.name)
+
+    def enum_attribute(self, e: ast.Attribute, base: EnumT) -> Type:
+        if e.attr not in ("name", "value"):
+            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"an enum member has `name` and `value`, not `{e.attr}`")
+        self.expr(e.value, None, Mode.READ)
+        return STR if e.attr == "name" else self.enums[base.name].value_type()
 
     def index_bounds(self, e: ast.Subscript, kind: str) -> None:
         part = e.slice
@@ -562,7 +595,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Statem
         if compound and not printable(t):
             raise error_at(v.value, Code.INVALID_FORMAT, f"an f-string field cannot show {show(t)}")
         self.require_shown(t, v.value, Code.INVALID_FORMAT)
-        if compound and spec is not None and v.conversion != ord("s"):
+        if compound and spec is not None and v.conversion != ord("s") and not isinstance(t, EnumT):
             raise error_at(
                 spec,
                 Code.INVALID_FORMAT,

@@ -1,0 +1,7 @@
+error[invalid-assignment]: the `value` of an enum member cannot be changed
+ --> enum_value_assigned.py:9:5
+  |
+9 |     level.value = 2
+  |     ^^^^^^^^^^^
+
+1 error

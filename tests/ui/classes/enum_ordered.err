@@ -1,0 +1,8 @@
+error[unsupported-operator]: the members of `Level` have no order, as in CPython
+ --> enum_ordered.py:9:11
+  |
+9 |     print(Level.LOW < Level.HIGH)
+  |           ^^^^^^^^^^^^^^^^^^^^^^
+  = help: compare their `.value`s
+
+1 error

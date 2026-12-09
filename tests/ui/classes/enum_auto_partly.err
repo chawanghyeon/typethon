@@ -1,0 +1,8 @@
+error[invalid-class-definition]: an enum numbers its members with `auto()` only when every member uses it
+ --> enum_auto_partly.py:3:1
+  |
+3 | class Level(Enum):
+  | ^^^^^^^^^^^^^^^^^^
+  = help: write `auto()` for every member, or a value for every member
+
+1 error

@@ -71,9 +71,18 @@ references, such as graphs, hold list indices instead.
 ## Types and syntax
 
 - `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` and `set[T]` whose keys and items are `int`, `str`,
-  `bool` or tuples of them, such as `set[tuple[int, int]]`, `T | None`,
-  `tuple[A, B, ...]`, and classes with fields and methods. A class needs `@dataclass` or an `__init__` method,
+  `bool`, enums or tuples of them, such as `set[tuple[int, int]]`, `T | None`,
+  `tuple[A, B, ...]`, enums, and classes with fields and methods. A class needs `@dataclass` or an `__init__` method,
   because CPython builds `P(1, "a")` only through one of them.
+- `class Color(Enum):` with members `RED = 1`, `RED = "red"` or `RED = auto()` is an enum, as `from enum import Enum,
+  auto` gives it: a member is one `int64_t` number, copied like an `int`, as a Rust enum without data is one integer.
+  `Color.RED`, `c.name`, `c.value`, `Color(1)` (`ValueError` when no member has the value), `for c in Color`,
+  `list(Color)`, `==`, `!=`, `is` and `is not` between members of one enum, printing, `repr`, f-strings with a format
+  spec, and dict keys and set items work as in CPython. The values are all `int` or all `str`, and `auto()` numbers
+  the members from 1 only when every member uses it, because CPython's numbering after an explicit value changed
+  between versions. Two members with one value are rejected, as CPython would make the second another name for the
+  first, and so are ordering, methods in the enum body and an enum that crosses into Python from an extension
+  module. A set of members prints in a fixed order of its own, because CPython hashes a member by its name, a `str`.
 - In a class with `__init__`, the first `self.x = value` in `__init__` declares the field `x` and its type, as mypy
   infers an attribute from `__init__`; an annotation in the class body, `x: int`, fixes the type instead. The
   compiler turns `__init__` into a function whose fields are locals and which returns them as one object at every

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from typethon.format_spec import FormatField
-from typethon.types import ClassT, DynT, Fields, Kind, Mode, OptT, SetT, Type, embedded
+from typethon.types import INT, STR, ClassT, DynT, EnumT, Fields, Kind, Mode, OptT, SetT, Type, embedded
 
 
 class Fresh:
@@ -46,6 +46,7 @@ class LoopKind(Enum):
     ENUMERATE = "enumerate"
     ZIP = "zip"
     ITEMS = "items"
+    MEMBERS = "members"
 
 
 class Destructure(Enum):
@@ -79,6 +80,9 @@ class Intrinsic(Enum):
     PRINT = "print"
     SWAP = "swap"
     LEN = "len"
+    ENUM_OF = "enum_of"
+    ENUM_NAME = "enum_name"
+    ENUM_VALUE = "enum_value"
     NONEMPTY = "nonempty"
     BOOL = "bool"
     STR = "str"
@@ -238,7 +242,7 @@ class InstanceOf:
     cls: str
 
 
-CallTarget = Intrinsic | FnDef | InstanceOf | ClassT | SetT
+CallTarget = Intrinsic | FnDef | InstanceOf | ClassT | SetT | EnumT
 
 
 class Collect(ast.stmt):
@@ -353,6 +357,17 @@ def boxed_classes(classes: dict[str, Class]) -> set[str]:
     return {name for name in classes if name in reaches(name)}
 
 
+@dataclass(frozen=True)
+class Enumeration:
+    name: str
+    members: tuple[str, ...]
+    values: tuple[int | str, ...]
+    node: ast.ClassDef = field(compare=False, repr=False)
+
+    def value_type(self) -> Type:
+        return STR if isinstance(self.values[0], str) else INT
+
+
 @dataclass
 class Program:
     classes: dict[str, Class]
@@ -384,6 +399,8 @@ class Program:
     views: dict[ast.expr, OptT | DynT] = field(default_factory=dict)
     lookups: set[ast.Call] = field(default_factory=set)
     boxings: set[tuple[str, str]] = field(default_factory=set)
+    enums: dict[str, Enumeration] = field(default_factory=dict)
+    members: dict[ast.Attribute, int] = field(default_factory=dict)
 
     def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}

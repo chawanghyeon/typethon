@@ -69,14 +69,14 @@ in many files first.
 | order | habit | app files | library files | decision |
 |---|---|---|---|---|
 | 1 | `Optional[T]`, `Union[T, None]`, `NAME: Final = v` | 18.8% | 6.6% | accepted as `T \| None` and a module constant; `List`, `Dict`, `Set`, `Tuple` stay rejected, deprecated by PEP 585 |
-| 2 | `d.get(k)` giving `V \| None`, `d.get(k, "")` for `str` values | 20.3% | 14.3% | accepted for values that never change; the value found is copied, as moves of `str` already are |
+| 2 | `d.get(k)` giving `V \| None`, `d.get(k, "")` for `str` values | 20.3% | 14.3% | accepted; a value that never changes is copied, as moves of `str` already are, and a list, dict or object value is lent as Rust's `HashMap::get` lends `Option<&V>` |
 | 3 | `list(xs)`, `tuple(xs)`, `dict(pairs)`, `sorted(d.items())` | 5.6% | 10.0% | `list(x)` and the dict views accepted as the comprehension `[v for v in x]`; `tuple(xs)` waits for tuples of any length |
 | 4 | `{k: v for ...}` | 7.3% | 4.2% | accepted, with `dict(pairs)` as the comprehension `{k: v for k, v in pairs}` |
 | 5 | `split(sep, maxsplit)`, `rsplit`, `splitlines`, `partition` | 3.8% | 12.1% | accepted; `rsplit(sep)` and `rpartition` search a byte-reversed copy with the same two-way search, so they stay linear |
 | 6 | `@staticmethod`, `@classmethod`, `@property` | 9.6% | 9.6% | accepted; a property has no setter |
 | 7 | `repr`, `next`, `max(xs, default=0)`, `float("inf")`, `int(s, 16)`, `a = b = 0`, `s[::-1]`, `f"{x!r}"` | 1.5% | 3.9% | `repr`, `f"{x!r}"`, `str(x)` and `f"{x}"` of lists, dicts, sets, tuples and objects, `float("inf")`, `a = b = 0`, `max(xs, default=0)`, `int(s, 16)` and `s[::-1]` accepted; `next` waits for iterators |
 | 8 | `"{}".format(x)`, `"%d" % n` | 0.5% | 9.0% | later; f-strings cover both |
-| 9 | nested `def`, `isinstance` over a union, `yield`, `NamedTuple`, `*args`, a class with its own `__init__` | 6.5% | 25.8% | each a design of its own |
+| 9 | nested `def`, `isinstance` over a union, `yield`, `NamedTuple`, `*args`, a class with its own `__init__` | 6.5% | 25.8% | a class with its own `__init__` accepted; the rest each a design of its own |
 | 10 | `with open(...)`, `sys.argv`, `input()` | 5.5% | 9.0% | later; an extension module receives its data from Python |
 
 An unavailable import such as `import sys` reported "only def, class, imports and the guard may appear at the top

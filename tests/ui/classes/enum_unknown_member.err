@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `Level` has no member `MEDIUM`
+ --> enum_unknown_member.py:8:11
+  |
+8 |     print(Level.MEDIUM)
+  |           ^^^^^^^^^^^^
+
+1 error

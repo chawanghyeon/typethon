@@ -1,0 +1,7 @@
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+  --> enum_is_other_enum.py:12:11
+   |
+12 |     print(Level.LOW is Size.LOW)
+   |           ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

@@ -7,7 +7,7 @@ from typethon.errors import error_at, help_only
 from typethon.methods import DICT_VIEWS
 from typethon.program import DictView, ForLoop, LoopKind
 from typethon.syntax import calls_builtin, is_constant
-from typethon.types import INT, STR, DictT, Kind, ListT, Mode, SetT, TupleT, Type, show
+from typethon.types import INT, STR, DictT, EnumT, Kind, ListT, Mode, SetT, TupleT, Type, show
 
 
 class Loops(Collector):
@@ -116,14 +116,22 @@ class Loops(Collector):
             raise error_at(s.iter, Code.INVALID_ARGUMENTS, "`reversed` takes a list or range(...)")
         self.for_loops[s] = loop
 
+    def counted_over(self, it: ast.expr) -> tuple[Kind, Type, LoopKind, DictView | None] | None:
+        if isinstance(it, ast.Name) and it.id in self.enums:
+            return Kind.LOCAL, EnumT(it.id), LoopKind.MEMBERS, None
+        if not calls_builtin(it, "range"):
+            return None
+        if not 1 <= len(it.args) <= 3 or it.keywords:
+            raise error_at(it, Code.INVALID_ARGUMENTS, "range takes one to three int arguments")
+        for a in it.args:
+            if self.expr(a, INT, Mode.READ) != INT:
+                raise error_at(a, Code.INVALID_ARGUMENT_TYPE, "range arguments must be int")
+        return Kind.LOCAL, INT, LoopKind.RANGE, None
+
     def loop_over(self, it: ast.expr) -> tuple[Kind, Type, LoopKind, DictView | None]:
-        if calls_builtin(it, "range"):
-            if not 1 <= len(it.args) <= 3 or it.keywords:
-                raise error_at(it, Code.INVALID_ARGUMENTS, "range takes one to three int arguments")
-            for a in it.args:
-                if self.expr(a, INT, Mode.READ) != INT:
-                    raise error_at(a, Code.INVALID_ARGUMENT_TYPE, "range arguments must be int")
-            return Kind.LOCAL, INT, LoopKind.RANGE, None
+        counted = self.counted_over(it)
+        if counted is not None:
+            return counted
         view = self.dict_view(it)
         if view is not None and view[1].attr in DICT_VIEWS:
             return self.dict_view_loop(*view)

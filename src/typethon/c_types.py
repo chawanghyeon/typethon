@@ -17,6 +17,7 @@ from typethon.types import (
     ClassT,
     DictT,
     DynT,
+    EnumT,
     Fields,
     ListT,
     OptT,
@@ -82,6 +83,7 @@ def partition_functions(ct: str) -> list[str]:
 
 
 PREFIXES: dict[type, str] = {ListT: "L_", SetT: "S_", OptT: "O_"}
+NAMED: dict[type, str] = {ClassT: "C_", DynT: "V_", EnumT: "E_"}
 
 
 def mangle(t: Type) -> str:
@@ -89,10 +91,8 @@ def mangle(t: Type) -> str:
         return PREFIXES[type(t)] + mangle(components(t)[0])
     if isinstance(t, DictT):
         return f"D_{mangle(t.key)}_{mangle(t.value)}"
-    if isinstance(t, ClassT):
-        return "C_" + t.name
-    if isinstance(t, DynT):
-        return "V_" + t.name
+    if isinstance(t, ClassT | DynT | EnumT):
+        return NAMED[type(t)] + t.name
     if isinstance(t, TupleT):
         return "T" + "".join(f"{len(m)}{m}" for m in map(mangle, t.elems))
     return t.name
@@ -107,6 +107,8 @@ def c_function(name: str) -> str:
 
 
 def ctype(t: Type) -> str:
+    if isinstance(t, EnumT):
+        return "int64_t"
     return C_PRIMS.get(t) or "tt_" + mangle(t)
 
 
@@ -119,6 +121,8 @@ def str_item(t: Type, ptr: str) -> str:
         return f"tt_print_str({ptr});"
     if isinstance(t, OptT):
         return f"tt_print_{mangle(t)}({ptr});"
+    if isinstance(t, EnumT):
+        return f"tt_print_{mangle(t)}(*{ptr});"
     return repr_item(t, ptr)
 
 
@@ -127,6 +131,8 @@ def repr_item(t: Type, ptr: str) -> str:
         return f"tt_repr_{mangle(t)}({ptr});"
     if t == STR:
         return f"tt_repr_str({ptr});"
+    if isinstance(t, EnumT):
+        return f"tt_repr_{mangle(t)}(*{ptr});"
     assert isinstance(t, Prim)
     return f"tt_print_{t.name}(*{ptr});"
 
@@ -445,7 +451,7 @@ def passed(t: Type, name: str) -> tuple[str, str]:
 
 
 def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
-    if t == INT:
+    if t == INT or isinstance(t, EnumT):
         return f"{out} = tt_pyhash_int({value});"
     if t == BOOL:
         return f"{out} = {value};"
