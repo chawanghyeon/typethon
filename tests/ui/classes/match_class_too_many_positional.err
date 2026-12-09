@@ -1,0 +1,7 @@
+error[invalid-pattern]: `Point` takes at most 2 positional patterns
+  --> match_class_too_many_positional.py:13:14
+   |
+13 |         case Point(1, 2, 3):
+   |              ^^^^^^^^^^^^^^
+
+1 error

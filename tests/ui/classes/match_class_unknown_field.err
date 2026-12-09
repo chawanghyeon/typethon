@@ -1,0 +1,7 @@
+error[invalid-pattern]: `Point` has no field `z`
+  --> match_class_unknown_field.py:13:14
+   |
+13 |         case Point(z=1):
+   |              ^^^^^^^^^^
+
+1 error

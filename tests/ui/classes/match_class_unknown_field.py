@@ -10,12 +10,11 @@ class Point:
 def main() -> None:
     p = Point(1, 2)
     match p:
-        case Point(x=0):
-            print("on the y axis")
+        case Point(z=1):
+            print("one")
         case _:
-            print("elsewhere")
+            print("other")
 
 
 if __name__ == "__main__":
     main()
-

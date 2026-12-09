@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a class pattern names a class the program defines
+ --> match_builtin_class_pattern.py:4:14
+  |
+4 |         case int(k):
+  |              ^^^
+  = help: compare the value in a guard, like `case x if x > 0:`
+
+1 error

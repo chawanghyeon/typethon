@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a `Circle` pattern tests the object's class, which works on the subject or its fields, not yet on a tuple item
+  --> match_class_subclass_in_tuple.py:24:15
+   |
+24 |         case (Circle(r=r), n):
+   |               ^^^^^^^^^^^
+   = help: match the tuple item in a `match` of its own
+
+1 error
