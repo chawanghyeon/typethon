@@ -272,6 +272,9 @@ class Builder(DisplayBuilder):
 
     def stmt_If(self, s: ast.If) -> None:
         cond = self.condition(s)
+        if isinstance(cond, Constant) and cond.value is True:
+            self.block(s.body)
+            return
         self.diamond(cond, lambda: self.block(s.body), lambda: self.block(s.orelse), span_of(s))
 
     def condition(self, s: ast.If | ast.While | ast.Assert) -> Operand:
