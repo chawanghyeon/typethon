@@ -16,9 +16,11 @@ from typethon.mir import (
     Body,
     Call,
     Catch,
+    ClassTest,
     Constant,
     Copy,
     Deref,
+    Downcast,
     Drop,
     Field,
     Fits,
@@ -49,6 +51,7 @@ from typethon.program import (
     Collect,
     Destructure,
     Gather,
+    InstanceOf,
     Intrinsic,
     Program,
 )
@@ -377,7 +380,7 @@ class Builder(LoopBuilder):
 
     def place(self, e: ast.expr) -> Place:
         if isinstance(e, ast.Name) and e in self.prog.unwrapped:
-            return self.var_place(e).project(Field("val"))
+            return self.narrowed_place(e)
         if isinstance(e, ast.Name):
             return self.var_place(e)
         assert isinstance(e, ast.Attribute | ast.Subscript)
@@ -397,6 +400,14 @@ class Builder(LoopBuilder):
         length = self.length_of_place(items, span_of(e))
         self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span_of(e)))
         return base.project(Index(index, e.lineno))
+
+    def narrowed_place(self, e: ast.Name) -> Place:
+        place = self.var_place(e)
+        declared = self.locals[place.local].ty
+        if isinstance(declared, OptT):
+            place, declared = place.project(Field("val")), declared.inner
+        t = self.prog.types[e]
+        return place if t == declared or not isinstance(t, ClassT | DynT) else place.project(Downcast(t))
 
     def guarded(self, e: ast.Subscript, base: Place, d: Type) -> Place:
         if not isinstance(e.value, ast.Attribute | ast.Subscript) or not impure(e.slice):
@@ -722,6 +733,11 @@ class Builder(LoopBuilder):
         if target is Intrinsic.SET_OF and isinstance(e.args[0], ast.GeneratorExp):
             assert dest is not None
             self.into(e.args[0], dest)
+            return
+        if isinstance(target, InstanceOf):
+            tested = self.address(e.args[0])
+            if dest is not None:
+                self.push(Assign(dest, ClassTest(tested, target.cls), span_of(e)))
             return
         call = self.next_call()
         receiver = [e.func.value] if isinstance(e.func, ast.Attribute) and e in self.prog.receivers else []

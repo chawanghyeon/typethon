@@ -3,10 +3,16 @@ import ast
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import Note, error_at, error_in, help_only, span_of
-from typethon.program import Func
-from typethon.types import ClassT, DynT, Mode, OptT, Type, show
+from typethon.program import CallTarget, Func, InstanceOf
+from typethon.types import BOOL, ClassT, DynT, Mode, OptT, Type, present, show
 
 STANDS_IN = "a subclass object stands in for its base only with each of the base's fields at the same type"
+
+
+def recast(t: Type, target: Type | None) -> tuple[ClassT | DynT, DynT] | None:
+    if isinstance(target, DynT) and isinstance(t, ClassT | DynT) and t != target:
+        return t, target
+    return None
 
 
 class Dispatch(CheckContext):
@@ -18,6 +24,10 @@ class Dispatch(CheckContext):
     shown_dyn: dict[str, ast.expr]
     open_names: set[str]
     checked: set[str]
+    downcasts: dict[tuple[str, str], ast.expr]
+    instance_tests: dict[ast.Call, tuple[str, Type]]
+    known: dict[ast.expr, str]
+    calls: dict[ast.Call, CallTarget]
 
     def start_dispatch(self) -> None:
         self.boxes = {}
@@ -27,13 +37,79 @@ class Dispatch(CheckContext):
         self.virtual = {}
         self.shown_dyn = {}
         self.open_names = set()
+        self.downcasts = {}
+        self.instance_tests = {}
+        self.known = {}
 
     def ancestors(self, name: str) -> list[str]:
         base = self.classes[name].base
         return [] if base is None else [base, *self.ancestors(base)]
 
+    def lineage(self, name: str) -> list[str]:
+        return [name, *self.ancestors(name)]
+
+    def instance_call(self, e: ast.Call) -> Type:
+        if e.keywords or len(e.args) != 2 or not isinstance(e.args[1], ast.Name) or e.args[1].id not in self.classes:
+            raise error_at(
+                e,
+                Code.INVALID_CALL,
+                "`isinstance` takes an object and one class the program defines",
+                help_only("test one class at a time, and join the tests with `or`"),
+            )
+        value, cls = e.args[0], e.args[1].id
+        t = self.expr(value, None, Mode.READ)
+        base = self.tested_class(value, t, cls)
+        narrowed = DynT(cls) if cls in self.open_names else ClassT(cls)
+        if isinstance(value, ast.Name) and self.variable(value)[1] is not None:
+            self.instance_tests[e] = (self.bindings.key(value), narrowed)
+            if isinstance(narrowed, DynT):
+                self.downcasts.setdefault((base, cls), e)
+        self.calls[e] = InstanceOf(cls)
+        return BOOL
+
+    def tested_class(self, value: ast.expr, t: Type, cls: str) -> str:
+        if isinstance(t, OptT) and isinstance(t.inner, DynT):
+            raise error_at(
+                value,
+                Code.OPTIONAL_VALUE,
+                f"`isinstance` tests an object, and this {show(t)} may be None",
+                help_only(f"test `{ast.unparse(value)} is not None and isinstance(...)`"),
+            )
+        if not isinstance(t, DynT):
+            problem = f"this value is always {show(t)}, so the test has one answer"
+            hint = "annotate the value with a class that has subclasses, or remove the test"
+        elif cls in self.lineage(t.name):
+            problem = f"every `{t.name}` is a `{cls}`, so the test is always True"
+            hint = "remove the test"
+        elif t.name not in self.ancestors(cls):
+            problem = f"a `{t.name}` is never a `{cls}`, so the test is always False"
+            hint = f"test a value annotated with a class that `{cls}` inherits from"
+        else:
+            return t.name
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, help_only(hint))
+
+    def moved_whole(self, e: ast.Name, t: Type, expected: Type | None) -> Type:
+        var = self.variable(e)[1]
+        if var is None:
+            return t
+        pair = recast(t, present(var.type))
+        if pair is None:
+            return t
+        source, declared = pair
+        target = present(expected)
+        if isinstance(target, DynT) and target.name in self.lineage(source.name):
+            self.known[e] = source.name
+            return declared
+        raise error_at(
+            e,
+            Code.MOVE_OUT_OF_BORROW,
+            f"`{e.id}` is a `{source.name}` only while the `isinstance` test holds, so it moves only where "
+            f"a `{declared.name}` or another class `{source.name}` inherits from is taken",
+            help_only(f"copy it with `copy.deepcopy({e.id})`"),
+        )
+
     def stand_in(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
-        target = expected.inner if isinstance(expected, OptT) else expected
+        target = present(expected)
         if isinstance(t, ClassT) and isinstance(target, ClassT) and target.name in self.ancestors(t.name):
             raise error_at(
                 e,
@@ -41,14 +117,21 @@ class Dispatch(CheckContext):
                 f"`{t.name}` inherits from `{target.name}` but does not stand in for it",
                 help_only(f"take `{t.name}` here, or build `{target.name}` from the fields it needs"),
             )
-        if not isinstance(target, DynT) or not isinstance(t, ClassT | DynT) or t == target:
+        pair = recast(t, target)
+        if pair is None:
             return t
-        if t.name != target.name and target.name not in self.ancestors(t.name):
+        t, target = pair
+        known = self.known.get(e)
+        lowered = known is not None and target.name in self.lineage(known) and t.name in self.ancestors(target.name)
+        if lowered:
+            self.downcasts.setdefault((t.name, target.name), e)
+        elif target.name not in self.lineage(t.name):
             return t
-        self.conform(e, t.name, target.name)
-        if isinstance(t, DynT):
+        elif isinstance(t, DynT):
+            self.conform(e, t.name, target.name)
             self.upcasts.add((t.name, target.name))
         else:
+            self.conform(e, t.name, target.name)
             self.boxings.add((t.name, target.name))
         borrowed = use is not Mode.OWN and not isinstance(expected, OptT)
         (self.views if borrowed else self.boxes)[e] = target
@@ -67,12 +150,23 @@ class Dispatch(CheckContext):
                 e, Code.SUBCLASS_AS_BASE, f"`{name}` cannot stand in for `{base}`: {problem}", help_only(STANDS_IN)
             )
 
+    def holders(self) -> dict[str, set[str]]:
+        held: dict[str, set[str]] = {}
+        for name, target in self.boxings:
+            held.setdefault(target, set()).add(name)
+        links = [*self.upcasts, *self.downcasts]
+        changed = True
+        while changed:
+            changed = False
+            for source, target in links:
+                extra = {y for y in held.get(source, set()) if target in self.lineage(y)} - held.get(target, set())
+                if extra:
+                    held.setdefault(target, set()).update(extra)
+                    changed = True
+        return held
+
     def conforming(self, base: str) -> set[str]:
-        found = {name for name, target in self.boxings if target == base}
-        for source, target in self.upcasts:
-            if target == base and source != base:
-                found |= self.conforming(source)
-        return found
+        return self.holders().get(base, set())
 
     def virtual_call(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: DynT) -> None:
         if callee.params[0].mode is Mode.OWN:
@@ -89,6 +183,11 @@ class Dispatch(CheckContext):
         return [self.funcs[n] for n in dict.fromkeys(names) if n in self.funcs and n not in self.checked]
 
     def check_dispatch(self) -> None:
+        held = self.holders()
+        for (base, cls), node in self.downcasts.items():
+            for name in sorted(held.get(base, set())):
+                if cls in self.lineage(name):
+                    self.conform(node, name, cls)
         for (base, m), call in self.virtual.items():
             want = self.funcs[f"{base}.{m}"]
             for name in sorted(self.conforming(base)):

@@ -5,6 +5,8 @@ from typethon.codes import Code
 from typethon.program import Bindings, Class, Destructure, Fresh, Func, Gather, Keyed, Var
 from typethon.types import DynT, Kind, ListT, Mode, Type
 
+Narrowed = dict[str, Type]
+
 
 class CheckContext(ABC):
     classes: dict[str, Class]
@@ -95,10 +97,10 @@ class CheckContext(ABC):
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type: ...
 
     @abstractmethod
-    def narrowing(self, test: ast.expr) -> tuple[set[str], set[str]]: ...
+    def narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]: ...
 
     @abstractmethod
-    def narrowed_block(self, body: list[ast.stmt], names: set[str]) -> None: ...
+    def narrowed_block(self, body: list[ast.stmt], names: Narrowed) -> None: ...
 
     @abstractmethod
     def kill_assigned(self, body: list[ast.stmt]) -> None: ...
@@ -117,6 +119,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def virtual_call(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: DynT) -> None: ...
+
+    @abstractmethod
+    def instance_call(self, e: ast.Call) -> Type: ...
 
     @abstractmethod
     def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type: ...

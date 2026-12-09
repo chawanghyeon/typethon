@@ -70,7 +70,12 @@ class Index:
     checked: bool = field(default=True, compare=False)
 
 
-Projection = Deref | Field | Index
+@dataclass(frozen=True)
+class Downcast:
+    ty: ClassT | DynT
+
+
+Projection = Deref | Field | Index | Downcast
 
 
 @dataclass(frozen=True)
@@ -150,7 +155,13 @@ class Fits:
     operands: tuple[Operand, ...]
 
 
-Rvalue = Use | Ref | BinaryOp | UnaryOp | Aggregate | Len | Fits
+@dataclass(frozen=True)
+class ClassTest:
+    place: Place
+    cls: str
+
+
+Rvalue = Use | Ref | BinaryOp | UnaryOp | Aggregate | Len | ClassTest | Fits
 
 
 @dataclass(frozen=True)
@@ -263,8 +274,8 @@ class Body:
 
 
 def project_type(ty: Type, proj: Projection, fields: Fields) -> Type:
-    if isinstance(proj, Deref):
-        return ty
+    if isinstance(proj, Deref | Downcast):
+        return proj.ty if isinstance(proj, Downcast) else ty
     if isinstance(proj, Index):
         assert isinstance(ty, ListT)
         return ty.elem
@@ -341,7 +352,7 @@ def written(node: Statement | Terminator) -> Place | None:
 
 def node_places(node: Statement | Terminator) -> tuple[list[Place], Place | None]:
     reads = [p for op in node_operands(node) for p in operand_places(op)]
-    if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Len):
+    if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Len | ClassTest):
         reads.append(node.rvalue.place)
     return reads, node.place if isinstance(node, Drop | Delete) else written(node)
 
@@ -361,6 +372,8 @@ def show_place(p: Place) -> str:
             text = f"(*{text})"
         elif isinstance(proj, Field):
             text = f"{text}.{proj.name}"
+        elif isinstance(proj, Downcast):
+            text = f"({text} as {show(proj.ty)})"
         else:
             text = f"{text}[_{proj.local}]"
     return text
@@ -378,8 +391,9 @@ def show_rvalue(rv: Rvalue) -> str:
     if isinstance(rv, Ref):
         prefix = "&mut " if rv.kind is RefKind.MUT else "&"
         return prefix + show_place(rv.place)
-    if isinstance(rv, Len):
-        return f"Len({show_place(rv.place)})"
+    if isinstance(rv, Len | ClassTest):
+        place = show_place(rv.place)
+        return f"Len({place})" if isinstance(rv, Len) else f"IsInstance({place}, {rv.cls})"
     if isinstance(rv, Aggregate | Fits):
         name = show(rv.ty) if isinstance(rv, Aggregate) else f"Fits{rv.op}"
         return f"{name}({', '.join(map(show_operand, rv.operands))})"

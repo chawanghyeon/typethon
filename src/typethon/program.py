@@ -233,7 +233,12 @@ class FnDef:
     virtual: bool = False
 
 
-CallTarget = Intrinsic | FnDef | ClassT | SetT
+@dataclass(frozen=True)
+class InstanceOf:
+    cls: str
+
+
+CallTarget = Intrinsic | FnDef | InstanceOf | ClassT | SetT
 
 
 class Collect(ast.stmt):
@@ -363,3 +368,17 @@ class Program:
     def chain(self, name: str) -> list[str]:
         base = self.classes[name].base
         return [name] if base is None else [name, *self.chain(base)]
+
+    def class_ranges(self) -> dict[str, tuple[int, int]]:
+        order: list[str] = []
+        ranges: dict[str, tuple[int, int]] = {}
+
+        def visit(name: str) -> None:
+            order.append(name)
+            for child in [c for c, k in self.classes.items() if k.base == name]:
+                visit(child)
+            ranges[name] = (order.index(name), len(order))
+
+        for name in [c for c, k in self.classes.items() if k.base is None]:
+            visit(name)
+        return ranges

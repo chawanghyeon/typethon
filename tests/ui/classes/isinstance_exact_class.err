@@ -1,0 +1,8 @@
+error[invalid-argument-type]: this value is always Circle, so the test has one answer
+  --> isinstance_exact_class.py:21:22
+   |
+21 |     print(isinstance(c, Rect))
+   |                      ^
+   = help: annotate the value with a class that has subclasses, or remove the test
+
+1 error

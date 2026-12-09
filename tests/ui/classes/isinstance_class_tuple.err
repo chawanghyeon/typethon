@@ -1,0 +1,8 @@
+error[invalid-call]: `isinstance` takes an object and one class the program defines
+  --> isinstance_class_tuple.py:21:11
+   |
+21 |     print(isinstance(s, (Circle, Rect)))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: test one class at a time, and join the tests with `or`
+
+1 error

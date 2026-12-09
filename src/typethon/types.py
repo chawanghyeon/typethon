@@ -192,6 +192,10 @@ def is_copy(t: Type) -> bool:
     return made_of(t, (INT, FLOAT, BOOL), OptT | TupleT)
 
 
+def present(t: Type | None) -> Type | None:
+    return t.inner if isinstance(t, OptT) else t
+
+
 def show(t: Type) -> str:
     if isinstance(t, ListT):
         return f"list[{show(t.elem)}]"

@@ -109,6 +109,16 @@ references, such as graphs, hold list indices instead.
   it may hold to be a `@dataclass`, and `==` is false between objects of different classes, as the `__eq__` that
   `@dataclass` writes is. An extension module cannot pass such a value to or from Python yet, and gives Python
   callers each subclass as a type of its own.
+- `isinstance(s, Circle)` tests such a value against one subclass and narrows a variable to it wherever the test
+  holds, in the places a `T | None` test narrows, as mypy and Kotlin's smart casts narrow: `s.radius` reads the
+  `Circle` field, and `s` is a plain `Circle` when `Circle` has no subclass of its own or a value that may hold any of
+  them when it has. Each class is numbered so its subclasses follow it, so the test compares the object's number with
+  one range, as the JVM's and CPython's subclass checks walk no list. Every object the narrowed variable may hold
+  must have the fields of the class tested. A narrowed variable moves only where its declared class or another class
+  it inherits from is taken, because its object stays where it was boxed. A test that has one answer is rejected:
+  the class tested is the value's own or one it inherits from, or does not inherit from it, or the value has no
+  subclasses, as ty and mypy report such a test as redundant or unreachable. A tuple of classes is rejected in favour
+  of tests joined with `or`.
 - `Optional[T]` and `Union[T, None]` from `typing` mean `T | None`, and `NAME: Final = value` or
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
   `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as
