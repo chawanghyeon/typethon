@@ -1,9 +1,9 @@
 import ast
 from collections.abc import Callable
 
-from typethon.c_types import ctype, drop, live_entry, mangle, prototype
+from typethon.c_types import c_function, ctype, drop, live_entry, mangle, prototype
 from typethon.codes import Code
-from typethon.emit_c import c_function, c_string, constant, generate
+from typethon.emit_c import c_string, constant, generate
 from typethon.errors import error_at
 from typethon.headers import EXTENSION, header
 from typethon.mir import Body

@@ -3,6 +3,7 @@ from collections.abc import Callable
 from functools import partial
 
 from typethon.c_types import (
+    c_function,
     class_functions,
     collect_containers,
     ctype,
@@ -59,7 +60,7 @@ from typethon.mir import (
     is_reference,
     project_type,
 )
-from typethon.program import SET_CHAINS, SET_METHODS, SUPER, FnDef, Intrinsic, Program
+from typethon.program import SET_CHAINS, SET_METHODS, FnDef, Intrinsic, Program
 from typethon.sets import set_functions, shared_functions
 from typethon.types import (
     BOOL,
@@ -286,14 +287,6 @@ def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int)
     if isinstance(conversion.c, FormatField):
         return format_value(conversion.c, types[0], args[0], line)
     return conversion.c.format(*args, line=line, result=ctype(conversion.result))
-
-
-def c_function(name: str) -> str:
-    owner, _, method = name.rpartition(".")
-    method, _, base = method.partition(SUPER)
-    if base:
-        return f"tt_s{len(owner)}_{owner}{len(base)}_{base}_{method}"
-    return f"tt_m{len(owner)}_{owner}_{method}" if owner else f"tt_fn_{name}"
 
 
 def print_text(operand: Operand, t: Type, v: str) -> str:

@@ -6,7 +6,7 @@ from typethon.headers import instantiate
 from typethon.mir import (
     Body,
 )
-from typethon.program import Program
+from typethon.program import SUPER, Program
 from typethon.types import (
     BOOL,
     COMPOUND,
@@ -93,6 +93,14 @@ def mangle(t: Type) -> str:
     if isinstance(t, TupleT):
         return "T" + "".join(f"{len(m)}{m}" for m in map(mangle, t.elems))
     return t.name
+
+
+def c_function(name: str) -> str:
+    owner, _, method = name.rpartition(".")
+    method, _, base = method.partition(SUPER)
+    if base:
+        return f"tt_s{len(owner)}_{owner}{len(base)}_{base}_{method}"
+    return f"tt_m{len(owner)}_{owner}_{method}" if owner else f"tt_fn_{name}"
 
 
 def ctype(t: Type) -> str:
