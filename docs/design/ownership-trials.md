@@ -10,9 +10,9 @@ needed a garbage collector, reference counting or a new user-facing concept.
 
 | program | test | what it exercises |
 |---|---|---|
-| breadth-first search | `tests/run/graph_bfs.py` | a graph as `list[list[int]]`, edges added through `inout`, a queue as a list and a head index |
-| stack machine | `tests/run/stack_vm.py` | a list of instruction records read by index, a value stack, jumps |
-| recursive tree | `tests/run/token_tree.py` | a class holding `list[Node]`, a recursive parser and a recursive sum |
+| breadth-first search | `tests/run/programs/graph_bfs.py` | a graph as `list[list[int]]`, edges added through `inout`, a queue as a list and a head index |
+| stack machine | `tests/run/programs/stack_vm.py` | a list of instruction records read by index, a value stack, jumps |
+| recursive tree | `tests/run/programs/token_tree.py` | a class holding `list[Node]`, a recursive parser and a recursive sum |
 
 ## Python habits the compiler rejects today
 
@@ -131,11 +131,11 @@ strings, as CPython does.
 
 ## Missing features found
 
-- `str` indexing, slicing, iteration, `split`, `join`: done, `tests/run/string_parts.py`
-- `dict[K, V]`: done, `tests/run/dicts.py`
-- tuples beyond the swap in case 4, for multiple return values: done, `tests/run/tuples.py`
-- `T | None`, for searches that can fail: done, `tests/run/optionals.py`
-- methods, case 7: done, `tests/run/methods.py`
+- `str` indexing, slicing, iteration, `split`, `join`: done, `tests/run/strings/string_parts.py`
+- `dict[K, V]`: done, `tests/run/collections/dicts.py`
+- tuples beyond the swap in case 4, for multiple return values: done, `tests/run/collections/tuples.py`
+- `T | None`, for searches that can fail: done, `tests/run/optionals/optionals.py`
+- methods, case 7: done, `tests/run/classes/methods.py`
 
 ## What changes in the rules
 
@@ -146,8 +146,8 @@ strings, as CPython does.
 | moving out of a list | only `pop()` from the end | also `pop(i)`, and swapping two elements |
 
 All three are in place. `borrowck.py` checks them on MIR with liveness and loan dataflow, and
-`tests/run/local_borrows.py`, `tests/run/mutable_loop.py` and `tests/run/swaps.py` print what CPython prints.
+`tests/run/ownership/local_borrows.py`, `tests/run/ownership/mutable_loop.py` and `tests/run/ownership/swaps.py` print what CPython prints.
 
 Case 1 needed one more rule from Rust's non-lexical lifetimes: a borrow stays live while any reference taken
 through it is live. Without it, `show(first, grow(names))` passed `first` on while `grow` reallocated `names`, and
-AddressSanitizer reported a use after free. `tests/ui/borrow_outlived_by_argument.py` keeps it rejected.
+AddressSanitizer reported a use after free. `tests/ui/ownership/borrow_outlived_by_argument.py` keeps it rejected.

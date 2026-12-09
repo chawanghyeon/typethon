@@ -21,6 +21,10 @@ uv run typethon build --module examples/hello.py
 - [Architecture](docs/internals/architecture.md): the compiler stages, each modeled on rustc, CPython or another
   compiler, and how a program passes through them.
 - [Testing](docs/internals/testing.md): the kinds of tests and the checks every commit passes.
+- [Ownership trials](docs/design/ownership-trials.md): real programs written under the ownership rules, and which
+  Python habits stay rejected and why.
+- [Python habits](docs/design/python-habits.md): plain typed Python run through the checker, and what each rejection
+  led to.
 
 ## Benchmarks
 
