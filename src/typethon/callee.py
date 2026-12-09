@@ -2,31 +2,28 @@ import ast
 import copy
 
 from typethon.codes import Code
-from typethon.context import CheckContext
-from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, STR_PREDICATES, shown
+from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, shown
 from typethon.errors import Applicability, Fix, error_at, help_only, inserted, replaced
 from typethon.lower import NOT_A_KEY
+from typethon.methods import (
+    KEYWORD_METHODS,
+    METHOD_OWNERS,
+    Methods,
+    no_keywords,
+)
 from typethon.program import (
-    SET_CHANGES,
-    SET_MANY,
-    SET_METHODS,
-    SET_RESULTS,
-    CallTarget,
-    DictView,
     FnDef,
     Func,
     Gather,
     Intrinsic,
     Param,
 )
-from typethon.syntax import BUILTINS, is_none, loaded, raised
+from typethon.syntax import BUILTINS, loaded
 from typethon.types import (
     BOOL,
     EXCEPTION,
-    EXCEPTIONS,
     FLOAT,
     INT,
-    KEY_KINDS,
     NONE,
     STR,
     ClassT,
@@ -34,16 +31,10 @@ from typethon.types import (
     DynT,
     ListT,
     Mode,
-    OptT,
     SetT,
-    TupleT,
     Type,
-    ancestors,
     copied_items,
     copy_call,
-    dict_type,
-    hashable,
-    immutable,
     is_copy,
     ordered,
     printable,
@@ -51,39 +42,10 @@ from typethon.types import (
     shared_items,
     show,
     sized,
-    stored,
 )
 
-SPLITS = ("split", "rsplit")
-SPLIT_PARAMS = (("sep", STR), ("maxsplit", INT))
-KEYWORD_METHODS = ("sort", *SPLITS)
-STR_OPTIONAL: dict[str, tuple[list[Type], Type, Intrinsic, Intrinsic]] = {
-    **{name: ([], STR, Intrinsic(f"{name}_chars"), Intrinsic(name)) for name in ("strip", "lstrip", "rstrip")},
-    **{name: ([INT], STR, Intrinsic(name), Intrinsic(f"{name}_space")) for name in ("ljust", "rjust", "center")},
-}
-STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
-    **{name: ([], BOOL) for name in STR_PREDICATES},
-    "startswith": ([STR], BOOL),
-    "endswith": ([STR], BOOL),
-    "find": ([STR], INT),
-    "count": ([STR], INT),
-    "index": ([STR], INT),
-    "zfill": ([INT], STR),
-    "upper": ([], STR),
-    "lower": ([], STR),
-    "replace": ([STR, STR], STR),
-    "partition": ([STR], TupleT((STR, STR, STR))),
-    "rpartition": ([STR], TupleT((STR, STR, STR))),
-    "splitlines": ([], ListT(STR)),
-}
 LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
 SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}
-LIST_METHODS = {"append", "pop", "insert", "reverse", "sort", "clear", "extend", "index", "count", "remove"}
-LIST_SEARCHES = {
-    "index": (Intrinsic.LIST_INDEX, INT),
-    "count": (Intrinsic.LIST_COUNT, INT),
-    "remove": (Intrinsic.LIST_REMOVE, NONE),
-}
 REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
 DEFAULTED = {"min": Intrinsic.MIN_OR, "max": Intrinsic.MAX_OR}
 REDUCERS = {"sorted", "sum", "any", "all"}
@@ -95,30 +57,13 @@ KEYED_TARGETS = {
 KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
 ORDERABLE = "int, float, str or bool"
 PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
-DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
-METHOD_OWNERS = {
-    "list": LIST_METHODS,
-    "str": {*STR_OPTIONAL, *STR_SIGNATURES, *SPLITS, "join"},
-    "dict": {"get", "pop", "items", *DICT_VIEWS},
-    "set": {"add", "discard", "remove", "pop", "clear", *SET_METHODS},
-}
-SET_UPDATES = {"add": Intrinsic.SET_ADD, "discard": Intrinsic.DISCARD, "remove": Intrinsic.SET_REMOVE}
 
 
-def no_keywords(e: ast.Call) -> None:
-    if e.keywords:
-        raise error_at(e, Code.UNSUPPORTED_SYNTAX, "keyword arguments are not supported")
-
-
-class Callee(CheckContext):
-    calls: dict[ast.Call, CallTarget]
-    lookups: set[ast.Call]
-    arguments: dict[ast.Call, list[ast.expr]]
+class Callee(Methods):
     math: bool
     copy_module: bool
     import_line: int
     generators: dict[ast.GeneratorExp, Gather]
-    partial: dict[str, tuple[ast.Name, ast.expr]]
     receivers: set[ast.Call]
     types: dict[ast.expr, Type]
 
@@ -377,75 +322,6 @@ class Callee(CheckContext):
             raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
         raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}")
 
-    def fill(self, name: str, t: Type) -> None:
-        target, literal = self.partial.pop(name)
-        self.define_local(name, t, target.id)
-        self.types[target] = t
-        self.types[literal] = t
-        if isinstance(t, SetT) and isinstance(literal, ast.Call):
-            self.calls[literal] = t
-
-    def fill_list(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
-        (item,) = self.args(e, [(None, Mode.OWN)], "`append`")
-        self.fill(name, ListT(stored(item, e.args[0])))
-        self.expr(f.value, None, Mode.INOUT)
-        return NONE
-
-    def stored_value(self, value: ast.expr, expected: Type | None) -> Type:
-        return stored(self.expr(value, expected, Mode.OWN), value)
-
-    def fill_dict(self, target: ast.Subscript, name: str, value: ast.expr) -> None:
-        key = self.expr(target.slice, None, Mode.READ)
-        item = self.stored_value(value, None)
-        t = dict_type(key, item, target.slice)
-        self.fill(name, t)
-        self.types[target.value] = t
-        self.types[target] = item
-
-    def partial_kind(self, e: ast.expr, kind: type[ast.expr]) -> str | None:
-        if not isinstance(e, ast.Name):
-            return None
-        name = self.bindings.key(e)
-        pending = self.partial.get(name)
-        return name if pending is not None and isinstance(pending[1], kind) else None
-
-    def list_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: ListT) -> Type:
-        self.receive(f.value, recv, Mode.READ if name in ("index", "count") else Mode.INOUT)
-        if name in LIST_SEARCHES:
-            return self.list_search(e, recv, name)
-        if name == "extend":
-            self.args(e, [(recv, Mode.READ)], "`extend`")
-            copied_items(recv, e, "`extend`")
-            return NONE
-        if name == "append":
-            self.args(e, [(recv.elem, Mode.OWN)], "`append`")
-            return NONE
-        if name == "insert":
-            self.args(e, [(INT, Mode.READ), (recv.elem, Mode.OWN)], "`insert`")
-            return NONE
-        if name in ("reverse", "sort", "clear"):
-            self.args(e, [], f"`{name}`")
-            if name == "sort":
-                self.sort_order(e, recv, "sort", [])
-            return NONE
-        if e.args:
-            self.args(e, [(INT, Mode.READ)], "`pop`")
-            self.calls[e] = Intrinsic.POP_AT
-        else:
-            self.args(e, [], "`pop`")
-        return recv.elem
-
-    def list_search(self, e: ast.Call, recv: ListT, name: str) -> Type:
-        if not hashable(recv.elem):
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENT_TYPE,
-                f"`{name}` looks for items that are {KEY_KINDS}, as `in` does; got {show(recv)}",
-            )
-        self.args(e, [(recv.elem, Mode.READ)], f"`{name}`")
-        self.calls[e], ret = LIST_SEARCHES[name]
-        return ret
-
     def reduce_call(self, e: ast.Call, name: str) -> Type:
         arg = e.args[0] if e.args else None
         if name in ("any", "all") and len(e.args) == 1 and isinstance(arg, ast.GeneratorExp):
@@ -630,146 +506,6 @@ class Callee(CheckContext):
         if use is Mode.INOUT or self.is_variable_place(base):
             self.expr(base, None, use)
 
-    def dict_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: DictT) -> Type:
-        if name in DICT_VIEWS or name == "items":
-            raise error_at(f, Code.INVALID_CALL, "`keys()`, `values()` and `items()` can only be looped over")
-        self.receive(f.value, recv, Mode.INOUT if name == "pop" else Mode.READ)
-        if name == "pop":
-            self.args(e, [(recv.key, Mode.READ)], "`pop`")
-            self.calls[e] = Intrinsic.DICT_POP
-            return recv.value
-        if not immutable(recv.value) and len(e.args) != 1:
-            raise error_at(
-                f,
-                Code.INVALID_CALL,
-                "`get` with a default returns the stored object or the default, so it needs int, float, bool or str "
-                "values",
-                help_only("use `k in d` and `d[k]`"),
-            )
-        if not immutable(recv.value):
-            self.lookups.add(e)
-        if len(e.args) == 1:
-            self.args(e, [(recv.key, Mode.READ)], "`get`")
-            self.calls[e] = Intrinsic.DICT_GET
-            return OptT(recv.value)
-        self.args(e, [(recv.key, Mode.READ), (recv.value, Mode.OWN)], "`get`")
-        return recv.value
-
-    def str_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
-        self.receive(f.value, recv, Mode.READ)
-        if name == "join":
-            if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp):
-                self.generators[e.args[0]] = Gather.JOIN
-                self.expr(e.args[0], None, Mode.OWN)
-                return STR
-            self.args(e, [(ListT(STR), Mode.READ)], "`join`")
-            return STR
-        if name in SPLITS:
-            return self.split(e, name)
-        if name in STR_SIGNATURES:
-            params, ret = STR_SIGNATURES[name]
-            self.args(e, [(p, Mode.READ) for p in params], f"`{name}`")
-            return ret
-        required, ret, full, short = STR_OPTIONAL[name]
-        given = len(e.args) > len(required)
-        self.args(e, [(p, Mode.READ) for p in [*required, STR][: len(required) + given]], f"`{name}`")
-        self.calls[e] = full if given else short
-        return ret
-
-    def split(self, e: ast.Call, name: str) -> Type:
-        if len(e.args) > len(SPLIT_PARAMS):
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes at most 2 arguments, got {len(e.args)}")
-        given = self.keyword_values(e, [p for p, _ in SPLIT_PARAMS], f"`{name}`")
-        passed = [(given[p], t) for p, t in SPLIT_PARAMS if p in given and not is_none(given[p])]
-        self.arguments[e] = [a for a, _ in passed]
-        self.args(e, [(t, Mode.READ) for _, t in passed], f"`{name}`")
-        self.calls[e] = Intrinsic(name)
-        return ListT(STR)
-
-    def set_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: SetT) -> Type:
-        if name in SET_METHODS:
-            return self.set_operation(e, f, SET_METHODS[name], recv)
-        self.receive(f.value, recv, Mode.INOUT)
-        if name in SET_UPDATES:
-            self.args(e, [(recv.elem, Mode.OWN if name == "add" else Mode.READ)], f"`{name}`")
-            self.calls[e] = SET_UPDATES[name]
-            return NONE
-        self.args(e, [], f"`{name}`")
-        return recv.elem if name == "pop" else NONE
-
-    def set_of(self, e: ast.Call) -> Type:
-        no_keywords(e)
-        if len(e.args) != 1:
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"`set` takes one list, set or str, got {len(e.args)} arguments")
-        arg = e.args[0]
-        if isinstance(arg, ast.GeneratorExp):
-            self.generators[arg] = Gather.SET
-        t = self.expr(arg, None, Mode.OWN if isinstance(arg, ast.GeneratorExp) else Mode.READ)
-        self.calls[e] = Intrinsic.SET_OF
-        if isinstance(t, ListT | SetT):
-            return set_type(t.elem, e)
-        if t != STR:
-            raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`set` takes a list, a set or a str, got {show(t)}")
-        return SetT(STR)
-
-    def set_operation(self, e: ast.Call, f: ast.Attribute, op: Intrinsic, recv: SetT) -> Type:
-        self.receive(f.value, recv, Mode.INOUT if op in SET_CHANGES else Mode.READ)
-        no_keywords(e)
-        if op in SET_MANY and not e.args:
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"`{op.value}` takes at least one set or list, got 0 arguments")
-        if op not in SET_MANY and len(e.args) != 1:
-            raise error_at(
-                e, Code.INVALID_ARGUMENTS, f"`{op.value}` takes one set or list, got {len(e.args)} arguments"
-            )
-        for a in e.args:
-            hint = recv if isinstance(a, ast.Call) else ListT(recv.elem) if isinstance(a, ast.List) else None
-            t = self.expr(a, hint, Mode.READ)
-            if t not in (recv, ListT(recv.elem)):
-                raise error_at(
-                    a,
-                    Code.INVALID_ARGUMENT_TYPE,
-                    f"`{op.value}` takes a {show(recv)} or a list[{show(recv.elem)}], got {show(t)}",
-                )
-        self.calls[e] = op
-        return BOOL if op in SET_RESULTS else NONE if op in SET_CHANGES else recv
-
-    def known_exception(self, node: ast.AST, name: str) -> None:
-        if name not in EXCEPTIONS and name not in self.exceptions:
-            names = ", ".join(EXCEPTIONS)
-            raise error_at(
-                node,
-                Code.INVALID_RAISE,
-                f"`{name}` is not an exception typethon knows",
-                help_only(f"use one of {names} or an exception class"),
-            )
-
     def reads_exception(self, e: ast.expr) -> None:
         if isinstance(e, ast.Name):
             self.exception_reads.add(e)
-
-    def stmt_Raise(self, s: ast.Raise) -> None:
-        if s.exc is None:
-            if not self.handling:
-                raise error_at(
-                    s,
-                    Code.INVALID_RAISE,
-                    "a bare `raise` re-raises the exception being handled, so it belongs inside `except`",
-                )
-            return
-        if isinstance(s.exc, ast.Name) and s.cause is None:
-            _, var = self.variable(s.exc)
-            if var is not None and var.type == EXCEPTION:
-                self.reads_exception(s.exc)
-                self.expr(s.exc, None, Mode.READ)
-                return
-        name, arg = self.raises[s] = raised(s)
-        self.known_exception(s.exc or s, name)
-        if arg is None:
-            return
-        if "KeyError" not in ancestors(name, self.exceptions):
-            if self.expr(arg, STR, Mode.READ) != STR:
-                raise error_at(arg, Code.INVALID_RAISE, "an exception message is a str")
-            return
-        t = self.expr(arg, None, Mode.READ)
-        if not hashable(t):
-            raise error_at(arg, Code.INVALID_RAISE, f"a KeyError holds the missing key, an {KEY_KINDS}, not {show(t)}")
