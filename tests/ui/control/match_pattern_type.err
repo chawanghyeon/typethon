@@ -1,0 +1,7 @@
+error[invalid-pattern]: a pattern of type str can never match int
+ --> match_pattern_type.py:4:14
+  |
+4 |         case "3":
+  |              ^^^
+
+1 error

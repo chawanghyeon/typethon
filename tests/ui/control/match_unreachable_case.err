@@ -1,0 +1,8 @@
+error[unreachable-pattern]: this case can never run: the cases before it match all it matches
+ --> match_unreachable_case.py:8:14
+  |
+8 |         case 2:
+  |              ^
+  = help: remove the case (safe fix)
+
+1 error

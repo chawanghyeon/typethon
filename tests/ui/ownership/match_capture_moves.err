@@ -1,0 +1,10 @@
+error[moved-value]: `items` is used after it was moved
+ --> match_capture_moves.py:6:11
+  |
+3 |     match items:
+  |           ----- moved here
+6 |     print(items)
+  |           ^^^^^
+  = help: keep a copy: `items.copy()` (unsafe fix)
+
+1 error

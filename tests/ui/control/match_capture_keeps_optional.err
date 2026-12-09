@@ -1,0 +1,8 @@
+error[optional-value]: this value is int | None
+ --> match_capture_keeps_optional.py:7:19
+  |
+7 |             print(v + 1)
+  |                   ^^^^^
+  = help: check `is not None` first
+
+1 error

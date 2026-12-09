@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a pattern joined by `|` cannot bind a name yet
+ --> match_or_binds.py:4:18
+  |
+4 |         case (1, x) | (x, 1):
+  |                  ^
+  = help: write one case per alternative
+
+1 error

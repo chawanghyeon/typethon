@@ -2,12 +2,14 @@ import ast
 import copy
 from collections.abc import Callable, Container
 from dataclasses import dataclass, field
+from functools import partial
 
 from typethon.astutil import impure
 from typethon.codes import Code
 from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.inherit import Copies, inherit_classes
 from typethon.program import FIELD_LOCAL, Keyed, field_local
+from typethon.resolve import Substitute
 from typethon.syntax import (
     BUILTINS,
     INIT_RETURNS,
@@ -108,6 +110,125 @@ def entries_of(source: ast.expr, fresh: Callable[[], str]) -> ast.DictComp:
         return ast.DictComp(*source.elt.elts, source.generators)
     generator, (key, value) = bound_names(source, 2, fresh)
     return ast.DictComp(key, value, [generator])
+
+
+UNSUPPORTED_PATTERNS = {
+    "MatchClass": "a class pattern is not supported yet; compare the fields with `==` in a guard",
+    "MatchMapping": "a mapping pattern is not supported yet; look the keys up with `in` and `get`",
+    "MatchStar": "a starred pattern is not supported yet; a tuple pattern lists every item",
+}
+Binding = tuple[str, ast.expr, ast.pattern]
+
+
+@dataclass(frozen=True)
+class Matched:
+    node: ast.Match
+    subject: ast.expr | None
+
+
+def conjunction(tests: list[ast.expr], node: ast.AST) -> ast.expr:
+    if not tests:
+        return ast.copy_location(ast.Constant(True), node)
+    return tests[0] if len(tests) == 1 else ast.copy_location(ast.BoolOp(ast.And(), tests), node)
+
+
+def compared(left: ast.expr, op: ast.cmpop, right: ast.expr, node: ast.AST) -> ast.expr:
+    return ast.copy_location(ast.Compare(left, [op], [right]), node)
+
+
+def element(at: Callable[[], ast.expr], index: int, node: ast.AST) -> ast.expr:
+    return ast.copy_location(ast.Subscript(at(), ast.Constant(index), ast.Load()), node)
+
+
+class PatternLowering:
+    def __init__(self, subject: ast.expr) -> None:
+        self.subject = subject
+        self.copies: list[ast.expr] = []
+
+    def access(self) -> ast.expr:
+        self.copies.append(copy.deepcopy(self.subject))
+        return self.copies[-1]
+
+    def lower(self, p: ast.pattern, at: Callable[[], ast.expr]) -> tuple[list[ast.expr], list[Binding]]:
+        kind = type(p).__name__
+        if kind in UNSUPPORTED_PATTERNS:
+            raise error_at(p, Code.UNSUPPORTED_SYNTAX, UNSUPPORTED_PATTERNS[kind])
+        return getattr(self, f"lower_{kind}")(p, at)
+
+    def lower_MatchValue(self, p: ast.MatchValue, at: Callable[[], ast.expr]) -> tuple[list[ast.expr], list[Binding]]:
+        return [compared(at(), ast.Eq(), p.value, p)], []
+
+    def lower_MatchSingleton(
+        self, p: ast.MatchSingleton, at: Callable[[], ast.expr]
+    ) -> tuple[list[ast.expr], list[Binding]]:
+        op = ast.Is() if p.value is None else ast.Eq()
+        return [compared(at(), op, ast.copy_location(ast.Constant(p.value), p), p)], []
+
+    def lower_MatchAs(self, p: ast.MatchAs, at: Callable[[], ast.expr]) -> tuple[list[ast.expr], list[Binding]]:
+        tests, binds = ([], []) if p.pattern is None else self.lower(p.pattern, at)
+        return tests, binds if p.name is None else [*binds, (p.name, at(), p)]
+
+    def lower_MatchOr(self, p: ast.MatchOr, at: Callable[[], ast.expr]) -> tuple[list[ast.expr], list[Binding]]:
+        options: list[ast.expr] = []
+        for alternative in p.patterns:
+            tests, binds = self.lower(alternative, at)
+            if binds:
+                raise error_at(
+                    binds[0][2],
+                    Code.UNSUPPORTED_SYNTAX,
+                    "a pattern joined by `|` cannot bind a name yet",
+                    help_only("write one case per alternative"),
+                )
+            options.append(conjunction(tests, alternative))
+        return [ast.copy_location(ast.BoolOp(ast.Or(), options), p)], []
+
+    def lower_MatchSequence(
+        self, p: ast.MatchSequence, at: Callable[[], ast.expr]
+    ) -> tuple[list[ast.expr], list[Binding]]:
+        tests: list[ast.expr] = []
+        binds: list[Binding] = []
+        for index, item in enumerate(p.patterns):
+            more_tests, more_binds = self.lower(item, partial(element, at, index, item))
+            tests += more_tests
+            binds += more_binds
+        return tests, binds
+
+
+class MatchRewriter(ast.NodeTransformer):
+    def __init__(self, fresh: Callable[[], str], matches: dict[ast.If, Matched]) -> None:
+        self.fresh = fresh
+        self.matches = matches
+
+    def visit_Match(self, node: ast.Match) -> list[ast.stmt]:
+        self.generic_visit(node)
+        before: list[ast.stmt] = []
+        guards = [case.guard for case in node.cases if case.guard is not None]
+        if simple_root(node.subject) is None or any(impure(g) for g in guards):
+            temp = f"$m{self.fresh()}"
+            before.append(ast.copy_location(ast.Assign([store_name(temp, node.subject)], node.subject), node))
+            node.subject = loaded(temp, node.subject)
+        lowering = PatternLowering(node.subject)
+        arms = [arm(lowering, case) for case in node.cases]
+        orelse: list[ast.stmt] = []
+        if len(arms) > 1 and node.cases[-1].guard is None:
+            orelse = arms.pop()[1]
+        for test, body in reversed(arms):
+            orelse = [ast.copy_location(ast.If(test, body, orelse), test)]
+        chain = orelse[0]
+        assert isinstance(chain, ast.If)
+        ast.fix_missing_locations(chain)
+        placed = {id(n) for n in ast.walk(chain)}
+        self.matches[chain] = Matched(node, next((c for c in lowering.copies if id(c) in placed), None))
+        return [*before, chain]
+
+
+def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list[ast.stmt]]:
+    tests, binds = lowering.lower(case.pattern, lowering.access)
+    if case.guard is not None:
+        names = [n for n in ast.walk(case.guard) if isinstance(n, ast.Name)]
+        tests.append(Substitute(names, {name: value for name, value, _ in binds}).visit(case.guard))
+    stores = [ast.copy_location(ast.Assign([store_name(name, node)], value), node) for name, value, node in binds]
+    return conjunction(tests, case.pattern), [*stores, *case.body]
 
 
 class ChainRewriter(ast.NodeTransformer):
@@ -251,6 +372,7 @@ class Lowered:
     keyed: dict[ast.Call, Keyed] = field(default_factory=dict)
     unpacked: set[ast.Assign] = field(default_factory=set)
     copies: Copies = field(default_factory=dict)
+    matches: dict[ast.If, Matched] = field(default_factory=dict)
 
 
 class FieldLocals(ast.NodeTransformer):
@@ -376,6 +498,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     callables = BUILTINS | {f.name for f in module.funcs}
     for func in functions(module):
         with errors.within(func):
+            MatchRewriter(fresh, lowered.matches).visit(func)
             ChainRewriter(fresh, lowered.chained).visit(func)
             IterableRewriter(fresh, lowered.copied_calls).visit(func)
             KeyRewriter(fresh, lowered.keyed, callables).visit(func)
