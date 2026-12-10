@@ -367,11 +367,19 @@ class FuncEmitter:
         if isinstance(view, DynT):
             return converted(view, t, source, True)
         if isinstance(view, UnionT):
-            return variant(view, t, source)
+            if t in view.members:
+                return variant(view, t, source)
+            member = self.base_member(view, t)
+            return variant(view, member, f"({ctype(member)}){{{self.viewed(member, t, source)}}}")
         if view.inner != t:
             assert isinstance(view.inner, DynT | UnionT)
             return f"true, ({ctype(view.inner)}){{{self.viewed(view.inner, t, source)}}}"
         return f"true, &({source})" if is_boxed(view, self.boxed) else f"true, {source}"
+
+    def base_member(self, view: UnionT, t: Type) -> DynT:
+        bases = {name: c.base for name, c in self.prog.classes.items() if c.base is not None}
+        lineage = ancestors(t.name, bases) if isinstance(t, ClassT | DynT) else []
+        return next(m for m in view.members if isinstance(m, DynT) and m.name in lineage)
 
     def read_place(self, rv: Len | ClassTest) -> str:
         text = self.place(rv.place)[0]

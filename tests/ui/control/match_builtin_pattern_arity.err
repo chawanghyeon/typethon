@@ -1,0 +1,15 @@
+error[invalid-pattern]: `int(...)` takes at most one pattern in parentheses, which matches the whole value
+ --> match_builtin_pattern_arity.py:3:14
+  |
+3 |         case int(a, b):
+  |              ^^^^^^^^^
+  = help: write `int(name)` to capture the value, or compare it in a guard
+
+error[invalid-pattern]: `str(...)` takes at most one pattern in parentheses, which matches the whole value
+  --> match_builtin_pattern_arity.py:11:14
+   |
+11 |         case str(upper="A"):
+   |              ^^^^^^^^^^^^^^
+   = help: write `str(name)` to capture the value, or compare it in a guard
+
+2 errors

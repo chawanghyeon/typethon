@@ -118,7 +118,6 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         self.fresh_subscripts: set[ast.Subscript] = set()
         self.wraps: dict[ast.expr, OptT | UnionT] = {}
         self.start_dispatch()
-        self.unwrapped, self.lookups = {}, set()
         self.for_loops: dict[ast.For, ForLoop] = {}
         self.truthy: set[ast.expr] = set()
         self.tests: set[ast.BoolOp] = set()
@@ -131,6 +130,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         self.keyed = lowered.keyed
         self.copied_calls = lowered.copied_calls
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
+        self.otherwise, self.unwrapped, self.lookups = {}, {}, set()
         self.constructed = lowered.fields
         self.assembled = lowered.assembled
         self.unpacked = lowered.unpacked
@@ -477,13 +477,13 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         t = self.infer(e, expected, use)
         self.types[e] = t
         self.uses[e] = use
-        t = self.stand_in(e, t, expected, use)
+        t = self.stand_in(e, t, self.member_target(t, expected), use)
         return self.coerce(e, t, expected, use)
 
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
         if wrapped_by(t, expected) and use is not Mode.INOUT:
             assert isinstance(expected, OptT | UnionT)
-            if use is Mode.READ and not is_copy(t) and self.is_variable_place(e):
+            if (use is Mode.READ and not is_copy(t) and self.is_variable_place(e)) or e in self.views:
                 self.views[e] = expected
             else:
                 self.wraps[e] = expected

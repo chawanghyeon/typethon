@@ -1,0 +1,13 @@
+error[invalid-pattern]: a pattern of type float can never match int | str
+ --> match_union_pattern_type.py:3:14
+  |
+3 |         case 1.5:
+  |              ^^^
+
+error[invalid-pattern]: `list()` can never match int | str
+  --> match_union_pattern_type.py:11:14
+   |
+11 |         case list():
+   |              ^^^^^^
+
+2 errors

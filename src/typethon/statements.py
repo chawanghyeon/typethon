@@ -175,6 +175,7 @@ class Statements(CheckContext):
             self.loop(s.body, when_true)
         else:
             self.narrowed_block(s.body, when_true)
+            when_false = {**when_false, **self.otherwise.get(s, {})}
         self.narrowed_block(s.orelse, when_false)
 
     def stmt_Assert(self, s: ast.Assert) -> None:

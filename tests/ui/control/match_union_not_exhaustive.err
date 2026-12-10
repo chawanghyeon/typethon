@@ -1,0 +1,8 @@
+error[non-exhaustive-match]: the cases do not cover `str()`
+ --> match_union_not_exhaustive.py:2:11
+  |
+2 |     match v:
+  |           ^
+  = help: add `case str():` that raises (unsafe fix)
+
+1 error
