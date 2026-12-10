@@ -291,6 +291,8 @@ def annotations(tree: ast.AST) -> list[ast.expr]:
             found.append(node.returns)
         if isinstance(node, ast.FunctionDef | ast.ClassDef):
             found += node.decorator_list
+        if isinstance(node, ast.ClassDef):
+            found += node.bases
     return found
 
 

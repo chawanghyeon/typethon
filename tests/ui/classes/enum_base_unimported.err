@@ -1,0 +1,8 @@
+error[missing-import]: `Enum` is used without an import
+ --> enum_base_unimported.py:1:13
+  |
+1 | class Color(Enum):
+  |             ^^^^
+  = help: add `from enum import Enum` (safe fix)
+
+1 error
