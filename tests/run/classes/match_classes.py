@@ -112,6 +112,11 @@ def main() -> None:
     print(pair((Point(0, 1), 5)), pair((Point(7, 1), 6)))
     print(inside(Box(Circle("a", 2), 1)), inside(Box(Circle("b", 3), 2)), inside(Box(Shape("s"), 4)))
     print(maybe_circle(Circle("c", 1)), maybe_circle(Shape("s")), maybe_circle(None))
+    origin = Point(3, 4)
+    match origin:
+        case Point(x, y):
+            print("unpacked")
+    print(x + y)
 
 
 if __name__ == "__main__":

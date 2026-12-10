@@ -279,11 +279,19 @@ class Builder(DisplayBuilder):
         self.end_statement(s)
 
     def stmt_If(self, s: ast.If) -> None:
-        cond = self.condition(s)
-        if isinstance(cond, Constant) and cond.value is True:
+        if self.always(s.test):
+            self.end_statement(s)
             self.block(s.body)
             return
+        cond = self.condition(s)
         self.diamond(cond, lambda: self.block(s.body), lambda: self.block(s.orelse), span_of(s))
+
+    def always(self, e: ast.expr) -> bool:
+        if isinstance(e, ast.BoolOp):
+            return isinstance(e.op, ast.And) and all(map(self.always, e.values))
+        target = self.prog.calls.get(e) if isinstance(e, ast.Call) else None
+        tested = isinstance(target, InstanceOf) and target.always and not target.optional
+        return tested or (isinstance(e, ast.Constant) and e.value is True)
 
     def condition(self, s: ast.If | ast.While | ast.Assert) -> Operand:
         cond = self.test(s.test)
