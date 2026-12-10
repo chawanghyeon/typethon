@@ -189,7 +189,13 @@ class Methods(CheckContext):
                 self.generators[e.args[0]] = Gather.JOIN
                 self.expr(e.args[0], None, Mode.OWN)
                 return STR
-            self.args(e, [(ListT(STR), Mode.READ)], "`join`")
+            if len(e.args) != 1:
+                self.args(e, [(ListT(STR), Mode.READ)], "`join`")
+            items = self.expr(e.args[0], ListT(STR), Mode.READ)
+            if not (isinstance(items, ListT) and items.elem == STR):
+                raise error_at(
+                    e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`join` takes a list or tuple of str, got {show(items)}"
+                )
             return STR
         if name in SPLITS:
             return self.split(e, name)

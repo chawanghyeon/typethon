@@ -1,0 +1,32 @@
+error[mismatched-types]: tuple items must share one type, got int and str
+  --> star_args_misused.py:10:21
+   |
+10 |     return total(1, "two")
+   |                     ^^^^^
+
+error[invalid-arguments]: `named` takes 1 positional argument(s), got 2
+  --> star_args_misused.py:14:21
+   |
+14 |     return named(1, 2)
+   |                     ^
+   = help: pass the rest by keyword
+
+error[invalid-arguments]: `named` is missing argument `b`
+  --> star_args_misused.py:18:12
+   |
+18 |     return named(1)
+   |            ^^^^^^^^
+
+error[invalid-arguments]: `total` has no parameter `nums`
+  --> star_args_misused.py:22:23
+   |
+22 |     return total(nums=(1, 2))
+   |                       ^^^^^^
+
+error[invalid-argument-type]: argument 1 of `total` must be tuple[int, ...], got list[int]
+  --> star_args_misused.py:27:19
+   |
+27 |     return total(*xs)
+   |                   ^^
+
+5 errors

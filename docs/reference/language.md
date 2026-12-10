@@ -155,6 +155,11 @@ references, such as graphs, hold list indices instead.
   and constructors take keyword arguments (`greet("ann", times=3)`, `Box(height=4, width=2)`); arguments run left to
   right as written, as in CPython, and are then passed in parameter order. Builtins take only the keywords listed
   here (`sep`, `end`, `reverse`, `start`, `maxsplit`, `strict=False`).
+- `def f(first: str, *rest: str, sep: str = ", ")` gathers the extra positional arguments into `rest`, a
+  `tuple[str, ...]` built at the call and lent to the function, and the parameters after `*rest` or a bare `*` are
+  keyword-only, as in CPython. `f(*t)` passes a `tuple[str, ...]` as `rest` itself, without a copy; any other `*`
+  in a call, `**kwargs` and positional-only parameters are rejected. Extension modules bind them as CPython does,
+  with its messages, and the stub writes `*rest: str` and `*`.
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
   `for i, x in enumerate(xs, start)`, `for i, c in enumerate(s)`, `for a, b in zip(xs, ys)`, `for x in reversed(xs)`,
   `for i in reversed(range(n))`, `for a, b in pairs` over a list or set of tuples, `for i in range(a, b, step)`, `break`, `continue`, `return`,

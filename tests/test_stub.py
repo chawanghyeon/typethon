@@ -72,6 +72,14 @@ def tags(words: set[str]) -> set[int]:
     return {len(w) for w in words}
 
 
+def joined(first: str, *rest: str, sep: str = ", ") -> str:
+    return sep.join(rest) if rest else first
+
+
+def keyed(name: str, *, upper: bool = False) -> tuple[str, ...]:
+    return (name,)
+
+
 def _helper() -> None:
     pass
 """
@@ -106,6 +114,8 @@ def total(items: list[Item], start: int = ...) -> int: ...
 def taken(xs: list[str], at: tuple[int, str] | None = ...) -> dict[str, int]: ...
 def inner(x: float) -> _Inner: ...
 def tags(words: set[str]) -> set[int]: ...
+def joined(first: str, *rest: str, sep: str = ...) -> str: ...
+def keyed(name: str, *, upper: bool = ...) -> tuple[str, ...]: ...
 """
 
 

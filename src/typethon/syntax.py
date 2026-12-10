@@ -759,14 +759,16 @@ def validate_method(node: ast.FunctionDef) -> None:
 
 def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
     args = node.args
-    if args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg:
-        raise error_at(node, Code.UNSUPPORTED_SYNTAX, "only plain positional parameters are supported")
+    if args.posonlyargs:
+        raise error_at(node, Code.UNSUPPORTED_SYNTAX, "positional-only parameters are not supported")
+    if args.kwarg:
+        raise error_at(args.kwarg, Code.UNSUPPORTED_SYNTAX, "`**kwargs` is not supported")
     if node.returns is None:
         raise error_at(
             node, Code.MISSING_ANNOTATION, f"function `{node.name}` needs a return annotation like `-> None`"
         )
     seen: set[str] = set()
-    for i, arg in enumerate(args.args):
+    for i, arg in enumerate([*args.args, *([args.vararg] if args.vararg else []), *args.kwonlyargs]):
         if arg.arg in seen:
             raise error_at(arg, Code.INVALID_SYNTAX, f"duplicate argument '{arg.arg}' in function definition")
         seen.add(arg.arg)
