@@ -18,6 +18,7 @@ from typethon.program import (
     Gather,
     Intrinsic,
     Param,
+    ParamKind,
 )
 from typethon.syntax import BUILTINS, loaded
 from typethon.types import (
@@ -63,6 +64,17 @@ ORDERABLE = "int, float, str or bool"
 PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
 
 
+def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
+    if len(extra) == 1 and isinstance(extra[0], ast.Starred):
+        return extra[0].value
+    packed = ast.Tuple(list(extra), ast.Load())
+    if not extra:
+        return ast.copy_location(packed, e)
+    ast.copy_location(packed, extra[0])
+    packed.end_lineno, packed.end_col_offset = extra[-1].end_lineno, extra[-1].end_col_offset
+    return packed
+
+
 class Callee(Methods):
     math: bool
     copy_module: bool
@@ -89,7 +101,11 @@ class Callee(Methods):
         names = [name for name, _ in params]
         if len(e.args) > len(names):
             return
-        given = self.keyword_values(e, names, what)
+        self.bound(e, params, self.keyword_values(e, names, what), what)
+
+    def bound(
+        self, e: ast.Call, params: list[tuple[str, ast.expr | None]], given: dict[str, ast.expr], what: str
+    ) -> None:
         missing = [name for name, default in params if name not in given and default is None]
         if missing:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} is missing argument `{missing[0]}`")
@@ -98,8 +114,10 @@ class Callee(Methods):
             for name, default in params
         ]
 
-    def keyword_values(self, e: ast.Call, names: list[str], what: str) -> dict[str, ast.expr]:
-        given = dict(zip(names, e.args, strict=False))
+    def keyword_values(
+        self, e: ast.Call, names: list[str], what: str, positional: int | None = None
+    ) -> dict[str, ast.expr]:
+        given = dict(zip(names[:positional], e.args, strict=False))
         for kw in e.keywords:
             if kw.arg is None:
                 raise error_at(kw.value, Code.UNSUPPORTED_SYNTAX, "`**kwargs` is not supported")
@@ -110,9 +128,26 @@ class Callee(Methods):
             given[kw.arg] = kw.value
         return given
 
+    def infer_Starred(self, e: ast.Starred, expected: Type | None, use: Mode) -> Type:
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`*` unpacks a tuple only into the `*args` parameter of a function")
+
+    def bind_packed(self, e: ast.Call, params: list[Param], what: str) -> None:
+        positional = [p.name for p in params if p.kind is ParamKind.POSITIONAL]
+        packed = next((p.name for p in params if p.kind is ParamKind.PACKED), None)
+        extra = e.args[len(positional) :]
+        if extra and packed is None:
+            raise error_at(
+                extra[0],
+                Code.INVALID_ARGUMENTS,
+                f"{what} takes {len(positional)} positional argument(s), got {len(e.args)}",
+                help_only("pass the rest by keyword"),
+            )
+        given = self.keyword_values(e, [p.name for p in params if p.name != packed], what, len(positional))
+        if packed is not None:
+            given[packed] = packed_tuple(e, extra)
+        self.bound(e, [(p.name, p.default) for p in params], given, what)
+
     def call(self, e: ast.Call) -> Type:
-        if any(isinstance(a, ast.Starred) for a in e.args):
-            raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`*args` is not supported")
         if isinstance(e.func, ast.Name):
             return self.call_name(e, e.func.id)
         if isinstance(e.func, ast.Attribute):
@@ -262,7 +297,10 @@ class Callee(Methods):
         return ret
 
     def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
-        self.bind(e, [(p.name, p.default) for p in params], what)
+        if any(p.kind is not ParamKind.POSITIONAL for p in params):
+            self.bind_packed(e, params, what)
+        else:
+            self.bind(e, [(p.name, p.default) for p in params], what)
         self.args(e, [(p.type, p.mode) for p in params], what)
         self.calls[e] = FnDef(callee.name)
         return callee.ret

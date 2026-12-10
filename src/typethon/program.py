@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Container, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -286,6 +286,12 @@ def public(name: str) -> bool:
     return not method.startswith("_") and SUPER not in method
 
 
+class ParamKind(Enum):
+    POSITIONAL = "positional"
+    PACKED = "packed"
+    KEYWORD = "keyword"
+
+
 @dataclass
 class Var:
     kind: Kind
@@ -299,6 +305,15 @@ class Param:
     type: Type
     mode: Mode
     default: ast.expr | None = None
+    kind: ParamKind = ParamKind.POSITIONAL
+
+
+def shown_params(params: list[Param], shown: Callable[[Param], str]) -> list[str]:
+    out = [f"*{shown(p)}" if p.kind is ParamKind.PACKED else shown(p) for p in params]
+    kinds = [p.kind for p in params]
+    if ParamKind.KEYWORD in kinds and ParamKind.PACKED not in kinds:
+        out.insert(kinds.index(ParamKind.KEYWORD), "*")
+    return out
 
 
 @dataclass
@@ -320,6 +335,14 @@ class Func:
     @property
     def signature(self) -> tuple[object, ...]:
         return (*((p.type, p.mode) for p in self.params[1:]), self.params[0].mode, self.ret)
+
+    @property
+    def positional(self) -> int:
+        return sum(p.kind is ParamKind.POSITIONAL for p in self.params)
+
+    @property
+    def packed(self) -> str | None:
+        return next((p.name for p in self.params if p.kind is ParamKind.PACKED), None)
 
     @property
     def dispatchable(self) -> bool:

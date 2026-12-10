@@ -1,20 +1,25 @@
 static int tt_py_name_is(PyObject *key, const char *name) { return PyUnicode_CompareWithASCIIString(key, name) == 0; }
 
-static int tt_py_unexpected(const char *fn, const char *const *names, Py_ssize_t n, PyObject *key) {
-    for (Py_ssize_t i = 0; i < n; i++)
-        if (tt_py_name_is(key, names[i])) return 0;
-    PyErr_Format(PyExc_TypeError, "%s() got an unexpected keyword argument '%U'", fn, key);
-    return 1;
-}
-
 typedef struct {
     const char *fn;
     const char *const *names;
-    Py_ssize_t n, required, self;
+    Py_ssize_t n, required, self, positional;
+    const char *kinds;
 } tt_py_sig;
 
+static Py_ssize_t tt_py_packed(const tt_py_sig *sig) {
+    const char *star = strchr(sig->kinds, '*');
+    return star ? star - sig->kinds : -1;
+}
+
+static Py_ssize_t tt_py_index(const tt_py_sig *sig, PyObject *key) {
+    for (Py_ssize_t i = 0; i < sig->n; i++)
+        if (sig->kinds[i] != '*' && tt_py_name_is(key, sig->names[i])) return i;
+    return -1;
+}
+
 static void tt_py_too_many(const tt_py_sig *sig, Py_ssize_t nargs) {
-    Py_ssize_t n = sig->n + sig->self, required = sig->required + sig->self;
+    Py_ssize_t n = sig->positional + sig->self, required = sig->required + sig->self;
     nargs += sig->self;
     const char *was = nargs == 1 ? "was" : "were";
     if (required < n)
@@ -25,20 +30,24 @@ static void tt_py_too_many(const tt_py_sig *sig, Py_ssize_t nargs) {
                      n == 1 ? "" : "s", nargs, was);
 }
 
-static void tt_py_missing(const char *fn, const char *const *names, Py_ssize_t required, PyObject **given) {
+static int tt_py_missing(const tt_py_sig *sig, char kind, PyObject **given) {
     PyObject *list = PyList_New(0);
-    if (!list) return;
-    for (Py_ssize_t i = 0; i < required; i++) {
-        if (given[i]) continue;
-        PyObject *name = PyUnicode_FromFormat("'%s'", names[i]);
+    if (!list) return 0;
+    for (Py_ssize_t i = 0; i < sig->n; i++) {
+        if (given[i] || sig->kinds[i] != kind) continue;
+        PyObject *name = PyUnicode_FromFormat("'%s'", sig->names[i]);
         if (!name || PyList_Append(list, name) < 0) {
             Py_XDECREF(name);
             Py_DECREF(list);
-            return;
+            return 0;
         }
         Py_DECREF(name);
     }
     Py_ssize_t k = PyList_GET_SIZE(list);
+    if (k == 0) {
+        Py_DECREF(list);
+        return 1;
+    }
     PyObject *last = PyList_GET_ITEM(list, k - 1);
     PyObject *text;
     if (k == 1) {
@@ -53,57 +62,72 @@ static void tt_py_missing(const char *fn, const char *const *names, Py_ssize_t r
         Py_XDECREF(joined);
     }
     if (text)
-        PyErr_Format(PyExc_TypeError, "%s() missing %zd required positional argument%s: %U", fn, k, k == 1 ? "" : "s",
-                     text);
+        PyErr_Format(PyExc_TypeError, "%s() missing %zd required %s argument%s: %U", sig->fn, k,
+                     kind == 'K' ? "keyword-only" : "positional", k == 1 ? "" : "s", text);
     Py_XDECREF(text);
     Py_DECREF(list);
+    return 0;
 }
 
 static int tt_py_keyword(const tt_py_sig *sig, Py_ssize_t nargs, PyObject *key, PyObject *value, PyObject **given) {
-    if (tt_py_unexpected(sig->fn, sig->names, sig->n, key)) return 0;
-    for (Py_ssize_t i = 0; i < sig->n; i++) {
-        if (!tt_py_name_is(key, sig->names[i])) continue;
-        if (i < nargs || given[i]) {
-            PyErr_Format(PyExc_TypeError, "%s() got multiple values for argument '%s'", sig->fn, sig->names[i]);
-            return 0;
-        }
-        given[i] = value;
+    Py_ssize_t i = tt_py_index(sig, key);
+    if (i < 0) {
+        PyErr_Format(PyExc_TypeError, "%s() got an unexpected keyword argument '%U'", sig->fn, key);
+        return 0;
     }
+    if ((i < nargs && i < sig->positional) || given[i]) {
+        PyErr_Format(PyExc_TypeError, "%s() got multiple values for argument '%s'", sig->fn, sig->names[i]);
+        return 0;
+    }
+    given[i] = value;
     return 1;
 }
 
-static Py_ssize_t tt_py_positional(const tt_py_sig *sig, PyObject *const *args, Py_ssize_t nargs, PyObject **given) {
-    for (Py_ssize_t i = 0; i < sig->n; i++) given[i] = i < nargs ? args[i] : NULL;
-    return nargs;
+static int tt_py_positional(const tt_py_sig *sig, PyObject *const *args, Py_ssize_t nargs, PyObject **given) {
+    for (Py_ssize_t i = 0; i < sig->n; i++) given[i] = i < nargs && i < sig->positional ? args[i] : NULL;
+    Py_ssize_t packed = tt_py_packed(sig);
+    if (packed < 0) return 1;
+    Py_ssize_t extra = nargs > sig->positional ? nargs - sig->positional : 0;
+    PyObject *rest = PyTuple_New(extra);
+    if (!rest) return 0;
+    for (Py_ssize_t i = 0; i < extra; i++) PyTuple_SET_ITEM(rest, i, Py_NewRef(args[sig->positional + i]));
+    given[packed] = rest;
+    return 1;
 }
 
 static int tt_py_bound(const tt_py_sig *sig, Py_ssize_t nargs, PyObject **given) {
-    if (nargs > sig->n) {
+    if (nargs > sig->positional && tt_py_packed(sig) < 0) {
         tt_py_too_many(sig, nargs);
         return 0;
     }
-    Py_ssize_t bound = 0;
-    while (bound < sig->required && given[bound]) bound++;
-    if (bound == sig->required) return 1;
-    tt_py_missing(sig->fn, sig->names, sig->required, given);
-    return 0;
+    return tt_py_missing(sig, 'P', given) && tt_py_missing(sig, 'K', given);
+}
+
+static int tt_py_done(const tt_py_sig *sig, int ok, Py_ssize_t nargs, PyObject **given) {
+    ok = ok && tt_py_bound(sig, nargs, given);
+    Py_ssize_t packed = tt_py_packed(sig);
+    if (!ok && packed >= 0) Py_CLEAR(given[packed]);
+    return ok;
 }
 
 static int tt_py_bind(const tt_py_sig *sig, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames,
                       PyObject **given) {
-    tt_py_positional(sig, args, nargs, given);
+    if (!tt_py_positional(sig, args, nargs, given)) return 0;
     Py_ssize_t nkw = kwnames ? PyTuple_GET_SIZE(kwnames) : 0;
-    for (Py_ssize_t k = 0; k < nkw; k++)
-        if (!tt_py_keyword(sig, nargs, PyTuple_GET_ITEM(kwnames, k), args[nargs + k], given)) return 0;
-    return tt_py_bound(sig, nargs, given);
+    int ok = 1;
+    for (Py_ssize_t k = 0; ok && k < nkw; k++)
+        ok = tt_py_keyword(sig, nargs, PyTuple_GET_ITEM(kwnames, k), args[nargs + k], given);
+    return tt_py_done(sig, ok, nargs, given);
 }
 
 static int tt_py_bind_dict(const tt_py_sig *sig, PyObject *args, PyObject *kw, PyObject **given) {
-    Py_ssize_t nargs = tt_py_positional(sig, PySequence_Fast_ITEMS(args), PyTuple_GET_SIZE(args), given), pos = 0;
+    Py_ssize_t pos = 0;
+    if (!tt_py_positional(sig, PySequence_Fast_ITEMS(args), PyTuple_GET_SIZE(args), given)) return 0;
     PyObject *key, *value;
-    while (kw && PyDict_Next(kw, &pos, &key, &value))
-        if (!tt_py_keyword(sig, nargs, key, value, given)) return 0;
-    return tt_py_bound(sig, nargs, given);
+    int ok = 1;
+    while (ok && kw && PyDict_Next(kw, &pos, &key, &value))
+        ok = tt_py_keyword(sig, PyTuple_GET_SIZE(args), key, value, given);
+    return tt_py_done(sig, ok, PyTuple_GET_SIZE(args), given);
 }
 
 typedef struct tt_py_at {

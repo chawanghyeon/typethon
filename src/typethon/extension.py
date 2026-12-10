@@ -8,7 +8,7 @@ from typethon.errors import error_at, help_only
 from typethon.headers import EXTENSION, header
 from typethon.intrinsics import c_string, constant
 from typethon.mir import Body
-from typethon.program import Func, Param, Program, public
+from typethon.program import Class, Func, Param, ParamKind, Program, public, shown_params
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -401,18 +401,27 @@ def conversion(label: str, p: Param, k: int, ref: bool, fail: str) -> list[str]:
 def arguments(label: str, params: list[Param], refs: list[bool]) -> tuple[list[str], list[str]]:
     lines: list[str] = []
     undo: list[str] = []
+    packed = next((k for k, p in enumerate(params) if p.kind is ParamKind.PACKED), None)
     for k, (p, ref) in enumerate(zip(params, refs, strict=True)):
-        lines += conversion(label, p, k, ref, " ".join([*undo, "return NULL;"]))
+        held = [f"Py_CLEAR(given[{packed}]);"] if packed is not None and k <= packed else []
+        lines += conversion(label, p, k, ref, " ".join([*held, *undo, "return NULL;"]))
+        lines += [f"Py_CLEAR(given[{k}]);"] if k == packed else []
         undo.append(f"tt_py_release(b{k});" if lends(p, ref) else dropped([(p.type, f"&_{k + 1}")]))
     return lines, undo
 
 
+PARAM_LETTERS = {ParamKind.POSITIONAL: "p", ParamKind.PACKED: "*", ParamKind.KEYWORD: "k"}
+
+
 def binding(label: str, named: list[Param], self: int, slots: int) -> list[str]:
     names = ", ".join(f'"{p.name}"' for p in named) or "NULL"
-    required = sum(p.default is None for p in named)
+    positional = [p for p in named if p.kind is ParamKind.POSITIONAL]
+    required = sum(p.default is None for p in positional)
+    kinds = "".join(PARAM_LETTERS[p.kind].upper() if p.default is None else PARAM_LETTERS[p.kind] for p in named)
     return [
         f"static const char *const names[] = {{{names}}};",
-        f'static const tt_py_sig sig = {{"{label}", names, {len(named)}, {required}, {self}}};',
+        f'static const tt_py_sig sig = {{"{label}", names, {len(named)}, {required}, {self}, '
+        f'{len(positional)}, "{kinds}"}};',
         f"PyObject *given[{max(slots, 1)}];",
     ]
 
@@ -434,15 +443,15 @@ def default_text(e: ast.expr) -> str:
     return text
 
 
-def text_signature(name: str, bound: list[str], params: dict[str, ast.expr | None]) -> str:
-    shown = [n if e is None else f"{n}={default_text(e)}" for n, e in params.items()]
+def text_signature(name: str, bound: list[str], params: list[Param]) -> str:
+    shown = shown_params(params, lambda p: p.name if p.default is None else f"{p.name}={default_text(p.default)}")
     return c_string(f"{name}({', '.join([*bound, *shown])})\n--\n\n")[0]
 
 
 def method_row(func: Func) -> str:
     name = func.name.rpartition(".")[2]
     bound = ["$self" if func.receiver else "$module", "/"]
-    params = {p.name: p.default for p in func.params[int(func.receiver) :]}
+    params = func.params[int(func.receiver) :]
     function = f"(PyCFunction)(void (*)(void)){python_name(func)}"
     flags = "METH_FASTCALL | METH_KEYWORDS" + (" | METH_STATIC" if func.decorator == "staticmethod" else "")
     return f'{{"{name}", {function}, {flags}, {text_signature(name, bound, params)}}},'
@@ -549,9 +558,13 @@ def object_struct(t: ClassT) -> list[str]:
     ]
 
 
+def field_params(cls: Class) -> list[Param]:
+    return [Param(name, ft, Mode.OWN, cls.defaults.get(name)) for name, ft in cls.fields.items()]
+
+
 def constructor(prog: Program, t: ClassT, head: str) -> str:
     m, cls = mangle(t), prog.classes[t.name]
-    params = [Param(name, ft, Mode.OWN, cls.defaults.get(name)) for name, ft in cls.fields.items()]
+    params = field_params(cls)
     label = f"{t.name}.__init__"
     converted, undo = arguments(label, params, [False] * len(params))
     fields = ", ".join(f"_{k + 1}" for k in range(len(params))) or "0"
@@ -610,7 +623,7 @@ def shown_and_compared(t: ClassT) -> list[str]:
 
 def class_slots(prog: Program, t: ClassT) -> dict[str, str]:
     m, cls, init = mangle(t), prog.classes[t.name], initializer(prog, t)
-    params = {p.name: p.default for p in init.params} if init else {n: cls.defaults.get(n) for n in cls.fields}
+    params = init.params if init else field_params(cls)
     slots = {"new": f"tt_py_new_{m}", "dealloc": f"tt_py_dealloc_{m}"}
     if cls.dataclass:
         slots |= {"repr": f"tt_py_repr_{m}", "richcompare": f"tt_py_compare_{m}", "hash": "PyObject_HashNotImplemented"}

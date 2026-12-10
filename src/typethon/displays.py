@@ -183,11 +183,11 @@ class Displays(CheckContext):
                 )
             return expected
         elem = expected.elem if isinstance(expected, ListT) else None
+        kind = "tuple items" if isinstance(e, ast.Tuple) else "list elements"
         first = self.stored_value(e.elts[0], elem)
         for el in e.elts[1:]:
             t = self.stored_value(el, first)
             if t != first:
-                raise error_at(
-                    el, Code.MISMATCHED_TYPES, f"list elements must share one type, got {show(first)} and {show(t)}"
-                )
+                message = f"{kind} must share one type, got {show(first)} and {show(t)}"
+                raise error_at(el, Code.MISMATCHED_TYPES, message)
         return ListT(first)

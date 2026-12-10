@@ -399,6 +399,46 @@ def test_a_tuple_of_any_length_crosses_the_module_boundary_both_ways(tmp_path: P
     ]
 
 
+STAR_ARGS = """def joined(first: str, *rest: str, sep: str = ", ") -> str:
+    parts = [first]
+    for r in rest:
+        parts.append(r)
+    return sep.join(parts)
+
+
+def scaled(*values: float, factor: float) -> list[float]:
+    return [v * factor for v in values]
+
+
+def keyed(name: str, *, upper: bool = False) -> str:
+    return name.upper() if upper else name
+"""
+
+
+def test_star_args_and_keyword_only_parameters_bind_as_in_cpython(tmp_path: Path) -> None:
+    calls = (
+        "import mod\n\n"
+        "print(mod.joined('a'), mod.joined('a', 'b', 'c', sep='-'), mod.scaled(1.0, 2.5, factor=2.0))\n"
+        "print(mod.scaled(factor=1.0), mod.keyed('x'), mod.keyed('x', upper=True))\n"
+        "import inspect\n"
+        "sigs = [inspect.signature(f) for f in (mod.joined, mod.scaled, mod.keyed)]\n"
+        "print(*([(p.name, p.kind.name, p.default) for p in s.parameters.values()] for s in sigs))\n"
+    )
+    got, want = both(tmp_path, STAR_ARGS, calls)
+    assert got == want
+    build_extension(STAR_ARGS, tmp_path)
+    errors = ["mod.joined()", "mod.joined('a', 1)", "mod.scaled(1.0)", "mod.keyed('x', True)"]
+    errors.append("mod.joined('a', rest=1)")
+    got = run_importing(reported(errors), tmp_path)
+    assert got.stdout.splitlines() == [
+        "TypeError joined() missing 1 required positional argument: 'first'",
+        "TypeError joined() argument 'rest' item 0 must be str, not int",
+        "TypeError scaled() missing 1 required keyword-only argument: 'factor'",
+        "TypeError keyed() takes 1 positional argument but 2 were given",
+        "TypeError joined() got an unexpected keyword argument 'rest'",
+    ]
+
+
 SETS = """def evens(s: set[int]) -> set[int]:
     return {x for x in s if x % 2 == 0}
 

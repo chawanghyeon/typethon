@@ -1,10 +1,17 @@
 from typethon.extension import crossing, dataclass_source, exported, exported_names, initializer, methods
-from typethon.program import Func, Param, Program
-from typethon.types import NONE, ClassT, show
+from typethon.program import Func, Param, ParamKind, Program, shown_params
+from typethon.types import NONE, ClassT, ListT, show
+
+
+def parameter(p: Param) -> str:
+    if p.kind is ParamKind.PACKED:
+        assert isinstance(p.type, ListT)
+        return f"{p.name}: {show(p.type.elem)}"
+    return f"{p.name}: {show(p.type)}{'' if p.default is None else ' = ...'}"
 
 
 def parameters(params: list[Param]) -> list[str]:
-    return [f"{p.name}: {show(p.type)}{'' if p.default is None else ' = ...'}" for p in params]
+    return shown_params(params, parameter)
 
 
 def signature(func: Func, indent: str) -> str:

@@ -99,7 +99,8 @@ def separable(func: ast.FunctionDef, name: str, loops: list[ast.For], bindings: 
 
 
 def parameters(func: ast.FunctionDef) -> set[str]:
-    return {a.arg for a in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]}
+    packed = [func.args.vararg] if func.args.vararg else []
+    return {a.arg for a in [*func.args.posonlyargs, *func.args.args, *packed, *func.args.kwonlyargs]}
 
 
 def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> list[ast.Name]:

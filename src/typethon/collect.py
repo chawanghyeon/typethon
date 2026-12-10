@@ -14,7 +14,7 @@ from typethon.errors import (
     help_only,
     replaced,
 )
-from typethon.program import Func, Param, Var, boxed_classes, held_classes
+from typethon.program import Func, Param, ParamKind, Var, boxed_classes, held_classes
 from typethon.syntax import (
     BUILTINS,
     IMPORTED_MODULES,
@@ -230,28 +230,42 @@ class Collector(CheckContext):
         assert node.returns is not None
         ret = self.resolve(node.returns, allow_none=True)
         func = Func(name, [], ret, node, owner=owner, decorator=method_decorator(node))
-        args = node.args.args
-        defaults: list[ast.expr | None] = [None] * (len(args) - len(node.args.defaults))
-        for arg, default in zip(args, [*defaults, *node.args.defaults], strict=True):
-            mode, ann = Mode.READ, arg.annotation
-            if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
-                mode, ann = Mode(ann.value.id), ann.slice
-            t = self.resolve(ann) if ann is not None else self.self_type
-            assert t is not None
-            if func.receiver and not func.params and t != self.self_type:
-                raise error_at(
-                    arg,
-                    Code.INVALID_TYPE_FORM,
-                    f"`self` is a `{owner}`",
-                    Fix(f"annotate it as `{owner}`", Applicability.SAFE, (replaced(ann, owner),))
-                    if ann and owner
-                    else None,
-                )
-            if default is not None and mode == Mode.INOUT:
-                raise error_at(
-                    default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
-                )
-            value = None if default is None else self.constant_value(default, t, arg.arg)
-            func.params.append(Param(arg.arg, t, mode, value))
-            self.declare(func, arg, MODE_KIND[mode], t)
+        a = node.args
+        defaults: list[ast.expr | None] = [None] * (len(a.args) - len(a.defaults))
+        for arg, default in zip(a.args, [*defaults, *a.defaults], strict=True):
+            self.parameter(func, arg, default, ParamKind.POSITIONAL)
+        if a.vararg is not None:
+            self.parameter(func, a.vararg, None, ParamKind.PACKED)
+        for arg, default in zip(a.kwonlyargs, a.kw_defaults, strict=True):
+            self.parameter(func, arg, default, ParamKind.KEYWORD)
         self.funcs[name] = func
+
+    def parameter(self, func: Func, arg: ast.arg, default: ast.expr | None, kind: ParamKind) -> None:
+        mode, ann = Mode.READ, arg.annotation
+        if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
+            if kind is ParamKind.PACKED:
+                raise error_at(
+                    ann,
+                    Code.INVALID_INOUT,
+                    f"`*{arg.arg}` is a new tuple of the extra arguments; it is not `inout` or `own`",
+                )
+            mode, ann = Mode(ann.value.id), ann.slice
+        t = self.resolve(ann) if ann is not None else self.self_type
+        assert t is not None
+        if func.receiver and not func.params and t != self.self_type:
+            raise error_at(
+                arg,
+                Code.INVALID_TYPE_FORM,
+                f"`self` is a `{func.owner}`",
+                Fix(f"annotate it as `{func.owner}`", Applicability.SAFE, (replaced(ann, func.owner),))
+                if ann and func.owner
+                else None,
+            )
+        if default is not None and mode == Mode.INOUT:
+            raise error_at(
+                default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
+            )
+        t = VarTupleT(t) if kind is ParamKind.PACKED else t
+        value = None if default is None else self.constant_value(default, t, arg.arg)
+        func.params.append(Param(arg.arg, t, mode, value, kind))
+        self.declare(func, arg, MODE_KIND[mode], t)
