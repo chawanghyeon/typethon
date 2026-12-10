@@ -468,6 +468,11 @@ def show_body(body: Body) -> str:
     return "\n".join(lines)
 
 
+def narrowed_whole(body: Body, place: Place) -> bool:
+    projection = place.projection[1:] if place.projection[:1] == (Deref(),) else place.projection
+    return moves_whole(body, Place(place.local, projection)) and bool(projection)
+
+
 def moves_whole(body: Body, place: Place) -> bool:
     if not place.projection:
         return True

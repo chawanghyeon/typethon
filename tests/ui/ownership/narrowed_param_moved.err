@@ -1,0 +1,15 @@
+error[move-out-of-borrow]: cannot move out of read parameter `v`
+ --> narrowed_param_moved.py:3:16
+  |
+3 |         return v
+  |                ^
+  = help: copy it: `v.copy()` (unsafe fix)
+
+error[move-out-of-borrow]: cannot move out of read parameter `v`
+ --> narrowed_param_moved.py:9:16
+  |
+9 |         return v
+  |                ^
+  = help: copy it: `v.copy()` (unsafe fix)
+
+2 errors
