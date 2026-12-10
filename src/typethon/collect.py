@@ -59,6 +59,10 @@ def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
     return node.slice.elts
 
 
+def subscripts(node: ast.Subscript) -> list[ast.expr]:
+    return node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+
+
 class Collector(CheckContext):
     self_type: ClassT | None
     open_names: set[str]
@@ -151,8 +155,7 @@ class Collector(CheckContext):
         return set_type(self.resolve(node.slice), node)
 
     def generic_tuple(self, node: ast.Subscript) -> Type:
-        parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
-        return TupleT(tuple(self.resolve(e) for e in parts))
+        return TupleT(tuple(self.resolve(e) for e in subscripts(node)))
 
     def named_type(self, name: str) -> Type | None:
         if name == "Self":
