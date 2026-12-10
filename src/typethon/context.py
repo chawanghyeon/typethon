@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from typethon.codes import Code
 from typethon.lower import Matched
 from typethon.program import Bindings, Class, Destructure, Enumeration, Fresh, Func, Gather, Keyed, Var
-from typethon.types import DynT, Kind, ListT, Mode, Type
+from typethon.types import DynT, Kind, ListT, Mode, NamedT, Type
 
 Narrowed = dict[str, Type]
 
@@ -35,9 +35,17 @@ class CheckContext(ABC):
     matches: dict[ast.If, Matched]
     narrowed: Narrowed
     otherwise: dict[ast.If, Narrowed]
+    record_nodes: dict[str, ast.ClassDef]
+    resolving: set[str]
+    records: dict[str, NamedT]
+    record_defaults: dict[str, list[ast.expr | None]]
+    tuple_indexes: dict[ast.Attribute | ast.Subscript, int]
 
     @abstractmethod
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...
+
+    @abstractmethod
+    def record_type(self, name: str) -> NamedT: ...
 
     @abstractmethod
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type: ...

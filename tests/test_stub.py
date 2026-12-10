@@ -12,7 +12,7 @@ from typethon import driver
 MODULE = """from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Self
+from typing import NamedTuple, Self
 
 from typethon import inout, own
 
@@ -80,11 +80,26 @@ def keyed(name: str, *, upper: bool = False) -> tuple[str, ...]:
     return (name,)
 
 
+class Pair(NamedTuple):
+    left: int
+    right: str = "r"
+
+
+def paired(p: Pair) -> int:
+    return p.left
+
+
 def _helper() -> None:
     pass
 """
 
 STUB = """from dataclasses import dataclass
+from typing import NamedTuple
+
+
+class Pair(NamedTuple):
+    left: int
+    right: str = ...
 
 
 @dataclass
@@ -116,6 +131,7 @@ def inner(x: float) -> _Inner: ...
 def tags(words: set[str]) -> set[int]: ...
 def joined(first: str, *rest: str, sep: str = ...) -> str: ...
 def keyed(name: str, *, upper: bool = ...) -> tuple[str, ...]: ...
+def paired(p: Pair) -> int: ...
 """
 
 

@@ -59,6 +59,12 @@ class TupleT:
 
 
 @dataclass(frozen=True)
+class NamedT(TupleT):
+    name: str
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class UnionT:
     members: tuple["Type", ...]
 
@@ -224,7 +230,7 @@ def show(t: Type) -> str:
         return f"set[{show(t.elem)}]"
     if isinstance(t, OptT | UnionT):
         return " | ".join([*map(show, embedded(t)), *(["None"] if isinstance(t, OptT) else [])])
-    if isinstance(t, TupleT):
+    if isinstance(t, TupleT) and not isinstance(t, NamedT):
         return f"tuple[{', '.join(show(e) for e in t.elems)}]"
     return t.name
 
@@ -280,7 +286,7 @@ def union_member(t: UnionT, cls: str) -> int | None:
 
 
 def runtime_lineage(t: Type) -> list[str]:
-    return [runtime_class(t), *(["int"] if t == BOOL else [])]
+    return [runtime_class(t), *(["int"] if t == BOOL else ["tuple"] if isinstance(t, NamedT) else [])]
 
 
 def ambiguity(a: Type, b: Type, bases: dict[str, str]) -> tuple[str, str] | None:
@@ -294,8 +300,9 @@ def ambiguity(a: Type, b: Type, bases: dict[str, str]) -> tuple[str, str] | None
     if pair == {"int", "float"}:
         return "CPython takes 1 == 1.0, with one hash", "annotate `float` and pass `float(n)`"
     for sub, base in ((a, b), (b, a)):
-        if isinstance(sub, ClassT | DynT) and runtime_class(base) in ancestors(sub.name, bases)[1:]:
-            return f"every `{sub.name}` is a `{runtime_class(base)}`", f"annotate `{runtime_class(base)}`"
+        lineage = ancestors(sub.name, bases) if isinstance(sub, ClassT | DynT) else runtime_lineage(sub)
+        if runtime_class(base) in lineage[1:]:
+            return f"every `{runtime_class(sub)}` is a `{runtime_class(base)}`", f"annotate `{runtime_class(base)}`"
     return None
 
 

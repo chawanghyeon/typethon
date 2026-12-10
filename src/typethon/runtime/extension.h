@@ -434,10 +434,35 @@ static void tt_py_unregister(PyObject *modules, PyObject *name) {
 #endif
 }
 
+static bool tt_py_globals(PyObject *globals, PyObject *name) {
+    return globals && name && PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) == 0 &&
+           PyDict_SetItemString(globals, "__name__", name) == 0;
+}
+
+static PyObject *tt_py_record(PyObject *cls, PyObject *items) {
+    PyObject *r = PyObject_CallObject(cls, items);
+    Py_DECREF(items);
+    return r;
+}
+
+static bool tt_py_records(PyObject *m, const char *source, const char *const *names, PyObject **out[],
+                          const int *public, size_t n) {
+    PyObject *globals = PyDict_New(), *name = PyModule_GetNameObject(m), *done = NULL;
+    bool ok = tt_py_globals(globals, name) && (done = PyRun_String(source, Py_file_input, globals, globals));
+    for (size_t k = 0; ok && k < n; k++) {
+        PyObject *cls = PyDict_GetItemString(globals, names[k]);
+        ok = cls && (!public[k] || PyModule_AddObjectRef(m, names[k], cls) == 0);
+        if (ok) *out[k] = Py_NewRef(cls);
+    }
+    Py_XDECREF(done);
+    Py_XDECREF(name);
+    Py_XDECREF(globals);
+    return ok;
+}
+
 static bool tt_py_describe(PyObject *m, const char *source, PyTypeObject *const *types, size_t n) {
     PyObject *globals = PyDict_New(), *locals = PyDict_New(), *name = PyModule_GetNameObject(m), *done = NULL;
-    bool ok = globals && locals && name && PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) == 0 &&
-              PyDict_SetItemString(globals, "__name__", name) == 0;
+    bool ok = locals && tt_py_globals(globals, name);
     for (size_t k = 0; ok && k < n; k++)
         ok = PyDict_SetItemString(globals, types[k]->tp_name, (PyObject *)types[k]) == 0;
     PyObject *modules = PyImport_GetModuleDict();

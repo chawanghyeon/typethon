@@ -76,6 +76,7 @@ from typethon.types import (
     Kind,
     ListT,
     Mode,
+    NamedT,
     OptT,
     SetT,
     TupleT,
@@ -411,7 +412,8 @@ class Builder(DisplayBuilder):
         assert isinstance(e, ast.Attribute | ast.Subscript)
         base = self.address(e.value)
         if isinstance(e, ast.Attribute):
-            return self.narrowed_place(e, base.project(Field(e.attr)))
+            index = self.prog.tuple_indexes.get(e)
+            return self.narrowed_place(e, base.project(Field(e.attr if index is None else str(index))))
         d = self.prog.types[e.value]
         if isinstance(d, TupleT):
             return base.project(Field(str(self.prog.tuple_indexes[e])))
@@ -681,7 +683,7 @@ class Builder(DisplayBuilder):
         for a in [*written, *(a for a in args if a not in written)]:
             evaluated[a] = evaluated.get(a) or self.operand(a, call)
         ops = [evaluated[a] for a in args]
-        if isinstance(target, ClassT | SetT):
+        if isinstance(target, ClassT | SetT | NamedT):
             assert dest is not None
             self.push(Assign(dest, Aggregate(target, tuple(ops)), span_of(e)))
             return

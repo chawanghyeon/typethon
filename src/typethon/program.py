@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from typethon.format_spec import FormatField
-from typethon.types import INT, STR, ClassT, DynT, EnumT, Fields, Kind, Mode, OptT, SetT, Type, UnionT, embedded
+from typethon.types import INT, STR, ClassT, DynT, EnumT, Fields, Kind, Mode, NamedT, OptT, SetT, Type, UnionT, embedded
 
 
 class Fresh:
@@ -246,7 +246,7 @@ class InstanceOf:
     variant: int | None = None
 
 
-CallTarget = Intrinsic | FnDef | InstanceOf | ClassT | SetT | EnumT
+CallTarget = Intrinsic | FnDef | InstanceOf | ClassT | SetT | EnumT | NamedT
 
 
 class Collect(ast.stmt):
@@ -404,7 +404,7 @@ class Program:
     uses: dict[ast.expr, Mode]
     calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]
-    tuple_indexes: dict[ast.Subscript, int]
+    tuple_indexes: dict[ast.Attribute | ast.Subscript, int]
     destructures: dict[ast.Assign, Destructure]
     fresh_subscripts: set[ast.Subscript]
     wraps: dict[ast.expr, OptT | UnionT]
@@ -428,6 +428,7 @@ class Program:
     boxings: set[tuple[str, str]] = field(default_factory=set)
     enums: dict[str, Enumeration] = field(default_factory=dict)
     members: dict[ast.Attribute, int] = field(default_factory=dict)
+    records: dict[str, tuple[NamedT, list[ast.expr | None]]] = field(default_factory=dict)
 
     def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}

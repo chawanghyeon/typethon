@@ -1,4 +1,12 @@
-from typethon.extension import crossing, dataclass_source, exported, exported_names, initializer, methods
+from typethon.extension import (
+    crossing,
+    dataclass_source,
+    exported,
+    exported_names,
+    initializer,
+    methods,
+    record_sources,
+)
 from typethon.program import Func, Param, ParamKind, Program, shown_params
 from typethon.types import NONE, ClassT, ListT, show
 
@@ -45,10 +53,19 @@ def stub_source(prog: Program) -> str:
     funcs = exported(prog)
     reached = crossing(prog, funcs)
     classes = [ClassT(name) for name in prog.class_order if ClassT(name) in reached]
-    blocks = ["from dataclasses import dataclass"] if any(prog.classes[t.name].dataclass for t in classes) else []
+    public = set(exported_names(prog, list(prog.records)))
+    records = [n for n, (t, _) in prog.records.items() if n in public or t in reached]
+    imports = ["from dataclasses import dataclass"] if any(prog.classes[t.name].dataclass for t in classes) else []
+    imports += ["from typing import NamedTuple"] if records else []
+    blocks = ["\n".join(imports)] if imports else []
     if prog.exports is not None:
         blocks.append("__all__ = [" + ", ".join(f'"{name}"' for name in prog.exports) + "]")
     blocks += exception_stubs(prog)
+    blocks += [
+        source
+        for name, source in zip(prog.records, record_sources(prog, lambda _: "..."), strict=True)
+        if name in records
+    ]
     blocks += [class_stub(prog, t) for t in classes]
     if funcs:
         blocks.append("\n".join(signature(f, "") for f in funcs))

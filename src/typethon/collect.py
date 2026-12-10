@@ -15,6 +15,7 @@ from typethon.errors import (
     replaced,
 )
 from typethon.program import Func, Param, ParamKind, Var, boxed_classes, held_classes
+from typethon.resolve import inline_value
 from typethon.syntax import (
     BUILTINS,
     IMPORTED_MODULES,
@@ -35,6 +36,7 @@ from typethon.types import (
     Kind,
     ListT,
     Mode,
+    NamedT,
     OptT,
     TupleT,
     Type,
@@ -172,7 +174,35 @@ class Collector(CheckContext):
             return ClassT(name)
         if name in self.enums:
             return EnumT(name)
+        if name in self.record_nodes:
+            return self.record_type(name)
         return PRIMS.get(name)
+
+    def record_type(self, name: str) -> NamedT:
+        if name in self.records:
+            return self.records[name]
+        node = self.record_nodes[name]
+        if name in self.resolving:
+            raise error_at(
+                node,
+                Code.INVALID_CLASS_DEFINITION,
+                f"NamedTuple `{name}` contains itself by value",
+                help_only("hold it in a list, which can be empty"),
+            )
+        self.resolving.add(name)
+        fields = [item for item in node.body if is_field(item)]
+        elems = tuple(self.resolve(f.annotation) for f in fields)
+        self.records[name] = NamedT(elems, name, tuple(ast.unparse(f.target) for f in fields))
+        self.resolving.discard(name)
+        return self.records[name]
+
+    def defaults_of(self, node: ast.ClassDef, scope: dict[str, ast.expr]) -> None:
+        t = self.record_type(node.name)
+        fields = [item for item in node.body if is_field(item)]
+        self.record_defaults[node.name] = [
+            None if f.value is None else self.constant_value(inline_value(f.value, scope), ft, ast.unparse(f.target))
+            for f, ft in zip(fields, t.elems, strict=True)
+        ]
 
     def resolve_optional(self, node: ast.BinOp) -> Type:
         return self.union(node, [node.left, node.right])

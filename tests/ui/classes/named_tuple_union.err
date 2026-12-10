@@ -1,0 +1,8 @@
+error[invalid-type-form]: a union cannot hold both Point and tuple[int, int]: every `Point` is a `tuple`
+ --> named_tuple_union.py:9:15
+  |
+9 | def either(v: Point | tuple[int, int]) -> int:
+  |               ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: annotate `tuple`
+
+1 error

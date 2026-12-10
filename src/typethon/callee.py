@@ -160,7 +160,7 @@ class Callee(Methods):
         callee = self.funcs.get(name) or (None if e in self.assembled else self.funcs.get(f"{name}.__init__"))
         if callee is not None:
             return self.invoke(e, callee, callee.params, f"`{name}`")
-        if name in self.classes:
+        if name in self.classes or name in self.record_nodes:
             return self.construct(e, name)
         if name in self.enums:
             no_keywords(e)
@@ -175,7 +175,13 @@ class Callee(Methods):
             return self.builtin_call(e, name)
         raise error_at(e.func, Code.UNRESOLVED_REFERENCE, f"`{name}` is not defined")
 
-    def construct(self, e: ast.Call, name: str) -> ClassT:
+    def construct(self, e: ast.Call, name: str) -> Type:
+        if name in self.record_nodes:
+            t = self.record_type(name)
+            self.bind(e, list(zip(t.names, self.record_defaults[name], strict=True)), f"`{name}`")
+            self.args(e, [(ft, Mode.OWN) for ft in t.elems], f"`{name}`")
+            self.calls[e] = t
+            return t
         if e in self.assembled:
             for a in e.args:
                 self.expr(a, None, Mode.OWN)
