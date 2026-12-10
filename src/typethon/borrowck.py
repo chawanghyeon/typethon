@@ -35,6 +35,7 @@ from typethon.mir import (
     defined,
     movable,
     moves_whole,
+    narrowed_whole,
     node_operands,
     place_type,
     project_type,
@@ -371,7 +372,9 @@ class BorrowChecker:
         place, where = op.place, op.span or span
         if movable(self.body, place):
             return
-        if any(isinstance(p, Field | Index | Downcast) for p in place.projection):
+        if any(isinstance(p, Field | Index | Downcast) for p in place.projection) and not narrowed_whole(
+            self.body, place
+        ):
             hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
             fix = copy_fix(hint, op.span, "copy it")
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)
