@@ -10,6 +10,7 @@ from typethon.mir import (
     Local,
     Move,
     Operand,
+    Ref,
     Statement,
     Use,
     is_reference,
@@ -26,6 +27,22 @@ class ImplicitCopies:
         self.fields = fields
         self.analysis = Liveness(set(range(len(body.locals))))
         self.live = solve(body, self.analysis)
+        self.lenders = {
+            s.place.local: s.rvalue.place.local
+            for block in body.blocks
+            for s in block.statements
+            if isinstance(s, Assign) and isinstance(s.rvalue, Ref) and not s.place.projection
+        }
+
+    def lent(self, local: Local, live: frozenset[Local]) -> bool:
+        return any(self.root(holder) == local for holder in live if holder in self.lenders)
+
+    def root(self, holder: Local) -> Local:
+        seen = {holder}
+        while holder in self.lenders and self.lenders[holder] not in seen:
+            holder = self.lenders[holder]
+            seen.add(holder)
+        return holder
 
     def operand(self, op: Operand, live: frozenset[Local]) -> Operand:
         if not isinstance(op, Move) or is_reference(self.body, op.place):
@@ -33,7 +50,8 @@ class ImplicitCopies:
         t = place_type(self.body, op.place, self.fields)
         if is_copy(t) or not immutable(t):
             return op
-        reused = moves_whole(self.body, op.place) and op.place.local in live
+        local = op.place.local
+        reused = moves_whole(self.body, op.place) and (local in live or self.lent(local, live))
         return Copy(op.place) if reused or not movable(self.body, op.place) else op
 
     def statement(self, stmt: Statement, live: frozenset[Local]) -> Statement:
