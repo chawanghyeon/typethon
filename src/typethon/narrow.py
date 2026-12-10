@@ -3,7 +3,7 @@ import ast
 from typethon.astutil import compares_identity
 from typethon.context import CheckContext, Narrowed
 from typethon.syntax import is_none
-from typethon.types import Mode, OptT, Type
+from typethon.types import NONE, Mode, OptT, Type, UnionT
 
 
 def merged(parts: list[Narrowed]) -> Narrowed:
@@ -16,6 +16,20 @@ def common(parts: list[Narrowed]) -> Narrowed:
 
 def exits(body: list[ast.stmt]) -> bool:
     return bool(body) and isinstance(body[-1], ast.Return | ast.Break | ast.Continue | ast.Raise)
+
+
+def possible(narrowed: Narrowed, key: str, t: OptT | UnionT) -> list[Type]:
+    found = narrowed.get(f"{key}.|")
+    if isinstance(found, UnionT):
+        return list(found.members)
+    inner = t.inner if isinstance(t, OptT) else t
+    return [*(inner.members if isinstance(inner, UnionT) else [inner]), *([NONE] if isinstance(t, OptT) else [])]
+
+
+def narrowed_to(key: str, left: list[Type]) -> Narrowed:
+    if len(left) == 1 and left != [NONE]:
+        return {key: left[0]}
+    return {f"{key}.|": UnionT(tuple(left))}
 
 
 def within(key: str, roots: set[str | None], strict: bool) -> bool:
@@ -84,7 +98,8 @@ class Narrowing(CheckContext):
         t = self.types.get(test.left)
         if key is None or key in self.narrowed or not isinstance(t, OptT):
             return {}, {}
-        present = {key: t.inner}
+        left = [m for m in possible(self.narrowed, key, t) if m != NONE]
+        present = {key: t.inner, **narrowed_to(key, left)} if left else {key: t.inner}
         return (present, {}) if isinstance(test.ops[0], ast.IsNot) else ({}, present)
 
     def unnarrowed(self, e: ast.expr) -> Type:

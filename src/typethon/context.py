@@ -34,6 +34,7 @@ class CheckContext(ABC):
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     matches: dict[ast.If, Matched]
     narrowed: Narrowed
+    otherwise: dict[ast.If, Narrowed]
 
     @abstractmethod
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...

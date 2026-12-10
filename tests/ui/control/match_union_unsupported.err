@@ -1,0 +1,15 @@
+error[unsupported-syntax]: a `Circle` pattern on Shape | int tests the member and then its subclass, which is not supported yet
+  --> match_union_unsupported.py:16:14
+   |
+16 |         case Circle(r=r):
+   |              ^^^^^^^^^^^
+   = help: match `Shape()` here and its subclasses in a `match` of its own
+
+error[unsupported-syntax]: this pattern tests which of int | str the value holds, which works on the subject or its fields, not yet on a tuple item
+  --> match_union_unsupported.py:24:15
+   |
+24 |         case (int(n), m):
+   |               ^^^^^^
+   = help: match the tuple item in a `match` of its own
+
+2 errors

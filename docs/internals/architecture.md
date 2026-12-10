@@ -34,7 +34,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `statements.py` | assignments, `if`, `while`, `try`, `return`, `del` and the other statements, mixed into the checker | `rustc_hir_typeck::fn_ctxt::checks` `check_stmt` |
 | `dispatch.py` | which subclass objects stand in for a base: where an object is boxed or lent as its base, the fields each needs, the methods each call on a base reaches, and the subclass or union type each `isinstance` test narrows to, mixed into the checker | `rustc_hir_typeck::coercion` unsizing to `dyn Trait` |
 | `displays.py` | list, set, dict and tuple displays and comprehensions, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
-| `patterns.py` | which values each `case` of a `match` covers: a pattern's type, a value no case covers and a case earlier cases cover, by the usefulness algorithm, mixed into the checker | `rustc_pattern_analysis` |
+| `patterns.py` | which values each `case` of a `match` covers: a pattern's type, a value no case covers, a case earlier cases cover and the union members that reach the last case, by the usefulness algorithm, mixed into the checker | `rustc_pattern_analysis` |
 | `narrow.py` | which optional and union variables a condition narrows to one type, and which assignments end that, mixed into the checker | mypy `binder.py` |
 | `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |

@@ -166,18 +166,22 @@ references, such as graphs, hold list indices instead.
   `__match_args__` lists its fields in order; a class with its own `__init__` takes names only, as CPython raises
   `TypeError` on positions it has no `__match_args__` for. On a value that may hold a subclass it tests the class
   as `isinstance` does and narrows the subject, so its fields read the subclass's; on a `T | None` it is false for
-  `None`; a field it names must exist, where CPython would fail the match quietly. Before names are resolved
+  `None`; a field it names must exist, where CPython would fail the match quietly. A builtin type's pattern takes
+  at most one pattern for the whole value, as CPython's do: on a union `case int(n):` tests the tag and binds the
+  `int`, `case str():` matches any `str`, and a literal such as `case 0:` matches only the `int` member. Before names are resolved
   the statement becomes an `if`/`elif` chain: each pattern a test of `==`, `is None` and the tuple items, each
   capture an assignment, so a capture moves, copies or borrows as `n = subject` would, and after `case None:` the
   subject is narrowed to `T` in the later cases. A subject that is not a variable, field or item, or one a guard
   could change through a call, is evaluated once into a hidden variable, as CPython evaluates it once. As in Rust,
-  every value must reach a case: a missing enum member, subclass, `None`, `True` or `False` is an error that names the value
+  every value must reach a case: a missing enum member, subclass, union member, `None`, `True` or `False` is an error that names the value
   and offers a case that raises `NotImplementedError`, and a case that earlier unguarded cases cover is an error
   whose safe fix removes it, found by the usefulness algorithm of `rustc_pattern_analysis`. So the last case runs
   without a test, and a function whose cases all return needs no `return` after the `match`. A class with
-  subclasses counts as one case per class, itself included, since its own objects exist too. Mapping and starred
-  patterns, `|` alternatives that bind names, a class pattern that tests a subclass of a tuple item, and patterns
-  of builtin classes such as `int(n)` are not supported yet.
+  subclasses counts as one case per class, itself included, since its own objects exist too, and a union one case
+  per member. The last case sees the subject narrowed to the members no earlier case covers in full, so after
+  `case Color.RED:` and `case Color.GREEN:` on `Color | str`, `case str(name):` binds a `str`. Mapping and starred
+  patterns, `|` alternatives that bind names, a pattern that tests a subclass or a union member of a tuple item,
+  and a subclass pattern on a union that holds its base are not supported yet.
 - `assert c` and `assert c, message` panic with the message, or with the failed condition as Rust's `assert!` does.
 - `raise E`, `raise E()` and `raise E(message)` raise the exception; uncaught, it panics with the message, or with
   the exception's name when there is none. `E` is `Exception`, `ArithmeticError` (`ZeroDivisionError`,

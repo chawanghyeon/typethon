@@ -21,6 +21,7 @@ from typethon.syntax import (
     named,
     store_name,
 )
+from typethon.types import BUILTIN_CLASSES
 
 KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"
@@ -123,6 +124,7 @@ Binding = tuple[str, ast.expr, ast.pattern]
 class Matched:
     node: ast.Match
     subject: ast.expr | None
+    otherwise: ast.If | None = None
 
 
 def conjunction(tests: list[ast.expr], node: ast.AST) -> ast.expr:
@@ -165,6 +167,17 @@ class ClassPatterns:
             raise error_at(p, Code.INVALID_PATTERN, f"the pattern matches `{cls}.{repeated}` twice")
         p.kwd_attrs, p.kwd_patterns, p.patterns = attrs, [*p.patterns, *p.kwd_patterns], []
         return list(zip(attrs, p.kwd_patterns, strict=True))
+
+
+def whole_value(p: ast.MatchClass, cls: str) -> ast.pattern:
+    if p.kwd_patterns or len(p.patterns) > 1:
+        raise error_at(
+            p,
+            Code.INVALID_PATTERN,
+            f"`{cls}(...)` takes at most one pattern in parentheses, which matches the whole value",
+            help_only(f"write `{cls}(name)` to capture the value, or compare it in a guard"),
+        )
+    return p.patterns[0] if p.patterns else ast.copy_location(ast.MatchAs(), p)
 
 
 class PatternLowering:
@@ -210,18 +223,25 @@ class PatternLowering:
             options.append(conjunction(tests, alternative))
         return [ast.copy_location(ast.BoolOp(ast.Or(), options), p)], []
 
+    def class_test(self, p: ast.pattern, at: Callable[[], ast.expr], cls: str) -> ast.Call:
+        test = ast.copy_location(ast.Call(loaded("isinstance", p), [at(), loaded(cls, p)], []), p)
+        self.classes.tests.add(test)
+        return test
+
     def lower_MatchClass(self, p: ast.MatchClass, at: Callable[[], ast.expr]) -> tuple[list[ast.expr], list[Binding]]:
-        if not isinstance(p.cls, ast.Name) or p.cls.id not in self.classes.match_args:
+        if not isinstance(p.cls, ast.Name) or p.cls.id not in (*self.classes.match_args, *BUILTIN_CLASSES):
             raise error_at(
                 p.cls,
                 Code.UNSUPPORTED_SYNTAX,
-                "a class pattern names a class the program defines",
+                "a class pattern names a builtin type or a class the program defines",
                 help_only("compare the value in a guard, like `case x if x > 0:`"),
             )
-        test = ast.copy_location(ast.Call(loaded("isinstance", p), [at(), loaded(p.cls.id, p.cls)], []), p)
-        self.classes.tests.add(test)
+        test = self.class_test(p, at, p.cls.id)
         tests: list[ast.expr] = [test]
         binds: list[Binding] = []
+        if p.cls.id in BUILTIN_CLASSES:
+            whole = self.lower(whole_value(p, p.cls.id), at)
+            return [test, *whole[0]], whole[1]
         for name, item in self.classes.keywords(p, p.cls.id):
             more_tests, more_binds = self.lower(item, partial(attribute, at, name, item))
             tests += more_tests
@@ -231,7 +251,7 @@ class PatternLowering:
     def lower_MatchSequence(
         self, p: ast.MatchSequence, at: Callable[[], ast.expr]
     ) -> tuple[list[ast.expr], list[Binding]]:
-        tests: list[ast.expr] = []
+        tests: list[ast.expr] = [self.class_test(p, at, "tuple")]
         binds: list[Binding] = []
         for index, item in enumerate(p.patterns):
             more_tests, more_binds = self.lower(item, partial(element, at, index, item))
@@ -259,13 +279,14 @@ class MatchRewriter(ast.NodeTransformer):
         orelse: list[ast.stmt] = []
         if len(arms) > 1 and node.cases[-1].guard is None:
             orelse = arms.pop()[1]
-        for test, body in reversed(arms):
-            orelse = [ast.copy_location(ast.If(test, body, orelse), test)]
-        chain = orelse[0]
-        assert isinstance(chain, ast.If)
+        ifs = [ast.copy_location(ast.If(test, body, []), test) for test, body in arms]
+        for outer, inner in zip(ifs, [*ifs[1:], None], strict=True):
+            outer.orelse = [inner] if inner is not None else orelse
+        chain = ifs[0]
         ast.fix_missing_locations(chain)
         placed = {id(n) for n in ast.walk(chain)}
-        self.matches[chain] = Matched(node, next((c for c in lowering.copies if id(c) in placed), None))
+        subject = next((c for c in lowering.copies if id(c) in placed), None)
+        self.matches[chain] = Matched(node, subject, ifs[-1] if orelse else None)
         return [*before, chain]
 
 

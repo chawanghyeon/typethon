@@ -4,11 +4,32 @@ from dataclasses import dataclass
 from functools import partial
 
 from typethon.codes import Code
-from typethon.context import CheckContext
+from typethon.context import CheckContext, Narrowed
 from typethon.errors import Applicability, CompileError, Edit, Fix, Span, error_at, help_only, inserted
 from typethon.lower import Matched
+from typethon.narrow import narrowed_to
 from typethon.program import Class, Enumeration
-from typethon.types import BOOL, FLOAT, INT, NONE, STR, ClassT, DynT, EnumT, Mode, OptT, TupleT, Type, show
+from typethon.types import (
+    BOOL,
+    BUILTIN_CLASSES,
+    FLOAT,
+    INT,
+    NONE,
+    STR,
+    ClassT,
+    DynT,
+    EnumT,
+    Mode,
+    OptT,
+    TupleT,
+    Type,
+    UnionT,
+    present,
+    runtime_class,
+    runtime_lineage,
+    show,
+    union_member,
+)
 
 Ctor = tuple[str, object]
 ABSENT: Ctor = ("none", None)
@@ -26,6 +47,14 @@ class Pat:
 
 WILD = Pat()
 Row = list[Pat]
+
+
+def single(t: Type) -> list[Ctor] | None:
+    if isinstance(t, ClassT):
+        return [("class", t.name)]
+    if isinstance(t, UnionT):
+        return [("variant", i) for i in range(len(t.members))]
+    return [TUPLE] if isinstance(t, TupleT) else None
 
 
 @dataclass(frozen=True)
@@ -46,23 +75,23 @@ class Space:
             return [("member", m) for m in self.enums[t.name].members]
         if isinstance(t, DynT):
             return [("class", k) for k in self.classes if t.name in self.lineage(k)]
-        if isinstance(t, ClassT):
-            return [("class", t.name)]
-        return [TUPLE] if isinstance(t, TupleT) else None
+        return single(t)
 
     def fields(self, t: Type, c: Ctor) -> list[Type]:
         if c == PRESENT and isinstance(t, OptT):
             return [t.inner]
         if c[0] == "class":
             return list(self.classes[str(c[1])].fields.values())
+        if c[0] == "variant" and isinstance(t, UnionT):
+            return [t.members[int(str(c[1]))]]
         return list(t.elems) if c == TUPLE and isinstance(t, TupleT) else []
 
     def shown(self, p: Pat, t: Type) -> str:
         if p.ctor is None:
             return "_"
         kind, value = p.ctor
-        if kind == "some" and isinstance(t, OptT):
-            return self.shown(p.args[0], t.inner)
+        if isinstance(t, OptT | UnionT) and kind in ("some", "variant"):
+            return self.shown_held(p, t)
         if kind == "member" and isinstance(t, EnumT):
             return f"{t.name}.{value}"
         if kind == "class":
@@ -73,6 +102,12 @@ class Space:
             items = [self.shown(a, e) for a, e in zip(p.args, t.elems, strict=True)]
             return f"({', '.join(items)}{',' if len(items) == 1 else ''})"
         return "None" if kind == "none" else str(value)
+
+    def shown_held(self, p: Pat, t: OptT | UnionT) -> str:
+        if isinstance(t, OptT):
+            return self.shown(p.args[0], t.inner)
+        member = t.members[int(str(p.ctor[1] if p.ctor else 0))]
+        return f"{runtime_class(member)}()" if p.args[0] == WILD else self.shown(p.args[0], member)
 
 
 def expanded(rows: list[Row]) -> list[Row]:
@@ -143,8 +178,15 @@ def missing(rows: list[Row], types: list[Type], space: Space) -> Row | None:
     return [head, *found]
 
 
-def lifted(t: Type, inner: Callable[[Type], Pat]) -> Pat:
-    return Pat(PRESENT, (inner(t.inner),)) if isinstance(t, OptT) else inner(t)
+def reaching(rows: list[Row], t: Type, key: str, space: Space) -> Narrowed:
+    union = present(t)
+    if not isinstance(union, UnionT):
+        return {}
+    options = [(m, Pat(("variant", i), (WILD,))) for i, m in enumerate(union.members)]
+    if isinstance(t, OptT):
+        options = [(NONE, Pat(ABSENT)), *((m, Pat(PRESENT, (p,))) for m, p in options)]
+    left = [m for m, p in options if useful(rows, [p], [t], space)]
+    return narrowed_to(key, left) if left else {}
 
 
 def case_lines(case: ast.match_case) -> Span:
@@ -167,6 +209,15 @@ def not_covered(m: ast.Match, witness: str) -> CompileError:
     return error_at(m.subject, Code.NON_EXHAUSTIVE_MATCH, f"the cases do not cover `{witness}`", fix)
 
 
+def on_tuple_item(p: ast.pattern, test: str) -> CompileError:
+    return error_at(
+        p,
+        Code.UNSUPPORTED_SYNTAX,
+        f"{test}, which works on the subject or its fields, not yet on a tuple item",
+        help_only("match the tuple item in a `match` of its own"),
+    )
+
+
 def mismatched(p: ast.pattern, what: str, t: Type) -> CompileError:
     return error_at(p, Code.INVALID_PATTERN, f"{what} can never match {show(t)}")
 
@@ -179,7 +230,10 @@ class Patterns(CheckContext):
         t = NONE if matched.subject is None else self.expr(matched.subject, None, Mode.READ)
         rows: list[Row] = []
         self.in_tuple = 0
+        key = None if matched.subject is None else self.path_key(matched.subject)
         for case in m.cases:
+            if case is m.cases[-1] and matched.otherwise is not None and key is not None:
+                self.otherwise[matched.otherwise] = reaching(rows, t, key, space)
             p = self.pattern(case.pattern, t)
             if not useful(rows, [p], [t], space):
                 raise unreachable(case)
@@ -198,10 +252,20 @@ class Patterns(CheckContext):
     def pattern_MatchOr(self, p: ast.MatchOr, t: Type) -> Pat:
         return Pat(alts=tuple(self.pattern(alt, t) for alt in p.patterns))
 
+    def within(self, p: ast.pattern, t: Type, inner: Callable[[Type], Pat], cls: str, narrows: bool = False) -> Pat:
+        if isinstance(t, OptT):
+            return Pat(PRESENT, (self.within(p, t.inner, inner, cls, narrows),))
+        i = union_member(t, cls) if isinstance(t, UnionT) else None
+        if not isinstance(t, UnionT) or i is None:
+            return inner(t)
+        if narrows and self.in_tuple:
+            raise on_tuple_item(p, f"this pattern tests which of {show(t)} the value holds")
+        return Pat(("variant", i), (inner(t.members[i]),))
+
     def pattern_MatchSingleton(self, p: ast.MatchSingleton, t: Type) -> Pat:
         if p.value is None and isinstance(t, OptT):
             return Pat(ABSENT)
-        return lifted(t, partial(self.singleton, p, t))
+        return self.within(p, t, partial(self.singleton, p, t), "bool")
 
     def singleton(self, p: ast.MatchSingleton, t: Type, inner: Type) -> Pat:
         if p.value is None or inner != BOOL:
@@ -209,10 +273,11 @@ class Patterns(CheckContext):
         return Pat(("bool", p.value))
 
     def pattern_MatchValue(self, p: ast.MatchValue, t: Type) -> Pat:
-        return lifted(t, partial(self.literal, p, t))
+        hint = present(t)
+        found = self.expr(p.value, None if isinstance(hint, UnionT) else hint, Mode.READ)
+        return self.within(p, t, partial(self.literal, p, t, found), runtime_class(found))
 
-    def literal(self, p: ast.MatchValue, t: Type, inner: Type) -> Pat:
-        found = self.expr(p.value, inner, Mode.READ)
+    def literal(self, p: ast.MatchValue, t: Type, found: Type, inner: Type) -> Pat:
         if found != inner or (inner not in LITERALS and not isinstance(inner, EnumT)):
             raise mismatched(p, f"a pattern of type {show(found)}", t)
         if isinstance(inner, EnumT) and isinstance(p.value, ast.Attribute):
@@ -220,31 +285,44 @@ class Patterns(CheckContext):
         return Pat(("value", ast.unparse(p.value)))
 
     def pattern_MatchSequence(self, p: ast.MatchSequence, t: Type) -> Pat:
-        if not isinstance(t, TupleT) or len(t.elems) != len(p.patterns):
+        return self.within(p, t, partial(self.sequence, p, t), "tuple", True)
+
+    def sequence(self, p: ast.MatchSequence, t: Type, inner: Type) -> Pat:
+        if not isinstance(inner, TupleT) or len(inner.elems) != len(p.patterns):
             raise mismatched(p, f"a sequence pattern of {len(p.patterns)} items", t)
         self.in_tuple += 1
-        items = tuple(self.pattern(item, e) for item, e in zip(p.patterns, t.elems, strict=True))
+        items = tuple(self.pattern(item, e) for item, e in zip(p.patterns, inner.elems, strict=True))
         self.in_tuple -= 1
         return Pat(TUPLE, items)
 
     def pattern_MatchClass(self, p: ast.MatchClass, t: Type) -> Pat:
-        return lifted(t, partial(self.class_pattern, p, t))
+        assert isinstance(p.cls, ast.Name)
+        cls, union = p.cls.id, present(t)
+        lineage = Space(self.enums, self.classes).lineage(cls) if cls in self.classes else []
+        for m in union.members if isinstance(union, UnionT) else []:
+            if isinstance(m, ClassT | DynT) and m.name in lineage[1:]:
+                raise error_at(
+                    p,
+                    Code.UNSUPPORTED_SYNTAX,
+                    f"a `{cls}` pattern on {show(t)} tests the member and then its subclass, "
+                    "which is not supported yet",
+                    help_only(f"match `{m.name}()` here and its subclasses in a `match` of its own"),
+                )
+        return self.within(p, t, partial(self.class_pattern, p, t), cls, True)
 
     def class_pattern(self, p: ast.MatchClass, t: Type, inner: Type) -> Pat:
         assert isinstance(p.cls, ast.Name)
         space, cls = Space(self.enums, self.classes), p.cls.id
+        if cls in BUILTIN_CLASSES:
+            if cls not in runtime_lineage(inner):
+                raise mismatched(p, f"`{cls}()`", t)
+            return self.pattern(p.patterns[0], inner) if p.patterns else WILD
         every = space.constructors(inner) if isinstance(inner, ClassT | DynT) else None
         covered = [c for c in every or [] if cls in space.lineage(str(c[1]))]
         if not covered:
             raise mismatched(p, f"a `{cls}` pattern", t)
         if self.in_tuple and len(covered) < len(every or []):
-            raise error_at(
-                p,
-                Code.UNSUPPORTED_SYNTAX,
-                f"a `{cls}` pattern tests the object's class, which works on the subject or its fields, "
-                "not yet on a tuple item",
-                help_only("match the tuple item in a `match` of its own"),
-            )
+            raise on_tuple_item(p, f"a `{cls}` pattern tests the object's class")
         declared = self.classes[cls].fields
         given: dict[str, Pat] = {}
         for name, item in zip(p.kwd_attrs, p.kwd_patterns, strict=True):

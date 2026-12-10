@@ -3,6 +3,7 @@ import ast
 from typethon.codes import Code
 from typethon.context import CheckContext, Narrowed
 from typethon.errors import Note, error_at, error_in, help_only, span_of
+from typethon.narrow import narrowed_to, possible
 from typethon.program import CallTarget, Func, InstanceOf
 from typethon.types import (
     BOOL,
@@ -15,6 +16,7 @@ from typethon.types import (
     UnionT,
     present,
     runtime_class,
+    runtime_lineage,
     show,
     union_member,
 )
@@ -89,7 +91,7 @@ class Dispatch(CheckContext):
         return BOOL
 
     def lineage_of(self, t: Type) -> list[str]:
-        return self.lineage(t.name) if isinstance(t, ClassT | DynT) else [runtime_class(t)]
+        return self.lineage(t.name) if isinstance(t, ClassT | DynT) else runtime_lineage(t)
 
     def variant_test(self, e: ast.Call, union: UnionT, t: Type, cls: str) -> Type:
         value = e.args[0]
@@ -103,10 +105,9 @@ class Dispatch(CheckContext):
             )
         key = self.path_key(value)
         if key is not None:
-            found = self.narrowed.get(f"{key}.|", union)
-            left = [m for m in (found if isinstance(found, UnionT) else union).members if m != union.members[i]]
-            rest: Narrowed = {key: left[0]} if len(left) == 1 else {f"{key}.|": UnionT(tuple(left))}
-            self.instance_tests[e] = ({key: union.members[i]}, {} if union != t or not left else rest)
+            assert isinstance(t, OptT | UnionT)
+            left = [m for m in possible(self.narrowed, key, t) if m != union.members[i]]
+            self.instance_tests[e] = ({key: union.members[i]}, narrowed_to(key, left) if left else {})
         self.calls[e] = InstanceOf(cls, optional=union != t, variant=i)
         return BOOL
 
@@ -140,7 +141,7 @@ class Dispatch(CheckContext):
             return t
         source, declared = pair
         target = present(expected)
-        if isinstance(target, DynT) and target.name in self.lineage(source.name):
+        if self.holds(target, source):
             self.known[e] = source.name
             return declared
         raise error_at(
@@ -150,6 +151,16 @@ class Dispatch(CheckContext):
             f"a `{declared.name}` or another class `{source.name}` inherits from is taken",
             help_only(f"copy it with `copy.deepcopy({e.id})`"),
         )
+
+    def member_target(self, t: Type, expected: Type | None) -> Type | None:
+        union = present(expected)
+        if not isinstance(union, UnionT) or t in union.members or not isinstance(t, ClassT | DynT):
+            return expected
+        found = [m for m in union.members if self.holds(m, t)]
+        return found[0] if found else expected
+
+    def holds(self, base: Type | None, t: ClassT | DynT) -> bool:
+        return isinstance(base, DynT) and base.name in self.lineage(t.name)
 
     def stand_in(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
         target = present(expected)

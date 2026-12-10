@@ -270,8 +270,12 @@ def member_for(cls: str, expected: Type | None) -> Type | None:
 
 
 def union_member(t: UnionT, cls: str) -> int | None:
-    found = [i for i, m in enumerate(t.members) if runtime_class(m) == cls]
+    found = [i for i, m in enumerate(t.members) if cls in runtime_lineage(m)]
     return found[0] if found else None
+
+
+def runtime_lineage(t: Type) -> list[str]:
+    return [runtime_class(t), *(["int"] if t == BOOL else [])]
 
 
 def ambiguity(a: Type, b: Type, bases: dict[str, str]) -> tuple[str, str] | None:
