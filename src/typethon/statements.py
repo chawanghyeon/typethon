@@ -28,6 +28,7 @@ from typethon.types import (
     Mode,
     TupleT,
     Type,
+    VarTupleT,
     ancestors,
     hashable,
     immutable,
@@ -85,6 +86,13 @@ class Statements(CheckContext):
         expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
         t = self.expr(s.value, None if s in self.unpacked else expected, Mode.OWN)
         elems = self.unpacked_fields(s, t)
+        if isinstance(t, VarTupleT):
+            raise error_at(
+                s,
+                Code.INVALID_ASSIGNMENT,
+                f"cannot unpack {show(t)} into {len(target.elts)} targets, as its length is known only when it runs",
+                help_only("index the items, like `t[0]`, or annotate a tuple of fixed length"),
+            )
         if len(elems) != len(target.elts):
             raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)} into {len(target.elts)} targets")
         for part, elem in zip(target.elts, elems, strict=True):
@@ -234,6 +242,7 @@ class Statements(CheckContext):
         if len(s.targets) != 1 or not isinstance(target, ast.Subscript):
             raise error_at(s, Code.INVALID_INDEX, "`del` removes one dict key, like `del d[k]`")
         t = self.expr(target.value, None, Mode.INOUT)
+        self.check_writable(target)
         if isinstance(t, ListT):
             self.types[target] = self.list_item(t, target.slice)
             return

@@ -27,6 +27,7 @@ from typethon.types import (
     TupleT,
     Type,
     UnionT,
+    VarTupleT,
     components,
     is_copy,
     made_of,
@@ -136,11 +137,16 @@ def to_python_body(t: Type) -> str:
     if isinstance(t, SetT):
         return set_to_python(t)
     if isinstance(t, ListT):
-        fill = filled("PyList_SET_ITEM", "i", to_python(t.elem, "&v->data[i]"))
-        return created("PyList_New(v->len)", f"for (int64_t i = 0; i < v->len; i++) {{ {fill}}} ")
+        api = sequence_api(t)
+        fill = filled(f"{api}_SET_ITEM", "i", to_python(t.elem, "&v->data[i]"))
+        return created(f"{api}_New(v->len)", f"for (int64_t i = 0; i < v->len; i++) {{ {fill}}} ")
     assert isinstance(t, TupleT)
     fills = [filled("PyTuple_SET_ITEM", str(k), to_python(e, f"&v->f{k}")) for k, e in enumerate(t.elems)]
     return created(f"PyTuple_New({len(t.elems)})", "".join(fills))
+
+
+def sequence_api(t: ListT) -> str:
+    return "PyTuple" if isinstance(t, VarTupleT) else "PyList"
 
 
 def from_python(t: Type, at: str, o: str, out: str) -> str:
@@ -282,10 +288,11 @@ def from_python_body(t: Type) -> str:
     if isinstance(t, TupleT):
         return from_tuple(t)
     assert isinstance(t, ListT)
-    m, item = mangle(t), from_python(t.elem, "&in", "PyList_GET_ITEM(o, i)", "&r.data[i]")
+    api = sequence_api(t)
+    m, item = mangle(t), from_python(t.elem, "&in", f"{api}_GET_ITEM(o, i)", "&r.data[i]")
     return (
-        f'if (!PyList_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
-        f"Py_ssize_t n = PyList_GET_SIZE(o); {ctype(t)} r = tt_new_{m}(n); "
+        f'if (!{api}_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
+        f"Py_ssize_t n = {api}_GET_SIZE(o); {ctype(t)} r = tt_new_{m}(n); "
         f"for (Py_ssize_t i = 0; i < n; i++) {{ tt_py_at in = {{.up = at, .item = i}}; "
         f"if (!{item}) {{ r.len = i; tt_drop_{m}(&r); return 0; }} }} r.len = n; *out = r; return 1;"
     )

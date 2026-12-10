@@ -24,6 +24,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    VarTupleT,
     immutable,
     is_copy,
     present,
@@ -126,7 +127,7 @@ class Assignments(CheckContext):
         require_assignable(value, self.expr(value, place, Mode.OWN), place)
 
     def check_writable(self, target: ast.expr) -> None:
-        if isinstance(target, ast.Subscript) and isinstance(self.types.get(target.value), TupleT):
+        if isinstance(target, ast.Subscript) and isinstance(self.types.get(target.value), TupleT | VarTupleT):
             raise error_at(
                 target, Code.INVALID_ASSIGNMENT, "a tuple cannot be changed in place", help_only("build a new tuple")
             )

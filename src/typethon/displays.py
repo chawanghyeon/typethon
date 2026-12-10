@@ -21,6 +21,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    VarTupleT,
     copied_items,
     dict_type,
     set_type,
@@ -118,6 +119,8 @@ class Displays(CheckContext):
         self.collected[s.target] = t
 
     def infer_Tuple(self, e: ast.Tuple, expected: Type | None, use: Mode) -> Type:
+        if isinstance(expected, VarTupleT):
+            return VarTupleT(self.list_literal(e, expected).elem)
         if not e.elts:
             raise error_at(e, Code.UNSUPPORTED_SYNTAX, "the empty tuple is not supported")
         known = expected.elems if isinstance(expected, TupleT) and len(expected.elems) == len(e.elts) else None
@@ -169,7 +172,7 @@ class Displays(CheckContext):
         assert elem is not None
         return set_type(elem, e)
 
-    def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type:
+    def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> ListT:
         if not e.elts:
             if not isinstance(expected, ListT):
                 raise error_at(

@@ -27,6 +27,7 @@ from typethon.types import (
     TupleT,
     Type,
     UnionT,
+    VarTupleT,
     components,
     dict_fields,
     embedded,
@@ -85,7 +86,7 @@ def partition_functions(ct: str) -> list[str]:
     ]
 
 
-PREFIXES: dict[type, str] = {ListT: "L_", SetT: "S_", OptT: "O_"}
+PREFIXES: dict[type, str] = {ListT: "L_", VarTupleT: "Q_", SetT: "S_", OptT: "O_"}
 NAMED: dict[type, str] = {ClassT: "C_", DynT: "V_", EnumT: "E_"}
 
 
@@ -112,6 +113,8 @@ def c_function(name: str) -> str:
 def ctype(t: Type) -> str:
     if isinstance(t, EnumT):
         return "int64_t"
+    if isinstance(t, VarTupleT):
+        return ctype(ListT(t.elem))
     return C_PRIMS.get(t) or "tt_" + mangle(t)
 
 
@@ -172,6 +175,10 @@ COMPENSATE = (
 )
 
 
+LIST_ENDS = {"open": "tt_out_char('[');", "close": "tt_out_char(']');"}
+TUPLE_ENDS = {"open": "tt_out_char('(');", "close": 'tt_out_text(l->len == 1 ? ",)" : ")");'}
+
+
 def list_names(t: ListT) -> tuple[str, str, str]:
     return mangle(t), ctype(t), ctype(t.elem)
 
@@ -219,8 +226,10 @@ def list_functions(t: ListT) -> list[str]:
     if printable(t):
         sections.append("repr")
         values["repr_item"] = repr_item(t.elem, "&l->data[i]")
+        values |= TUPLE_ENDS if isinstance(t, VarTupleT) else LIST_ENDS
     defs = [d for section in sections for d in instantiate("list.h", section, values)]
-    return defs + order_by_functions(t) + (STR_LIST_DEFS if t == ListT(STR) else [])
+    keys = key_functions(t) if isinstance(t, VarTupleT) and hashable(t) else []
+    return defs + keys + order_by_functions(t) + (STR_LIST_DEFS if t == ListT(STR) else [])
 
 
 def prototype(definition: str) -> str:
@@ -407,7 +416,7 @@ def compare_head(t: Type) -> str:
 def contained(t: Type) -> list[Type]:
     if isinstance(t, DictT):
         return list(dict_fields(t).values())
-    return [ListT(t.elem)] if isinstance(t, SetT) else components(t)
+    return [ListT(t.elem)] if isinstance(t, SetT | VarTupleT) else components(t)
 
 
 @dataclass
@@ -467,23 +476,32 @@ def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
         return f"{out} = (int64_t)tt_hash_str(&{value});"
     if isinstance(t, UnionT):
         return variants(t, lambda e, name: python_hash(e, f"{value}.{name}", out, depth + 1), f"{value}.tag")
-    assert isinstance(t, TupleT)
     acc, lane = f"acc{depth}", f"lane{depth}"
-    lanes = " ".join(
-        f"{{ int64_t {lane}; {python_hash(e, f'{value}.f{i}', lane, depth + 1)} "
-        f"{acc} += (uint64_t){lane} * 14029467366897019727ULL; {acc} = ({acc} << 31) | ({acc} >> 33); "
-        f"{acc} *= 11400714785074694791ULL; }}"
-        for i, e in enumerate(t.elems)
-    )
+
+    def mixed(e: Type, item: str) -> str:
+        return (
+            f"{{ int64_t {lane}; {python_hash(e, item, lane, depth + 1)} "
+            f"{acc} += (uint64_t){lane} * 14029467366897019727ULL; {acc} = ({acc} << 31) | ({acc} >> 33); "
+            f"{acc} *= 11400714785074694791ULL; }}"
+        )
+
+    if isinstance(t, VarTupleT):
+        i = f"i{depth}"
+        lanes = f"for (int64_t {i} = 0; {i} < {value}.len; {i}++) {mixed(t.elem, f'{value}.data[{i}]')}"
+        count = f"(uint64_t){value}.len"
+    else:
+        assert isinstance(t, TupleT)
+        lanes = " ".join(mixed(e, f"{value}.f{i}") for i, e in enumerate(t.elems))
+        count = f"{len(t.elems)}ULL"
     return (
         f"{{ uint64_t {acc} = 2870177450012600261ULL; {lanes} "
-        f"{acc} += {len(t.elems)}ULL ^ (2870177450012600261ULL ^ 3527539ULL); "
+        f"{acc} += {count} ^ (2870177450012600261ULL ^ 3527539ULL); "
         f"{out} = {acc} == UINT64_MAX ? 1546275796 : (int64_t){acc}; }}"
     )
 
 
-def key_error(t: TupleT | UnionT, kptr: str) -> str:
-    if isinstance(t, TupleT):
+def key_error(t: TupleT | VarTupleT | UnionT, kptr: str) -> str:
+    if isinstance(t, TupleT | VarTupleT):
         return raise_shown("TT_KEY_ERROR", repr_item(t, kptr), "tt_raised.key = TT_TUPLE_KEY;")
     k = f"(*{kptr})"
 
@@ -493,7 +511,7 @@ def key_error(t: TupleT | UnionT, kptr: str) -> str:
     return variants(t, raised, f"{k}.tag")
 
 
-def key_functions(t: TupleT | UnionT) -> list[str]:
+def key_functions(t: TupleT | VarTupleT | UnionT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     karg, kptr = passed(t, "k")
     return [

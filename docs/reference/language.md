@@ -72,7 +72,7 @@ references, such as graphs, hold list indices instead.
 
 - `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` and `set[T]` whose keys and items are `int`, `str`,
   `bool`, enums, or tuples or unions of them, such as `set[tuple[int, int]]`, `T | None`, unions such as `int | str`,
-  `tuple[A, B, ...]`, enums, and classes with fields and methods. A class needs `@dataclass` or an `__init__` method,
+  `tuple[A, B]`, `tuple[T, ...]`, enums, and classes with fields and methods. A class needs `@dataclass` or an `__init__` method,
   because CPython builds `P(1, "a")` only through one of them.
 - `class Color(Enum):` with members `RED = 1`, `RED = "red"` or `RED = auto()` is an enum, as `from enum import Enum,
   auto` gives it: a member is one `int64_t` number, copied like an `int`, as a Rust enum without data is one integer.
@@ -244,6 +244,13 @@ references, such as graphs, hold list indices instead.
   does. A tuple cannot be changed in place. A tuple of `int`, `float` and `bool` is copied like an `int`.
   `a + b` joins two tuples and `len(t)` gives the item count; tuples holding lists, dicts or objects do not join,
   because CPython puts the same inner objects in both.
+- `tuple[T, ...]` holds any number of `T`, as a list that cannot change: it is laid out as a list and shares its C
+  struct, so `tuple(xs)` and `tuple(x for x in xs)` build the list and give its buffer to the tuple, cut to its
+  length, as Rust's `Vec::into_boxed_slice` does. A tuple display or `()` becomes one where `tuple[T, ...]` is
+  expected, as are module constants annotated with it. It indexes, slices, iterates, joins with `+`, repeats with
+  `*`, compares and prints as CPython's tuple, hashes as CPython's `tuplehash`, so a dict key or a set item of it
+  follows CPython's order, and takes `count` and `index`. Changing it, `del t[i]` and the list methods are
+  rejected; unpacking it into names is rejected because its length is known only when it runs.
 - `print` writes any value as CPython does, an object as its `@dataclass` repr: `Point(x=1, y=2.5)`, and takes
   `sep=` and `end=` strings.
 - `len`, `print`, `str`, `repr`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,

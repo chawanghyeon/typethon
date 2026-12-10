@@ -294,7 +294,7 @@ def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list
     tests, binds = lowering.lower(case.pattern, lowering.access)
     if case.guard is not None:
         names = [n for n in ast.walk(case.guard) if isinstance(n, ast.Name)]
-        tests.append(Substitute(names, {name: value for name, value, _ in binds}).visit(case.guard))
+        tests.append(Substitute(names, {name: value for name, value, _ in binds}, {}).visit(case.guard))
     stores = [ast.copy_location(ast.Assign([store_name(name, node)], value), node) for name, value, node in binds]
     return conjunction(tests, case.pattern), [*stores, *case.body]
 
@@ -328,12 +328,11 @@ class IterableRewriter(ast.NodeTransformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
-        if named(node.func, ("list",)) and len(node.args) == 1 and not node.keywords:
-            arg = node.args[0]
-            if isinstance(arg, ast.GeneratorExp):
-                return ast.copy_location(ast.ListComp(arg.elt, arg.generators), node)
-            comp = ast.copy_location(items_of(arg, self.fresh), node)
-            self.listed[comp] = ast.unparse(node)
+        if named(node.func, ("list", "tuple")) and len(node.args) == 1 and not node.keywords:
+            comp = self.listed_items(node)
+            if named(node.func, ("tuple",)):
+                node.args[0] = comp
+                return node
             return comp
         if named(node.func, ("dict",)) and len(node.args) == 1 and not node.keywords:
             comp = ast.copy_location(entries_of(node.args[0], self.fresh), node)
@@ -342,6 +341,14 @@ class IterableRewriter(ast.NodeTransformer):
         if named(node.func, CONSUMERS) and node.args and loop_only(node.args[0]):
             node.args[0] = items_of(node.args[0], self.fresh)
         return node
+
+    def listed_items(self, node: ast.Call) -> ast.ListComp:
+        arg = node.args[0]
+        if isinstance(arg, ast.GeneratorExp):
+            return ast.copy_location(ast.ListComp(arg.elt, arg.generators), node)
+        comp = ast.copy_location(items_of(arg, self.fresh), node)
+        self.listed[comp] = ast.unparse(node)
+        return comp
 
 
 def lower_methods(module: Module) -> None:

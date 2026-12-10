@@ -64,6 +64,7 @@ from typethon.types import (
     TupleT,
     Type,
     UnionT,
+    VarTupleT,
     components,
     copied_items,
     is_copy,
@@ -103,6 +104,10 @@ ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
 
 
 class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patterns, Statements, Dispatch):
+    constant_values: dict[str, ast.expr]
+    constant_types: dict[str, Type]
+    declared: dict[ast.expr, Type]
+
     def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
         self.errors = errors
         self.module = module
@@ -139,7 +144,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
         self.frozen: set[ast.Set] = set()
-        self.constant_values: dict[str, ast.expr] = {}
+        self.constant_values, self.constant_types, self.declared = {}, {}, {}
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
         self.narrowed: dict[str, Type] = {}
@@ -305,7 +310,8 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         self.aliases = []
         self.narrowed = {}
         self.killed = []
-        inline_constants(func.node, self.free[func.node], self.constant_values)
+        placed = inline_constants(func.node, self.free[func.node], self.constant_values)
+        self.declared = {e: self.constant_types[name] for e, name in placed.items() if name in self.constant_types}
         self.block(func.node.body)
         self.unfilled()
         self.share_mutability(func)
@@ -319,7 +325,10 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
             if name in RESERVED or name in self.classes or name in [f.name for f in func_nodes]:
                 raise already_named(declared[name].value, name, "constant")
             annotation = declared[name].annotation
-            values[name] = self.constant_value(value, None if annotation is None else self.resolve(annotation), name)
+            expected = None if annotation is None else self.resolve(annotation)
+            values[name] = self.constant_value(value, expected, name)
+            if isinstance(expected, VarTupleT):
+                self.constant_types[name] = expected
         for cls in class_nodes:
             inline_class_body(cls, defined_before(values, declared, cls))
         for func in func_nodes:
@@ -474,7 +483,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         if use is Mode.INOUT and isinstance(expected, OptT):
             self.kill_paths({self.path_key(e)}, set())
-        t = self.infer(e, expected, use)
+        t = self.infer(e, self.declared.get(e) if expected is None else expected, use)
         self.types[e] = t
         self.uses[e] = use
         t = self.stand_in(e, t, self.member_target(t, expected), use)

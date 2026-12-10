@@ -146,6 +146,7 @@ class Intrinsic(Enum):
     DICT_LIVE = "dict_live"
     FROZEN_SET = "frozen_set"
     SET_OF = "set_of"
+    TUPLE_OF = "tuple_of"
     SET_ITEMS = "set_items"
     SET_NTH = "set_nth"
     UNION = "union"

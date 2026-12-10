@@ -28,6 +28,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    VarTupleT,
     copied_items,
     dict_type,
     hashable,
@@ -66,6 +67,7 @@ LIST_SEARCHES = {
     "remove": (Intrinsic.LIST_REMOVE, NONE),
 }
 DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
+TUPLE_METHODS = ("count", "index")
 METHOD_OWNERS = {
     "list": LIST_METHODS,
     "str": {*STR_OPTIONAL, *STR_SIGNATURES, *SPLITS, "join"},
@@ -236,6 +238,15 @@ class Methods(CheckContext):
         if t != STR:
             raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`set` takes a list, a set or a str, got {show(t)}")
         return SetT(STR)
+
+    def tuple_of(self, e: ast.Call) -> Type:
+        no_keywords(e)
+        if len(e.args) != 1:
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"`tuple` takes one iterable, got {len(e.args)} arguments")
+        t = self.expr(e.args[0], None, Mode.OWN)
+        assert isinstance(t, ListT)
+        self.calls[e] = Intrinsic.TUPLE_OF
+        return VarTupleT(t.elem)
 
     def set_operation(self, e: ast.Call, f: ast.Attribute, op: Intrinsic, recv: SetT) -> Type:
         self.receive(f.value, recv, Mode.INOUT if op in SET_CHANGES else Mode.READ)

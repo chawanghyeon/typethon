@@ -13,6 +13,18 @@ static void tt_push_$m($ct *l, $e v) {
     }
     l->data[l->len++] = v;
 }
+static $ct tt_fit_$m($ct l) {
+    if (l.len < l.cap) {
+        if (l.len) {
+            l.data = tt_realloc(l.data, (size_t)tt_size(0, l.len, sizeof($e)));
+        } else {
+            tt_free(l.data);
+            l.data = NULL;
+        }
+        l.cap = l.len;
+    }
+    return l;
+}
 static $e tt_pop_$m($ct *l, int line) {
     if (l->len == 0) {
         tt_raise(TT_INDEX_ERROR, "pop from empty list", line);
@@ -215,10 +227,10 @@ static $e tt_min_or_$m($ct *l, $e dflt) {
 
 //// repr
 static void tt_repr_$m($ct *l) {
-    tt_out_char('[');
+    $open
     for (int64_t i = 0; i < l->len; i++) {
         if (i) tt_out_text(", ");
         $repr_item
     }
-    tt_out_char(']');
+    $close
 }

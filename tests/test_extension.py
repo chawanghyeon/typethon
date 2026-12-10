@@ -378,6 +378,27 @@ def test_a_value_of_no_union_type_raises_type_error_naming_the_union(tmp_path: P
     ]
 
 
+VAR_TUPLES = """def doubled(t: tuple[int, ...]) -> tuple[int, ...]:
+    return tuple(x * 2 for x in t)
+
+
+def named(groups: dict[tuple[str, ...], int]) -> list[tuple[str, ...]]:
+    return [k for k in groups if groups[k] > 0]
+"""
+
+
+def test_a_tuple_of_any_length_crosses_the_module_boundary_both_ways(tmp_path: Path) -> None:
+    calls = 'import mod\n\nprint(mod.doubled((1, 2, 3)), mod.doubled(()), mod.named({("a", "b"): 1, (): 0}))\n'
+    got, want = both(tmp_path, VAR_TUPLES, calls)
+    assert got == want
+    build_extension(VAR_TUPLES, tmp_path)
+    got = run_importing(reported(["mod.doubled([1, 2])", "mod.doubled((1, 'a'))"]), tmp_path)
+    assert got.stdout.splitlines() == [
+        "TypeError doubled() argument 't' must be tuple[int, ...], not list",
+        "TypeError doubled() argument 't' item 1 must be int, not str",
+    ]
+
+
 SETS = """def evens(s: set[int]) -> set[int]:
     return {x for x in s if x % 2 == 0}
 

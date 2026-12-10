@@ -1,0 +1,42 @@
+error[unresolved-attribute]: a tuple has no method `append`, as it cannot be changed
+ --> var_tuple_changed.py:2:5
+  |
+2 |     t.append(3)
+  |     ^^^^^^^^
+  = help: annotate list[int] to change it in place, or build a new tuple
+
+error[invalid-assignment]: a tuple cannot be changed in place
+ --> var_tuple_changed.py:6:5
+  |
+6 |     t[0] = 5
+  |     ^^^^
+  = help: build a new tuple
+
+error[invalid-assignment]: a tuple cannot be changed in place
+  --> var_tuple_changed.py:10:9
+   |
+10 |     del t[1]
+   |         ^^^^
+   = help: build a new tuple
+
+error[unresolved-attribute]: a tuple has no method `copy`, as it cannot be changed
+  --> var_tuple_changed.py:14:12
+   |
+14 |     return t.copy()
+   |            ^^^^^^
+   = help: annotate list[int] to change it in place, or build a new tuple
+
+error[invalid-assignment]: cannot assign list[int] to `xs` of type tuple[int, ...]
+  --> var_tuple_changed.py:18:27
+   |
+18 |     xs: tuple[int, ...] = [1, 2]
+   |                           ^^^^^^
+
+error[invalid-assignment]: cannot unpack tuple[int, ...] into 2 targets, as its length is known only when it runs
+  --> var_tuple_changed.py:23:5
+   |
+23 |     a, b = t
+   |     ^^^^^^^^
+   = help: index the items, like `t[0]`, or annotate a tuple of fixed length
+
+6 errors

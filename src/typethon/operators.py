@@ -21,6 +21,7 @@ from typethon.types import (
     TupleT,
     Type,
     UnionT,
+    VarTupleT,
     copied_items,
     hashable,
     member_help,
@@ -140,7 +141,7 @@ class Operators(CheckContext):
         if (
             isinstance(op, ast.Mult)
             and INT in (left, right)
-            and (STR in (left, right) or ListT in map(type, (left, right)))
+            and (STR in (left, right) or any(isinstance(t, ListT) for t in (left, right)))
         ):
             return repeated(right if left == INT else left, node)
         if isinstance(left, TupleT) and isinstance(right, TupleT) and isinstance(op, ast.Add):
@@ -162,7 +163,7 @@ class Operators(CheckContext):
         op = e.ops[0]
         if isinstance(op, ast.Is | ast.IsNot):
             return self.none_test(e)
-        left, right = self.operand_pair(e.left, e.comparators[0])
+        left, right = self.operand_pair(e.left, e.comparators[0], isinstance(op, ast.In | ast.NotIn))
         if isinstance(op, ast.In | ast.NotIn):
             item = sought(right)
             if wrapped_by(left, item):
@@ -178,10 +179,14 @@ class Operators(CheckContext):
             return BOOL
         return self.order(op, left, right, e)
 
-    def operand_pair(self, left: ast.expr, right: ast.expr) -> tuple[Type, Type]:
+    def operand_pair(self, left: ast.expr, right: ast.expr, searched: bool = False) -> tuple[Type, Type]:
         if (isinstance(left, ast.List) and not left.elts) or empty_set(left):
             right_type = self.expr(right, None, Mode.READ)
             return self.expr(left, right_type, Mode.READ), right_type
+        if isinstance(left, ast.Tuple):
+            right_type = self.expr(right, None, Mode.READ)
+            hint = sought(right_type) if searched else right_type
+            return self.expr(left, hint if isinstance(hint, VarTupleT) else None, Mode.READ), right_type
         left_type = self.expr(left, None, Mode.READ)
         right_type = self.expr(right, left_type, Mode.READ)
         if wrapped_by(left_type, right_type):

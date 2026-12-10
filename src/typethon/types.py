@@ -18,6 +18,11 @@ class ListT:
 
 
 @dataclass(frozen=True)
+class VarTupleT(ListT):
+    pass
+
+
+@dataclass(frozen=True)
 class DictT:
     key: "Type"
     value: "Type"
@@ -134,11 +139,11 @@ def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> boo
 
 
 def immutable(t: Type) -> bool:
-    return made_of(t, VALUES, OptT | TupleT | UnionT)
+    return made_of(t, VALUES, OptT | TupleT | VarTupleT | UnionT)
 
 
 def hashable(t: Type) -> bool:
-    return made_of(t, KEYS, TupleT | UnionT)
+    return made_of(t, KEYS, TupleT | VarTupleT | UnionT)
 
 
 def searchable(t: Type) -> bool:
@@ -173,7 +178,7 @@ def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
 
 COPIED_KINDS: dict[type, tuple[str, str]] = {
     ListT: ("lists", "append `copy.deepcopy` of each item in a loop"),
-    TupleT: ("tuples", "build the tuple from `copy.deepcopy` of each item"),
+    **dict.fromkeys((TupleT, VarTupleT), ("tuples", "build the tuple from `copy.deepcopy` of each item")),
     DictT: ("dicts", "store `copy.deepcopy` of each value in a loop"),
 }
 
@@ -212,7 +217,7 @@ def present(t: Type | None) -> Type | None:
 
 def show(t: Type) -> str:
     if isinstance(t, ListT):
-        return f"list[{show(t.elem)}]"
+        return f"tuple[{show(t.elem)}, ...]" if isinstance(t, VarTupleT) else f"list[{show(t.elem)}]"
     if isinstance(t, DictT):
         return f"dict[{show(t.key)}, {show(t.value)}]"
     if isinstance(t, SetT):
@@ -225,7 +230,7 @@ def show(t: Type) -> str:
 
 
 COMPOUND = ListT | DictT | SetT | OptT | TupleT | UnionT | ClassT | DynT
-RUNTIME_CLASSES: dict[type, str] = {ListT: "list", DictT: "dict", SetT: "set", TupleT: "tuple"}
+RUNTIME_CLASSES: dict[type, str] = {ListT: "list", DictT: "dict", SetT: "set", TupleT: "tuple", VarTupleT: "tuple"}
 BUILTIN_CLASSES = (*PRIMS, *RUNTIME_CLASSES.values())
 
 

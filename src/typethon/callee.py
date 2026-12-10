@@ -8,6 +8,7 @@ from typethon.lower import NOT_A_KEY
 from typethon.methods import (
     KEYWORD_METHODS,
     METHOD_OWNERS,
+    TUPLE_METHODS,
     Methods,
     no_keywords,
 )
@@ -34,6 +35,7 @@ from typethon.types import (
     Mode,
     SetT,
     Type,
+    VarTupleT,
     copied_items,
     copy_call,
     is_copy,
@@ -132,8 +134,8 @@ class Callee(Methods):
             return EnumT(name)
         if e in self.keyed:
             return self.keyed_call(e, name)
-        if name == "set":
-            return self.set_of(e)
+        if name in ("set", "tuple"):
+            return getattr(self, f"{name}_of")(e)
         if name in BUILTINS:
             return self.builtin_call(e, name)
         raise error_at(e.func, Code.UNRESOLVED_REFERENCE, f"`{name}` is not defined")
@@ -312,6 +314,13 @@ class Callee(Methods):
         name = f.attr
         if isinstance(recv, DictT) and name in METHOD_OWNERS["dict"]:
             return self.dict_method(e, f, name, recv)
+        if isinstance(recv, VarTupleT) and name not in TUPLE_METHODS:
+            raise error_at(
+                f,
+                Code.UNRESOLVED_ATTRIBUTE,
+                f"a tuple has no method `{name}`, as it cannot be changed",
+                help_only(f"annotate list[{show(recv.elem)}] to change it in place, or build a new tuple"),
+            )
         if isinstance(recv, ListT) and name in METHOD_OWNERS["list"]:
             return self.list_method(e, f, name, recv)
         if recv == STR and name in METHOD_OWNERS["str"]:
@@ -346,7 +355,7 @@ class Callee(Methods):
             items = ListT(items.key) if isinstance(items, DictT) else items
             self.sort_order(e, items, "sorted", [arg])
             assert isinstance(items, ListT)
-            return copied_items(items, e, "`sorted`")
+            return copied_items(ListT(items.elem), e, "`sorted`")
         if not isinstance(items, ListT):
             raise error_at(
                 arg, Code.INVALID_ARGUMENT_TYPE, f"`{name}` takes a list, a set or a generator, got {show(items)}"

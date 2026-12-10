@@ -88,6 +88,7 @@ from typethon.types import (
     TupleT,
     Type,
     UnionT,
+    VarTupleT,
     ancestors,
     components,
     is_copy,
@@ -589,8 +590,9 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     values = struct_order(prog, roots)
     named = {body.name: body for body in bodies}
     vt_typedefs, vt_structs = vtable_types(prog, named)
-    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*lists, *values]] + vt_typedefs
-    out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in lists]
+    plain = [t for t in lists if not isinstance(t, VarTupleT)]
+    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*plain, *values]] + vt_typedefs
+    out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
     out += vt_structs + [struct_def(prog, t) for t in values]
     helpers = [exception_functions(bodies), class_functions(prog), *map(list_functions, lists)]
     helpers.append(vtable_functions(prog, named))
