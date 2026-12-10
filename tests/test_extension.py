@@ -324,6 +324,60 @@ def test_an_item_of_the_wrong_type_raises_type_error_naming_where_it_is(tmp_path
     ]
 
 
+UNIONS = """from dataclasses import dataclass
+
+from typethon import own
+
+
+@dataclass
+class Point:
+    x: int
+
+
+def describe(v: int | str | list[int]) -> str:
+    if isinstance(v, int):
+        return f"int {v}"
+    if isinstance(v, str):
+        return f"str {v}"
+    return f"list {len(v)}"
+
+
+def either(flag: bool) -> int | str:
+    if flag:
+        return 1
+    return "one"
+
+
+def where(p: own[Point | str | None]) -> Point | str | None:
+    return p
+
+
+def keyed(d: dict[int | str, float]) -> list[int | str]:
+    return [k for k in d]
+"""
+
+UNION_CALLS = """import mod
+
+print(mod.describe(3), mod.describe("a"), mod.describe([1, 2]), mod.either(True), mod.either(False))
+print(mod.where(mod.Point(2)), mod.where("s"), mod.where(None), mod.keyed({1: 1.0, "b": 2.0}))
+"""
+
+
+def test_a_union_passes_each_of_its_types_both_ways(tmp_path: Path) -> None:
+    got, want = both(tmp_path, UNIONS, UNION_CALLS)
+    assert got == want
+
+
+def test_a_value_of_no_union_type_raises_type_error_naming_the_union(tmp_path: Path) -> None:
+    build_extension(UNIONS, tmp_path)
+    got = run_importing(reported(["mod.describe(1.5)", "mod.describe([1, 'a'])", "mod.where(1)"]), tmp_path)
+    assert got.stdout.splitlines() == [
+        "TypeError describe() argument 'v' must be int | list[int] | str, not float",
+        "TypeError describe() argument 'v' item 1 must be int, not str",
+        "TypeError where() argument 'p' must be Point | str | None, not int",
+    ]
+
+
 SETS = """def evens(s: set[int]) -> set[int]:
     return {x for x in s if x % 2 == 0}
 

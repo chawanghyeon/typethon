@@ -19,6 +19,7 @@ from typethon.c_types import (
     struct_def,
     struct_order,
     tuple_functions,
+    union_functions,
     used_definitions,
 )
 from typethon.conversions import UNICODE_METHODS
@@ -69,6 +70,7 @@ from typethon.program import FnDef, Intrinsic, Program
 from typethon.sets import set_functions, shared_functions
 from typethon.types import (
     BOOL,
+    COMPOUND,
     EXCEPTIONS,
     FLOAT,
     INT,
@@ -85,6 +87,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
     ancestors,
     components,
     is_copy,
@@ -141,7 +144,7 @@ def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str
         return f"tt_str_eq({left}, {right})" if op == "Eq" else f"(!tt_str_eq({left}, {right}))"
     if t == STR:
         return f"(tt_str_cmp({left}, {right}) {SYMBOLS[op]} 0)"
-    if isinstance(t, ListT | TupleT | ClassT | DynT | DictT | SetT | OptT):
+    if isinstance(t, COMPOUND):
         return value_test(op, t, [left, right])
     return None
 
@@ -360,12 +363,14 @@ class FuncEmitter:
             return f"tt_fits_{rv.op.lower()}({values})"
         return self.aggregate(rv, values)
 
-    def viewed(self, view: OptT | DynT, t: Type, source: str) -> str:
+    def viewed(self, view: OptT | DynT | UnionT, t: Type, source: str) -> str:
         if isinstance(view, DynT):
             return converted(view, t, source, True)
+        if isinstance(view, UnionT):
+            return variant(view, t, source)
         if view.inner != t:
-            assert isinstance(view.inner, DynT)
-            return f"true, ({ctype(view.inner)}){{{converted(view.inner, t, source, True)}}}"
+            assert isinstance(view.inner, DynT | UnionT)
+            return f"true, ({ctype(view.inner)}){{{self.viewed(view.inner, t, source)}}}"
         return f"true, &({source})" if is_boxed(view, self.boxed) else f"true, {source}"
 
     def read_place(self, rv: Len | ClassTest) -> str:
@@ -380,6 +385,8 @@ class FuncEmitter:
             return boxed(rv.ty, self.operand_type(rv.operands[0]), values)
         if isinstance(rv.ty, OptT) and rv.operands:
             return f"tt_some_{mangle(rv.ty)}({values})"
+        if isinstance(rv.ty, UnionT):
+            return f"(({ctype(rv.ty)}){{{variant(rv.ty, self.operand_type(rv.operands[0]), values)}}})"
         return f"(({ctype(rv.ty)}){{{values or '0'}}})"
 
     def literal(self, dest: str, t: ListT | DictT | SetT, operands: tuple[Operand, ...]) -> None:
@@ -530,6 +537,11 @@ def boxed(target: DynT, source: Type, value: str) -> str:
     return f"(({ctype(target)}){{{converted(target, source, value, False)}}})"
 
 
+def variant(t: UnionT, member: Type, value: str) -> str:
+    i = t.members.index(member)
+    return f"{i}, .m{i} = {value}"
+
+
 def converted(target: DynT, source: Type, value: str, borrowed: bool) -> str:
     vt = f"(const tt_vt_{target.name} *)"
     if isinstance(source, DynT):
@@ -565,7 +577,8 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out.insert(RUNTIME.index("format.h"), pow10_table())
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
-    values = struct_order(prog, [*(ClassT(name) for name in prog.class_order), *dicts, *sets, *opts, *tuples])
+    roots: list[Type] = [*(ClassT(name) for name in prog.class_order), *dicts, *sets, *opts, *tuples, *found.unions]
+    values = struct_order(prog, roots)
     named = {body.name: body for body in bodies}
     vt_typedefs, vt_structs = vtable_types(prog, named)
     out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*lists, *values]] + vt_typedefs
@@ -577,6 +590,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     boxed = prog.boxed()
     helpers += [opt_functions(t, is_boxed(t, boxed)) for t in opts]
     helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
+    helpers += [*map(union_functions, found.unions)]
     enums = [EnumT(name) for name in prog.enums]
     helpers += [shown_functions(t) for t in [STR, *enums, *lists, *values] if printable(t)]
     helpers += [enum_functions(e) for e in prog.enums.values()]
@@ -585,7 +599,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     literals = Literals()
     emitters = [FuncEmitter(prog, body, literals) for body in bodies]
     functions = [e.run() for e in emitters]
-    shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples] for item in components(t)]
+    shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
     unicode = definitions(set().union(reprs, *(e.unicode for e in emitters)))
     tail = [MAIN] if glue is None else glue

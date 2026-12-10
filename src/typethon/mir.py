@@ -5,7 +5,6 @@ from typethon.errors import Span
 from typethon.format_spec import FormatField
 from typethon.program import FnDef, Intrinsic
 from typethon.types import (
-    BOOL,
     NONE,
     ClassT,
     DictT,
@@ -17,9 +16,12 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
     dict_fields,
     is_copy,
     show,
+    variant_fields,
+    variant_type,
 )
 
 Local = int
@@ -121,7 +123,7 @@ class Ref:
     place: Place
     kind: RefKind
     call: int | None = None
-    view: OptT | DynT | None = None
+    view: OptT | DynT | UnionT | None = None
 
 
 @dataclass(frozen=True)
@@ -290,8 +292,8 @@ def project_type(ty: Type, proj: Projection, fields: Fields) -> Type:
         return ty.elem
     if isinstance(ty, TupleT):
         return ty.elems[int(proj.name)]
-    if isinstance(ty, OptT):
-        return ty.inner if proj.name == "val" else BOOL
+    if isinstance(ty, OptT | UnionT):
+        return variant_type(ty, proj.name)
     if isinstance(ty, SetT):
         ty = DictT(ty.elem, ty.elem)
     if isinstance(ty, DictT):
@@ -469,7 +471,10 @@ def show_body(body: Body) -> str:
 def moves_whole(body: Body, place: Place) -> bool:
     if not place.projection:
         return True
-    return place.projection == (Field("val"),) and isinstance(body.locals[place.local].ty, OptT)
+    ty = body.locals[place.local].ty
+    if isinstance(ty, UnionT):
+        return len(place.projection) == 1 and place.projection[0] in map(Field, variant_fields(ty))
+    return place.projection == (Field("val"),) and isinstance(ty, OptT)
 
 
 def movable(body: Body, place: Place) -> bool:

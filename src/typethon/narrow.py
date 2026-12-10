@@ -23,9 +23,8 @@ def within(key: str, roots: set[str | None], strict: bool) -> bool:
 
 
 class Narrowing(CheckContext):
-    narrowed: Narrowed
     killed: list[set[str]]
-    instance_tests: dict[ast.Call, tuple[str, Type]]
+    instance_tests: dict[ast.Call, tuple[Narrowed, Narrowed]]
     unwrapped: dict[ast.expr, Type]
 
     def block(self, body: list[ast.stmt]) -> None:
@@ -70,8 +69,7 @@ class Narrowing(CheckContext):
                 return merged(trues), common(falses)
             return common(trues), merged(falses)
         if isinstance(test, ast.Call) and test in self.instance_tests:
-            key, t = self.instance_tests[test]
-            return {key: t}, {}
+            return self.instance_tests[test]
         return self.none_narrowing(test)
 
     def none_narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]:

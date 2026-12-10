@@ -4,7 +4,7 @@ from enum import Enum
 from types import UnionType
 
 from typethon.codes import Code
-from typethon.errors import error_at
+from typethon.errors import Fix, error_at, help_only
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,12 @@ class TupleT:
     elems: tuple["Type", ...]
 
 
-Type = Prim | ListT | DictT | SetT | ClassT | DynT | EnumT | OptT | TupleT
+@dataclass(frozen=True)
+class UnionT:
+    members: tuple["Type", ...]
+
+
+Type = Prim | ListT | DictT | SetT | ClassT | DynT | EnumT | OptT | TupleT | UnionT
 Leaf = Type | type[EnumT]
 
 INT = Prim("int")
@@ -68,7 +73,7 @@ SCALARS = tuple(PRIMS.values())
 NUMBERS = (INT, FLOAT)
 KEYS: tuple[Leaf, ...] = (INT, STR, BOOL, EnumT)
 VALUES: tuple[Leaf, ...] = (*SCALARS, EnumT)
-KEY_KINDS = "int, str, bool, an enum or a tuple of them"
+KEY_KINDS = "int, str, bool, an enum, or a tuple or union of them"
 
 
 Fields = dict[str, dict[str, Type]]
@@ -105,6 +110,8 @@ def embedded(t: Type) -> list[Type]:
         return [t.inner]
     if isinstance(t, TupleT):
         return list(t.elems)
+    if isinstance(t, UnionT):
+        return list(t.members)
     return []
 
 
@@ -127,15 +134,15 @@ def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> boo
 
 
 def immutable(t: Type) -> bool:
-    return made_of(t, VALUES, OptT | TupleT)
+    return made_of(t, VALUES, OptT | TupleT | UnionT)
 
 
 def hashable(t: Type) -> bool:
-    return made_of(t, KEYS, TupleT)
+    return made_of(t, KEYS, TupleT | UnionT)
 
 
 def searchable(t: Type) -> bool:
-    return made_of(t, KEYS, ListT | TupleT)
+    return made_of(t, KEYS, ListT | TupleT | UnionT)
 
 
 def ordered(t: Type) -> bool:
@@ -196,7 +203,7 @@ def sized(t: Type) -> bool:
 
 
 def is_copy(t: Type) -> bool:
-    return made_of(t, (INT, FLOAT, BOOL, EnumT), OptT | TupleT)
+    return made_of(t, (INT, FLOAT, BOOL, EnumT), OptT | TupleT | UnionT)
 
 
 def present(t: Type | None) -> Type | None:
@@ -210,14 +217,88 @@ def show(t: Type) -> str:
         return f"dict[{show(t.key)}, {show(t.value)}]"
     if isinstance(t, SetT):
         return f"set[{show(t.elem)}]"
-    if isinstance(t, OptT):
-        return f"{show(t.inner)} | None"
+    if isinstance(t, OptT | UnionT):
+        return " | ".join([*map(show, embedded(t)), *(["None"] if isinstance(t, OptT) else [])])
     if isinstance(t, TupleT):
         return f"tuple[{', '.join(show(e) for e in t.elems)}]"
     return t.name
 
 
-COMPOUND = ListT | DictT | SetT | OptT | TupleT | ClassT | DynT
+COMPOUND = ListT | DictT | SetT | OptT | TupleT | UnionT | ClassT | DynT
+RUNTIME_CLASSES: dict[type, str] = {ListT: "list", DictT: "dict", SetT: "set", TupleT: "tuple"}
+BUILTIN_CLASSES = (*PRIMS, *RUNTIME_CLASSES.values())
+
+
+def runtime_class(t: Type) -> str:
+    return RUNTIME_CLASSES.get(type(t)) or getattr(t, "name", "")
+
+
+def member_help(t: Type | None) -> Fix | None:
+    if not isinstance(t, UnionT):
+        return None
+    tests = " or ".join(f"`isinstance(..., {runtime_class(m)})`" for m in t.members)
+    return help_only(f"test {tests} first, which narrows the value to that type")
+
+
+def wrapped_by(t: Type, expected: Type | None) -> bool:
+    if isinstance(expected, OptT):
+        return t == expected.inner or wrapped_by(t, expected.inner)
+    return isinstance(expected, UnionT) and t in expected.members
+
+
+def variant_type(t: "OptT | UnionT", name: str) -> Type:
+    if isinstance(t, OptT):
+        return t.inner if name == "val" else BOOL
+    return t.members[int(name[1:])] if name.startswith("m") else INT
+
+
+def variant_fields(t: "UnionT") -> list[str]:
+    return [f"m{i}" for i in range(len(t.members))]
+
+
+def wrapping(wrap: Type | None, t: Type) -> list["UnionT"]:
+    inner = wrap.inner if isinstance(wrap, OptT) else None
+    return [inner] if isinstance(inner, UnionT) and inner != t else []
+
+
+def member_for(cls: str, expected: Type | None) -> Type | None:
+    t = present(expected)
+    if not isinstance(t, UnionT):
+        return t
+    i = union_member(t, cls)
+    return None if i is None else t.members[i]
+
+
+def union_member(t: UnionT, cls: str) -> int | None:
+    found = [i for i, m in enumerate(t.members) if runtime_class(m) == cls]
+    return found[0] if found else None
+
+
+def ambiguity(a: Type, b: Type, bases: dict[str, str]) -> tuple[str, str] | None:
+    pair = {runtime_class(a), runtime_class(b)}
+    if a == b:
+        return f"{show(a)} appears twice in this type", "remove one"
+    if len(pair) == 1:
+        return f"an `isinstance` test cannot tell them apart, as both are `{runtime_class(a)}`", "keep one of them"
+    if pair == {"int", "bool"}:
+        return "CPython counts True as the int 1, so `isinstance(True, int)` holds", "annotate `int`"
+    if pair == {"int", "float"}:
+        return "CPython takes 1 == 1.0, with one hash", "annotate `float` and pass `float(n)`"
+    for sub, base in ((a, b), (b, a)):
+        if isinstance(sub, ClassT | DynT) and runtime_class(base) in ancestors(sub.name, bases)[1:]:
+            return f"every `{sub.name}` is a `{runtime_class(base)}`", f"annotate `{runtime_class(base)}`"
+    return None
+
+
+def union_of(members: list[Type], node: ast.AST, bases: dict[str, str]) -> UnionT:
+    for i, a in enumerate(members):
+        for b in members[i + 1 :]:
+            found = ambiguity(a, b, bases)
+            if found is not None:
+                problem, hint = found
+                message = problem if a == b else f"a union cannot hold both {show(a)} and {show(b)}: {problem}"
+                raise error_at(node, Code.INVALID_TYPE_FORM, message, help_only(hint))
+    return UnionT(tuple(sorted(members, key=show)))
 
 
 def printable(t: Type) -> bool:

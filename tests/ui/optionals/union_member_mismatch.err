@@ -1,0 +1,7 @@
+error[invalid-argument-type]: argument 1 of `show` must be int | str, got float
+ --> union_member_mismatch.py:6:10
+  |
+6 |     show(1.5)
+  |          ^^^
+
+1 error

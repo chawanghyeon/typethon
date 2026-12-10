@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from typethon.format_spec import FormatField
-from typethon.types import INT, STR, ClassT, DynT, EnumT, Fields, Kind, Mode, OptT, SetT, Type, embedded
+from typethon.types import INT, STR, ClassT, DynT, EnumT, Fields, Kind, Mode, OptT, SetT, Type, UnionT, embedded
 
 
 class Fresh:
@@ -242,6 +242,7 @@ class InstanceOf:
     cls: str
     always: bool = False
     optional: bool = False
+    variant: int | None = None
 
 
 CallTarget = Intrinsic | FnDef | InstanceOf | ClassT | SetT | EnumT
@@ -382,7 +383,7 @@ class Program:
     tuple_indexes: dict[ast.Subscript, int]
     destructures: dict[ast.Assign, Destructure]
     fresh_subscripts: set[ast.Subscript]
-    wraps: dict[ast.expr, OptT]
+    wraps: dict[ast.expr, OptT | UnionT]
     unwrapped: dict[ast.expr, Type]
     for_loops: dict[ast.For, ForLoop]
     truthy: set[ast.expr]
@@ -398,7 +399,7 @@ class Program:
     exceptions: dict[str, str] = field(default_factory=dict)
     postponed: bool = False
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)
-    views: dict[ast.expr, OptT | DynT] = field(default_factory=dict)
+    views: dict[ast.expr, OptT | DynT | UnionT] = field(default_factory=dict)
     lookups: set[ast.Call] = field(default_factory=set)
     boxings: set[tuple[str, str]] = field(default_factory=set)
     enums: dict[str, Enumeration] = field(default_factory=dict)

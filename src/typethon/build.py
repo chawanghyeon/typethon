@@ -80,11 +80,19 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
     is_copy,
+    wrapping,
 )
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
 IDENTITY = {"Is": "Eq", "IsNot": "NotEq"}
+
+
+def class_test(tested: Place, target: InstanceOf, line: int) -> ClassTest | BinaryOp:
+    if target.variant is None:
+        return ClassTest(tested, target.cls)
+    return BinaryOp("Eq", Copy(tested.project(Field("tag"))), Constant(target.variant, INT), line)
 
 
 def tuple_targets(s: ast.Assign | ast.AnnAssign) -> tuple[list[ast.expr], ast.expr]:
@@ -417,6 +425,8 @@ class Builder(DisplayBuilder):
         if isinstance(declared, OptT):
             place, declared = place.project(Field("val")), declared.inner
         t = self.prog.types[e]
+        if isinstance(declared, UnionT) and t in declared.members:
+            place, declared = place.project(Field(f"m{declared.members.index(t)}")), t
         return place if t == declared or not isinstance(t, ClassT | DynT) else place.project(Downcast(t))
 
     def guarded(self, e: ast.Subscript, base: Place, d: Type) -> Place:
@@ -497,10 +507,11 @@ class Builder(DisplayBuilder):
         self.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
 
     def into(self, e: ast.expr, dest: Place) -> None:
-        steps = [t for t in (self.prog.wraps.get(e), self.prog.boxes.get(e)) if t is not None]
+        wrap = self.prog.wraps.get(e)
+        steps = [t for t in (wrap, *wrapping(wrap, self.prog.types[e]), self.prog.boxes.get(e)) if t is not None]
         self.converted(e, dest, steps)
 
-    def converted(self, e: ast.expr, dest: Place, steps: list[OptT | DynT]) -> None:
+    def converted(self, e: ast.expr, dest: Place, steps: list[OptT | UnionT | DynT]) -> None:
         if not steps:
             getattr(self, f"into_{type(e).__name__}")(e, dest)
             return
@@ -676,15 +687,17 @@ class Builder(DisplayBuilder):
 
     def instance_test(self, e: ast.Call, target: InstanceOf, dest: Place) -> None:
         where = span_of(e)
-        if not target.optional:
-            test = Use(Constant(True, BOOL)) if target.always else ClassTest(self.address(e.args[0]), target.cls)
-            self.push(Assign(dest, test, where))
+        if target.always and not target.optional:
+            self.push(Assign(dest, Use(Constant(True, BOOL)), where))
             return
         tested = self.address(e.args[0])
+        if not target.optional:
+            self.push(Assign(dest, class_test(tested, target, e.lineno), where))
+            return
         has = Copy(tested.project(Field("has")))
         self.push(Assign(dest, Use(has), where))
         if not target.always:
-            test = ClassTest(tested.project(Field("val")), target.cls)
+            test = class_test(tested.project(Field("val")), target, e.lineno)
             self.diamond(has, lambda: self.push(Assign(dest, test, where)), lambda: None, where)
 
     def hide(self, name: str, source: ast.expr) -> None:

@@ -1,0 +1,15 @@
+error[invalid-argument-type]: this int | str value is never a `float`, so the test is always False
+ --> union_isinstance_never.py:2:19
+  |
+2 |     if isinstance(x, float):
+  |                   ^
+  = help: test one of `int`, `str`
+
+error[invalid-argument-type]: this value is always int, so the test has one answer
+ --> union_isinstance_never.py:8:19
+  |
+8 |     if isinstance(x, int):
+  |                   ^
+  = help: annotate the value with a union or a class that has subclasses, or remove the test
+
+2 errors

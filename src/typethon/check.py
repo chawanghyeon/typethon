@@ -63,15 +63,25 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
     components,
     copied_items,
     is_copy,
     leaves_64_bits,
+    member_for,
+    member_help,
     printable,
     show,
     sized,
     stored,
+    wrapped_by,
 )
+
+DISPLAYS: dict[type, str] = {ast.List: "list", ast.Dict: "dict", ast.Set: "set", ast.Tuple: "tuple"}
+
+
+def displayed(e: ast.expr, expected: Type | None) -> Type | None:
+    return member_for(DISPLAYS.get(type(e), "set"), expected)
 
 
 def condition_error(test: ast.expr, t: Type) -> CompileError:
@@ -106,7 +116,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         self.tuple_indexes: dict[ast.Subscript, int] = {}
         self.destructures: dict[ast.Assign, Destructure] = {}
         self.fresh_subscripts: set[ast.Subscript] = set()
-        self.wraps: dict[ast.expr, OptT] = {}
+        self.wraps: dict[ast.expr, OptT | UnionT] = {}
         self.start_dispatch()
         self.unwrapped, self.lookups = {}, set()
         self.for_loops: dict[ast.For, ForLoop] = {}
@@ -471,7 +481,8 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         return self.coerce(e, t, expected, use)
 
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
-        if isinstance(expected, OptT) and t == expected.inner and use is not Mode.INOUT:
+        if wrapped_by(t, expected) and use is not Mode.INOUT:
+            assert isinstance(expected, OptT | UnionT)
             if use is Mode.READ and not is_copy(t) and self.is_variable_place(e):
                 self.views[e] = expected
             else:
@@ -487,8 +498,8 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         handler = getattr(self, f"infer_{type(e).__name__}", None)
         if handler is None:
             raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported expression `{ast.unparse(e)}`")
-        if isinstance(expected, OptT) and (isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e)):
-            expected = expected.inner
+        if isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e):
+            expected = displayed(e, expected)
         return handler(e, expected, use)
 
     def infer_Constant(self, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
@@ -600,8 +611,10 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
             raise error_at(
                 spec,
                 Code.INVALID_FORMAT,
-                f"{show(t)} takes no format spec, as in CPython",
-                help_only("write `!s` to format its text"),
+                f"{show(t)} takes no format spec here, as each of its types reads a spec its own way"
+                if isinstance(t, UnionT)
+                else f"{show(t)} takes no format spec, as in CPython",
+                member_help(t) or help_only("write `!s` to format its text"),
             )
         assert spec is None or isinstance(spec, ast.JoinedStr)
         if spec is not None and not all(isinstance(p, ast.Constant) for p in spec.values):

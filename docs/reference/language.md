@@ -71,7 +71,7 @@ references, such as graphs, hold list indices instead.
 ## Types and syntax
 
 - `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` and `set[T]` whose keys and items are `int`, `str`,
-  `bool`, enums or tuples of them, such as `set[tuple[int, int]]`, `T | None`,
+  `bool`, enums, or tuples or unions of them, such as `set[tuple[int, int]]`, `T | None`, unions such as `int | str`,
   `tuple[A, B, ...]`, enums, and classes with fields and methods. A class needs `@dataclass` or an `__init__` method,
   because CPython builds `P(1, "a")` only through one of them.
 - `class Color(Enum):` with members `RED = 1`, `RED = "red"` or `RED = auto()` is an enum, as `from enum import Enum,
@@ -128,7 +128,20 @@ references, such as graphs, hold list indices instead.
   the class tested is the value's own or one it inherits from, or does not inherit from it, or the value has no
   subclasses, as ty and mypy report such a test as redundant or unreachable. A tuple of classes is rejected in favour
   of tests joined with `or`.
-- `Optional[T]` and `Union[T, None]` from `typing` mean `T | None`, and `NAME: Final = value` or
+- `A | B`, such as `int | str` or `Point | list[int] | None`, holds a value of one of its types, as a Rust enum with
+  data does: a tag and a C `union` of the types, so it takes the size of its largest type and a tag, with no heap
+  allocation. A value of one of the types becomes the union where the union is taken, and a read parameter lends the
+  caller's value, as an optional does. `isinstance(x, int)` compares the tag and narrows `x` to `int` wherever the
+  test holds, in the places a `T | None` test narrows; where it fails, `x` keeps the types left, so the `else` of
+  `if isinstance(x, int): ... elif isinstance(x, str): ...` sees the last one. A union has no operators or methods of
+  its own: `x + 1` asks for an `isinstance` test first, as mypy rejects it. `==`, `in`, `print`, `str`, `repr` and
+  f-strings without a format spec work on the value held, and a union of `int`, `str`, `bool`, enums and tuples is a
+  dict key and a set item hashed as CPython hashes the value held, so such a set prints in CPython's order. The
+  types must differ to `isinstance`: the same type twice, two list types, a class with its subclass, `int` with
+  `bool` (CPython counts `True` as `1`) and `int` with `float` (CPython takes `1 == 1.0`) are rejected. A display of
+  mixed items needs an annotation such as `list[int | str]`, as `[1, "a"]` alone has no item type. An extension
+  module passes a union to and from Python, testing the object's type as `isinstance` would.
+- `Optional[T]` means `T | None` and `Union[A, B]` means `A | B`, as in `typing`, and `NAME: Final = value` or
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
   `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as
   `import sys`, is rejected with the list of those it does.

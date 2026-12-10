@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Callable
 
-from typethon.c_types import c_function, ctype, drop, live_entry, mangle, prototype
+from typethon.c_types import c_function, ctype, drop, live_entry, mangle, prototype, variants
 from typethon.codes import Code
 from typethon.emit_c import generate
 from typethon.errors import error_at, help_only
@@ -26,13 +26,24 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
     components,
     is_copy,
     made_of,
+    runtime_class,
     show,
 )
 
 PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
+PY_CHECKS = {
+    "int": "PyLong_Check({})",
+    "bool": "PyBool_Check({})",
+    "str": "PyUnicode_Check({})",
+    "list": "PyList_Check({})",
+    "dict": "PyDict_Check({})",
+    "set": "PySet_Check({})",
+    "tuple": "PyTuple_Check({})",
+}
 FROM_PYTHON: dict[Type, str] = {INT: "tt_py_int", FLOAT: "tt_py_float", BOOL: "tt_py_bool", STR: "tt_py_str"}
 TO_PYTHON: dict[Type, str] = {
     INT: "PyLong_FromLongLong(*{v})",
@@ -95,14 +106,24 @@ def created(make: str, fill: str) -> str:
     return f"PyObject *r = {make}, *x; if (!r) return NULL; {fill}return r;"
 
 
+def either_to_python(t: OptT | UnionT) -> str:
+    if isinstance(t, OptT):
+        return f"if (!v->has) return Py_NewRef(Py_None); return {to_python(t.inner, f'tt_val_{mangle(t)}(v)')};"
+
+    def given(e: Type, name: str) -> str:
+        return f"return {to_python(e, '&v->' + name)};"
+
+    return variants(t, given, "v->tag")
+
+
 def to_python_body(t: Type) -> str:
     if isinstance(t, ClassT):
         return (
             f"tt_py_object *o = tt_py_alloc(tt_py_type_{mangle(t)}, sizeof(tt_py_{mangle(t)})); if (!o) return NULL; "
             f"{value_of(t, 'o')} = tt_copy_{mangle(t)}(v); return (PyObject *)o;"
         )
-    if isinstance(t, OptT):
-        return f"if (!v->has) return Py_NewRef(Py_None); return {to_python(t.inner, f'tt_val_{mangle(t)}(v)')};"
+    if isinstance(t, OptT | UnionT):
+        return either_to_python(t)
     if isinstance(t, DictT):
         key, value = to_python(t.key, "&v->keys.data[i]"), to_python(t.value, "&v->vals.data[i]")
         fill = (
@@ -217,19 +238,43 @@ def lent(t: ClassT, at: str, o: str, exclusive: bool) -> str:
     return f'tt_py_lend({at}, {o}, tt_py_type_{mangle(t)}, "{t.name}", {"true" if exclusive else "false"})'
 
 
+def admits(t: Type, o: str) -> str:
+    if isinstance(t, ClassT):
+        return f"Py_IS_TYPE({o}, tt_py_type_{mangle(t)})"
+    if t == FLOAT:
+        return f"(PyFloat_Check({o}) || PyLong_Check({o}))"
+    return PY_CHECKS[runtime_class(t)].format(o)
+
+
+def from_either(t: OptT | UnionT) -> str:
+    if isinstance(t, UnionT):
+        return from_union(t)
+    inner = from_python(t.inner, "&self", "o", "&v")
+    return (
+        f"if (o == Py_None) {{ *out = ({ctype(t)}){{0}}; return 1; }} "
+        f"tt_py_at self = *at; self.or_none = true; {ctype(t.inner)} v; if (!{inner}) return 0; "
+        f"*out = tt_some_{mangle(t)}(v); return 1;"
+    )
+
+
+def from_union(t: UnionT) -> str:
+    order = sorted(range(len(t.members)), key=lambda i: t.members[i] != BOOL)
+    tries = " ".join(
+        f"if ({admits(e, 'o')}) {{ {ctype(e)} v; if (!{from_python(e, 'at', 'o', '&v')}) return 0; "
+        f"*out = ({ctype(t)}){{{i}, .m{i} = v}}; return 1; }}"
+        for i, e in ((i, t.members[i]) for i in order)
+    )
+    return f'{tries} return tt_py_wrong(at, "{show(t)}", o);'
+
+
 def from_python_body(t: Type) -> str:
     if isinstance(t, ClassT):
         return (
             f"tt_py_object *b = {lent(t, 'at', 'o', False)}; if (!b) return 0; "
             f"*out = tt_copy_{mangle(t)}(&{value_of(t, 'b')}); tt_py_release(b); return 1;"
         )
-    if isinstance(t, OptT):
-        inner = from_python(t.inner, "&self", "o", "&v")
-        return (
-            f"if (o == Py_None) {{ *out = ({ctype(t)}){{0}}; return 1; }} "
-            f"tt_py_at self = *at; self.or_none = true; {ctype(t.inner)} v; if (!{inner}) return 0; "
-            f"*out = tt_some_{mangle(t)}(v); return 1;"
-        )
+    if isinstance(t, OptT | UnionT):
+        return from_either(t)
     if isinstance(t, DictT):
         return from_dict(t)
     if isinstance(t, SetT):

@@ -32,10 +32,10 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `check.py` | types and use modes as side tables; a method a subclass inherits is checked only when something calls it | `rustc_hir_typeck` |
 | `assignments.py` | what each assignment does to its target: binds, moves, borrows a field, element or `get` result, or fills a list, dict or set whose item type is not yet known, and which changes through `inout` reach the caller, mixed into the checker | `rustc_hir_typeck::expr_use_visitor` |
 | `statements.py` | assignments, `if`, `while`, `try`, `return`, `del` and the other statements, mixed into the checker | `rustc_hir_typeck::fn_ctxt::checks` `check_stmt` |
-| `dispatch.py` | which subclass objects stand in for a base: where an object is boxed or lent as its base, the fields each needs, the methods each call on a base reaches and the subclass each `isinstance` test narrows to, mixed into the checker | `rustc_hir_typeck::coercion` unsizing to `dyn Trait` |
+| `dispatch.py` | which subclass objects stand in for a base: where an object is boxed or lent as its base, the fields each needs, the methods each call on a base reaches, and the subclass or union type each `isinstance` test narrows to, mixed into the checker | `rustc_hir_typeck::coercion` unsizing to `dyn Trait` |
 | `displays.py` | list, set, dict and tuple displays and comprehensions, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
 | `patterns.py` | which values each `case` of a `match` covers: a pattern's type, a value no case covers and a case earlier cases cover, by the usefulness algorithm, mixed into the checker | `rustc_pattern_analysis` |
-| `narrow.py` | which optional variables a condition narrows to their inner type, and which assignments end that, mixed into the checker | mypy `binder.py` |
+| `narrow.py` | which optional and union variables a condition narrows to one type, and which assignments end that, mixed into the checker | mypy `binder.py` |
 | `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
@@ -78,7 +78,7 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    or runs the `def`: a division by zero, a result outside 64 bits or a text or tuple of more than 2**20 items is
    a compile error.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
-   class fields and signatures before any body, `assignments.py` records what each assignment binds, moves or borrows, `narrow.py` narrows an optional after an `is None` test, `loops.py`
+   class fields and signatures before any body, `assignments.py` records what each assignment binds, moves or borrows, `narrow.py` narrows an optional after an `is None` test and a union after an `isinstance` test, `loops.py`
    types `for` loops, `operators.py`, `callee.py` and `methods.py` type operators, calls and the methods of builtin types, `statements.py` types statements, `patterns.py` checks each `match`'s patterns against its subject and finds a value no case covers or a case that can never run, `displays.py` types list, set, dict
    and tuple displays and comprehensions, `conversions.py` lists each builtin
    conversion with its types and its C, `format_spec.py` parses f-string format specs, and `context.py` declares the
