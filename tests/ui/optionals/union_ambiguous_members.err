@@ -1,0 +1,29 @@
+error[invalid-type-form]: a union cannot hold both int and bool: CPython counts True as the int 1, so `isinstance(True, int)` holds
+  --> union_ambiguous_members.py:14:13
+   |
+14 | def flag(x: int | bool) -> None:
+   |             ^^^^^^^^^^
+   = help: annotate `int`
+
+error[invalid-type-form]: a union cannot hold both int and float: CPython takes 1 == 1.0, with one hash
+  --> union_ambiguous_members.py:18:15
+   |
+18 | def number(x: int | float) -> None:
+   |               ^^^^^^^^^^^
+   = help: annotate `float` and pass `float(n)`
+
+error[invalid-type-form]: a union cannot hold both Shape and Circle: every `Circle` is a `Shape`
+  --> union_ambiguous_members.py:22:14
+   |
+22 | def shape(x: Shape | Circle) -> None:
+   |              ^^^^^^^^^^^^^^
+   = help: annotate `Shape`
+
+error[invalid-type-form]: str appears twice in this type
+  --> union_ambiguous_members.py:26:14
+   |
+26 | def twice(x: str | str) -> None:
+   |              ^^^^^^^^^
+   = help: remove one
+
+4 errors

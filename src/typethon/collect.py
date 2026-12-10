@@ -38,9 +38,11 @@ from typethon.types import (
     OptT,
     TupleT,
     Type,
+    UnionT,
     dict_type,
     set_type,
     show,
+    union_of,
 )
 
 GENERICS = ("list", "dict", "set", "tuple", "Optional", "Union")
@@ -169,21 +171,27 @@ class Collector(CheckContext):
         return PRIMS.get(name)
 
     def resolve_optional(self, node: ast.BinOp) -> Type:
-        return self.optional(node, node.left, node.right)
+        return self.union(node, [node.left, node.right])
 
     def generic_Optional(self, node: ast.Subscript) -> Type:
-        return self.optional(node, node.slice, ast.Constant(None))
+        return self.union(node, [node.slice, ast.Constant(None)])
 
     def generic_Union(self, node: ast.Subscript) -> Type:
-        return self.optional(node, *pair(node, "the only union type is `T | None`"))
+        return self.union(node, subscripts(node))
 
-    def optional(self, node: ast.expr, left: ast.expr, right: ast.expr) -> Type:
-        if not is_none(right):
-            raise error_at(node, Code.INVALID_TYPE_FORM, "the only union type is `T | None`")
-        inner = self.resolve(left)
-        if isinstance(inner, OptT):
+    def union(self, node: ast.expr, parts: list[ast.expr]) -> Type:
+        nones = sum(map(is_none, parts))
+        members: list[Type] = []
+        for part in parts:
+            t = NONE if is_none(part) else self.resolve(part)
+            nones += isinstance(t, OptT)
+            t = t.inner if isinstance(t, OptT) else t
+            members += t.members if isinstance(t, UnionT) else [] if t == NONE else [t]
+        if nones > 1:
             raise error_at(node, Code.INVALID_TYPE_FORM, "`None` appears twice in this type")
-        return OptT(inner)
+        bases = {name: c.base for name, c in self.classes.items() if c.base is not None}
+        inner = members[0] if len(members) == 1 else union_of(members, node, bases)
+        return OptT(inner) if nones else inner
 
     def generic_dict(self, node: ast.Subscript) -> Type:
         parts = pair(node, "a dict type needs a key and a value type, like `dict[str, int]`")

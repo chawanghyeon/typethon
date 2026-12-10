@@ -1,4 +1,4 @@
-error[invalid-key-type]: set items must be int, str, bool, an enum or a tuple of them, got float
+error[invalid-key-type]: set items must be int, str, bool, an enum, or a tuple or union of them, got float
  --> set_comprehension_floats.py:2:11
   |
 2 |     print({x / 2 for x in [1, 2]})

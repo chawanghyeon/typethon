@@ -20,11 +20,14 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
     copied_items,
     hashable,
+    member_help,
     ordered,
     shared_items,
     show,
+    wrapped_by,
 )
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
@@ -65,6 +68,12 @@ def contains(container: Type, item: Type) -> bool:
     return isinstance(container, TupleT) and all(found_by_equality(e, item) for e in container.elems)
 
 
+def sought(container: Type) -> Type | None:
+    if isinstance(container, DictT):
+        return container.key
+    return container.elem if isinstance(container, ListT | SetT) else None
+
+
 def repeated(seq: Type, node: ast.AST) -> Type:
     if isinstance(seq, ListT) and shared_items(seq):
         raise error_at(
@@ -79,6 +88,8 @@ def repeated(seq: Type, node: ast.AST) -> Type:
 def require_value(t: Type, node: ast.AST) -> None:
     if isinstance(t, OptT):
         raise error_at(node, Code.OPTIONAL_VALUE, f"this value is {show(t)}", help_only("check `is not None` first"))
+    if isinstance(t, UnionT):
+        raise error_at(node, Code.UNSUPPORTED_OPERATOR, f"this value may be any of {show(t)}", member_help(t))
 
 
 def same_type(left: Type, right: Type, numbers: frozenset[Type], node: ast.AST, message: str) -> Type:
@@ -115,6 +126,7 @@ class Operators(CheckContext):
             self.condition(e.operand)
             return BOOL
         t = self.expr(e.operand, None, Mode.READ)
+        require_value(t, e)
         if (isinstance(e.op, ast.USub | ast.UAdd) and t in NUMBERS) or (isinstance(e.op, ast.Invert) and t == INT):
             return t
         raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported operand type {show(t)}")
@@ -152,6 +164,9 @@ class Operators(CheckContext):
             return self.none_test(e)
         left, right = self.operand_pair(e.left, e.comparators[0])
         if isinstance(op, ast.In | ast.NotIn):
+            item = sought(right)
+            if wrapped_by(left, item):
+                left = self.coerce(e.left, left, item, Mode.READ)
             if not contains(right, left):
                 raise error_at(
                     e,
@@ -168,7 +183,10 @@ class Operators(CheckContext):
             right_type = self.expr(right, None, Mode.READ)
             return self.expr(left, right_type, Mode.READ), right_type
         left_type = self.expr(left, None, Mode.READ)
-        return left_type, self.expr(right, left_type, Mode.READ)
+        right_type = self.expr(right, left_type, Mode.READ)
+        if wrapped_by(left_type, right_type):
+            left_type = self.coerce(left, left_type, right_type, Mode.READ)
+        return left_type, right_type
 
     def chain(self, e: ast.Compare) -> Type:
         if any(isinstance(op, ast.In | ast.NotIn | ast.Is | ast.IsNot) for op in e.ops):

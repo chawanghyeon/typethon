@@ -1,5 +1,6 @@
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from typethon.headers import instantiate
@@ -25,6 +26,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
     components,
     dict_fields,
     embedded,
@@ -33,6 +35,7 @@ from typethon.types import (
     ordered,
     printable,
     searchable,
+    variant_fields,
 )
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
@@ -93,8 +96,8 @@ def mangle(t: Type) -> str:
         return f"D_{mangle(t.key)}_{mangle(t.value)}"
     if isinstance(t, ClassT | DynT | EnumT):
         return NAMED[type(t)] + t.name
-    if isinstance(t, TupleT):
-        return "T" + "".join(f"{len(m)}{m}" for m in map(mangle, t.elems))
+    if isinstance(t, TupleT | UnionT):
+        return ("T" if isinstance(t, TupleT) else "U") + "".join(f"{len(m)}{m}" for m in map(mangle, embedded(t)))
     return t.name
 
 
@@ -119,7 +122,7 @@ def drop(t: Type, ptr: str) -> str:
 def str_item(t: Type, ptr: str) -> str:
     if t == STR:
         return f"tt_print_str({ptr});"
-    if isinstance(t, OptT):
+    if isinstance(t, OptT | UnionT):
         return f"tt_print_{mangle(t)}({ptr});"
     if isinstance(t, EnumT):
         return f"tt_print_{mangle(t)}(*{ptr});"
@@ -259,6 +262,9 @@ def equality_body(t: Type, fields: Fields) -> str:
         m = mangle(t)
         each = unequal(t.inner, f"(*tt_val_{m}(a))", f"(*tt_val_{m}(b))")
         return f"if (a->has != b->has) return false; if (!a->has) return true; {each}"
+    if isinstance(t, UnionT):
+        each = variants(t, lambda e, name: unequal(e, f"a->{name}", f"b->{name}"), "a->tag")
+        return f"if (a->tag != b->tag) return false; {each}"
     if isinstance(t, DictT):
         return (
             "if (a->used != b->used) return false; for (int64_t i = 0; i < a->keys.len; i++) "
@@ -411,6 +417,7 @@ class Containers:
     sets: list[SetT]
     opts: list[OptT]
     tuples: list[TupleT]
+    unions: list[UnionT]
 
 
 def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
@@ -435,6 +442,7 @@ def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
         [t for t in seen if isinstance(t, SetT)],
         [t for t in seen if isinstance(t, OptT)],
         [t for t in seen if isinstance(t, TupleT)],
+        [t for t in seen if isinstance(t, UnionT)],
     )
 
 
@@ -457,6 +465,8 @@ def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
         return f"{out} = {value};"
     if t == STR:
         return f"{out} = (int64_t)tt_hash_str(&{value});"
+    if isinstance(t, UnionT):
+        return variants(t, lambda e, name: python_hash(e, f"{value}.{name}", out, depth + 1), f"{value}.tag")
     assert isinstance(t, TupleT)
     acc, lane = f"acc{depth}", f"lane{depth}"
     lanes = " ".join(
@@ -472,14 +482,24 @@ def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
     )
 
 
-def key_functions(t: TupleT) -> list[str]:
+def key_error(t: TupleT | UnionT, kptr: str) -> str:
+    if isinstance(t, TupleT):
+        return raise_shown("TT_KEY_ERROR", repr_item(t, kptr), "tt_raised.key = TT_TUPLE_KEY;")
+    k = f"(*{kptr})"
+
+    def raised(e: Type, name: str) -> str:
+        return f"tt_key_error_{mangle(e)}({'' if is_copy(e) else '&'}{k}.{name}, line);"
+
+    return variants(t, raised, f"{k}.tag")
+
+
+def key_functions(t: TupleT | UnionT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     karg, kptr = passed(t, "k")
     return [
         f"static uint64_t tt_hash_{m}({ct} *k) {{ int64_t h; {python_hash(t, '(*k)', 'h')} "
         "return tt_mix((uint64_t)h); }",
-        f"static void tt_key_error_{m}({karg}, int line) {{ if (tt_unwinding) return; "
-        f"{raise_shown('TT_KEY_ERROR', repr_item(t, kptr), 'tt_raised.key = TT_TUPLE_KEY;')} }}",
+        f"static void tt_key_error_{m}({karg}, int line) {{ if (tt_unwinding) return; {key_error(t, kptr)} }}",
     ]
 
 
@@ -518,7 +538,7 @@ def struct_order(prog: Program, roots: list[Type]) -> list[Type]:
     boxed = prog.boxed()
 
     def visit(t: Type) -> None:
-        if not isinstance(t, ClassT | DictT | SetT | OptT | TupleT) or t in seen:
+        if not isinstance(t, ClassT | DictT | SetT | OptT | TupleT | UnionT) or t in seen:
             return
         seen.add(t)
         if isinstance(t, ClassT):
@@ -551,6 +571,9 @@ def struct_def(prog: Program, t: Type) -> str:
     if isinstance(t, OptT):
         pointer = "*" if is_boxed(t, prog.boxed()) else ""
         return f"struct {ctype(t)} {{ bool has; {ctype(t.inner)} {pointer}val; }};"
+    if isinstance(t, UnionT):
+        fields = " ".join(f"{ctype(e)} {name};" for e, name in zip(t.members, variant_fields(t), strict=True))
+        return f"struct {ctype(t)} {{ int64_t tag; union {{ {fields} }}; }};"
     assert isinstance(t, TupleT)
     fields = " ".join(f"{ctype(e)} f{i};" for i, e in enumerate(t.elems))
     return f"struct {ctype(t)} {{ {fields} }};"
@@ -581,6 +604,34 @@ def opt_functions(t: OptT, boxed: bool) -> list[str]:
             for name, item in (("print", str_item), ("repr", repr_item))
         ]
     return defs
+
+
+def variants(t: UnionT, each: Callable[[Type, str], str], tag: str, members: list[int] | None = None) -> str:
+    chosen = range(len(t.members)) if members is None else members
+    branches = [f"if ({tag} == {i}) {{ {each(t.members[i], f'm{i}')} }}" for i in chosen]
+    if members is None:
+        branches[-1] = branches[-1][branches[-1].index("{") :]
+    return " else ".join(branches)
+
+
+def union_functions(t: UnionT) -> list[str]:
+    m, ct = mangle(t), ctype(t)
+    owned = [i for i, e in enumerate(t.members) if not is_copy(e)]
+    defs: list[str] = []
+    if owned:
+        drops = variants(t, lambda e, name: drop(e, f"&p->{name}"), "p->tag", owned)
+        copies = variants(t, lambda e, name: f"r.{name} = tt_copy_{mangle(e)}(&p->{name});", "p->tag", owned)
+        defs += owner_functions(t, drops, copies)
+    if printable(t):
+        defs += [
+            f"static void tt_{name}_{m}({ct} *p) {{ {each_variant(t, item)} }}"
+            for name, item in (("print", str_item), ("repr", repr_item))
+        ]
+    return defs + (key_functions(t) if hashable(t) else [])
+
+
+def each_variant(t: UnionT, item: Callable[[Type, str], str]) -> str:
+    return variants(t, lambda e, name: item(e, f"&p->{name}"), "p->tag")
 
 
 EXCEPTION_FUNCTIONS = [

@@ -33,9 +33,13 @@ class CheckContext(ABC):
     loops: int
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     matches: dict[ast.If, Matched]
+    narrowed: Narrowed
 
     @abstractmethod
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...
+
+    @abstractmethod
+    def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type: ...
 
     @abstractmethod
     def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]: ...

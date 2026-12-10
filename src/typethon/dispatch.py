@@ -1,10 +1,23 @@
 import ast
 
 from typethon.codes import Code
-from typethon.context import CheckContext
+from typethon.context import CheckContext, Narrowed
 from typethon.errors import Note, error_at, error_in, help_only, span_of
 from typethon.program import CallTarget, Func, InstanceOf
-from typethon.types import BOOL, ClassT, DynT, Mode, OptT, Type, present, show
+from typethon.types import (
+    BOOL,
+    BUILTIN_CLASSES,
+    ClassT,
+    DynT,
+    Mode,
+    OptT,
+    Type,
+    UnionT,
+    present,
+    runtime_class,
+    show,
+    union_member,
+)
 
 STANDS_IN = "a subclass object stands in for its base only with each of the base's fields at the same type"
 
@@ -17,7 +30,7 @@ def recast(t: Type, target: Type | None) -> tuple[ClassT | DynT, DynT] | None:
 
 class Dispatch(CheckContext):
     boxes: dict[ast.expr, DynT]
-    views: dict[ast.expr, OptT | DynT]
+    views: dict[ast.expr, OptT | DynT | UnionT]
     boxings: set[tuple[str, str]]
     upcasts: set[tuple[str, str]]
     virtual: dict[tuple[str, str], ast.Call]
@@ -25,7 +38,7 @@ class Dispatch(CheckContext):
     open_names: set[str]
     checked: set[str]
     downcasts: dict[tuple[str, str], ast.expr]
-    instance_tests: dict[ast.Call, tuple[str, Type]]
+    instance_tests: dict[ast.Call, tuple[Narrowed, Narrowed]]
     class_tests: set[ast.Call]
     known: dict[ast.expr, str]
     calls: dict[ast.Call, CallTarget]
@@ -50,30 +63,55 @@ class Dispatch(CheckContext):
         return [name, *self.ancestors(name)]
 
     def instance_call(self, e: ast.Call) -> Type:
-        if e.keywords or len(e.args) != 2 or not isinstance(e.args[1], ast.Name) or e.args[1].id not in self.classes:
+        tested = e.args[1] if len(e.args) == 2 and isinstance(e.args[1], ast.Name) else None
+        if e.keywords or tested is None or (tested.id not in self.classes and tested.id not in BUILTIN_CLASSES):
             raise error_at(
                 e,
                 Code.INVALID_CALL,
-                "`isinstance` takes an object and one class the program defines",
+                "`isinstance` takes an object and one class: a builtin type or a class the program defines",
                 help_only("test one class at a time, and join the tests with `or`"),
             )
-        value, cls = e.args[0], e.args[1].id
+        value, cls = e.args[0], tested.id
         t = self.expr(value, None, Mode.READ)
         pattern = e in self.class_tests
         inner = t.inner if pattern and isinstance(t, OptT) else t
-        always = pattern and isinstance(inner, ClassT | DynT) and cls in self.lineage(inner.name)
+        if isinstance(inner, UnionT):
+            return self.variant_test(e, inner, t, cls)
+        always = pattern and cls in self.lineage_of(inner)
         base = None if always else self.tested_class(value, inner, cls)
         narrowed = inner if always else DynT(cls) if cls in self.open_names else ClassT(cls)
         key = self.path_key(value)
         if key is not None and narrowed != t:
-            self.instance_tests[e] = (key, narrowed)
+            self.instance_tests[e] = ({key: narrowed}, {})
             if isinstance(narrowed, DynT) and base is not None:
                 self.downcasts.setdefault((base, cls), e)
         self.calls[e] = InstanceOf(cls, always, inner != t)
         return BOOL
 
+    def lineage_of(self, t: Type) -> list[str]:
+        return self.lineage(t.name) if isinstance(t, ClassT | DynT) else [runtime_class(t)]
+
+    def variant_test(self, e: ast.Call, union: UnionT, t: Type, cls: str) -> Type:
+        value = e.args[0]
+        i = union_member(union, cls)
+        if i is None:
+            raise error_at(
+                value,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"this {show(union)} value is never a `{cls}`, so the test is always False",
+                help_only(f"test one of {', '.join(f'`{runtime_class(m)}`' for m in union.members)}"),
+            )
+        key = self.path_key(value)
+        if key is not None:
+            found = self.narrowed.get(f"{key}.|", union)
+            left = [m for m in (found if isinstance(found, UnionT) else union).members if m != union.members[i]]
+            rest: Narrowed = {key: left[0]} if len(left) == 1 else {f"{key}.|": UnionT(tuple(left))}
+            self.instance_tests[e] = ({key: union.members[i]}, {} if union != t or not left else rest)
+        self.calls[e] = InstanceOf(cls, optional=union != t, variant=i)
+        return BOOL
+
     def tested_class(self, value: ast.expr, t: Type, cls: str) -> str:
-        if isinstance(t, OptT) and isinstance(t.inner, DynT):
+        if isinstance(t, OptT) and isinstance(t.inner, DynT | UnionT):
             raise error_at(
                 value,
                 Code.OPTIONAL_VALUE,
@@ -82,11 +120,11 @@ class Dispatch(CheckContext):
             )
         if not isinstance(t, DynT):
             problem = f"this value is always {show(t)}, so the test has one answer"
-            hint = "annotate the value with a class that has subclasses, or remove the test"
+            hint = "annotate the value with a union or a class that has subclasses, or remove the test"
         elif cls in self.lineage(t.name):
             problem = f"every `{t.name}` is a `{cls}`, so the test is always True"
             hint = "remove the test"
-        elif t.name not in self.ancestors(cls):
+        elif cls not in self.classes or t.name not in self.ancestors(cls):
             problem = f"a `{t.name}` is never a `{cls}`, so the test is always False"
             hint = f"test a value annotated with a class that `{cls}` inherits from"
         else:

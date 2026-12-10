@@ -1,4 +1,4 @@
-error[invalid-call]: `isinstance` takes an object and one class the program defines
+error[invalid-call]: `isinstance` takes an object and one class: a builtin type or a class the program defines
   --> isinstance_class_tuple.py:21:11
    |
 21 |     print(isinstance(s, (Circle, Rect)))

@@ -37,6 +37,7 @@ from typethon.types import (
     copied_items,
     copy_call,
     is_copy,
+    member_help,
     ordered,
     printable,
     set_type,
@@ -292,7 +293,7 @@ class Callee(Methods):
         if shown(intrinsic, t):
             self.require_shown(t, e.args[0], Code.INVALID_ARGUMENT_TYPE)
             return STR
-        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(t)}")
+        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(t)}", member_help(t))
 
     def print_keywords(self, e: ast.Call) -> None:
         names = [kw.arg for kw in e.keywords]
@@ -326,7 +327,9 @@ class Callee(Methods):
         owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]
         if not owners:
             raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
-        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}")
+        raise error_at(
+            f, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}", member_help(recv)
+        )
 
     def reduce_call(self, e: ast.Call, name: str) -> Type:
         arg = e.args[0] if e.args else None
