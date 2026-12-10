@@ -59,6 +59,7 @@ from typethon.types import (
     EnumT,
     ListT,
     Mode,
+    NamedT,
     OptT,
     SetT,
     TupleT,
@@ -118,7 +119,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         self.uses: dict[ast.expr, Mode] = {}
         self.calls: dict[ast.Call, CallTarget] = {}
         self.arguments: dict[ast.Call, list[ast.expr]] = {}
-        self.tuple_indexes: dict[ast.Subscript, int] = {}
+        self.tuple_indexes: dict[ast.Attribute | ast.Subscript, int] = {}
         self.destructures: dict[ast.Assign, Destructure] = {}
         self.fresh_subscripts: set[ast.Subscript] = set()
         self.wraps: dict[ast.expr, OptT | UnionT] = {}
@@ -137,14 +138,14 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.otherwise, self.unwrapped, self.lookups = {}, {}, set()
         self.constructed = lowered.fields
-        self.assembled = lowered.assembled
-        self.unpacked = lowered.unpacked
+        self.assembled, self.unpacked = lowered.assembled, lowered.unpacked
         self.copies = lowered.copies
         self.checked: set[str] = set()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
         self.frozen: set[ast.Set] = set()
         self.constant_values, self.constant_types, self.declared = {}, {}, {}
+        self.record_nodes, self.records, self.record_defaults, self.resolving = module.records, {}, {}, set()
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
         self.narrowed: dict[str, Type] = {}
@@ -201,6 +202,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
             views=self.views,
             lookups=self.lookups,
             boxings=self.boxings,
+            records={name: (t, self.record_defaults[name]) for name, t in self.records.items()},
         )
 
     def check_once(self, func: Func) -> None:
@@ -333,6 +335,8 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
             inline_class_body(cls, defined_before(values, declared, cls))
         for func in func_nodes:
             inline_defaults(func, defined_before(values, declared, func))
+        for record in self.record_nodes.values():
+            self.defaults_of(record, defined_before(values, declared, record))
         self.constant_values = values
 
     def is_variable_place(self, e: ast.expr) -> bool:
@@ -363,6 +367,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
             name in RESERVED
             or name in self.classes
             or name in self.enums
+            or name in self.record_nodes
             or (name in self.funcs and self.func is not None)
         ):
             raise already_named(node, name, "variable")
@@ -416,6 +421,8 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
 
     def field_type(self, e: ast.Attribute, base: Type) -> Type:
+        if isinstance(base, NamedT):
+            return self.record_field(e, base)
         if isinstance(base, EnumT):
             raise error_at(e, Code.INVALID_ASSIGNMENT, f"the `{e.attr}` of an enum member cannot be changed")
         if not isinstance(base, ClassT | DynT):
@@ -430,6 +437,19 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
                 help_only(f"assign `self.{e.attr}` in `__init__` first") if first else None,
             )
         return fields[e.attr]
+
+    def record_field(self, e: ast.Attribute, base: NamedT) -> Type:
+        if e.attr not in base.names:
+            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{base.name}` has no field `{e.attr}`")
+        if not isinstance(e.ctx, ast.Load):
+            raise error_at(
+                e,
+                Code.INVALID_ASSIGNMENT,
+                f"the fields of NamedTuple `{base.name}` cannot be changed, as in CPython",
+                help_only(f"build a new `{base.name}`, or make it a `@dataclass` class"),
+            )
+        self.tuple_indexes[e] = base.names.index(e.attr)
+        return base.elems[self.tuple_indexes[e]]
 
     def member_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
         require_value(base, e)

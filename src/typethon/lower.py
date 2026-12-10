@@ -7,7 +7,7 @@ from functools import partial
 from typethon.astutil import impure
 from typethon.codes import Code
 from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
-from typethon.inherit import Copies, built_fields, inherit_classes
+from typethon.inherit import Copies, built_fields, declared_fields, inherit_classes
 from typethon.program import FIELD_LOCAL, Keyed, field_local
 from typethon.resolve import Substitute
 from typethon.syntax import (
@@ -576,7 +576,8 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
                 lower_constructor(cls, init, lowered)
     errors.abort_if_errors()
     callables = BUILTINS | {f.name for f in module.funcs}
-    classes = ClassPatterns({c.name: match_args(c) for c in module.classes}, lowered.class_tests)
+    records = {name: declared_fields(c) for name, c in module.records.items()}
+    classes = ClassPatterns({c.name: match_args(c) for c in module.classes} | records, lowered.class_tests)
     for func in functions(module):
         with errors.within(func):
             MatchRewriter(fresh, lowered.matches, classes).visit(func)

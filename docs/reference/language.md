@@ -73,7 +73,7 @@ references, such as graphs, hold list indices instead.
 
 - `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` and `set[T]` whose keys and items are `int`, `str`,
   `bool`, enums, or tuples or unions of them, such as `set[tuple[int, int]]`, `T | None`, unions such as `int | str`,
-  `tuple[A, B]`, `tuple[T, ...]`, enums, and classes with fields and methods. A class needs `@dataclass` or an `__init__` method,
+  `tuple[A, B]`, `tuple[T, ...]`, `NamedTuple` classes, enums, and classes with fields and methods. A class needs `@dataclass` or an `__init__` method,
   because CPython builds `P(1, "a")` only through one of them.
 - `class Color(Enum):` with members `RED = 1`, `RED = "red"` or `RED = auto()` is an enum, as `from enum import Enum,
   auto` gives it: a member is one `int64_t` number, copied like an `int`, as a Rust enum without data is one integer.
@@ -257,6 +257,14 @@ references, such as graphs, hold list indices instead.
   `*`, compares and prints as CPython's tuple, hashes as CPython's `tuplehash`, so a dict key or a set item of it
   follows CPython's order, and takes `count` and `index`. Changing it, `del t[i]` and the list methods are
   rejected; unpacking it into names is rejected because its length is known only when it runs.
+- `class Point(NamedTuple):` with fields `x: int` and defaults `y: int = 0`, as `from typing import NamedTuple`
+  gives it, is a tuple whose items have names: it is laid out as `tuple[int, int]`, copied like one when its items
+  are, and indexes, unpacks, compares, sorts, hashes and joins with `+` as a tuple, while `p.x` reads item 0 and
+  `print(p)` writes `Point(x=1, y=0)`. `Point(1)` and `Point(x=1, y=2)` bind as its constructor, `isinstance(v, Point)`
+  tests a union member, and `case Point(x=0, y=y)` matches its fields. A field cannot be changed, as in CPython;
+  methods, `_replace` and `_asdict` are not supported yet, so a value with methods is a `@dataclass` class. A
+  `NamedTuple` and a plain tuple of the same items cannot share a union, because `isinstance(p, tuple)` holds for
+  both.
 - `print` writes any value as CPython does, an object as its `@dataclass` repr: `Point(x=1, y=2.5)`, and takes
   `sep=` and `end=` strings.
 - `len`, `print`, `str`, `repr`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,

@@ -21,6 +21,7 @@ from typethon.types import (
     EnumT,
     Fields,
     ListT,
+    NamedT,
     OptT,
     Prim,
     SetT,
@@ -87,7 +88,7 @@ def partition_functions(ct: str) -> list[str]:
 
 
 PREFIXES: dict[type, str] = {ListT: "L_", VarTupleT: "Q_", SetT: "S_", OptT: "O_"}
-NAMED: dict[type, str] = {ClassT: "C_", DynT: "V_", EnumT: "E_"}
+NAMED: dict[type, str] = {ClassT: "C_", DynT: "V_", EnumT: "E_", NamedT: "N_"}
 
 
 def mangle(t: Type) -> str:
@@ -95,7 +96,7 @@ def mangle(t: Type) -> str:
         return PREFIXES[type(t)] + mangle(components(t)[0])
     if isinstance(t, DictT):
         return f"D_{mangle(t.key)}_{mangle(t.value)}"
-    if isinstance(t, ClassT | DynT | EnumT):
+    if isinstance(t, ClassT | DynT | EnumT | NamedT):
         return NAMED[type(t)] + t.name
     if isinstance(t, TupleT | UnionT):
         return ("T" if isinstance(t, TupleT) else "U") + "".join(f"{len(m)}{m}" for m in map(mangle, embedded(t)))
@@ -529,6 +530,23 @@ def owner_functions(t: Type, drops: str, copies: str) -> list[str]:
     ]
 
 
+def shown_fields(name: str | None, fields: list[tuple[str, Type, str]], tail: str = "tt_out_char(')');") -> str:
+    items = ' tt_out_text(", "); '.join(
+        (f'tt_out_text("{label}="); ' if label else "") + repr_item(t, ptr) for label, t, ptr in fields
+    )
+    head = "tt_out_char('(');" if name is None else f'tt_out_text("{name}(");'
+    return f"{head} {items} {tail}"
+
+
+def tuple_repr(t: TupleT) -> str:
+    if isinstance(t, NamedT):
+        return shown_fields(
+            t.name, [(n, e, f"&p->f{i}") for i, (n, e) in enumerate(zip(t.names, t.elems, strict=True))]
+        )
+    fields = [("", e, f"&p->f{i}") for i, e in enumerate(t.elems)]
+    return shown_fields(None, fields, 'tt_out_text(",)");' if len(t.elems) == 1 else "tt_out_char(')');")
+
+
 def tuple_functions(t: TupleT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     owned = [(i, e) for i, e in enumerate(t.elems) if not is_copy(e)]
@@ -538,9 +556,7 @@ def tuple_functions(t: TupleT) -> list[str]:
         copies = " ".join(f"r.f{i} = tt_copy_{mangle(e)}(&p->f{i});" for i, e in owned)
         defs += owner_functions(t, drops, copies)
     if printable(t):
-        items = ' tt_out_text(", "); '.join(repr_item(e, f"&p->f{i}") for i, e in enumerate(t.elems))
-        tail = 'tt_out_text(",)");' if len(t.elems) == 1 else "tt_out_char(')');"
-        defs.append(f"static void tt_repr_{m}({ct} *p) {{ tt_out_char('('); {items} {tail} }}")
+        defs.append(f"static void tt_repr_{m}({ct} *p) {{ {tuple_repr(t)} }}")
     if t == PARTED:
         defs += partition_functions(ct)
     return defs + (key_functions(t) if hashable(t) else [])
@@ -675,10 +691,6 @@ def class_functions(prog: Program) -> list[str]:
         copies = " ".join(f"r.f_{fn} = tt_copy_{mangle(ft)}(&p->f_{fn});" for fn, ft in owned)
         defs.append(f"static void tt_drop_C_{name}({ct} *p) {{ (void)p; {drops} }}")
         defs.append(f"static {ct} tt_copy_C_{name}({ct} *p) {{ {ct} r = *p; {copies} return r; }}")
-        shown = ' tt_out_text(", "); '.join(
-            f'tt_out_text("{fn}="); {repr_item(ft, f"&p->f_{fn}")}' for fn, ft in c.fields.items()
-        )
-        defs.append(
-            f"static void tt_repr_C_{name}({ct} *p) {{ (void)p; tt_out_text(\"{name}(\"); {shown} tt_out_char(')'); }}"
-        )
+        shown = shown_fields(name, [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items()])
+        defs.append(f"static void tt_repr_C_{name}({ct} *p) {{ (void)p; {shown} }}")
     return defs

@@ -66,7 +66,7 @@ class Dispatch(CheckContext):
 
     def instance_call(self, e: ast.Call) -> Type:
         tested = e.args[1] if len(e.args) == 2 and isinstance(e.args[1], ast.Name) else None
-        if e.keywords or tested is None or (tested.id not in self.classes and tested.id not in BUILTIN_CLASSES):
+        if e.keywords or tested is None or tested.id not in {*self.classes, *self.record_nodes, *BUILTIN_CLASSES}:
             raise error_at(
                 e,
                 Code.INVALID_CALL,

@@ -68,6 +68,12 @@ optional argument is copied. Each object counts its borrows, so passing one obje
 call, or setting its field from `sys.stdout.write` while a call holds it, raises `RuntimeError`, as PyO3's borrow
 flag does.
 
+A `NamedTuple` crosses as a Python `NamedTuple`: when the module is imported, `typing.NamedTuple` builds a class with
+the same fields, annotations and defaults, which the module exports when the name is public, and a result is that
+class called with its items, so `p._fields`, `p._replace` and `p == (1, 2)` work in Python as on the original. A
+parameter takes an object of that class and rejects a plain tuple, as mypy does, and the stub declares it as a
+`NamedTuple` class.
+
 A class is also a dataclass to Python: when the module is imported, `@dataclass` runs on a Python class with the
 same fields and defaults, and the type takes its `__dataclass_fields__`, `__dataclass_params__`, `__match_args__`,
 `__annotations__`, `__doc__` and `__replace__`, as mypyc's `CPyDataclass_SleightOfHand` does for a native class. So

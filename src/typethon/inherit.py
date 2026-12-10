@@ -22,9 +22,13 @@ def members(cls: ast.ClassDef) -> dict[str, ast.FunctionDef]:
     return {item.name: item for item in cls.body if isinstance(item, ast.FunctionDef)}
 
 
+def declared_fields(cls: ast.ClassDef) -> list[str]:
+    return [ast.unparse(item.target) for item in cls.body if is_field(item)]
+
+
 def built_fields(cls: ast.ClassDef) -> list[str]:
     if cls.decorator_list:
-        return [ast.unparse(item.target) for item in cls.body if is_field(item)]
+        return declared_fields(cls)
     init = initializer(cls)
     assert init is not None
     receiver = init.args.args[0].arg

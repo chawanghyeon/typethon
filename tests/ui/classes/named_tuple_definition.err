@@ -1,0 +1,14 @@
+error[unsupported-syntax]: a NamedTuple holds only fields like `x: int`; methods are not supported yet
+ --> named_tuple_definition.py:7:5
+  |
+7 |     def double(self) -> int:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: use a `@dataclass` class for a value with methods
+
+error[invalid-class-definition]: field `b` without a default follows `a`, which has one, as CPython rejects
+  --> named_tuple_definition.py:13:5
+   |
+13 |     b: int
+   |     ^^^^^^
+
+2 errors

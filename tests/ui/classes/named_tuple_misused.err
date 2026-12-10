@@ -1,0 +1,20 @@
+error[invalid-assignment]: the fields of NamedTuple `Point` cannot be changed, as in CPython
+  --> named_tuple_misused.py:10:5
+   |
+10 |     p.x = 5
+   |     ^^^
+   = help: build a new `Point`, or make it a `@dataclass` class
+
+error[invalid-arguments]: `Point` is missing argument `x`
+  --> named_tuple_misused.py:14:12
+   |
+14 |     return Point()
+   |            ^^^^^^^
+
+error[unresolved-attribute]: `Point` has no field `z`
+  --> named_tuple_misused.py:18:12
+   |
+18 |     return p.z
+   |            ^^^
+
+3 errors

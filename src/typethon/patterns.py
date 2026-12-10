@@ -20,6 +20,7 @@ from typethon.types import (
     DynT,
     EnumT,
     Mode,
+    NamedT,
     OptT,
     TupleT,
     Type,
@@ -310,6 +311,14 @@ class Patterns(CheckContext):
                 )
         return self.within(p, t, partial(self.class_pattern, p, t), cls, True)
 
+    def fields_given(self, p: ast.MatchClass, cls: str, declared: dict[str, Type]) -> dict[str, Pat]:
+        given: dict[str, Pat] = {}
+        for name, item in zip(p.kwd_attrs, p.kwd_patterns, strict=True):
+            if name not in declared:
+                raise error_at(p, Code.INVALID_PATTERN, f"`{cls}` has no field `{name}`")
+            given[name] = self.pattern(item, declared[name])
+        return given
+
     def class_pattern(self, p: ast.MatchClass, t: Type, inner: Type) -> Pat:
         assert isinstance(p.cls, ast.Name)
         space, cls = Space(self.enums, self.classes), p.cls.id
@@ -317,17 +326,19 @@ class Patterns(CheckContext):
             if cls not in runtime_lineage(inner):
                 raise mismatched(p, f"`{cls}()`", t)
             return self.pattern(p.patterns[0], inner) if p.patterns else WILD
+        if cls in self.record_nodes:
+            if not (isinstance(inner, NamedT) and inner.name == cls):
+                raise mismatched(p, f"a `{cls}` pattern", t)
+            self.in_tuple += 1
+            given = self.fields_given(p, cls, dict(zip(inner.names, inner.elems, strict=True)))
+            self.in_tuple -= 1
+            return Pat(TUPLE, tuple(given.get(n, WILD) for n in inner.names))
         every = space.constructors(inner) if isinstance(inner, ClassT | DynT) else None
         covered = [c for c in every or [] if cls in space.lineage(str(c[1]))]
         if not covered:
             raise mismatched(p, f"a `{cls}` pattern", t)
         if self.in_tuple and len(covered) < len(every or []):
             raise on_tuple_item(p, f"a `{cls}` pattern tests the object's class")
-        declared = self.classes[cls].fields
-        given: dict[str, Pat] = {}
-        for name, item in zip(p.kwd_attrs, p.kwd_patterns, strict=True):
-            if name not in declared:
-                raise error_at(p, Code.INVALID_PATTERN, f"`{cls}` has no field `{name}`")
-            given[name] = self.pattern(item, declared[name])
+        given = self.fields_given(p, cls, self.classes[cls].fields)
         alts = tuple(Pat(c, tuple(given.get(n, WILD) for n in self.classes[str(c[1])].fields)) for c in covered)
         return alts[0] if len(alts) == 1 else Pat(alts=alts)

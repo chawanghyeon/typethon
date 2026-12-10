@@ -22,6 +22,7 @@ from typethon.types import (
     EnumT,
     ListT,
     Mode,
+    NamedT,
     OptT,
     SetT,
     TupleT,
@@ -103,8 +104,8 @@ def filled(setter: str, index: str, item: str) -> str:
     return f"x = {item}; if (!x) {{ Py_DECREF(r); return NULL; }} {setter}(r, {index}, x); "
 
 
-def created(make: str, fill: str) -> str:
-    return f"PyObject *r = {make}, *x; if (!r) return NULL; {fill}return r;"
+def created(make: str, fill: str, result: str = "r") -> str:
+    return f"PyObject *r = {make}, *x; if (!r) return NULL; {fill}return {result};"
 
 
 def either_to_python(t: OptT | UnionT) -> str:
@@ -142,7 +143,8 @@ def to_python_body(t: Type) -> str:
         return created(f"{api}_New(v->len)", f"for (int64_t i = 0; i < v->len; i++) {{ {fill}}} ")
     assert isinstance(t, TupleT)
     fills = [filled("PyTuple_SET_ITEM", str(k), to_python(e, f"&v->f{k}")) for k, e in enumerate(t.elems)]
-    return created(f"PyTuple_New({len(t.elems)})", "".join(fills))
+    result = f"tt_py_record(tt_py_record_{mangle(t)}, r)" if isinstance(t, NamedT) else "r"
+    return created(f"PyTuple_New({len(t.elems)})", "".join(fills), result)
 
 
 def sequence_api(t: ListT) -> str:
@@ -159,6 +161,8 @@ def dropped(owned: list[tuple[Type, str]]) -> str:
 
 def from_tuple(t: TupleT) -> str:
     out = [f'if (!tt_py_tuple_of(at, "{show(t)}", o, {len(t.elems)})) return 0;']
+    if isinstance(t, NamedT):
+        out.insert(0, f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{t.name}", o);')
     for k, e in enumerate(t.elems):
         undo = dropped([(t.elems[j], f"&out->f{j}") for j in range(k)])
         item = from_python(e, f"&in{k}", f"PyTuple_GET_ITEM(o, {k})", f"&out->f{k}")
@@ -249,6 +253,8 @@ def admits(t: Type, o: str) -> str:
         return f"Py_IS_TYPE({o}, tt_py_type_{mangle(t)})"
     if t == FLOAT:
         return f"(PyFloat_Check({o}) || PyLong_Check({o}))"
+    if isinstance(t, NamedT):
+        return f"PyObject_TypeCheck({o}, (PyTypeObject *)tt_py_record_{mangle(t)})"
     return PY_CHECKS[runtime_class(t)].format(o)
 
 
@@ -513,6 +519,32 @@ def dataclass_source(prog: Program, t: ClassT, value: Callable[[ast.expr], str],
     return "\n".join(["@dataclass", f"class {t.name}:", *body])
 
 
+def record_sources(prog: Program, value: Callable[[ast.expr], str]) -> list[str]:
+    def field_line(name: str, t: Type, default: ast.expr | None) -> str:
+        return f"    {name}: {show(t)}{'' if default is None else f' = {value(default)}'}"
+
+    return [
+        "\n".join([f"class {name}(NamedTuple):", *map(field_line, t.names, t.elems, defaults)])
+        for name, (t, defaults) in prog.records.items()
+    ]
+
+
+def records_made(prog: Program) -> str:
+    if not prog.records:
+        return ""
+    source = "\n".join(
+        ["from __future__ import annotations", "from typing import NamedTuple", *record_sources(prog, ast.unparse)]
+    )
+    names = ", ".join(f'"{name}"' for name in prog.records)
+    slots = ", ".join(f"&tt_py_record_{mangle(t)}" for t, _ in prog.records.values())
+    public = set(exported_names(prog, list(prog.records)))
+    flags = ", ".join(str(int(name in public)) for name in prog.records)
+    return (
+        f" || !tt_py_records(m, {c_string(source)[0]}, (const char *[]){{{names}}}, (PyObject **[]){{{slots}}}, "
+        f"(const int[]){{{flags}}}, {len(prog.records)})"
+    )
+
+
 def described(prog: Program, classes: list[ClassT]) -> str:
     if not classes:
         return ""
@@ -528,10 +560,14 @@ def described(prog: Program, classes: list[ClassT]) -> str:
 def module_init(name: str, prog: Program, funcs: list[Func], classes: list[ClassT]) -> str:
     rows = [method_row(f) for f in funcs]
     public = exported_names(prog, prog.class_order)
-    types = "".join(
-        f" || !(tt_py_type_{mangle(t)} = tt_py_add_type(m, &tt_py_spec_{mangle(t)}, {int(t.name in public)}))"
-        for t in classes
-    ) + described(prog, classes)
+    types = (
+        "".join(
+            f" || !(tt_py_type_{mangle(t)} = tt_py_add_type(m, &tt_py_spec_{mangle(t)}, {int(t.name in public)}))"
+            for t in classes
+        )
+        + described(prog, classes)
+        + records_made(prog)
+    )
     return "\n".join(
         [
             "static PyMethodDef tt_py_methods[] = {",
@@ -682,6 +718,7 @@ def extension_source(prog: Program, bodies: list[Body], name: str) -> str:
         check_signature(func)
     glue = [header(EXTENSION)]
     glue += [line for t in classes for line in object_struct(t)]
+    glue += [f"static PyObject *tt_py_record_{mangle(t)};" for t, _ in prog.records.values()]
     glue += converters(types)
     glue += [wrapper(f, by_name[f.name]) for f in callable_funcs]
     glue += [python_class(prog, t, by_name) for t in classes]

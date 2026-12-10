@@ -439,6 +439,49 @@ def test_star_args_and_keyword_only_parameters_bind_as_in_cpython(tmp_path: Path
     ]
 
 
+RECORDS = """from typing import NamedTuple
+
+
+class Point(NamedTuple):
+    x: int
+    y: int = 0
+
+
+class Entry(NamedTuple):
+    name: str
+    at: Point
+
+
+def moved(p: Point, dx: int) -> Point:
+    return Point(p.x + dx, p.y)
+
+
+def entries(points: list[Point]) -> list[Entry]:
+    return [Entry(str(i), p) for i, p in enumerate(points)]
+
+
+def either(v: Point | str) -> str:
+    return "point" if isinstance(v, Point) else v
+"""
+
+
+def test_a_named_tuple_crosses_the_module_boundary_as_a_python_named_tuple(tmp_path: Path) -> None:
+    calls = (
+        "import mod\n\n"
+        "p = mod.moved(mod.Point(1, 2), 3)\n"
+        "print(p, type(p).__name__, p._fields, p == (4, 2), mod.Point(7))\n"
+        "print(mod.entries([mod.Point(1), mod.Point(2, 3)]), mod.either(mod.Point(0)), mod.either('s'))\n"
+    )
+    got, want = both(tmp_path, RECORDS, calls)
+    assert got == want
+    build_extension(RECORDS, tmp_path)
+    got = run_importing(reported(["mod.moved((1,), 2)", "mod.either((1, 2))"]), tmp_path)
+    assert got.stdout.splitlines() == [
+        "TypeError moved() argument 'p' must be Point, not tuple",
+        "TypeError either() argument 'v' must be Point | str, not tuple",
+    ]
+
+
 SETS = """def evens(s: set[int]) -> set[int]:
     return {x for x in s if x % 2 == 0}
 

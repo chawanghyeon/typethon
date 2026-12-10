@@ -31,6 +31,7 @@ ALLOWED_IMPORTS = {
     ("typethon", "inout"),
     ("typethon", "own"),
     ("typing", "Final"),
+    ("typing", "NamedTuple"),
     ("typing", "Optional"),
     ("typing", "Self"),
     ("typing", "Union"),
@@ -113,12 +114,13 @@ class Module:
     import_line: int = 1
     executable: bool = True
     enums: dict[str, Enumeration] = field(default_factory=dict)
+    records: dict[str, ast.ClassDef] = field(default_factory=dict)
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
 
     def definitions(self) -> set[str]:
-        return {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums)
+        return {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums) | set(self.records)
 
 
 class NegativeLiterals(ast.NodeTransformer):
@@ -196,16 +198,8 @@ def top_level(node: ast.stmt, module: Module) -> None:
         module.exports = export_names(node, named[1].value, module.exports)
     elif named is not None:
         validate_constant(node, named[0], named[1], module.constants)
-    elif isinstance(node, ast.ClassDef) and is_enum(node):
-        if node.name in module.definitions():
-            raise already_named(node, node.name, "enum")
-        module.enums[node.name] = validate_enum(node)
-    elif isinstance(node, ast.ClassDef) and node.bases and not subclass(node, module):
-        validate_exception(node, module.bases())
-        module.exceptions.append(node)
     elif isinstance(node, ast.ClassDef):
-        validate_class(node)
-        module.classes.append(node)
+        top_class(node, module)
     elif isinstance(node, ast.FunctionDef):
         if node.decorator_list:
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
@@ -217,6 +211,22 @@ def top_level(node: ast.stmt, module: Module) -> None:
         raise error_at(
             node, Code.INVALID_TOP_LEVEL, f"only def, class, imports and the {GUARD} may appear at the top level"
         )
+
+
+def top_class(node: ast.ClassDef, module: Module) -> None:
+    if is_enum(node) or is_record(node):
+        if node.name in module.definitions():
+            raise already_named(node, node.name, "enum" if is_enum(node) else "NamedTuple")
+        if is_enum(node):
+            module.enums[node.name] = validate_enum(node)
+        else:
+            module.records[node.name] = validate_record(node)
+    elif node.bases and not subclass(node, module):
+        validate_exception(node, module.bases())
+        module.exceptions.append(node)
+    else:
+        validate_class(node)
+        module.classes.append(node)
 
 
 def declares_exports(node: ast.stmt) -> bool:
@@ -387,15 +397,49 @@ def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -
             )
 
 
+def is_record(node: ast.ClassDef) -> bool:
+    return based_on(node, "NamedTuple")
+
+
+def validate_record(node: ast.ClassDef) -> ast.ClassDef:
+    single_base(node, "a NamedTuple", "NamedTuple")
+    defaulted = None
+    for item in node.body:
+        if not is_field(item):
+            raise error_at(
+                item,
+                Code.UNSUPPORTED_SYNTAX,
+                "a NamedTuple holds only fields like `x: int`; methods are not supported yet",
+                help_only("use a `@dataclass` class for a value with methods"),
+            )
+        if item.value is not None:
+            defaulted = item
+        elif defaulted is not None:
+            raise error_at(
+                item,
+                Code.INVALID_CLASS_DEFINITION,
+                f"field `{ast.unparse(item.target)}` without a default follows `{ast.unparse(defaulted.target)}`, "
+                "which has one, as CPython rejects",
+            )
+    return node
+
+
+def based_on(node: ast.ClassDef, base: str) -> bool:
+    return any(named(b, (base,)) for b in node.bases)
+
+
+def single_base(node: ast.ClassDef, what: str, base: str) -> None:
+    if node.keywords or node.decorator_list or len(node.bases) != 1:
+        message = f"{what} has the one base `{base}` and no decorator or keyword"
+        raise error_at(node, Code.INVALID_CLASS_DEFINITION, message)
+
+
 def is_enum(node: ast.ClassDef) -> bool:
-    return any(isinstance(b, ast.Name) and b.id == "Enum" for b in node.bases)
+    return based_on(node, "Enum")
 
 
 def validate_enum(node: ast.ClassDef) -> Enumeration:
-    if node.keywords or node.decorator_list or len(node.bases) != 1:
-        raise error_at(
-            node, Code.INVALID_CLASS_DEFINITION, "an enum has the one base `Enum` and no decorator or keyword"
-        )
+    single_base(node, "an enum", "Enum")
     named = [enum_member(item, node.name) for item in node.body]
     names = [name for name, _ in named]
     for i, name in enumerate(names):
