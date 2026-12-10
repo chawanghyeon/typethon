@@ -39,7 +39,8 @@ if __name__ == "__main__":
 - A `str`, and a tuple or optional made only of `int`, `float`, `bool` and `str`, never changes, so sharing it and
   copying it look the same, as CPython shares strings. Such a value moves on its last use and is copied where a
   move would be rejected: `[i.name for i in items]`, `out.append(w)` in a loop over `words`, `t = s` followed by
-  a use of `s`, or `seen.append(s)` for a read parameter `s`. Mojo copies its implicitly copyable values the same
+  a use of `s`, `seen.append(s)` for a read parameter `s`, or `print(s, {s: 1})`, where another argument still
+  reads `s`. Mojo copies its implicitly copyable values the same
   way and moves them on their last use.
 - A value is freed when its owner is reassigned or the function returns.
 - Fields and list elements of lists, dicts and objects cannot be moved out; copy them.
