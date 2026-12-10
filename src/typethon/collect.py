@@ -39,6 +39,7 @@ from typethon.types import (
     TupleT,
     Type,
     UnionT,
+    VarTupleT,
     dict_type,
     set_type,
     show,
@@ -157,7 +158,10 @@ class Collector(CheckContext):
         return set_type(self.resolve(node.slice), node)
 
     def generic_tuple(self, node: ast.Subscript) -> Type:
-        return TupleT(tuple(self.resolve(e) for e in subscripts(node)))
+        parts = subscripts(node)
+        if len(parts) == 2 and isinstance(parts[1], ast.Constant) and parts[1].value is Ellipsis:
+            return VarTupleT(self.resolve(parts[0]))
+        return TupleT(tuple(self.resolve(e) for e in parts))
 
     def named_type(self, name: str) -> Type | None:
         if name == "Self":

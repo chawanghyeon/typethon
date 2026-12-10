@@ -268,6 +268,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.STR_BUILD: str_build,
     Intrinsic.SORTED: sorted_of,
     Intrinsic.SET_OF: set_of,
+    Intrinsic.TUPLE_OF: lambda types, args, line: f"tt_fit_{mangle(types[0])}({args[0]})",
     **{i: partial(split_of, i) for i in (Intrinsic.SPLIT, Intrinsic.RSPLIT)},
     **{i: partial(set_operation, i) for i in SET_METHODS.values()},
     **{i: partial(keyed_of, i) for i in (Intrinsic.SORT_BY, Intrinsic.SORTED_BY, Intrinsic.MIN_BY, Intrinsic.MAX_BY)},

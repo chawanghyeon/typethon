@@ -70,7 +70,7 @@ in many files first.
 |---|---|---|---|---|
 | 1 | `Optional[T]`, `Union[T, None]`, `NAME: Final = v` | 18.8% | 6.6% | accepted as `T \| None` and a module constant; `List`, `Dict`, `Set`, `Tuple` stay rejected, deprecated by PEP 585 |
 | 2 | `d.get(k)` giving `V \| None`, `d.get(k, "")` for `str` values | 20.3% | 14.3% | accepted; a value that never changes is copied, as moves of `str` already are, and a list, dict or object value is lent as Rust's `HashMap::get` lends `Option<&V>` |
-| 3 | `list(xs)`, `tuple(xs)`, `dict(pairs)`, `sorted(d.items())` | 5.6% | 10.0% | `list(x)` and the dict views accepted as the comprehension `[v for v in x]`; `tuple(xs)` waits for tuples of any length |
+| 3 | `list(xs)`, `tuple(xs)`, `dict(pairs)`, `sorted(d.items())` | 5.6% | 10.0% | `list(x)` and the dict views accepted as the comprehension `[v for v in x]`; `tuple(xs)` gives a `tuple[T, ...]` |
 | 4 | `{k: v for ...}` | 7.3% | 4.2% | accepted, with `dict(pairs)` as the comprehension `{k: v for k, v in pairs}` |
 | 5 | `split(sep, maxsplit)`, `rsplit`, `splitlines`, `partition` | 3.8% | 12.1% | accepted; `rsplit(sep)` and `rpartition` search a byte-reversed copy with the same two-way search, so they stay linear |
 | 6 | `@staticmethod`, `@classmethod`, `@property` | 9.6% | 9.6% | accepted; a property has no setter |

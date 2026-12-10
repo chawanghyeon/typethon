@@ -128,18 +128,23 @@ def loop_splits(func: ast.FunctionDef, bindings: Bindings) -> dict[ast.For, set[
 
 
 class Substitute(ast.NodeTransformer):
-    def __init__(self, free: list[ast.Name], constants: dict[str, ast.expr]) -> None:
+    def __init__(self, free: list[ast.Name], constants: dict[str, ast.expr], placed: dict[ast.expr, str]) -> None:
         self.values = {id(n): constants[n.id] for n in free if n.id in constants}
+        self.placed = placed
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         value = self.values.get(id(node))
-        return node if value is None else ast.copy_location(copy.deepcopy(value), node)
+        if value is None:
+            return node
+        placed = ast.copy_location(copy.deepcopy(value), node)
+        self.placed[placed] = node.id
+        return placed
 
 
 def inline_value(e: ast.expr, constants: dict[str, ast.expr]) -> ast.expr:
     resolver = Resolver(lambda: "", Bindings(), {})
     resolver.visit(e)
-    return Substitute(resolver.reads, constants).visit(e)
+    return Substitute(resolver.reads, constants, {}).visit(e)
 
 
 def resolve_constants(values: dict[str, ast.expr]) -> dict[str, ast.expr]:
@@ -154,9 +159,12 @@ def local_names(func: ast.FunctionDef) -> set[str]:
     return parameters(func) | stored
 
 
-def inline_constants(func: ast.FunctionDef, free: list[ast.Name], constants: dict[str, ast.expr]) -> None:
-    inliner = Substitute(free, constants)
+def inline_constants(
+    func: ast.FunctionDef, free: list[ast.Name], constants: dict[str, ast.expr]
+) -> dict[ast.expr, str]:
+    inliner = Substitute(free, constants, {})
     func.body = [inliner.visit(s) for s in func.body]
+    return inliner.placed
 
 
 def defined_before(values: dict[str, ast.expr], declared: dict[str, Constant], node: ast.stmt) -> dict[str, ast.expr]:
