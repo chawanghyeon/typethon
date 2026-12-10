@@ -483,6 +483,14 @@ def key_functions(t: TupleT) -> list[str]:
     ]
 
 
+def owner_functions(t: Type, drops: str, copies: str) -> list[str]:
+    m, ct = mangle(t), ctype(t)
+    return [
+        f"static void tt_drop_{m}({ct} *p) {{ {drops} }}",
+        f"static {ct} tt_copy_{m}({ct} *p) {{ {ct} r = *p; {copies} return r; }}",
+    ]
+
+
 def tuple_functions(t: TupleT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     owned = [(i, e) for i, e in enumerate(t.elems) if not is_copy(e)]
@@ -490,10 +498,7 @@ def tuple_functions(t: TupleT) -> list[str]:
     if owned:
         drops = " ".join(drop(e, f"&p->f{i}") for i, e in owned)
         copies = " ".join(f"r.f{i} = tt_copy_{mangle(e)}(&p->f{i});" for i, e in owned)
-        defs += [
-            f"static void tt_drop_{m}({ct} *p) {{ {drops} }}",
-            f"static {ct} tt_copy_{m}({ct} *p) {{ {ct} r = *p; {copies} return r; }}",
-        ]
+        defs += owner_functions(t, drops, copies)
     if printable(t):
         items = ' tt_out_text(", "); '.join(repr_item(e, f"&p->f{i}") for i, e in enumerate(t.elems))
         tail = 'tt_out_text(",)");' if len(t.elems) == 1 else "tt_out_char(')');"
