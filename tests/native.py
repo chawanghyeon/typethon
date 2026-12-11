@@ -19,6 +19,14 @@ PANIC = {0: 0, 1: 101}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 
 
+def macos_minimum(binary: Path, arch: str) -> str:
+    loads = subprocess.run(["otool", "-arch", arch, "-l", str(binary)], capture_output=True, text=True, check=True)
+    words = loads.stdout.split()
+    if "LC_BUILD_VERSION" in words:
+        return words[words.index("minos", words.index("LC_BUILD_VERSION")) + 1]
+    return words[words.index("version", words.index("LC_VERSION_MIN_MACOSX")) + 1]
+
+
 def gnu_gcc() -> bool:
     found = shutil.which("gcc")
     if found is None:
