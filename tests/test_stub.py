@@ -5,7 +5,7 @@ import sysconfig
 from pathlib import Path
 
 import pytest
-from native import build_extension, run_importing
+from native import build_extension, macos_minimum, run_importing
 
 from typethon import driver
 
@@ -171,20 +171,25 @@ def test_the_stub_of_a_module_with_all_lists_what_all_lists(tmp_path: Path) -> N
     assert stub.endswith("\n\n\ndef total(items: list[Item], start: int = ...) -> int: ...\n")
 
 
-def minos(binary: Path) -> str:
-    command = ["otool", "-arch", platform.machine(), "-l", str(binary)]
-    loads = subprocess.run(command, capture_output=True, text=True, check=True).stdout.split()
-    return loads[loads.index("minos") + 1]
-
-
 def macos_version(text: str) -> tuple[int, ...]:
     return tuple(map(int, f"{text}.0.0".split(".")[:3]))
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="LC_BUILD_VERSION is a Mach-O load command")
+@pytest.mark.skipif(sys.platform != "darwin", reason="the oldest macOS is a Mach-O load command")
+def test_the_oldest_macos_is_read_from_a_binary_built_before_macos_10_14(tmp_path: Path) -> None:
+    source = tmp_path / "old.c"
+    source.write_text("int answer(void) { return 42; }\n")
+    out = tmp_path / "old.dylib"
+    command = ["cc", "-arch", "x86_64", "-mmacosx-version-min=10.9", "-dynamiclib", str(source), "-o", str(out)]
+    subprocess.run(command, check=True, capture_output=True)
+    assert macos_minimum(out, "x86_64") == "10.9"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the oldest macOS is a Mach-O load command")
 def test_a_module_runs_on_the_oldest_macos_its_interpreter_runs_on(tmp_path: Path) -> None:
     out = build_extension(MODULE, tmp_path)
-    assert macos_version(minos(out)) <= macos_version(minos(Path(sys.executable).resolve()))
+    arch = platform.machine()
+    assert macos_version(macos_minimum(out, arch)) <= macos_version(macos_minimum(Path(sys.executable).resolve(), arch))
 
 
 def test_the_stub_declares_each_public_exception_with_its_base(tmp_path: Path) -> None:

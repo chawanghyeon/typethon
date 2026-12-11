@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from native import run_importing
+from native import macos_minimum, run_importing
 
 from typethon import backend
 from typethon.errors import CompileError
@@ -101,10 +101,7 @@ def recorded_hash(data: bytes) -> str:
 def built_for(module: Path) -> str:
     if sys.platform != "darwin":
         return sysconfig.get_platform().replace("-", "_").replace(".", "_")
-    arch = platform.machine()
-    loads = subprocess.run(["otool", "-arch", arch, "-l", str(module)], capture_output=True, text=True, check=True)
-    words = loads.stdout.split()
-    major, minor = (words[words.index("minos") + 1] + ".0").split(".")[:2]
+    major, minor = (macos_minimum(module, platform.machine()) + ".0").split(".")[:2]
     archs = subprocess.run(["lipo", "-archs", str(module)], capture_output=True, text=True, check=True).stdout.split()
     return f"macosx_{major}_{minor}_{'_'.join(archs)}"
 
