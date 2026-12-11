@@ -12,7 +12,6 @@ concurrency:
 jobs:
   macos:
     runs-on: macos-15-intel
-    continue-on-error: true
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
