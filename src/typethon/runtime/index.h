@@ -69,7 +69,7 @@ static int64_t tt_clamp_index(int64_t i, int64_t n) {
 
 static tt_str tt_str_index(tt_str *s, int64_t i, int line) {
     int64_t n = tt_str_len(s);
-    if (!tt_check_index(&i, n, "string index out of range", line)) return (tt_str){0};
+    if (!tt_check_index(&i, n, "string index out of range", line)) return tt_no_str();
     int64_t b = tt_str_offset(s, n, i);
     return tt_str_known(s->ptr + b, tt_utf8_width((unsigned char)s->ptr[b]), 1);
 }

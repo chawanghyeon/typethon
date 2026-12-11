@@ -226,7 +226,7 @@ static tt_str tt_fmt_int(int64_t v, char type, char sign, bool alt, char sep, in
     if (type == 'c') {
         if (v >= 0 && v <= 0x10FFFF) return tt_encode_char(v, line);
         tt_raise(TT_OVERFLOW_ERROR, "%c arg not in range(0x110000)", line);
-        return (tt_str){0};
+        return tt_no_str();
     }
     int base = type == 'b' ? 2 : type == 'o' ? 8 : (type == 'x' || type == 'X') ? 16 : 10;
     const char *digits = type == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
@@ -257,7 +257,7 @@ static tt_str tt_pad_around(tt_str s, const char *fill, int64_t fill_len, int64_
                             int line) {
     if (!tt_size_fits(s.len, pad, fill_len, line)) {
         tt_drop_str(&s);
-        return (tt_str){0};
+        return tt_no_str();
     }
     tt_str r = tt_str_alloc(tt_size(s.len, pad, fill_len), s.chars + pad);
     int64_t at = tt_put(r.ptr, 0, s.ptr, k);
@@ -282,7 +282,7 @@ static tt_str tt_fmt_pad(tt_str s, const char *fill, int64_t fill_len, char alig
 static tt_str tt_str_justify(tt_str *s, int64_t width, tt_str *fill, char how, int line) {
     if (tt_str_len(fill) != 1) {
         tt_raise(TT_TYPE_ERROR, "The fill character must be exactly one character long", line);
-        return (tt_str){0};
+        return tt_no_str();
     }
     int64_t n = tt_str_len(s);
     if (n >= width) return tt_copy_str(s);

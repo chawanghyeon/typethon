@@ -2,9 +2,9 @@ static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {
     int64_t k = n > 0 && s->len ? n : 0;
     if (k && s->chars > INT64_MAX / k) {
         tt_raise(TT_OVERFLOW_ERROR, "repeated string is too long", line);
-        return (tt_str){0};
+        return tt_no_str();
     }
-    if (!tt_size_fits(0, k, s->len, line)) return (tt_str){0};
+    if (!tt_size_fits(0, k, s->len, line)) return tt_no_str();
     tt_str r = tt_str_alloc(tt_size(0, k, s->len), k * s->chars);
     for (int64_t c = 0; c < k; c++) memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
     return r;
