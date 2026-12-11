@@ -222,8 +222,7 @@ def main() -> None:
 )
 def test_a_panic_frees_what_every_caller_owns(failing: str, message: str, tmp_path: Path) -> None:
     got = run_native(NESTED.format(failing=failing) + GUARD, tmp_path)
-    assert (got.returncode, got.stdout) == (101, "2\n")
-    assert got.stderr == f"panic at line 4: {message}\n"
+    assert (got.returncode, got.stdout, got.stderr) == (101, "2\n", f"panic at line 4: {message}\n")
 
 
 RAISING = """
