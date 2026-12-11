@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from typethon import driver
 from typethon.headers import HEADERS
 
 ROOT = Path(__file__).parent.parent
@@ -181,3 +182,24 @@ def unsequenced(text: str) -> list[str]:
 @pytest.mark.parametrize("path", HEADER_PATHS, ids=lambda p: p.name)
 def test_no_argument_reads_a_variable_another_argument_writes(path: Path) -> None:
     assert unsequenced(path.read_text()) == []
+
+
+FAILING_STRS = """
+def first(d: dict[str, str], k: str) -> str:
+    if k == "":
+        raise ValueError(k)
+    return d[k]
+
+
+def main() -> None:
+    print(first({"a": "b"}, "a"), chr(65), f"{len('a') + 1114111:>4c}", "ab"[1])
+"""
+
+
+@pytest.mark.parametrize("path", HEADER_PATHS, ids=lambda p: p.name)
+def test_no_failed_str_holds_a_null_pointer(path: Path) -> None:
+    assert "return (tt_str){0}" not in path.read_text()
+
+
+def test_no_generated_str_holds_a_null_pointer() -> None:
+    assert "return (tt_str){0}" not in driver.to_c(FAILING_STRS + '\n\nif __name__ == "__main__":\n    main()\n')

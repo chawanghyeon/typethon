@@ -1,4 +1,15 @@
-from typethon.c_types import ctype, drop, duplicate, live_entry, mangle, passed, printable, repr_item, sorted_function
+from typethon.c_types import (
+    ctype,
+    drop,
+    duplicate,
+    live_entry,
+    mangle,
+    passed,
+    printable,
+    repr_item,
+    sorted_function,
+    zero,
+)
 from typethon.types import DictT, ListT, OptT, dict_fields, immutable, is_copy, ordered
 
 EMPTY = -1
@@ -56,7 +67,7 @@ def entry_functions(t: DictT) -> list[str]:
         f"if (e < 0) tt_key_error_{km}(k, line); return e; }}",
         f"static bool tt_has_{m}({ct} *d, {karg}) {{ return tt_find_{m}(d, {kptr}) >= 0; }}",
         f"static {v} tt_dpop_{m}({ct} *d, {karg}, int line) {{ int64_t h = tt_probe_{m}(d, {kptr}); "
-        f"if (h < 0) {{ tt_key_error_{km}(k, line); return ({v}){{0}}; }} int64_t e = d->slots[h]; "
+        f"if (h < 0) {{ tt_key_error_{km}(k, line); return {zero(t.value)}; }} int64_t e = d->slots[h]; "
         f"{v} r = d->vals.data[e]; {drop_key} d->slots[h] = {DELETED}; "
         f"if (!d->gone.len) for (int64_t i = 0; i < d->keys.len; i++) tt_push_{lb}(&d->gone, false); "
         f"d->gone.data[e] = true; d->used--; if (d->keys.len - d->used > d->used + 8) tt_reindex_{m}(d); "

@@ -23,6 +23,8 @@ typedef struct tt_str {
     int64_t chars;
 } tt_str;
 
+static tt_str tt_no_str(void) { return (tt_str){(char *)tt_literals, 0, 0}; }
+
 static bool tt_is_continuation(unsigned char c) { return (c & 0xC0) == 0x80; }
 
 static int64_t tt_count_chars(const char *p, int64_t n) {

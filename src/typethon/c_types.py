@@ -111,6 +111,10 @@ def c_function(name: str) -> str:
     return f"tt_m{len(owner)}_{owner}_{method}" if owner else f"tt_fn_{name}"
 
 
+def zero(t: Type) -> str:
+    return "tt_no_str()" if t == STR else f"({ctype(t)}){{0}}"
+
+
 def ctype(t: Type) -> str:
     if isinstance(t, EnumT):
         return "int64_t"

@@ -21,6 +21,7 @@ from typethon.c_types import (
     tuple_functions,
     union_functions,
     used_definitions,
+    zero,
 )
 from typethon.conversions import UNICODE_METHODS
 from typethon.dicts import dict_functions
@@ -296,7 +297,7 @@ class FuncEmitter:
             return f"(*{text})", ty.inner, projection[2:]
         if projection[1:2] == (Field("has"),):
             return f"({text} != NULL)", BOOL, projection[2:]
-        return f"(*tt_lent_{mangle(ty)}({text}, &({ctype(ty)}){{0}}))", ty, projection[1:]
+        return f"(*tt_lent_{mangle(ty)}({text}, &{zero(ty)}))", ty, projection[1:]
 
     def operand_type(self, op: Operand) -> Type:
         if isinstance(op, Constant):
@@ -432,7 +433,7 @@ class FuncEmitter:
                 self.emit(f"if (tt_unwinding) {{ {self.discard(kept)}goto bb{term.unwind}; }}")
             self.emit(f"goto bb{term.target};")
         elif isinstance(term, Resume):
-            self.emit("return;" if self.body.ret == NONE else f"return ({ctype(self.body.ret)}){{0}};")
+            self.emit("return;" if self.body.ret == NONE else f"return {zero(self.body.ret)};")
         elif isinstance(term, Return):
             self.emit("return;" if self.body.ret == NONE else "return _0;")
         else:
