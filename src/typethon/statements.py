@@ -4,7 +4,7 @@ from typethon.astutil import same_expression
 from typethon.codes import Code
 from typethon.collect import mismatch
 from typethon.context import CheckContext
-from typethon.errors import error_at, help_only
+from typethon.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.program import (
     Destructure,
     Var,
@@ -23,6 +23,7 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
+    IterT,
     Kind,
     ListT,
     Mode,
@@ -166,6 +167,9 @@ class Statements(CheckContext):
             )
 
     def stmt_Expr(self, s: ast.Expr) -> None:
+        if isinstance(s.value, ast.Yield):
+            self.yielded(s.value)
+            return
         if not isinstance(s.value, ast.Call):
             raise error_at(s, Code.UNSUPPORTED_SYNTAX, "an expression statement must be a call")
         self.expr(s.value, None, Mode.OWN)
@@ -195,17 +199,41 @@ class Statements(CheckContext):
         self.kill_assigned(s.body, lent=True)
         self.branches(s)
 
+    def yielded(self, y: ast.Yield) -> None:
+        func = self.current()
+        assert isinstance(func.ret, IterT)
+        self.types[y] = NONE
+        if y.value is None:
+            raise error_at(
+                y,
+                Code.INVALID_GENERATOR,
+                f"`{func.name}` yields {show(func.ret.item)}, and a bare `yield` gives None",
+            )
+        t = self.expr(y.value, func.ret.item, Mode.OWN)
+        if t != func.ret.item:
+            raise error_at(
+                y.value, Code.INVALID_RETURN_TYPE, f"`{func.name}` yields {show(func.ret.item)}, got {show(t)}"
+            )
+
     def stmt_Return(self, s: ast.Return) -> None:
         func = self.current()
+        ret = func.returned
         if s.value is None:
-            if func.ret != NONE:
-                raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(func.ret)}")
+            if ret != NONE:
+                raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(ret)}")
             return
-        if func.ret == NONE:
+        if func.generator:
+            raise error_at(
+                s.value,
+                Code.INVALID_GENERATOR,
+                f"generator `{func.name}` cannot return a value; a `for` loop never sees it",
+                Fix("end it with a bare `return`", Applicability.SAFE, (replaced(s, "return"),)),
+            )
+        if ret == NONE:
             raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` returns None and cannot return a value")
-        t = self.expr(s.value, func.ret, Mode.OWN)
-        if t != func.ret:
-            raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(func.ret)}, got {show(t)}")
+        t = self.expr(s.value, ret, Mode.OWN)
+        if t != ret:
+            raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(ret)}, got {show(t)}")
 
     def stmt_Try(self, s: ast.Try) -> None:
         if s.finalbody:

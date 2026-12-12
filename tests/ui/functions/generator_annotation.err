@@ -1,0 +1,8 @@
+error[invalid-generator]: `not_annotated` has `yield`, so calling it gives an iterator
+ --> generator_annotation.py:1:30
+  |
+1 | def not_annotated(n: int) -> int:
+  |                              ^^^
+  = help: annotate it `Iterator[...]` of the type it yields (unsafe fix)
+
+1 error

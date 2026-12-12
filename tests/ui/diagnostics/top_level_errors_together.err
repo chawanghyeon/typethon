@@ -1,10 +1,10 @@
-error[unresolved-import]: typethon has no `os`; it provides `import copy`, `import math`, `from __future__ import annotations`, `from dataclasses import dataclass`, `from enum import Enum`, `from enum import auto`, `from typethon import inout`, `from typethon import own`, `from typing import Final`, `from typing import NamedTuple`, `from typing import Optional`, `from typing import Self`, `from typing import Union`
+error[unresolved-import]: typethon has no `os`; it provides `import copy`, `import math`, `from __future__ import annotations`, `from collections.abc import Iterator`, `from dataclasses import dataclass`, `from enum import Enum`, `from enum import auto`, `from typethon import inout`, `from typethon import own`, `from typing import Final`, `from typing import NamedTuple`, `from typing import Optional`, `from typing import Self`, `from typing import Union`
  --> top_level_errors_together.py:1:1
   |
 1 | import os
   | ^^^^^^^^^
 
-error[unresolved-import]: typethon has no `sys`; it provides `import copy`, `import math`, `from __future__ import annotations`, `from dataclasses import dataclass`, `from enum import Enum`, `from enum import auto`, `from typethon import inout`, `from typethon import own`, `from typing import Final`, `from typing import NamedTuple`, `from typing import Optional`, `from typing import Self`, `from typing import Union`
+error[unresolved-import]: typethon has no `sys`; it provides `import copy`, `import math`, `from __future__ import annotations`, `from collections.abc import Iterator`, `from dataclasses import dataclass`, `from enum import Enum`, `from enum import auto`, `from typethon import inout`, `from typethon import own`, `from typing import Final`, `from typing import NamedTuple`, `from typing import Optional`, `from typing import Self`, `from typing import Union`
  --> top_level_errors_together.py:2:1
   |
 2 | import sys

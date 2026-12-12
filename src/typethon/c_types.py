@@ -20,6 +20,7 @@ from typethon.types import (
     DynT,
     EnumT,
     Fields,
+    IterT,
     ListT,
     NamedT,
     OptT,
@@ -100,6 +101,8 @@ def mangle(t: Type) -> str:
         return NAMED[type(t)] + t.name
     if isinstance(t, TupleT | UnionT):
         return ("T" if isinstance(t, TupleT) else "U") + "".join(f"{len(m)}{m}" for m in map(mangle, embedded(t)))
+    if isinstance(t, IterT):
+        return "G" + c_function(t.func)[2:]
     return t.name
 
 

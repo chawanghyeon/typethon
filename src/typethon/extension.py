@@ -309,6 +309,14 @@ def methods(prog: Program, t: ClassT) -> list[Func]:
 
 
 def signature_types(funcs: list[Func]) -> list[Type]:
+    for f in funcs:
+        if f.generator:
+            raise error_at(
+                f.node,
+                Code.INVALID_EXPORT,
+                f"`{f.name}` is a generator, and Python cannot call one in an extension module yet",
+                help_only("return a list to Python, or leave the function out of `__all__`"),
+            )
     return [*(p.type for f in funcs for p in f.params), *(f.ret for f in funcs if f.ret != NONE)]
 
 

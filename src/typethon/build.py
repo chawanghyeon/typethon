@@ -50,12 +50,14 @@ from typethon.mir import (
     UnaryOp,
     Unreachable,
     Use,
+    Yield,
     indexed,
 )
 from typethon.program import (
     IN_PLACE,
     SET_OPERATORS,
     Bindings,
+    CallTarget,
     Destructure,
     InstanceOf,
     Intrinsic,
@@ -128,7 +130,7 @@ class Builder(DisplayBuilder):
             Fits("Stack", ()), "stack", "maximum recursion depth exceeded", span_of(node), "RecursionError"
         )
         self.block(node.body)
-        if self.func.ret == NONE:
+        if self.func.returned == NONE:
             self.returns.append(self.current)
         else:
             self.terminate(MissingReturn(span_of(node)))
@@ -142,11 +144,6 @@ class Builder(DisplayBuilder):
         if self.unwind is not None:
             self.blocks[self.unwind] = BasicBlock(list(drops), Resume())
         return Body(self.func.name, self.locals, len(self.func.params), self.blocks, span_of(node))
-
-    def overwrite(self, dest: Place, op: Operand, t: Type, where: Span) -> None:
-        if not is_copy(t):
-            self.push(Drop(dest, where))
-        self.push(Assign(dest, Use(op), where))
 
     def stmt_Assign(self, s: ast.Assign | ast.AnnAssign) -> None:
         target = s.targets[0] if isinstance(s, ast.Assign) else s.target
@@ -271,6 +268,14 @@ class Builder(DisplayBuilder):
         return self.ref_to(Place(tmp), t, RefKind.SHARED, None, where)
 
     def stmt_Expr(self, s: ast.Expr) -> None:
+        if isinstance(s.value, ast.Yield):
+            assert s.value.value is not None
+            value = self.value(s.value.value)
+            self.end_statement(s)
+            target = self.new_block()
+            self.terminate(Yield(value, target, span_of(s), self.cleanup()))
+            self.current = target
+            return
         t = self.prog.types[s.value]
         if t == NONE:
             assert isinstance(s.value, ast.Call)
@@ -667,14 +672,9 @@ class Builder(DisplayBuilder):
         keyed = self.prog.keyed.get(e)
         if keyed is not None and keyed.hidden is not None:
             self.hide(*keyed.hidden)
-        if target is Intrinsic.SET_OF and isinstance(e.args[0], ast.GeneratorExp):
-            assert dest is not None
-            self.into(e.args[0], dest)
+        if self.built_apart(e, target, dest):
             return
-        if isinstance(target, InstanceOf):
-            if dest is not None:
-                self.instance_test(e, target, dest)
-            return
+        assert not isinstance(target, InstanceOf)
         call = self.next_call()
         receiver = [e.func.value] if isinstance(e.func, ast.Attribute) and e in self.prog.receivers else []
         args = [*receiver, *self.prog.arguments.get(e, e.args)]
@@ -694,6 +694,49 @@ class Builder(DisplayBuilder):
         if conversion is not None and conversion.guard is not None:
             self.guard_int(conversion.guard, tuple(ops), e, span_of(e))
         self.emit_call(target, ops, dest, call, span_of(e))
+
+    def built_apart(self, e: ast.Call, target: CallTarget, dest: Place | None) -> bool:
+        if target is Intrinsic.SET_OF and isinstance(e.args[0], ast.GeneratorExp):
+            assert dest is not None
+            self.into(e.args[0], dest)
+        elif isinstance(target, InstanceOf):
+            if dest is not None:
+                self.instance_test(e, target, dest)
+        elif target is Intrinsic.NEXT:
+            self.next_into(e, dest)
+        else:
+            return False
+        return True
+
+    def next_into(self, e: ast.Call, dest: Place | None) -> None:
+        where = span_of(e)
+        ref, held = self.iterator_ref(e.args[0], Kind.TEMP)
+        if held is not None:
+            self.scope.append(held)
+        item, more = self.advance(ref, e, where)
+        t, item_type = self.ty(e), self.locals[item].ty
+        default = e.args[1:]
+
+        def taken() -> None:
+            if dest is None:
+                self.drop_owned(item, where)
+                return
+            value = moved(Place(item), item_type)
+            wrapped = isinstance(t, OptT) and t != item_type
+            self.push(Assign(dest, Aggregate(t, (value,)) if wrapped else Use(value), where))
+
+        def ended() -> None:
+            self.drop_owned(item, where)
+            if not default:
+                self.emit_call(Raise("StopIteration"), [], None, None, where)
+                self.terminate(Unreachable())
+                self.current = self.new_block()
+            elif dest is not None and self.ty(default[0]) == NONE:
+                self.push(Assign(dest, Aggregate(t, ()), where))
+            elif dest is not None:
+                self.push(Assign(dest, Use(self.value(default[0])), where))
+
+        self.diamond(Copy(Place(more)), taken, ended, where)
 
     def instance_test(self, e: ast.Call, target: InstanceOf, dest: Place) -> None:
         where = span_of(e)

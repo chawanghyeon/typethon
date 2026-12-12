@@ -74,9 +74,9 @@ in many files first.
 | 4 | `{k: v for ...}` | 7.3% | 4.2% | accepted, with `dict(pairs)` as the comprehension `{k: v for k, v in pairs}` |
 | 5 | `split(sep, maxsplit)`, `rsplit`, `splitlines`, `partition` | 3.8% | 12.1% | accepted; `rsplit(sep)` and `rpartition` search a byte-reversed copy with the same two-way search, so they stay linear |
 | 6 | `@staticmethod`, `@classmethod`, `@property` | 9.6% | 9.6% | accepted; a property has no setter |
-| 7 | `repr`, `next`, `max(xs, default=0)`, `float("inf")`, `int(s, 16)`, `a = b = 0`, `s[::-1]`, `f"{x!r}"` | 1.5% | 3.9% | `repr`, `f"{x!r}"`, `str(x)` and `f"{x}"` of lists, dicts, sets, tuples and objects, `float("inf")`, `a = b = 0`, `max(xs, default=0)`, `int(s, 16)` and `s[::-1]` accepted; `next` waits for iterators |
+| 7 | `repr`, `next`, `max(xs, default=0)`, `float("inf")`, `int(s, 16)`, `a = b = 0`, `s[::-1]`, `f"{x!r}"` | 1.5% | 3.9% | `repr`, `f"{x!r}"`, `str(x)` and `f"{x}"` of lists, dicts, sets, tuples and objects, `float("inf")`, `a = b = 0`, `max(xs, default=0)`, `int(s, 16)`, `s[::-1]` and `next` of a generator's iterator accepted |
 | 8 | `"{}".format(x)`, `"%d" % n` | 0.5% | 9.0% | later; f-strings cover both |
-| 9 | nested `def`, `isinstance` over a union, `yield`, `NamedTuple`, `*args`, a class with its own `__init__` | 6.5% | 25.8% | a class with its own `__init__`, `isinstance` over a union, `*args` and `NamedTuple` with fields only accepted; the rest each a design of its own |
+| 9 | nested `def`, `isinstance` over a union, `yield`, `NamedTuple`, `*args`, a class with its own `__init__` | 6.5% | 25.8% | a class with its own `__init__`, `isinstance` over a union, `*args`, `NamedTuple` with fields only, and `yield` in a function annotated `Iterator[T]` accepted; nested `def` waits for function values |
 | 10 | `with open(...)`, `sys.argv`, `input()` | 5.5% | 9.0% | later; an extension module receives its data from Python |
 
 An unavailable import such as `import sys` reported "only def, class, imports and the guard may appear at the top

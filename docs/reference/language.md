@@ -165,6 +165,22 @@ references, such as graphs, hold list indices instead.
   `for i in reversed(range(n))`, `for a, b in pairs` over a list or set of tuples, `for i in range(a, b, step)`, `break`, `continue`, `return`,
   and an `else` block on `for` and `while` that runs when the loop ends without `break`. `zip` stops at the shortest
   list, as CPython does; `strict=True` is rejected.
+- A function with `yield` is a generator, annotated `-> Iterator[T]` with `from collections.abc import Iterator`:
+  calling it gives an iterator that runs the body up to each `yield v`, as in CPython. `for x in gen(...)`,
+  `for a, b in gen(...)` over tuples, comprehensions, `list(gen(...))`, `yield from` an iterator or a list, and
+  `next(it)`, `next(it, default)` and `next(it, None)` take an iterator. `next(it)` raises `StopIteration` when it
+  ends, and a `StopIteration` that leaves a generator body becomes `RuntimeError`, as PEP 479 makes it. A generator
+  ends with a bare `return` and takes no value sent in. It compiles as Rust compiles a coroutine: one struct of its
+  locals, kept where the call made it, and a function that resumes at the `yield` it stopped at, with no heap
+  allocation. The iterator borrows its parameters for as long as it lives, so the caller cannot change a list a
+  live iterator reads, and an `inout` parameter is changed through the iterator alone; `str` parameters and tuples
+  of them are copied in, so `words("a b")` needs no variable. An iterator stays in the variable or loop its call
+  made and is not stored in a list, moved to another name, passed or returned, because its locals may point at each
+  other once it has started, as Rust's `Pin` keeps a started future in place. A loop left early by `break` or an
+  exception closes the iterator at its `yield`, dropping its locals without running its `except` blocks, as
+  CPython's `close()` raises `GeneratorExit` there. A generator that makes its own iterator, directly or through
+  another generator, is rejected, because its struct would hold itself, and extension modules do not export
+  generators yet.
 - `match` takes literal patterns (`case 0:`, `case -1:`, `case "go":`), enum members (`case Color.RED:`), `None`,
   `True` and `False`, `_`, a capture (`case n:`), alternatives (`case 1 | 2:`), `as` (`case (0, y) as p:`), tuple
   patterns with one item per tuple item (`case (0, y):`), class patterns (`case Circle(r=0):`, `case Point(x, y):`)

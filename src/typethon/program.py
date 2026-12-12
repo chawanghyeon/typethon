@@ -4,7 +4,24 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from typethon.format_spec import FormatField
-from typethon.types import INT, STR, ClassT, DynT, EnumT, Fields, Kind, Mode, NamedT, OptT, SetT, Type, UnionT, embedded
+from typethon.types import (
+    INT,
+    NONE,
+    STR,
+    ClassT,
+    DynT,
+    EnumT,
+    Fields,
+    IterT,
+    Kind,
+    Mode,
+    NamedT,
+    OptT,
+    SetT,
+    Type,
+    UnionT,
+    embedded,
+)
 
 
 class Fresh:
@@ -47,6 +64,7 @@ class LoopKind(Enum):
     ZIP = "zip"
     ITEMS = "items"
     MEMBERS = "members"
+    ITERATOR = "iterator"
 
 
 class Destructure(Enum):
@@ -173,6 +191,8 @@ class Intrinsic(Enum):
     STR_STEP = "str_step"
     LIST_STEP = "list_step"
     STR_NEXT = "str_next"
+    NEXT = "next"
+    YIELDED = "yielded"
     LIST_SWAP = "list_swap"
     SPLIT = "split"
     REPR = "repr"
@@ -333,6 +353,14 @@ class Func:
         return self.owner is not None and self.decorator != "staticmethod"
 
     @property
+    def generator(self) -> bool:
+        return isinstance(self.ret, IterT)
+
+    @property
+    def returned(self) -> Type:
+        return NONE if self.generator else self.ret
+
+    @property
     def signature(self) -> tuple[object, ...]:
         return (*((p.type, p.mode) for p in self.params[1:]), self.params[0].mode, self.ret)
 
@@ -347,7 +375,8 @@ class Func:
     @property
     def dispatchable(self) -> bool:
         method = self.name.rpartition(".")[2]
-        return self.receiver and self.params[0].mode is not Mode.OWN and SUPER not in method and method != "__init__"
+        plain = SUPER not in method and method != "__init__" and not self.generator
+        return self.receiver and self.params[0].mode is not Mode.OWN and plain
 
 
 @dataclass

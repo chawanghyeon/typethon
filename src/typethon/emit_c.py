@@ -1,5 +1,6 @@
 import re
 
+from typethon import generators
 from typethon.c_types import (
     c_function,
     class_functions,
@@ -27,6 +28,7 @@ from typethon.conversions import UNICODE_METHODS
 from typethon.dicts import dict_functions
 from typethon.enums import enum_functions
 from typethon.format_spec import FormatField
+from typethon.generators import DONE, drop_function, resume_prototype
 from typethon.headers import RUNTIME, header
 from typethon.intrinsics import INTRINSICS, c_string, constant, format_value, same_item, tuple_fields, value_test
 from typethon.mir import (
@@ -64,6 +66,7 @@ from typethon.mir import (
     UnaryOp,
     Unreachable,
     Use,
+    Yield,
     is_reference,
     project_type,
 )
@@ -82,6 +85,7 @@ from typethon.types import (
     DictT,
     DynT,
     EnumT,
+    IterT,
     ListT,
     OptT,
     Prim,
@@ -242,11 +246,20 @@ class FuncEmitter:
             return ctype(decl.ty.inner) + " *"
         return ctype(decl.ty) + (" *" if decl.ref else "")
 
+    def params(self) -> str:
+        return ", ".join(f"{self.local_type(i)} _{i}" for i in range(1, self.body.arg_count + 1)) or "void"
+
     def prototype(self) -> str:
-        body = self.body
-        ret = "void" if body.ret == NONE else ctype(body.ret)
-        params = ", ".join(f"{self.local_type(i)} _{i}" for i in range(1, body.arg_count + 1)) or "void"
-        return f"static {ret} {c_function(body.name)}({params})"
+        ret = "void" if self.body.ret == NONE else ctype(self.body.ret)
+        return f"static {ret} {c_function(self.body.name)}({self.params()})"
+
+    def blocks(self) -> list[str]:
+        for b, block in enumerate(self.body.blocks):
+            self.lines.append(f"bb{b}:;")
+            for stmt in block.statements:
+                self.statement(stmt)
+            self.terminator(block.terminator)
+        return self.lines
 
     def run(self) -> str:
         head = [self.prototype() + " {"]
@@ -254,18 +267,19 @@ class FuncEmitter:
             if (i == 0 and decl.ty == NONE) or 1 <= i <= self.body.arg_count:
                 continue
             head.append(f"    {self.local_type(i)} _{i};")
-        for b, block in enumerate(self.body.blocks):
-            self.lines.append(f"bb{b}:;")
-            for stmt in block.statements:
-                self.statement(stmt)
-            self.terminator(block.terminator)
-        return "\n".join(head + self.lines + ["}"])
+        return "\n".join(head + self.blocks() + ["}"])
 
     def emit(self, line: str) -> None:
         self.lines.append("    " + line)
 
+    def var(self, local: int) -> str:
+        return f"_{local}"
+
+    def declarations(self) -> list[str]:
+        return [self.prototype() + ";"]
+
     def place(self, p: Place) -> tuple[str, Type]:
-        text = f"_{p.local}"
+        text = self.var(p.local)
         ty = self.body.locals[p.local].ty
         projection = p.projection
         if self.body.locals[p.local].nullable and projection:
@@ -276,7 +290,7 @@ class FuncEmitter:
             elif isinstance(proj, Downcast):
                 text = downcast(text, proj.ty)
             elif isinstance(proj, Index):
-                text = f"(*tt_at_{mangle(ty)}(&{text}, _{proj.local}))"
+                text = f"(*tt_at_{mangle(ty)}(&{text}, {self.var(proj.local)}))"
             elif isinstance(ty, TupleT):
                 text = f"{text}.f{proj.name}"
             elif isinstance(ty, ClassT):
@@ -320,7 +334,9 @@ class FuncEmitter:
             return
         if isinstance(stmt, Drop):
             text, ty = self.place(stmt.place)
-            self.emit(drop(ty, "&" + text) if stmt.flag is None else f"if (_{stmt.flag}) {drop(ty, '&' + text)}")
+            self.emit(
+                drop(ty, "&" + text) if stmt.flag is None else f"if ({self.var(stmt.flag)}) {drop(ty, '&' + text)}"
+            )
             return
         dest, ty = self.place(stmt.place)
         rv = stmt.rvalue
@@ -457,10 +473,12 @@ class FuncEmitter:
         bases = self.prog.exceptions
         return f"(tt_error)(TT_USER + {list(bases).index(name)})" if name in bases else error_code(name)
 
-    def catch_call(self, errors: tuple[str, ...], held: str) -> str:
+    def caught(self, errors: tuple[str, ...]) -> list[str]:
         bases = self.prog.exceptions
-        names = [n for n in [*EXCEPTIONS, *bases] if set(ancestors(n, bases)) & set(errors)]
-        test = " || ".join(f"tt_raised.error == {self.exception_code(n)}" for n in names)
+        return [n for n in [*EXCEPTIONS, *bases] if set(ancestors(n, bases)) & set(errors)]
+
+    def catch_call(self, errors: tuple[str, ...], held: str) -> str:
+        test = " || ".join(f"tt_raised.error == {self.exception_code(n)}" for n in self.caught(errors))
         return f"if ({test}) {{ tt_unwinding = false; {held} = tt_take(); }}"
 
     def raise_call(self, name: str | None, types: list[Type], args: list[str], line: int) -> str:
@@ -527,6 +545,55 @@ class FuncEmitter:
         self.emit(f"{{ {ct} tt_s = *{args[0]}; *{args[0]} = *{args[1]}; *{args[1]} = tt_s; }}")
 
 
+class GeneratorEmitter(FuncEmitter):
+    def __init__(self, prog: Program, body: Body, literals: Literals) -> None:
+        super().__init__(prog, body, literals)
+        t = prog.funcs[body.name].ret
+        assert isinstance(t, IterT)
+        self.iterator = t
+
+    def var(self, local: int) -> str:
+        return f"g->_{local}"
+
+    def creation_prototype(self) -> str:
+        return f"static {ctype(self.iterator)} {c_function(self.body.name)}({self.params()})"
+
+    def declarations(self) -> list[str]:
+        t = self.iterator
+        return [
+            f"{self.creation_prototype()};",
+            f"{resume_prototype(t)};",
+            f"static void tt_drop_{mangle(t)}({ctype(t)} *g);",
+        ]
+
+    def struct(self) -> str:
+        fields = [f"{self.local_type(i)} _{i}" for i, d in enumerate(self.body.locals) if i and d.ty != NONE]
+        return generators.struct_def(self.iterator, fields)
+
+    def run(self) -> str:
+        t = self.iterator
+        lines = self.blocks()
+        owned = [(i, d.ty) for i, d in enumerate(self.body.locals[1 : self.body.arg_count + 1], 1) if d.owns_heap]
+        resume = "\n".join([f"{resume_prototype(t)} {{", *generators.dispatch(self.body, t.item), *lines, "}"])
+        creation = generators.creation(t, self.creation_prototype(), self.body.arg_count)
+        return "\n".join([creation, resume, drop_function(t, owned)])
+
+    def finished(self) -> str:
+        return f"g->state = {DONE}; return {zero(self.iterator.item)};"
+
+    def terminator(self, term: Terminator) -> None:
+        if isinstance(term, Yield):
+            k = generators.suspensions(self.body).index(term) + 1
+            self.emit(f"g->state = {k}; return {self.operand(term.value)};")
+        elif isinstance(term, Return):
+            self.emit(self.finished())
+        elif isinstance(term, Resume):
+            stop = " || ".join(f"tt_raised.error == {self.exception_code(n)}" for n in self.caught(("StopIteration",)))
+            self.emit(f"if ({stop}) {{ tt_generator_raised(); }} {self.finished()}")
+        else:
+            super().terminator(term)
+
+
 STATEMENTS = {
     Intrinsic.PRINT: FuncEmitter.print_values,
     Intrinsic.SWAP: FuncEmitter.swap,
@@ -572,6 +639,30 @@ def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], li
     return render(types, args, line)
 
 
+def emitter(prog: Program, body: Body, literals: Literals) -> FuncEmitter:
+    func = prog.funcs.get(body.name)
+    generator = func is not None and func.generator
+    return (GeneratorEmitter if generator else FuncEmitter)(prog, body, literals)
+
+
+def generator_structs(emitters: list[GeneratorEmitter]) -> list[str]:
+    by_type = {e.iterator: e for e in emitters}
+    order: list[GeneratorEmitter] = []
+
+    def visit(e: GeneratorEmitter) -> None:
+        if e in order:
+            return
+        for decl in e.body.locals:
+            if isinstance(decl.ty, IterT) and decl.ref is None and decl.ty in by_type:
+                visit(by_type[decl.ty])
+        order.append(e)
+
+    for e in emitters:
+        visit(e)
+    typedefs = [f"typedef struct {ctype(e.iterator)} {ctype(e.iterator)};" for e in order]
+    return typedefs + [e.struct() for e in order]
+
+
 def pow10_table() -> str:
     rows = []
     for k in range(-324, 293):
@@ -608,7 +699,8 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     fields = prog.fields()
     helpers += [equality_functions(t, fields) for t in [*values, *lists]]
     literals = Literals()
-    emitters = [FuncEmitter(prog, body, literals) for body in bodies]
+    emitters = [emitter(prog, body, literals) for body in bodies]
+    out += generator_structs([e for e in emitters if isinstance(e, GeneratorEmitter)])
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
@@ -619,7 +711,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
         [d for type_defs in helpers for d in type_defs], [*out, "\n".join(instances), *unicode, *functions, *tail]
     )
     out += map(prototype, defs)
-    out += [e.prototype() + ";" for e in emitters]
+    out += [line for e in emitters for line in e.declarations()]
     out += [*instances, *defs, *unicode]
     out.insert(0, literals.definition())
     return "\n".join([*out, *functions, *tail]) + "\n"

@@ -25,6 +25,7 @@ from typethon.types import EXCEPTIONS
 
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
+    ("collections.abc", "Iterator"),
     ("dataclasses", "dataclass"),
     ("enum", "Enum"),
     ("enum", "auto"),
@@ -65,6 +66,7 @@ BUILTINS = {
     "any",
     "all",
     "isinstance",
+    "next",
 }
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
 GUARD = '`if __name__ == "__main__"` guard'
@@ -151,6 +153,10 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
         validate_exports(tree, module)
     with errors.within():
         validate_imported_names(tree, names, module.import_line)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            with errors.within():
+                validate_generator(node, names, module.import_line)
     module.postponed = "annotations" in names
     if not module.postponed:
         with errors.within():
@@ -312,6 +318,41 @@ def validate_imported_names(tree: ast.Module, names: set[str], line: int) -> Non
             statement = f"from {IMPORTED_NAMES[part.id]} import {part.id}"
             fix = Fix(f"add `{statement}`", Applicability.SAFE, (inserted(line, statement + "\n"),))
             raise error_at(part, Code.MISSING_IMPORT, f"`{part.id}` is used without an import", fix)
+
+
+def iterated_type(returns: ast.expr | None) -> ast.expr | None:
+    if isinstance(returns, ast.Subscript) and named(returns.value, ("Iterator",)):
+        return returns.slice
+    return None
+
+
+def yields(node: ast.FunctionDef) -> bool:
+    return any(isinstance(n, ast.Yield | ast.YieldFrom) for n in ast.walk(node))
+
+
+def methods_of(classes: list[ast.ClassDef]) -> list[ast.FunctionDef]:
+    return [item for c in classes for item in c.body if isinstance(item, ast.FunctionDef)]
+
+
+def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> None:
+    returns = node.returns
+    if returns is None:
+        return
+    item = iterated_type(unquoted(returns))
+    if item is not None and not yields(node):
+        raise error_at(
+            returns,
+            Code.INVALID_GENERATOR,
+            f"`{node.name}` returns an iterator but has no `yield`",
+            help_only("an iterator comes only from calling a function that yields"),
+        )
+    if item is not None or not yields(node):
+        return
+    edits = [replaced(returns, f"Iterator[{ast.unparse(returns)}]")]
+    if "Iterator" not in names:
+        edits.append(inserted(line, "from collections.abc import Iterator\n"))
+    fix = Fix("annotate it `Iterator[...]` of the type it yields", Applicability.UNSAFE, tuple(edits))
+    raise error_at(returns, Code.INVALID_GENERATOR, f"`{node.name}` has `yield`, so calling it gives an iterator", fix)
 
 
 def eager_annotations(node: ast.stmt) -> list[ast.expr]:

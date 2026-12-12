@@ -41,11 +41,12 @@ from typethon.mir import (
     Terminator,
     Unreachable,
     Use,
+    Yield,
     indexed,
     node_places,
 )
 from typethon.program import DictView, FnDef, Func, Intrinsic, LoopKind, Program, Var
-from typethon.types import BOOL, INT, STR, DictT, Kind, SetT, Type, dict_fields, is_copy
+from typethon.types import BOOL, INT, STR, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy
 
 ZERO_DIVISION = (
     dict.fromkeys(("FloorDiv", "Mod", "Div"), "division by zero")
@@ -110,7 +111,7 @@ class LoopBuilder(BuildContext):
     def __init__(self, prog: Program, func: Func) -> None:
         self.prog = prog
         self.func = func
-        self.locals = [LocalDecl(func.ret, Kind.RETURN, f"the value {func.name} returns")]
+        self.locals = [LocalDecl(func.returned, Kind.RETURN, f"the value {func.name} returns")]
         self.vars: dict[str, Local] = {}
         for name, var in func.vars.items():
             self.vars[name] = len(self.locals)
@@ -171,7 +172,7 @@ class LoopBuilder(BuildContext):
             if entered >= depth:
                 self.delete(local, where)
 
-    def terminate(self, term: Goto | SwitchInt | Call | Assert | Return | MissingReturn | Unreachable) -> None:
+    def terminate(self, term: Goto | SwitchInt | Call | Assert | Yield | Return | MissingReturn | Unreachable) -> None:
         self.blocks[self.current].terminator = term
 
     def new_block(self) -> BlockId:
@@ -261,6 +262,8 @@ class LoopBuilder(BuildContext):
             self.str_loop(s)
         elif how is LoopKind.MEMBERS:
             self.member_loop(s)
+        elif how is LoopKind.ITERATOR:
+            self.iterator_loop(s)
         else:
             self.list_loop(s)
 
@@ -391,6 +394,57 @@ class LoopBuilder(BuildContext):
             self.next_char(char, items[0], offset, span_of(s.target))
 
         self.sequence_loop(s, [(s.iter, None, RefKind.SHARED)], enter, False)
+
+    def iterator_ref(self, source: ast.expr, kind: Kind) -> tuple[Local, Local | None]:
+        t = self.prog.types[source]
+        held = None
+        if isinstance(source, ast.Name):
+            place = self.var_place(source)
+        else:
+            held = self.temp(t, source, kind=kind)
+            self.into(source, Place(held))
+            place = Place(held)
+        ref = self.temp(t, source, RefKind.MUT, kind)
+        self.push(Assign(Place(ref), Ref(place, RefKind.MUT), span_of(source)))
+        return ref, held
+
+    def advance(self, ref: Local, origin: ast.expr, where: Span) -> tuple[Local, Local]:
+        t = self.locals[ref].ty
+        assert isinstance(t, IterT)
+        item, more = self.temp(t.item, origin), self.temp(BOOL, origin)
+        self.emit_call(Intrinsic.NEXT, [Copy(Place(ref))], Place(item), None, where)
+        self.emit_call(Intrinsic.YIELDED, [Copy(Place(ref))], Place(more), None, where)
+        return item, more
+
+    def iterator_loop(self, s: ast.For) -> None:
+        source = self.loop_source(s)
+        outer, self.scope = self.scope, []
+        ref, held = self.iterator_ref(source, Kind.ITER)
+        owned, self.scope = self.scope, outer
+        self.end_statement(s)
+        header = self.current = self.jump_to_new([self.current])
+        item, more = self.advance(ref, source, span_of(s))
+        targets = s.target.elts if isinstance(s.target, ast.Tuple) else [s.target]
+
+        def enter() -> None:
+            for j, target in enumerate(targets):
+                assert isinstance(target, ast.Name)
+                part = Place(item) if len(targets) == 1 else Place(item, (Field(str(j)),))
+                self.overwrite(
+                    self.var_place(target),
+                    moved(part, self.prog.types[target]),
+                    self.prog.types[target],
+                    span_of(target),
+                )
+
+        self.loop_body(s, Copy(Place(more)), header, enter)
+        for local in [item, *owned, *([held] if held is not None else [])]:
+            self.drop_owned(local, span_of(s))
+
+    def overwrite(self, dest: Place, op: Operand, t: Type, where: Span) -> None:
+        if not is_copy(t):
+            self.push(Drop(dest, where))
+        self.push(Assign(dest, Use(op), where))
 
     def loop_names(self, s: ast.For) -> list[Local]:
         assert isinstance(s.target, ast.Tuple)

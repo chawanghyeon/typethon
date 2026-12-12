@@ -23,6 +23,7 @@ from typethon.syntax import (
     final_type,
     is_field,
     is_none,
+    iterated_type,
     method_decorator,
     unquoted,
     validate_constant_shape,
@@ -33,6 +34,7 @@ from typethon.types import (
     ClassT,
     DynT,
     EnumT,
+    IterT,
     Kind,
     ListT,
     Mode,
@@ -43,12 +45,15 @@ from typethon.types import (
     UnionT,
     VarTupleT,
     dict_type,
+    immutable,
+    is_copy,
     set_type,
     show,
     union_of,
 )
 
-GENERICS = ("list", "dict", "set", "tuple", "Optional", "Union")
+GENERICS = ("list", "dict", "set", "tuple", "Optional", "Union", "Iterator")
+PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | set(IMPORTED_NAMES) | set(IMPORTED_MODULES)
 RESERVED |= {"None", "True", "False"}
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
@@ -227,6 +232,24 @@ class Collector(CheckContext):
         inner = members[0] if len(members) == 1 else union_of(members, node, bases)
         return OptT(inner) if nones else inner
 
+    def generic_Iterator(self, node: ast.Subscript) -> Type:
+        raise error_at(
+            node,
+            Code.PINNED_ITERATOR,
+            "`Iterator[...]` is only the return type of a generator function",
+            help_only(PINNED),
+        )
+
+    def return_type(self, node: ast.FunctionDef, name: str) -> Type:
+        assert node.returns is not None
+        item = iterated_type(unquoted(node.returns))
+        if item is None:
+            return self.resolve(node.returns, allow_none=True)
+        t = self.resolve(item, allow_none=True)
+        if t == NONE:
+            raise error_at(item, Code.INVALID_GENERATOR, f"`{name}` yields values; an `Iterator[None]` yields nothing")
+        return IterT(name, t)
+
     def generic_dict(self, node: ast.Subscript) -> Type:
         parts = pair(node, "a dict type needs a key and a value type, like `dict[str, int]`")
         key, value = (self.resolve(e) for e in parts)
@@ -257,9 +280,7 @@ class Collector(CheckContext):
         name = node.name if owner is None else f"{owner}.{node.name}"
         if owner is None and (name in RESERVED or name in self.classes or name in self.funcs):
             raise already_named(node, name, "function")
-        assert node.returns is not None
-        ret = self.resolve(node.returns, allow_none=True)
-        func = Func(name, [], ret, node, owner=owner, decorator=method_decorator(node))
+        func = Func(name, [], self.return_type(node, name), node, owner=owner, decorator=method_decorator(node))
         a = node.args
         defaults: list[ast.expr | None] = [None] * (len(a.args) - len(a.defaults))
         for arg, default in zip(a.args, [*defaults, *a.defaults], strict=True):
@@ -296,6 +317,8 @@ class Collector(CheckContext):
                 default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
             )
         t = VarTupleT(t) if kind is ParamKind.PACKED else t
+        if func.generator and mode is Mode.READ and immutable(t) and not is_copy(t):
+            mode = Mode.OWN
         value = None if default is None else self.constant_value(default, t, arg.arg)
         func.params.append(Param(arg.arg, t, mode, value, kind))
         self.declare(func, arg, MODE_KIND[mode], t)

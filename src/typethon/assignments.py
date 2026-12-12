@@ -75,6 +75,8 @@ class Assignments(CheckContext):
             self.borrow(target, value, var)
             return
         self.note_change(target)
+        if isinstance(value, ast.Call):
+            self.pinned.add(value)
         expected = annot or (var.type if var else None)
         t = self.stored_value(value, expected)
         if expected is not None and t != expected:
