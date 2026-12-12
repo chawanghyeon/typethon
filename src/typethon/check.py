@@ -3,7 +3,7 @@ import ast
 from typethon.assignments import Assignments, partial_hint
 from typethon.callee import Callee
 from typethon.codes import Code
-from typethon.collect import RESERVED
+from typethon.collect import PINNED, RESERVED
 from typethon.context import Narrowed
 from typethon.dispatch import Dispatch
 from typethon.displays import Displays
@@ -57,6 +57,7 @@ from typethon.types import (
     DictT,
     DynT,
     EnumT,
+    IterT,
     ListT,
     Mode,
     NamedT,
@@ -129,7 +130,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         self.tests: set[ast.BoolOp] = set()
         self.comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]] = {}
         self.collected: dict[str, Type | None] = {}
-        self.generators: dict[ast.GeneratorExp, Gather] = {}
+        self.generators, self.pinned = {}, set()
         self.fresh = fresh
         self.bindings = resolved.bindings
         self.free = resolved.free
@@ -169,6 +170,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
                 self.trial(func)
         with self.errors.within():
             self.check_dispatch()
+        self.check_generator_cycles()
         self.funcs = {name: f for name, f in self.funcs.items() if name in self.checked}
         return Program(
             classes=self.classes,
@@ -204,6 +206,31 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
             boxings=self.boxings,
             records={name: (t, self.record_defaults[name]) for name, t in self.records.items()},
         )
+
+    def made_iterators(self, func: Func) -> list[tuple[ast.Call, str]]:
+        targets = [(n, self.calls.get(n)) for n in ast.walk(func.node) if isinstance(n, ast.Call)]
+        return [(n, t.name) for n, t in targets if isinstance(t, FnDef) and self.funcs[t.name].generator]
+
+    def check_generator_cycles(self) -> None:
+        made = {name: self.made_iterators(f) for name, f in self.funcs.items() if f.generator and name in self.checked}
+        for name, calls in made.items():
+            for call, target in calls:
+                reached, stack = set(), [target]
+                while stack:
+                    current = stack.pop()
+                    if current not in reached:
+                        reached.add(current)
+                        stack += [t for _, t in made.get(current, [])]
+                if name in reached:
+                    with self.errors.within(self.funcs[name].node):
+                        raise error_at(
+                            call,
+                            Code.INVALID_GENERATOR,
+                            f"generator `{name}` makes a `{target}` iterator, which makes a `{name}` iterator again, "
+                            "so its state would hold itself",
+                            help_only("build the items in a function that returns a list, and loop over that list"),
+                        )
+                    break
 
     def check_once(self, func: Func) -> None:
         if func.node in self.errors.broken or func.name in self.checked:
@@ -504,6 +531,13 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         if use is Mode.INOUT and isinstance(expected, OptT):
             self.kill_paths({self.path_key(e)}, set())
         t = self.infer(e, self.declared.get(e) if expected is None else expected, use)
+        if isinstance(t, IterT) and e not in self.pinned:
+            raise error_at(
+                e,
+                Code.PINNED_ITERATOR,
+                "an iterator can only be stored in a variable, looped over with `for` or passed to `next`",
+                help_only(PINNED),
+            )
         self.types[e] = t
         self.uses[e] = use
         t = self.stand_in(e, t, self.member_target(t, expected), use)
@@ -706,6 +740,13 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
                 help_only("bind it to a new name without an annotation, or copy it with `copy.deepcopy(...)`"),
             )
         return t
+
+    def infer_Yield(self, e: ast.Yield, expected: Type | None, use: Mode) -> Type:
+        raise error_at(
+            e,
+            Code.INVALID_GENERATOR,
+            "`yield` is a statement of its own; a generator takes no value sent in",
+        )
 
     def infer_Lambda(self, e: ast.Lambda, expected: Type | None, use: Mode) -> Type:
         raise error_at(

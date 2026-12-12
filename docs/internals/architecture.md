@@ -13,6 +13,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
 | `extension.py` | an extension module: argument binding and conversions at the Python boundary, with `extension.h` | mypyc, PyO3 |
 | `emit_c.py` | MIR → C, one label per basic block | |
+| `generators.py` | each generator's state: a struct of its locals, the function that makes it, one that resumes it at the `yield` it stopped at, and one that closes it by unwinding from that `yield` | `rustc_mir_transform::coroutine`, CPython `gen_close` |
 | `enums.py` | each enum's tables of names, texts and values, and the functions that print, look up, compare and hash its members | |
 | `intrinsics.py` | the C each intrinsic call becomes, as a template or a function of its argument types, and C literals | `rustc_codegen_ssa::mir::intrinsic` |
 | `vtables.py` | one vtable per class whose objects stand in for a base: its number, field offsets and one slot per method, nested so it starts with its base's and is cast up or down as C++ single inheritance does, and the boxes, thunks and helpers each object needs | `rustc_codegen_ssa::meth`, the Itanium C++ ABI vtable |
@@ -36,7 +37,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `displays.py` | list, set, dict and tuple displays and comprehensions, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
 | `patterns.py` | which values each `case` of a `match` covers: a pattern's type, a value no case covers, a case earlier cases cover and the union members that reach the last case, by the usefulness algorithm, mixed into the checker | `rustc_pattern_analysis` |
 | `narrow.py` | which optional and union variables a condition narrows to one type, and which assignments end that, mixed into the checker | mypy `binder.py` |
-| `loops.py` | `for` loops: what each iterable yields and how the loop variables bind | |
+| `loops.py` | `for` loops and `next`: what each iterable or iterator yields and how the loop variables bind | |
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
@@ -110,8 +111,15 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    it and runs one catch per handler: a catch tests the raised class against every class the handler covers,
    takes the exception into the handler's local and clears the raised flag, or keeps unwinding to the next handler
    and then outward, as CPython's handler tests `CHECK_EXC_MATCH` and ends in `RERAISE`.
+   A generator's body is MIR like any other, with a `yield` terminator that moves its value out and, like a call,
+   has an unwind edge. A call of a generator gives an iterator that keeps every loan its arguments hold, and a
+   reference to the iterator keeps them too, as `impl Iterator + 'a` carries the lifetimes of its arguments in Rust,
+   so the caller cannot change what a live iterator reads.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
-   owner lets go; `intrinsics.py` gives the C of each builtin operation it calls. `c_types.py` writes a struct and helper functions per class, list, tuple and optional type,
+   owner lets go; `intrinsics.py` gives the C of each builtin operation it calls. `generators.py` turns each
+   generator into a struct of its locals and a function that jumps to the `yield` it stopped at, as rustc's coroutine
+   transform does; closing it jumps to that `yield`'s unwind edge with `GeneratorExit` raised, which no handler
+   catches, so the drop tree drops what is initialized there, as CPython's `gen_close` does. `c_types.py` writes a struct and helper functions per class, list, tuple and optional type,
    `dicts.py` writes each dict type's entries in insertion order with an open-addressing index over them; a
    deleted key leaves a marked hole in the entries and a deleted slot in the index, and the entries are compacted
    when holes outnumber keys or the index grows, as CPython's `dictobject.c` leaves `DKIX_DUMMY`, so `pop` takes

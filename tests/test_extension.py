@@ -748,3 +748,34 @@ print(seen)
 def test_a_call_made_while_another_call_writes_runs_on_its_own(tmp_path: Path) -> None:
     got, want = both(tmp_path, WRITER, CALL_WHILE_WRITING)
     assert got == want
+
+
+ITERATED = """from collections.abc import Iterator
+
+__all__ = ["total", "labels"]
+
+
+def countdown(n: int) -> Iterator[int]:
+    while n > 0:
+        yield n
+        n -= 1
+
+
+def tagged(tag: str, names: list[str]) -> Iterator[str]:
+    for name in names:
+        yield f"{tag}:{name}"
+
+
+def total(n: int) -> int:
+    return sum(x for x in countdown(n))
+
+
+def labels(tag: str, names: list[str]) -> list[str]:
+    return list(tagged(tag, names))
+"""
+
+
+def test_a_module_runs_its_own_generators_behind_the_functions_python_calls(tmp_path: Path) -> None:
+    calls = "import mod\n\nprint(mod.total(4), mod.labels('t', ['a', 'b']), mod.labels('x', []))\n"
+    got, want = both(tmp_path, ITERATED, calls)
+    assert got == want

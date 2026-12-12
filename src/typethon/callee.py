@@ -197,6 +197,8 @@ class Callee(Methods):
             raise error_at(e, Code.INVALID_CALL, f"{name}(...) can only be used in a for loop")
         if name == "isinstance":
             return self.instance_call(e)
+        if name == "next":
+            return self.next_item(e)
         self.calls[e] = Intrinsic(name)
         if name in DEFAULTED and len(e.args) == 1:
             return self.extreme(e, name)
@@ -294,6 +296,13 @@ class Callee(Methods):
                 f, Code.INVALID_CALL, f"`{callee.name}` is a static method", help_only("call it on the class")
             )
         receiver, *params = callee.params
+        if isinstance(recv, DynT) and callee.generator:
+            raise error_at(
+                f,
+                Code.INVALID_GENERATOR,
+                f"`{callee.name}` is a generator, and each subclass's override makes its own iterator",
+                help_only("call it on the subclass, or narrow the object with `isinstance` first"),
+            )
         if isinstance(recv, DynT):
             self.virtual_call(e, f, callee, recv)
         self.receive(f.value, recv, receiver.mode)

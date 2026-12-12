@@ -1,0 +1,36 @@
+error[pinned-iterator]: an iterator can only be stored in a variable, looped over with `for` or passed to `next`
+  --> generator_escape.py:11:13
+   |
+11 |     held = [countdown(1)]
+   |             ^^^^^^^^^^^^
+   = help: an iterator stays in the variable or loop its generator call made, so it never moves once it has started
+
+error[pinned-iterator]: an iterator can only be stored in a variable, looped over with `for` or passed to `next`
+  --> generator_escape.py:18:13
+   |
+18 |     other = it
+   |             ^^
+   = help: an iterator stays in the variable or loop its generator call made, so it never moves once it has started
+
+error[pinned-iterator]: an iterator can only be stored in a variable, looped over with `for` or passed to `next`
+  --> generator_escape.py:23:11
+   |
+23 |     print(countdown(3))
+   |           ^^^^^^^^^^^^
+   = help: an iterator stays in the variable or loop its generator call made, so it never moves once it has started
+
+error[pinned-iterator]: an iterator can only be stored in a variable, looped over with `for` or passed to `next`
+  --> generator_escape.py:27:13
+   |
+27 |     pair = (countdown(1), 1)
+   |             ^^^^^^^^^^^^
+   = help: an iterator stays in the variable or loop its generator call made, so it never moves once it has started
+
+error[pinned-iterator]: an iterator can only be stored in a variable, looped over with `for` or passed to `next`
+  --> generator_escape.py:32:10
+   |
+32 |     it = countdown(1) if flag else countdown(2)
+   |          ^^^^^^^^^^^^
+   = help: an iterator stays in the variable or loop its generator call made, so it never moves once it has started
+
+5 errors

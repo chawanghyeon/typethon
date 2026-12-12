@@ -1,0 +1,14 @@
+error[invalid-generator]: `nothing` yields values; an `Iterator[None]` yields nothing
+ --> generator_signature.py:4:27
+  |
+4 | def nothing() -> Iterator[None]:
+  |                           ^^^^
+
+error[pinned-iterator]: `Iterator[...]` is only the return type of a generator function
+ --> generator_signature.py:8:15
+  |
+8 | def takes(it: Iterator[int]) -> int:
+  |               ^^^^^^^^^^^^^
+  = help: an iterator stays in the variable or loop its generator call made, so it never moves once it has started
+
+2 errors

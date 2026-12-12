@@ -18,8 +18,10 @@ from typethon.syntax import (
     is_field,
     loaded,
     method_decorator,
+    methods_of,
     named,
     store_name,
+    yields,
 )
 from typethon.types import BUILTIN_CLASSES
 
@@ -315,9 +317,16 @@ class ChainRewriter(ast.NodeTransformer):
 
 
 class IterableRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], listed: dict[ast.expr, str]) -> None:
+    def __init__(self, fresh: Callable[[], str], listed: dict[ast.expr, str], yielding: Container[str]) -> None:
         self.fresh = fresh
         self.listed = listed
+        self.yielding = yielding
+
+    def iterated(self, e: ast.expr) -> bool:
+        if not isinstance(e, ast.Call):
+            return False
+        f = e.func
+        return loop_only(e) or named(f, self.yielding) or (isinstance(f, ast.Attribute) and f.attr in self.yielding)
 
     def visit_FormattedValue(self, node: ast.FormattedValue) -> ast.FormattedValue:
         self.generic_visit(node)
@@ -338,7 +347,7 @@ class IterableRewriter(ast.NodeTransformer):
             comp = ast.copy_location(entries_of(node.args[0], self.fresh), node)
             self.listed[comp] = ast.unparse(node)
             return comp
-        if named(node.func, CONSUMERS) and node.args and loop_only(node.args[0]):
+        if named(node.func, CONSUMERS) and node.args and self.iterated(node.args[0]):
             node.args[0] = items_of(node.args[0], self.fresh)
         return node
 
@@ -349,6 +358,19 @@ class IterableRewriter(ast.NodeTransformer):
         comp = ast.copy_location(items_of(arg, self.fresh), node)
         self.listed[comp] = ast.unparse(node)
         return comp
+
+
+class YieldFromRewriter(ast.NodeTransformer):
+    def __init__(self, fresh: Callable[[], str]) -> None:
+        self.fresh = fresh
+
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt:
+        if not isinstance(node.value, ast.YieldFrom):
+            return node
+        source = node.value.value
+        generator, (item,) = bound_names(source, 1, self.fresh)
+        body = ast.copy_location(ast.Expr(ast.copy_location(ast.Yield(item), node.value)), node)
+        return ast.copy_location(ast.For(generator.target, source, [body], []), node)
 
 
 def lower_methods(module: Module) -> None:
@@ -559,9 +581,14 @@ def match_args(cls: ast.ClassDef) -> list[str] | None:
     return built_fields(cls) if cls.decorator_list else None
 
 
+def yielding(module: Module) -> set[str]:
+    methods = methods_of(module.classes)
+    plain = {m.name for m in methods if not yields(m)}
+    return {f.name for f in module.funcs if yields(f)} | {m.name for m in methods if yields(m)} - plain
+
+
 def functions(module: Module) -> list[ast.FunctionDef]:
-    methods = [item for c in module.classes for item in c.body if isinstance(item, ast.FunctionDef)]
-    return [*module.funcs, *methods]
+    return [*module.funcs, *methods_of(module.classes)]
 
 
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
@@ -581,7 +608,8 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     for func in functions(module):
         with errors.within(func):
             MatchRewriter(fresh, lowered.matches, classes).visit(func)
+            YieldFromRewriter(fresh).visit(func)
             ChainRewriter(fresh, lowered.chained).visit(func)
-            IterableRewriter(fresh, lowered.copied_calls).visit(func)
+            IterableRewriter(fresh, lowered.copied_calls, yielding(module)).visit(func)
             KeyRewriter(fresh, lowered.keyed, callables).visit(func)
     return lowered

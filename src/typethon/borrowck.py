@@ -32,6 +32,7 @@ from typethon.mir import (
     Statement,
     SwitchInt,
     Terminator,
+    Yield,
     defined,
     movable,
     moves_whole,
@@ -40,9 +41,10 @@ from typethon.mir import (
     place_type,
     project_type,
     rvalue_operands,
+    written,
 )
 from typethon.program import FIELD_LOCAL
-from typethon.types import ClassT, DynT, Fields, Kind, TupleT, copy_call
+from typethon.types import ClassT, DynT, Fields, IterT, Kind, TupleT, copy_call
 
 
 def copy_fix(hint: str, where: Span | None, verb: str) -> Fix | None:
@@ -209,11 +211,28 @@ class ReachingLoans:
     backward = False
 
     def __init__(
-        self, loans: dict[int, Loan], live_after: dict[int, frozenset[Local]], live_in: list[frozenset[Local]]
+        self,
+        loans: dict[int, Loan],
+        live_after: dict[int, frozenset[Local]],
+        live_in: list[frozenset[Local]],
+        iterators: set[Local],
+        activated: dict[int, int],
     ) -> None:
         self.loans = loans
         self.live_after = live_after
         self.live_in = live_in
+        self.iterators = iterators
+        self.activated = activated
+
+    def iterator(self, place: Place) -> bool:
+        return not place.projection and place.local in self.iterators
+
+    def captured(self, state: Kept, node: Statement | Terminator) -> set[tuple[int, Local]]:
+        made = written(node)
+        if made is None or made.projection or made.local not in self.iterators:
+            return set()
+        lent = {op.place.local for op in node_operands(node) if isinstance(op, Copy | Move) and not op.place.projection}
+        return {(self.activated.get(held, held), made.local) for held, keeper in state if keeper in lent}
 
     def bottom(self) -> Kept:
         return frozenset()
@@ -227,13 +246,15 @@ class ReachingLoans:
     def transfer(self, state: Kept, node: Statement | Terminator) -> Kept:
         loan = self.loans.get(id(node))
         inherited: set[tuple[int, Local]] = set()
-        if loan is not None and loan.place.projection[:1] == (Deref(),):
+        if loan is not None and (loan.place.projection[:1] == (Deref(),) or self.iterator(loan.place)):
             inherited = {(held, loan.holder) for held, keeper in state if keeper == loan.place.local}
+        inherited |= self.captured(state, node)
         local = defined(node)
         if local is not None:
             state = frozenset(pair for pair in state if pair[1] != local)
+        state = state | inherited
         if loan is not None:
-            state = state | inherited | {(loan.id, loan.holder)}
+            state = state | {(loan.id, loan.holder)}
         live = self.live_after[id(node)]
         return frozenset(pair for pair in state if pair[1] in live)
 
@@ -255,11 +276,16 @@ class BorrowChecker:
                     loan = Loan(len(self.loans), rv.place, rv.kind, stmt.place.local, rv.call)
                     self.loans.append(loan)
                     by_stmt[id(stmt)] = loan
+        activated: dict[int, int] = {}
+        for loan in [loan for loan in self.loans if loan.two_phase]:
+            activated[loan.id] = len(self.loans)
+            self.loans.append(replace(loan, id=len(self.loans), call=None))
         self.uninit_analysis = MaybeUninit(body)
-        self.live_analysis = Liveness({i for i, d in enumerate(body.locals) if d.ref is not None})
+        self.iterators = {i for i, d in enumerate(body.locals) if isinstance(d.ty, IterT) and d.ref is None}
+        self.live_analysis = Liveness({i for i, d in enumerate(body.locals) if d.ref is not None} | self.iterators)
         self.uninit = solve(body, self.uninit_analysis)
         self.live = solve(body, self.live_analysis)
-        self.loan_analysis = ReachingLoans(by_stmt, self.live_after(), self.live)
+        self.loan_analysis = ReachingLoans(by_stmt, self.live_after(), self.live, self.iterators, activated)
         self.reach = solve(body, self.loan_analysis)
 
     def live_after(self) -> dict[int, frozenset[Local]]:
@@ -279,9 +305,10 @@ class BorrowChecker:
 
     def blamed(self, loan: Loan, keepers: list[Local]) -> Local:
         named = [k for k in keepers if self.body.locals[k].name]
-        if loan.holder in keepers or not named:
+        iterating = [k for k in keepers if isinstance(self.body.locals[k].ty, IterT)]
+        if loan.holder in keepers or not named + iterating:
             return loan.holder
-        return named[0]
+        return (named or iterating)[0]
 
     def run(self) -> None:
         for b in reverse_postorder(self.body):
@@ -310,7 +337,7 @@ class BorrowChecker:
             )
         elif isinstance(stmt, Call):
             self.check_call(stmt, uninit, loans)
-        elif isinstance(stmt, SwitchInt | Assert):
+        elif isinstance(stmt, SwitchInt | Assert | Yield):
             for op in node_operands(stmt):
                 self.operand(op, uninit, loans, stmt.span)
 
@@ -431,6 +458,10 @@ class BorrowChecker:
         verb = "move" if kind is Access.MOVE else "use" if kind in READS else "change"
         if holder.kind is Kind.ITER:
             return loop_conflict(kind, root)
+        if isinstance(holder.ty, IterT) and self.body.locals[loan.place.local].kind is Kind.TEMP:
+            return f"`{root}` is dropped at the end of its statement while iterator `{holder.text}` still borrows it"
+        if isinstance(holder.ty, IterT):
+            return f"cannot {verb} `{root}` while iterator `{holder.text}` borrows it"
         if holder.kind in HELD:
             return HELD[holder.kind].format(verb=verb, root=root, name=holder.name, text=holder.text)
         if loan.call is not None and loan.call == call:

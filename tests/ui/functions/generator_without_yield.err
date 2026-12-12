@@ -1,0 +1,8 @@
+error[invalid-generator]: `upto` returns an iterator but has no `yield`
+ --> generator_without_yield.py:4:21
+  |
+4 | def upto(n: int) -> Iterator[int]:
+  |                     ^^^^^^^^^^^^^
+  = help: an iterator comes only from calling a function that yields
+
+1 error

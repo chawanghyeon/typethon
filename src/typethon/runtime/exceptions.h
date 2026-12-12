@@ -2,6 +2,7 @@ typedef enum {
     TT_ARITHMETIC_ERROR,
     TT_ASSERTION_ERROR,
     TT_EXCEPTION,
+    TT_GENERATOR_EXIT,
     TT_INDEX_ERROR,
     TT_KEY_ERROR,
     TT_LOOKUP_ERROR,
@@ -10,6 +11,7 @@ typedef enum {
     TT_OVERFLOW_ERROR,
     TT_RECURSION_ERROR,
     TT_RUNTIME_ERROR,
+    TT_STOP_ITERATION,
     TT_TYPE_ERROR,
     TT_VALUE_ERROR,
     TT_ZERO_DIVISION_ERROR,
@@ -98,6 +100,31 @@ static tt_text *tt_capture(tt_text *into) {
 
 static void tt_raise(tt_error error, const char *msg, int line) {
     tt_raise_str(error, tt_str_view(msg, (int64_t)strlen(msg)), line);
+}
+
+typedef struct {
+    bool unwinding;
+    tt_exception raised;
+} tt_suspended;
+
+static tt_suspended tt_close_begin(void) {
+    tt_suspended kept = {tt_unwinding, tt_raised};
+    tt_raised = (tt_exception){.error = TT_GENERATOR_EXIT};
+    tt_unwinding = true;
+    return kept;
+}
+
+static void tt_close_end(tt_suspended kept) {
+    tt_unwinding = kept.unwinding;
+    tt_raised = kept.raised;
+}
+
+static void tt_generator_raised(void) {
+    int line = tt_raised.line;
+    tt_exception e = tt_take();
+    tt_drop_exception(&e);
+    tt_unwinding = false;
+    tt_raise(TT_RUNTIME_ERROR, "generator raised StopIteration", line);
 }
 
 static void tt_report(void) {

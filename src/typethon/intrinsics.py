@@ -121,6 +121,8 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.STR_STEP: "tt_str_step({0}, {1}, {2}, {3}, {4}, {line})",
     Intrinsic.LIST_STEP: "tt_step_{m}({0}, {1}, {2}, {3}, {4}, {line})",
     Intrinsic.STR_NEXT: "tt_str_next({0}, {1})",
+    Intrinsic.NEXT: "tt_resume_{m}({0}, false)",
+    Intrinsic.YIELDED: "(({0})->state > 0)",
     Intrinsic.LIST_SWAP: "tt_swap_{m}({0}, {1}, {2}, {line})",
 }
 

@@ -243,6 +243,14 @@ class Assert:
 
 
 @dataclass(frozen=True)
+class Yield:
+    value: Operand
+    target: BlockId
+    span: Span
+    unwind: BlockId | None = None
+
+
+@dataclass(frozen=True)
 class Resume:
     pass
 
@@ -262,7 +270,7 @@ class Unreachable:
     pass
 
 
-Terminator = Goto | SwitchInt | Call | Assert | Resume | Return | MissingReturn | Unreachable
+Terminator = Goto | SwitchInt | Call | Assert | Yield | Resume | Return | MissingReturn | Unreachable
 
 
 @dataclass
@@ -318,13 +326,13 @@ def successors(term: Terminator) -> list[BlockId]:
         return [term.target]
     if isinstance(term, SwitchInt):
         return [term.then, term.orelse]
-    if isinstance(term, Call | Assert):
+    if isinstance(term, Call | Assert | Yield):
         return [term.target, *[u for u in [term.unwind] if u is not None]]
     return []
 
 
 def unwind_of(term: Terminator) -> BlockId | None:
-    return term.unwind if isinstance(term, Call | Assert) else None
+    return term.unwind if isinstance(term, Call | Assert | Yield) else None
 
 
 def operand_places(op: Operand) -> list[Place]:
@@ -352,7 +360,7 @@ def node_operands(node: Statement | Terminator) -> list[Operand]:
         return list(node.args)
     if isinstance(node, Assert):
         return [node.cond]
-    return []
+    return [node.value] if isinstance(node, Yield) else []
 
 
 def written(node: Statement | Terminator) -> Place | None:
@@ -416,7 +424,7 @@ def show_rvalue(rv: Rvalue) -> str:
     return show_operand(rv.operand)
 
 
-def edges(normal: str, term: Call | Assert) -> str:
+def edges(normal: str, term: Call | Assert | Yield) -> str:
     if term.unwind is None:
         return f"bb{term.target}"
     return f"[{normal}: bb{term.target}, unwind: bb{term.unwind}]"
@@ -443,6 +451,8 @@ def show_terminator(term: Terminator) -> str:
         return f"switchInt({show_operand(term.discr)}) -> [true: bb{term.then}, false: bb{term.orelse}]"
     if isinstance(term, Assert):
         return f"assert({show_operand(term.cond)}) -> {edges('success', term)}"
+    if isinstance(term, Yield):
+        return f"yield({show_operand(term.value)}) -> {edges('resume', term)}"
     if isinstance(term, Goto):
         return f"goto -> bb{term.target}"
     return type(term).__name__.lower()

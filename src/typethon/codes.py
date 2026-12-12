@@ -51,6 +51,8 @@ class Code(StrEnum):
     BORROW_CONFLICT = "borrow-conflict"
     INVALID_INOUT = "invalid-inout"
     INVALID_EXPORT = "invalid-export"
+    INVALID_GENERATOR = "invalid-generator"
+    PINNED_ITERATOR = "pinned-iterator"
 
 
 def explanation(code: Code) -> str:

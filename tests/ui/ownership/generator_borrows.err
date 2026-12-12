@@ -1,0 +1,25 @@
+error[borrow-conflict]: cannot change `xs` while looping over it
+  --> generator_borrows.py:15:9
+   |
+15 |         xs.append(x)
+   |         ^^^^^^^^^^^^
+
+error[borrow-conflict]: `[1, 2]` is dropped at the end of its statement while iterator `it` still borrows it
+  --> generator_borrows.py:19:5
+   |
+19 |     it = evens([1, 2])
+   |     ^^^^^^^^^^^^^^^^^^
+
+error[borrow-conflict]: cannot change `xs` while iterator `it` borrows it
+  --> generator_borrows.py:26:5
+   |
+26 |     xs.clear()
+   |     ^^^^^^^^^^
+
+error[borrow-conflict]: cannot use `stack` while a loop changes its elements
+  --> generator_borrows.py:38:22
+   |
+38 |         print(x, len(stack))
+   |                      ^^^^^
+
+4 errors

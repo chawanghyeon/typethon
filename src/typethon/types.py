@@ -69,7 +69,13 @@ class UnionT:
     members: tuple["Type", ...]
 
 
-Type = Prim | ListT | DictT | SetT | ClassT | DynT | EnumT | OptT | TupleT | UnionT
+@dataclass(frozen=True)
+class IterT:
+    func: str
+    item: "Type"
+
+
+Type = Prim | ListT | DictT | SetT | ClassT | DynT | EnumT | OptT | TupleT | UnionT | IterT
 Leaf = Type | type[EnumT]
 
 INT = Prim("int")
@@ -226,8 +232,8 @@ def show(t: Type) -> str:
         return f"tuple[{show(t.elem)}, ...]" if isinstance(t, VarTupleT) else f"list[{show(t.elem)}]"
     if isinstance(t, DictT):
         return f"dict[{show(t.key)}, {show(t.value)}]"
-    if isinstance(t, SetT):
-        return f"set[{show(t.elem)}]"
+    if isinstance(t, SetT | IterT):
+        return f"set[{show(t.elem)}]" if isinstance(t, SetT) else f"Iterator[{show(t.item)}]"
     if isinstance(t, OptT | UnionT):
         return " | ".join([*map(show, embedded(t)), *(["None"] if isinstance(t, OptT) else [])])
     if isinstance(t, TupleT) and not isinstance(t, NamedT):
@@ -336,6 +342,7 @@ EXCEPTIONS = {
     "NotImplementedError": "RuntimeError",
     "RecursionError": "RuntimeError",
     "MemoryError": "Exception",
+    "StopIteration": "Exception",
 }
 
 

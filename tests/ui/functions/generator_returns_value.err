@@ -1,0 +1,8 @@
+error[invalid-generator]: generator `upto` cannot return a value; a `for` loop never sees it
+ --> generator_returns_value.py:9:12
+  |
+9 |     return n
+  |            ^
+  = help: end it with a bare `return` (safe fix)
+
+1 error

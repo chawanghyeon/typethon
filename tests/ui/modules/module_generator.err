@@ -1,0 +1,8 @@
+error[invalid-export]: `countdown` is a generator, and Python cannot call one in an extension module yet
+ --> module_generator.py:4:1
+  |
+4 | def countdown(n: int) -> Iterator[int]:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: return a list to Python, or leave the function out of `__all__`
+
+1 error

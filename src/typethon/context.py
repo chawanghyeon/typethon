@@ -23,6 +23,7 @@ class CheckContext(ABC):
     comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]]
     collected: dict[str, Type | None]
     generators: dict[ast.GeneratorExp, Gather]
+    pinned: set[ast.expr]
     fresh: Fresh
     copied_calls: dict[ast.expr, str]
     assembled: set[ast.Call]
@@ -46,6 +47,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def record_type(self, name: str) -> NamedT: ...
+
+    @abstractmethod
+    def next_item(self, e: ast.Call) -> Type: ...
 
     @abstractmethod
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type: ...

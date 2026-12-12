@@ -1,0 +1,40 @@
+error[invalid-generator]: `yield` is a statement of its own; a generator takes no value sent in
+ --> generator_definition.py:5:9
+  |
+5 |     x = yield n
+  |         ^^^^^^^
+
+error[invalid-generator]: `bare` yields int, and a bare `yield` gives None
+  --> generator_definition.py:10:5
+   |
+10 |     yield
+   |     ^^^^^
+
+error[invalid-return-type]: `wrong_item` yields int, got str
+  --> generator_definition.py:14:11
+   |
+14 |     yield "one"
+   |           ^^^^^
+
+error[invalid-generator]: generator `walk` makes a `walk` iterator, which makes a `walk` iterator again, so its state would hold itself
+  --> generator_definition.py:20:20
+   |
+20 |         yield from walk(n - 1)
+   |                    ^^^^^^^^^^^
+   = help: build the items in a function that returns a list, and loop over that list
+
+error[invalid-generator]: generator `ping` makes a `pong` iterator, which makes a `ping` iterator again, so its state would hold itself
+  --> generator_definition.py:25:14
+   |
+25 |     for p in pong(n):
+   |              ^^^^^^^
+   = help: build the items in a function that returns a list, and loop over that list
+
+error[invalid-generator]: generator `pong` makes a `ping` iterator, which makes a `pong` iterator again, so its state would hold itself
+  --> generator_definition.py:30:16
+   |
+30 |     yield from ping(n)
+   |                ^^^^^^^
+   = help: build the items in a function that returns a list, and loop over that list
+
+6 errors

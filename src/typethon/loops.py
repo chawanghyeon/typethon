@@ -5,15 +5,17 @@ from typethon.codes import Code
 from typethon.collect import Collector
 from typethon.errors import error_at, help_only
 from typethon.methods import DICT_VIEWS
-from typethon.program import DictView, ForLoop, LoopKind
+from typethon.program import CallTarget, DictView, ForLoop, Intrinsic, LoopKind
 from typethon.syntax import calls_builtin, is_constant
-from typethon.types import INT, STR, DictT, EnumT, Kind, ListT, Mode, SetT, TupleT, Type, show
+from typethon.types import INT, NONE, STR, DictT, EnumT, IterT, Kind, ListT, Mode, OptT, SetT, TupleT, Type, show
 
 
 class Loops(Collector):
     types: dict[ast.expr, Type]
     uses: dict[ast.expr, Mode]
     for_loops: dict[ast.For, ForLoop]
+    pinned: set[ast.expr]
+    calls: dict[ast.Call, CallTarget]
 
     def stmt_For(self, s: ast.For) -> None:
         if isinstance(s.target, ast.Tuple):
@@ -62,7 +64,9 @@ class Loops(Collector):
             return self.enumerate_elements(it)
         if calls_builtin(it, "zip"):
             return self.zip_elements(it)
-        t = self.expr(it, None, Mode.READ)
+        t = self.iterated(it)
+        if isinstance(t, IterT) and isinstance(t.item, TupleT):
+            return LoopKind.ITERATOR, [Kind.LOCAL] * len(t.item.elems), list(t.item.elems)
         if not (isinstance(t, ListT | SetT) and isinstance(t.elem, TupleT)):
             raise error_at(
                 it,
@@ -75,7 +79,7 @@ class Loops(Collector):
         args = call_args(it)
         if not 1 <= len(args) <= 2 or len(it.args) < 1 or any(kw.arg != "start" for kw in it.keywords):
             raise error_at(it, Code.INVALID_ARGUMENTS, "`enumerate` takes a list or a str and an optional int start")
-        t = self.expr(args[0], None, Mode.READ)
+        t = self.iterated(args[0])
         if len(args) == 2 and self.expr(args[1], INT, Mode.READ) != INT:
             raise error_at(args[1], Code.INVALID_ARGUMENT_TYPE, "the `enumerate` start must be an int")
         if t == STR:
@@ -90,7 +94,7 @@ class Loops(Collector):
             raise error_at(it, Code.INVALID_ARGUMENTS, "`zip` takes lists and an optional `strict=False`")
         elems = []
         for a in it.args:
-            t = self.expr(a, None, Mode.READ)
+            t = self.iterated(a)
             if not isinstance(t, ListT):
                 raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"`zip` takes lists, got {show(t)}")
             elems.append(t.elem)
@@ -141,14 +145,45 @@ class Loops(Collector):
             self.uses[it] = Mode.READ
             assert isinstance(t, ListT)
             return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
-        t = self.expr(it, None, Mode.READ)
+        return self.element_loop(it, self.iterated(it))
+
+    def element_loop(self, it: ast.expr, t: Type) -> tuple[Kind, Type, LoopKind, DictView | None]:
+        if isinstance(t, IterT):
+            return Kind.LOCAL, t.item, LoopKind.ITERATOR, None
         if isinstance(t, DictT):
             return Kind.LOOP, t.key, LoopKind.VIEW, DictView.KEYS
         if t == STR:
             return Kind.LOCAL, STR, LoopKind.STR, None
         if isinstance(t, ListT | SetT):
             return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
-        raise error_at(it, Code.INVALID_LOOP, f"can only loop over a list, a set, a str or range(...), got {show(t)}")
+        raise error_at(
+            it, Code.INVALID_LOOP, f"can only loop over a list, a set, a str, range(...) or an iterator, got {show(t)}"
+        )
+
+    def iterated(self, it: ast.expr) -> Type:
+        self.pinned.add(it)
+        t = self.expr(it, None, Mode.READ)
+        if isinstance(t, IterT):
+            self.uses[it] = Mode.INOUT if isinstance(it, ast.Name) else Mode.OWN
+        return t
+
+    def next_item(self, e: ast.Call) -> Type:
+        if e.keywords or not 1 <= len(e.args) <= 2:
+            raise error_at(e, Code.INVALID_ARGUMENTS, "`next` takes an iterator and an optional default")
+        source = e.args[0]
+        t = self.iterated(source)
+        if not isinstance(t, IterT):
+            raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`next` takes an iterator, got {show(t)}")
+        self.calls[e] = Intrinsic.NEXT
+        if len(e.args) == 1:
+            return t.item
+        default = e.args[1]
+        if is_constant(default, None):
+            self.types[default], self.uses[default] = NONE, Mode.OWN
+            return t.item if isinstance(t.item, OptT) else OptT(t.item)
+        if self.expr(default, t.item, Mode.OWN) != t.item:
+            raise error_at(default, Code.INVALID_ARGUMENT_TYPE, f"the default of `next` must be {show(t.item)} or None")
+        return t.item
 
     def dict_view(self, it: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
         view = method_call(it)
