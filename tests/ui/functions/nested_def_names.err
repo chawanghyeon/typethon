@@ -1,0 +1,22 @@
+error[name-conflict]: `total` names both a nested function and a variable of `variable_and_function`
+ --> nested_def_names.py:4:5
+  |
+4 |     def total(n: int) -> int:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: rename one
+
+error[name-conflict]: `step` uses the `total` of `shadowed`, but `total` here is another variable
+  --> nested_def_names.py:17:16
+   |
+17 |         return step(total)
+   |                ^^^^
+   = help: rename one of the variables named `total`
+
+error[name-conflict]: `step` is defined twice in `defined_twice`
+  --> nested_def_names.py:26:5
+   |
+26 |     def step(n: int) -> int:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give each nested function its own name
+
+3 errors

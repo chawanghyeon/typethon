@@ -145,7 +145,7 @@ class Assignments(CheckContext):
         var = self.variable(value)[1] if isinstance(value, ast.Name) else None
         if var is None or is_copy(var.type):
             return False
-        return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ)
+        return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ, Kind.CAPTURE)
 
     def lends(self, value: ast.expr) -> bool:
         call = method_call(value)

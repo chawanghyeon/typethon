@@ -116,7 +116,10 @@ class DisplayBuilder(LoopBuilder):
         return Place(piece)
 
     def into_List(self, e: ast.List | ast.Tuple | ast.Set, dest: Place) -> None:
-        ops = tuple(self.operand(el) for el in e.elts)
+        self.aggregate_of(e, e.elts, dest)
+
+    def aggregate_of(self, e: ast.expr, parts: list[ast.expr], dest: Place) -> None:
+        ops = tuple(self.operand(part) for part in parts)
         self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span_of(e)))
 
     def into_Set(self, e: ast.Set, dest: Place) -> None:

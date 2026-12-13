@@ -10,6 +10,7 @@ from typethon.types import (
     DictT,
     DynT,
     Fields,
+    FnT,
     Kind,
     ListT,
     OptT,
@@ -123,7 +124,7 @@ class Ref:
     place: Place
     kind: RefKind
     call: int | None = None
-    view: OptT | DynT | UnionT | None = None
+    view: OptT | DynT | UnionT | FnT | None = None
 
 
 @dataclass(frozen=True)

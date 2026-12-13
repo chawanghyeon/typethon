@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from functools import partial
 
 from typethon.astutil import impure
+from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
 from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.inherit import Copies, built_fields, declared_fields, inherit_classes
@@ -15,6 +16,7 @@ from typethon.syntax import (
     INIT_RETURNS,
     Module,
     initializer,
+    is_callable,
     is_field,
     loaded,
     method_decorator,
@@ -471,6 +473,7 @@ class Lowered:
     copies: Copies = field(default_factory=dict)
     matches: dict[ast.If, Matched] = field(default_factory=dict)
     class_tests: set[ast.Call] = field(default_factory=set)
+    lifted: dict[str, Lifted] = field(default_factory=dict)
 
 
 class FieldLocals(ast.NodeTransformer):
@@ -591,6 +594,17 @@ def functions(module: Module) -> list[ast.FunctionDef]:
     return [*module.funcs, *methods_of(module.classes)]
 
 
+def named_functions(module: Module) -> list[tuple[str, ast.FunctionDef]]:
+    methods = [(f"{c.name}.{m.name}", m) for c in module.classes for m in c.body if isinstance(m, ast.FunctionDef)]
+    return [*((f.name, f) for f in module.funcs), *methods]
+
+
+def callable_names(func: ast.FunctionDef) -> set[str]:
+    defs = {n.name for n in ast.walk(func) if isinstance(n, ast.FunctionDef)}
+    params = {a.arg for a in ast.walk(func) if isinstance(a, ast.arg) and is_callable(a.annotation)}
+    return defs | params
+
+
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
     lowered = Lowered()
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
@@ -611,5 +625,9 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
             YieldFromRewriter(fresh).visit(func)
             ChainRewriter(fresh, lowered.chained).visit(func)
             IterableRewriter(fresh, lowered.copied_calls, yielding(module)).visit(func)
-            KeyRewriter(fresh, lowered.keyed, callables).visit(func)
+            KeyRewriter(fresh, lowered.keyed, callables | callable_names(func)).visit(func)
+    defined = {f.name for f in module.funcs}
+    for name, func in named_functions(module):
+        with errors.within(func):
+            lift_closures(func, name, fresh, defined, lowered.lifted)
     return lowered

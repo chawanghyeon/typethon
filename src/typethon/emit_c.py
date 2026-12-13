@@ -24,6 +24,7 @@ from typethon.c_types import (
     used_definitions,
     zero,
 )
+from typethon.callables import closure_value, function_structs, thunks
 from typethon.conversions import UNICODE_METHODS
 from typethon.dicts import dict_functions
 from typethon.enums import enum_functions
@@ -82,9 +83,11 @@ from typethon.types import (
     NUMBERS,
     STR,
     ClassT,
+    ClosureT,
     DictT,
     DynT,
     EnumT,
+    FnT,
     IterT,
     ListT,
     OptT,
@@ -341,8 +344,7 @@ class FuncEmitter:
         dest, ty = self.place(stmt.place)
         rv = stmt.rvalue
         if isinstance(rv, Ref) and rv.view is not None:
-            source, t = self.place(rv.place)
-            self.emit(f"{dest} = &({ctype(rv.view)}){{{self.viewed(rv.view, t, source)}}};")
+            self.emit(f"{dest} = {self.viewed_ref(rv.view, *self.place(rv.place))};")
         elif isinstance(rv, Ref):
             self.emit(f"{dest} = &{self.place(rv.place)[0]};")
         elif isinstance(rv, Lookup):
@@ -381,6 +383,11 @@ class FuncEmitter:
             return f"tt_fits_{rv.op.lower()}({values})"
         return self.aggregate(rv, values)
 
+    def viewed_ref(self, view: OptT | DynT | UnionT | FnT, source: str, t: Type) -> str:
+        if isinstance(view, FnT):
+            return f"&({source}).head"
+        return f"&({ctype(view)}){{{self.viewed(view, t, source)}}}"
+
     def viewed(self, view: OptT | DynT | UnionT, t: Type, source: str) -> str:
         if isinstance(view, DynT):
             return converted(view, t, source, True)
@@ -407,6 +414,8 @@ class FuncEmitter:
         return f"tt_isa((const tt_vt *)({text}).vt, {low}, {high})"
 
     def aggregate(self, rv: Aggregate, values: str) -> str:
+        if isinstance(rv.ty, ClosureT):
+            return closure_value(rv.ty, values)
         if isinstance(rv.ty, DynT):
             return boxed(rv.ty, self.operand_type(rv.operands[0]), values)
         if isinstance(rv.ty, OptT) and rv.operands:
@@ -683,9 +692,10 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     named = {body.name: body for body in bodies}
     vt_typedefs, vt_structs = vtable_types(prog, named)
     plain = [t for t in lists if not isinstance(t, VarTupleT)]
-    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*plain, *values]] + vt_typedefs
+    fn_types, fn_structs = function_structs(prog, bodies)
+    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*plain, *values, *fn_types]] + vt_typedefs
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
-    out += vt_structs + [struct_def(prog, t) for t in values]
+    out += vt_structs + [struct_def(prog, t) for t in values] + fn_structs
     helpers = [exception_functions(bodies), class_functions(prog), *map(list_functions, lists)]
     helpers.append(vtable_functions(prog, named))
     helpers += [*map(dict_functions, dicts), *map(set_functions, sets), shared_functions() if sets else []]
@@ -712,6 +722,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     )
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
+    out += thunks(prog, bodies)
     out += [*instances, *defs, *unicode]
     out.insert(0, literals.definition())
     return "\n".join([*out, *functions, *tail]) + "\n"

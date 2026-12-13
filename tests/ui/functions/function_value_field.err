@@ -1,0 +1,8 @@
+error[lent-function]: `Callable[...]` is only the type of a parameter
+ --> function_value_field.py:7:10
+  |
+7 |     run: Callable[[int], int]
+  |          ^^^^^^^^^^^^^^^^^^^^
+  = help: a function value is lent to the call it is passed to, as Rust lends a closure as `&dyn Fn`
+
+1 error

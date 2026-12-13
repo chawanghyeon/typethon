@@ -76,7 +76,8 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True) -> Prog
     module = validate(parse(source), errors, executable)
     fresh = Fresh()
     lowered = lower_module(module, fresh, errors)
-    resolved = resolve_module(functions(module), fresh, errors)
+    lifted = [f.node for f in lowered.lifted.values()]
+    resolved = resolve_module([*functions(module), *lifted], fresh, errors)
     return check_types(module, lowered, resolved, fresh, errors)
 
 

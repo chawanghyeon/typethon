@@ -1,0 +1,26 @@
+error[borrow-conflict]: cannot change `offset` while iterator `it` borrows it
+  --> function_value_borrows.py:20:5
+   |
+20 |     offset.append(1)
+   |     ^^^^^^^^^^^^^^^^
+
+error[borrow-conflict]: `xs` is borrowed by another argument of this call
+  --> function_value_borrows.py:30:11
+   |
+30 |     print(apply(first, xs))
+   |           ^^^^^^^^^^^^^^^^
+
+error[borrow-conflict]: `xs` is borrowed by another argument of this call
+  --> function_value_borrows.py:35:11
+   |
+35 |     print(apply(lambda n: n + len(xs), xs))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[readonly-parameter]: a nested function reads `xs` of the function around it and cannot change it
+  --> function_value_borrows.py:42:9
+   |
+42 |         xs.append(n)
+   |         ^^
+   = help: pass `xs` to it as an `inout[...]` parameter
+
+4 errors

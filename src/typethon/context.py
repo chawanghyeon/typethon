@@ -1,9 +1,10 @@
 import ast
 from abc import ABC, abstractmethod
 
+from typethon.closures import Lifted
 from typethon.codes import Code
 from typethon.lower import Matched
-from typethon.program import Bindings, Class, Destructure, Enumeration, Fresh, Func, Gather, Keyed, Var
+from typethon.program import Bindings, Class, Destructure, Enumeration, Fresh, Func, Gather, Keyed, Param, Var
 from typethon.types import DynT, Kind, ListT, Mode, NamedT, Type
 
 Narrowed = dict[str, Type]
@@ -24,6 +25,7 @@ class CheckContext(ABC):
     collected: dict[str, Type | None]
     generators: dict[ast.GeneratorExp, Gather]
     pinned: set[ast.expr]
+    lifted: dict[str, Lifted]
     fresh: Fresh
     copied_calls: dict[ast.expr, str]
     assembled: set[ast.Call]
@@ -50,6 +52,15 @@ class CheckContext(ABC):
 
     @abstractmethod
     def next_item(self, e: ast.Call) -> Type: ...
+
+    @abstractmethod
+    def local_call(self, e: ast.Call, name: str) -> Type | None: ...
+
+    @abstractmethod
+    def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type: ...
+
+    @abstractmethod
+    def defined(self, name: str, captures: list[ast.expr]) -> Func: ...
 
     @abstractmethod
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type: ...

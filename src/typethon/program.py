@@ -12,6 +12,7 @@ from typethon.types import (
     DynT,
     EnumT,
     Fields,
+    FnT,
     IterT,
     Kind,
     Mode,
@@ -192,6 +193,7 @@ class Intrinsic(Enum):
     LIST_STEP = "list_step"
     STR_NEXT = "str_next"
     NEXT = "next"
+    CALL = "call"
     YIELDED = "yielded"
     LIST_SWAP = "list_swap"
     SPLIT = "split"
@@ -287,6 +289,44 @@ class Collect(ast.stmt):
         return [self.value]
 
 
+class FunctionValue(ast.expr):
+    _fields = ("captures",)
+    captures: list[ast.expr]
+
+    def __init__(self, func: str, captures: list[ast.expr], node: ast.AST, text: str) -> None:
+        super().__init__()
+        self.func = func
+        self.captures = captures
+        self.text = text
+        ast.copy_location(self, node)
+
+
+class NestedDef(ast.stmt):
+    _fields = ("value",)
+    value: FunctionValue
+
+    def __init__(self, value: FunctionValue) -> None:
+        super().__init__()
+        self.value = value
+        ast.copy_location(self, value)
+
+
+def source_text(node: ast.AST) -> str:
+    return node.text if isinstance(node, FunctionValue) else ast.unparse(node)
+
+
+LOCALS = ".<locals>."
+LAMBDA = "<lambda>"
+
+
+def nested(parent: str, name: str) -> str:
+    return parent + LOCALS + name
+
+
+def shown_name(name: str) -> str:
+    return name.rpartition(LOCALS)[2] or name
+
+
 FIELD_LOCAL = "self."
 
 
@@ -303,7 +343,7 @@ def inherited(name: str, base: str) -> str:
 
 def public(name: str) -> bool:
     method = name.rpartition(".")[2]
-    return not method.startswith("_") and SUPER not in method
+    return LOCALS not in name and not method.startswith("_") and SUPER not in method
 
 
 class ParamKind(Enum):
@@ -326,6 +366,7 @@ class Param:
     mode: Mode
     default: ast.expr | None = None
     kind: ParamKind = ParamKind.POSITIONAL
+    captured: bool = False
 
 
 def shown_params(params: list[Param], shown: Callable[[Param], str]) -> list[str]:
@@ -452,7 +493,7 @@ class Program:
     exceptions: dict[str, str] = field(default_factory=dict)
     postponed: bool = False
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)
-    views: dict[ast.expr, OptT | DynT | UnionT] = field(default_factory=dict)
+    views: dict[ast.expr, OptT | DynT | UnionT | FnT] = field(default_factory=dict)
     lookups: set[ast.Call] = field(default_factory=set)
     boxings: set[tuple[str, str]] = field(default_factory=set)
     enums: dict[str, Enumeration] = field(default_factory=dict)

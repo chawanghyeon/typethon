@@ -3,7 +3,7 @@ from enum import Enum
 
 from typethon.codes import Code
 from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
-from typethon.errors import Applicability, Diagnostics, Edit, Fix, Note, Span, error_in, inserted
+from typethon.errors import Applicability, Diagnostics, Edit, Fix, Note, Span, error_in, help_only, inserted
 from typethon.mir import (
     Assert,
     Assign,
@@ -44,7 +44,7 @@ from typethon.mir import (
     written,
 )
 from typethon.program import FIELD_LOCAL
-from typethon.types import ClassT, DynT, Fields, IterT, Kind, TupleT, copy_call
+from typethon.types import ClassT, DynT, Fields, IterT, Kind, TupleT, copy_call, holds_loans
 
 
 def copy_fix(hint: str, where: Span | None, verb: str) -> Fix | None:
@@ -281,7 +281,7 @@ class BorrowChecker:
             activated[loan.id] = len(self.loans)
             self.loans.append(replace(loan, id=len(self.loans), call=None))
         self.uninit_analysis = MaybeUninit(body)
-        self.iterators = {i for i, d in enumerate(body.locals) if isinstance(d.ty, IterT) and d.ref is None}
+        self.iterators = {i for i, d in enumerate(body.locals) if holds_loans(d.ty) and d.ref is None}
         self.live_analysis = Liveness({i for i, d in enumerate(body.locals) if d.ref is not None} | self.iterators)
         self.uninit = solve(body, self.uninit_analysis)
         self.live = solve(body, self.live_analysis)
@@ -424,6 +424,13 @@ class BorrowChecker:
         if decl.kind is Kind.READ:
             raise error_in(
                 span, Code.READONLY_PARAMETER, f"cannot change read-only parameter `{name}`", fix=inout_fix(decl)
+            )
+        if decl.kind is Kind.CAPTURE:
+            raise error_in(
+                span,
+                Code.READONLY_PARAMETER,
+                f"a nested function reads `{name}` of the function around it and cannot change it",
+                fix=help_only(f"pass `{name}` to it as an `inout[...]` parameter"),
             )
         if decl.kind is Kind.LOOP:
             raise error_in(
