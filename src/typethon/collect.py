@@ -21,6 +21,7 @@ from typethon.syntax import (
     IMPORTED_MODULES,
     IMPORTED_NAMES,
     final_type,
+    is_callable,
     is_field,
     is_none,
     iterated_type,
@@ -34,6 +35,7 @@ from typethon.types import (
     ClassT,
     DynT,
     EnumT,
+    FnT,
     IterT,
     Kind,
     ListT,
@@ -52,7 +54,8 @@ from typethon.types import (
     union_of,
 )
 
-GENERICS = ("list", "dict", "set", "tuple", "Optional", "Union", "Iterator")
+GENERICS = ("list", "dict", "set", "tuple", "Optional", "Union", "Iterator", "Callable")
+LENT = "a function value is lent to the call it is passed to, as Rust lends a closure as `&dyn Fn`"
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | set(IMPORTED_NAMES) | set(IMPORTED_MODULES)
 RESERVED |= {"None", "True", "False"}
@@ -240,6 +243,17 @@ class Collector(CheckContext):
             help_only(PINNED),
         )
 
+    def generic_Callable(self, node: ast.Subscript) -> Type:
+        raise error_at(node, Code.LENT_FUNCTION, "`Callable[...]` is only the type of a parameter", help_only(LENT))
+
+    def callable_type(self, node: ast.Subscript) -> FnT:
+        parts = pair(node, "a `Callable` lists its parameter types and its return type, like `Callable[[int], str]`")
+        if not isinstance(parts[0], ast.List):
+            raise error_at(
+                parts[0], Code.INVALID_TYPE_FORM, "a `Callable` lists its parameter types, like `Callable[[int], str]`"
+            )
+        return FnT(tuple(self.resolve(p) for p in parts[0].elts), self.resolve(parts[1], allow_none=True))
+
     def return_type(self, node: ast.FunctionDef, name: str) -> Type:
         assert node.returns is not None
         item = iterated_type(unquoted(node.returns))
@@ -276,20 +290,24 @@ class Collector(CheckContext):
             help_only("choose another method name"),
         )
 
-    def signature(self, node: ast.FunctionDef, owner: str | None = None) -> None:
+    def signature(self, node: ast.FunctionDef, owner: str | None = None, captured: tuple[Type, ...] = ()) -> Func:
         name = node.name if owner is None else f"{owner}.{node.name}"
         if owner is None and (name in RESERVED or name in self.classes or name in self.funcs):
             raise already_named(node, name, "function")
         func = Func(name, [], self.return_type(node, name), node, owner=owner, decorator=method_decorator(node))
         a = node.args
         defaults: list[ast.expr | None] = [None] * (len(a.args) - len(a.defaults))
-        for arg, default in zip(a.args, [*defaults, *a.defaults], strict=True):
-            self.parameter(func, arg, default, ParamKind.POSITIONAL)
+        for i, (arg, default) in enumerate(zip(a.args, [*defaults, *a.defaults], strict=True)):
+            if i < len(captured):
+                self.add_param(func, arg, Param(arg.arg, captured[i], Mode.READ, captured=True))
+            else:
+                self.parameter(func, arg, default, ParamKind.POSITIONAL)
         if a.vararg is not None:
             self.parameter(func, a.vararg, None, ParamKind.PACKED)
         for arg, default in zip(a.kwonlyargs, a.kw_defaults, strict=True):
             self.parameter(func, arg, default, ParamKind.KEYWORD)
         self.funcs[name] = func
+        return func
 
     def parameter(self, func: Func, arg: ast.arg, default: ast.expr | None, kind: ParamKind) -> None:
         mode, ann = Mode.READ, arg.annotation
@@ -301,7 +319,9 @@ class Collector(CheckContext):
                     f"`*{arg.arg}` is a new tuple of the extra arguments; it is not `inout` or `own`",
                 )
             mode, ann = Mode(ann.value.id), ann.slice
-        t = self.resolve(ann) if ann is not None else self.self_type
+            if is_callable(ann):
+                raise error_at(ann, Code.LENT_FUNCTION, f"a function value is lent; it is not `{mode.value}`")
+        t = self.callable_type(ann) if is_callable(ann) else self.resolve(ann) if ann is not None else self.self_type
         assert t is not None
         if func.receiver and not func.params and t != self.self_type:
             raise error_at(
@@ -317,8 +337,11 @@ class Collector(CheckContext):
                 default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
             )
         t = VarTupleT(t) if kind is ParamKind.PACKED else t
-        if func.generator and mode is Mode.READ and immutable(t) and not is_copy(t):
-            mode = Mode.OWN
         value = None if default is None else self.constant_value(default, t, arg.arg)
-        func.params.append(Param(arg.arg, t, mode, value, kind))
-        self.declare(func, arg, MODE_KIND[mode], t)
+        self.add_param(func, arg, Param(arg.arg, t, mode, value, kind))
+
+    def add_param(self, func: Func, arg: ast.arg, param: Param) -> None:
+        if func.generator and param.mode is Mode.READ and immutable(param.type) and not is_copy(param.type):
+            param.mode = Mode.OWN
+        func.params.append(param)
+        self.declare(func, arg, Kind.CAPTURE if param.captured else MODE_KIND[param.mode], param.type)

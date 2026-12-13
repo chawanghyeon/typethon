@@ -1,0 +1,36 @@
+error[lent-function]: the function `f` is not a value here
+ --> function_value_positions.py:9:9
+  |
+9 |     g = f
+  |         ^
+  = help: pass it to a `Callable[...]` parameter, or call it
+
+error[lent-function]: the function `f` is not a value here
+  --> function_value_positions.py:14:11
+   |
+14 |     print(f)
+   |           ^
+   = help: pass it to a `Callable[...]` parameter, or call it
+
+error[lent-function]: the function `inc` is not a value here
+  --> function_value_positions.py:18:9
+   |
+18 |     g = inc
+   |         ^^^
+   = help: pass it to a `Callable[...]` parameter, or call it
+
+error[lent-function]: the function `inc` is not a value here
+  --> function_value_positions.py:23:17
+   |
+23 |     handlers = [inc]
+   |                 ^^^
+   = help: pass it to a `Callable[...]` parameter, or call it
+
+error[lent-function]: a lambda is only passed to a `Callable[...]` parameter or given as the `key` of sorted, list.sort, min and max
+  --> function_value_positions.py:28:14
+   |
+28 |     double = lambda n: n * 2  # noqa: E731
+   |              ^^^^^^^^^^^^^^^
+   = help: define it with `def` to call it by name
+
+5 errors

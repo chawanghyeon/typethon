@@ -25,6 +25,7 @@ from typethon.types import EXCEPTIONS
 
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
+    ("collections.abc", "Callable"),
     ("collections.abc", "Iterator"),
     ("dataclasses", "dataclass"),
     ("enum", "Enum"),
@@ -157,6 +158,10 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
         if isinstance(node, ast.FunctionDef):
             with errors.within():
                 validate_generator(node, names, module.import_line)
+    for func in [*module.funcs, *methods_of(module.classes)]:
+        for node in nested_functions(func):
+            with errors.within():
+                validate_plain_function(node)
     module.postponed = "annotations" in names
     if not module.postponed:
         with errors.within():
@@ -207,9 +212,7 @@ def top_level(node: ast.stmt, module: Module) -> None:
     elif isinstance(node, ast.ClassDef):
         top_class(node, module)
     elif isinstance(node, ast.FunctionDef):
-        if node.decorator_list:
-            raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
-        validate_function(node)
+        validate_plain_function(node)
         module.funcs.append(node)
     elif imported(node) in IMPORTED_MODULES:
         setattr(module, str(imported(node)), True)
@@ -320,14 +323,29 @@ def validate_imported_names(tree: ast.Module, names: set[str], line: int) -> Non
             raise error_at(part, Code.MISSING_IMPORT, f"`{part.id}` is used without an import", fix)
 
 
+def is_callable(annotation: ast.expr | None) -> TypeGuard[ast.Subscript]:
+    return isinstance(annotation, ast.Subscript) and named(annotation.value, ("Callable",))
+
+
 def iterated_type(returns: ast.expr | None) -> ast.expr | None:
     if isinstance(returns, ast.Subscript) and named(returns.value, ("Iterator",)):
         return returns.slice
     return None
 
 
+def own_nodes(node: ast.FunctionDef) -> list[ast.AST]:
+    out: list[ast.AST] = []
+    work: list[ast.AST] = list(node.body)
+    while work:
+        current = work.pop()
+        out.append(current)
+        if not isinstance(current, ast.FunctionDef | ast.Lambda):
+            work += ast.iter_child_nodes(current)
+    return out
+
+
 def yields(node: ast.FunctionDef) -> bool:
-    return any(isinstance(n, ast.Yield | ast.YieldFrom) for n in ast.walk(node))
+    return any(isinstance(n, ast.Yield | ast.YieldFrom) for n in own_nodes(node))
 
 
 def methods_of(classes: list[ast.ClassDef]) -> list[ast.FunctionDef]:
@@ -842,6 +860,16 @@ def validate_method(node: ast.FunctionDef) -> None:
     if kind == "property" and len(args) > 1:
         raise error_at(args[1], Code.INVALID_CLASS_DEFINITION, f"property `{node.name}` takes only `self`")
     validate_function(node, receiver=first is not None)
+
+
+def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:
+    return [n for n in ast.walk(func) if isinstance(n, ast.FunctionDef) and n is not func]
+
+
+def validate_plain_function(node: ast.FunctionDef) -> None:
+    if node.decorator_list:
+        raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
+    validate_function(node)
 
 
 def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:

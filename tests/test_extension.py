@@ -779,3 +779,27 @@ def test_a_module_runs_its_own_generators_behind_the_functions_python_calls(tmp_
     calls = "import mod\n\nprint(mod.total(4), mod.labels('t', ['a', 'b']), mod.labels('x', []))\n"
     got, want = both(tmp_path, ITERATED, calls)
     assert got == want
+
+
+LENT = """from collections.abc import Callable
+
+__all__ = ["doubled"]
+
+
+def apply(f: Callable[[int], int], x: int) -> int:
+    return f(x)
+
+
+def doubled(xs: list[int]) -> list[int]:
+    factor = 2
+
+    def scale(n: int) -> int:
+        return n * factor
+
+    return [apply(scale, x) for x in xs] + [apply(lambda n: n - factor, x) for x in xs]
+"""
+
+
+def test_a_module_passes_its_own_functions_as_values_behind_the_functions_python_calls(tmp_path: Path) -> None:
+    got, want = both(tmp_path, LENT, "import mod\n\nprint(mod.doubled([1, 2]), mod.doubled([]))\n")
+    assert got == want

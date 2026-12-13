@@ -149,7 +149,8 @@ class Callee(Methods):
 
     def call(self, e: ast.Call) -> Type:
         if isinstance(e.func, ast.Name):
-            return self.call_name(e, e.func.id)
+            t = self.local_call(e, e.func.id)
+            return self.call_name(e, e.func.id) if t is None else t
         if isinstance(e.func, ast.Attribute):
             return self.call_attribute(e, e.func)
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "unsupported call")

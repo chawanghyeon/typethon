@@ -9,6 +9,7 @@ from typethon.dispatch import Dispatch
 from typethon.displays import Displays
 from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, help_only, replaced
 from typethon.format_spec import FormatField, field
+from typethon.function_values import FunctionValues
 from typethon.loops import Loops
 from typethon.lower import Lowered
 from typethon.narrow import Narrowing
@@ -28,6 +29,7 @@ from typethon.program import (
     Var,
     field_local,
     public,
+    source_text,
 )
 from typethon.resolve import (
     Resolved,
@@ -39,6 +41,7 @@ from typethon.resolve import (
 )
 from typethon.statements import Statements
 from typethon.syntax import (
+    BUILTINS,
     Module,
     base_name,
     empty_set,
@@ -54,9 +57,11 @@ from typethon.types import (
     SCALARS,
     STR,
     ClassT,
+    ClosureT,
     DictT,
     DynT,
     EnumT,
+    FnT,
     IterT,
     ListT,
     Mode,
@@ -105,7 +110,9 @@ def condition_error(test: ast.expr, t: Type) -> CompileError:
 ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
 
 
-class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patterns, Statements, Dispatch):
+class Checker(
+    Assignments, Narrowing, Loops, FunctionValues, Callee, Operators, Displays, Patterns, Statements, Dispatch
+):
     constant_values: dict[str, ast.expr]
     constant_types: dict[str, Type]
     declared: dict[ast.expr, Type]
@@ -135,7 +142,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         self.bindings = resolved.bindings
         self.free = resolved.free
         self.keyed = lowered.keyed
-        self.copied_calls = lowered.copied_calls
+        self.copied_calls, self.lifted = lowered.copied_calls, lowered.lifted
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.otherwise, self.unwrapped, self.lookups = {}, {}, set()
         self.constructed = lowered.fields
@@ -243,7 +250,8 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         while pending:
             for func in pending:
                 self.check_once(func)
-            found = {f.name: f for f in [*self.called_copies(pending), *self.dispatched()]}
+            lifted = [f for name, f in self.funcs.items() if name in self.lifted and name not in self.checked]
+            found = {f.name: f for f in [*self.called_copies(pending), *self.dispatched(), *lifted]}
             pending = list(found.values())
 
     def called_copies(self, funcs: list[Func]) -> list[Func]:
@@ -252,11 +260,11 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         return [self.funcs[name] for name in called if name in self.funcs and name not in self.checked]
 
     def trial(self, func: Func) -> None:
-        errors, before = self.errors, set(self.checked)
+        errors, before, funcs = self.errors, set(self.checked), dict(self.funcs)
         self.errors = Diagnostics()
         self.check_all([func])
         if self.errors.found:
-            self.checked = before
+            self.checked, self.funcs = before, funcs
         self.errors = errors
 
     def collect_items(self) -> list[str]:
@@ -445,6 +453,13 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
             return self.narrowed_type(e, var.type)
         if e.id in self.funcs or e.id in self.classes:
             raise error_at(e, Code.INVALID_CALL, f"`{e.id}` must be called")
+        if e.id in BUILTINS:
+            raise error_at(
+                e,
+                Code.LENT_FUNCTION,
+                f"the builtin `{e.id}` is not a function value",
+                help_only(f"pass a lambda that calls it, like `lambda x: {e.id}(x)`"),
+            )
         raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
 
     def field_type(self, e: ast.Attribute, base: Type) -> Type:
@@ -544,6 +559,8 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
         return self.coerce(e, t, expected, use)
 
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
+        if isinstance(t, ClosureT) and isinstance(expected, FnT):
+            return self.lent_function(e, t, expected)
         if wrapped_by(t, expected) and use is not Mode.INOUT:
             assert isinstance(expected, OptT | UnionT)
             if (use is Mode.READ and not is_copy(t) and self.is_variable_place(e)) or e in self.views:
@@ -560,7 +577,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
     def infer(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         handler = getattr(self, f"infer_{type(e).__name__}", None)
         if handler is None:
-            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported expression `{ast.unparse(e)}`")
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported expression `{source_text(e)}`")
         if isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e):
             expected = displayed(e, expected)
         return handler(e, expected, use)
@@ -572,6 +589,7 @@ class Checker(Assignments, Narrowing, Loops, Callee, Operators, Displays, Patter
 
     def infer_Name(self, e: ast.Name, expected: Type | None, use: Mode) -> Type:
         t = self.name_type(e)
+        self.unlent(e, t, expected)
         if t == EXCEPTION and e not in self.exception_reads:
             raise error_at(
                 e,
