@@ -7,7 +7,7 @@ from typethon.headers import instantiate
 from typethon.mir import (
     Body,
 )
-from typethon.program import SUPER, Program
+from typethon.program import LAMBDA, LOCALS, SUPER, Program
 from typethon.types import (
     BOOL,
     COMPOUND,
@@ -16,10 +16,12 @@ from typethon.types import (
     INT,
     STR,
     ClassT,
+    ClosureT,
     DictT,
     DynT,
     EnumT,
     Fields,
+    FnT,
     IterT,
     ListT,
     NamedT,
@@ -92,6 +94,9 @@ PREFIXES: dict[type, str] = {ListT: "L_", VarTupleT: "Q_", SetT: "S_", OptT: "O_
 NAMED: dict[type, str] = {ClassT: "C_", DynT: "V_", EnumT: "E_", NamedT: "N_"}
 
 
+COMPOSED: dict[type, str] = {TupleT: "T", UnionT: "U", FnT: "F"}
+
+
 def mangle(t: Type) -> str:
     if isinstance(t, ListT | SetT | OptT):
         return PREFIXES[type(t)] + mangle(components(t)[0])
@@ -99,14 +104,19 @@ def mangle(t: Type) -> str:
         return f"D_{mangle(t.key)}_{mangle(t.value)}"
     if isinstance(t, ClassT | DynT | EnumT | NamedT):
         return NAMED[type(t)] + t.name
-    if isinstance(t, TupleT | UnionT):
-        return ("T" if isinstance(t, TupleT) else "U") + "".join(f"{len(m)}{m}" for m in map(mangle, embedded(t)))
-    if isinstance(t, IterT):
-        return "G" + c_function(t.func)[2:]
+    if isinstance(t, TupleT | UnionT | FnT):
+        parts = [*t.params, t.ret] if isinstance(t, FnT) else embedded(t)
+        return COMPOSED[type(t)] + "".join(f"{len(m)}{m}" for m in map(mangle, parts))
+    if isinstance(t, IterT | ClosureT):
+        return ("G" if isinstance(t, IterT) else "C") + c_function(t.func)[2:]
     return t.name
 
 
 def c_function(name: str) -> str:
+    if LOCALS in name:
+        head, *inner = name.split(LOCALS)
+        parts = [f"_0{p.removeprefix(LAMBDA)[1:]}" if p.startswith(LAMBDA) else f"_{len(p)}{p}" for p in inner]
+        return "tt_l" + c_function(head)[2:] + "".join(parts)
     owner, _, method = name.rpartition(".")
     method, _, base = method.partition(SUPER)
     if base:

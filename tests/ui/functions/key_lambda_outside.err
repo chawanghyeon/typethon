@@ -1,7 +1,8 @@
-error[unsupported-syntax]: a lambda is supported only as the `key` of sorted, list.sort, min and max
+error[lent-function]: a lambda is only passed to a `Callable[...]` parameter or given as the `key` of sorted, list.sort, min and max
  --> key_lambda_outside.py:2:11
   |
 2 |     key = lambda s: len(s)
   |           ^^^^^^^^^^^^^^^^
+  = help: define it with `def` to call it by name
 
 1 error

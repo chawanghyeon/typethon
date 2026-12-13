@@ -53,6 +53,7 @@ class Code(StrEnum):
     INVALID_EXPORT = "invalid-export"
     INVALID_GENERATOR = "invalid-generator"
     PINNED_ITERATOR = "pinned-iterator"
+    LENT_FUNCTION = "lent-function"
 
 
 def explanation(code: Code) -> str:

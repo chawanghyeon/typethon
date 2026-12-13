@@ -1,0 +1,33 @@
+error[invalid-argument-type]: `label` is Callable[[str], int], but this parameter takes Callable[[int], int]
+  --> function_value_signature.py:23:17
+   |
+23 |     print(apply(label, 1))
+   |                 ^^^^^
+
+error[lent-function]: `bump` cannot be passed as a function value: its parameter `n` is `inout`
+  --> function_value_signature.py:27:17
+   |
+27 |     print(apply(bump, 1))
+   |                 ^^^^
+   = help: a `Callable[...]` passes each argument by position and lends it read-only
+
+error[lent-function]: `counted` is a generator, which cannot be passed as a function value
+  --> function_value_signature.py:31:17
+   |
+31 |     print(apply(counted, 1))
+   |                 ^^^^^^^
+
+error[invalid-argument-type]: this lambda must take 1 parameter(s)
+  --> function_value_signature.py:35:17
+   |
+35 |     print(apply(lambda a, b: a + b, 1))
+   |                 ^^^^^^^^^^^^^^^^^^
+
+error[lent-function]: the builtin `len` is not a function value
+  --> function_value_signature.py:39:17
+   |
+39 |     print(apply(len, 1))
+   |                 ^^^
+   = help: pass a lambda that calls it, like `lambda x: len(x)`
+
+5 errors

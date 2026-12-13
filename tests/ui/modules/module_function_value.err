@@ -1,0 +1,8 @@
+error[invalid-export]: `apply` takes the function `f`, and Python cannot pass one into an extension module yet
+ --> module_function_value.py:4:1
+  |
+4 | def apply(f: Callable[[int], int], x: int) -> int:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: call it from a function of the module, or leave it out of `__all__`
+
+1 error

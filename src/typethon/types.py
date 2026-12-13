@@ -75,8 +75,20 @@ class IterT:
     item: "Type"
 
 
-Type = Prim | ListT | DictT | SetT | ClassT | DynT | EnumT | OptT | TupleT | UnionT | IterT
-Leaf = Type | type[EnumT]
+@dataclass(frozen=True)
+class FnT:
+    params: tuple["Type", ...]
+    ret: "Type"
+
+
+@dataclass(frozen=True)
+class ClosureT:
+    func: str
+    sig: FnT
+
+
+Type = Prim | ListT | DictT | SetT | ClassT | DynT | EnumT | OptT | TupleT | UnionT | IterT | FnT | ClosureT
+Leaf = Type | type[EnumT] | type[ClosureT]
 
 INT = Prim("int")
 FLOAT = Prim("float")
@@ -113,6 +125,7 @@ class Kind(Enum):
     TEMP = "temporary"
     LOCAL = "local"
     READ = "read parameter"
+    CAPTURE = "captured variable"
     INOUT = "inout parameter"
     OWN = "own parameter"
     LOOP = "loop variable"
@@ -220,7 +233,11 @@ def sized(t: Type) -> bool:
 
 
 def is_copy(t: Type) -> bool:
-    return made_of(t, (INT, FLOAT, BOOL, EnumT), OptT | TupleT | UnionT)
+    return made_of(t, (INT, FLOAT, BOOL, EnumT, ClosureT), OptT | TupleT | UnionT)
+
+
+def holds_loans(t: Type) -> bool:
+    return isinstance(t, IterT | ClosureT)
 
 
 def present(t: Type | None) -> Type | None:
@@ -232,13 +249,21 @@ def show(t: Type) -> str:
         return f"tuple[{show(t.elem)}, ...]" if isinstance(t, VarTupleT) else f"list[{show(t.elem)}]"
     if isinstance(t, DictT):
         return f"dict[{show(t.key)}, {show(t.value)}]"
-    if isinstance(t, SetT | IterT):
-        return f"set[{show(t.elem)}]" if isinstance(t, SetT) else f"Iterator[{show(t.item)}]"
+    if isinstance(t, SetT | IterT | FnT | ClosureT):
+        return shown_generic(t)
     if isinstance(t, OptT | UnionT):
         return " | ".join([*map(show, embedded(t)), *(["None"] if isinstance(t, OptT) else [])])
     if isinstance(t, TupleT) and not isinstance(t, NamedT):
         return f"tuple[{', '.join(show(e) for e in t.elems)}]"
     return t.name
+
+
+def shown_generic(t: SetT | IterT | FnT | ClosureT) -> str:
+    if isinstance(t, ClosureT):
+        t = t.sig
+    if isinstance(t, FnT):
+        return f"Callable[[{', '.join(map(show, t.params))}], {show(t.ret)}]"
+    return f"set[{show(t.elem)}]" if isinstance(t, SetT) else f"Iterator[{show(t.item)}]"
 
 
 COMPOUND = ListT | DictT | SetT | OptT | TupleT | UnionT | ClassT | DynT

@@ -14,6 +14,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `extension.py` | an extension module: argument binding and conversions at the Python boundary, with `extension.h` | mypyc, PyO3 |
 | `emit_c.py` | MIR → C, one label per basic block | |
 | `generators.py` | each generator's state: a struct of its locals, the function that makes it, one that resumes it at the `yield` it stopped at, and one that closes it by unwinding from that `yield` | `rustc_mir_transform::coroutine`, CPython `gen_close` |
+| `callables.py` | each function value's C: a struct per `Callable[...]` type that holds the call, a struct per function passed as a value that adds the variables it reads, and a thunk that calls the function with them | `rustc_codegen_ssa::meth` closure vtables, C++ lambda closure types |
 | `enums.py` | each enum's tables of names, texts and values, and the functions that print, look up, compare and hash its members | |
 | `intrinsics.py` | the C each intrinsic call becomes, as a template or a function of its argument types, and C literals | `rustc_codegen_ssa::mir::intrinsic` |
 | `vtables.py` | one vtable per class whose objects stand in for a base: its number, field offsets and one slot per method, nested so it starts with its base's and is cast up or down as C++ single inheritance does, and the boxes, thunks and helpers each object needs | `rustc_codegen_ssa::meth`, the Itanium C++ ABI vtable |
@@ -38,12 +39,14 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `patterns.py` | which values each `case` of a `match` covers: a pattern's type, a value no case covers, a case earlier cases cover and the union members that reach the last case, by the usefulness algorithm, mixed into the checker | `rustc_pattern_analysis` |
 | `narrow.py` | which optional and union variables a condition narrows to one type, and which assignments end that, mixed into the checker | mypy `binder.py` |
 | `loops.py` | `for` loops and `next`: what each iterable or iterator yields and how the loop variables bind | |
+| `function_values.py` | nested functions, lambdas and `Callable[...]` parameters: the signature of each lifted function, a function passed as a value and a call of a parameter, mixed into the checker | `rustc_hir_typeck::closure` |
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
 | `methods.py` | the methods of `list`, `str`, `dict` and `set`: the arguments each takes, the type it gives and the change it makes to its receiver, mixed into the checker | `rustc_hir_typeck::method` |
 | `context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
 | `lower.py` | desugaring before names are resolved: each `match` into an `if`/`elif` chain of tests and capture assignments, each `key=` into a list comprehension of keys, `list(x)` and `dict(x)` into comprehensions, `a = b = v` into one temporary stored into each target, `@classmethod` into `@staticmethod` and each property read into a call | `rustc_ast_lowering` |
+| `closures.py` | each nested `def` and lambda lifted into a function of its own that takes the variables it reads from the functions around it as its first parameters, its calls passing them and its other uses made into function values, as lambda lifting does | `rustc_ast_lowering` closures, Johnsson's lambda lifting |
 | `inherit.py` | each subclass given copies of its base's fields and methods, each method compiled again for the subclass, `super().m()` turned into a hidden copy of the base's `m` and `super().__init__(...)` into the base's object unpacked into the subclass's fields | Rust's default trait methods, compiled for each implementing type; C++ class templates, whose member functions are instantiated only when used |
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
@@ -67,9 +70,12 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `syntax.py` rejects
    top-level statements, classes and signatures outside the subset. `lower.py` rewrites each
    `key=` of `sorted`, `min`, `max` and `list.sort` into a list comprehension of keys, as rustc_ast_lowering desugars
-   `for` before type checking; functions are not values, so the rewrite needs no types. It also turns each `match`
+   `for` before type checking; a key becomes a call, so the rewrite needs no types. It also turns each `match`
    into an `if`/`elif` chain whose tests compare the subject or call `isinstance` and whose captures are assignments, so narrowing, moves
-   and borrows of captures need no rule of their own. Before that, `inherit.py`
+   and borrows of captures need no rule of their own. Last, `closures.py` lifts each nested `def` and lambda into a
+   function of its own whose first parameters are the variables it reads from the functions around it, found by
+   Python's own scoping rules, and passes them at each call, as lambda lifting does; any other use of a function's
+   name becomes a function value that carries those variables. Before that, `inherit.py`
    copies each base's fields and methods into its subclass, so every later stage sees classes without bases and
    `self.area()` in an inherited method calls the subclass's `area`, as CPython's lookup does. `resolve.py` then walks each
    function once with a stack of scopes, as rustc_resolve keeps a stack of ribs: each generator of a comprehension,
@@ -80,7 +86,8 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    a compile error.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
    class fields and signatures before any body, `assignments.py` records what each assignment binds, moves or borrows, `narrow.py` narrows an optional after an `is None` test and a union after an `isinstance` test, `loops.py`
-   types `for` loops, `operators.py`, `callee.py` and `methods.py` type operators, calls and the methods of builtin types, `statements.py` types statements, `patterns.py` checks each `match`'s patterns against its subject and finds a value no case covers or a case that can never run, `displays.py` types list, set, dict
+   types `for` loops, `function_values.py` gives each lifted function its signature, typing the variables it reads by
+   the variables they are and a lambda's parameters by the `Callable[...]` it is passed to, `operators.py`, `callee.py` and `methods.py` type operators, calls and the methods of builtin types, `statements.py` types statements, `patterns.py` checks each `match`'s patterns against its subject and finds a value no case covers or a case that can never run, `displays.py` types list, set, dict
    and tuple displays and comprehensions, `conversions.py` lists each builtin
    conversion with its types and its C, `format_spec.py` parses f-string format specs, and `context.py` declares the
    checker state those mixins read. The result is the typed program in `program.py`, over the type model and
@@ -114,12 +121,16 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    A generator's body is MIR like any other, with a `yield` terminator that moves its value out and, like a call,
    has an unwind edge. A call of a generator gives an iterator that keeps every loan its arguments hold, and a
    reference to the iterator keeps them too, as `impl Iterator + 'a` carries the lifetimes of its arguments in Rust,
-   so the caller cannot change what a live iterator reads.
+   so the caller cannot change what a live iterator reads. A function value is an aggregate of the variables its
+   function reads and keeps their loans in the same way, so the call it is lent to cannot change them through
+   another argument.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
    owner lets go; `intrinsics.py` gives the C of each builtin operation it calls. `generators.py` turns each
    generator into a struct of its locals and a function that jumps to the `yield` it stopped at, as rustc's coroutine
    transform does; closing it jumps to that `yield`'s unwind edge with `GeneratorExit` raised, which no handler
-   catches, so the drop tree drops what is initialized there, as CPython's `gen_close` does. `c_types.py` writes a struct and helper functions per class, list, tuple and optional type,
+   catches, so the drop tree drops what is initialized there, as CPython's `gen_close` does. `callables.py` writes
+   each function value as a struct that starts with the call and holds the variables its function reads, passed as
+   a pointer to that first member, as Rust passes `&dyn Fn`. `c_types.py` writes a struct and helper functions per class, list, tuple and optional type,
    `dicts.py` writes each dict type's entries in insertion order with an open-addressing index over them; a
    deleted key leaves a marked hole in the entries and a deleted slot in the index, and the entries are compacted
    when holes outnumber keys or the index grows, as CPython's `dictobject.c` leaves `DKIX_DUMMY`, so `pop` takes

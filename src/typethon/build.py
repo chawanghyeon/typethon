@@ -59,8 +59,10 @@ from typethon.program import (
     Bindings,
     CallTarget,
     Destructure,
+    FunctionValue,
     InstanceOf,
     Intrinsic,
+    NestedDef,
     Program,
 )
 from typethon.types import (
@@ -335,8 +337,13 @@ class Builder(DisplayBuilder):
         self.returns.append(self.current)
         self.current = self.new_block()
 
-    def stmt_Pass(self, s: ast.Pass) -> None:
+    def stmt_Pass(self, s: ast.Pass | NestedDef) -> None:
         pass
+
+    stmt_NestedDef = stmt_Pass
+
+    def into_FunctionValue(self, e: FunctionValue, dest: Place) -> None:
+        self.aggregate_of(e, e.captures, dest)
 
     def stmt_Try(self, s: ast.Try) -> None:
         landing, first = self.new_block(), len(self.locals)

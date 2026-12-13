@@ -20,6 +20,7 @@ from typethon.types import (
     DictT,
     DynT,
     EnumT,
+    FnT,
     ListT,
     Mode,
     NamedT,
@@ -66,7 +67,7 @@ TAKEN = "only a class instance passes as inout, as Python sees it change, for no
 def exported(prog: Program) -> list[Func]:
     if prog.exports is not None:
         return [prog.funcs[name] for name in prog.exports if name in prog.funcs]
-    return [f for f in prog.funcs.values() if f.owner is None and not f.name.startswith("_")]
+    return [f for f in prog.funcs.values() if f.owner is None and public(f.name)]
 
 
 def exported_names(prog: Program, names: list[str]) -> list[str]:
@@ -310,6 +311,14 @@ def methods(prog: Program, t: ClassT) -> list[Func]:
 
 def signature_types(funcs: list[Func]) -> list[Type]:
     for f in funcs:
+        lent = next((p.name for p in f.params if isinstance(p.type, FnT)), None)
+        if lent is not None:
+            raise error_at(
+                f.node,
+                Code.INVALID_EXPORT,
+                f"`{f.name}` takes the function `{lent}`, and Python cannot pass one into an extension module yet",
+                help_only("call it from a function of the module, or leave it out of `__all__`"),
+            )
         if f.generator:
             raise error_at(
                 f.node,

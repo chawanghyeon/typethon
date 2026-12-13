@@ -10,6 +10,7 @@ from typethon.types import (
     BUILTIN_CLASSES,
     ClassT,
     DynT,
+    FnT,
     Mode,
     OptT,
     Type,
@@ -32,7 +33,7 @@ def recast(t: Type, target: Type | None) -> tuple[ClassT | DynT, DynT] | None:
 
 class Dispatch(CheckContext):
     boxes: dict[ast.expr, DynT]
-    views: dict[ast.expr, OptT | DynT | UnionT]
+    views: dict[ast.expr, OptT | DynT | UnionT | FnT]
     boxings: set[tuple[str, str]]
     upcasts: set[tuple[str, str]]
     virtual: dict[tuple[str, str], ast.Call]

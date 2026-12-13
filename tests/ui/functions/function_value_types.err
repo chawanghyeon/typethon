@@ -1,0 +1,14 @@
+error[lent-function]: `Callable[...]` is only the type of a parameter
+ --> function_value_types.py:5:15
+  |
+5 | def made() -> Callable[[int], int]:
+  |               ^^^^^^^^^^^^^^^^^^^^
+  = help: a function value is lent to the call it is passed to, as Rust lends a closure as `&dyn Fn`
+
+error[lent-function]: a function value is lent; it is not `inout`
+ --> function_value_types.py:9:21
+  |
+9 | def taking(f: inout[Callable[[int], int]]) -> None:
+  |                     ^^^^^^^^^^^^^^^^^^^^
+
+2 errors
