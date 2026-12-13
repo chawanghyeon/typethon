@@ -181,6 +181,24 @@ references, such as graphs, hold list indices instead.
   CPython's `close()` raises `GeneratorExit` there. A generator that makes its own iterator, directly or through
   another generator, is rejected, because its struct would hold itself, and extension modules do not export
   generators yet.
+- A `def` inside a function is a nested function: it reads the variables of the functions around it when it is
+  called, as CPython's closures do, and calls itself and the nested functions beside it. It compiles as a function
+  of its own that takes those variables as extra read-only arguments, so a direct call costs what any call costs.
+  A nested function cannot change a variable it reads from outside, as Rust's `Fn` closure cannot; pass that
+  variable as an `inout` parameter. A variable it reads must be assigned before the nested function is first
+  called or passed, and a nested function whose name is also a variable, defined twice, or reading a variable
+  that another one shadows where it is called is rejected.
+- `f: Callable[[int, str], bool]`, with `from collections.abc import Callable`, is a parameter that takes a
+  function: a function of the module, a nested function or a lambda, and `f(1, "a")` calls it. The function value
+  is a pointer to a struct on the caller's stack that holds the call and the variables the function reads, as
+  Rust passes a closure as `&dyn Fn`, so passing one allocates nothing. It borrows those variables for the call,
+  so the call cannot also change them through an `inout` argument. A function value is lent to the call it is
+  passed to: it is not stored in a variable, a list or a field, returned, printed or declared `inout` or `own`,
+  because the variables it points at live only in the caller. A function passed as a value takes each parameter
+  by position and read-only, and cannot be a generator, a method or a builtin such as `len`; pass a lambda that
+  calls it. A lambda is passed to a `Callable[...]` parameter, which gives its parameter types, or given as a
+  `key=`; storing one in a variable is rejected, as PEP 8 asks for a `def`. Extension modules do not take a
+  Python function as an argument yet.
 - `match` takes literal patterns (`case 0:`, `case -1:`, `case "go":`), enum members (`case Color.RED:`), `None`,
   `True` and `False`, `_`, a capture (`case n:`), alternatives (`case 1 | 2:`), `as` (`case (0, y) as p:`), tuple
   patterns with one item per tuple item (`case (0, y):`), class patterns (`case Circle(r=0):`, `case Point(x, y):`)
@@ -295,7 +313,7 @@ references, such as graphs, hold list indices instead.
   values decide the order, so the items themselves can be objects. `min` and `max` with a key give the item
   itself: `max(items, key=lambda i: i.price).name` reads the item in the list, and `m = max(...)` borrows it,
   as CPython shares the object. A key that reads the list `sort` is reordering is rejected, because CPython
-  empties the list while it sorts. A lambda anywhere else is rejected, because typethon has no function values.
+  empties the list while it sorts. The key may also be a nested function or a `Callable[...]` parameter.
 - `[f(x) for x in xs if c]` with any number of `for` and `if` clauses builds a list; its variables exist only inside
   it, as in Python 3. A generator expression can be passed to `sum`, `min`, `max`, `any`, `all`, `sorted` and
   `join`; `any` and `all` stop at the first answer, and `join` reads each item and appends it to one growing
