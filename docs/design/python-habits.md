@@ -76,7 +76,7 @@ in many files first.
 | 6 | `@staticmethod`, `@classmethod`, `@property` | 9.6% | 9.6% | accepted; a property has no setter |
 | 7 | `repr`, `next`, `max(xs, default=0)`, `float("inf")`, `int(s, 16)`, `a = b = 0`, `s[::-1]`, `f"{x!r}"` | 1.5% | 3.9% | `repr`, `f"{x!r}"`, `str(x)` and `f"{x}"` of lists, dicts, sets, tuples and objects, `float("inf")`, `a = b = 0`, `max(xs, default=0)`, `int(s, 16)`, `s[::-1]` and `next` of a generator's iterator accepted |
 | 8 | `"{}".format(x)`, `"%d" % n` | 0.5% | 9.0% | later; f-strings cover both |
-| 9 | nested `def`, `isinstance` over a union, `yield`, `NamedTuple`, `*args`, a class with its own `__init__` | 6.5% | 25.8% | a class with its own `__init__`, `isinstance` over a union, `*args`, `NamedTuple` with fields only, and `yield` in a function annotated `Iterator[T]` accepted; nested `def` waits for function values |
+| 9 | nested `def`, `isinstance` over a union, `yield`, `NamedTuple`, `*args`, a class with its own `__init__` | 6.5% | 25.8% | a class with its own `__init__`, `isinstance` over a union, `*args`, `NamedTuple` with fields only, `yield` in a function annotated `Iterator[T]`, nested `def` and functions passed to `Callable[...]` parameters accepted |
 | 10 | `with open(...)`, `sys.argv`, `input()` | 5.5% | 9.0% | later; an extension module receives its data from Python |
 
 An unavailable import such as `import sys` reported "only def, class, imports and the guard may appear at the top
