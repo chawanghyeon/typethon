@@ -321,7 +321,11 @@ references, such as graphs, hold list indices instead.
   `count` and `remove` for the item types `in` takes. `del xs[i]` removes an item. `sort`
   and `sorted` order `int`, `float`, `str` and `bool` items, and lists and tuples of them, and take a bool
   `reverse`; the sort is stable, as CPython's is, and a `nan` stops the program with `ValueError`, because
-  CPython's order with `nan` depends on its merge steps. `sorted(d)` gives a dict's keys in order.
+  CPython's order with `nan` depends on its merge steps.
+- `sum`, `min`, `max`, `any`, `all`, `sorted`, `set` and `join` take a list, a `tuple[T, ...]`, a set, a dict (its
+  keys) or a `str` (its characters), with or without `key=`: `sorted(d)`, `min(s)`, `"-".join(s)`,
+  `max(words, key=len)` for a dict `words`. A set, a dict or a `str` is read into one list of its items, as a set
+  always was, and `sorted` sorts that list in place, so `sorted(d)` makes one list, as CPython's does.
 - `sort`, `sorted`, `min` and `max` take `key=`, a one-parameter lambda or a function name, as in
   `items.sort(key=lambda i: (-i.stock, i.name))`. The key runs once per item in order, as in CPython, and its
   values decide the order, so the items themselves can be objects. `min` and `max` with a key give the item
@@ -408,8 +412,7 @@ references, such as graphs, hold list indices instead.
   and their in-place forms, `<`, `<=`, `>`, `>=` as subset tests, `==`, set comprehensions and `set(x)` of a list,
   set, `str` or generator expression. `union`, `intersection`, `difference`, `update`, `intersection_update` and
   `difference_update` take one or more sets or lists, applied left to right as CPython applies them;
-  `symmetric_difference`, its `_update` form, `issubset`, `issuperset` and `isdisjoint` take one. `sorted`, `min`,
-  `max`, `sum`, `any` and `all` take a set, and `sorted`, `min` and `max` take a key. A loop over a set cannot add or
+  `symmetric_difference`, its `_update` form, `issubset`, `issuperset` and `isdisjoint` take one. A loop over a set cannot add or
   remove items, as CPython raises `RuntimeError` when the size changes; `frozenset` is not a type yet.
 - A `T | None` value is used as `T` after `if x is not None:`, in the `else` of `if x is None:`, and after
   `if x is None: return` (or `break`, `continue`, `raise`) or `assert x is not None`, as mypy narrows it.
