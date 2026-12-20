@@ -213,9 +213,20 @@ references, such as graphs, hold list indices instead.
   the module, `S = TypeVar("S", bound=Shape)`, stands for that class or any subclass: the body reads the fields and
   calls the methods of `Shape` on an `S` and passes it where a `Shape` is taken, each call's copy calls the
   subclass's own methods, and an argument outside the class is rejected. A type variable takes no other bound,
-  constraints or variance yet, a method and a class cannot be generic yet, a function that calls itself with a
+  constraints or variance yet, a method cannot take a type variable of its own yet, a function that calls itself with a
   larger type, as `f([x])` from `f(x)`, is rejected because it would need endless copies, and an extension module
   does not export a generic function, which has no copy until the module calls it.
+- `class Stack(Generic[T]):` is a generic class, a plain class or a `@dataclass` whose fields and methods use `T`.
+  typethon checks it once with `T` standing for every type, as it checks a generic function, and compiles one copy
+  per set of type arguments the program names, so `Stack[int]` and `Stack[str]` are two classes with their own
+  struct and methods, as Rust monomorphizes `Vec<T>`. An annotation names the type arguments, `s: Stack[int]`, as
+  does a call, `Stack[int]()`; a call without them takes them from the variable it fills, `s: Stack[int] = Stack()`,
+  or from its arguments, `Box(3)` makes a `Box[int]`, and a call that says neither is rejected. A generic function
+  takes a generic class, `def drain(s: inout[Stack[T]]) -> list[T]`, and binds `T` from the copy it gets. A pattern
+  or `isinstance` test names the class without arguments and tests the copy the value holds. A dataclass copy prints
+  as CPython prints it, `Box(value=3)`. A bare `Stack` in an annotation, a type argument outside a bound, a generic
+  class with another base or a class that extends one, and a class that names itself with a larger type argument,
+  as `Tree[list[T]]` in `Tree[T]`, are rejected, and an extension module does not take, return or export a copy yet.
 - `match` takes literal patterns (`case 0:`, `case -1:`, `case "go":`), enum members (`case Color.RED:`), `None`,
   `True` and `False`, `_`, a capture (`case n:`), alternatives (`case 1 | 2:`), `as` (`case (0, y) as p:`), tuple
   patterns with one item per tuple item (`case (0, y):`), class patterns (`case Circle(r=0):`, `case Point(x, y):`)
