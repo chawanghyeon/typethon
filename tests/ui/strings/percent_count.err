@@ -1,0 +1,7 @@
+error[invalid-format]: not all arguments converted during string formatting
+ --> percent_count.py:2:11
+  |
+2 |     print("%s and %s" % ("a", "b", "c"))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

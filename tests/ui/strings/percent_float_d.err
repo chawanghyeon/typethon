@@ -1,0 +1,7 @@
+error[invalid-format]: Unknown format code 'x' for object of type 'float'
+ --> percent_float_d.py:2:11
+  |
+2 |     print("%x" % 2.5)
+  |           ^^^^^^^^^^
+
+1 error

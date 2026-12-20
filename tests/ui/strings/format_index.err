@@ -1,0 +1,7 @@
+error[invalid-format]: Replacement index 1 out of range for positional args tuple
+ --> format_index.py:2:11
+  |
+2 |     print("{} {}".format(1))
+  |           ^^^^^^^^^^^^^^^^^
+
+1 error

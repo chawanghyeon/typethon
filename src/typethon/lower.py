@@ -26,6 +26,7 @@ from typethon.syntax import (
     store_name,
     yields,
 )
+from typethon.templates import TemplateRewriter
 from typethon.types import BUILTIN_CLASSES
 
 KEYED = ("sorted", "min", "max")
@@ -484,12 +485,14 @@ class Lowered:
     class_tests: set[ast.Call] = field(default_factory=set)
     lifted: dict[str, Lifted] = field(default_factory=dict)
     templates: dict[str, ast.FunctionDef] = field(default_factory=dict)
+    lone: set[ast.expr] = field(default_factory=set)
     scope: Scope | None = None
 
 
 def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
     MatchRewriter(fresh, lowered.matches, scope.classes).visit(func)
     YieldFromRewriter(fresh).visit(func)
+    TemplateRewriter(lowered.lone).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
     IterableRewriter(fresh, lowered.copied_calls, scope.yielding).visit(func)
     KeyRewriter(fresh, lowered.keyed, scope.callables | callable_names(func)).visit(func)

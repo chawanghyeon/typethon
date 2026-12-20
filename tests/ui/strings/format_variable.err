@@ -1,0 +1,8 @@
+error[invalid-format]: `format` takes a literal template, which typethon checks when it compiles
+ --> format_variable.py:3:11
+  |
+3 |     print(template.format(3))
+  |           ^^^^^^^^^^^^^^^
+  = help: write the template where `format` is called, or write an f-string
+
+1 error

@@ -404,6 +404,13 @@ class Callee(Methods):
             self.args(e, [], "`copy`")
             return recv
         owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]
+        if name == "format" and recv == STR:
+            raise error_at(
+                f,
+                Code.INVALID_FORMAT,
+                "`format` takes a literal template, which typethon checks when it compiles",
+                help_only("write the template where `format` is called, or write an f-string"),
+            )
         if not owners:
             raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
         raise error_at(

@@ -47,6 +47,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `methods.py` | the methods of `list`, `str`, `dict` and `set`: the arguments each takes, the type it gives and the change it makes to its receiver, mixed into the checker | `rustc_hir_typeck::method` |
 | `context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
 | `lower.py` | desugaring before names are resolved: each `match` into an `if`/`elif` chain of tests and capture assignments, each `key=` into a list comprehension of keys, `list(x)` and `dict(x)` into comprehensions, `a = b = v` into one temporary stored into each target, `@classmethod` into `@staticmethod` and each property read into a call | `rustc_ast_lowering` |
+| `templates.py` | each `str.format` call and `%` with a literal template rewritten into the f-string it means, its fields matched to its arguments with CPython's messages | CPython `Objects/stringlib/unicode_format.h`, `PyUnicode_Format` |
 | `closures.py` | each nested `def` and lambda lifted into a function of its own that takes the variables it reads from the functions around it as its first parameters, its calls passing them and its other uses made into function values, as lambda lifting does | `rustc_ast_lowering` closures, Johnsson's lambda lifting |
 | `inherit.py` | each subclass given copies of its base's fields and methods, each method compiled again for the subclass, `super().m()` turned into a hidden copy of the base's `m` and `super().__init__(...)` into the base's object unpacked into the subclass's fields | Rust's default trait methods, compiled for each implementing type; C++ class templates, whose member functions are instantiated only when used |
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
@@ -71,7 +72,8 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `syntax.py` rejects
    top-level statements, classes and signatures outside the subset. `lower.py` rewrites each
    `key=` of `sorted`, `min`, `max` and `list.sort` into a list comprehension of keys, as rustc_ast_lowering desugars
-   `for` before type checking; a key becomes a call, so the rewrite needs no types. It also turns each `match`
+   `for` before type checking; a key becomes a call, so the rewrite needs no types. `templates.py` turns each `"...".format(...)` and `"..." % values` with a literal template into
+   the f-string it means. It also turns each `match`
    into an `if`/`elif` chain whose tests compare the subject or call `isinstance` and whose captures are assignments, so narrowing, moves
    and borrows of captures need no rule of their own. Last, `closures.py` lifts each nested `def` and lambda into a
    function of its own whose first parameters are the variables it reads from the functions around it, found by

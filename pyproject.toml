@@ -29,6 +29,9 @@ extend-exclude = ["tests/ui"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/run/strings/format_templates.py" = ["UP031", "UP032"]
+
 [tool.ruff.lint.mccabe]
 max-complexity = 10
 
@@ -86,6 +89,7 @@ layers = [
     "methods",
     "context",
     "lower",
+    "templates",
     "closures",
     "inherit",
     "resolve",
@@ -143,6 +147,7 @@ forbidden_modules = [
     "typethon.methods",
     "typethon.context",
     "typethon.lower",
+    "typethon.templates",
     "typethon.closures",
     "typethon.inherit",
     "typethon.resolve",

@@ -1,0 +1,8 @@
+error[invalid-format]: the template reads its arguments out of order, twice or not at all, and CPython evaluates each one once before formatting
+ --> format_order.py:7:11
+  |
+7 |     print("{1} {0}".format(label(1), label(2)))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: store each argument in a variable first, or write an f-string
+
+1 error

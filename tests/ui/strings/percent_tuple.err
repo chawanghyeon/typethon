@@ -1,0 +1,8 @@
+error[invalid-format]: `%` formats the items of a tuple, not the tuple
+ --> percent_tuple.py:3:18
+  |
+3 |     print("%s" % pair)
+  |                  ^^^^
+  = help: pass one value per field, as `% (a, b)`, or `% (pair,)` to show the tuple
+
+1 error

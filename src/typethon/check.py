@@ -149,7 +149,7 @@ class Checker(
         self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
         self.constructed = lowered.fields
         self.assembled, self.unpacked = lowered.assembled, lowered.unpacked
-        self.copies = lowered.copies
+        self.copies, self.lone = lowered.copies, lowered.lone
         self.lowered, self.type_vars, self.type_args, self.given, self.depths = lowered, module.type_vars, {}, {}, {}
         self.checked: set[str] = set()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
@@ -714,6 +714,15 @@ class Checker(
             raise error_at(v, Code.INVALID_FORMAT, "an f-string field takes only the `!s` and `!r` conversions")
         self.reads_exception(v.value)
         t = self.expr(v.value, None, Mode.READ)
+        if v.value in self.lone and isinstance(t, TupleT):
+            raise error_at(
+                v.value,
+                Code.INVALID_FORMAT,
+                "`%` formats the items of a tuple, not the tuple",
+                help_only(
+                    f"pass one value per field, as `% (a, b)`, or `% ({ast.unparse(v.value)},)` to show the tuple"
+                ),
+            )
         spec = v.format_spec
         if t == EXCEPTION and spec is not None:
             raise error_at(
