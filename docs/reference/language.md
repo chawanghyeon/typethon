@@ -324,8 +324,9 @@ references, such as graphs, hold list indices instead.
   CPython's order with `nan` depends on its merge steps.
 - `sum`, `min`, `max`, `any`, `all`, `sorted`, `set` and `join` take a list, a `tuple[T, ...]`, a set, a dict (its
   keys) or a `str` (its characters), with or without `key=`: `sorted(d)`, `min(s)`, `"-".join(s)`,
-  `max(words, key=len)` for a dict `words`. A set, a dict or a `str` is read into one list of its items, as a set
-  always was, and `sorted` sorts that list in place, so `sorted(d)` makes one list, as CPython's does.
+  `max(words, key=len)` for a dict `words`. A set, a dict, a `str` or a generator expression is looped over where it
+  is: `sum`, `min`, `max`, `any` and `all` keep one running value and make no list, `set` and `join` add each item
+  to their result, and `sorted` makes one list and sorts it in place, as CPython does.
 - `sort`, `sorted`, `min` and `max` take `key=`, a one-parameter lambda or a function name, as in
   `items.sort(key=lambda i: (-i.stock, i.name))`. The key runs once per item in order, as in CPython, and its
   values decide the order, so the items themselves can be objects. `min` and `max` with a key give the item
@@ -334,7 +335,8 @@ references, such as graphs, hold list indices instead.
   empties the list while it sorts. The key may also be a nested function or a `Callable[...]` parameter.
 - `[f(x) for x in xs if c]` with any number of `for` and `if` clauses builds a list; its variables exist only inside
   it, as in Python 3. A generator expression can be passed to `sum`, `min`, `max`, `any`, `all`, `sorted` and
-  `join`; `any` and `all` stop at the first answer, and `join` reads each item and appends it to one growing
+  `join`; `sum`, `min` and `max` keep one running value, `min` and `max` of strings copying an item only when it
+  becomes the smallest or largest so far, `any` and `all` stop at the first answer, and `join` reads each item and appends it to one growing
   string, so `", ".join(i.name for i in items)` copies no item. `sum` adds `int` or `float` items and needs a start for floats,
   `sum(xs, 0.0)`, because CPython returns the int `0` for no items; float sums follow the running CPython, which
   compensates rounding from 3.12. `min` and `max` of one list take `int`, `float` or `str` items, and `default=`, a
