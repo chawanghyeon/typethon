@@ -1,6 +1,9 @@
 import ast
 import copy
 
+from typethon.astutil import (
+    named,
+)
 from typethon.codes import Code
 from typethon.errors import Diagnostics, Note, error_at, help_only, span_of
 from typethon.program import inherited
@@ -11,7 +14,6 @@ from typethon.syntax import (
     is_field,
     loaded,
     method_decorator,
-    named,
     validate_class_body,
 )
 

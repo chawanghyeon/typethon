@@ -103,7 +103,7 @@ def mangle(t: Type) -> str:
     if isinstance(t, DictT):
         return f"D_{mangle(t.key)}_{mangle(t.value)}"
     if isinstance(t, ClassT | DynT | EnumT | NamedT):
-        return NAMED[type(t)] + t.name
+        return NAMED[type(t)] + c_name(t.name)
     if isinstance(t, TupleT | UnionT | FnT):
         parts = [*t.params, t.ret] if isinstance(t, FnT) else embedded(t)
         return COMPOSED[type(t)] + "".join(f"{len(m)}{m}" for m in map(mangle, parts))
@@ -112,16 +112,25 @@ def mangle(t: Type) -> str:
     return t.name
 
 
+def spelled(text: str) -> str:
+    return "".join(c if c.isalnum() else f"_{ord(c):x}" for c in text)
+
+
+def c_name(name: str) -> str:
+    head, _, args = name.partition("[")
+    return f"{len(head)}{head}_{spelled(args)}" if args else name
+
+
 def c_function(name: str) -> str:
     if "(" in name and LOCALS not in name:
         head, _, args = name.partition("(")
-        spelled = "".join(c if c.isalnum() else f"_{ord(c):x}" for c in args)
-        return f"tt_g{len(head)}_{head}_{spelled}"
+        return f"tt_g{len(head)}_{head}_{spelled(args)}"
     if LOCALS in name:
         head, *inner = name.split(LOCALS)
         parts = [f"_0{p.removeprefix(LAMBDA)[1:]}" if p.startswith(LAMBDA) else f"_{len(p)}{p}" for p in inner]
         return "tt_l" + c_function(head)[2:] + "".join(parts)
     owner, _, method = name.rpartition(".")
+    owner = c_name(owner)
     method, _, base = method.partition(SUPER)
     if base:
         return f"tt_s{len(owner)}_{owner}{len(base)}_{base}_{method}"
@@ -730,12 +739,11 @@ def class_functions(prog: Program) -> list[str]:
     defs: list[str] = []
     for name in prog.class_order:
         c = prog.classes[name]
-        ct = f"tt_C_{name}"
+        t = ClassT(name)
         owned = [(fn, ft) for fn, ft in c.fields.items() if not is_copy(ft)]
         drops = " ".join(drop(ft, f"&p->f_{fn}") for fn, ft in owned)
         copies = " ".join(f"r.f_{fn} = tt_copy_{mangle(ft)}(&p->f_{fn});" for fn, ft in owned)
-        defs.append(f"static void tt_drop_C_{name}({ct} *p) {{ (void)p; {drops} }}")
-        defs.append(f"static {ct} tt_copy_C_{name}({ct} *p) {{ {ct} r = *p; {copies} return r; }}")
-        shown = shown_fields(name, [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items()])
-        defs.append(f"static void tt_repr_C_{name}({ct} *p) {{ (void)p; {shown} }}")
+        defs += owner_functions(t, f"(void)p; {drops}", copies)
+        shown = shown_fields(name.partition("[")[0], [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items()])
+        defs.append(f"static void tt_repr_{mangle(t)}({ctype(t)} *p) {{ (void)p; {shown} }}")
     return defs

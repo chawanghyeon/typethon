@@ -14,7 +14,11 @@ from typethon.program import (
     Gather,
     Intrinsic,
 )
-from typethon.syntax import is_none, loaded, store_name
+from typethon.syntax import (
+    is_none,
+    loaded,
+    store_name,
+)
 from typethon.types import (
     BOOL,
     INT,

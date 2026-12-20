@@ -1,8 +1,12 @@
 import ast
 from abc import ABC, abstractmethod
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
 
 from typethon.closures import Lifted
 from typethon.codes import Code
+from typethon.errors import Note
 from typethon.lower import Matched
 from typethon.program import (
     Bindings,
@@ -17,9 +21,16 @@ from typethon.program import (
     Param,
     Var,
 )
-from typethon.types import DynT, Kind, ListT, Mode, NamedT, Type
+from typethon.types import ClassT, DynT, Kind, ListT, Mode, NamedT, Type
 
 Narrowed = dict[str, Type]
+
+
+@dataclass(frozen=True)
+class ClassInstance:
+    template: str
+    args: tuple[Type, ...]
+    note: Note | None = None
 
 
 class CheckContext(ABC):
@@ -41,6 +52,11 @@ class CheckContext(ABC):
     lifted: dict[str, Lifted]
     type_vars: dict[str, ast.Assign]
     bounds: dict[str, str]
+    generic_classes: dict[str, tuple[str, ...]]
+    instances: dict[str, ClassInstance]
+    class_args: dict[str, dict[str, Type]]
+    class_nodes: list[ast.ClassDef]
+    phases: list[Callable[[ast.ClassDef], None]]
     type_args: dict[str, Type]
     fresh: Fresh
     copied_calls: dict[ast.expr, str]
@@ -201,6 +217,24 @@ class CheckContext(ABC):
 
     @abstractmethod
     def resolve(self, node: ast.expr, allow_none: bool = False) -> Type: ...
+
+    @abstractmethod
+    def class_instance(self, node: ast.Subscript) -> ClassT: ...
+
+    @abstractmethod
+    def declare_class(self, node: ast.ClassDef) -> None: ...
+
+    @abstractmethod
+    def aside(self) -> AbstractContextManager[None]: ...
+
+    @abstractmethod
+    def call_named(self, e: ast.Call, name: str) -> Type: ...
+
+    @abstractmethod
+    def new_object(self, e: ast.Call, name: str) -> Type: ...
+
+    @abstractmethod
+    def instance_named(self, name: str, t: Type | None, at: ast.AST) -> str | None: ...
 
     @abstractmethod
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type: ...

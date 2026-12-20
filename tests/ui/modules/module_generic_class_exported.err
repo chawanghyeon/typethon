@@ -1,0 +1,8 @@
+error[invalid-export]: `Box` is generic, so typethon compiles a copy only for the types the module uses
+  --> module_generic_class_exported.py:10:1
+   |
+10 | class Box(Generic[T]):
+   | ^^^^^^^^^^^^^^^^^^^^^^
+   = help: export a class or function that holds the types Python passes
+
+1 error

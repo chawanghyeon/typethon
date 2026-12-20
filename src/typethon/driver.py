@@ -27,7 +27,9 @@ from typethon.mir import Body, show_body
 from typethon.program import Fresh, Program
 from typethon.resolve import resolve_module
 from typethon.stub import stub_source
-from typethon.syntax import validate
+from typethon.syntax import (
+    validate,
+)
 
 STACK_BYTES = 1 << 30
 RECURSION_LIMIT = 200_000

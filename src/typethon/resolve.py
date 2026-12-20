@@ -7,7 +7,12 @@ from typethon.astutil import Comprehension
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.program import Bindings
-from typethon.syntax import Constant, collected, constant, is_store
+from typethon.syntax import (
+    Constant,
+    collected,
+    constant,
+    is_store,
+)
 
 
 class Resolver:

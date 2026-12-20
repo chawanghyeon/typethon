@@ -2,7 +2,9 @@ import ast
 
 from typethon.astutil import compares_identity
 from typethon.context import CheckContext, Narrowed
-from typethon.syntax import is_none
+from typethon.syntax import (
+    is_none,
+)
 from typethon.types import NONE, Mode, OptT, Type, UnionT
 
 

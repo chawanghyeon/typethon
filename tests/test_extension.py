@@ -806,11 +806,18 @@ def test_a_module_passes_its_own_functions_as_values_behind_the_functions_python
 
 
 GENERIC = """from collections.abc import Callable, Sequence
-from typing import TypeVar
+from dataclasses import dataclass
+from typing import Generic, TypeVar
 
 __all__ = ["largest", "names"]
 
 T = TypeVar("T")
+
+
+@dataclass
+class Tally(Generic[T]):
+    best: T
+    seen: int
 
 
 def best(xs: Sequence[T], better: Callable[[T, T], bool]) -> T:
@@ -826,10 +833,11 @@ def largest(xs: list[int]) -> int:
 
 
 def names(xs: list[str]) -> str:
-    return best(xs, lambda a, b: len(a) > len(b))
+    tally = Tally(best(xs, lambda a, b: len(a) > len(b)), len(xs))
+    return f"{tally.best}/{tally.seen}"
 """
 
 
-def test_a_module_compiles_a_copy_of_a_generic_helper_for_each_type_it_calls_it_with(tmp_path: Path) -> None:
+def test_a_module_compiles_a_copy_of_a_generic_helper_and_class_for_each_type_it_uses(tmp_path: Path) -> None:
     got, want = both(tmp_path, GENERIC, "import mod\n\nprint(mod.largest([3, 9, 2]), mod.names(['a', 'ccc', 'bb']))\n")
     assert got == want

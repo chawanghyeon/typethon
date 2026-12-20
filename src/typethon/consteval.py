@@ -2,7 +2,9 @@ import ast
 
 from typethon.codes import Code
 from typethon.errors import error_at
-from typethon.syntax import CONSTANT_OPERATORS
+from typethon.syntax import (
+    CONSTANT_OPERATORS,
+)
 from typethon.types import leaves_64_bits
 
 MAX_ITEMS = 2**20

@@ -298,7 +298,7 @@ class Patterns(CheckContext):
 
     def pattern_MatchClass(self, p: ast.MatchClass, t: Type) -> Pat:
         assert isinstance(p.cls, ast.Name)
-        cls, union = p.cls.id, present(t)
+        cls, union = self.instance_named(p.cls.id, t, p) or p.cls.id, present(t)
         lineage = Space(self.enums, self.classes).lineage(cls) if cls in self.classes else []
         for m in union.members if isinstance(union, UnionT) else []:
             if isinstance(m, ClassT | DynT) and m.name in lineage[1:]:
@@ -309,7 +309,7 @@ class Patterns(CheckContext):
                     "which is not supported yet",
                     help_only(f"match `{m.name}()` here and its subclasses in a `match` of its own"),
                 )
-        return self.within(p, t, partial(self.class_pattern, p, t), cls, True)
+        return self.within(p, t, partial(self.class_pattern, p, cls, t), cls, True)
 
     def fields_given(self, p: ast.MatchClass, cls: str, declared: dict[str, Type]) -> dict[str, Pat]:
         given: dict[str, Pat] = {}
@@ -319,9 +319,8 @@ class Patterns(CheckContext):
             given[name] = self.pattern(item, declared[name])
         return given
 
-    def class_pattern(self, p: ast.MatchClass, t: Type, inner: Type) -> Pat:
-        assert isinstance(p.cls, ast.Name)
-        space, cls = Space(self.enums, self.classes), p.cls.id
+    def class_pattern(self, p: ast.MatchClass, cls: str, t: Type, inner: Type) -> Pat:
+        space = Space(self.enums, self.classes)
         if cls in BUILTIN_CLASSES:
             if cls not in runtime_lineage(inner):
                 raise mismatched(p, f"`{cls}()`", t)

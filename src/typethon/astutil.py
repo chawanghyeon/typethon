@@ -1,4 +1,9 @@
 import ast
+from collections.abc import Container
+from typing import TypeGuard
+
+from typethon.codes import Code
+from typethon.errors import error_at
 
 IMPURE = (ast.Call, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
 
@@ -39,3 +44,53 @@ def access_path(e: ast.expr) -> list[ast.expr]:
     while isinstance(path[0], ast.Attribute | ast.Subscript):
         path.insert(0, path[0].value)
     return path
+
+
+def unquoted(e: ast.expr) -> ast.expr:
+    text = string_literal(e)
+    if text is None:
+        return e
+    try:
+        inner = ast.parse(text, mode="eval").body
+    except SyntaxError:
+        raise error_at(e, Code.INVALID_TYPE_FORM, f"the quoted type `{text}` is not a valid expression") from None
+    for node in ast.walk(inner):
+        ast.copy_location(node, e)
+    return inner
+
+
+def named(e: ast.AST | None, names: Container[str]) -> TypeGuard[ast.Name]:
+    return isinstance(e, ast.Name) and e.id in names
+
+
+def string_literal(e: ast.expr) -> str | None:
+    return e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) else None
+
+
+def generic_params(base: ast.expr) -> list[ast.expr] | None:
+    if isinstance(base, ast.Subscript) and named(base.value, ("Generic",)):
+        return subscripts(base)
+    return None
+
+
+def generic_name(node: ast.expr) -> str | None:
+    return node.value.id if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) else None
+
+
+def union_parts(node: ast.expr) -> list[ast.expr] | None:
+    return [node.left, node.right] if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr) else None
+
+
+def every_arg(node: ast.FunctionDef | ast.Lambda) -> list[ast.arg]:
+    a = node.args
+    return [*a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else [])]
+
+
+def type_names(annotation: ast.expr | None) -> set[str]:
+    if annotation is None:
+        return set()
+    return {n.id for n in ast.walk(unquoted(annotation)) if isinstance(n, ast.Name)}
+
+
+def subscripts(node: ast.Subscript) -> list[ast.expr]:
+    return node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]

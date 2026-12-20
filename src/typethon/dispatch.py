@@ -76,8 +76,9 @@ class Dispatch(CheckContext):
                 "`isinstance` takes an object and one class: a builtin type or a class the program defines",
                 help_only("test one class at a time, and join the tests with `or`"),
             )
-        value, cls = e.args[0], tested.id
+        value = e.args[0]
         t = self.expr(value, None, Mode.READ)
+        cls = self.instance_named(tested.id, t, e) or tested.id
         pattern = e in self.class_tests
         inner = t.inner if pattern and isinstance(t, OptT) else t
         if isinstance(inner, UnionT):

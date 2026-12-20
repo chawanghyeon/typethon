@@ -365,7 +365,8 @@ def inherited(name: str, base: str) -> str:
 
 def public(name: str) -> bool:
     method = name.rpartition(".")[2]
-    return LOCALS not in name and "(" not in name and not method.startswith("_") and SUPER not in method
+    plain = LOCALS not in name and "(" not in name and "[" not in name
+    return plain and not method.startswith("_") and SUPER not in method
 
 
 class ParamKind(Enum):
@@ -389,6 +390,10 @@ class Param:
     default: ast.expr | None = None
     kind: ParamKind = ParamKind.POSITIONAL
     captured: bool = False
+
+
+def field_params(cls: "Class") -> list[Param]:
+    return [Param(name, ft, Mode.OWN, cls.defaults.get(name)) for name, ft in cls.fields.items()]
 
 
 def shown_params(params: list[Param], shown: Callable[[Param], str]) -> list[str]:

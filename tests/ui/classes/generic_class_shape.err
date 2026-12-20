@@ -1,0 +1,25 @@
+error[invalid-class-definition]: a generic class has the one base `Generic[...]`; it cannot extend another class yet
+  --> generic_class_shape.py:13:1
+   |
+13 | class Both(Base, Generic[T]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-generic]: `Generic[...]` lists type variables made with `TypeVar`, each once
+  --> generic_class_shape.py:18:24
+   |
+18 | class Twice(Generic[T, T]):
+   |                        ^
+
+error[invalid-generic]: `Generic[...]` lists type variables made with `TypeVar`, each once
+  --> generic_class_shape.py:23:24
+   |
+23 | class Concrete(Generic[int]):
+   |                        ^^^
+
+error[invalid-class-definition]: `Holder` is generic, and a class cannot extend a generic class yet
+  --> generic_class_shape.py:33:11
+   |
+33 | class Sub(Holder):
+   |           ^^^^^^
+
+4 errors

@@ -1,4 +1,4 @@
-error[invalid-generic]: `T` is a type variable, so it appears only in a function whose parameters use it
+error[invalid-generic]: `T` is a type variable, so it appears only in a function whose parameters use it or a class that lists it in `Generic[...]`
  --> generic_definitions.py:9:15
   |
 9 | def made() -> T:

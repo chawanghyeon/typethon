@@ -1,9 +1,14 @@
 import ast
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 
 from typethon.assignments import Assignments, partial_hint
 from typethon.callee import Callee
 from typethon.codes import Code
-from typethon.collect import PINNED, RESERVED
+from typethon.collect import (
+    PINNED,
+    RESERVED,
+)
 from typethon.context import Narrowed
 from typethon.dispatch import Dispatch
 from typethon.displays import Displays
@@ -153,7 +158,7 @@ class Checker(
         self.assembled, self.unpacked = lowered.assembled, lowered.unpacked
         self.copies, self.lone = lowered.copies, lowered.lone
         self.lowered, self.type_vars, self.type_args, self.given = lowered, module.type_vars, {}, {}
-        self.depths, self.bounds = {}, {}
+        self.start_generics(module)
         self.checked: set[str] = set()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
@@ -174,7 +179,7 @@ class Checker(
         self.catches: dict[ast.ExceptHandler, tuple[str, ...]] = {}
 
     def run(self) -> Program:
-        order = self.collect_items()
+        self.collect_items()
         self.check_all([f for f in self.funcs.values() if f.node not in self.copies])
         if not self.module.executable:
             for func in [f for f in self.funcs.values() if f.node in self.copies and public(f.name)]:
@@ -184,8 +189,11 @@ class Checker(
         self.check_generator_cycles()
         self.check_exports()
         self.funcs = {name: f for name, f in self.funcs.items() if name in self.checked and self.emitted(f)}
-        self.classes = {name: c for name, c in self.classes.items() if name not in self.type_vars}
-        order = [name for name in order if name not in self.type_vars]
+        generic = {name for name, c in self.instances.items() if any(map(self.generic_in, c.args))}
+        self.classes = {
+            name: c for name, c in self.classes.items() if name not in self.type_vars and name not in generic
+        }
+        order = [name for name in self.class_order() if name in self.classes]
         return Program(
             classes=self.classes,
             class_order=order,
@@ -254,14 +262,19 @@ class Checker(
         with self.errors.within(func.node, self.copies.get(func.node)):
             self.check_body(func)
 
-    def check_aside(self, func: Func) -> None:
+    @contextmanager
+    def aside(self) -> Generator[None]:
         names = ("func", "self_type", "loops", "handling", "partial", "aliases", "narrowed", "killed", "declared")
         saved = {name: getattr(self, name) for name in (*names, "type_args")}
         try:
-            self.check_once(func)
+            yield
         finally:
             for name, value in saved.items():
                 setattr(self, name, value)
+
+    def check_aside(self, func: Func) -> None:
+        with self.aside():
+            self.check_once(func)
 
     def check_all(self, pending: list[Func]) -> None:
         while pending:
@@ -299,6 +312,17 @@ class Checker(
             )
         self.bounds[name] = bound
 
+    def each_class(self, phase: Callable[[ast.ClassDef], None]) -> None:
+        i = 0
+        while i < len(self.class_nodes):
+            self.class_phase(phase, self.class_nodes[i])
+            i += 1
+        self.phases.append(phase)
+
+    def constructed_fields(self, node: ast.ClassDef) -> None:
+        if node.name in self.constructed:
+            self.constructor_fields(node)
+
     def collect_items(self) -> list[str]:
         class_nodes, func_nodes = self.module.classes, self.module.funcs
         for node in class_nodes:
@@ -311,23 +335,17 @@ class Checker(
         with self.errors.within():
             self.constants(func_nodes, class_nodes)
         self.errors.abort_if_errors()
-        for node in class_nodes:
-            with self.errors.within():
-                self.class_fields(node)
+        self.each_class(self.class_fields)
         self.errors.abort_if_errors()
         for node in func_nodes:
             with self.errors.within():
                 self.signature(node)
-        for node in class_nodes:
-            with self.errors.within():
-                self.method_signatures(node)
+        self.each_class(self.method_signatures)
         if self.module.guard:
             with self.errors.within():
                 self.check_main()
         self.errors.abort_if_errors()
-        for node in class_nodes:
-            if node.name in self.constructed:
-                self.constructor_fields(node)
+        self.each_class(self.constructed_fields)
         self.errors.abort_if_errors()
         for name, bound in self.bounds.items():
             self.classes[name].fields = self.classes[bound].fields
@@ -377,6 +395,14 @@ class Checker(
 
     def check_exports(self) -> None:
         for name in self.module.exports or []:
+            if name in self.generic_classes:
+                with self.errors.within():
+                    raise error_at(
+                        self.classes[name].node,
+                        Code.INVALID_EXPORT,
+                        f"`{name}` is generic, so typethon compiles a copy only for the types the module uses",
+                        help_only("export a class or function that holds the types Python passes"),
+                    )
             func = self.funcs.get(name)
             if func is not None and func.patterns:
                 with self.errors.within():
@@ -821,7 +847,8 @@ class Checker(
                 )
             self.calls[e] = expected
             return expected
-        t = self.call(e)
+        template = self.generic_called(e)
+        t = self.call(e) if template is None else self.construct_generic(e, template, expected)
         if e in self.lookups and use is Mode.OWN:
             raise error_at(
                 e,

@@ -1,6 +1,13 @@
 import ast
 from dataclasses import dataclass
 
+from typethon.astutil import (
+    generic_name,
+    subscripts,
+    type_names,
+    union_parts,
+    unquoted,
+)
 from typethon.codes import Code
 from typethon.consteval import fold
 from typethon.context import CheckContext
@@ -23,16 +30,12 @@ from typethon.syntax import (
     IMPORTED_MODULES,
     IMPORTED_NAMES,
     final_type,
-    generic_name,
     is_callable,
     is_field,
     is_generic,
     is_none,
     iterated_type,
     method_decorator,
-    type_names,
-    union_parts,
-    unquoted,
     validate_constant_shape,
 )
 from typethon.types import (
@@ -77,10 +80,6 @@ def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
     if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
         raise error_at(node, Code.INVALID_TYPE_FORM, message)
     return node.slice.elts
-
-
-def subscripts(node: ast.Subscript) -> list[ast.expr]:
-    return node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
 
 
 def moded(ann: ast.expr) -> tuple[Mode, ast.expr]:
@@ -177,7 +176,15 @@ class Collector(CheckContext):
             raise error_at(
                 node,
                 Code.INVALID_GENERIC,
-                f"`{node.id}` is a type variable, so it appears only in a function whose parameters use it",
+                f"`{node.id}` is a type variable, so it appears only in a function whose parameters use it or a class "
+                "that lists it in `Generic[...]`",
+            )
+        if isinstance(node, ast.Name) and node.id in self.generic_classes:
+            params = ", ".join(self.generic_classes[node.id])
+            raise error_at(
+                node,
+                Code.INVALID_GENERIC,
+                f"`{node.id}` is generic, so it names its type arguments, as `{node.id}[{params}]`",
             )
         named = self.named_type(node.id) if isinstance(node, ast.Name) else None
         if named is not None:
@@ -187,6 +194,9 @@ class Collector(CheckContext):
         parts = union_parts(node)
         if parts is not None:
             return self.union(node, parts)
+        if generic_name(node) in self.generic_classes:
+            assert isinstance(node, ast.Subscript)
+            return self.class_instance(node)
         if generic_name(node) in GENERICS:
             return getattr(self, f"generic_{generic_name(node)}")(node)
         if final_type(node) is not node:
@@ -371,7 +381,7 @@ class Collector(CheckContext):
     ) -> tuple[dict[str, Type], dict[str, Type]]:
         if made is not None:
             return made.type_args, made.given
-        if name in self.lifted or not is_generic(node, self.type_vars):
+        if name in self.lifted or not is_generic(node, set(self.type_vars) - set(self.type_args)):
             return dict(self.type_args), {}
         if owner is not None:
             raise error_at(

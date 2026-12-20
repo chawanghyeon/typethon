@@ -4,7 +4,17 @@ from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from typing import TypeGuard
 
-from typethon.astutil import Comprehension, access_path, call_args
+from typethon.astutil import (
+    Comprehension,
+    access_path,
+    call_args,
+    every_arg,
+    generic_params,
+    named,
+    string_literal,
+    type_names,
+    unquoted,
+)
 from typethon.codes import Code
 from typethon.errors import (
     FILE_START,
@@ -36,6 +46,7 @@ ALLOWED_IMPORTS = {
     ("typethon", "inout"),
     ("typethon", "own"),
     ("typing", "Final"),
+    ("typing", "Generic"),
     ("typing", "NamedTuple"),
     ("typing", "Optional"),
     ("typing", "Self"),
@@ -124,6 +135,7 @@ class Module:
     enums: dict[str, Enumeration] = field(default_factory=dict)
     records: dict[str, ast.ClassDef] = field(default_factory=dict)
     type_vars: dict[str, ast.Assign] = field(default_factory=dict)
+    generic_classes: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
@@ -268,25 +280,6 @@ def type_var_bound(node: ast.Assign) -> str | None:
     return bound.id if isinstance(bound, ast.Name) else None
 
 
-def type_names(annotation: ast.expr | None) -> set[str]:
-    if annotation is None:
-        return set()
-    return {n.id for n in ast.walk(unquoted(annotation)) if isinstance(n, ast.Name)}
-
-
-def every_arg(node: ast.FunctionDef | ast.Lambda) -> list[ast.arg]:
-    a = node.args
-    return [*a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else [])]
-
-
-def union_parts(node: ast.expr) -> list[ast.expr] | None:
-    return [node.left, node.right] if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr) else None
-
-
-def generic_name(node: ast.expr) -> str | None:
-    return node.value.id if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) else None
-
-
 def is_generic(node: ast.FunctionDef, type_vars: Container[str]) -> bool:
     names = set().union(*(type_names(arg.annotation) for arg in every_arg(node)))
     return any(name in type_vars or name in ABSTRACT for name in names)
@@ -300,21 +293,46 @@ def top_class(node: ast.ClassDef, module: Module) -> None:
             module.enums[node.name] = validate_enum(node)
         else:
             module.records[node.name] = validate_record(node)
+    elif any(generic_params(b) is not None for b in node.bases):
+        validate_generic_class(node, module)
+        validate_class(node)
+        module.classes.append(node)
     elif node.bases and not subclass(node, module):
         validate_exception(node, module.bases())
         module.exceptions.append(node)
     else:
+        if node.bases and base_name(node) in module.generic_classes:
+            raise error_at(
+                node.bases[0],
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{base_name(node)}` is generic, and a class cannot extend a generic class yet",
+            )
         validate_class(node)
         module.classes.append(node)
+
+
+def validate_generic_class(node: ast.ClassDef, module: Module) -> None:
+    if len(node.bases) != 1:
+        raise error_at(
+            node,
+            Code.INVALID_CLASS_DEFINITION,
+            "a generic class has the one base `Generic[...]`; it cannot extend another class yet",
+        )
+    names: list[str] = []
+    for param in generic_params(node.bases[0]) or []:
+        if not isinstance(param, ast.Name) or param.id not in module.type_vars or param.id in names:
+            raise error_at(
+                param,
+                Code.INVALID_GENERIC,
+                "`Generic[...]` lists type variables made with `TypeVar`, each once",
+            )
+        names.append(param.id)
+    module.generic_classes[node.name] = tuple(names)
 
 
 def declares_exports(node: ast.stmt) -> bool:
     named = constant(node)
     return named is not None and named[0] == "__all__"
-
-
-def string_literal(e: ast.expr) -> str | None:
-    return e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) else None
 
 
 def export_names(node: ast.stmt, value: ast.expr, earlier: list[str] | None) -> list[str]:
@@ -449,10 +467,6 @@ def eager_annotations(node: ast.stmt) -> list[ast.expr]:
     if isinstance(node, ast.FunctionDef):
         return [e for e in annotations(node.args) if e is not None] + ([node.returns] if node.returns else [])
     return [node.annotation] if isinstance(node, ast.AnnAssign) else []
-
-
-def named(e: ast.AST | None, names: Container[str]) -> TypeGuard[ast.Name]:
-    return isinstance(e, ast.Name) and e.id in names
 
 
 def validate_annotation_order(tree: ast.Module) -> None:
@@ -798,19 +812,6 @@ def store_name(name: str, node: ast.AST) -> ast.Name:
     return ast.copy_location(ast.Name(name, ast.Store()), node)
 
 
-def unquoted(e: ast.expr) -> ast.expr:
-    text = string_literal(e)
-    if text is None:
-        return e
-    try:
-        inner = ast.parse(text, mode="eval").body
-    except SyntaxError:
-        raise error_at(e, Code.INVALID_TYPE_FORM, f"the quoted type `{text}` is not a valid expression") from None
-    for node in ast.walk(inner):
-        ast.copy_location(node, e)
-    return inner
-
-
 def is_allowed_import(node: ast.stmt) -> bool:
     return isinstance(node, ast.ImportFrom) and all(
         (node.module, a.name) in ALLOWED_IMPORTS and a.asname is None for a in node.names
@@ -843,13 +844,14 @@ def validate_guard(node: ast.If) -> None:
 
 
 def validate_class(node: ast.ClassDef) -> None:
-    if len(node.bases) > 1 or node.keywords or not all(isinstance(b, ast.Name) for b in node.bases):
+    bases = [b for b in node.bases if generic_params(b) is None]
+    if len(bases) > 1 or node.keywords or not all(isinstance(b, ast.Name) for b in bases):
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has one base class, as in `class Square(Shape):`")
     for deco in node.decorator_list:
         if not (isinstance(deco, ast.Name) and deco.id == "dataclass"):
             raise error_at(deco, Code.INVALID_CLASS_DEFINITION, "the only class decorator allowed is `@dataclass`")
     init = initializer(node)
-    if not node.decorator_list and init is None and not node.bases:
+    if not node.decorator_list and init is None and not bases:
         raise error_at(
             node,
             Code.INVALID_CLASS_DEFINITION,

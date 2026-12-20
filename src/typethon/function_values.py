@@ -1,7 +1,9 @@
 import ast
 
 from typethon.codes import Code
-from typethon.collect import Collector
+from typethon.collect import (
+    Collector,
+)
 from typethon.errors import CompileError, error_at, help_only
 from typethon.program import (
     CallTarget,

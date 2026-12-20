@@ -2,7 +2,9 @@ import ast
 
 from typethon.astutil import access_path, method_call
 from typethon.codes import Code
-from typethon.collect import mismatch
+from typethon.collect import (
+    mismatch,
+)
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
 from typethon.program import (

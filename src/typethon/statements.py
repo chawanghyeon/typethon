@@ -2,7 +2,9 @@ import ast
 
 from typethon.astutil import same_expression
 from typethon.codes import Code
-from typethon.collect import mismatch
+from typethon.collect import (
+    mismatch,
+)
 from typethon.context import CheckContext
 from typethon.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.program import (

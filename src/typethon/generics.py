@@ -1,14 +1,34 @@
 import ast
 import copy
+from collections.abc import Callable
 
+from typethon.astutil import (
+    generic_name,
+    named,
+    subscripts,
+    type_names,
+    union_parts,
+    unquoted,
+)
 from typethon.codes import Code
-from typethon.collect import Collector, Instance, abstract_name, pair, subscripts, varying
+from typethon.collect import (
+    Collector,
+    Instance,
+    abstract_name,
+    pair,
+    varying,
+)
+from typethon.context import ClassInstance
 from typethon.errors import CompileError, Diagnostics, Note, error_at, help_only, span_of
 from typethon.inherit import Copies
-from typethon.lower import Lowered, lower_function
-from typethon.program import LOCALS, CallTarget, Func, FunctionValue, Param
-from typethon.resolve import resolve_scopes
-from typethon.syntax import ABSTRACT, generic_name, is_callable, named, type_names, union_parts, unquoted
+from typethon.lower import Lowered, lower_class, lower_function
+from typethon.program import LOCALS, CallTarget, Func, FunctionValue, Param, field_params
+from typethon.resolve import defined_before, inline_class_body, resolve_scopes
+from typethon.syntax import (
+    ABSTRACT,
+    Module,
+    is_callable,
+)
 from typethon.types import (
     NONE,
     STR,
@@ -23,6 +43,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
     VarTupleT,
     components,
     show,
@@ -31,15 +52,6 @@ from typethon.types import (
 DEPTH = 32
 CONSUMERS = ("sorted", "set", "sum", "min", "max", "any", "all", "enumerate", "zip")
 CONTAINERS = {"list": ListT, "set": SetT}
-
-
-def mentions_param(t: Type) -> bool:
-    if isinstance(t, ParamT):
-        return True
-    if isinstance(t, FnT | ClosureT):
-        sig = t.sig if isinstance(t, ClosureT) else t
-        return any(map(mentions_param, [*sig.params, sig.ret]))
-    return any(map(mentions_param, components(t)))
 
 
 def contains(t: Type, part: Type) -> bool:
@@ -67,6 +79,16 @@ class Generics(Collector):
     errors: Diagnostics
     depths: dict[str, int]
     copies: Copies
+    module: Module
+    phase_class: str | None
+    func: Func | None
+    constant_values: dict[str, ast.expr]
+
+    def start_generics(self, module: Module) -> None:
+        self.generic_classes, self.depths, self.bounds = module.generic_classes, {}, {}
+        self.instances = {n: ClassInstance(n, tuple(map(ParamT, ps))) for n, ps in self.generic_classes.items()}
+        self.class_args = {n: dict(zip(ps, map(ParamT, ps), strict=True)) for n, ps in self.generic_classes.items()}
+        self.class_nodes, self.phases, self.phase_class = list(module.classes), [], None
 
     def not_type_var(self, node: ast.Name) -> None:
         if node.id in self.type_vars:
@@ -212,6 +234,10 @@ class Generics(Collector):
             self.unify(parts[1], got.value, bound, at)
         elif name == "tuple":
             self.unify_tuple(ann, parts, got, bound, at)
+        elif name in self.generic_classes and self.template_of(got) == name:
+            assert isinstance(got, ClassT)
+            for part, t in zip(parts, self.instances[got.name].args, strict=False):
+                self.unify(part, t, bound, at)
         else:
             raise self.mismatch(ann, got, at)
 
@@ -228,10 +254,9 @@ class Generics(Collector):
         else:
             raise self.mismatch(ann, got, at)
 
-    def mismatch(self, pattern: ast.expr, got: Type, at: ast.expr) -> CompileError:
-        return error_at(
-            at, Code.INVALID_ARGUMENT_TYPE, f"this argument is {show(got)}, which does not fit `{ast.unparse(pattern)}`"
-        )
+    def mismatch(self, pattern: ast.expr | Type, got: Type, at: ast.expr) -> CompileError:
+        shown = ast.unparse(pattern) if isinstance(pattern, ast.expr) else show(pattern)
+        return error_at(at, Code.INVALID_ARGUMENT_TYPE, f"this argument is {show(got)}, which does not fit `{shown}`")
 
     def unbound(self, pattern: ast.expr, bound: dict[str, Type]) -> list[str]:
         return sorted(type_names(pattern) & set(self.type_vars) - set(bound))
@@ -279,15 +304,18 @@ class Generics(Collector):
         note = Note(span_of(call), f"in `{generic.name}` called with {shown_args(generic, types)}")
         with self.errors.within(node, note):
             lower_function(node, name, self.lowered.scope, self.lowered, self.fresh)
-            for made in [node, *(self.lowered.lifted[n].node for n in set(self.lowered.lifted) - before)]:
-                self.free[made] = resolve_scopes(made, self.fresh, self.bindings)
-                self.copies[made] = note
+            self.resolve_copies([node], before, note)
         given = {
             p.name: types[p.name] for p in generic.params if abstract_name(generic.patterns.get(p.name)) in ABSTRACT
         }
         func = self.signature(node, None, (), Instance(bound, given))
         func.template = generic.name
         return func
+
+    def resolve_copies(self, made: list[ast.FunctionDef], before: set[str], note: Note) -> None:
+        for node in [*made, *(self.lowered.lifted[n].node for n in set(self.lowered.lifted) - before)]:
+            self.free[node] = resolve_scopes(node, self.fresh, self.bindings)
+            self.copies[node] = note
 
     def grows(self, generic: Func, types: dict[str, Type]) -> bool:
         caller = self.current()
@@ -310,6 +338,179 @@ class Generics(Collector):
                     help_only("loop over it with `for`, a comprehension, or sum, sorted, min, max, any, all or join"),
                 )
 
+    def instance(self, t: Type) -> ClassInstance | None:
+        return self.instances.get(t.name) if isinstance(t, ClassT) else None
+
+    def template_of(self, t: Type) -> str | None:
+        made = self.instance(t)
+        return made.template if made else None
+
+    def generic_in(self, t: Type) -> bool:
+        if isinstance(t, ParamT):
+            return True
+        made = self.instance(t)
+        if made is not None:
+            return any(map(self.generic_in, made.args))
+        if isinstance(t, FnT | ClosureT):
+            sig = t.sig if isinstance(t, ClosureT) else t
+            return any(map(self.generic_in, [*sig.params, sig.ret]))
+        return any(map(self.generic_in, components(t)))
+
+    def instance_named(self, name: str, t: Type | None, at: ast.AST) -> str | None:
+        if name not in self.generic_classes:
+            return None
+        inner = t.inner if isinstance(t, OptT) else t
+        members = inner.members if isinstance(inner, UnionT) else (inner,)
+        found = [m.name for m in members if isinstance(m, ClassT) and self.template_of(m) == name]
+        if len(found) > 1:
+            raise error_at(
+                at,
+                Code.INVALID_GENERIC,
+                f"this value may be `{found[0]}` or `{found[1]}`, and a `{name}` test cannot tell copies of one "
+                "generic class apart",
+                help_only("give each copy a class of its own, or keep them in separate variables"),
+            )
+        return found[0] if found else None
+
+    def depth(self, t: Type) -> int:
+        made = self.instance(t)
+        return 1 + max(map(self.depth, [*components(t), *(made.args if made else ())]), default=0)
+
+    def class_instance(self, node: ast.Subscript) -> ClassT:
+        name = generic_name(node) or ""
+        params = self.generic_classes[name]
+        parts = subscripts(node)
+        if len(parts) != len(params):
+            raise error_at(
+                node,
+                Code.INVALID_GENERIC,
+                f"`{name}` takes {len(params)} type argument(s), as `{name}[{', '.join(params)}]`",
+            )
+        args = tuple(self.resolve(p) for p in parts)
+        for param, part, t in zip(params, parts, args, strict=True):
+            self.bind_type_var(param, t, {}, part)
+        return self.instance_of(name, args, node)
+
+    def instance_of(self, name: str, args: tuple[Type, ...], at: ast.expr) -> ClassT:
+        params = self.generic_classes[name]
+        if args == tuple(map(ParamT, params)):
+            return ClassT(name)
+        bound: dict[str, Type] = {}
+        for param, t in zip(params, args, strict=True):
+            self.bind_type_var(param, t, bound, at)
+        inst = f"{name}[{', '.join(map(show, args))}]"
+        if inst not in self.classes:
+            if max(map(self.depth, args)) > DEPTH or self.class_grows(name, args):
+                raise error_at(
+                    at,
+                    Code.LIMIT_EXCEEDED,
+                    f"`{name}` names itself with a larger type argument, so it would need endless copies, one per type",
+                )
+            self.instantiate_class(ClassInstance(name, args, Note(span_of(at), f"in `{inst}`")), inst)
+        return ClassT(inst)
+
+    def instantiate_class(self, made: ClassInstance, inst: str) -> None:
+        node = copy.deepcopy(self.lowered.class_templates[made.template])
+        node.name = inst
+        before, note = set(self.lowered.lifted), made.note
+        assert note is not None
+        with self.errors.within(node, note):
+            self.resolve_copies(lower_class(node, self.lowered, self.fresh), before, note)
+        inline_class_body(node, defined_before(self.constant_values, self.module.constants, node))
+        self.instances[inst] = made
+        self.class_args[inst] = dict(zip(self.generic_classes[made.template], made.args, strict=True))
+        self.declare_class(node)
+        self.class_nodes.append(node)
+        with self.aside():
+            for phase in self.phases:
+                self.class_phase(phase, node)
+
+    def class_phase(self, phase: Callable[[ast.ClassDef], None], node: ast.ClassDef) -> None:
+        outer = self.type_args, self.phase_class
+        self.type_args, self.phase_class = self.class_args.get(node.name, {}), node.name
+        made = self.instances.get(node.name)
+        try:
+            with self.errors.within(None, made.note if made else None):
+                phase(node)
+        finally:
+            self.type_args, self.phase_class = outer
+
+    def class_grows(self, name: str, args: tuple[Type, ...]) -> bool:
+        owner = self.phase_class or (self.func.owner if self.func else None)
+        around = self.instances.get(owner or "")
+        if around is None or around.template != name:
+            return False
+        return any(t != a and contains(t, a) for t, a in zip(args, around.args, strict=True))
+
+    def generic_called(self, e: ast.Call) -> str | None:
+        f = e.func
+        if isinstance(f, ast.Name) and f.id in self.generic_classes and e not in self.assembled:
+            return f.id
+        return None
+
+    def constructor_params(self, name: str) -> list[Param]:
+        init = self.funcs.get(f"{name}.__init__")
+        if init is not None:
+            return init.params
+        return field_params(self.classes[name])
+
+    def construct_generic(self, e: ast.Call, name: str, expected: Type | None) -> Type:
+        wanted = self.instance_named(name, expected, e)
+        if wanted is not None:
+            return self.call_named(e, wanted)
+        params = self.constructor_params(name)
+        what = f"`{name}`"
+        given = self.bind_call(e, params, what)
+        self.arity(e, given, len(params), what)
+        bound: dict[str, Type] = {}
+        got = [self.inferred_argument(a, p, bound) for a, p in zip(given, params, strict=True)]
+        missing = [p for p in self.generic_classes[name] if p not in bound]
+        if missing:
+            raise error_at(
+                e,
+                Code.INVALID_GENERIC,
+                f"no argument says what `{missing[0]}` of `{name}` is",
+                help_only(f"name the types, as `{name}[{', '.join(self.generic_classes[name])}](...)`"),
+            )
+        inst = self.instance_of(name, tuple(bound[p] for p in self.generic_classes[name]), e).name
+        for a, p, typed in zip(given, self.constructor_params(inst), got, strict=True):
+            t = self.expr(a, p.type, p.mode) if typed is None else typed
+            if t != p.type and self.coerce(a, t, p.type, p.mode) != p.type:
+                raise error_at(
+                    a, Code.INVALID_ARGUMENT_TYPE, f"`{p.name}` of `{inst}` must be {show(p.type)}, got {show(t)}"
+                )
+        init = self.funcs.get(f"{inst}.__init__")
+        return self.called(e, init) if init is not None else self.new_object(e, inst)
+
+    def inferred_argument(self, a: ast.expr, p: Param, bound: dict[str, Type]) -> Type | None:
+        if not self.generic_in(p.type):
+            return self.expr(a, p.type, p.mode)
+        if isinstance(a, ast.Constant) and a.value is None:
+            return None
+        got = self.expr(a, None, p.mode)
+        self.unify_type(p.type, got, bound, a)
+        return got
+
+    def unify_type(self, pattern: Type, got: Type, bound: dict[str, Type], at: ast.expr) -> None:
+        if not self.generic_in(pattern):
+            return
+        if isinstance(pattern, ParamT):
+            self.bind_type_var(pattern.name, got, bound, at)
+        elif isinstance(pattern, OptT):
+            if got != NONE:
+                self.unify_type(pattern.inner, got.inner if isinstance(got, OptT) else got, bound, at)
+        elif self.template_of(pattern) is not None:
+            if self.template_of(got) != self.template_of(pattern):
+                raise self.mismatch(pattern, got, at)
+            assert isinstance(pattern, ClassT) and isinstance(got, ClassT)
+            for p, g in zip(self.instances[pattern.name].args, self.instances[got.name].args, strict=True):
+                self.unify_type(p, g, bound, at)
+        elif type(pattern) is type(got) and len(components(pattern)) == len(components(got)):
+            for p, g in zip(components(pattern), components(got), strict=True):
+                self.unify_type(p, g, bound, at)
+        else:
+            raise self.mismatch(pattern, got, at)
+
     def emitted(self, func: Func) -> bool:
         if func.patterns and func.template is None:
             return False
@@ -317,4 +518,6 @@ class Generics(Collector):
         owner = self.funcs.get(head)
         if owner is not None and owner is not func:
             return self.emitted(owner)
-        return not any(mentions_param(t) for t in [*func.type_args.values(), *(p.type for p in func.params), func.ret])
+        used = [n for n in ast.walk(func.node) if isinstance(n, ast.expr) and n in self.types]
+        types = [*(p.type for p in func.params), func.ret, *(v.type for v in func.vars.values())]
+        return not any(map(self.generic_in, [*types, *(self.types[n] for n in used)]))

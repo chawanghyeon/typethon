@@ -1,0 +1,33 @@
+error[invalid-argument-type]: `S` is bound to `Shape`, but this argument is int
+  --> generic_class_inference.py:31:22
+   |
+31 |     wrong: Pair[int, int] = Pair(1, Shape("a"))
+   |                      ^^^
+
+error[invalid-argument-type]: argument 2 of `Pair[int, Shape]` must be Shape, got int
+  --> generic_class_inference.py:36:35
+   |
+36 |     p: Pair[int, Shape] = Pair(1, 2)
+   |                                   ^
+
+error[invalid-argument-type]: `S` is bound to `Shape`, but this argument is int
+  --> generic_class_inference.py:41:19
+   |
+41 |     print(Pair(1, 2))
+   |                   ^
+
+error[missing-annotation]: cannot infer the type of `[]`
+  --> generic_class_inference.py:45:17
+   |
+45 |     empty = Box([])
+   |                 ^^
+   = help: annotate it like `xs: list[int] = []`
+
+error[invalid-generic]: no argument says what `T` of `Stack` is
+  --> generic_class_inference.py:50:13
+   |
+50 |     stack = Stack()
+   |             ^^^^^^^
+   = help: name the types, as `Stack[T](...)`
+
+5 errors

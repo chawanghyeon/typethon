@@ -1,6 +1,9 @@
 import ast
 import copy
 
+from typethon.astutil import (
+    generic_name,
+)
 from typethon.codes import Code
 from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, shown
 from typethon.errors import Applicability, Fix, error_at, help_only, inserted, replaced
@@ -21,7 +24,10 @@ from typethon.program import (
     Param,
     ParamKind,
 )
-from typethon.syntax import BUILTINS, loaded
+from typethon.syntax import (
+    BUILTINS,
+    loaded,
+)
 from typethon.types import (
     BOOL,
     EXCEPTION,
@@ -158,6 +164,8 @@ class Callee(Methods):
             return self.call_name(e, e.func.id) if t is None else t
         if isinstance(e.func, ast.Attribute):
             return self.call_attribute(e, e.func)
+        if isinstance(e.func, ast.Subscript) and generic_name(e.func) in self.generic_classes:
+            return self.call_named(e, self.class_instance(e.func).name)
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "unsupported call")
 
     def call_name(self, e: ast.Call, name: str) -> Type:
@@ -165,11 +173,8 @@ class Callee(Methods):
         self.not_type_var(e.func)
         if name in self.current().vars:
             raise error_at(e.func, Code.INVALID_CALL, f"`{name}` is not a function")
-        callee = self.funcs.get(name) or (None if e in self.assembled else self.funcs.get(f"{name}.__init__"))
-        if callee is not None:
-            return self.invoke(e, callee, callee.params, f"`{name}`")
-        if name in self.classes or name in self.record_nodes:
-            return self.construct(e, name)
+        if name in self.funcs or name in self.classes or name in self.record_nodes:
+            return self.call_named(e, name)
         if name in self.enums:
             no_keywords(e)
             self.args(e, [(self.enums[name].value_type(), Mode.READ)], f"`{name}`")
@@ -182,6 +187,12 @@ class Callee(Methods):
         if name in BUILTINS:
             return self.builtin_call(e, name)
         raise error_at(e.func, Code.UNRESOLVED_REFERENCE, f"`{name}` is not defined")
+
+    def call_named(self, e: ast.Call, name: str) -> Type:
+        callee = self.funcs.get(name) or (None if e in self.assembled else self.funcs.get(f"{name}.__init__"))
+        if callee is not None:
+            return self.invoke(e, callee, callee.params, f"`{name}`")
+        return self.construct(e, name)
 
     def construct(self, e: ast.Call, name: str) -> Type:
         if name in self.record_nodes:
@@ -197,6 +208,9 @@ class Callee(Methods):
             cls = self.classes[name]
             self.bind(e, [(field, cls.defaults.get(field)) for field in cls.fields], f"`{name}`")
             self.args(e, [(t, Mode.OWN) for t in cls.fields.values()], f"`{name}`")
+        return self.new_object(e, name)
+
+    def new_object(self, e: ast.Call, name: str) -> Type:
         self.calls[e] = ClassT(name)
         return ClassT(name)
 

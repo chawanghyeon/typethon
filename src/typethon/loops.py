@@ -2,11 +2,16 @@ import ast
 
 from typethon.astutil import call_args, method_call
 from typethon.codes import Code
-from typethon.collect import Collector
+from typethon.collect import (
+    Collector,
+)
 from typethon.errors import error_at, help_only
 from typethon.methods import DICT_VIEWS
 from typethon.program import CallTarget, DictView, ForLoop, Intrinsic, LoopKind
-from typethon.syntax import calls_builtin, is_constant
+from typethon.syntax import (
+    calls_builtin,
+    is_constant,
+)
 from typethon.types import INT, STR, DictT, EnumT, IterT, Kind, ListT, Mode, OptT, SetT, TupleT, Type, show
 
 

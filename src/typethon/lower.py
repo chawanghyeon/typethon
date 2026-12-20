@@ -4,7 +4,11 @@ from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from functools import partial
 
-from typethon.astutil import impure
+from typethon.astutil import (
+    generic_params,
+    impure,
+    named,
+)
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
 from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
@@ -22,7 +26,6 @@ from typethon.syntax import (
     loaded,
     method_decorator,
     methods_of,
-    named,
     store_name,
     yields,
 )
@@ -485,6 +488,7 @@ class Lowered:
     class_tests: set[ast.Call] = field(default_factory=set)
     lifted: dict[str, Lifted] = field(default_factory=dict)
     templates: dict[str, ast.FunctionDef] = field(default_factory=dict)
+    class_templates: dict[str, ast.ClassDef] = field(default_factory=dict)
     lone: set[ast.expr] = field(default_factory=set)
     scope: Scope | None = None
 
@@ -628,12 +632,27 @@ def callable_names(func: ast.FunctionDef) -> set[str]:
     return defs | params
 
 
+def lower_class(cls: ast.ClassDef, lowered: Lowered, fresh: Callable[[], str]) -> list[ast.FunctionDef]:
+    init = initializer(cls)
+    if init is not None:
+        lower_constructor(cls, init, lowered)
+    assert lowered.scope is not None
+    methods = [item for item in cls.body if isinstance(item, ast.FunctionDef)]
+    for method in methods:
+        lower_function(method, f"{cls.name}.{method.name}", lowered.scope, lowered, fresh)
+    return methods
+
+
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
     lowered = Lowered()
     lowered.templates = {f.name: copy.deepcopy(f) for f in module.funcs if is_generic(f, module.type_vars)}
+    for cls in module.classes:
+        cls.bases = [b for b in cls.bases if generic_params(b) is None]
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
     with errors.within():
         lower_methods(module)
+    generic = [c for c in module.classes if c.name in module.generic_classes]
+    lowered.class_templates = {c.name: copy.deepcopy(c) for c in generic}
     for cls in module.classes:
         init = initializer(cls)
         if init is not None:

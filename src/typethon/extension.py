@@ -8,7 +8,7 @@ from typethon.errors import error_at, help_only
 from typethon.headers import EXTENSION, header
 from typethon.intrinsics import c_string, constant
 from typethon.mir import Body
-from typethon.program import Class, Func, Param, ParamKind, Program, public, shown_params
+from typethon.program import Func, Param, ParamKind, Program, field_params, public, shown_params
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -61,6 +61,7 @@ def mirrored(t: Type) -> bool:
     return made_of(t, MIRRORED, TupleT)
 
 
+REACHED = "a function or class Python reaches cannot take, return or hold"
 TAKEN = "only a class instance passes as inout, as Python sees it change, for now"
 
 
@@ -73,7 +74,7 @@ def exported(prog: Program) -> list[Func]:
 def exported_names(prog: Program, names: list[str]) -> list[str]:
     if prog.exports is not None:
         return [name for name in prog.exports if name in names]
-    return [name for name in names if not name.startswith("_")]
+    return [name for name in names if public(name)]
 
 
 def check_signature(func: Func) -> None:
@@ -345,19 +346,20 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
     def visit(t: Type) -> None:
         if t in entered:
             return
-        if isinstance(t, DynT):
+        if isinstance(t, DynT) or (isinstance(t, ClassT) and "[" in t.name):
+            held = "has subclasses" if isinstance(t, DynT) else "is a copy of a generic class"
+            what = "an object that may be any of them" if isinstance(t, DynT) else "one"
             raise error_at(
                 prog.classes[t.name].node,
                 Code.INVALID_EXPORT,
-                f"`{t.name}` has subclasses, and a function or class Python reaches cannot take, return or hold "
-                "an object that may be any of them yet",
+                f"`{t.name}` {held}, and {REACHED} {what} yet",
                 help_only("list in `__all__` only the functions and classes that do not"),
             )
         if isinstance(t, EnumT):
             raise error_at(
                 prog.enums[t.name].node,
                 Code.INVALID_EXPORT,
-                f"`{t.name}` is an enum, and a function or class Python reaches cannot take, return or hold one yet",
+                f"`{t.name}` is an enum, and {REACHED} one yet",
                 help_only("pass its `value` across, and build the member with `" + t.name + "(value)` inside"),
             )
         entered.add(t)
@@ -609,10 +611,6 @@ def object_struct(t: ClassT) -> list[str]:
         f"typedef struct {{ tt_py_object head; {ctype(t)} v; }} tt_py_{m};",
         f"static PyTypeObject *tt_py_type_{m};",
     ]
-
-
-def field_params(cls: Class) -> list[Param]:
-    return [Param(name, ft, Mode.OWN, cls.defaults.get(name)) for name, ft in cls.fields.items()]
 
 
 def constructor(prog: Program, t: ClassT, head: str) -> str:

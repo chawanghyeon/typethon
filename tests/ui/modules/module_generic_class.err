@@ -1,0 +1,8 @@
+error[invalid-export]: `Box[int]` is a copy of a generic class, and a function or class Python reaches cannot take, return or hold one yet
+ --> module_generic_class.py:8:1
+  |
+8 | class Box(Generic[T]):
+  | ^^^^^^^^^^^^^^^^^^^^^^
+  = help: list in `__all__` only the functions and classes that do not
+
+1 error

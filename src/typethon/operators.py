@@ -4,7 +4,10 @@ from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
 from typethon.program import SET_OPERATORS
-from typethon.syntax import empty_set, is_none
+from typethon.syntax import (
+    empty_set,
+    is_none,
+)
 from typethon.types import (
     BOOL,
     FLOAT,

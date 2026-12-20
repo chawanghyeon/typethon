@@ -1,0 +1,7 @@
+error[limit-exceeded]: `Tree` names itself with a larger type argument, so it would need endless copies, one per type
+  --> generic_class_endless.py:10:11
+   |
+10 |     kids: "list[Tree[list[T]]]"
+   |           ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

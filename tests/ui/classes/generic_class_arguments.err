@@ -1,0 +1,13 @@
+error[invalid-generic]: `Pair` is generic, so it names its type arguments, as `Pair[T, S]`
+  --> generic_class_arguments.py:25:14
+   |
+25 | def first(p: Pair) -> int:
+   |              ^^^^
+
+error[invalid-generic]: `Pair` takes 2 type argument(s), as `Pair[T, S]`
+  --> generic_class_arguments.py:29:14
+   |
+29 | def count(p: Pair[int]) -> int:
+   |              ^^^^^^^^^
+
+2 errors

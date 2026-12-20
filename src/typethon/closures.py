@@ -2,11 +2,16 @@ import ast
 from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 
-from typethon.astutil import Comprehension
+from typethon.astutil import (
+    Comprehension,
+    every_arg,
+)
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.program import LAMBDA, FunctionValue, NestedDef, nested, shown_name
-from typethon.syntax import every_arg, loaded
+from typethon.syntax import (
+    loaded,
+)
 
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
 
