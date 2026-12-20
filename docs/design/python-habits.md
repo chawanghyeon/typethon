@@ -79,6 +79,15 @@ in many files first.
 | 9 | nested `def`, `isinstance` over a union, `yield`, `NamedTuple`, `*args`, a class with its own `__init__` | 6.5% | 25.8% | a class with its own `__init__`, `isinstance` over a union, `*args`, `NamedTuple` with fields only, `yield` in a function annotated `Iterator[T]`, nested `def` and functions passed to `Callable[...]` parameters accepted |
 | 10 | `with open(...)`, `sys.argv`, `input()` | 5.5% | 9.0% | later; an extension module receives its data from Python |
 
+## Abstract collections and type variables
+
+On 2026-12-20 the parameters of 3,457 application files (the services and tools in the author's workspace) and 561
+library files (pytest, rich, pygments, click, packaging) were counted with `ast` and `rg`. `Sequence[...]`,
+`Iterable[...]` or `Mapping[...]` annotate a parameter in 2.1% of the application files and 14.4% of the library files,
+and `TypeVar` appears in 1.0% and 5.9%, almost always as a plain `TypeVar("T")`. All of them were rejected at the
+import. They are accepted now as generic functions, compiled once per set of argument types as Rust monomorphizes,
+so they cost no speed and no safety; a bound, constraints, a generic method or class and `Collection` wait.
+
 An unavailable import such as `import sys` reported "only def, class, imports and the guard may appear at the top
 level", which reads as if imports were allowed; it now names the import and lists the ones typethon provides.
 

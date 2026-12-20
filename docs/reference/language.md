@@ -199,6 +199,20 @@ references, such as graphs, hold list indices instead.
   calls it. A lambda is passed to a `Callable[...]` parameter, which gives its parameter types, or given as a
   `key=`; storing one in a variable is rejected, as PEP 8 asks for a `def`. Extension modules do not take a
   Python function as an argument yet.
+- `T = TypeVar("T")` at the top level is a type variable, and a top-level function whose parameters use one, or
+  take a `Sequence[X]` or `Iterable[X]`, is generic: `def first(xs: list[T]) -> T`. typethon checks its body once
+  with `T` standing for every type, so it may move, pass, return, store, compare with `==` and print a `T`, as mypy
+  allows for an unbounded type variable, and then compiles one copy per set of argument types its calls pass, as Rust
+  compiles a generic function, so a generic call costs what a plain call costs. Each call's arguments say what `T`
+  is: two arguments that make `T` different types, a `T` that appears only in the return type, and a `None` that
+  leaves `T` open are rejected. A `Callable[[T], V]` parameter takes a function, or a lambda whose return type
+  becomes `V`. Moves follow each copy's types: `return xs[0]` copies an `int` or a `str` and is rejected for a list
+  or an object, as the error inside that copy names the call it came from. A `Sequence[X]` parameter takes a list or
+  a `tuple[X, ...]` and is read-only; an `Iterable[X]` parameter takes a list, set, tuple, dict (its keys) or `str`
+  and is only looped over; a `Mapping[K, V]` parameter is a read-only `dict[K, V]`. A type variable takes no bound,
+  constraints or variance yet, a method and a class cannot be generic yet, a function that calls itself with a
+  larger type, as `f([x])` from `f(x)`, is rejected because it would need endless copies, and an extension module
+  does not export a generic function, which has no copy until the module calls it.
 - `match` takes literal patterns (`case 0:`, `case -1:`, `case "go":`), enum members (`case Color.RED:`), `None`,
   `True` and `False`, `_`, a capture (`case n:`), alternatives (`case 1 | 2:`), `as` (`case (0, y) as p:`), tuple
   patterns with one item per tuple item (`case (0, y):`), class patterns (`case Circle(r=0):`, `case Point(x, y):`)
