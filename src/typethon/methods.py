@@ -33,6 +33,7 @@ from typethon.types import (
     dict_type,
     hashable,
     immutable,
+    item_type,
     set_type,
     show,
     stored,
@@ -85,8 +86,23 @@ def no_keywords(e: ast.Call) -> None:
 class Methods(CheckContext):
     calls: dict[ast.Call, CallTarget]
     lookups: set[ast.Call]
+    itemized: set[ast.expr]
     arguments: dict[ast.Call, list[ast.expr]]
     partial: dict[str, tuple[ast.Name, ast.expr]]
+
+    def itemize(self, arg: ast.expr, t: Type, what: str) -> ListT:
+        if isinstance(t, ListT):
+            return t
+        item = item_type(t)
+        if item is None:
+            raise error_at(
+                arg,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"{what} takes a list, a set, a dict, a str, a `tuple[T, ...]` or a generator, got {show(t)}",
+            )
+        self.itemized.add(arg)
+        self.uses[arg] = Mode.READ
+        return ListT(item)
 
     def fill(self, name: str, t: Type) -> None:
         target, literal = self.partial.pop(name)
@@ -191,11 +207,9 @@ class Methods(CheckContext):
                 return STR
             if len(e.args) != 1:
                 self.args(e, [(ListT(STR), Mode.READ)], "`join`")
-            items = self.expr(e.args[0], ListT(STR), Mode.READ)
-            if not (isinstance(items, ListT) and items.elem == STR):
-                raise error_at(
-                    e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`join` takes a list or tuple of str, got {show(items)}"
-                )
+            items = self.itemize(e.args[0], self.expr(e.args[0], ListT(STR), Mode.READ), "`join`")
+            if items.elem != STR:
+                raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`join` takes str items, got {show(items)}")
             return STR
         if name in SPLITS:
             return self.split(e, name)
@@ -239,11 +253,9 @@ class Methods(CheckContext):
             self.generators[arg] = Gather.SET
         t = self.expr(arg, None, Mode.OWN if isinstance(arg, ast.GeneratorExp) else Mode.READ)
         self.calls[e] = Intrinsic.SET_OF
-        if isinstance(t, ListT | SetT):
-            return set_type(t.elem, e)
-        if t != STR:
-            raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`set` takes a list, a set or a str, got {show(t)}")
-        return SetT(STR)
+        if isinstance(t, SetT) or t == STR:
+            return SetT(STR) if t == STR else t
+        return set_type(self.itemize(arg, t, "`set`").elem, e)
 
     def tuple_of(self, e: ast.Call) -> Type:
         no_keywords(e)

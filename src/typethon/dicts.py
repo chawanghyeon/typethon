@@ -7,10 +7,9 @@ from typethon.c_types import (
     passed,
     printable,
     repr_item,
-    sorted_function,
     zero,
 )
-from typethon.types import DictT, ListT, OptT, dict_fields, immutable, is_copy, ordered
+from typethon.types import DictT, ListT, OptT, dict_fields, immutable, is_copy
 
 EMPTY = -1
 DELETED = -2
@@ -109,13 +108,13 @@ def read_functions(t: DictT) -> list[str]:
             f"static {opt} tt_dget_{m}({ct} *d, {karg}) {{ int64_t e = tt_find_{m}(d, {kptr}); "
             f"return e < 0 ? ({opt}){{0}} : tt_some_{mangle(OptT(t.value))}({found}); }}",
         ]
-    if ordered(t.key):
-        defs.append(
-            f"static {ctype(ListT(t.key))} tt_keys_{m}({ct} *d) {{ "
-            f"{ctype(ListT(t.key))} l = tt_new_{lk}(d->used); for (int64_t e = 0; e < d->keys.len; e++) "
-            f"if ({live}) tt_push_{lk}(&l, {duplicate(t.key, 'd->keys.data[e]')}); return l; }}"
-        )
-        defs.append(sorted_function(m, ct, ListT(t.key), f"tt_keys_{m}(c)"))
+    defs += [
+        f"static {ctype(ListT(t.key))} tt_items_{m}({ct} *d) {{ "
+        f"{ctype(ListT(t.key))} l = tt_new_{lk}(d->used); for (int64_t e = 0; e < d->keys.len; e++) "
+        f"if ({live}) tt_push_{lk}(&l, {duplicate(t.key, 'd->keys.data[e]')}); return l; }}",
+        f"static int64_t tt_nth_{m}({ct} *d, int64_t i) {{ "
+        f"for (int64_t e = 0;; e++) if ({live} && i-- == 0) return e; }}",
+    ]
     if printable(t):
         defs.append(
             f"static void tt_repr_{m}({ct} *d) {{ tt_out_char('{{'); bool first = true; "

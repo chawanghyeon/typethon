@@ -167,8 +167,8 @@ class Intrinsic(Enum):
     FROZEN_SET = "frozen_set"
     SET_OF = "set_of"
     TUPLE_OF = "tuple_of"
-    SET_ITEMS = "set_items"
-    SET_NTH = "set_nth"
+    ITEMS = "item_list"
+    NTH = "nth"
     UNION = "union"
     INTERSECTION = "intersection"
     DIFFERENCE = "difference"
@@ -499,6 +499,7 @@ class Program:
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)
     views: dict[ast.expr, OptT | DynT | UnionT | FnT] = field(default_factory=dict)
     lookups: set[ast.Call] = field(default_factory=set)
+    itemized: set[ast.expr] = field(default_factory=set)
     boxings: set[tuple[str, str]] = field(default_factory=set)
     enums: dict[str, Enumeration] = field(default_factory=dict)
     members: dict[ast.Attribute, int] = field(default_factory=dict)

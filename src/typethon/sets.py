@@ -1,7 +1,6 @@
 import sys
 
-from typethon.c_types import compare_head, ctype, drop, mangle, passed, python_hash, repr_item, sorted_function
-from typethon.conversions import REDUCIBLE
+from typethon.c_types import compare_head, ctype, drop, mangle, passed, python_hash, repr_item
 from typethon.headers import instantiate
 from typethon.program import SET_CHAINS, Intrinsic
 from typethon.types import STR, ListT, SetT, is_copy
@@ -110,31 +109,12 @@ def operation_functions(n: SetNames, source: str) -> list[str]:
     return defs + chains
 
 
-def listed_functions(t: SetT, n: SetNames) -> list[str]:
-    m, ct, e, lt, lk = n.m, n.ct, n.e, n.lt, mangle(ListT(t.elem))
-    items = f"{lt} l = tt_items_{m}(s);"
-    signatures = {
-        "min": (e, ", int line", "line"),
-        "max": (e, ", int line", "line"),
-        "min_or": (e, f", {e} dflt", "dflt"),
-        "max_or": (e, f", {e} dflt", "dflt"),
-        "sum": ("int64_t", ", int64_t start, int line", "start, line"),
-        "any": ("bool", "", ""),
-        "all": ("bool", "", ""),
-    }
-    defs = [
-        f"static {lt} tt_items_{m}({ct} *s) {{ {lt} l = tt_new_{lk}(s->used); "
+def items_function(t: SetT, n: SetNames) -> str:
+    return (
+        f"static {n.lt} tt_items_{n.m}({n.ct} *s) {{ {n.lt} l = tt_new_{mangle(ListT(t.elem))}(s->used); "
         "TT_EACH_LIVE(s, j) "
-        f"tt_push_{lk}(&l, {n.own('&s->keys.data[j]')}); return l; }}",
-        sorted_function(m, ct, ListT(t.elem), f"tt_items_{m}(c)"),
-    ]
-    for name in (name for name in signatures if t.elem in REDUCIBLE[name.removesuffix("_or")]):
-        ret, params, args = signatures[name]
-        call = f"tt_{name}_{lk}(&l{', ' if args else ''}{args})"
-        defs.append(
-            f"static {ret} tt_{name}_{m}({ct} *s{params}) {{ {items} {ret} r = {call}; tt_drop_{lk}(&l); return r; }}"
-        )
-    return defs
+        f"tt_push_{mangle(ListT(t.elem))}(&l, {n.own('&s->keys.data[j]')}); return l; }}"
+    )
 
 
 def set_functions(t: SetT) -> list[str]:
@@ -151,7 +131,7 @@ def set_functions(t: SetT) -> list[str]:
     ]
     return [
         *table_functions(t, n),
-        *listed_functions(t, n),
+        items_function(t, n),
         *operation_functions(n, "set"),
         *operation_functions(n, "list"),
         order,

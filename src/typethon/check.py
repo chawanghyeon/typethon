@@ -76,6 +76,7 @@ from typethon.types import (
     components,
     copied_items,
     is_copy,
+    item_type,
     leaves_64_bits,
     member_for,
     member_help,
@@ -145,7 +146,7 @@ class Checker(
         self.keyed = lowered.keyed
         self.copied_calls, self.lifted = lowered.copied_calls, lowered.lifted
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
-        self.otherwise, self.unwrapped, self.lookups = {}, {}, set()
+        self.otherwise, self.unwrapped, self.lookups, self.itemized = {}, {}, set(), set()
         self.constructed = lowered.fields
         self.assembled, self.unpacked = lowered.assembled, lowered.unpacked
         self.copies = lowered.copies
@@ -214,6 +215,7 @@ class Checker(
             boxes=self.boxes,
             views=self.views,
             lookups=self.lookups,
+            itemized=self.itemized,
             boxings=self.boxings,
             records={name: (t, self.record_defaults[name]) for name, t in self.records.items()},
             copies=self.copies,
@@ -538,12 +540,13 @@ class Checker(
             )
         if isinstance(base, TupleT):
             return base.elems[self.tuple_index(e, base)]
+        keyed = e.slice if isinstance(e.slice, ast.Call) and e.slice in self.keyed else None
+        item = item_type(base)
+        if isinstance(base, SetT | DictT) and keyed is not None and item is not None:
+            return self.list_item(ListT(item), keyed)
         if isinstance(base, DictT):
             self.key_of(base, e.slice)
             return base.value
-        keyed = e.slice if isinstance(e.slice, ast.Call) and e.slice in self.keyed else None
-        if isinstance(base, SetT) and keyed is not None:
-            return self.list_item(ListT(base.elem), keyed)
         if not isinstance(base, ListT):
             if keyed is not None:
                 raise error_at(

@@ -40,6 +40,7 @@ from typethon.types import (
     copied_items,
     copy_call,
     is_copy,
+    item_type,
     member_help,
     ordered,
     printable,
@@ -417,17 +418,10 @@ class Callee(Methods):
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes one list or generator")
         if isinstance(arg, ast.GeneratorExp):
             self.generators[arg] = Gather.LIST
-        given = self.expr(arg, None, Mode.READ)
-        items = ListT(given.elem) if isinstance(given, SetT) else given
+        items = self.itemize(arg, self.expr(arg, None, Mode.READ), f"`{name}`")
         if name == "sorted":
-            items = ListT(items.key) if isinstance(items, DictT) else items
             self.sort_order(e, items, "sorted", [arg])
-            assert isinstance(items, ListT)
             return copied_items(ListT(items.elem), e, "`sorted`")
-        if not isinstance(items, ListT):
-            raise error_at(
-                arg, Code.INVALID_ARGUMENT_TYPE, f"`{name}` takes a list, a set or a generator, got {show(items)}"
-            )
         if name == "sum":
             return self.sum_start(e, items.elem)
         return self.reduced(e, name, items)
@@ -532,9 +526,8 @@ class Callee(Methods):
             return None
         local, source = hidden
         copying = name == "sorted" and self.is_variable_place(source)
-        given = self.expr(source, None, Mode.READ if copying else Mode.OWN)
-        t = self.listed(source, name, ListT(given.elem) if isinstance(given, SetT) else given)
-        if copying:
+        t = self.itemize(source, self.expr(source, None, Mode.READ if copying else Mode.OWN), f"`{name}`")
+        if copying and source not in self.itemized:
             copied_items(t, e, "`sorted`")
         self.define_local(local, t, ast.unparse(source))
         listed = loaded(local, source)
@@ -549,7 +542,7 @@ class Callee(Methods):
 
     def keyed_index(self, e: ast.Call, name: str, keys: ast.ListComp) -> Type:
         source = keys.generators[0].iter
-        if not isinstance(self.types[source], SetT):
+        if item_type(self.types[source]) is None:
             self.listed(source, name, self.types[source])
         self.calls[e] = KEYED_INDEXES[name]
         self.arguments[e] = [keys]

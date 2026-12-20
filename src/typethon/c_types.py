@@ -49,6 +49,8 @@ IDENTIFIER = re.compile(r"\b[A-Za-z_]\w*")
 
 EMPTY_SEPARATOR = 'if (sep && sep->len == 0) { tt_raise(TT_VALUE_ERROR, "empty separator", line); return r; } '
 STR_LIST_DEFS = [
+    "static tt_L_str tt_items_str(tt_str *o) { tt_L_str l = tt_new_L_str(o->chars); int64_t i = 0; "
+    "while (i < o->len) tt_push_L_str(&l, tt_str_next(o, &i)); return l; }",
     "static tt_L_str tt_str_split(tt_str *s, tt_str *sep, int64_t limit, int line) { tt_L_str r = {0}; "
     f"{EMPTY_SEPARATOR}r = tt_new_L_str(0); int64_t i = 0; if (limit < 0) limit = INT64_MAX; "
     "if (!sep) { tt_str w; while (limit-- != 0 && tt_str_split_next(s, &i, &w)) tt_push_L_str(&r, w); "
@@ -403,15 +405,9 @@ def order_by_functions(t: ListT) -> list[str]:
         f"for (int64_t i = 0; i < k->len; i++) p[i] = i; tt_order_{m}(k, p, desc, line); return p; }}",
         best("max", less_than(t.elem, "k->data[b]", "k->data[i]")),
         best("min", less_than(t.elem, "k->data[i]", "k->data[b]")),
-        sorted_function(m, ct, t, f"tt_copy_{m}(c)"),
+        f"static {ct} tt_sorted_{m}({ct} *c, bool desc, int line) {{ {ct} l = tt_copy_{m}(c); "
+        f"tt_sort_{m}(&l, desc, line); return l; }}",
     ]
-
-
-def sorted_function(m: str, ct: str, t: ListT, items: str) -> str:
-    return (
-        f"static {ctype(t)} tt_sorted_{m}({ct} *c, bool desc, int line) {{ {ctype(t)} l = {items}; "
-        f"tt_sort_{mangle(t)}(&l, desc, line); return l; }}"
-    )
 
 
 def order_functions(t: ListT | TupleT) -> list[str]:

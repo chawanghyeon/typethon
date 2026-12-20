@@ -195,6 +195,14 @@ def stored(t: Type, node: ast.AST) -> Type:
     return t
 
 
+def item_type(t: Type) -> Type | None:
+    if isinstance(t, ListT | SetT):
+        return t.elem
+    if isinstance(t, DictT):
+        return t.key
+    return STR if t == STR else None
+
+
 def set_type(elem: Type, node: ast.AST) -> SetT:
     if not hashable(elem):
         raise error_at(node, Code.INVALID_KEY_TYPE, f"set items must be {KEY_KINDS}, got {show(elem)}")
