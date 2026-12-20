@@ -12,8 +12,10 @@ from typethon.syntax import ABSTRACT, generic_name, is_callable, named, type_nam
 from typethon.types import (
     NONE,
     STR,
+    ClassT,
     ClosureT,
     DictT,
+    DynT,
     FnT,
     ListT,
     OptT,
@@ -165,6 +167,11 @@ class Generics(Collector):
                 f"`None` does not say what `{name}` is",
                 help_only(f"annotate `{name} | None`"),
             )
+        limit = self.bounds.get(name)
+        if limit is not None and not self.descends(got, limit):
+            raise error_at(
+                at, Code.INVALID_ARGUMENT_TYPE, f"`{name}` is bound to `{limit}`, but this argument is {show(got)}"
+            )
         if name in bound and bound[name] != got:
             raise error_at(
                 at,
@@ -172,6 +179,12 @@ class Generics(Collector):
                 f"`{name}` is {show(bound[name])} from an earlier argument, but this argument is {show(got)}",
             )
         bound[name] = got
+
+    def descends(self, t: Type, limit: str) -> bool:
+        name = t.name if isinstance(t, ClassT | DynT) and not isinstance(t, ParamT) else None
+        while name is not None and name != limit:
+            name = self.classes[name].base if name in self.classes else None
+        return name == limit
 
     def unify_optional(
         self, ann: ast.expr, parts: list[ast.expr], got: Type, bound: dict[str, Type], at: ast.expr

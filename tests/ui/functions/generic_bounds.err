@@ -1,0 +1,14 @@
+error[unresolved-attribute]: `S` has no field `side`
+  --> generic_bounds.py:24:12
+   |
+24 |     return s.side
+   |            ^^^^^^
+   = help: `S` stands for `Shape` or any subclass, so it has only the fields of `Shape`
+
+error[invalid-argument-type]: `S` is bound to `Shape`, but this argument is Label
+  --> generic_bounds.py:32:35
+   |
+32 |     print(name(Square(1.0)), name(Label("x")))
+   |                                   ^^^^^^^^^^
+
+2 errors

@@ -1,0 +1,7 @@
+error[invalid-generic]: `int` is not a class of this module, so it cannot bound `N`
+ --> generic_bound_class.py:3:24
+  |
+3 | N = TypeVar("N", bound=int)
+  |                        ^^^
+
+1 error

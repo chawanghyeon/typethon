@@ -258,8 +258,9 @@ class Callee(Methods):
             self.expr(f.value, None, Mode.INOUT)
             return NONE
         recv = self.base_type(f.value)
-        if isinstance(recv, ClassT | DynT) and f"{recv.name}.{f.attr}" in self.funcs:
-            return self.user_method(e, f, self.funcs[f"{recv.name}.{f.attr}"], recv)
+        owner = self.bounds.get(recv.name, recv.name) if isinstance(recv, ClassT | DynT) else None
+        if owner is not None and f"{owner}.{f.attr}" in self.funcs:
+            return self.user_method(e, f, self.funcs[f"{owner}.{f.attr}"], recv)
         if f.attr not in KEYWORD_METHODS:
             no_keywords(e)
         t = self.method(e, f, recv)

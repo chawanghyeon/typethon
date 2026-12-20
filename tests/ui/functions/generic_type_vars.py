@@ -1,7 +1,7 @@
 from typing import TypeVar
 
 T = TypeVar("T")
-U = TypeVar("U", bound=int)
+U = TypeVar("U", covariant=True)
 T = TypeVar("T")
 
 

@@ -48,6 +48,7 @@ from typethon.syntax import (
     empty_set,
     frozen_displays,
     is_none,
+    type_var_bound,
 )
 from typethon.types import (
     BOOL,
@@ -68,6 +69,7 @@ from typethon.types import (
     Mode,
     NamedT,
     OptT,
+    ParamT,
     SetT,
     TupleT,
     Type,
@@ -150,7 +152,8 @@ class Checker(
         self.constructed = lowered.fields
         self.assembled, self.unpacked = lowered.assembled, lowered.unpacked
         self.copies, self.lone = lowered.copies, lowered.lone
-        self.lowered, self.type_vars, self.type_args, self.given, self.depths = lowered, module.type_vars, {}, {}, {}
+        self.lowered, self.type_vars, self.type_args, self.given = lowered, module.type_vars, {}, {}
+        self.depths, self.bounds = {}, {}
         self.checked: set[str] = set()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
@@ -162,8 +165,7 @@ class Checker(
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
         self.math, self.enums, self.members = module.math, module.enums, {}
-        self.copy_module = module.copy
-        self.import_line = module.import_line
+        self.copy_module, self.import_line = module.copy, module.import_line
         self.func: Func | None = None
         self.self_type: ClassT | None = None
         self.loops, self.handling = 0, 0
@@ -282,15 +284,30 @@ class Checker(
             self.checked, self.funcs = before, funcs
         self.errors = errors
 
+    def stand_in_class(self, name: str, node: ast.Assign) -> None:
+        stand_in = ast.copy_location(ast.ClassDef(name, [], [], [ast.Pass()], []), node)
+        self.classes[name] = Class(name, {}, stand_in)
+        bound = type_var_bound(node)
+        if bound is None:
+            return
+        if bound not in self.classes or bound in self.type_vars:
+            assert isinstance(node.value, ast.Call)
+            raise error_at(
+                node.value.keywords[0].value,
+                Code.INVALID_GENERIC,
+                f"`{bound}` is not a class of this module, so it cannot bound `{name}`",
+            )
+        self.bounds[name] = bound
+
     def collect_items(self) -> list[str]:
         class_nodes, func_nodes = self.module.classes, self.module.funcs
         for node in class_nodes:
             with self.errors.within():
                 self.declare_class(node)
-        for name, node in self.type_vars.items():
-            stand_in = ast.copy_location(ast.ClassDef(name, [], [], [ast.Pass()], []), node)
-            self.classes[name] = Class(name, {}, stand_in)
         self.open_names = {c.base for c in self.classes.values() if c.base is not None}
+        for name, node in self.type_vars.items():
+            with self.errors.within():
+                self.stand_in_class(name, node)
         with self.errors.within():
             self.constants(func_nodes, class_nodes)
         self.errors.abort_if_errors()
@@ -312,6 +329,8 @@ class Checker(
             if node.name in self.constructed:
                 self.constructor_fields(node)
         self.errors.abort_if_errors()
+        for name, bound in self.bounds.items():
+            self.classes[name].fields = self.classes[bound].fields
         return self.class_order()
 
     def plain_class(self, t: Type, node: ast.expr) -> str | None:
@@ -506,11 +525,18 @@ class Checker(
         fields = self.classes[base.name].fields
         if e.attr not in fields:
             first = isinstance(e.ctx, ast.Store) and base.name in self.constructed
+            limit = self.bounds.get(base.name)
             raise error_at(
                 e,
                 Code.UNRESOLVED_ATTRIBUTE,
                 f"`{base.name}` has no field `{e.attr}`",
-                help_only(f"assign `self.{e.attr}` in `__init__` first") if first else None,
+                help_only(f"assign `self.{e.attr}` in `__init__` first")
+                if first
+                else help_only(
+                    f"`{base.name}` stands for `{limit}` or any subclass, so it has only the fields of `{limit}`"
+                )
+                if limit
+                else None,
             )
         return fields[e.attr]
 
@@ -594,6 +620,8 @@ class Checker(
         return self.coerce(e, t, expected, use)
 
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
+        if isinstance(t, ParamT) and isinstance(expected, ClassT | DynT) and self.bounds.get(t.name) == expected.name:
+            return expected
         if isinstance(t, ClosureT) and isinstance(expected, FnT):
             return self.lent_function(e, t, expected)
         if wrapped_by(t, expected) and use is not Mode.INOUT:

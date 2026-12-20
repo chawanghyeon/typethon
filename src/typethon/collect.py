@@ -83,6 +83,12 @@ def subscripts(node: ast.Subscript) -> list[ast.expr]:
     return node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
 
 
+def moded(ann: ast.expr) -> tuple[Mode, ast.expr]:
+    if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
+        return Mode(ann.value.id), ann.slice
+    return Mode.READ, ann
+
+
 def varying(parts: list[ast.expr]) -> bool:
     return len(parts) == 2 and isinstance(parts[1], ast.Constant) and parts[1].value is Ellipsis
 
@@ -388,7 +394,7 @@ class Collector(CheckContext):
         func.type_args = self.type_args
         if name not in self.lifted and owner is None and is_generic(node, self.type_vars):
             func.patterns = {
-                arg.arg: arg.annotation
+                arg.arg: moded(arg.annotation)[1]
                 for arg in [*node.args.args, *node.args.kwonlyargs]
                 if arg.annotation is not None
                 and any(n in self.type_vars or n in ABSTRACT for n in type_names(arg.annotation))
@@ -408,15 +414,14 @@ class Collector(CheckContext):
         return func
 
     def parameter(self, func: Func, arg: ast.arg, default: ast.expr | None, kind: ParamKind) -> None:
-        mode, ann = Mode.READ, arg.annotation
-        if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
+        mode, ann = moded(arg.annotation) if arg.annotation is not None else (Mode.READ, None)
+        if mode is not Mode.READ:
             if kind is ParamKind.PACKED:
                 raise error_at(
-                    ann,
+                    arg.annotation or arg,
                     Code.INVALID_INOUT,
                     f"`*{arg.arg}` is a new tuple of the extra arguments; it is not `inout` or `own`",
                 )
-            mode, ann = Mode(ann.value.id), ann.slice
             if is_callable(ann):
                 raise error_at(ann, Code.LENT_FUNCTION, f"a function value is lent; it is not `{mode.value}`")
         abstract = abstract_name(ann)

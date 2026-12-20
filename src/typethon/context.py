@@ -40,6 +40,7 @@ class CheckContext(ABC):
     prechecked: set[ast.expr]
     lifted: dict[str, Lifted]
     type_vars: dict[str, ast.Assign]
+    bounds: dict[str, str]
     type_args: dict[str, Type]
     fresh: Fresh
     copied_calls: dict[ast.expr, str]

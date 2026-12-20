@@ -240,13 +240,15 @@ def validate_type_var(node: ast.Assign, name: str, module: Module) -> None:
     assert isinstance(value, ast.Call)
     if name in module.definitions() or name in module.constants:
         raise already_named(node, name, "type variable")
-    if value.keywords or len(value.args) > 1:
+    if len(value.args) > 1 or any(k.arg != "bound" for k in value.keywords):
         raise error_at(
             value,
             Code.INVALID_GENERIC,
-            "a type variable takes only its name; bounds, constraints and variance are not supported yet",
+            "a type variable takes its name and a `bound`; constraints and variance are not supported yet",
             help_only(f'write `{name} = TypeVar("{name}")`'),
         )
+    if value.keywords and type_var_bound(node) is None:
+        raise error_at(value.keywords[0].value, Code.INVALID_GENERIC, "a `bound` names a class, as `bound=Shape`")
     if not value.args or string_literal(value.args[0]) != name:
         raise error_at(
             value,
@@ -255,6 +257,15 @@ def validate_type_var(node: ast.Assign, name: str, module: Module) -> None:
             Fix(f'name it "{name}"', Applicability.SAFE, (replaced(value, f'TypeVar("{name}")'),)),
         )
     module.type_vars[name] = node
+
+
+def type_var_bound(node: ast.Assign) -> str | None:
+    value = node.value
+    assert isinstance(value, ast.Call)
+    if not value.keywords:
+        return None
+    bound = unquoted(value.keywords[0].value)
+    return bound.id if isinstance(bound, ast.Name) else None
 
 
 def type_names(annotation: ast.expr | None) -> set[str]:
