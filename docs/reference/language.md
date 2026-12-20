@@ -209,7 +209,10 @@ references, such as graphs, hold list indices instead.
   becomes `V`. Moves follow each copy's types: `return xs[0]` copies an `int` or a `str` and is rejected for a list
   or an object, as the error inside that copy names the call it came from. A `Sequence[X]` parameter takes a list or
   a `tuple[X, ...]` and is read-only; an `Iterable[X]` parameter takes a list, set, tuple, dict (its keys) or `str`
-  and is only looped over; a `Mapping[K, V]` parameter is a read-only `dict[K, V]`. A type variable takes no bound,
+  and is only looped over; a `Mapping[K, V]` parameter is a read-only `dict[K, V]`. A type variable bound to a class of
+  the module, `S = TypeVar("S", bound=Shape)`, stands for that class or any subclass: the body reads the fields and
+  calls the methods of `Shape` on an `S` and passes it where a `Shape` is taken, each call's copy calls the
+  subclass's own methods, and an argument outside the class is rejected. A type variable takes no other bound,
   constraints or variance yet, a method and a class cannot be generic yet, a function that calls itself with a
   larger type, as `f([x])` from `f(x)`, is rejected because it would need endless copies, and an extension module
   does not export a generic function, which has no copy until the module calls it.
