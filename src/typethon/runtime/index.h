@@ -4,6 +4,10 @@ static int64_t *tt_new_slots(int64_t n) {
     return s;
 }
 
+static int64_t tt_char_width(tt_str *s, int64_t b) {
+    int64_t w = tt_utf8_width((unsigned char)s->ptr[b]);
+    return w < s->len - b ? w : s->len - b;
+}
 
 static uint32_t tt_utf8_decode(const char *p, int64_t w) {
     const unsigned char *u = (const unsigned char *)p;
@@ -71,7 +75,7 @@ static tt_str tt_str_index(tt_str *s, int64_t i, int line) {
     int64_t n = tt_str_len(s);
     if (!tt_check_index(&i, n, "string index out of range", line)) return tt_no_str();
     int64_t b = tt_str_offset(s, n, i);
-    return tt_str_known(s->ptr + b, tt_utf8_width((unsigned char)s->ptr[b]), 1);
+    return tt_str_known(s->ptr + b, tt_char_width(s, b), 1);
 }
 
 static tt_str tt_str_slice(tt_str *s, int64_t a, int64_t b) {
@@ -110,7 +114,7 @@ static int64_t tt_slice_count(int64_t *start, int64_t *step, int64_t stop, int64
 static int64_t tt_str_stride(tt_str *s, int64_t o, int64_t step, int64_t k, char *out) {
     int64_t bytes = 0, skip = step > 0 ? step : -step;
     for (int64_t taken = 0; taken < k; taken++) {
-        int w = tt_utf8_width((unsigned char)s->ptr[o]);
+        int64_t w = tt_char_width(s, o);
         if (out) memcpy(out + bytes, s->ptr + o, (size_t)w);
         bytes += w;
         for (int64_t q = 0; taken + 1 < k && q < skip; q++) {
@@ -131,14 +135,14 @@ static tt_str tt_str_step(tt_str *s, int64_t a, int64_t b, int64_t step, int64_t
 }
 
 static tt_str tt_str_next(tt_str *s, int64_t *i) {
-    int w = tt_utf8_width((unsigned char)s->ptr[*i]);
+    int64_t w = tt_char_width(s, *i);
     tt_str r = tt_str_known(s->ptr + *i, w, 1);
     *i += w;
     return r;
 }
 
 static uint32_t tt_char_at(tt_str *s, int64_t b, int64_t *w) {
-    *w = tt_utf8_width((unsigned char)s->ptr[b]);
+    *w = tt_char_width(s, b);
     return tt_utf8_decode(s->ptr + b, *w);
 }
 
