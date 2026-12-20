@@ -386,6 +386,14 @@ references, such as graphs, hold list indices instead.
   and the `z` option, the `n` type, and zero padding together with grouping are rejected. A list, dict, set, tuple,
   optional or object field shows what `print` shows, and takes a spec only after `!s`, as CPython's `object.__format__`
   rejects one.
+- `"...".format(...)` and `"..." % values` with a literal template become the f-string they mean before type
+  checking, so they cost nothing at run time and their fields are checked as f-string fields are:
+  `"{} of {:>6}".format(n, name)`, `"{0.x} {1[k]}".format(p, d)`, `"%d left" % n`, `"%-5s|%05.1f" % (name, r)`.
+  A template whose fields do not match its arguments is rejected with CPython's message. A `format` call that reads
+  its arguments out of order, twice or not at all takes only variables and literals, because CPython evaluates
+  each argument once first. `%` takes `diouxXeEfFgGrs` with flags, width and precision, but no precision on
+  integers, no `%c`, `%a`, `*` or `%(name)s`; a single value that is a tuple is rejected, as CPython formats its
+  items. A template held in a variable is rejected, because its fields cannot be checked when compiling.
 - `str(x)` and `repr(x)` take any value `print` takes and give the text `print` writes for it, `repr` quoting a
   string as CPython does; the text is written into a buffer by the same code as `print`, as CPython's `repr` of a
   list calls each item's `repr`.
