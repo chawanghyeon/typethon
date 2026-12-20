@@ -37,6 +37,7 @@ class CheckContext(ABC):
     collected: dict[str, Type | None]
     generators: dict[ast.GeneratorExp, Gather]
     pinned: set[ast.expr]
+    prechecked: set[ast.expr]
     lifted: dict[str, Lifted]
     type_vars: dict[str, ast.Assign]
     type_args: dict[str, Type]
@@ -88,6 +89,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def called(self, e: ast.Call, callee: Func) -> Type: ...
+
+    @abstractmethod
+    def reduced_item(self, node: ast.AST, name: str, t: Type) -> None: ...
 
     @abstractmethod
     def call_generic(self, e: ast.Call, generic: Func) -> Type: ...

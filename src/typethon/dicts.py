@@ -91,7 +91,7 @@ def whole_functions(t: DictT) -> list[str]:
 
 def read_functions(t: DictT) -> list[str]:
     n = DictNames(t)
-    m, ct, v, lk = n.m, n.ct, n.v, n.lk
+    m, ct, v = n.m, n.ct, n.v
     karg, kptr = passed(t.key, "k")
     live = live_entry("&d->gone", "e")
     defs = [
@@ -109,9 +109,6 @@ def read_functions(t: DictT) -> list[str]:
             f"return e < 0 ? ({opt}){{0}} : tt_some_{mangle(OptT(t.value))}({found}); }}",
         ]
     defs += [
-        f"static {ctype(ListT(t.key))} tt_items_{m}({ct} *d) {{ "
-        f"{ctype(ListT(t.key))} l = tt_new_{lk}(d->used); for (int64_t e = 0; e < d->keys.len; e++) "
-        f"if ({live}) tt_push_{lk}(&l, {duplicate(t.key, 'd->keys.data[e]')}); return l; }}",
         f"static int64_t tt_nth_{m}({ct} *d, int64_t i) {{ "
         f"for (int64_t e = 0;; e++) if ({live} && i-- == 0) return e; }}",
     ]

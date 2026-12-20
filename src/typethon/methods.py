@@ -14,7 +14,7 @@ from typethon.program import (
     Gather,
     Intrinsic,
 )
-from typethon.syntax import is_none
+from typethon.syntax import is_none, loaded, store_name
 from typethon.types import (
     BOOL,
     INT,
@@ -86,23 +86,28 @@ def no_keywords(e: ast.Call) -> None:
 class Methods(CheckContext):
     calls: dict[ast.Call, CallTarget]
     lookups: set[ast.Call]
-    itemized: set[ast.expr]
+    generators: dict[ast.GeneratorExp, Gather]
     arguments: dict[ast.Call, list[ast.expr]]
     partial: dict[str, tuple[ast.Name, ast.expr]]
 
-    def itemize(self, arg: ast.expr, t: Type, what: str) -> ListT:
-        if isinstance(t, ListT):
-            return t
-        item = item_type(t)
-        if item is None:
+    def looped(self, e: ast.Call, t: Type, mode: Gather) -> ast.GeneratorExp:
+        name, loop = self.over(e.args[0], t, f"`{ast.unparse(e.func)}`")
+        generator = ast.copy_location(ast.GeneratorExp(name, [loop]), e.args[0])
+        e.args[0] = generator
+        self.generators[generator] = mode
+        return generator
+
+    def over(self, source: ast.expr, t: Type, what: str) -> tuple[ast.Name, ast.comprehension]:
+        if item_type(t) is None:
             raise error_at(
-                arg,
+                source,
                 Code.INVALID_ARGUMENT_TYPE,
                 f"{what} takes a list, a set, a dict, a str, a `tuple[T, ...]` or a generator, got {show(t)}",
             )
-        self.itemized.add(arg)
-        self.uses[arg] = Mode.READ
-        return ListT(item)
+        self.prechecked.add(source)
+        self.uses[source] = Mode.READ
+        name = f"$i{self.fresh()}"
+        return loaded(name, source), ast.comprehension(store_name(name, source), source, [], 0)
 
     def fill(self, name: str, t: Type) -> None:
         target, literal = self.partial.pop(name)
@@ -207,7 +212,9 @@ class Methods(CheckContext):
                 return STR
             if len(e.args) != 1:
                 self.args(e, [(ListT(STR), Mode.READ)], "`join`")
-            items = self.itemize(e.args[0], self.expr(e.args[0], ListT(STR), Mode.READ), "`join`")
+            items = self.expr(e.args[0], ListT(STR), Mode.READ)
+            if not isinstance(items, ListT):
+                return self.expr(self.looped(e, items, Gather.JOIN), None, Mode.OWN)
             if items.elem != STR:
                 raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`join` takes str items, got {show(items)}")
             return STR
@@ -253,9 +260,11 @@ class Methods(CheckContext):
             self.generators[arg] = Gather.SET
         t = self.expr(arg, None, Mode.OWN if isinstance(arg, ast.GeneratorExp) else Mode.READ)
         self.calls[e] = Intrinsic.SET_OF
+        if isinstance(t, ListT):
+            return set_type(t.elem, e)
         if isinstance(t, SetT) or t == STR:
             return SetT(STR) if t == STR else t
-        return set_type(self.itemize(arg, t, "`set`").elem, e)
+        return self.expr(self.looped(e, t, Gather.SET), None, Mode.OWN)
 
     def tuple_of(self, e: ast.Call) -> Type:
         no_keywords(e)

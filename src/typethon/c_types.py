@@ -49,8 +49,6 @@ IDENTIFIER = re.compile(r"\b[A-Za-z_]\w*")
 
 EMPTY_SEPARATOR = 'if (sep && sep->len == 0) { tt_raise(TT_VALUE_ERROR, "empty separator", line); return r; } '
 STR_LIST_DEFS = [
-    "static tt_L_str tt_items_str(tt_str *o) { tt_L_str l = tt_new_L_str(o->chars); int64_t i = 0; "
-    "while (i < o->len) tt_push_L_str(&l, tt_str_next(o, &i)); return l; }",
     "static tt_L_str tt_str_split(tt_str *s, tt_str *sep, int64_t limit, int line) { tt_L_str r = {0}; "
     f"{EMPTY_SEPARATOR}r = tt_new_L_str(0); int64_t i = 0; if (limit < 0) limit = INT64_MAX; "
     "if (!sep) { tt_str w; while (limit-- != 0 && tt_str_split_next(s, &i, &w)) tt_push_L_str(&r, w); "
@@ -197,6 +195,13 @@ COMPENSATE = (
     if sys.version_info >= (3, 12)
     else "s += x;"
 )
+FOLD_DEFS = [
+    "static void tt_isum_add(int64_t *s, int64_t x, int line) { "
+    "if (__builtin_add_overflow(*s, x, s)) tt_too_big(line); }",
+    f"static void tt_fsum_add(double *ps, double *pc, double x) {{ double s = *ps, c = *pc; {COMPENSATE} "
+    "*ps = s; *pc = c; }",
+    "static double tt_fsum_end(double s, double c) { return c != 0.0 && isfinite(c) ? s + c : s; }",
+]
 
 
 LIST_ENDS = {"open": "tt_out_char('[');", "close": "tt_out_char(']');"}
@@ -230,7 +235,6 @@ def list_values(t: ListT) -> dict[str, str]:
         "drop_default": "" if copied else drop(t.elem, "&dflt"),
         "best": "tt_copy_str(&l->data[best])" if t.elem == STR else "l->data[best]",
         "empty": EMPTY,
-        "compensate": COMPENSATE,
     }
 
 
@@ -648,6 +652,8 @@ def opt_functions(t: OptT, boxed: bool) -> list[str]:
             f"static {ct} tt_copy_{m}({arg}) {{ return o->has ? tt_some_{m}(tt_copy_{mangle(t.inner)}({val})) "
             f": ({ct}){{0}}; }}",
         ]
+    if t.inner in (INT, FLOAT, STR):
+        defs += fold_steps(t)
     if printable(t):
         none = 'if (!o->has) tt_out_text("None"); else'
         defs += [
@@ -655,6 +661,28 @@ def opt_functions(t: OptT, boxed: bool) -> list[str]:
             for name, item in (("print", str_item), ("repr", repr_item))
         ]
     return defs
+
+
+def fold_steps(t: OptT) -> list[str]:
+    m, ct, e, em, text = mangle(t), ctype(t), ctype(t.inner), mangle(t.inner), t.inner == STR
+    arg, x = (f"{e} *x", "x") if text else (f"{e} v", "&v")
+    keep, old = ("tt_copy_str(x)", "if (a->has) tt_drop_str(&a->val); ") if text else ("v", "")
+    steps = [
+        f"static void tt_{name}_step_{m}({ct} *a, {arg}) {{ "
+        f"if (!a->has || tt_lt_{em}({low}, {high})) {{ {old}*a = ({ct}){{true, {keep}}}; }} }}"
+        for name, low, high in (("min", x, "&a->val"), ("max", "&a->val", x))
+    ]
+    ends = [
+        f"static {e} tt_{name}_end_{m}({ct} a, int line) {{ if (!a.has) {{ "
+        f'tt_raise(TT_VALUE_ERROR, "{name}() {EMPTY}", line); return {zero(t.inner)}; }} return a.val; }}'
+        for name in ("min", "max")
+    ]
+    dropped = "tt_drop_str(&dflt); " if text else ""
+    return [
+        *steps,
+        *ends,
+        f"static {e} tt_or_{m}({ct} a, {e} dflt) {{ if (!a.has) return dflt; {dropped}return a.val; }}",
+    ]
 
 
 def variants(t: UnionT, each: Callable[[Type, str], str], tag: str, members: list[int] | None = None) -> str:

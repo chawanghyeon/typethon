@@ -15,6 +15,7 @@ class Loops(Collector):
     uses: dict[ast.expr, Mode]
     for_loops: dict[ast.For, ForLoop]
     pinned: set[ast.expr]
+    prechecked: set[ast.expr]
     calls: dict[ast.Call, CallTarget]
 
     def stmt_For(self, s: ast.For) -> None:
@@ -161,6 +162,8 @@ class Loops(Collector):
         )
 
     def iterated(self, it: ast.expr) -> Type:
+        if it in self.prechecked:
+            return self.types[it]
         self.pinned.add(it)
         t = self.expr(it, None, Mode.READ)
         if isinstance(t, IterT):

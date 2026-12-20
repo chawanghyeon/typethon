@@ -628,6 +628,13 @@ class LoopBuilder(BuildContext):
         self.loops[-1].continues.append(self.current)
         self.current = self.new_block()
 
+    def result_place(self, dest: Place | None, t: Type, e: ast.expr) -> Place:
+        if dest is not None:
+            return dest
+        place = Place(self.temp(t, e))
+        self.scope.append(place.local)
+        return place
+
     def emit_call(
         self,
         callee: Intrinsic | FnDef | FormatField | Raise | Catch,

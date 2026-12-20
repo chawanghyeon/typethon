@@ -2,6 +2,7 @@ import re
 
 from typethon import generators
 from typethon.c_types import (
+    FOLD_DEFS,
     c_function,
     class_functions,
     collect_containers,
@@ -702,7 +703,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     boxed = prog.boxed()
     helpers += [opt_functions(t, is_boxed(t, boxed)) for t in opts]
     helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
-    helpers += [*map(union_functions, found.unions)]
+    helpers += [*map(union_functions, found.unions), FOLD_DEFS]
     enums = [EnumT(name) for name in prog.enums]
     helpers += [shown_functions(t) for t in [STR, *enums, *lists, *values] if printable(t)]
     helpers += [enum_functions(e) for e in prog.enums.values()]

@@ -15,10 +15,13 @@ from typethon.mir import (
     Operand,
     Place,
     RefKind,
+    Rvalue,
     UnaryOp,
     Use,
 )
 from typethon.program import (
+    FOLD_ENDS,
+    FOLDED,
     GATHERED,
     Collect,
     Gather,
@@ -26,39 +29,71 @@ from typethon.program import (
 )
 from typethon.types import (
     BOOL,
+    FLOAT,
+    INT,
     STR,
+    OptT,
+    TupleT,
 )
 
 
 class DisplayBuilder(LoopBuilder):
     def into_ListComp(self, e: Comprehension, dest: Place) -> None:
-        name, loop, mode = self.prog.comprehensions[e]
-        local = self.vars[name]
-        t = self.locals[local].ty
-        saved, self.scope = self.scope, []
+        name, _, mode = self.prog.comprehensions[e]
+        t = self.locals[self.vars[name]].ty
         start = (
             Aggregate(t, ())
             if mode in GATHERED
             else Use(Constant("" if mode is Gather.JOIN else mode is Gather.ALL, t))
         )
+        local = self.comprehend(e, start)
+        self.push(Assign(dest, Use(moved(Place(local), t)), span_of(e)))
+
+    def comprehend(self, e: Comprehension, start: Rvalue) -> Local:
+        name, loop, _ = self.prog.comprehensions[e]
+        local = self.vars[name]
+        saved, self.scope = self.scope, []
         self.drop_owned(local, span_of(e))
         self.push(Assign(Place(local), start, span_of(e)))
         self.stmt_For(loop)
         self.scope = saved
-        self.push(Assign(dest, Use(moved(Place(local), t)), span_of(e)))
+        return local
+
+    def fold(self, e: ast.Call, dest: Place | None) -> None:
+        generator = e.args[0]
+        assert isinstance(generator, ast.GeneratorExp)
+        name, _, mode = self.prog.comprehensions[generator]
+        acc, t = self.locals[self.vars[name]].ty, self.prog.types[e]
+        start = self.operand(e.args[1]) if len(e.args) == 2 else Constant(0, INT)
+        default = [self.operand(kw.value) for kw in e.keywords]
+        begin = (
+            Aggregate(acc, ())
+            if isinstance(acc, OptT)
+            else Aggregate(acc, (start, Constant(0.0, FLOAT)))
+            if isinstance(acc, TupleT)
+            else Use(start)
+        )
+        total, where = moved(Place(self.comprehend(generator, begin)), acc), span_of(e)
+        dest = self.result_place(dest, t, e)
+        if acc == t:
+            self.push(Assign(dest, Use(total), where))
+            return
+        end = Intrinsic.FOLD_OR if default else FOLD_ENDS[mode]
+        self.emit_call(end, [total, *default], dest, None, where)
 
     def stmt_Collect(self, s: Collect) -> None:
         local = self.vars[s.target]
         if s.mode is Gather.JOIN:
             self.join_item(s, Place(local))
             return
-        if s.mode not in GATHERED:
+        steps = GATHERED | FOLDED
+        if s.mode not in steps:
             self.found(s, local)
             return
         call = self.next_call()
         ops = [self.operand(part, call) for part in s.parts()]
         ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, call, span_of(s))
-        self.emit_call(GATHERED[s.mode], [ref, *ops], None, call, span_of(s))
+        self.emit_call(steps[s.mode], [ref, *ops], None, call, span_of(s))
         self.end_statement(s)
 
     def join_items(self, e: ast.Call, dest: Place | None) -> None:

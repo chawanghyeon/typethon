@@ -54,6 +54,7 @@ from typethon.mir import (
     indexed,
 )
 from typethon.program import (
+    FOLDED,
     IN_PLACE,
     SET_OPERATORS,
     Bindings,
@@ -87,7 +88,6 @@ from typethon.types import (
     Type,
     UnionT,
     is_copy,
-    item_type,
     wrapping,
 )
 
@@ -486,11 +486,6 @@ class Builder(DisplayBuilder):
         return Place(tmp)
 
     def operand(self, e: ast.expr, call: int | None = None) -> Operand:
-        if e in self.prog.itemized:
-            items = self.temp(self.listed_type(e), e)
-            self.listed_into(e, Place(items))
-            self.scope.append(items)
-            return self.ref_to(Place(items), self.listed_type(e), RefKind.SHARED, call, span_of(e))
         use = self.prog.uses[e]
         t = self.ty(e)
         view = self.prog.views.get(e)
@@ -712,10 +707,10 @@ class Builder(DisplayBuilder):
         if target is Intrinsic.SET_OF and isinstance(e.args[0], ast.GeneratorExp):
             assert dest is not None
             self.into(e.args[0], dest)
-        elif target is Intrinsic.SORTED and (
-            isinstance(e.args[0], ast.GeneratorExp) or e.args[0] in self.prog.itemized
-        ):
+        elif target is Intrinsic.SORTED and isinstance(e.args[0], ast.GeneratorExp):
             self.sorted_apart(e, dest)
+        elif e.args and isinstance(e.args[0], ast.GeneratorExp) and self.prog.comprehensions[e.args[0]][2] in FOLDED:
+            self.fold(e, dest)
         elif isinstance(target, InstanceOf):
             if dest is not None:
                 self.instance_test(e, target, dest)
@@ -773,33 +768,17 @@ class Builder(DisplayBuilder):
     def hide(self, name: str, source: ast.expr) -> None:
         local = self.vars[name]
         self.push(Drop(Place(local), span_of(source)))
-        if source in self.prog.itemized:
-            self.listed_into(source, Place(local))
-        elif self.prog.uses[source] is Mode.OWN:
+        if self.prog.uses[source] is Mode.OWN:
             self.into(source, Place(local))
         else:
             self.emit_call(Intrinsic.COPY, [self.operand(source)], Place(local), None, span_of(source))
-
-    def listed_type(self, e: ast.expr) -> ListT:
-        item = item_type(self.prog.types[e])
-        assert item is not None
-        return ListT(item)
-
-    def listed_into(self, e: ast.expr, dest: Place) -> None:
-        if e not in self.prog.itemized:
-            self.into(e, dest)
-            return
-        source = self.ref_to(self.address(e), self.prog.types[e], RefKind.SHARED, None, span_of(e))
-        self.emit_call(Intrinsic.ITEMS, [source], dest, None, span_of(e))
 
     def sorted_apart(self, e: ast.Call, dest: Place | None) -> None:
         source, reverse = self.prog.arguments[e]
         t = self.prog.types[e]
         assert isinstance(t, ListT)
-        if dest is None:
-            dest = Place(self.temp(t, e))
-            self.scope.append(dest.local)
-        self.listed_into(source, dest)
+        dest = self.result_place(dest, t, e)
+        self.into(source, dest)
         call, where = self.next_call(), span_of(e)
         items = self.ref_to(dest, t, RefKind.MUT, call, where)
         self.emit_call(Intrinsic.SORT, [items, self.operand(reverse, call)], None, call, where)

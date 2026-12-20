@@ -109,14 +109,6 @@ def operation_functions(n: SetNames, source: str) -> list[str]:
     return defs + chains
 
 
-def items_function(t: SetT, n: SetNames) -> str:
-    return (
-        f"static {n.lt} tt_items_{n.m}({n.ct} *s) {{ {n.lt} l = tt_new_{mangle(ListT(t.elem))}(s->used); "
-        "TT_EACH_LIVE(s, j) "
-        f"tt_push_{mangle(ListT(t.elem))}(&l, {n.own('&s->keys.data[j]')}); return l; }}"
-    )
-
-
 def set_functions(t: SetT) -> list[str]:
     n = SetNames(t)
     m = n.m
@@ -131,7 +123,6 @@ def set_functions(t: SetT) -> list[str]:
     ]
     return [
         *table_functions(t, n),
-        items_function(t, n),
         *operation_functions(n, "set"),
         *operation_functions(n, "list"),
         order,

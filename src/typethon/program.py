@@ -6,6 +6,7 @@ from enum import Enum
 from typethon.errors import Note
 from typethon.format_spec import FormatField
 from typethon.types import (
+    FLOAT,
     INT,
     NONE,
     STR,
@@ -20,6 +21,7 @@ from typethon.types import (
     NamedT,
     OptT,
     SetT,
+    TupleT,
     Type,
     UnionT,
     embedded,
@@ -81,6 +83,9 @@ class Gather(Enum):
     JOIN = "join"
     SET = "set"
     DICT = "dict"
+    SUM = "sum"
+    MIN = "min"
+    MAX = "max"
 
 
 class DictView(Enum):
@@ -167,8 +172,14 @@ class Intrinsic(Enum):
     FROZEN_SET = "frozen_set"
     SET_OF = "set_of"
     TUPLE_OF = "tuple_of"
-    ITEMS = "item_list"
     NTH = "nth"
+    SUM_STEP = "sum_step"
+    SUM_END = "sum_end"
+    MIN_STEP = "min_step"
+    MAX_STEP = "max_step"
+    MIN_END = "min_end"
+    MAX_END = "max_end"
+    FOLD_OR = "fold_or"
     UNION = "union"
     INTERSECTION = "intersection"
     DIFFERENCE = "difference"
@@ -234,6 +245,16 @@ class Intrinsic(Enum):
 
 
 GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
+FOLDED = {Gather.SUM: Intrinsic.SUM_STEP, Gather.MIN: Intrinsic.MIN_STEP, Gather.MAX: Intrinsic.MAX_STEP}
+FOLD_ENDS = {Gather.SUM: Intrinsic.SUM_END, Gather.MIN: Intrinsic.MIN_END, Gather.MAX: Intrinsic.MAX_END}
+
+
+def accumulator(mode: Gather, t: Type) -> Type:
+    if mode in (Gather.MIN, Gather.MAX):
+        return OptT(t)
+    return TupleT((FLOAT, FLOAT)) if mode is Gather.SUM and t == FLOAT else t
+
+
 SET_OPERATORS: dict[type[ast.operator], tuple[Intrinsic, Intrinsic]] = {
     ast.BitOr: (Intrinsic.UNION, Intrinsic.UPDATE),
     ast.BitAnd: (Intrinsic.INTERSECTION, Intrinsic.INTERSECTION_UPDATE),
@@ -499,7 +520,6 @@ class Program:
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)
     views: dict[ast.expr, OptT | DynT | UnionT | FnT] = field(default_factory=dict)
     lookups: set[ast.Call] = field(default_factory=set)
-    itemized: set[ast.expr] = field(default_factory=set)
     boxings: set[tuple[str, str]] = field(default_factory=set)
     enums: dict[str, Enumeration] = field(default_factory=dict)
     members: dict[ast.Attribute, int] = field(default_factory=dict)

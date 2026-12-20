@@ -146,7 +146,7 @@ class Checker(
         self.keyed = lowered.keyed
         self.copied_calls, self.lifted = lowered.copied_calls, lowered.lifted
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
-        self.otherwise, self.unwrapped, self.lookups, self.itemized = {}, {}, set(), set()
+        self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
         self.constructed = lowered.fields
         self.assembled, self.unpacked = lowered.assembled, lowered.unpacked
         self.copies = lowered.copies
@@ -215,7 +215,6 @@ class Checker(
             boxes=self.boxes,
             views=self.views,
             lookups=self.lookups,
-            itemized=self.itemized,
             boxings=self.boxings,
             records={name: (t, self.record_defaults[name]) for name, t in self.records.items()},
             copies=self.copies,

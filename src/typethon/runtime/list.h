@@ -173,12 +173,8 @@ static int64_t tt_sum_$m($ct *l, int64_t s, int line) {
 //// sum float
 static double tt_sum_$m($ct *l, double s, int line) {
     double c = 0.0;
-    for (int64_t i = 0; i < l->len; i++) {
-        double x = l->data[i];
-        $compensate
-    }
-    if (c != 0.0 && isfinite(c)) s += c;
-    return s;
+    for (int64_t i = 0; i < l->len; i++) tt_fsum_add(&s, &c, l->data[i]);
+    return tt_fsum_end(s, c);
 }
 
 //// any all

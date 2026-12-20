@@ -66,7 +66,12 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.SET_LIVE: "(({0})->live[{1}] == 1)",
     Intrinsic.DICT_LIVE: live_entry("{0}", "{1}"),
     Intrinsic.FROZEN_SET: "tt_frozen_{m}({0})",
-    Intrinsic.ITEMS: "tt_items_{m}({0})",
+    Intrinsic.MIN_STEP: "tt_min_step_{m}({0}, {1})",
+    Intrinsic.MAX_STEP: "tt_max_step_{m}({0}, {1})",
+    Intrinsic.MIN_END: "tt_min_end_{m}({0}, {line})",
+    Intrinsic.MAX_END: "tt_max_end_{m}({0}, {line})",
+    Intrinsic.FOLD_OR: "tt_or_{m}({0}, {1})",
+    Intrinsic.SUM_END: "tt_fsum_end({0}.f0, {0}.f1)",
     Intrinsic.SPLITLINES: "tt_str_splitlines({0})",
     Intrinsic.PARTITION: "tt_str_partition({0}, {1}, {line})",
     Intrinsic.RPARTITION: "tt_str_rpartition({0}, {1}, {line})",
@@ -164,6 +169,12 @@ def str_build(types: list[Type], args: list[str], line: int) -> str:
 
 def sum_of(types: list[Type], args: list[str], line: int) -> str:
     return f"tt_sum_{mangle(types[0])}({args[0]}, {args[1] if len(args) > 1 else '0'}, {line})"
+
+
+def sum_step(types: list[Type], args: list[str], line: int) -> str:
+    if types[1] == INT:
+        return f"tt_isum_add({args[0]}, {args[1]}, {line})"
+    return f"tt_fsum_add(&({args[0]})->f0, &({args[0]})->f1, {args[1]})"
 
 
 def sorted_of(types: list[Type], args: list[str], line: int) -> str:
@@ -269,6 +280,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.SUM: sum_of,
     Intrinsic.STR_BUILD: str_build,
     Intrinsic.SORTED: sorted_of,
+    Intrinsic.SUM_STEP: sum_step,
     Intrinsic.SET_OF: set_of,
     Intrinsic.TUPLE_OF: lambda types, args, line: f"tt_fit_{mangle(types[0])}({args[0]})",
     Intrinsic.CALL: lambda types, args, line: f"{args[0]}->call({', '.join(args)})",

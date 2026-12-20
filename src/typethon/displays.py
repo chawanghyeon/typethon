@@ -5,9 +5,11 @@ from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
 from typethon.program import (
+    FOLDED,
     GATHERED,
     Collect,
     Gather,
+    accumulator,
 )
 from typethon.syntax import (
     collected,
@@ -82,7 +84,7 @@ class Displays(CheckContext):
         t = self.collected.pop(name)
         assert t is not None
         result = ListT(t) if mode is Gather.LIST else set_type(t, e) if mode is Gather.SET else t
-        self.define_local(name, result, ast.unparse(e))
+        self.define_local(name, accumulator(mode, result), ast.unparse(e))
         self.comprehensions[e] = (name, loop, mode)
         return result
 
@@ -91,6 +93,11 @@ class Displays(CheckContext):
             t = self.expr(s.value, STR, Mode.READ)
             if t != STR:
                 raise error_at(s.value, Code.INVALID_ARGUMENT_TYPE, f"`join` takes str items, got {show(t)}")
+            return
+        if s.mode in FOLDED:
+            t = self.expr(s.value, None, Mode.READ)
+            self.reduced_item(s.value, s.mode.value, t)
+            self.collected[s.target] = t
             return
         if s.mode not in GATHERED:
             self.condition(s.value)
