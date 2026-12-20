@@ -39,6 +39,11 @@ class ClassT:
 
 
 @dataclass(frozen=True)
+class ParamT(ClassT):
+    pass
+
+
+@dataclass(frozen=True)
 class DynT:
     name: str
 
@@ -88,7 +93,7 @@ class ClosureT:
 
 
 Type = Prim | ListT | DictT | SetT | ClassT | DynT | EnumT | OptT | TupleT | UnionT | IterT | FnT | ClosureT
-Leaf = Type | type[EnumT] | type[ClosureT]
+Leaf = Type | type[EnumT] | type[ClosureT] | type[ParamT]
 
 INT = Prim("int")
 FLOAT = Prim("float")
@@ -96,11 +101,12 @@ BOOL = Prim("bool")
 STR = Prim("str")
 NONE = Prim("None")
 EXCEPTION = Prim("exception")
+INFERRED = Prim("the type its body gives")
 
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR}
 SCALARS = tuple(PRIMS.values())
 NUMBERS = (INT, FLOAT)
-KEYS: tuple[Leaf, ...] = (INT, STR, BOOL, EnumT)
+KEYS: tuple[Leaf, ...] = (INT, STR, BOOL, EnumT, ParamT)
 VALUES: tuple[Leaf, ...] = (*SCALARS, EnumT)
 KEY_KINDS = "int, str, bool, an enum, or a tuple or union of them"
 

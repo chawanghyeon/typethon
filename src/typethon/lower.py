@@ -18,6 +18,7 @@ from typethon.syntax import (
     initializer,
     is_callable,
     is_field,
+    is_generic,
     loaded,
     method_decorator,
     methods_of,
@@ -462,6 +463,14 @@ class KeyRewriter(ast.NodeTransformer):
         return ast.copy_location(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
 
 
+@dataclass(frozen=True)
+class Scope:
+    classes: ClassPatterns
+    callables: set[str]
+    yielding: set[str]
+    defined: set[str]
+
+
 @dataclass
 class Lowered:
     fields: dict[str, list[str]] = field(default_factory=dict)
@@ -474,6 +483,17 @@ class Lowered:
     matches: dict[ast.If, Matched] = field(default_factory=dict)
     class_tests: set[ast.Call] = field(default_factory=set)
     lifted: dict[str, Lifted] = field(default_factory=dict)
+    templates: dict[str, ast.FunctionDef] = field(default_factory=dict)
+    scope: Scope | None = None
+
+
+def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
+    MatchRewriter(fresh, lowered.matches, scope.classes).visit(func)
+    YieldFromRewriter(fresh).visit(func)
+    ChainRewriter(fresh, lowered.chained).visit(func)
+    IterableRewriter(fresh, lowered.copied_calls, scope.yielding).visit(func)
+    KeyRewriter(fresh, lowered.keyed, scope.callables | callable_names(func)).visit(func)
+    lift_closures(func, name, fresh, scope.defined, lowered.lifted)
 
 
 class FieldLocals(ast.NodeTransformer):
@@ -607,6 +627,7 @@ def callable_names(func: ast.FunctionDef) -> set[str]:
 
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
     lowered = Lowered()
+    lowered.templates = {f.name: copy.deepcopy(f) for f in module.funcs if is_generic(f, module.type_vars)}
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
     with errors.within():
         lower_methods(module)
@@ -616,18 +637,11 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
             with errors.within(init):
                 lower_constructor(cls, init, lowered)
     errors.abort_if_errors()
-    callables = BUILTINS | {f.name for f in module.funcs}
     records = {name: declared_fields(c) for name, c in module.records.items()}
     classes = ClassPatterns({c.name: match_args(c) for c in module.classes} | records, lowered.class_tests)
-    for func in functions(module):
-        with errors.within(func):
-            MatchRewriter(fresh, lowered.matches, classes).visit(func)
-            YieldFromRewriter(fresh).visit(func)
-            ChainRewriter(fresh, lowered.chained).visit(func)
-            IterableRewriter(fresh, lowered.copied_calls, yielding(module)).visit(func)
-            KeyRewriter(fresh, lowered.keyed, callables | callable_names(func)).visit(func)
     defined = {f.name for f in module.funcs}
+    lowered.scope = Scope(classes, BUILTINS | defined, yielding(module), defined)
     for name, func in named_functions(module):
         with errors.within(func):
-            lift_closures(func, name, fresh, defined, lowered.lifted)
+            lower_function(func, name, lowered.scope, lowered, fresh)
     return lowered

@@ -7,7 +7,7 @@ from typethon.errors import error_at, help_only
 from typethon.methods import DICT_VIEWS
 from typethon.program import CallTarget, DictView, ForLoop, Intrinsic, LoopKind
 from typethon.syntax import calls_builtin, is_constant
-from typethon.types import INT, NONE, STR, DictT, EnumT, IterT, Kind, ListT, Mode, OptT, SetT, TupleT, Type, show
+from typethon.types import INT, STR, DictT, EnumT, IterT, Kind, ListT, Mode, OptT, SetT, TupleT, Type, show
 
 
 class Loops(Collector):
@@ -178,8 +178,7 @@ class Loops(Collector):
         if len(e.args) == 1:
             return t.item
         default = e.args[1]
-        if is_constant(default, None):
-            self.types[default], self.uses[default] = NONE, Mode.OWN
+        if self.given_none(default):
             return t.item if isinstance(t.item, OptT) else OptT(t.item)
         if self.expr(default, t.item, Mode.OWN) != t.item:
             raise error_at(default, Code.INVALID_ARGUMENT_TYPE, f"the default of `next` must be {show(t.item)} or None")

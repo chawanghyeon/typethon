@@ -4,7 +4,19 @@ from abc import ABC, abstractmethod
 from typethon.closures import Lifted
 from typethon.codes import Code
 from typethon.lower import Matched
-from typethon.program import Bindings, Class, Destructure, Enumeration, Fresh, Func, Gather, Keyed, Param, Var
+from typethon.program import (
+    Bindings,
+    Class,
+    Destructure,
+    Enumeration,
+    Fresh,
+    Func,
+    FunctionValue,
+    Gather,
+    Keyed,
+    Param,
+    Var,
+)
 from typethon.types import DynT, Kind, ListT, Mode, NamedT, Type
 
 Narrowed = dict[str, Type]
@@ -26,11 +38,14 @@ class CheckContext(ABC):
     generators: dict[ast.GeneratorExp, Gather]
     pinned: set[ast.expr]
     lifted: dict[str, Lifted]
+    type_vars: dict[str, ast.Assign]
+    type_args: dict[str, Type]
     fresh: Fresh
     copied_calls: dict[ast.expr, str]
     assembled: set[ast.Call]
     unpacked: set[ast.Assign]
     types: dict[ast.expr, Type]
+    uses: dict[ast.expr, Mode]
     destructures: dict[ast.Assign, Destructure]
     chained: dict[str, ast.Assign]
     loops: int
@@ -58,6 +73,27 @@ class CheckContext(ABC):
 
     @abstractmethod
     def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type: ...
+
+    @abstractmethod
+    def bind_call(self, e: ast.Call, params: list[Param], what: str) -> list[ast.expr]: ...
+
+    @abstractmethod
+    def arity(self, e: ast.Call, given: list[ast.expr], count: int, what: str) -> None: ...
+
+    @abstractmethod
+    def check_aside(self, func: Func) -> None: ...
+
+    @abstractmethod
+    def lambda_return(self, e: FunctionValue, params: tuple[Type, ...]) -> Type: ...
+
+    @abstractmethod
+    def called(self, e: ast.Call, callee: Func) -> Type: ...
+
+    @abstractmethod
+    def call_generic(self, e: ast.Call, generic: Func) -> Type: ...
+
+    @abstractmethod
+    def not_type_var(self, node: ast.Name) -> None: ...
 
     @abstractmethod
     def defined(self, name: str, captures: list[ast.expr]) -> Func: ...

@@ -492,7 +492,7 @@ def loop_conflict(kind: Access, root: str) -> str:
     return f"cannot change `{root}` while looping over it"
 
 
-def check_borrows(bodies: list[Body], fields: Fields, errors: Diagnostics) -> None:
+def check_borrows(bodies: list[Body], fields: Fields, errors: Diagnostics, notes: dict[str, Note]) -> None:
     for body in bodies:
-        with errors.within():
+        with errors.within(None, notes.get(body.name)):
             BorrowChecker(body, fields).run()

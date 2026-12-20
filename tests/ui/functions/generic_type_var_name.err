@@ -1,0 +1,8 @@
+error[invalid-generic]: `TypeVar` takes the name of the variable it is assigned to, as mypy asks
+ --> generic_type_var_name.py:3:5
+  |
+3 | W = TypeVar("X")
+  |     ^^^^^^^^^^^^
+  = help: name it "W" (safe fix)
+
+1 error

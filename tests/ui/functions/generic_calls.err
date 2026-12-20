@@ -1,0 +1,32 @@
+error[limit-exceeded]: `grow` calls itself with a larger type than it was called with, so it would need endless copies, one per type
+  --> generic_calls.py:21:29
+   |
+21 |     return 0 if n == 0 else grow([x], n - 1)
+   |                             ^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: `T` is int from an earlier argument, but this argument is str
+  --> generic_calls.py:29:19
+   |
+29 |     print(pair(1, "a"))
+   |                   ^^^
+
+error[invalid-argument-type]: this argument is int, which does not fit `list[T]`
+  --> generic_calls.py:33:17
+   |
+33 |     print(first(5))
+   |                 ^
+
+error[unsupported-operator]: unsupported operand types int and str
+  --> generic_calls.py:37:27
+   |
+37 |     print(apply(lambda n: n + "a", 1))
+   |                           ^^^^^^^
+
+error[invalid-generic]: no argument says what `T` is
+  --> generic_calls.py:45:17
+   |
+45 |     print(maybe(None))
+   |                 ^^^^
+   = help: pass a value whose type names `T`, such as a variable annotated with it
+
+5 errors

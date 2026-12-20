@@ -1,0 +1,45 @@
+# invalid-generic
+
+A type variable or an abstract collection is used where typethon cannot make a copy of the function for each type it is called with. A generic function names a type variable, `T = TypeVar("T")`, or takes a `Sequence[...]` or an `Iterable[...]` parameter. typethon checks its body once, with `T` standing for every type, so the body may only move, pass, return, store, compare with `==` and print a `T`, as mypy allows for an unbounded type variable. It then compiles one copy for each set of argument types a call passes, as Rust compiles a generic function. The argument types say what `T` is, so `T` must appear in a parameter, and a type variable cannot be called, tested with `isinstance` or used outside such a function. An `Iterable` is only looped over.
+
+## Rejected
+
+```python
+from collections.abc import Iterable
+
+
+def average(xs: Iterable[int]) -> int:
+    return sum(xs) // len(xs)
+
+
+def main() -> None:
+    print(average([1, 2, 3]))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## Accepted
+
+```python
+from typing import TypeVar
+
+T = TypeVar("T")
+
+
+def count(xs: list[T], target: T) -> int:
+    n = 0
+    for x in xs:
+        if x == target:
+            n += 1
+    return n
+
+
+def main() -> None:
+    print(count([1, 2, 1], 1), count(["a"], "b"))
+
+
+if __name__ == "__main__":
+    main()
+```

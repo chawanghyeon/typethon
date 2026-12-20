@@ -10,6 +10,7 @@ from typethon.displays import Displays
 from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, help_only, replaced
 from typethon.format_spec import FormatField, field
 from typethon.function_values import FunctionValues
+from typethon.generics import Generics
 from typethon.loops import Loops
 from typethon.lower import Lowered
 from typethon.narrow import Narrowing
@@ -111,7 +112,7 @@ ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
 
 
 class Checker(
-    Assignments, Narrowing, Loops, FunctionValues, Callee, Operators, Displays, Patterns, Statements, Dispatch
+    Assignments, Narrowing, Loops, Generics, FunctionValues, Callee, Operators, Displays, Patterns, Statements, Dispatch
 ):
     constant_values: dict[str, ast.expr]
     constant_types: dict[str, Type]
@@ -148,6 +149,7 @@ class Checker(
         self.constructed = lowered.fields
         self.assembled, self.unpacked = lowered.assembled, lowered.unpacked
         self.copies = lowered.copies
+        self.lowered, self.type_vars, self.type_args, self.given, self.depths = lowered, module.type_vars, {}, {}, {}
         self.checked: set[str] = set()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
@@ -163,8 +165,7 @@ class Checker(
         self.import_line = module.import_line
         self.func: Func | None = None
         self.self_type: ClassT | None = None
-        self.loops = 0
-        self.handling = 0
+        self.loops, self.handling = 0, 0
         self.exception_reads: set[ast.Name] = set()
         self.raises: dict[ast.Raise, tuple[str, ast.expr | None]] = {}
         self.catches: dict[ast.ExceptHandler, tuple[str, ...]] = {}
@@ -178,7 +179,10 @@ class Checker(
         with self.errors.within():
             self.check_dispatch()
         self.check_generator_cycles()
-        self.funcs = {name: f for name, f in self.funcs.items() if name in self.checked}
+        self.check_exports()
+        self.funcs = {name: f for name, f in self.funcs.items() if name in self.checked and self.emitted(f)}
+        self.classes = {name: c for name, c in self.classes.items() if name not in self.type_vars}
+        order = [name for name in order if name not in self.type_vars]
         return Program(
             classes=self.classes,
             class_order=order,
@@ -212,6 +216,7 @@ class Checker(
             lookups=self.lookups,
             boxings=self.boxings,
             records={name: (t, self.record_defaults[name]) for name, t in self.records.items()},
+            copies=self.copies,
         )
 
     def made_iterators(self, func: Func) -> list[tuple[ast.Call, str]]:
@@ -246,6 +251,15 @@ class Checker(
         with self.errors.within(func.node, self.copies.get(func.node)):
             self.check_body(func)
 
+    def check_aside(self, func: Func) -> None:
+        names = ("func", "self_type", "loops", "handling", "partial", "aliases", "narrowed", "killed", "declared")
+        saved = {name: getattr(self, name) for name in (*names, "type_args")}
+        try:
+            self.check_once(func)
+        finally:
+            for name, value in saved.items():
+                setattr(self, name, value)
+
     def check_all(self, pending: list[Func]) -> None:
         while pending:
             for func in pending:
@@ -272,6 +286,9 @@ class Checker(
         for node in class_nodes:
             with self.errors.within():
                 self.declare_class(node)
+        for name, node in self.type_vars.items():
+            stand_in = ast.copy_location(ast.ClassDef(name, [], [], [ast.Pass()], []), node)
+            self.classes[name] = Class(name, {}, stand_in)
         self.open_names = {c.base for c in self.classes.values() if c.base is not None}
         with self.errors.within():
             self.constants(func_nodes, class_nodes)
@@ -338,8 +355,23 @@ class Checker(
         base = base_name(node) if node.bases else None
         self.classes[node.name] = Class(node.name, {}, node, dataclass=bool(node.decorator_list), base=base)
 
+    def check_exports(self) -> None:
+        for name in self.module.exports or []:
+            func = self.funcs.get(name)
+            if func is not None and func.patterns:
+                with self.errors.within():
+                    raise error_at(
+                        func.node,
+                        Code.INVALID_EXPORT,
+                        f"`{name}` is generic, so typethon compiles a copy only for the types the module calls it with",
+                        help_only("export a function that calls it with the types Python passes"),
+                    )
+
     def check_body(self, func: Func) -> None:
         self.func = func
+        self.type_args = func.type_args
+        if func.patterns and func.template is None:
+            self.iterable_uses(func)
         self.self_type = ClassT(func.owner) if func.owner else None
         self.loops = 0
         self.handling = 0
@@ -451,6 +483,7 @@ class Checker(
         var = self.current().vars.get(name)
         if var is not None:
             return self.narrowed_type(e, var.type)
+        self.not_type_var(e)
         if e.id in self.funcs or e.id in self.classes:
             raise error_at(e, Code.INVALID_CALL, f"`{e.id}` must be called")
         if e.id in BUILTINS:

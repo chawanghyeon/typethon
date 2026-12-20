@@ -18,6 +18,7 @@ from typethon.syntax import (
 from typethon.types import (
     EXCEPTION,
     EXCEPTIONS,
+    INFERRED,
     KEY_KINDS,
     NONE,
     STR,
@@ -217,6 +218,9 @@ class Statements(CheckContext):
 
     def stmt_Return(self, s: ast.Return) -> None:
         func = self.current()
+        if func.ret == INFERRED and s.value is not None:
+            func.ret = self.expr(s.value, None, Mode.OWN)
+            return
         ret = func.returned
         if s.value is None:
             if ret != NONE:

@@ -54,6 +54,7 @@ class Code(StrEnum):
     INVALID_GENERATOR = "invalid-generator"
     PINNED_ITERATOR = "pinned-iterator"
     LENT_FUNCTION = "lent-function"
+    INVALID_GENERIC = "invalid-generic"
 
 
 def explanation(code: Code) -> str:

@@ -6,7 +6,7 @@ from typethon.astutil import Comprehension
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.program import LAMBDA, FunctionValue, NestedDef, nested, shown_name
-from typethon.syntax import loaded
+from typethon.syntax import every_arg, loaded
 
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
 
@@ -142,8 +142,7 @@ def body_of(node: ast.FunctionDef | ast.Lambda) -> list[ast.AST]:
 
 
 def collect(scope: Scope, nest: Nest) -> None:
-    a = scope.node.args
-    scope.params = {arg.arg for arg in [*a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else [])]}
+    scope.params = {arg.arg for arg in every_arg(scope.node)}
     collector = Collector(scope, nest)
     for part in body_of(scope.node):
         collector.visit(part)

@@ -1,0 +1,35 @@
+error[unsupported-operator]: unsupported operator for T
+ --> generic_bodies.py:8:12
+  |
+8 |     return a + b
+  |            ^^^^^
+  = help: `T` stands for every type; take a concrete type such as `int` in its place
+
+error[unresolved-attribute]: `T` has no field `name`
+  --> generic_bodies.py:12:12
+   |
+12 |     return x.name
+   |            ^^^^^^
+
+error[invalid-generic]: `T` is a type variable; it names a type only in an annotation
+  --> generic_bodies.py:16:11
+   |
+16 |     print(T(), x)
+   |           ^
+   = help: call or test the concrete type that the function takes
+
+error[invalid-generic]: `T` is a type variable; it names a type only in an annotation
+  --> generic_bodies.py:20:26
+   |
+20 |     return isinstance(x, T)
+   |                          ^
+   = help: call or test the concrete type that the function takes
+
+error[invalid-generic]: `xs` is an `Iterable`, so it can only be looped over
+  --> generic_bodies.py:24:16
+   |
+24 |     return len(xs)
+   |                ^^
+   = help: loop over it with `for`, a comprehension, or sum, sorted, min, max, any, all or join
+
+5 errors

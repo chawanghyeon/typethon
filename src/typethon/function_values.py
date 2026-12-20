@@ -2,7 +2,7 @@ import ast
 
 from typethon.codes import Code
 from typethon.collect import Collector
-from typethon.errors import error_at, help_only
+from typethon.errors import CompileError, error_at, help_only
 from typethon.program import (
     CallTarget,
     Func,
@@ -14,7 +14,7 @@ from typethon.program import (
     shown_name,
     source_text,
 )
-from typethon.types import NONE, ClosureT, DynT, FnT, IterT, Mode, OptT, Type, UnionT, show
+from typethon.types import INFERRED, NONE, ClosureT, DynT, FnT, IterT, Mode, OptT, Type, UnionT, show
 
 PASSED = "pass it to a `Callable[...]` parameter, or call it"
 
@@ -74,6 +74,13 @@ class FunctionValues(Collector):
             self.add_param(func, arg, Param(arg.arg, t, Mode.READ, captured=i < len(captured)))
         self.funcs[e.func] = func
         return func
+
+    def lambda_return(self, e: FunctionValue, params: tuple[Type, ...]) -> Type:
+        func = self.lambda_function(e, FnT(params, INFERRED))
+        self.check_aside(func)
+        if func.ret == INFERRED:
+            raise CompileError()
+        return func.ret
 
     def infer_FunctionValue(self, e: FunctionValue, expected: Type | None, use: Mode) -> Type:
         lifted = self.lifted.get(e.func)

@@ -803,3 +803,33 @@ def doubled(xs: list[int]) -> list[int]:
 def test_a_module_passes_its_own_functions_as_values_behind_the_functions_python_calls(tmp_path: Path) -> None:
     got, want = both(tmp_path, LENT, "import mod\n\nprint(mod.doubled([1, 2]), mod.doubled([]))\n")
     assert got == want
+
+
+GENERIC = """from collections.abc import Callable, Sequence
+from typing import TypeVar
+
+__all__ = ["largest", "names"]
+
+T = TypeVar("T")
+
+
+def best(xs: Sequence[T], better: Callable[[T, T], bool]) -> T:
+    out = xs[0]
+    for x in xs:
+        if better(x, out):
+            out = x
+    return out
+
+
+def largest(xs: list[int]) -> int:
+    return best(xs, lambda a, b: a > b)
+
+
+def names(xs: list[str]) -> str:
+    return best(xs, lambda a, b: len(a) > len(b))
+"""
+
+
+def test_a_module_compiles_a_copy_of_a_generic_helper_for_each_type_it_calls_it_with(tmp_path: Path) -> None:
+    got, want = both(tmp_path, GENERIC, "import mod\n\nprint(mod.largest([3, 9, 2]), mod.names(['a', 'ccc', 'bb']))\n")
+    assert got == want

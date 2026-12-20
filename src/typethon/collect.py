@@ -1,4 +1,5 @@
 import ast
+from dataclasses import dataclass
 
 from typethon.codes import Code
 from typethon.consteval import fold
@@ -17,15 +18,20 @@ from typethon.errors import (
 from typethon.program import Func, Param, ParamKind, Var, boxed_classes, held_classes
 from typethon.resolve import inline_value
 from typethon.syntax import (
+    ABSTRACT,
     BUILTINS,
     IMPORTED_MODULES,
     IMPORTED_NAMES,
     final_type,
+    generic_name,
     is_callable,
     is_field,
+    is_generic,
     is_none,
     iterated_type,
     method_decorator,
+    type_names,
+    union_parts,
     unquoted,
     validate_constant_shape,
 )
@@ -42,6 +48,7 @@ from typethon.types import (
     Mode,
     NamedT,
     OptT,
+    ParamT,
     TupleT,
     Type,
     UnionT,
@@ -54,7 +61,7 @@ from typethon.types import (
     union_of,
 )
 
-GENERICS = ("list", "dict", "set", "tuple", "Optional", "Union", "Iterator", "Callable")
+GENERICS = ("list", "dict", "set", "tuple", "Optional", "Union", "Iterator", "Callable", *ABSTRACT, "Mapping")
 LENT = "a function value is lent to the call it is passed to, as Rust lends a closure as `&dyn Fn`"
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | set(IMPORTED_NAMES) | set(IMPORTED_MODULES)
@@ -74,6 +81,22 @@ def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
 
 def subscripts(node: ast.Subscript) -> list[ast.expr]:
     return node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+
+
+def varying(parts: list[ast.expr]) -> bool:
+    return len(parts) == 2 and isinstance(parts[1], ast.Constant) and parts[1].value is Ellipsis
+
+
+def abstract_name(ann: ast.expr | None) -> str | None:
+    if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in (*ABSTRACT, "Mapping"):
+        return ann.value.id
+    return None
+
+
+@dataclass(frozen=True)
+class Instance:
+    type_args: dict[str, Type]
+    given: dict[str, Type]
 
 
 class Collector(CheckContext):
@@ -144,15 +167,22 @@ class Collector(CheckContext):
 
     def resolve(self, node: ast.expr, allow_none: bool = False) -> Type:
         node = unquoted(node)
+        if isinstance(node, ast.Name) and node.id in self.type_vars and node.id not in self.type_args:
+            raise error_at(
+                node,
+                Code.INVALID_GENERIC,
+                f"`{node.id}` is a type variable, so it appears only in a function whose parameters use it",
+            )
         named = self.named_type(node.id) if isinstance(node, ast.Name) else None
         if named is not None:
             return named
         if allow_none and is_none(node):
             return NONE
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-            return self.resolve_optional(node)
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in GENERICS:
-            return getattr(self, f"generic_{node.value.id}")(node)
+        parts = union_parts(node)
+        if parts is not None:
+            return self.union(node, parts)
+        if generic_name(node) in GENERICS:
+            return getattr(self, f"generic_{generic_name(node)}")(node)
         if final_type(node) is not node:
             raise error_at(
                 node,
@@ -169,13 +199,13 @@ class Collector(CheckContext):
 
     def generic_tuple(self, node: ast.Subscript) -> Type:
         parts = subscripts(node)
-        if len(parts) == 2 and isinstance(parts[1], ast.Constant) and parts[1].value is Ellipsis:
+        if varying(parts):
             return VarTupleT(self.resolve(parts[0]))
         return TupleT(tuple(self.resolve(e) for e in parts))
 
     def named_type(self, name: str) -> Type | None:
-        if name == "Self":
-            return self.self_type
+        if name == "Self" or name in self.type_vars:
+            return self.self_type if name == "Self" else self.type_args.get(name)
         if name in self.open_names:
             return DynT(name)
         if name in self.classes:
@@ -212,9 +242,6 @@ class Collector(CheckContext):
             for f, ft in zip(fields, t.elems, strict=True)
         ]
 
-    def resolve_optional(self, node: ast.BinOp) -> Type:
-        return self.union(node, [node.left, node.right])
-
     def generic_Optional(self, node: ast.Subscript) -> Type:
         return self.union(node, [node.slice, ast.Constant(None)])
 
@@ -243,8 +270,33 @@ class Collector(CheckContext):
             help_only(PINNED),
         )
 
+    def generic_Sequence(self, node: ast.Subscript) -> Type:
+        assert isinstance(node.value, ast.Name)
+        raise error_at(
+            node,
+            Code.INVALID_GENERIC,
+            f"`{node.value.id}[...]` is only the type of a parameter of a top-level function",
+            help_only("name the concrete type here, such as `list[int]`"),
+        )
+
+    generic_Iterable = generic_Mapping = generic_Sequence
+
+    def abstract_type(self, func: Func, arg: ast.arg, ann: ast.Subscript, kind: str) -> Type:
+        if kind == "Mapping":
+            return self.generic_dict(ann)
+        if arg.arg not in func.patterns:
+            self.generic_Sequence(ann)
+        elem = self.resolve(ann.slice)
+        return self.given.get(arg.arg) or (VarTupleT(elem) if kind == "Sequence" else ListT(elem))
+
     def generic_Callable(self, node: ast.Subscript) -> Type:
         raise error_at(node, Code.LENT_FUNCTION, "`Callable[...]` is only the type of a parameter", help_only(LENT))
+
+    def given_none(self, e: ast.expr) -> bool:
+        if isinstance(e, ast.Constant) and e.value is None:
+            self.types[e], self.uses[e] = NONE, Mode.OWN
+            return True
+        return False
 
     def callable_type(self, node: ast.Subscript) -> FnT:
         parts = pair(node, "a `Callable` lists its parameter types and its return type, like `Callable[[int], str]`")
@@ -265,7 +317,8 @@ class Collector(CheckContext):
         return IterT(name, t)
 
     def generic_dict(self, node: ast.Subscript) -> Type:
-        parts = pair(node, "a dict type needs a key and a value type, like `dict[str, int]`")
+        name = generic_name(node)
+        parts = pair(node, f"a `{name}` type needs a key and a value type, like `{name}[str, int]`")
         key, value = (self.resolve(e) for e in parts)
         return dict_type(key, value, node)
 
@@ -290,11 +343,56 @@ class Collector(CheckContext):
             help_only("choose another method name"),
         )
 
-    def signature(self, node: ast.FunctionDef, owner: str | None = None, captured: tuple[Type, ...] = ()) -> Func:
+    def signature(
+        self,
+        node: ast.FunctionDef,
+        owner: str | None = None,
+        captured: tuple[Type, ...] = (),
+        made: Instance | None = None,
+    ) -> Func:
         name = node.name if owner is None else f"{owner}.{node.name}"
         if owner is None and (name in RESERVED or name in self.classes or name in self.funcs):
             raise already_named(node, name, "function")
+        outer, given = self.type_args, self.given
+        self.type_args, self.given = self.type_parameters(node, name, owner, made)
+        try:
+            return self.signed(node, name, owner, captured)
+        finally:
+            self.type_args, self.given = outer, given
+
+    def type_parameters(
+        self, node: ast.FunctionDef, name: str, owner: str | None, made: Instance | None
+    ) -> tuple[dict[str, Type], dict[str, Type]]:
+        if made is not None:
+            return made.type_args, made.given
+        if name in self.lifted or not is_generic(node, self.type_vars):
+            return dict(self.type_args), {}
+        if owner is not None:
+            raise error_at(
+                node, Code.INVALID_GENERIC, "a method cannot take a type variable or an abstract collection yet"
+            )
+        a = node.args
+        used = set().union(*(type_names(arg.annotation) for arg in [*a.args, *a.kwonlyargs]))
+        missing = sorted(type_names(node.returns) & set(self.type_vars) - used)
+        if missing:
+            raise error_at(
+                node.returns or node,
+                Code.INVALID_GENERIC,
+                f"`{missing[0]}` appears only in the return type, so no argument says what it is",
+                help_only(f"take a parameter of a type that uses `{missing[0]}`"),
+            )
+        return {tv: ParamT(tv) for tv in sorted(used & set(self.type_vars))}, {}
+
+    def signed(self, node: ast.FunctionDef, name: str, owner: str | None, captured: tuple[Type, ...]) -> Func:
         func = Func(name, [], self.return_type(node, name), node, owner=owner, decorator=method_decorator(node))
+        func.type_args = self.type_args
+        if name not in self.lifted and owner is None and is_generic(node, self.type_vars):
+            func.patterns = {
+                arg.arg: arg.annotation
+                for arg in [*node.args.args, *node.args.kwonlyargs]
+                if arg.annotation is not None
+                and any(n in self.type_vars or n in ABSTRACT for n in type_names(arg.annotation))
+            }
         a = node.args
         defaults: list[ast.expr | None] = [None] * (len(a.args) - len(a.defaults))
         for i, (arg, default) in enumerate(zip(a.args, [*defaults, *a.defaults], strict=True)):
@@ -321,7 +419,21 @@ class Collector(CheckContext):
             mode, ann = Mode(ann.value.id), ann.slice
             if is_callable(ann):
                 raise error_at(ann, Code.LENT_FUNCTION, f"a function value is lent; it is not `{mode.value}`")
-        t = self.callable_type(ann) if is_callable(ann) else self.resolve(ann) if ann is not None else self.self_type
+        abstract = abstract_name(ann)
+        if isinstance(ann, ast.Subscript) and abstract is not None:
+            if mode is not Mode.READ:
+                raise error_at(
+                    ann, Code.INVALID_GENERIC, f"a `{abstract}` parameter is read-only; it is not `{mode.value}`"
+                )
+            t = self.abstract_type(func, arg, ann, abstract)
+        else:
+            t = (
+                self.callable_type(ann)
+                if is_callable(ann)
+                else self.resolve(ann)
+                if ann is not None
+                else self.self_type
+            )
         assert t is not None
         if func.receiver and not func.params and t != self.self_type:
             raise error_at(

@@ -1,0 +1,15 @@
+error[invalid-generic]: a type variable takes only its name; bounds, constraints and variance are not supported yet
+ --> generic_type_vars.py:4:5
+  |
+4 | U = TypeVar("U", bound=int)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `U = TypeVar("U")`
+
+error[name-conflict]: `T` is already a name
+ --> generic_type_vars.py:5:1
+  |
+5 | T = TypeVar("T")
+  | ^^^^^^^^^^^^^^^^
+  = help: choose another type variable name
+
+2 errors

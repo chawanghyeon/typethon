@@ -3,6 +3,7 @@ from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 
+from typethon.errors import Note
 from typethon.format_spec import FormatField
 from typethon.types import (
     INT,
@@ -343,7 +344,7 @@ def inherited(name: str, base: str) -> str:
 
 def public(name: str) -> bool:
     method = name.rpartition(".")[2]
-    return LOCALS not in name and not method.startswith("_") and SUPER not in method
+    return LOCALS not in name and "(" not in name and not method.startswith("_") and SUPER not in method
 
 
 class ParamKind(Enum):
@@ -388,6 +389,9 @@ class Func:
     lent: set[str] = field(default_factory=set)
     owner: str | None = None
     decorator: str | None = None
+    type_args: dict[str, Type] = field(default_factory=dict)
+    patterns: dict[str, ast.expr] = field(default_factory=dict)
+    template: str | None = None
 
     @property
     def receiver(self) -> bool:
@@ -499,6 +503,10 @@ class Program:
     enums: dict[str, Enumeration] = field(default_factory=dict)
     members: dict[ast.Attribute, int] = field(default_factory=dict)
     records: dict[str, tuple[NamedT, list[ast.expr | None]]] = field(default_factory=dict)
+    copies: dict[ast.FunctionDef, Note] = field(default_factory=dict)
+
+    def notes(self) -> dict[str, Note]:
+        return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}
 
     def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}

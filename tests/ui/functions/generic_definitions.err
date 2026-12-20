@@ -1,0 +1,26 @@
+error[invalid-generic]: `T` is a type variable, so it appears only in a function whose parameters use it
+ --> generic_definitions.py:9:15
+  |
+9 | def made() -> T:
+  |               ^
+
+error[invalid-generic]: a `Sequence` parameter is read-only; it is not `inout`
+  --> generic_definitions.py:18:21
+   |
+18 | def given(xs: inout[Sequence[int]]) -> None:
+   |                     ^^^^^^^^^^^^^
+
+error[invalid-generic]: `Sequence[...]` is only the type of a parameter of a top-level function
+  --> generic_definitions.py:22:32
+   |
+22 | def returned(xs: list[int]) -> Sequence[int]:
+   |                                ^^^^^^^^^^^^^
+   = help: name the concrete type here, such as `list[int]`
+
+error[invalid-generic]: a method cannot take a type variable or an abstract collection yet
+  --> generic_definitions.py:30:5
+   |
+30 |     def put(self, x: T) -> None:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+4 errors

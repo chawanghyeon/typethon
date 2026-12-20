@@ -26,7 +26,10 @@ from typethon.types import EXCEPTIONS
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
     ("collections.abc", "Callable"),
+    ("collections.abc", "Iterable"),
     ("collections.abc", "Iterator"),
+    ("collections.abc", "Mapping"),
+    ("collections.abc", "Sequence"),
     ("dataclasses", "dataclass"),
     ("enum", "Enum"),
     ("enum", "auto"),
@@ -36,8 +39,10 @@ ALLOWED_IMPORTS = {
     ("typing", "NamedTuple"),
     ("typing", "Optional"),
     ("typing", "Self"),
+    ("typing", "TypeVar"),
     ("typing", "Union"),
 }
+ABSTRACT = ("Sequence", "Iterable")
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
 IMPORTED_MODULES = ("copy", "math")
 BUILTINS = {
@@ -118,12 +123,14 @@ class Module:
     executable: bool = True
     enums: dict[str, Enumeration] = field(default_factory=dict)
     records: dict[str, ast.ClassDef] = field(default_factory=dict)
+    type_vars: dict[str, ast.Assign] = field(default_factory=dict)
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
 
     def definitions(self) -> set[str]:
-        return {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums) | set(self.records)
+        named = {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums) | set(self.records)
+        return named | set(self.type_vars)
 
 
 class NegativeLiterals(ast.NodeTransformer):
@@ -205,7 +212,9 @@ def top_level_item(node: ast.stmt, module: Module, tree: ast.Module) -> set[str]
 
 def top_level(node: ast.stmt, module: Module) -> None:
     named = constant(node)
-    if declares_exports(node) and named is not None:
+    if isinstance(node, ast.Assign) and named is not None and calls_type_var(named[1].value):
+        validate_type_var(node, named[0], module)
+    elif declares_exports(node) and named is not None:
         module.exports = export_names(node, named[1].value, module.exports)
     elif named is not None:
         validate_constant(node, named[0], named[1], module.constants)
@@ -220,6 +229,56 @@ def top_level(node: ast.stmt, module: Module) -> None:
         raise error_at(
             node, Code.INVALID_TOP_LEVEL, f"only def, class, imports and the {GUARD} may appear at the top level"
         )
+
+
+def calls_type_var(value: ast.expr) -> bool:
+    return isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "TypeVar"
+
+
+def validate_type_var(node: ast.Assign, name: str, module: Module) -> None:
+    value = node.value
+    assert isinstance(value, ast.Call)
+    if name in module.definitions() or name in module.constants:
+        raise already_named(node, name, "type variable")
+    if value.keywords or len(value.args) > 1:
+        raise error_at(
+            value,
+            Code.INVALID_GENERIC,
+            "a type variable takes only its name; bounds, constraints and variance are not supported yet",
+            help_only(f'write `{name} = TypeVar("{name}")`'),
+        )
+    if not value.args or string_literal(value.args[0]) != name:
+        raise error_at(
+            value,
+            Code.INVALID_GENERIC,
+            "`TypeVar` takes the name of the variable it is assigned to, as mypy asks",
+            Fix(f'name it "{name}"', Applicability.SAFE, (replaced(value, f'TypeVar("{name}")'),)),
+        )
+    module.type_vars[name] = node
+
+
+def type_names(annotation: ast.expr | None) -> set[str]:
+    if annotation is None:
+        return set()
+    return {n.id for n in ast.walk(unquoted(annotation)) if isinstance(n, ast.Name)}
+
+
+def every_arg(node: ast.FunctionDef | ast.Lambda) -> list[ast.arg]:
+    a = node.args
+    return [*a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else [])]
+
+
+def union_parts(node: ast.expr) -> list[ast.expr] | None:
+    return [node.left, node.right] if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr) else None
+
+
+def generic_name(node: ast.expr) -> str | None:
+    return node.value.id if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) else None
+
+
+def is_generic(node: ast.FunctionDef, type_vars: Container[str]) -> bool:
+    names = set().union(*(type_names(arg.annotation) for arg in every_arg(node)))
+    return any(name in type_vars or name in ABSTRACT for name in names)
 
 
 def top_class(node: ast.ClassDef, module: Module) -> None:

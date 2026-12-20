@@ -17,6 +17,7 @@ from typethon.types import (
     ListT,
     Mode,
     OptT,
+    ParamT,
     SetT,
     TupleT,
     Type,
@@ -155,7 +156,13 @@ class Operators(CheckContext):
             return FLOAT
         if isinstance(op, OPERATORS.get(left, ())):
             return left
-        raise error_at(node, Code.UNSUPPORTED_OPERATOR, f"unsupported operator for {show(left)}")
+        stands = help_only(f"`{show(left)}` stands for every type; take a concrete type such as `int` in its place")
+        raise error_at(
+            node,
+            Code.UNSUPPORTED_OPERATOR,
+            f"unsupported operator for {show(left)}",
+            stands if isinstance(left, ParamT) else None,
+        )
 
     def compare(self, e: ast.Compare) -> Type:
         if len(e.ops) != 1:

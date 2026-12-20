@@ -86,7 +86,7 @@ def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:
     prog = front_end(source, errors, executable)
     bodies = build_mir(prog, errors.broken)
     implicit_copies(bodies, prog.fields())
-    check_borrows(bodies, prog.fields(), errors)
+    check_borrows(bodies, prog.fields(), errors, prog.notes())
     errors.abort_if_errors()
     elaborate_drops(bodies, prog.fields())
     return prog, bodies

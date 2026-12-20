@@ -1,0 +1,8 @@
+error[invalid-export]: `first` is generic, so typethon compiles a copy only for the types the module calls it with
+ --> module_generic.py:8:1
+  |
+8 | def first(xs: list[T]) -> T:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: export a function that calls it with the types Python passes
+
+1 error

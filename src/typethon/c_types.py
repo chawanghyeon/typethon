@@ -113,6 +113,10 @@ def mangle(t: Type) -> str:
 
 
 def c_function(name: str) -> str:
+    if "(" in name and LOCALS not in name:
+        head, _, args = name.partition("(")
+        spelled = "".join(c if c.isalnum() else f"_{ord(c):x}" for c in args)
+        return f"tt_g{len(head)}_{head}_{spelled}"
     if LOCALS in name:
         head, *inner = name.split(LOCALS)
         parts = [f"_0{p.removeprefix(LAMBDA)[1:]}" if p.startswith(LAMBDA) else f"_{len(p)}{p}" for p in inner]

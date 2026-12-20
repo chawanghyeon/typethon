@@ -85,8 +85,7 @@ class Callee(Methods):
 
     def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
         given = self.arguments.get(e, e.args)
-        if len(given) != len(expected):
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes {len(expected)} argument(s), got {len(given)}")
+        self.arity(e, given, len(expected), what)
         types = []
         for i, (a, (t, mode)) in enumerate(zip(given, expected, strict=True)):
             got = self.expr(a, t, mode)
@@ -96,6 +95,10 @@ class Callee(Methods):
                 )
             types.append(got)
         return types
+
+    def arity(self, e: ast.Call, given: list[ast.expr], count: int, what: str) -> None:
+        if len(given) != count:
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes {count} argument(s), got {len(given)}")
 
     def bind(self, e: ast.Call, params: list[tuple[str, ast.expr | None]], what: str) -> None:
         names = [name for name, _ in params]
@@ -156,6 +159,8 @@ class Callee(Methods):
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "unsupported call")
 
     def call_name(self, e: ast.Call, name: str) -> Type:
+        assert isinstance(e.func, ast.Name)
+        self.not_type_var(e.func)
         if name in self.current().vars:
             raise error_at(e.func, Code.INVALID_CALL, f"`{name}` is not a function")
         callee = self.funcs.get(name) or (None if e in self.assembled else self.funcs.get(f"{name}.__init__"))
@@ -312,12 +317,21 @@ class Callee(Methods):
             self.calls[e] = FnDef(callee.name, virtual=True)
         return ret
 
-    def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
+    def bind_call(self, e: ast.Call, params: list[Param], what: str) -> list[ast.expr]:
         if any(p.kind is not ParamKind.POSITIONAL for p in params):
             self.bind_packed(e, params, what)
         else:
             self.bind(e, [(p.name, p.default) for p in params], what)
+        return self.arguments.get(e, e.args)
+
+    def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
+        if callee.patterns and callee.template is None:
+            return self.call_generic(e, callee)
+        self.bind_call(e, params, what)
         self.args(e, [(p.type, p.mode) for p in params], what)
+        return self.called(e, callee)
+
+    def called(self, e: ast.Call, callee: Func) -> Type:
         self.calls[e] = FnDef(callee.name)
         return callee.ret
 
