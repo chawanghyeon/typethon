@@ -469,11 +469,15 @@ class Generator:
         if t == "dict[str, int]":
             k = self.str_read()
             forms = [f"{name}[{k}] = {name}.get({k}, 0) + {self.int_expr(1)}", f"{name}[{k}] = {self.int_expr(1)}"]
+            forms += [f"print({name}.setdefault({k}, {self.int_expr(1)}))", f"{name}.setdefault({k}, len({name}))"]
             guarded = [f"del {name}[{k}]", f"{name}[{k}] += 1", f"print({name}.pop({k}))", f"print({name}[{k}])"]
         else:
             k = self.int_expr(0)
-            forms = [f"{name}[{k}] = {self.owned('list[str]')}"]
+            forms = [f"{name}[{k}] = {self.owned('list[str]')}", f"{name}.setdefault({k}, {self.owned('list[str]')})"]
+            forms.append(f"{name}.setdefault({k}, []).append({self.str_owned()})")
             guarded = [f"{name}[{k}].append({self.str_owned()})", f"del {name}[{k}]", f"print({name}[{k}])"]
+        others = self.env.alive(t) if self.env.wild or t == "dict[str, int]" else []
+        forms.append(f"{name}.update({self.rng.choice([*others, self.dict_owned(t)])})")
         if self.rng.random() < 0.5:
             self.block(f"if {k} in {name}:", [self.rng.choice(guarded)])
         else:
@@ -486,6 +490,9 @@ class Generator:
             return
         elem = t[5:-1]
         forms = [f"{name}.append({self.owned(elem)})", f"{name}.insert({self.int_expr(1)}, {self.owned(elem)})"]
+        if elem == "Item":
+            made = f"[{self.owned(elem)}, {self.owned(elem)}]"
+            forms.append(self.rng.choice([f"{name}.extend({made})", f"{name} += {made}"]))
         if elem == "int":
             forms.append(f"push({name}, {self.int_expr(1)})")
         if elem != "Item":
