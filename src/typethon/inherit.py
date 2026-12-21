@@ -10,18 +10,11 @@ from typethon.astutil import (
     subscripts,
     unquoted,
 )
+from typethon.class_shape import base_name, initializer, is_field, method_decorator, validate_class_body
 from typethon.codes import Code
 from typethon.errors import Diagnostics, Note, error_at, help_only, span_of
 from typethon.program import inherited
-from typethon.syntax import (
-    Module,
-    base_name,
-    initializer,
-    is_field,
-    loaded,
-    method_decorator,
-    validate_class_body,
-)
+from typethon.syntax import Module, loaded
 
 Copies = dict[ast.FunctionDef, Note]
 N = TypeVar("N", bound=ast.AST)

@@ -9,7 +9,6 @@ from typethon.astutil import (
     access_path,
     call_args,
     every_arg,
-    field_name,
     generic_params,
     named,
     named_base,
@@ -19,6 +18,20 @@ from typethon.astutil import (
     type_arguments,
     type_names,
     unquoted,
+)
+from typethon.class_shape import (
+    Constant,
+    base_name,
+    constant,
+    is_enum,
+    is_none,
+    is_record,
+    methods_of,
+    validate_class,
+    validate_enum,
+    validate_exception,
+    validate_function,
+    validate_record,
 )
 from typethon.codes import Code
 from typethon.errors import (
@@ -36,7 +49,6 @@ from typethon.errors import (
     replaced,
 )
 from typethon.program import Enumeration
-from typethon.types import EXCEPTIONS
 
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
@@ -116,12 +128,6 @@ CONSTANT_OPERATORS: dict[type[ast.AST], Callable[..., object]] = {
 }
 LITERAL_PARTS = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.Load)
 CONSTANT_PARTS = (*LITERAL_PARTS, ast.Name, *CONSTANT_OPERATORS)
-
-
-@dataclass
-class Constant:
-    value: ast.expr
-    annotation: ast.expr | None
 
 
 @dataclass
@@ -463,10 +469,6 @@ def yields(node: ast.FunctionDef) -> bool:
     return any(isinstance(n, ast.Yield | ast.YieldFrom) for n in own_nodes(node))
 
 
-def methods_of(classes: list[ast.ClassDef]) -> list[ast.FunctionDef]:
-    return [item for c in classes for item in c.body if isinstance(item, ast.FunctionDef)]
-
-
 def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> None:
     returns = node.returns
     if returns is None:
@@ -527,22 +529,6 @@ def utf8(text: str) -> bool:
     return True
 
 
-def constant(node: ast.stmt) -> tuple[str, Constant] | None:
-    if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-        return node.targets[0].id, Constant(node.value, None)
-    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
-        return node.target.id, Constant(node.value, final_type(node.annotation))
-    return None
-
-
-def final_type(annotation: ast.expr) -> ast.expr | None:
-    if isinstance(annotation, ast.Name) and annotation.id == "Final":
-        return None
-    if isinstance(annotation, ast.Subscript) and final_type(annotation.value) is None:
-        return annotation.slice
-    return annotation
-
-
 def validate_constant(node: ast.stmt, name: str, value: Constant, constants: dict[str, Constant]) -> None:
     if name in constants:
         raise error_at(
@@ -567,110 +553,8 @@ def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -
             )
 
 
-def is_record(node: ast.ClassDef) -> bool:
-    return based_on(node, "NamedTuple")
-
-
-def validate_record(node: ast.ClassDef) -> ast.ClassDef:
-    single_base(node, "a NamedTuple", "NamedTuple")
-    defaulted = None
-    for item in node.body:
-        if not is_field(item):
-            raise error_at(
-                item,
-                Code.UNSUPPORTED_SYNTAX,
-                "a NamedTuple holds only fields like `x: int`; methods are not supported yet",
-                help_only("use a `@dataclass` class for a value with methods"),
-            )
-        if item.value is not None:
-            defaulted = item
-        elif defaulted is not None:
-            raise error_at(
-                item,
-                Code.INVALID_CLASS_DEFINITION,
-                f"field `{field_name(item)}` without a default follows `{field_name(defaulted)}`, "
-                "which has one, as CPython rejects",
-            )
-    return node
-
-
-def based_on(node: ast.ClassDef, base: str) -> bool:
-    return any(named(b, (base,)) for b in node.bases)
-
-
-def single_base(node: ast.ClassDef, what: str, base: str) -> None:
-    if node.keywords or node.decorator_list or len(node.bases) != 1:
-        message = f"{what} has the one base `{base}` and no decorator or keyword"
-        raise error_at(node, Code.INVALID_CLASS_DEFINITION, message)
-
-
-def is_enum(node: ast.ClassDef) -> bool:
-    return based_on(node, "Enum")
-
-
-def validate_enum(node: ast.ClassDef) -> Enumeration:
-    single_base(node, "an enum", "Enum")
-    named = [enum_member(item, node.name) for item in node.body]
-    names = [name for name, _ in named]
-    for i, name in enumerate(names):
-        if name in names[:i]:
-            raise error_at(node.body[i], Code.NAME_CONFLICT, f"`{node.name}` already has a member `{name}`")
-    values = [value for _, value in named]
-    if None in values and any(v is not None for v in values):
-        raise error_at(
-            node,
-            Code.INVALID_CLASS_DEFINITION,
-            "an enum numbers its members with `auto()` only when every member uses it",
-            help_only("write `auto()` for every member, or a value for every member"),
-        )
-    numbered = [i + 1 if v is None else v for i, v in enumerate(values)]
-    if len({type(v) for v in numbered}) > 1:
-        raise error_at(node, Code.INVALID_CLASS_DEFINITION, "the members of an enum are all `int` or all `str`")
-    for i, v in enumerate(numbered):
-        if v in numbered[:i]:
-            first = names[numbered.index(v)]
-            raise error_at(
-                node.body[i],
-                Code.INVALID_CLASS_DEFINITION,
-                f"`{names[i]}` has the value of `{first}`, which CPython makes another name for `{first}`",
-                help_only("give each member its own value"),
-            )
-    return Enumeration(node.name, tuple(names), tuple(numbered), node)
-
-
-def enum_member(item: ast.stmt, owner: str) -> tuple[str, int | str | None]:
-    shape = 'an enum body holds only members such as `RED = 1`, `RED = "red"` or `RED = auto()`'
-    if isinstance(item, ast.FunctionDef):
-        raise error_at(
-            item,
-            Code.INVALID_CLASS_DEFINITION,
-            "an enum holds no methods yet",
-            help_only(f"write a top-level function that takes the member, such as `def {item.name}(m: {owner})`"),
-        )
-    named = constant(item) if isinstance(item, ast.Assign) else None
-    if named is None:
-        raise error_at(item, Code.INVALID_CLASS_DEFINITION, shape)
-    name, value = named[0], named[1].value
-    if name.startswith("_") or name in ("name", "value"):
-        raise error_at(item, Code.INVALID_CLASS_DEFINITION, f"`{name}` is not a member name an enum can use")
-    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "auto":
-        if value.args or value.keywords:
-            raise error_at(value, Code.INVALID_CLASS_DEFINITION, "`auto()` takes no arguments")
-        return name, None
-    found = value.value if isinstance(value, ast.Constant) else None
-    if not isinstance(found, int | str) or isinstance(found, bool):
-        raise error_at(value, Code.INVALID_CLASS_DEFINITION, shape)
-    return name, found
-
-
 def subclass(node: ast.ClassDef, module: Module) -> bool:
     return named_base(node.bases[0]) in {c.name for c in module.classes}
-
-
-def base_name(node: ast.ClassDef) -> str:
-    name = named_base(node.bases[0])
-    assert name is not None
-    return name
 
 
 def caught(handler: ast.ExceptHandler) -> list[str]:
@@ -694,42 +578,6 @@ def caught(handler: ast.ExceptHandler) -> list[str]:
                 "`except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`",
             )
     return [n.id for n in names if isinstance(n, ast.Name)]
-
-
-def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
-    if len(node.bases) != 1 or node.keywords or not isinstance(node.bases[0], ast.Name):
-        raise error_at(
-            node,
-            Code.INVALID_CLASS_DEFINITION,
-            "an exception class has one base exception, as in `class ParseError(ValueError): pass`",
-        )
-    base = base_name(node)
-    if base not in EXCEPTIONS and base not in known:
-        raise error_at(
-            node.bases[0],
-            Code.INVALID_CLASS_DEFINITION,
-            f"`{base}` is neither an exception typethon raises nor a class defined above `{node.name}`",
-        )
-    if node.decorator_list:
-        raise error_at(
-            node.decorator_list[0],
-            Code.INVALID_CLASS_DEFINITION,
-            "an exception class takes no decorator; `@dataclass` is for values",
-        )
-    if node.name in EXCEPTIONS:
-        raise error_at(
-            node,
-            Code.NAME_CONFLICT,
-            f"`{node.name}` is a builtin exception",
-            help_only("choose another exception name"),
-        )
-    extra = [item for item in node.body if not isinstance(item, ast.Pass)]
-    if extra:
-        raise error_at(
-            extra[0],
-            Code.INVALID_CLASS_DEFINITION,
-            "an exception class holds only `pass`; its message is the argument of `raise`",
-        )
 
 
 def validate_exception_names(module: Module) -> None:
@@ -794,14 +642,6 @@ def imported(node: ast.stmt) -> str | None:
     if isinstance(node, ast.Import) and len(node.names) == 1 and node.names[0].asname is None:
         return node.names[0].name
     return None
-
-
-def is_constant(e: ast.AST, value: bool | None) -> bool:
-    return isinstance(e, ast.Constant) and e.value is value
-
-
-def is_none(e: ast.AST) -> bool:
-    return is_constant(e, None)
 
 
 def is_store(n: ast.AST) -> TypeGuard[ast.Name]:
@@ -869,97 +709,6 @@ def validate_guard(node: ast.If) -> None:
         raise error_at(extra[0], Code.INVALID_ENTRY_POINT, f"the {GUARD} may only call `main()`")
 
 
-def validate_class(node: ast.ClassDef) -> None:
-    bases = [b for b in node.bases if generic_params(b) is None]
-    if len(bases) > 1 or node.keywords or not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
-        raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has one base class, as in `class Square(Shape):`")
-    for deco in node.decorator_list:
-        if not (isinstance(deco, ast.Name) and deco.id == "dataclass"):
-            raise error_at(deco, Code.INVALID_CLASS_DEFINITION, "the only class decorator allowed is `@dataclass`")
-    init = initializer(node)
-    if not node.decorator_list and init is None and not bases:
-        raise error_at(
-            node,
-            Code.INVALID_CLASS_DEFINITION,
-            "a class needs `@dataclass` or an `__init__` method, either of which builds its objects",
-        )
-    validate_class_body(node, init)
-
-
-def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> None:
-    for item in node.body:
-        if isinstance(item, ast.Pass):
-            continue
-        if isinstance(item, ast.FunctionDef):
-            validate_method(item)
-            continue
-        if not is_field(item):
-            raise error_at(
-                item,
-                Code.INVALID_CLASS_DEFINITION,
-                "a class body holds only field annotations like `x: int` and methods",
-            )
-        if (init is not None or not node.decorator_list) and item.value is not None:
-            raise error_at(
-                item,
-                Code.INVALID_CLASS_DEFINITION,
-                "a class attribute is shared by every object",
-                help_only(f"assign `self.{field_name(item)}` in `__init__`"),
-            )
-
-
-INIT_RETURNS = "`__init__` returns None, as CPython requires"
-
-
-def initializer(node: ast.ClassDef) -> ast.FunctionDef | None:
-    return next((i for i in node.body if isinstance(i, ast.FunctionDef) and i.name == "__init__"), None)
-
-
-def validate_initializer(node: ast.FunctionDef) -> None:
-    if node.decorator_list:
-        raise error_at(node.decorator_list[0], Code.INVALID_CLASS_DEFINITION, "`__init__` takes no decorator")
-    if node.returns is not None and not is_none(node.returns):
-        raise error_at(node.returns, Code.INVALID_RETURN_TYPE, INIT_RETURNS)
-
-
-def is_field(item: ast.stmt) -> TypeGuard[ast.AnnAssign]:
-    return isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
-
-
-METHOD_DECORATORS = ("staticmethod", "classmethod", "property")
-FIRST_PARAMETERS = {None: "self", "classmethod": "cls", "property": "self"}
-
-
-def method_decorator(node: ast.FunctionDef) -> str | None:
-    if not node.decorator_list:
-        return None
-    deco = node.decorator_list[0]
-    if len(node.decorator_list) > 1 or not named(deco, METHOD_DECORATORS):
-        raise error_at(
-            deco,
-            Code.INVALID_CLASS_DEFINITION,
-            "a method takes one decorator, `@staticmethod`, `@classmethod` or `@property`",
-        )
-    return deco.id
-
-
-def validate_method(node: ast.FunctionDef) -> None:
-    if node.name == "__init__":
-        validate_initializer(node)
-    elif node.name.startswith("__") and node.name.endswith("__"):
-        raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"special method `{node.name}` is not supported")
-    kind = method_decorator(node)
-    args = node.args.args
-    first = FIRST_PARAMETERS.get(kind)
-    if first is not None and (not args or args[0].arg != first):
-        raise error_at(
-            node, Code.INVALID_CLASS_DEFINITION, f"method `{node.name}` needs `{first}` as its first parameter"
-        )
-    if kind == "property" and len(args) > 1:
-        raise error_at(args[1], Code.INVALID_CLASS_DEFINITION, f"property `{node.name}` takes only `self`")
-    validate_function(node, receiver=first is not None)
-
-
 def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:
     return [n for n in ast.walk(func) if isinstance(n, ast.FunctionDef) and n is not func]
 
@@ -968,25 +717,6 @@ def validate_plain_function(node: ast.FunctionDef) -> None:
     if node.decorator_list:
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
     validate_function(node)
-
-
-def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
-    args = node.args
-    if args.posonlyargs:
-        raise error_at(node, Code.UNSUPPORTED_SYNTAX, "positional-only parameters are not supported")
-    if args.kwarg:
-        raise error_at(args.kwarg, Code.UNSUPPORTED_SYNTAX, "`**kwargs` is not supported")
-    if node.returns is None:
-        raise error_at(
-            node, Code.MISSING_ANNOTATION, f"function `{node.name}` needs a return annotation like `-> None`"
-        )
-    seen: set[str] = set()
-    for i, arg in enumerate([*args.args, *([args.vararg] if args.vararg else []), *args.kwonlyargs]):
-        if arg.arg in seen:
-            raise error_at(arg, Code.INVALID_SYNTAX, f"duplicate argument '{arg.arg}' in function definition")
-        seen.add(arg.arg)
-        if arg.annotation is None and not (receiver and i == 0):
-            raise error_at(arg, Code.MISSING_ANNOTATION, f"parameter `{arg.arg}` needs a type annotation")
 
 
 def stored_roots(targets: list[ast.expr]) -> set[str]:

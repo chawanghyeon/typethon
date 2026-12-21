@@ -1,6 +1,7 @@
 import ast
 
 from typethon.astutil import placed, source_text
+from typethon.class_shape import is_none
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.conversions import STR_PREDICATES
@@ -18,11 +19,7 @@ from typethon.program import (
     Taking,
     taken_from,
 )
-from typethon.syntax import (
-    is_none,
-    loaded,
-    store_name,
-)
+from typethon.syntax import loaded, store_name
 from typethon.types import (
     BOOL,
     INT,

@@ -12,26 +12,14 @@ from typethon.astutil import (
     placed,
     source_text,
 )
+from typethon.class_shape import INIT_RETURNS, initializer, is_field, method_decorator, methods_of
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
 from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.inherit import Copies, built_fields, declared_fields, duplicate, inherit_classes
 from typethon.program import FIELD_LOCAL, Keyed, Taken, Taking, field_local, taken_from
 from typethon.resolve import Substitute
-from typethon.syntax import (
-    BUILTINS,
-    INIT_RETURNS,
-    Module,
-    initializer,
-    is_callable,
-    is_field,
-    is_generic,
-    loaded,
-    method_decorator,
-    methods_of,
-    store_name,
-    yields,
-)
+from typethon.syntax import BUILTINS, Module, is_callable, is_generic, loaded, store_name, yields
 from typethon.templates import TemplateRewriter
 from typethon.types import BUILTIN_CLASSES
 

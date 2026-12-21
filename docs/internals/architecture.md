@@ -53,6 +53,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
 | `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use | CPython `Python/ast.c` |
+| `class_shape.py` | class, enum, named tuple and exception shape: the fields, methods and decorators a class body may hold | CPython `Python/ast.c` |
 | `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions and `str` methods by name, read by the checker and the emitter | |
 | `program.py` | the typed program: functions, classes and side tables, with the bindings `resolve.py` and the keys `lower.py` fill | `rustc_middle::ty` |
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
@@ -69,7 +70,7 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 
 1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. `driver.py` runs the stages below
    and calls the C compiler; `cli.py` is the command line.
-2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `syntax.py` rejects
+2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `syntax.py` and `class_shape.py` reject
    top-level statements, classes and signatures outside the subset. `lower.py` rewrites each
    `key=` of `sorted`, `min`, `max` and `list.sort` into a list comprehension of keys, as rustc_ast_lowering desugars
    `for` before type checking; a key becomes a call, so the rewrite needs no types. `templates.py` turns each `"...".format(...)` and `"..." % values` with a literal template into

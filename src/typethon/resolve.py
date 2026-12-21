@@ -4,15 +4,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from typethon.astutil import Comprehension, placed
+from typethon.class_shape import Constant, constant
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.program import Bindings
-from typethon.syntax import (
-    Constant,
-    collected,
-    constant,
-    is_store,
-)
+from typethon.syntax import collected, is_store
 
 
 class Resolver:

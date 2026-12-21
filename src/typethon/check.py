@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from typethon.assignments import Assignments, partial_hint
 from typethon.astutil import placed, source_text
 from typethon.callee import Callee
+from typethon.class_shape import base_name, is_none
 from typethon.codes import Code
 from typethon.collect import (
     PINNED,
@@ -46,15 +47,7 @@ from typethon.resolve import (
     resolve_constants,
 )
 from typethon.statements import Statements
-from typethon.syntax import (
-    BUILTINS,
-    Module,
-    base_name,
-    empty_set,
-    frozen_displays,
-    is_none,
-    type_var_bound,
-)
+from typethon.syntax import BUILTINS, Module, empty_set, frozen_displays, type_var_bound
 from typethon.types import (
     BOOL,
     EXCEPTION,

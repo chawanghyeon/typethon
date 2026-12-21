@@ -10,6 +10,7 @@ from typethon.astutil import (
     union_parts,
     unquoted,
 )
+from typethon.class_shape import final_type, is_field, is_none, method_decorator
 from typethon.codes import Code
 from typethon.consteval import fold
 from typethon.context import CheckContext
@@ -31,13 +32,9 @@ from typethon.syntax import (
     BUILTINS,
     IMPORTED_MODULES,
     IMPORTED_NAMES,
-    final_type,
     is_callable,
-    is_field,
     is_generic,
-    is_none,
     iterated_type,
-    method_decorator,
     validate_constant_shape,
 )
 from typethon.types import (
