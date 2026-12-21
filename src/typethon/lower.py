@@ -649,7 +649,6 @@ def method_templates(cls: ast.ClassDef, free: set[str]) -> dict[str, ast.Functio
 
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
     lowered = Lowered()
-    lowered.templates = {f.name: copy.deepcopy(f) for f in module.funcs if is_generic(f, module.type_vars)}
     for cls in module.classes:
         cls.bases = [b for b in cls.bases if generic_params(b) is None]
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
@@ -657,6 +656,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
         lower_methods(module)
     generic = [c for c in module.classes if c.name in module.generic_classes]
     lowered.class_templates = {c.name: copy.deepcopy(c) for c in generic}
+    lowered.templates = {f.name: copy.deepcopy(f) for f in module.funcs if is_generic(f, module.type_vars)}
     for cls in module.classes:
         free = set(module.type_vars) - set(module.generic_classes.get(cls.name, ()))
         lowered.templates |= method_templates(cls, free)
