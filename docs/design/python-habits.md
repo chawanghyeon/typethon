@@ -87,7 +87,7 @@ library files (pytest, rich, pygments, click, packaging) were counted with `ast`
 and `TypeVar` appears in 1.0% and 5.9%, almost always as a plain `TypeVar("T")`. All of them were rejected at the
 import. They are accepted now as generic functions, compiled once per set of argument types as Rust monomorphizes,
 so they cost no speed and no safety; a bound to a class of the module and a generic class, compiled once per set of
-type arguments, and a generic method, compiled once per set of argument types as a generic function is, are accepted as well, and constraints and `Collection` wait. Among the files that declare a type variable, a method with one of its own appears in 7 of 44 application files and 12 of 35 library files, a class extending a generic class in 5 and 5, and constraints in none, counted with `ast` on 2026-12-21.
+type arguments, a generic method, compiled once per set of argument types as a generic function is, and a class extending a copy of a generic class are accepted as well, and constraints and `Collection` wait. Among the files that declare a type variable, a method with one of its own appears in 7 of 44 application files and 12 of 35 library files, a class extending a generic class in 5 and 5, and constraints in none, counted with `ast` on 2026-12-21.
 
 An unavailable import such as `import sys` reported "only def, class, imports and the guard may appear at the top
 level", which reads as if imports were allowed; it now names the import and lists the ones typethon provides.

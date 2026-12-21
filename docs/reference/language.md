@@ -229,9 +229,15 @@ references, such as graphs, hold list indices instead.
   or from its arguments, `Box(3)` makes a `Box[int]`, and a call that says neither is rejected. A generic function
   takes a generic class, `def drain(s: inout[Stack[T]]) -> list[T]`, and binds `T` from the copy it gets. A pattern
   or `isinstance` test names the class without arguments and tests the copy the value holds. A dataclass copy prints
-  as CPython prints it, `Box(value=3)`. A bare `Stack` in an annotation, a type argument outside a bound, a generic
-  class with another base or a class that extends one, and a class that names itself with a larger type argument,
-  as `Tree[list[T]]` in `Tree[T]`, are rejected, and an extension module does not take, return or export a copy yet.
+  as CPython prints it, `Box(value=3)`. A class extends a copy: `class IntStack(Stack[int])` is a plain class and
+  `class NamedStack(Stack[T])` is generic in the type variables its base names, as in CPython, with no `Generic[...]`
+  of its own. It inherits the base's fields and methods with the type arguments in place of the base's type variables
+  and stands in for the copy it extends, so a `Stack[int]` parameter takes an `IntStack` and calls its overrides;
+  each copy of a generic class also makes the copies of the generic subclasses that extend it, as a class with
+  subclasses always dispatches, and `isinstance(s, NamedStack)` tests for the copy that extends the value's class.
+  A bare `Stack` in an annotation or as a base, a type argument outside a bound, a generic class with another base,
+  and a class that names itself with a larger type argument, as `Tree[list[T]]` in `Tree[T]`, are rejected, and an
+  extension module does not take, return or export a copy yet.
 - `match` takes literal patterns (`case 0:`, `case -1:`, `case "go":`), enum members (`case Color.RED:`), `None`,
   `True` and `False`, `_`, a capture (`case n:`), alternatives (`case 1 | 2:`), `as` (`case (0, y) as p:`), tuple
   patterns with one item per tuple item (`case (0, y):`), class patterns (`case Circle(r=0):`, `case Point(x, y):`)
