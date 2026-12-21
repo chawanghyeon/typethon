@@ -2,6 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export UV_LOCKED=1
+if [[ -z "${CI:-}" ]]; then
+    export PYTEST_XDIST_AUTO_NUM_WORKERS="${PYTEST_XDIST_AUTO_NUM_WORKERS:-4}"
+    renice -n 10 $$ >/dev/null
+fi
 uv run ruff check .
 uv run ruff format --check .
 uv run ty check

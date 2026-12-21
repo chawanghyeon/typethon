@@ -47,7 +47,8 @@ every one the compiler accepts must stay memory clean, and every one it rejects 
 program and have fixes that leave code Python parses. `bench/run.py` times the same programs in typethon, Rust and
 CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython,
 and the Rust version too when `rustc` is installed.
-`scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. GitHub Actions runs `scripts/check` on macOS
+`scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. Outside CI it uses
+four workers at a lower priority, so the machine stays usable; `PYTEST_XDIST_AUTO_NUM_WORKERS=12 scripts/check` uses more. GitHub Actions runs `scripts/check` on macOS
 with CPython 3.11 and `scripts/check-linux` on Ubuntu for every push to `main` and every pull request, as
 `.github/workflows/check.yml` declares, so a pull request shows both ends of `requires-python` before it merges. `scripts/check-linux`
 runs it on the working tree inside an Ubuntu 26.04 container with CPython 3.14, where macOS runs 3.11; `scripts/check-linux.Dockerfile` keeps gcc, clang, uv and the locked dependencies in
