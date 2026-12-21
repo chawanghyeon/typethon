@@ -17,7 +17,6 @@ from typethon.syntax import (
     empty_set,
 )
 from typethon.types import (
-    ClassT,
     DictT,
     DynT,
     Kind,
@@ -29,7 +28,6 @@ from typethon.types import (
     VarTupleT,
     immutable,
     is_copy,
-    present,
     show,
 )
 
@@ -218,6 +216,5 @@ class Assignments(CheckContext):
             raise error_at(
                 e, Code.BORROWED_MUTATION, f"cannot change `{var.name}`; it borrows a field or a list element"
             )
-        inner = present(var.type)
-        if isinstance(inner, ClassT | ListT | DictT):
+        if not immutable(var.type):
             self.current().mutable_borrows.add(name)
