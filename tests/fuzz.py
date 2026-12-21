@@ -15,19 +15,97 @@ from typethon.errors import CompileError
 from typethon.format_spec import parse
 
 RISKY = 0.1
-RAISED = re.compile(r"^(IndexError|ZeroDivisionError): ", re.MULTILINE)
+RAISED = re.compile(r"^(?:__main__\.)?(IndexError|ZeroDivisionError|KeyError|Oops): ", re.MULTILINE)
+CAUGHT = "(IndexError, ZeroDivisionError, KeyError, Oops)"
 HEADER = """from __future__ import annotations
 
 import copy
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from typing import Generic, Self, TypeVar
 
 from typethon import inout, own
+
+T = TypeVar("T")
+
+
+class Oops(ValueError):
+    pass
 
 
 @dataclass
 class Item:
     name: str
     n: int
+
+
+@dataclass
+class Shape:
+    name: str
+    size: int
+
+    def area(self) -> int:
+        return self.size % 1009
+
+    def grow(self: inout[Self], k: int) -> None:
+        self.size = (self.size + k) % 1009
+
+
+@dataclass
+class Square(Shape):
+    def area(self) -> int:
+        return self.size * self.size % 1009
+
+
+@dataclass
+class Box(Generic[T]):
+    value: T
+
+    def holds(self, v: T) -> bool:
+        return self.value == v
+
+    def put(self: inout[Self], v: own[T]) -> None:
+        self.value = v
+
+
+@dataclass
+class Tagged(Box[T]):
+    tag: str
+
+
+def count_of(xs: Sequence[T], x: T) -> int:
+    n = 0
+    for y in xs:
+        if y == x:
+            n += 1
+    return n
+
+
+def pick(a: own[T], b: own[T], left: bool) -> T:
+    return a if left else b
+
+
+def areas(shapes: list[Shape]) -> int:
+    t = 0
+    for s in shapes:
+        t = (t + s.area()) % 100003
+    return t
+
+
+def evens(xs: list[int]) -> Iterator[int]:
+    for x in xs:
+        if x % 2 == 0:
+            yield x
+
+
+def apply(f: Callable[[int], int], x: int) -> int:
+    return f(x) % 1009
+
+
+def checked(n: int) -> int:
+    if n > 500:
+        raise Oops("too big: " + str(n))
+    return n
 
 
 def total(xs: list[int]) -> int:
@@ -68,6 +146,10 @@ def main() -> None:
 """
 
 TYPES = ["int", "str", "list[int]", "list[str]", "Item", "list[Item]", "dict[str, int]", "dict[int, list[str]]"]
+TYPES += ["Shape", "list[Shape]", "Box[int]", "Box[str]", "Tagged[str]", "int | None", "str | None"]
+OBJECTS = {"Item", "Shape"}
+ANNOTATED = {"Shape", "list[Shape]", "int | None", "str | None"}
+BOXES = ["Box[int]", "Box[str]", "Tagged[str]"]
 WORDS = ['"a"', '"bc"', '""', '"x y"', '"Q"', '" é,a "', '"a,b,"']
 
 
@@ -146,12 +228,28 @@ class Generator:
         items = self.env.alive("Item")
         if lists:
             xs = self.rng.choice(lists)
-            leaves += [f"len({xs})", f"total({xs})"]
+            leaves += [f"len({xs})", f"total({xs})", f"count_of({xs}, {self.rng.randint(-3, 3)})"]
+            leaves.append(f"sum(evens({xs})) % 1009")
         if items:
             leaves.append(f"{self.rng.choice(items)}.n")
+        leaves += self.object_ints()
         if depth <= 0 or self.rng.random() < 0.4:
             return self.rng.choice(leaves)
         return self.int_compound(depth - 1, lists)
+
+    def object_ints(self) -> list[str]:
+        leaves = []
+        shape, shapes = self.pick_alive("Shape"), self.pick_alive("list[Shape]")
+        box, maybe = self.pick_alive("Box[int]"), self.pick_alive("int | None")
+        if shape:
+            leaves += [f"{shape}.area()", f"{shape}.size"]
+        if shapes:
+            leaves += [f"areas({shapes})", f"len({shapes})"]
+        if box:
+            leaves.append(f"{box}.value")
+        if maybe:
+            leaves.append(f"({maybe} if {maybe} is not None else -1)")
+        return leaves
 
     def loop_ints(self) -> list[str]:
         return [n for n, t in self.env.loop_vars.items() if t == "int"]
@@ -163,6 +261,7 @@ class Generator:
         a, b = self.int_pair(depth)
         forms = [f"({a} + {b}) % 1009", f"({a} * {b}) % 1009", f"{a} - {b}", f"{a} // ({b} % 7 + 1)"]
         forms += [f"abs({a})", f"min({a}, {b})", f"max({a}, {b})", f"({a} if {self.bool_expr(0)} else {b})"]
+        forms += [f"pick({a}, {b}, {self.bool_expr(0)})", f"apply(lambda v: v * 3 + {b}, {a})"]
         if lists:
             forms += self.indexed(self.rng.choice(lists), a, b)
         forms += self.risky([f"{a} // {b}", f"{a} % {b}"])
@@ -179,20 +278,35 @@ class Generator:
             seqs = self.env.alive(t)
             if seqs:
                 forms += comparisons(self.rng.choice(seqs), f"{self.rng.choice(seqs)}[{self.rng.randint(-2, 2)}:]")
+        forms += self.object_bools(a)
         if depth > 0:
             forms += [f"not ({self.bool_expr(depth - 1)})", f"{self.bool_expr(0)} and {self.bool_expr(0)}"]
         return self.rng.choice(forms)
 
+    def object_bools(self, n: str) -> list[str]:
+        forms = []
+        shapes, box = self.env.alive("Shape"), self.pick_alive("Box[int]")
+        if shapes:
+            forms.append(f"{self.rng.choice(shapes)} == {self.rng.choice(shapes)}")
+        if box:
+            forms.append(f"{box}.holds({n})")
+        forms += [f"{name} is None" for name in self.env.alive("int | None") + self.env.alive("str | None")][:1]
+        return forms
+
     def str_read(self) -> str:
         options = [*WORDS, *self.env.alive("str")]
-        items = self.env.alive("Item")
-        if items:
-            options.append(f"{self.rng.choice(items)}.name")
+        for t in OBJECTS:
+            options += [f"{name}.name" for name in self.env.alive(t)][:1]
+        for t in BOXES[1:]:
+            options += [f"{name}.value" for name in self.env.alive(t)][:1]
+        options += [f"{name}.tag" for name in self.env.alive("Tagged[str]")][:1]
+        options += [f'({name} if {name} is not None else "-")' for name in self.env.alive("str | None")][:1]
         return self.rng.choice(options)
 
     def str_owned(self) -> str:
         forms = [self.rng.choice(WORDS), f"{self.str_read()} + {self.str_read()}", f"str({self.int_expr(1)})"]
         forms += [f"{self.str_read()} * ({self.int_expr(1)} % 4)", f"make({self.rng.choice(WORDS)}, 0).name"]
+        forms.append(f"pick({self.str_read()}, {self.str_read()}, {self.bool_expr(0)})")
         return self.rng.choice(forms + self.labels() + self.str_parts())
 
     def labels(self) -> list[str]:
@@ -209,15 +323,28 @@ class Generator:
         return forms
 
     def owned(self, t: str) -> str:
-        if t == "int":
-            return self.int_expr(2)
-        if t == "str":
-            return self.str_owned()
-        if t == "Item":
-            return f"make({self.str_owned()}, {self.int_expr(1)})"
         if t.startswith("dict"):
             return self.dict_owned(t)
-        return self.list_owned(t)
+        if t.startswith("list"):
+            return self.list_owned(t)
+        if t.endswith(" | None"):
+            return "None" if self.rng.random() < 0.3 else self.owned(t.removesuffix(" | None"))
+        makers: dict[str, Callable[[], str]] = {
+            "int": lambda: self.int_expr(2),
+            "str": self.str_owned,
+            "Item": lambda: f"make({self.str_owned()}, {self.int_expr(1)})",
+            "Shape": self.shape_owned,
+            "Box[int]": lambda: f"Box({self.int_expr(1)})",
+            "Box[str]": lambda: f"Box({self.str_owned()})",
+            "Tagged[str]": lambda: f"Tagged({self.str_owned()}, {self.rng.choice(WORDS)})",
+        }
+        return makers[t]()
+
+    def shape_owned(self) -> str:
+        copies = self.env.alive("Shape")
+        if copies and self.rng.random() < 0.2:
+            return f"copy.deepcopy({self.rng.choice(copies)})"
+        return f"{self.rng.choice(['Shape', 'Square'])}({self.str_owned()}, {self.int_expr(1)})"
 
     def dict_owned(self, t: str) -> str:
         copies = self.env.alive(t)
@@ -239,8 +366,8 @@ class Generator:
         copies = self.env.alive(t)
         if copies and self.rng.random() < 0.3:
             source = self.rng.choice(copies)
-            return f"copy.deepcopy({source})" if elem == "Item" else f"{source}.copy()"
-        if elem != "Item" and self.rng.random() < 0.15:
+            return f"copy.deepcopy({source})" if elem in OBJECTS else f"{source}.copy()"
+        if elem not in OBJECTS and self.rng.random() < 0.15:
             return f"{self.list_read(t)} + {self.list_read(t)}"
         return "[" + ", ".join(self.owned(elem) for _ in range(self.rng.randint(1, 3))) + "]"
 
@@ -249,15 +376,18 @@ class Generator:
 
     def statement(self, depth: int) -> None:
         kinds = [self.new_var, self.new_var, self.reassign, self.mutate, self.mutate, self.move, self.move, self.show]
-        kinds += [self.borrow, self.swap]
+        kinds += [self.borrow, self.swap, self.narrow]
         if depth > 0:
             kinds += [self.if_stmt, self.range_loop, self.each_loop, self.while_loop, self.zip_loop]
+            kinds += [self.try_stmt, self.try_stmt, self.even_loop]
         self.rng.choice(kinds)(depth)
 
     def new_var(self, depth: int) -> None:
-        t = self.rng.choice([*TYPES, "list[int]", "list[str]", "list[Item]"])
+        t = self.rng.choice([*TYPES, "list[int]", "list[str]", "list[Item]", "Shape", "list[Shape]"])
         name = self.fresh()
-        if t.startswith("list") and self.rng.random() < 0.3:
+        if t in ANNOTATED:
+            self.emit(f"{name}: {t} = {self.owned(t)}")
+        elif t.startswith("list") and self.rng.random() < 0.3:
             self.emit(f"{name}: {t} = []")
         elif t.startswith("dict") and self.rng.random() < 0.3:
             self.emit(f"{name}: {t} = {{}}")
@@ -278,7 +408,37 @@ class Generator:
     def mutate(self, depth: int) -> None:
         lists = [self.mutate_list] * 3
         options = [self.mutate_int, *lists, self.mutate_str, self.mutate_item, self.mutate_dict, self.mutate_dict]
+        options += [self.mutate_shape, self.mutate_shape, self.mutate_box]
         self.rng.choice(options)()
+
+    def mutate_shape(self) -> None:
+        name = self.pick_mutable("Shape")
+        if name:
+            self.change_object(name, [f"{name}.grow({self.int_expr(1)})", f"{name}.size = {self.int_expr(1)}"])
+
+    def change_object(self, name: str, changes: list[str]) -> None:
+        self.emit(self.rng.choice([*changes, f"{name}.name += {self.str_read()}"]))
+
+    def mutate_box(self) -> None:
+        t = self.rng.choice(BOXES)
+        name = self.pick_mutable(t)
+        if name:
+            value = self.owned("int" if t == "Box[int]" else "str")
+            forms = [f"{name}.put({value})", f"{name}.value = {value}"]
+            if t == "Tagged[str]":
+                forms.append(f"{name}.tag += {self.str_read()}")
+            self.emit(self.rng.choice(forms))
+
+    def narrow(self, depth: int) -> None:
+        shape = self.pick_alive("Shape")
+        if shape and self.rng.random() < 0.4:
+            self.block(f"if isinstance({shape}, Square):", [f"print({shape}.area(), {shape}.name)"])
+            return
+        t = self.rng.choice(["int | None", "str | None"])
+        name = self.pick_alive(t)
+        if name:
+            use = f"{name} + 1" if t == "int | None" else f"{name} + {self.str_read()}"
+            self.block(f"if {name} is not None:", [f"print({use})"])
 
     def mutate_int(self) -> None:
         name = self.pick_mutable("int")
@@ -338,7 +498,7 @@ class Generator:
             self.emit(self.rng.choice(forms))
 
     def move(self, depth: int) -> None:
-        t = self.rng.choice(["str", "list[int]", "list[str]", "Item", "list[Item]"])
+        t = self.rng.choice(["str", "list[int]", "list[str]", "Item", "list[Item]", *TYPES[8:]])
         source = self.pick(self.env.movable(t))
         if source is None:
             return
@@ -347,12 +507,12 @@ class Generator:
             self.emit(f"{name} = take({source})")
             self.bind(name, "int")
         else:
-            self.emit(f"{name} = {source}")
+            self.emit(f"{name}: {t} = {source}" if t in ANNOTATED else f"{name} = {source}")
             self.bind(name, t)
         self.env.vars[source].alive = False
 
     def borrow(self, depth: int) -> None:
-        t = self.rng.choice(["list[str]", "list[Item]", "Item"])
+        t = self.rng.choice(["list[str]", "list[Item]", "Item", "list[Shape]"])
         source = self.pick_alive(t)
         if source is None:
             return
@@ -367,11 +527,13 @@ class Generator:
             self.emit(self.use_borrow(name, t[5:-1] if guarded else "str"))
 
     def use_borrow(self, name: str, elem: str) -> str:
-        uses = [f"print({name}, len({name}))"] if elem == "str" else [f"print({name}.name, label({name}))"]
+        reads = {"str": f"print({name}, len({name}))", "Item": f"print({name}.name, label({name}))"}
+        uses = [reads.get(elem, f"print({name}.name, {name}.area())")]
         if self.env.wild:
             copy = f"str({name})" if elem == "str" else f"copy.deepcopy({name})"
             uses += [f"{self.fresh()} = {name}", f"{self.fresh()} = {copy}"]
-            uses += [f"{name} += {self.str_read()}"] if elem == "str" else [f"bump({name}, 1)", f"{name}.n = 0"]
+            changes = {"str": [f"{name} += {self.str_read()}"], "Item": [f"bump({name}, 1)", f"{name}.n = 0"]}
+            uses += changes.get(elem, [f"{name}.grow(1)", f"{name}.size = 0"])
         return self.rng.choice(uses)
 
     def swap(self, depth: int) -> None:
@@ -391,7 +553,7 @@ class Generator:
 
     def show(self, depth: int) -> None:
         parts = [self.int_expr(2), self.bool_expr(1), self.str_read()]
-        for t in ("list[int]", "list[str]", "dict[str, int]", "dict[int, list[str]]", "Item", "list[Item]"):
+        for t in ("list[int]", "list[str]", "dict[str, int]", "dict[int, list[str]]", "Item", "list[Item]", *TYPES[8:]):
             parts += self.env.alive(t)
         parts += self.labels()
         chosen = self.rng.sample(parts, k=min(len(parts), self.rng.randint(1, 3)))
@@ -435,9 +597,44 @@ class Generator:
         source = self.rng.choice([f"range({high})", f"reversed(range({low}, {high}))"])
         self.nested(depth, f"for {name} in {source}:", enter_loop=True)
         del self.env.loop_vars[name]
-        self.loop_else()
+        self.else_print()
 
-    def loop_else(self) -> None:
+    def try_stmt(self, depth: int) -> None:
+        with self.indented("try:"):
+            before = self.snapshot()
+            count = self.rng.randint(1, 3)
+            at = self.rng.randint(0, count)
+            for i in range(count + 1):
+                if i == at:
+                    self.emit(self.raising())
+                if i < count:
+                    self.statement(depth - 1)
+        self.merge(before)
+        after_try = self.snapshot()
+        error = self.fresh("e")
+        self.nested(depth, f"except {CAUGHT} as {error}:", False, [f'print("caught", {error})'])
+        self.merge(after_try)
+        self.else_print()
+
+    def raising(self) -> str:
+        n = self.int_expr(1)
+        forms = [f"print({n} // ({self.int_expr(1)} % 3))", f"print(checked(abs({n}) * 3))"]
+        forms.append(f"if {self.bool_expr(0)}:\n{'    ' * (self.indent + 1)}raise Oops({self.str_read()})")
+        lists, tables = self.env.alive("list[int]") + self.env.alive("list[str]"), self.env.alive("dict[str, int]")
+        if lists:
+            forms.append(f"print({self.rng.choice(lists)}[{n}])")
+        if tables:
+            forms.append(f"print({self.rng.choice(tables)}[{self.str_read()}])")
+        return self.rng.choice(forms)
+
+    def even_loop(self, depth: int) -> None:
+        xs = self.pick_alive("list[int]")
+        if xs is None:
+            return
+        name = self.fresh("x")
+        self.frozen_loop(f"for {name} in evens({xs}):", xs, lambda: self.emit(f"print({name}, {name} // 2)"))
+
+    def else_print(self) -> None:
         if self.rng.random() < 0.3:
             self.block("else:", [f"print({self.int_expr(1)})"])
 
@@ -448,7 +645,7 @@ class Generator:
         if self.rng.random() < 0.3:
             prelude += [f"if {self.bool_expr(0)}:", f"    {self.rng.choice(['break', 'continue'])}"]
         self.nested(depth, f"while {counter} < {self.rng.randint(0, 4)}:", True, prelude)
-        self.loop_else()
+        self.else_print()
 
     def zip_loop(self, depth: int) -> None:
         first, second = (self.pick_alive(self.rng.choice(["list[int]", "list[str]"])) for _ in range(2))
@@ -461,7 +658,7 @@ class Generator:
             self.env.frozen -= {first, second}
 
     def each_loop(self, depth: int) -> None:
-        t = self.rng.choice(["list[int]", "list[str]", "list[Item]", "str", "dict[str, int]", "dict[int, list[str]]"])
+        t = self.rng.choice(["list[int]", "list[str]", "list[Item]", "list[Shape]", "str", *TYPES[6:8]])
         items = self.pick_alive(t)
         if items is None:
             return
@@ -524,11 +721,15 @@ class Generator:
             del self.env.loop_vars[name]
         elif elem == "str":
             self.emit(f"print({name}, len({name}), {name} + {self.str_read()})")
+        elif elem == "Shape":
+            grown = f"{name}.grow({self.rng.randint(-5, 5)})"
+            changes = [f"print({name}.name, {name}.area(), isinstance({name}, Square))", grown]
+            self.emit(self.rng.choice(changes))
         elif self.rng.random() < 0.5:
             self.emit(f"print({name}.name, {name}.n, label({name}))")
         else:
             changes = [f"bump({name}, {self.int_expr(1)})", f"{name}.n = ({name}.n + {self.int_expr(1)}) % 1009"]
-            self.emit(self.rng.choice([*changes, f"{name}.name += {self.str_read()}"]))
+            self.change_object(name, changes)
 
 
 def check(code: str, workdir: Path) -> str | None:
