@@ -16,7 +16,7 @@ error[invalid-generic]: `Generic[...]` lists type variables made with `TypeVar`,
 23 | class Concrete(Generic[int]):
    |                        ^^^
 
-error[invalid-class-definition]: `Holder` is generic, and a class cannot extend a generic class yet
+error[invalid-class-definition]: `Holder` is generic, so a class extends one of its copies, as `Holder[int]` or `Holder[T]`
   --> generic_class_shape.py:33:11
    |
 33 | class Sub(Holder):

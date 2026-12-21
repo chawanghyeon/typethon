@@ -4,6 +4,7 @@ from typethon import generators
 from typethon.c_types import (
     FOLD_DEFS,
     c_function,
+    c_name,
     class_functions,
     collect_containers,
     ctype,
@@ -620,7 +621,7 @@ def downcast(text: str, t: ClassT | DynT) -> str:
 
 def boxed(target: DynT, source: Type, value: str) -> str:
     if isinstance(source, ClassT):
-        return f"tt_box_{source.name}_as_{target.name}({value})"
+        return f"tt_box_{c_name(source.name)}_as_{c_name(target.name)}({value})"
     return f"(({ctype(target)}){{{converted(target, source, value, False)}}})"
 
 
@@ -630,11 +631,11 @@ def variant(t: UnionT, member: Type, value: str) -> str:
 
 
 def converted(target: DynT, source: Type, value: str, borrowed: bool) -> str:
-    vt = f"(const tt_vt_{target.name} *)"
+    vt = f"(const tt_vt_{c_name(target.name)} *)"
     if isinstance(source, DynT):
         return f"{vt}({value}).vt, ({value}).data"
     assert isinstance(source, ClassT) and borrowed
-    return f"{vt}&tt_vi_{source.name}, &({value})"
+    return f"{vt}&tt_vi_{c_name(source.name)}, &({value})"
 
 
 def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], line: int) -> str:

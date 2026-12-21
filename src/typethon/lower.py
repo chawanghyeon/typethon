@@ -12,7 +12,7 @@ from typethon.astutil import (
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
 from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
-from typethon.inherit import Copies, built_fields, declared_fields, inherit_classes
+from typethon.inherit import Copies, built_fields, declared_fields, duplicate, inherit_classes
 from typethon.program import FIELD_LOCAL, Keyed, field_local
 from typethon.resolve import Substitute
 from typethon.syntax import (
@@ -655,7 +655,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     with errors.within():
         lower_methods(module)
     generic = [c for c in module.classes if c.name in module.generic_classes]
-    lowered.class_templates = {c.name: copy.deepcopy(c) for c in generic}
+    lowered.class_templates = {c.name: duplicate(c, lowered.unpacked) for c in generic}
     lowered.templates = {f.name: copy.deepcopy(f) for f in module.funcs if is_generic(f, module.type_vars)}
     for cls in module.classes:
         free = set(module.type_vars) - set(module.generic_classes.get(cls.name, ()))

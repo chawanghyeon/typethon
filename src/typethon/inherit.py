@@ -1,8 +1,11 @@
 import ast
 import copy
+from typing import TypeVar
 
 from typethon.astutil import (
     named,
+    subscripts,
+    unquoted,
 )
 from typethon.codes import Code
 from typethon.errors import Diagnostics, Note, error_at, help_only, span_of
@@ -18,6 +21,39 @@ from typethon.syntax import (
 )
 
 Copies = dict[ast.FunctionDef, Note]
+N = TypeVar("N", bound=ast.AST)
+TypeArgs = dict[str, ast.expr]
+
+
+class TypeArguments(ast.NodeTransformer):
+    def __init__(self, types: TypeArgs) -> None:
+        self.types = types
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        found = self.types.get(node.id)
+        return node if found is None else ast.copy_location(copy.deepcopy(found), node)
+
+    def visit_arg(self, node: ast.arg) -> ast.arg:
+        node.annotation = node.annotation and unquoted(node.annotation)
+        self.generic_visit(node)
+        return node
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        node.returns = node.returns and unquoted(node.returns)
+        self.generic_visit(node)
+        return node
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AnnAssign:
+        node.annotation = unquoted(node.annotation)
+        self.generic_visit(node)
+        return node
+
+
+def type_arguments(cls: ast.ClassDef, base: ast.ClassDef, generic_classes: dict[str, tuple[str, ...]]) -> TypeArgs:
+    given = cls.bases[0]
+    if not isinstance(given, ast.Subscript):
+        return {}
+    return dict(zip(generic_classes[base.name], subscripts(given), strict=True))
 
 
 def members(cls: ast.ClassDef) -> dict[str, ast.FunctionDef]:
@@ -43,11 +79,10 @@ def built_fields(cls: ast.ClassDef) -> list[str]:
     return list(dict.fromkeys(n.attr for n in ordered))
 
 
-def duplicate(node: ast.FunctionDef, unpacked: set[ast.Assign]) -> ast.FunctionDef:
+def duplicate(node: N, unpacked: set[ast.Assign]) -> N:
     copied = copy.deepcopy(node)
     pairs = zip(ast.walk(node), ast.walk(copied), strict=True)
     unpacked |= {b for a, b in pairs if a in unpacked and isinstance(b, ast.Assign)}
-    assert isinstance(copied, ast.FunctionDef)
     return copied
 
 
@@ -56,8 +91,11 @@ def super_call(e: ast.AST) -> bool:
 
 
 class SuperCalls(ast.NodeTransformer):
-    def __init__(self, base: ast.ClassDef, method: ast.FunctionDef, unpacked: set[ast.Assign]) -> None:
+    def __init__(
+        self, base: ast.ClassDef, called: ast.expr, method: ast.FunctionDef, unpacked: set[ast.Assign]
+    ) -> None:
         self.base = base
+        self.called = called
         self.method = method
         self.unpacked = unpacked
         self.needed: dict[str, ast.FunctionDef] = {}
@@ -85,7 +123,7 @@ class SuperCalls(ast.NodeTransformer):
         receiver = self.receiver(node)
         fields = [ast.Attribute(loaded(receiver, call), f, ast.Store()) for f in built_fields(self.base)]
         target = ast.Tuple([ast.copy_location(f, call) for f in fields], ast.Store())
-        built = ast.Call(loaded(self.base.name, call.func), call.args, call.keywords)
+        built = ast.Call(ast.copy_location(copy.deepcopy(self.called), call.func), call.args, call.keywords)
         assign = ast.Assign([ast.copy_location(target, call)], ast.copy_location(built, call))
         self.unpacked.add(assign)
         return ast.copy_location(assign, node)
@@ -114,14 +152,18 @@ class SuperCalls(ast.NodeTransformer):
         return ast.copy_location(attribute, node)
 
 
-def merged_fields(cls: ast.ClassDef, base: ast.ClassDef) -> list[ast.stmt]:
-    fields = {ast.unparse(item.target): copy.deepcopy(item) for item in base.body if is_field(item)}
+def merged_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> list[ast.stmt]:
+    fields = {
+        ast.unparse(item.target): TypeArguments(types).visit(copy.deepcopy(item))
+        for item in base.body
+        if is_field(item)
+    }
     own = [item for item in cls.body if is_field(item)]
     fields |= {ast.unparse(item.target): item for item in own}
     return [*fields.values(), *(item for item in cls.body if not is_field(item))]
 
 
-def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef) -> None:
+def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> None:
     init = initializer(cls)
     if cls.decorator_list and not base.decorator_list and init is None:
         raise error_at(
@@ -143,15 +185,17 @@ def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef) -> None:
                 help_only(f"add `@dataclass` to `{cls.name}`"),
             )
         cls.decorator_list = [copy.deepcopy(d) for d in base.decorator_list]
-    cls.body = merged_fields(cls, base)
+    cls.body = merged_fields(cls, base, types)
 
 
-def inherit_class(cls: ast.ClassDef, base: ast.ClassDef, unpacked: set[ast.Assign], copies: Copies) -> None:
+def inherit_class(
+    cls: ast.ClassDef, base: ast.ClassDef, unpacked: set[ast.Assign], copies: Copies, types: TypeArgs
+) -> None:
     decorated = bool(cls.decorator_list)
-    inherit_fields(cls, base)
+    inherit_fields(cls, base, types)
     needed: dict[str, ast.FunctionDef] = {}
     for method in members(cls).values():
-        calls = SuperCalls(base, method, unpacked)
+        calls = SuperCalls(base, cls.bases[0], method, unpacked)
         calls.visit(method)
         needed |= calls.needed
     own = members(cls)
@@ -161,6 +205,7 @@ def inherit_class(cls: ast.ClassDef, base: ast.ClassDef, unpacked: set[ast.Assig
         if name in skipped:
             continue
         copied = duplicate(method, unpacked)
+        TypeArguments(types).visit(copied)
         copied.name = name
         cls.body.append(copied)
         if name != "__init__":
@@ -174,6 +219,6 @@ def inherit_classes(module: Module, unpacked: set[ast.Assign], copies: Copies, e
         if cls.bases:
             base = classes[base_name(cls)]
             with errors.within():
-                inherit_class(cls, base, unpacked, copies)
+                inherit_class(cls, base, unpacked, copies, type_arguments(cls, base, module.generic_classes))
         classes[cls.name] = cls
     errors.abort_if_errors()

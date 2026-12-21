@@ -222,15 +222,16 @@ class Collector(CheckContext):
     def named_type(self, name: str) -> Type | None:
         if name == "Self" or name in self.type_vars:
             return self.self_type if name == "Self" else self.type_args.get(name)
-        if name in self.open_names:
-            return DynT(name)
         if name in self.classes:
-            return ClassT(name)
+            return self.class_type(name)
         if name in self.enums:
             return EnumT(name)
         if name in self.record_nodes:
             return self.record_type(name)
         return PRIMS.get(name)
+
+    def class_type(self, name: str) -> ClassT | DynT:
+        return DynT(name) if name in self.open_names else ClassT(name)
 
     def record_type(self, name: str) -> NamedT:
         if name in self.records:

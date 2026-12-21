@@ -225,7 +225,7 @@ class Checker(
             boxes=self.boxes,
             views=self.views,
             lookups=self.lookups,
-            boxings=self.boxings,
+            boxings={(c, t) for c, t in self.boxings if c in self.classes and t in self.classes},
             records={name: (t, self.record_defaults[name]) for name, t in self.records.items()},
             copies=self.copies,
         )
@@ -313,11 +313,21 @@ class Checker(
         self.bounds[name] = bound
 
     def each_class(self, phase: Callable[[ast.ClassDef], None]) -> None:
+        done: set[str] = set()
         i = 0
         while i < len(self.class_nodes):
-            self.class_phase(phase, self.class_nodes[i])
+            self.base_first(phase, self.class_nodes[i], done)
             i += 1
         self.phases.append(phase)
+
+    def base_first(self, phase: Callable[[ast.ClassDef], None], node: ast.ClassDef, done: set[str]) -> None:
+        if node.name in done:
+            return
+        done.add(node.name)
+        base = self.classes[node.name].base
+        if base is not None:
+            self.base_first(phase, self.classes[base].node, done)
+        self.class_phase(phase, node)
 
     def constructed_fields(self, node: ast.ClassDef) -> None:
         if node.name in self.constructed:
@@ -334,6 +344,13 @@ class Checker(
                 self.stand_in_class(name, node)
         with self.errors.within():
             self.constants(func_nodes, class_nodes)
+        self.errors.abort_if_errors()
+        for node in list(class_nodes):
+            with self.errors.within():
+                self.link_base(node)
+        for name in list(self.instances):
+            with self.errors.within(None, self.instances[name].note):
+                self.subclass_copies(name, self.classes[name].node)
         self.errors.abort_if_errors()
         self.each_class(self.class_fields)
         self.errors.abort_if_errors()
@@ -390,7 +407,7 @@ class Checker(
     def declare_class(self, node: ast.ClassDef) -> None:
         if node.name in RESERVED or node.name in self.classes:
             raise already_named(node, node.name, "class")
-        base = base_name(node) if node.bases else None
+        base = base_name(node) if node.bases and isinstance(node.bases[0], ast.Name) else None
         self.classes[node.name] = Class(node.name, {}, node, dataclass=bool(node.decorator_list), base=base)
 
     def check_exports(self) -> None:

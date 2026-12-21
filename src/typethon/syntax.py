@@ -11,7 +11,9 @@ from typethon.astutil import (
     every_arg,
     generic_params,
     named,
+    named_base,
     string_literal,
+    type_arguments,
     type_names,
     unquoted,
 )
@@ -301,17 +303,39 @@ def top_class(node: ast.ClassDef, module: Module) -> None:
         validate_exception(node, module.bases())
         module.exceptions.append(node)
     else:
-        if node.bases and base_name(node) in module.generic_classes:
-            raise error_at(
-                node.bases[0],
-                Code.INVALID_CLASS_DEFINITION,
-                f"`{base_name(node)}` is generic, and a class cannot extend a generic class yet",
-            )
+        if node.bases:
+            validate_base(node, module)
         validate_class(node)
         module.classes.append(node)
 
 
+def validate_base(node: ast.ClassDef, module: Module) -> None:
+    base = node.bases[0]
+    name = base_name(node)
+    if name not in module.generic_classes:
+        return
+    if not isinstance(base, ast.Subscript):
+        raise error_at(
+            base,
+            Code.INVALID_CLASS_DEFINITION,
+            f"`{name}` is generic, so a class extends one of its copies, as `{name}[int]` or `{name}[T]`",
+        )
+    parts = type_arguments(base, module.generic_classes[name])
+    found = [n.id for part in parts for n in ast.walk(unquoted(part)) if isinstance(n, ast.Name)]
+    params = tuple(dict.fromkeys(n for n in found if n in module.type_vars))
+    if params:
+        module.generic_classes[node.name] = params
+
+
 def validate_generic_class(node: ast.ClassDef, module: Module) -> None:
+    extended = [b for b in node.bases if named_base(b) in module.generic_classes]
+    if extended:
+        raise error_at(
+            extended[0],
+            Code.INVALID_CLASS_DEFINITION,
+            f"a class that extends `{ast.unparse(extended[0])}` is generic in the type variables it names, "
+            "so it lists no `Generic[...]`",
+        )
     if len(node.bases) != 1:
         raise error_at(
             node,
@@ -637,14 +661,13 @@ def enum_member(item: ast.stmt, owner: str) -> tuple[str, int | str | None]:
 
 
 def subclass(node: ast.ClassDef, module: Module) -> bool:
-    base = node.bases[0]
-    return isinstance(base, ast.Name) and base.id in {c.name for c in module.classes}
+    return named_base(node.bases[0]) in {c.name for c in module.classes}
 
 
 def base_name(node: ast.ClassDef) -> str:
-    base = node.bases[0]
-    assert isinstance(base, ast.Name)
-    return base.id
+    name = named_base(node.bases[0])
+    assert name is not None
+    return name
 
 
 def caught(handler: ast.ExceptHandler) -> list[str]:
@@ -845,7 +868,7 @@ def validate_guard(node: ast.If) -> None:
 
 def validate_class(node: ast.ClassDef) -> None:
     bases = [b for b in node.bases if generic_params(b) is None]
-    if len(bases) > 1 or node.keywords or not all(isinstance(b, ast.Name) for b in bases):
+    if len(bases) > 1 or node.keywords or not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has one base class, as in `class Square(Shape):`")
     for deco in node.decorator_list:
         if not (isinstance(deco, ast.Name) and deco.id == "dataclass"):

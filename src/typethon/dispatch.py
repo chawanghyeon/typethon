@@ -85,7 +85,7 @@ class Dispatch(CheckContext):
             return self.variant_test(e, inner, t, cls)
         always = pattern and cls in self.lineage_of(inner)
         base = None if always else self.tested_class(value, inner, cls)
-        narrowed = inner if always else DynT(cls) if cls in self.open_names else ClassT(cls)
+        narrowed = inner if always else self.class_type(cls)
         key = self.path_key(value)
         if key is not None and narrowed != t:
             self.instance_tests[e] = ({key: narrowed}, {})

@@ -94,3 +94,19 @@ def type_names(annotation: ast.expr | None) -> set[str]:
 
 def subscripts(node: ast.Subscript) -> list[ast.expr]:
     return node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+
+
+def named_base(base: ast.expr) -> str | None:
+    return generic_name(base) if isinstance(base, ast.Subscript) else base.id if isinstance(base, ast.Name) else None
+
+
+def type_arguments(node: ast.Subscript, params: tuple[str, ...]) -> list[ast.expr]:
+    parts = subscripts(node)
+    if len(parts) != len(params):
+        name = generic_name(node)
+        raise error_at(
+            node,
+            Code.INVALID_GENERIC,
+            f"`{name}` takes {len(params)} type argument(s), as `{name}[{', '.join(params)}]`",
+        )
+    return parts

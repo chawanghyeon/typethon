@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `S` is bound to `Shape`, but this argument is int
+  --> generic_subclass_bound.py:21:20
+   |
+21 | class Numbers(Tray[int]):
+   |                    ^^^
+
+1 error
