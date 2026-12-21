@@ -185,7 +185,8 @@ class Builder(DisplayBuilder):
     def keyed(self, e: ast.Subscript, table: Place, kind: RefKind) -> tuple[int, list[Operand]]:
         call = self.next_call()
         ref = self.ref_to(table, self.prog.types[e.value], kind, call, span_of(e))
-        return call, [ref, self.operand(e.slice, call)]
+        parts = e.slice.elts if e in self.prog.entered and isinstance(e.slice, ast.Tuple) else [e.slice]
+        return call, [ref, *(self.operand(part, call) for part in parts)]
 
     def stmt_Delete(self, s: ast.Delete) -> None:
         target = s.targets[0]
@@ -248,7 +249,8 @@ class Builder(DisplayBuilder):
         elif (isinstance(s.op, ast.Add) and (isinstance(t, ListT) or t == STR)) or isinstance(t, SetT):
             v = self.detached_from(s.target, [s.value]).get(s.value) or self.operand(s.value)
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
-            change = SET_OPERATORS[type(s.op)][1] if isinstance(t, SetT) else Intrinsic.EXTEND
+            poured = Intrinsic.ABSORB if self.prog.uses[s.value] is Mode.OWN else Intrinsic.EXTEND
+            change = SET_OPERATORS[type(s.op)][1] if isinstance(t, SetT) else poured
             self.emit_call(change, [target, v], None, None, where)
         else:
             v = self.operand(s.value)
@@ -281,7 +283,9 @@ class Builder(DisplayBuilder):
             self.current = target
             return
         t = self.prog.types[s.value]
-        if t == NONE:
+        if s.value in self.prog.entered:
+            self.place(s.value)
+        elif t == NONE:
             assert isinstance(s.value, ast.Call)
             self.call_expr(s.value, None)
         else:
@@ -462,9 +466,11 @@ class Builder(DisplayBuilder):
         return Place(guard, (Deref(),))
 
     def slot_place(self, e: ast.Subscript, base: Place, d: DictT | SetT, index: Local) -> Place:
-        call, args = self.keyed(e, base, RefKind.SHARED)
+        entered = e in self.prog.entered
+        call, args = self.keyed(e, base, RefKind.MUT if entered else RefKind.SHARED)
         valued = isinstance(d, DictT) and e.slice not in self.prog.keyed
-        self.emit_call(Intrinsic.DICT_INDEX if valued else Intrinsic.NTH, args, Place(index), call, span_of(e))
+        indexed_by = Intrinsic.DICT_INDEX if valued else Intrinsic.NTH
+        self.emit_call(Intrinsic.SETDEFAULT if entered else indexed_by, args, Place(index), call, span_of(e))
         return base.project(Field("vals" if valued else "keys")).project(Index(index, e.lineno, checked=False))
 
     def address(self, e: ast.expr) -> Place:

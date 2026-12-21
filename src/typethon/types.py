@@ -189,8 +189,12 @@ def ordered(t: Type) -> bool:
     return made_of(t, SCALARS, ListT | TupleT)
 
 
+def shares(item: Type) -> bool:
+    return not immutable(item) and not undecided(item)
+
+
 def shared_items(t: Type) -> list[Type]:
-    return [item for item in components(t) if not immutable(item)]
+    return [item for item in components(t) if shares(item)]
 
 
 def stored(t: Type, node: ast.AST) -> Type:

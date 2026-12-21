@@ -53,17 +53,26 @@ def entry_functions(t: DictT) -> list[str]:
     n = DictNames(t)
     m, ct, k, v, km, lb = n.m, n.ct, n.k, n.v, n.km, n.lb
     karg, kptr = passed(t.key, "k")
+    live = live_entry("&o->gone", "e")
     owned_key = "k" if is_copy(t.key) else f"tt_copy_{km}(k)"
     drop_value = "" if is_copy(t.value) else drop(t.value, "&d->vals.data[e]")
     drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
+    drop_unused = "" if is_copy(t.value) else drop(t.value, "&v")
     drop_owned_key = "" if is_copy(t.key) else drop(t.key, "&k")
     return [
         f"static void tt_put_{m}({ct} *d, {k} k, {v} v) {{ int64_t e = tt_find_{m}(d, &k); "
         f"if (e >= 0) {{ {drop_owned_key} {drop_value} d->vals.data[e] = v; return; }} tt_append_{m}(d, k, v); }}",
         f"static void tt_set_{m}({ct} *d, {karg}, {v} v) {{ int64_t e = tt_find_{m}(d, {kptr}); "
         f"if (e >= 0) {{ {drop_value} d->vals.data[e] = v; return; }} tt_append_{m}(d, {owned_key}, v); }}",
+        f"static int64_t tt_enter_{m}({ct} *d, {karg}, {v} v) {{ int64_t e = tt_find_{m}(d, {kptr}); "
+        f"if (e >= 0) {{ {drop_unused} return e; }} tt_append_{m}(d, {owned_key}, v); return d->keys.len - 1; }}",
         f"static int64_t tt_index_{m}({ct} *d, {karg}, int line) {{ int64_t e = tt_find_{m}(d, {kptr}); "
         f"if (e < 0) tt_key_error_{km}(k, line); return e; }}",
+        f"static void tt_extend_{m}({ct} *d, {ct} *o) {{ for (int64_t e = 0; e < o->keys.len; e++) if ({live}) "
+        f"tt_put_{m}(d, {duplicate(t.key, 'o->keys.data[e]')}, {duplicate(t.value, 'o->vals.data[e]')}); }}",
+        f"static void tt_absorb_{m}({ct} *d, {ct} o) {{ tt_compact_{m}(&o); "
+        f"for (int64_t e = 0; e < o.keys.len; e++) tt_put_{m}(d, o.keys.data[e], o.vals.data[e]); "
+        "tt_free(o.keys.data); tt_free(o.vals.data); tt_free(o.gone.data); tt_free(o.slots); }",
         f"static bool tt_has_{m}({ct} *d, {karg}) {{ return tt_find_{m}(d, {kptr}) >= 0; }}",
         f"static {v} tt_dpop_{m}({ct} *d, {karg}, int line) {{ int64_t h = tt_probe_{m}(d, {kptr}); "
         f"if (h < 0) {{ tt_key_error_{km}(k, line); return {zero(t.value)}; }} int64_t e = d->slots[h]; "

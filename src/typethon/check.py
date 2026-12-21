@@ -150,7 +150,7 @@ class Checker(
         self.fresh = fresh
         self.bindings = resolved.bindings
         self.free = resolved.free
-        self.keyed = lowered.keyed
+        self.keyed, self.entered = lowered.keyed, lowered.entered
         self.taken, self.lifted = lowered.taken, lowered.lifted
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
@@ -217,6 +217,7 @@ class Checker(
             frozen=self.frozen,
             bindings=self.bindings,
             keyed=self.keyed,
+            entered=self.entered,
             raises=self.raises,
             catches=self.catches,
             exports=self.module.exports,
@@ -598,6 +599,10 @@ class Checker(
 
     def member_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
         require_value(base, e)
+        entered = isinstance(e, ast.Subscript) and e in self.entered
+        return self.entry_type(e, base) if entered else self.stored_type(e, base)
+
+    def stored_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
         if isinstance(e, ast.Attribute) and isinstance(e.ctx, ast.Load):
             return self.narrowed_type(e, self.field_type(e, base))
         if isinstance(e, ast.Attribute):
@@ -710,7 +715,7 @@ class Checker(
         base = self.base_type(e.value)
         if isinstance(e, ast.Attribute) and isinstance(base, EnumT):
             return self.enum_attribute(e, base)
-        if isinstance(e, ast.Subscript) and base == STR:
+        if isinstance(e, ast.Subscript) and base == STR and e not in self.entered:
             self.index_bounds(e, "string")
             return STR
         if isinstance(e, ast.Subscript) and isinstance(base, ListT) and isinstance(e.slice, ast.Slice):

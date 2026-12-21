@@ -43,6 +43,7 @@ from typethon.types import (
     immutable,
     item_type,
     set_type,
+    shared_items,
     show,
     stored,
 )
@@ -80,7 +81,7 @@ TUPLE_METHODS = ("count", "index")
 METHOD_OWNERS = {
     "list": LIST_METHODS,
     "str": {*STR_OPTIONAL, *STR_SIGNATURES, *SPLITS, "join"},
-    "dict": {"get", "pop", "items", *DICT_VIEWS},
+    "dict": {"get", "pop", "update", "setdefault", "items", *DICT_VIEWS},
     "set": {"add", "discard", "remove", "pop", "clear", *SET_METHODS},
 }
 SET_UPDATES = {"add": Intrinsic.SET_ADD, "discard": Intrinsic.DISCARD, "remove": Intrinsic.SET_REMOVE}
@@ -155,9 +156,7 @@ class Methods(CheckContext):
         if name in LIST_SEARCHES:
             return self.list_search(e, recv, name)
         if name == "extend":
-            self.args(e, [(recv, Mode.READ)], "`extend`")
-            copied_items(recv, e, "`extend`")
-            return NONE
+            return self.poured(e, recv, name)
         if name == "append":
             self.args(e, [(recv.elem, Mode.OWN)], "`append`")
             return NONE
@@ -176,6 +175,27 @@ class Methods(CheckContext):
             self.args(e, [], "`pop`")
         return recv.elem
 
+    def poured(self, e: ast.Call, recv: ListT | DictT, name: str) -> Type:
+        self.arity(e, e.args, 1, f"`{name}`")
+        lent = not shared_items(recv) or self.is_variable_place(e.args[0])
+        self.args(e, [(recv, Mode.READ if lent else Mode.OWN)], f"`{name}`")
+        self.calls[e] = Intrinsic.EXTEND if lent else Intrinsic.ABSORB
+        if lent:
+            copied_items(recv, e, f"`{name}`")
+        return NONE
+
+    def entry_type(self, e: ast.Subscript, base: Type) -> Type:
+        assert isinstance(e.slice, ast.Tuple)
+        key, default = e.slice.elts
+        if not isinstance(base, DictT):
+            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`setdefault` needs a dict, got {show(base)}")
+        if default in self.types:
+            return base.value
+        self.expr(e.value, None, Mode.INOUT)
+        for i, (a, t, mode) in enumerate([(key, base.key, Mode.READ), (default, base.value, Mode.OWN)]):
+            self.typed_argument(a, t, mode, i, "`setdefault`")
+        return base.value
+
     def list_search(self, e: ast.Call, recv: ListT, name: str) -> Type:
         if not hashable(recv.elem):
             raise error_at(
@@ -190,7 +210,17 @@ class Methods(CheckContext):
     def dict_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: DictT) -> Type:
         if name in DICT_VIEWS or name == "items":
             raise error_at(f, Code.INVALID_CALL, "`keys()`, `values()` and `items()` can only be looped over")
-        self.receive(f.value, recv, Mode.INOUT if name == "pop" else Mode.READ)
+        if name == "setdefault":
+            self.arity(e, e.args, 2, "`setdefault`")
+            raise error_at(
+                f,
+                Code.NAME_CONFLICT,
+                "a class of this module has a method `setdefault`, so the name cannot also mean the one of a dict",
+                help_only("give the method of the class another name"),
+            )
+        self.receive(f.value, recv, Mode.READ if name == "get" else Mode.INOUT)
+        if name == "update":
+            return self.poured(e, recv, name)
         if name == "pop":
             self.args(e, [(recv.key, Mode.READ)], "`pop`")
             self.calls[e] = Intrinsic.DICT_POP

@@ -36,6 +36,7 @@ from typethon.types import (
     ancestors,
     hashable,
     immutable,
+    shared_items,
     show,
 )
 
@@ -162,8 +163,10 @@ class Statements(CheckContext):
         self.note_change(s.target)
         target = self.place_type(s.target)
         self.check_writable(s.target)
-        value = self.expr(s.value, target, Mode.READ)
-        result = self.binop_type(s.op, target, value, s)
+        poured = isinstance(target, ListT) and isinstance(s.op, ast.Add) and shared_items(target)
+        taken = poured and not self.is_variable_place(s.value)
+        value = self.expr(s.value, target, Mode.OWN if taken else Mode.READ)
+        result = target if taken and value == target else self.binop_type(s.op, target, value, s)
         if result != target:
             raise error_at(
                 s, Code.INVALID_ASSIGNMENT, f"this would change the type from {show(target)} to {show(result)}"
@@ -172,6 +175,9 @@ class Statements(CheckContext):
     def stmt_Expr(self, s: ast.Expr) -> None:
         if isinstance(s.value, ast.Yield):
             self.yielded(s.value)
+            return
+        if s.value in self.entered:
+            self.expr(s.value, None, Mode.READ)
             return
         if not isinstance(s.value, ast.Call):
             raise error_at(s, Code.UNSUPPORTED_SYNTAX, "an expression statement must be a call")

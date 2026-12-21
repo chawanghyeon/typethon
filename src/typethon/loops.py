@@ -25,17 +25,12 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
-    immutable,
     shared_copy,
+    shares,
     show,
-    undecided,
 )
 
 GATHERED_INTO = {Taking.LISTS: ListT, Taking.DICTS: DictT}
-
-
-def shares(item: Type) -> bool:
-    return not immutable(item) and not undecided(item)
 
 
 def taken_items(by: Taken, item: Type) -> CompileError:

@@ -42,6 +42,7 @@ class CheckContext(ABC):
     exceptions: dict[str, str]
     bindings: Bindings
     keyed: dict[ast.Call, Keyed]
+    entered: set[ast.Subscript]
     exception_reads: set[ast.Name]
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     handling: int
@@ -125,6 +126,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]: ...
+
+    @abstractmethod
+    def typed_argument(self, a: ast.expr, t: Type | None, mode: Mode, i: int, what: str) -> Type: ...
 
     @abstractmethod
     def keyword_values(self, e: ast.Call, names: list[str], what: str) -> dict[str, ast.expr]: ...

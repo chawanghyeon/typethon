@@ -119,6 +119,10 @@ static void tt_extend_$m($ct *l, $ct *r) {
     int64_t n = r->len;
     for (int64_t i = 0; i < n; i++) tt_push_$m(l, $copy_from);
 }
+static void tt_absorb_$m($ct *l, $ct r) {
+    for (int64_t i = 0; i < r.len; i++) tt_push_$m(l, r.data[i]);
+    tt_free(r.data);
+}
 static $ct tt_concat_$m($ct *a, $ct *b) {
     $ct r = tt_new_$m(a->len + b->len);
     tt_extend_$m(&r, a);

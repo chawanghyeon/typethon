@@ -98,15 +98,18 @@ class Callee(Methods):
     def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
         given = self.arguments.get(e, e.args)
         self.arity(e, given, len(expected), what)
-        types = []
-        for i, (a, (t, mode)) in enumerate(zip(given, expected, strict=True)):
-            got = self.expr(a, t, mode)
-            if t is not None and got != t:
-                raise error_at(
-                    a, Code.INVALID_ARGUMENT_TYPE, f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}"
-                )
-            types.append(got)
-        return types
+        return [
+            self.typed_argument(a, t, mode, i, what)
+            for i, (a, (t, mode)) in enumerate(zip(given, expected, strict=True))
+        ]
+
+    def typed_argument(self, a: ast.expr, t: Type | None, mode: Mode, i: int, what: str) -> Type:
+        got = self.expr(a, t, mode)
+        if t is not None and got != t:
+            raise error_at(
+                a, Code.INVALID_ARGUMENT_TYPE, f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}"
+            )
+        return got
 
     def arity(self, e: ast.Call, given: list[ast.expr], count: int, what: str) -> None:
         if len(given) != count:

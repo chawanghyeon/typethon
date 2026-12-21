@@ -173,6 +173,7 @@ class Intrinsic(Enum):
     INSERT = "insert"
     CLEAR = "clear"
     EXTEND = "extend"
+    ABSORB = "absorb"
     REVERSE = "reverse"
     SORT = "sort"
     LIST_INDEX = "list_index"
@@ -184,6 +185,7 @@ class Intrinsic(Enum):
     DICT_POP = "dict_pop"
     DICT_SET = "dict_set"
     DICT_INDEX = "dict_index"
+    SETDEFAULT = "setdefault"
     SET_ADD = "add"
     DISCARD = "discard"
     SET_REMOVE = "set_remove"
@@ -293,7 +295,7 @@ SET_CHAINS = {
 SET_MANY = {*SET_CHAINS, *SET_CHAINS.values()}
 SET_RESULTS = {Intrinsic.ISSUBSET, Intrinsic.ISSUPERSET, Intrinsic.ISDISJOINT}
 SET_CHANGES = {pair[1] for pair in SET_OPERATORS.values()}
-IN_PLACE = {Intrinsic.EXTEND, Intrinsic.LIST_REMOVE, *SET_CHANGES}
+IN_PLACE = {Intrinsic.EXTEND, Intrinsic.ABSORB, Intrinsic.LIST_REMOVE, *SET_CHANGES}
 
 
 @dataclass(frozen=True)
@@ -533,6 +535,7 @@ class Program:
     frozen: set[ast.Set]
     bindings: Bindings
     keyed: dict[ast.Call, Keyed]
+    entered: set[ast.Subscript]
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     exports: list[str] | None

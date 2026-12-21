@@ -479,12 +479,27 @@ class KeyRewriter(ast.NodeTransformer):
         return placed(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
 
 
+class SetDefaults(ast.NodeTransformer):
+    def __init__(self, entered: set[ast.Subscript]) -> None:
+        self.entered = entered
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        f = node.func
+        if not isinstance(f, ast.Attribute) or f.attr != "setdefault" or len(node.args) != 2 or node.keywords:
+            return node
+        entry = placed(ast.Subscript(f.value, placed(ast.Tuple(node.args, ast.Load()), node), ast.Load()), node)
+        self.entered.add(entry)
+        return entry
+
+
 @dataclass(frozen=True)
 class Scope:
     classes: ClassPatterns
     callables: set[str]
     yielding: set[str]
     defined: set[str]
+    methods: set[str]
 
 
 @dataclass
@@ -495,6 +510,7 @@ class Lowered:
     taken: dict[str, Taken] = field(default_factory=dict)
     keyed: dict[ast.Call, Keyed] = field(default_factory=dict)
     unpacked: set[ast.Assign] = field(default_factory=set)
+    entered: set[ast.Subscript] = field(default_factory=set)
     copies: Copies = field(default_factory=dict)
     matches: dict[ast.If, Matched] = field(default_factory=dict)
     class_tests: set[ast.Call] = field(default_factory=set)
@@ -512,6 +528,8 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     ChainRewriter(fresh, lowered.chained).visit(func)
     IterableRewriter(fresh, lowered.taken, scope.yielding).visit(func)
     KeyRewriter(fresh, lowered.keyed, scope.callables | callable_names(func)).visit(func)
+    if "setdefault" not in scope.methods:
+        SetDefaults(lowered.entered).visit(func)
     lift_closures(func, name, fresh, scope.defined, lowered.lifted)
 
 
@@ -681,7 +699,8 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     records = {name: declared_fields(c) for name, c in module.records.items()}
     classes = ClassPatterns({c.name: match_args(c) for c in module.classes} | records, lowered.class_tests)
     defined = {f.name for f in module.funcs}
-    lowered.scope = Scope(classes, BUILTINS | defined, yielding(module), defined)
+    methods = {m.name for m in methods_of(module.classes)}
+    lowered.scope = Scope(classes, BUILTINS | defined, yielding(module), defined, methods)
     for name, func in named_functions(module):
         with errors.within(func):
             lower_function(func, name, lowered.scope, lowered, fresh)

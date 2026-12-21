@@ -381,7 +381,8 @@ references, such as graphs, hold list indices instead.
 - `[0] * n` and `"-" * n` repeat as in CPython. Repeating a list of lists, dicts or objects is rejected, because
   CPython repeats the same inner object. `xs + ys` builds a new list and `xs += ys` appends to `xs` in place, as
   CPython's `list.__iadd__` does, for the same item types; lists of lists, dicts or objects are rejected, because
-  CPython puts the same inner objects in both lists. When the right side reads the target, as in `xs += xs`,
+  CPython puts the same inner objects in both lists, except that `xs += ys` and `xs.extend(ys)` move the items out of
+  a list nothing else holds, such as `xs.extend([[1], [2]])` or `xs += made()`. When the right side reads the target, as in `xs += xs`,
   `grid[0] += grid[1]`, `xs.extend(xs)` or `s.update(s)`, it is copied before the change, as CPython's `list.extend`
   copies a list extended by itself and the case Rust serves with `Vec::extend_from_within`.
   `names.remove(names[0])` copies the item it looks for before the list changes, as Swift passes a value argument
@@ -434,6 +435,12 @@ references, such as graphs, hold list indices instead.
   change through `x` changes the dict, and `d` cannot change while `x` is used, as Rust's `HashMap::get` returns
   `Option<&V>` and `get_mut` `Option<&mut V>`. The borrow is a pointer that is null when the key is missing. Such a
   `get` cannot be moved, given a default or bound to an annotated name, because each would need its own copy.
+  `d.setdefault(k, v)` adds `v` when `k` is missing and is then the place `d[k]`: `groups.setdefault(k, []).append(x)`
+  changes the stored list, `x = d.setdefault(k, [])` borrows it, and `v` is evaluated and moved in either case, as
+  CPython evaluates it; Rust's is `entry(k).or_insert(v)`. `d.update(other)` takes a dict of the same type, replaces
+  the values of the keys it has and adds the rest in order, as CPython does; it copies `other`, or moves its entries
+  when nothing else holds it, and lists, dicts or objects that `other` still holds are rejected, as in `extend`. Pairs
+  are passed as `d.update(dict(pairs))`, and keyword arguments are not supported.
   `keys()` and `values()` can only be looped over. Removing a key takes constant time and keeps the order of the
   rest, as in CPython.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when

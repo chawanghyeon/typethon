@@ -1,0 +1,8 @@
+error[name-conflict]: a class of this module has a method `setdefault`, so the name cannot also mean the one of a dict
+  --> method_named_setdefault.py:15:11
+   |
+15 |     print(d.setdefault("b", 2))
+   |           ^^^^^^^^^^^^
+   = help: give the method of the class another name
+
+1 error
