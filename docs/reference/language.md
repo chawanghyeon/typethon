@@ -213,9 +213,14 @@ references, such as graphs, hold list indices instead.
   the module, `S = TypeVar("S", bound=Shape)`, stands for that class or any subclass: the body reads the fields and
   calls the methods of `Shape` on an `S` and passes it where a `Shape` is taken, each call's copy calls the
   subclass's own methods, and an argument outside the class is rejected. A type variable takes no other bound,
-  constraints or variance yet, a method cannot take a type variable of its own yet, a function that calls itself with a
-  larger type, as `f([x])` from `f(x)`, is rejected because it would need endless copies, and an extension module
-  does not export a generic function, which has no copy until the module calls it.
+  constraints or variance yet, a function that calls itself with a larger type, as `f([x])` from `f(x)`, is rejected
+  because it would need endless copies, and an extension module does not export a generic function, which has no copy
+  until the module calls it. A method whose parameters use a type variable of its own, or take a `Sequence[X]` or
+  `Iterable[X]`, is generic in the same way: `def first(self, items: list[T]) -> T` in a plain class, or
+  `def map(self, f: Callable[[T], U]) -> Box[U]` in `Box(Generic[T])`, where `T` is the class's and `U` the method's.
+  A call of one on an object lent as its base is rejected, because each subclass compiles its own copies, and so is an
+  `__init__` that takes a type variable, as each field has one type; an extension module leaves a generic method out
+  of the class Python sees.
 - `class Stack(Generic[T]):` is a generic class, a plain class or a `@dataclass` whose fields and methods use `T`.
   typethon checks it once with `T` standing for every type, as it checks a generic function, and compiles one copy
   per set of type arguments the program names, so `Stack[int]` and `Stack[str]` are two classes with their own

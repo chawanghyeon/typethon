@@ -39,7 +39,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `patterns.py` | which values each `case` of a `match` covers: a pattern's type, a value no case covers, a case earlier cases cover and the union members that reach the last case, by the usefulness algorithm, mixed into the checker | `rustc_pattern_analysis` |
 | `narrow.py` | which optional and union variables a condition narrows to one type, and which assignments end that, mixed into the checker | mypy `binder.py` |
 | `loops.py` | `for` loops and `next`: what each iterable or iterator yields and how the loop variables bind | |
-| `generics.py` | generic functions and classes: the type each call's arguments give each type variable, and the copy of the function or class lowered, resolved and checked for those types, so later stages see only plain functions and classes | rustc monomorphization, `rustc_infer` unification |
+| `generics.py` | generic functions, methods and classes: the type each call's arguments give each type variable, and the copy of the function, method or class lowered, resolved and checked for those types, so later stages see only plain functions and classes | rustc monomorphization, `rustc_infer` unification |
 | `function_values.py` | nested functions, lambdas and `Callable[...]` parameters: the signature of each lifted function, a function passed as a value and a call of a parameter, mixed into the checker | `rustc_hir_typeck::closure` |
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
@@ -91,7 +91,7 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    class fields and signatures before any body, `assignments.py` records what each assignment binds, moves or borrows, `narrow.py` narrows an optional after an `is None` test and a union after an `isinstance` test, `loops.py`
    types `for` loops, `generics.py` binds each type variable of a generic function from a call's argument types and
    checks a copy of the function for them, lowered and resolved from the source as it was before lowering, so a
-   generic function compiles once per set of types as Rust monomorphizes one, and makes a copy of a generic class the
+   generic function or method compiles once per set of types as Rust monomorphizes one, and makes a copy of a generic class the
    same way for each set of type arguments an annotation or a call names, `function_values.py` gives each lifted function its signature, typing the variables it reads by
    the variables they are and a lambda's parameters by the `Callable[...]` it is passed to, `operators.py`, `callee.py` and `methods.py` type operators, calls and the methods of builtin types, `statements.py` types statements, `patterns.py` checks each `match`'s patterns against its subject and finds a value no case covers or a case that can never run, `displays.py` types list, set, dict
    and tuple displays and comprehensions, `conversions.py` lists each builtin
