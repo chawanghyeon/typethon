@@ -319,11 +319,16 @@ class Callee(Methods):
                 f, Code.INVALID_CALL, f"`{callee.name}` is a static method", help_only("call it on the class")
             )
         receiver, *params = callee.params
-        if isinstance(recv, DynT) and callee.generator:
+        if isinstance(recv, DynT) and (callee.generator or callee.patterns):
+            code, why = (
+                (Code.INVALID_GENERATOR, "is a generator, and each subclass's override makes its own iterator")
+                if callee.generator
+                else (Code.INVALID_GENERIC, "is generic, and each subclass compiles its own copy for each type")
+            )
             raise error_at(
                 f,
-                Code.INVALID_GENERATOR,
-                f"`{callee.name}` is a generator, and each subclass's override makes its own iterator",
+                code,
+                f"`{callee.name}` {why}",
                 help_only("call it on the subclass, or narrow the object with `isinstance` first"),
             )
         if isinstance(recv, DynT):
@@ -343,7 +348,7 @@ class Callee(Methods):
 
     def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
         if callee.patterns and callee.template is None:
-            return self.call_generic(e, callee)
+            return self.call_generic(e, callee, params)
         self.bind_call(e, params, what)
         self.args(e, [(p.type, p.mode) for p in params], what)
         return self.called(e, callee)

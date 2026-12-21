@@ -1,5 +1,4 @@
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typethon import inout
 from typing import TypeVar
 
@@ -21,14 +20,6 @@ def given(xs: inout[Sequence[int]]) -> None:
 
 def returned(xs: list[int]) -> Sequence[int]:
     return xs
-
-
-@dataclass
-class Box:
-    size: int
-
-    def put(self, x: T) -> None:
-        pass
 
 
 def main() -> None:

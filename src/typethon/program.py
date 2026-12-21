@@ -446,7 +446,7 @@ class Func:
     @property
     def dispatchable(self) -> bool:
         method = self.name.rpartition(".")[2]
-        plain = SUPER not in method and method != "__init__" and not self.generator
+        plain = SUPER not in method and method != "__init__" and not self.generator and self.template is None
         return self.receiver and self.params[0].mode is not Mode.OWN and plain
 
 

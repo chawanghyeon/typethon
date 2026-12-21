@@ -291,7 +291,7 @@ class Collector(CheckContext):
         raise error_at(
             node,
             Code.INVALID_GENERIC,
-            f"`{node.value.id}[...]` is only the type of a parameter of a top-level function",
+            f"`{node.value.id}[...]` is only the type of a parameter of a top-level function or a method",
             help_only("name the concrete type here, such as `list[int]`"),
         )
 
@@ -339,7 +339,6 @@ class Collector(CheckContext):
         return dict_type(key, value, node)
 
     def method_signatures(self, node: ast.ClassDef) -> None:
-        self.self_type = ClassT(node.name)
         fields = self.classes[node.name].fields
         for item in node.body:
             if not isinstance(item, ast.FunctionDef):
@@ -349,7 +348,6 @@ class Collector(CheckContext):
             if f"{node.name}.{item.name}" in self.funcs:
                 raise error_at(item, Code.NAME_CONFLICT, f"`{node.name}` already has a method `{item.name}`")
             self.signature(item, node.name)
-        self.self_type = None
 
     def field_conflict(self, item: ast.FunctionDef, owner: str) -> CompileError:
         return error_at(
@@ -369,27 +367,38 @@ class Collector(CheckContext):
         name = node.name if owner is None else f"{owner}.{node.name}"
         if owner is None and (name in RESERVED or name in self.classes or name in self.funcs):
             raise already_named(node, name, "function")
-        outer, given = self.type_args, self.given
-        self.type_args, self.given = self.type_parameters(node, name, owner, made)
-        try:
-            return self.signed(node, name, owner, captured)
-        finally:
-            self.type_args, self.given = outer, given
-
-    def type_parameters(
-        self, node: ast.FunctionDef, name: str, owner: str | None, made: Instance | None
-    ) -> tuple[dict[str, Type], dict[str, Type]]:
+        outer, given, receiver = self.type_args, self.given, self.self_type
+        self.self_type = receiver if owner is None else ClassT(owner)
+        free = set(self.type_vars) - set(self.class_args.get(owner or "", {}))
+        generic = name not in self.lifted and is_generic(node, free)
         if made is not None:
-            return made.type_args, made.given
-        if name in self.lifted or not is_generic(node, set(self.type_vars) - set(self.type_args)):
-            return dict(self.type_args), {}
-        if owner is not None:
+            self.type_args, self.given = made.type_args, made.given
+        else:
+            self.type_args, self.given = self.type_parameters(node, free) if generic else dict(outer), {}
+        try:
+            func = Func(name, [], self.return_type(node, name), node, owner=owner, decorator=method_decorator(node))
+            func.type_args = self.type_args
+            if generic:
+                func.patterns = {
+                    arg.arg: moded(arg.annotation)[1]
+                    for arg in [*node.args.args, *node.args.kwonlyargs]
+                    if arg.annotation is not None and type_names(arg.annotation) & free.union(ABSTRACT)
+                }
+            return self.signed(func, node, captured)
+        finally:
+            self.type_args, self.given, self.self_type = outer, given, receiver
+
+    def type_parameters(self, node: ast.FunctionDef, free: set[str]) -> dict[str, Type]:
+        if node.name == "__init__":
             raise error_at(
-                node, Code.INVALID_GENERIC, "a method cannot take a type variable or an abstract collection yet"
+                node,
+                Code.INVALID_GENERIC,
+                "`__init__` cannot take a type variable or an abstract collection, as each field has one type",
+                help_only("list the type variable in `Generic[...]` of the class, or take a `list`"),
             )
         a = node.args
         used = set().union(*(type_names(arg.annotation) for arg in [*a.args, *a.kwonlyargs]))
-        missing = sorted(type_names(node.returns) & set(self.type_vars) - used)
+        missing = sorted(type_names(node.returns) & free - used)
         if missing:
             raise error_at(
                 node.returns or node,
@@ -397,18 +406,9 @@ class Collector(CheckContext):
                 f"`{missing[0]}` appears only in the return type, so no argument says what it is",
                 help_only(f"take a parameter of a type that uses `{missing[0]}`"),
             )
-        return {tv: ParamT(tv) for tv in sorted(used & set(self.type_vars))}, {}
+        return self.type_args | {tv: ParamT(tv) for tv in sorted(used & free)}
 
-    def signed(self, node: ast.FunctionDef, name: str, owner: str | None, captured: tuple[Type, ...]) -> Func:
-        func = Func(name, [], self.return_type(node, name), node, owner=owner, decorator=method_decorator(node))
-        func.type_args = self.type_args
-        if name not in self.lifted and owner is None and is_generic(node, self.type_vars):
-            func.patterns = {
-                arg.arg: moded(arg.annotation)[1]
-                for arg in [*node.args.args, *node.args.kwonlyargs]
-                if arg.annotation is not None
-                and any(n in self.type_vars or n in ABSTRACT for n in type_names(arg.annotation))
-            }
+    def signed(self, func: Func, node: ast.FunctionDef, captured: tuple[Type, ...]) -> Func:
         a = node.args
         defaults: list[ast.expr | None] = [None] * (len(a.args) - len(a.defaults))
         for i, (arg, default) in enumerate(zip(a.args, [*defaults, *a.defaults], strict=True)):
@@ -420,7 +420,7 @@ class Collector(CheckContext):
             self.parameter(func, a.vararg, None, ParamKind.PACKED)
         for arg, default in zip(a.kwonlyargs, a.kw_defaults, strict=True):
             self.parameter(func, arg, default, ParamKind.KEYWORD)
-        self.funcs[name] = func
+        self.funcs[func.name] = func
         return func
 
     def parameter(self, func: Func, arg: ast.arg, default: ast.expr | None, kind: ParamKind) -> None:

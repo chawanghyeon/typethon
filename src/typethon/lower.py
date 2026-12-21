@@ -637,10 +637,14 @@ def lower_class(cls: ast.ClassDef, lowered: Lowered, fresh: Callable[[], str]) -
     if init is not None:
         lower_constructor(cls, init, lowered)
     assert lowered.scope is not None
-    methods = [item for item in cls.body if isinstance(item, ast.FunctionDef)]
+    methods = methods_of([cls])
     for method in methods:
         lower_function(method, f"{cls.name}.{method.name}", lowered.scope, lowered, fresh)
     return methods
+
+
+def method_templates(cls: ast.ClassDef, free: set[str]) -> dict[str, ast.FunctionDef]:
+    return {f"{cls.name}.{m.name}": copy.deepcopy(m) for m in methods_of([cls]) if is_generic(m, free)}
 
 
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
@@ -653,6 +657,9 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
         lower_methods(module)
     generic = [c for c in module.classes if c.name in module.generic_classes]
     lowered.class_templates = {c.name: copy.deepcopy(c) for c in generic}
+    for cls in module.classes:
+        free = set(module.type_vars) - set(module.generic_classes.get(cls.name, ()))
+        lowered.templates |= method_templates(cls, free)
     for cls in module.classes:
         init = initializer(cls)
         if init is not None:

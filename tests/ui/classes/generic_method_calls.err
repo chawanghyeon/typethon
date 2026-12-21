@@ -1,0 +1,26 @@
+error[limit-exceeded]: `Shape.nest` calls itself with a larger type than it was called with, so it would need endless copies, one per type
+  --> generic_method_calls.py:21:16
+   |
+21 |         return self.nest([x], n - 1)
+   |                ^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-generic]: `Shape.first` is generic, and each subclass compiles its own copy for each type
+  --> generic_method_calls.py:30:12
+   |
+30 |     return s.first([s.sides])
+   |            ^^^^^^^
+   = help: call it on the subclass, or narrow the object with `isinstance` first
+
+error[invalid-argument-type]: `T` is int from an earlier argument, but this argument is str
+  --> generic_method_calls.py:34:26
+   |
+34 |     return Shape.pick(1, "a", True)
+   |                          ^^^
+
+error[invalid-argument-type]: this argument is int, which does not fit `list[T]`
+  --> generic_method_calls.py:39:26
+   |
+39 |     print(Shape(5).first(7), Shape(6).nest(1, 2))
+   |                          ^
+
+4 errors

@@ -1,0 +1,20 @@
+error[invalid-generic]: `__init__` cannot take a type variable or an abstract collection, as each field has one type
+  --> generic_method_shape.py:10:5
+   |
+10 |     def __init__(self, first: T) -> None:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: list the type variable in `Generic[...]` of the class, or take a `list`
+
+error[invalid-generic]: `T` is a type variable, so it appears only in a function whose parameters use it or a class that lists it in `Generic[...]`
+  --> generic_method_shape.py:18:23
+   |
+18 |     def make(self) -> T:
+   |                       ^
+
+error[invalid-generic]: a `Sequence` parameter is read-only; it is not `inout`
+  --> generic_method_shape.py:26:46
+   |
+26 |     def fill(self: inout[Self], items: inout[Sequence[int]]) -> None:
+   |                                              ^^^^^^^^^^^^^
+
+3 errors

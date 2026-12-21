@@ -124,6 +124,8 @@ def c_name(name: str) -> str:
 def c_function(name: str) -> str:
     if "(" in name and LOCALS not in name:
         head, _, args = name.partition("(")
+        owner, _, method = head.rpartition(".")
+        head = f"{len(c_name(owner))}{c_name(owner)}_{method}" if owner else head
         return f"tt_g{len(head)}_{head}_{spelled(args)}"
     if LOCALS in name:
         head, *inner = name.split(LOCALS)

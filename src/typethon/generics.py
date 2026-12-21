@@ -21,7 +21,7 @@ from typethon.collect import (
 from typethon.context import ClassInstance
 from typethon.errors import CompileError, Diagnostics, Note, error_at, help_only, span_of
 from typethon.inherit import Copies
-from typethon.lower import Lowered, lower_class, lower_function
+from typethon.lower import Lowered, lower_class, lower_function, method_templates
 from typethon.program import LOCALS, CallTarget, Func, FunctionValue, Param, field_params
 from typethon.resolve import defined_before, inline_class_body, resolve_scopes
 from typethon.syntax import (
@@ -58,8 +58,8 @@ def contains(t: Type, part: Type) -> bool:
     return t == part or any(contains(c, part) for c in components(t))
 
 
-def shown_args(func: Func, types: dict[str, Type]) -> str:
-    return ", ".join(show(types[p.name]) for p in func.params)
+def shown_args(types: dict[str, Type]) -> str:
+    return ", ".join(map(show, types.values()))
 
 
 def consumed(parent: ast.AST, node: ast.Name) -> bool:
@@ -99,14 +99,18 @@ class Generics(Collector):
                 help_only("call or test the concrete type that the function takes"),
             )
 
-    def call_generic(self, e: ast.Call, generic: Func) -> Type:
+    def given_arguments(self, e: ast.Call, params: list[Param], name: str) -> list[ast.expr]:
+        given = self.bind_call(e, params, f"`{name}`")
+        self.arity(e, given, len(params), f"`{name}`")
+        return given
+
+    def call_generic(self, e: ast.Call, generic: Func, params: list[Param]) -> Type:
         what = f"`{generic.name}`"
-        given = self.bind_call(e, generic.params, what)
-        self.arity(e, given, len(generic.params), what)
-        bound: dict[str, Type] = {}
+        given = self.given_arguments(e, params, generic.name)
+        bound = dict(self.class_args.get(generic.owner or "", {}))
         got: dict[str, Type] = {}
         later: list[tuple[ast.expr, Param]] = []
-        for a, p in zip(given, generic.params, strict=True):
+        for a, p in zip(given, params, strict=True):
             pattern = generic.patterns.get(p.name)
             if pattern is None:
                 got[p.name] = self.argument(a, p.type, p, what)
@@ -118,10 +122,9 @@ class Generics(Collector):
         for a, p in sorted(later, key=lambda item: self.is_lambda(item[0])):
             got[p.name] = self.function_argument(a, p, generic.patterns[p.name], bound)
         types = {
-            p.name: self.instance_type(generic, p, got[p.name], bound, a)
-            for a, p in zip(given, generic.params, strict=True)
+            p.name: self.instance_type(generic, p, got[p.name], bound, a) for a, p in zip(given, params, strict=True)
         }
-        for a, p in zip(given, generic.params, strict=True):
+        for a, p in zip(given, params, strict=True):
             if types[p.name] != got[p.name]:
                 self.coerce(a, got[p.name], types[p.name], p.mode)
         return self.called(e, self.instantiate(generic, bound, types, e))
@@ -285,7 +288,7 @@ class Generics(Collector):
             self.type_args = outer
 
     def instantiate(self, generic: Func, bound: dict[str, Type], types: dict[str, Type], call: ast.Call) -> Func:
-        name = f"{generic.name}({shown_args(generic, types)})"
+        name = f"{generic.name}({shown_args(types)})"
         if name in self.funcs:
             return self.funcs[name]
         depth = self.depths.get(self.current().name, 0) + 1
@@ -298,17 +301,15 @@ class Generics(Collector):
             )
         self.depths[name] = depth
         node = copy.deepcopy(self.lowered.templates[generic.name])
-        node.name = name
+        node.name = name.removeprefix(f"{generic.owner}.") if generic.owner else name
         before = set(self.lowered.lifted)
         assert self.lowered.scope is not None
-        note = Note(span_of(call), f"in `{generic.name}` called with {shown_args(generic, types)}")
+        note = Note(span_of(call), f"in `{generic.name}` called with {shown_args(types)}")
         with self.errors.within(node, note):
             lower_function(node, name, self.lowered.scope, self.lowered, self.fresh)
             self.resolve_copies([node], before, note)
-        given = {
-            p.name: types[p.name] for p in generic.params if abstract_name(generic.patterns.get(p.name)) in ABSTRACT
-        }
-        func = self.signature(node, None, (), Instance(bound, given))
+        given = {name: t for name, t in types.items() if abstract_name(generic.patterns.get(name)) in ABSTRACT}
+        func = self.signature(node, generic.owner, (), Instance(bound, given))
         func.template = generic.name
         return func
 
@@ -412,6 +413,8 @@ class Generics(Collector):
     def instantiate_class(self, made: ClassInstance, inst: str) -> None:
         node = copy.deepcopy(self.lowered.class_templates[made.template])
         node.name = inst
+        free = set(self.type_vars) - set(self.generic_classes[made.template])
+        self.lowered.templates |= method_templates(node, free)
         before, note = set(self.lowered.lifted), made.note
         assert note is not None
         with self.errors.within(node, note):
@@ -459,9 +462,7 @@ class Generics(Collector):
         if wanted is not None:
             return self.call_named(e, wanted)
         params = self.constructor_params(name)
-        what = f"`{name}`"
-        given = self.bind_call(e, params, what)
-        self.arity(e, given, len(params), what)
+        given = self.given_arguments(e, params, name)
         bound: dict[str, Type] = {}
         got = [self.inferred_argument(a, p, bound) for a, p in zip(given, params, strict=True)]
         missing = [p for p in self.generic_classes[name] if p not in bound]
