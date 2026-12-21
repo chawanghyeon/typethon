@@ -39,7 +39,9 @@ uv run python tests/fuzz.py --wild --count 1000
 ```
 
 The program tests build with AddressSanitizer, UBSan and an allocation counter that fails the run if any block is
-still allocated at exit. `tests/fuzz.py` generates random programs: by default they follow the ownership rules
+still allocated at exit. `tests/fuzz.py` generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,
+ generic functions and a generic class with a generic subclass, optionals, a generator, lambdas and `try`
+blocks that catch an exception raised at a random point: by default they follow the ownership rules
 and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random, and
 every one the compiler accepts must stay memory clean. `bench/run.py` times the same programs in typethon, Rust and
 CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython,
