@@ -1,4 +1,5 @@
 import argparse
+import ast
 import random
 import re
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 from native import GUARD, PANIC, run_cpython, run_native
 
 from typethon import driver
-from typethon.errors import CompileError
+from typethon.errors import CompileError, InternalError, apply_fixes
 from typethon.format_spec import parse
 
 RISKY = 0.1
@@ -98,6 +99,10 @@ def evens(xs: list[int]) -> Iterator[int]:
             yield x
 
 
+def each(xs: list[int]) -> Iterator[int]:
+    yield from xs
+
+
 def apply(f: Callable[[int], int], x: int) -> int:
     return f(x) % 1009
 
@@ -165,6 +170,7 @@ class Env:
     vars: dict[str, Var] = field(default_factory=dict)
     frozen: set[str] = field(default_factory=set)
     loop_vars: dict[str, str] = field(default_factory=dict)
+    moved: set[str] = field(default_factory=set)
     level: int = 0
     wild: bool = False
 
@@ -376,7 +382,7 @@ class Generator:
 
     def statement(self, depth: int) -> None:
         kinds = [self.new_var, self.new_var, self.reassign, self.mutate, self.mutate, self.move, self.move, self.show]
-        kinds += [self.borrow, self.swap, self.narrow]
+        kinds += [self.borrow, self.swap, self.narrow, self.rewritten]
         if depth > 0:
             kinds += [self.if_stmt, self.range_loop, self.each_loop, self.while_loop, self.zip_loop]
             kinds += [self.try_stmt, self.try_stmt, self.even_loop]
@@ -510,6 +516,7 @@ class Generator:
             self.emit(f"{name}: {t} = {source}" if t in ANNOTATED else f"{name} = {source}")
             self.bind(name, t)
         self.env.vars[source].alive = False
+        self.env.moved.add(source)
 
     def borrow(self, depth: int) -> None:
         t = self.rng.choice(["list[str]", "list[Item]", "Item", "list[Shape]"])
@@ -550,6 +557,22 @@ class Generator:
         if len(names) >= 2:
             a, b = self.rng.sample(names, 2)
             self.emit(f"{a}, {b} = {b}, {a}")
+
+    def rewritten(self, depth: int) -> None:
+        counts, groups = self.pick_alive("dict[str, int]"), self.pick_alive("dict[int, list[str]]")
+        forms = [f"print(list(each([{self.int_expr(1)}, {self.int_expr(1)}])))"]
+        if counts:
+            forms += [f"print(sorted({counts}.values(), key=lambda v: -v), list({counts}.items()))"]
+            forms += [f"print(dict({counts}.items()), sorted({counts}.items(), key=lambda kv: kv[1]))"]
+        if groups:
+            forms += [f"print(sorted({groups}.keys(), key=lambda k: -k), [len(v) for v in {groups}.values()])"]
+        items = self.pick_alive("list[Item]")
+        if self.env.wild and groups:
+            forms += [f"print(sorted({groups}.values(), key=len))", f"print(max({groups}.values(), key=len))"]
+            forms += [f"print(list({groups}.values()), dict({groups}.items()))"]
+        if self.env.wild and items:
+            forms += [f"print(list({items}), max({items}, key=lambda it: it.n))"]
+        self.emit(self.rng.choice(forms))
 
     def show(self, depth: int) -> None:
         parts = [self.int_expr(2), self.bool_expr(1), self.str_read()]
@@ -601,7 +624,7 @@ class Generator:
 
     def try_stmt(self, depth: int) -> None:
         with self.indented("try:"):
-            before = self.snapshot()
+            before, moved = self.snapshot(), set(self.env.moved)
             count = self.rng.randint(1, 3)
             at = self.rng.randint(0, count)
             for i in range(count + 1):
@@ -609,6 +632,8 @@ class Generator:
                     self.emit(self.raising())
                 if i < count:
                     self.statement(depth - 1)
+        for name in (self.env.moved - moved) & before.keys():
+            before[name].alive = False
         self.merge(before)
         after_try = self.snapshot()
         error = self.fresh("e")
@@ -735,7 +760,7 @@ class Generator:
 def check(code: str, workdir: Path) -> str | None:
     try:
         driver.check(code)
-    except CompileError as e:
+    except (CompileError, InternalError) as e:
         return f"rejected: {e}"
     expected = run_cpython(code)
     if expected.returncode not in (0, 1) or (expected.returncode == 1 and not RAISED.search(expected.stderr)):
@@ -748,11 +773,22 @@ def check(code: str, workdir: Path) -> str | None:
     return None
 
 
+def broken_fix(code: str, e: CompileError) -> str | None:
+    fixed, _ = apply_fixes(code, e.diagnostics, unsafe=True)
+    try:
+        ast.parse(fixed)
+    except SyntaxError as bad:
+        return f"a fix gives code Python cannot parse: {bad}\n{e}"
+    return None
+
+
 def check_wild(code: str, workdir: Path) -> str | None:
     try:
         driver.check(code)
-    except CompileError:
-        return None
+    except CompileError as e:
+        return broken_fix(code, e)
+    except InternalError as e:
+        return f"internal error: {e}"
     got = run_native(code, workdir)
     if got.returncode not in (0, 101):
         return f"accepted but unsafe, exit {got.returncode}:\n{got.stderr[-2000:]}"

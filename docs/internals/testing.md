@@ -42,8 +42,9 @@ The program tests build with AddressSanitizer, UBSan and an allocation counter t
 still allocated at exit. `tests/fuzz.py` generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,
  generic functions and a generic class with a generic subclass, optionals, a generator, lambdas and `try`
 blocks that catch an exception raised at a random point: by default they follow the ownership rules
-and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random, and
-every one the compiler accepts must stay memory clean. `bench/run.py` times the same programs in typethon, Rust and
+and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random,
+every one the compiler accepts must stay memory clean, and every one it rejects must name only variables of the
+program and have fixes that leave code Python parses. `bench/run.py` times the same programs in typethon, Rust and
 CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython,
 and the Rust version too when `rustc` is installed.
 `scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. GitHub Actions runs `scripts/check` on macOS
