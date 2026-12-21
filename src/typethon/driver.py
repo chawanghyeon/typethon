@@ -20,7 +20,15 @@ from typethon.codes import Code
 from typethon.copies import implicit_copies
 from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
-from typethon.errors import FILE_START, Diagnostics, InternalError, UsageError, error_in, syntax_span
+from typethon.errors import (
+    FILE_START,
+    Diagnostics,
+    InternalError,
+    UsageError,
+    error_in,
+    syntax_span,
+    written_names_only,
+)
 from typethon.extension import extension_source
 from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
@@ -85,11 +93,12 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True) -> Prog
 
 def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:
     errors = Diagnostics()
-    prog = front_end(source, errors, executable)
-    bodies = build_mir(prog, errors.broken)
-    implicit_copies(bodies, prog.fields())
-    check_borrows(bodies, prog.fields(), errors, prog.notes())
-    errors.abort_if_errors()
+    with written_names_only(source):
+        prog = front_end(source, errors, executable)
+        bodies = build_mir(prog, errors.broken)
+        implicit_copies(bodies, prog.fields())
+        check_borrows(bodies, prog.fields(), errors, prog.notes())
+        errors.abort_if_errors()
     elaborate_drops(bodies, prog.fields())
     return prog, bodies
 
@@ -110,8 +119,9 @@ def mir(source: str) -> str:
 
 def checked_mir(source: str) -> list[Body]:
     errors = Diagnostics()
-    prog = front_end(source, errors)
-    errors.abort_if_errors()
+    with written_names_only(source):
+        prog = front_end(source, errors)
+        errors.abort_if_errors()
     return build_mir(prog, errors.broken)
 
 

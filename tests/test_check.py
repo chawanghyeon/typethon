@@ -5,6 +5,8 @@ from native import GUARD
 
 from typethon import driver
 from typethon.check import Checker
+from typethon.codes import Code
+from typethon.errors import FILE_START, CompileError, InternalError, error_in, written_names_only
 from typethon.types import Kind, Mode, Type
 
 DEPTH = 12
@@ -52,3 +54,12 @@ def test_a_comprehension_used_as_a_receiver_has_one_local() -> None:
     source = "def main() -> None:\n    xs = [1, 3]\n    print([x * 2 for x in xs].count(6))" + GUARD
     _, bodies = driver.lower(source)
     assert [d.source for d in bodies[0].locals if d.kind is Kind.LOCAL].count("[x * 2 for x in xs]") == 1
+
+
+def test_an_error_that_names_a_variable_the_compiler_made_is_an_internal_error() -> None:
+    made = error_in(FILE_START, Code.MOVED_VALUE, "`$v$1` is used after it was moved")
+    with pytest.raises(InternalError, match=r"\$v\$1"), written_names_only("x = 1\n"):
+        raise made
+    written = error_in(FILE_START, Code.MOVED_VALUE, "`'cost $12'` is used after it was moved")
+    with pytest.raises(CompileError), written_names_only("x = 'cost $12'\n"):
+        raise written

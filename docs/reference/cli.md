@@ -23,4 +23,4 @@ classifies its fixes; the help line names the kind. `check --fix` applies the sa
 what is left, and `--unsafe-fixes` applies the unsafe ones too. `check --module` checks an extension module
 without building it. `typethon explain CODE` prints what a code means, with a rejected program and the accepted one,
 as `rustc --explain` does, and `typethon explain` lists every code. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
-rustc reports one.
+rustc reports one, and so is an error that names a variable the compiler made rather than one in the program.

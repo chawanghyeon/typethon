@@ -93,6 +93,27 @@ class Diagnostics:
             raise CompileError(*sorted(self.found, key=lambda d: (d.span.line, d.span.col)))
 
 
+MADE_NAME = re.compile(r"\$[a-z]*\$?[0-9]+")
+
+
+def made_names(d: Diagnostic, source: str) -> list[str]:
+    texts = [d.message, *(n.message for n in d.notes)]
+    if d.fix is not None:
+        texts += [d.fix.message, *(e.content for e in d.fix.edits)]
+    return [name for text in texts for name in MADE_NAME.findall(text) if name not in source]
+
+
+@contextmanager
+def written_names_only(source: str) -> Generator[None]:
+    try:
+        yield
+    except CompileError as e:
+        made = [name for d in e.diagnostics for name in made_names(d, source)]
+        if made:
+            raise InternalError(f"an error names `{made[0]}`, which the compiler made, not the program:\n{e}") from e
+        raise
+
+
 def span_of(node: ast.AST) -> Span:
     line = getattr(node, "lineno", 0)
     col = max(getattr(node, "col_offset", 0), 0)
