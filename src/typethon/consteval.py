@@ -1,5 +1,6 @@
 import ast
 
+from typethon.astutil import placed
 from typethon.codes import Code
 from typethon.errors import error_at
 from typethon.syntax import (
@@ -69,9 +70,9 @@ class Evaluator:
 def literal(value: object, node: ast.expr) -> ast.expr:
     if isinstance(value, tuple):
         elts = [literal(v, node) for v in value]
-        return ast.copy_location(ast.Tuple(elts=elts, ctx=ast.Load()), node)
+        return placed(ast.Tuple(elts=elts, ctx=ast.Load()), node)
     assert value is None or isinstance(value, int | float | str)
-    return ast.copy_location(ast.Constant(value), node)
+    return placed(ast.Constant(value), node)
 
 
 def fold(e: ast.expr) -> ast.expr:

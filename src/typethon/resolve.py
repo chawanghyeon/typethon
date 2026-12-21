@@ -3,7 +3,7 @@ import copy
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from typethon.astutil import Comprehension
+from typethon.astutil import Comprehension, placed
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.program import Bindings
@@ -142,9 +142,9 @@ class Substitute(ast.NodeTransformer):
         value = self.values.get(id(node))
         if value is None:
             return node
-        placed = ast.copy_location(copy.deepcopy(value), node)
-        self.placed[placed] = node.id
-        return placed
+        made = placed(copy.deepcopy(value), node)
+        self.placed[made] = node.id
+        return made
 
 
 def inline_value(e: ast.expr, constants: dict[str, ast.expr]) -> ast.expr:

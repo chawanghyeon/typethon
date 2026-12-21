@@ -43,6 +43,7 @@ class LocalDecl:
     ref: RefKind | None = None
     annotation: Span | None = None
     nullable: bool = False
+    element: str | None = None
 
     def __post_init__(self) -> None:
         assert self.source, "every local names the expression it holds"

@@ -1,6 +1,7 @@
 import ast
 from collections.abc import Callable
 
+from typethon.astutil import tree_text
 from typethon.c_types import c_function, ctype, drop, live_entry, mangle, prototype, variants
 from typethon.codes import Code
 from typethon.emit_c import generate
@@ -460,7 +461,7 @@ def getter(func: Func) -> str:
 
 
 def default_text(e: ast.expr) -> str:
-    text = ast.unparse(e)
+    text = tree_text(e)
     try:
         ast.literal_eval(text)
     except ValueError:
@@ -552,7 +553,7 @@ def records_made(prog: Program) -> str:
     if not prog.records:
         return ""
     source = "\n".join(
-        ["from __future__ import annotations", "from typing import NamedTuple", *record_sources(prog, ast.unparse)]
+        ["from __future__ import annotations", "from typing import NamedTuple", *record_sources(prog, tree_text)]
     )
     names = ", ".join(f'"{name}"' for name in prog.records)
     slots = ", ".join(f"&tt_py_record_{mangle(t)}" for t, _ in prog.records.values())
@@ -571,7 +572,7 @@ def described(prog: Program, classes: list[ClassT]) -> str:
     classes = [t for t in classes if prog.classes[t.name].dataclass]
     if not classes:
         return ""
-    lines = [*head, "from dataclasses import dataclass", *(dataclass_source(prog, t, ast.unparse, []) for t in classes)]
+    lines = [*head, "from dataclasses import dataclass", *(dataclass_source(prog, t, tree_text, []) for t in classes)]
     types = ", ".join(f"tt_py_type_{mangle(t)}" for t in classes)
     return f" || !tt_py_describe(m, {c_string(chr(10).join(lines))[0]}, (PyTypeObject *[]){{{types}}}, {len(classes)})"
 

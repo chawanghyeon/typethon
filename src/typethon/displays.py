@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import Comprehension
+from typethon.astutil import Comprehension, placed, source_text
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
@@ -37,8 +37,8 @@ def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
     inner: ast.stmt = Collect(name, value, mode, value)
     for g in reversed(e.generators):
         for c in reversed(g.ifs):
-            inner = ast.copy_location(ast.If(test=c, body=[inner], orelse=[]), c)
-        inner = ast.copy_location(ast.For(target=g.target, iter=g.iter, body=[inner], orelse=[]), e)
+            inner = placed(ast.If(test=c, body=[inner], orelse=[]), c)
+        inner = placed(ast.For(target=g.target, iter=g.iter, body=[inner], orelse=[]), e)
     assert isinstance(inner, ast.For)
     return inner
 
@@ -75,7 +75,7 @@ class Displays(CheckContext):
         t = self.collected.pop(name)
         assert t is not None
         result = ListT(t) if mode is Gather.LIST else set_type(t, e) if mode is Gather.SET else t
-        self.define_local(name, accumulator(mode, result), ast.unparse(e))
+        self.define_local(name, accumulator(mode, result), source_text(e))
         self.comprehensions[e] = (name, loop, mode)
         return result
 

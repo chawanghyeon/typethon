@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from typethon.astutil import (
     Comprehension,
     every_arg,
+    placed,
+    source_text,
 )
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
@@ -242,7 +244,7 @@ class Rewriter(ast.NodeTransformer):
 
     def visit_Lambda(self, node: ast.Lambda) -> ast.expr:
         inner = self.nest.scopes[node]
-        return FunctionValue(inner.name, self.captured(inner, node), node, ast.unparse(node))
+        return FunctionValue(inner.name, self.captured(inner, node), node, source_text(node))
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
         inner = self.nest.scopes[node]
@@ -277,7 +279,7 @@ def template() -> ast.FunctionDef:
 def lifted_node(scope: Scope, body: list[ast.stmt]) -> ast.FunctionDef:
     source = scope.node
     node = source if isinstance(source, ast.FunctionDef) else template()
-    params = [ast.copy_location(ast.arg(name), source) for name in scope.captures()]
+    params = [placed(ast.arg(name), source) for name in scope.captures()]
     args = source.args
     node.args = ast.arguments(
         posonlyargs=args.posonlyargs,
@@ -291,7 +293,7 @@ def lifted_node(scope: Scope, body: list[ast.stmt]) -> ast.FunctionDef:
     node.name, node.body = scope.name, body
     if isinstance(source, ast.Lambda):
         node.returns, node.decorator_list = None, []
-        ast.copy_location(node, source)
+        placed(node, source)
     return node
 
 
@@ -299,7 +301,7 @@ def rewritten(scope: Scope, nest: Nest, functions: Container[str]) -> list[ast.s
     rewriter = Rewriter(scope, nest, functions)
     if isinstance(scope.node, ast.Lambda):
         value = rewriter.visit(scope.node.body)
-        return [ast.copy_location(ast.Return(value), scope.node.body)]
+        return [placed(ast.Return(value), scope.node.body)]
     return [rewriter.visit(s) for s in scope.node.body]
 
 

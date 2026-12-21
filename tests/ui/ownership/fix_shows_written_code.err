@@ -1,0 +1,15 @@
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> fix_shows_written_code.py:25:10
+   |
+25 |     take(max(xs, key=lambda p: p.n))
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy it: `copy.deepcopy(max(xs, key=lambda p: p.n))` (unsafe fix)
+
+error[shared-reference]: `.copy()` copies only the outer list[list[int]] in CPython
+  --> fix_shows_written_code.py:29:11
+   |
+29 |     print(team.rows.copy())
+   |           ^^^^^^^^^^^^^^
+   = help: use `copy.deepcopy(team.rows)` (unsafe fix)
+
+2 errors

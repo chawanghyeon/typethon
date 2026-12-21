@@ -2,6 +2,7 @@ import ast
 import re
 import string
 
+from typethon.astutil import placed
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 
@@ -16,12 +17,12 @@ SLOT = ast.Constant("")
 
 
 def piece(text: str, node: ast.AST) -> ast.Constant:
-    return ast.copy_location(ast.Constant(text), node)
+    return placed(ast.Constant(text), node)
 
 
 def shown(value: ast.expr, conversion: int, spec: str, node: ast.AST) -> ast.FormattedValue:
-    joined = ast.copy_location(ast.JoinedStr([piece(spec, node)]), node) if spec else None
-    return ast.copy_location(ast.FormattedValue(value, conversion, joined), node)
+    joined = placed(ast.JoinedStr([piece(spec, node)]), node) if spec else None
+    return placed(ast.FormattedValue(value, conversion, joined), node)
 
 
 def joined(parts: list[ast.expr], node: ast.AST) -> ast.JoinedStr:
@@ -32,7 +33,7 @@ def joined(parts: list[ast.expr], node: ast.AST) -> ast.JoinedStr:
             merged[-1] = piece(str(last.value) + str(part.value), node)
         elif not (isinstance(part, ast.Constant) and part.value == ""):
             merged.append(part)
-    return ast.copy_location(ast.JoinedStr(merged), node)
+    return placed(ast.JoinedStr(merged), node)
 
 
 def pure(e: ast.expr) -> bool:
@@ -47,7 +48,7 @@ def field_path(value: ast.expr, path: str, node: ast.AST) -> ast.expr:
             value = ast.Attribute(value, attr, ast.Load())
         else:
             value = ast.Subscript(value, ast.Constant(int(key) if key.isdigit() else key), ast.Load())
-        value = ast.copy_location(value, node)
+        value = placed(value, node)
     return value
 
 

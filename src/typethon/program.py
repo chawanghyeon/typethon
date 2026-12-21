@@ -3,6 +3,7 @@ from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 
+from typethon.astutil import placed, source_text, write_as
 from typethon.errors import Note
 from typethon.format_spec import FormatField
 from typethon.types import (
@@ -53,7 +54,7 @@ class Taken:
 
 
 def taken_from(at: ast.AST, source: ast.expr, how: Taking) -> Taken:
-    return Taken(at, ast.unparse(at), ast.unparse(source), how)
+    return Taken(at, source_text(at), source_text(source), how)
 
 
 @dataclass
@@ -321,7 +322,7 @@ class Collect(ast.stmt):
         self.value = value
         self.target = target
         self.mode = mode
-        ast.copy_location(self, node)
+        placed(self, node)
 
     def parts(self) -> list[ast.expr]:
         if self.mode is Gather.DICT:
@@ -339,7 +340,7 @@ class FunctionValue(ast.expr):
         self.func = func
         self.captures = captures
         self.text = text
-        ast.copy_location(self, node)
+        write_as(placed(self, node), ast.Name(text))
 
 
 class NestedDef(ast.stmt):
@@ -349,11 +350,7 @@ class NestedDef(ast.stmt):
     def __init__(self, value: FunctionValue) -> None:
         super().__init__()
         self.value = value
-        ast.copy_location(self, value)
-
-
-def source_text(node: ast.AST) -> str:
-    return node.text if isinstance(node, FunctionValue) else ast.unparse(node)
+        placed(self, value)
 
 
 LOCALS = ".<locals>."

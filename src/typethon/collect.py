@@ -2,7 +2,9 @@ import ast
 from dataclasses import dataclass
 
 from typethon.astutil import (
+    field_name,
     generic_name,
+    source_text,
     subscripts,
     type_names,
     union_parts,
@@ -205,7 +207,7 @@ class Collector(CheckContext):
                 Code.INVALID_TYPE_FORM,
                 "`Final` marks a module constant; a local or a field cannot be declared final",
             )
-        raise error_at(node, Code.INVALID_TYPE_FORM, f"unknown type `{ast.unparse(node)}`")
+        raise error_at(node, Code.INVALID_TYPE_FORM, f"unknown type `{source_text(node)}`")
 
     def generic_list(self, node: ast.Subscript) -> Type:
         return ListT(self.resolve(node.slice))
@@ -247,7 +249,7 @@ class Collector(CheckContext):
         self.resolving.add(name)
         fields = [item for item in node.body if is_field(item)]
         elems = tuple(self.resolve(f.annotation) for f in fields)
-        self.records[name] = NamedT(elems, name, tuple(ast.unparse(f.target) for f in fields))
+        self.records[name] = NamedT(elems, name, tuple(field_name(f) for f in fields))
         self.resolving.discard(name)
         return self.records[name]
 
@@ -255,7 +257,7 @@ class Collector(CheckContext):
         t = self.record_type(node.name)
         fields = [item for item in node.body if is_field(item)]
         self.record_defaults[node.name] = [
-            None if f.value is None else self.constant_value(inline_value(f.value, scope), ft, ast.unparse(f.target))
+            None if f.value is None else self.constant_value(inline_value(f.value, scope), ft, field_name(f))
             for f, ft in zip(fields, t.elems, strict=True)
         ]
 

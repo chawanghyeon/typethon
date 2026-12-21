@@ -102,6 +102,12 @@ def test_no_comments_or_docstrings(path: Path) -> None:
     assert (comments, docstrings) == ([], [])
 
 
+@pytest.mark.parametrize("path", sorted({*PACKAGE.glob("*.py")} - {PACKAGE / "astutil.py"}), ids=lambda p: p.name)
+def test_a_node_the_compiler_writes_keeps_the_code_it_stands_for(path: Path) -> None:
+    used = {n.attr for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.Attribute)}
+    assert used & {"unparse", "copy_location"} == set()
+
+
 @pytest.mark.parametrize("path", [*compiler_sources(), *HEADER_PATHS], ids=lambda p: str(p.relative_to(ROOT)))
 def test_files_stay_under_the_line_limit(path: Path) -> None:
     assert len(path.read_text().splitlines()) <= MAX_LINES

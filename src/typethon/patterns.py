@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
+from typethon.astutil import source_text
 from typethon.codes import Code
 from typethon.context import CheckContext, Narrowed
 from typethon.errors import Applicability, CompileError, Edit, Fix, Span, error_at, help_only, inserted
@@ -283,7 +284,7 @@ class Patterns(CheckContext):
             raise mismatched(p, f"a pattern of type {show(found)}", t)
         if isinstance(inner, EnumT) and isinstance(p.value, ast.Attribute):
             return Pat(("member", p.value.attr))
-        return Pat(("value", ast.unparse(p.value)))
+        return Pat(("value", source_text(p.value)))
 
     def pattern_MatchSequence(self, p: ast.MatchSequence, t: Type) -> Pat:
         return self.within(p, t, partial(self.sequence, p, t), "tuple", True)

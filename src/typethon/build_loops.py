@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from typethon.astutil import call_args, method_call
+from typethon.astutil import call_args, method_call, source_text
 from typethon.errors import Span, span_of
 from typethon.format_spec import FormatField
 from typethon.mir import (
@@ -45,7 +45,7 @@ from typethon.mir import (
     indexed,
     node_places,
 )
-from typethon.program import DictView, FnDef, Func, Intrinsic, LoopKind, Program, Var, source_text
+from typethon.program import DictView, FnDef, Func, Intrinsic, LoopKind, Program, Var
 from typethon.types import BOOL, INT, STR, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy
 
 ZERO_DIVISION = (

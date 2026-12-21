@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import same_expression
+from typethon.astutil import same_expression, source_text
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
@@ -64,7 +64,7 @@ class Statements(CheckContext):
         self.assign(s.targets[0], s.value, None)
         chain = self.chained.get(s.targets[0].id) if isinstance(s.targets[0], ast.Name) else None
         if chain is not None and not immutable(self.types[s.value]):
-            text, shared = ast.unparse(chain), show(self.types[s.value])
+            text, shared = source_text(chain), show(self.types[s.value])
             raise error_at(
                 chain,
                 Code.SHARED_REFERENCE,

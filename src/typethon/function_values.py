@@ -1,5 +1,6 @@
 import ast
 
+from typethon.astutil import placed, source_text
 from typethon.codes import Code
 from typethon.collect import (
     Collector,
@@ -14,7 +15,6 @@ from typethon.program import (
     Param,
     ParamKind,
     shown_name,
-    source_text,
 )
 from typethon.types import INFERRED, NONE, ClosureT, DynT, FnT, IterT, Mode, OptT, Type, UnionT, show
 
@@ -69,7 +69,7 @@ class FunctionValues(Collector):
         if len(own) != len(expected.params) or a.defaults or a.kwonlyargs or a.vararg or a.kwarg:
             raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"this lambda must take {len(expected.params)} parameter(s)")
         if expected.ret == NONE and isinstance(node.body[0], ast.Return) and node.body[0].value is not None:
-            node.body = [ast.copy_location(ast.Expr(node.body[0].value), node.body[0])]
+            node.body = [placed(ast.Expr(node.body[0].value), node.body[0])]
         func = Func(e.func, [], expected.ret, node)
         captured = [self.captured_type(n, e.func) for n in e.captures]
         for i, (arg, t) in enumerate(zip(a.args, [*captured, *expected.params], strict=True)):

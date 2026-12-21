@@ -3,7 +3,10 @@ import copy
 from typing import TypeVar
 
 from typethon.astutil import (
+    field_name,
     named,
+    placed,
+    side_by_side,
     subscripts,
     unquoted,
 )
@@ -31,7 +34,7 @@ class TypeArguments(ast.NodeTransformer):
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         found = self.types.get(node.id)
-        return node if found is None else ast.copy_location(copy.deepcopy(found), node)
+        return node if found is None else placed(copy.deepcopy(found), node)
 
     def visit_arg(self, node: ast.arg) -> ast.arg:
         node.annotation = node.annotation and unquoted(node.annotation)
@@ -61,7 +64,7 @@ def members(cls: ast.ClassDef) -> dict[str, ast.FunctionDef]:
 
 
 def declared_fields(cls: ast.ClassDef) -> list[str]:
-    return [ast.unparse(item.target) for item in cls.body if is_field(item)]
+    return [field_name(item) for item in cls.body if is_field(item)]
 
 
 def built_fields(cls: ast.ClassDef) -> list[str]:
@@ -81,8 +84,7 @@ def built_fields(cls: ast.ClassDef) -> list[str]:
 
 def duplicate(node: N, unpacked: set[ast.Assign]) -> N:
     copied = copy.deepcopy(node)
-    pairs = zip(ast.walk(node), ast.walk(copied), strict=True)
-    unpacked |= {b for a, b in pairs if a in unpacked and isinstance(b, ast.Assign)}
+    unpacked |= {b for a, b in side_by_side(node, copied) if a in unpacked and isinstance(b, ast.Assign)}
     return copied
 
 
@@ -122,11 +124,11 @@ class SuperCalls(ast.NodeTransformer):
             )
         receiver = self.receiver(node)
         fields = [ast.Attribute(loaded(receiver, call), f, ast.Store()) for f in built_fields(self.base)]
-        target = ast.Tuple([ast.copy_location(f, call) for f in fields], ast.Store())
-        built = ast.Call(ast.copy_location(copy.deepcopy(self.called), call.func), call.args, call.keywords)
-        assign = ast.Assign([ast.copy_location(target, call)], ast.copy_location(built, call))
+        target = ast.Tuple([placed(f, call) for f in fields], ast.Store())
+        built = ast.Call(placed(copy.deepcopy(self.called), call.func), call.args, call.keywords)
+        assign = ast.Assign([placed(target, call)], placed(built, call))
         self.unpacked.add(assign)
-        return ast.copy_location(assign, node)
+        return placed(assign, node)
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if super_call(node):
@@ -149,17 +151,13 @@ class SuperCalls(ast.NodeTransformer):
         name = inherited(node.attr, self.base.name)
         self.needed[name] = found
         attribute = ast.Attribute(loaded(self.receiver(node), node.value), name, node.ctx)
-        return ast.copy_location(attribute, node)
+        return placed(attribute, node)
 
 
 def merged_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> list[ast.stmt]:
-    fields = {
-        ast.unparse(item.target): TypeArguments(types).visit(copy.deepcopy(item))
-        for item in base.body
-        if is_field(item)
-    }
+    fields = {field_name(item): TypeArguments(types).visit(copy.deepcopy(item)) for item in base.body if is_field(item)}
     own = [item for item in cls.body if is_field(item)]
-    fields |= {ast.unparse(item.target): item for item in own}
+    fields |= {field_name(item): item for item in own}
     return [*fields.values(), *(item for item in cls.body if not is_field(item))]
 
 
@@ -181,7 +179,7 @@ def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> No
             raise error_at(
                 own,
                 Code.INVALID_CLASS_DEFINITION,
-                f"`{ast.unparse(own.target)}` is a field of `{cls.name}` only with `@dataclass`",
+                f"`{field_name(own)}` is a field of `{cls.name}` only with `@dataclass`",
                 help_only(f"add `@dataclass` to `{cls.name}`"),
             )
         cls.decorator_list = [copy.deepcopy(d) for d in base.decorator_list]

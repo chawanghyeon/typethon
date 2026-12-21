@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typethon.astutil import (
     generic_name,
     named,
+    source_text,
     subscripts,
     type_arguments,
     type_names,
@@ -259,7 +260,7 @@ class Generics(Collector):
             raise self.mismatch(ann, got, at)
 
     def mismatch(self, pattern: ast.expr | Type, got: Type, at: ast.expr) -> CompileError:
-        shown = ast.unparse(pattern) if isinstance(pattern, ast.expr) else show(pattern)
+        shown = source_text(pattern) if isinstance(pattern, ast.expr) else show(pattern)
         return error_at(at, Code.INVALID_ARGUMENT_TYPE, f"this argument is {show(got)}, which does not fit `{shown}`")
 
     def unbound(self, pattern: ast.expr, bound: dict[str, Type]) -> list[str]:

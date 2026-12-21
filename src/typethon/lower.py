@@ -5,9 +5,12 @@ from dataclasses import dataclass, field
 from functools import partial
 
 from typethon.astutil import (
+    field_name,
     generic_params,
     impure,
     named,
+    placed,
+    source_text,
 )
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
@@ -60,7 +63,7 @@ def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr
         raise error_at(key, Code.INVALID_ARGUMENT_TYPE, NOT_A_KEY)
     param = f"$k{fresh()}"
     call = ast.Call(func=key, args=[loaded(param, key)], keywords=[])
-    return param, ast.copy_location(call, key)
+    return param, placed(call, key)
 
 
 def simple_root(e: ast.expr) -> ast.Name | None:
@@ -114,14 +117,14 @@ def bound_names(
     names = [f"$v{fresh()}" for _ in range(count)]
     taken.update(dict.fromkeys(names, by))
     stored: list[ast.expr] = [store_name(n, source) for n in names]
-    target = stored[0] if count == 1 else ast.copy_location(ast.Tuple(stored, ast.Store()), source)
+    target = stored[0] if count == 1 else placed(ast.Tuple(stored, ast.Store()), source)
     return ast.comprehension(target, source, [], 0), [loaded(n, source) for n in names]
 
 
 def items_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.ListComp:
     generator, loads = bound_names(source, width(source), fresh, taken, by)
-    elt = loads[0] if len(loads) == 1 else ast.copy_location(ast.Tuple(loads, ast.Load()), source)
-    return ast.copy_location(ast.ListComp(elt, [generator]), source)
+    elt = loads[0] if len(loads) == 1 else placed(ast.Tuple(loads, ast.Load()), source)
+    return placed(ast.ListComp(elt, [generator]), source)
 
 
 def entries_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.DictComp:
@@ -147,20 +150,20 @@ class Matched:
 
 def conjunction(tests: list[ast.expr], node: ast.AST) -> ast.expr:
     if not tests:
-        return ast.copy_location(ast.Constant(True), node)
-    return tests[0] if len(tests) == 1 else ast.copy_location(ast.BoolOp(ast.And(), tests), node)
+        return placed(ast.Constant(True), node)
+    return tests[0] if len(tests) == 1 else placed(ast.BoolOp(ast.And(), tests), node)
 
 
 def compared(left: ast.expr, op: ast.cmpop, right: ast.expr, node: ast.AST) -> ast.expr:
-    return ast.copy_location(ast.Compare(left, [op], [right]), node)
+    return placed(ast.Compare(left, [op], [right]), node)
 
 
 def element(at: Callable[[], ast.expr], index: int, node: ast.AST) -> ast.expr:
-    return ast.copy_location(ast.Subscript(at(), ast.Constant(index), ast.Load()), node)
+    return placed(ast.Subscript(at(), ast.Constant(index), ast.Load()), node)
 
 
 def attribute(at: Callable[[], ast.expr], name: str, node: ast.AST) -> ast.expr:
-    return ast.copy_location(ast.Attribute(at(), name, ast.Load()), node)
+    return placed(ast.Attribute(at(), name, ast.Load()), node)
 
 
 @dataclass
@@ -195,7 +198,7 @@ def whole_value(p: ast.MatchClass, cls: str) -> ast.pattern:
             f"`{cls}(...)` takes at most one pattern in parentheses, which matches the whole value",
             help_only(f"write `{cls}(name)` to capture the value, or compare it in a guard"),
         )
-    return p.patterns[0] if p.patterns else ast.copy_location(ast.MatchAs(), p)
+    return p.patterns[0] if p.patterns else placed(ast.MatchAs(), p)
 
 
 class PatternLowering:
@@ -221,7 +224,7 @@ class PatternLowering:
         self, p: ast.MatchSingleton, at: Callable[[], ast.expr]
     ) -> tuple[list[ast.expr], list[Binding]]:
         op = ast.Is() if p.value is None else ast.Eq()
-        return [compared(at(), op, ast.copy_location(ast.Constant(p.value), p), p)], []
+        return [compared(at(), op, placed(ast.Constant(p.value), p), p)], []
 
     def lower_MatchAs(self, p: ast.MatchAs, at: Callable[[], ast.expr]) -> tuple[list[ast.expr], list[Binding]]:
         tests, binds = ([], []) if p.pattern is None else self.lower(p.pattern, at)
@@ -239,10 +242,10 @@ class PatternLowering:
                     help_only("write one case per alternative"),
                 )
             options.append(conjunction(tests, alternative))
-        return [ast.copy_location(ast.BoolOp(ast.Or(), options), p)], []
+        return [placed(ast.BoolOp(ast.Or(), options), p)], []
 
     def class_test(self, p: ast.pattern, at: Callable[[], ast.expr], cls: str) -> ast.Call:
-        test = ast.copy_location(ast.Call(loaded("isinstance", p), [at(), loaded(cls, p)], []), p)
+        test = placed(ast.Call(loaded("isinstance", p), [at(), loaded(cls, p)], []), p)
         self.classes.tests.add(test)
         return test
 
@@ -290,20 +293,20 @@ class MatchRewriter(ast.NodeTransformer):
         guards = [case.guard for case in node.cases if case.guard is not None]
         if simple_root(node.subject) is None or any(impure(g) for g in guards):
             temp = f"$m{self.fresh()}"
-            before.append(ast.copy_location(ast.Assign([store_name(temp, node.subject)], node.subject), node))
+            before.append(placed(ast.Assign([store_name(temp, node.subject)], node.subject), node))
             node.subject = loaded(temp, node.subject)
         lowering = PatternLowering(node.subject, self.classes)
         arms = [arm(lowering, case) for case in node.cases]
         orelse: list[ast.stmt] = []
         if len(arms) > 1 and node.cases[-1].guard is None:
             orelse = arms.pop()[1]
-        ifs = [ast.copy_location(ast.If(test, body, []), test) for test, body in arms]
+        ifs = [placed(ast.If(test, body, []), test) for test, body in arms]
         for outer, inner in zip(ifs, [*ifs[1:], None], strict=True):
             outer.orelse = [inner] if inner is not None else orelse
         chain = ifs[0]
         ast.fix_missing_locations(chain)
-        placed = {id(n) for n in ast.walk(chain)}
-        subject = next((c for c in lowering.copies if id(c) in placed), None)
+        kept = {id(n) for n in ast.walk(chain)}
+        subject = next((c for c in lowering.copies if id(c) in kept), None)
         self.matches[chain] = Matched(node, subject, ifs[-1] if orelse else None)
         return [*before, chain]
 
@@ -313,7 +316,7 @@ def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list
     if case.guard is not None:
         names = [n for n in ast.walk(case.guard) if isinstance(n, ast.Name)]
         tests.append(Substitute(names, {name: value for name, value, _ in binds}, {}).visit(case.guard))
-    stores = [ast.copy_location(ast.Assign([store_name(name, node)], value), node) for name, value, node in binds]
+    stores = [placed(ast.Assign([store_name(name, node)], value), node) for name, value, node in binds]
     return conjunction(tests, case.pattern), [*stores, *case.body]
 
 
@@ -329,7 +332,7 @@ class ChainRewriter(ast.NodeTransformer):
         self.chained[temp] = node
         value = ast.Assign([store_name(temp, node)], node.value)
         stores = [ast.Assign([target], loaded(temp, node.value)) for target in node.targets]
-        return [ast.copy_location(s, node) for s in [value, *stores]]
+        return [placed(s, node) for s in [value, *stores]]
 
 
 class IterableRewriter(ast.NodeTransformer):
@@ -348,7 +351,7 @@ class IterableRewriter(ast.NodeTransformer):
         self.generic_visit(node)
         if node.conversion == ord("r"):
             call = ast.Call(func=loaded("repr", node.value), args=[node.value], keywords=[])
-            node.value, node.conversion = ast.copy_location(call, node.value), -1
+            node.value, node.conversion = placed(call, node.value), -1
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
@@ -361,7 +364,7 @@ class IterableRewriter(ast.NodeTransformer):
             return comp
         if named(node.func, ("dict",)) and len(node.args) == 1 and not node.keywords:
             by = taken_from(node, node.args[0], Taking.DICTS)
-            return ast.copy_location(entries_of(node.args[0], self.fresh, self.taken, by), node)
+            return placed(entries_of(node.args[0], self.fresh, self.taken, by), node)
         if named(node.func, CONSUMERS) and node.args and self.iterated(node.args[0]):
             by = taken_from(node, node.args[0], consumed(node))
             node.args[0] = items_of(node.args[0], self.fresh, self.taken, by)
@@ -370,8 +373,8 @@ class IterableRewriter(ast.NodeTransformer):
     def listed_items(self, node: ast.Call) -> ast.ListComp:
         arg = node.args[0]
         if isinstance(arg, ast.GeneratorExp):
-            return ast.copy_location(ast.ListComp(arg.elt, arg.generators), node)
-        return ast.copy_location(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.LISTS)), node)
+            return placed(ast.ListComp(arg.elt, arg.generators), node)
+        return placed(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.LISTS)), node)
 
 
 class YieldFromRewriter(ast.NodeTransformer):
@@ -383,14 +386,14 @@ class YieldFromRewriter(ast.NodeTransformer):
         if not isinstance(node.value, ast.YieldFrom):
             return node
         source = node.value.value
-        by = Taken(node.value, f"yield from {ast.unparse(source)}", ast.unparse(source), Taking.HANDS_OUT)
+        by = Taken(node.value, f"yield from {source_text(source)}", source_text(source), Taking.HANDS_OUT)
         generator, (item,) = bound_names(source, 1, self.fresh, self.taken, by)
-        body = ast.copy_location(ast.Expr(ast.copy_location(ast.Yield(item), node.value)), node)
-        return ast.copy_location(ast.For(generator.target, source, [body], []), node)
+        body = placed(ast.Expr(placed(ast.Yield(item), node.value)), node)
+        return placed(ast.For(generator.target, source, [body], []), node)
 
 
 def lower_methods(module: Module) -> None:
-    fields = {ast.unparse(item.target): c.name for c in module.classes for item in c.body if is_field(item)}
+    fields = {field_name(item): c.name for c in module.classes for item in c.body if is_field(item)}
     properties: set[str] = set()
     for c in module.classes:
         for item in c.body:
@@ -415,7 +418,7 @@ def as_static(node: ast.FunctionDef, owner: str) -> None:
     for n in ast.walk(node):
         if isinstance(n, ast.Name) and n.id == cls:
             n.id = owner
-    node.decorator_list = [ast.copy_location(ast.Name("staticmethod", ast.Load()), node.decorator_list[0])]
+    node.decorator_list = [placed(ast.Name("staticmethod", ast.Load()), node.decorator_list[0])]
 
 
 class PropertyReads(ast.NodeTransformer):
@@ -428,7 +431,7 @@ class PropertyReads(ast.NodeTransformer):
                 node,
                 Code.INVALID_CALL,
                 f"`{node.func.attr}` is a property",
-                Fix("read it without `()`", Applicability.UNSAFE, (replaced(node, ast.unparse(node.func)),)),
+                Fix("read it without `()`", Applicability.UNSAFE, (replaced(node, source_text(node.func)),)),
             )
         self.generic_visit(node)
         return node
@@ -439,7 +442,7 @@ class PropertyReads(ast.NodeTransformer):
             return node
         if not isinstance(node.ctx, ast.Load):
             raise error_at(node, Code.INVALID_ASSIGNMENT, f"property `{node.attr}` has no setter")
-        return ast.copy_location(ast.Call(func=node, args=[], keywords=[]), node)
+        return placed(ast.Call(func=node, args=[], keywords=[]), node)
 
 
 class KeyRewriter(ast.NodeTransformer):
@@ -468,12 +471,12 @@ class KeyRewriter(ast.NodeTransformer):
             items = loaded(hidden[0], node.args[0])
         target = store_name(param, key.value)
         keys = ast.ListComp(elt=body, generators=[ast.comprehension(target, items, [], 0)])
-        key.value = ast.copy_location(keys, key.value)
+        key.value = placed(keys, key.value)
         self.keyed[node] = Keyed(keys, hidden)
         if name == "sort" or hidden is not None:
             return node
         source, node.args = node.args[0], []
-        return ast.copy_location(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
+        return placed(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
 
 
 @dataclass(frozen=True)
@@ -525,7 +528,7 @@ class FieldLocals(ast.NodeTransformer):
             first = self.assigned.setdefault(node.attr, node)
             if (node.lineno, node.col_offset) < (first.lineno, first.col_offset):
                 self.assigned[node.attr] = node
-        return ast.copy_location(ast.Name(field_local(node.attr), node.ctx), node)
+        return placed(ast.Name(field_local(node.attr), node.ctx), node)
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if node.id == self.receiver:
@@ -554,7 +557,7 @@ class Assembled(ast.NodeTransformer):
             func=loaded(self.cls, node), args=[loaded(field_local(f), node) for f in self.fields], keywords=[]
         )
         self.assembled.add(call)
-        return ast.copy_location(call, node)
+        return placed(call, node)
 
     def visit_Return(self, node: ast.Return) -> ast.stmt:
         node.value = self.built(node)
@@ -565,7 +568,7 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
     receiver = init.args.args.pop(0).arg
     locals_ = FieldLocals(receiver)
     locals_.visit(init)
-    declared = {ast.unparse(item.target): item for item in cls.body if is_field(item)}
+    declared = {field_name(item): item for item in cls.body if is_field(item)}
     fields = sorted(
         locals_.assigned, key=lambda name: (locals_.assigned[name].lineno, locals_.assigned[name].col_offset)
     )
@@ -581,7 +584,7 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
         fields = list(declared)
     missing = [item for name, item in declared.items() if name not in fields]
     if missing:
-        name = ast.unparse(missing[0].target)
+        name = field_name(missing[0])
         raise error_at(missing[0], Code.UNBOUND_VARIABLE, f"field `self.{name}` is not assigned in `__init__`")
     DeclaredFields({name: item.annotation for name, item in declared.items()}).visit(init)
     lowered.fields[cls.name] = fields
@@ -600,7 +603,7 @@ class DeclaredFields(ast.NodeTransformer):
         self.seen: set[str] = set()
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.stmt:
-        self.seen.add(ast.unparse(node.target))
+        self.seen.add(field_name(node))
         return node
 
     def visit_Assign(self, node: ast.Assign) -> ast.stmt:
@@ -613,7 +616,7 @@ class DeclaredFields(ast.NodeTransformer):
             return node
         self.seen.add(target.id)
         annotation = copy.deepcopy(self.declared[field_name])
-        return ast.copy_location(ast.AnnAssign(target, annotation, node.value, 1), node)
+        return placed(ast.AnnAssign(target, annotation, node.value, 1), node)
 
 
 def match_args(cls: ast.ClassDef) -> list[str] | None:

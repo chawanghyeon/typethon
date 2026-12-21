@@ -1,5 +1,6 @@
 import ast
 
+from typethon.astutil import source_text
 from typethon.codes import Code
 from typethon.context import CheckContext, Narrowed
 from typethon.errors import Note, error_at, error_in, help_only, span_of
@@ -121,7 +122,7 @@ class Dispatch(CheckContext):
                 value,
                 Code.OPTIONAL_VALUE,
                 f"`isinstance` tests an object, and this {show(t)} may be None",
-                help_only(f"test `{ast.unparse(value)} is not None and isinstance(...)`"),
+                help_only(f"test `{source_text(value)} is not None and isinstance(...)`"),
             )
         if not isinstance(t, DynT):
             problem = f"this value is always {show(t)}, so the test has one answer"

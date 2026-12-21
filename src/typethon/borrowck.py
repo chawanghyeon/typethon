@@ -144,7 +144,8 @@ def place_text(body: Body, place: Place, fields: Fields) -> str:
     text = body.locals[place.local].text
     for proj in place.projection:
         if isinstance(proj, Index):
-            text += f"[{body.locals[proj.local].text}]"
+            index = body.locals[proj.local]
+            text = index.element or f"{text}[{index.text}]"
         elif isinstance(ty, TupleT) and isinstance(proj, Field):
             text += f"[{proj.name}]"
         elif isinstance(ty, ClassT | DynT) and isinstance(proj, Field):

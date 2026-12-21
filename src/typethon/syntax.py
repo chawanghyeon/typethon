@@ -9,9 +9,12 @@ from typethon.astutil import (
     access_path,
     call_args,
     every_arg,
+    field_name,
     generic_params,
     named,
     named_base,
+    placed,
+    source_text,
     string_literal,
     type_arguments,
     type_names,
@@ -153,7 +156,7 @@ class NegativeLiterals(ast.NodeTransformer):
         value = node.operand.value if isinstance(node.operand, ast.Constant) else None
         if isinstance(node.op, ast.USub) and type(value) in (int, float):
             assert isinstance(value, int | float)
-            return ast.copy_location(ast.Constant(-value), node)
+            return placed(ast.Constant(-value), node)
         return node
 
 
@@ -333,7 +336,7 @@ def validate_generic_class(node: ast.ClassDef, module: Module) -> None:
         raise error_at(
             extended[0],
             Code.INVALID_CLASS_DEFINITION,
-            f"a class that extends `{ast.unparse(extended[0])}` is generic in the type variables it names, "
+            f"a class that extends `{source_text(extended[0])}` is generic in the type variables it names, "
             "so it lists no `Generic[...]`",
         )
     if len(node.bases) != 1:
@@ -478,7 +481,7 @@ def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> Non
         )
     if item is not None or not yields(node):
         return
-    edits = [replaced(returns, f"Iterator[{ast.unparse(returns)}]")]
+    edits = [replaced(returns, f"Iterator[{source_text(returns)}]")]
     if "Iterator" not in names:
         edits.append(inserted(line, "from collections.abc import Iterator\n"))
     fix = Fix("annotate it `Iterator[...]` of the type it yields", Applicability.UNSAFE, tuple(edits))
@@ -585,7 +588,7 @@ def validate_record(node: ast.ClassDef) -> ast.ClassDef:
             raise error_at(
                 item,
                 Code.INVALID_CLASS_DEFINITION,
-                f"field `{ast.unparse(item.target)}` without a default follows `{ast.unparse(defaulted.target)}`, "
+                f"field `{field_name(item)}` without a default follows `{field_name(defaulted)}`, "
                 "which has one, as CPython rejects",
             )
     return node
@@ -746,7 +749,7 @@ def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
             Fix(
                 "raise the new exception on its own",
                 Applicability.UNSAFE,
-                (replaced(s, f"raise {ast.unparse(s.exc)}" if s.exc else "raise"),),
+                (replaced(s, f"raise {source_text(s.exc)}" if s.exc else "raise"),),
             ),
         )
     call = s.exc if isinstance(s.exc, ast.Call) else None
@@ -811,7 +814,7 @@ def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
 
 def collected(e: Comprehension) -> ast.expr:
     if isinstance(e, ast.DictComp):
-        return ast.copy_location(ast.Tuple([e.key, e.value], ast.Load()), e.key)
+        return placed(ast.Tuple([e.key, e.value], ast.Load()), e.key)
     return e.elt
 
 
@@ -828,11 +831,11 @@ def frozen_displays(root: ast.AST) -> set[ast.Set]:
 
 
 def loaded(name: str, node: ast.AST) -> ast.Name:
-    return ast.copy_location(ast.Name(name, ast.Load()), node)
+    return placed(ast.Name(name, ast.Load()), node)
 
 
 def store_name(name: str, node: ast.AST) -> ast.Name:
-    return ast.copy_location(ast.Name(name, ast.Store()), node)
+    return placed(ast.Name(name, ast.Store()), node)
 
 
 def is_allowed_import(node: ast.stmt) -> bool:
@@ -901,7 +904,7 @@ def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> Non
                 item,
                 Code.INVALID_CLASS_DEFINITION,
                 "a class attribute is shared by every object",
-                help_only(f"assign `self.{ast.unparse(item.target)}` in `__init__`"),
+                help_only(f"assign `self.{field_name(item)}` in `__init__`"),
             )
 
 

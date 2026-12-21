@@ -3,6 +3,8 @@ import copy
 
 from typethon.astutil import (
     generic_name,
+    placed,
+    source_text,
 )
 from typethon.codes import Code
 from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, shown
@@ -79,8 +81,8 @@ def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
         return extra[0].value
     packed = ast.Tuple(list(extra), ast.Load())
     if not extra:
-        return ast.copy_location(packed, e)
-    ast.copy_location(packed, extra[0])
+        return placed(packed, e)
+    placed(packed, extra[0])
     packed.end_lineno, packed.end_col_offset = extra[-1].end_lineno, extra[-1].end_col_offset
     return packed
 
@@ -123,7 +125,7 @@ class Callee(Methods):
         if missing:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} is missing argument `{missing[0]}`")
         self.arguments[e] = [
-            given[name] if default is None else given.get(name) or ast.copy_location(copy.deepcopy(default), e)
+            given[name] if default is None else given.get(name) or placed(copy.deepcopy(default), e)
             for name, default in params
         ]
 
@@ -396,7 +398,7 @@ class Callee(Methods):
         given = {kw.arg: kw.value for kw in e.keywords}
         separators: list[ast.expr] = []
         for name, text in PRINT_DEFAULTS:
-            value = given.get(name) or ast.copy_location(ast.Constant(text), e)
+            value = given.get(name) or placed(ast.Constant(text), e)
             if self.expr(value, STR, Mode.READ) != STR:
                 raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{name}` must be a str")
             separators.append(value)
@@ -511,7 +513,7 @@ class Callee(Methods):
 
     def sort_keywords(self, e: ast.Call, what: str) -> ast.expr:
         allowed = ("key", "reverse") if what in ("sort", "sorted") else ("key",)
-        reverse: ast.expr = ast.copy_location(ast.Constant(False), e)
+        reverse: ast.expr = placed(ast.Constant(False), e)
         for kw in e.keywords:
             if kw.arg == "default" and what in DEFAULTED:
                 raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"`{what}` takes `default` only without `key`")
@@ -560,21 +562,21 @@ class Callee(Methods):
         copying = name == "sorted" and self.is_variable_place(source)
         t = self.expr(source, None, Mode.READ if copying else Mode.OWN)
         if not isinstance(t, ListT):
-            source = ast.copy_location(self.listed_over(source, t, name), source)
+            source = placed(self.listed_over(source, t, name), source)
             self.keyed[e] = Keyed(self.keyed[e].keys, (local, source))
             t, copying = self.expr(source, None, Mode.OWN), False
         assert isinstance(t, ListT)
         if copying:
             copied_items(t, e, "`sorted`")
-        self.define_local(local, t, ast.unparse(source))
+        self.define_local(local, t, source_text(source))
         listed = loaded(local, source)
         self.expr(listed, None, Mode.OWN)
         return listed
 
     def listed_over(self, source: ast.expr, t: Type, name: str) -> ast.ListComp:
         how = Taking.LISTS if name == "sorted" else Taking.HANDS_OUT
-        item, loop = self.over(source, t, f"`{name}`", Taken(source, name, ast.unparse(source), how))
-        return ast.copy_location(ast.ListComp(item, [loop]), source)
+        item, loop = self.over(source, t, f"`{name}`", Taken(source, name, source_text(source), how))
+        return placed(ast.ListComp(item, [loop]), source)
 
     def sort_by(self, e: ast.Call, receiver: ast.expr, arguments: list[ast.expr]) -> Type:
         self.listed(receiver, "sort", self.expr(receiver, None, Mode.INOUT))
@@ -600,7 +602,7 @@ class Callee(Methods):
 
     def require_owned_copy(self, node: ast.AST, call: ast.Call, value: ast.expr, t: Type) -> None:
         if is_copy(t):
-            text = ast.unparse(value)
+            text = source_text(value)
             fix = Fix(f"use `{text}` itself", Applicability.UNSAFE, (replaced(call, text),))
             raise error_at(node, Code.INVALID_COPY, f"{show(t)} values are copied automatically", fix)
 
@@ -611,7 +613,7 @@ class Callee(Methods):
         return Fix(f"use `{hint}`", Applicability.UNSAFE, edits)
 
     def check_shallow_copy(self, call: ast.Call, f: ast.Attribute, t: Type) -> None:
-        fix = self.copy_fix(call, copy_call(t, ast.unparse(f.value)))
+        fix = self.copy_fix(call, copy_call(t, source_text(f.value)))
         if t == STR:
             raise error_at(f, Code.INVALID_COPY, "a str has no `.copy()` in CPython", fix)
         if not isinstance(t, ListT | DictT | SetT):

@@ -1,11 +1,56 @@
 import ast
-from collections.abc import Container
-from typing import TypeGuard
+from collections.abc import Container, Iterator
+from dataclasses import dataclass
+from typing import TypeGuard, TypeVar
 
 from typethon.codes import Code
 from typethon.errors import error_at
 
 IMPURE = (ast.Call, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
+
+
+N = TypeVar("N", bound=ast.AST)
+
+
+@dataclass(frozen=True)
+class Written:
+    node: ast.AST
+
+    def __deepcopy__(self, memo: dict[int, object]) -> "Written":
+        return self
+
+
+def write_as(node: ast.AST, written: ast.AST) -> None:
+    vars(node)["written"] = Written(written)
+
+
+def side_by_side(tree: ast.AST, twin: ast.AST) -> Iterator[tuple[ast.AST, ast.AST]]:
+    return zip(ast.walk(tree), ast.walk(twin), strict=True)
+
+
+def keep_written(tree: ast.AST, source: ast.AST) -> None:
+    for node, written in side_by_side(tree, source):
+        if isinstance(node, ast.expr):
+            write_as(node, written)
+
+
+def placed(made: N, at: ast.AST) -> N:
+    if "written" in vars(at):
+        vars(made)["written"] = vars(at)["written"]
+    return ast.copy_location(made, at)
+
+
+def source_text(node: ast.AST) -> str:
+    written = vars(node).get("written")
+    return ast.unparse(written.node if isinstance(written, Written) else node)
+
+
+def tree_text(node: ast.AST) -> str:
+    return ast.unparse(node)
+
+
+def field_name(field: ast.AnnAssign) -> str:
+    return tree_text(field.target)
 
 
 def impure(e: ast.expr) -> bool:

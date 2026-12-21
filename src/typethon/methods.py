@@ -1,5 +1,6 @@
 import ast
 
+from typethon.astutil import placed, source_text
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.conversions import STR_PREDICATES
@@ -98,8 +99,8 @@ class Methods(CheckContext):
     partial: dict[str, tuple[ast.Name, ast.expr]]
 
     def looped(self, e: ast.Call, t: Type, mode: Gather) -> ast.GeneratorExp:
-        name, loop = self.over(e.args[0], t, f"`{ast.unparse(e.func)}`", taken_from(e, e.args[0], Taking.READS))
-        generator = ast.copy_location(ast.GeneratorExp(name, [loop]), e.args[0])
+        name, loop = self.over(e.args[0], t, f"`{source_text(e.func)}`", taken_from(e, e.args[0], Taking.READS))
+        generator = placed(ast.GeneratorExp(name, [loop]), e.args[0])
         e.args[0] = generator
         self.generators[generator] = mode
         return generator

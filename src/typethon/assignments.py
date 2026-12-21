@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import access_path, method_call
+from typethon.astutil import access_path, method_call, source_text
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
@@ -108,7 +108,7 @@ class Assignments(CheckContext):
             raise error_at(
                 value,
                 Code.INVALID_ASSIGNMENT,
-                f"`{target.id}` started as `{ast.unparse(literal)}`, so it cannot hold {show(t)}",
+                f"`{target.id}` started as `{source_text(literal)}`, so it cannot hold {show(t)}",
             )
         self.fill(name, t)
         self.types[target] = t

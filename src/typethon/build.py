@@ -9,6 +9,7 @@ from typethon.astutil import (
     impure,
     method_call,
     same_expression,
+    source_text,
 )
 from typethon.build_displays import DisplayBuilder
 from typethon.build_loops import moved
@@ -310,7 +311,7 @@ class Builder(DisplayBuilder):
     def stmt_Assert(self, s: ast.Assert) -> None:
         cond = self.condition(s)
         if s.msg is None:
-            self.assert_that(cond, f"assertion failed: {ast.unparse(s.test)}", span_of(s))
+            self.assert_that(cond, f"assertion failed: {source_text(s.test)}", span_of(s))
             return
         message = s.msg
 
@@ -431,6 +432,7 @@ class Builder(DisplayBuilder):
         if isinstance(d, TupleT):
             return base.project(Field(str(self.prog.tuple_indexes[e])))
         index = self.temp(INT, e.slice)
+        self.locals[index].element = source_text(e)
         if isinstance(d, DictT | SetT):
             return self.slot_place(e, base, d, index)
         if isinstance(e.value, ast.Subscript) and isinstance(self.prog.types[e.value.value], ListT):
@@ -468,7 +470,7 @@ class Builder(DisplayBuilder):
     def address(self, e: ast.expr) -> Place:
         if isinstance(e, ast.Call) and e in self.prog.lookups:
             lent = self.lookup(e, RefKind.SHARED)
-            self.locals.append(LocalDecl(self.ty(e), Kind.TEMP, ast.unparse(e), None, RefKind.SHARED, None, True))
+            self.locals.append(LocalDecl(self.ty(e), Kind.TEMP, source_text(e), None, RefKind.SHARED, None, True))
             self.push(Assign(Place(len(self.locals) - 1), lent, span_of(e)))
             return Place(len(self.locals) - 1, (Deref(),))
         return self.place(e) if self.is_place(e) else self.temp_place(e)

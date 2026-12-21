@@ -3,6 +3,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from typethon.assignments import Assignments, partial_hint
+from typethon.astutil import placed, source_text
 from typethon.callee import Callee
 from typethon.codes import Code
 from typethon.collect import (
@@ -35,7 +36,6 @@ from typethon.program import (
     Var,
     field_local,
     public,
-    source_text,
 )
 from typethon.resolve import (
     Resolved,
@@ -102,7 +102,7 @@ def displayed(e: ast.expr, expected: Type | None) -> Type | None:
 
 
 def condition_error(test: ast.expr, t: Type) -> CompileError:
-    text = ast.unparse(test)
+    text = source_text(test)
     operand = text if isinstance(test, ATOMS) else f"({text})"
     message = f"a condition must be bool, got {show(t)}"
     if isinstance(t, OptT):
@@ -298,7 +298,7 @@ class Checker(
         self.errors = errors
 
     def stand_in_class(self, name: str, node: ast.Assign) -> None:
-        stand_in = ast.copy_location(ast.ClassDef(name, [], [], [ast.Pass()], []), node)
+        stand_in = placed(ast.ClassDef(name, [], [], [ast.Pass()], []), node)
         self.classes[name] = Class(name, {}, stand_in)
         bound = type_var_bound(node)
         if bound is None:
@@ -442,8 +442,8 @@ class Checker(
         self.aliases = []
         self.narrowed = {}
         self.killed = []
-        placed = inline_constants(func.node, self.free[func.node], self.constant_values)
-        self.declared = {e: self.constant_types[name] for e, name in placed.items() if name in self.constant_types}
+        inlined = inline_constants(func.node, self.free[func.node], self.constant_values)
+        self.declared = {e: self.constant_types[name] for e, name in inlined.items() if name in self.constant_types}
         self.block(func.node.body)
         self.unfilled()
         self.share_mutability(func)
@@ -620,7 +620,7 @@ class Checker(
                 raise error_at(
                     keyed,
                     Code.INVALID_ARGUMENT_TYPE,
-                    f"`{ast.unparse(keyed.func)}` with a key takes a list, got {show(base)}",
+                    f"`{source_text(keyed.func)}` with a key takes a list, got {show(base)}",
                 )
             raise error_at(e, Code.INVALID_INDEX, f"only lists can be indexed, got {show(base)}")
         if isinstance(e.slice, ast.Slice):
@@ -759,7 +759,7 @@ class Checker(
             return
         if self.expr(v, BOOL, Mode.READ) == BOOL:
             return
-        first = ast.unparse(e.values[0])
+        first = source_text(e.values[0])
         if isinstance(e.op, ast.Or):
             raise error_at(
                 v,
@@ -791,7 +791,7 @@ class Checker(
                 Code.INVALID_FORMAT,
                 "`%` formats the items of a tuple, not the tuple",
                 help_only(
-                    f"pass one value per field, as `% (a, b)`, or `% ({ast.unparse(v.value)},)` to show the tuple"
+                    f"pass one value per field, as `% (a, b)`, or `% ({source_text(v.value)},)` to show the tuple"
                 ),
             )
         spec = v.format_spec
@@ -901,7 +901,7 @@ class Checker(
             return STR
         if v is None:
             raise error_at(e, Code.OPTIONAL_VALUE, "`None` needs a `T | None` type here")
-        raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{ast.unparse(e)}`")
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{source_text(e)}`")
 
 
 def check_types(module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> Program:
