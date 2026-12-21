@@ -5,14 +5,48 @@ from typethon.codes import Code
 from typethon.collect import (
     Collector,
 )
-from typethon.errors import error_at, help_only
+from typethon.errors import CompileError, error_at, help_only
 from typethon.methods import DICT_VIEWS
-from typethon.program import CallTarget, DictView, ForLoop, Intrinsic, LoopKind
+from typethon.program import CallTarget, DictView, ForLoop, Intrinsic, LoopKind, Taken, Taking
 from typethon.syntax import (
     calls_builtin,
     is_constant,
 )
-from typethon.types import INT, STR, DictT, EnumT, IterT, Kind, ListT, Mode, OptT, SetT, TupleT, Type, show
+from typethon.types import (
+    INT,
+    STR,
+    DictT,
+    EnumT,
+    IterT,
+    Kind,
+    ListT,
+    Mode,
+    OptT,
+    SetT,
+    TupleT,
+    Type,
+    immutable,
+    shared_copy,
+    show,
+    undecided,
+)
+
+GATHERED_INTO = {Taking.LISTS: ListT, Taking.DICTS: DictT}
+
+
+def shares(item: Type) -> bool:
+    return not immutable(item) and not undecided(item)
+
+
+def taken_items(by: Taken, item: Type) -> CompileError:
+    if by.how in GATHERED_INTO:
+        return shared_copy(GATHERED_INTO[by.how], item, by.at, f"`{by.text}`")
+    return error_at(
+        by.at,
+        Code.SHARED_REFERENCE,
+        f"`{by.text}` hands out the {show(item)} objects that `{by.source}` still holds in CPython; "
+        f"loop over `{by.source}` and take `copy.deepcopy` of the item",
+    )
 
 
 class Loops(Collector):
@@ -37,6 +71,9 @@ class Loops(Collector):
     def loop_var(self, target: ast.expr, kind: Kind, elem: Type) -> None:
         if not isinstance(target, ast.Name):
             raise error_at(target, Code.INVALID_LOOP, "a loop unpacks into plain variables")
+        by = self.taken.get(target.id)
+        if by is not None and by.how is not Taking.READS and kind is Kind.LOOP and shares(elem):
+            raise taken_items(by, elem)
         func, var = self.variable(target)
         if var is None:
             self.declare(func, target, kind, elem)

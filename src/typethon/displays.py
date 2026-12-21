@@ -24,7 +24,6 @@ from typethon.types import (
     TupleT,
     Type,
     VarTupleT,
-    copied_items,
     dict_type,
     set_type,
     show,
@@ -46,15 +45,7 @@ def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
 
 class Displays(CheckContext):
     def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
-        return self.copied(
-            e, self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
-        )
-
-    def copied(self, e: ast.expr, t: Type) -> Type:
-        if e in self.copied_calls:
-            assert isinstance(t, ListT | DictT)
-            copied_items(t, e, f"`{self.copied_calls[e]}`")
-        return t
+        return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
 
     def infer_GeneratorExp(self, e: ast.GeneratorExp, expected: Type | None, use: Mode) -> Type:
         mode = self.generators.get(e)
@@ -70,7 +61,7 @@ class Displays(CheckContext):
         return self.comprehension(e, expected.elem if isinstance(expected, SetT) else None, Gather.SET)
 
     def infer_DictComp(self, e: ast.DictComp, expected: Type | None, use: Mode) -> Type:
-        return self.copied(e, self.comprehension(e, expected if isinstance(expected, DictT) else None, Gather.DICT))
+        return self.comprehension(e, expected if isinstance(expected, DictT) else None, Gather.DICT)
 
     def comprehension(self, e: Comprehension, elem: Type | None, mode: Gather) -> Type:
         if any(g.is_async for g in e.generators):

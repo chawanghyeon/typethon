@@ -13,7 +13,7 @@ from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
 from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.inherit import Copies, built_fields, declared_fields, duplicate, inherit_classes
-from typethon.program import FIELD_LOCAL, Keyed, field_local
+from typethon.program import FIELD_LOCAL, Keyed, Taken, Taking, field_local, taken_from
 from typethon.resolve import Substitute
 from typethon.syntax import (
     BUILTINS,
@@ -85,6 +85,12 @@ def sorted_root(receiver: ast.expr, param: str, body: ast.expr) -> None:
             )
 
 
+def consumed(node: ast.Call) -> Taking:
+    if not any(kw.arg == "key" for kw in node.keywords):
+        return Taking.READS
+    return Taking.LISTS if named(node.func, ("sorted",)) else Taking.HANDS_OUT
+
+
 def loop_only(e: ast.expr) -> bool:
     if not isinstance(e, ast.Call):
         return False
@@ -102,23 +108,26 @@ def width(e: ast.expr) -> int:
     return 2 if pairs and loop_only(e) else 1
 
 
-def bound_names(source: ast.expr, count: int, fresh: Callable[[], str]) -> tuple[ast.comprehension, list[ast.expr]]:
+def bound_names(
+    source: ast.expr, count: int, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken
+) -> tuple[ast.comprehension, list[ast.expr]]:
     names = [f"$v{fresh()}" for _ in range(count)]
+    taken.update(dict.fromkeys(names, by))
     stored: list[ast.expr] = [store_name(n, source) for n in names]
     target = stored[0] if count == 1 else ast.copy_location(ast.Tuple(stored, ast.Store()), source)
     return ast.comprehension(target, source, [], 0), [loaded(n, source) for n in names]
 
 
-def items_of(source: ast.expr, fresh: Callable[[], str]) -> ast.ListComp:
-    generator, loads = bound_names(source, width(source), fresh)
+def items_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.ListComp:
+    generator, loads = bound_names(source, width(source), fresh, taken, by)
     elt = loads[0] if len(loads) == 1 else ast.copy_location(ast.Tuple(loads, ast.Load()), source)
     return ast.copy_location(ast.ListComp(elt, [generator]), source)
 
 
-def entries_of(source: ast.expr, fresh: Callable[[], str]) -> ast.DictComp:
+def entries_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.DictComp:
     if isinstance(source, ast.GeneratorExp) and isinstance(source.elt, ast.Tuple) and len(source.elt.elts) == 2:
         return ast.DictComp(*source.elt.elts, source.generators)
-    generator, (key, value) = bound_names(source, 2, fresh)
+    generator, (key, value) = bound_names(source, 2, fresh, taken, by)
     return ast.DictComp(key, value, [generator])
 
 
@@ -324,9 +333,9 @@ class ChainRewriter(ast.NodeTransformer):
 
 
 class IterableRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], listed: dict[ast.expr, str], yielding: Container[str]) -> None:
+    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken], yielding: Container[str]) -> None:
         self.fresh = fresh
-        self.listed = listed
+        self.taken = taken
         self.yielding = yielding
 
     def iterated(self, e: ast.expr) -> bool:
@@ -351,31 +360,31 @@ class IterableRewriter(ast.NodeTransformer):
                 return node
             return comp
         if named(node.func, ("dict",)) and len(node.args) == 1 and not node.keywords:
-            comp = ast.copy_location(entries_of(node.args[0], self.fresh), node)
-            self.listed[comp] = ast.unparse(node)
-            return comp
+            by = taken_from(node, node.args[0], Taking.DICTS)
+            return ast.copy_location(entries_of(node.args[0], self.fresh, self.taken, by), node)
         if named(node.func, CONSUMERS) and node.args and self.iterated(node.args[0]):
-            node.args[0] = items_of(node.args[0], self.fresh)
+            by = taken_from(node, node.args[0], consumed(node))
+            node.args[0] = items_of(node.args[0], self.fresh, self.taken, by)
         return node
 
     def listed_items(self, node: ast.Call) -> ast.ListComp:
         arg = node.args[0]
         if isinstance(arg, ast.GeneratorExp):
             return ast.copy_location(ast.ListComp(arg.elt, arg.generators), node)
-        comp = ast.copy_location(items_of(arg, self.fresh), node)
-        self.listed[comp] = ast.unparse(node)
-        return comp
+        return ast.copy_location(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.LISTS)), node)
 
 
 class YieldFromRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str]) -> None:
+    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken]) -> None:
         self.fresh = fresh
+        self.taken = taken
 
     def visit_Expr(self, node: ast.Expr) -> ast.stmt:
         if not isinstance(node.value, ast.YieldFrom):
             return node
         source = node.value.value
-        generator, (item,) = bound_names(source, 1, self.fresh)
+        by = Taken(node.value, f"yield from {ast.unparse(source)}", ast.unparse(source), Taking.HANDS_OUT)
+        generator, (item,) = bound_names(source, 1, self.fresh, self.taken, by)
         body = ast.copy_location(ast.Expr(ast.copy_location(ast.Yield(item), node.value)), node)
         return ast.copy_location(ast.For(generator.target, source, [body], []), node)
 
@@ -480,7 +489,7 @@ class Lowered:
     fields: dict[str, list[str]] = field(default_factory=dict)
     assembled: set[ast.Call] = field(default_factory=set)
     chained: dict[str, ast.Assign] = field(default_factory=dict)
-    copied_calls: dict[ast.expr, str] = field(default_factory=dict)
+    taken: dict[str, Taken] = field(default_factory=dict)
     keyed: dict[ast.Call, Keyed] = field(default_factory=dict)
     unpacked: set[ast.Assign] = field(default_factory=set)
     copies: Copies = field(default_factory=dict)
@@ -495,10 +504,10 @@ class Lowered:
 
 def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
     MatchRewriter(fresh, lowered.matches, scope.classes).visit(func)
-    YieldFromRewriter(fresh).visit(func)
+    YieldFromRewriter(fresh, lowered.taken).visit(func)
     TemplateRewriter(lowered.lone).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
-    IterableRewriter(fresh, lowered.copied_calls, scope.yielding).visit(func)
+    IterableRewriter(fresh, lowered.taken, scope.yielding).visit(func)
     KeyRewriter(fresh, lowered.keyed, scope.callables | callable_names(func)).visit(func)
     lift_closures(func, name, fresh, scope.defined, lowered.lifted)
 

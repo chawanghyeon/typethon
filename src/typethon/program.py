@@ -37,6 +37,25 @@ class Fresh:
         return f"${self.count}"
 
 
+class Taking(Enum):
+    LISTS = "lists"
+    DICTS = "dicts"
+    HANDS_OUT = "hands out"
+    READS = "reads"
+
+
+@dataclass(frozen=True)
+class Taken:
+    at: ast.AST
+    text: str
+    source: str
+    how: Taking
+
+
+def taken_from(at: ast.AST, source: ast.expr, how: Taking) -> Taken:
+    return Taken(at, ast.unparse(at), ast.unparse(source), how)
+
+
 @dataclass
 class Keyed:
     keys: ast.ListComp

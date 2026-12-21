@@ -151,7 +151,7 @@ class Checker(
         self.bindings = resolved.bindings
         self.free = resolved.free
         self.keyed = lowered.keyed
-        self.copied_calls, self.lifted = lowered.copied_calls, lowered.lifted
+        self.taken, self.lifted = lowered.taken, lowered.lifted
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
         self.constructed = lowered.fields

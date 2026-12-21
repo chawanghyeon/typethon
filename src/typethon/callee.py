@@ -23,6 +23,8 @@ from typethon.program import (
     Keyed,
     Param,
     ParamKind,
+    Taken,
+    Taking,
 )
 from typethon.syntax import (
     BUILTINS,
@@ -570,7 +572,8 @@ class Callee(Methods):
         return listed
 
     def listed_over(self, source: ast.expr, t: Type, name: str) -> ast.ListComp:
-        item, loop = self.over(source, t, f"`{name}`")
+        how = Taking.LISTS if name == "sorted" else Taking.HANDS_OUT
+        item, loop = self.over(source, t, f"`{name}`", Taken(source, name, ast.unparse(source), how))
         return ast.copy_location(ast.ListComp(item, [loop]), source)
 
     def sort_by(self, e: ast.Call, receiver: ast.expr, arguments: list[ast.expr]) -> Type:

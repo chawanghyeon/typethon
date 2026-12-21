@@ -370,7 +370,10 @@ references, such as graphs, hold list indices instead.
   takes: `list(range(n))`, `list(s)`, `list(d)`, `list(d.items())`, `list(enumerate(xs))`, a set or a generator
   expression. `sorted`, `set`, `sum`, `min`, `max`, `any` and `all` take `range`, `enumerate`, `zip`, `reversed`
   and the dict views the same way: `sorted(d.items(), key=lambda kv: kv[1])`. `list(xs)` of a list of lists, dicts
-  or objects is rejected, because CPython puts the same inner objects in both lists.
+  or objects is rejected, because CPython puts the same inner objects in both lists, and so are `sorted` with a key
+  over a dict view of them and `min` or `max` with a key, which hand out an object the view still holds, and
+  `yield from xs`, which hands out the objects `xs` still holds. `list(gen())` of objects is accepted, as nothing
+  else holds the objects a generator makes.
 - `{k: v for k in xs if c}` builds a dict with the clauses of a list comprehension, evaluating each key before its
   value, as CPython 3.8 does. `dict(x)` is `{k: v for k, v in x}`, so it takes pairs from `zip`, `enumerate`,
   `d.items()`, a list of tuples or a generator of pairs; it is rejected when the values are lists, dicts or objects,

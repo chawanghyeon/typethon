@@ -19,6 +19,7 @@ from typethon.program import (
     Gather,
     Keyed,
     Param,
+    Taken,
     Var,
 )
 from typethon.types import ClassT, DynT, Kind, ListT, Mode, NamedT, Type
@@ -59,7 +60,7 @@ class CheckContext(ABC):
     phases: list[Callable[[ast.ClassDef], None]]
     type_args: dict[str, Type]
     fresh: Fresh
-    copied_calls: dict[ast.expr, str]
+    taken: dict[str, Taken]
     assembled: set[ast.Call]
     unpacked: set[ast.Assign]
     types: dict[ast.expr, Type]

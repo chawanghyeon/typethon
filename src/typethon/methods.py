@@ -13,6 +13,9 @@ from typethon.program import (
     DictView,
     Gather,
     Intrinsic,
+    Taken,
+    Taking,
+    taken_from,
 )
 from typethon.syntax import (
     is_none,
@@ -95,13 +98,13 @@ class Methods(CheckContext):
     partial: dict[str, tuple[ast.Name, ast.expr]]
 
     def looped(self, e: ast.Call, t: Type, mode: Gather) -> ast.GeneratorExp:
-        name, loop = self.over(e.args[0], t, f"`{ast.unparse(e.func)}`")
+        name, loop = self.over(e.args[0], t, f"`{ast.unparse(e.func)}`", taken_from(e, e.args[0], Taking.READS))
         generator = ast.copy_location(ast.GeneratorExp(name, [loop]), e.args[0])
         e.args[0] = generator
         self.generators[generator] = mode
         return generator
 
-    def over(self, source: ast.expr, t: Type, what: str) -> tuple[ast.Name, ast.comprehension]:
+    def over(self, source: ast.expr, t: Type, what: str, by: Taken) -> tuple[ast.Name, ast.comprehension]:
         if item_type(t) is None:
             raise error_at(
                 source,
@@ -111,6 +114,7 @@ class Methods(CheckContext):
         self.prechecked.add(source)
         self.uses[source] = Mode.READ
         name = f"$i{self.fresh()}"
+        self.taken[name] = by
         return loaded(name, source), ast.comprehension(store_name(name, source), source, [], 0)
 
     def fill(self, name: str, t: Type) -> None:

@@ -4,7 +4,7 @@ from enum import Enum
 from types import UnionType
 
 from typethon.codes import Code
-from typethon.errors import Fix, error_at, help_only
+from typethon.errors import CompileError, Fix, error_at, help_only
 
 
 @dataclass(frozen=True)
@@ -169,6 +169,10 @@ def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> boo
     return any(isinstance(t, leaf) if isinstance(leaf, type) else t == leaf for leaf in leaves)
 
 
+def undecided(t: Type) -> bool:
+    return isinstance(t, ParamT) or any(undecided(c) for c in components(t))
+
+
 def immutable(t: Type) -> bool:
     return made_of(t, VALUES, OptT | TupleT | VarTupleT | UnionT)
 
@@ -225,13 +229,17 @@ COPIED_KINDS: dict[type, tuple[str, str]] = {
 def copied_items(seq: ListT | TupleT | DictT, node: ast.AST, operation: str = "`+`") -> Type:
     shared = shared_items(seq)
     if shared:
-        kind, advice = COPIED_KINDS[type(seq)]
-        raise error_at(
-            node,
-            Code.SHARED_REFERENCE,
-            f"{operation} puts the same {show(shared[0])} objects in both {kind} in CPython; {advice}",
-        )
+        raise shared_copy(type(seq), shared[0], node, operation)
     return seq
+
+
+def shared_copy(kind: type, item: Type, node: ast.AST, operation: str) -> CompileError:
+    collection, advice = COPIED_KINDS[kind]
+    return error_at(
+        node,
+        Code.SHARED_REFERENCE,
+        f"{operation} puts the same {show(item)} objects in both {collection} in CPython; {advice}",
+    )
 
 
 def copy_call(t: Type, text: str) -> str:
