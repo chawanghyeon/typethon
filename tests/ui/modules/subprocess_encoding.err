@@ -1,0 +1,7 @@
+error[invalid-arguments]: typethon reads text as UTF-8; write `text=True`
+ --> subprocess_encoding.py:5:60
+  |
+5 |     print(subprocess.check_output(["echo", "hi"], encoding="latin-1"))
+  |                                                            ^^^^^^^^^
+
+1 error

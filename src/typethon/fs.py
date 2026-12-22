@@ -1,6 +1,6 @@
 import re
 
-from typethon.types import BOOL, BYTES, INT, NONE, STR, Type
+from typethon.types import BOOL, BYTES, FLOAT, INT, NONE, STR, Type
 
 HIDDEN = "ttfs__"
 FS_PREFIX = "tt_fs_"
@@ -49,6 +49,24 @@ FS_CALLS: dict[str, tuple[tuple[Type, ...], Type | str]] = {
     "copytree": ((STR, STR, BOOL), NONE),
     "rmtree": ((STR, BOOL), NONE),
     "random_name": ((INT,), STR),
+    "float_bits": ((FLOAT, INT), INT),
+    "bits_float": ((INT, INT), FLOAT),
+    "uname": ((INT,), STR),
+    "username": ((), STR),
+    "zlib_deflate": ((BYTES, INT, INT), BYTES),
+    "zlib_inflate": ((BYTES, INT), BYTES),
+    "zlib_status": ((), INT),
+    "clock": ((), INT),
+    "zlib_used": ((), INT),
+    "zlib_message": ((), STR),
+    "zlib_crc32": ((BYTES, INT), INT),
+    "zlib_adler32": ((BYTES, INT), INT),
+    "redirect_begin": ((), NONE),
+    "redirect_end": ((), STR),
+    "proc_run": ((STR, STR, STR, BYTES, INT, FLOAT), INT),
+    "proc_state": ((), INT),
+    "proc_out": ((), BYTES),
+    "proc_err": ((), BYTES),
 }
 
 

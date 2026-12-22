@@ -29,7 +29,7 @@ from typethon.emit_frames import FrameEmitter, emitter, frame_structs
 from typethon.emit_func import FuncEmitter, Literals, value_name
 from typethon.enums import enum_functions
 from typethon.fs import FS_PREFIX
-from typethon.headers import ASYNC, FS_HEADER, RUNTIME, SYNC, header, native_headers
+from typethon.headers import ASYNC, FS_HEADER, PROCESS_HEADER, RUNTIME, SYNC, header, native_headers
 from typethon.mir import (
     Body,
     Call,
@@ -134,15 +134,17 @@ def system_support(emitters: list[FuncEmitter]) -> tuple[list[str], list[str]]:
     return [header(name) for name in system_headers(used)], system_definitions(ctype, mangle)
 
 
-def uses_fs(bodies: list[Body]) -> bool:
+def uses_fs(bodies: list[Body], prefix: str = FS_PREFIX) -> bool:
     calls = [b.terminator for body in bodies for b in body.blocks if isinstance(b.terminator, Call)]
-    return any(isinstance(c.callee, Extern) and c.callee.name.startswith(FS_PREFIX) for c in calls)
+    return any(isinstance(c.callee, Extern) and c.callee.name.startswith(prefix) for c in calls)
 
 
 def optional_headers(prog: Program, bodies: list[Body]) -> list[str]:
     syncs = any(name.startswith(SYNC_PREFIX) for name in prog.classes)
     waits = syncs or any(f.asynchronous for f in prog.funcs.values())
-    return [*([FS_HEADER] if uses_fs(bodies) else []), *(ASYNC if waits else []), *([SYNC] if syncs else [])]
+    process = [PROCESS_HEADER] if uses_fs(bodies, f"{FS_PREFIX}proc_") else []
+    files = [FS_HEADER] if uses_fs(bodies) else []
+    return [*files, *process, *(ASYNC if waits else []), *([SYNC] if syncs else [])]
 
 
 def user_equal(prog: Program) -> frozenset[str]:

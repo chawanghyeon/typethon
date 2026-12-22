@@ -1,9 +1,17 @@
 import ast
 from collections.abc import Container, Sequence
 
-from typethon.astutil import bound_in, defines, is_store, loaded, part_of, placed, starred, write_as
+from typethon.astutil import bound_in, defines, is_store, loaded, named, part_of, placed, starred, write_as
 from typethon.codes import Code
 from typethon.errors import error_at
+
+
+def plain_import(stmt: ast.stmt, module: str) -> bool:
+    return isinstance(stmt, ast.Import) and all(a.name == module and a.asname in (None, module) for a in stmt.names)
+
+
+def module_reads(tree: ast.AST, module: str) -> list[ast.Attribute]:
+    return [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and named(n.value, (module,))]
 
 
 def imports_module(tree: ast.Module, module: str) -> bool:

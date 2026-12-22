@@ -26,6 +26,7 @@ SYSTEM = ("system.h", "random.h")
 EXTENSION = "extension.h"
 UNICODE = "unicode.h"
 FS_HEADER = "fs.h"
+PROCESS_HEADER = "process.h"
 JSON = "json.h"
 REGEX = "regex.h"
 RE_MODULE = "re_module.h"
@@ -57,6 +58,7 @@ HEADERS = (
     *RUNTIME,
     *SYSTEM,
     FS_HEADER,
+    PROCESS_HEADER,
     *ASYNC,
     SYNC,
     TEMPORAL_JSON,

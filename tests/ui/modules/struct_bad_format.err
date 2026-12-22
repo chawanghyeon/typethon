@@ -1,0 +1,7 @@
+error[invalid-arguments]: `struct` format '<z': bad char in struct format
+ --> struct_bad_format.py:5:11
+  |
+5 |     print(struct.calcsize("<z"))
+  |           ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

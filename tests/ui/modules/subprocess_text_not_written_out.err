@@ -1,0 +1,7 @@
+error[invalid-arguments]: `text` is `True` or `False` written out, so the type of the output is known
+ --> subprocess_text_not_written_out.py:6:68
+  |
+6 |     print(subprocess.run(["echo", "hi"], capture_output=True, text=flag).stdout)
+  |                                                                    ^^^^
+
+1 error

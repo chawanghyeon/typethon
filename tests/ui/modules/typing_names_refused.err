@@ -1,0 +1,13 @@
+error[unresolved-import]: typethon has no `collections.abc.Collection`: write the `list[T]`, `set[T]` or `dict[K, V]` the function takes
+ --> typing_names_refused.py:1:1
+  |
+1 | from collections.abc import Collection, Hashable
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-import]: typethon has no `typing.NoReturn`: write `-> None` and raise where the function ends
+ --> typing_names_refused.py:2:1
+  |
+2 | from typing import NoReturn, cast, overload
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

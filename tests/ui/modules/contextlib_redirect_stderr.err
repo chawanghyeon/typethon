@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `redirect_stderr` is not supported
+ --> contextlib_redirect_stderr.py:6:10
+  |
+6 |     with redirect_stderr(io.StringIO()):
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the text with `print(..., file=buffer)` where it is produced
+
+1 error

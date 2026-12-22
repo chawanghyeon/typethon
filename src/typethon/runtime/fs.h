@@ -3,6 +3,7 @@
 #include <pwd.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 
 static const char *const tt_fs_nul = "embedded null byte";
 
@@ -543,4 +544,79 @@ static tt_str tt_fs_random_name(int64_t k, int line) {
         name[i] = chars[r % (sizeof chars - 1)];
     }
     return tt_str_new(name, k);
+}
+
+#define TT_FS_REDIRECTS 32
+static tt_text *tt_fs_redirected[TT_FS_REDIRECTS];
+static int tt_fs_redirects;
+
+static void tt_fs_redirect_begin(int line) {
+    if (tt_fs_redirects == TT_FS_REDIRECTS) {
+        tt_raise(TT_RECURSION_ERROR, "redirect_stdout is nested too deeply", line);
+        return;
+    }
+    tt_text *into = tt_alloc(sizeof(tt_text));
+    *into = (tt_text){0};
+    tt_fs_redirected[tt_fs_redirects++] = tt_capture(into);
+}
+
+static tt_str tt_fs_redirect_end(int line) {
+    (void)line;
+    tt_text *into = tt_out_into;
+    tt_out_into = tt_fs_redirected[--tt_fs_redirects];
+    tt_str r = into->len ? tt_text_str(into) : tt_no_str();
+    tt_free(into);
+    return r;
+}
+
+static int64_t tt_fs_float_bits(double x, int64_t size, int line) {
+    if (size == 8) {
+        int64_t bits;
+        memcpy(&bits, &x, sizeof bits);
+        return bits;
+    }
+    float single = (float)x;
+    if (isinf(single) && !isinf(x)) {
+        tt_raise(TT_OVERFLOW_ERROR, "float too large to pack with f format", line);
+        return 0;
+    }
+    uint32_t word;
+    memcpy(&word, &single, sizeof word);
+    return (int64_t)word;
+}
+
+static double tt_fs_bits_float(int64_t bits, int64_t size, int line) {
+    (void)line;
+    if (size == 8) {
+        double wide;
+        memcpy(&wide, &bits, sizeof wide);
+        return wide;
+    }
+    uint32_t word = (uint32_t)bits;
+    float single;
+    memcpy(&single, &word, sizeof single);
+    return (double)single;
+}
+
+#include <sys/utsname.h>
+
+static tt_str tt_fs_uname(int64_t field, int line) {
+    struct utsname u;
+    if (uname(&u) != 0) {
+        tt_raise_os(errno, NULL, line);
+        return tt_no_str();
+    }
+    const char *parts[] = {u.sysname, u.nodename, u.release, u.version, u.machine};
+    return tt_str_new(parts[field], (int64_t)strlen(parts[field]));
+}
+
+static tt_str tt_fs_username(int line) {
+    (void)line;
+    struct passwd *entry = getpwuid(getuid());
+    return entry ? tt_str_new(entry->pw_name, (int64_t)strlen(entry->pw_name)) : tt_no_str();
+}
+
+static int64_t tt_fs_clock(int line) {
+    (void)line;
+    return (int64_t)time(NULL);
 }

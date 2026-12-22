@@ -61,7 +61,17 @@ ALLOWED_IMPORTS = {
 
 
 UNSUPPORTED_IMPORTS = {
-    ("functools", "cached_property"): "`cached_property` keeps its result in a field, and a method cannot add a field"
+    ("functools", "cached_property"): "`cached_property` keeps its result in a field, and a method cannot add a field",
+    ("typing", "cast"): "`cast` claims a type nobody checked; narrow with `isinstance` or `is None`, or convert it",
+    ("typing", "overload"): "write one function with a union parameter, or one function for each signature",
+    ("typing", "assert_never"): "a `match` that leaves a value uncovered is already an error",
+    ("typing", "assert_type"): "`ty check` and mypy read it, and the compiler already checks every type",
+    ("typing", "reveal_type"): "the compiler prints no types of a correct program",
+    **{("typing", name): "write `-> None` and raise where the function ends" for name in ("NoReturn", "Never")},
+    ("collections.abc", "Collection"): "write the `list[T]`, `set[T]` or `dict[K, V]` the function takes",
+    ("collections.abc", "Hashable"): "write the type the key has: `int`, `str` or a frozen class",
+    ("collections.abc", "MutableSequence"): "write `list[T]`, which the function changes through `inout`",
+    ("collections.abc", "MutableMapping"): "write `dict[K, V]`, which the function changes through `inout`",
 }
 
 

@@ -18,6 +18,7 @@ from typethon.borrowck import check_borrows
 from typethon.build import build as build_mir
 from typethon.check import check_types
 from typethon.codes import Code
+from typethon.context_forms import lower_context_forms
 from typethon.copies import implicit_copies
 from typethon.dataclass_tools import lower_asdict
 from typethon.decorators import expand_decorators
@@ -54,6 +55,7 @@ from typethon.resolve import resolve_module
 from typethon.sqlite import collect_sqlite
 from typethon.stdlib import include_library
 from typethon.stores import Stores
+from typethon.struct_forms import lower_struct
 from typethon.stub import stub_source
 from typethon.sync import collect_sync
 from typethon.syntax import (
@@ -109,6 +111,8 @@ def serves(source: str, origin: Origin | None = None) -> bool:
 def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
     tree = joined.tree
     expand_decorators(tree, errors)
+    lower_context_forms(tree)
+    lower_struct(tree, errors)
     lower_files(tree, errors)
     include_library(tree, errors, executable)
     expand_imports(tree)

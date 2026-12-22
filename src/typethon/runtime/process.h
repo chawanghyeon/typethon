@@ -1,0 +1,296 @@
+#include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <time.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#define TT_PROC_ENVIRON (*_NSGetEnviron())
+#else
+extern char **environ;
+#define TT_PROC_ENVIRON environ
+#endif
+
+enum { TT_PROC_INHERIT, TT_PROC_PIPE, TT_PROC_NULL, TT_PROC_MERGE };
+enum { TT_PROC_ENV = 1, TT_PROC_CWD = 2, TT_PROC_INPUT = 4, TT_PROC_NULL_IN = 128 };
+
+static tt_text tt_proc_out, tt_proc_err;
+static int64_t tt_proc_state;
+
+typedef struct {
+    char **v;
+    char *copy;
+} tt_proc_list;
+
+typedef struct {
+    int in[2], out[2], err[2], report[2];
+    int nul;
+} tt_proc_pipes;
+
+typedef struct {
+    int *fd;
+    tt_text *into;
+} tt_proc_reader;
+
+static double tt_proc_now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
+
+static tt_proc_list tt_proc_split(tt_str *blob, bool at_least_one) {
+    int64_t n = blob->len > 0 || at_least_one ? 1 : 0;
+    for (int64_t i = 0; i < blob->len; i++) n += blob->ptr[i] == 0;
+    char **v = tt_alloc((size_t)tt_size(0, n + 1, (int64_t)sizeof(char *)));
+    tt_proc_list list = {v, tt_alloc((size_t)tt_size(blob->len, 1, 1))};
+    if (blob->len) memcpy(list.copy, blob->ptr, (size_t)blob->len);
+    list.copy[blob->len] = 0;
+    int64_t k = 0;
+    if (n > 0) v[k++] = list.copy;
+    for (int64_t i = 0; i < blob->len && k < n; i++)
+        if (list.copy[i] == 0) v[k++] = list.copy + i + 1;
+    v[n] = NULL;
+    return list;
+}
+
+static void tt_proc_unsplit(tt_proc_list *list) {
+    tt_free(list->copy);
+    tt_free(list->v);
+}
+
+static const char *tt_proc_search_path(char **env, bool has_env) {
+    const char *fallback = "/usr/bin:/bin";
+    if (!has_env) return getenv("PATH") ? getenv("PATH") : fallback;
+    for (char **e = env; *e; e++)
+        if (strncmp(*e, "PATH=", 5) == 0) return *e + 5;
+    return fallback;
+}
+
+static char *tt_proc_join(const char *dir, size_t length, const char *program) {
+    size_t used = length ? length : 1;
+    char *c = tt_alloc((size_t)tt_size((int64_t)used, (int64_t)strlen(program) + 2, 1));
+    if (length) memcpy(c, dir, length);
+    else c[0] = '.';
+    c[used] = '/';
+    strcpy(c + used + 1, program);
+    return c;
+}
+
+static char **tt_proc_candidates(const char *program, const char *path) {
+    int64_t n = 1;
+    for (const char *p = path; *p; p++) n += *p == ':';
+    char **list = tt_alloc((size_t)tt_size(0, n + 1, (int64_t)sizeof(char *)));
+    int64_t k = 0;
+    if (strchr(program, '/')) {
+        list[k++] = strcpy(tt_alloc((size_t)tt_size((int64_t)strlen(program), 1, 1)), program);
+    } else {
+        const char *at = path;
+        for (int64_t i = 0; i < n; i++) {
+            const char *end = strchr(at, ':');
+            size_t length = end ? (size_t)(end - at) : strlen(at);
+            list[k++] = tt_proc_join(at, length, program);
+            at += length + (end ? 1 : 0);
+        }
+    }
+    list[k] = NULL;
+    return list;
+}
+
+static void tt_proc_free_list(char **list) {
+    for (char **c = list; *c; c++) tt_free(*c);
+    tt_free(list);
+}
+
+static void tt_proc_redirect(const tt_proc_pipes *p, int64_t flags, int out_mode, int err_mode) {
+    if (p->in[0] >= 0) dup2(p->in[0], 0);
+    if (flags & TT_PROC_NULL_IN) dup2(p->nul, 0);
+    if (out_mode == TT_PROC_PIPE) dup2(p->out[1], 1);
+    if (out_mode == TT_PROC_NULL) dup2(p->nul, 1);
+    if (err_mode == TT_PROC_PIPE) dup2(p->err[1], 2);
+    if (err_mode == TT_PROC_NULL) dup2(p->nul, 2);
+    if (err_mode == TT_PROC_MERGE) dup2(1, 2);
+}
+
+static void tt_proc_close_others(int keep) {
+    long top = sysconf(_SC_OPEN_MAX);
+    if (top < 0 || top > 4096) top = 4096;
+    for (int fd = 3; fd < top; fd++)
+        if (fd != keep) close(fd);
+}
+
+static void tt_proc_exec(const tt_proc_pipes *p, int64_t flags, const char *cwd, char **argv, char **env, char **found) {
+    tt_proc_redirect(p, flags, (int)(flags >> 3) & 3, (int)(flags >> 5) & 3);
+    tt_proc_close_others(p->report[1]);
+    int saved = 0, bad[2] = {0, 'x'};
+    if ((flags & TT_PROC_CWD) && chdir(cwd) != 0) {
+        bad[0] = errno;
+        bad[1] = 'c';
+    } else {
+        for (char **c = found; *c; c++) {
+            execve(*c, argv, env);
+            if (errno != ENOENT && errno != ENOTDIR && saved == 0) saved = errno;
+        }
+        bad[0] = saved ? saved : errno;
+    }
+    ssize_t ignored = write(p->report[1], bad, sizeof bad);
+    (void)ignored;
+    _exit(127);
+}
+
+static void tt_proc_pipe_pair(int pair[2], bool wanted) {
+    pair[0] = pair[1] = -1;
+    if (wanted && pipe(pair) != 0) tt_out_of_memory();
+}
+
+static void tt_proc_close(int *fd) {
+    if (*fd >= 0) close(*fd);
+    *fd = -1;
+}
+
+static void tt_proc_read_some(tt_proc_reader *r) {
+    char chunk[16384];
+    ssize_t n = read(*r->fd, chunk, sizeof chunk);
+    if (n > 0) tt_text_put(r->into, chunk, (size_t)n);
+    else if (n == 0 || (errno != EINTR && errno != EAGAIN)) tt_proc_close(r->fd);
+}
+
+static void tt_proc_write_some(int *fd, tt_bytes *input, int64_t *sent) {
+    ssize_t n = write(*fd, input->ptr + *sent, (size_t)(input->len - *sent));
+    if (n > 0) *sent += n;
+    if (n < 0 && errno != EINTR && errno != EAGAIN) *sent = input->len;
+    if (*sent >= input->len) tt_proc_close(fd);
+}
+
+static int tt_proc_millis(double deadline) {
+    if (deadline < 0) return -1;
+    double left = (deadline - tt_proc_now()) * 1000.0;
+    if (left <= 0) return 0;
+    return left > 1e9 ? 1000000000 : (int)left + 1;
+}
+
+static void tt_proc_pump(tt_proc_pipes *p, tt_bytes *input, double deadline) {
+    tt_proc_reader readers[2] = {{&p->out[0], &tt_proc_out}, {&p->err[0], &tt_proc_err}};
+    int64_t sent = 0;
+    while (p->in[1] >= 0 || p->out[0] >= 0 || p->err[0] >= 0) {
+        struct pollfd fds[3] = {{p->in[1], POLLOUT, 0}, {p->out[0], POLLIN, 0}, {p->err[0], POLLIN, 0}};
+        int ready = poll(fds, 3, tt_proc_millis(deadline));
+        if (ready == 0) tt_proc_state = 1;
+        if (ready == 0 || (ready < 0 && errno != EINTR)) return;
+        if (ready < 0) continue;
+        if (fds[0].revents) tt_proc_write_some(&p->in[1], input, &sent);
+        for (int i = 0; i < 2; i++)
+            if (fds[i + 1].revents) tt_proc_read_some(&readers[i]);
+    }
+}
+
+static int tt_proc_wait(pid_t pid, double deadline) {
+    int status = 0;
+    bool done = false;
+    while (!done && !tt_proc_state && deadline >= 0) {
+        done = waitpid(pid, &status, WNOHANG) != 0;
+        if (!done && tt_proc_now() >= deadline) tt_proc_state = 1;
+        if (!done && !tt_proc_state) nanosleep(&(struct timespec){0, 2000000}, NULL);
+    }
+    if (!done) {
+        if (tt_proc_state) kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    }
+    return WIFSIGNALED(status) ? -WTERMSIG(status) : WEXITSTATUS(status);
+}
+
+static void tt_proc_nonblocking(tt_proc_pipes *p) {
+    int *ends[3] = {&p->in[1], &p->out[0], &p->err[0]};
+    for (int i = 0; i < 3; i++)
+        if (*ends[i] >= 0) fcntl(*ends[i], F_SETFL, fcntl(*ends[i], F_GETFL) | O_NONBLOCK);
+}
+
+static int64_t tt_proc_supervise(tt_proc_pipes *p, pid_t pid, tt_bytes *input, double timeout) {
+    void (*old)(int) = signal(SIGPIPE, SIG_IGN);
+    double deadline = timeout < 0 ? -1.0 : tt_proc_now() + timeout;
+    tt_proc_nonblocking(p);
+    tt_proc_pump(p, input, deadline);
+    tt_proc_close(&p->in[1]);
+    tt_proc_close(&p->out[0]);
+    tt_proc_close(&p->err[0]);
+    int64_t code = tt_proc_wait(pid, deadline);
+    signal(SIGPIPE, old);
+    return code;
+}
+
+static void tt_proc_open_pipes(tt_proc_pipes *p, int64_t flags) {
+    tt_proc_pipe_pair(p->in, flags & TT_PROC_INPUT);
+    tt_proc_pipe_pair(p->out, ((flags >> 3) & 3) == TT_PROC_PIPE);
+    tt_proc_pipe_pair(p->err, ((flags >> 5) & 3) == TT_PROC_PIPE);
+    tt_proc_pipe_pair(p->report, true);
+    p->nul = open("/dev/null", O_RDWR);
+    fcntl(p->report[1], F_SETFD, FD_CLOEXEC);
+}
+
+static void tt_proc_close_parent_ends(tt_proc_pipes *p) {
+    tt_proc_close(&p->report[1]);
+    tt_proc_close(&p->in[0]);
+    tt_proc_close(&p->out[1]);
+    tt_proc_close(&p->err[1]);
+    close(p->nul);
+}
+
+static int64_t tt_fs_proc_run(
+    tt_str *args, tt_str *env, tt_str *cwd, tt_bytes *input, int64_t flags, double timeout, int line) {
+    bool has_env = flags & TT_PROC_ENV;
+    tt_proc_list argv = tt_proc_split(args, true), envp = {NULL, NULL};
+    if (has_env) envp = tt_proc_split(env, false);
+    char **found = tt_proc_candidates(argv.v[0], tt_proc_search_path(envp.v, has_env));
+    char *where = (flags & TT_PROC_CWD) ? tt_fs_cstr(cwd, line) : NULL;
+    int64_t code = 0;
+    if (!(flags & TT_PROC_CWD) || where) {
+        tt_proc_pipes p;
+        tt_proc_open_pipes(&p, flags);
+        tt_proc_out = (tt_text){0};
+        tt_proc_err = (tt_text){0};
+        tt_proc_state = 0;
+        tt_out_flush();
+        pid_t pid = fork();
+        if (pid == 0) tt_proc_exec(&p, flags, where, argv.v, has_env ? envp.v : TT_PROC_ENVIRON, found);
+        int err = errno, bad[2] = {0, 0};
+        tt_proc_close_parent_ends(&p);
+        ssize_t got = pid > 0 ? read(p.report[0], bad, sizeof bad) : -1;
+        tt_proc_close(&p.report[0]);
+        if (pid < 0 || got > 0) {
+            if (pid > 0) waitpid(pid, NULL, 0);
+            tt_str program = tt_str_view(argv.v[0], (int64_t)strlen(argv.v[0]));
+            tt_raise_os(pid < 0 ? err : bad[0], bad[1] == 'c' ? cwd : &program, line);
+            tt_proc_close(&p.in[1]);
+            tt_proc_close(&p.out[0]);
+            tt_proc_close(&p.err[0]);
+        } else {
+            code = tt_proc_supervise(&p, pid, input, timeout);
+        }
+    }
+    tt_free(where);
+    tt_proc_free_list(found);
+    tt_proc_unsplit(&argv);
+    if (has_env) tt_proc_unsplit(&envp);
+    return code;
+}
+
+static int64_t tt_fs_proc_state(int line) {
+    (void)line;
+    return tt_proc_state;
+}
+
+static tt_bytes tt_proc_take(tt_text *text) {
+    tt_bytes r = tt_str_alloc((int64_t)text->len, (int64_t)text->len);
+    if (text->len) memcpy(r.ptr, text->ptr, text->len);
+    tt_free(text->ptr);
+    *text = (tt_text){0};
+    return r;
+}
+
+static tt_bytes tt_fs_proc_out(int line) {
+    (void)line;
+    return tt_proc_take(&tt_proc_out);
+}
+
+static tt_bytes tt_fs_proc_err(int line) {
+    (void)line;
+    return tt_proc_take(&tt_proc_err);
+}

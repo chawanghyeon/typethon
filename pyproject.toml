@@ -40,6 +40,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 
 [tool.ruff.lint.per-file-ignores]
 "src/typethon/library/*.py" = ["F821", "PLW1641", "UP028"]
+"src/typethon/library/subprocess.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/classes/iter_method.py" = ["UP028"]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
 "tests/run/functions/any_*.py" = ["ANN401"]
@@ -199,6 +200,8 @@ layers = [
     "stdlib_forms",
     "function_rules",
     "decorators",
+    "context_forms",
+    "struct_forms",
     "fs_lower",
     "import_forms",
     "fs",

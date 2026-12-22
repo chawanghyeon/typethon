@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `contextlib.suppress` works only as the manager of a `with`, where typethon knows when it ends
+ --> contextlib_suppress_outside_with.py:5:13
+  |
+5 |     guard = contextlib.suppress(ValueError)
+  |             ^^^^^^^^^^^^^^^^^^^
+
+1 error

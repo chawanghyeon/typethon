@@ -2,7 +2,7 @@ import ast
 import copy
 from collections.abc import Callable, Container
 
-from typethon.astutil import Comprehension, impure, indexed, loaded, placed, read_names, store_name
+from typethon.astutil import Comprehension, assigned, impure, indexed, loaded, placed, read_names, store_name
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.program import Taken, Taking, taken_from
@@ -20,10 +20,6 @@ def simple_root(e: ast.expr, getters: Container[str]) -> ast.Name | None:
 
 def compared(left: ast.expr, op: ast.cmpop, right: ast.expr, node: ast.AST) -> ast.expr:
     return placed(ast.Compare(left, [op], [right]), node)
-
-
-def assigned(name: str, value: ast.expr, node: ast.AST) -> ast.Assign:
-    return placed(ast.Assign([store_name(name, node)], value), node)
 
 
 def length_of(sequence: ast.expr) -> ast.expr:

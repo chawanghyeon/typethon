@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a `struct` format with 'e' needs half-precision floats, which is not supported
+ --> struct_half_float.py:5:11
+  |
+5 |     print(struct.pack("<e", 1.0))
+  |           ^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

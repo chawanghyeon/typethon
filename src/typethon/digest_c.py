@@ -2,10 +2,11 @@ import math
 from collections.abc import Iterable
 from functools import cache
 
+from typethon.fs import FS_PREFIX
 from typethon.headers import DIGEST, GZIP, GZIP_STREAM, header
 
 PREFIX = "tt_digest_"
-GZIP_PREFIX = "tt_gzip_"
+GZIP_PREFIXES = ("tt_gzip_", f"{FS_PREFIX}zlib_")
 GZIP_LIVE = "tt_gzip_live("
 ROUND_PRIMES = 80
 IV_PRIMES = 8
@@ -64,6 +65,6 @@ def digest_definitions(functions: list[str], tagged: bool) -> list[str]:
 
 
 def gzip_definitions(functions: list[str]) -> list[str]:
-    if not any(GZIP_PREFIX in text for text in functions):
+    if not any(p in text for p in GZIP_PREFIXES for text in functions):
         return []
     return [header(GZIP), *([header(GZIP_STREAM)] if any(GZIP_LIVE in text for text in functions) else [])]

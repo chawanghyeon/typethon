@@ -9,6 +9,7 @@ from typethon.astutil import (
     called_name,
     loaded,
     method_call,
+    named,
     part_of,
     placed,
     plain_items,
@@ -57,8 +58,13 @@ def csv_call(e: ast.expr) -> str | None:
     return found[1] if found is not None and found[0].id == CSV else None
 
 
+def is_buffer(e: ast.expr | None) -> bool:
+    found = e.func if isinstance(e, ast.Call) else e
+    return isinstance(found, ast.Attribute) and found.attr == "StringIO" and named(found.value, ("io",))
+
+
 def is_open_call(e: ast.expr) -> bool:
-    return called_name(e) == "open"
+    return called_name(e) == "open" or is_buffer(e)
 
 
 def is_stream(e: ast.expr) -> bool:
@@ -85,7 +91,7 @@ class FileLowering(ast.NodeTransformer):
 
     def scoped(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
         saved = (self.files, self.writers)
-        self.files, self.writers = set(), {}
+        self.files, self.writers = {a.arg for a in node.args.args if is_buffer(a.annotation)}, {}
         self.generic_visit(node)
         self.files, self.writers = saved
         return node

@@ -11,8 +11,13 @@ from typethon.types import BOOL, BYTES, FLOAT, INT, NONE, STR, ListT, Mode, OptT
 
 SYSTEM_MODULES = ("logging", "os", "random", "sys", "time")
 REJECTED = {
-    "subprocess": "it starts other programs, which no typed signature describes",
-    "threading": "typethon runs one thread, as its borrow checker assumes",
+    "threading": "typethon runs one thread, as its borrow checker assumes; "
+    "use `asyncio.create_task` for work that overlaps",
+    "queue": "typethon runs one thread, so a queue between threads has no use; use `asyncio.Queue` between tasks",
+    "signal": "a handler runs between any two statements, where the borrow checker cannot see it; "
+    "`asyncio.run` already stops tasks with `CancelledError` on SIGINT and SIGTERM",
+    "pickle": "it writes any object of the program and reads back whatever type the file holds; "
+    "write `json` (`import json`) or a model's `model_dump_json`",
     "socket": "typethon has no sockets yet; a server program is served by the web runtime",
     "sse_starlette": (
         'return `StreamingResponse(events(), media_type="text/event-stream")` of a generator that yields "data: ..."'

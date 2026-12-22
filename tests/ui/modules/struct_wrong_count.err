@@ -1,0 +1,7 @@
+error[invalid-arguments]: struct.error: pack expected 2 items for packing (got 1)
+ --> struct_wrong_count.py:5:11
+  |
+5 |     print(struct.pack("<II", 1))
+  |           ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

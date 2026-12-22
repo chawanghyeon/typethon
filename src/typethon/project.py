@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from typethon.astutil import bound_in, keep_written, named, placed, plain_names
+from typethon.astutil import bound_in, keep_written, placed, plain_names
 from typethon.class_shape import constant
 from typethon.codes import Code
 from typethon.errors import (
@@ -25,6 +25,7 @@ from typethon.errors import (
     reworded,
     syntax_span,
 )
+from typethon.import_forms import module_reads
 from typethon.imports import IMPORTED_MODULES
 from typethon.project_rename import Binding, Names, Renamer, Unit
 from typethon.syntax import (
@@ -494,9 +495,7 @@ class Loader:
     def module_uses(self, unit: Unit, line: int) -> None:
         stored = set().union(*bound_in(unit.tree))
         for module in IMPORTED_MODULES:
-            use = next(
-                (n for n in ast.walk(unit.tree) if isinstance(n, ast.Attribute) and named(n.value, (module,))), None
-            )
+            use = next(iter(module_reads(unit.tree, module)), None)
             if use is not None and module not in unit.imported and module not in stored:
                 fix = Fix(f"add `import {module}`", Applicability.SAFE, (inserted(line, f"import {module}\n"),))
                 raise error_at(

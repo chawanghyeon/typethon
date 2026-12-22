@@ -1,5 +1,8 @@
 import ast
 import copy
+import gzip
+import inspect
+import platform
 import sys
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
@@ -40,6 +43,7 @@ from typethon.stdlib_forms import (
     counter_arguments,
     getter_lambda,
     has_keyword,
+    is_text_mode,
     namedtuple_fix,
     partial_lambda,
     plain_parameters,
@@ -71,6 +75,14 @@ MODULES = (
     "tempfile",
     "shutil",
     "calendar",
+    "io",
+    "fnmatch",
+    "glob",
+    "getpass",
+    "platform",
+    "zlib",
+    "gzip",
+    "subprocess",
 )
 VIRTUAL = {
     "operator": ("itemgetter", "attrgetter"),
@@ -138,6 +150,9 @@ OVERLOADS: dict[Key, Variants] = {
     ("heapq", "nsmallest"): (("nsmallest_key", keyed),),
     ("heapq", "nlargest"): (("nlargest_key", keyed),),
     **{("bisect", name): ((f"{name}_key", keyed_search),) for name in SEARCHES},
+    ("gzip", "compress"): (("compress_plain", lambda c: not has_keyword(c, "mtime")),),
+    ("subprocess", "run"): (("run_text", is_text_mode),),
+    ("subprocess", "check_output"): (("check_output_text", is_text_mode),),
 }
 VARIANTS = {variant: key[1] for key, variants in OVERLOADS.items() for variant, _ in variants}
 PREPARED: dict[Key, Callable[[ast.Call], str | None]] = {COUNTER: counter_arguments, CHAIN_MAP: chain_arguments}
@@ -179,9 +194,18 @@ def is_future(stmt: ast.stmt) -> bool:
     return isinstance(stmt, ast.ImportFrom) and stmt.module == "__future__"
 
 
+HOST_VALUES: dict[str, int | str] = {
+    "ORDERED_DICT_REPR": int(sys.version_info >= (3, 12)),
+    "PYTHON_VERSION": platform.python_version(),
+    "SYSTEM_BYTE": int(gzip.compress(b"", mtime=0)[9] != 255),
+    "STAMPED": int(inspect.signature(gzip.compress).parameters["mtime"].default is None),
+}
+
+
 def versioned(stmt: ast.stmt) -> None:
-    if defined_name(stmt) == "ORDERED_DICT_REPR" and isinstance(stmt, ast.AnnAssign):
-        stmt.value = placed(ast.Constant(int(sys.version_info >= (3, 12))), stmt)
+    name = defined_name(stmt)
+    if name in HOST_VALUES and isinstance(stmt, ast.AnnAssign):
+        stmt.value = placed(ast.Constant(HOST_VALUES[name]), stmt)
 
 
 @cache

@@ -17,7 +17,8 @@ from typethon.astutil import (
     subscripts,
     tree_text,
 )
-from typethon.errors import Applicability, Edit, Fix, replaced, span_of
+from typethon.codes import Code
+from typethon.errors import Applicability, Edit, Fix, error_at, replaced, span_of
 from typethon.natives import built
 
 LOCATED = (ast.expr, ast.stmt, ast.arg, ast.keyword, ast.alias, ast.excepthandler, ast.pattern)
@@ -339,3 +340,17 @@ def namedtuple_fix(tree: ast.Module, stmt: ast.ImportFrom) -> Fix | None:
     edits += [replaced(s, text) for s, text in classes if text is not None]
     message = "write each as a `NamedTuple` class; its fields are `int` and need their real types"
     return Fix(message, Applicability.UNSAFE, tuple(edits))
+
+
+def is_text_mode(call: ast.Call) -> bool:
+    for kw in call.keywords:
+        if kw.arg == "encoding" and (string_literal(kw.value) or "").lower() in ("utf-8", "utf8"):
+            kw.arg, kw.value = "text", placed(ast.Constant(True), kw.value)
+        if kw.arg in ("encoding", "errors"):
+            raise error_at(kw.value, Code.INVALID_ARGUMENTS, "typethon reads text as UTF-8; write `text=True`")
+        if kw.arg in ("text", "universal_newlines"):
+            if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, bool):
+                return kw.value.value
+            message = f"`{kw.arg}` is `True` or `False` written out, so the type of the output is known"
+            raise error_at(kw.value, Code.INVALID_ARGUMENTS, message)
+    return False

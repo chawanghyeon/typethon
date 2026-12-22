@@ -356,8 +356,10 @@ Structures that would hold references, such as graphs, hold list indices instead
 - `Optional[T]` means `T | None` and `Union[A, B]` means `A | B`, as in `typing`, and `NAME: Final = value` or
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
   `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as
-  `import json`, is rejected with the list of those it does; `import subprocess`, `import threading` and
-  `import socket` are rejected with the reason. `import os`, `sys`, `time`, `random` and `logging` give the names
+  `import json`, is rejected with the list of those it does; `import threading`, `queue`, `signal`, `pickle` and
+  `socket` are rejected with the reason and what to write instead. `typing.cast`, `overload`, `assert_never`,
+  `assert_type`, `reveal_type`, `NoReturn` and `Never`, and `collections.abc.Collection`, `Hashable`,
+  `MutableSequence` and `MutableMapping`, are rejected the same way. `import os`, `sys`, `time`, `random` and `logging` give the names
   of the bullet that starts with `import os`.
   `import os`, is rejected with the list of those it does; `import sys` gives `sys.stdin`, `sys.stdout` and
   `sys.stderr` only. An import of a file of the program is read as the section on several files says.
@@ -878,6 +880,39 @@ Structures that would hold references, such as graphs, hold list indices instead
   a row is a `list` or a literal list or tuple whose items are `str`, `int`, `float` or `bool`, and a dict row has one
   value type; a writer used any other way is rejected. `QUOTE_NONNUMERIC`, `escapechar`, `dialect` and `strict` are
   not supported, and `newline=""` is how CPython asks the file to leave `\r\n` alone.
+- `import io` gives `StringIO` and `BytesIO`: `write`, `writelines`, `read`, `readline`, `readlines`, `getvalue`,
+  `seek`, `tell`, `truncate`, `close`, `closed`, iteration and `with`, with CPython's messages for a closed buffer or
+  a bad `seek`. `StringIO(newline=...)` other than `"\n"` is not supported. A parameter typed `io.StringIO` or
+  `TextIO` takes one, and `csv.reader`, `csv.writer`, `DictReader` and `DictWriter` work over such a parameter as over a
+  file. `print(x, file=buf)` writes to a buffer.
+- `contextlib.suppress(E, ...)`, `nullcontext(value)`, `closing(x)` and `redirect_stdout(buf)` are `with` items that
+  the compiler writes as the `try` they mean, so they take no object of their own and cannot be kept in a variable or
+  passed on. `redirect_stdout` takes an `io.StringIO` and writes what the body printed to it when the body ends, and
+  `redirect_stderr` is rejected.
+- `import struct` gives `pack`, `unpack`, `unpack_from`, `iter_unpack`, `calcsize`, `Struct` and `error` when the
+  format is a text written out or a module constant, so `unpack` has the tuple type the format gives. Native size and
+  alignment (`@` and no prefix) are the compiling machine's. The formats `e` and `p` are rejected, a `pack` with the
+  wrong number of values is a compile error, and an unsigned 64-bit value above 2**63 - 1 raises `OverflowError` where
+  CPython returns it.
+- `import glob` gives `glob` and `iglob` (both give a `list[str]`, in the order the directory lists them, as CPython
+  does), `escape` and `has_magic`; `import fnmatch` gives `fnmatch`, `fnmatchcase` and `filter`; `import getpass`
+  gives `getuser`; `import platform` gives `system`, `node`, `release`, `version`, `machine`, `python_version` (the
+  version of the Python that compiled the program) and `python_implementation`.
+- `import zlib` gives `compress`, `decompress`, `crc32`, `adler32`, `error` and the level constants, and
+  `import gzip` gives `compress`, `decompress` and `BadGzipFile`, over the system zlib. `gzip.compress` writes
+  `mtime=0` where CPython writes the current time, so its output does not change from run to run.
+- `import subprocess` gives `run`, `call`, `check_call`, `check_output`, `getoutput`, `getstatusoutput`, `PIPE`,
+  `STDOUT`, `DEVNULL`, `CompletedProcess`, `CalledProcessError`, `TimeoutExpired` and `SubprocessError`, with the
+  keywords `stdin`, `input`, `stdout`, `stderr`, `capture_output`, `shell`, `cwd` (a `str`), `timeout`, `check`, `env`
+  and `text` or `universal_newlines` written as `True` or `False`, which picks the type of `stdout`: `bytes` without it
+  and `str` (UTF-8, newlines translated) with it, so `CompletedProcess[str]` and `CompletedProcess[bytes]` are
+  different types. `args` is a `list[str]` or a `str`, which is the program with `shell=False` and the command with
+  `shell=True`. The child is started with `fork` and `execve` over `PATH`, both pipes are read while the input is
+  written, so a large input and output do not stall, and a program that does not exist raises `FileNotFoundError`
+  with CPython's text. `stdout` and `stderr` of a result that did not capture them are empty, not `None`; `cmd`
+  and `args` are a `list[str]` (a shell command is a list of one); `output` and `stderr` of a `CalledProcessError` or
+  `TimeoutExpired` are `str` (decoded with replacement). `Popen`, `encoding`, `errors`, a file as `stdout`, `bufsize`
+  and `preexec_fn` are not supported.
 - `import tempfile` gives `gettempdir()`, `gettempprefix()`, `mkdtemp(suffix, prefix, dir)` and
   `TemporaryDirectory(suffix, prefix, dir, ignore_cleanup_errors)`, which is entered by `with ... as name`, gives the
   directory's text, and removes it and what it holds when the `with` ends, and has `.name` and `cleanup()`.
