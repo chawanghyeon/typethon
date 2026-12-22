@@ -76,8 +76,16 @@ inside that loop. Reassigning the loop variable is rejected. When a name is used
 loop gets its own variable, as Rust's `for` binds a new one, so `for a in accounts` can read in one loop, change in
 the next and loop over strings in a third. A name also used outside its loops keeps one variable and one type.
 
-Functions return owned values only, so a borrow never outlives the call that made it. Structures that would hold
-references, such as graphs, hold list indices instead.
+A function that returns a stored value, as `def find(key: str) -> Item: return items[key]` or a loop's `return user` does,
+lends it: the caller gets a borrow of what the function read, as `fn find(&self) -> &Item` gives in Rust, and CPython
+returns the stored object itself. `x = find(k)` borrows until `x`'s last use, `find(k).price = 3.0` changes the stored
+object, and `T | None` is a pointer that is null for `None`. While the result is in use, neither the arguments it was
+read from nor the module values the function reads can change, and it cannot be moved into another object, a list or an
+annotated name: copy it with `copy.deepcopy(...)`. A caller that changes the result borrows mutably, as with a `get_mut`
+beside `get`, so two such results do not live at once. Every `return` of the function must give a stored value or
+`None`; one that also returns a new object returns owned values only. A property and `__getitem__` lend in the same way. Generators, coroutines, methods a subclass
+overrides, special methods and the functions of an extension module return owned values only.
+Structures that would hold references, such as graphs, hold list indices instead.
 
 ## Types and syntax
 

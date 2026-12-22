@@ -9,8 +9,8 @@ class Point:
     x: int
 
 
-def first(xs: list[T]) -> T:
-    return copy.deepcopy(xs[0])
+def first(xs: list[T]) -> list[T]:
+    return [copy.deepcopy(xs[0])]
 
 
 def main() -> None:

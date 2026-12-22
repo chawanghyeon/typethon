@@ -1,8 +1,8 @@
 error[move-out-of-borrow]: cannot move out of a field or a list element
-  --> generic_moves.py:13:12
+  --> generic_moves.py:13:13
    |
-13 |     return xs[0]
-   |            ^^^^^
+13 |     return [xs[0]]
+   |             ^^^^^
 18 |     print(first([Point(1)]))
    |           ----------------- in `first` called with list[Point]
    = help: copy it: `copy.deepcopy(xs[0])` (unsafe fix)

@@ -131,6 +131,10 @@ def same_expression(a: object, b: object) -> bool:
     return a == b
 
 
+def leaves(e: ast.expr) -> list[ast.expr]:
+    return [*leaves(e.body), *leaves(e.orelse)] if isinstance(e, ast.IfExp) else [e]
+
+
 def access_path(e: ast.expr) -> list[ast.expr]:
     path = [e]
     while isinstance(path[0], ast.Attribute | ast.Subscript):

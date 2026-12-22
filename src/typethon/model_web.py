@@ -126,3 +126,4 @@ def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
         decl = models.decls.get(name.partition("[")[0])
         if decl is not None:
             prog.models[name] = model_info(prog, name, decl)
+    prog.boxings |= {(target, target) for _, target in prog.boxings if target in prog.models}

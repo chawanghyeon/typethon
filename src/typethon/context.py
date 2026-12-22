@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from typing import TypeVar
 
 from typethon.closures import Lifted
 from typethon.codes import Code
@@ -28,6 +29,7 @@ from typethon.syntax import Module
 from typethon.types import ClassT, DictT, DynT, Kind, ListT, Mode, NamedT, TaskT, Type
 
 Narrowed = dict[str, Type]
+R = TypeVar("R")
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,7 @@ class CheckContext(ABC):
     consumed: set[ast.expr]
     unpackable: set[ast.expr]
     only_read: set[ast.expr]
+    lookups: set[ast.expr]
     temporaries: set[ast.expr]
     discarded: set[ast.expr]
     asyncio: bool
@@ -183,6 +186,18 @@ class CheckContext(ABC):
 
     @abstractmethod
     def typed_argument(self, a: ast.expr, t: Type | None, mode: Mode, i: int, what: str) -> Type: ...
+
+    @abstractmethod
+    def static_owner(self, base: ast.expr) -> tuple[str | None, Var | None]: ...
+
+    @abstractmethod
+    def each_branch(self, e: ast.IfExp, visit: Callable[[ast.expr], R]) -> list[R]: ...
+
+    @abstractmethod
+    def called_function(self, value: ast.expr) -> Func | None: ...
+
+    @abstractmethod
+    def lends(self, value: ast.expr) -> bool: ...
 
     @abstractmethod
     def passed(self, a: ast.expr, p: Param) -> Mode: ...

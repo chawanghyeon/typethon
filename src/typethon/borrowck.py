@@ -3,9 +3,10 @@ from enum import Enum
 
 from typethon.codes import Code
 from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
-from typethon.effects import Effects
+from typethon.effects import Effects, Roots, passes_on, results
 from typethon.errors import (
     Applicability,
+    CompileError,
     Diagnostics,
     Edit,
     Fix,
@@ -57,7 +58,8 @@ from typethon.mir import (
     rvalue_operands,
     written,
 )
-from typethon.program import FIELD_LOCAL, Program
+from typethon.modes import Wanted
+from typethon.program import FIELD_LOCAL, FnDef, Program, RefMode
 from typethon.types import ClassT, CoroT, DynT, Fields, IterT, Kind, Mode, TupleT, copy_call, holds_loans, immutable
 
 
@@ -222,31 +224,48 @@ class MaybeUninit:
 Kept = frozenset[tuple[int, Local]]
 
 
+@dataclass
+class Keeping:
+    iterators: set[Local]
+    results: set[Local]
+    activated: dict[int, int]
+    roots: dict[str, Roots]
+
+
 class ReachingLoans:
     backward = False
 
     def __init__(
         self,
-        loans: dict[int, Loan],
+        loans: dict[int, list[Loan]],
         live_after: dict[int, frozenset[Local]],
         live_in: list[frozenset[Local]],
-        iterators: set[Local],
-        activated: dict[int, int],
+        keeping: Keeping,
     ) -> None:
+        self.iterators, self.keepers = keeping.iterators, keeping.iterators | keeping.results
+        self.activated, self.roots = keeping.activated, keeping.roots
         self.loans = loans
         self.live_after = live_after
         self.live_in = live_in
-        self.iterators = iterators
-        self.activated = activated
 
     def iterator(self, place: Place) -> bool:
         return not place.projection and place.local in self.iterators
 
+    def kept(self, node: Statement | Terminator) -> list[Operand]:
+        operands = node_operands(node)
+        roots = self.roots.get(node.callee.name) if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
+        return operands if roots is None else [op for i, op in enumerate(operands) if i in roots.params]
+
     def captured(self, state: Kept, node: Statement | Terminator) -> set[tuple[int, Local]]:
         made = written(node)
-        if made is None or made.projection or made.local not in self.iterators:
+        if (
+            made is None
+            or made.projection
+            or made.local not in self.keepers
+            or not isinstance(node, Call | Await | Assign)
+        ):
             return set()
-        lent = {op.place.local for op in node_operands(node) if isinstance(op, Copy | Move) and not op.place.projection}
+        lent = {op.place.local for op in self.kept(node) if isinstance(op, Copy | Move) and not op.place.projection}
         return {(self.activated.get(held, held), made.local) for held, keeper in state if keeper in lent}
 
     def bottom(self) -> Kept:
@@ -259,17 +278,17 @@ class ReachingLoans:
         return a | b
 
     def transfer(self, state: Kept, node: Statement | Terminator) -> Kept:
-        loan = self.loans.get(id(node))
+        loans = self.loans.get(id(node), [])
         inherited: set[tuple[int, Local]] = set()
-        if loan is not None and (loan.place.projection[:1] == (Deref(),) or self.iterator(loan.place)):
-            inherited = {(held, loan.holder) for held, keeper in state if keeper == loan.place.local}
+        for loan in loans:
+            if loan.place.projection[:1] == (Deref(),) or self.iterator(loan.place):
+                inherited |= {(held, loan.holder) for held, keeper in state if keeper == loan.place.local}
         inherited |= self.captured(state, node)
         local = defined(node)
         if local is not None:
             state = frozenset(pair for pair in state if pair[1] != local)
         state = state | inherited
-        if loan is not None:
-            state = state | {(loan.id, loan.holder)}
+        state = state | {(loan.id, loan.holder) for loan in loans}
         live = self.live_after[id(node)]
         return frozenset(pair for pair in state if pair[1] in live)
 
@@ -283,19 +302,25 @@ class BorrowChecker:
         self.body = body
         self.fields = fields
         self.effects = effects
-        self.wanted: dict[tuple[str, str], Mode] = {}
+        self.finished = False
+        self.wanted = Wanted()
+        self.returning = results(body)
+        calls = [block.terminator for block in body.blocks if isinstance(block.terminator, Call)]
+        self.lent_by = {call.destination.local: call for call in calls if call.destination and self.lending(call)}
+        self.own_globals()
         self.shared = {
             i: d.text for i, d in enumerate(body.locals) if d.kind is Kind.GLOBAL and d.text in effects.changed
         }
         self.loans: list[Loan] = []
-        by_stmt: dict[int, Loan] = {}
+        by_stmt: dict[int, list[Loan]] = {}
         for block in body.blocks:
+            by_stmt[id(block.terminator)] = self.lent_globals(block.terminator)
             for stmt in block.statements:
                 if isinstance(stmt, Assign) and isinstance(stmt.rvalue, Ref | Lookup):
                     rv = stmt.rvalue
                     loan = Loan(len(self.loans), rv.place, rv.kind, stmt.place.local, rv.call)
                     self.loans.append(loan)
-                    by_stmt[id(stmt)] = loan
+                    by_stmt[id(stmt)] = [loan]
         activated: dict[int, int] = {}
         for loan in [loan for loan in self.loans if loan.two_phase]:
             activated[loan.id] = len(self.loans)
@@ -305,8 +330,42 @@ class BorrowChecker:
         self.live_analysis = Liveness({i for i, d in enumerate(body.locals) if d.ref is not None} | self.iterators)
         self.uninit = solve(body, self.uninit_analysis)
         self.live = solve(body, self.live_analysis)
-        self.loan_analysis = ReachingLoans(by_stmt, self.live_after(), self.live, self.iterators, activated)
+        self.loan_analysis = ReachingLoans(
+            by_stmt, self.live_after(), self.live, Keeping(self.iterators, set(self.lent_by), activated, effects.roots)
+        )
         self.reach = solve(body, self.loan_analysis)
+
+    def lending(self, node: Statement | Terminator) -> RefMode | None:
+        if not isinstance(node, Call) or not isinstance(node.callee, FnDef) or node.destination is None:
+            return None
+        lends = self.effects.prog.funcs[node.callee.name].lends
+        return None if lends is RefMode.NEVER else lends
+
+    def own_globals(self) -> None:
+        held = {d.text for d in self.body.locals if d.kind is Kind.GLOBAL}
+        for block in self.body.blocks:
+            if self.lending(block.terminator) is None:
+                continue
+            for name in sorted(self.reached(block.terminator) - held):
+                held.add(name)
+                self.body.locals.append(LocalDecl(self.effects.types[name], Kind.GLOBAL, name, name, RefKind.SHARED))
+
+    def reached(self, node: Statement | Terminator) -> set[str]:
+        assert isinstance(node, Call) and isinstance(node.callee, FnDef)
+        return self.effects.roots.get(node.callee.name, Roots()).names & self.effects.changed
+
+    def lent_globals(self, node: Statement | Terminator) -> list[Loan]:
+        lends = self.lending(node)
+        if lends is None or not isinstance(node, Call) or node.destination is None:
+            return []
+        reached = self.reached(node)
+        kind = RefKind.MUT if lends is RefMode.CHANGE else RefKind.SHARED
+        found = []
+        for i, decl in enumerate(self.body.locals):
+            if decl.kind is Kind.GLOBAL and decl.text in reached:
+                found.append(Loan(len(self.loans), Place(i, (Deref(),)), kind, node.destination.local, None))
+                self.loans.append(found[-1])
+        return found
 
     def live_after(self) -> dict[int, frozenset[Local]]:
         after: dict[int, frozenset[Local]] = {}
@@ -341,7 +400,20 @@ class BorrowChecker:
             for k, stmt in enumerate([*block.statements, block.terminator]):
                 state = uninit[k]
                 assert state is not None
-                self.check(stmt, state, self.active(reach[k], live[k]))
+                try:
+                    self.check(stmt, state, self.active(reach[k], live[k]))
+                except CompileError:
+                    self.wanted.passed |= self.given_to(stmt)
+                    raise
+
+    def given_to(self, node: Statement | Terminator) -> set[tuple[str, int]]:
+        calls = [block.terminator for block in self.body.blocks if isinstance(block.terminator, Call)]
+        return {
+            (call.callee.name, i)
+            for call in calls
+            for i, op in enumerate(call.args)
+            if isinstance(call.callee, FnDef) and isinstance(op, Move) and (call is node or op.place == written(node))
+        }
 
     def name(self, local: Local) -> str:
         return self.body.locals[local].text
@@ -368,6 +440,8 @@ class BorrowChecker:
             return
         waits = isinstance(stmt, Await | Yield)
         effect = self.effects.at(self.body, stmt)
+        if self.lending(stmt) is RefMode.CHANGE:
+            effect.writes |= self.reached(stmt)
         for loan in loans:
             name = self.shared[loan.place.local]
             if waits or name in effect.writes or (loan.kind is RefKind.MUT and name in effect.reads):
@@ -376,6 +450,8 @@ class BorrowChecker:
     def check_assign(self, stmt: Assign, uninit: Unset, loans: list[Loan]) -> None:
         rv = stmt.rvalue
         for op in rvalue_operands(rv):
+            if stmt.place.local in self.returning and isinstance(op, Move) and passes_on(rv):
+                self.want_lending(op.place)
             self.operand(op, uninit, loans, stmt.span)
         if isinstance(rv, Ref | Lookup):
             mutable = Access.RESERVE if rv.call is not None else Access.MUT
@@ -396,6 +472,9 @@ class BorrowChecker:
         self.access(place, Access.WRITE, loans, span)
 
     def check_call(self, term: Call | Await, uninit: Unset, loans: list[Loan]) -> None:
+        if self.lending(term) is not None and isinstance(term, Call) and term.destination is not None:
+            if self.body.locals[term.destination.local].ref is RefKind.MUT:
+                self.want_changeable(term, term.span)
         for op in term.args:
             self.operand(op, uninit, loans, term.span)
         for op in term.args:
@@ -462,6 +541,8 @@ class BorrowChecker:
         if decl.ref is not RefKind.SHARED:
             return
         name = self.name(place.local)
+        if place.local in self.lent_by:
+            self.want_changeable(self.lent_by[place.local], span)
         if decl.kind is Kind.GLOBAL:
             raise error_in(span, Code.READONLY_GLOBAL, readonly_value(name, "changed"), fix=readonly_fix(name))
         if decl.kind is Kind.READ:
@@ -488,8 +569,29 @@ class BorrowChecker:
         elif immutable(decl.ty):
             self.want(decl, Mode.OWN)
 
+    def want_changeable(self, call: Call, span: Span) -> None:
+        assert isinstance(call.callee, FnDef)
+        func = call.callee.name
+        lends = self.effects.prog.funcs[func].lends
+        if lends is RefMode.FIXED:
+            raise error_in(
+                span,
+                Code.BORROWED_MUTATION,
+                f"the value `{func}` returns is read-only here, because `{func}` still reads what holds it",
+                fix=help_only(f"return its key or index from `{func}`, and change the value where it is stored"),
+            )
+        if lends is RefMode.READ:
+            self.wanted.changing[self.body.name, call.span] = func
+
+    def want_lending(self, place: Place) -> None:
+        root = self.body.locals[place.local]
+        stored = root.kind in (Kind.GLOBAL, Kind.BORROW, Kind.LOOP)
+        inside = root.kind in (Kind.READ, Kind.INOUT) and len(place.projection) > 1
+        if stored or (inside and not narrowed_whole(self.body, place)):
+            self.wanted.lending.add(self.body.name)
+
     def want(self, decl: LocalDecl, mode: Mode) -> None:
-        self.wanted[self.body.name, decl.text] = mode
+        self.wanted.modes[self.body.name, decl.text] = mode
 
     def access(
         self,
@@ -510,6 +612,8 @@ class BorrowChecker:
         ]
         if blocking:
             iterating = [loan for loan in blocking if self.body.locals[loan.holder].kind is Kind.ITER]
+            if any(loan.holder == 0 for loan in blocking):
+                self.wanted.refused.add(self.body.name)
             raise error_in(span, Code.BORROW_CONFLICT, self.conflict(kind, [*iterating, *blocking][0], call))
 
     def held_by_future(self, verb: str, root: str, holder: LocalDecl, temporary: bool) -> str:
@@ -527,8 +631,11 @@ class BorrowChecker:
         verb = "move" if kind is Access.MOVE else "use" if kind in READS else "change"
         if holder.kind is Kind.ITER:
             return loop_conflict(kind, root)
+        unnamed = self.body.locals[loan.place.local].kind is Kind.TEMP
         if isinstance(holder.ty, IterT | CoroT):
-            return self.held_by_future(verb, root, holder, self.body.locals[loan.place.local].kind is Kind.TEMP)
+            return self.held_by_future(verb, root, holder, unnamed)
+        if holder.kind is Kind.BORROW and unnamed:
+            return f"`{holder.name}` borrows from `{root}`, which has no name and is gone after this statement"
         if holder.kind in HELD:
             return HELD[holder.kind].format(verb=verb, root=root, name=holder.name, text=holder.text)
         if loan.call is not None and loan.call == call:
@@ -562,12 +669,15 @@ def loop_conflict(kind: Access, root: str) -> str:
     return f"cannot change `{root}` while looping over it"
 
 
-def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> dict[tuple[str, str], Mode]:
+def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wanted:
     fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, bodies)
-    wanted: dict[tuple[str, str], Mode] = {}
+    wanted = Wanted()
     for body in bodies:
         checker = BorrowChecker(body, fields, effects)
         with errors.within(None, notes.get(body.name)):
             checker.run()
-        wanted |= checker.wanted
+            checker.finished = True
+        if not checker.finished and prog.funcs[body.name].lends is not RefMode.NEVER:
+            wanted.failed.add(body.name)
+        wanted.add(checker.wanted)
     return wanted

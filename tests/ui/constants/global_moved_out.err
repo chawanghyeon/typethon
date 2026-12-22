@@ -1,8 +1,8 @@
 error[readonly-global]: `PRIMES` is a module-level value built once before `main()` runs and is read-only, so it cannot be moved out
- --> global_moved_out.py:5:12
+ --> global_moved_out.py:5:13
   |
-5 |     return PRIMES
-  |            ^^^^^^
+5 |     return [PRIMES]
+  |             ^^^^^^
   = help: copy it: `PRIMES.copy()` (unsafe fix)
 
 1 error

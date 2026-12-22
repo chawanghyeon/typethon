@@ -1,8 +1,8 @@
 PRIMES = [2, 3, 5]
 
 
-def primes() -> list[int]:
-    return PRIMES
+def primes() -> list[list[int]]:
+    return [PRIMES]
 
 
 def main() -> None:

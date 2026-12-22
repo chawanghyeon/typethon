@@ -35,7 +35,7 @@ from typethon.errors import (
     replaced,
 )
 from typethon.imports import IMPORTED_MODULES, IMPORTED_NAMES, UNTYPED, untyped_error
-from typethon.program import Func, Param, ParamKind, Var, boxed_classes, held_classes, public
+from typethon.program import Func, Param, ParamKind, RefMode, Var, boxed_classes, held_classes, public
 from typethon.resolve import inline_value
 from typethon.special import CHANGING, SPECIAL
 from typethon.syntax import (
@@ -570,6 +570,7 @@ class Collector(CheckContext):
         try:
             func = Func(name, [], self.return_type(node, name), node, owner=owner, decorator=method_decorator(node))
             func.type_args = self.type_args
+            func.lends = self.module.modes.lent_by(name) if self.module.executable else RefMode.NEVER
             if generic:
                 func.patterns = {
                     arg.arg: moded(arg.annotation)[1]

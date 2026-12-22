@@ -1,15 +1,17 @@
 import ast
 
-from typethon.astutil import same_expression, source_text
+from typethon.astutil import is_none, method_call, same_expression, source_text
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
 )
 from typethon.context import CheckContext
-from typethon.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.markers import SETTER
 from typethon.program import (
     Destructure,
+    Func,
+    RefMode,
     Rewrite,
     Var,
 )
@@ -33,12 +35,14 @@ from typethon.types import (
     Kind,
     ListT,
     Mode,
+    OptT,
     TupleT,
     Type,
     VarTupleT,
     ancestors,
     hashable,
     immutable,
+    present,
     shared_items,
     show,
 )
@@ -279,9 +283,36 @@ class Statements(CheckContext):
             )
         if ret == NONE:
             raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` returns None and cannot return a value")
+        if func.lends is not RefMode.NEVER:
+            self.lent_return(func, s.value)
+            return
+        if self.gives_lent(s.value) and self.module.executable and self.module.modes.request(func):
+            raise CompileError()
         t = self.expr(s.value, ret, Mode.OWN)
         if t != ret:
             raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(ret)}, got {show(t)}")
+
+    def gives_lent(self, value: ast.expr) -> bool:
+        if isinstance(value, ast.IfExp):
+            return self.gives_lent(value.body) or self.gives_lent(value.orelse)
+        return self.lends(value)
+
+    def lent_return(self, func: Func, value: ast.expr) -> None:
+        if isinstance(value, ast.IfExp):
+            self.each_branch(value, lambda branch: self.lent_return(func, branch))
+            self.types[value] = func.ret
+            return
+        if is_none(value) and isinstance(func.ret, OptT):
+            self.types[value], self.uses[value] = func.ret, Mode.READ
+            return
+        lent = self.is_variable_place(value) or self.lends(value)
+        t = self.expr(value, None, Mode.INOUT if lent and func.lends is RefMode.CHANGE else Mode.READ)
+        if not lent or t not in (func.ret, present(func.ret)):
+            self.module.modes.refuse(func.name)
+            raise CompileError()
+        stored = method_call(value)
+        if stored is not None and func.lends is RefMode.CHANGE and self.called_function(value) is None:
+            self.expr(stored[1].value, None, Mode.INOUT)
 
     def stmt_Try(self, s: ast.Try) -> None:
         self.kill_assigned(s.body)

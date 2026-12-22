@@ -1,0 +1,42 @@
+error[borrow-conflict]: `items` is borrowed across this `await`, where another task can change it
+  --> lent_result_held.py:24:5
+   |
+24 |     await asyncio.sleep(0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `items` into a local first
+
+error[borrow-conflict]: this call changes the module-level `items` while it is still borrowed here
+  --> lent_result_held.py:30:5
+   |
+30 |     forget("a")
+   |     ^^^^^^^^^^^
+   = help: copy what it needs of `items` into a local first
+
+error[borrow-conflict]: cannot change `items` while `one` borrows it
+  --> lent_result_held.py:36:5
+   |
+36 |     items["c"] = Item("c")
+   |     ^^^^^^^^^^
+
+error[move-out-of-borrow]: `find` lends a value stored elsewhere, as CPython returns the stored object, so it cannot be moved
+  --> lent_result_held.py:41:17
+   |
+41 |     rows.append(find("a"))
+   |                 ^^^^^^^^^
+   = help: bind it to a new name without an annotation, or copy it with `copy.deepcopy(...)`
+
+error[borrow-conflict]: this call changes the module-level `items` while it is still borrowed here
+  --> lent_result_held.py:46:9
+   |
+46 |     b = find("b")
+   |         ^^^^^^^^^
+   = help: copy what it needs of `items` into a local first
+
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> lent_result_held.py:53:12
+   |
+53 |     return rows[0]
+   |            ^^^^^^^
+   = help: copy it: `rows[0].copy()` (unsafe fix)
+
+6 errors

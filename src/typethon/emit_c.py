@@ -307,7 +307,7 @@ class FuncEmitter:
         return ", ".join(f"{self.local_type(i)} _{i}" for i in range(1, self.body.arg_count + 1)) or "void"
 
     def prototype(self) -> str:
-        ret = "void" if self.body.ret == NONE else ctype(self.body.ret)
+        ret = "void" if self.body.ret == NONE else self.local_type(0)
         return f"static {ret} {c_function(self.body.name)}({self.params()})"
 
     def blocks(self) -> list[str]:
@@ -410,6 +410,8 @@ class FuncEmitter:
         elif isinstance(rv, Lookup):
             table, t = self.place(rv.place)
             self.emit(f"{dest} = tt_lend_{mangle(t)}(&{table}, {self.operand(rv.key)});")
+        elif self.body.locals[stmt.place.local].nullable and not stmt.place.projection:
+            self.emit(f"{dest} = NULL;")
         elif isinstance(rv, Aggregate) and isinstance(rv.ty, ListT | DictT | SetT):
             self.literal(dest, rv.ty, rv.operands)
         else:
@@ -518,7 +520,8 @@ class FuncEmitter:
                 self.emit(f"if (tt_unwinding) {{ {self.discard(kept)}goto bb{term.unwind}; }}")
             self.emit(f"goto bb{term.target};")
         elif isinstance(term, Resume):
-            self.emit("return;" if self.body.ret == NONE else f"return {zero(self.body.ret)};")
+            nothing = "NULL" if self.body.locals[0].ref is not None else zero(self.body.ret)
+            self.emit("return;" if self.body.ret == NONE else f"return {nothing};")
         elif isinstance(term, Return):
             self.emit("return;" if self.body.ret == NONE else "return _0;")
         else:

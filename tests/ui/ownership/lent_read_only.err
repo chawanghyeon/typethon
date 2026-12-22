@@ -1,0 +1,8 @@
+error[borrowed-mutation]: the value `best` returns is read-only here, because `best` still reads what holds it
+  --> lent_read_only.py:21:5
+   |
+21 |     best(rows).name = "best"
+   |     ^^^^^^^^^^^^^^^
+   = help: return its key or index from `best`, and change the value where it is stored
+
+1 error

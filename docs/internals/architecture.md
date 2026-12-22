@@ -42,6 +42,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `copies.py` | a move of an immutable value that is borrowed, a field or element, or used again becomes a copy | Mojo implicit copies, moved on last use |
 | `dataflow.py` | forward and backward worklist solver, and liveness | `rustc_mir_dataflow` |
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
+| `build_places.py` | the place each expression that names one stands for, a borrow of it, and the value a lending function returns by reference | `rustc_mir_build::builder::expr::as_place` |
 | `build_await.py` | `await` as a terminator that polls a future in its own block, the future of `sleep`, `gather`, a task and `wait_for`, and the boxed frame of a recursive coroutine | `rustc_mir_build` `Await` lowering |
 | `build_displays.py` | list, set, dict and tuple displays, comprehensions and f-strings into MIR | `rustc_mir_build::builder::expr::into` |
 | `build_cursors.py` | `zip` and `enumerate` loops: one cursor per source that reports whether it has another item and binds it, tried in order as CPython's `zip` calls `next`, with the `strict=True` length check when the loop ends | CPython `zip_next`, `rustc_mir_build::builder` |

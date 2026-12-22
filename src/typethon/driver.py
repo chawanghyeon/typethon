@@ -23,6 +23,7 @@ from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
 from typethon.errors import (
     FILE_START,
+    CompileError,
     Diagnostics,
     InternalError,
     UsageError,
@@ -100,8 +101,10 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     web = collect_web(tree, errors)
     CoroutineNodes().visit(tree)
     models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
+    modes = modes or Modes()
+    modes.add_copies(tree)
     module = validate(tree, errors, executable, web is not None)
-    module.modes = modes or Modes()
+    module.modes = modes
     fresh = Fresh()
     lowered = lower_module(module, fresh, errors)
     lifted = [f.node for f in lowered.lifted.values()]
@@ -114,11 +117,18 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
 
 
 def checked_bodies(source: str, executable: bool, modes: Modes) -> tuple[Program, list[Body], Diagnostics]:
-    errors = Diagnostics()
-    prog = front_end(source, errors, executable, modes)
+    errors, known = Diagnostics(), modes.size
+    try:
+        prog = front_end(source, errors, executable, modes)
+    except CompileError:
+        if modes.size == known:
+            raise
+        return checked_bodies(source, executable, modes)
     bodies = build_mir(prog, errors.broken)
     implicit_copies(bodies, prog.fields())
-    if modes.learn(check_borrows(bodies, prog, errors), prog):
+    wanted = check_borrows(bodies, prog, errors)
+    wanted.failed |= {func.name for func in prog.funcs.values() if func.node in errors.broken}
+    if modes.learn(wanted, prog) or modes.size != known:
         return checked_bodies(source, executable, modes)
     return prog, bodies, errors
 

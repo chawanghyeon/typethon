@@ -5,7 +5,7 @@ import zlib
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 
-from typethon.c_types import ctype, drop, live_entry, mangle, prototype, variants
+from typethon.c_types import c_name, ctype, drop, live_entry, mangle, prototype, variants
 from typethon.codes import Code
 from typethon.enums import int_table, value_table
 from typethon.errors import CompileError, error_at
@@ -20,6 +20,7 @@ from typethon.types import (
     STR,
     ClassT,
     DictT,
+    DynT,
     EnumT,
     ListT,
     LitT,
@@ -48,6 +49,7 @@ KINDS: dict[type, str] = {
     NamedT: "tuple",
     UnionT: "union",
     ClassT: "model",
+    DynT: "open",
     EnumT: "enum",
 }
 EXTERNAL: dict[Type, Callable[[Type], list[str]]] = {}
@@ -101,6 +103,10 @@ def texts_reader(t: Type) -> str:
 
 def read_head(t: Type, c: Constraints | None = None) -> str:
     return f"static bool {reader(t, c)}(tt_json *node, {ctype(t)} *out, tt_errors *e, const tt_loc *loc)"
+
+
+def codec(t: Type, read: str, write: str) -> list[str]:
+    return [define(read_head(t), read), write_def(t, write)]
 
 
 def write_def(t: Type, body: str) -> str:
@@ -245,7 +251,7 @@ class Codec:
         if isinstance(t, ClassT):
             model = self.model(t)
             return [*(f.type for f in model.fields), *(c.type for c in model.computed)]
-        return components(t)
+        return [ClassT(t.name)] if isinstance(t, DynT) else components(t)
 
     def add(self, t: Type) -> None:
         if reader(t) in self.seen or (t in SCALAR_TYPES and not isinstance(t, LitT)):
@@ -324,7 +330,7 @@ class Codec:
         guard = list_guard("TT_ET_TUPLE" if tuple_like else "TT_ET_LIST")
         read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem))
         loop = f"for (int64_t i = 0; i < v->len; i++) {{ if (i) {COMMA} {writer(t.elem)}(out, &v->data[i]); }}"
-        return [define(read_head(t), f"{guard} {lax}{read}"), write_def(t, f"{LIST_OPEN} {loop} {LIST_CLOSE}")]
+        return codec(t, f"{guard} {lax}{read}", f"{LIST_OPEN} {loop} {LIST_CLOSE}")
 
     def defs_set(self, t: SetT) -> list[str]:
         read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem))
@@ -363,7 +369,7 @@ class Codec:
             f"for (int64_t i = 0; i < v->keys.len; i++) if ({live}) {{ if (!first) {COMMA} first = false; "
             f"{self.key_writer(key)} {COLON} {writer(value)}(out, &v->vals.data[i]); }}"
         )
-        return [define(read_head(t), read), write_def(t, f"{OPEN} bool first = true; {each} {CLOSE}")]
+        return codec(t, read, f"{OPEN} bool first = true; {each} {CLOSE}")
 
     def element_block(self, i: int, element: Type) -> str:
         return (
@@ -383,7 +389,7 @@ class Codec:
             f"if (!ok) {{ {cleanup} return false; }} *out = r; return true;"
         )
         items = f" {COMMA} ".join(f"{writer(element)}(out, &v->f{i});" for i, element in enumerate(t.elems))
-        return [define(read_head(t), read), write_def(t, f"{LIST_OPEN} {items} {LIST_CLOSE}")]
+        return codec(t, read, f"{LIST_OPEN} {items} {LIST_CLOSE}")
 
     def member_block(self, t: UnionT, i: int, member: Type) -> str:
         ct = ctype(t)
@@ -411,7 +417,7 @@ class Codec:
             "tt_errors_drop(&fail); return true; } tt_errors_merge(e, &fail); return false;"
         )
         chosen = variants(t, lambda member, name: f"{writer(member)}(out, &v->{name});", "v->tag")
-        return [define(read_head(t), read), write_def(t, chosen)]
+        return codec(t, read, chosen)
 
     def defs_enum(self, t: EnumT) -> list[str]:
         enum = self.enums[t.name]
@@ -428,7 +434,7 @@ class Codec:
             f"tt_errors_drop(&lax); for (int64_t i = 0; found && i < {len(enum.values)}; i++) if (t[i] == v) "
             f"{{ if (node->kind != TT_JSON_INT) tt_v_floor(e, TT_LAX); *out = i; return true; }} {fail}"
         )
-        return [define(read_head(t), read), write_def(t, f"{table} tt_json_put_int(out, t[*v]);")]
+        return codec(t, read, f"{table} tt_json_put_int(out, t[*v]);")
 
     def str_enum(self, t: EnumT, enum: Enumeration, fail: str) -> list[str]:
         tables = value_table(enum)
@@ -437,7 +443,7 @@ class Codec:
             "if (node->len == t_n[i] && memcmp(node->ptr, t[i], (size_t)t_n[i]) == 0) { *out = i; return true; } "
             f"{fail}"
         )
-        return [define(read_head(t), read), write_def(t, f"{tables} tt_json_put_str(out, t[*v], t_n[*v]);")]
+        return codec(t, read, f"{tables} tt_json_put_str(out, t[*v], t_n[*v]);")
 
     def check_model(self, model: Model) -> None:
         if model.extra == "allow":
@@ -528,6 +534,15 @@ class Codec:
             f"if (!ok) {{ {guarded} return false; }} {after}e->fields = tt_v_fields(e, set); *out = r; return true;"
         )
         return [define(read_head(t), read), self.model_write(t, model), self.known_def(t, model)]
+
+    def defs_open(self, t: DynT) -> list[str]:
+        base = ClassT(t.name)
+        model, m, ct = self.model(base), c_name(t.name), ctype(base)
+        names = [(f.name, ctype(f.type)) for f in model.fields] + [(SET_FIELD, "int64_t")] * model.tracked
+        held = ", ".join(f".f_{name} = *({of} *)((char *)v->data + v->vt->o_{name})" for name, of in names)
+        read = f"{ct} r; if (!{reader(base)}(node, &r, e, loc)) return false; *out = tt_box_{m}_as_{m}(r); return true;"
+        shown = f"{ct} held = {{{held}}}; {writer(base)}(out, &held);"
+        return codec(t, read, shown)
 
     def field_write(self, model: Model, f: ModelField | ComputedField, comma: str) -> str:
         if isinstance(f, ComputedField):

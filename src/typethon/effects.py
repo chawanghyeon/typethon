@@ -1,25 +1,32 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from typethon.mir import (
+    Aggregate,
     Assign,
     Await,
     Body,
     Call,
     Copy,
     Drop,
+    Lookup,
     Move,
     Place,
     Ref,
     RefKind,
+    Rvalue,
     Statement,
     Terminator,
+    Use,
     node_operands,
     place_type,
+    rvalue_operands,
+    written,
 )
-from typethon.program import INIT, Extern, FnDef, Intrinsic, Program
+from typethon.program import INIT, Extern, FnDef, Intrinsic, Program, RefMode
 from typethon.special import SPECIAL, family
-from typethon.types import ClassT, ClosureT, CoroT, DynT, FnT, IterT, Kind, Type, components
-from typethon.web_model import Model
+from typethon.types import ClassT, ClosureT, CoroT, DynT, FnT, IterT, Kind, OptT, Type, components
+from typethon.web_model import hook_names
 
 Node = Statement | Terminator
 
@@ -40,33 +47,134 @@ def spread(t: Type) -> list[Type]:
     return [t, *(part for inner in components(t) for part in spread(inner))]
 
 
-def hook_names(m: Model) -> list[str]:
-    checked = [
-        name for table in (m.field_validators, m.before_validators) for names in table.values() for name in names
-    ]
-    return [*checked, *m.model_validators, *m.default_functions.values(), *(c.func for c in m.computed)]
+@dataclass
+class Roots:
+    params: set[int] = field(default_factory=set)
+    names: set[str] = field(default_factory=set)
+
+
+def nodes(body: Body) -> list[Node]:
+    return [node for block in body.blocks for node in [*block.statements, block.terminator]]
+
+
+def assigns(body: Body) -> list[Assign]:
+    return [node for node in nodes(body) if isinstance(node, Assign)]
+
+
+def reaching_result(body: Body, given: Callable[[Assign], set[int]]) -> set[int]:
+    found, size = {0}, 0
+    while size < len(found):
+        size = len(found)
+        for s in assigns(body):
+            if s.place.local in found and not s.place.projection:
+                found |= given(s)
+    return found
+
+
+def passes_on(rv: Rvalue) -> bool:
+    return isinstance(rv, Use) or (isinstance(rv, Aggregate) and isinstance(rv.ty, OptT))
+
+
+def results(body: Body) -> set[int]:
+    def moved(s: Assign) -> set[int]:
+        places = [op.place for op in rvalue_operands(s.rvalue) if isinstance(op, Move) and passes_on(s.rvalue)]
+        return {place.local for place in places if not place.projection}
+
+    return reaching_result(body, moved)
+
+
+def lent_on(body: Body) -> set[int]:
+    if body.locals[0].ref is None:
+        return set()
+    found = reaching_result(body, lambda s: {s.rvalue.place.local} if isinstance(s.rvalue, Ref) else set())
+    return {local for local in found if local == 0 or body.locals[local].ref is not None}
+
+
+def changes(body: Body, local: int) -> bool:
+    lent, pending, seen = lent_on(body), [local], {0} - {local}
+    while pending:
+        held = pending.pop()
+        seen.add(held)
+        for s in assigns(body):
+            if s.place.local == held and s.place.projection:
+                return True
+            if isinstance(s.rvalue, Ref) and s.rvalue.kind is RefKind.MUT and s.rvalue.place.local == held:
+                if s.place.local not in lent:
+                    return True
+                pending += [s.place.local] if s.place.local not in seen else []
+    return False
 
 
 class Effects:
     def __init__(self, prog: Program, bodies: list[Body]) -> None:
         self.prog = prog
+        self.types = {d.text: d.ty for b in bodies for d in b.locals if d.kind is Kind.GLOBAL}
         self.fields = prog.fields()
         self.special = [name for name in prog.funcs if name.rpartition(".")[2] in SPECIAL]
         self.hooks = [name for m in prog.models.values() for name in hook_names(m)]
         self.values = {t.func for b in bodies for d in b.locals for t in spread(d.ty) if isinstance(t, ClosureT)}
         self.of = {body.name: self.own(body) for body in bodies}
+        self.roots = {body.name: Roots() for body in bodies if prog.funcs[body.name].lends is not RefMode.NEVER}
+        for _ in self.roots:
+            for body in bodies:
+                if body.name in self.roots:
+                    self.roots[body.name] = self.lent_from(body)
+        for body in bodies:
+            self.of[body.name].writes |= self.changed_through(body)
         self.settle({body.name: self.called(body) for body in bodies})
         self.changed = {written for name, e in self.of.items() if name != INIT for written in e.writes}
+
+    def lent_from(self, body: Body) -> Roots:
+        found, pending, seen = Roots(), [0], set()
+        while pending:
+            local = pending.pop()
+            if local in seen:
+                continue
+            seen.add(local)
+            if 1 <= local <= body.arg_count:
+                found.params.add(local - 1)
+            elif body.locals[local].kind is Kind.GLOBAL:
+                found.names.add(body.locals[local].text)
+            for node in nodes(body):
+                if written(node) == Place(local):
+                    pending += self.sources(node, found)
+        return found
+
+    def rooted(self, node: Node) -> Roots | None:
+        lender = node.callee if isinstance(node, Call) else None
+        return self.roots.get(lender.name) if isinstance(lender, FnDef) else None
+
+    def sources(self, node: Node, found: Roots) -> list[int]:
+        roots = self.rooted(node)
+        if roots is not None:
+            found.names |= roots.names
+            args = [op for i, op in enumerate(node_operands(node)) if i in roots.params]
+            return [op.place.local for op in args if isinstance(op, Copy | Move)]
+        if not isinstance(node, Assign):
+            return []
+        if isinstance(node.rvalue, Ref | Lookup):
+            return [node.rvalue.place.local]
+        given = node.rvalue.operand if isinstance(node.rvalue, Use) else None
+        return [given.place.local] if isinstance(given, Copy | Move) else []
+
+    def changed_through(self, body: Body) -> set[str]:
+        names: set[str] = set()
+        for node in nodes(body):
+            roots, dest = self.rooted(node), written(node)
+            if roots is not None and dest is not None and changes(body, dest.local):
+                names |= roots.names
+        return names
 
     def own(self, body: Body) -> Effect:
         effect = Effect()
         shared = {i: d.text for i, d in enumerate(body.locals) if d.kind is Kind.GLOBAL}
+        lent = {local for local in lent_on(body) if not changes(body, local)}
         for block in body.blocks if shared else []:
             for node in [*block.statements, block.terminator]:
-                self.touch(node, shared, effect)
+                self.touch(node, shared, effect, lent)
         return effect
 
-    def touch(self, node: Node, shared: dict[int, str], effect: Effect) -> None:
+    def touch(self, node: Node, shared: dict[int, str], effect: Effect, lent: set[int]) -> None:
         for op in node_operands(node):
             if isinstance(op, Copy | Move) and op.place.local in shared:
                 effect.reads.add(shared[op.place.local])
@@ -76,12 +184,11 @@ class Effects:
             effect.writes.add(shared[node.place.local])
         source = getattr(node.rvalue, "place", None)
         if isinstance(source, Place) and source.local in shared:
-            changes = isinstance(node.rvalue, Ref) and node.rvalue.kind is RefKind.MUT
-            (effect.writes if changes else effect.reads).add(shared[source.local])
+            changed = isinstance(node.rvalue, Ref) and node.rvalue.kind is RefKind.MUT and node.place.local not in lent
+            (effect.writes if changed else effect.reads).add(shared[source.local])
 
     def called(self, body: Body) -> set[str]:
-        nodes = [node for block in body.blocks for node in [*block.statements, block.terminator]]
-        return {name for node in nodes for name in self.callees(body, node)}
+        return {name for node in nodes(body) for name in self.callees(body, node)}
 
     def settle(self, calls: dict[str, set[str]]) -> None:
         growing = any(e.writes for name, e in self.of.items() if name != INIT)

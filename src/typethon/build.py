@@ -6,14 +6,12 @@ from typethon.astutil import (
     access_path,
     call_args,
     compares_identity,
-    impure,
-    method_call,
     same_expression,
     source_text,
     takes_slice,
 )
-from typethon.build_await import AwaitBuilder
 from typethon.build_loops import moved
+from typethon.build_places import PlaceBuilder
 from typethon.conversions import CONVERSIONS
 from typethon.errors import Span, span_of
 from typethon.mir import (
@@ -36,8 +34,6 @@ from typethon.mir import (
     Goto,
     Index,
     Local,
-    LocalDecl,
-    Lookup,
     MissingReturn,
     Move,
     Operand,
@@ -53,7 +49,6 @@ from typethon.mir import (
     Unreachable,
     Use,
     Yield,
-    indexed,
 )
 from typethon.program import (
     FOLDED,
@@ -67,6 +62,7 @@ from typethon.program import (
     Intrinsic,
     NestedDef,
     Program,
+    RefMode,
     Rewrite,
 )
 from typethon.special import runs_user_code
@@ -99,7 +95,6 @@ from typethon.types import (
     wrapping,
 )
 
-MEMBER = (ast.Name, ast.Attribute, ast.Subscript, ast.NamedExpr)
 IDENTITY = {"Is": "Eq", "IsNot": "NotEq"}
 
 
@@ -146,7 +141,7 @@ def op_name(op: ast.AST) -> str:
     return type(op).__name__
 
 
-class Builder(AwaitBuilder):
+class Builder(PlaceBuilder):
     def run(self) -> Body:
         node = self.func.node
         self.assert_holds(
@@ -187,9 +182,7 @@ class Builder(AwaitBuilder):
 
     def assign_value(self, target: ast.expr, value: ast.expr) -> None:
         if isinstance(target, ast.Name) and self.locals[self.variable(target)].kind is Kind.BORROW:
-            ref = self.locals[self.variable(target)].ref or RefKind.SHARED
-            lent = self.lookup(value, ref) if value in self.prog.lookups else Ref(self.place(value), ref)
-            self.push(Assign(Place(self.variable(target)), lent, span_of(target)))
+            self.borrow(value, Place(self.variable(target)), span_of(target))
             return
         if takes_slice(target):
             self.store_slice(value, target)
@@ -330,6 +323,8 @@ class Builder(AwaitBuilder):
         t = self.prog.types[s.value]
         if s.value in self.prog.entered:
             self.place(s.value)
+        elif s.value in self.prog.lookups:
+            self.address(s.value)
         elif t == NONE and isinstance(s.value, ast.Call):
             self.call_expr(s.value, None)
         else:
@@ -380,7 +375,9 @@ class Builder(AwaitBuilder):
         self.current = self.jump_to_new([then_end, self.current])
 
     def stmt_Return(self, s: ast.Return) -> None:
-        if s.value is not None:
+        if s.value is not None and self.func.lends is not RefMode.NEVER:
+            self.lend(s.value)
+        elif s.value is not None:
             self.push(Assign(Place(0), Use(self.value(s.value)), span_of(s)))
         self.end_statement(s)
         self.leave_scopes(0)
@@ -477,89 +474,6 @@ class Builder(AwaitBuilder):
         self.terminate(Unreachable())
         self.current = self.new_block()
 
-    def is_place(self, e: ast.expr) -> bool:
-        prog = self.prog
-        made = e in prog.fresh_subscripts or e in prog.rewrites or e in prog.value_reads or self.type_named(e)
-        return isinstance(e, MEMBER) and not made and not self.enum_read(e)
-
-    def enum_read(self, e: ast.expr) -> bool:
-        return isinstance(e, ast.Attribute) and (e in self.prog.members or isinstance(self.ty(e.value), EnumT))
-
-    def ty(self, e: ast.expr) -> Type:
-        return self.prog.wraps.get(e) or self.prog.boxes.get(e) or self.read_type(e)
-
-    def place(self, e: ast.expr) -> Place:
-        if isinstance(e, ast.NamedExpr):
-            self.assign_value(e.target, e.value)
-            return self.place(e.target)
-        if isinstance(e, ast.Name):
-            return self.narrowed_place(e, self.var_place(e))
-        assert isinstance(e, ast.Attribute | ast.Subscript)
-        base = self.address(e.value)
-        if isinstance(e, ast.Attribute):
-            index = self.prog.tuple_indexes.get(e)
-            return self.narrowed_place(e, base.project(Field(e.attr if index is None else str(index))))
-        d = self.prog.types[e.value]
-        if isinstance(d, TupleT):
-            return base.project(Field(str(self.prog.tuple_indexes[e])))
-        index = self.temp(INT, e.slice)
-        self.locals[index].element = source_text(e)
-        if isinstance(d, DictT | SetT):
-            return self.slot_place(e, base, d, index)
-        if isinstance(e.value, ast.Subscript) and isinstance(self.prog.types[e.value.value], ListT):
-            self.check_bounds(*indexed(base)[-1])
-        items = self.guarded(e, base, d)
-        self.into(e.slice, Place(index))
-        length = self.length_of_place(items, span_of(e))
-        self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span_of(e)))
-        return base.project(Index(index, e.lineno))
-
-    def narrowed_place(self, e: ast.Name | ast.Attribute, place: Place) -> Place:
-        declared = self.prog.unwrapped.get(e)
-        if declared is None:
-            return place
-        if isinstance(declared, OptT):
-            place, declared = place.project(Field("val")), declared.inner
-        t = self.prog.types[e]
-        if isinstance(declared, UnionT) and t in declared.members:
-            place, declared = place.project(Field(f"m{declared.members.index(t)}")), t
-        return place if t == declared or not isinstance(t, ClassT | DynT) else place.project(Downcast(t))
-
-    def guarded(self, e: ast.Subscript, base: Place, d: Type) -> Place:
-        if not isinstance(e.value, ast.Attribute | ast.Subscript) or not impure(e.slice):
-            return base
-        guard = self.temp(d, e.value, RefKind.SHARED, Kind.INDEXED)
-        self.push(Assign(Place(guard), Ref(base, RefKind.SHARED), span_of(e)))
-        return Place(guard, (Deref(),))
-
-    def slot_place(self, e: ast.Subscript, base: Place, d: DictT | SetT, index: Local) -> Place:
-        entered = e in self.prog.entered
-        call, args = self.keyed(e, base, RefKind.MUT if entered else RefKind.SHARED)
-        valued = isinstance(d, DictT) and e.slice not in self.prog.keyed
-        indexed_by = Intrinsic.DICT_INDEX if valued else Intrinsic.NTH
-        self.emit_call(Intrinsic.SETDEFAULT if entered else indexed_by, args, Place(index), call, span_of(e))
-        return base.project(Field("vals" if valued else "keys")).project(Index(index, e.lineno, checked=False))
-
-    def address(self, e: ast.expr) -> Place:
-        if isinstance(e, ast.Call) and e in self.prog.lookups:
-            lent = self.lookup(e, RefKind.SHARED)
-            self.locals.append(LocalDecl(self.ty(e), Kind.TEMP, source_text(e), None, RefKind.SHARED, None, True))
-            self.push(Assign(Place(len(self.locals) - 1), lent, span_of(e)))
-            return Place(len(self.locals) - 1, (Deref(),))
-        return self.place(e) if self.is_place(e) else self.temp_place(e)
-
-    def lookup(self, e: ast.expr, kind: RefKind) -> Lookup:
-        call = method_call(e)
-        assert call is not None
-        return Lookup(self.address(call[1].value), self.operand(call[0].args[0]), kind)
-
-    def temp_place(self, e: ast.expr) -> Place:
-        tmp = self.temp(self.ty(e), e)
-        self.into(e, Place(tmp))
-        if self.locals[tmp].owns_heap:
-            self.scope.append(tmp)
-        return Place(tmp)
-
     def operand(self, e: ast.expr, call: int | None = None) -> Operand:
         use = self.prog.uses[e]
         t = self.ty(e)
@@ -596,20 +510,6 @@ class Builder(AwaitBuilder):
         flag = self.temp(BOOL, e)
         self.emit_call(Intrinsic.NONEMPTY, [self.operand(e)], Place(flag), None, span_of(e))
         return Copy(Place(flag))
-
-    def borrow_into(self, e: ast.expr, ref: Local, call: int | None) -> None:
-        if isinstance(e, ast.IfExp):
-            self.branches(e, lambda branch: self.borrow_into(branch, ref, call))
-            return
-        source = self.address(e)
-        self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call, self.prog.views.get(e)), span_of(e)))
-
-    def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
-        cond = self.test(e.test)
-        self.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
-
-    def read_type(self, e: ast.expr) -> Type:
-        return self.prog.value_reads.get(e) or self.prog.types[e]
 
     def into_value(self, e: ast.expr, dest: Place) -> None:
         member = self.typed_temp(e)

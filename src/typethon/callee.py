@@ -10,7 +10,7 @@ from typethon.astutil import (
 )
 from typethon.codes import Code
 from typethon.conversions import CONVERSIONS, MATH_ARITIES, MATH_CALLS, MATH_ROUNDING, REDUCIBLE, shown
-from typethon.errors import Applicability, Fix, error_at, help_only, inserted, replaced
+from typethon.errors import CHANGING_COPY, Applicability, Fix, error_at, help_only, inserted, replaced, span_of
 from typethon.files import SPECIAL_CALLS
 from typethon.lower import NOT_A_KEY
 from typethon.methods import (
@@ -28,6 +28,7 @@ from typethon.program import (
     Keyed,
     Param,
     ParamKind,
+    RefMode,
     Rewrite,
     Taken,
     Taking,
@@ -504,6 +505,7 @@ class Callee(Methods):
             raise error_at(
                 f, Code.INVALID_CALL, f"`{callee.name}` is a static method", help_only("call it on the class")
             )
+        callee = self.changing_call(e, callee)
         receiver, *params = callee.params
         if isinstance(recv, DynT) and (callee.generator or callee.coroutine or callee.patterns):
             code, why = (
@@ -571,7 +573,13 @@ class Callee(Methods):
             self.bind(e, [(p.name, p.default) for p in params], what)
         return self.arguments.get(e, e.args)
 
+    def changing_call(self, e: ast.Call, callee: Func) -> Func:
+        site = self.current().name, span_of(e)
+        return self.funcs.get(f"{callee.name}{CHANGING_COPY}", callee) if site in self.module.modes.changing else callee
+
     def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
+        if callee is not (changing := self.changing_call(e, callee)):
+            return self.invoke(e, changing, changing.params, what)
         if callee.patterns and callee.template is None:
             return self.call_generic(e, callee, params)
         self.bind_call(e, params, what)
@@ -583,6 +591,8 @@ class Callee(Methods):
 
     def called(self, e: ast.Call, callee: Func) -> Type:
         self.calls[e] = FnDef(callee.name)
+        if callee.lends is not RefMode.NEVER:
+            self.lookups.add(e)
         return callee.ret
 
     def builtin(self, e: ast.Call, name: str) -> Type:

@@ -47,8 +47,8 @@ from typethon.mir import (
     indexed,
     node_places,
 )
-from typethon.program import INIT, DictView, Extern, FnDef, Func, Intrinsic, LoopKind, Program, Var
-from typethon.types import BOOL, INT, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy
+from typethon.program import INIT, DictView, Extern, FnDef, Func, Intrinsic, LoopKind, Program, RefMode, Var
+from typethon.types import BOOL, INT, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy, lent_empty
 
 ZERO_DIVISION = (
     dict.fromkeys(("FloorDiv", "Mod", "Div"), "division by zero")
@@ -112,6 +112,21 @@ class BuildContext(ABC):
     def test(self, e: ast.expr) -> Operand: ...
 
     @abstractmethod
+    def lent_kind(self, lender: str) -> RefKind: ...
+
+    @abstractmethod
+    def assign_value(self, target: ast.expr, value: ast.expr) -> None: ...
+
+    @abstractmethod
+    def keyed(self, e: ast.Subscript, table: Place, kind: RefKind) -> tuple[int, list[Operand]]: ...
+
+    @abstractmethod
+    def type_named(self, e: ast.expr) -> bool: ...
+
+    @abstractmethod
+    def call_expr(self, e: ast.Call, dest: Place | None) -> None: ...
+
+    @abstractmethod
     def into(self, e: ast.expr, dest: Place) -> None: ...
 
 
@@ -120,6 +135,9 @@ class LoopBuilder(BuildContext):
         self.prog = prog
         self.func = func
         self.locals = [LocalDecl(func.returned, Kind.RETURN, f"the value {func.name} returns")]
+        if func.lends is not RefMode.NEVER:
+            self.locals[0].ref = self.lent_kind(func.name)
+            self.locals[0].nullable = lent_empty(func.returned)
         self.vars: dict[str, Local] = {}
         for name, var in func.vars.items():
             self.vars[name] = len(self.locals)

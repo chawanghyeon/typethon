@@ -155,6 +155,7 @@ class Liveness:
 
     def __init__(self, tracked: set[Local]) -> None:
         self.tracked = tracked
+        self.returned = {0} & tracked
 
     def bottom(self) -> frozenset[Local]:
         return frozenset()
@@ -169,6 +170,8 @@ class Liveness:
         local = defined(node)
         if local is not None:
             state = state - {local}
+        if isinstance(node, Return):
+            return state | self.returned
         return state | (set(statement_uses(node)) & self.tracked)
 
     def unwind(self, state: frozenset[Local], node: Terminator, cleanup: BlockId) -> frozenset[Local]:

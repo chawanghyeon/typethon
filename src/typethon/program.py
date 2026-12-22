@@ -558,6 +558,13 @@ def shown_params(params: list[Param], shown: Callable[[Param], str]) -> list[str
     return out
 
 
+class RefMode(Enum):
+    NEVER = "never"
+    READ = "read"
+    CHANGE = "change"
+    FIXED = "fixed"
+
+
 @dataclass
 class Func:
     name: str
@@ -568,6 +575,7 @@ class Func:
     mutable_borrows: set[str] = field(default_factory=set)
     lent: set[str] = field(default_factory=set)
     changed: set[str] = field(default_factory=set)
+    lends: RefMode = RefMode.NEVER
     owner: str | None = None
     decorator: str | None = None
     type_args: dict[str, Type] = field(default_factory=dict)
@@ -704,7 +712,7 @@ class Program:
     postponed: bool = False
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)
     views: dict[ast.expr, OptT | DynT | UnionT | FnT] = field(default_factory=dict)
-    lookups: set[ast.Call] = field(default_factory=set)
+    lookups: set[ast.expr] = field(default_factory=set)
     boxings: set[tuple[str, str]] = field(default_factory=set)
     enums: dict[str, Enumeration] = field(default_factory=dict)
     members: dict[ast.Attribute, int] = field(default_factory=dict)

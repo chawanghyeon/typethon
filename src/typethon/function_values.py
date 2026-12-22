@@ -14,6 +14,7 @@ from typethon.program import (
     NestedDef,
     Param,
     ParamKind,
+    RefMode,
     shown_name,
 )
 from typethon.types import INFERRED, NONE, ClosureT, DynT, FnT, IterT, Mode, OptT, Type, UnionT, show
@@ -92,6 +93,9 @@ class FunctionValues(Collector):
             func = self.defined(e.func, e.captures) if lifted is not None else self.funcs[e.func]
         if not isinstance(expected, FnT):
             raise error_at(e, Code.LENT_FUNCTION, f"the function `{e.text}` is not a value here", help_only(PASSED))
+        if func.lends is not RefMode.NEVER:
+            self.module.modes.refuse(func.name)
+            raise CompileError()
         for name, p in zip(e.captures, func.params, strict=False):
             self.expr(name, p.type, p.mode)
         return ClosureT(func.name, self.function_type(e, func, func.params[len(e.captures) :]))

@@ -1,7 +1,7 @@
 import ast
 
 from typethon.assignments import partial_hint
-from typethon.astutil import int_literal, source_text, takes_slice
+from typethon.astutil import access_path, int_literal, source_text, takes_slice
 from typethon.class_attributes import CONSTANT_ASSIGNED
 from typethon.codes import Code
 from typethon.context import CheckContext
@@ -70,7 +70,9 @@ class Places(CheckContext):
         if isinstance(e, ast.Name):
             return self.place_type(e)
         if not isinstance(e, ast.Attribute | ast.Subscript) or (base := self.place_base(e)) is None:
-            return None
+            if not self.lends(e):
+                return None
+            return self.types[e] if e in self.lookups else self.expr(e, None, Mode.READ)
         self.types[e] = self.member_type(e, base)
         return self.types[e]
 
@@ -83,6 +85,9 @@ class Places(CheckContext):
         elif isinstance(e, ast.Attribute | ast.Subscript) and (base := self.variable_place(e.value)) is not None:
             t = self.member_type(e, base)
         else:
+            root = access_path(e)[0]
+            if isinstance(root, ast.Call):
+                self.expr(root, None, Mode.READ)
             raise error_at(e, Code.INVALID_ASSIGNMENT, "can only assign to a variable, a field or a list element")
         self.types[e] = t
         return t
@@ -290,7 +295,7 @@ class Places(CheckContext):
         if not isinstance(e, ast.Attribute):
             return None
         if getter is not None:
-            return self.rewrite_as(e, Rewrite(self.operator_call(e, e.attr, e.value, [], base)[0]))
+            return self.rewrite_lent(e, self.operator_call(e, e.attr, e.value, [], base)[0])
         return self.enum_attribute(e, base) if isinstance(base, EnumT) else None
 
     def item_call(self, e: ast.Subscript, base: Type) -> Type:
@@ -300,6 +305,10 @@ class Places(CheckContext):
             )
         call, _ = self.operator_call(e, "__getitem__", e.value, [e.slice], base)
         self.fresh_subscripts.add(e)
+        return self.rewrite_lent(e, call)
+
+    def rewrite_lent(self, e: ast.expr, call: ast.Call) -> Type:
+        self.lookups |= {e} if call in self.lookups else set()
         return self.rewrite_as(e, Rewrite(call))
 
     def enum_member(self, e: ast.Attribute, enum: Enumeration) -> Type:

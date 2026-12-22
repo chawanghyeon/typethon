@@ -83,6 +83,7 @@ class Diagnostics:
             yield
         except CompileError as e:
             noted = [replace(d, notes=(*d.notes, note)) for d in e.diagnostics] if note else e.diagnostics
+            noted = [replace(d, message=d.message.replace(CHANGING_COPY, "")) for d in noted]
             seen = {(d.code, d.message, d.span) for d in self.found}
             self.found += [d for d in noted if (d.code, d.message, d.span) not in seen]
             if node is not None:
@@ -93,6 +94,7 @@ class Diagnostics:
             raise CompileError(*sorted(self.found, key=lambda d: (d.span.line, d.span.col)))
 
 
+CHANGING_COPY = "$change"
 MADE_NAME = re.compile(r"\$[a-z]*\$?[0-9]+")
 
 

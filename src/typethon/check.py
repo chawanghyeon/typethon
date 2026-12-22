@@ -103,6 +103,13 @@ def displayed(e: ast.expr, expected: Type | None) -> Type | None:
     return member_for(DISPLAYS.get(type(e), called_name(e) or "set"), expected)
 
 
+def lent_moved(e: ast.expr) -> CompileError:
+    text = source_text(e.func if isinstance(e, ast.Call) else e)
+    message = f"`{text}` lends a value stored elsewhere, as CPython returns the stored object, so it cannot be moved"
+    help_text = "bind it to a new name without an annotation, or copy it with `copy.deepcopy(...)`"
+    return error_at(e, Code.MOVE_OUT_OF_BORROW, message, help_only(help_text))
+
+
 def condition_error(test: ast.expr, t: Type) -> CompileError:
     text = source_text(test)
     message = f"a condition must be a value that can be false, and every {show(t)} is true"
@@ -611,6 +618,8 @@ class Checker(
             )
         if isinstance(t, CoroT):
             self.unconsumed(e)
+        if e in self.lookups and use is Mode.OWN and e not in self.discarded:
+            raise lent_moved(e)
         self.types[e] = t
         self.uses[e] = use
         t = self.stand_in(e, t, self.member_target(t, expected), use)
@@ -631,7 +640,7 @@ class Checker(
             else:
                 self.wraps[e] = expected
             return expected
-        if use is Mode.INOUT and not self.is_variable_place(e):
+        if use is Mode.INOUT and not self.is_variable_place(e) and e not in self.lookups:
             if e in self.temporaries:
                 return t
             raise error_at(e, Code.INVALID_INOUT, "an inout argument must be a variable, a field or a list element")
@@ -798,15 +807,7 @@ class Checker(
             return self.web_call(e, expected)
         self.require_concrete(e)
         template = self.generic_called(e)
-        t = self.call(e) if template is None else self.construct_generic(e, template, expected)
-        if e in self.lookups and use is Mode.OWN:
-            raise error_at(
-                e,
-                Code.MOVE_OUT_OF_BORROW,
-                "`get` lends the value the dict stores, as CPython returns the stored object, so it cannot be moved",
-                help_only("bind it to a new name without an annotation, or copy it with `copy.deepcopy(...)`"),
-            )
-        return t
+        return self.call(e) if template is None else self.construct_generic(e, template, expected)
 
     def infer_Yield(self, e: ast.Yield, expected: Type | None, use: Mode) -> Type:
         raise error_at(

@@ -1,6 +1,6 @@
 # readonly-global
 
-A module-level list, dict, set or object is one value that every function reaches by name, so no function takes it away: storing it in another object or returning it would leave the module without it, where CPython would share it. Copy it, or read what is needed from it. In an extension module such a value cannot be changed either, because Python code could run in the middle of a call that borrows from it.
+A module-level list, dict, set or object is one value that every function reaches by name, so no function takes it away: storing it in another object would leave the module without it, where CPython would share it. Copy it, or read what is needed from it. A function may return it, because the caller then only borrows it. In an extension module such a value cannot be changed either, because Python code could run in the middle of a call that borrows from it.
 
 ## Rejected
 
@@ -8,8 +8,8 @@ A module-level list, dict, set or object is one value that every function reache
 PRIMES = [2, 3, 5]
 
 
-def primes() -> list[int]:
-    return PRIMES
+def primes() -> list[list[int]]:
+    return [PRIMES]
 
 
 def main() -> None:
@@ -26,8 +26,8 @@ if __name__ == "__main__":
 PRIMES = [2, 3, 5]
 
 
-def primes() -> list[int]:
-    return PRIMES.copy()
+def primes() -> list[list[int]]:
+    return [PRIMES.copy()]
 
 
 def main() -> None:

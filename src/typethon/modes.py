@@ -1,25 +1,126 @@
+import ast
+import copy
 from dataclasses import dataclass, field
 
-from typethon.program import Param, Program
+from typethon.errors import CHANGING_COPY, Span
+from typethon.program import INIT, Func, Param, Program, RefMode
 from typethon.special import CHANGING, SPECIAL, family
-from typethon.types import DynT, Mode
+from typethon.types import DynT, Mode, present
+from typethon.web_model import hook_names
+
+KEPT = SPECIAL.keys() - {"__getitem__", "__call__"}
+Site = tuple[str, Span]
+
+
+@dataclass
+class Wanted:
+    modes: dict[tuple[str, str], Mode] = field(default_factory=dict)
+    lending: set[str] = field(default_factory=set)
+    changing: dict[Site, str] = field(default_factory=dict)
+    refused: set[str] = field(default_factory=set)
+    failed: set[str] = field(default_factory=set)
+    passed: set[tuple[str, int]] = field(default_factory=set)
+
+    def add(self, other: "Wanted") -> None:
+        for name in vars(self):
+            mine, more = getattr(self, name), getattr(other, name)
+            mine.update(more)
 
 
 @dataclass
 class Modes:
     inferred: dict[tuple[str, str], Mode] = field(default_factory=dict)
+    lending: set[str] = field(default_factory=set)
+    refused: set[str] = field(default_factory=set)
+    kept: set[tuple[str, str]] = field(default_factory=set)
+    changing: dict[Site, str] = field(default_factory=dict)
+    fixed: set[str] = field(default_factory=set)
+
+    def lent_by(self, func: str) -> RefMode:
+        if func.replace(CHANGING_COPY, "") in self.refused:
+            return RefMode.NEVER
+        if CHANGING_COPY in func:
+            return RefMode.CHANGE
+        if func not in self.lending:
+            return RefMode.NEVER
+        return RefMode.FIXED if written_name(func) in self.fixed else RefMode.READ
+
+    def lends_some(self, generic: Func) -> bool:
+        return any(name.startswith(f"{generic.name}(") for name in self.lending) or CHANGING_COPY in generic.name
+
+    def refuse(self, func: str) -> None:
+        if CHANGING_COPY in func:
+            self.fixed.add(written_name(func))
+        else:
+            self.refused.add(func)
+
+    def add_copies(self, tree: ast.Module) -> None:
+        wanted = {written_name(func) for func in self.changing.values()} - self.fixed
+        if wanted:
+            tree.body = with_copies(tree.body, "", wanted)
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef):
+                    node.body = with_copies(node.body, f"{node.name}.", wanted)
 
     def of(self, func: str, param: str, written: Mode) -> Mode:
         return self.inferred.get((func, param), written) if written is Mode.READ else written
 
-    def learn(self, wanted: dict[tuple[str, str], Mode], prog: Program) -> bool:
-        before = dict(self.inferred)
-        for (func, name), mode in wanted.items():
+    def learn(self, wanted: Wanted, prog: Program) -> bool:
+        before = self.state()
+        for func in wanted.refused:
+            self.refuse(func)
+        self.lending |= {func for func in wanted.lending if self.may_lend(func, prog)}
+        self.changing |= {site: func for site, func in wanted.changing.items() if written_name(func) not in self.fixed}
+        hooks = {name for m in prog.models.values() for name in hook_names(m)}
+        for func in [name for name in self.lending if name in hooks or not self.may_lend(name, prog)]:
+            self.refuse(func)
+        for func, i in wanted.passed:
+            self.keep(prog.funcs[func], i, prog)
+        for (func, name), mode in wanted.modes.items():
+            if mode is Mode.OWN and (func, name) in self.kept and func not in self.refused:
+                self.refuse(func)
+                continue
             param = next((p for p in prog.funcs[func].params if p.name == name), None)
             if param is not None and self.may_take(func, param, mode):
                 for related in relatives(func, prog):
                     self.inferred[related, name] = mode
-        return self.inferred != before
+        if self.state() == before:
+            self.fixed |= {
+                written_name(func)
+                for func in wanted.failed
+                if CHANGING_COPY in func and func.replace(CHANGING_COPY, "") not in wanted.failed
+            }
+            self.changing = {site: func for site, func in self.changing.items() if written_name(func) not in self.fixed}
+        return self.state() != before
+
+    def state(self) -> list[object]:
+        return [type(held)(held) for held in vars(self).values()]
+
+    def keep(self, func: Func, i: int, prog: Program) -> None:
+        param = func.params[i]
+        taken = self.inferred.get((func.name, param.name)) is Mode.OWN
+        returned = param.type == present(func.ret) and func.name not in self.refused
+        if taken and returned and self.may_lend(func.name, prog):
+            self.kept.add((func.name, param.name))
+            self.lending.add(func.name)
+            del self.inferred[func.name, param.name]
+
+    def request(self, func: Func) -> bool:
+        if func.name in self.refused or func.name in self.lending or func.generator or func.coroutine:
+            return False
+        self.lending.add(func.name)
+        return True
+
+    @property
+    def size(self) -> int:
+        return sum(len(held) for held in vars(self).values())
+
+    def may_lend(self, name: str, prog: Program) -> bool:
+        func = prog.funcs.get(name)
+        if func is None:
+            return True
+        plain = not (func.generator or func.coroutine or (func.receiver and len(relatives(name, prog)) > 1))
+        return plain and name != INIT and name.rpartition(".")[2] not in KEPT
 
     def may_take(self, func: str, param: Param, mode: Mode) -> bool:
         method = func.rpartition(".")[2]
@@ -28,6 +129,22 @@ class Modes:
         if mode is Mode.INOUT:
             return param.default is None and param.mode is Mode.READ
         return param.mode is Mode.READ or (func, param.name) in self.inferred
+
+
+def written_name(func: str) -> str:
+    owner, _, name = func.partition("(")[0].replace(CHANGING_COPY, "").rpartition(".")
+    return f"{owner.partition('[')[0]}.{name}" if owner else name
+
+
+def with_copies(body: list[ast.stmt], owner: str, wanted: set[str]) -> list[ast.stmt]:
+    made: list[ast.stmt] = []
+    for node in body:
+        made.append(node)
+        if isinstance(node, ast.FunctionDef) and f"{owner}{node.name}" in wanted:
+            changing = copy.deepcopy(node)
+            changing.name += CHANGING_COPY
+            made.append(changing)
+    return made
 
 
 def relatives(func: str, prog: Program) -> list[str]:

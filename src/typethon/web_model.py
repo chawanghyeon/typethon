@@ -208,3 +208,10 @@ class WebServer:
     access: bool = True
     reads: list[Read] = field(default_factory=list)
     answers: list[Answer] = field(default_factory=list)
+
+
+def hook_names(m: Model) -> list[str]:
+    checked = [
+        name for table in (m.field_validators, m.before_validators) for names in table.values() for name in names
+    ]
+    return [*checked, *m.model_validators, *m.default_functions.values(), *(c.func for c in m.computed)]

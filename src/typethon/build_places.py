@@ -1,0 +1,192 @@
+import ast
+from collections.abc import Callable
+
+from typethon.astutil import (
+    impure,
+    is_none,
+    method_call,
+    source_text,
+)
+from typethon.build_await import AwaitBuilder
+from typethon.errors import Span, span_of
+from typethon.mir import (
+    Aggregate,
+    Assign,
+    BinaryOp,
+    Copy,
+    Deref,
+    Downcast,
+    Field,
+    Index,
+    Local,
+    LocalDecl,
+    Lookup,
+    Place,
+    Ref,
+    RefKind,
+    indexed,
+)
+from typethon.program import (
+    FnDef,
+    Intrinsic,
+    RefMode,
+)
+from typethon.types import (
+    INT,
+    ClassT,
+    DictT,
+    DynT,
+    EnumT,
+    Kind,
+    ListT,
+    OptT,
+    SetT,
+    TupleT,
+    Type,
+    UnionT,
+    is_copy,
+    lent_empty,
+)
+
+MEMBER = (ast.Name, ast.Attribute, ast.Subscript, ast.NamedExpr)
+
+
+class PlaceBuilder(AwaitBuilder):
+    def borrow(self, value: ast.expr, held: Place, where: Span) -> None:
+        kind = self.locals[held.local].ref or RefKind.SHARED
+        if isinstance(value, ast.IfExp):
+            self.branches(value, lambda branch: self.borrow(branch, held, where))
+        else:
+            self.borrow_stored(value, held, kind, where)
+
+    def borrow_stored(self, value: ast.expr, held: Place, kind: RefKind, where: Span) -> None:
+        if value not in self.prog.lookups:
+            self.push(Assign(held, Ref(self.place(value), kind), where))
+        elif isinstance(self.prog.calls[self.lender(value)], FnDef):
+            self.call_expr(self.lender(value), held)
+        else:
+            self.push(Assign(held, self.lookup(value, kind), where))
+
+    def lender(self, e: ast.expr) -> ast.Call:
+        call = self.prog.rewrites[e].call if e in self.prog.rewrites else e
+        assert isinstance(call, ast.Call)
+        return call
+
+    def lent_kind(self, lender: str) -> RefKind:
+        return RefKind.MUT if self.prog.funcs[lender].lends is RefMode.CHANGE else RefKind.SHARED
+
+    def lend(self, e: ast.expr) -> None:
+        result, where, kind = Place(0), span_of(e), self.lent_kind(self.func.name)
+        if isinstance(e, ast.IfExp):
+            self.branches(e, self.lend)
+        elif is_none(e):
+            self.push(Assign(result, Aggregate(self.func.ret, ()), where))
+        elif isinstance(self.ty(e), OptT) and e not in self.prog.lookups:
+            place = self.place(e)
+            has, held = Copy(place.project(Field("has"))), Ref(place.project(Field("val")), kind)
+            none = Assign(result, Aggregate(self.func.ret, ()), where)
+            self.diamond(has, lambda: self.push(Assign(result, held, where)), lambda: self.push(none), where)
+        else:
+            self.borrow_stored(e, result, kind, where)
+
+    def is_place(self, e: ast.expr) -> bool:
+        prog = self.prog
+        made = e in prog.fresh_subscripts or e in prog.rewrites or e in prog.value_reads or self.type_named(e)
+        return isinstance(e, MEMBER) and not made and not self.enum_read(e)
+
+    def enum_read(self, e: ast.expr) -> bool:
+        return isinstance(e, ast.Attribute) and (e in self.prog.members or isinstance(self.ty(e.value), EnumT))
+
+    def ty(self, e: ast.expr) -> Type:
+        return self.prog.wraps.get(e) or self.prog.boxes.get(e) or self.read_type(e)
+
+    def place(self, e: ast.expr) -> Place:
+        if isinstance(e, ast.NamedExpr):
+            self.assign_value(e.target, e.value)
+            return self.place(e.target)
+        if isinstance(e, ast.Name) or e in self.prog.lookups:
+            return self.narrowed_place(e, self.var_place(e)) if isinstance(e, ast.Name) else self.address(e)
+        assert isinstance(e, ast.Attribute | ast.Subscript)
+        base = self.address(e.value)
+        if isinstance(e, ast.Attribute):
+            index = self.prog.tuple_indexes.get(e)
+            return self.narrowed_place(e, base.project(Field(e.attr if index is None else str(index))))
+        d = self.prog.types[e.value]
+        if isinstance(d, TupleT):
+            return base.project(Field(str(self.prog.tuple_indexes[e])))
+        index = self.temp(INT, e.slice)
+        self.locals[index].element = source_text(e)
+        if isinstance(d, DictT | SetT):
+            return self.slot_place(e, base, d, index)
+        if isinstance(e.value, ast.Subscript) and isinstance(self.prog.types[e.value.value], ListT):
+            self.check_bounds(*indexed(base)[-1])
+        items = self.guarded(e, base, d)
+        self.into(e.slice, Place(index))
+        length = self.length_of_place(items, span_of(e))
+        self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span_of(e)))
+        return base.project(Index(index, e.lineno))
+
+    def narrowed_place(self, e: ast.Name | ast.Attribute, place: Place) -> Place:
+        declared = self.prog.unwrapped.get(e)
+        if declared is None:
+            return place
+        if isinstance(declared, OptT):
+            place, declared = place.project(Field("val")), declared.inner
+        t = self.prog.types[e]
+        if isinstance(declared, UnionT) and t in declared.members:
+            place, declared = place.project(Field(f"m{declared.members.index(t)}")), t
+        return place if t == declared or not isinstance(t, ClassT | DynT) else place.project(Downcast(t))
+
+    def guarded(self, e: ast.Subscript, base: Place, d: Type) -> Place:
+        if not isinstance(e.value, ast.Attribute | ast.Subscript) or not impure(e.slice):
+            return base
+        guard = self.temp(d, e.value, RefKind.SHARED, Kind.INDEXED)
+        self.push(Assign(Place(guard), Ref(base, RefKind.SHARED), span_of(e)))
+        return Place(guard, (Deref(),))
+
+    def slot_place(self, e: ast.Subscript, base: Place, d: DictT | SetT, index: Local) -> Place:
+        entered = e in self.prog.entered
+        call, args = self.keyed(e, base, RefKind.MUT if entered else RefKind.SHARED)
+        valued = isinstance(d, DictT) and e.slice not in self.prog.keyed
+        indexed_by = Intrinsic.DICT_INDEX if valued else Intrinsic.NTH
+        self.emit_call(Intrinsic.SETDEFAULT if entered else indexed_by, args, Place(index), call, span_of(e))
+        return base.project(Field("vals" if valued else "keys")).project(Index(index, e.lineno, checked=False))
+
+    def address(self, e: ast.expr) -> Place:
+        if e in self.prog.lookups:
+            t, held, target = self.ty(e), len(self.locals), self.prog.calls[self.lender(e)]
+            kind = self.lent_kind(target.name) if isinstance(target, FnDef) else RefKind.SHARED
+            self.locals.append(LocalDecl(t, Kind.TEMP, source_text(e), None, kind, None, lent_empty(t)))
+            self.borrow_stored(e, Place(held), kind, span_of(e))
+            return Place(held, (Deref(),))
+        if isinstance(e, ast.IfExp) and not is_copy(self.ty(e)):
+            held = self.temp(self.ty(e), e, RefKind.SHARED)
+            self.borrow_into(e, held, None)
+            return Place(held, (Deref(),))
+        return self.place(e) if self.is_place(e) else self.temp_place(e)
+
+    def lookup(self, e: ast.expr, kind: RefKind) -> Lookup:
+        call = method_call(e)
+        assert call is not None
+        return Lookup(self.address(call[1].value), self.operand(call[0].args[0]), kind)
+
+    def temp_place(self, e: ast.expr) -> Place:
+        tmp = self.temp(self.ty(e), e)
+        self.into(e, Place(tmp))
+        if self.locals[tmp].owns_heap:
+            self.scope.append(tmp)
+        return Place(tmp)
+
+    def borrow_into(self, e: ast.expr, ref: Local, call: int | None) -> None:
+        if isinstance(e, ast.IfExp):
+            self.branches(e, lambda branch: self.borrow_into(branch, ref, call))
+            return
+        source = self.address(e)
+        self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call, self.prog.views.get(e)), span_of(e)))
+
+    def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
+        cond = self.test(e.test)
+        self.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
+
+    def read_type(self, e: ast.expr) -> Type:
+        return self.prog.value_reads.get(e) or self.prog.types[e]

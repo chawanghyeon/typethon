@@ -335,6 +335,10 @@ def is_copy(t: Type) -> bool:
     return made_of(t, (INT, FLOAT, BOOL, EnumT, ClosureT), OptT | TupleT | UnionT)
 
 
+def lent_empty(t: Type) -> bool:
+    return isinstance(t, OptT) and not is_copy(t.inner)
+
+
 def holds_loans(t: Type) -> bool:
     return isinstance(t, IterT | ClosureT | CoroT)
 

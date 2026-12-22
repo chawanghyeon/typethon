@@ -1,7 +1,8 @@
 import ast
+from collections.abc import Callable
 
 from typethon.astutil import compares_identity, is_none, is_not
-from typethon.context import CheckContext, Narrowed
+from typethon.context import CheckContext, Narrowed, R
 from typethon.types import NONE, LitT, Mode, OptT, Type, UnionT, joined_literal
 
 
@@ -153,6 +154,16 @@ class Narrowing(CheckContext):
         t = self.expr(e, None, Mode.READ)
         self.narrowed = saved
         return t
+
+    def each_branch(self, e: ast.IfExp, visit: Callable[[ast.expr], R]) -> list[R]:
+        self.condition(e.test)
+        found = []
+        for branch, names in zip((e.body, e.orelse), self.narrowing(e.test), strict=True):
+            saved = dict(self.narrowed)
+            self.narrow(names)
+            found.append(visit(branch))
+            self.narrowed = saved
+        return found
 
     def narrow(self, names: Narrowed) -> None:
         self.narrowed.update(names)

@@ -115,7 +115,7 @@ def no_keywords(e: ast.Call) -> None:
 
 class Methods(Files):
     calls: dict[ast.Call, CallTarget]
-    lookups: set[ast.Call]
+    lookups: set[ast.expr]
     generators: dict[ast.GeneratorExp, Gather]
     arguments: dict[ast.Call, list[ast.expr]]
     partial: dict[str, tuple[ast.Name, ast.expr]]
