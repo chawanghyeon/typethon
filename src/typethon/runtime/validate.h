@@ -1,6 +1,6 @@
 enum { TT_EXACT, TT_STRICT, TT_LAX };
 
-enum { TT_DUMP_NAMES = 1, TT_DUMP_PRESENT = 2, TT_DUMP_CHANGED = 4, TT_DUMP_GIVEN = 8, TT_DUMP_PYTHON = 16 };
+enum { TT_DUMP_NAMES = 1, TT_DUMP_PRESENT = 2, TT_DUMP_CHANGED = 4, TT_DUMP_GIVEN = 8, TT_DUMP_PYTHON = 16, TT_DUMP_NO_COMPUTED = 32 };
 
 static bool tt_json_python_floats;
 static int64_t tt_dump_flags;

@@ -485,6 +485,10 @@ def undocumented(body: list[ast.stmt]) -> list[ast.stmt]:
     return body[is_docstring(body[0]) :]
 
 
+def head_name(e: ast.expr) -> str | None:
+    return e.id if isinstance(e, ast.Name) else generic_name(e)
+
+
 def functions_by_name(body: Iterable[ast.AST]) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     return {s.name: s for s in body if isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef)}
 

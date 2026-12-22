@@ -263,13 +263,19 @@ def given_lines(decl: ModelDecl) -> list[str]:
     return lines
 
 
+def title_text(decl: ModelDecl) -> str:
+    if decl.config.title is None and decl.type_vars:
+        return "type(self).__name__"
+    return repr(decl.config.title or decl.name)
+
+
 def model_failure(decl: ModelDecl, method: ast.FunctionDef) -> ast.Try:
-    title = decl.config.title or decl.name
+    title = title_text(decl)
     handlers = []
     for exception, prefix, kind in HANDLERS:
         message = f"{prefix!r} + str(_caught)"
         shown = "'{' + ', '.join(_shown) + '}'"
-        call = f"_model_failed({title!r}, [_model_error('', {message}, {kind!r}, {shown}, 'dict')])"
+        call = f"_model_failed({title}, [_model_error('', {message}, {kind!r}, {shown}, 'dict')])"
         handlers.append("\n".join([f"except {exception} as _caught:", *indented([*given_lines(decl), call])]))
     text = "try:\n    pass\n" + "\n".join(handlers)
     node = parsed(text, method, ast.Try)
@@ -292,9 +298,10 @@ def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
     return [located(s, at) for s in ast.parse("\n".join(lines)).body]
 
 
-def init_function(decl: ModelDecl) -> ast.FunctionDef:
+def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
     listed = [f"{f.name}: {parameter_type(f.annotation)}" for f in decl.fields]
-    params = ", ".join([*listed, *([f"{GIVEN}: int"] if decl.model_validators or decl.tracked else [])])
+    given = [f"{GIVEN}: int"] if decl.model_validators or decl.tracked else []
+    params = ", ".join([*listed, *given, *(["model_raw: bool = False"] if raw else [])])
     header = (
         f"def __init__(self, *, {params}) -> None:\n    pass" if params else "def __init__(self) -> None:\n    pass"
     )
@@ -305,16 +312,24 @@ def init_function(decl: ModelDecl) -> ast.FunctionDef:
     body = statements(stored, decl.node)
     checks = [s for i, f in enumerate(decl.fields) for s in statements(field_lines(decl, f, i), f.node)]
     if checks:
-        title = decl.config.title or decl.name
-        body += statements(["_errors: list[str] = []"], decl.node)
-        body += checks + statements([f"if _errors:\n    _model_failed({title!r}, _errors)"], decl.node)
-    body += [model_failure(decl, m) for m in decl.model_validators]
-    function.body = body
+        checks = [*statements(["_errors: list[str] = []"], decl.node), *checks]
+        checks += statements([f"if _errors:\n    _model_failed({title_text(decl)}, _errors)"], decl.node)
+    checks += [model_failure(decl, m) for m in decl.model_validators]
+    function.body = [*body, *unchecked(checks, decl.node)] if raw else [*body, *checks]
     return function
 
 
+def unchecked(checks: list[ast.stmt], at: ast.AST) -> list[ast.stmt]:
+    if not checks:
+        return []
+    [guard] = statements(["if not model_raw:\n    pass"], at)
+    assert isinstance(guard, ast.If)
+    guard.body = checks
+    return [guard]
+
+
 def shown_functions(decl: ModelDecl) -> list[str]:
-    names = [*(f.name for f in decl.fields if f.shown), *decl.computed]
+    names = [*(f.name for f in decl.fields if f.shown), *(c.name for c in decl.computed if c.shown)]
 
     def joined(separator: str) -> str:
         parts = [f"{f'{separator if i else str()}{name}='!r} + repr(self.{name})" for i, name in enumerate(names)]
@@ -440,6 +455,10 @@ def simple_default(f: FieldDecl, e: ast.expr) -> bool:
 DUMP_FLAGS = """    flags = (0 if by_alias else 1) + (2 if exclude_none else 0)
     flags += (4 if exclude_defaults else 0) + (8 if exclude_unset else 0)
 """
+DUMP_EXTRAS = (
+    "    flags += (32 if round_trip or exclude_computed_fields else 0)\n    flags += model_spec * 4294967296\n"
+)
+EXTRA_PARAMS = "    round_trip: bool = False,\n    exclude_computed_fields: bool = False,\n    model_spec: int = 0,\n"
 PYTHON_FLAG = """    if mode == "python":
         flags += 16
 """
@@ -451,10 +470,13 @@ DUMP_JSON = (
     exclude_none: bool = False,
     exclude_defaults: bool = False,
     exclude_unset: bool = False,
-    indent: int | None = None,
+"""
+    + EXTRA_PARAMS
+    + """    indent: int | None = None,
 ) -> str:
 """
     + DUMP_FLAGS
+    + DUMP_EXTRAS
     + """    if indent is None:
         return pydantic_dumps(self, flags, -1)
     return pydantic_dumps(self, flags, indent)"""
@@ -474,9 +496,12 @@ DUMP_MODEL = (
     exclude_none: bool = False,
     exclude_defaults: bool = False,
     exclude_unset: bool = False,
-) -> JsonValue:
+"""
+    + EXTRA_PARAMS
+    + """) -> JsonValue:
 """
     + DUMP_FLAGS
+    + DUMP_EXTRAS
     + """PYTHON    return JsonValue(pydantic_dumps(self, flags, -1))"""
 )
 VALIDATE_MODEL = VALIDATE_JSON.replace("model_validate_json(text: str)", "model_validate(value: JsonValue)").replace(

@@ -6,13 +6,13 @@ from typethon.errors import UsageError
 from typethon.intrinsics import c_string
 from typethon.json_c import dropped, reader, writer
 from typethon.openapi import ROOT_RAW, docs_page, oauth2_redirect_page, openapi_bytes, redoc_page
+from typethon.openapi_schema import named_models
 from typethon.program import INIT, Func, Program, WebSite
 from typethon.types import JSONV, NONE, STR, ClassT, Type, is_copy, show
 from typethon.web_model import (
     RUNTIME_KEYS,
     Answer,
     Constraints,
-    Model,
     ModelFlags,
     Mount,
     ParamKind,
@@ -282,7 +282,7 @@ class Page:
 
 
 def described(prog: Program, server: WebServer) -> None:
-    models = dict(prog.models) | {name: Model(name, [], e.node) for name, e in prog.enums.items()}
+    models = named_models(prog)
     for app in server.apps:
         app.models = models
     for site in prog.web_sites:

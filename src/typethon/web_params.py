@@ -46,6 +46,7 @@ from typethon.types import (
     UnionT,
     VarTupleT,
     members_of,
+    show,
 )
 from typethon.url_types import is_url
 from typethon.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam, Security, SecurityScheme
@@ -164,6 +165,9 @@ class Unit:
                 return item
         parents = (self.defined(base) for base in cls.bases)
         return next((m for p in parents if isinstance(p, ast.ClassDef) and (m := self.method_named(p, name))), None)
+
+    def is_model_name(self, name: str) -> bool:
+        return name.partition("[")[0] in self.models
 
     def note_class(self, node: ast.ClassDef) -> None:
         bases = {leaf(b) for b in node.bases}
@@ -324,6 +328,18 @@ def named_type(e: ast.Name, unit: Unit) -> Type:
     raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not a type of this program")
 
 
+def generic_instance(e: ast.Subscript, unit: Unit) -> Type | None:
+    name = leaf(e.value)
+    if not isinstance(unit.defs.get(name or ""), ast.ClassDef):
+        return None
+    return ClassT(f"{name}[{', '.join(show(field_type(p, unit)) for p in subscripts(e))}]")
+
+
+def subscripted(e: ast.Subscript, unit: Unit) -> Type | None:
+    build = SUBSCRIPTS.get(leaf(e.value) or "")
+    return build(e, unit) if build is not None else generic_instance(e, unit)
+
+
 def field_type(e: ast.expr, unit: Unit) -> Type:
     e = unquoted(e)
     if isinstance(e, ast.Constant) and e.value is None:
@@ -335,9 +351,9 @@ def field_type(e: ast.expr, unit: Unit) -> Type:
     if isinstance(e, ast.Attribute) and unit.imports.qualified(e) in STANDARD:
         return Prim(e.attr)
     if isinstance(e, ast.Subscript):
-        build = SUBSCRIPTS.get(leaf(e.value) or "")
-        if build is not None:
-            return build(e, unit)
+        made = subscripted(e, unit)
+        if made is not None:
+            return made
     parts = union_parts(e)
     if parts is not None:
         return union_of([field_type(p, unit) for p in parts])
@@ -797,7 +813,7 @@ class Classifier:
 
     def is_model(self, t: Type) -> bool:
         inner = t.inner if isinstance(t, OptT) else t
-        return isinstance(inner, ClassT) and inner.name in self.unit.models
+        return isinstance(inner, ClassT) and self.unit.is_model_name(inner.name)
 
     def kind(self, arg: ast.arg, t: Type, chosen: Marker | None) -> ParamKind:
         in_path = arg.arg in self.path_names
@@ -937,7 +953,7 @@ def embeds_body(fields: list[RouteParam], unit: Unit) -> bool:
     if len({f.name for f in fields}) > 1 or fields[0].embed:
         return True
     first = fields[0]
-    is_model = isinstance(first.info.type, ClassT) and first.info.type.name in unit.models
+    is_model = isinstance(first.info.type, ClassT) and unit.is_model_name(first.info.type.name)
     return first.kind in FORM_KINDS and not is_model
 
 

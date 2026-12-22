@@ -3,7 +3,7 @@ import ast
 from typethon.astutil import stored_attributes
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only, restore
-from typethon.model_fields import DEFAULT, DIGIT_KEYS, SERIALIZE, FieldDecl, ModelDecl, SerializerDecl
+from typethon.model_fields import DEFAULT, DIGIT_KEYS, SERIALIZE, ComputedDecl, FieldDecl, ModelDecl, SerializerDecl
 from typethon.models import Models
 from typethon.program import Func, Program
 from typethon.types import ClassT, DynT, OptT, Type, UnionT
@@ -59,6 +59,12 @@ def field_info(f: FieldDecl, t: Type) -> ModelField:
     )
 
 
+def computed_info(prog: Program, owner: str, c: ComputedDecl) -> ComputedField:
+    func = f"{owner}.{c.name}"
+    found = prog.funcs[func]
+    return ComputedField(c.name, func, found.ret, c.alias, c.title, c.description, found.node.returns)
+
+
 def validator_names(decl: ModelDecl, owner: str, mode: str) -> dict[str, list[str]]:
     names: dict[str, list[str]] = {}
     for v in decl.validators:
@@ -89,7 +95,7 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         validator_names(decl, name, "after"),
         [f"{name}.{m.name}" for m in decl.model_validators],
         validator_names(decl, name, "before"),
-        [ComputedField(c, f"{name}.{c}", prog.funcs[f"{name}.{c}"].ret) for c in decl.computed],
+        [computed_info(prog, name, c) for c in decl.computed],
         {f: f"{name}.{DEFAULT}{f}" for f in decl.built_defaults},
         config.populate_by_name,
         config.frozen,
@@ -154,6 +160,7 @@ def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
         with errors.within():
             check_function(prog, func, models)
     prog.drops_defaults = models.drops_defaults
+    prog.dump_specs = models.specs
     for name in prog.classes:
         decl = models.decls.get(name.partition("[")[0])
         if decl is not None:

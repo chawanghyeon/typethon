@@ -42,6 +42,7 @@ from typethon.json_value import lower_json
 from typethon.keywords import lower_keywords
 from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
+from typethon.model_schemas import fill_schemas
 from typethon.model_web import check_schema_names, finish_models
 from typethon.models import lower_models
 from typethon.modes import Modes
@@ -139,6 +140,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
     prog = check_types(module, lowered, resolved, fresh, errors)
     finish_models(prog, models, errors)
+    fill_schemas(prog, errors)
     prog.web = web
     prog.regexes = regexes
     prog.sqlite = sqlite

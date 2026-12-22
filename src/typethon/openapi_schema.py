@@ -10,6 +10,7 @@ from uuid import UUID
 from typethon.astutil import call_args, is_none, tree_text, union_parts
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at
+from typethon.program import Program
 from typethon.types import (
     JSONV,
     ClassT,
@@ -27,9 +28,10 @@ from typethon.types import (
     UnionT,
     show,
     temporal,
+    without_none,
 )
 from typethon.url_types import is_url, rule_of
-from typethon.web_model import Constraints, Model, ModelField
+from typethon.web_model import ComputedField, Constraints, Model, ModelField
 
 Json = dict[str, object]
 
@@ -344,6 +346,10 @@ def enum_member(stmt: ast.stmt) -> tuple[str, ast.expr] | None:
     return None
 
 
+def named_models(prog: Program) -> dict[str, Model]:
+    return dict(prog.models) | {name: Model(name, [], e.node) for name, e in prog.enums.items()}
+
+
 @dataclass
 class SchemaBook:
     models: dict[str, Model]
@@ -373,20 +379,29 @@ class SchemaBook:
         assert model.serializer is not None
         return self.value_schema(model.serializer.type, model.serializer.returns, mode, Constraints())
 
+    def model_properties(self, model: Model, mode: str) -> tuple[Json, list[str]]:
+        properties: Json = {}
+        required: list[str] = []
+        for info in model.fields:
+            if mode == SERIALIZATION and info.exclude:
+                continue
+            key = info.shown_key if mode == SERIALIZATION else info.key
+            properties[key] = self.property_schema(info, mode, key)
+            if info.required:
+                required.append(key)
+        if mode == SERIALIZATION:
+            for computed in model.computed:
+                properties[computed.shown_key] = self.computed_schema(computed, mode)
+                required.append(computed.shown_key)
+        return properties, required
+
     def model_def(self, name: str, mode: str) -> Json:
         model = self.model_of(name)
         if model.root:
             return self.root_def(model, mode)
         if mode == SERIALIZATION and model.serializer is not None:
             return self.serialized_def(model, mode)
-        properties: Json = {}
-        required: list[str] = []
-        for info in model.fields:
-            if mode == SERIALIZATION and info.exclude:
-                continue
-            properties[info.key] = self.property_schema(info, mode)
-            if info.required:
-                required.append(info.key)
+        properties, required = self.model_properties(model, mode)
         schema: Json = {"type": "object", "properties": properties}
         if required:
             schema["required"] = required
@@ -452,11 +467,18 @@ class SchemaBook:
         ann = annotation_of(info.node)
         return self.annotate(self.value_schema(info.type, ann, mode, info.constraints), info)
 
-    def property_schema(self, info: ModelField, mode: str) -> Json:
+    def property_schema(self, info: ModelField, mode: str, key: str) -> Json:
         schema = self.typed(info, mode)
         if "title" not in schema and needs_title(info.type):
-            schema["title"] = title_of(info.key)
+            schema["title"] = title_of(key)
         return schema
+
+    def computed_schema(self, computed: ComputedField, mode: str) -> Json:
+        schema = self.value_schema(computed.type, computed.returns, mode, Constraints())
+        schema.update(without_none({"title": computed.title, "description": computed.description}))
+        if "title" not in schema and needs_title(computed.type):
+            schema["title"] = title_of(computed.shown_key)
+        return {**schema, "readOnly": True}
 
     def field_schema(self, info: ModelField, mode: str, alias: str) -> Json:
         schema = self.typed(info, mode)

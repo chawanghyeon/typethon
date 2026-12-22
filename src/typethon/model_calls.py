@@ -1,0 +1,98 @@
+import ast
+from collections.abc import Mapping
+
+from typethon.astutil import called, head_name, placed, string_literal, subscripts, tree_text
+from typethon.codes import Code
+from typethon.errors import Diagnostics, error_at, help_only
+from typethon.model_fields import ModelDecl
+
+RAW = "model_raw"
+SCHEMA_MARK = "\x04schema\x04"
+SCHEMA_MODES = ("validation", "serialization")
+KEY_CALLS = ("list", "sorted", "set", "tuple", "len")
+FIELDS_ADVICE = (
+    "`model_fields` holds `FieldInfo` objects, which typethon lacks; its keys are `list(Model.model_fields)`"
+)
+
+
+def class_of(e: ast.expr, decls: Mapping[str, ModelDecl]) -> ModelDecl | None:
+    return decls.get(head_name(e) or "")
+
+
+def instance_name(e: ast.expr) -> str:
+    if isinstance(e, ast.Subscript) and isinstance(e.value, ast.Name):
+        return f"{e.value.id}[{', '.join(tree_text(p) for p in subscripts(e))}]"
+    return e.id if isinstance(e, ast.Name) else ""
+
+
+def raw_construct(node: ast.Call, decls: Mapping[str, ModelDecl]) -> ast.Call | None:
+    func = node.func
+    if not (isinstance(func, ast.Attribute) and func.attr == "model_construct"):
+        return None
+    decl = class_of(func.value, decls)
+    if decl is None:
+        return None
+    if any(kw.arg is None for kw in node.keywords):
+        message = "`model_construct` takes the fields as keywords; `**` would store a `dict[str, Any]` unchecked"
+        raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only("name each field"))
+    if decl.root or decl.config.settings:
+        message = "`model_construct` of a `RootModel` or a settings class is not supported"
+        raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only("call the class"))
+    marked = placed(ast.keyword(RAW, placed(ast.Constant(True), node)), node)
+    return placed(ast.Call(func.value, node.args, [*node.keywords, marked]), node)
+
+
+def schema_options(node: ast.Call) -> str:
+    mode = "validation"
+    for kw in node.keywords:
+        text = string_literal(kw.value)
+        if kw.arg != "mode" or text not in SCHEMA_MODES:
+            message = '`model_json_schema` takes `mode="validation"` or `mode="serialization"`, as a literal'
+            raise error_at(kw.value, Code.UNSUPPORTED_SYNTAX, message)
+        mode = text
+    if node.args:
+        raise error_at(node.args[0], Code.INVALID_ARGUMENTS, "`model_json_schema` takes keywords only")
+    return mode
+
+
+def schema_call(node: ast.Call, decls: Mapping[str, ModelDecl]) -> ast.Call | None:
+    func = node.func
+    if not (isinstance(func, ast.Attribute) and func.attr == "model_json_schema"):
+        return None
+    if class_of(func.value, decls) is None:
+        return None
+    text = f"{SCHEMA_MARK}{instance_name(func.value)}\x04{schema_options(node)}"
+    return called("JsonValue", [placed(ast.Constant(text), node)], node)
+
+
+def key_contexts(tree: ast.AST) -> set[int]:
+    allowed: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in KEY_CALLS:
+            allowed.update(id(a) for a in node.args[:1])
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "keys":
+            allowed.add(id(node.func.value))
+        elif isinstance(node, ast.For | ast.comprehension):
+            allowed.add(id(node.iter))
+        elif isinstance(node, ast.Compare) and all(isinstance(op, ast.In | ast.NotIn) for op in node.ops):
+            allowed.update(id(c) for c in node.comparators)
+    return allowed
+
+
+class FieldKeys(ast.NodeTransformer):
+    def __init__(self, tree: ast.AST, decls: Mapping[str, ModelDecl], errors: Diagnostics) -> None:
+        self.decls = decls
+        self.errors = errors
+        self.allowed = key_contexts(tree)
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        self.generic_visit(node)
+        decl = class_of(node.value, self.decls) if node.attr == "model_fields" else None
+        if decl is None:
+            return node
+        if id(node) not in self.allowed:
+            with self.errors.within():
+                raise error_at(node, Code.UNSUPPORTED_SYNTAX, FIELDS_ADVICE)
+            return node
+        keys = [placed(ast.Constant(f.name), node) for f in decl.fields]
+        return placed(ast.Dict([*keys], [placed(ast.Constant(True), node) for _ in keys]), node)

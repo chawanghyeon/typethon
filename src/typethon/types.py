@@ -1,9 +1,9 @@
 import ast
-from collections.abc import Container
+from collections.abc import Container, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from types import UnionType
-from typing import TypeGuard
+from typing import TypeGuard, TypeVar
 
 from typethon.codes import Code
 from typethon.errors import CompileError, Fix, error_at, help_only
@@ -323,6 +323,13 @@ def ordered(t: Type) -> bool:
 
 def shares(item: Type) -> bool:
     return not immutable(item) and not undecided(item)
+
+
+Held = TypeVar("Held")
+
+
+def without_none(found: Mapping[str, Held | None]) -> dict[str, Held]:
+    return {key: value for key, value in found.items() if value is not None}
 
 
 def lendable_type(item: Type) -> bool:

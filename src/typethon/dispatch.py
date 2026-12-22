@@ -1,12 +1,12 @@
 import ast
 
-from typethon.astutil import source_text
+from typethon.astutil import named, source_text
 from typethon.codes import Code
 from typethon.context import CheckContext, Narrowed
 from typethon.errors import Note, error_at, error_in, help_only, span_of
 from typethon.inherit import Copies
 from typethon.narrow import narrowed_to, possible
-from typethon.program import CallTarget, Func, InstanceOf
+from typethon.program import UNFINISHED, CallTarget, Func, InstanceOf
 from typethon.special import family, shown_by_class
 from typethon.types import (
     BOOL,
@@ -40,6 +40,7 @@ class Dispatch(CheckContext):
     boxes: dict[ast.expr, DynT]
     views: dict[ast.expr, OptT | DynT | UnionT | FnT]
     boxings: set[tuple[str, str]]
+    self_type: ClassT | None
     copies: Copies
     upcasts: set[tuple[str, str]]
     virtual: dict[tuple[str, str], ast.expr]
@@ -98,7 +99,9 @@ class Dispatch(CheckContext):
             raise error_at(call, Code.INVALID_CALL, "`type` takes one value, as in `type(x).__name__`")
         value = call.args[0]
         self.reads_exception(value)
-        if isinstance(value, ast.Constant) and value.value is None:
+        if named(value, (UNFINISHED,)) and self.self_type is not None:
+            self.read_as(value, self.self_type)
+        elif isinstance(value, ast.Constant) and value.value is None:
             self.read_as(value, NONE)
         elif self.expr(value, None, Mode.READ) == NONE:
             raise error_at(value, Code.INVALID_CALL, "`type` takes a value, and this call returns None")

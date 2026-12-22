@@ -123,6 +123,14 @@ class ComputedField:
     name: str
     func: str
     type: Type
+    alias: str | None = None
+    title: str | None = None
+    description: str | None = None
+    returns: ast.expr | None = None
+
+    @property
+    def shown_key(self) -> str:
+        return self.alias or self.name
 
 
 @dataclass
@@ -258,6 +266,23 @@ class UrlRoute:
     name: str
     path: str
     websocket: bool
+
+
+@dataclass(frozen=True)
+class DumpEntry:
+    name: str
+    sub: "DumpNode | None" = None
+
+
+@dataclass(frozen=True)
+class DumpNode:
+    entries: tuple[DumpEntry, ...]
+
+
+@dataclass(frozen=True)
+class DumpSpec:
+    include: DumpNode | None = None
+    exclude: DumpNode | None = None
 
 
 @dataclass

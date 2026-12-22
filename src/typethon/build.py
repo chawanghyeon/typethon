@@ -6,6 +6,7 @@ from typethon.astutil import (
     access_path,
     call_args,
     compares_identity,
+    named,
     same_expression,
     source_text,
     takes_slice,
@@ -56,6 +57,7 @@ from typethon.program import (
     FOLDED,
     IN_PLACE,
     SET_OPERATORS,
+    UNFINISHED,
     Bindings,
     CallTarget,
     Destructure,
@@ -629,7 +631,8 @@ class Builder(PlaceBuilder):
         if self.prog.types[arg] == NONE:
             self.push(Assign(dest, Use(Constant("NoneType", STR)), span_of(e)))
             return
-        self.name_of(self.address(arg), self.prog.types[arg], dest, span_of(e))
+        place = Place(0) if named(arg, (UNFINISHED,)) else self.address(arg)
+        self.name_of(place, self.prog.types[arg], dest, span_of(e))
 
     def name_of(self, place: Place, t: Type, dest: Place, where: Span) -> None:
         if isinstance(t, OptT):
@@ -642,7 +645,8 @@ class Builder(PlaceBuilder):
             name = Intrinsic.CLASS_NAME if isinstance(t, DynT) else Intrinsic.EXCEPTION_NAME
             self.emit_call(name, [self.ref_to(place, t, RefKind.SHARED, None, where)], dest, None, where)
         else:
-            self.push(Assign(dest, Use(Constant(class_name(t), STR)), where))
+            shown = t.name if isinstance(t, ClassT) and t.name in self.prog.models else class_name(t)
+            self.push(Assign(dest, Use(Constant(shown, STR)), where))
 
     def member_name(self, place: Place, t: UnionT, i: int, dest: Place, where: Span) -> None:
         held = partial(self.name_of, place.project(Field(f"m{i}")), t.members[i], dest, where)

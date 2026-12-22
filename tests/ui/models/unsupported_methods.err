@@ -1,13 +1,13 @@
-error[unsupported-syntax]: `model_construct` builds an object from a `dict[str, Any]` unchecked; call the model with typed arguments
+error[unsupported-syntax]: `model_rebuild` has nothing to rebuild; typethon resolves every annotation when it compiles
   --> unsupported_methods.py:10:11
    |
-10 |     print(Item.model_construct(name="b"))
-   |           ^^^^^^^^^^^^^^^^^^^^
+10 |     print(Item.model_rebuild())
+   |           ^^^^^^^^^^^^^^^^^^
 
-error[unsupported-syntax]: `model_json_schema` gives a `dict[str, Any]`; the schema of the app is served at `/openapi.json`
+error[unsupported-syntax]: `parse_raw` is pydantic v1; use `model_validate_json(text)`
   --> unsupported_methods.py:11:11
    |
-11 |     print(item.model_json_schema())
-   |           ^^^^^^^^^^^^^^^^^^^^^^
+11 |     print(item.parse_raw("x"))
+   |           ^^^^^^^^^^^^^^
 
 2 errors

@@ -1,6 +1,7 @@
 from dataclasses import replace
 
 from typethon.c_types import c_function, ctype, mangle, raised_test
+from typethon.dump_specs import definitions
 from typethon.headers import HTTP, MODELS, SEND, WEB, WEBURL, header
 from typethon.json_c import Options, dropped, json_functions, json_prelude, label, loads, writer
 from typethon.mir import Body, Call, Copy, Move, place_type
@@ -90,12 +91,15 @@ def hooks(prog: Program, bodies: dict[str, Body], models: dict[str, Model]) -> t
     return options, [*defs, *(model_hook(bodies, checks[name], models[name]) for name in checks)]
 
 
-def dumps(t: Type) -> str:
+def dumps(t: Type, specs: bool) -> str:
     m = mangle(t)
+    flags = "flags & INT64_C(0xffffffff)" if specs else "flags"
+    select = "tt_dump_select(flags >> 32); " if specs else ""
+    done = "tt_dump_inc = tt_dump_exc = NULL; " if specs else ""
     return (
         f"static tt_str tt_model_dumps_{m}({ctype(t)} *v, int64_t flags, int64_t indent) {{ "
-        f"tt_text out = {{0}}; tt_dump_flags = flags; {writer(t)}(&out, v); "
-        "tt_dump_flags = 0; return tt_model_shown(&out, indent); }"
+        f"tt_text out = {{0}}; tt_dump_flags = {flags}; {select}{writer(t)}(&out, v); "
+        f"tt_dump_flags = 0; {done}return tt_model_shown(&out, indent); }}"
     )
 
 
@@ -129,14 +133,19 @@ def model_functions(prog: Program, bodies: list[Body]) -> list[str]:
         return []
     models = known_models(prog)
     options, defs = hooks(prog, {body.name: body for body in bodies}, prog.models)
-    glue = [dumps(t) for t in written]
+    glue = [dumps(t, bool(prog.dump_specs)) for t in written]
     glue += [loads(t, titled(t, models)) for t in dict.fromkeys([*read, *web.loaded])]
     helpers = [header(MODELS), *([header(WEBURL)] if urls else []), rejected(prog), *defs]
+    helpers += definitions(prog.dump_specs)
     if prog.web is not None:
         helpers += list(map(header, (*HTTP, *WEB, *([SEND] if prog.web.files else []))))
     types = [*written, *read, *web.written, *web.read]
     options = replace(
-        options, constrained=tuple(web.constrained), subsets=tuple(web.subsets), drops_defaults=prog.drops_defaults
+        options,
+        constrained=tuple(web.constrained),
+        subsets=tuple(web.subsets),
+        drops_defaults=prog.drops_defaults,
+        specs=bool(prog.dump_specs),
     )
     mime = [mime_function()] if prog.web is not None and prog.web.files else []
     return [*json_prelude(), *helpers, *json_functions(types, models, options), *glue, *web.glue, *mime]

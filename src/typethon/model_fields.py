@@ -8,6 +8,7 @@ from typethon.astutil import (
     annotated_parts,
     field_name,
     generic_name,
+    head_name,
     is_ellipsis,
     is_number,
     keyword_items,
@@ -38,6 +39,9 @@ FIELD_KEYS = {
     "discriminator",
     "repr",
     "json_schema_extra",
+    "init",
+    "init_var",
+    "kw_only",
     *LIMITS,
 }
 CONFIG_KEYS = (
@@ -145,6 +149,15 @@ class SerializerDecl:
     node: ast.FunctionDef
 
 
+@dataclass(frozen=True)
+class ComputedDecl:
+    name: str
+    alias: str | None = None
+    shown: bool = True
+    title: str | None = None
+    description: str | None = None
+
+
 @dataclass
 class ModelDecl:
     node: ast.ClassDef
@@ -153,7 +166,7 @@ class ModelDecl:
     config: Config
     validators: list[Validator] = field(default_factory=list)
     model_validators: list[ast.FunctionDef] = field(default_factory=list)
-    computed: list[str] = field(default_factory=list)
+    computed: list[ComputedDecl] = field(default_factory=list)
     doc: str | None = None
     type_vars: tuple[str, ...] = ()
     built_defaults: list[str] = field(default_factory=list)
@@ -386,7 +399,7 @@ def type_name(core: ast.expr) -> str | None:
     kind = kind_of(core)
     if kind != "other":
         return kind
-    return core.id if isinstance(core, ast.Name) else generic_name(core)
+    return head_name(core)
 
 
 def to_pascal(snake: str) -> str:

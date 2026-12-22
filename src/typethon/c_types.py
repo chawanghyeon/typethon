@@ -56,6 +56,7 @@ from typethon.types import (
     searchable,
     temporal,
     variant_fields,
+    without_none,
 )
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
@@ -400,8 +401,7 @@ def user_compare(prog: Program, name: str, method: str) -> str | None:
 
 
 def user_equality(prog: Program) -> dict[str, str]:
-    found = {name: user_compare(prog, name, "__eq__") for name in prog.classes}
-    return {name: body for name, body in found.items() if body is not None}
+    return without_none({name: user_compare(prog, name, "__eq__") for name in prog.classes})
 
 
 def equality_functions(t: Type, fields: Fields, user: dict[str, str]) -> list[str]:

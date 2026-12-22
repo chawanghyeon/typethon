@@ -250,6 +250,7 @@ class Options:
     constrained: tuple[tuple[Type, Constraints], ...] = ()
     subsets: tuple[tuple[str, ClassT, frozenset[str]], ...] = ()
     drops_defaults: bool = False
+    specs: bool = False
     at: ast.AST | None = None
 
 
@@ -264,6 +265,7 @@ class Codec:
         self.computed = options.computed
         self.model_hooks = options.model_hooks
         self.drops_defaults = options.drops_defaults
+        self.specs = options.specs
         self.at: ast.AST = options.at or ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
         self.defs: list[str] = []
         self.seen: set[str] = set()
@@ -641,13 +643,13 @@ class Codec:
         return codec(t, read, shown)
 
     def field_write(self, model: Model, f: ModelField | ComputedField, comma: str) -> str:
-        if isinstance(f, ComputedField):
-            key = put(f"{json.dumps(f.name, ensure_ascii=False)}:")
-            value = f"{ctype(f.type)} got = {self.computed[model.name, f.name]}(v); if (tt_unwinding) return;"
-            return f"{{ {comma} {key} {value} {writer(f.type)}(out, &got); {dropped(f.type, '&got')} }}"
         alias, name = (put(f"{json.dumps(k, ensure_ascii=False)}:") for k in (f.shown_key, f.name))
         key = name if alias == name else f"if (tt_dump_flags & TT_DUMP_NAMES) {{ {name} }} else {{ {alias} }}"
-        text = f"{comma} {key} {self.field_value(f)}"
+        if isinstance(f, ComputedField):
+            value = f"{ctype(f.type)} got = {self.computed[model.name, f.name]}(v); if (tt_unwinding) return;"
+            text = f"{{ {comma} {key} {value} {writer(f.type)}(out, &got); {dropped(f.type, '&got')} }}"
+        else:
+            text = f"{comma} {key} {self.field_value(f)}"
         tests = self.left_out(model, f)
         return f"if (!({' || '.join(tests)})) {{ {text} }}" if tests else text
 
@@ -668,7 +670,9 @@ class Codec:
         plain = f"{writer(f.type)}(out, &v->f_{f.name});"
         return self.written(f.serializer, plain)
 
-    def left_out(self, model: Model, f: ModelField) -> list[str]:
+    def left_out(self, model: Model, f: ModelField | ComputedField) -> list[str]:
+        if isinstance(f, ComputedField):
+            return ["(tt_dump_flags & TT_DUMP_NO_COMPUTED)"]
         value, tests = f"v->f_{f.name}", []
         if isinstance(f.type, OptT):
             tests.append(f"((tt_dump_flags & TT_DUMP_PRESENT) && !{value}.has)")
@@ -698,12 +702,25 @@ class Codec:
     def model_text(self, model: Model, names: Collection[str] | None) -> str:
         shown: list[ModelField | ComputedField] = [f for f in model.fields if not f.exclude]
         shown = [f for f in [*shown, *model.computed] if names is None or f.name in names]
-        if not any(isinstance(f, ModelField) and self.left_out(model, f) for f in shown):
+        if not self.specs and not any(self.left_out(model, f) for f in shown):
             parts = [self.field_write(model, f, COMMA if i else "") for i, f in enumerate(shown)]
             return f"{OPEN} {' '.join(parts)} {CLOSE}"
         comma = f"if (!first) {COMMA} first = false;"
-        parts = [self.field_write(model, f, comma) for f in shown]
-        return f"{OPEN} bool first = true; {' '.join(parts)} {CLOSE}"
+        parts = [self.picked(self.field_write(model, f, comma), f) for f in shown]
+        return f"{OPEN} bool first = true; {self.entered(' '.join(parts))} {CLOSE}"
+
+    def picked(self, part: str, f: ModelField | ComputedField) -> str:
+        if not self.specs:
+            return part
+        name, n = c_string(f.name)
+        return f"if (tt_dump_step({name}, {n})) {{ {part} }} tt_dump_inc = inc1; tt_dump_exc = exc1;"
+
+    def entered(self, parts: str) -> str:
+        if not self.specs:
+            return parts
+        enter = "const tt_dump_node *inc0 = tt_dump_inc, *exc0 = tt_dump_exc; tt_dump_enter();"
+        keep = "const tt_dump_node *inc1 = tt_dump_inc, *exc1 = tt_dump_exc; (void)inc1; (void)exc1;"
+        return f"{enter} {keep} {parts} tt_dump_inc = inc0; tt_dump_exc = exc0;"
 
     def subset(self, name: str, t: ClassT, names: Collection[str]) -> str:
         if self.model(t).serializer is not None:

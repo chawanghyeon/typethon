@@ -7,8 +7,8 @@ class Item(BaseModel):
 
 def main() -> None:
     item = Item(name="a")
-    print(Item.model_construct(name="b"))
-    print(item.model_json_schema())
+    print(Item.model_rebuild())
+    print(item.parse_raw("x"))
 
 
 if __name__ == "__main__":

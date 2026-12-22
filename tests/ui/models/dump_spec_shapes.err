@@ -1,0 +1,25 @@
+error[invalid-argument-type]: `include` and `exclude` are a set of field names or a dict of them, written as a literal
+  --> dump_spec_shapes.py:12:40
+   |
+12 |     print(item.model_dump_json(include=names))
+   |                                        ^^^^^
+
+error[invalid-argument-type]: `include` and `exclude` are a set of field names or a dict of them, written as a literal
+  --> dump_spec_shapes.py:13:49
+   |
+13 |     print(item.model_dump_json(exclude={"tags": {0}}))
+   |                                                 ^^^
+
+error[invalid-argument-type]: `include` and `exclude` are a set of field names or a dict of them, written as a literal; a key that is an index picks one item of a list, which typethon does not do
+  --> dump_spec_shapes.py:14:50
+   |
+14 |     print(item.model_dump_json(include={"tags": {1: True}}))
+   |                                                  ^
+
+error[invalid-argument-type]: `__all__: True` would leave no item; name its fields
+  --> dump_spec_shapes.py:15:52
+   |
+15 |     print(item.model_dump_json(exclude={"__all__": True}))
+   |                                                    ^^^^
+
+4 errors

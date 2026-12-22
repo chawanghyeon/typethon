@@ -1,0 +1,5 @@
+[
+  {"method": "GET", "path": "/box"},
+  {"method": "POST", "path": "/boxes", "json": {"width": 3, "height": 4, "label": "x"}},
+  {"method": "POST", "path": "/boxes", "json": {"width": "w"}}
+]

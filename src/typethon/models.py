@@ -30,8 +30,11 @@ from typethon.codes import Code
 from typethon.errors import Applicability, CompileError, Diagnostics, Edit, Fix, Span, error_at, help_only, inserted
 from typethon.imports import renamed_import
 from typethon.model_annotated import annotated_hooks
+from typethon.model_calls import RAW, FieldKeys, raw_construct, schema_call
+from typethon.model_computed import computed_decl
 from typethon.model_fields import (
     ALIAS_GENERATORS,
+    ComputedDecl,
     Config,
     FieldDecl,
     ModelDecl,
@@ -46,6 +49,7 @@ from typethon.model_fields import (
     served_by,
     with_aliases,
 )
+from typethon.model_generics import generic_names, inherited_fields, model_bases, open_bounds, type_variables
 from typethon.model_settings import SETTINGS_SUPPORT, settings_call, settings_functions
 from typethon.model_source import (
     GIVEN,
@@ -57,8 +61,10 @@ from typethon.model_source import (
     support,
     validated,
 )
+from typethon.model_specs import DUMP_METHODS, with_spec
 from typethon.model_types import CONSTRAINED, Unconstrained
 from typethon.type_adapters import Adapter, replace_adapters, rewrite_calls, take_adapters
+from typethon.web_model import DumpSpec
 
 SUPPORTED = (
     "AliasChoices",
@@ -95,7 +101,7 @@ SUPPORT_IMPORTS = (
 )
 ENUM_BASES = ("Enum", "IntEnum", "StrEnum")
 DIVERGES = ("set", "frozenset", "tuple", "Tuple", "bytes", "datetime", "date", "time", "timedelta", "Decimal", "UUID")
-JSON_METHODS = ("model_dump", "model_validate", "model_updated")
+JSON_METHODS = ("model_dump", "model_validate", "model_updated", "model_json_schema")
 MUTATORS = (
     "append",
     "extend",
@@ -169,8 +175,6 @@ REASONS = {
 }
 MOVED = {"BaseSettings": "moved to `pydantic_settings`, as `from pydantic_settings import BaseSettings`"}
 REJECTED = {
-    "model_construct": "builds an object from a `dict[str, Any]` unchecked; call the model with typed arguments",
-    "model_json_schema": "gives a `dict[str, Any]`; the schema of the app is served at `/openapi.json`",
     "model_rebuild": "has nothing to rebuild; typethon resolves every annotation when it compiles",
     "parse_obj": "is pydantic v1; call the model with typed arguments",
     "parse_raw": "is pydantic v1; use `model_validate_json(text)`",
@@ -183,6 +187,7 @@ class Models:
     drops_defaults: bool = False
     uses_json: bool = False
     fields_set: bool = False
+    specs: list[DumpSpec] = field(default_factory=list)
 
 
 @dataclass
@@ -521,20 +526,20 @@ def read_model_serializer(item: ast.FunctionDef, call: ast.Call | None) -> Seria
     return SerializerDecl(item.name, "", json_only, item)
 
 
-def read_computed(item: ast.FunctionDef, call: ast.Call | None) -> None:
-    if call is not None and (call.args or call.keywords):
-        raise error_at(call, Code.UNSUPPORTED_SYNTAX, "`computed_field` takes no arguments yet")
+def read_computed(item: ast.FunctionDef, call: ast.Call | None) -> ComputedDecl:
+    made = computed_decl(item, call)
     rest = other_decorators(item)
     if len(rest) != 1 or not named(rest[0], ("property",)):
         raise error_at(item, Code.INVALID_CLASS_DEFINITION, "`@computed_field` goes above `@property`")
     item.decorator_list = rest
+    return made
 
 
 @dataclass
 class Methods:
     validators: list[Validator] = field(default_factory=list)
     models: list[ast.FunctionDef] = field(default_factory=list)
-    computed: list[str] = field(default_factory=list)
+    computed: list[ComputedDecl] = field(default_factory=list)
     serializers: list[SerializerDecl] = field(default_factory=list)
     whole: list[SerializerDecl] = field(default_factory=list)
 
@@ -562,17 +567,14 @@ def classify(methods: list[ast.FunctionDef], fields: Container[str]) -> Methods:
         elif kind == "model_serializer":
             found.whole.append(read_model_serializer(item, call))
         else:
-            read_computed(item, call)
-            found.computed.append(item.name)
+            found.computed.append(read_computed(item, call))
     return found
 
 
-def generic_names(node: ast.ClassDef) -> tuple[str, ...]:
-    return tuple(p.id for b in node.bases for p in generic_params(b) or [] if isinstance(p, ast.Name))
-
-
-def merged(parent: ModelDecl | None, config: Config, items: list[ast.AnnAssign]) -> dict[str, FieldDecl]:
-    fields = {f.name: f for f in parent.fields} if parent is not None else {}
+def merged(
+    parent: ModelDecl | None, base: ast.expr, config: Config, items: list[ast.AnnAssign]
+) -> dict[str, FieldDecl]:
+    fields = {f.name: f for f in inherited_fields(parent, base)}
     for item in items:
         decl = with_aliases(parse_field(item), config)
         fields[decl.name] = decl
@@ -612,7 +614,9 @@ def serializers_of(
     return found, whole
 
 
-def declare(node: ast.ClassDef, decls: dict[str, ModelDecl], functions: dict[str, ast.FunctionDef]) -> ModelDecl:
+def declare(
+    node: ast.ClassDef, decls: dict[str, ModelDecl], functions: dict[str, ast.FunctionDef], variables: set[str]
+) -> ModelDecl:
     base = model_base(node, decls)
     assert base is not None
     extra = [b for b in node.bases if b is not base and generic_params(b) is None]
@@ -625,7 +629,7 @@ def declare(node: ast.ClassDef, decls: dict[str, ModelDecl], functions: dict[str
     config = apply_config(base_config, {**class_settings(node), **body.settings})
     rooted = named_base(base) == "RootModel"
     root = rooted or (parent is not None and parent.root)
-    fields = merged(parent, config, root_items(node, base, body.fields) if rooted else body.fields)
+    fields = merged(parent, base, config, root_items(node, base, body.fields) if rooted else body.fields)
     if root and "root" in fields:
         fields["root"].root = True
     methods = classify(body.methods, fields)
@@ -638,13 +642,13 @@ def declare(node: ast.ClassDef, decls: dict[str, ModelDecl], functions: dict[str
         message = "a `RootModel` writes its `root` as it is; a serializer needs a model with fields"
         raise error_at((methods.serializers or methods.whole)[0].node, Code.INVALID_CLASS_DEFINITION, message)
     decl = ModelDecl(node, None if named_base(base) in ROOTS else named_base(base), list(fields.values()), config)
-    decl.doc, decl.type_vars, decl.root = body.doc, generic_names(node), root
+    decl.doc, decl.type_vars, decl.root = body.doc, generic_names(node, variables), root
     inherited_privates = parent.privates if parent is not None else []
     decl.privates = list({p.name: p for p in [*inherited_privates, *map(parse_private, body.privates)]}.values())
     inherited = (parent.validators, parent.model_validators, parent.computed) if parent is not None else ([], [], [])
     decl.validators = [*(v for v in inherited[0] if v.name not in own), *methods.validators]
     decl.model_validators = [*(m for m in inherited[1] if m.name not in own), *methods.models]
-    decl.computed = [*(c for c in inherited[2] if c not in own), *methods.computed]
+    decl.computed = [*(c for c in inherited[2] if c.name not in own), *methods.computed]
     decl.serializers, decl.whole = serializers_of(parent, own, methods)
     return decl
 
@@ -718,14 +722,14 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
         node.keywords.append(placed(ast.keyword("root", node.args.pop()), node))
     if node.args:
         raise positional(node, decl)
-    for kw in node.keywords:
+    for kw in [kw for kw in node.keywords if kw.arg != RAW]:
         if kw.arg is None:
             raise error_at(
                 kw.value, Code.UNSUPPORTED_SYNTAX, "`**` cannot unpack into a model, whose fields have their own types"
             )
         target = keyed_field(decl, kw)
         kw.arg, kw.value = target.name, fitted(kw.value, target)
-    checked = [f.name for f in decl.fields if f.pattern is not None]
+    checked = [f.name for f in decl.fields if f.pattern is not None and not any(k.arg == RAW for k in node.keywords)]
     if checked:
         message = f"`{checked[0]}` has a `pattern`, which typethon checks only when a model is read from JSON"
         raise error_at(node, Code.INVALID_CALL, message)
@@ -772,6 +776,7 @@ class Sites(ast.NodeTransformer):
         self.decls = decls
         self.errors = errors
         self.current: ModelDecl | None = None
+        self.specs: dict[DumpSpec, int] = {}
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         outer, self.current = self.current, self.decls.get(node.name)
@@ -788,8 +793,11 @@ class Sites(ast.NodeTransformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
+        if isinstance(node.func, ast.Attribute) and node.func.attr in DUMP_METHODS:
+            with self.errors.within():
+                with_spec(node, self.specs)
         with self.errors.within():
-            return self.rewritten(node)
+            return self.rewritten(raw_construct(node, self.decls) or schema_call(node, self.decls) or node)
         return node
 
     def rewritten(self, node: ast.Call) -> ast.expr:
@@ -820,10 +828,13 @@ def lower_class(decl: ModelDecl, scan: "Scan", diverges: bool, names: Container[
         body.append(located(marked, node))
     body += methods_of([node])
     used = scan.used | {"model_validate"} if decl.config.settings else scan.used
-    body += [init_function(decl), *method_functions(decl, used, scan.updates, diverges, scan.mutated)]
+    body += [
+        init_function(decl, "model_construct" in scan.used),
+        *method_functions(decl, used, scan.updates, diverges, scan.mutated),
+    ]
     body += settings_functions(decl, names)
     node.body = body
-    node.bases = [b for b in node.bases if generic_params(b) is not None or named_base(b) not in ROOTS]
+    node.bases = model_bases(node.bases, ROOTS)
     node.keywords = []
     node.decorator_list = [located(ast.Name("dataclass", ast.Load()), node)]
 
@@ -907,17 +918,21 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
     scan.visit(tree)
     adapters = take_adapters(tree, errors)
     decls: dict[str, ModelDecl] = {}
-    functions = members(tree)
+    functions, variables = members(tree), type_variables(tree)
+    open_bounds(tree)
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and model_base(node, decls) is not None:
             with errors.within():
-                decls[node.name] = declare(node, decls, functions)
+                decls[node.name] = declare(node, decls, functions, variables)
                 decls[node.name].tracked = (
                     tracked or "exclude_unset" in scan.keywords or "model_fields_set" in scan.used
                 )
     scan.mutated = scan.mutating(decls)
     settings = any(d.config.settings for d in decls.values())
-    Sites(decls, errors).visit(tree)
+    if "model_fields" in scan.used:
+        FieldKeys(tree, decls, errors).visit(tree)
+    sites = Sites(decls, errors)
+    sites.visit(tree)
     rewrite_calls(tree, adapters, errors)
     enums = {
         n.name for n in tree.body if isinstance(n, ast.ClassDef) and any(named_base(b) in ENUM_BASES for b in n.bases)
@@ -937,4 +952,6 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
     replace_adapters(tree, adapters, lambda a: mentions(a, (*DIVERGES, *enums, *unlike)))
     drop_annotated(tree)
     uses_json = bool(adapters) or settings or (bool(decls) and bool(scan.used & set(JSON_METHODS)))
-    return Models(decls, "exclude_defaults" in scan.keywords, uses_json, "model_fields_set" in scan.used)
+    return Models(
+        decls, "exclude_defaults" in scan.keywords, uses_json, "model_fields_set" in scan.used, list(sites.specs)
+    )

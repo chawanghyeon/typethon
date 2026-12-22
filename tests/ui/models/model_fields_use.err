@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `model_fields` holds `FieldInfo` objects, which typethon lacks; its keys are `list(Model.model_fields)`
+ --> model_fields_use.py:9:12
+  |
+9 |     info = Item.model_fields["name"]
+  |            ^^^^^^^^^^^^^^^^^
+
+1 error

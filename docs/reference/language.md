@@ -1210,8 +1210,18 @@ Structures that would hold references, such as graphs, hold list indices instead
   mode takes `cls` and the value, which has the type of the field, and returns it; `before` runs before the limits and
   `after` after them, and a `ValueError` or `AssertionError` in either becomes the field's error. `@model_validator(mode=
   "after")` reads the fields as `self.name` and returns `self` as its last statement; it runs once every field passed.
-  `@computed_field` above `@property` is a property. A model may extend a model, be generic (`class Page(BaseModel,
-  Generic[T])`), hold models and name itself. `x.model_dump_json(by_alias=, exclude_none=, indent=)` and
+  `@computed_field` above `@property` is a property; it takes `alias=`, `repr=`, `title=`, `description=` and a
+  `return_type=` equal to the annotation, and its value is written after the fields, read by `by_alias`, left out by
+  `exclude_computed_fields=True` and `round_trip=True`, and listed in the `-Output` schema as a required, read-only
+  property. `Field(init=...)` is read and ignored, as it is for a `BaseModel`. A model may extend a model, be generic
+  (`class Page(BaseModel, Generic[T])`, `class IntPage(Page[int])`, `class Wrapped(Page[T], Generic[T])`, a
+  `TypeVar(bound=BaseModel)`), and a generic model is used as `Page[Item]` in annotations, calls, `response_model=`
+  and request bodies, named `Page[Item]` in `repr` and in errors and `Page_Item_` in the schema; `class Page[T]`
+  (PEP 695) and a plain base class beside `Generic[T]` are rejected. A model may hold models and name itself
+  (`children: list["Node"] = []`, `parent: "Node | None" = None`). `x.model_dump_json(by_alias=, exclude_none=, indent=,
+  round_trip=, exclude_computed_fields=)`, with `include=` and `exclude=` as a set of names or a dict of names to
+  `True`, a set or a dict, written as a literal, `"__all__"` taking a set or a dict for the items of a list; a list position (`{0: ...}`) and
+  `"__all__": True` are rejected; and
   `Item.model_validate_json(text)` read and write JSON as pydantic does, with its conversions, validators and error text, and `x.model_copy(update=u)`, with
   a dict display of string keys or any `Any` value, such as `x.model_dump()`, copies every field as `deep=True` does and sets
   the fields `u` names, without validating them, as pydantic does; a model with a list, dict or set field of
@@ -1241,7 +1251,10 @@ Structures that would hold references, such as graphs, hold list indices instead
   of a field, the title of an error being the type as pydantic-core names it (`list[Item]`, `dict[str,int]`); the
   adapter is not a value, so `config=`, `Annotated` limits, other methods and a `TypeAdapter` made inside a function
   are rejected. `EmailStr` and `NameEmail` check the address with the `email-validator` package, whose rules typethon
-  does not carry, so they are rejected; write the field as `str`. `model_construct`, `model_json_schema`, `dict` of
+  does not carry, so they are rejected; write the field as `str`. `Item.model_construct(name=...)` stores its keywords
+  without checking them, `Item.model_json_schema(mode=)` is the schema pydantic writes, made at compile time and
+  read as an `Any`, and `Item.model_fields` is read only where its keys are, as in `list(Item.model_fields)`,
+  `for name in Item.model_fields` and `"name" in Item.model_fields`. `dict` of
   pydantic v1, `extra="allow"`, `use_enum_values`, `validate_assignment`, `ValidationInfo`, `model_validator` in
   another mode, a validator that gets the raw input and the other `Field` arguments are rejected with their reason.
   `PositiveInt`, `NegativeInt`, `NonNegativeInt`, `NonPositiveInt`, their `Float` forms, `conint`, `confloat`,

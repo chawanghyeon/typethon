@@ -31,7 +31,7 @@ from typethon.types import (
     UnionT,
     embedded,
 )
-from typethon.web_model import Model, WebServer
+from typethon.web_model import DumpSpec, Model, WebServer
 
 
 class Fresh:
@@ -545,6 +545,7 @@ class NestedDef(ast.stmt):
 
 ONCE = "$once_"
 ASYNC_SOURCE = "$ai"
+UNFINISHED = "$unfinished"
 INIT = "__module_values__"
 LOCALS = ".<locals>."
 LAMBDA = "<lambda>"
@@ -830,6 +831,7 @@ class Program:
     web: WebServer | None = None
     regexes: list[Regex] | None = None
     drops_defaults: bool = False
+    dump_specs: list[DumpSpec] = field(default_factory=list)
     sqlite: bool = False
     renames: dict[str, str] = field(default_factory=dict)
 

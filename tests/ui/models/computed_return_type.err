@@ -1,0 +1,7 @@
+error[invalid-arguments]: `return_type` is the type the property returns, which its annotation already says
+ --> computed_return_type.py:7:33
+  |
+7 |     @computed_field(return_type=float)
+  |                                 ^^^^^
+
+1 error

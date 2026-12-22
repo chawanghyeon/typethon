@@ -1,0 +1,44 @@
+import ast
+
+from typethon.astutil import is_none, placed, string_literal
+from typethon.codes import Code
+from typethon.errors import error_at
+from typethon.web_model import DumpEntry, DumpNode, DumpSpec
+
+ALL = "__all__"
+DUMP_METHODS = ("model_dump", "model_dump_json")
+SPEC_KEYS = ("include", "exclude")
+SHAPE = "`include` and `exclude` are a set of field names or a dict of them, written as a literal"
+PARAMETER = "model_spec"
+
+
+def entry_of(key: ast.expr | None, value: ast.expr) -> DumpEntry:
+    name = None if key is None else string_literal(key)
+    if name is None:
+        message = f"{SHAPE}; a key that is an index picks one item of a list, which typethon does not do"
+        raise error_at(key or value, Code.INVALID_ARGUMENT_TYPE, message)
+    if isinstance(value, ast.Constant) and value.value is True:
+        if name == ALL:
+            raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{ALL}: True` would leave no item; name its fields")
+        return DumpEntry(name)
+    return DumpEntry(name, node_of(value))
+
+
+def node_of(e: ast.expr) -> DumpNode:
+    if isinstance(e, ast.Set):
+        names = [string_literal(x) for x in e.elts]
+        if None in names:
+            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, SHAPE)
+        return DumpNode(tuple(DumpEntry(n) for n in names if n is not None))
+    if isinstance(e, ast.Dict) and e.keys:
+        return DumpNode(tuple(entry_of(k, v) for k, v in zip(e.keys, e.values, strict=True)))
+    raise error_at(e, Code.INVALID_ARGUMENT_TYPE, SHAPE)
+
+
+def with_spec(node: ast.Call, specs: dict[DumpSpec, int]) -> None:
+    named = {kw.arg: kw.value for kw in node.keywords if kw.arg in SPEC_KEYS}
+    node.keywords = [kw for kw in node.keywords if kw.arg not in SPEC_KEYS]
+    given = {key: node_of(value) for key, value in named.items() if not is_none(value)}
+    if given:
+        index = specs.setdefault(DumpSpec(given.get("include"), given.get("exclude")), len(specs) + 1)
+        node.keywords.append(placed(ast.keyword(PARAMETER, placed(ast.Constant(index), node)), node))

@@ -10,6 +10,7 @@ from typethon.astutil import (
     annotated_assign,
     as_list,
     called,
+    called_name,
     field_name,
     generic_params,
     impure,
@@ -21,6 +22,7 @@ from typethon.astutil import (
     placed,
     read_names,
     rows_listed,
+    sole_argument,
     source_text,
     starred,
     store_name,
@@ -41,7 +43,7 @@ from typethon.errors import Diagnostics, error_at, help_only
 from typethon.file_lowering import lower_files
 from typethon.inherit import Copies, declared_fields, duplicate, inherit_classes
 from typethon.markers import SETTER
-from typethon.program import FIELD_LOCAL, Keyed, Taken, Taking, field_local, taken_from
+from typethon.program import FIELD_LOCAL, UNFINISHED, Keyed, Taken, Taking, field_local, taken_from
 from typethon.resolve import Substitute, local_names
 from typethon.syntax import BUILTINS, Module, is_callable, is_generic, yields
 from typethon.system_rewrite import SystemRewriter, SystemScope, logs_to_stdout
@@ -773,7 +775,17 @@ class FieldLocals(ast.NodeTransformer):
         self.receiver = receiver
         self.assigned: dict[str, ast.Attribute] = {}
 
+    def names_class(self, node: ast.Attribute) -> bool:
+        call = node.value
+        if not isinstance(call, ast.Call) or called_name(call) != "type" or node.attr != "__name__":
+            return False
+        return named(sole_argument(call), (self.receiver,))
+
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if self.names_class(node):
+            assert isinstance(node.value, ast.Call)
+            node.value.args = [loaded(UNFINISHED, node)]
+            return node
         if not named(node.value, (self.receiver,)):
             self.generic_visit(node)
             return node
