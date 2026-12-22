@@ -1,0 +1,9 @@
+[
+  {"method": "GET", "path": "/text", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/html", "headers": {}, "body": ""},
+  {"method": "DELETE", "path": "/gone", "headers": {}, "body": ""},
+  {"method": "POST", "path": "/made", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/redirect", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/profile", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/plain", "headers": {}, "body": ""}
+]

@@ -1,0 +1,7 @@
+error[invalid-arguments]: `item_id` is not in the path of the route
+ --> path_not_in_route.py:9:16
+  |
+9 | async def read(item_id: Annotated[int, Path()]) -> dict[str, int]:
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

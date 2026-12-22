@@ -51,6 +51,7 @@ KINDS: dict[type, str] = {
     EnumT: "enum",
 }
 EXTERNAL: dict[Type, Callable[[Type], list[str]]] = {}
+RAW = ClassT("WebJson")
 SCALAR_TYPES = (INT, FLOAT, BOOL, STR)
 NUMERIC = ("gt", "ge", "lt", "le", "multiple_of")
 LENGTHS = ("min_length", "max_length")
@@ -62,6 +63,7 @@ SIZES: dict[type, tuple[str, str]] = {
     DictT: ("v->used", "Dictionary"),
 }
 SCALAR_VALUES: dict[Type, tuple[type, ...]] = {INT: (int,), FLOAT: (int, float), BOOL: (bool,), STR: (str,)}
+SET_FIELD = "model_set"
 EMPTY_CALLS = ("list", "dict", "set", "tuple")
 MISSING = object()
 
@@ -126,6 +128,14 @@ OPEN, CLOSE, COMMA, COLON, QUOTE = put("{"), put("}"), put(","), put(":"), put('
 LIST_OPEN, LIST_CLOSE = put("["), put("]")
 
 
+def raw_functions(t: Type) -> list[str]:
+    text = "tt_text s = {0}; tt_json_put_node(&s, node, true); out->f_text = tt_text_str(&s); return true;"
+    return [
+        define(read_head(t), f"(void)e; (void)loc; {text}"),
+        write_def(t, "tt_text_put(out, v->f_text.ptr, (size_t)v->f_text.len);"),
+    ]
+
+
 def list_guard(kind: str) -> str:
     return f"if (node->kind != TT_JSON_LIST) return tt_fail(e, loc, node, {kind});"
 
@@ -165,10 +175,12 @@ def scalar_literal(t: Type, value: object) -> str | None:
     return number_constant(t, value)
 
 
-def bound(value: float | int | None) -> str:
+def bound(value: float | int | None, real: bool) -> str:
     if value is None:
         return "{0}"
-    return f"{{1, {constant(value)}, 0}}" if isinstance(value, int) else f"{{2, 0, {constant(value)}}}"
+    return (
+        f"{{1, {constant(value)}, 0}}" if isinstance(value, int) and not real else f"{{2, 0, {constant(float(value))}}}"
+    )
 
 
 def empty_display(node: ast.expr) -> bool:
@@ -195,6 +207,8 @@ class Options:
     computed: Mapping[tuple[str, str], str] = field(default_factory=dict)
     model_hooks: Mapping[str, str] = field(default_factory=dict)
     constrained: tuple[tuple[Type, Constraints], ...] = ()
+    subsets: tuple[tuple[str, ClassT, frozenset[str]], ...] = ()
+    drops_defaults: bool = False
     at: ast.AST | None = None
 
 
@@ -208,6 +222,7 @@ class Codec:
         self.before_hooks = options.before_hooks
         self.computed = options.computed
         self.model_hooks = options.model_hooks
+        self.drops_defaults = options.drops_defaults
         self.at: ast.AST = options.at or ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
         self.defs: list[str] = []
         self.seen: set[str] = set()
@@ -225,6 +240,8 @@ class Codec:
         return self.models[t.name]
 
     def parts(self, t: Type) -> list[Type]:
+        if t == RAW:
+            return []
         if isinstance(t, ClassT):
             model = self.model(t)
             return [*(f.type for f in model.fields), *(c.type for c in model.computed)]
@@ -243,6 +260,8 @@ class Codec:
             return self.defs_literal(t)
         if t in EXTERNAL:
             return EXTERNAL[t](t)
+        if t == RAW:
+            return raw_functions(t)
         kind = KINDS.get(type(t))
         if kind is None:
             raise self.fail(f"{show(t)} cannot be read from or written as JSON")
@@ -470,10 +489,11 @@ class Codec:
             for step in self.field_steps(model, f, target)
         ]
         default = self.default_value(model, f)
+        seen = f"r.f_{SET_FIELD} |= INT64_C(1) << {i}; " if model.tracked else ""
         absent = f"{target} = {default}; got[{i}] = true;" if default else "tt_fail(e, &at, node, TT_ET_MISSING);"
         return (
             f"{{ tt_json *v = tt_json_get(node, {key}, {n}); tt_loc at = {{loc, {key}, 0}}; "
-            f"if (v) {{ got[{i}] = {reader(f.type)}(v, &{target}, e, &at); {''.join(steps)}set++; "
+            f"if (v) {{ got[{i}] = {reader(f.type)}(v, &{target}, e, &at); {''.join(steps)}set++; {seen}"
             f"}} else {{ {absent} }} "
             f"if (!got[{i}]) ok = false; }}"
         )
@@ -515,20 +535,49 @@ class Codec:
             value = f"{ctype(f.type)} got = {self.computed[model.name, f.name]}(v); if (tt_unwinding) return;"
             return f"{{ {comma} {key} {value} {writer(f.type)}(out, &got); {dropped(f.type, '&got')} }}"
         alias, name = (put(f"{json.dumps(k, ensure_ascii=False)}:") for k in (f.shown_key, f.name))
-        key = name if alias == name else f"if (tt_dump_names) {{ {name} }} else {{ {alias} }}"
+        key = name if alias == name else f"if (tt_dump_flags & TT_DUMP_NAMES) {{ {name} }} else {{ {alias} }}"
         text = f"{comma} {key} {writer(f.type)}(out, &v->f_{f.name});"
-        return f"if (!tt_dump_present || v->f_{f.name}.has) {{ {text} }}" if isinstance(f.type, OptT) else text
+        tests = self.left_out(model, f)
+        return f"if (!({' || '.join(tests)})) {{ {text} }}" if tests else text
+
+    def left_out(self, model: Model, f: ModelField) -> list[str]:
+        value, tests = f"v->f_{f.name}", []
+        if isinstance(f.type, OptT):
+            tests.append(f"((tt_dump_flags & TT_DUMP_PRESENT) && !{value}.has)")
+        if model.tracked:
+            index = model.fields.index(f)
+            tests.append(f"((tt_dump_flags & TT_DUMP_GIVEN) && !(v->f_{SET_FIELD} >> {index} & 1))")
+        if self.drops_defaults and not f.required:
+            tests.append(f"((tt_dump_flags & TT_DUMP_CHANGED) && {self.same_as_default(model, f)}(v))")
+        return tests
+
+    def same_as_default(self, model: Model, f: ModelField) -> str:
+        t = ClassT(model.name)
+        name, ct = f"tt_json_default_{mangle(t)}_{f.name}", ctype(f.type)
+        write = f"{writer(f.type)}(&a, &v->f_{f.name}); {writer(f.type)}(&b, &d);"
+        compare = "bool same = a.len == b.len && memcmp(a.ptr, b.ptr, a.len) == 0;"
+        self.defs.append(
+            f"static bool {name}({ctype(t)} *v) {{ tt_text a = {{0}}, b = {{0}}; "
+            f"{ct} d = {self.default_value(model, f)}; {write} {compare} "
+            f"tt_free(a.ptr); tt_free(b.ptr); {dropped(f.type, '&d')} return same; }}"
+        )
+        return name
 
     def model_write(self, t: ClassT, model: Model) -> str:
+        return write_def(t, self.model_text(model, None))
+
+    def model_text(self, model: Model, names: Collection[str] | None) -> str:
         shown: list[ModelField | ComputedField] = [f for f in model.fields if not f.exclude]
-        shown += model.computed
-        optional = any(isinstance(f.type, OptT) for f in shown)
-        if not optional:
+        shown = [f for f in [*shown, *model.computed] if names is None or f.name in names]
+        if not any(isinstance(f, ModelField) and self.left_out(model, f) for f in shown):
             parts = [self.field_write(model, f, COMMA if i else "") for i, f in enumerate(shown)]
-            return write_def(t, f"{OPEN} {' '.join(parts)} {CLOSE}")
+            return f"{OPEN} {' '.join(parts)} {CLOSE}"
         comma = f"if (!first) {COMMA} first = false;"
         parts = [self.field_write(model, f, comma) for f in shown]
-        return write_def(t, f"{OPEN} bool first = true; {' '.join(parts)} {CLOSE}")
+        return f"{OPEN} bool first = true; {' '.join(parts)} {CLOSE}"
+
+    def subset(self, name: str, t: ClassT, names: Collection[str]) -> str:
+        return f"static void {name}(tt_text *out, {ctype(t)} *v) {{ {self.model_text(self.model(t), names)} }}"
 
     def require(self, t: Type, c: Constraints) -> None:
         if c == Constraints():
@@ -549,9 +598,9 @@ class Codec:
         read = f"if (!{reader(t)}(node, out, e, loc)) return false; if ({name}(out, node, e, loc)) return true;"
         self.defs.append(define(read_head(t, c), f"{read} {dropped(t, 'out')} return false;"))
 
-    def cons_literal(self, c: Constraints) -> str:
+    def cons_literal(self, c: Constraints, real: bool) -> str:
         parts = [
-            f".{k} = {bound(v)}"
+            f".{k} = {bound(v, real)}"
             for k, v in zip(("gt", "ge", "lt", "le", "multiple"), (c.gt, c.ge, c.lt, c.le, c.multiple_of), strict=True)
         ]
         parts += [f".{k} = {-1 if v is None else v}" for k, v in (("min_len", c.min_length), ("max_len", c.max_length))]
@@ -573,7 +622,7 @@ class Codec:
         stray = used - set(allowed)
         if stray:
             raise self.fail(f"`{min(stray)}` does not apply to {show(t)}")
-        decl = self.cons_literal(c)
+        decl = self.cons_literal(c, t == FLOAT)
         if t in (INT, FLOAT):
             numbers = ("true", "*v", "0") if t == INT else ("false", "0", "*v")
             return f"{decl} return tt_v_check_number(&c, {', '.join(numbers)}, node, e, loc);"
@@ -598,5 +647,6 @@ def json_functions(types: Iterable[Type], models: Mapping[str, Model], options: 
         codec.add(t)
     for t, c in options.constrained:
         codec.require(t, c)
+    codec.defs += [codec.subset(name, t, names) for name, t, names in options.subsets]
     defs = list(dict.fromkeys(codec.defs))
     return [*([unicode_definition()] if codec.uses_unicode else []), *map(prototype, defs), *defs]

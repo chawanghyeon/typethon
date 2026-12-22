@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `workers=...` is not supported in `uvicorn.run(...)` yet
+  --> run_option.py:13:30
+   |
+13 |     uvicorn.run(app, workers=4)
+   |                              ^
+
+1 error

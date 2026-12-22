@@ -64,11 +64,15 @@ static void tt_url_bytes(const char *p, int64_t n, bool plus, tt_text *out) {
     }
 }
 
+static tt_str tt_decoded(const char *p, int64_t n, int64_t codec, int64_t errors) {
+    tt_bytes read = {.ptr = (char *)(uintptr_t)p, .len = n};
+    return tt_bytes_decode(&read, codec, errors, 0);
+}
+
 static tt_str tt_url_decode(const char *p, int64_t n, bool plus) {
     tt_text raw = {0};
     tt_url_bytes(p, n, plus, &raw);
-    tt_bytes read = {.ptr = raw.ptr, .len = (int64_t)raw.len};
-    tt_str text = tt_bytes_decode(&read, TT_UTF8_CODEC, TT_REPLACE_ERRORS, 0);
+    tt_str text = tt_decoded(raw.ptr, (int64_t)raw.len, TT_UTF8_CODEC, TT_REPLACE_ERRORS);
     tt_free(raw.ptr);
     return text;
 }
@@ -149,8 +153,7 @@ static void tt_cookie_unquote(const char *p, int64_t n, tt_text *out) {
 }
 
 static tt_str tt_latin1_str(const char *p, int64_t n) {
-    tt_bytes read = {.ptr = (char *)(uintptr_t)p, .len = n};
-    return tt_bytes_decode(&read, TT_LATIN1_CODEC, TT_STRICT_ERRORS, 0);
+    return tt_decoded(p, n, TT_LATIN1_CODEC, TT_STRICT_ERRORS);
 }
 
 static void tt_cookie_set(tt_pairs *out, tt_str key, tt_str value) {

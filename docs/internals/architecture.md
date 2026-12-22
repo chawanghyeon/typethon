@@ -8,8 +8,12 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | module | stage | modeled on |
 |---|---|---|
 | `cli.py` | command line | |
+| `serve.py` | `typethon serve`: runs the built server, forwards signals to it, and with `--reload` builds and restarts it when a `.py` file changes | uvicorn `Server`, `StatReload` |
 | `backend.py` | the PEP 517 build backend: wheels and sdists of a project with typethon modules | maturin |
 | `driver.py` | runs the stages with one `Diagnostics` that collects each stage's errors and skips a function that failed, calls the C compiler `CC` names | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
+| `openapi.py` | the bytes of `/openapi.json` and the pages of `/docs`, `/docs/oauth2-redirect` and `/redoc`, worked out at compile time from the collected `WebApp`: operations, parameters, request bodies, responses, the 422 response and security schemes, as `fastapi.openapi.utils` makes them | FastAPI `openapi/utils.py`, `openapi/docs.py` |
+| `openapi_schema.py` | the JSON Schema of each type, field and model, in validation and serialization mode, with the `$ref` names, the `-Input`/`-Output` split of a model whose two schemas differ and the order of keys pydantic gives | pydantic `json_schema.py` |
+| `openapi_order.py` | the key order and number types of FastAPI's `OpenAPI` pydantic models, applied to the finished document, and the removal of `None` values | FastAPI `openapi/models.py` |
 | `stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
 | `extension.py` | an extension module: argument binding and conversions at the Python boundary, with `extension.h` | mypyc, PyO3 |
 | `emit_c.py` | MIR → C, one label per basic block | |
@@ -18,6 +22,11 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `callables.py` | each function value's C: a struct per `Callable[...]` type that holds the call, a struct per function passed as a value that adds the variables it reads, and a thunk that calls the function with them | `rustc_codegen_ssa::meth` closure vtables, C++ lambda closure types |
 | `enums.py` | each enum's tables of names, texts and values, and the functions that print, look up, compare and hash its members; a `StrEnum` or `IntEnum` prints its value, and `build.py` reads a member of an enum that is also a `str` or `int` through its value where one is expected | CPython `Lib/enum.py` |
 | `model_c.py` | `model_dump_json` and `model_validate_json` of each model: the validators a field and a model run after they are read, and the text of a `ValidationError` | pydantic-core `SchemaValidator`, `SchemaSerializer` |
+| `web_c.py` | the C of a web program: each `$web_...` call that depends on a type, as a function that reads one parameter or writes one answer, the table of routes and pages, the job that runs one request as a coroutine, and `main` | |
+| `web_readers.py` | the C that reads a parameter from the path, query, headers, cookies, body or form into its type, or records the error FastAPI gives | FastAPI `dependencies/utils.py` |
+| `openapi.py` | the OpenAPI document of the app and its documentation pages, made at compile time | FastAPI `openapi/utils.py`, `openapi/docs.py` |
+| `openapi_schema.py` | the JSON schema of each parameter, model and enum | pydantic `GenerateJsonSchema` |
+| `openapi_order.py` | the order of keys in the document, which is the order of the fields of FastAPI's OpenAPI models | FastAPI `openapi/models.py` |
 | `json_c.py` | for each type that crosses the web boundary, the C that reads it from a parsed JSON tree with pydantic's lax conversions, messages and error locations, reads it from text and writes it as JSON; a registry where `date`, `datetime`, `Decimal` and `UUID` add their own | pydantic-core validators and serializers |
 | `regex_c.py` | a `pattern` constraint compiled with CPython's regex parser into the words a small backtracking matcher in `validate.h` runs, with search semantics and the Unicode categories it needs | Rust `regex` as pydantic-core uses it |
 | `intrinsics.py` | the C each intrinsic call becomes, as a template or a function of its argument types, and C literals | `rustc_codegen_ssa::mir::intrinsic` |
@@ -26,9 +35,10 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order; a `frozenset[T]` has the C struct of `set[T]` and its own functions, as `tuple[T, ...]` has the struct of `list[T]`, and is copied as an exact clone of the table, as CPython shares the object | CPython `Objects/setobject.c` |
 | `c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
 | `unicode.py` | Unicode property tables read from the running CPython, emitted before the C of `unicode.h` that reads them | |
-| `headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted, and the `list.h` and `set.h` templates whose `//// name` sections are instantiated per element type with `$name` values; `url.h` (percent decoding, query strings, cookies, route patterns) and `http.h` (the HTTP/1.1 server on the event loop) are emitted, in that order after the loop, only for a program that serves requests | CPython `Include/`, `Objects/`; Cython `Utility/` |
+| `headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted, and the `list.h` and `set.h` templates whose `//// name` sections are instantiated per element type with `$name` values; `url.h` (percent decoding, query strings, cookies, route patterns) and `http.h` (the HTTP/1.1 server on the event loop) are emitted, in that order after the loop, only for a program that serves requests, before `form.h` and `web.h` | CPython `Include/`, `Objects/`; Cython `Utility/` |
 | `drops.py` | each drop elaborated by what is initialized there: kept, removed, opened into fields or guarded by a flag; each unwind edge pointed into a shared drop chain | `rustc_mir_transform::elaborate_drops`, `rustc_mir_build::builder::scope::DropTree` |
 | `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
+| `effects.py` | which module values each function reads and changes, through every call it makes, for the borrow checker to reject a call that changes one the caller still borrows | |
 | `copies.py` | a move of an immutable value that is borrowed, a field or element, or used again becomes a copy | Mojo implicit copies, moved on last use |
 | `dataflow.py` | forward and backward worklist solver, and liveness | `rustc_mir_dataflow` |
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
@@ -52,11 +62,13 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
 | `awaits.py` | `await`, `asyncio.sleep`, `create_task`, `gather`, `wait_for` and the methods of a task: a coroutine is only awaited or handed to a task, and a task takes owned or copied parameters only, mixed into the checker | `rustc_hir_typeck` `check_expr_await` |
+| `web_calls.py` | the types of the `$web_...` calls the web stages write, mixed into the checker | |
 | `methods.py` | the methods of `list`, `str`, `dict` and `set`: the arguments each takes, the type it gives and the change it makes to its receiver, mixed into the checker | `rustc_hir_typeck::method` |
 | `byte_methods.py` | the `bytes` type's methods, `bytes.fromhex`, and `str.encode` and `bytes.decode` with the codec and error handler as literals the checker turns into constants, mixed into the checker | `rustc_hir_typeck::method` |
 | `files.py` | `open`, `input` and the methods of a file: the modes, the types each method takes and gives, and a file kept in its variable, mixed into the checker | `rustc_hir_typeck::method`, Rust's `std::fs::File` |
 | `context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
 | `lower.py` | desugaring before names are resolved: each `match` into an `if`/`elif` chain of tests and capture assignments, each `key=` into a list comprehension of keys, a `map(f, xs)` or `filter(f, xs)` that a `for`, a comprehension or `list`, `sum` or `join` reads into the generator, loop or comprehension it means, `list(x)` and `dict(x)` into comprehensions whose loop variables each record the code they stand for and whether it copies, hands out or reads the items, so the checker states a broken rule in the program's words, `d.setdefault(k, v)` into the entry `d[k]` that adds `v` first, `a = b = v` into one temporary stored into each target, `a, *rest = xs` into a length check, an index for each name and a comprehension for `rest`, `(*xs, y)` into `tuple([*xs, y])`, `print(*xs)` into a `join`, and `@classmethod` into `@staticmethod` | `rustc_ast_lowering` |
+| `choices.py` | `a or b` outside a condition into `a if a else b`, with `a` kept in a temporary unless reading it twice is free | `rustc_ast_lowering` |
 | `unpacking.py` | `a, *rest = xs` into one assignment per target, after a test that `xs` holds enough items | `rustc_ast_lowering` destructuring assignment |
 | `templates.py` | each `str.format` call and `%` with a literal template rewritten into the f-string it means, its fields matched to its arguments with CPython's messages | CPython `Objects/stringlib/unicode_format.h`, `PyUnicode_Format` |
 | `closures.py` | each nested `def` and lambda lifted into a function of its own that takes the variables it reads from the functions around it as its first parameters, its calls passing them and its other uses made into function values, as lambda lifting does | `rustc_ast_lowering` closures, Johnsson's lambda lifting |
@@ -67,19 +79,35 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `file_lowering.py` | `sys.stdin`, `sys.stdout` and `sys.stderr` as hidden locals, `print(..., file=f)` and `f.writelines(xs)` as calls of `write`, and `for line in f` as a loop of `readline` | `rustc_ast_lowering` |
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
+| `web.py` | the routes, routers, handlers and options of a FastAPI app, read from the module and taken out of it | FastAPI `applications.py`, `routing.py` |
+| `web_rewrite.py` | each name of FastAPI in the program into the class or function of the prelude it stands for | |
+| `web_lower.py` | one `async` function per route that reads its parameters, runs its dependencies in FastAPI's order and calls the handler, and the functions that pick a route and answer an exception | FastAPI `solve_dependencies`, `get_request_handler` |
+| `web_tasks.py` | each function a program passes to `BackgroundTasks.add_task` as a class of its arguments and a branch of the coroutine that runs them | Starlette `BackgroundTasks` |
+| `web_handlers.py` | a copy of each handler whose every `return` writes the answer, a dict or list display as JSON text in place | |
+| `web_inline.py` | a dependency that yields written into the route around the statements that follow it | `rustc_mir_transform::inline` |
+| `web_prelude.py` | `Request`, `Response`, `HTTPException`, `UploadFile` and the rest, written in typethon | Starlette `requests.py`, `responses.py` |
+| `web_params.py` | what each parameter of a route or dependency is and the constraints on it | FastAPI `analyze_param` |
+| `web_names.py` | the names the web stages and their C agree on | |
 | `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use, and each `math.pi`, `math.e`, `math.tau`, `math.inf` and `math.nan` written as the float it is | CPython `Python/ast.c` |
 | `imports.py` | the modules and names a program may import, and what to write for one typethon lacks | |
 | `module_values.py` | module-level lists, dicts, sets and objects: which top-level assignments build a value when the module loads, the order they and what they call must be defined in, and the function that builds them all once before `main()`, whose locals become the static values every other function borrows read-only | CPython module execution; Rust `static` with a `LazyLock` |
 | `markers.py` | the markers a class and its methods carry that only the checker of the source reads: `ABC`, `Protocol`, `@abstractmethod`, `@override` and `@name.setter` are erased, the abstract methods each class leaves are counted for the error at a call that builds it, a protocol becomes a type variable bound to it on each parameter that names it, and a setter becomes a method of its own | `abc`, `typing.Protocol`, mypy's protocol check |
+| `exception_classes.py` | an exception class with fields into a class whose objects a `raise` throws, with the text CPython keeps in `args` computed where the object is made | CPython `BaseException_new` |
+| `web.py` | a program with `app = FastAPI(...)`: collects the app, its routers, `include_router` calls, route decorators and exception handlers into a `web_model.WebApp`, one `RouteSpec` per route with its prefixes, tags, dependencies and responses merged as FastAPI merges them, and removes them from the module | FastAPI `routing.py` |
+| `web_rewrite.py` | the names of `fastapi` and `starlette` in the rest of the module: `Request` and the response classes become `WebRequest` and `WebResponse`, `status.HTTP_...` the number, a `JSONResponse(...)` call its intrinsic, `x: T = await request.json()` a read of `T`, and a route's parameters lose their `Annotated` markers and `Depends(...)` defaults | |
+| `web_lower.py` | each route as a function `$web_routeN` that reads its parameters through `$web_...` intrinsics typed by the target annotation, solves dependencies in FastAPI's order with per-request caching, calls the handler and writes its response; the dispatcher with starlette's 404, 405 and slash redirect; the entry `$web_entry` with the exception handlers | FastAPI `dependencies/utils.py`, starlette `routing.py` |
+| `web_params.py` | the kind of each route parameter, as FastAPI's `analyze_param` decides it, its constraints, aliases and dependencies, and the types of annotations | FastAPI `dependencies/utils.py` |
+| `web_names.py` | the names the web stages write into the program: the `$web_...` intrinsics and what each takes and gives, the classes `Request` and `Response` stand for, and their declarations | |
 | `class_shape.py` | class, enum, named tuple and exception shape: the fields, methods and decorators a class body may hold | CPython `Python/ast.c` |
 | `dataclass_shape.py` | the options of `@dataclass(...)`, each `field(...)` and the expression a `default_factory` makes | CPython `Lib/dataclasses.py` |
 | `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions (their arities, argument kinds and C) and `str` methods by name, read by the checker and the emitter | |
+| `modes.py` | the mode of each parameter written without one, learned from the errors of the borrow check and checked again until nothing changes | Rust closures' capture inference |
 | `special.py` | the special methods a class may define, their parameter counts and result types, and which classes show, compare and order by a method of their own, read by the checker, the builder and the emitter | CPython data model |
 | `model_web.py` | after checking, each model's fields with their checked types for the web stages, and the errors for a model printed with `str`, a frozen model assigned to | `rustc_hir_typeck` after-checks, pydantic `BaseModel` |
 | `models.py` | before `syntax.py`: each `class M(BaseModel)` into a `@dataclass` class, each call of a model with its defaults filled in, and the `pydantic` imports removed | pydantic `_model_construction`, `rustc_ast_lowering` |
 | `model_source.py` | the checking `__init__` of a model, its validators, `model_copy` and JSON methods, written as source text and parsed, and the helpers that print `ValidationError` as pydantic does | pydantic-core `ValidationError` |
 | `model_fields.py` | what `Field(...)`, `Annotated[...]` and `model_config` say about a model, read once into plain data | pydantic `FieldInfo`, `ConfigDict` |
-| `web_model.py` | the data the web stages share: models, fields, routes and apps | rustc `rustc_middle::ty` |
+| `web_model.py` | the data the web stages share: models, fields, routes, apps and what each route reads and answers | rustc `rustc_middle::ty` |
 | `program.py` | the typed program: functions, classes and side tables, with the bindings `resolve.py` and the keys `lower.py` fill | `rustc_middle::ty` |
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
 | `types.py` | type model and the exception hierarchy; `LitT` and `NewT` are `Prim`s that compare equal to their base, so every stage below the checker sees `str` or `int`, and `refined_slot` is where the checker keeps the values and the distinct type | TypeScript literal types, mypy `NewType` |
@@ -208,5 +236,10 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    a call made from `sys.stdout.write` or from another thread never sees another call's panic.
 7. `stub.py` writes `NAME.pyi` next to the module, as mypy's `stubgen` does: each public function and class with
    the types Python passes, without `inout` and `own`, so a type checker such as mypy, pyright or ty checks the caller.
-8. `backend.py` is a PEP 517 build backend, as maturin is for PyO3: it compiles the files `[tool.typethon] modules`
+8. A module with a FastAPI `app` becomes a server. `web.py` takes the app, its routers and decorators out of the module,
+   and the other `web_*` stages write ordinary typethon functions in their place before the module is validated: one
+   per route, a copy of its handler, and the classes of `web_prelude.py`. So the checker, the borrow checker and the drops
+   treat a handler as any other `async def`. `web_c.py` gives each `$web_...` call its C, `runtime/web.h` holds the state of
+   one request and `runtime/form.h` reads forms, and `http.h` runs each request's coroutine inside its connection's task.
+9. `backend.py` is a PEP 517 build backend, as maturin is for PyO3: it compiles the files `[tool.typethon] modules`
    lists and packs them with the rest of their package into a wheel, or the sources into an sdist.

@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/tea", "headers": {}, "body": ""},
+  {"method": "POST", "path": "/tea", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/forbidden", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/items/", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/nope", "headers": {}, "body": ""}
+]

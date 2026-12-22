@@ -3,6 +3,7 @@ from enum import Enum
 
 from typethon.codes import Code
 from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
+from typethon.effects import Effects
 from typethon.errors import (
     Applicability,
     Diagnostics,
@@ -56,8 +57,8 @@ from typethon.mir import (
     rvalue_operands,
     written,
 )
-from typethon.program import FIELD_LOCAL
-from typethon.types import ClassT, CoroT, DynT, Fields, IterT, Kind, TupleT, copy_call, holds_loans
+from typethon.program import FIELD_LOCAL, Program
+from typethon.types import ClassT, CoroT, DynT, Fields, IterT, Kind, Mode, TupleT, copy_call, holds_loans, immutable
 
 
 def copy_fix(hint: str, where: Span | None, verb: str) -> Fix | None:
@@ -278,9 +279,14 @@ class ReachingLoans:
 
 
 class BorrowChecker:
-    def __init__(self, body: Body, fields: Fields) -> None:
+    def __init__(self, body: Body, fields: Fields, effects: Effects) -> None:
         self.body = body
         self.fields = fields
+        self.effects = effects
+        self.wanted: dict[tuple[str, str], Mode] = {}
+        self.shared = {
+            i: d.text for i, d in enumerate(body.locals) if d.kind is Kind.GLOBAL and d.text in effects.changed
+        }
         self.loans: list[Loan] = []
         by_stmt: dict[int, Loan] = {}
         for block in body.blocks:
@@ -341,6 +347,8 @@ class BorrowChecker:
         return self.body.locals[local].text
 
     def check(self, stmt: Statement | Terminator, uninit: Unset, loans: list[Loan]) -> None:
+        if self.shared:
+            self.check_effects(stmt, [loan for loan in loans if loan.place.local in self.shared])
         if isinstance(stmt, Assign):
             self.check_assign(stmt, uninit, loans)
         elif isinstance(stmt, Drop | Delete):
@@ -354,6 +362,16 @@ class BorrowChecker:
         elif isinstance(stmt, SwitchInt | Assert | Yield):
             for op in node_operands(stmt):
                 self.operand(op, uninit, loans, stmt.span)
+
+    def check_effects(self, stmt: Statement | Terminator, loans: list[Loan]) -> None:
+        if not loans or not isinstance(stmt, Call | Drop | Await | Yield):
+            return
+        waits = isinstance(stmt, Await | Yield)
+        effect = self.effects.at(self.body, stmt)
+        for loan in loans:
+            name = self.shared[loan.place.local]
+            if waits or name in effect.writes or (loan.kind is RefKind.MUT and name in effect.reads):
+                raise error_in(stmt.span, Code.BORROW_CONFLICT, *effect_conflict(name, stmt, name in effect.writes))
 
     def check_assign(self, stmt: Assign, uninit: Unset, loans: list[Loan]) -> None:
         rv = stmt.rvalue
@@ -422,9 +440,10 @@ class BorrowChecker:
             raise error_in(where, Code.READONLY_GLOBAL, readonly_value(root.text, "moved out"), fix=fix)
         if movable(self.body, place):
             return
-        if any(isinstance(p, Field | Index | Downcast) for p in place.projection) and not narrowed_whole(
-            self.body, place
-        ):
+        inside = any(isinstance(p, Field | Index | Downcast) for p in place.projection)
+        if root.kind in (Kind.READ, Kind.INOUT) and (not inside or narrowed_whole(self.body, place)):
+            self.want(root, Mode.OWN)
+        if inside and not narrowed_whole(self.body, place):
             fix = self.copy_hint(op)
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)
         decl = self.body.locals[place.local]
@@ -436,7 +455,7 @@ class BorrowChecker:
         fix = copy_fix(copy_call(place_type(self.body, place, self.fields), name), op.span, "copy it")
         raise error_in(where, Code.MOVE_OUT_OF_BORROW, f"cannot move out of {decl.kind.value} `{name}`", fix=fix)
 
-    def check_mutable(self, place: Place, span: Span) -> None:
+    def check_mutable(self, place: Place, span: Span, rebinds: bool = False) -> None:
         if not place.projection or not isinstance(place.projection[0], Deref):
             return
         decl = self.body.locals[place.local]
@@ -446,6 +465,7 @@ class BorrowChecker:
         if decl.kind is Kind.GLOBAL:
             raise error_in(span, Code.READONLY_GLOBAL, readonly_value(name, "changed"), fix=readonly_fix(name))
         if decl.kind is Kind.READ:
+            self.want_change(decl, rebinds)
             raise error_in(
                 span, Code.READONLY_PARAMETER, f"cannot change read-only parameter `{name}`", fix=inout_fix(decl)
             )
@@ -462,6 +482,15 @@ class BorrowChecker:
             )
         raise error_in(span, Code.BORROWED_MUTATION, f"cannot change `{name}`; it borrows a field or a list element")
 
+    def want_change(self, decl: LocalDecl, rebinds: bool) -> None:
+        if not rebinds:
+            self.want(decl, Mode.INOUT)
+        elif immutable(decl.ty):
+            self.want(decl, Mode.OWN)
+
+    def want(self, decl: LocalDecl, mode: Mode) -> None:
+        self.wanted[self.body.name, decl.text] = mode
+
     def access(
         self,
         place: Place,
@@ -471,7 +500,7 @@ class BorrowChecker:
         call: int | None = None,
     ) -> None:
         if kind in CHANGES:
-            self.check_mutable(place, span)
+            self.check_mutable(place, span, kind is Access.WRITE and len(place.projection) == 1)
         blocking = [
             loan
             for loan in loans
@@ -507,6 +536,16 @@ class BorrowChecker:
         return f"`{root}` is borrowed by another argument of this call"
 
 
+def effect_conflict(name: str, stmt: Statement | Terminator, writes: bool) -> tuple[str, tuple[Note, ...], Fix]:
+    copied = help_only(f"copy what it needs of `{name}` into a local first")
+    if isinstance(stmt, Await):
+        return f"`{name}` is borrowed across this `await`, where another task can change it", (), copied
+    if isinstance(stmt, Yield):
+        return f"`{name}` is borrowed across this `yield`, where the caller can change it", (), copied
+    verb = "changes" if writes else "reads"
+    return f"this call {verb} the module-level `{name}` while it is still borrowed here", (), copied
+
+
 HELD = {
     Kind.LOOP: "cannot {verb} `{root}` while `{name}` still refers to one of its items after the loop",
     Kind.UPDATE: "cannot {verb} `{root}` while `{text}` waits for the value of its augmented assignment",
@@ -523,7 +562,12 @@ def loop_conflict(kind: Access, root: str) -> str:
     return f"cannot change `{root}` while looping over it"
 
 
-def check_borrows(bodies: list[Body], fields: Fields, errors: Diagnostics, notes: dict[str, Note]) -> None:
+def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> dict[tuple[str, str], Mode]:
+    fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, bodies)
+    wanted: dict[tuple[str, str], Mode] = {}
     for body in bodies:
+        checker = BorrowChecker(body, fields, effects)
         with errors.within(None, notes.get(body.name)):
-            BorrowChecker(body, fields).run()
+            checker.run()
+        wanted |= checker.wanted
+    return wanted

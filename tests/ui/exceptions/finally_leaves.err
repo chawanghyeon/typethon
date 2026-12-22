@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `return` inside `finally` drops the exception that is being raised, and Python 3.14 warns about it
+ --> finally_leaves.py:5:9
+  |
+5 |         return 0
+  |         ^^^^^^^^
+  = help: move the `return` after the `try`
+
+error[unsupported-syntax]: `continue` inside `finally` drops the exception that is being raised, and Python 3.14 warns about it
+  --> finally_leaves.py:15:13
+   |
+15 |             continue
+   |             ^^^^^^^^
+   = help: move the `continue` after the `try`
+
+2 errors

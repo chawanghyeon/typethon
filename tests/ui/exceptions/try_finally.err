@@ -1,7 +1,0 @@
-error[unsupported-syntax]: typethon has no `finally`; every value is dropped on each way out of `try` already
- --> try_finally.py:5:9
-  |
-5 |         print("done")
-  |         ^^^^^^^^^^^^^
-
-1 error

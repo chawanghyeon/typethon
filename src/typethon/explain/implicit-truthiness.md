@@ -1,14 +1,19 @@
 # implicit-truthiness
 
-A condition must be a bool, and `and` and `or` take bools. CPython tests any value for truth, so `if n:` is false for 0 as well as for None; writing the comparison says which one is meant.
+A condition tests a value that can be false: a bool, a number, a text or container that can be empty, an object with `__bool__` or `__len__`, or a value that may be None. An object of any other class is always true, so a test of it hides a mistake, often a missing call or comparison.
 
 ## Rejected
 
 ```python
+class User:
+    def __init__(self, active: bool) -> None:
+        self.active = active
+
+
 def main() -> None:
-    n = 3
-    if n:
-        print(n)
+    user = User(False)
+    if user:
+        print("active")
 
 
 if __name__ == "__main__":
@@ -18,10 +23,15 @@ if __name__ == "__main__":
 ## Accepted
 
 ```python
+class User:
+    def __init__(self, active: bool) -> None:
+        self.active = active
+
+
 def main() -> None:
-    n = 3
-    if n != 0:
-        print(n)
+    user = User(False)
+    if user.active:
+        print("active")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
 import ast
 
-from typethon.astutil import compares_identity
-from typethon.class_shape import is_none
+from typethon.astutil import compares_identity, is_none, is_not
 from typethon.context import CheckContext, Narrowed
 from typethon.types import NONE, LitT, Mode, OptT, Type, UnionT, joined_literal
 
@@ -89,7 +88,7 @@ class Narrowing(CheckContext):
         return self.narrowed[key]
 
     def narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]:
-        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        if is_not(test):
             when_true, when_false = self.narrowing(test.operand)
             return when_false, when_true
         if isinstance(test, ast.BoolOp):
@@ -101,8 +100,18 @@ class Narrowing(CheckContext):
             return common(trues), merged(falses)
         if isinstance(test, ast.Call) and test in self.instance_tests:
             return self.instance_tests[test]
+        if isinstance(test, ast.Name | ast.Attribute | ast.NamedExpr):
+            return self.truth_narrowing(test)
         none = self.none_narrowing(test)
         return none if any(none) else self.literal_narrowing(test)
+
+    def truth_narrowing(self, test: ast.Name | ast.Attribute | ast.NamedExpr) -> tuple[Narrowed, Narrowed]:
+        found = self.optional_path(test)
+        return ({}, {}) if found is None else ({found[0]: found[1].inner}, {})
+
+    def optional_path(self, e: ast.expr) -> tuple[str, OptT] | None:
+        key, t = self.path_key(e), self.types.get(e)
+        return None if key is None or key in self.narrowed or not isinstance(t, OptT) else (key, t)
 
     def literal_narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]:
         if not (
@@ -128,10 +137,10 @@ class Narrowing(CheckContext):
             and is_none(test.comparators[0])
         ):
             return {}, {}
-        key = self.path_key(test.left)
-        t = self.types.get(test.left)
-        if key is None or key in self.narrowed or not isinstance(t, OptT):
+        found = self.optional_path(test.left)
+        if found is None:
             return {}, {}
+        key, t = found
         left = [m for m in possible(self.narrowed, key, t) if m != NONE]
         present = {key: t.inner, **narrowed_to(key, left)} if left else {key: t.inner}
         return (present, {}) if isinstance(test.ops[0], ast.IsNot) else ({}, present)

@@ -1,10 +1,13 @@
+from dataclasses import replace
+
 from typethon.c_types import c_function, ctype, mangle, raised_test
-from typethon.headers import MODELS, header
+from typethon.headers import HTTP, MODELS, WEB, header
 from typethon.intrinsics import c_string
 from typethon.json_c import Options, dropped, json_functions, json_prelude, reader, writer
 from typethon.mir import Body, Call, Copy, Move, place_type
 from typethon.program import Intrinsic, Program
 from typethon.types import ClassT, Type
+from typethon.web_c import crossing
 from typethon.web_model import HANDLERS, Model, ModelField
 
 Hooks = dict[tuple[str, str], str]
@@ -89,9 +92,9 @@ def hooks(prog: Program, bodies: dict[str, Body], models: dict[str, Model]) -> t
 def dumps(t: Type) -> str:
     m = mangle(t)
     return (
-        f"static tt_str tt_model_dumps_{m}({ctype(t)} *v, bool by_alias, bool present, int64_t indent) {{ "
-        f"tt_text out = {{0}}; tt_dump_names = !by_alias; tt_dump_present = present; {writer(t)}(&out, v); "
-        "tt_dump_names = tt_dump_present = false; return tt_model_shown(&out, indent); }"
+        f"static tt_str tt_model_dumps_{m}({ctype(t)} *v, int64_t flags, int64_t indent) {{ "
+        f"tt_text out = {{0}}; tt_dump_flags = flags; {writer(t)}(&out, v); "
+        "tt_dump_flags = 0; return tt_model_shown(&out, indent); }"
     )
 
 
@@ -123,11 +126,18 @@ def json_calls(prog: Program, bodies: list[Body]) -> tuple[list[Type], list[Type
 
 def model_functions(prog: Program, bodies: list[Body]) -> list[str]:
     written, read = json_calls(prog, bodies)
-    if not written and not read:
+    web = crossing(prog)
+    if not written and not read and prog.web is None:
         return []
     models = known_models(prog)
     options, defs = hooks(prog, {body.name: body for body in bodies}, prog.models)
     glue = [dumps(t) for t in written]
     glue += [loads(t, models[t.name].title or t.name) for t in read if isinstance(t, ClassT)]
     helpers = [header(MODELS), rejected(prog), *defs]
-    return [*json_prelude(), *helpers, *json_functions([*written, *read], models, options), *glue]
+    if prog.web is not None:
+        helpers += list(map(header, (*HTTP, *WEB)))
+    types = [*written, *read, *web.written, *web.read]
+    options = replace(
+        options, constrained=tuple(web.constrained), subsets=tuple(web.subsets), drops_defaults=prog.drops_defaults
+    )
+    return [*json_prelude(), *helpers, *json_functions(types, models, options), *glue, *web.glue]

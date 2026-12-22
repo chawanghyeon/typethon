@@ -150,4 +150,4 @@ All three are in place. `borrowck.py` checks them on MIR with liveness and loan 
 
 Case 1 needed one more rule from Rust's non-lexical lifetimes: a borrow stays live while any reference taken
 through it is live. Without it, `show(first, grow(names))` passed `first` on while `grow` reallocated `names`, and
-AddressSanitizer reported a use after free. `tests/ui/ownership/borrow_outlived_by_argument.py` keeps it rejected.
+AddressSanitizer reported a use after free. `tests/run/ownership/inferred_modes.py` keeps it sound: the text the name borrows is copied where the list changes.

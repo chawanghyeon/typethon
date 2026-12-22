@@ -3,8 +3,8 @@ import copy
 import sys
 from dataclasses import dataclass, field
 
-from typethon.astutil import field_name, in_order, loaded, named, named_base, placed, tree_text, unquoted
-from typethon.class_shape import changes_self, is_field, is_none, members, type_annotations
+from typethon.astutil import field_name, in_order, is_none, loaded, named, named_base, placed, tree_text, unquoted
+from typethon.class_shape import changes_self, is_field, members, type_annotations
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 

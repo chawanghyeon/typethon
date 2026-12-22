@@ -1,0 +1,19 @@
+[
+  {"method": "GET", "path": "/openapi.json"},
+  {"method": "GET", "path": "/docs"},
+  {"method": "GET", "path": "/docs/oauth2-redirect"},
+  {"method": "GET", "path": "/redoc"},
+  {"method": "HEAD", "path": "/openapi.json"},
+  {"method": "POST", "path": "/openapi.json"},
+  {"method": "GET", "path": "/openapi.json/"},
+  {"method": "GET", "path": "/docs/"},
+  {"method": "GET", "path": "/docs?x=1"},
+  {"method": "GET", "path": "/hidden"},
+  {"method": "GET", "path": "/plain"},
+  {"method": "POST", "path": "/items/", "json": {"name": "Hammer", "price": 9.5, "tags": ["a"]}},
+  {"method": "POST", "path": "/items/", "json": {"name": "Hammer", "price": 0}},
+  {"method": "GET", "path": "/items/1?q=abc"},
+  {"method": "GET", "path": "/items/101"},
+  {"method": "GET", "path": "/items/0?q=%20"},
+  {"method": "GET", "path": "/users/"}
+]

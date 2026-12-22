@@ -1,0 +1,584 @@
+import ast
+from dataclasses import dataclass, field
+
+from typethon.astutil import called_statement, is_none, placed, source_text
+from typethon.codes import Code
+from typethon.errors import Diagnostics, error_at, help_only
+from typethon.syntax import validate_annotation_order
+from typethon.types import Type
+from typethon.web_lower import WebProgram, lower_program
+from typethon.web_model import ModelFlags, Route, RouteSpec, WebApp, WebServer
+from typethon.web_params import (
+    Classifier,
+    Function,
+    Literals,
+    Unit,
+    expand_aliases,
+    field_type,
+    flag,
+    keywords,
+    path_names_of,
+    route_dependency,
+    text_option,
+    unit_of,
+)
+from typethon.web_rewrite import DEFAULT_STATUS, MEDIA, rewrite_program
+from typethon.web_tasks import Scheduled
+
+ROUTE_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
+SETTINGS = ("tags", "dependencies", "responses", "deprecated", "include_in_schema")
+ROUTE_OPTIONS = (
+    *SETTINGS,
+    "response_model",
+    "status_code",
+    "summary",
+    "description",
+    "response_description",
+    "operation_id",
+    "response_model_exclude_unset",
+    "response_model_exclude_defaults",
+    "response_model_exclude_none",
+    "response_model_by_alias",
+    "response_model_include",
+    "response_model_exclude",
+    "response_class",
+    "name",
+    "methods",
+)
+ROUTER_OPTIONS = ("prefix", *SETTINGS)
+APP_OPTIONS = ("title", "summary", "description", "version", "openapi_url", "docs_url", "redoc_url", "lifespan")
+INFO_OPTIONS = {
+    "terms_of_service": "termsOfService",
+    "contact": "contact",
+    "license_info": "license",
+    "openapi_tags": "tags",
+    "servers": "servers",
+}
+APP_SETTINGS = ("dependencies", "responses")
+SERVE_OPTIONS = ("host", "port", "log_level", "access_log")
+QUIET_LEVELS = ("critical", "error", "warning")
+RESPONSE_CLASSES = ("Response", "JSONResponse", "HTMLResponse", "PlainTextResponse", "RedirectResponse")
+BODY_CLASSES = ("JSONResponse", "HTMLResponse", "PlainTextResponse", "RedirectResponse", "Response")
+UNSUPPORTED_RESPONSES = ("StreamingResponse", "FileResponse", "ORJSONResponse", "UJSONResponse")
+WEB_MODULES = ("fastapi", "starlette", "uvicorn")
+
+
+@dataclass
+class Settings:
+    tags: tuple[str, ...] = ()
+    dependencies: tuple[ast.expr, ...] = ()
+    responses: dict[int, dict[str, object]] = field(default_factory=dict)
+    deprecated: bool = False
+    include_in_schema: bool = True
+
+
+@dataclass
+class Pending:
+    node: Function
+    path: str
+    methods: tuple[str, ...]
+    options: dict[str, ast.expr]
+    settings: Settings
+    at: ast.AST
+
+
+@dataclass
+class Router:
+    prefix: str = ""
+    settings: Settings = field(default_factory=Settings)
+    pending: list[Pending] = field(default_factory=list)
+
+
+@dataclass
+class Declared:
+    node: Function
+    path: ast.expr
+    options: dict[str, ast.expr]
+    at: ast.AST
+
+
+@dataclass
+class Responding:
+    returns: Type | None
+    passthrough: bool
+    response_class: str
+    model: ast.expr | None
+    flags: ModelFlags
+    unmodeled: bool
+
+
+def combine(outer: Settings, inner: Settings) -> Settings:
+    return Settings(
+        tags=(*outer.tags, *inner.tags),
+        dependencies=(*outer.dependencies, *inner.dependencies),
+        responses={**outer.responses, **inner.responses},
+        deprecated=outer.deprecated or inner.deprecated,
+        include_in_schema=outer.include_in_schema and inner.include_in_schema,
+    )
+
+
+def attach(router: Router, route: Pending) -> None:
+    settings = combine(router.settings, route.settings)
+    router.pending.append(
+        Pending(route.node, router.prefix + route.path, route.methods, route.options, settings, route.at)
+    )
+
+
+def reject_unknown(options: dict[str, ast.expr], allowed: tuple[str, ...], what: str) -> None:
+    for name, value in options.items():
+        if name not in allowed:
+            raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}=...` is not supported in {what} yet")
+
+
+def is_web_import(node: ast.stmt) -> bool:
+    if isinstance(node, ast.ImportFrom):
+        return not node.level and (node.module or "").split(".")[0] in WEB_MODULES
+    return isinstance(node, ast.Import) and any(a.name.split(".")[0] in WEB_MODULES for a in node.names)
+
+
+def is_main_guard(node: ast.If) -> bool:
+    test = node.test
+    return (
+        isinstance(test, ast.Compare)
+        and isinstance(test.left, ast.Name)
+        and test.left.id == "__name__"
+        and len(test.comparators) == 1
+        and isinstance(test.comparators[0], ast.Constant)
+        and test.comparators[0].value == "__main__"
+    )
+
+
+def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:
+    if isinstance(node, ast.AnnAssign):
+        return node.target
+    return node.targets[0] if len(node.targets) == 1 else None
+
+
+class Scanner:
+    def __init__(self, unit: Unit, errors: Diagnostics) -> None:
+        self.unit = unit
+        self.errors = errors
+        self.literals = Literals(unit)
+        self.routers: dict[str, Router] = {}
+        self.app: WebApp | None = None
+        self.serve: dict[str, object] = {}
+        self.dropped: set[str] = set()
+
+    def run(self, tree: ast.Module) -> list[ast.stmt]:
+        kept: list[ast.stmt] = []
+        for node in tree.body:
+            consumed = False
+            with self.errors.within():
+                consumed = self.statement(node)
+            if not consumed:
+                kept.append(node)
+        return [n for n in kept if not (isinstance(n, Function) and n.name in self.dropped)]
+
+    def statement(self, node: ast.stmt) -> bool:
+        if is_web_import(node):
+            return True
+        if isinstance(node, ast.Assign | ast.AnnAssign):
+            return self.declaration(node)
+        call = called_statement(node)
+        if call is not None:
+            return self.call_statement(call)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            self.decorated(node)
+        return isinstance(node, ast.If) and is_main_guard(node) and self.main_guard(node)
+
+    def declaration(self, node: ast.Assign | ast.AnnAssign) -> bool:
+        target, value = assigned_target(node), node.value
+        if not isinstance(target, ast.Name) or not isinstance(value, ast.Call):
+            return False
+        kind = self.unit.imports.web_name(value.func)
+        if kind == "FastAPI":
+            self.declare_app(target.id, value)
+        elif kind == "APIRouter":
+            self.declare_router(target.id, value)
+        return kind in ("FastAPI", "APIRouter")
+
+    def settings_of(self, options: dict[str, ast.expr]) -> Settings:
+        tags = self.literals.value(options["tags"]) if "tags" in options else []
+        deps = options.get("dependencies")
+        if deps is not None and not isinstance(deps, ast.List):
+            raise error_at(
+                deps, Code.INVALID_ARGUMENT_TYPE, "`dependencies` is a list written out, as `[Depends(check)]`"
+            )
+        if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+            raise error_at(options["tags"], Code.INVALID_ARGUMENT_TYPE, "`tags` is a list of texts")
+        return Settings(
+            tags=tuple(str(t) for t in tags),
+            dependencies=tuple(deps.elts) if deps is not None else (),
+            responses=self.responses_of(options.get("responses")),
+            deprecated=flag(options, "deprecated", self.literals, False),
+            include_in_schema=flag(options, "include_in_schema", self.literals, True),
+        )
+
+    def responses_of(self, e: ast.expr | None) -> dict[int, dict[str, object]]:
+        if e is None:
+            return {}
+        value = self.literals.value(e)
+        if not isinstance(value, dict) or not all(isinstance(k, int) and isinstance(v, dict) for k, v in value.items()):
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                '`responses` maps a status code to a dict, as `{404: {"description": "Missing"}}`',
+            )
+        return {int(k): {str(n): x for n, x in v.items()} for k, v in value.items()}
+
+    def declare_app(self, name: str, call: ast.Call) -> None:
+        if self.app is not None:
+            raise error_at(
+                call,
+                Code.NAME_CONFLICT,
+                "a program has one `FastAPI` app",
+                help_only("use an `APIRouter` for the rest"),
+            )
+        options = self.call_options(call)
+        reject_unknown(options, (*APP_OPTIONS, *APP_SETTINGS, *INFO_OPTIONS), "`FastAPI(...)`")
+        app = WebApp(variable=name)
+        for key in ("title", "summary", "description", "version"):
+            given = text_option(options, key, self.literals)
+            if given is not None:
+                setattr(app, key, given)
+        for key in ("openapi_url", "docs_url", "redoc_url"):
+            if key in options:
+                setattr(app, key, self.url_option(options[key]))
+        app.extra = {INFO_OPTIONS[k]: self.literals.value(v) for k, v in options.items() if k in INFO_OPTIONS}
+        if "lifespan" in options:
+            app.lifespan = self.function_of(options["lifespan"]).name
+        self.app = app
+        self.routers[name] = Router(settings=self.settings_of({k: v for k, v in options.items() if k in APP_SETTINGS}))
+
+    def declare_router(self, name: str, call: ast.Call) -> None:
+        options = self.call_options(call)
+        reject_unknown(options, ROUTER_OPTIONS, "`APIRouter(...)`")
+        prefix = text_option(options, "prefix", self.literals) or ""
+        if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
+            raise error_at(
+                options["prefix"], Code.INVALID_ARGUMENTS, "a prefix starts with `/` and does not end with it"
+            )
+        self.routers[name] = Router(prefix, self.settings_of(options))
+
+    def call_options(self, call: ast.Call) -> dict[str, ast.expr]:
+        if call.args:
+            raise error_at(
+                call.args[0], Code.INVALID_ARGUMENTS, f"`{source_text(call.func)}` takes its options by name"
+            )
+        return keywords(call)
+
+    def url_option(self, e: ast.expr) -> str | None:
+        value = self.literals.value(e)
+        if value is None or isinstance(value, str):
+            return value
+        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, "a url is a text or `None`")
+
+    def function_of(self, e: ast.expr) -> Function:
+        found = self.unit.defined(e)
+        if not isinstance(found, ast.FunctionDef | ast.AsyncFunctionDef):
+            raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{source_text(e)}` is not a function of this program")
+        return found
+
+    def router_of(self, e: ast.expr) -> Router:
+        if not isinstance(e, ast.Name) or e.id not in self.routers:
+            raise error_at(
+                e,
+                Code.UNRESOLVED_REFERENCE,
+                f"`{source_text(e)}` is not a `FastAPI` app or `APIRouter` of this program",
+            )
+        return self.routers[e.id]
+
+    def require_app(self, router: Router, at: ast.AST) -> WebApp:
+        if self.app is None or router is not self.routers[self.app.variable]:
+            raise error_at(at, Code.INVALID_CALL, "only the `FastAPI` app takes this, not an `APIRouter`")
+        return self.app
+
+    def call_statement(self, call: ast.Call) -> bool:
+        func = call.func
+        if (
+            not isinstance(func, ast.Attribute)
+            or not isinstance(func.value, ast.Name)
+            or func.value.id not in self.routers
+        ):
+            return False
+        handler = getattr(self, f"method_{func.attr}", None)
+        if handler is None:
+            raise error_at(call, Code.UNSUPPORTED_SYNTAX, f"`{func.value.id}.{func.attr}(...)` is not supported yet")
+        handler(self.routers[func.value.id], call)
+        return True
+
+    def method_include_router(self, target: Router, call: ast.Call) -> None:
+        if len(call.args) != 1:
+            raise error_at(call, Code.INVALID_ARGUMENTS, "`include_router` takes the router, then options by name")
+        source = self.router_of(call.args[0])
+        options = keywords(call)
+        reject_unknown(options, ROUTER_OPTIONS, "`include_router(...)`")
+        prefix = text_option(options, "prefix", self.literals) or ""
+        included = self.settings_of(options)
+        for p in list(source.pending):
+            attach(target, Pending(p.node, prefix + p.path, p.methods, p.options, combine(included, p.settings), p.at))
+
+    def method_add_api_route(self, target: Router, call: ast.Call) -> None:
+        if len(call.args) != 2:
+            raise error_at(call, Code.INVALID_ARGUMENTS, "`add_api_route` takes the path and the function by position")
+        self.add_route(target, Declared(self.function_of(call.args[1]), call.args[0], keywords(call), call))
+
+    def method_add_middleware(self, target: Router, call: ast.Call) -> None:
+        self.require_app(target, call).middleware.append(call)
+
+    def method_add_exception_handler(self, target: Router, call: ast.Call) -> None:
+        if len(call.args) != 2:
+            raise error_at(
+                call, Code.INVALID_ARGUMENTS, "`add_exception_handler` takes the exception class and the function"
+            )
+        self.handle(target, call.args[0], self.function_of(call.args[1]).name)
+
+    def on_event(self, app: WebApp, e: ast.expr, function: str) -> None:
+        event = self.literals.value(e)
+        if event not in ("startup", "shutdown"):
+            raise error_at(e, Code.INVALID_ARGUMENTS, "an event is `startup` or `shutdown`")
+        (app.startup if event == "startup" else app.shutdown).append(function)
+
+    def method_add_event_handler(self, target: Router, call: ast.Call) -> None:
+        if len(call.args) != 2:
+            raise error_at(call, Code.INVALID_ARGUMENTS, "`add_event_handler` takes the event and the function")
+        self.on_event(self.require_app(target, call), call.args[0], self.function_of(call.args[1]).name)
+
+    def handle(self, target: Router, exception: ast.expr, function: str) -> None:
+        name = self.unit.imports.web_name(exception) or (exception.id if isinstance(exception, ast.Name) else None)
+        if name is None:
+            raise error_at(exception, Code.INVALID_EXCEPT, "an exception handler is registered for an exception class")
+        self.require_app(target, exception).handlers["HTTPException" if name == "StarletteHTTPException" else name] = (
+            function
+        )
+
+    def decorated(self, node: Function) -> None:
+        kept: list[ast.expr] = []
+        for decorator in node.decorator_list:
+            with self.errors.within():
+                if not self.decorator(node, decorator):
+                    kept.append(decorator)
+        node.decorator_list = kept
+
+    def decorator(self, node: Function, d: ast.expr) -> bool:
+        if (
+            not isinstance(d, ast.Call)
+            or not isinstance(d.func, ast.Attribute)
+            or not isinstance(d.func.value, ast.Name)
+        ):
+            return False
+        router = self.routers.get(d.func.value.id)
+        if router is None:
+            return False
+        attr = d.func.attr
+        if attr in ROUTE_METHODS or attr == "api_route":
+            self.add_route(router, self.declared(node, d, attr))
+        elif attr == "exception_handler" and len(d.args) == 1:
+            self.handle(router, d.args[0], node.name)
+        elif attr == "on_event" and len(d.args) == 1:
+            self.on_event(self.require_app(router, d), d.args[0], node.name)
+        elif attr == "middleware":
+            self.require_app(router, d).middleware.append(placed(ast.Call(d, [ast.Name(node.name, ast.Load())], []), d))
+        else:
+            raise error_at(d, Code.UNSUPPORTED_SYNTAX, f"`@{d.func.value.id}.{attr}(...)` is not supported yet")
+        return True
+
+    def declared(self, node: Function, d: ast.Call, attr: str) -> Declared:
+        options = keywords(d)
+        path = d.args[0] if d.args else options.pop("path", None)
+        if path is None:
+            raise error_at(d, Code.INVALID_ARGUMENTS, f"`{attr}` takes the path of the route")
+        if attr != "api_route":
+            options["methods"] = placed(ast.List([placed(ast.Constant(attr.upper()), d)], ast.Load()), d)
+        return Declared(node, path, options, d)
+
+    def methods_of(self, d: Declared) -> tuple[str, ...]:
+        methods = self.literals.value(d.options["methods"]) if "methods" in d.options else ["GET"]
+        if not isinstance(methods, list) or not methods or not all(isinstance(m, str) for m in methods):
+            raise error_at(d.at, Code.INVALID_ARGUMENTS, "`methods` is a list of HTTP method names")
+        return tuple(str(m).upper() for m in methods)
+
+    def add_route(self, router: Router, d: Declared) -> None:
+        reject_unknown(d.options, ROUTE_OPTIONS, "a route")
+        template = self.literals.value(d.path)
+        if not isinstance(template, str) or (template and not template.startswith("/")):
+            raise error_at(d.path, Code.INVALID_ARGUMENTS, "the path of a route is a text that starts with `/`")
+        attach(router, Pending(d.node, template, self.methods_of(d), d.options, self.settings_of(d.options), d.at))
+
+    def main_guard(self, node: ast.If) -> bool:
+        body = node.body
+        main = self.unit.defined(call.func) if (call := called_statement(body[0])) is not None else None
+        if main is not None and len(body) == 1:
+            body = main.body
+            self.dropped.add(main.name)
+        calls = [called_statement(s) for s in body]
+        for call in calls:
+            if call is None or self.unit.imports.qualified(call.func) != "uvicorn.run":
+                raise error_at(
+                    node,
+                    Code.INVALID_ENTRY_POINT,
+                    "the guard of a web program only calls `uvicorn.run(app)`, as nothing else runs when it is served",
+                    help_only("move the rest into the `lifespan` of the app"),
+                )
+            self.serve_options(call)
+        return True
+
+    def serve_options(self, call: ast.Call) -> None:
+        options = keywords(call)
+        reject_unknown(options, SERVE_OPTIONS, "`uvicorn.run(...)`")
+        first = call.args[0] if len(call.args) == 1 else None
+        if not isinstance(first, ast.Name) or self.app is None or first.id != self.app.variable:
+            raise error_at(call, Code.INVALID_ARGUMENTS, "`uvicorn.run` takes the `FastAPI` app of this program")
+        kinds = {"host": str, "port": int, "log_level": str, "access_log": bool}
+        for key, value in options.items():
+            self.serve[key] = self.literals.value(value)
+            if type(self.serve[key]) is not kinds[key]:
+                raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is a literal {kinds[key].__name__}")
+
+    def status_of(self, e: ast.expr | None, response_class: str) -> int:
+        if e is None:
+            return DEFAULT_STATUS.get(response_class, 200)
+        value = self.literals.value(e)
+        if isinstance(value, bool) or not isinstance(value, int) or not 100 <= value <= 599:
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                "`status_code` is a number from 100 to 599 or a `status.HTTP_...` constant",
+            )
+        return value
+
+    def response_class(self, e: ast.expr | None) -> str:
+        if e is None:
+            return "JSONResponse"
+        name = self.unit.imports.web_name(e)
+        if name not in BODY_CLASSES:
+            raise error_at(
+                e,
+                Code.UNSUPPORTED_SYNTAX,
+                f"`response_class` is {', '.join(f'`{name}`' for name in BODY_CLASSES)} for now",
+            )
+        assert name is not None
+        return name
+
+    def returned_response(self, node: Function) -> bool:
+        returns = node.returns
+        if returns is None:
+            return False
+        names = {self.unit.imports.web_name(n) for n in ast.walk(returns) if isinstance(n, ast.Name | ast.Attribute)}
+        if names & {*UNSUPPORTED_RESPONSES}:
+            raise error_at(returns, Code.UNSUPPORTED_SYNTAX, f"`{source_text(returns)}` is not supported yet")
+        found = names & {*RESPONSE_CLASSES}
+        if found and self.unit.imports.web_name(returns) is None:
+            raise error_at(
+                returns, Code.UNSUPPORTED_SYNTAX, "a route returns a `Response` alone or a value, not either"
+            )
+        return bool(found)
+
+    def field_names(self, e: ast.expr | None) -> tuple[str, ...] | None:
+        if e is None:
+            return None
+        value = self.literals.value(e)
+        if not isinstance(value, list | tuple | set) or not all(isinstance(v, str) for v in value):
+            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, 'the fields are a set of names, as `{"name", "price"}`')
+        return tuple(sorted(str(v) for v in value))
+
+    def responding(self, node: Function, options: dict[str, ast.expr]) -> Responding:
+        given = options.get("response_model")
+        passthrough = self.returned_response(node)
+        disabled = given is not None and is_none(given)
+        if passthrough and given is not None and not disabled:
+            raise error_at(
+                given, Code.UNSUPPORTED_SYNTAX, "a route that returns a `Response` takes no `response_model`"
+            )
+        shown = given if given is not None else node.returns
+        flags = ModelFlags(
+            flag(options, "response_model_exclude_unset", self.literals, False),
+            flag(options, "response_model_exclude_defaults", self.literals, False),
+            flag(options, "response_model_exclude_none", self.literals, False),
+            flag(options, "response_model_by_alias", self.literals, True),
+            self.field_names(options.get("response_model_include")),
+            self.field_names(options.get("response_model_exclude")) or (),
+        )
+        plain = passthrough or disabled
+        returns = None if plain or shown is None else field_type(shown, self.unit)
+        return Responding(
+            returns,
+            passthrough,
+            self.response_class(options.get("response_class")),
+            None if plain else shown,
+            flags,
+            disabled,
+        )
+
+    def materialize(self, p: Pending) -> RouteSpec:
+        names = path_names_of(p.path)
+        out = self.responding(p.node, p.options)
+        route = Route(
+            path=p.path,
+            methods=p.methods,
+            func=p.node.name,
+            name=text_option(p.options, "name", self.literals) or p.node.name,
+            params=Classifier(self.unit, names).params(p.node),
+            returns=out.returns,
+            node=p.node,
+            is_async=isinstance(p.node, ast.AsyncFunctionDef),
+            status_code=self.status_of(p.options.get("status_code"), out.response_class),
+            tags=p.settings.tags,
+            summary=text_option(p.options, "summary", self.literals),
+            description=text_option(p.options, "description", self.literals) or self.docstring(p.node),
+            response_description=text_option(p.options, "response_description", self.literals) or "Successful Response",
+            operation_id=text_option(p.options, "operation_id", self.literals),
+            deprecated=p.settings.deprecated,
+            include_in_schema=p.settings.include_in_schema,
+            dependencies=[route_dependency(e, self.unit, names) for e in p.settings.dependencies],
+            responses=p.settings.responses,
+            media_type=MEDIA[out.response_class],
+        )
+        return RouteSpec(
+            route, out.passthrough, out.response_class, out.model, out.flags, out.unmodeled, "status_code" in p.options
+        )
+
+    def docstring(self, node: Function) -> str | None:
+        text = ast.get_docstring(node)
+        return text.split("\f")[0] if text else None
+
+    def program(self, kept: list[ast.stmt]) -> WebProgram:
+        assert self.app is not None
+        specs: list[RouteSpec] = []
+        for p in self.routers[self.app.variable].pending:
+            with self.errors.within():
+                specs.append(self.materialize(p))
+        self.app.routes = [s.route for s in specs]
+        given = self.serve
+        server = WebServer(
+            self.app,
+            specs,
+            str(given.get("host", "127.0.0.1")),
+            int(str(given.get("port", 8000))),
+            given.get("log_level", "info") not in QUIET_LEVELS,
+            given.get("access_log", True) is True,
+        )
+        return WebProgram(server, self.unit, kept, Scheduled(self.unit))
+
+
+def finds_app(tree: ast.Module, unit: Unit) -> bool:
+    return any(isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI" for n in ast.walk(tree))
+
+
+def collect_web(tree: ast.Module, errors: Diagnostics) -> WebServer | None:
+    unit = unit_of(tree)
+    if not finds_app(tree, unit):
+        return None
+    if "annotations" not in unit.imports.names:
+        with errors.within():
+            validate_annotation_order(tree)
+    expand_aliases(tree, unit)
+    scanner = Scanner(unit, errors)
+    kept = scanner.run(tree)
+    errors.abort_if_errors()
+    program = scanner.program(kept)
+    errors.abort_if_errors()
+    rewrite_program(program, errors)
+    tree.body = lower_program(program, errors)
+    errors.abort_if_errors()
+    return program.server

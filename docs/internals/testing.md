@@ -21,10 +21,19 @@
 - `bench/NAME.py`: a benchmark listed in `BENCHES` of `bench/run.py`, the one list both timing and the tests read;
   its size variable stays small, `bench/run.py` raises it for timing, and the test
   suite compares its output with CPython's.
+- `tests/web/NAME.py` with `NAME.http.json`: a FastAPI program and the requests sent to it, in order, as a list of
+  `{"method", "path", "headers", "body" | "body_b64" | "json" | "form", "delay"}`. `tests/test_web.py` builds the program
+  with the sanitizers and the allocation counter, starts the executable on a free port, sends the requests with
+  `http.client`, does the same against CPython running the same file under FastAPI and uvicorn, together with the OpenAPI document
+  and the documentation pages, and compares each
+  status, body and header except `date`, `server` and `connection`, then stops both with SIGINT and fails on a
+  sanitizer report, a leaked block or an exit code other than 0. The CPython side needs `fastapi`, `uvicorn` and
+  `python-multipart` installed and skips the test with a message naming what is missing.
 - `tests/test_operators.py`: every operator on every pair of sample values, several per type; whatever the checker
   accepts must compile and print what CPython prints, or stop with a panic where CPython raises or its `int` result
   leaves 64 bits, and whatever CPython rejects with `TypeError` must be rejected.
 - `tests/test_*.py`: test modules. `tests/fuzz.py`, `tests/native.py` (building and running a program natively and under CPython) and
+  `tests/web_client.py` (starting servers and sending them requests) and
   `tests/conftest.py` are the only helpers.
 - A bug fix starts with a failing `tests/ui` or `tests/run` case.
 

@@ -1,0 +1,167 @@
+import ast
+
+from typethon.astutil import parsed_at, string_literal
+from typethon.context import CheckContext
+from typethon.errors import Code, InternalError, error_at
+from typethon.program import CallTarget, Extern, Intrinsic, WebSite
+from typethon.types import BOOL, BYTES, INT, NONE, STR, ClassT, Mode, Type, show
+
+HIDDEN = "$web_"
+RESPONSE = ClassT("WebResponse")
+SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
+    "match": ([None], INT),
+    "allowed": ([None, INT], STR),
+    "body": ([None, BOOL], BOOL),
+    "count": ([None], INT),
+    "errors": ([None], STR),
+    "invalid": ([None], NONE),
+    "http_response": ([None, INT, STR, STR], NONE),
+    "server_error": ([None, STR], NONE),
+    "part": ([None, INT], STR),
+    "port": ([None], INT),
+    "pairs": ([None, INT], INT),
+    "pair": ([None, INT, INT, BOOL], STR),
+    "phrase": ([INT], STR),
+    "plain": ([STR], STR),
+    "size": ([STR], INT),
+    "refused": ([None], STR),
+    "answered": ([None], BOOL),
+    "started": ([], NONE),
+    "date": ([INT], STR),
+    "quote_text": ([STR], STR),
+}
+
+
+def text_of(e: ast.expr) -> str:
+    text = string_literal(e)
+    assert text is not None
+    return text
+
+
+def number_of(e: ast.expr) -> int:
+    assert isinstance(e, ast.Constant) and isinstance(e.value, int)
+    return e.value
+
+
+class WebCalls(CheckContext):
+    calls: dict[ast.Call, CallTarget]
+    web_sites: list[WebSite]
+
+    def is_web_call(self, e: ast.Call) -> bool:
+        return isinstance(e.func, ast.Name) and e.func.id.startswith(HIDDEN)
+
+    def web_call(self, e: ast.Call, expected: Type | None) -> Type:
+        assert isinstance(e.func, ast.Name)
+        name = e.func.id.removeprefix(HIDDEN)
+        if name in SIMPLE:
+            params, ret = SIMPLE[name]
+            self.args(e, [(p, Mode.READ) for p in params], name)
+            self.calls[e] = Extern(f"tt_web_{name}")
+            return ret
+        return getattr(self, f"web_{name}")(e, expected)
+
+    def site(self, e: ast.Call, site: WebSite, given: list[ast.expr]) -> None:
+        self.arguments[e] = given
+        self.calls[e] = Extern(f"tt_web_{site.kind}_{len(self.web_sites)}")
+        self.web_sites.append(site)
+
+    def web_type(self, e: ast.expr) -> Type | None:
+        text = text_of(e)
+        if not text:
+            return None
+        return self.resolve(parsed_at(text, e), allow_none=True)
+
+    def web_request(self, e: ast.Call) -> ast.expr:
+        self.expr(e.args[0], None, Mode.READ)
+        return e.args[0]
+
+    def web_given(self, e: ast.Call, expected: Type | None) -> Type:
+        self.site(e, WebSite("given", number_of(e.args[1]), BOOL), [self.web_request(e)])
+        return BOOL
+
+    def web_read(self, e: ast.Call, expected: Type | None) -> Type:
+        if expected is None:
+            raise InternalError("a route reads a parameter into a variable without a type")
+        self.site(e, WebSite("read", number_of(e.args[1]), expected), [self.web_request(e)])
+        return expected
+
+    def web_unset(self, e: ast.Call, expected: Type | None) -> Type:
+        if expected is None:
+            raise InternalError("a route leaves a variable without a type unset")
+        self.site(e, WebSite("unset", 0, expected), [])
+        return expected
+
+    def freeze(self, e: ast.expr) -> None:
+        self.only_read.add(e)
+        if isinstance(e, ast.IfExp):
+            self.freeze(e.body)
+            self.freeze(e.orelse)
+
+    def described(self, e: ast.expr, annotation: ast.expr) -> Type:
+        wanted = self.web_type(annotation)
+        self.freeze(e)
+        got = self.expr(e, wanted, Mode.READ)
+        if wanted is not None and got not in (wanted, RESPONSE):
+            raise error_at(e, Code.INVALID_RETURN_TYPE, f"the route must return {show(wanted)}, got {show(got)}")
+        return got
+
+    def answered(self, e: ast.Call, kind: str, t: Type, given: list[ast.expr], details: list[ast.expr]) -> Type:
+        k, model = details
+        self.site(e, WebSite(kind, number_of(k), t, self.web_type(model)), given)
+        return NONE
+
+    def web_respond(self, e: ast.Call, expected: Type | None) -> Type:
+        _, value, annotation, *details = e.args
+        request, t = self.web_request(e), self.described(value, annotation)
+        return self.answered(e, "respond", t, [request, value], details)
+
+    def web_text(self, e: ast.Call, expected: Type | None) -> Type:
+        _, value, *details = e.args
+        request = self.web_request(e)
+        self.expr(value, STR, Mode.READ)
+        return self.answered(e, "text", STR, [request, value], details)
+
+    def web_empty(self, e: ast.Call, expected: Type | None) -> Type:
+        _, *details = e.args
+        return self.answered(e, "empty", NONE, [self.web_request(e)], details)
+
+    def web_send(self, e: ast.Call, expected: Type | None) -> Type:
+        _, response = e.args
+        if self.expr(response, RESPONSE, Mode.READ) != RESPONSE:
+            raise error_at(response, Code.INVALID_RETURN_TYPE, "an exception handler returns a response")
+        self.site(e, WebSite("send", 0, RESPONSE), [self.web_request(e), response])
+        return NONE
+
+    def web_merge(self, e: ast.Call, expected: Type | None) -> Type:
+        _, response, k = e.args
+        self.expr(response, RESPONSE, Mode.READ)
+        self.site(e, WebSite("merge", number_of(k), RESPONSE), [self.web_request(e), response])
+        return NONE
+
+    def web_json(self, e: ast.Call, expected: Type | None) -> Type:
+        self.freeze(e.args[0])
+        [t] = self.args(e, [(None, Mode.READ)], "json")
+        self.site(e, WebSite("json", 0, t), e.args)
+        return STR
+
+    def web_dump(self, e: ast.Call, expected: Type | None) -> Type:
+        value, annotation = e.args
+        self.site(e, WebSite("dump", 0, self.described(value, annotation)), [value])
+        return STR
+
+    def web_request_json(self, e: ast.Call, expected: Type | None) -> Type:
+        t = expected or ClassT("WebJson")
+        self.site(e, WebSite("request", 0, t), [self.web_request(e)])
+        return t
+
+    def web_encoded(self, e: ast.Call, expected: Type | None) -> Type:
+        [t] = self.args(e, [(None, Mode.READ)], "encoded")
+        if t not in (STR, BYTES):
+            raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"the content is str or bytes, got {show(t)}")
+        self.site(e, WebSite("encoded", 0, t), e.args)
+        return BYTES
+
+    def web_copy(self, e: ast.Call, expected: Type | None) -> Type:
+        [t] = self.args(e, [(None, Mode.READ)], "copy")
+        self.calls[e] = Intrinsic.COPY
+        return t

@@ -47,7 +47,7 @@ from typethon.mir import (
     indexed,
     node_places,
 )
-from typethon.program import INIT, DictView, FnDef, Func, Intrinsic, LoopKind, Program, Var
+from typethon.program import INIT, DictView, Extern, FnDef, Func, Intrinsic, LoopKind, Program, Var
 from typethon.types import BOOL, INT, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy
 
 ZERO_DIVISION = (
@@ -79,6 +79,9 @@ class Sources:
 class Loop:
     continues: list[BlockId] = field(default_factory=list)
     breaks: list[BlockId] = field(default_factory=list)
+
+
+CHANGEABLE = (Kind.LOOP, Kind.BORROW, Kind.GLOBAL)
 
 
 class BuildContext(ABC):
@@ -131,6 +134,7 @@ class LoopBuilder(BuildContext):
         self.unwind: BlockId | None = None
         self.landings: list[BlockId] = []
         self.handling: list[Local] = []
+        self.holding: dict[Local, Local] = {}
         self.deleting: list[tuple[Local, Span, int]] = []
         self.exits: list[tuple[list[ast.stmt], int, int]] = []
         self.landing_of: dict[BlockId, BlockId] = {}
@@ -153,7 +157,7 @@ class LoopBuilder(BuildContext):
     def declare(self, name: str, var: Var) -> LocalDecl:
         kind = var.kind
         ref = None
-        if var.kind is Kind.INOUT or (var.kind in (Kind.LOOP, Kind.BORROW) and name in self.func.mutable_borrows):
+        if var.kind is Kind.INOUT or (var.kind in CHANGEABLE and name in self.func.mutable_borrows):
             ref = RefKind.MUT
         elif var.kind in (Kind.LOOP, Kind.BORROW) or (self.reads_only(var.kind) and not is_copy(var.type)):
             ref = RefKind.SHARED
@@ -656,7 +660,7 @@ class LoopBuilder(BuildContext):
 
     def emit_call(
         self,
-        callee: Intrinsic | FnDef | FormatField | Raise | Catch,
+        callee: Intrinsic | FnDef | Extern | FormatField | Raise | Catch,
         args: list[Operand],
         dest: Place | None,
         call: int | None,

@@ -24,3 +24,16 @@ what is left, and `--unsafe-fixes` applies the unsafe ones too. `check --module`
 without building it. `typethon explain CODE` prints what a code means, with a rejected program and the accepted one,
 as `rustc --explain` does, and `typethon explain` lists every code. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
 rustc reports one, and so is an error that names a variable the compiler made rather than one in the program.
+
+A program with a module-level `app = FastAPI(...)` is a server, and needs no `main` and no guard. `serve FILE
+[--host H] [--port P] [--reload] [--no-access-log]` builds it into a temporary folder and runs it as `uvicorn FILE:app`
+does, on `127.0.0.1:8000` unless told otherwise; `--reload` builds again and restarts the server when a `.py` file in
+the program's folder changes, as uvicorn's `--reload` does, and reports a rejected program without stopping. `build`
+and `run` make and run the same server executable, whose own command line takes `--host`, `--port` and
+`--no-access-log`, so `uvicorn.run(app, host=..., port=...)` under the `__main__` guard is accepted, and its `host`,
+`port`, `log_level` and `access_log` literals are the defaults of that command line; any other option of `uvicorn.run`,
+an import string and a `reload` are rejected, because they would be ignored. The server writes uvicorn's start-up and
+shutdown lines to stderr, runs the app's `lifespan` or its `on_event` handlers before it accepts a connection and
+after it is told to stop with SIGINT or SIGTERM, and exits with uvicorn's code 3 when
+start-up raises or when it cannot bind its address, with the message
+`[Errno N] error while attempting to bind on address ('H', P): address already in use`.

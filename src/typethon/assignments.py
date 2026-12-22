@@ -14,6 +14,7 @@ from typethon.program import (
     Var,
 )
 from typethon.statements import require_assignable
+from typethon.syntax import own_nodes
 from typethon.types import (
     ClassT,
     DictT,
@@ -42,6 +43,14 @@ PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
 def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
     _, how, example = PARTIALS[type(literal)]
     return f"{how}{' first' if first else ''} or annotate it like `{target.id}: {example}`"
+
+
+def binding(n: ast.AST) -> tuple[ast.expr | None, ast.expr | None]:
+    if isinstance(n, ast.For | ast.comprehension):
+        return n.target, n.iter
+    if isinstance(n, ast.Assign):
+        return n.targets[0], n.value
+    return (n.target, n.value) if isinstance(n, ast.AnnAssign) else (None, None)
 
 
 class Assignments(CheckContext):
@@ -160,11 +169,35 @@ class Assignments(CheckContext):
             )
 
     def share_mutability(self, func: Func) -> None:
+        sources = self.sources(func)
+        self.own_copies(func, sources)
+        module = {name for name, var in func.vars.items() if var.kind is Kind.GLOBAL}
+        aliases = [*self.aliases, *((t, s) for t, names in sources.items() for s in names & module)]
         changed = True
         while changed:
-            grown = {source for target, source in self.aliases if target in func.mutable_borrows}
+            grown = {source for target, source in aliases if target in func.mutable_borrows}
             changed = not grown <= func.mutable_borrows
             func.mutable_borrows |= grown
+
+    def sources(self, func: Func) -> dict[str, set[str]]:
+        found: dict[str, set[str]] = {}
+        for n in own_nodes(func.node):
+            target, value = binding(n)
+            if target is None or value is None:
+                continue
+            names = {self.bindings.key(v) for v in ast.walk(value) if isinstance(v, ast.Name)}
+            for name in self.bindings.targets(target):
+                found.setdefault(name, set()).update(names)
+        return found
+
+    def own_copies(self, func: Func, sources: dict[str, set[str]]) -> None:
+        for name, names in sources.items():
+            var = func.vars.get(name)
+            if var is None or var.kind is not Kind.BORROW or not immutable(var.type) or name in func.lent:
+                continue
+            roots = {root for root in names if root in func.vars}
+            if roots & func.changed or any(func.vars[root].kind is Kind.GLOBAL for root in roots):
+                var.kind = Kind.LOCAL
 
     def named_variable(self, value: ast.expr) -> Var | None:
         return self.variable(value)[1] if isinstance(value, ast.Name) else None
@@ -256,7 +289,12 @@ class Assignments(CheckContext):
             return
         self.require_unfrozen(e)
         name = self.bindings.key(root)
+        self.current().changed.add(name)
         var = self.current().vars.get(name)
+        if var is not None and var.kind is Kind.GLOBAL and self.module.executable:
+            if not is_copy(var.type):
+                self.current().mutable_borrows.add(name)
+            return
         if self.changes_module_value(e, root, var):
             raise error_at(e, Code.READONLY_GLOBAL, readonly_value(root.id, "changed"), readonly_fix(root.id))
         if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):

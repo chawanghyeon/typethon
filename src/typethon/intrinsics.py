@@ -24,15 +24,18 @@ from typethon.types import (
     FLOAT,
     INT,
     INT_MIN,
+    NUMBERS,
     STR,
     TEXTS,
     DictT,
     ListT,
+    OptT,
     SetT,
     TupleT,
     Type,
     VarTupleT,
     is_copy,
+    sized,
 )
 
 
@@ -78,7 +81,6 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.LIST_COUNT: "tt_count_{m}({0}, {1})",
     Intrinsic.LIST_HAS: "tt_in_{m}({0}, {1})",
     Intrinsic.LIST_REMOVE: "tt_remove_{m}({0}, {1}, {line})",
-    Intrinsic.COPY: "tt_copy_{m}({0})",
     Intrinsic.GET: "tt_get_{m}({0}, {1}, {2})",
     Intrinsic.DICT_GET: "tt_dget_{m}({0}, {1})",
     Intrinsic.DICT_POP: "tt_dpop_{m}({0}, {1}, {line})",
@@ -174,7 +176,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.FILE_WRITE: "tt_file_write({0}, {1}, {line})",
     Intrinsic.FILE_CLOSE: "tt_file_close({0}, {line})",
     Intrinsic.FILE_FLUSH: "tt_file_flush({0}, {line})",
-    Intrinsic.MODEL_DUMPS: "tt_model_dumps_{m}({0}, {1}, {2}, {3})",
+    Intrinsic.MODEL_DUMPS: "tt_model_dumps_{m}({0}, {1}, {2})",
 }
 TEXT_OR_BYTES = (
     *(Intrinsic(name) for name in ("join", "strip", "lstrip", "rstrip")),
@@ -386,8 +388,28 @@ def length(types: list[Type], args: list[str], line: int) -> str:
     return f"tt_str_len({arg})" if t == STR else f"({arg})->len"
 
 
+def copied(types: list[Type], args: list[str], line: int) -> str:
+    return args[0] if is_copy(types[0]) else f"tt_copy_{mangle(types[0])}({args[0]})"
+
+
+def present_truth(t: OptT, arg: str) -> str:
+    inner = t.inner
+    if is_copy(t):
+        has, value = f"({arg}).has", f"({arg}).val"
+    else:
+        held = f"tt_val_{mangle(t)}({arg})"
+        has, value = f"({arg})->has", f"*{held}" if is_copy(inner) else held
+    if not (inner in NUMBERS or sized(inner)):
+        return f"({has})"
+    return f"({has} && {nonempty([inner], [value], 0)})"
+
+
 def nonempty(types: list[Type], args: list[str], line: int) -> str:
     t, arg = types[0], args[0]
+    if t in NUMBERS:
+        return f"(({arg}) != 0)"
+    if isinstance(t, OptT):
+        return present_truth(t, arg)
     if isinstance(t, TupleT):
         return constant(bool(t.elems))
     if isinstance(t, DictT | SetT):
@@ -410,6 +432,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.FSUM: fsum_render,
     Intrinsic.LEN: length,
     Intrinsic.NONEMPTY: nonempty,
+    Intrinsic.COPY: copied,
     Intrinsic.VALUE_EQ: lambda types, args, line: value_test("Eq", types[0], args),
     Intrinsic.TUPLE_CONCAT: tuple_concat,
     Intrinsic.SUM: sum_of,

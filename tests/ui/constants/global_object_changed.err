@@ -1,8 +1,0 @@
-error[readonly-global]: `CONFIG` is a module-level value built once before `main()` runs and is read-only, so it cannot be changed
-  --> global_object_changed.py:13:5
-   |
-13 |     CONFIG.retries += 1
-   |     ^^^^^^^^^^^^^^
-   = help: pass `CONFIG` to the function as an `inout[...]` parameter, or keep it in an object
-
-1 error

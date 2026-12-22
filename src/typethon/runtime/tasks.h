@@ -296,8 +296,11 @@ static void tt_timers_purge(tt_task *task) {
     for (int64_t i = kept / 2 - 1; i >= 0; i--) tt_timer_down(i);
 }
 
+#define TT_PAUSED INT64_MIN
+static bool tt_resumed;
+
 static void tt_sleep_start(tt_sleep *s, double seconds) {
-    *s = (tt_sleep){0};
+    *s = (tt_sleep){.due = isnan(seconds) ? TT_PAUSED : 0};
     if (!(seconds > 0)) return;
     double ns = seconds * 1e9;
     int64_t delay = ns >= 4e18 ? (int64_t)4e18 : ns < 1 ? 1 : (int64_t)ns;
@@ -305,6 +308,7 @@ static void tt_sleep_start(tt_sleep *s, double seconds) {
 }
 
 static bool tt_sleep_poll(tt_sleep *s, tt_task *task) {
+    if (s->due == TT_PAUSED) return tt_resumed;
     if (s->armed) return s->due == 0 || s->slot == 0;
     s->armed = true;
     if (s->due == 0) tt_task_wake(task);

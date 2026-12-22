@@ -16,45 +16,38 @@ error[invalid-argument-type]: argument 2 of `setdefault` must be int, got str
 14 |     d.setdefault("a", "b")
    |                       ^^^
 
-error[readonly-parameter]: cannot change read-only parameter `d`
+error[unresolved-attribute]: `setdefault` needs a dict, got list[int]
   --> dict_setdefault_shape.py:18:5
    |
-18 |     d.setdefault("a", []).append(1)
-   |     ^^^^^^^^^^^^^^^^^^^^^
-   = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
-
-error[unresolved-attribute]: `setdefault` needs a dict, got list[int]
-  --> dict_setdefault_shape.py:22:5
-   |
-22 |     xs.setdefault(1, 1)
+18 |     xs.setdefault(1, 1)
    |     ^^^^^^^^^^^^^^^^^^^
 
 error[move-out-of-borrow]: cannot move out of a field or a list element
-  --> dict_setdefault_shape.py:27:12
+  --> dict_setdefault_shape.py:23:12
    |
-27 |     return d.setdefault("a", [])
+23 |     return d.setdefault("a", [])
    |            ^^^^^^^^^^^^^^^^^^^^^
    = help: copy it: `d.setdefault('a', []).copy()` (unsafe fix)
 
 error[borrow-conflict]: cannot use `d` while `bucket` borrows it
-  --> dict_setdefault_shape.py:33:5
+  --> dict_setdefault_shape.py:29:5
    |
-33 |     d.pop("a")
+29 |     d.pop("a")
    |     ^
 
 error[moved-value]: `fresh` is used after it was moved
-  --> dict_setdefault_shape.py:41:14
+  --> dict_setdefault_shape.py:37:14
    |
-40 |     d.setdefault("b", fresh)
+36 |     d.setdefault("b", fresh)
    |                       ----- moved here
-41 |     print(d, fresh)
+37 |     print(d, fresh)
    |              ^^^^^
    = help: keep a copy: `fresh.copy()` (unsafe fix)
 
 error[borrow-conflict]: cannot change `d` while looping over it
-  --> dict_setdefault_shape.py:47:9
+  --> dict_setdefault_shape.py:43:9
    |
-47 |         d.setdefault(k + "x", 1)
+43 |         d.setdefault(k + "x", 1)
    |         ^^^^^^^^^^^^^^^^^^^^^^^^
 
-9 errors
+8 errors

@@ -1,0 +1,8 @@
+error[name-conflict]: a program has one `FastAPI` app
+ --> two_apps.py:4:10
+  |
+4 | second = FastAPI()
+  |          ^^^^^^^^^
+  = help: use an `APIRouter` for the rest
+
+1 error

@@ -20,6 +20,7 @@ from typethon.astutil import (
     whole,
     write_as,
 )
+from typethon.choices import ChoiceRewriter
 from typethon.class_attributes import AttributeReads, lower_class_attributes
 from typethon.class_shape import INIT_RETURNS, initializer, is_field, method_decorator, methods_of
 from typethon.closures import Lifted, lift_closures
@@ -638,7 +639,7 @@ def as_static(node: ast.FunctionDef, owner: str) -> None:
 class PowCalls(ast.NodeTransformer):
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
-        plain = not node.keywords and not any(isinstance(a, ast.Starred) for a in node.args)
+        plain = not node.keywords and not starred(node.args)
         if named(node.func, ("pow",)) and plain and len(node.args) == 2:
             return placed(ast.BinOp(node.args[0], ast.Pow(), node.args[1]), node)
         return node
@@ -739,6 +740,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     lower_files(func, scope.sys_imported, fresh)
     MatchRewriter(fresh, lowered.matches, scope.classes, scope.getters).visit(func)
     YieldFromRewriter(fresh, lowered.taken).visit(func)
+    ChoiceRewriter(fresh, scope.getters).visit(func)
     TemplateRewriter(lowered.lone).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
     StarRewriter(fresh, lowered.taken, scope.getters).visit(func)

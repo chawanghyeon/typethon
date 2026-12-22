@@ -1,8 +1,0 @@
-error[readonly-global]: `ITEMS` is a module-level value built once before `main()` runs and is read-only, so it cannot be changed
- --> constant_list.py:5:5
-  |
-5 |     ITEMS.append(3)
-  |     ^^^^^
-  = help: pass `ITEMS` to the function as an `inout[...]` parameter, or keep it in an object
-
-1 error

@@ -1,0 +1,22 @@
+[
+  {"method": "POST", "path": "/items/?name=pen"},
+  {"method": "POST", "path": "/items/"},
+  {"method": "POST", "path": "/items/?name=%E2%82%AC"},
+  {"method": "POST", "path": "/items/", "json": {"name": "body is ignored"}},
+  {"method": "DELETE", "path": "/items/5"},
+  {"method": "DELETE", "path": "/items/x"},
+  {"method": "DELETE", "path": "/items/5?x=1"},
+  {"method": "GET", "path": "/accepted"},
+  {"method": "GET", "path": "/teapot"},
+  {"method": "PUT", "path": "/upsert/a?value=1"},
+  {"method": "PUT", "path": "/upsert/a?value=2"},
+  {"method": "PUT", "path": "/upsert/b"},
+  {"method": "GET", "path": "/moved"},
+  {"method": "GET", "path": "/see-other"},
+  {"method": "GET", "path": "/default-redirect"},
+  {"method": "GET", "path": "/no-content"},
+  {"method": "GET", "path": "/reset"},
+  {"method": "HEAD", "path": "/accepted"},
+  {"method": "GET", "path": "/missing"},
+  {"method": "TRACE", "path": "/accepted"}
+]

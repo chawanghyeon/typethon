@@ -2,7 +2,7 @@ import ast
 from dataclasses import dataclass
 
 from typethon.program import Class, Func
-from typethon.types import BOOL, INT, STR, ClassT, DynT, Type, components
+from typethon.types import BOOL, INT, NONE, STR, ClassT, DynT, Type, components
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,8 @@ SPECIAL: dict[str, Special] = {
     "__lt__": Special(1, BOOL, same_class=True),
     "__contains__": Special(1, BOOL),
     "__getitem__": Special(1, None),
+    "__setitem__": Special(2, NONE),
+    "__delitem__": Special(1, NONE),
     "__call__": Special(None, None),
     "__add__": Special(1, None),
     "__sub__": Special(1, None),
@@ -28,6 +30,7 @@ SPECIAL: dict[str, Special] = {
     "__neg__": Special(0, None),
 }
 
+CHANGING = ("__call__", "__setitem__", "__delitem__")
 GENERATED = ("__repr__", "__eq__")
 BINARY: dict[type[ast.operator], str] = {ast.Add: "__add__", ast.Sub: "__sub__", ast.Mult: "__mul__"}
 
@@ -38,6 +41,8 @@ def method_of(funcs: dict[str, Func], cls: str, name: str) -> Func | None:
 
 def shown_by_class(funcs: dict[str, Func], classes: dict[str, Class], cls: str, kind: str) -> bool:
     if kind == "str" and method_of(funcs, cls, "__str__") is not None:
+        return True
+    if classes[cls].thrown and kind != "eq":
         return True
     needed = {"str": "__repr__", "repr": "__repr__", "eq": "__eq__"}[kind]
     return classes[cls].dataclass or method_of(funcs, cls, needed) is not None

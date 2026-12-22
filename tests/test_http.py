@@ -724,8 +724,12 @@ def test_start_up_access_and_shutdown_lines_are_printed_as_uvicorn_prints_them(b
     err = running.stop()
     expected = [
         r"INFO:     Started server process \[\d+\]",
+        r"INFO:     Waiting for application startup\.",
+        r"INFO:     Application startup complete\.",
         r"INFO:     Uvicorn running on http://127\.0\.0\.1:\d+ \(Press CTRL\+C to quit\)",
         r"INFO:     Shutting down",
+        r"INFO:     Waiting for application shutdown\.",
+        r"INFO:     Application shutdown complete\.",
         r"INFO:     Finished server process \[\d+\]",
     ]
     assert len(err.splitlines()) == len(expected)

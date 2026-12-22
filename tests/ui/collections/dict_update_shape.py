@@ -1,7 +1,3 @@
-def readonly(d: dict[str, int]) -> None:
-    d.update({"b": 2})
-
-
 def other_type() -> None:
     d = {"a": 1}
     d.update({1: 1})
@@ -25,7 +21,6 @@ def in_loop() -> None:
 
 
 def main() -> None:
-    readonly({})
     other_type()
     count()
     shared({})

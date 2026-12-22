@@ -3,8 +3,9 @@
 A module-level list, dict, set or object that nothing changes is a module value: built once before `main()` runs and
 lent to every function for reading, as `docs/reference/language.md` describes. This note is about the other half: a
 module-level value that handlers change. FastAPI's tutorial keeps `db: dict[int, Item] = {}` at module level and
-writes to it from each request handler. Nothing here is implemented; a module value that is changed is a
-`readonly-global` error today, and this note says what could replace that error and what each choice costs.
+writes to it from each request handler. Option C is implemented for executables, in
+`effects.py` and `borrowck.py`, without a runtime flag: the compiler works out what each function reads and changes and
+rejects every case it cannot allow. The rest of this note is the comparison that was made before that.
 
 ## What the programs need
 
@@ -74,7 +75,7 @@ runs on every name that is a module value.
   rejected, and a function's signature does not tell its callers that it changes a global. The error message of
   today's `readonly-global` loses its one simple rule ("module values are read-only").
 
-## Recommendation
+## Recommendation at the time
 
 Keep A until a real program needs more, then add B.
 

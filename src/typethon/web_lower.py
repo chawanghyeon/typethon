@@ -1,0 +1,424 @@
+import ast
+import copy
+import math
+from dataclasses import dataclass
+
+from typethon.astutil import placed, source_text, subscripts
+from typethon.codes import Code
+from typethon.errors import Diagnostics, error_at
+from typethon.types import NONE
+from typethon.web_handlers import handler_of
+from typethon.web_inline import Expansion, bound_names, built, expanded, yield_of, yielded_name
+from typethon.web_model import Answer, Dependency, ModelField, ParamKind, Read, RouteParam, RouteSpec, WebApp, WebServer
+from typethon.web_names import ENTRY, V, w
+from typethon.web_params import (
+    BODY_KINDS,
+    FORM_KINDS,
+    Function,
+    Unit,
+    cache_key,
+    embeds_body,
+    flat_body,
+    is_mutable,
+    leaf,
+)
+from typethon.web_prelude import PRELUDE
+from typethon.web_tasks import Scheduled
+
+REQUEST = f"{V}request"
+RESPONSE = f"{V}sub"
+TASKS = f"{V}tasks"
+FAILURE = f"{V}e"
+SWALLOWED = "a dependency with `yield` caught an exception and did not raise it again"
+READ_ORDER = (
+    (ParamKind.PATH,),
+    (ParamKind.QUERY,),
+    (ParamKind.HEADER,),
+    (ParamKind.COOKIE,),
+    BODY_KINDS,
+)
+READ_KINDS = tuple(kind for kinds in READ_ORDER for kind in kinds)
+SPELLING = ("typing", "typing_extensions", "collections.abc", "contextlib")
+IMPORTS = "import asyncio\nfrom typing import Self\nfrom typethon import inout, own\n"
+STARTED = f"{w('started')}()\nawait asyncio.sleep({V}paused)\n"
+BUILTIN_DEPTH = {"Exception": 0, "HTTPException": 1, "RequestValidationError": 1}
+
+
+@dataclass
+class WebProgram:
+    server: WebServer
+    unit: Unit
+    body: list[ast.stmt]
+    scheduled: Scheduled
+
+    @property
+    def app(self) -> WebApp:
+        return self.server.app
+
+    def unit_function(self, name: str) -> Function:
+        found = self.unit.defs[name]
+        assert isinstance(found, ast.FunctionDef | ast.AsyncFunctionDef)
+        return found
+
+    @property
+    def specs(self) -> list[RouteSpec]:
+        return self.server.specs
+
+
+@dataclass
+class Enter:
+    dep: Dependency
+    ok: str | None
+    var: str
+    scope: str
+    values: dict[str, str]
+
+
+Step = str | Enter
+
+
+def keyword_arguments(params: list[RouteParam], values: dict[str, str]) -> str:
+    return ", ".join(f"{p.name}={values[p.name]}" for p in params)
+
+
+def annotation_text(p: RouteParam) -> str:
+    node = p.info.node
+    assert isinstance(node, ast.arg) and node.annotation is not None
+    return source_text(node.annotation)
+
+
+def awaited(call: str, is_async: bool) -> str:
+    return f"await {call}" if is_async else call
+
+
+def dependency_type(dep: Dependency, unit: Unit) -> str:
+    target = unit.defs[dep.func]
+    if isinstance(target, ast.ClassDef):
+        return target.name
+    returns = target.returns
+    if returns is None:
+        raise error_at(
+            target,
+            Code.MISSING_ANNOTATION,
+            f"`{target.name}` needs a return type, as `-> Session`, for the routes that use it",
+        )
+    if not dep.yields:
+        return source_text(returns)
+    if not isinstance(returns, ast.Subscript):
+        raise error_at(
+            returns, Code.INVALID_RETURN_TYPE, "a generator is annotated `Iterator[T]`, with the type it yields"
+        )
+    return source_text(subscripts(returns)[0])
+
+
+def can_fail(params: list[RouteParam]) -> bool:
+    return any(p.kind in READ_KINDS or (p.depends is not None and can_fail(p.depends.params)) for p in params)
+
+
+def kinds_of(params: list[RouteParam]) -> set[ParamKind]:
+    below = [q for p in params if p.depends is not None for q in kinds_of(p.depends.params)]
+    return {p.kind for p in params} | set(below)
+
+
+class RouteWriter:
+    def __init__(self, program: WebProgram, spec: RouteSpec, index: int) -> None:
+        self.program = program
+        self.spec = spec
+        self.route = spec.route
+        self.index = index
+        self.steps: list[Step] = []
+        self.count = 0
+        self.cached: dict[str, str] = {}
+        self.embed = False
+
+    def put(self, text: str) -> None:
+        self.steps.append(text)
+
+    def name(self, prefix: str) -> str:
+        self.count += 1
+        return f"{V}{prefix}{self.count}"
+
+    def function(self) -> list[ast.stmt]:
+        flat = flat_body(self.route.params, self.route.dependencies)
+        self.embed = embeds_body(flat, self.program.unit)
+        params = [*self.route_dependencies(), *self.route.params]
+        if ParamKind.RESPONSE in kinds_of(params):
+            self.put(f"{RESPONSE}: WebResponse = WebResponse(b'', None, None)")
+        if ParamKind.BACKGROUND in kinds_of(params):
+            self.put(f"{TASKS}: WebTasks = WebTasks()")
+        if flat:
+            unread = f"raise HTTPException(400, {w('refused')}({REQUEST}), None)"
+            self.put(f"if not {w('body')}({REQUEST}, {self.body_kind(flat) == 'form'}):\n    {unread}")
+            self.put(f"if {w('count')}({REQUEST}) > 0:\n    {self.failure(False)}\n    return")
+        values = self.solve(params)
+        self.finish(params, values)
+        head = f"async def {V}route{self.index}({REQUEST}: WebRequest) -> None: pass"
+        [func] = built(head, self.route.node)
+        assert isinstance(func, ast.AsyncFunctionDef)
+        func.body = self.body(self.steps)
+        return [handler_of(self.program.unit_function(self.route.func), self.spec, self.index), func]
+
+    def body(self, steps: list[Step]) -> list[ast.stmt]:
+        out: list[ast.stmt] = []
+        for i, step in enumerate(steps):
+            if isinstance(step, Enter):
+                return [*out, *self.entered(step, steps[i + 1 :])]
+            out += built(step, self.route.node)
+        return out
+
+    def entered(self, step: Enter, rest: list[Step]) -> list[ast.stmt]:
+        node = self.program.unit_function(step.dep.func)
+        returns = dependency_type(step.dep, self.program.unit)
+        inside = expanded(node, Expansion(step.scope, step.values, step.var, returns), lambda: self.body(rest))
+        if step.ok is None:
+            return inside
+        [test] = built(f"if {step.ok}: pass", self.route.node)
+        assert isinstance(test, ast.If)
+        test.body = inside
+        var = yielded_name(node, step.scope) or step.var
+        unset = [] if returns == "None" else built(f"{var}: {returns} = {w('unset')}()", self.route.node)
+        test.orelse = [*unset, *self.body(rest)]
+        return [test]
+
+    def body_kind(self, flat: list[RouteParam]) -> str:
+        forms = [p for p in flat if p.kind in FORM_KINDS]
+        if forms and len(forms) != len(flat):
+            raise error_at(
+                flat[0].info.node, Code.INVALID_ARGUMENTS, "a route reads its body as a form or as JSON, not both"
+            )
+        return "form" if forms else "json"
+
+    def route_dependencies(self) -> list[RouteParam]:
+        found = []
+        for i, dep in enumerate(self.route.dependencies):
+            info = ModelField(f"dependency {i}", NONE, self.route.node)
+            found.append(RouteParam(info.name, ParamKind.DEPENDS, info, depends=dep))
+        return found
+
+    def solve(self, params: list[RouteParam]) -> dict[str, str]:
+        values: dict[str, str] = {}
+        for p in params:
+            if p.kind is ParamKind.DEPENDS:
+                values[p.name] = self.dependency(p)
+        for kinds in READ_ORDER:
+            for p in params:
+                if p.kind in kinds:
+                    values[p.name] = self.read(p)
+        given = {ParamKind.REQUEST: REQUEST, ParamKind.RESPONSE: RESPONSE, ParamKind.BACKGROUND: TASKS}
+        return values | {p.name: given[p.kind] for p in params if p.kind in given}
+
+    def read(self, p: RouteParam) -> str:
+        var, k = self.name("v"), len(self.program.server.reads)
+        self.program.server.reads.append(Read(p, self.embed))
+        value = f"{w('read')}({REQUEST}, {k})"
+        if p.info.default is not None:
+            value = f"{value} if {w('given')}({REQUEST}, {k}) else {source_text(p.info.default)}"
+        self.put(f"{var}: {annotation_text(p)} = {value}")
+        return var
+
+    def dependency(self, p: RouteParam) -> str:
+        dep = p.depends
+        assert dep is not None
+        ok = self.name("ok") if can_fail(dep.params) else None
+        before = self.name("n")
+        if ok is not None:
+            self.put(f"{before}: int = {w('count')}({REQUEST})")
+        values = self.solve(dep.params)
+        if ok is not None:
+            self.put(f"{ok}: bool = {w('count')}({REQUEST}) == {before}")
+        key = cache_key(dep)
+        if dep.use_cache and key in self.cached:
+            return self.cached[key]
+        var = self.enter(dep, ok, values)
+        self.cached.setdefault(key, var)
+        return var
+
+    def enter(self, dep: Dependency, ok: str | None, values: dict[str, str]) -> str:
+        returns, var = dependency_type(dep, self.program.unit), self.name("v")
+        if dep.yields:
+            scope = self.name("d")
+            self.steps.append(Enter(dep, ok, var, scope, values))
+            return yielded_name(self.program.unit_function(dep.func), scope) or var
+        call = awaited(f"{dep.func}({keyword_arguments(dep.params, values)})", dep.is_async)
+        if returns == "None":
+            self.put(f"if {ok}:\n    {call}" if ok else call)
+            return "None"
+        self.put(f"{var}: {returns} = {call} if {ok} else {w('unset')}()" if ok else f"{var}: {returns} = {call}")
+        return var
+
+    def failure(self, raises: bool) -> str:
+        if raises or "RequestValidationError" in self.program.app.handlers:
+            return f"raise RequestValidationError({w('errors')}({REQUEST}))"
+        return f"{w('invalid')}({REQUEST})"
+
+    def handler_values(self, values: dict[str, str]) -> dict[str, str]:
+        seen: set[str] = set()
+        out: dict[str, str] = {}
+        for p in self.route.params:
+            value = values[p.name]
+            repeated = value in seen and is_mutable(p.info.type)
+            seen.add(value)
+            out[p.name] = f"{w('copy')}({value})" if repeated else value
+        return out
+
+    def finish(self, params: list[RouteParam], values: dict[str, str]) -> None:
+        given = keyword_arguments(self.route.params, self.handler_values(values))
+        call = awaited(f"{V}handler{self.index}({REQUEST}{', ' if given else ''}{given})", self.route.is_async)
+        lines = [call]
+        if ParamKind.RESPONSE in kinds_of(params):
+            lines.append(f"{w('merge')}({REQUEST}, {RESPONSE}, {self.index - 1})")
+        if ParamKind.BACKGROUND in kinds_of(params):
+            lines.append(f"if len({TASKS}.order) > 0:\n    asyncio.create_task({V}run_tasks({TASKS}))")
+        self.program.server.answers.append(Answer(self.spec))
+        if can_fail(params):
+            failed = self.failure(any(isinstance(step, Enter) for step in self.steps))
+            rest = "".join(f"\n    {line}" for text in lines for line in text.split("\n"))
+            self.put(f"if {w('count')}({REQUEST}) > 0:\n    {failed}\nelse:{rest}")
+        else:
+            self.put("\n".join(lines))
+
+
+def dispatch_source(program: WebProgram) -> str:
+    n = f"{V}n"
+    lines = [f"async def {V}dispatch({REQUEST}: WebRequest) -> None:", f"    {n}: int = {w('match')}({REQUEST})"]
+    for i in range(1, len(program.specs) + 1):
+        lines += [f"    {'if' if i == 1 else 'elif'} {n} == {i}:", f"        await {V}route{i}({REQUEST})"]
+    refused = f"raise {V}refused({REQUEST}, {n})"
+    return "\n".join([*lines, f"    if {n} < 0:", f"        {refused}"]) + "\n"
+
+
+def depth(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> int:
+    node = unit.defs.get(name)
+    if isinstance(node, ast.ClassDef) and node.bases and name not in seen:
+        return 1 + depth(leaf(node.bases[0]) or "Exception", unit, (*seen, name))
+    return BUILTIN_DEPTH.get(name, 1)
+
+
+def handler_call(program: WebProgram, function: str) -> str:
+    node = program.unit.defs[function]
+    call = awaited(f"{function}({REQUEST}, {FAILURE})", isinstance(node, ast.AsyncFunctionDef))
+    return f"{w('send')}({REQUEST}, {call})"
+
+
+def exception_handlers(program: WebProgram) -> list[tuple[str, str]]:
+    found = {
+        "HTTPException": f"{V}http_answer({REQUEST}, {FAILURE})",
+        "RequestValidationError": f"{w('invalid')}({REQUEST})",
+        "Exception": f"{w('server_error')}({REQUEST}, str({FAILURE}))",
+    }
+    for name, function in program.app.handlers.items():
+        found[name] = handler_call(program, function)
+    return sorted(found.items(), key=lambda item: -depth(item[0], program.unit))
+
+
+def entry_source(program: WebProgram) -> str:
+    lines = [f"async def {V}{ENTRY}({REQUEST}: WebRequest) -> None:", "    try:"]
+    lines.append(f"        await {V}dispatch({REQUEST})")
+    lines += [f"        if not {w('answered')}({REQUEST}):", f"            raise RuntimeError({SWALLOWED!r})"]
+    for name, expression in exception_handlers(program):
+        lines += [f"    except {name} as {FAILURE}:", f"        {expression}"]
+    return "\n".join(lines) + "\n"
+
+
+def lifespan_function(program: WebProgram, anchor: ast.AST) -> list[ast.stmt]:
+    app = program.app
+    if app.lifespan is None and not app.startup and not app.shutdown:
+        return []
+    [func] = built(f"async def {V}lifespan() -> None: pass", anchor)
+    assert isinstance(func, ast.AsyncFunctionDef)
+    if app.lifespan is None:
+        func.body = [
+            *event_calls(program, app.startup, anchor),
+            *paused(anchor),
+            *event_calls(program, app.shutdown, anchor),
+        ]
+        return [func]
+    node = copy.deepcopy(program.unit_function(app.lifespan))
+    node.args = ast.arguments([], [], None, [], [], None, [])
+    if yield_of(node) is not None:
+        raise error_at(node, Code.UNSUPPORTED_SYNTAX, "a lifespan that yields state is not supported yet")
+    func.body = expanded(node, Expansion(f"{V}life", {}, "", "None"), lambda: paused(anchor))
+    return [func]
+
+
+def paused(at: ast.AST) -> list[ast.stmt]:
+    stmts = built(STARTED, at)
+    for stmt in stmts:
+        for n in ast.walk(stmt):
+            if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Name) and n.args[0].id == "$paused":
+                n.args = [placed(ast.Constant(math.nan), n)]
+    return stmts
+
+
+def event_calls(program: WebProgram, names: list[str], at: ast.AST) -> list[ast.stmt]:
+    calls = [awaited(f"{n}()", isinstance(program.unit.defs[n], ast.AsyncFunctionDef)) for n in names]
+    return built("\n".join(calls), at)
+
+
+def referenced(body: list[ast.stmt]) -> set[str]:
+    names: set[str] = set()
+    for stmt in body:
+        found = {n.id for n in ast.walk(stmt) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+        names |= found - ({stmt.name, *bound_names(stmt)} if isinstance(stmt, Function) else set())
+    return names
+
+
+def replaced_functions(program: WebProgram) -> set[str]:
+    found: set[str] = set()
+
+    def visit(dep: Dependency) -> None:
+        found.update([dep.func] if dep.yields else [])
+        for p in dep.params:
+            if p.depends is not None:
+                visit(p.depends)
+
+    found.update([program.app.lifespan] if program.app.lifespan is not None else [])
+    for route in program.app.routes:
+        found.add(route.func)
+        for dep in [*route.dependencies, *(p.depends for p in route.params if p.depends is not None)]:
+            visit(dep)
+    return found
+
+
+def kept_statements(program: WebProgram) -> list[ast.stmt]:
+    used = referenced(program.body)
+    dropped = {name for name in replaced_functions(program) if name not in used}
+    return [n for n in program.body if not (isinstance(n, Function) and n.name in dropped)]
+
+
+def without_unused(body: list[ast.stmt]) -> list[ast.stmt]:
+    used = {n.id for s in body if not isinstance(s, ast.ImportFrom) for n in ast.walk(s) if isinstance(n, ast.Name)}
+    kept: list[ast.stmt] = []
+    for node in body:
+        if isinstance(node, ast.ImportFrom) and node.module in SPELLING:
+            node.names = [a for a in node.names if a.name in used]
+            if not node.names:
+                continue
+        kept.append(node)
+    return kept
+
+
+def after_imports(body: list[ast.stmt]) -> int:
+    for i, node in enumerate(body):
+        is_text = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        if not (is_text or isinstance(node, ast.Import | ast.ImportFrom)):
+            return i
+    return len(body)
+
+
+def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
+    start = ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
+    anchor = program.body[0] if program.body else start
+    generated: list[ast.stmt] = []
+    for i, spec in enumerate(program.specs, 1):
+        with errors.within():
+            generated += RouteWriter(program, spec, i).function()
+    with errors.within():
+        generated += lifespan_function(program, anchor)
+    generated += built(dispatch_source(program), anchor) + built(entry_source(program), anchor)
+    tasks = program.scheduled.source() if program.scheduled.used else ""
+    prelude = built(IMPORTS + PRELUDE, anchor)
+    generated += built(tasks, anchor)
+    kept = without_unused(kept_statements(program))
+    index = after_imports(kept)
+    return [*kept[:index], *prelude, *kept[index:], *generated]

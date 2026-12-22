@@ -1,0 +1,19 @@
+[
+  {"method": "GET", "path": "/html"},
+  {"method": "GET", "path": "/text"},
+  {"method": "GET", "path": "/xml"},
+  {"method": "GET", "path": "/bytes"},
+  {"method": "GET", "path": "/json-direct"},
+  {"method": "GET", "path": "/redirect-class"},
+  {"method": "GET", "path": "/unicode"},
+  {"method": "GET", "path": "/numbers"},
+  {"method": "GET", "path": "/empty"},
+  {"method": "GET", "path": "/with-headers"},
+  {"method": "GET", "path": "/media-type"},
+  {"method": "GET", "path": "/charset"},
+  {"method": "HEAD", "path": "/html"},
+  {"method": "HEAD", "path": "/xml"},
+  {"method": "POST", "path": "/html"},
+  {"method": "GET", "path": "/html?x=1", "headers": {"Accept": "application/json"}},
+  {"method": "GET", "path": "/text", "headers": {"Accept-Encoding": "gzip"}}
+]

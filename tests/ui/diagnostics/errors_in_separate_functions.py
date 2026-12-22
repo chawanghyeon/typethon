@@ -9,7 +9,8 @@ def second() -> str:
 
 
 def third(xs: list[int]) -> None:
-    xs.append(1)
+    xs = [1]
+    print(xs)
 
 
 def main() -> None:

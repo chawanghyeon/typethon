@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/items/foo"},
+  {"method": "GET", "path": "/items/bar"},
+  {"method": "GET", "path": "/items/baz"},
+  {"method": "GET", "path": "/items/none"},
+  {"method": "GET", "path": "/items/"}
+]

@@ -75,7 +75,7 @@ class Places(CheckContext):
         return self.types[e]
 
     def owner_type(self, e: ast.expr) -> Type | None:
-        return self.variable_place(e.value) if isinstance(e, ast.Attribute) else None
+        return self.variable_place(e.value) if isinstance(e, ast.Attribute | ast.Subscript) else None
 
     def place_type(self, e: ast.expr) -> Type:
         if isinstance(e, ast.Name):
@@ -265,7 +265,7 @@ class Places(CheckContext):
             return base if isinstance(e.slice, ast.Slice) else item_type(base) or base
         if takes_slice(e) and isinstance(base, ListT):
             self.index_bounds(e, "list")
-            return copied_items(base, e, "`xs[a:b]`")
+            return base if e in self.only_read else copied_items(base, e, "`xs[a:b]`")
         if takes_slice(e) and isinstance(base, TupleT):
             return self.tuple_slice(e, base)
         return self.member_type(e, base)
@@ -296,7 +296,7 @@ class Places(CheckContext):
     def item_call(self, e: ast.Subscript, base: Type) -> Type:
         if isinstance(e.slice, ast.Slice) or not isinstance(e.ctx, ast.Load):
             raise error_at(
-                e, Code.INVALID_INDEX, "`__getitem__` reads one key; slices and item assignment are not supported"
+                e, Code.INVALID_INDEX, "`__getitem__` reads one key; slices and `+=` on an item are not supported"
             )
         call, _ = self.operator_call(e, "__getitem__", e.value, [e.slice], base)
         self.fresh_subscripts.add(e)

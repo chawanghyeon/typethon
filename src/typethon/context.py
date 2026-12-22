@@ -51,6 +51,7 @@ class CheckContext(ABC):
     boxings: set[tuple[str, str]]
     exception_reads: set[ast.Name]
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
+    thrown: dict[ast.Raise, str]
     handling: int
     comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]]
     collected: dict[str, Type | None]
@@ -97,6 +98,8 @@ class CheckContext(ABC):
     reflected: set[ast.Call]
     consumed: set[ast.expr]
     unpackable: set[ast.expr]
+    only_read: set[ast.expr]
+    temporaries: set[ast.expr]
     discarded: set[ast.expr]
     asyncio: bool
     async_entry: bool
@@ -180,6 +183,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def typed_argument(self, a: ast.expr, t: Type | None, mode: Mode, i: int, what: str) -> Type: ...
+
+    @abstractmethod
+    def passed(self, a: ast.expr, p: Param) -> Mode: ...
 
     @abstractmethod
     def getter(self, e: ast.expr, base: Type) -> Func | None: ...

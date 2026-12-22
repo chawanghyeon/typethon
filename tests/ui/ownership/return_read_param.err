@@ -1,8 +1,0 @@
-error[move-out-of-borrow]: cannot move out of read parameter `xs`
-  --> return_read_param.py:18:12
-   |
-18 |     return xs
-   |            ^^
-   = help: copy it: `xs.copy()` (unsafe fix)
-
-1 error

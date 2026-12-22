@@ -13,16 +13,16 @@ error[invalid-assignment]: cannot assign int to `y` of type str
 error[readonly-parameter]: cannot change read-only parameter `xs`
   --> errors_in_separate_functions.py:12:5
    |
-12 |     xs.append(1)
+12 |     xs = [1]
    |     ^^
    = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
 
 error[moved-value]: `zs` is used after it was moved
-  --> errors_in_separate_functions.py:18:11
+  --> errors_in_separate_functions.py:19:11
    |
-17 |     total = zs
+18 |     total = zs
    |             -- moved here
-18 |     print(zs, total, first(), second())
+19 |     print(zs, total, first(), second())
    |           ^^
    = help: keep a copy: `zs.copy()` (unsafe fix)
 

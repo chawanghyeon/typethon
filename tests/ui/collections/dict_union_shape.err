@@ -40,17 +40,10 @@ error[unsupported-operator]: unsupported operator for dict[str, int]
 43 |     print(d + e)
    |           ^^^^^
 
-error[readonly-parameter]: cannot change read-only parameter `d`
-  --> dict_union_shape.py:50:5
-   |
-50 |     d |= {"b": 2}
-   |     ^
-   = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
-
 error[borrow-conflict]: cannot change `d` while looping over it
-  --> dict_union_shape.py:56:9
+  --> dict_union_shape.py:52:9
    |
-56 |         d |= {k + "x": 1}
+52 |         d |= {k + "x": 1}
    |         ^
 
-9 errors
+8 errors

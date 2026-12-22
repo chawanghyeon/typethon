@@ -33,7 +33,7 @@ from typethon.model_fields import (
     parse_field,
     with_aliases,
 )
-from typethon.model_source import GIVEN, helper_functions, init_function, method_functions
+from typethon.model_source import GIVEN, SET_FIELD, helper_functions, init_function, method_functions
 
 SUPPORTED = (
     "BaseModel",
@@ -61,6 +61,7 @@ REJECTED = {
 @dataclass
 class Models:
     decls: dict[str, ModelDecl] = field(default_factory=dict)
+    drops_defaults: bool = False
 
 
 @dataclass
@@ -123,12 +124,14 @@ class Scan(ast.NodeVisitor):
     def __init__(self) -> None:
         self.used: set[str] = set()
         self.updates: set[str] = set()
+        self.keywords: set[str] = set()
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
         self.used.add(node.attr)
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
+        self.keywords |= {kw.arg for kw in node.keywords if kw.arg is not None}
         if is_method(node, "model_copy"):
             with contextlib.suppress(CompileError):
                 self.updates |= {key for key, _ in update_pairs(node)}
@@ -353,7 +356,7 @@ def keyed_field(decl: ModelDecl, kw: ast.keyword) -> FieldDecl:
 
 def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
     given = {kw.arg for kw in node.keywords}
-    if decl.model_validators:
+    if decl.model_validators or decl.tracked:
         mask = sum(1 << i for i, f in enumerate(decl.fields) if f.name in given)
         node.keywords.append(placed(ast.keyword(GIVEN, placed(ast.Constant(mask), node)), node))
     for f in decl.fields:
@@ -437,6 +440,9 @@ def lower_class(decl: ModelDecl, used: set[str], updates: set[str]) -> None:
     node = decl.node
     own = [f for f in decl.fields if any(f.node is item for item in node.body)]
     body: list[ast.stmt] = [plain_field(f) for f in own]
+    if decl.tracked and decl.base is None:
+        [marked] = ast.parse(f"{SET_FIELD}: int").body
+        body.append(located(marked, node))
     body += methods_of([node])
     body += [init_function(decl), *method_functions(decl, used, updates)]
     node.body = body
@@ -476,7 +482,7 @@ def drop_annotated(tree: ast.Module) -> None:
     tree.body = [n for n in tree.body if not (isinstance(n, ast.ImportFrom) and not n.names)]
 
 
-def lower_models(tree: ast.Module, errors: Diagnostics) -> Models:
+def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -> Models:
     imported = take_imports(tree, errors)
     if not imported:
         return Models()
@@ -487,6 +493,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics) -> Models:
         if isinstance(node, ast.ClassDef) and model_base(node, decls) is not None:
             with errors.within():
                 decls[node.name] = declare(node, decls)
+                decls[node.name].tracked = tracked or "exclude_unset" in scan.keywords
     Sites(decls, errors).visit(tree)
     for decl in decls.values():
         with errors.within():
@@ -495,4 +502,4 @@ def lower_models(tree: ast.Module, errors: Diagnostics) -> Models:
     if decls:
         add_support(tree, decls, scan.used)
     drop_annotated(tree)
-    return Models(decls)
+    return Models(decls, "exclude_defaults" in scan.keywords)

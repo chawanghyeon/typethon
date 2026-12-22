@@ -1,6 +1,7 @@
 import ast
 from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
+from types import EllipsisType
 from typing import TypeGuard, TypeVar
 
 from typethon.codes import Code
@@ -142,12 +143,16 @@ def unquoted(e: ast.expr) -> ast.expr:
     if text is None:
         return e
     try:
-        inner = ast.parse(text, mode="eval").body
+        return parsed_at(text, e)
     except SyntaxError:
         raise error_at(e, Code.INVALID_TYPE_FORM, f"the quoted type `{text}` is not a valid expression") from None
-    for node in ast.walk(inner):
-        ast.copy_location(node, e)
-    return inner
+
+
+def parsed_at(text: str, at: ast.AST) -> ast.expr:
+    made = ast.parse(text, mode="eval").body
+    for node in ast.walk(made):
+        ast.copy_location(node, at)
+    return made
 
 
 def takes_slice(e: ast.AST) -> TypeGuard[ast.Subscript]:
@@ -160,10 +165,6 @@ def named(e: ast.AST | None, names: Container[str]) -> TypeGuard[ast.Name]:
 
 def is_method(e: ast.Call, name: str) -> bool:
     return isinstance(e.func, ast.Attribute) and e.func.attr == name
-
-
-def starred(parts: list[ast.expr]) -> bool:
-    return any(isinstance(e, ast.Starred) for e in parts)
 
 
 def as_list(e: ast.List | ast.Set | ast.Tuple) -> ast.List:
@@ -206,6 +207,46 @@ def generic_name(node: ast.expr) -> str | None:
 
 def union_parts(node: ast.expr) -> list[ast.expr] | None:
     return [node.left, node.right] if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr) else None
+
+
+def starred(args: list[ast.expr]) -> bool:
+    return any(isinstance(a, ast.Starred) for a in args)
+
+
+def is_ellipsis(e: ast.AST) -> bool:
+    return is_constant(e, ...)
+
+
+def has_yield(nodes: list[ast.AST]) -> bool:
+    return any(isinstance(n, ast.Yield | ast.YieldFrom) for n in nodes)
+
+
+def is_number(value: object) -> TypeGuard[int | float]:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def called_statement(node: ast.stmt) -> ast.Call | None:
+    return node.value if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) else None
+
+
+def is_not(e: ast.AST) -> TypeGuard[ast.UnaryOp]:
+    return isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.Not)
+
+
+def is_store(n: ast.AST) -> TypeGuard[ast.Name]:
+    return isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+
+
+def subscripted(name: str, item: ast.expr) -> ast.Subscript:
+    return placed(ast.Subscript(loaded(name, item), item, ast.Load()), item)
+
+
+def replaced_in(body: list[ast.stmt], visitor: ast.NodeTransformer) -> list[ast.stmt]:
+    out: list[ast.stmt] = []
+    for stmt in body:
+        done = visitor.visit(stmt)
+        out += done if isinstance(done, list) else [done]
+    return out
 
 
 def loaded(name: str, node: ast.AST) -> ast.Name:
@@ -272,3 +313,24 @@ def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
 
 def empty_set(e: ast.expr, names: tuple[str, ...] = ("set", "frozenset")) -> bool:
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id in names and not call_args(e)
+
+
+def is_constant(e: ast.AST, value: bool | EllipsisType | None) -> bool:
+    return isinstance(e, ast.Constant) and e.value is value
+
+
+def is_none(e: ast.AST) -> bool:
+    return is_constant(e, None)
+
+
+def joined_text(parts: list[str | ast.expr], at: ast.AST) -> ast.expr:
+    values: list[ast.expr] = []
+    for part in parts:
+        last = values[-1] if values else None
+        if isinstance(part, ast.expr):
+            values.append(placed(ast.FormattedValue(part, -1, None), at))
+        elif isinstance(last, ast.Constant):
+            last.value = f"{last.value}{part}"
+        else:
+            values.append(placed(ast.Constant(part), at))
+    return values[0] if len(values) == 1 and isinstance(values[0], ast.Constant) else placed(ast.JoinedStr(values), at)

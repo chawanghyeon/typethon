@@ -1,0 +1,8 @@
+error[invalid-entry-point]: the guard of a web program only calls `uvicorn.run(app)`, as nothing else runs when it is served
+  --> run_main.py:17:1
+   |
+17 | if __name__ == "__main__":
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: move the rest into the `lifespan` of the app
+
+1 error

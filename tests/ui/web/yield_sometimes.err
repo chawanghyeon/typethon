@@ -1,0 +1,15 @@
+error[invalid-generator]: `session` is a dependency, which yields exactly once on every path and does not return
+ --> yield_sometimes.py:9:1
+  |
+9 | def session(name: str = "") -> Iterator[str]:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `yield value` once, inside `try` when something runs after it
+
+error[invalid-generator]: `twice` is a dependency, which yields exactly once on every path and does not return
+  --> yield_sometimes.py:14:1
+   |
+14 | def twice() -> Iterator[str]:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `yield value` once, inside `try` when something runs after it
+
+2 errors

@@ -1,18 +1,17 @@
 # readonly-parameter
 
-A parameter without `inout[...]` is read-only: CPython would show the change to the caller, so a function that changes its argument says so in its signature.
+A parameter of a type that can change, such as a list, cannot be given a new value whole: CPython would rebind the name inside the function and leave the caller's list alone, while a parameter that is changed in place is seen by the caller. Assign the new value to another name.
 
 ## Rejected
 
 ```python
-def grow(xs: list[int]) -> None:
-    xs.append(1)
+def largest(xs: list[int]) -> int:
+    xs = sorted(xs)
+    return xs[-1]
 
 
 def main() -> None:
-    ys: list[int] = []
-    grow(ys)
-    print(ys)
+    print(largest([3, 1, 2]))
 
 
 if __name__ == "__main__":
@@ -22,17 +21,13 @@ if __name__ == "__main__":
 ## Accepted
 
 ```python
-from typethon import inout
-
-
-def grow(xs: inout[list[int]]) -> None:
-    xs.append(1)
+def largest(xs: list[int]) -> int:
+    ordered = sorted(xs)
+    return ordered[-1]
 
 
 def main() -> None:
-    ys: list[int] = []
-    grow(ys)
-    print(ys)
+    print(largest([3, 1, 2]))
 
 
 if __name__ == "__main__":

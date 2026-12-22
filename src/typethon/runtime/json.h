@@ -634,7 +634,7 @@ static int tt_json_ryu(char *buf, double v) {
         if (len > 1) buf[at++] = '.';
         memcpy(buf + at, digits + 1, (size_t)(len - 1));
         at += len - 1;
-        at += snprintf(buf + at, 8, "e%d", kk - 1);
+        at += snprintf(buf + at, 8, "e%+d", kk - 1);
     }
     buf[at] = '\0';
     return at;

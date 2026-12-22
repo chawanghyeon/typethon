@@ -27,7 +27,8 @@ VALIDATE = "validate.h"
 MODELS = "models.h"
 TEMPLATES = ("list.h", "set.h")
 HTTP = ("url.h", "http.h")
-HEADERS = (*RUNTIME, *ASYNC, EXTENSION, UNICODE, JSON, VALIDATE, MODELS, *HTTP, *TEMPLATES)
+WEB = ("form.h", "web.h")
+HEADERS = (*RUNTIME, *ASYNC, EXTENSION, UNICODE, JSON, VALIDATE, MODELS, *HTTP, *WEB, *TEMPLATES)
 SECTION = "//// "
 
 

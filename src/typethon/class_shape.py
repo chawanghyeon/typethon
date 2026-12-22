@@ -8,6 +8,7 @@ from typethon.astutil import (
     generic_name,
     generic_params,
     is_coroutine,
+    is_none,
     loaded,
     named,
     named_base,
@@ -296,14 +297,6 @@ def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
             Code.INVALID_CLASS_DEFINITION,
             "an exception class holds only `pass`; its message is the argument of `raise`",
         )
-
-
-def is_constant(e: ast.AST, value: bool | None) -> bool:
-    return isinstance(e, ast.Constant) and e.value is value
-
-
-def is_none(e: ast.AST) -> bool:
-    return is_constant(e, None)
 
 
 def validate_class(node: ast.ClassDef, protocol: bool = False) -> None:

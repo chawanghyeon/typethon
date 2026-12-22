@@ -14,8 +14,11 @@ from typethon.astutil import (
     every_arg,
     field_name,
     generic_params,
+    has_yield,
     is_coroutine,
     is_docstring,
+    is_none,
+    is_store,
     named,
     named_base,
     placed,
@@ -35,7 +38,6 @@ from typethon.class_shape import (
     is_context_manager,
     is_enum,
     is_field,
-    is_none,
     is_record,
     is_type_form,
     methods_of,
@@ -64,6 +66,7 @@ from typethon.errors import (
     inserted,
     replaced,
 )
+from typethon.exception_classes import Thrown, lower_exception_classes
 from typethon.imports import (
     ALLOWED_IMPORTS,
     IMPORTED_MODULES,
@@ -74,6 +77,7 @@ from typethon.imports import (
     unavailable_import,
 )
 from typethon.markers import Markers, erase_markers, protocol_misuse, protocol_parameters
+from typethon.modes import Modes
 from typethon.module_values import builds_at_start, declare_value, module_value_function, validate_order
 from typethon.program import Enumeration
 from typethon.types import PRIMS
@@ -154,6 +158,7 @@ class Module:
     sys: bool = False
     exports: list[str] | None = None
     exceptions: list[ast.ClassDef] = field(default_factory=list)
+    thrown: Thrown = field(default_factory=Thrown)
     postponed: bool = False
     import_line: int = 1
     executable: bool = True
@@ -167,9 +172,10 @@ class Module:
     markers: Markers = field(default_factory=Markers)
     asyncio: bool = False
     async_entry: bool = False
+    modes: Modes = field(default_factory=Modes)
 
     def bases(self) -> dict[str, str]:
-        return {node.name: base_name(node) for node in self.exceptions}
+        return {node.name: base_name(node) for node in self.exceptions} | self.thrown.bases
 
     def definitions(self) -> set[str]:
         named = {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums) | set(self.records)
@@ -236,7 +242,13 @@ class GeneratorTypes(ast.NodeTransformer):
         return placed(ast.Subscript(placed(ast.Name("Iterator", ast.Load()), node.value), parts[0], ast.Load()), node)
 
 
-def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> Module:
+def drop_docstrings(tree: ast.Module) -> None:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef | ast.FunctionDef) and is_docstring(node.body[0]):
+            node.body = node.body[1:] or [placed(ast.Pass(), node.body[0])]
+
+
+def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True, serves: bool = False) -> Module:
     constants = MathConstants()
     constants.visit(tree)
     NegativeLiterals().visit(tree)
@@ -244,6 +256,9 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
         validate_text(tree)
     module = Module([], [], False, False, {}, import_line=import_line(tree), executable=executable)
     names: set[str] = set()
+    drop_docstrings(tree)
+    with errors.within():
+        module.thrown = lower_exception_classes(tree)
     for node in tree.body:
         with errors.within():
             names |= top_level_item(node, module, tree)
@@ -258,7 +273,7 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
             )
     errors.abort_if_errors()
     with errors.within():
-        module.guard = validate_guards(tree, executable)
+        module.guard = validate_guards(tree, executable and not serves)
     with errors.within():
         validate_exception_names(module)
     with errors.within():
@@ -282,7 +297,7 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
             with errors.within():
                 validate_nested_function(node)
     module.postponed = "annotations" in names
-    if not module.postponed:
+    if not module.postponed and not serves:
         with errors.within():
             validate_annotation_order(tree)
     with errors.within():
@@ -638,7 +653,7 @@ def own_nodes(node: ast.FunctionDef) -> list[ast.AST]:
 
 
 def yields(node: ast.FunctionDef) -> bool:
-    return any(isinstance(n, ast.Yield | ast.YieldFrom) for n in own_nodes(node))
+    return has_yield(own_nodes(node))
 
 
 def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> None:
@@ -819,10 +834,6 @@ def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
     if len(args) > 1:
         raise error_at(args[1], Code.INVALID_RAISE, "an exception takes at most one argument, its message")
     return name.id, args[0] if args else None
-
-
-def is_store(n: ast.AST) -> TypeGuard[ast.Name]:
-    return isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
 
 
 def collected(e: Comprehension) -> ast.expr:

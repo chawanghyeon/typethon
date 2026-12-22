@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typethon.astutil import (
     generic_name,
     is_method,
+    is_none,
     named,
     named_base,
     source_text,
@@ -139,14 +140,17 @@ class Generics(Collector):
     def pattern_argument(self, a: ast.expr, pattern: ast.expr, p: Param) -> Type:
         if self.given_none(a):
             return NONE
-        got = self.expr(a, None, p.mode)
+        got = self.lent(a, None, p)
         if isinstance(a, ast.Tuple) and abstract_name(pattern) in ABSTRACT and isinstance(got, TupleT):
             if got.elems and len(set(got.elems)) == 1:
-                return self.expr(a, VarTupleT(got.elems[0]), p.mode)
+                return self.lent(a, VarTupleT(got.elems[0]), p)
         return got
 
+    def lent(self, a: ast.expr, t: Type | None, p: Param) -> Type:
+        return self.expr(a, t, self.passed(a, p))
+
     def argument(self, a: ast.expr, t: Type, p: Param, what: str) -> Type:
-        got = self.expr(a, t, p.mode)
+        got = self.lent(a, t, p)
         if got != t:
             raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"`{p.name}` of {what} must be {show(t)}, got {show(got)}")
         return got
@@ -171,7 +175,7 @@ class Generics(Collector):
                     self.unify(part, q.type, bound, a)
             self.unify(ret, func.ret, bound, a)
         expected = self.substituted(ann, bound, a)
-        got = self.expr(a, expected, p.mode)
+        got = self.lent(a, expected, p)
         if got != expected:
             raise error_at(
                 a, Code.INVALID_ARGUMENT_TYPE, f"`{a.text}` is {show(got)}, but `{p.name}` takes {show(expected)}"
@@ -277,7 +281,7 @@ class Generics(Collector):
     def unify_optional(
         self, ann: ast.expr, parts: list[ast.expr], got: Type, bound: dict[str, Type], at: ast.expr
     ) -> None:
-        rest = [p for p in parts if not (isinstance(p, ast.Constant) and p.value is None)]
+        rest = [p for p in parts if not is_none(p)]
         if len(rest) != 1 or len(parts) != 2:
             raise error_at(
                 ann, Code.INVALID_GENERIC, "a type variable may appear in `T | None` but not in a wider union yet"
@@ -570,7 +574,7 @@ class Generics(Collector):
             )
         inst = self.instance_of(name, tuple(bound[p] for p in self.generic_classes[name]), e).name
         for a, p, typed in zip(given, self.constructor_params(inst), got, strict=True):
-            t = self.expr(a, p.type, p.mode) if typed is None else typed
+            t = self.lent(a, p.type, p) if typed is None else typed
             if t != p.type and self.coerce(a, t, p.type, p.mode) != p.type:
                 raise error_at(
                     a, Code.INVALID_ARGUMENT_TYPE, f"`{p.name}` of `{inst}` must be {show(p.type)}, got {show(t)}"
@@ -580,10 +584,10 @@ class Generics(Collector):
 
     def inferred_argument(self, a: ast.expr, p: Param, bound: dict[str, Type]) -> Type | None:
         if not self.generic_in(p.type):
-            return self.expr(a, p.type, p.mode)
+            return self.lent(a, p.type, p)
         if isinstance(a, ast.Constant) and a.value is None:
             return None
-        got = self.expr(a, None, p.mode)
+        got = self.lent(a, None, p)
         self.unify_type(p.type, got, bound, a)
         return got
 

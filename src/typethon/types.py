@@ -395,9 +395,13 @@ def admitted(e: ast.expr, t: Type, want: RefinedT) -> Type:
     )
 
 
+def members_of(t: Type) -> list[Type]:
+    return list(t.members) if isinstance(t, UnionT) else [t]
+
+
 def refined_slot(e: ast.expr, t: Type, expected: Type | None) -> Type:
     slot = present(expected)
-    members: list[Type | None] = list(slot.members) if isinstance(slot, UnionT) else [slot]
+    members = [] if slot is None else members_of(slot)
     want = next((m for m in members if isinstance(m, RefinedT) and isinstance(t, Prim) and m.name == t.name), None)
     return t if want is None else admitted(e, t, want)
 

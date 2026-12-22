@@ -14,10 +14,6 @@ def default_type() -> None:
     d.setdefault("a", "b")
 
 
-def readonly(d: dict[str, list[int]]) -> None:
-    d.setdefault("a", []).append(1)
-
-
 def not_a_dict(xs: list[int]) -> None:
     xs.setdefault(1, 1)
 
@@ -51,7 +47,6 @@ def main() -> None:
     one_argument()
     types({})
     default_type()
-    readonly({})
     not_a_dict([])
     moved_out()
     held()

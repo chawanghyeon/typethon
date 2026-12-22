@@ -79,13 +79,27 @@ class Statements(CheckContext):
             )
 
     def set_property(self, target: ast.expr, value: ast.expr) -> bool:
+        if isinstance(target, ast.Subscript) and self.partial_kind(target.value, ast.Dict) is not None:
+            return False
         base = self.owner_type(target)
+        if base is not None and self.item_change(target, base, "__setitem__", [value]):
+            return True
         if base is None or not isinstance(target, ast.Attribute) or self.getter(target, base) is None:
             return False
         setter = SETTER + target.attr
         if self.method_of(base, setter) is None:
             return False
         self.rewrites[target] = Rewrite(self.operator_call(target, setter, target.value, [value], base)[0])
+        return True
+
+    def item_change(self, target: ast.expr, base: Type, name: str, values: list[ast.expr]) -> bool:
+        if not isinstance(target, ast.Subscript) or self.method_of(base, name) is None:
+            return False
+        if isinstance(target.slice, ast.Slice):
+            raise error_at(target, Code.INVALID_INDEX, f"`{name}` takes one key, not a slice")
+        self.rewrites[target] = Rewrite(
+            self.operator_call(target, name, target.value, [target.slice, *values], base)[0]
+        )
         return True
 
     def is_swap(self, s: ast.Assign) -> bool:
@@ -270,12 +284,6 @@ class Statements(CheckContext):
             raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(ret)}, got {show(t)}")
 
     def stmt_Try(self, s: ast.Try) -> None:
-        if s.finalbody:
-            raise error_at(
-                s.finalbody[0],
-                Code.UNSUPPORTED_SYNTAX,
-                "typethon has no `finally`; every value is dropped on each way out of `try` already",
-            )
         self.kill_assigned(s.body)
         self.block(s.body)
         for handler in s.handlers:
@@ -284,11 +292,25 @@ class Statements(CheckContext):
                 self.known_exception(handler.type or handler, name)
             if handler.name is not None:
                 self.check_name(handler.name, handler)
-                self.current().vars[self.bindings.handlers[handler]] = Var(Kind.LOCAL, EXCEPTION, handler.name)
+                self.current().vars[self.bindings.handlers[handler]] = self.caught_variable(handler, handler.name)
             self.handling += 1
             self.block(handler.body)
             self.handling -= 1
         self.block(s.orelse)
+
+    def caught_variable(self, handler: ast.ExceptHandler, name: str) -> Var:
+        errors = self.catches[handler]
+        if len(errors) != 1 or errors[0] not in self.module.thrown.bases:
+            return Var(Kind.LOCAL, EXCEPTION, name)
+        for sub, changed in self.module.thrown.overrides.items():
+            if errors[0] in ancestors(self.exceptions[sub], self.exceptions):
+                raise error_at(
+                    handler,
+                    Code.UNSUPPORTED_SYNTAX,
+                    f"`{name}` may be a `{sub}`, whose `{changed}` typethon cannot call through `{errors[0]}` yet",
+                    help_only(f"catch `{sub}` in a handler of its own"),
+                )
+        return Var(Kind.BORROW, ClassT(errors[0]), name)
 
     def stmt_Break(self, s: ast.Break | ast.Continue) -> None:
         if not self.loops:
@@ -306,6 +328,9 @@ class Statements(CheckContext):
             self.deleted(target)
 
     def deleted(self, target: ast.Subscript) -> None:
+        base = self.owner_type(target)
+        if base is not None and self.item_change(target, base, "__delitem__", []):
+            return
         if isinstance(target.slice, ast.Slice):
             self.slice_target(target)
             return
@@ -335,6 +360,8 @@ class Statements(CheckContext):
     def raise_cause(self, cause: ast.expr) -> None:
         if isinstance(cause, ast.Constant) and cause.value is None:
             return
+        if self.caught_object(cause):
+            return
         var = self.named_variable(cause)
         if var is None or var.type != EXCEPTION:
             raise error_at(
@@ -348,6 +375,23 @@ class Statements(CheckContext):
         self.reads_exception(caught)
         self.expr(caught, None, Mode.READ)
 
+    def caught_object(self, e: ast.expr) -> bool:
+        var = self.named_variable(e)
+        assert not isinstance(e, ast.Name) or var is None or var.type is not None
+        named = isinstance(e, ast.Name) and self.bindings.key(e) in self.bindings.handlers.values()
+        return named and var is not None and isinstance(var.type, ClassT)
+
+    def throws(self, s: ast.Raise, exc: ast.expr) -> bool:
+        plain = exc.func if isinstance(exc, ast.Call) else exc
+        if isinstance(plain, ast.Name) and self.named_variable(plain) is None and plain.id not in self.funcs:
+            if plain.id not in self.module.thrown.bases:
+                return False
+        t = self.expr(exc, None, Mode.OWN)
+        if not isinstance(t, ClassT) or t.name not in self.module.thrown.bases:
+            raise error_at(exc, Code.INVALID_RAISE, f"`raise` takes an exception, got {show(t)}")
+        self.thrown[s] = t.name
+        return True
+
     def stmt_Raise(self, s: ast.Raise) -> None:
         if s.exc is None:
             if not self.handling:
@@ -359,12 +403,17 @@ class Statements(CheckContext):
             return
         if s.cause is not None:
             self.raise_cause(s.cause)
-        if isinstance(s.exc, ast.Name):
-            _, var = self.variable(s.exc)
-            if var is not None and var.type == EXCEPTION:
-                self.reads_exception(s.exc)
-                self.expr(s.exc, None, Mode.READ)
-                return
+        if not (self.raises_again(s.exc) or self.throws(s, s.exc)):
+            self.raises_builtin(s)
+
+    def raises_again(self, exc: ast.expr) -> bool:
+        var = self.named_variable(exc)
+        if var is None or var.type != EXCEPTION:
+            return self.caught_object(exc)
+        self.read_caught(exc)
+        return True
+
+    def raises_builtin(self, s: ast.Raise) -> None:
         name, arg = self.raises[s] = raised(s)
         self.known_exception(s.exc or s, name)
         if arg is None:

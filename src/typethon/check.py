@@ -3,10 +3,10 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from typethon.assignments import Assignments
-from typethon.astutil import called_name, empty_set, placed, source_text
+from typethon.astutil import called_name, empty_set, is_none, placed, source_text
 from typethon.awaits import Awaits
 from typethon.callee import Callee
-from typethon.class_shape import base_name, is_none
+from typethon.class_shape import base_name
 from typethon.codes import Code
 from typethon.collect import (
     PINNED,
@@ -94,6 +94,7 @@ from typethon.types import (
     stored,
     wrapped_by,
 )
+from typethon.web_calls import WebCalls
 
 DISPLAYS: dict[type, str] = {ast.List: "list", ast.Dict: "dict", ast.Set: "set", ast.Tuple: "tuple"}
 
@@ -104,17 +105,14 @@ def displayed(e: ast.expr, expected: Type | None) -> Type | None:
 
 def condition_error(test: ast.expr, t: Type) -> CompileError:
     text = source_text(test)
-    operand = text if isinstance(test, ATOMS) else f"({text})"
-    message = f"a condition must be bool, got {show(t)}"
+    message = f"a condition must be a value that can be false, and every {show(t)} is true"
     if isinstance(t, OptT):
+        operand = text if isinstance(test, ATOMS) else f"({text})"
         tested = f"{operand} is not None"
         fix = Fix(f"test for None: `{tested}`", Applicability.UNSAFE, (replaced(test, tested),))
+        message = f"typethon does not test whether {show(t)} is true"
         return error_at(test, Code.IMPLICIT_TRUTHINESS, message, fix)
-    if t in NUMBERS:
-        compared = f"{operand} != 0"
-        fix = Fix(f"compare it with zero: `{compared}`", Applicability.SAFE, (replaced(test, compared),))
-        return error_at(test, Code.IMPLICIT_TRUTHINESS, message, fix)
-    return error_at(test, Code.IMPLICIT_TRUTHINESS, message)
+    return error_at(test, Code.IMPLICIT_TRUTHINESS, message, help_only("remove the test, or compare the value"))
 
 
 ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
@@ -123,6 +121,7 @@ ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
 class Checker(
     Places,
     Awaits,
+    WebCalls,
     Assignments,
     Narrowing,
     Loops,
@@ -138,11 +137,13 @@ class Checker(
     constant_values: dict[str, ast.expr]
     constant_types: dict[str, Type]
     declared: dict[ast.expr, Type]
+    func: Func | None
+    self_type: ClassT | None
 
     def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
         self.errors = errors
         self.module = module
-        self.exceptions = module.bases()
+        self.exceptions, self.thrown = module.bases(), {}
         self.classes: dict[str, Class] = {}
         self.funcs: dict[str, Func] = {}
         self.types: dict[ast.expr, Type] = {}
@@ -182,11 +183,10 @@ class Checker(
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
         self.enums, self.members, self.import_line = module.enums, {}, module.import_line
-        self.math, self.copy_module = module.math, module.copy
+        self.math, self.copy_module, self.web_sites = module.math, module.copy, []
+        self.only_read, self.temporaries = set(), set()
         self.start_awaits(module)
-        self.func: Func | None = None
-        self.self_type: ClassT | None = None
-        self.loops, self.handling = 0, 0
+        self.func, self.self_type, self.loops, self.handling = None, None, 0, 0
         self.exception_reads: set[ast.Name] = set()
         self.raises: dict[ast.Raise, tuple[str, ast.expr | None]] = {}
         self.catches, self.rewrites, self.truths, self.reflected = {}, {}, {}, set()
@@ -243,6 +243,7 @@ class Checker(
             catches=self.catches,
             exports=self.module.exports,
             exceptions=self.exceptions,
+            thrown=self.thrown,
             postponed=self.module.postponed,
             boxes=self.boxes,
             views=self.views,
@@ -254,6 +255,7 @@ class Checker(
             truths=self.truths,
             reflected=self.reflected,
             value_reads=self.value_reads,
+            web_sites=self.web_sites,
             scopes=self.lowered.scopes,
         )
 
@@ -467,7 +469,14 @@ class Checker(
         frozen = (options is not None and options.frozen) or (base in self.classes and self.classes[base].frozen)
         left = self.module.markers.abstract.get(node.name, ())
         self.classes[node.name] = Class(
-            node.name, {}, node, dataclass=options is not None, base=base, frozen=frozen, abstract=left
+            node.name,
+            {},
+            node,
+            dataclass=options is not None,
+            base=base,
+            frozen=frozen,
+            abstract=left,
+            thrown=node.name in self.module.thrown.bases,
         )
 
     def check_exports(self) -> None:
@@ -556,10 +565,18 @@ class Checker(
         if isinstance(test, ast.BoolOp):
             self.tests.add(test)
         t = self.expr(test, BOOL, Mode.READ)
-        if sized(t):
+        if t in NUMBERS or sized(t) or (isinstance(t, OptT) and self.tests_presence(t.inner)):
             self.truthy.add(test)
         elif not self.object_truth(test, t) and t != BOOL:
             raise condition_error(test, t)
+
+    def tests_presence(self, t: Type) -> bool:
+        if isinstance(t, EnumT):
+            enum = self.enums[t.name]
+            return not enum.mixin or all(enum.values)
+        if isinstance(t, ClassT | DynT):
+            return all(self.method_of(t, name) is None for name in ("__bool__", "__len__"))
+        return t in NUMBERS or t == BOOL or sized(t)
 
     def object_truth(self, test: ast.expr, t: Type) -> bool:
         for name in ("__bool__", "__len__"):
@@ -615,6 +632,8 @@ class Checker(
                 self.wraps[e] = expected
             return expected
         if use is Mode.INOUT and not self.is_variable_place(e):
+            if e in self.temporaries:
+                return t
             raise error_at(e, Code.INVALID_INOUT, "an inout argument must be a variable, a field or a list element")
         if use is Mode.INOUT:
             self.note_change(e)
@@ -736,6 +755,8 @@ class Checker(
             return optional
         body = self.branch(e.body, expected, use, narrowed[0])
         orelse = self.branch(e.orelse, expected or body, use, narrowed[1])
+        if body != orelse and orelse == OptT(body):
+            return self.coerce(e.body, body, orelse, use)
         if body != orelse:
             raise error_at(
                 e, Code.MISMATCHED_TYPES, f"both branches must have one type, got {show(body)} and {show(orelse)}"
@@ -773,6 +794,8 @@ class Checker(
             t = (FrozenSetT if e.func.id == "frozenset" else SetT)(expected.elem)
             self.calls[e] = t
             return t
+        if self.is_web_call(e):
+            return self.web_call(e, expected)
         self.require_concrete(e)
         template = self.generic_called(e)
         t = self.call(e) if template is None else self.construct_generic(e, template, expected)

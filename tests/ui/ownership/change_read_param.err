@@ -1,8 +1,0 @@
-error[readonly-parameter]: cannot change read-only parameter `xs`
-  --> change_read_param.py:18:5
-   |
-18 |     xs.append(1)
-   |     ^^
-   = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
-
-1 error

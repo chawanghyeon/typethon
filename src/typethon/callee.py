@@ -289,7 +289,7 @@ class Callee(Methods):
 
     def model_call(self, e: ast.Call, name: str) -> Type:
         if name == "pydantic_dumps":
-            self.args(e, [(None, Mode.READ), (BOOL, Mode.READ), (BOOL, Mode.READ), (INT, Mode.READ)], f"`{name}`")
+            self.args(e, [(None, Mode.READ), (INT, Mode.READ), (INT, Mode.READ)], f"`{name}`")
             self.calls[e] = Intrinsic.MODEL_DUMPS
             return STR
         text, target = e.args
@@ -555,6 +555,11 @@ class Callee(Methods):
             return BOOL if name == "bool" else ret
         return None
 
+    def passed(self, a: ast.expr, p: Param) -> Mode:
+        if p.inferred:
+            self.temporaries.add(a)
+        return p.mode
+
     def bind_call(self, e: ast.Call, params: list[Param], what: str) -> list[ast.expr]:
         only = {p.name for p in params if p.only}
         by_name = next((kw for kw in e.keywords if kw.arg in only), None)
@@ -570,6 +575,9 @@ class Callee(Methods):
         if callee.patterns and callee.template is None:
             return self.call_generic(e, callee, params)
         self.bind_call(e, params, what)
+        given = self.arguments.get(e, e.args)
+        for a, p in zip(given, params, strict=False):
+            self.passed(a, p)
         self.args(e, [(p.type, p.mode) for p in params], what)
         return self.called(e, callee)
 

@@ -40,6 +40,8 @@ typedef struct {
     tt_key_kind key;
     int64_t key_int;
     tt_str key_str;
+    void *data;
+    void (*drop)(void *);
 } tt_exception;
 
 static bool tt_unwinding;
@@ -48,7 +50,19 @@ static tt_exception tt_raised;
 static tt_exception tt_take(void) {
     tt_exception e = tt_raised;
     tt_raised.text = tt_raised.key_str = (tt_str){0};
+    tt_raised.data = NULL;
     return e;
+}
+
+static void tt_forget_raised(void) {
+    if (tt_raised.data) tt_raised.drop(tt_raised.data);
+    tt_raised.data = NULL;
+}
+
+static void tt_hand_over(tt_exception *e) {
+    tt_raised.data = e->data;
+    tt_raised.drop = e->drop;
+    e->data = NULL;
 }
 
 static void tt_drop_exception(tt_exception *e) {
@@ -56,6 +70,7 @@ static void tt_drop_exception(tt_exception *e) {
     tt_forget_cursor(e->key_str.ptr);
     free(e->text.ptr);
     free(e->key_str.ptr);
+    if (e->data) e->drop(e->data);
 }
 
 static void tt_keep(tt_str *into, tt_str from, int line) {

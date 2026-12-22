@@ -77,6 +77,7 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         config.from_attributes,
         config.str_strip_whitespace,
         config.title,
+        tracked=decl.tracked,
     )
 
 
@@ -120,6 +121,7 @@ def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
             continue
         with errors.within():
             check_function(prog, func, models)
+    prog.drops_defaults = models.drops_defaults
     for name in prog.classes:
         decl = models.decls.get(name.partition("[")[0])
         if decl is not None:

@@ -1,0 +1,49 @@
+from typing import Annotated
+
+from fastapi import Cookie, FastAPI, Header, Response
+from pydantic import BaseModel
+
+app = FastAPI()
+
+
+class Seen(BaseModel):
+    user_agent: str | None = None
+    x_token: list[str] = []
+    strange_header: str | None = None
+
+
+@app.get("/headers")
+async def read_headers(
+    user_agent: Annotated[str | None, Header()] = None,
+    x_token: Annotated[list[str] | None, Header()] = None,
+    strange_header: Annotated[str | None, Header(convert_underscores=False)] = None,
+) -> Seen:
+    return Seen(user_agent=user_agent, x_token=x_token or [], strange_header=strange_header)
+
+
+@app.get("/required-header")
+async def required_header(x_key: Annotated[str, Header()], x_count: Annotated[int, Header()]) -> dict[str, str]:
+    return {"x_key": x_key, "x_count": str(x_count)}
+
+
+@app.get("/cookies")
+async def read_cookie(
+    ads_id: Annotated[str | None, Cookie()] = None, session: Annotated[int, Cookie()] = 0
+) -> dict[str, str]:
+    return {"ads_id": ads_id or "none", "session": str(session)}
+
+
+@app.post("/login")
+async def login(response: Response) -> dict[str, str]:
+    response.set_cookie(key="session", value="abc123", httponly=True, max_age=3600, path="/", samesite="lax")
+    response.set_cookie(key="theme", value="dark mode; ok")
+    response.headers["X-Custom"] = "yes"
+    return {"message": "ok"}
+
+
+@app.post("/logout")
+async def logout(response: Response) -> dict[str, str]:
+    response.delete_cookie("session")
+    response.headers.append("X-Custom", "one")
+    response.headers.append("X-Custom", "two")
+    return {"message": "bye"}

@@ -98,6 +98,7 @@ class Model:
     str_strip_whitespace: bool = False
     title: str | None = None
     dataclass: bool = False
+    tracked: bool = False
 
 
 @dataclass
@@ -138,6 +139,7 @@ class Route:
     include_in_schema: bool = True
     dependencies: list[Dependency] = field(default_factory=list)
     responses: dict[int, dict[str, object]] = field(default_factory=dict)
+    media_type: str | None = "application/json"
 
 
 @dataclass
@@ -155,3 +157,54 @@ class WebApp:
     handlers: dict[str, str] = field(default_factory=dict)
     middleware: list[ast.expr] = field(default_factory=list)
     lifespan: str | None = None
+    startup: list[str] = field(default_factory=list)
+    shutdown: list[str] = field(default_factory=list)
+    extra: dict[str, object] = field(default_factory=dict)
+
+
+@dataclass
+class ModelFlags:
+    exclude_unset: bool = False
+    exclude_defaults: bool = False
+    exclude_none: bool = False
+    by_alias: bool = True
+    include: tuple[str, ...] | None = None
+    exclude: tuple[str, ...] = ()
+
+    @property
+    def plain(self) -> bool:
+        return self == ModelFlags()
+
+
+@dataclass
+class RouteSpec:
+    route: Route
+    passthrough: bool
+    response_class: str
+    model: ast.expr | None
+    flags: ModelFlags
+    unmodeled: bool = False
+    settles_status: bool = False
+
+
+@dataclass
+class Read:
+    param: RouteParam
+    embed: bool
+
+
+@dataclass
+class Answer:
+    spec: RouteSpec
+
+
+@dataclass
+class WebServer:
+    app: WebApp
+    specs: list[RouteSpec]
+    host: str = "127.0.0.1"
+    port: int = 8000
+    info: bool = True
+    access: bool = True
+    reads: list[Read] = field(default_factory=list)
+    answers: list[Answer] = field(default_factory=list)

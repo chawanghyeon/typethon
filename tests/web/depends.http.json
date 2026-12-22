@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/admin/me", "headers": {"x-token": "secret"}, "body": ""},
+  {"method": "GET", "path": "/admin/me", "headers": {"x-token": "wrong"}, "body": ""},
+  {"method": "GET", "path": "/admin/me", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/list", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/list?skip=2&limit=5", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/list?skip=x", "headers": {}, "body": ""}
+]

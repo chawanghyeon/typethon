@@ -34,6 +34,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 
 [tool.ruff.lint.per-file-ignores]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
+"tests/web/*.py" = ["B006", "B008", "PLR0913"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -42,7 +43,7 @@ max-complexity = 10
 testpaths = ["tests"]
 
 [tool.ty.src]
-exclude = ["tests/ui"]
+exclude = ["tests/ui", "tests/web"]
 
 [tool.importlinter]
 root_package = "typethon"
@@ -53,6 +54,7 @@ type = "layers"
 containers = ["typethon"]
 layers = [
     "cli",
+    "serve",
     "backend",
     "driver",
     "stub",
@@ -61,6 +63,11 @@ layers = [
     "generators",
     "callables",
     "model_c",
+    "web_c",
+    "web_readers",
+    "openapi",
+    "openapi_schema",
+    "openapi_order",
     "json_c",
     "enums",
     "intrinsics",
@@ -74,6 +81,7 @@ layers = [
     "headers",
     "drops",
     "borrowck",
+    "effects",
     "copies",
     "dataflow",
     "build",
@@ -97,11 +105,13 @@ layers = [
     "operators",
     "callee",
     "awaits",
+    "web_calls",
     "methods",
     "files",
     "byte_methods",
     "context",
     "lower",
+    "choices",
     "contexts",
     "file_lowering",
     "unpacking",
@@ -112,9 +122,19 @@ layers = [
     "dataclass_init",
     "resolve",
     "consteval",
+    "web",
+    "web_rewrite",
+    "web_lower",
+    "web_tasks",
+    "web_handlers",
+    "web_inline",
+    "web_prelude",
+    "web_params",
+    "web_names",
     "syntax",
     "module_values",
     "markers",
+    "exception_classes",
     "model_web",
     "models",
     "model_source",
@@ -123,6 +143,7 @@ layers = [
     "class_shape",
     "dataclass_shape",
     "conversions",
+    "modes",
     "special",
     "program",
     "format_spec",

@@ -227,7 +227,10 @@ class Builder(AwaitBuilder):
     def stmt_Delete(self, s: ast.Delete) -> None:
         for target in s.targets:
             assert isinstance(target, ast.Subscript)
-            self.delete_item(target, span_of(s))
+            if target in self.prog.rewrites:
+                self.call_expr(self.prog.rewrites[target].call, None)
+            else:
+                self.delete_item(target, span_of(s))
         self.end_statement(s)
 
     def delete_item(self, target: ast.Subscript, where: Span) -> None:
@@ -426,6 +429,8 @@ class Builder(AwaitBuilder):
         self.current = self.jump_to_new(ends)
 
     def handler_body(self, handler: ast.ExceptHandler) -> None:
+        if handler.name is not None:
+            self.bind_caught(self.vars[self.prog.bindings.handlers[handler]], span_of(handler))
         if handler.name not in self.vars:
             self.block(handler.body)
             return
@@ -442,16 +447,27 @@ class Builder(AwaitBuilder):
         self.terminate(Goto(outer))
         self.current = end
 
+    def bind_caught(self, local: Local, where: Span) -> None:
+        t, held = self.locals[local].ty, self.handling[-1]
+        if isinstance(t, ClassT):
+            self.push(Assign(Place(local), Ref(Place(held, (Downcast(t),)), RefKind.SHARED), where))
+            self.holding[local] = held
+
     def handled(self, handler: ast.ExceptHandler) -> Local:
         held = self.temp(EXCEPTION, handler.name or "the exception being handled")
-        if handler.name is not None:
-            self.vars[self.prog.bindings.handlers[handler]] = held
+        key = self.prog.bindings.handlers[handler] if handler.name is not None else None
+        if key is not None and self.func.vars[key].type == EXCEPTION:
+            self.vars[key] = held
         return held
 
     def stmt_Raise(self, s: ast.Raise) -> None:
-        if s.exc is None:
-            held = self.ref_to(Place(self.handling[-1]), EXCEPTION, RefKind.SHARED, None, span_of(s))
+        named = self.vars.get(self.prog.bindings.key(s.exc)) if isinstance(s.exc, ast.Name) else None
+        if s.exc is None or named in self.holding:
+            source = self.handling[-1] if named not in self.holding else self.holding[named]
+            held = self.ref_to(Place(source), EXCEPTION, RefKind.SHARED, None, span_of(s))
             self.emit_call(Raise(None), [held], None, None, span_of(s))
+        elif s in self.prog.thrown:
+            self.emit_call(Raise(self.prog.thrown[s]), [self.operand(s.exc)], None, None, span_of(s))
         elif self.prog.types.get(s.exc) == EXCEPTION:
             self.emit_call(Raise(None), [self.operand(s.exc)], None, None, span_of(s))
         else:
@@ -555,7 +571,7 @@ class Builder(AwaitBuilder):
             self.push(Assign(Place(ref), Ref(source, kind, call, view), span_of(e)))
             return Copy(Place(ref))
         if use is Mode.INOUT:
-            return self.ref_to(self.place(e), t, RefKind.MUT, call, span_of(e))
+            return self.ref_to(self.address(e), t, RefKind.MUT, call, span_of(e))
         if use is Mode.READ and not is_copy(t):
             ref = self.temp(t, e, RefKind.SHARED)
             self.borrow_into(e, ref, call)
@@ -586,7 +602,7 @@ class Builder(AwaitBuilder):
             self.branches(e, lambda branch: self.borrow_into(branch, ref, call))
             return
         source = self.address(e)
-        self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call), span_of(e)))
+        self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call, self.prog.views.get(e)), span_of(e)))
 
     def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
         cond = self.test(e.test)

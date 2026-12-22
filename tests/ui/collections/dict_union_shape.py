@@ -46,10 +46,6 @@ def other_operators() -> None:
     d ^= e
 
 
-def readonly(d: dict[str, int]) -> None:
-    d |= {"b": 2}
-
-
 def in_loop() -> None:
     d = {"a": 1}
     for k in d:
@@ -64,7 +60,6 @@ def main() -> None:
     objects({}, {})
     other_type()
     other_operators()
-    readonly({})
     in_loop()
 
 

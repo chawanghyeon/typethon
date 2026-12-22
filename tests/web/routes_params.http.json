@@ -1,0 +1,16 @@
+[
+  {"method": "GET", "path": "/items/1", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/items/2?q=x&limit=5", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/items/abc", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/items/3?limit=0", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/items/3?limit=101&q=a", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/headers", "headers": {"x-token": "abc", "cookie": "session=s1"}, "body": ""},
+  {"method": "GET", "path": "/headers", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/tags?tag=a&tag=b", "headers": {}, "body": ""},
+  {"method": "GET", "path": "/tags", "headers": {}, "body": ""},
+  {"method": "POST", "path": "/items", "headers": {"content-type": "application/json"}, "body": "{\"item\": {\"name\": \"pen\", \"price\": 1.5}, \"owner\": {\"name\": \"ann\"}}"},
+  {"method": "POST", "path": "/items", "headers": {"content-type": "application/json"}, "body": "{\"item\": {\"name\": \"pen\"}}"},
+  {"method": "POST", "path": "/items", "headers": {"content-type": "application/json"}, "body": "{\"item\": "},
+  {"method": "POST", "path": "/items", "headers": {}, "body": ""},
+  {"method": "PUT", "path": "/embed", "headers": {"content-type": "application/json"}, "body": "{\"item\": {\"name\": \"cup\", \"price\": 2.0}}"}
+]

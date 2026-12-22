@@ -31,6 +31,12 @@ def _model_failed(title: str, errors: list[str]) -> None:
     plural = "" if count == 1 else "s"
     raise ValidationError(str(count) + " validation error" + plural + " for " + title + "\\n" + "\\n".join(errors))
 """
+HELPER_UNEVEN = """
+def _model_uneven(value: float, step: float) -> bool:
+    times = value / step
+    whole = times if abs(times) > 9007199254740992.0 else float(round(times))
+    return not abs(whole * step - value) <= 1e-9
+"""
 NUMBER_ORDER = (
     ("le", ">", "less_than_equal", "Input should be less than or equal to"),
     ("lt", ">=", "less_than", "Input should be less than"),
@@ -39,11 +45,12 @@ NUMBER_ORDER = (
 )
 LENGTH_KEYS = ("min_length", "max_length")
 GIVEN = "model_given"
+SET_FIELD = "model_set"
 S = TypeVar("S", bound=ast.stmt)
 
 
 def helper_functions(at: ast.AST) -> list[ast.stmt]:
-    text = (HELPER_ERROR + HELPER_FAILED).replace("VERSION", pydantic_version())
+    text = (HELPER_ERROR + HELPER_FAILED + HELPER_UNEVEN).replace("VERSION", pydantic_version())
     return [located(node, at) for node in ast.parse(text).body]
 
 
@@ -108,10 +115,9 @@ def sized_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
 def number_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     value, checks = f"self.{f.name}", []
     if "multiple_of" in f.limits:
-        if kind == "float":
-            raise error_at(f.node, Code.UNSUPPORTED_SYNTAX, "`multiple_of` of a `float` field is not supported yet")
         step = f.limits["multiple_of"]
-        checks.append((f"{value} % {step!r} != 0", "multiple_of", repr(f"Input should be a multiple of {step}")))
+        test = f"_model_uneven({value}, {float(step)!r})" if kind == "float" else f"{value} % {step!r} != 0"
+        checks.append((test, "multiple_of", repr(f"Input should be a multiple of {step}")))
     for key, operator, error, words in NUMBER_ORDER:
         if key in f.limits:
             limit = f.limits[key]
@@ -218,7 +224,7 @@ def inline_body(method: ast.FunctionDef) -> list[ast.stmt]:
 
 def init_function(decl: ModelDecl) -> ast.FunctionDef:
     listed = [f"{f.name}: {parameter_type(f.annotation)}" for f in decl.fields]
-    params = ", ".join([*listed, *([f"{GIVEN}: int"] if decl.model_validators else [])])
+    params = ", ".join([*listed, *([f"{GIVEN}: int"] if decl.model_validators or decl.tracked else [])])
     header = (
         f"def __init__(self, *, {params}) -> None:\n    pass" if params else "def __init__(self) -> None:\n    pass"
     )
@@ -227,6 +233,8 @@ def init_function(decl: ModelDecl) -> ast.FunctionDef:
         located(s, decl.node)
         for s in ast.parse("\n".join(f"self.{f.name} = {f.name}" for f in decl.fields) or "pass").body
     ]
+    if decl.tracked:
+        body += [located(s, decl.node) for s in ast.parse(f"self.{SET_FIELD} = {GIVEN}").body]
     checks: list[ast.stmt] = []
     for index, f in enumerate(decl.fields):
         lines = field_lines(decl, f, index)
@@ -270,11 +278,12 @@ def method_functions(decl: ModelDecl, used: set[str], updates: set[str]) -> list
     if "model_copy" in used or updates:
         deep = "deep: bool" if any(not immutable(f.annotation) for f in decl.fields) else "deep: bool = False"
         texts.append(f"def model_copy(self, *, {deep}) -> Self:\n    return copy.deepcopy(self)")
-    for f in decl.fields:
+    for i, f in enumerate(decl.fields):
         if f.name in updates:
             value = parameter_type(f.annotation)
             head = f"def model_with_{f.name}(self: own[Self], value: {value}) -> Self:"
-            texts.append(f"{head}\n    self.{f.name} = value\n    return self")
+            seen = f"    self.{SET_FIELD} |= {1 << i}\n" if decl.tracked else ""
+            texts.append(f"{head}\n    self.{f.name} = value\n{seen}    return self")
     if "model_dump_json" in used:
         texts.append(DUMP_JSON)
     if "model_validate_json" in used:
@@ -300,11 +309,19 @@ def simple_default(f: FieldDecl, e: ast.expr) -> bool:
 
 
 DUMP_JSON = """def model_dump_json(
-    self, *, by_alias: bool = False, exclude_none: bool = False, indent: int | None = None
+    self,
+    *,
+    by_alias: bool = False,
+    exclude_none: bool = False,
+    exclude_defaults: bool = False,
+    exclude_unset: bool = False,
+    indent: int | None = None,
 ) -> str:
+    flags = (0 if by_alias else 1) + (2 if exclude_none else 0)
+    flags += (4 if exclude_defaults else 0) + (8 if exclude_unset else 0)
     if indent is None:
-        return pydantic_dumps(self, by_alias, exclude_none, -1)
-    return pydantic_dumps(self, by_alias, exclude_none, indent)"""
+        return pydantic_dumps(self, flags, -1)
+    return pydantic_dumps(self, flags, indent)"""
 VALIDATE_JSON = """@staticmethod
 def model_validate_json(text: str) -> Self:
     try:

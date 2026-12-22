@@ -1,0 +1,42 @@
+[
+ {
+  "method": "GET",
+  "path": "/swallow/1"
+ },
+ {
+  "method": "GET",
+  "path": "/swallow/0"
+ },
+ {
+  "method": "GET",
+  "path": "/log"
+ },
+ {
+  "method": "GET",
+  "path": "/translate"
+ },
+ {
+  "method": "GET",
+  "path": "/translate?bad=1&name=bo"
+ },
+ {
+  "method": "GET",
+  "path": "/log"
+ },
+ {
+  "method": "GET",
+  "path": "/again/1"
+ },
+ {
+  "method": "GET",
+  "path": "/again/5?name=cy"
+ },
+ {
+  "method": "GET",
+  "path": "/again/x"
+ },
+ {
+  "method": "GET",
+  "path": "/log"
+ }
+]

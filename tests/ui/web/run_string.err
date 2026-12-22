@@ -1,0 +1,7 @@
+error[invalid-arguments]: `uvicorn.run` takes the `FastAPI` app of this program
+  --> run_string.py:13:5
+   |
+13 |     uvicorn.run("web_run_string:app", port=8000)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

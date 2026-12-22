@@ -1,0 +1,183 @@
+import ast
+
+from typethon.astutil import loaded, placed, source_text, starred, subscripted
+from typethon.codes import Code
+from typethon.errors import Diagnostics, error_at
+from typethon.exception_classes import base_initializer
+from typethon.web_handlers import JsonText, intrinsic_call
+from typethon.web_lower import WebProgram
+from typethon.web_names import CANONICAL, CHANGED
+from typethon.web_params import Function, Unit, keywords, leaf, rewrite_signature, signature
+
+RESPONSE_PARAMS = {
+    "Response": ("content", "status_code", "headers", "media_type", "background"),
+    "JSONResponse": ("content", "status_code", "headers", "media_type", "background"),
+    "HTMLResponse": ("content", "status_code", "headers", "media_type", "background"),
+    "PlainTextResponse": ("content", "status_code", "headers", "media_type", "background"),
+    "RedirectResponse": ("url", "status_code", "headers", "background"),
+}
+HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
+DEFAULT_STATUS = {"RedirectResponse": 307}
+MEDIA = {
+    "HTMLResponse": "text/html",
+    "PlainTextResponse": "text/plain",
+    "JSONResponse": "application/json",
+    "Response": None,
+    "RedirectResponse": None,
+}
+
+
+def json_read(e: ast.expr) -> ast.Attribute | None:
+    if not isinstance(e, ast.Await) or not isinstance(e.value, ast.Call):
+        return None
+    call = e.value
+    if call.args or call.keywords or not isinstance(call.func, ast.Attribute):
+        return None
+    return call.func if call.func.attr == "json" else None
+
+
+class Names(ast.NodeTransformer):
+    def __init__(self, unit: Unit) -> None:
+        self.unit = unit
+        self.http_error = False
+        self.http_errors: set[str] = set()
+
+    def web_leaf(self, node: ast.expr) -> str | None:
+        return self.unit.imports.web_name(node)
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        leaf = self.web_leaf(node)
+        return node if leaf is None else self.canonical(node, leaf)
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        status = self.unit.imports.status(node)
+        if status is not None:
+            return placed(ast.Constant(status), node)
+        leaf = self.web_leaf(node)
+        if leaf is None:
+            self.generic_visit(node)
+            return node
+        return self.canonical(node, leaf)
+
+    def canonical(self, node: ast.expr, leaf: str) -> ast.expr:
+        if leaf not in CANONICAL:
+            raise error_at(
+                node, Code.UNSUPPORTED_SYNTAX, f"`{source_text(node)}` is written only as a parameter of a route"
+            )
+        return placed(ast.Name(CANONICAL[leaf], ast.Load()), node)
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        leaf = self.web_leaf(node.func)
+        if leaf in HTTP_ERRORS:
+            return self.http_exception(node)
+        if leaf == "jsonable_encoder" and len(node.args) == 1:
+            return self.visit(node.args[0])
+        if self.http_error and base_initializer(node):
+            node.args, node.keywords = self.http_arguments(node), []
+            return node
+        if leaf not in RESPONSE_PARAMS:
+            self.generic_visit(node)
+            return node
+        assert leaf is not None
+        return self.response_call(node, leaf)
+
+    def http_exception(self, node: ast.Call) -> ast.expr:
+        return placed(ast.Call(loaded("HTTPException", node), self.http_arguments(node), []), node)
+
+    def http_arguments(self, node: ast.Call) -> list[ast.expr]:
+        names = ("status_code", "detail", "headers")
+        given = dict(zip(names, node.args, strict=False)) | keywords(node)
+        unknown = [name for name in given if name not in names]
+        if unknown or "status_code" not in given:
+            raise error_at(node, Code.INVALID_ARGUMENTS, "`HTTPException` takes `status_code`, `detail` and `headers`")
+        none = placed(ast.Constant(None), node)
+        detail = self.json_text(self.visit(given.get("detail", none)))
+        return [self.visit(given["status_code"]), detail, self.visit(given.get("headers", none))]
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        outer = self.http_error
+        based = {leaf(base) for base in node.bases}
+        self.http_error = any(self.web_leaf(base) in HTTP_ERRORS for base in node.bases) or bool(
+            based & self.http_errors
+        )
+        self.http_errors |= {node.name} if self.http_error else set()
+        self.generic_visit(node)
+        self.http_error = outer
+        return node
+
+    def json_text(self, e: ast.expr) -> ast.expr:
+        return JsonText(None, True).text(e)
+
+    def visit_Await(self, node: ast.Await) -> ast.expr:
+        reader = json_read(node)
+        if reader is not None:
+            return intrinsic_call("request_json", [self.visit(reader.value)], node)
+        self.generic_visit(node)
+        return node
+
+    def arguments(self, node: ast.Call, name: str) -> dict[str, ast.expr]:
+        names = RESPONSE_PARAMS[name]
+        found = dict(zip(names, node.args, strict=False))
+        if len(node.args) > len(names) or starred(node.args):
+            raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` takes at most {len(names)} arguments")
+        for key, value in keywords(node).items():
+            if key not in names or key in found:
+                raise error_at(value, Code.INVALID_ARGUMENTS, f"`{name}` has no parameter `{key}` to give here")
+            found[key] = value
+        if "background" in found:
+            raise error_at(found["background"], Code.UNSUPPORTED_SYNTAX, "background tasks are not supported yet")
+        return {key: self.visit(value) for key, value in found.items()}
+
+    def response_call(self, node: ast.Call, name: str) -> ast.expr:
+        args = self.arguments(node, name)
+        first = RESPONSE_PARAMS[name][0]
+        if first not in args and name in ("JSONResponse", "RedirectResponse"):
+            raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` needs `{first}`")
+        content = args.get(first, placed(ast.Constant(None), node))
+        status = args.get("status_code", placed(ast.Constant(DEFAULT_STATUS.get(name, 200)), node))
+        headers = args.get("headers", placed(ast.Constant(None), node))
+        media = args.get("media_type", placed(ast.Constant(MEDIA[name]), node))
+        if name == "RedirectResponse":
+            target = intrinsic_call("quote_text", [content], node)
+            return self.made_response([target, status, headers], "redirect_response", node)
+        if name == "JSONResponse":
+            content = self.json_text(content)
+        return self.made_response([encoded(content), status, media, headers], "made_response", node)
+
+    def made_response(self, args: list[ast.expr], function: str, node: ast.Call) -> ast.expr:
+        return placed(ast.Call(loaded(f"${function}", node), args, []), node)
+
+
+def encoded(content: ast.expr) -> ast.expr:
+    if isinstance(content, ast.Constant):
+        value = content.value
+        data = value.encode() if isinstance(value, str) else b"" if value is None else value
+        return placed(ast.Constant(data), content)
+    return intrinsic_call("encoded", [content], content)
+
+
+def functions_of(node: ast.stmt) -> list[tuple[Function, bool]]:
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        return [(node, False)]
+    if isinstance(node, ast.ClassDef):
+        return [(m, True) for m in node.body if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)]
+    return []
+
+
+def rewrite_changed(function: Function, unit: Unit) -> None:
+    for arg, _ in signature(function):
+        if arg.annotation is not None and unit.imports.web_name(arg.annotation) in CHANGED:
+            arg.annotation = subscripted("inout", arg.annotation)
+
+
+def rewrite_program(program: WebProgram, errors: Diagnostics) -> None:
+    names = Names(program.unit)
+    for node in program.body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == program.app.lifespan:
+            node.args.args = []
+        with errors.within():
+            for function, receiver in functions_of(node):
+                rewrite_signature(function, program.unit, receiver)
+                program.scheduled.lower(function)
+                rewrite_changed(function, program.unit)
+            names.visit(node)

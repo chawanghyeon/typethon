@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Callable
 
-from typethon.astutil import loaded, named, placed, starred, string_literal
+from typethon.astutil import joined_text, loaded, named, placed, starred, string_literal
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.syntax import own_nodes, store_name
@@ -41,19 +41,6 @@ def text_literal(e: ast.expr | None, default: str) -> str:
 def write_call(receiver: ast.expr, text: ast.expr, at: ast.AST) -> ast.stmt:
     method = placed(ast.Attribute(receiver, "write", ast.Load()), at)
     return placed(ast.Expr(placed(ast.Call(func=method, args=[text], keywords=[]), at)), at)
-
-
-def joined(parts: list[str | ast.expr], at: ast.AST) -> ast.expr:
-    values: list[ast.expr] = []
-    for part in parts:
-        last = values[-1] if values else None
-        if isinstance(part, ast.expr):
-            values.append(placed(ast.FormattedValue(part, -1, None), at))
-        elif isinstance(last, ast.Constant):
-            last.value = f"{last.value}{part}"
-        else:
-            values.append(placed(ast.Constant(part), at))
-    return values[0] if len(values) == 1 and isinstance(values[0], ast.Constant) else placed(ast.JoinedStr(values), at)
 
 
 class FileLowering(ast.NodeTransformer):
@@ -127,7 +114,7 @@ class FileLowering(ast.NodeTransformer):
         parts: list[str | ast.expr] = []
         for k, value in enumerate(call.args):
             parts += [sep, value] if k else [value]
-        text = joined([*parts, end], node)
+        text = joined_text([*parts, end], node)
         return write_call(given["file"], text, node)
 
     def lines_written(self, node: ast.Expr, call: ast.Call, receiver: ast.expr) -> ast.stmt:

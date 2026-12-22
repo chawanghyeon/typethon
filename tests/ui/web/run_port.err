@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `int(os.environ['PORT'])` must be a literal, known at compile time
+  --> run_port.py:15:27
+   |
+15 |     uvicorn.run(app, port=int(os.environ["PORT"]))
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

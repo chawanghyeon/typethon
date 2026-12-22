@@ -1,7 +1,6 @@
 import ast
 
-from typethon.astutil import empty_set, placed, source_text, stands_for, write_as
-from typethon.class_shape import is_none
+from typethon.astutil import empty_set, is_none, placed, source_text, stands_for, write_as
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
@@ -184,7 +183,7 @@ class Operators(CheckContext):
             return copied_items(TupleT(left.elems + right.elems), node)
         left = same_type(left, right, COMBINED, node, f"unsupported operand types {show(left)} and {show(right)}")
         if isinstance(left, ListT) and isinstance(op, ast.Add):
-            return copied_items(left, node, operation(node, "+"))
+            return left if node in self.only_read else copied_items(left, node, operation(node, "+"))
         if isinstance(left, SetT | DictT) and type(op) in (SET_OPERATORS if isinstance(left, SetT) else (ast.BitOr,)):
             return left if isinstance(left, SetT) else self.merged(left, node)
         if left in NUMBERS and gives_float(op, node):

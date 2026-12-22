@@ -1,0 +1,745 @@
+import ast
+import copy
+import re
+from dataclasses import dataclass, field
+
+from typethon.astutil import (
+    has_yield,
+    is_ellipsis,
+    is_number,
+    placed,
+    source_text,
+    starred,
+    subscripts,
+    union_parts,
+    unquoted,
+)
+from typethon.class_shape import constant, initializer
+from typethon.codes import Code
+from typethon.errors import CompileError, error_at, help_only
+from typethon.types import (
+    BOOL,
+    BYTES,
+    FLOAT,
+    INT,
+    NONE,
+    STR,
+    ClassT,
+    DictT,
+    EnumT,
+    ListT,
+    OptT,
+    Prim,
+    SetT,
+    TupleT,
+    Type,
+    UnionT,
+    VarTupleT,
+    members_of,
+)
+from typethon.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam
+
+WEB_ROOTS = ("fastapi", "starlette")
+ANNOTATED = ("typing.Annotated", "typing_extensions.Annotated")
+STATUS = re.compile(r"^(?:fastapi|starlette)\.status\.HTTP_(\d{3})_\w+$")
+MARKERS = {
+    "Path": ParamKind.PATH,
+    "Query": ParamKind.QUERY,
+    "Header": ParamKind.HEADER,
+    "Cookie": ParamKind.COOKIE,
+    "Body": ParamKind.BODY,
+    "Form": ParamKind.FORM,
+    "File": ParamKind.FILE,
+}
+DEPENDS = ("Depends", "Security")
+SPECIAL = {
+    "Request": ParamKind.REQUEST,
+    "Response": ParamKind.RESPONSE,
+    "BackgroundTasks": ParamKind.BACKGROUND,
+}
+UNSUPPORTED_SPECIAL = ("WebSocket", "HTTPConnection", "SecurityScopes")
+SHARED_OPTIONS = ("default", "alias", "title", "description", "deprecated", "examples")
+CONSTRAINT_OPTIONS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", "pattern")
+EXTRA_OPTIONS = {ParamKind.HEADER: ("convert_underscores",), ParamKind.BODY: ("embed",)}
+SCALARS = (INT, FLOAT, BOOL, STR, BYTES)
+ENUM_BASES = ("Enum", "IntEnum", "StrEnum", "Flag", "IntFlag")
+BODY_KINDS = (ParamKind.BODY, ParamKind.FORM, ParamKind.FILE)
+FORM_KINDS = (ParamKind.FORM, ParamKind.FILE)
+Definition = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+class ClassName(str):
+    pass
+
+
+@dataclass
+class ScopedDependency(Dependency):
+    scopes: tuple[str, ...] = ()
+
+
+@dataclass
+class Imports:
+    names: dict[str, str] = field(default_factory=dict)
+
+    def add(self, node: ast.Import | ast.ImportFrom) -> None:
+        if isinstance(node, ast.ImportFrom):
+            for a in node.names:
+                if node.module and not node.level:
+                    self.names[a.asname or a.name] = f"{node.module}.{a.name}"
+            return
+        for a in node.names:
+            root = a.name.split(".")[0]
+            self.names[a.asname or root] = a.name if a.asname else root
+
+    def qualified(self, e: ast.expr) -> str | None:
+        if isinstance(e, ast.Name):
+            return self.names.get(e.id)
+        if isinstance(e, ast.Attribute):
+            head = self.qualified(e.value)
+            return None if head is None else f"{head}.{e.attr}"
+        return None
+
+    def web_name(self, e: ast.expr) -> str | None:
+        q = self.qualified(e)
+        return q.rsplit(".", 1)[-1] if q is not None and q.split(".")[0] in WEB_ROOTS else None
+
+    def status(self, e: ast.expr) -> int | None:
+        q = self.qualified(e)
+        found = STATUS.match(q) if q is not None else None
+        return int(found.group(1)) if found else None
+
+
+@dataclass
+class Unit:
+    imports: Imports
+    defs: dict[str, Definition] = field(default_factory=dict)
+    constants: dict[str, ast.expr] = field(default_factory=dict)
+    models: set[str] = field(default_factory=set)
+    enums: set[str] = field(default_factory=set)
+
+    def defined(self, e: ast.expr) -> Definition | None:
+        return self.defs.get(e.id) if isinstance(e, ast.Name) else None
+
+    def note_class(self, node: ast.ClassDef) -> None:
+        bases = {leaf(b) for b in node.bases}
+        if "BaseModel" in bases or bases & self.models or any(leaf(d) == "dataclass" for d in node.decorator_list):
+            self.models.add(node.name)
+        if bases & {*ENUM_BASES, *self.enums}:
+            self.enums.add(node.name)
+
+
+def leaf(e: ast.expr) -> str | None:
+    if isinstance(e, ast.Name):
+        return e.id
+    if isinstance(e, ast.Attribute):
+        return e.attr
+    if isinstance(e, ast.Call):
+        return leaf(e.func)
+    return leaf(e.value) if isinstance(e, ast.Subscript) else None
+
+
+def unit_of(tree: ast.Module) -> Unit:
+    unit = Unit(Imports())
+    for node in tree.body:
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            unit.imports.add(node)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            unit.defs[node.name] = node
+            if isinstance(node, ast.ClassDef):
+                unit.note_class(node)
+        elif (found := constant(node)) is not None:
+            unit.constants[found[0]] = found[1].value
+    return unit
+
+
+def one_argument(e: ast.Subscript) -> ast.expr:
+    parts = subscripts(e)
+    if len(parts) != 1:
+        raise error_at(e, Code.INVALID_GENERIC, f"`{source_text(e)}` takes one type argument")
+    return parts[0]
+
+
+def listed(e: ast.Subscript, unit: Unit) -> Type:
+    return ListT(field_type(one_argument(e), unit))
+
+
+def setted(e: ast.Subscript, unit: Unit) -> Type:
+    return SetT(field_type(one_argument(e), unit))
+
+
+def mapped(e: ast.Subscript, unit: Unit) -> Type:
+    parts = subscripts(e)
+    if len(parts) != 2:
+        raise error_at(e, Code.INVALID_GENERIC, f"`{source_text(e)}` takes a key type and a value type")
+    return DictT(field_type(parts[0], unit), field_type(parts[1], unit))
+
+
+def tupled(e: ast.Subscript, unit: Unit) -> Type:
+    parts = subscripts(e)
+    if len(parts) == 2 and is_ellipsis(parts[1]):
+        return VarTupleT(field_type(parts[0], unit))
+    return TupleT(tuple(field_type(p, unit) for p in parts))
+
+
+def optional(e: ast.Subscript, unit: Unit) -> Type:
+    return union_of([field_type(one_argument(e), unit), NONE])
+
+
+def united(e: ast.Subscript, unit: Unit) -> Type:
+    return union_of([field_type(p, unit) for p in subscripts(e)])
+
+
+def annotated(e: ast.Subscript, unit: Unit) -> Type:
+    return field_type(subscripts(e)[0], unit)
+
+
+def literal_type(e: ast.Subscript, unit: Unit) -> Type:
+    values = [part.value for part in subscripts(e) if isinstance(part, ast.Constant)]
+    kinds: list[Type] = [INT if isinstance(v, int) else STR for v in values if v is not None]
+    return union_of([*dict.fromkeys(kinds), *([NONE] if None in values else [])])
+
+
+ANY = Prim("Any")
+LOOSE = {"Any": ANY, "object": ANY, "dict": DictT(STR, ANY), "list": ListT(ANY)}
+STANDARD = (
+    "uuid.UUID",
+    "datetime.datetime",
+    "datetime.date",
+    "datetime.time",
+    "datetime.timedelta",
+    "decimal.Decimal",
+)
+SUBSCRIPTS = {
+    "list": listed,
+    "List": listed,
+    "Sequence": listed,
+    "set": setted,
+    "Set": setted,
+    "frozenset": setted,
+    "dict": mapped,
+    "Dict": mapped,
+    "Mapping": mapped,
+    "tuple": tupled,
+    "Tuple": tupled,
+    "Optional": optional,
+    "Union": united,
+    "Annotated": annotated,
+    "Literal": literal_type,
+}
+
+
+def union_of(parts: list[Type]) -> Type:
+    flat = [m for part in parts for m in members_of(part)]
+    nullable = any(p == NONE or isinstance(p, OptT) for p in flat)
+    kept = [p.inner if isinstance(p, OptT) else p for p in flat if p != NONE]
+    core = kept[0] if len(kept) == 1 else UnionT(tuple(kept))
+    return OptT(core) if nullable else core
+
+
+def named_type(e: ast.Name, unit: Unit) -> Type:
+    if e.id in LOOSE:
+        return LOOSE[e.id]
+    if unit.imports.names.get(e.id) in STANDARD:
+        return Prim(e.id)
+    primitive = next((t for t in SCALARS if isinstance(t, Prim) and t.name == e.id), None)
+    if primitive is not None:
+        return primitive
+    if e.id in unit.enums:
+        return EnumT(e.id)
+    if e.id in unit.defs or unit.imports.names.get(e.id, "").endswith(".UploadFile"):
+        return ClassT(e.id)
+    raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not a type of this program")
+
+
+def field_type(e: ast.expr, unit: Unit) -> Type:
+    e = unquoted(e)
+    if isinstance(e, ast.Constant) and e.value is None:
+        return NONE
+    if isinstance(e, ast.Name):
+        return named_type(e, unit)
+    if isinstance(e, ast.Attribute) and unit.imports.web_name(e) == "UploadFile":
+        return ClassT("UploadFile")
+    if isinstance(e, ast.Attribute) and unit.imports.qualified(e) in STANDARD:
+        return Prim(e.attr)
+    if isinstance(e, ast.Subscript):
+        build = SUBSCRIPTS.get(leaf(e.value) or "")
+        if build is not None:
+            return build(e, unit)
+    parts = union_parts(e)
+    if parts is not None:
+        return union_of([field_type(p, unit) for p in parts])
+    raise error_at(e, Code.INVALID_TYPE_FORM, f"`{source_text(e)}` is not a type a route parameter can have")
+
+
+def parts_of(t: Type) -> list[Type]:
+    if isinstance(t, OptT):
+        return [t.inner]
+    return list(t.members) if isinstance(t, UnionT) else []
+
+
+def is_complex(t: Type) -> bool:
+    if isinstance(t, ListT | SetT | DictT | TupleT | ClassT):
+        return True
+    return any(is_complex(p) for p in parts_of(t))
+
+
+def is_mutable(t: Type) -> bool:
+    if isinstance(t, TupleT):
+        return any(map(is_mutable, t.elems))
+    if isinstance(t, OptT | UnionT):
+        return any(map(is_mutable, parts_of(t)))
+    return is_complex(t)
+
+
+def is_file(t: Type) -> bool:
+    if isinstance(t, ClassT):
+        return t.name == "UploadFile"
+    if isinstance(t, ListT):
+        return is_file(t.elem)
+    return any(is_file(p) for p in parts_of(t))
+
+
+def is_scalar(t: Type) -> bool:
+    if isinstance(t, Prim | EnumT):
+        return True
+    if isinstance(t, ListT | SetT):
+        return is_scalar(t.elem)
+    if isinstance(t, TupleT):
+        return all(is_scalar(e) for e in t.elems)
+    return bool(parts_of(t)) and all(is_scalar(p) for p in parts_of(t))
+
+
+class Literals:
+    def __init__(self, unit: Unit) -> None:
+        self.unit = unit
+
+    def value(self, e: ast.expr) -> object:
+        return getattr(self, f"lit_{type(e).__name__}", self.lit_other)(e)
+
+    def lit_other(self, e: ast.expr) -> object:
+        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{source_text(e)}` must be a literal, known at compile time")
+
+    def lit_Constant(self, e: ast.Constant) -> object:
+        return e.value
+
+    def lit_UnaryOp(self, e: ast.UnaryOp) -> object:
+        operand = self.value(e.operand)
+        if isinstance(e.op, ast.USub) and isinstance(operand, int | float):
+            return -operand
+        return self.lit_other(e)
+
+    def lit_List(self, e: ast.List) -> object:
+        return [self.value(x) for x in e.elts]
+
+    def lit_Set(self, e: ast.Set) -> object:
+        return [self.value(x) for x in e.elts]
+
+    def lit_Tuple(self, e: ast.Tuple) -> object:
+        return [self.value(x) for x in e.elts]
+
+    def lit_Dict(self, e: ast.Dict) -> object:
+        if any(k is None for k in e.keys):
+            return self.lit_other(e)
+        return {self.value(k): self.value(v) for k, v in zip(e.keys, e.values, strict=True) if k is not None}
+
+    def lit_Attribute(self, e: ast.Attribute) -> object:
+        status = self.unit.imports.status(e)
+        return status if status is not None else self.lit_other(e)
+
+    def lit_Name(self, e: ast.Name) -> object:
+        if e.id in self.unit.constants:
+            return self.value(self.unit.constants[e.id])
+        if isinstance(self.unit.defs.get(e.id), ast.ClassDef):
+            return ClassName(e.id)
+        return self.lit_other(e)
+
+
+def keywords(call: ast.Call) -> dict[str, ast.expr]:
+    found: dict[str, ast.expr] = {}
+    for kw in call.keywords:
+        if kw.arg is None:
+            raise error_at(kw.value, Code.UNSUPPORTED_SYNTAX, "`**` arguments are not supported in a FastAPI call")
+        found[kw.arg] = kw.value
+    return found
+
+
+@dataclass
+class Marker:
+    name: str
+    call: ast.Call
+    options: dict[str, ast.expr]
+    first: ast.expr | None
+
+
+def marker(e: ast.expr, unit: Unit) -> Marker | None:
+    if not isinstance(e, ast.Call):
+        return None
+    name = unit.imports.web_name(e.func)
+    if name not in MARKERS and name not in DEPENDS:
+        return None
+    assert name is not None
+    if len(e.args) > 1 or starred(e.args):
+        raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes its first argument by position and the rest by name")
+    options = keywords(e)
+    first = e.args[0] if e.args else options.get("dependency")
+    if name in MARKERS and e.args:
+        options["default"] = e.args[0]
+    return Marker(name, e, options, first)
+
+
+def split_annotated(ann: ast.expr, unit: Unit) -> tuple[ast.expr, list[ast.expr]]:
+    ann = unquoted(ann)
+    if isinstance(ann, ast.Subscript) and unit.imports.qualified(ann.value) in ANNOTATED:
+        parts = subscripts(ann)
+        return parts[0], parts[1:]
+    return ann, []
+
+
+class AliasExpander(ast.NodeTransformer):
+    def __init__(self, aliases: dict[str, ast.expr]) -> None:
+        self.aliases = aliases
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        found = self.aliases.get(node.id)
+        return node if found is None else self.visit(copy.deepcopy(found))
+
+
+def has_markers(value: ast.expr, unit: Unit) -> bool:
+    return any(marker(m, unit) is not None for m in split_annotated(value, unit)[1])
+
+
+def expand_aliases(tree: ast.Module, unit: Unit) -> None:
+    marked: dict[str, ast.expr] = {
+        name: value
+        for name, value in unit.constants.items()
+        if isinstance(value, ast.Subscript) and has_markers(value, unit)
+    }
+    if not marked:
+        return
+    expander = AliasExpander(marked)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation is not None:
+            node.annotation = expander.visit(node.annotation)
+    tree.body = [n for n in tree.body if not any(value is getattr(n, "value", None) for value in marked.values())]
+
+
+def own_nodes(node: ast.AST) -> list[ast.AST]:
+    found: list[ast.AST] = []
+    for child in ast.iter_child_nodes(node):
+        found.append(child)
+        if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            found += own_nodes(child)
+    return found
+
+
+def is_generator(node: Definition) -> bool:
+    return not isinstance(node, ast.ClassDef) and has_yield(own_nodes(node))
+
+
+def signature(node: Function) -> list[tuple[ast.arg, ast.expr | None]]:
+    a = node.args
+    if a.vararg is not None or a.kwarg is not None:
+        raise error_at(
+            node, Code.UNSUPPORTED_SYNTAX, f"`{node.name}` takes `*args` or `**kwargs`, which FastAPI cannot read"
+        )
+    positional = [*a.posonlyargs, *a.args]
+    defaults: list[ast.expr | None] = [None] * (len(positional) - len(a.defaults)) + list(a.defaults)
+    return [*zip(positional, defaults, strict=True), *zip(a.kwonlyargs, a.kw_defaults, strict=True)]
+
+
+def class_signature(node: ast.ClassDef) -> list[tuple[ast.arg, ast.expr | None]]:
+    init = initializer(node)
+    if init is not None:
+        return signature(init)[1:]
+    fields = [i for i in node.body if isinstance(i, ast.AnnAssign) and isinstance(i.target, ast.Name)]
+    return [
+        (placed(ast.arg(arg=f.target.id, annotation=f.annotation), f), f.value)
+        for f in fields
+        if isinstance(f.target, ast.Name)
+    ]
+
+
+def given_value(options: dict[str, ast.expr], name: str, literals: Literals) -> object:
+    return literals.value(options[name]) if name in options else None
+
+
+def wrong_kind(options: dict[str, ast.expr], name: str, words: str) -> CompileError:
+    return error_at(options[name], Code.INVALID_ARGUMENT_TYPE, f"`{name}` is {words}")
+
+
+def number(options: dict[str, ast.expr], name: str, literals: Literals) -> int | float | None:
+    value = given_value(options, name, literals)
+    if value is None or is_number(value):
+        return value
+    raise wrong_kind(options, name, "a number")
+
+
+def text_option(options: dict[str, ast.expr], name: str, literals: Literals) -> str | None:
+    value = given_value(options, name, literals)
+    if value is None or isinstance(value, str):
+        return value
+    raise wrong_kind(options, name, "a text")
+
+
+def flag(options: dict[str, ast.expr], name: str, literals: Literals, otherwise: bool) -> bool:
+    value = given_value(options, name, literals)
+    if value is None or isinstance(value, bool):
+        return otherwise if value is None else value
+    raise wrong_kind(options, name, "`True` or `False`")
+
+
+def length(options: dict[str, ast.expr], name: str, literals: Literals) -> int | None:
+    value = number(options, name, literals)
+    if value is not None and not isinstance(value, int):
+        raise error_at(options[name], Code.INVALID_ARGUMENT_TYPE, f"`{name}` is a whole number")
+    return value
+
+
+def constraints_of(options: dict[str, ast.expr], literals: Literals) -> Constraints:
+    return Constraints(
+        gt=number(options, "gt", literals),
+        ge=number(options, "ge", literals),
+        lt=number(options, "lt", literals),
+        le=number(options, "le", literals),
+        multiple_of=number(options, "multiple_of", literals),
+        min_length=length(options, "min_length", literals),
+        max_length=length(options, "max_length", literals),
+        pattern=text_option(options, "pattern", literals),
+    )
+
+
+def check_options(name: str, kind: ParamKind, options: dict[str, ast.expr]) -> None:
+    allowed = (*SHARED_OPTIONS, *CONSTRAINT_OPTIONS, *EXTRA_OPTIONS.get(kind, ()))
+    for option, value in options.items():
+        if option not in allowed:
+            raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}({option}=...)` is not supported yet")
+
+
+def alias_of(arg: ast.arg, kind: ParamKind, options: dict[str, ast.expr], literals: Literals) -> str | None:
+    given = text_option(options, "alias", literals)
+    if given is not None or kind is not ParamKind.HEADER:
+        return given
+    kept = arg.arg if "_" in arg.arg else None
+    return arg.arg.replace("_", "-") if kept and flag(options, "convert_underscores", literals, True) else kept
+
+
+def model_field(arg: ast.arg, t: Type, kind: ParamKind, options: dict[str, ast.expr], unit: Unit) -> ModelField:
+    literals = Literals(unit)
+    examples = literals.value(options["examples"]) if "examples" in options else []
+    return ModelField(
+        name=arg.arg,
+        type=t,
+        node=arg,
+        alias=alias_of(arg, kind, options, literals),
+        constraints=constraints_of(options, literals),
+        title=text_option(options, "title", literals),
+        description=text_option(options, "description", literals),
+        examples=examples if isinstance(examples, list) else [examples],
+        deprecated=flag(options, "deprecated", literals, False),
+    )
+
+
+def cache_key(dep: Dependency) -> str:
+    scopes = sorted(set(dep.scopes)) if isinstance(dep, ScopedDependency) else []
+    return f"{dep.func}|{','.join(scopes)}"
+
+
+class Classifier:
+    def __init__(self, unit: Unit, path_names: frozenset[str]) -> None:
+        self.unit = unit
+        self.path_names = path_names
+        self.stack: list[str] = []
+
+    def params(self, node: Definition) -> list[RouteParam]:
+        pairs = class_signature(node) if isinstance(node, ast.ClassDef) else signature(node)
+        return [self.param(arg, default) for arg, default in pairs]
+
+    def chosen(
+        self, arg: ast.arg, metadata: list[ast.expr], default: ast.expr | None
+    ) -> tuple[Marker | None, ast.expr | None]:
+        found = [m for m in (marker(e, self.unit) for e in metadata) if m is not None]
+        written = None if default is None else marker(default, self.unit)
+        if found and written is not None:
+            raise error_at(
+                arg,
+                Code.INVALID_ARGUMENTS,
+                f"`{arg.arg}` names its FastAPI marker in `Annotated` and again as its default",
+            )
+        if written is not None:
+            return written, None
+        return (found[-1] if found else None), default
+
+    def param(self, arg: ast.arg, default: ast.expr | None) -> RouteParam:
+        if arg.annotation is None:
+            raise error_at(
+                arg,
+                Code.MISSING_ANNOTATION,
+                f"`{arg.arg}` needs a type: FastAPI reads where its value comes from in the annotation",
+            )
+        base, metadata = split_annotated(arg.annotation, self.unit)
+        chosen, plain = self.chosen(arg, metadata, default)
+        if chosen is not None and chosen.name in DEPENDS:
+            return self.dependency_param(arg, base, chosen, plain)
+        special = self.special(arg, base)
+        return special if special is not None else self.field_param(arg, base, chosen, plain)
+
+    def special(self, arg: ast.arg, base: ast.expr) -> RouteParam | None:
+        name = self.unit.imports.web_name(base)
+        if name in UNSUPPORTED_SPECIAL:
+            raise error_at(base, Code.UNSUPPORTED_SYNTAX, f"`{name}` parameters are not supported yet")
+        if name not in SPECIAL:
+            return None
+        return RouteParam(arg.arg, SPECIAL[name], ModelField(arg.arg, ClassT(name), arg))
+
+    def is_model(self, t: Type) -> bool:
+        inner = t.inner if isinstance(t, OptT) else t
+        return isinstance(inner, ClassT) and inner.name in self.unit.models
+
+    def kind(self, arg: ast.arg, t: Type, chosen: Marker | None) -> ParamKind:
+        in_path = arg.arg in self.path_names
+        if chosen is not None:
+            kind = MARKERS[chosen.name]
+            if in_path != (kind is ParamKind.PATH):
+                where = "is in the path, so it is a `Path` parameter" if in_path else "is not in the path of the route"
+                raise error_at(arg, Code.INVALID_ARGUMENTS, f"`{arg.arg}` {where}")
+            return kind
+        if in_path:
+            return ParamKind.PATH
+        if is_file(t):
+            return ParamKind.FILE
+        return ParamKind.BODY if is_complex(t) else ParamKind.QUERY
+
+    def default_of(
+        self, arg: ast.arg, kind: ParamKind, options: dict[str, ast.expr], plain: ast.expr | None
+    ) -> ast.expr | None:
+        if "default" in options and plain is not None:
+            raise error_at(
+                plain, Code.INVALID_ARGUMENTS, f"`{arg.arg}` gives its default in `Annotated` and again as its value"
+            )
+        given = options.get("default", plain)
+        required = given is None or is_ellipsis(given)
+        if kind is ParamKind.PATH and not required:
+            raise error_at(
+                arg, Code.INVALID_ARGUMENTS, f"the path parameter `{arg.arg}` is always given, so it takes no default"
+            )
+        return None if required else given
+
+    def field_param(self, arg: ast.arg, base: ast.expr, chosen: Marker | None, plain: ast.expr | None) -> RouteParam:
+        t = field_type(base, self.unit)
+        kind = self.kind(arg, t, chosen)
+        options = {} if chosen is None else chosen.options
+        check_options(chosen.name if chosen else kind.value, kind, options)
+        if kind not in BODY_KINDS and not is_scalar(t) and not (chosen is not None and self.is_model(t)):
+            raise error_at(
+                base,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"a {kind.value} parameter is a scalar or a list of scalars, so `{source_text(base)}` goes in the body",
+            )
+        info = model_field(arg, t, kind, options, self.unit)
+        info.default = self.default_of(arg, kind, options, plain)
+        embed = flag(options, "embed", Literals(self.unit), False)
+        return RouteParam(arg.arg, kind, info, embed)
+
+    def dependency_param(self, arg: ast.arg, base: ast.expr, chosen: Marker, plain: ast.expr | None) -> RouteParam:
+        if plain is not None:
+            raise error_at(
+                plain,
+                Code.INVALID_ARGUMENTS,
+                f"`{arg.arg}` has `{chosen.name}` in `Annotated`, so it takes no default value",
+            )
+        callee = chosen.first if chosen.first is not None else base
+        dep = self.dependency(callee, chosen)
+        return RouteParam(
+            arg.arg, ParamKind.DEPENDS, ModelField(arg.arg, field_type(base, self.unit), arg), depends=dep
+        )
+
+    def dependency(self, callee: ast.expr, chosen: Marker) -> ScopedDependency:
+        literals = Literals(self.unit)
+        scopes = literals.value(chosen.options["scopes"]) if "scopes" in chosen.options else []
+        target = self.unit.defined(callee)
+        if target is None or not isinstance(scopes, list):
+            raise error_at(
+                callee,
+                Code.UNSUPPORTED_SYNTAX,
+                f"`{source_text(callee)}` is not a function or class of this program; "
+                "a security scheme object is not supported yet",
+            )
+        if target.name in self.stack:
+            raise error_at(callee, Code.INVALID_CALL, f"`{target.name}` depends on itself")
+        self.stack.append(target.name)
+        params = self.params(target)
+        self.stack.pop()
+        return ScopedDependency(
+            func=target.name,
+            params=params,
+            is_async=isinstance(target, ast.AsyncFunctionDef),
+            yields=is_generator(target),
+            use_cache=flag(chosen.options, "use_cache", literals, True),
+            scopes=tuple(str(s) for s in scopes),
+        )
+
+
+def route_dependency(e: ast.expr, unit: Unit, path_names: frozenset[str]) -> ScopedDependency:
+    found = marker(e, unit)
+    if found is None or found.name not in DEPENDS or found.first is None:
+        raise error_at(
+            e,
+            Code.INVALID_ARGUMENTS,
+            "`dependencies` holds `Depends(function)` calls",
+            help_only("write `Depends(function)`"),
+        )
+    return Classifier(unit, path_names).dependency(found.first, found)
+
+
+def flat_body(params: list[RouteParam], dependencies: list[Dependency]) -> list[RouteParam]:
+    own = [p for p in params if p.kind in BODY_KINDS]
+    nested = [q for d in dependencies for q in flat_body(d.params, [])]
+    below = [q for p in params if p.depends is not None for q in flat_body(p.depends.params, [])]
+    return [*own, *nested, *below]
+
+
+def embeds_body(fields: list[RouteParam], unit: Unit) -> bool:
+    if not fields:
+        return False
+    if len({f.name for f in fields}) > 1 or fields[0].embed:
+        return True
+    first = fields[0]
+    is_model = isinstance(first.info.type, ClassT) and first.info.type.name in unit.models
+    return first.kind in FORM_KINDS and not is_model
+
+
+def path_names_of(template: str) -> frozenset[str]:
+    return frozenset(m.group(1) for m in re.finditer(r"\{([^}:]+)(?::[^}]*)?\}", template))
+
+
+def has_marker(e: ast.expr | None, unit: Unit) -> bool:
+    return e is not None and marker(e, unit) is not None
+
+
+def unmarked(ann: ast.expr, unit: Unit) -> ast.expr:
+    base, metadata = split_annotated(ann, unit)
+    return base if any(marker(m, unit) is not None for m in metadata) else ann
+
+
+def touched(arg: ast.arg, default: ast.expr | None, unit: Unit) -> bool:
+    if arg.annotation is not None and unmarked(arg.annotation, unit) is not arg.annotation:
+        return True
+    return has_marker(default, unit)
+
+
+def rewrite_signature(node: Function, unit: Unit, receiver: bool = False) -> None:
+    if node.args.vararg is not None or node.args.kwarg is not None:
+        return
+    pairs = signature(node)
+    kept, rest = (pairs[:1], pairs[1:]) if receiver else ([], pairs)
+    if not any(touched(arg, default, unit) for arg, default in rest):
+        return
+    for arg, _ in rest:
+        if arg.annotation is not None:
+            arg.annotation = unmarked(arg.annotation, unit)
+    node.args.posonlyargs = []
+    node.args.args = [arg for arg, _ in kept]
+    node.args.defaults = []
+    node.args.kwonlyargs = [arg for arg, _ in rest]
+    node.args.kw_defaults = [None if has_marker(d, unit) else d for _, d in rest]

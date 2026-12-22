@@ -80,8 +80,8 @@ static bool tt_http_access_log = true;
 static bool tt_http_log_on = true;
 static int64_t tt_http_max_body = (int64_t)1 << 28;
 static int tt_http_bound_port;
-static tt_task *(*tt_http_startup)(void);
-static tt_task *(*tt_http_shutdown)(void);
+static tt_task *(*tt_http_lifespan)(void);
+static bool tt_http_ready;
 
 #define tt_http_info(...)                                      \
     do {                                                       \
@@ -159,14 +159,18 @@ static const char *tt_http_phrase(int status) {
     return "";
 }
 
-static const char *tt_http_date(void) {
+static int tt_http_time(char *out, size_t size, time_t at) {
     static const char days[] = "SunMonTueWedThuFriSat", months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    struct tm t;
+    gmtime_r(&at, &t);
+    return snprintf(out, size, "%.3s, %02d %.3s %04d %02d:%02d:%02d GMT", days + t.tm_wday * 3, t.tm_mday,
+                    months + t.tm_mon * 3, t.tm_year + 1900, t.tm_hour, t.tm_min, t.tm_sec);
+}
+
+static const char *tt_http_date(void) {
     time_t now = time(NULL);
     if ((int64_t)now == tt_srv.date_sec) return tt_srv.date;
-    struct tm t;
-    gmtime_r(&now, &t);
-    snprintf(tt_srv.date, sizeof tt_srv.date, "%.3s, %02d %.3s %04d %02d:%02d:%02d GMT", days + t.tm_wday * 3, t.tm_mday,
-             months + t.tm_mon * 3, t.tm_year + 1900, t.tm_hour, t.tm_min, t.tm_sec);
+    tt_http_time(tt_srv.date, sizeof tt_srv.date, now);
     tt_srv.date_sec = (int64_t)now;
     return tt_srv.date;
 }
@@ -834,32 +838,46 @@ static bool tt_http_listen(void) {
     return true;
 }
 
-static bool tt_http_hook_done(tt_task *(*make)(void), tt_task *self) {
-    if (!make) return true;
+static void tt_http_hook_end(void) {
+    tt_task *h = tt_srv.hook;
+    if (h->drop) h->drop(h->frame);
+    tt_srv.hook = NULL;
+    tt_srv.hook_live = false;
+}
+
+static bool tt_http_begun(tt_task *self) {
+    if (!tt_http_lifespan) return true;
     if (!tt_srv.hook_live) {
-        tt_srv.hook = make();
+        tt_srv.hook = tt_http_lifespan();
         tt_srv.hook_live = true;
     }
-    tt_task *h = tt_srv.hook;
-    if (h && !h->poll(h->frame, self)) return false;
-    if (h && h->drop) h->drop(h->frame);
-    tt_srv.hook_live = false;
+    if (tt_srv.hook->poll(tt_srv.hook->frame, self)) {
+        tt_http_hook_end();
+        return true;
+    }
+    return tt_http_ready;
+}
+
+static bool tt_http_ended(tt_task *self) {
+    tt_resumed = true;
+    if (!tt_srv.hook_live) return true;
+    if (!tt_srv.hook->poll(tt_srv.hook->frame, self)) return false;
+    tt_http_hook_end();
     return true;
 }
 
 static bool tt_srv_start(tt_task *self) {
-    if (!tt_http_hook_done(tt_http_startup, self)) return false;
-    bool failed = tt_http_startup && tt_unwinding;
-    if (failed) {
+    if (!tt_http_begun(self)) return false;
+    if (tt_http_lifespan && tt_unwinding) {
         tt_http_report_raised();
         tt_http_log("ERROR", "Application startup failed. Exiting.");
         tt_srv.status = 3;
         tt_srv.phase = TT_SP_END;
         return true;
     }
-    if (tt_http_startup) tt_http_info("Application startup complete.");
+    tt_http_info("Application startup complete.");
     if (!tt_http_listen()) {
-        tt_srv.status = 1;
+        tt_srv.status = 3;
         tt_srv.phase = TT_SP_STOP;
         return true;
     }
@@ -890,11 +908,11 @@ static bool tt_srv_run(tt_task *self) {
 }
 
 static bool tt_srv_stop(tt_task *self) {
-    if (tt_http_shutdown && !tt_srv.shutdown_logged) tt_http_info("Waiting for application shutdown.");
+    if (!tt_srv.shutdown_logged) tt_http_info("Waiting for application shutdown.");
     tt_srv.shutdown_logged = true;
-    if (!tt_http_hook_done(tt_http_shutdown, self)) return false;
-    if (tt_http_shutdown && tt_unwinding) tt_http_report_raised();
-    if (tt_http_shutdown) tt_http_info("Application shutdown complete.");
+    if (!tt_http_ended(self)) return false;
+    if (tt_unwinding) tt_http_report_raised();
+    else tt_http_info("Application shutdown complete.");
     tt_http_info("Finished server process [%d]", (int)getpid());
     tt_srv.phase = TT_SP_END;
     return true;
@@ -922,7 +940,7 @@ static int tt_http_serve(const char *host, int port, tt_app app) {
     tt_srv.listen_fd = -1;
     tt_srv.date_sec = -1;
     tt_http_info("Started server process [%d]", (int)getpid());
-    if (tt_http_startup) tt_http_info("Waiting for application startup.");
+    tt_http_info("Waiting for application startup.");
     tt_srv.task = (tt_task){.poll = tt_srv_poll, .state = TT_TASK_READY};
     tt_loop_run(&tt_srv.task);
     while (tt_srv.pool) {

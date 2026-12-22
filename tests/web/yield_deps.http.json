@@ -1,0 +1,23 @@
+[
+  {"method": "GET", "path": "/use"},
+  {"method": "GET", "path": "/events", "delay": 0.3},
+  {"method": "DELETE", "path": "/events"},
+  {"method": "GET", "path": "/nested"},
+  {"method": "GET", "path": "/events", "delay": 0.3},
+  {"method": "DELETE", "path": "/events"},
+  {"method": "GET", "path": "/fail"},
+  {"method": "GET", "path": "/events", "delay": 0.3},
+  {"method": "DELETE", "path": "/events"},
+  {"method": "GET", "path": "/owner?name=ann"},
+  {"method": "GET", "path": "/events", "delay": 0.3},
+  {"method": "DELETE", "path": "/events"},
+  {"method": "GET", "path": "/owner?name=forbidden"},
+  {"method": "GET", "path": "/events", "delay": 0.3},
+  {"method": "DELETE", "path": "/events"},
+  {"method": "GET", "path": "/invalid?n=x"},
+  {"method": "GET", "path": "/events", "delay": 0.3},
+  {"method": "DELETE", "path": "/events"},
+  {"method": "GET", "path": "/invalid?n=1"},
+  {"method": "GET", "path": "/use"},
+  {"method": "GET", "path": "/events", "delay": 0.3}
+]

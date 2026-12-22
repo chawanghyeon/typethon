@@ -7,6 +7,8 @@ from typing import TypeVar
 from typethon.astutil import (
     annotated_parts,
     generic_name,
+    is_ellipsis,
+    is_number,
     keyword_items,
     named,
     placed,
@@ -116,6 +118,7 @@ class ModelDecl:
     doc: str | None = None
     type_vars: tuple[str, ...] = ()
     built_defaults: list[str] = field(default_factory=list)
+    tracked: bool = False
 
     @property
     def name(self) -> str:
@@ -134,10 +137,6 @@ def located(made: N, at: ast.AST) -> N:
 
 def parsed_expression(text: str, at: ast.AST) -> ast.expr:
     return located(ast.parse(text, mode="eval").body, at)
-
-
-def is_ellipsis(e: ast.expr) -> bool:
-    return isinstance(e, ast.Constant) and e.value is Ellipsis
 
 
 def field_call(e: ast.expr | None) -> ast.Call | None:
@@ -188,7 +187,7 @@ def limit_settings(values: dict[str, ast.expr]) -> dict[str, int | float]:
         if value is None:
             continue
         number = value.value if isinstance(value, ast.Constant) else None
-        if isinstance(number, bool) or not isinstance(number, int | float):
+        if not is_number(number):
             raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is a number literal, known at compile time")
         limits[key] = number
     return limits

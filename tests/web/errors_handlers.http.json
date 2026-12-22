@@ -1,0 +1,20 @@
+[
+  {"method": "GET", "path": "/unicorns/yolo"},
+  {"method": "GET", "path": "/unicorns/rainbow"},
+  {"method": "GET", "path": "/items/1"},
+  {"method": "GET", "path": "/items/3"},
+  {"method": "GET", "path": "/items/4"},
+  {"method": "GET", "path": "/items/5"},
+  {"method": "GET", "path": "/items/abc"},
+  {"method": "GET", "path": "/detail/dict"},
+  {"method": "GET", "path": "/detail/list"},
+  {"method": "GET", "path": "/detail/empty"},
+  {"method": "GET", "path": "/detail/none"},
+  {"method": "GET", "path": "/detail/unicode"},
+  {"method": "GET", "path": "/detail/other"},
+  {"method": "POST", "path": "/items/", "json": {"title": "a", "size": 1}},
+  {"method": "POST", "path": "/items/", "json": {"title": "a"}},
+  {"method": "POST", "path": "/items/", "json": {}},
+  {"method": "POST", "path": "/items/", "body": "{bad", "headers": {"content-type": "application/json"}},
+  {"method": "POST", "path": "/items/"}
+]

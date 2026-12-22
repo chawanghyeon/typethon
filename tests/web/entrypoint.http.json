@@ -1,0 +1,16 @@
+[
+  {"method": "GET", "path": "/"},
+  {"method": "GET", "path": "/?x=1"},
+  {"method": "HEAD", "path": "/"},
+  {"method": "POST", "path": "/"},
+  {"method": "GET", "path": "/items/7?q=hello"},
+  {"method": "GET", "path": "/items/7"},
+  {"method": "GET", "path": "/items/seven"},
+  {"method": "GET", "path": "/items/7/"},
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/nothing"},
+  {"method": "GET", "path": "//"},
+  {"method": "DELETE", "path": "/items/7"},
+  {"method": "GET", "path": "/docs"},
+  {"method": "GET", "path": "/openapi.json"}
+]

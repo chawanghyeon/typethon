@@ -28,7 +28,7 @@ from typethon.types import (
     UnionT,
     embedded,
 )
-from typethon.web_model import Model
+from typethon.web_model import Model, WebServer
 
 
 class Fresh:
@@ -414,7 +414,20 @@ class InstanceOf:
     variant: int | None = None
 
 
-CallTarget = Intrinsic | FnDef | InstanceOf | ClassT | SetT | EnumT | NamedT
+@dataclass(frozen=True)
+class WebSite:
+    kind: str
+    k: int
+    type: Type
+    model: Type | None = None
+
+
+@dataclass(frozen=True)
+class Extern:
+    name: str
+
+
+CallTarget = Intrinsic | FnDef | Extern | InstanceOf | ClassT | SetT | EnumT | NamedT
 
 
 @dataclass(frozen=True)
@@ -530,6 +543,7 @@ class Param:
     kind: ParamKind = ParamKind.POSITIONAL
     captured: bool = False
     only: bool = False
+    inferred: bool = False
 
 
 def field_params(cls: "Class") -> list[Param]:
@@ -553,6 +567,7 @@ class Func:
     vars: dict[str, Var] = field(default_factory=dict)
     mutable_borrows: set[str] = field(default_factory=set)
     lent: set[str] = field(default_factory=set)
+    changed: set[str] = field(default_factory=set)
     owner: str | None = None
     decorator: str | None = None
     type_args: dict[str, Type] = field(default_factory=dict)
@@ -614,6 +629,7 @@ class Class:
     factories: dict[str, ast.expr] = field(default_factory=dict)
     keyword_only: set[str] = field(default_factory=set)
     abstract: tuple[str, ...] = ()
+    thrown: bool = False
 
 
 def held_classes(t: Type) -> list[tuple[str, bool]]:
@@ -684,6 +700,7 @@ class Program:
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     exports: list[str] | None
     exceptions: dict[str, str] = field(default_factory=dict)
+    thrown: dict[ast.Raise, str] = field(default_factory=dict)
     postponed: bool = False
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)
     views: dict[ast.expr, OptT | DynT | UnionT | FnT] = field(default_factory=dict)
@@ -724,6 +741,9 @@ class Program:
         return cyclic
 
     models: dict[str, Model] = field(default_factory=dict)
+    web_sites: list[WebSite] = field(default_factory=list)
+    web: WebServer | None = None
+    drops_defaults: bool = False
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

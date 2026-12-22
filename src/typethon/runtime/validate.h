@@ -1,6 +1,9 @@
 enum { TT_EXACT, TT_STRICT, TT_LAX };
 
-static bool tt_json_python_floats, tt_dump_names, tt_dump_present;
+enum { TT_DUMP_NAMES = 1, TT_DUMP_PRESENT = 2, TT_DUMP_CHANGED = 4, TT_DUMP_GIVEN = 8 };
+
+static bool tt_json_python_floats;
+static int64_t tt_dump_flags;
 
 static void tt_v_floor(tt_errors *e, int degree) {
     if (degree > e->degree) e->degree = degree;
@@ -380,8 +383,7 @@ static int tt_v_order(const tt_bound *b, bool is_int, int64_t iv, double fv) {
 static bool tt_v_multiple(const tt_bound *b, bool is_int, int64_t iv, double fv) {
     if (is_int && b->kind == 1) return b->i == -1 || (b->i != 0 && iv % b->i == 0);
     double x = is_int ? (double)iv : fv, m = b->kind == 1 ? (double)b->i : b->f;
-    double rem = fmod(x, m), threshold = fabs(x) / 1e9;
-    return fabs(rem) <= threshold || fabs(rem - m) <= threshold;
+    return fabs(round(x / m) * m - x) <= 1e-9;
 }
 
 static bool tt_v_check_number(const tt_cons *c, bool is_int, int64_t iv, double fv, tt_json *in, tt_errors *e, const tt_loc *loc) {
@@ -418,8 +420,12 @@ static bool tt_v_check_items(const tt_cons *c, int64_t n, const char *what, tt_j
     bool few = c->min_len >= 0 && n < c->min_len;
     if (!few && !(c->max_len >= 0 && n > c->max_len)) return true;
     int64_t limit = few ? c->min_len : c->max_len;
-    snprintf(ctx, sizeof ctx, "{\"field_type\":\"%s\",\"%s_length\":%lld,\"actual_length\":%lld}", what, few ? "min" : "max", (long long)limit, (long long)n);
-    tt_errors_addf(e, few ? "too_short" : "too_long", loc, in, ctx, "%s should have at %s %lld item%s after validation, not %lld", what, few ? "least" : "most", (long long)limit, limit == 1 ? "" : "s", (long long)n);
+    bool stopped = !few && strcmp(what, "Set") == 0;
+    char count[24], actual[24];
+    snprintf(count, sizeof count, "%lld", (long long)n);
+    snprintf(actual, sizeof actual, "%s", stopped ? "null" : count);
+    snprintf(ctx, sizeof ctx, "{\"field_type\":\"%s\",\"%s_length\":%lld,\"actual_length\":%s}", what, few ? "min" : "max", (long long)limit, actual);
+    tt_errors_addf(e, few ? "too_short" : "too_long", loc, in, ctx, "%s should have at %s %lld item%s after validation, not %s", what, few ? "least" : "most", (long long)limit, limit == 1 ? "" : "s", stopped ? "more" : count);
     return false;
 }
 

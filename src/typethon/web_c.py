@@ -1,0 +1,322 @@
+from dataclasses import dataclass, field
+
+from typethon.c_types import c_function, ctype, mangle, zero
+from typethon.errors import UsageError
+from typethon.intrinsics import c_string
+from typethon.json_c import dropped, reader, writer
+from typethon.openapi import docs_page, oauth2_redirect_page, openapi_bytes, redoc_page
+from typethon.program import INIT, Program, WebSite
+from typethon.types import NONE, STR, ClassT, Type, is_copy, show
+from typethon.web_model import Answer, Constraints, Model, ModelFlags, ParamKind, WebApp, WebServer
+from typethon.web_readers import (
+    file_reader,
+    holds_files,
+    model_names,
+    model_reader,
+    quoted,
+    read_function,
+    request_reader,
+)
+
+RESPONSE = ClassT("WebResponse")
+HTML = "text/html; charset=utf-8"
+JSON_TYPE = "application/json"
+TEXT_CLASSES = {"HTMLResponse": HTML, "PlainTextResponse": "text/plain; charset=utf-8", "Response": None}
+MAIN = """int main(int argc, char **argv) {
+    char top;
+    tt_runtime_init(&top);
+    static tt_web_table table = TABLE;
+    int status = tt_web_options(argc, argv, &table);
+    if (status >= 0) return status;
+    BEFORE
+    status = tt_web_run(&table, tt_web_app);
+    tt_handles_free_all();
+    AFTER
+    tt_out_flush();
+    tt_forget_raised();
+    tt_check_allocs();
+    return status;
+}"""
+
+
+@dataclass
+class Crossing:
+    written: list[Type] = field(default_factory=list)
+    read: list[Type] = field(default_factory=list)
+    constrained: list[tuple[Type, Constraints]] = field(default_factory=list)
+    subsets: list[tuple[str, ClassT, frozenset[str]]] = field(default_factory=list)
+    glue: list[str] = field(default_factory=list)
+
+
+def replied(status: int, media: str | None) -> str:
+    return f"tt_web_reply(tt_web_of(request), {status}, {quoted(media)}, &out);"
+
+
+def passed(t: Type) -> tuple[str, str]:
+    return (f"{ctype(t)} v", "&v") if is_copy(t) else (f"{ctype(t)} *v", "v")
+
+
+def put(name: str, params: str, body: str) -> str:
+    return f"static void tt_web_{name}(void *request, {params}int line) {{ (void)line; tt_text out = {{0}}; {body} }}"
+
+
+def text_answer(name: str, answer: Answer, media: str | None) -> str:
+    reply = replied(answer.spec.route.status_code, media)
+    return put(name, "tt_str *v, ", f"tt_text_put(&out, v->ptr, (size_t)v->len); {reply}")
+
+
+def sent_response(name: str, merged: bool, settled_status: bool = False) -> str:
+    header = "tt_web_header_text(c, &v->f_headers.f_names.data[i], &v->f_headers.f_values.data[i]);"
+    params, status = f"void *request, {ctype(RESPONSE)} *v, int line", "v->f_status_code"
+    settled = (
+        ("" if settled_status else f"if ({status}.has) c->response->status = (int){status}.val;")
+        if merged
+        else f"c->response->status = {status}.has ? (int){status}.val : 200; c->direct = c->answered = true; "
+        "tt_drop_str(&c->response->body); c->response->body = tt_str_new(v->f_body.ptr, v->f_body.len);"
+    )
+    skipped = "if (c->direct) return; " if merged else ""
+    return (
+        f"static void tt_web_{name}({params}) {{ (void)line; tt_web_ctx *c = tt_web_of(request); {skipped}{settled} "
+        f"for (int64_t i = 0; i < v->f_headers.f_names.len; i++) {header} }}"
+    )
+
+
+def dump_flags(flags: ModelFlags) -> int:
+    given = (not flags.by_alias, flags.exclude_none, flags.exclude_defaults, flags.exclude_unset)
+    return sum(1 << i for i, on in enumerate(given) if on)
+
+
+def fields_of(flags: ModelFlags) -> ModelFlags | None:
+    return flags if flags.include is not None or flags.exclude else None
+
+
+def subset_name(name: str) -> str:
+    return f"tt_web_subset_{name}"
+
+
+def subset(prog: Program, name: str, flags: ModelFlags, t: Type) -> tuple[str, ClassT, frozenset[str]]:
+    if not isinstance(t, ClassT) or t.name not in prog.models:
+        raise UsageError(f"`response_model_include` and `response_model_exclude` pick fields of a model, not {show(t)}")
+    model = prog.models[t.name]
+    names = {*(f.name for f in model.fields), *(c.name for c in model.computed)}
+    kept = names if flags.include is None else names & set(flags.include)
+    return subset_name(name), t, frozenset(kept - set(flags.exclude))
+
+
+def reshaped(t: Type, model: Type, value: str) -> str:
+    fail = "tt_raise_str(TT_VALUE_ERROR, tt_str_view(e.data.ptr, (int64_t)e.data.len), line);"
+    return (
+        f"tt_text raw = {{0}}; {writer(t)}(&raw, {value}); tt_str text = tt_text_take(&raw); tt_json_doc doc = {{0}}; "
+        f'tt_errors e = {{0}}; tt_loc at = {{NULL, "response", 0}}; {ctype(model)} r = {zero(model)}; '
+        f"tt_json_parse(&text, &doc); if (!{reader(model)}(doc.root, &r, &e, &at)) {fail} "
+        f"else {{ {writer(model)}(&out, &r); {dropped(model, '&r')} }} "
+        "tt_errors_drop(&e); tt_json_free(&doc); tt_drop_str(&text); if (tt_unwinding) { tt_free(out.ptr); return; }"
+    )
+
+
+def modeled(answer: Answer, site: WebSite) -> Type | None:
+    return None if site.kind != "respond" or site.model in (None, site.type, NONE) else site.model
+
+
+def text_type(answer: Answer, site: WebSite) -> str | None:
+    if site.kind == "text":
+        return JSON_TYPE
+    kind = answer.spec.response_class
+    return TEXT_CLASSES[kind] if kind in TEXT_CLASSES and site.type == STR else None
+
+
+def answer_function(name: str, answer: Answer, site: WebSite) -> str:
+    status, kind, t = answer.spec.route.status_code, answer.spec.response_class, site.type
+    if t == RESPONSE:
+        return sent_response(name, False)
+    if t == NONE:
+        media = TEXT_CLASSES.get(kind, JSON_TYPE)
+        return put(name, "", f"(void)out; tt_web_empty(request, {status}, {quoted(media)});")
+    if kind == "RedirectResponse" and t == STR:
+        call = f"tt_web_moved(tt_web_of(request), {status}, v);"
+        return put(name, "tt_str *v, ", f"(void)out; {call}")
+    if site.kind == "text" or (kind in TEXT_CLASSES and t == STR):
+        return text_answer(name, answer, text_type(answer, site))
+    return put(name, f"{passed(t)[0]}, ", f"{written_value(name, answer, site)} {replied(status, JSON_TYPE)}")
+
+
+def written_value(name: str, answer: Answer, site: WebSite) -> str:
+    value, model, flags = passed(site.type)[1], modeled(answer, site), dump_flags(answer.spec.flags)
+    if model is not None:
+        write = reshaped(site.type, model, value)
+    else:
+        whole = fields_of(answer.spec.flags) is None
+        write = f"{writer(site.type) if whole else subset_name(name)}(&out, {value});"
+    return f"tt_dump_flags = {flags}; {write} tt_dump_flags = 0;" if flags else write
+
+
+def dumped(name: str, t: Type, python: bool) -> str:
+    flag = str(python).lower()
+    param, value = passed(t)
+    return (
+        f"static tt_str tt_web_{name}({param}, int line) {{ (void)line; tt_text out = {{0}}; "
+        f"tt_json_python_floats = {flag}; {writer(t)}(&out, {value}); tt_json_python_floats = false; "
+        "return tt_text_take(&out); }"
+    )
+
+
+def encoded(name: str, t: Type) -> str:
+    return (
+        f"static tt_bytes tt_web_{name}({ctype(t)} *v, int line) {{ (void)line; return tt_bytes_new(v->ptr, v->len); }}"
+    )
+
+
+def unset(name: str, t: Type) -> str:
+    return f"static {ctype(t)} tt_web_{name}(int line) {{ (void)line; return {zero(t)}; }}"
+
+
+def typed_function(name: str, site: WebSite) -> str:
+    if site.kind == "request":
+        return request_reader(name, site.type)
+    if site.kind == "unset":
+        return unset(name, site.type)
+    if site.kind == "encoded":
+        return encoded(name, site.type)
+    return sent_response(name, False) if site.kind == "send" else dumped(name, site.type, site.kind == "json")
+
+
+def site_function(prog: Program, server: WebServer, name: str, site: WebSite) -> str:
+    if site.kind in ("given", "read"):
+        read = server.reads[site.k]
+        fields = model_names(prog, site.type)
+        if fields is not None and read.param.kind is not ParamKind.BODY and not read.embed:
+            return model_reader(name, read, site.type, fields)
+        if site.kind == "read" and holds_files(site.type):
+            return file_reader(name, read, site.type)
+        return read_function(name, read, site)
+    if site.kind == "merge":
+        return sent_response(name, True, server.answers[site.k].spec.settles_status)
+    if site.kind in ("respond", "text", "empty"):
+        return answer_function(name, server.answers[site.k], site)
+    return typed_function(name, site)
+
+
+def cross(prog: Program, server: WebServer, out: Crossing, name: str, site: WebSite) -> None:
+    if site.kind == "request":
+        out.read.append(site.type)
+    elif site.kind == "read" and not holds_files(site.type):
+        out.read.append(site.type)
+        out.constrained.append((site.type, server.reads[site.k].param.info.constraints))
+    elif site.kind in ("respond", "json", "dump") and site.type not in (NONE, RESPONSE):
+        out.written.append(site.type)
+        if site.kind == "respond":
+            cross_answer(prog, server.answers[site.k], out, name, site)
+
+
+def cross_answer(prog: Program, answer: Answer, out: Crossing, name: str, site: WebSite) -> None:
+    model = modeled(answer, site)
+    if model is not None:
+        out.read.append(model)
+        out.written.append(model)
+    elif fields_of(answer.spec.flags) is not None:
+        out.subsets.append(subset(prog, name, answer.spec.flags, site.type))
+
+
+def crossing(prog: Program) -> Crossing:
+    out = Crossing()
+    for n, site in enumerate(prog.web_sites if prog.web is not None else []):
+        assert prog.web is not None
+        cross(prog, prog.web, out, f"{site.kind}_{n}", site)
+        out.glue.append(site_function(prog, prog.web, f"{site.kind}_{n}", site))
+    return out
+
+
+@dataclass(frozen=True)
+class Page:
+    path: str
+    media: str
+    body: str
+
+
+def described(prog: Program, server: WebServer) -> WebApp:
+    app = server.app
+    app.models = dict(prog.models) | {name: Model(name, [], e.node) for name, e in prog.enums.items()}
+    for site in prog.web_sites:
+        if site.kind == "read":
+            server.reads[site.k].param.info.type = site.type
+        elif site.kind in ("respond", "text", "empty") and site.model is not None:
+            server.answers[site.k].spec.route.returns = site.model
+    return app
+
+
+def pages(app: WebApp) -> list[Page]:
+    if app.openapi_url is None:
+        return []
+    found = [Page(app.openapi_url, JSON_TYPE, openapi_bytes(app).decode())]
+    if app.docs_url is not None:
+        found.append(Page(app.docs_url, HTML, docs_page(app)))
+        found.append(Page("/docs/oauth2-redirect", HTML, oauth2_redirect_page()))
+    if app.redoc_url is not None:
+        found.append(Page(app.redoc_url, HTML, redoc_page(app)))
+    return found
+
+
+def methods_array(name: str, methods: tuple[str, ...]) -> str:
+    return f"static const char *const {name}[] = {{{', '.join(map(quoted, methods))}, NULL}};"
+
+
+def table(prog: Program, server: WebServer) -> tuple[list[str], str]:
+    shown = pages(described(prog, server))
+    lines = [methods_array("tt_web_page_methods", ("GET", "HEAD"))]
+    rows = []
+    for page in shown:
+        body, n = c_string(page.body)
+        rows.append(f"{{{quoted(page.path)}, tt_web_page_methods, {quoted(page.media)}, {body}, {n}}}")
+    for i, spec in enumerate(server.specs):
+        lines.append(methods_array(f"tt_web_methods_{i}", spec.route.methods))
+        rows.append(f"{{{quoted(spec.route.path)}, tt_web_methods_{i}, NULL, NULL, 0}}")
+    rows = rows or ["{NULL, NULL, NULL, NULL, 0}"]
+    lines.append(f"static const tt_web_route tt_web_routes[] = {{{', '.join(rows)}}};")
+    count = len(shown) + len(server.specs)
+    logs = ", ".join(str(on).lower() for on in (server.info, server.access))
+    given = f"{{tt_web_routes, {count}, {len(shown)}, {quoted(server.host)}, {server.port}, {logs}}}"
+    return lines, given
+
+
+def lifespan_job(prog: Program) -> list[str]:
+    func = prog.funcs.get("$lifespan")
+    if func is None:
+        return []
+    m, frame = mangle(func.ret), ctype(func.ret)
+    return [
+        f"typedef struct {{ tt_task task; {frame} frame; }} tt_web_span;",
+        f"static bool tt_web_life_poll(void *p, tt_task *t) {{ return tt_poll_{m}(&((tt_web_span *)p)->frame, t); }}",
+        f"static void tt_web_life_done(void *p) {{ tt_drop_{m}(&((tt_web_span *)p)->frame); tt_free(p); }}",
+        "static tt_task *tt_web_life(void) { tt_web_span *s = tt_alloc(sizeof *s); memset(s, 0, sizeof *s); "
+        f"s->frame = {c_function('$lifespan')}(); s->task.poll = tt_web_life_poll; s->task.drop = tt_web_life_done; "
+        "s->task.frame = s; return &s->task; }",
+    ]
+
+
+def web_main(prog: Program) -> list[str]:
+    assert prog.web is not None
+    entry = prog.funcs["$web_entry"].ret
+    m, frame = mangle(entry), ctype(entry)
+    lines, given = table(prog, prog.web)
+    before, after = "", ""
+    if INIT in prog.funcs:
+        before = f"{c_function(INIT)}(); if (tt_unwinding) tt_report();"
+        after = "tt_drop_values();"
+    life = lifespan_job(prog)
+    before += " tt_http_lifespan = tt_web_life;" if life else ""
+    return [
+        *lines,
+        *life,
+        f"typedef struct {{ tt_task task; tt_web_ctx ctx; {ctype(ClassT('WebRequest'))} request; "
+        f"{frame} frame; }} tt_web_job;",
+        f"static bool tt_web_poll(void *p, tt_task *task) {{ return tt_poll_{m}(&((tt_web_job *)p)->frame, task); }}",
+        "static void tt_web_done(void *p) { tt_web_job *job = p; "
+        f"tt_drop_{m}(&job->frame); tt_web_ctx_drop(&job->ctx); tt_free(job); }}",
+        "static tt_task *tt_web_app(tt_request *request, tt_response *response) { "
+        "tt_web_job *job = tt_alloc(sizeof *job); memset(job, 0, sizeof *job); "
+        "job->ctx.request = request; job->ctx.response = response; "
+        "job->request.f_handle = (int64_t)(intptr_t)&job->ctx; "
+        f"job->frame = {c_function('$web_entry')}(&job->request); "
+        "job->task.poll = tt_web_poll; job->task.drop = tt_web_done; job->task.frame = job; return &job->task; }",
+        MAIN.replace("TABLE", given).replace("BEFORE", before).replace("AFTER", after),
+    ]

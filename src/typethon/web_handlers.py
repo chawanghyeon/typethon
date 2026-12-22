@@ -1,0 +1,175 @@
+import ast
+import copy
+import json
+
+from typethon.astutil import (
+    is_docstring,
+    is_none,
+    joined_text,
+    loaded,
+    named,
+    placed,
+    replaced_in,
+    string_literal,
+    subscripted,
+    subscripts,
+    tree_text,
+    unquoted,
+)
+from typethon.web_model import ParamKind, RouteParam, RouteSpec
+from typethon.web_names import made
+from typethon.web_params import Function, is_mutable
+
+HANDLER = "$handler"
+REQUEST = "$request"
+GIVEN = (ParamKind.REQUEST, ParamKind.RESPONSE, ParamKind.BACKGROUND)
+UNTYPED = ("dict", "list", "Any", "object", "tuple", "set")
+LITERALS = {"str": str, "int": int, "bool": bool}
+Part = ast.expr | str
+
+
+def intrinsic_call(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
+    return placed(ast.Call(loaded(made(name), at), args, []), at)
+
+
+def literal_node(value: str | int | None, at: ast.AST) -> ast.Constant:
+    return placed(ast.Constant(value), at)
+
+
+def separated(items: list[list[Part]]) -> list[Part]:
+    return [part for i, item in enumerate(items) for part in ([",", *item] if i else item)]
+
+
+def generic(ann: ast.expr | None, name: str, count: int) -> list[ast.expr] | None:
+    if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id == name:
+        parts = subscripts(ann)
+        return parts if len(parts) == count else None
+    return None
+
+
+def written_keys(e: ast.Dict) -> bool:
+    texts = [string_literal(k) for k in e.keys if k is not None and string_literal(k) is not None]
+    return len(set(texts)) == len(e.keys) or (len(e.keys) == 1 and e.keys[0] is not None)
+
+
+class JsonText:
+    def __init__(self, ann: ast.expr | None, python: bool) -> None:
+        self.ann = None if ann is None else unquoted(ann)
+        self.python = python
+
+    def leaf(self, e: ast.expr, ann: ast.expr | None) -> list[Part]:
+        e = kept_items(e)
+        if self.python:
+            return [intrinsic_call("json", [e], e)]
+        return [intrinsic_call("dump", [e, literal_node(tree_text(ann) if ann is not None else "", e)], e)]
+
+    def literal(self, e: ast.Constant, ann: ast.expr | None) -> bool:
+        if ann is None:
+            return isinstance(e.value, str | int | None) or (self.python and isinstance(e.value, float))
+        return isinstance(ann, ast.Name) and type(e.value) is LITERALS.get(ann.id)
+
+    def parts(self, e: ast.expr, ann: ast.expr | None) -> list[Part]:
+        if isinstance(e, ast.Constant) and self.literal(e, ann):
+            return [json.dumps(e.value, ensure_ascii=False)]
+        if isinstance(e, ast.Dict) and written_keys(e):
+            pair = generic(ann, "dict", 2)
+            if ann is None or (pair is not None and tree_text(pair[0]) == "str"):
+                return self.pairs(e, pair)
+        if isinstance(e, ast.List) and not any(isinstance(x, ast.Starred) for x in e.elts):
+            item = generic(ann, "list", 1)
+            if ann is None or item is not None:
+                return ["[", *separated([self.parts(x, item[0] if item else None) for x in e.elts]), "]"]
+        return self.leaf(e, ann)
+
+    def pairs(self, e: ast.Dict, pair: list[ast.expr] | None) -> list[Part]:
+        key_type, value_type = pair or (None, None)
+        pairs = [
+            [*self.parts(k, key_type), ":", *self.parts(v, value_type)]
+            for k, v in zip(e.keys, e.values, strict=True)
+            if k is not None
+        ]
+        return ["{", *separated(pairs), "}"]
+
+    def text(self, e: ast.expr) -> ast.expr:
+        return joined_text(self.parts(e, self.ann), e)
+
+
+def kept_items(e: ast.expr) -> ast.expr:
+    if isinstance(e, ast.ListComp | ast.SetComp) and isinstance(e.elt, ast.Name | ast.Attribute):
+        e.elt = intrinsic_call("copy", [e.elt], e.elt)
+    if isinstance(e, ast.DictComp) and isinstance(e.value, ast.Name | ast.Attribute):
+        e.value = intrinsic_call("copy", [e.value], e.value)
+    return e
+
+
+def composed(e: ast.expr) -> bool:
+    return isinstance(e, ast.Dict | ast.List)
+
+
+def untyped(ann: ast.expr | None) -> bool:
+    return named(ann, UNTYPED)
+
+
+class RouteReturns(ast.NodeTransformer):
+    def __init__(self, spec: RouteSpec, k: int, returns: ast.expr | None) -> None:
+        self.spec = spec
+        self.k = k
+        self.python = spec.unmodeled or (returns is None and spec.model is None)
+        shown = returns if returns is not None else spec.model
+        self.returns = None if untyped(shown) else shown
+        self.model = "" if spec.model is None or untyped(spec.model) else tree_text(spec.model)
+        remodeled = self.returns is not None and self.model not in ("", tree_text(self.returns))
+        self.plain = spec.response_class == "JSONResponse" and spec.flags.plain and not remodeled
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        return node
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AsyncFunctionDef:
+        return node
+
+    def visit_Return(self, node: ast.Return) -> list[ast.stmt]:
+        value = node.value
+        if value is None or is_none(value):
+            return [*self.empty(node), placed(ast.Return(None), node)]
+        return [placed(ast.Expr(self.answer(value)), node), placed(ast.Return(None), node)]
+
+    def details(self, at: ast.AST) -> list[ast.expr]:
+        return [literal_node(self.k, at), literal_node(self.model, at)]
+
+    def answer(self, value: ast.expr) -> ast.Call:
+        request = loaded(REQUEST, value)
+        if self.plain and composed(value):
+            text = JsonText(self.returns, self.python).text(value)
+            return intrinsic_call("text", [request, text, *self.details(value)], value)
+        ann = literal_node(tree_text(self.returns) if self.returns is not None else "", value)
+        return intrinsic_call("respond", [request, kept_items(value), ann, *self.details(value)], value)
+
+    def empty(self, at: ast.AST) -> list[ast.stmt]:
+        call = intrinsic_call("empty", [loaded(REQUEST, at), *self.details(at)], at)
+        return [placed(ast.Expr(call), at)]
+
+
+def handler_annotation(ann: ast.expr, p: RouteParam) -> ast.expr:
+    return subscripted("inout" if p.depends is not None and p.depends.yields else "own", ann)
+
+
+def handler_of(node: Function, spec: RouteSpec, index: int) -> Function:
+    made_node = copy.deepcopy(node)
+    kinds = {p.name: p for p in spec.route.params}
+    given = [*made_node.args.posonlyargs, *made_node.args.args, *made_node.args.kwonlyargs]
+    for arg in given:
+        assert arg.annotation is not None
+        p = kinds[arg.arg]
+        if p.kind not in GIVEN and is_mutable(p.info.type):
+            arg.annotation = handler_annotation(arg.annotation, p)
+    request = placed(ast.arg(REQUEST, loaded("WebRequest", node)), node)
+    made_node.args = ast.arguments([], [request], None, given, [None] * len(given), None, [])
+    made_node.name = f"{HANDLER}{index}"
+    returns = RouteReturns(spec, index - 1, made_node.returns)
+    body = replaced_in(made_node.body[is_docstring(made_node.body[0]) :], returns)
+    if not isinstance(body[-1], ast.Return | ast.Raise):
+        body += returns.empty(node)
+    made_node.body = body
+    made_node.returns = literal_node(None, node)
+    made_node.decorator_list = []
+    return made_node

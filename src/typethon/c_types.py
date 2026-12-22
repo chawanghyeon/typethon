@@ -7,7 +7,7 @@ from typethon.headers import instantiate
 from typethon.mir import (
     Body,
 )
-from typethon.program import LAMBDA, LOCALS, SUPER, Program
+from typethon.program import LAMBDA, LOCALS, SUPER, Func, Program
 from typethon.special import method_of
 from typethon.types import (
     BOOL,
@@ -800,7 +800,8 @@ EXCEPTION_FUNCTIONS = [
     "static tt_str tt_str_cstr(const char *s) { return tt_str_new(s, (int64_t)strlen(s)); }",
     "static void tt_print_exception(tt_exception *e) { if (e->key != TT_NO_ARGS) tt_print_str(&e->text); }",
     "static void tt_reraise(tt_exception *e) { tt_raise_str(e->error, e->text, e->line); tt_raised.key = e->key; "
-    "tt_raised.key_int = e->key_int; if (e->key == TT_STR_KEY) tt_keep(&tt_raised.key_str, e->key_str, e->line); }",
+    "tt_raised.key_int = e->key_int; if (e->key == TT_STR_KEY) tt_keep(&tt_raised.key_str, e->key_str, e->line); "
+    "tt_hand_over(e); }",
 ]
 
 
@@ -815,16 +816,34 @@ def user_text(func: str) -> str:
     )
 
 
+def thrown_functions(prog: Program, name: str, user_str: Func | None) -> list[str]:
+    m, ct = mangle(ClassT(name)), ctype(ClassT(name))
+    text = f"{c_function(user_str.name)}(&v)" if user_str else "tt_copy_str(&v.f_args_text)"
+    code = exception_code(prog, name)
+    return [
+        f"static void tt_forget_{m}(void *p) {{ tt_drop_{m}(p); tt_free(p); }}",
+        f"static void tt_throw_{m}({ct} v, int line) {{ tt_str s = {text}; "
+        f"if (tt_unwinding) {{ tt_drop_{m}(&v); return; }} tt_raise_str({code}, s, line); tt_drop_str(&s); "
+        f"{ct} *p = tt_alloc(sizeof v); *p = v; tt_raised.data = p; tt_raised.drop = tt_forget_{m}; }}",
+    ]
+
+
 def class_shown(prog: Program, name: str) -> list[str]:
     c = prog.classes[name]
     t, m, ct = ClassT(name), mangle(ClassT(name)), ctype(ClassT(name))
     user_repr, user_str = method_of(prog.funcs, name, "__repr__"), method_of(prog.funcs, name, "__str__")
     fields = [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items()]
-    shown = user_text(user_repr.name) if user_repr else shown_fields(name.partition("[")[0], fields)
-    text = user_text(user_str.name) if user_str else f"tt_repr_{mangle(t)}(p);"
+    if c.thrown:
+        shown = f'tt_out_text("{name}("); tt_repr_str(&p->f_args_text); tt_out_text(")");'
+        text = "tt_print_str(&p->f_args_text);"
+    else:
+        shown, text = shown_fields(name.partition("[")[0], fields), f"tt_repr_{mangle(t)}(p);"
+    shown = user_text(user_repr.name) if user_repr else shown
+    text = user_text(user_str.name) if user_str else text
     return [
         f"static void tt_repr_{m}({ct} *p) {{ (void)p; {shown} }}",
         f"static void tt_print_{m}({ct} *p) {{ (void)p; {text} }}",
+        *(thrown_functions(prog, name, user_str) if c.thrown else []),
     ]
 
 

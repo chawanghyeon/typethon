@@ -1,0 +1,9 @@
+[
+  {"method": "GET", "path": "/state"},
+  {"method": "POST", "path": "/bump"},
+  {"method": "POST", "path": "/bump"},
+  {"method": "GET", "path": "/state"},
+  {"method": "GET", "path": "/models/resnet"},
+  {"method": "GET", "path": "/models/"},
+  {"method": "GET", "path": "/bump"}
+]

@@ -89,7 +89,7 @@ from typethon.mir import (
     project_type,
 )
 from typethon.model_c import model_functions
-from typethon.program import INIT, FnDef, Intrinsic, Program
+from typethon.program import INIT, Extern, FnDef, Intrinsic, Program
 from typethon.sets import set_functions, shared_functions
 from typethon.special import method_of, runs_user_code
 from typethon.types import (
@@ -129,6 +129,7 @@ from typethon.types import (
 )
 from typethon.unicode import definitions
 from typethon.vtables import vtable_functions, vtable_instances, vtable_types
+from typethon.web_c import web_main
 
 SYMBOLS = {
     "Add": "+",
@@ -162,6 +163,7 @@ MAIN = """int main(void) {
     tt_runtime_init(&top);
     RUN
     tt_out_flush();
+    tt_forget_raised();
     tt_check_allocs();
     if (tt_unwinding) tt_report();
     return 0;
@@ -178,6 +180,10 @@ def run_main(prog: Program) -> str:
     if main is not None and isinstance(main.ret, CoroT):
         call = f"tt_run_{mangle(main.ret)}(tt_fn_main());"
     return f"{c_function(INIT)}(); if (!tt_unwinding) {{ {call} tt_drop_values(); }}" if INIT in prog.funcs else call
+
+
+def main_function(prog: Program) -> list[str]:
+    return [MAIN.replace("RUN", run_main(prog))] if prog.web is None else web_main(prog)
 
 
 def module_values(init: Body | None) -> list[str]:
@@ -545,6 +551,8 @@ class FuncEmitter:
         if name is None:
             return f"tt_reraise({args[0]});"
         code = self.exception_code(name)
+        if types and isinstance(types[0], ClassT):
+            return f"tt_throw_{mangle(types[0])}({args[0]}, {line});"
         if not args:
             return f'tt_raise({code}, "{name}", {line}); tt_raised.key = TT_NO_ARGS;'
         if "KeyError" not in ancestors(name, self.prog.exceptions):
@@ -566,7 +574,7 @@ class FuncEmitter:
             assert term.destination is not None
             self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0]))
             return
-        assert isinstance(term.callee, Intrinsic | FnDef)
+        assert isinstance(term.callee, Intrinsic | FnDef | Extern)
         if term.callee in STATEMENTS:
             STATEMENTS[term.callee](self, term, types, args)
             return
@@ -781,12 +789,14 @@ def converted(target: DynT, source: Type, value: str, borrowed: bool) -> str:
     return f"{vt}&tt_vi_{c_name(source.name)}, &({value})"
 
 
-def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], line: int) -> str:
+def call_value(callee: Intrinsic | FnDef | Extern, types: list[Type], args: list[str], line: int) -> str:
     if isinstance(callee, FnDef) and callee.virtual:
         recv, rest = args[0], args[1:]
         return f"({recv})->vt->m_{callee.name.rpartition('.')[2]}({', '.join([f'({recv})->data', *rest])})"
     if isinstance(callee, FnDef):
         return f"{c_function(callee.name)}({', '.join(args)})"
+    if isinstance(callee, Extern):
+        return f"{callee.name}({', '.join([*args, str(line)])})"
     return rendered(INTRINSICS[callee], types, args, line)
 
 
@@ -882,7 +892,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     models = model_functions(prog, bodies)
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     init = named.get(INIT)
-    tail = [MAIN.replace("RUN", run_main(prog))] if glue is None else glue
+    tail = main_function(prog) if glue is None else glue
     statics = module_values(init)
     instances = vtable_instances(prog)
     defs = used_definitions(

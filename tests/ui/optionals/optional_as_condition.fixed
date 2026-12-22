@@ -1,8 +1,0 @@
-def main() -> None:
-    n: int | None = 0
-    if n is not None:
-        print(n)
-
-
-if __name__ == "__main__":
-    main()

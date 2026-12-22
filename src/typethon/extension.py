@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Callable
 
-from typethon.astutil import tree_text
+from typethon.astutil import is_none, tree_text
 from typethon.c_types import c_function, ctype, drop, live_entry, mangle, prototype, variants
 from typethon.codes import Code
 from typethon.emit_c import generate
@@ -476,7 +476,7 @@ def converters(types: list[Type]) -> list[str]:
 
 def default_value(t: Type, value: ast.expr) -> str:
     if isinstance(t, OptT):
-        empty = isinstance(value, ast.Constant) and value.value is None
+        empty = is_none(value)
         return f"({ctype(t)}){{0}}" if empty else f"tt_some_{mangle(t)}({default_value(t.inner, value)})"
     if isinstance(t, TupleT):
         assert isinstance(value, ast.Tuple)

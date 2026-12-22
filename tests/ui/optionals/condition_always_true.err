@@ -1,0 +1,8 @@
+error[implicit-truthiness]: a condition must be a value that can be false, and every User is true
+ --> condition_always_true.py:8:8
+  |
+8 |     if user:
+  |        ^^^^
+  = help: remove the test, or compare the value
+
+1 error

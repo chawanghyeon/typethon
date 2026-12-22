@@ -5,7 +5,7 @@ import sysconfig
 import tempfile
 from pathlib import Path
 
-from typethon import driver
+from typethon import driver, serve
 from typethon.codes import Code, explanation, summary
 from typethon.errors import CompileError, InternalError, UsageError, apply_fixes, render_json, render_text
 
@@ -35,6 +35,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("explain", help="explain an error code, or list them all").add_argument("code", nargs="?")
     run = sub.add_parser("run", parents=[common], help="build into a temporary folder and run")
     run.add_argument("--sanitize", action="store_true", help="build with AddressSanitizer and UBSan")
+    server = sub.add_parser("serve", parents=[common], help="build a program with a FastAPI `app` and run it")
+    server.add_argument("--host", default="127.0.0.1", help="bind socket to this host")
+    server.add_argument("--port", type=int, default=8000, help="bind socket to this port")
+    server.add_argument("--reload", action="store_true", help="rebuild and restart when a .py file here changes")
+    server.add_argument("--no-access-log", action="store_true", help="do not log each request")
     args = parser.parse_args(argv)
     if args.command == "explain":
         return explain(args.code)
@@ -115,12 +120,32 @@ def command(args: argparse.Namespace, source: str) -> int:
         print(driver.mir(source), end="")
     elif args.command == "build":
         return build_file(args, source)
+    elif args.command == "serve":
+        return serve_file(args, source)
     else:
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / args.file.stem
             driver.build(source, exe, args.sanitize)
             return subprocess.run([str(exe)], check=False).returncode
     return 0
+
+
+def rebuilt(args: argparse.Namespace, out: Path) -> bool:
+    source = args.file.read_text()
+    try:
+        driver.build(source, out)
+    except CompileError as e:
+        report(args, source, e)
+        return False
+    return True
+
+
+def serve_file(args: argparse.Namespace, source: str) -> int:
+    if not driver.serves(source):
+        raise UsageError(f"'{args.file}' has no module-level `app = FastAPI(...)` for `typethon serve` to run")
+    options = ["--host", args.host, "--port", str(args.port), *(["--no-access-log"] if args.no_access_log else [])]
+    watch = args.file.resolve().parent if args.reload else None
+    return serve.supervise(lambda out: rebuilt(args, out), watch, options)
 
 
 def build_file(args: argparse.Namespace, source: str) -> int:

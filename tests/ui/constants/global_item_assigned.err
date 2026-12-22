@@ -1,8 +1,0 @@
-error[readonly-global]: `PRICES` is a module-level value built once before `main()` runs and is read-only, so it cannot be changed
- --> global_item_assigned.py:5:5
-  |
-5 |     PRICES[name] = 2
-  |     ^^^^^^^^^^^^
-  = help: pass `PRICES` to the function as an `inout[...]` parameter, or keep it in an object
-
-1 error

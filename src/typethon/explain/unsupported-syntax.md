@@ -1,15 +1,19 @@
 # unsupported-syntax
 
-The construct is valid Python that typethon does not compile, such as `finally`, `global` or `**kwargs`. Write it with the constructs typethon supports.
+The construct is valid Python that typethon does not compile, such as `nonlocal`, `**kwargs` or a `return` inside `finally`. Write it with the constructs typethon supports.
 
 ## Rejected
 
 ```python
-def main() -> None:
+def first(xs: list[int]) -> int:
     try:
-        print("work")
+        return xs[0]
     finally:
-        print("done")
+        return 0
+
+
+def main() -> None:
+    print(first([1]))
 
 
 if __name__ == "__main__":
@@ -19,9 +23,15 @@ if __name__ == "__main__":
 ## Accepted
 
 ```python
+def first(xs: list[int]) -> int:
+    try:
+        return xs[0]
+    except IndexError:
+        return 0
+
+
 def main() -> None:
-    print("work")
-    print("done")
+    print(first([1]))
 
 
 if __name__ == "__main__":

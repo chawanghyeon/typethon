@@ -1,9 +1,10 @@
 import ast
+import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from typethon.astutil import called_name, compares_identity, loaded, named, placed, unquoted
-from typethon.class_shape import is_context_manager, is_none
+from typethon.astutil import called_name, compares_identity, is_none, loaded, named, placed, unquoted
+from typethon.class_shape import is_context_manager
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.syntax import Module, own_nodes, store_name, yields
@@ -218,6 +219,28 @@ def stable(body: list[ast.stmt], name: str) -> None:
                 )
 
 
+def leaving(node: ast.AST, looped: bool) -> ast.stmt | None:
+    if isinstance(node, ast.Return) or (isinstance(node, ast.Break | ast.Continue) and not looped):
+        return node
+    if isinstance(node, ast.FunctionDef | ast.Lambda):
+        return None
+    inside = looped or isinstance(node, ast.For | ast.While)
+    return next((s for child in ast.iter_child_nodes(node) if (s := leaving(child, inside)) is not None), None)
+
+
+def stays_inside(body: list[ast.stmt]) -> None:
+    for s in body:
+        found = leaving(s, False)
+        if found is not None:
+            word = type(found).__name__.lower()
+            raise error_at(
+                found,
+                Code.UNSUPPORTED_SYNTAX,
+                f"`{word}` inside `finally` drops the exception that is being raised, and Python 3.14 warns about it",
+                help_only(f"move the `{word}` after the `try`"),
+            )
+
+
 class WithRewriter(ast.NodeTransformer):
     def __init__(self, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
         self.managers = managers
@@ -229,6 +252,19 @@ class WithRewriter(ast.NodeTransformer):
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
         self.generic_visit(node)
         return node
+
+    def visit_Try(self, node: ast.Try) -> ast.Try:
+        self.generic_visit(node)
+        if not node.finalbody:
+            return node
+        stays_inside(node.finalbody)
+        inner: list[ast.stmt] = node.body
+        if node.handlers:
+            inner = [placed(ast.Try(node.body, node.handlers, node.orelse, []), node)]
+        handler = self.caught(node, [*copy.deepcopy(node.finalbody), self.reraise(node)])
+        guarded = placed(ast.Try(inner, [handler], [*node.finalbody], []), node)
+        self.scopes.add(guarded)
+        return guarded
 
     def visit_With(self, node: ast.With) -> list[ast.stmt]:
         self.generic_visit(node)

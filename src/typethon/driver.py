@@ -35,12 +35,15 @@ from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
 from typethon.model_web import finish_models
 from typethon.models import lower_models
+from typethon.modes import Modes
 from typethon.program import Fresh, Program
 from typethon.resolve import resolve_module
 from typethon.stub import stub_source
 from typethon.syntax import (
     validate,
 )
+from typethon.web import collect_web, finds_app
+from typethon.web_params import unit_of
 
 STACK_BYTES = 1 << 30
 RECURSION_LIMIT = 200_000
@@ -82,32 +85,47 @@ def parse(source: str) -> ast.Module:
     try:
         module = ast.parse(source)
         keep_written(module, ast.parse(source))
-        CoroutineNodes().visit(module)
         return module
     except SyntaxError as e:
         raise error_in(syntax_span(source, e), Code.INVALID_SYNTAX, e.msg) from None
 
 
-def front_end(source: str, errors: Diagnostics, executable: bool = True) -> Program:
+def serves(source: str) -> bool:
     tree = parse(source)
-    models = lower_models(tree, errors)
-    module = validate(tree, errors, executable)
+    return finds_app(tree, unit_of(tree))
+
+
+def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: Modes | None = None) -> Program:
+    tree = parse(source)
+    web = collect_web(tree, errors)
+    CoroutineNodes().visit(tree)
+    models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
+    module = validate(tree, errors, executable, web is not None)
+    module.modes = modes or Modes()
     fresh = Fresh()
     lowered = lower_module(module, fresh, errors)
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
     prog = check_types(module, lowered, resolved, fresh, errors)
     finish_models(prog, models, errors)
+    prog.web = web
+    prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
     return prog
 
 
-def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:
+def checked_bodies(source: str, executable: bool, modes: Modes) -> tuple[Program, list[Body], Diagnostics]:
     errors = Diagnostics()
+    prog = front_end(source, errors, executable, modes)
+    bodies = build_mir(prog, errors.broken)
+    implicit_copies(bodies, prog.fields())
+    if modes.learn(check_borrows(bodies, prog, errors), prog):
+        return checked_bodies(source, executable, modes)
+    return prog, bodies, errors
+
+
+def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:
     with written_names_only(source):
-        prog = front_end(source, errors, executable)
-        bodies = build_mir(prog, errors.broken)
-        implicit_copies(bodies, prog.fields())
-        check_borrows(bodies, prog.fields(), errors, prog.notes())
+        prog, bodies, errors = checked_bodies(source, executable, Modes())
         errors.abort_if_errors()
     elaborate_drops(bodies, prog.fields())
     return prog, bodies

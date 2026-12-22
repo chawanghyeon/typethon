@@ -8,6 +8,8 @@ from typethon.astutil import (
     field_name,
     generic_name,
     is_coroutine,
+    is_ellipsis,
+    is_none,
     named,
     source_text,
     subscripts,
@@ -15,7 +17,7 @@ from typethon.astutil import (
     union_parts,
     unquoted,
 )
-from typethon.class_shape import final_type, is_field, is_none, method_decorator
+from typethon.class_shape import final_type, is_field, method_decorator
 from typethon.codes import Code
 from typethon.consteval import fold
 from typethon.context import CheckContext
@@ -35,7 +37,7 @@ from typethon.errors import (
 from typethon.imports import IMPORTED_MODULES, IMPORTED_NAMES, UNTYPED, untyped_error
 from typethon.program import Func, Param, ParamKind, Var, boxed_classes, held_classes, public
 from typethon.resolve import inline_value
-from typethon.special import SPECIAL
+from typethon.special import CHANGING, SPECIAL
 from typethon.syntax import (
     ABSTRACT,
     BUILTINS,
@@ -168,7 +170,7 @@ def shadowable(name: str, func: Func | None) -> bool:
 
 
 def varying(parts: list[ast.expr]) -> bool:
-    return len(parts) == 2 and isinstance(parts[1], ast.Constant) and parts[1].value is Ellipsis
+    return len(parts) == 2 and is_ellipsis(parts[1])
 
 
 def abstract_name(ann: ast.expr | None) -> str | None:
@@ -518,7 +520,7 @@ class Collector(CheckContext):
 
     def special_signature(self, func: Func, node: ast.FunctionDef) -> None:
         name, special = node.name, SPECIAL[node.name]
-        for param in [] if name == "__call__" else func.params:
+        for param in [] if name in CHANGING else func.params:
             if param.mode is not Mode.READ:
                 raise error_at(node, Code.INVALID_CLASS_DEFINITION, f"`{name}` takes `{param.name}` as read only")
         if special.result is not None and func.ret != special.result:
@@ -654,8 +656,11 @@ class Collector(CheckContext):
                 default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
             )
         t = VarTupleT(t) if kind is ParamKind.PACKED else t
+        taken = self.module.modes.of(func.name, arg.arg, mode)
         value = None if default is None else self.default_of(func.name, default, t, arg.arg)
-        self.add_param(func, arg, Param(arg.arg, t, mode, value, kind, only=bool(vars(arg).get("positional_only"))))
+        only = bool(vars(arg).get("positional_only"))
+        param = Param(arg.arg, t, taken, value, kind, only=only, inferred=taken is not mode)
+        self.add_param(func, arg, param)
 
     def default_of(self, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
         if isinstance(default, Factory):

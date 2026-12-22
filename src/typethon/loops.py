@@ -1,8 +1,7 @@
 import ast
 from dataclasses import dataclass
 
-from typethon.astutil import call_args, calls_builtin, method_call
-from typethon.class_shape import is_constant
+from typethon.astutil import call_args, calls_builtin, is_constant, method_call
 from typethon.codes import Code
 from typethon.collect import (
     Collector,

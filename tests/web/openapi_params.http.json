@@ -1,0 +1,121 @@
+[
+ {
+  "method": "GET",
+  "path": "/api/openapi.json"
+ },
+ {
+  "method": "GET",
+  "path": "/api/docs"
+ },
+ {
+  "method": "GET",
+  "path": "/redoc"
+ },
+ {
+  "method": "GET",
+  "path": "/docs"
+ },
+ {
+  "method": "GET",
+  "path": "/n/5"
+ },
+ {
+  "method": "GET",
+  "path": "/n/7?f=2&s=b&t=1&t=2&t=3&t=4&many=x&rank=9&maybe=1"
+ },
+ {
+  "method": "GET",
+  "path": "/n/10?s=ab&many=4&rank=1"
+ },
+ {
+  "method": "GET",
+  "path": "/h"
+ },
+ {
+  "method": "GET",
+  "path": "/h",
+  "headers": {
+   "x-one": "a",
+   "x-two": [
+    "1",
+    "x"
+   ],
+   "cookie": "theme=blue"
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/p",
+  "json": {
+   "x": 2,
+   "y": 3
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/p",
+  "json": {
+   "x": 3,
+   "y": 0,
+   "rank": 3,
+   "names": {
+    "a": [
+     "1",
+     "b"
+    ]
+   },
+   "pair": [
+    1
+   ],
+   "seen": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  }
+ },
+ {
+  "method": "PUT",
+  "path": "/p/k",
+  "json": {
+   "point": {
+    "x": 2,
+    "y": 3
+   },
+   "note": "nnnnnnnnnnnnnnnnnnnnn"
+  }
+ },
+ {
+  "method": "PUT",
+  "path": "/p/k",
+  "json": {
+   "point": {
+    "x": 2,
+    "y": 3
+   }
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/list",
+  "json": [
+   {
+    "x": 2,
+    "y": 3
+   },
+   {
+    "x": 2,
+    "y": 3
+   }
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/list",
+  "json": {
+   "a": 1
+  }
+ }
+]

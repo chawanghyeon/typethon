@@ -55,9 +55,19 @@ if __name__ == "__main__":
 
 | annotation | the function gets | the caller |
 |---|---|---|
-| `x: T` | a read-only borrow (`int`, `float`, `bool` arrive as a local copy) | keeps the value |
+| `x: T` | a borrow, read-only unless the body changes or keeps `x` (`int`, `float`, `bool` arrive as a local copy) | keeps the value, unless the body keeps it |
 | `x: inout[T]` | a mutable borrow; changes are seen by the caller | keeps the value |
 | `x: own[T]` | the value itself | loses the value |
+
+Plain `x: T` is enough: the compiler reads the mode from the body. A body that changes `x`, as `x.append(1)`,
+`x.n += 1` or a call that changes it does, takes it as `inout`, so the caller sees the change as in CPython. A body that
+keeps `x`, by storing it in a field, a list or a module value or by returning it, takes it as `own`, so a caller that
+uses its value afterwards gets an error that says to copy it. A body that gives a text or a tuple parameter a new value,
+as `name = name.strip()`, works on its own copy. The mode is worked out for every function together and is the same for a
+method and the methods that override it. Writing `inout[T]` or `own[T]` states the mode in the signature, and the body is
+then checked against it; an argument of a written `inout[T]` must be a variable, while a call may pass `[1, 2]` where the
+mode was worked out. A parameter of a type that can change cannot be assigned a new value whole, because CPython would
+leave the caller's value alone; use another name.
 
 A value passed as `inout` cannot be passed again, or moved, in the same call. A list cannot be changed while a
 `for` loop runs over it; the loop variable borrows each element. Changes through the loop variable, such as
@@ -380,6 +390,170 @@ references, such as graphs, hold list indices instead.
   `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `AssertionError`,
   `RuntimeError` (`NotImplementedError`, `RecursionError`), `MemoryError`, `UnicodeError` (`UnicodeDecodeError`,
   `UnicodeEncodeError`, under `ValueError`, raised by `encode` and `decode`), or a class of the module such as
+  `class ParseError(ValueError): pass`, which names one base exception defined above it. An exception class may have an
+  `__init__`, fields and methods: `except ParseError as e` then reads `e.line` and calls its methods, a function takes and
+  returns such an exception as any object, `raise make_error()` raises it, and `str(e)` is what CPython keeps in `args`:
+  the argument of `super().__init__(...)`, else what the class was called with by position. In an extension module such a
+  class stays inside the module. The
+  message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
+  key instead, an `int`, `str` or `bool`. A `raise` ends its path as `return` does, and `if x is None: raise ...`
+  narrows `x` after it. `raise E(...) from err` takes the exception a handler caught, or `None`: which handler
+  catches the new exception and what the program prints are as in CPython, but the exception is not kept as the
+  new one's `__cause__`, so an uncaught one ends the process with its own message alone, without the chain of
+  causes that CPython's traceback shows, as a panic message differs from a traceback in any case. Any other
+  expression after `from` is rejected.
+- `type(x).__name__` is a `str`: the name of `x`'s class as CPython gives it (`int`, `str`, `list`, `dict`, `tuple`,
+  `NoneType`, `function`, an enum, class or generic class without its arguments). For an object of a class with
+  subclasses it is the name of the class the object holds, for a union or optional the name of the member held, and for
+  a caught exception the name of the raised class, including classes of the module. `x` is still evaluated. `type(x)`
+  anywhere else is rejected in favour of `isinstance` or `type(x).__name__`.
+- `name := value` inside `if`, `elif`, `while`, comprehension conditions, `and`/`or` and call arguments assigns
+  `name` as `name = value` does, and the expression is then the variable: it follows the ownership rules of reading
+  the name there, so `(m := d.get(k)) is not None` narrows `m` in the body. The variable belongs to the function, also
+  when assigned inside a comprehension. A variable assigned on one side of `and` or `or` only is possibly unassigned
+  after it, so `if a and (n := f()) > 0: print(n)` is rejected as unassigned, because a condition is evaluated into one
+  value before it is tested. `:=` inside a lambda is rejected.
+- `try` with `except E:`, `except (A, B):`, `except E as e:` and `else:` catches an exception by class through
+  CPython's hierarchy, including the `IndexError`, `KeyError`, `ZeroDivisionError` and others that operations
+  raise; the first handler that matches runs, and an exception no handler matches keeps unwinding. `e` holds the
+  caught exception for `print(e)`, `str(e)`, `f"{e}"` and `raise e`, and exists only inside its handler, as CPython
+  deletes the name when the handler ends: a variable `e` of the function is a different variable, which leaving the
+  handler deletes, whether it ends, raises, breaks, continues or returns, so it can be assigned again after the handler
+  but not read before that. A bare `raise` inside a handler re-raises the exception it handles. A
+  variable assigned inside `try` may be unassigned in a handler, so reading it after the `try` needs an assignment on
+  every path. `finally:` runs on every way out: the end of the block, `return`, `break`, `continue` and an
+  exception, which then keeps unwinding; a `return`, `break` or `continue` that leaves the `finally` itself is rejected,
+  because it drops the exception, as Python 3.14 warns. A bare `except:` is rejected as PEP 8 advises, in favour of `except Exception:`. A panic that
+  ends the process, such as running out of stack in an executable, is not an exception and cannot be caught. An
+  allocation the system refuses ends the process with `panic: out of memory`, as Rust's allocator aborts, while a
+  repeat count or width too large to allocate, as in `[0] * 2**62`, raises `MemoryError` before allocating, as in
+  CPython.
+- A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples, `frozenset` of them and
+  earlier constants is a constant; every use reads that value, as Rust's `const` does. Any other module-level assignment, such as a list,
+  dict or set, a comprehension, an object (`CONFIG = Config("x")`) or a call (`BY_ID = {p.id: p for p in ITEMS}`), is a
+  module value: it is built once, before `main()` runs, in the order the module lists it, as CPython builds it on
+  import, and it is dropped when the program ends. Every function, method, generator, nested function and lambda reaches
+  it by name, and a function may change it: `db[key] = item`, `COUNTS[0] += 1`, `LOG.append(line)`. The compiler works
+  out which module values each function reads and changes, through every call it makes, and rejects a call that changes
+  one while the caller still borrows from it, as `for item in db.values(): remove(item.id)`, and a borrow held across an
+  `await` or a `yield` of a value some function changes, where another task could change it. So no borrow is checked
+  while the program runs, where Rust's `RefCell` would. In an extension module a module value is read-only, because
+  Python code could run in the middle of a call: changing one there is a `readonly-global` error, and a function that
+  needs to change it takes it as a parameter or keeps it in an object. Moving a module value into another value is a
+  `readonly-global` error everywhere; `str`, `int`, `float`, `bool`, enums and tuples of them are copied instead. An
+  initializer sees only what CPython has defined above it, including what the functions and
+  classes it calls read, and an initializer that raises ends the program as an uncaught exception does. A default value
+  may name a module value as a whole (`def f(xs: list[int] = PRIMES)`); the call that omits the argument reads the value.
+  A default of an exported function, a field default and an annotation that names a module value are not supported yet.
+- `async def` makes a coroutine, as a generator is made by `yield`: `async def fetch(id: int) -> str` and `await fetch(1)`
+  inside another `async def`, for functions, methods, `@staticmethod` and `@classmethod`; the result may be any type,
+  `None` included, and an exception passes through `await` to a `try` around it. It compiles as Rust compiles an
+  `async fn`: one struct of the locals, and a function that polls the future it awaits and resumes at the `await` it
+  stopped at, so a chain of awaits is one allocation per task. A coroutine is made only to be awaited, as
+  `await f(x)`, or to be passed to `asyncio.create_task`, `asyncio.gather` or `asyncio.wait_for`; it is not stored in
+  a variable, a list or a field, returned, or passed on, because the frame it makes must stay where its first poll
+  found it, as Rust's `Pin` keeps it. A forgotten `await` is an `invalid-async` error with a fix. A coroutine that
+  awaits itself, directly or through others, keeps the frame of that call on the heap, as Rust asks for `Box::pin`.
+  `main` may be `async def main() -> None` when the guard reads `asyncio.run(main())`; `asyncio.run` is not called
+  anywhere else. With `import asyncio`: `await asyncio.sleep(s)` (`sleep(0)` yields once), `asyncio.create_task(f(x))`
+  gives an `asyncio.Task[T]` that is `await`ed, asked `.done()` or `.cancel()`led, and runs from the end of the queue as
+  in CPython; `await asyncio.gather(f(), g())` gives a `list[T]` when every result has one type and is unpacked as
+  `a, b = await asyncio.gather(f(), g())` when they differ; `await asyncio.wait_for(f(), timeout)` stops `f` and
+  raises `TimeoutError` when the time is out; `asyncio.CancelledError` and `asyncio.TimeoutError` are caught as in
+  CPython. A task runs apart from the code that made it, so `create_task` and `gather` take coroutine calls whose
+  parameters are owned or copied, as `own[...]`, `str`, tuples and numbers are, never an `inout` parameter, a borrowed
+  list or object or a borrowed `self`: two tasks never reach the same value. A task cancelled with `.cancel()` or by
+  the end of `asyncio.run` stops at its `await` and drops its locals without running its `except` blocks, as a
+  generator closes; awaiting it raises `CancelledError`. The result of a task of a list, string or object can be
+  taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object.
+  `async for`, `async with`, async generators, `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
+  `gather(..., return_exceptions=True)` are rejected, and extension modules do not export coroutines yet.
+- A `def` inside a function is a nested function: it reads the variables of the functions around it when it is
+  called, as CPython's closures do, and calls itself and the nested functions beside it. It compiles as a function
+  of its own that takes those variables as extra read-only arguments, so a direct call costs what any call costs.
+  A nested function cannot change a variable it reads from outside, as Rust's `Fn` closure cannot; pass that
+  variable as an `inout` parameter. A variable it reads must be assigned before the nested function is first
+  called or passed, and a nested function whose name is also a variable, defined twice, or reading a variable
+  that another one shadows where it is called is rejected.
+- `f: Callable[[int, str], bool]`, with `from collections.abc import Callable`, is a parameter that takes a
+  function: a function of the module, a nested function or a lambda, and `f(1, "a")` calls it. The function value
+  is a pointer to a struct on the caller's stack that holds the call and the variables the function reads, as
+  Rust passes a closure as `&dyn Fn`, so passing one allocates nothing. It borrows those variables for the call,
+  so the call cannot also change them through an `inout` argument. A function value is lent to the call it is
+  passed to: it is not stored in a variable, a list or a field, returned, printed or declared `inout` or `own`,
+  because the variables it points at live only in the caller. A function passed as a value takes each parameter
+  by position and read-only, and cannot be a generator, a method or a builtin such as `len`; pass a lambda that
+  calls it. A lambda is passed to a `Callable[...]` parameter, which gives its parameter types, or given as a
+  `key=`; storing one in a variable is rejected, as PEP 8 asks for a `def`. Extension modules do not take a
+  Python function as an argument yet.
+- `T = TypeVar("T")` at the top level is a type variable, and a top-level function whose parameters use one, or
+  take a `Sequence[X]` or `Iterable[X]`, is generic: `def first(xs: list[T]) -> T`. typethon checks its body once
+  with `T` standing for every type, so it may move, pass, return, store, compare with `==` and print a `T`, as mypy
+  allows for an unbounded type variable, and then compiles one copy per set of argument types its calls pass, as Rust
+  compiles a generic function, so a generic call costs what a plain call costs. Each call's arguments say what `T`
+  is: two arguments that make `T` different types, a `T` that appears only in the return type, and a `None` that
+  leaves `T` open are rejected. A `Callable[[T], V]` parameter takes a function, or a lambda whose return type
+  becomes `V`. Moves follow each copy's types: `return xs[0]` copies an `int` or a `str` and is rejected for a list
+  or an object, as the error inside that copy names the call it came from. A `Sequence[X]` parameter takes a list or
+  a `tuple[X, ...]` and is read-only; an `Iterable[X]` parameter takes a list, set, tuple, dict (its keys) or `str`
+  and is only looped over; a `Mapping[K, V]` parameter is a read-only `dict[K, V]`. A type variable bound to a class of
+  the module, `S = TypeVar("S", bound=Shape)`, stands for that class or any subclass: the body reads the fields and
+  calls the methods of `Shape` on an `S` and passes it where a `Shape` is taken, each call's copy calls the
+  subclass's own methods, and an argument outside the class is rejected. A type variable takes no other bound,
+  constraints or variance yet, a function that calls itself with a larger type, as `f([x])` from `f(x)`, is rejected
+  because it would need endless copies, and an extension module does not export a generic function, which has no copy
+  until the module calls it. A method whose parameters use a type variable of its own, or take a `Sequence[X]` or
+  `Iterable[X]`, is generic in the same way: `def first(self, items: list[T]) -> T` in a plain class, or
+  `def map(self, f: Callable[[T], U]) -> Box[U]` in `Box(Generic[T])`, where `T` is the class's and `U` the method's.
+  A call of one on an object lent as its base is rejected, because each subclass compiles its own copies, and so is an
+  `__init__` that takes a type variable, as each field has one type; an extension module leaves a generic method out
+  of the class Python sees.
+- `class Stack(Generic[T]):` is a generic class, a plain class or a `@dataclass` whose fields and methods use `T`.
+  typethon checks it once with `T` standing for every type, as it checks a generic function, and compiles one copy
+  per set of type arguments the program names, so `Stack[int]` and `Stack[str]` are two classes with their own
+  struct and methods, as Rust monomorphizes `Vec<T>`. An annotation names the type arguments, `s: Stack[int]`, as
+  does a call, `Stack[int]()`; a call without them takes them from the variable it fills, `s: Stack[int] = Stack()`,
+  or from its arguments, `Box(3)` makes a `Box[int]`, and a call that says neither is rejected. A generic function
+  takes a generic class, `def drain(s: inout[Stack[T]]) -> list[T]`, and binds `T` from the copy it gets. A pattern
+  or `isinstance` test names the class without arguments and tests the copy the value holds. A dataclass copy prints
+  as CPython prints it, `Box(value=3)`. A class extends a copy: `class IntStack(Stack[int])` is a plain class and
+  `class NamedStack(Stack[T])` is generic in the type variables its base names, as in CPython, with no `Generic[...]`
+  of its own. It inherits the base's fields and methods with the type arguments in place of the base's type variables
+  and stands in for the copy it extends, so a `Stack[int]` parameter takes an `IntStack` and calls its overrides;
+  each copy of a generic class also makes the copies of the generic subclasses that extend it, as a class with
+  subclasses always dispatches, and `isinstance(s, NamedStack)` tests for the copy that extends the value's class.
+  A bare `Stack` in an annotation or as a base, a type argument outside a bound, a generic class with another base,
+  and a class that names itself with a larger type argument, as `Tree[list[T]]` in `Tree[T]`, are rejected, and an
+  extension module does not take, return or export a copy yet.
+- `match` takes literal patterns (`case 0:`, `case -1:`, `case "go":`), enum members (`case Color.RED:`), `None`,
+  `True` and `False`, `_`, a capture (`case n:`), alternatives (`case 1 | 2:`), `as` (`case (0, y) as p:`), tuple
+  patterns with one item per tuple item (`case (0, y):`), class patterns (`case Circle(r=0):`, `case Point(x, y):`)
+  and guards (`case n if n > 0:`). A class pattern takes fields by name, or by position in a `@dataclass`, whose
+  `__match_args__` lists its fields in order; a class with its own `__init__` takes names only, as CPython raises
+  `TypeError` on positions it has no `__match_args__` for. On a value that may hold a subclass it tests the class
+  as `isinstance` does and narrows the subject, so its fields read the subclass's; on a `T | None` it is false for
+  `None`; a field it names must exist, where CPython would fail the match quietly. A builtin type's pattern takes
+  at most one pattern for the whole value, as CPython's do: on a union `case int(n):` tests the tag and binds the
+  `int`, `case str():` matches any `str`, and a literal such as `case 0:` matches only the `int` member. Before names are resolved
+  the statement becomes an `if`/`elif` chain: each pattern a test of `==`, `is None` and the tuple items, each
+  capture an assignment, so a capture moves, copies or borrows as `n = subject` would, and after `case None:` the
+  subject is narrowed to `T` in the later cases. A subject that is not a variable, field or item, or one a guard
+  could change through a call, is evaluated once into a hidden variable, as CPython evaluates it once. As in Rust,
+  every value must reach a case: a missing enum member, subclass, union member, `None`, `True` or `False` is an error that names the value
+  and offers a case that raises `NotImplementedError`, and a case that earlier unguarded cases cover is an error
+  whose safe fix removes it, found by the usefulness algorithm of `rustc_pattern_analysis`. So the last case runs
+  without a test, and a function whose cases all return needs no `return` after the `match`. A class with
+  subclasses counts as one case per class, itself included, since its own objects exist too, and a union one case
+  per member. The last case sees the subject narrowed to the members no earlier case covers in full, so after
+  `case Color.RED:` and `case Color.GREEN:` on `Color | str`, `case str(name):` binds a `str`. Mapping and starred
+  patterns, `|` alternatives that bind names, a pattern that tests a subclass or a union member of a tuple item,
+  and a subclass pattern on a union that holds its base are not supported yet.
+- `assert c` and `assert c, message` panic with the message, or with the failed condition as Rust's `assert!` does.
+- `raise E`, `raise E()` and `raise E(message)` raise the exception; uncaught, it panics with the message, or with
+  the exception's name when there is none. `E` is `Exception`, `ArithmeticError` (`ZeroDivisionError`,
+  `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `AssertionError`,
+  `RuntimeError` (`NotImplementedError`, `RecursionError`), `MemoryError`, `UnicodeError` (`UnicodeDecodeError`,
+  `UnicodeEncodeError`, under `ValueError`, raised by `encode` and `decode`), or a class of the module such as
   `class ParseError(ValueError): pass`, which names one base exception defined above it and holds only `pass`. The
   message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
   key instead, an `int`, `str` or `bool`. A `raise` ends its path as `return` does, and `if x is None: raise ...`
@@ -407,8 +581,9 @@ references, such as graphs, hold list indices instead.
   handler deletes, whether it ends, raises, breaks, continues or returns, so it can be assigned again after the handler
   but not read before that. A bare `raise` inside a handler re-raises the exception it handles. A
   variable assigned inside `try` may be unassigned in a handler, so reading it after the `try` needs an assignment on
-  every path. `finally` is rejected, because every value is dropped on each way out of `try` already, as Rust's
-  `Drop` replaces it; a bare `except:` is rejected as PEP 8 advises, in favour of `except Exception:`. A panic that
+  every path. `finally:` runs on every way out: the end of the block, `return`, `break`, `continue` and an
+  exception, which then keeps unwinding; a `return`, `break` or `continue` that leaves the `finally` itself is rejected,
+  because it drops the exception, as Python 3.14 warns. A bare `except:` is rejected as PEP 8 advises, in favour of `except Exception:`. A panic that
   ends the process, such as running out of stack in an executable, is not an exception and cannot be caught. An
   allocation the system refuses ends the process with `panic: out of memory`, as Rust's allocator aborts, while a
   repeat count or width too large to allocate, as in `[0] * 2**62`, raises `MemoryError` before allocating, as in
@@ -501,10 +676,12 @@ references, such as graphs, hold list indices instead.
   A `bool` compares with an `int` or a `float` as `0` or `1`, as CPython's `bool` subclasses `int`: `flag < 2`.
   A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print
   `1` where Typethon prints `1.0`.
-- A condition is a `bool`, or a `str`, list, dict or set that is false when empty, as PEP 8 recommends for sequences:
-  `if not xs:`, `while stack:`. An `int`, a `float` or a `T | None` must be compared, like `n != 0` or
-  `x is not None`, as PEP 8 warns against `if x:` when `x is not None` is meant. Outside a condition, `and` and
-  `or` take `bool` operands, because CPython gives back an operand: `name or "anon"` is a `str`.
+- A condition tests any value that can be false, as CPython does: a `bool`, a number that is not zero, a `str`, list,
+  dict or set that is not empty, an object by its `__bool__` or `__len__`, and a `T | None` that holds a true value, after
+  which it is a `T`. A value that is always true, such as an object of a class without those methods or a member of a
+  plain `Enum`, is rejected, as TypeScript rejects a condition that always holds. `a or b` gives back an operand as in
+  CPython: `name or "anon"` is a `str` for a `name` of `str | None`, and both sides have one type, `None` apart. `and`
+  takes `bool` operands outside a condition.
 - `a = b = 0` evaluates the value once and stores it into each target left to right, as CPython does, for values
   that never change; `a = b = []` is rejected, because CPython makes both names one list.
 - `a, b = b, a` swaps two variables, fields, list elements or dict values in place, so owned values swap without a
@@ -758,8 +935,7 @@ references, such as graphs, hold list indices instead.
   inline. A class that holds itself through a field that is never None, or through a tuple, is rejected, because
   no such object can be built.
 - A method takes `self` as a read borrow; `self: inout[Self]` changes the object and `self: own[Self]` consumes it,
-  with `Self` from `typing` (PEP 673). The mode is written in the signature, as Rust writes `&mut self` and Swift
-  writes `mutating`, so changing a method body never changes what its callers may do. `obj.m(obj.n)` works for an
+  with `Self` from `typing` (PEP 673). Plain `self` takes the mode its body needs, as any parameter does. `obj.m(obj.n)` works for an
   `inout` receiver, as Rust's two-phase borrows allow `v.push(v.len())`. An augmented assignment to a list item or dict
   value holds that place until its value is computed, so `d[k] += f(d)` is rejected when `f` changes `d`: CPython
   binds the target before the value runs, and holding it is how that binding stays valid without a reference count.
@@ -772,7 +948,7 @@ references, such as graphs, hold list indices instead.
   condition, where `__bool__` comes first; `__eq__` and `__lt__` (`other` is the class itself, and `__eq__`
   may take `other: object` when it starts with `if not isinstance(other, C): return NotImplemented`, which is always false here; `==` through a base is rejected when a subclass has an `__eq__` of its own), used by `==`, `!=`, `<` and `>` (`a > b` is `b.__lt__(a)`, as CPython reflects it), by `in`,
   `index`, `count` and `remove` of a list of the class, by `==` of containers that hold it and by `list.sort()`;
-  `__enter__` and `__exit__`, which a `with` calls, `__contains__` (`x in obj`), `__getitem__` (`obj[key]`, one key, read only) and `__call__` (`obj(...)`, whose parameters
+  `__enter__` and `__exit__`, which a `with` calls, `__contains__` (`x in obj`), `__getitem__` (`obj[key]`, one key), `__setitem__` (`obj[key] = value`) and `__delitem__` (`del obj[key]`), which may change `self`, and `__call__` (`obj(...)`, whose parameters
   may be `inout` or `own`); and `__add__`, `__sub__`, `__mul__` and `__neg__`, whose result is whatever they return. An
   operator on two objects calls the method as an ordinary method call, so a class with subclasses calls the method of
   the object's own class. `<=`, `>=`, `sorted`, `min` and `max` of such a class, a chained comparison, an augmented
@@ -857,3 +1033,51 @@ references, such as graphs, hold list indices instead.
   JDK 19's `Double.toString` uses, with its 617 powers of ten computed by the compiler from Python's exact integers;
   a subnormal float tries each length from one digit up with `snprintf` and `strtod`, because JDK states Schubfach
   with at least two digits, and CPython prints the smallest subnormal as `5e-324`.
+
+## Web programs
+
+A module with `app = FastAPI(...)` is a server: the names of `fastapi`, `starlette` and `uvicorn` are known to the compiler
+as `math` is, and routes, parameters and dependencies are worked out at compile time. It answers with the bytes FastAPI
+answers with: `tests/web` runs each program under both and compares status, headers and body, `/openapi.json` and the
+documentation pages included. Anything outside the lists below is rejected with an error that names it.
+
+- `FastAPI(...)` takes `title`, `summary`, `description`, `version`, `openapi_url`, `docs_url`, `redoc_url`,
+  `openapi_tags`, `servers`, `terms_of_service`, `contact`, `license_info`, `dependencies`, `responses` and `lifespan`, and
+  `APIRouter(...)` takes `prefix`, `tags`, `dependencies`, `responses`, `deprecated` and `include_in_schema`, all literals.
+  `app.include_router(router, ...)` copies the routes the router holds at
+  that line, and the tags, dependencies and responses of the app, the `include_router` call, the router and the route
+  are merged in that order, as FastAPI merges them.
+- `@app.get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `trace`, `api_route(methods=[...])` and
+  `app.add_api_route(path, function, ...)` take `status_code` (a number or `status.HTTP_...`), `summary`,
+  `description` (else the docstring), `response_description`, `operation_id`, `tags`, `dependencies`, `responses`,
+  `deprecated`, `include_in_schema`, `name`, `response_model` with its `_exclude_none`, `_exclude_unset`,
+  `_exclude_defaults`, `_by_alias`, `_include` and `_exclude` options, and `response_class` of `JSONResponse`,
+  `HTMLResponse`, `PlainTextResponse`, `RedirectResponse` or `Response`.
+- A route's `return` writes the answer, so it may give a parameter, a module value, part of either, a `Response` or any
+  value of the return type without a copy, and each `return` of a route without a return type may give another type.
+- A parameter is classified as FastAPI classifies it: a name in the path is a path parameter, a scalar or a list of
+  scalars a query parameter, a model, `dict`, `set` or a `list` of models a body, `UploadFile` a file, and
+  `Annotated[T, Query(...)]`, `Path`, `Header` (underscores become hyphens), `Cookie`, `Body(embed=True)`, `Form`,
+  `File`, or the same call as the default says otherwise; `Query`, `Header`, `Cookie` and `Form` also fill a model from its
+  fields. An alias such as `UserDep = Annotated[User, Depends(current)]` stands for what it names. Several bodies are read
+  under their names. Errors are
+  collected in FastAPI's order (dependencies, path, query, header, cookie, body) into the 422 body. An `int` is 64 bits
+  wide, so a larger number in a request is an `int_overflow` error, and a `\\ud800` escape without its pair is invalid
+  JSON, because a `str` holds only text UTF-8 can write.
+- `Depends(f)`, `Security(f, scopes=[...])`, `Annotated[C, Depends()]` for a class and `dependencies=[...]` run in
+  FastAPI's order, each function once per request unless `use_cache=False`. A `def` or `async def` that yields once is
+  written into the route around the rest of it, as `with` would hold it, so what follows the `yield` runs after the
+  handler and an exception of the handler is raised at the `yield`.
+- `Request` has `method`, `url`, `base_url`, `headers`, `query_params`, `path_params`, `cookies`, `client`,
+  `await request.body()` and `await request.json()`, which reads the type of the variable it is assigned to. A
+  `response: Response` parameter takes `status_code`, `headers[...]`, `headers.append`, `set_cookie` and `delete_cookie`, and
+  `Response`, `JSONResponse`, `PlainTextResponse`, `HTMLResponse` and `RedirectResponse` calls take their content,
+  `status_code`, `headers` and `media_type`. `HTTPException`, a class based on it, `RequestValidationError` and
+  `@app.exception_handler(E)` work as in FastAPI; the 404, 405 with `Allow`, slash redirect and 500 answers are
+  starlette's.
+- `BackgroundTasks.add_task(f, ...)` keeps the arguments and runs `f` on the event loop after the answer, `lifespan=` and
+  `@app.on_event("startup")` and `("shutdown")` run around the server, and `uvicorn.run(app, host=, port=, log_level=,
+  access_log=)` under the `__main__` guard gives the defaults of the program's command line.
+- A handler runs on the event loop, whether `def` or `async def`; FastAPI runs a `def` in a thread, which shows only when it
+  blocks.
+- Not supported yet: `WebSocket`, `StreamingResponse`, `FileResponse`, security schemes, middleware and `app.mount`.
