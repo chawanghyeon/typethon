@@ -2,6 +2,7 @@ import ast
 from dataclasses import dataclass
 
 from typethon.astutil import (
+    display_items,
     field_name,
     generic_name,
     source_text,
@@ -33,6 +34,7 @@ from typethon.syntax import (
     IMPORTED_MODULES,
     IMPORTED_NAMES,
     is_callable,
+    is_frozen_call,
     is_generic,
     iterated_type,
     validate_constant_shape,
@@ -44,6 +46,7 @@ from typethon.types import (
     DynT,
     EnumT,
     FnT,
+    FrozenSetT,
     IterT,
     Kind,
     ListT,
@@ -56,6 +59,7 @@ from typethon.types import (
     UnionT,
     VarTupleT,
     dict_type,
+    frozenset_type,
     immutable,
     is_copy,
     set_type,
@@ -63,7 +67,19 @@ from typethon.types import (
     union_of,
 )
 
-GENERICS = ("list", "dict", "set", "tuple", "Optional", "Union", "Iterator", "Callable", *ABSTRACT, "Mapping")
+GENERICS = (
+    "list",
+    "dict",
+    "set",
+    "frozenset",
+    "tuple",
+    "Optional",
+    "Union",
+    "Iterator",
+    "Callable",
+    *ABSTRACT,
+    "Mapping",
+)
 LENT = "a function value is lent to the call it is passed to, as Rust lends a closure as `&dyn Fn`"
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | set(IMPORTED_NAMES) | set(IMPORTED_MODULES)
@@ -138,10 +154,32 @@ class Collector(CheckContext):
 
     def constant_value(self, value: ast.expr, expected: Type | None, name: str) -> ast.expr:
         validate_constant_shape(value, (), "a default value")
-        t = self.expr(value, expected, Mode.READ)
+        t = self.constant_type(value, expected)
         if expected is not None and t != expected:
             raise mismatch(value, t, name, expected)
         return fold(value)
+
+    def constant_type(self, value: ast.expr, expected: Type | None) -> Type:
+        if not is_frozen_call(value):
+            return self.expr(value, expected, Mode.READ)
+        hint = expected.elem if isinstance(expected, FrozenSetT) else None
+        if not value.args:
+            if hint is None:
+                raise error_at(
+                    value,
+                    Code.MISSING_ANNOTATION,
+                    "cannot infer the type of `frozenset()`",
+                    help_only("annotate it like `NAMES: frozenset[str] = frozenset()`"),
+                )
+            return FrozenSetT(hint)
+        arg = value.args[0]
+        items = display_items(arg) or [arg]
+        types = {self.constant_type(item, hint) for item in items}
+        if len(types) != 1:
+            raise error_at(
+                arg, Code.MISMATCHED_TYPES, f"set items must share one type, got {', '.join(sorted(map(show, types)))}"
+            )
+        return frozenset_type(types.pop(), value)
 
     def class_order(self) -> list[str]:
         order: list[str] = []
@@ -211,6 +249,9 @@ class Collector(CheckContext):
 
     def generic_set(self, node: ast.Subscript) -> Type:
         return set_type(self.resolve(node.slice), node)
+
+    def generic_frozenset(self, node: ast.Subscript) -> Type:
+        return frozenset_type(self.resolve(node.slice), node)
 
     def generic_tuple(self, node: ast.Subscript) -> Type:
         parts = subscripts(node)

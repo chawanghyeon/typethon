@@ -1,0 +1,7 @@
+error[invalid-key-type]: set items must be int, str, bool, an enum, or a tuple or union of them, got float
+ --> frozenset_item_type.py:2:13
+  |
+2 |     floats: frozenset[float] = frozenset()
+  |             ^^^^^^^^^^^^^^^^
+
+1 error

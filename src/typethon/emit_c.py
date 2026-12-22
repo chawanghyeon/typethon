@@ -90,6 +90,7 @@ from typethon.types import (
     DynT,
     EnumT,
     FnT,
+    FrozenSetT,
     IterT,
     ListT,
     OptT,
@@ -695,7 +696,15 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out.insert(RUNTIME.index("format.h"), pow10_table())
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
-    roots: list[Type] = [*(ClassT(name) for name in prog.class_order), *dicts, *sets, *opts, *tuples, *found.unions]
+    frozens = [t for t in sets if isinstance(t, FrozenSetT)]
+    roots: list[Type] = [
+        *(ClassT(name) for name in prog.class_order),
+        *dicts,
+        *(t for t in sets if t not in frozens),
+        *opts,
+        *tuples,
+        *found.unions,
+    ]
     values = struct_order(prog, roots)
     named = {body.name: body for body in bodies}
     vt_typedefs, vt_structs = vtable_types(prog, named)
@@ -712,10 +721,10 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
     helpers += [*map(union_functions, found.unions), FOLD_DEFS]
     enums = [EnumT(name) for name in prog.enums]
-    helpers += [shown_functions(t) for t in [STR, *enums, *lists, *values] if printable(t)]
+    helpers += [shown_functions(t) for t in [STR, *enums, *lists, *values, *frozens] if printable(t)]
     helpers += [enum_functions(e) for e in prog.enums.values()]
     fields = prog.fields()
-    helpers += [equality_functions(t, fields) for t in [*values, *lists]]
+    helpers += [equality_functions(t, fields) for t in [*values, *lists, *frozens]]
     literals = Literals()
     emitters = [emitter(prog, body, literals) for body in bodies]
     out += generator_structs([e for e in emitters if isinstance(e, GeneratorEmitter)])

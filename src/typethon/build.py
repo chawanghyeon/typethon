@@ -80,6 +80,7 @@ from typethon.types import (
     DictT,
     DynT,
     EnumT,
+    FrozenSetT,
     Kind,
     ListT,
     Mode,
@@ -123,6 +124,18 @@ def may_overlap(a: ast.expr, b: ast.expr, bindings: Bindings) -> bool:
 
 def concatenation(t: Type) -> Intrinsic:
     return Intrinsic.TUPLE_CONCAT if isinstance(t, TupleT) else Intrinsic.CONCAT
+
+
+def changed_in_place(op: ast.operator, t: Type) -> bool:
+    if isinstance(t, FrozenSetT):
+        return False
+    return isinstance(t, SetT | DictT) or (isinstance(op, ast.Add) and (isinstance(t, ListT) or t == STR))
+
+
+def rebinding(s: ast.AugAssign, t: Type) -> Intrinsic:
+    if isinstance(t, SetT):
+        return SET_OPERATORS[type(s.op)][0]
+    return Intrinsic.REPEAT if isinstance(s.op, ast.Mult) else concatenation(t)
 
 
 def op_name(op: ast.AST) -> str:
@@ -268,7 +281,7 @@ class Builder(DisplayBuilder):
             if (t, self.prog.types[s.value]) == (INT, INT):
                 self.guard_int(op_name(s.op), (Copy(Place(old)), v), s, where)
             self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
-        elif (isinstance(s.op, ast.Add) and (isinstance(t, ListT) or t == STR)) or isinstance(t, SetT | DictT):
+        elif changed_in_place(s.op, t):
             v = self.detached_from(s.target, [s.value]).get(s.value) or self.operand(s.value)
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
             poured = Intrinsic.ABSORB if self.prog.uses[s.value] is Mode.OWN else Intrinsic.EXTEND
@@ -278,8 +291,7 @@ class Builder(DisplayBuilder):
             v = self.operand(s.value)
             joined = self.temp(t, s.target)
             left = self.ref_to(dest, t, RefKind.SHARED, None, where)
-            name = Intrinsic.REPEAT if isinstance(s.op, ast.Mult) else concatenation(t)
-            self.emit_call(name, [left, v], Place(joined), None, where)
+            self.emit_call(rebinding(s, t), [left, v], Place(joined), None, where)
             self.push(Drop(dest, where))
             self.push(Assign(dest, Use(Move(Place(joined))), where))
         self.end_statement(s)

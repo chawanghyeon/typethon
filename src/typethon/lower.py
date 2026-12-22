@@ -31,8 +31,8 @@ KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
 DICT_VIEWS = ("items", "keys", "values")
-CONSUMERS = ("sorted", "set", "sum", "min", "max", "any", "all")
-KEY_CONSUMERS = ("list", "tuple", "sorted", "set")
+CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all")
+KEY_CONSUMERS = ("list", "tuple", "sorted", "set", "frozenset")
 SHARED_DISPLAYS = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
 
 

@@ -63,6 +63,7 @@ from typethon.types import (
     DynT,
     EnumT,
     FnT,
+    FrozenSetT,
     IterT,
     ListT,
     Mode,
@@ -92,7 +93,8 @@ DISPLAYS: dict[type, str] = {ast.List: "list", ast.Dict: "dict", ast.Set: "set",
 
 
 def displayed(e: ast.expr, expected: Type | None) -> Type | None:
-    return member_for(DISPLAYS.get(type(e), "set"), expected)
+    name = e.func.id if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) else "set"
+    return member_for(DISPLAYS.get(type(e), name), expected)
 
 
 def condition_error(test: ast.expr, t: Type) -> CompileError:
@@ -445,6 +447,7 @@ class Checker(
         self.killed = []
         inlined = inline_constants(func.node, self.free[func.node], self.constant_values)
         self.declared = {e: self.constant_types[name] for e, name in inlined.items() if name in self.constant_types}
+        self.frozen |= frozen_displays(func.node)
         self.block(func.node.body)
         self.unfilled()
         self.share_mutability(func)
@@ -460,7 +463,7 @@ class Checker(
             annotation = declared[name].annotation
             expected = None if annotation is None else self.resolve(annotation)
             values[name] = self.constant_value(value, expected, name)
-            if isinstance(expected, VarTupleT):
+            if isinstance(expected, VarTupleT | FrozenSetT):
                 self.constant_types[name] = expected
         for cls in class_nodes:
             inline_class_body(cls, defined_before(values, declared, cls))
@@ -925,15 +928,17 @@ class Checker(
 
     def infer_Call(self, e: ast.Call, expected: Type | None, use: Mode) -> Type:
         if empty_set(e):
+            assert isinstance(e.func, ast.Name)
             if not isinstance(expected, SetT):
                 raise error_at(
                     e,
                     Code.MISSING_ANNOTATION,
-                    "cannot infer the type of `set()`",
-                    help_only("annotate it like `s: set[int] = set()`"),
+                    f"cannot infer the type of `{e.func.id}()`",
+                    help_only(f"annotate it like `s: {e.func.id}[int] = {e.func.id}()`"),
                 )
-            self.calls[e] = expected
-            return expected
+            t = (FrozenSetT if e.func.id == "frozenset" else SetT)(expected.elem)
+            self.calls[e] = t
+            return t
         template = self.generic_called(e)
         t = self.call(e) if template is None else self.construct_generic(e, template, expected)
         if e in self.lookups and use is Mode.OWN:

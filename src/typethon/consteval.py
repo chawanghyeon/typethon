@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import placed
+from typethon.astutil import DISPLAYS, display_items, placed
 from typethon.codes import Code
 from typethon.errors import error_at
 from typethon.syntax import (
@@ -75,5 +75,15 @@ def literal(value: object, node: ast.expr) -> ast.expr:
     return placed(ast.Constant(value), node)
 
 
+def folded_display(display: ast.expr) -> ast.expr:
+    elts = [fold(x) for x in display_items(display)]
+    if not isinstance(display, DISPLAYS):
+        return fold(display)
+    kind = type(display)
+    return placed(kind(elts=elts) if kind is ast.Set else kind(elts=elts, ctx=ast.Load()), display)
+
+
 def fold(e: ast.expr) -> ast.expr:
+    if isinstance(e, ast.Call):
+        return placed(ast.Call(e.func, [folded_display(a) for a in e.args], []), e)
     return literal(Evaluator().value(e), e)

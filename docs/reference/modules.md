@@ -15,7 +15,8 @@ now. A list, dict, tuple or optional argument is copied into a typethon value, a
 `HashMap`, so the function never shares a Python object; a result is a new `list`, `dict` in insertion order,
 `tuple`, or `None` for an empty optional. A `set` of `int`, `bool` or tuples of them crosses slot for slot in both directions,
 reading and writing CPython's `PySetObject` table with its deleted slots and `pop` finger, so the set iterates in
-the same order on both sides; a `set` holding `str` is rebuilt item by item. A `list` parameter takes a `list`, a `tuple`
+the same order on both sides; a `set` holding `str` is rebuilt item by item. A `frozenset` crosses the same way, as a
+`frozenset` object, and a `frozenset` parameter rejects a `set` as a `set` parameter rejects a `frozenset`. A `list` parameter takes a `list`, a `tuple`
 parameter a `tuple` of its length, a `dict` parameter a `dict` and a `set` parameter a `set`, as mypyc checks them. An argument
 of another type raises `TypeError` naming where the wrong value is, as typeguard does, as in
 `shout() argument 's' must be str, not int` or `total() argument 'xs' item 1 must be int, not str`; an `int` passed

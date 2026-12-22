@@ -22,6 +22,7 @@ from typethon.types import (
     EnumT,
     Fields,
     FnT,
+    FrozenSetT,
     IterT,
     ListT,
     NamedT,
@@ -90,7 +91,7 @@ def partition_functions(ct: str) -> list[str]:
     ]
 
 
-PREFIXES: dict[type, str] = {ListT: "L_", VarTupleT: "Q_", SetT: "S_", OptT: "O_"}
+PREFIXES: dict[type, str] = {ListT: "L_", VarTupleT: "Q_", SetT: "S_", FrozenSetT: "Z_", OptT: "O_"}
 NAMED: dict[type, str] = {ClassT: "C_", DynT: "V_", EnumT: "E_", NamedT: "N_"}
 
 
@@ -148,6 +149,8 @@ def ctype(t: Type) -> str:
         return "int64_t"
     if isinstance(t, VarTupleT):
         return ctype(ListT(t.elem))
+    if isinstance(t, FrozenSetT):
+        return ctype(SetT(t.elem))
     return C_PRIMS.get(t) or "tt_" + mangle(t)
 
 
@@ -469,6 +472,8 @@ def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
     def add(t: Type) -> None:
         if t in seen:
             return
+        if isinstance(t, FrozenSetT):
+            add(SetT(t.elem))
         for inner in contained(t):
             add(inner)
         seen[t] = None
@@ -519,6 +524,8 @@ def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
             f"{acc} *= 11400714785074694791ULL; }}"
         )
 
+    if isinstance(t, FrozenSetT):
+        return frozenset_hash(value, out, depth)
     if isinstance(t, VarTupleT):
         i = f"i{depth}"
         lanes = f"for (int64_t {i} = 0; {i} < {value}.len; {i}++) {mixed(t.elem, f'{value}.data[{i}]')}"
@@ -534,8 +541,19 @@ def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
     )
 
 
-def key_error(t: TupleT | VarTupleT | UnionT, kptr: str) -> str:
-    if isinstance(t, TupleT | VarTupleT):
+def frozenset_hash(value: str, out: str, depth: int) -> str:
+    acc, j, x = f"acc{depth}", f"j{depth}", f"x{depth}"
+    return (
+        f"{{ uint64_t {acc} = 0; for (int64_t {j} = 0; {j} < {value}.keys.len; {j}++) if ({value}.live[{j}] == 1) "
+        f"{{ uint64_t {x} = (uint64_t){value}.hashes[{j}]; "
+        f"{acc} ^= (({x} ^ 89869747ULL) ^ ({x} << 16)) * 3644798167ULL; }} "
+        f"{acc} ^= ((uint64_t){value}.used + 1) * 1927868237ULL; {acc} ^= ({acc} >> 11) ^ ({acc} >> 25); "
+        f"{acc} = {acc} * 69069ULL + 907133923ULL; {out} = {acc} == UINT64_MAX ? 590923713 : (int64_t){acc}; }}"
+    )
+
+
+def key_error(t: TupleT | VarTupleT | FrozenSetT | UnionT, kptr: str) -> str:
+    if isinstance(t, TupleT | VarTupleT | FrozenSetT):
         return raise_shown("TT_KEY_ERROR", repr_item(t, kptr), "tt_raised.key = TT_TUPLE_KEY;")
     k = f"(*{kptr})"
 
@@ -545,7 +563,7 @@ def key_error(t: TupleT | VarTupleT | UnionT, kptr: str) -> str:
     return variants(t, raised, f"{k}.tag")
 
 
-def key_functions(t: TupleT | VarTupleT | UnionT) -> list[str]:
+def key_functions(t: TupleT | VarTupleT | FrozenSetT | UnionT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     karg, kptr = passed(t, "k")
     return [
@@ -605,6 +623,7 @@ def struct_order(prog: Program, roots: list[Type]) -> list[Type]:
     boxed = prog.boxed()
 
     def visit(t: Type) -> None:
+        t = SetT(t.elem) if isinstance(t, FrozenSetT) else t
         if not isinstance(t, ClassT | DictT | SetT | OptT | TupleT | UnionT) or t in seen:
             return
         seen.add(t)

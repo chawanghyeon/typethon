@@ -22,6 +22,7 @@ from typethon.types import (
     DynT,
     EnumT,
     FnT,
+    FrozenSetT,
     ListT,
     Mode,
     NamedT,
@@ -46,6 +47,7 @@ PY_CHECKS = {
     "list": "PyList_Check({})",
     "dict": "PyDict_Check({})",
     "set": "PySet_Check({})",
+    "frozenset": "PyFrozenSet_Check({})",
     "tuple": "PyTuple_Check({})",
 }
 FROM_PYTHON: dict[Type, str] = {INT: "tt_py_int", FLOAT: "tt_py_float", BOOL: "tt_py_bool", STR: "tt_py_str"}
@@ -189,6 +191,10 @@ def from_dict(t: DictT) -> str:
     )
 
 
+def new_set(t: SetT) -> str:
+    return "PyFrozenSet_New(NULL)" if isinstance(t, FrozenSetT) else "PySet_New(NULL)"
+
+
 def set_to_python(t: SetT) -> str:
     if mirrored(t.elem):
         return mirrored_set(t)
@@ -197,13 +203,14 @@ def set_to_python(t: SetT) -> str:
         f"x = {to_python(t.elem, '&v->keys.data[j]')}; "
         "int bad = !x || PySet_Add(r, x) < 0; Py_XDECREF(x); if (bad) { Py_DECREF(r); return NULL; } } "
     )
-    return created("PySet_New(NULL)", fill)
+    return created(new_set(t), fill)
 
 
 def mirrored_set(t: SetT) -> str:
     item = to_python(t.elem, "&v->keys.data[j]")
     return (
-        "PyObject *r = PySet_New(NULL), *dummy = tt_py_set_dummy(); if (!r || !dummy) { Py_XDECREF(r); return NULL; } "
+        f"PyObject *r = {new_set(t)}, *dummy = tt_py_set_dummy(); "
+        "if (!r || !dummy) { Py_XDECREF(r); return NULL; } "
         "PySetObject *so = (PySetObject *)r; so->finger = v->finger; if (!v->keys.len) return r; "
         "setentry *table = v->keys.len > PySet_MINSIZE ? PyMem_Calloc((size_t)v->keys.len, sizeof(setentry)) "
         ": so->smalltable; if (!table) { Py_DECREF(r); return PyErr_NoMemory(); } "
@@ -234,7 +241,8 @@ def from_mirrored_set(t: SetT) -> str:
 
 def from_set(t: SetT) -> str:
     m, item = mangle(t), from_python(t.elem, "&in", "x", "&v")
-    wrong = f'if (!PySet_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
+    check = PY_CHECKS[runtime_class(t)].format("o")
+    wrong = f'if (!{check}) return tt_py_wrong(at, "{show(t)}", o); '
     if mirrored(t.elem):
         return wrong + from_mirrored_set(t)
     return (

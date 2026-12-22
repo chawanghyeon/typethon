@@ -313,9 +313,9 @@ references, such as graphs, hold list indices instead.
   allocation the system refuses ends the process with `panic: out of memory`, as Rust's allocator aborts, while a
   repeat count or width too large to allocate, as in `[0] * 2**62`, raises `MemoryError` before allocating, as in
   CPython.
-- A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples and earlier constants is
-  a constant; every use reads that value, as Rust's `const` does. A list or dict at module level is rejected, because
-  CPython would share one mutable object between all calls.
+- A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples, `frozenset` of them and
+  earlier constants is a constant; every use reads that value, as Rust's `const` does. A list or dict at module level
+  is rejected, because CPython would share one mutable object between all calls.
 - `+ - * / // % **` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
   two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
 - `int ** int` is an `int`, as mypy types it for a non-negative literal exponent, and a negative exponent stops the
@@ -519,7 +519,21 @@ references, such as graphs, hold list indices instead.
   set, `str` or generator expression. `union`, `intersection`, `difference`, `update`, `intersection_update` and
   `difference_update` take one or more sets or lists, applied left to right as CPython applies them;
   `symmetric_difference`, its `_update` form, `issubset`, `issuperset` and `isdisjoint` take one. A loop over a set cannot add or
-  remove items, as CPython raises `RuntimeError` when the size changes; `frozenset` is not a type yet.
+  remove items, as CPython raises `RuntimeError` when the size changes.
+- `frozenset[T]` is a set that never changes, with the items a `set` takes. `frozenset(x)` takes what `set(x)` takes
+  (a list, tuple display, set, `str` or generator expression) and `frozenset()` needs a known type, as `set()` does:
+  `NAMES: frozenset[str] = frozenset()`. It takes `in`, `len`, iteration, `copy`, `|`, `&`, `-`, `^`, `<`, `<=`, `>`,
+  `>=`, `==`, `isdisjoint`, `issubset`, `issuperset`, `union`, `intersection`, `difference` and `symmetric_difference`
+  as a `set` does, and prints as `frozenset({1, 2})` and `frozenset()`. When a set and a frozenset meet, the result has
+  the type of the left operand, as in CPython, and `==` and the order tests between them compare items. `add`,
+  `discard`, `remove`, `pop`, `clear` and the `_update` methods are rejected, because a frozenset has none; `fs |= other`
+  and its siblings bind the name to a new frozenset, as CPython does. A frozenset is a value like a `str`: it is copied
+  where a move would be rejected, so using it twice or storing it in two places shares nothing, and it is a dict key or
+  a set item, with CPython's order-independent `frozenset` hash, so a set of frozensets prints in CPython's order. A
+  frozenset iterates in the order of its table: `frozenset(s)` of a set copies the table as CPython does, and `frozenset`
+  of a list adds the items in order. A module constant may be `frozenset` of a display or tuple of literals and
+  earlier constants, such as `KEYWORDS = frozenset({"if", "else"})`; as with any constant, each use builds the frozenset
+  where it is read.
 - A `T | None` value is used as `T` after `if x is not None:`, in the `else` of `if x is None:`, and after
   `if x is None: return` (or `break`, `continue`, `raise`) or `assert x is not None`, as mypy narrows it.
   The tests combine with `and`, `or` and `not` the way mypy combines them: after `if a is None or b is None: return`, both are `T`, and

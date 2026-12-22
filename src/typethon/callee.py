@@ -189,7 +189,7 @@ class Callee(Methods):
             return EnumT(name)
         if e in self.keyed:
             return self.keyed_call(e, name)
-        if name in ("set", "tuple"):
+        if name in ("set", "frozenset", "tuple"):
             return getattr(self, f"{name}_of")(e)
         if name in BUILTINS:
             return self.builtin_call(e, name)

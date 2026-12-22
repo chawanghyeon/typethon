@@ -1,0 +1,8 @@
+error[missing-annotation]: cannot infer the type of `frozenset()`
+ --> frozenset_untyped_empty.py:2:13
+  |
+2 |     empty = frozenset()
+  |             ^^^^^^^^^^^
+  = help: annotate it like `s: frozenset[int] = frozenset()`
+
+1 error

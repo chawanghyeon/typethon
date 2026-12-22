@@ -537,6 +537,48 @@ def test_a_function_takes_and_returns_sets(tmp_path: Path) -> None:
     ]
 
 
+FROZEN_SETS = """def evens(s: frozenset[int]) -> frozenset[int]:
+    return frozenset(x for x in s if x % 2 == 0)
+
+
+def merged(a: frozenset[int], b: list[int]) -> frozenset[int]:
+    return a | frozenset(b)
+
+
+def known(s: frozenset[str], w: str) -> bool:
+    return w in s
+
+
+def groups(words: list[str]) -> dict[frozenset[str], int]:
+    out: dict[frozenset[str], int] = {}
+    for w in words:
+        key = frozenset(w)
+        out[key] = out.get(key, 0) + 1
+    return out
+"""
+
+FROZEN_SET_CALLS = """import mod
+
+print(sorted(mod.evens(frozenset({1, 2, 3, 4, 100, -6}))), mod.evens(frozenset()))
+print(mod.merged(frozenset({5, 1 << 40}), [9, 9, 3]))
+print(type(mod.evens(frozenset({2}))).__name__, mod.known(frozenset({"x", "y"}), "y"), mod.known(frozenset(), "y"))
+print(sorted(map(sorted, mod.groups(["ab", "ba", "c", "abc"]))), sorted(mod.groups(["ab", "ba", "c"]).values()))
+"""
+
+
+def test_a_function_takes_and_returns_frozensets(tmp_path: Path) -> None:
+    got, want = both(tmp_path, FROZEN_SETS, FROZEN_SET_CALLS)
+    assert got == want
+    build_extension(FROZEN_SETS, tmp_path)
+    bad = ["mod.evens({1})", "mod.evens([1])", "mod.known(frozenset({3}), 'a')"]
+    got = run_importing(reported(bad), tmp_path)
+    assert got.stdout.splitlines() == [
+        "TypeError evens() argument 's' must be frozenset[int], not set",
+        "TypeError evens() argument 's' must be frozenset[int], not list",
+        "TypeError known() argument 's' item 0 must be str, not int",
+    ]
+
+
 TUPLE_KEYS = """def reachable(walls: set[tuple[int, int]], size: int) -> set[tuple[int, int]]:
     seen = {(0, 0)}
     todo = [(0, 0)]

@@ -94,7 +94,7 @@ class Assignments(CheckContext):
         empty = (
             (isinstance(value, ast.List) and not value.elts)
             or (isinstance(value, ast.Dict) and not value.keys)
-            or empty_set(value)
+            or empty_set(value, ("set",))
         )
         if var is not None or annot is not None or not empty or self.bindings.key(target) in self.partial:
             return False

@@ -133,11 +133,25 @@ static void tt_merge_$m($ct *s, $ct *o) {
     }
     s->fill = s->used = o->used;
 }
-static $ct tt_copy_$m($ct *o) {
+static $ct tt_merged_$m($ct *o) {
     $ct s = {0};
     tt_merge_$m(&s, o);
     return s;
 }
+static $ct tt_clone_$m($ct *o) {
+    $ct s = *o;
+    if (!o->keys.len) return s;
+    tt_stable_$m(&s, o->keys.len);
+    memcpy(s.hashes, o->hashes, (size_t)o->keys.len * sizeof(int64_t));
+    memcpy(s.live, o->live, (size_t)o->keys.len);
+    for (int64_t j = 0; j < o->keys.len; j++) {
+        if (o->live[j] != 1) continue;
+        $e *k = &o->keys.data[j];
+        s.keys.data[j] = $own;
+    }
+    return s;
+}
+static $ct tt_copy_$m($ct *o) { return $copied; }
 static $ct tt_sfrom_list_$m($lt *o) {
     $ct s = {0};
     for (int64_t j = 0; j < o->len; j++) {
@@ -148,17 +162,17 @@ static $ct tt_sfrom_list_$m($lt *o) {
 }
 static void tt_repr_$m($ct *s) {
     if (!s->used) {
-        tt_out_text("set()");
+        tt_out_text("$empty");
         return;
     }
-    tt_out_char('{');
+    tt_out_text("$open");
     bool first = true;
     TT_EACH_LIVE(s, j) {
         if (!first) tt_out_text(", ");
         first = false;
         $repr_key
     }
-    tt_out_char('}');
+    tt_out_text("$close");
 }
 static void tt_sprune_$m($ct *s) {
     if (s->fill - s->used > (s->keys.len - 1) / 4) tt_sresize_$m(s, s->used > 50000 ? s->used * 2 : s->used * 4);
@@ -171,10 +185,10 @@ static $ct tt_frozen_$m($ct *o) {
         $e *k = &o->keys.data[j];
         tt_add_$m(&r, $own);
     }
-    $ct s = tt_copy_$m(&r);
+    $ct s = tt_merged_$m(&r);
     tt_drop_$m(&r);
     return s;
 }
 
 //// frozen
-static $ct tt_frozen_$m($ct *o) { return tt_copy_$m(o); }
+static $ct tt_frozen_$m($ct *o) { return tt_merged_$m(o); }

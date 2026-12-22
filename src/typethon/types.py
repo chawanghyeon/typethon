@@ -34,6 +34,11 @@ class SetT:
 
 
 @dataclass(frozen=True)
+class FrozenSetT(SetT):
+    pass
+
+
+@dataclass(frozen=True)
 class ClassT:
     name: str
 
@@ -174,15 +179,15 @@ def undecided(t: Type) -> bool:
 
 
 def immutable(t: Type) -> bool:
-    return made_of(t, VALUES, OptT | TupleT | VarTupleT | UnionT)
+    return made_of(t, VALUES, OptT | TupleT | VarTupleT | UnionT | FrozenSetT)
 
 
 def hashable(t: Type) -> bool:
-    return made_of(t, KEYS, TupleT | VarTupleT | UnionT)
+    return made_of(t, KEYS, TupleT | VarTupleT | UnionT | FrozenSetT)
 
 
 def searchable(t: Type) -> bool:
-    return made_of(t, KEYS, ListT | TupleT | UnionT)
+    return made_of(t, KEYS, ListT | TupleT | UnionT | FrozenSetT)
 
 
 def ordered(t: Type) -> bool:
@@ -215,6 +220,11 @@ def set_type(elem: Type, node: ast.AST) -> SetT:
     if not hashable(elem):
         raise error_at(node, Code.INVALID_KEY_TYPE, f"set items must be {KEY_KINDS}, got {show(elem)}")
     return SetT(elem)
+
+
+def frozenset_type(elem: Type, node: ast.AST) -> FrozenSetT:
+    set_type(elem, node)
+    return FrozenSetT(elem)
 
 
 def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
@@ -289,11 +299,20 @@ def shown_generic(t: SetT | IterT | FnT | ClosureT) -> str:
         t = t.sig
     if isinstance(t, FnT):
         return f"Callable[[{', '.join(map(show, t.params))}], {show(t.ret)}]"
-    return f"set[{show(t.elem)}]" if isinstance(t, SetT) else f"Iterator[{show(t.item)}]"
+    if isinstance(t, SetT):
+        return f"{'frozenset' if isinstance(t, FrozenSetT) else 'set'}[{show(t.elem)}]"
+    return f"Iterator[{show(t.item)}]"
 
 
 COMPOUND = ListT | DictT | SetT | OptT | TupleT | UnionT | ClassT | DynT
-RUNTIME_CLASSES: dict[type, str] = {ListT: "list", DictT: "dict", SetT: "set", TupleT: "tuple", VarTupleT: "tuple"}
+RUNTIME_CLASSES: dict[type, str] = {
+    ListT: "list",
+    DictT: "dict",
+    SetT: "set",
+    FrozenSetT: "frozenset",
+    TupleT: "tuple",
+    VarTupleT: "tuple",
+}
 BUILTIN_CLASSES = (*PRIMS, *RUNTIME_CLASSES.values())
 
 

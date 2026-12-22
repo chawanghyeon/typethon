@@ -1,11 +1,12 @@
 import sys
 
-from typethon.c_types import compare_head, ctype, drop, mangle, passed, python_hash, repr_item
+from typethon.c_types import compare_head, ctype, drop, key_functions, mangle, passed, python_hash, repr_item
 from typethon.headers import instantiate
 from typethon.program import SET_CHAINS, Intrinsic
-from typethon.types import STR, ListT, SetT, is_copy
+from typethon.types import STR, FrozenSetT, ListT, SetT, is_copy
 
 REBUILT = sys.version_info < (3, 14)
+SET_ENDS = {"empty": "set()", "open": "{", "close": "}"}
 
 
 class SetNames:
@@ -33,6 +34,7 @@ def shared_functions() -> list[str]:
 
 
 def table_functions(t: SetT, n: SetNames) -> list[str]:
+    frozen = isinstance(t, FrozenSetT)
     karg, kptr = passed(t.elem, "k")
     drop_key = "" if n.copied else drop(t.elem, "&s->keys.data[j]")
     values = {
@@ -49,7 +51,9 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
         "drop_key": drop_key,
         "drop_live": "" if n.copied else f"if (s->live[j] == 1) {drop_key}",
         "own": n.own("k"),
+        "copied": f"tt_clone_{n.m}(o)" if frozen else f"tt_merged_{n.m}(o)",
         "repr_key": repr_item(t.elem, "&s->keys.data[j]"),
+        **({"empty": "frozenset()", "open": "frozenset({", "close": "})"} if frozen else SET_ENDS),
     }
     sections = ["table", "frozen rebuilt" if REBUILT else "frozen"]
     return [d for section in sections for d in instantiate("set.h", section, values)]
@@ -64,17 +68,17 @@ def operation_functions(n: SetNames, source: str) -> list[str]:
     if source == "set":
         bodies = {
             "update": f"tt_merge_{m}(s, o);",
-            "intersection": f"if (s == o) return tt_copy_{m}(s); {ct} *big = s; "
+            "intersection": f"if (s == o) return tt_merged_{m}(s); {ct} *big = s; "
             f"if (o->used > s->used) {{ big = o; o = s; }} {ct} r = {{0}}; "
             f"{n.each('set', f'if (tt_shas_{m}(big, k)) tt_add_{m}(&r, {own});')} return r;",
             "difference_update": f"if (s == o) {{ tt_clear_{m}(s); return; }} {n.each('set', f'tt_sdel_{m}(s, k);')} "
             f"tt_sprune_{m}(s);",
-            "difference": f"if ((s->used >> 2) > o->used) {{ {ct} r = tt_copy_{m}(s); "
+            "difference": f"if ((s->used >> 2) > o->used) {{ {ct} r = tt_merged_{m}(s); "
             f"tt_difference_update_{m}(&r, o); return r; }} {ct} *a = s; s = o; o = a; {ct} r = {{0}}; "
             f"{n.each('set', f'if (!{found}) tt_add_{m}(&r, {own});')} return r;",
             "symmetric_difference_update": f"if (s == o) {{ tt_clear_{m}(s); return; }} "
             f"{n.each('set', f'if (!tt_sdel_{m}(s, k)) tt_add_{m}(s, {own});')}",
-            "symmetric_difference": f"{ct} r = tt_copy_{m}(o); tt_symmetric_difference_update_{m}(&r, s); return r;",
+            "symmetric_difference": f"{ct} r = tt_merged_{m}(o); tt_symmetric_difference_update_{m}(&r, s); return r;",
             "issubset": f"if (s->used > o->used) return false; {ct} *a = s; s = o; o = a; "
             f"{n.each('set', f'if (!{found}) return false;')} return true;",
             "issuperset": f"return tt_issubset_{m}(o, s);",
@@ -86,7 +90,7 @@ def operation_functions(n: SetNames, source: str) -> list[str]:
             "update": n.each("list", f"tt_add_{m}(s, {own});"),
             "intersection": f"{ct} r = {{0}}; {n.each('list', f'if ({found}) tt_add_{m}(&r, {own});')} return r;",
             "difference_update": f"{n.each('list', f'tt_sdel_{m}(s, k);')} tt_sprune_{m}(s);",
-            "difference": f"{ct} r = tt_copy_{m}(s); tt_difference_update_{m}_L(&r, o); return r;",
+            "difference": f"{ct} r = tt_merged_{m}(s); tt_difference_update_{m}_L(&r, o); return r;",
             "symmetric_difference_update": f"{ct} t = tt_sfrom_list_{m}(o); tt_symmetric_difference_update_{m}(s, &t); "
             f"tt_drop_{m}(&t);",
             "symmetric_difference": f"{ct} r = tt_sfrom_list_{m}(o); "
@@ -96,7 +100,7 @@ def operation_functions(n: SetNames, source: str) -> list[str]:
             "isdisjoint": f"{n.each('list', f'if ({found}) return false;')} return true;",
         }
     alias = "if ((void *)s != (void *)o) " if source == "set" else ""
-    bodies["union"] = f"{ct} r = tt_copy_{m}(s); {alias}tt_update_{m}{sfx}(&r, o); return r;"
+    bodies["union"] = f"{ct} r = tt_merged_{m}(s); {alias}tt_update_{m}{sfx}(&r, o); return r;"
     bodies["intersection_update"] = f"tt_sreplace_{m}(s, tt_intersection_{m}{sfx}(s, o));"
     results = {"union": ct, "intersection": ct, "difference": ct, "symmetric_difference": ct}
     results |= {"issubset": "bool", "issuperset": "bool", "isdisjoint": "bool"}
@@ -127,4 +131,5 @@ def set_functions(t: SetT) -> list[str]:
         *operation_functions(n, "list"),
         order,
         *(text if t.elem == STR else []),
+        *(key_functions(t) if isinstance(t, FrozenSetT) else []),
     ]

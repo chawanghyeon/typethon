@@ -8,6 +8,7 @@ from typethon.astutil import (
     Comprehension,
     access_path,
     call_args,
+    display_items,
     every_arg,
     field_name,
     generic_params,
@@ -567,9 +568,18 @@ def validate_class_constants(node: ast.ClassDef, module: Module) -> None:
         taken.add(name)
 
 
+def is_frozen_call(e: ast.expr) -> TypeGuard[ast.Call]:
+    return calls_builtin(e, "frozenset") and not e.keywords and len(e.args) <= 1
+
+
 def validate_constant_shape(
     value: ast.expr, known: Container[str], what: str, earlier: str = "earlier module constants"
 ) -> None:
+    if is_frozen_call(value):
+        for arg in value.args:
+            for item in display_items(arg) or [arg]:
+                validate_constant_shape(item, known, what, earlier)
+        return
     for part in ast.walk(value):
         unknown = isinstance(part, ast.Name) and part.id not in known
         operator = getattr(part, "op", None)
@@ -676,8 +686,8 @@ def collected(e: Comprehension) -> ast.expr:
     return e.elt
 
 
-def empty_set(e: ast.expr) -> bool:
-    return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "set" and not call_args(e)
+def empty_set(e: ast.expr, names: tuple[str, ...] = ("set", "frozenset")) -> bool:
+    return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id in names and not call_args(e)
 
 
 def folded(e: ast.expr) -> bool:

@@ -1,0 +1,8 @@
+error[unresolved-attribute]: a frozenset has no method `update`, as it cannot be changed
+ --> frozenset_change_in_place.py:3:5
+  |
+3 |     items.update([4])
+  |     ^^^^^^^^^^^^
+  = help: annotate set[int] to change it in place, or build a new frozenset
+
+1 error

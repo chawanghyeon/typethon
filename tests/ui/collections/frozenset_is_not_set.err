@@ -1,0 +1,7 @@
+error[invalid-assignment]: cannot assign set[int] to `a` of type frozenset[int]
+ --> frozenset_is_not_set.py:6:25
+  |
+6 |     a: frozenset[int] = {1, 2}
+  |                         ^^^^^^
+
+1 error

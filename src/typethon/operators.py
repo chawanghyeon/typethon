@@ -51,6 +51,8 @@ COMPARED = frozenset((INT, FLOAT, BOOL))
 def joined(left: Type, right: Type, numbers: frozenset[Type]) -> Type | None:
     if left == right:
         return left
+    if isinstance(left, SetT) and isinstance(right, SetT) and left.elem == right.elem:
+        return left
     if {left, right} <= numbers:
         return FLOAT if FLOAT in (left, right) else INT
     return None

@@ -39,6 +39,7 @@ from typethon.types import (
     DictT,
     DynT,
     FnT,
+    FrozenSetT,
     ListT,
     OptT,
     ParamT,
@@ -52,8 +53,8 @@ from typethon.types import (
 )
 
 DEPTH = 32
-CONSUMERS = ("sorted", "set", "sum", "min", "max", "any", "all", "enumerate", "zip")
-CONTAINERS = {"list": ListT, "set": SetT}
+CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all", "enumerate", "zip")
+CONTAINERS = {"list": ListT, "set": SetT, "frozenset": FrozenSetT}
 
 
 def contains(t: Type, part: Type) -> bool:

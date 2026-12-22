@@ -27,6 +27,7 @@ from typethon.types import (
     NONE,
     STR,
     DictT,
+    FrozenSetT,
     ListT,
     Mode,
     OptT,
@@ -89,6 +90,7 @@ POURS = {
     (True, True): Intrinsic.UPDATE_PAIRS,
     (True, False): Intrinsic.ABSORB_PAIRS,
 }
+SET_CHANGING = {"add", "discard", "remove", "pop", "clear", *(i.value for i in SET_CHANGES)}
 SET_UPDATES = {"add": Intrinsic.SET_ADD, "discard": Intrinsic.DISCARD, "remove": Intrinsic.SET_REMOVE}
 
 
@@ -392,6 +394,13 @@ class Methods(CheckContext):
         return ListT(STR)
 
     def set_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: SetT) -> Type:
+        if isinstance(recv, FrozenSetT) and name in SET_CHANGING:
+            raise error_at(
+                f,
+                Code.UNRESOLVED_ATTRIBUTE,
+                f"a frozenset has no method `{name}`, as it cannot be changed",
+                help_only(f"annotate set[{show(recv.elem)}] to change it in place, or build a new frozenset"),
+            )
         if name in SET_METHODS:
             return self.set_operation(e, f, SET_METHODS[name], recv)
         self.receive(f.value, recv, Mode.INOUT)
@@ -403,19 +412,33 @@ class Methods(CheckContext):
         return recv.elem if name == "pop" else NONE
 
     def set_of(self, e: ast.Call) -> Type:
+        return self.collected_set(e, SetT, "set")
+
+    def frozenset_of(self, e: ast.Call) -> Type:
+        return self.collected_set(e, FrozenSetT, "frozenset")
+
+    def collected_set(self, e: ast.Call, kind: type[SetT], name: str) -> Type:
         no_keywords(e)
         if len(e.args) != 1:
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"`set` takes one list, set or str, got {len(e.args)} arguments")
+            raise error_at(
+                e, Code.INVALID_ARGUMENTS, f"`{name}` takes one list, set or str, got {len(e.args)} arguments"
+            )
         arg = e.args[0]
+        if isinstance(arg, ast.Tuple) and arg.elts:
+            arg = e.args[0] = placed(ast.List(arg.elts, ast.Load()), arg)
         if isinstance(arg, ast.GeneratorExp):
             self.generators[arg] = Gather.SET
         t = self.expr(arg, None, Mode.OWN if isinstance(arg, ast.GeneratorExp) else Mode.READ)
         self.calls[e] = Intrinsic.SET_OF
         if isinstance(t, ListT):
-            return set_type(t.elem, e)
+            return kind(set_type(t.elem, e).elem)
+        if isinstance(t, FrozenSetT) and kind is FrozenSetT:
+            self.calls[e] = Intrinsic.COPY
         if isinstance(t, SetT) or t == STR:
-            return SetT(STR) if t == STR else t
-        return self.expr(self.looped(e, t, Gather.SET), None, Mode.OWN)
+            return kind(t.elem if isinstance(t, SetT) else STR)
+        looped = self.expr(self.looped(e, t, Gather.SET), None, Mode.OWN)
+        assert isinstance(looped, SetT)
+        return kind(looped.elem)
 
     def tuple_of(self, e: ast.Call) -> Type:
         no_keywords(e)
@@ -438,7 +461,7 @@ class Methods(CheckContext):
         for a in e.args:
             hint = recv if isinstance(a, ast.Call) else ListT(recv.elem) if isinstance(a, ast.List) else None
             t = self.expr(a, hint, Mode.READ)
-            if t not in (recv, ListT(recv.elem)):
+            if t != ListT(recv.elem) and not (isinstance(t, SetT) and t.elem == recv.elem):
                 raise error_at(
                     a,
                     Code.INVALID_ARGUMENT_TYPE,

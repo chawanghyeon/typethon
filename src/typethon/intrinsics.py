@@ -231,7 +231,7 @@ def split_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int
 def set_of(types: list[Type], args: list[str], line: int) -> str:
     t = types[0]
     if isinstance(t, SetT):
-        return f"tt_copy_{mangle(t)}({args[0]})"
+        return f"tt_merged_{mangle(t)}({args[0]})"
     if isinstance(t, ListT):
         return f"tt_sfrom_list_{mangle(SetT(t.elem))}({args[0]})"
     return f"tt_sfrom_text_{mangle(SetT(STR))}({args[0]})"

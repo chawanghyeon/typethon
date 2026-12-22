@@ -124,6 +124,13 @@ def is_method(e: ast.Call, name: str) -> bool:
     return isinstance(e.func, ast.Attribute) and e.func.attr == name
 
 
+DISPLAYS = (ast.List, ast.Set, ast.Tuple)
+
+
+def display_items(e: ast.expr) -> list[ast.expr]:
+    return e.elts if isinstance(e, DISPLAYS) else []
+
+
 def int_literal(e: ast.expr) -> int | None:
     return e.value if isinstance(e, ast.Constant) and type(e.value) is int else None
 

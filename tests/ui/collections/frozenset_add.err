@@ -1,0 +1,8 @@
+error[unresolved-attribute]: a frozenset has no method `add`, as it cannot be changed
+ --> frozenset_add.py:3:5
+  |
+3 |     names.add("c")
+  |     ^^^^^^^^^
+  = help: annotate set[str] to change it in place, or build a new frozenset
+
+1 error
