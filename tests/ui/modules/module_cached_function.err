@@ -1,0 +1,13 @@
+error[unsupported-syntax]: a cached function keeps its results only in a program, as the values of an extension module are read-only
+ --> module_cached_function.py:5:1
+  |
+5 | def doubled(n: int) -> int:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: a cached function keeps its results only in a program, as the values of an extension module are read-only
+  --> module_cached_function.py:10:1
+   |
+10 | def names() -> list[str]:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

@@ -12,6 +12,7 @@ from typethon.astutil import (
     field_name,
     generic_params,
     impure,
+    is_literal,
     is_method,
     loaded,
     named,
@@ -82,9 +83,7 @@ def default_of(node: ast.Call, name: str, getters: Container[str]) -> ast.expr |
     if kw is None or name not in ("min", "max"):
         return None
     value = kw.value
-    pure = isinstance(value, ast.Constant | ast.Name) or (
-        isinstance(value, ast.UnaryOp) and isinstance(value.operand, ast.Constant)
-    )
+    pure = isinstance(value, ast.Name) or is_literal(value)
     if len(node.args) != 1 or simple_root(node.args[0], getters) is None or not pure:
         raise error_at(
             value,

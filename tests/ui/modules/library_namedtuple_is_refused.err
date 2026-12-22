@@ -1,0 +1,7 @@
+error[unresolved-import]: `collections.namedtuple` is a function that makes a class from field names, and typethon needs the type of each field; write `class Point(NamedTuple)` with `from typing import NamedTuple`
+ --> library_namedtuple_is_refused.py:1:1
+  |
+1 | from collections import namedtuple
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

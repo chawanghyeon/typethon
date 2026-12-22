@@ -170,7 +170,9 @@ def collect_classes(module: Module, managers: Managers) -> None:
 def yield_statement(func: ast.FunctionDef) -> ast.Expr:
     nodes = own_nodes(func)
     found = [n for n in nodes if isinstance(n, ast.Yield | ast.YieldFrom)]
-    statements = [n for n in nodes if isinstance(n, ast.Expr) and isinstance(n.value, ast.Yield)]
+    statements = [
+        n for n in nodes if isinstance(n, ast.Expr) and n.value in found[:1] and isinstance(n.value, ast.Yield)
+    ]
     if not yields(func) or len(found) != 1 or len(statements) != 1:
         raise error_at(
             func,

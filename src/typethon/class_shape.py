@@ -37,7 +37,7 @@ def methods_of(classes: list[ast.ClassDef]) -> list[ast.FunctionDef]:
     return [item for c in classes for item in c.body if isinstance(item, ast.FunctionDef)]
 
 
-def members(cls: ast.ClassDef) -> dict[str, ast.FunctionDef]:
+def members(cls: ast.ClassDef | ast.Module) -> dict[str, ast.FunctionDef]:
     return {item.name: item for item in cls.body if isinstance(item, ast.FunctionDef)}
 
 

@@ -26,7 +26,7 @@ from typethon.mir import (
     rvalue_operands,
     written,
 )
-from typethon.program import INIT, Extern, FnDef, Func, Intrinsic, Program, RefMode
+from typethon.program import INIT, ONCE, Extern, FnDef, Func, Intrinsic, Program, RefMode
 from typethon.special import SPECIAL, family
 from typethon.types import ClassT, ClosureT, CoroT, DynT, FnT, IterT, Kind, OptT, Type, components
 from typethon.web_model import hook_names
@@ -208,6 +208,7 @@ class Effects:
         for block in body.blocks if shared else []:
             for node in [*block.statements, block.terminator]:
                 self.touch(node, shared, effect, lent)
+        effect.writes = {name for name in effect.writes if not name.startswith(ONCE)}
         return effect
 
     def touch(self, node: Node, shared: dict[int, str], effect: Effect, lent: set[int]) -> None:

@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from typing import TypeVar
+
+T = TypeVar("T")
+U = TypeVar("U")
+K = TypeVar("K")
+
+
+def chain(first: Iterable[T], second: Iterable[T]) -> Iterator[T]:
+    for x in first:
+        yield x
+    for x in second:
+        yield x
+
+
+def chain__from_iterable(iterables: Sequence[list[T]]) -> Iterator[T]:
+    for items in iterables:
+        for x in items:
+            yield x
+
+
+def pairwise(xs: Sequence[T]) -> Iterator[tuple[T, T]]:
+    for i in range(1, len(xs)):
+        yield xs[i - 1], xs[i]
+
+
+def product(first: Sequence[T], second: Sequence[U]) -> Iterator[tuple[T, U]]:
+    for x in first:
+        for y in second:
+            yield x, y
+
+
+def islice(xs: Sequence[T], stop: int | None) -> Iterator[T]:
+    if stop is not None and stop < 0:
+        raise ValueError("Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.")
+    end = len(xs) if stop is None else min(stop, len(xs))
+    for i in range(end):
+        yield xs[i]
+
+
+def islice_range(xs: Sequence[T], start: int | None, stop: int | None, step: int | None = None) -> Iterator[T]:
+    first = 0 if start is None else start
+    last = len(xs) if stop is None else stop
+    by = 1 if step is None else step
+    if first < 0 or last < 0:
+        raise ValueError("Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize.")
+    if by < 1:
+        raise ValueError("Step for islice() must be a positive integer or None.")
+    for i in range(first, min(last, len(xs)), by):
+        yield xs[i]
+
+
+def count(start: int = 0, step: int = 1) -> Iterator[int]:
+    n = start
+    while True:
+        yield n
+        n += step
+
+
+def cycle(xs: Sequence[T]) -> Iterator[T]:
+    if len(xs) == 0:
+        return
+    while True:
+        for x in xs:
+            yield x
+
+
+def repeat(value: T, times: int | None = None) -> Iterator[T]:
+    if times is None:
+        while True:
+            yield value
+    else:
+        for _ in range(times):
+            yield value
+
+
+def accumulate(xs: Sequence[T], func: Callable[[T, T], T]) -> Iterator[T]:
+    total: list[T] = []
+    for i in range(len(xs)):
+        if i == 0:
+            total.append(xs[0])
+        else:
+            total[0] = func(total[0], xs[i])
+        yield total[0]
+
+
+def accumulate_sum(xs: Sequence[int]) -> Iterator[int]:
+    total = 0
+    for x in xs:
+        total += x
+        yield total
+
+
+def takewhile(predicate: Callable[[T], bool], xs: Sequence[T]) -> Iterator[T]:
+    for x in xs:
+        if not predicate(x):
+            break
+        yield x
+
+
+def dropwhile(predicate: Callable[[T], bool], xs: Sequence[T]) -> Iterator[T]:
+    dropping = True
+    for x in xs:
+        if dropping and not predicate(x):
+            dropping = False
+        if not dropping:
+            yield x
+
+
+def zip_longest(first: Sequence[T], second: Sequence[T], fillvalue: T) -> Iterator[tuple[T, T]]:
+    for i in range(max(len(first), len(second))):
+        x = first[i] if i < len(first) else fillvalue
+        y = second[i] if i < len(second) else fillvalue
+        yield x, y
+
+
+def zip_longest_none(first: Sequence[T], second: Sequence[U]) -> Iterator[tuple[T | None, U | None]]:
+    for i in range(max(len(first), len(second))):
+        x = first[i] if i < len(first) else None
+        y = second[i] if i < len(second) else None
+        yield x, y
+
+
+def groupby(xs: Sequence[T], key: Callable[[T], K]) -> Iterator[tuple[K, list[T]]]:
+    keys = [key(x) for x in xs]
+    start = 0
+    while start < len(xs):
+        end = start + 1
+        while end < len(xs) and keys[end] == keys[start]:
+            end += 1
+        yield keys[start], [xs[i] for i in range(start, end)]
+        start = end
+
+
+def groupby_values(xs: Sequence[T]) -> Iterator[tuple[T, list[T]]]:
+    start = 0
+    while start < len(xs):
+        end = start + 1
+        while end < len(xs) and xs[end] == xs[start]:
+            end += 1
+        yield xs[start], [xs[i] for i in range(start, end)]
+        start = end
+
+
+def combinations(xs: Sequence[T], r: int) -> Iterator[tuple[T, ...]]:
+    n = len(xs)
+    if r < 0:
+        raise ValueError("r must be non-negative")
+    if r > n:
+        return
+    indices = list(range(r))
+    yield tuple([xs[k] for k in indices])
+    while True:
+        i = r - 1
+        while i >= 0 and indices[i] == i + n - r:
+            i -= 1
+        if i < 0:
+            return
+        indices[i] += 1
+        for j in range(i + 1, r):
+            indices[j] = indices[j - 1] + 1
+        yield tuple([xs[k] for k in indices])
+
+
+def permutations(xs: Sequence[T], r: int | None = None) -> Iterator[tuple[T, ...]]:
+    n = len(xs)
+    size = n if r is None else r
+    if size < 0:
+        raise ValueError("r must be non-negative")
+    if size > n:
+        return
+    indices = list(range(n))
+    cycles = list(range(n, n - size, -1))
+    yield tuple([xs[k] for k in indices[:size]])
+    while n > 0:
+        for i in reversed(range(size)):
+            cycles[i] -= 1
+            if cycles[i] == 0:
+                moved = indices.pop(i)
+                indices.append(moved)
+                cycles[i] = n - i
+            else:
+                j = cycles[i]
+                indices[i], indices[n - j] = indices[n - j], indices[i]
+                yield tuple([xs[k] for k in indices[:size]])
+                break
+        else:
+            return
+
+
+def batched(xs: Sequence[T], n: int) -> Iterator[tuple[T, ...]]:
+    if n < 1:
+        raise ValueError("n must be at least one")
+    for start in range(0, len(xs), n):
+        yield tuple([xs[k] for k in range(start, min(start + n, len(xs)))])
+
+
+__all__ = [
+    "accumulate",
+    "batched",
+    "chain",
+    "chain__from_iterable",
+    "combinations",
+    "count",
+    "cycle",
+    "dropwhile",
+    "groupby",
+    "islice",
+    "pairwise",
+    "permutations",
+    "product",
+    "repeat",
+    "takewhile",
+    "zip_longest",
+]

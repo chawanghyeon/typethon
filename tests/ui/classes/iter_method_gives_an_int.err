@@ -1,0 +1,7 @@
+error[invalid-loop]: `__iter__` of Bag gives int, and a loop needs an `Iterator[...]` from it
+  --> iter_method_gives_an_int.py:11:17
+   |
+11 |     for item in bag:
+   |                 ^^^
+
+1 error

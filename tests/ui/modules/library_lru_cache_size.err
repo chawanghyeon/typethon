@@ -1,0 +1,19 @@
+error[unsupported-syntax]: typethon keeps the results of `lru_cache` in a table of a known size: write `@lru_cache` or `@lru_cache(maxsize=n)` with `n` a literal above 0, or `None`
+ --> library_lru_cache_size.py:4:2
+  |
+4 | @lru_cache(maxsize=0)
+  |  ^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon keeps the results of `lru_cache` in a table of a known size: write `@lru_cache` or `@lru_cache(maxsize=n)` with `n` a literal above 0, or `None`
+ --> library_lru_cache_size.py:9:2
+  |
+9 | @lru_cache(maxsize=4, typed=True)
+  |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon keeps the results of `cache` in a table of a known size: write `@cache` without a call
+  --> library_lru_cache_size.py:14:2
+   |
+14 | @cache()
+   |  ^^^^^^^
+
+3 errors

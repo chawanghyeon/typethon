@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `T` is int from an earlier argument, but this argument is str
+ --> library_arguments_of_different_types.py:5:27
+  |
+5 |     print(list(chain([1], ["a"])))
+  |                           ^^^^^
+
+1 error

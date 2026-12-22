@@ -4,10 +4,4 @@ error[unresolved-import]: typethon has no `functools.cached_property`: `cached_p
 1 | from functools import cached_property
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[invalid-class-definition]: a method takes one decorator, `@staticmethod`, `@classmethod` or `@property`
- --> cached_property_import.py:8:6
-  |
-8 |     @cached_property
-  |      ^^^^^^^^^^^^^^^
-
-2 errors
+1 error

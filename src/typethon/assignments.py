@@ -253,6 +253,8 @@ class Assignments(CheckContext):
         return isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT
 
     def lends(self, value: ast.expr) -> bool:
+        if isinstance(value, ast.Subscript) and value in self.rewrites:
+            value = self.rewrites[value].call
         callee = self.called_function(value)
         if callee is not None and callee.lends is not RefMode.NEVER:
             return True

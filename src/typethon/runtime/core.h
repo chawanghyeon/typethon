@@ -172,7 +172,8 @@ static void tt_check_allocs(void) {}
 
 static void tt_panic_str(tt_str msg, int line) {
     tt_out_flush();
-    fprintf(stderr, "panic at line %d: %.*s\n", line, (int)msg.len, msg.ptr);
+    if (line > 0) fprintf(stderr, "panic at line %d: %.*s\n", line, (int)msg.len, msg.ptr);
+    else fprintf(stderr, "panic: %.*s\n", (int)msg.len, msg.ptr);
     tt_panic_exit();
 }
 

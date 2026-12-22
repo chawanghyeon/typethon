@@ -1,0 +1,7 @@
+error[move-out-of-borrow]: cannot move out of a field or a list element (in `pairwise` called with list[list[int]])
+ --> library_error_is_reported_at_the_call.py:5:16
+  |
+5 |     print(list(pairwise([[1], [2, 3]])))
+  |                ^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

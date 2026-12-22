@@ -21,6 +21,7 @@ SPECIAL: dict[str, Special] = {
     "__lt__": Special(1, BOOL, same_class=True),
     "__contains__": Special(1, BOOL),
     "__getitem__": Special(1, None),
+    "__iter__": Special(0, None),
     "__setitem__": Special(2, NONE),
     "__delitem__": Special(1, NONE),
     "__call__": Special(None, None),
@@ -30,7 +31,7 @@ SPECIAL: dict[str, Special] = {
     "__neg__": Special(0, None),
 }
 
-CHANGING = ("__call__", "__setitem__", "__delitem__")
+CHANGING = ("__call__", "__getitem__", "__setitem__", "__delitem__")
 GENERATED = ("__repr__", "__eq__")
 BINARY: dict[type[ast.operator], str] = {ast.Add: "__add__", ast.Sub: "__sub__", ast.Mult: "__mul__"}
 

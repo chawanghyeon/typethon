@@ -70,12 +70,19 @@ class CompileError(Exception):
 
 
 FILE_START = Span(1, 0, 1, 0)
+LIBRARY_LINE = 1 << 24
+
+
+def inside_library(node: ast.AST) -> bool:
+    return getattr(node, "lineno", 0) < 0
 
 
 class Diagnostics:
     def __init__(self) -> None:
         self.found: list[Diagnostic] = []
         self.broken: set[ast.AST] = set()
+        self.shown: dict[str, str] = {}
+        self.library_at = FILE_START
 
     @contextmanager
     def within(self, node: ast.AST | None = None, note: Note | None = None) -> Generator[None]:
@@ -91,7 +98,36 @@ class Diagnostics:
 
     def abort_if_errors(self) -> None:
         if self.found:
-            raise CompileError(*sorted(self.found, key=lambda d: (d.span.line, d.span.col)))
+            raise CompileError(*sorted(self.localized(), key=lambda d: (d.span.line, d.span.col)))
+
+    def localized(self) -> list[Diagnostic]:
+        seen: set[tuple[Code, str, Span]] = set()
+        out: list[Diagnostic] = []
+        for d in map(self.outside_library, self.found):
+            if (d.code, d.message, d.span) not in seen:
+                seen.add((d.code, d.message, d.span))
+                out.append(d)
+        return out
+
+    def outside_library(self, d: Diagnostic) -> Diagnostic:
+        if not self.shown:
+            return d
+        message = self.show(d.message)
+        notes = tuple(Note(n.span, self.show(n.message)) for n in d.notes if n.span.line >= 0)
+        fix = d.fix
+        if fix is not None:
+            unseen = any(e.span.line < 0 for e in fix.edits)
+            fix = None if unseen else replace(fix, message=self.show(fix.message))
+        if d.span.line >= 0:
+            return Diagnostic(d.code, message, d.span, notes, fix)
+        if notes:
+            return Diagnostic(d.code, f"{message} ({notes[-1].message})", notes[-1].span, notes[:-1])
+        return Diagnostic(d.code, message, self.library_at)
+
+    def show(self, text: str) -> str:
+        names = sorted(self.shown, key=len, reverse=True)
+        pattern = "|".join(map(re.escape, names))
+        return re.sub(rf"\b({pattern})\b", lambda m: self.shown[m.group(1)], text)
 
 
 CHANGING_COPY = "$change"

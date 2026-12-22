@@ -523,6 +523,7 @@ class NestedDef(ast.stmt):
         placed(self, value)
 
 
+ONCE = "$once_"
 INIT = "__module_values__"
 LOCALS = ".<locals>."
 LAMBDA = "<lambda>"

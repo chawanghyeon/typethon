@@ -22,6 +22,7 @@ from typethon.files import FILE_ONLY
 from typethon.format_spec import FormatField, field
 from typethon.function_values import FunctionValues
 from typethon.generics import Generics
+from typethon.library_objects import LibraryObjects, delegates
 from typethon.loops import Loops
 from typethon.lower import Lowered
 from typethon.narrow import Narrowing
@@ -146,6 +147,7 @@ class Checker(
     SystemCalls,
     Assignments,
     Narrowing,
+    LibraryObjects,
     Loops,
     Generics,
     FunctionValues,
@@ -203,8 +205,7 @@ class Checker(
         self.record_nodes, self.records, self.record_defaults, self.resolving = module.records, {}, {}, set()
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
-        self.narrowed: dict[str, Type] = {}
-        self.killed: list[set[str]] = []
+        self.narrowed, self.killed = {}, []
         self.enums, self.members, self.import_line, self.temporal = (
             module.enums,
             {},
@@ -216,12 +217,14 @@ class Checker(
         self.start_awaits(module)
         self.func, self.self_type, self.loops, self.handling, self.initializing = None, None, 0, 0, False
         self.bare_returns: dict[str, ast.Return] = {}
+        self.start_library()
         self.exception_reads: set[ast.Name] = set()
         self.raises, self.catches, self.rewrites, self.truths, self.reflected = {}, {}, {}, {}, set()
 
     def run(self) -> Program:
         self.collect_items()
-        plain = [f for f in self.funcs.values() if f.node not in self.copies]
+        self.tried |= {f.name for f in self.funcs.values() if delegates(f)}
+        plain = [f for f in self.funcs.values() if f.node not in self.copies and f.name not in self.tried]
         self.check_all([*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
         self.check_implements()
         self.publish_values()
@@ -369,8 +372,9 @@ class Checker(
         while pending:
             for func in pending:
                 self.check_once(func)
+            self.library_specials()
             lifted = [f for name, f in self.funcs.items() if name in self.lifted and name not in self.checked]
-            specials = self.special_methods()
+            specials = [f for f in self.special_methods() if not self.from_library(f)]
             found = {f.name: f for f in [*self.called_copies(pending), *self.dispatched(), *lifted, *specials]}
             pending = list(found.values())
 
@@ -379,6 +383,7 @@ class Checker(
             f
             for f in self.funcs.values()
             if f.owner is not None
+            and f.name not in self.tried
             and f.name.rpartition(".")[2] in SPECIAL
             and f.name not in self.checked
             and f.node not in self.errors.broken
@@ -392,7 +397,10 @@ class Checker(
     def trial(self, func: Func) -> None:
         errors, before, funcs = self.errors, set(self.checked), dict(self.funcs)
         self.errors = Diagnostics()
+        self.errors.shown = errors.shown
+        outer, self.trying = self.trying, True
         self.check_all([func])
+        self.trying = outer
         if self.errors.found:
             self.checked, self.funcs = before, funcs
         self.errors = errors

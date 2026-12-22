@@ -46,6 +46,7 @@ from typethon.types import (
     FnT,
     FrozenSetT,
     ListT,
+    Mode,
     OptT,
     ParamT,
     SetT,
@@ -54,6 +55,7 @@ from typethon.types import (
     UnionT,
     VarTupleT,
     components,
+    immutable,
     show,
 )
 
@@ -135,7 +137,12 @@ class Generics(Collector):
         for a, p in zip(given, params, strict=True):
             if types[p.name] != got[p.name]:
                 self.coerce(a, got[p.name], types[p.name], p.mode)
-        return self.called(e, self.instantiate(generic, bound, types, e))
+        func = self.instantiate(generic, bound, types, e)
+        taken = {p.name: p for p in func.params}
+        for a, p in ((a, taken[p.name]) for a, p in zip(given, params, strict=True)):
+            if p.mode is Mode.OWN and self.uses.get(a) is Mode.READ and immutable(p.type):
+                self.uses[a] = Mode.OWN
+        return self.called(e, func)
 
     def pattern_argument(self, a: ast.expr, pattern: ast.expr, p: Param) -> Type:
         if self.given_none(a):

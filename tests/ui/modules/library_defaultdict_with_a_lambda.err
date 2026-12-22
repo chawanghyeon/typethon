@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `defaultdict` takes one factory: int, float, str, bool, list[T], set[T], dict[K, V], deque[T], Counter[T] or OrderedDict[K, V]
+ --> library_defaultdict_with_a_lambda.py:5:32
+  |
+5 |     d: defaultdict[str, int] = defaultdict(lambda: 5)
+  |                                ^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

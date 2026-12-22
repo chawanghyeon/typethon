@@ -1,0 +1,7 @@
+error[invalid-index]: an object's item is changed with a literal or a variable key, so the key is read once
+  --> item_augmented_key_is_computed.py:20:5
+   |
+20 |     t[len(words[0])] += 1
+   |     ^^^^^^^^^^^^^^^^
+
+1 error

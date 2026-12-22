@@ -3,7 +3,16 @@ import ast
 from typethon.codes import Code
 from typethon.datetimes import TEMPORAL_IMPORTS
 from typethon.decimals import DECIMAL_IMPORTS
-from typethon.errors import Applicability, CompileError, Fix, deleted_lines, error_at, help_only, replaced
+from typethon.errors import (
+    Applicability,
+    CompileError,
+    Fix,
+    deleted_lines,
+    error_at,
+    help_only,
+    inside_library,
+    replaced,
+)
 from typethon.hashing import MODULES
 from typethon.system import REJECTED, SYSTEM_MODULES
 
@@ -72,7 +81,8 @@ def importable(module: str | None, name: str) -> bool:
 
 
 def end_line(tree: ast.Module) -> int:
-    return (tree.body[-1].end_lineno or 0) + 1 if tree.body else 1
+    written = [node for node in tree.body if not inside_library(node)]
+    return (written[-1].end_lineno or 0) + 1 if written else 1
 
 
 def without_alias(node: ast.ImportFrom, alias: ast.alias, tree: ast.Module, builtin: str) -> Fix:

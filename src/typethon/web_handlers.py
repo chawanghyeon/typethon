@@ -165,7 +165,9 @@ class RouteReturns(ast.NodeTransformer):
 
 
 def handler_annotation(ann: ast.expr, p: RouteParam) -> ast.expr:
-    return subscripted("inout" if p.depends is not None and p.depends.yields else "own", ann)
+    if p.depends is not None and not p.depends.yields:
+        return ann
+    return subscripted("inout" if p.depends is not None else "own", ann)
 
 
 @dataclass

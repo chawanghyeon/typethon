@@ -320,6 +320,29 @@ class CheckContext(ABC):
     @abstractmethod
     def base_type(self, base: ast.expr) -> Type: ...
 
+    key_loops: list[tuple[str, str]]
+
+    @abstractmethod
+    def trial(self, func: Func) -> None: ...
+
+    @abstractmethod
+    def special_methods(self) -> list[Func]: ...
+
+    @abstractmethod
+    def held_by_library(self, e: ast.expr) -> ast.expr: ...
+
+    @abstractmethod
+    def can_lend(self, node: ast.AST) -> bool: ...
+
+    @abstractmethod
+    def held_items(self, e: ast.expr) -> ast.expr: ...
+
+    @abstractmethod
+    def looping_keys(self, s: ast.For) -> tuple[str, str] | None: ...
+
+    @abstractmethod
+    def keyed_by_loop(self, e: ast.Subscript) -> ast.expr: ...
+
     @abstractmethod
     def iterated(self, it: ast.expr) -> Type: ...
 

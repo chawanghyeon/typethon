@@ -57,6 +57,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `displays.py` | list, set, dict and tuple displays and comprehensions, a display with `*` or `**` as steps that add each part to the new value, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
 | `patterns.py` | which values each `case` of a `match` covers: a pattern's type, a value no case covers, a case earlier cases cover and the union members that reach the last case, by the usefulness algorithm, mixed into the checker | `rustc_pattern_analysis` |
 | `narrow.py` | which optional and union variables a condition narrows to one type, and which assignments end that, mixed into the checker | mypy `binder.py` |
+| `library_objects.py` | an object of a `collections` class where the program iterates it or looks up a key its loop just gave: the list or dict it holds, read in its place, mixed into the checker | |
 | `loops.py` | `for` loops and `next`: what each iterable or iterator yields and how the loop variables bind | |
 | `generics.py` | generic functions, methods and classes: the type each call's arguments give each type variable, and the copy of the function, method or class lowered, resolved and checked for those types, so later stages see only plain functions and classes | rustc monomorphization, `rustc_infer` unification |
 | `function_values.py` | nested functions, lambdas and `Callable[...]` parameters: the signature of each lifted function, a function passed as a value and a call of a parameter, mixed into the checker | `rustc_hir_typeck::closure` |
@@ -106,6 +107,8 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `web_params.py` | what each parameter of a route or dependency is and the constraints on it | FastAPI `analyze_param` |
 | `web_names.py` | the names the web stages and their C agree on | |
 | `function_rules.py` | after `syntax.validate`: which functions may leave out the return annotation (`main` and `__init__` are given `-> None`, an extension module, a generator, a decorated, abstract or generic function keep the demand), and the `global NAME` statements of a function: checked, taken out and recorded for `resolve.py` | TypeScript return type inference, CPython `symtable` |
+| `stdlib.py` | the standard library written in typethon: each `from itertools import chain` or `import itertools` is replaced by the definitions of `src/typethon/library/` the program names and those they use, renamed so none meets the program's names, with every position before line one so no message points into them; a call of `islice`, `accumulate`, `zip_longest`, `groupby` or `reduce` picks the definition for its arguments, and the forms below `stdlib_forms.py` make are written in place of the call; a name that cannot be given is refused with its reason | rustc's `std` crate, whose items a program reaches by `use` and which compiles with it |
+| `stdlib_forms.py` | the forms the library is not a plain function for: `itemgetter`, `attrgetter` and `partial` of literals as lambdas, a `@cache` or `@lru_cache(maxsize=None)` function as a wrapper over a table of its results and the function itself, and `defaultdict` as a copy of one template class for each kind of value, with the default written in place of `made()` | Rust `macro_rules!` expansion, C++ class templates |
 | `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use, and each `math.pi`, `math.e`, `math.tau`, `math.inf` and `math.nan` written as the float it is | CPython `Python/ast.c` |
 | `entry_guard.py` | the shape of the `if __name__ == "__main__"` guard: `main()` or `asyncio.run(main())`, once, at the end | |
 | `imports.py` | the modules and names a program may import, and what to write for one typethon lacks | |
@@ -148,7 +151,13 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. A file that imports `pydantic` goes through `models.py` first, which
    rewrites each model class into a `@dataclass` class with the `__init__` that checks its fields, so every later stage sees plain classes. `driver.py` runs the stages below
    and calls the C compiler; `cli.py` is the command line.
-2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `syntax.py` and `class_shape.py` reject
+2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `stdlib.py` first takes
+   each import of a library module out of the program and puts in its place the definitions the typethon files of
+   `src/typethon/library/` hold for the names the program uses, with what they call. Each gets a name that starts
+   with `_` and the module's name, so an extension module exports none and no name of the program meets it. Their
+   positions lie before line one, so `Diagnostics` finds an error inside them, drops its notes and fixes there, and
+   reports it at the call that made the copy, naming `chain` where the error text names the internal name. A generic
+   definition is compiled only for the types a call passes, as any generic function is. `syntax.py` and `class_shape.py` reject
    top-level statements, classes and signatures outside the subset. `lower.py` rewrites each
    `key=` of `sorted`, `min`, `max` and `list.sort` into a list comprehension of keys, as rustc_ast_lowering desugars
    `for` before type checking; a key becomes a call, so the rewrite needs no types. `templates.py` turns each `"...".format(...)` and `"..." % values` with a literal template into

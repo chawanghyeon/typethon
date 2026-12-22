@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a cached function takes only `int`, `str` and `bool` parameters, which can be keys of its table
+ --> library_cache_of_floats.py:5:1
+  |
+5 | def half(x: float) -> float:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

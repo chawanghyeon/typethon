@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `next` takes an iterator, got deque[int]
+ --> library_next_of_a_deque.py:6:16
+  |
+6 |     print(next(queue))
+  |                ^^^^^
+
+1 error

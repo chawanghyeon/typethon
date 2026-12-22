@@ -583,7 +583,7 @@ class Collector(CheckContext):
             if func.ret == INFERRED and owner is not None and node.name in SPECIAL:
                 func.ret = SPECIAL[node.name].result or INFERRED
             func.type_args = self.type_args
-            func.lends = self.module.modes.lent_by(name) if self.module.executable else RefMode.NEVER
+            func.lends = self.module.modes.lent_by(name) if self.can_lend(node) else RefMode.NEVER
             if generic:
                 func.patterns = {
                     arg.arg: moded(arg.annotation)[1]
@@ -703,6 +703,7 @@ class Collector(CheckContext):
         if (
             (func.generator or func.coroutine)
             and param.mode is Mode.READ
+            and param.name not in func.patterns
             and immutable(param.type)
             and not is_copy(param.type)
         ):

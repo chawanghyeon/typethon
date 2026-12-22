@@ -2,6 +2,7 @@ import ast
 
 from typethon.astutil import (
     called_method,
+    is_place,
     loaded,
     method_call,
     placed,
@@ -165,7 +166,7 @@ class Names(ast.NodeTransformer):
                 "`jsonable_encoder` takes the value alone here: its options change what is written",
             )
         value = self.visit(given["obj"])
-        if isinstance(value, ast.Name | ast.Attribute | ast.Subscript):
+        if is_place(value):
             return intrinsic_call("copy", [value], value)
         return value
 

@@ -8,7 +8,7 @@ from typethon.collect import (
 )
 from typethon.errors import CompileError, error_at, help_only
 from typethon.methods import DICT_VIEWS
-from typethon.program import CallTarget, DictView, ForLoop, Intrinsic, LoopKind, RefMode, Taken, Taking
+from typethon.program import CallTarget, DictView, FnDef, ForLoop, Intrinsic, LoopKind, RefMode, Taken, Taking
 from typethon.types import (
     INT,
     NONE,
@@ -55,6 +55,10 @@ def taken_items(by: Taken, item: Type) -> CompileError:
     )
 
 
+def iterator_of(it: ast.expr) -> ast.expr:
+    return vars(it).get("iterated_by", it)
+
+
 class Loops(Collector):
     types: dict[ast.expr, Type]
     uses: dict[ast.expr, Mode]
@@ -69,7 +73,7 @@ class Loops(Collector):
         elif isinstance(s.target, ast.Name):
             kind, elem = self.loop_element(s)
             self.loop_var(s.target, kind, elem)
-            self.loop(s.body)
+            self.keyed_loop(s)
         else:
             raise error_at(s.target, Code.INVALID_LOOP, "a for loop needs a loop variable or a tuple of them")
         self.block(s.orelse)
@@ -92,7 +96,7 @@ class Loops(Collector):
     def tuple_loop(self, s: ast.For, target: ast.Tuple) -> None:
         it, backward = self.loop_source(s)
         unpacked = self.tuple_elements(it, self.rest_of(target))
-        self.record(s, ForLoop(unpacked.how, it, backward, None, unpacked.parts, unpacked.strict))
+        self.record(s, ForLoop(unpacked.how, iterator_of(it), backward, None, unpacked.parts, unpacked.strict))
         if len(unpacked.elems) != len(target.elts):
             raise error_at(
                 target,
@@ -101,7 +105,14 @@ class Loops(Collector):
             )
         for name, kind, elem in zip(target.elts, unpacked.kinds, unpacked.elems, strict=True):
             self.loop_var(name, kind, elem)
+        self.keyed_loop(s)
+
+    def keyed_loop(self, s: ast.For) -> None:
+        keys = self.looping_keys(s)
+        self.key_loops += [] if keys is None else [keys]
         self.loop(s.body)
+        if keys is not None:
+            self.key_loops.pop()
 
     def rest_of(self, target: ast.Tuple) -> Taken | None:
         last = target.elts[-1]
@@ -121,7 +132,7 @@ class Loops(Collector):
             return self.enumerate_elements(it, rest)
         if calls_builtin(it, "zip"):
             return self.zip_elements(it)
-        t = self.iterated(it)
+        t = self.iterated_object(it)
         if isinstance(t, IterT) and isinstance(t.item, TupleT):
             return Unpacked(LoopKind.ITERATOR, [Kind.LOCAL] * len(t.item.elems), list(t.item.elems))
         if not (isinstance(t, ListT | SetT) and isinstance(t.elem, TupleT)):
@@ -161,7 +172,7 @@ class Loops(Collector):
         kind, elem, how, shown = self.loop_over(it, rest)
         if how not in PARTS:
             raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` takes {PARTS_TAKEN}")
-        source = view[1].value if view is not None and shown is not None else it
+        source = view[1].value if view is not None and shown is not None else iterator_of(it)
         return ForLoop(how, source, False, shown), kind, elem
 
     def loop_source(self, s: ast.For) -> tuple[ast.expr, bool]:
@@ -179,7 +190,7 @@ class Loops(Collector):
             kind, how = Kind.LOCAL, LoopKind.CONSUME
         elif how is LoopKind.ELEMENTS and view is None and not backward and self.waits(s, elem):
             kind, how = Kind.LOCAL, LoopKind.WAITING
-        self.record(s, ForLoop(how, it, backward, view))
+        self.record(s, ForLoop(how, iterator_of(it), backward, view))
         return kind, elem
 
     def waits(self, s: ast.For, elem: Type) -> bool:
@@ -227,7 +238,29 @@ class Loops(Collector):
             self.uses[it] = Mode.READ
             assert isinstance(t, ListT)
             return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
-        return self.element_loop(it, self.iterated(it), rest)
+        return self.element_loop(it, self.iterated_object(it), rest)
+
+    def iterated_object(self, it: ast.expr) -> Type:
+        vars(it).pop("iterated_by", None)
+        held = self.held_items(it)
+        if held is not it:
+            vars(it)["iterated_by"] = held
+            return self.iterated(held)
+        t = self.iterated(it)
+        if self.method_of(t, "__iter__") is None:
+            return t
+        call, made = self.operator_call(it, "__iter__", it, [], t)
+        target = self.calls[call]
+        assert isinstance(target, FnDef)
+        self.check_aside(self.funcs[target.name])
+        if not isinstance(made, IterT):
+            raise error_at(
+                it,
+                Code.INVALID_LOOP,
+                f"`__iter__` of {show(t)} gives {show(made)}, and a loop needs an `Iterator[...]` from it",
+            )
+        vars(it)["iterated_by"] = call
+        return made
 
     def element_loop(
         self, it: ast.expr, t: Type, rest: Taken | None = None
@@ -292,6 +325,7 @@ class Loops(Collector):
         view = method_call(it)
         if view is None or view[1].attr not in (*DICT_VIEWS, "items"):
             return None
+        view[1].value = self.held_by_library(view[1].value)
         return view if isinstance(self.base_type(view[1].value), DictT) else None
 
     def dict_view_loop(self, it: ast.Call, f: ast.Attribute) -> tuple[Kind, Type, LoopKind, DictView]:

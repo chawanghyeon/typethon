@@ -7,6 +7,7 @@ from typethon.astutil import (
     generic_name,
     is_none,
     loaded,
+    part_of,
     placed,
     source_text,
     write_as,
@@ -586,7 +587,7 @@ class Callee(DecimalCalls, Temporals):
     ) -> tuple[ast.Call, Type]:
         callee = self.method_of(recv, name)
         assert callee is not None and isinstance(recv, ClassT | DynT)
-        f = placed(ast.Attribute(base, name, ast.Load()), base)
+        f = part_of(base, name, base)
         call = placed(ast.Call(f, args, []), e)
         write_as(call, e)
         t = self.user_method(call, f, callee, recv)

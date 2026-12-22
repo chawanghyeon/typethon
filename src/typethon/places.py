@@ -270,6 +270,8 @@ class Places(CheckContext):
         named = self.named_attribute(e)
         if named is not None:
             return named
+        if isinstance(e, ast.Subscript):
+            e.value = self.keyed_by_loop(e)
         base = self.base_type(e.value)
         made = self.made_attribute(e, base)
         if made is not None:

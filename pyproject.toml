@@ -33,6 +33,8 @@ extend-exclude = ["tests/ui"]
 select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
 
 [tool.ruff.lint.per-file-ignores]
+"src/typethon/library/*.py" = ["PLW1641", "UP028"]
+"tests/run/classes/iter_method.py" = ["UP028"]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
 "tests/run/functions/any_*.py" = ["ANN401"]
 "tests/run/constants/global_rebound.py" = ["PLW0603"]
@@ -48,7 +50,7 @@ max-complexity = 10
 testpaths = ["tests"]
 
 [tool.ty.src]
-exclude = ["tests/ui", "tests/web"]
+exclude = ["tests/ui", "tests/web", "src/typethon/library"]
 
 [tool.importlinter]
 root_package = "typethon"
@@ -106,6 +108,7 @@ layers = [
     "displays",
     "patterns",
     "narrow",
+    "library_objects",
     "loops",
     "generics",
     "function_values",
@@ -152,6 +155,8 @@ layers = [
     "web_ids",
     "web_params",
     "web_names",
+    "stdlib",
+    "stdlib_forms",
     "function_rules",
     "syntax",
     "entry_guard",
@@ -253,6 +258,8 @@ forbidden_modules = [
     "typethon.file_lowering",
     "typethon.resolve",
     "typethon.consteval",
+    "typethon.stdlib",
+    "typethon.stdlib_forms",
     "typethon.syntax",
     "typethon.imports",
     "typethon.hashing",

@@ -1,0 +1,8 @@
+error[name-conflict]: `count` is imported from the typethon library and cannot be defined again
+ --> library_name_defined_again.py:5:5
+  |
+5 |     count = 3
+  |     ^^^^^
+  = help: choose another name
+
+1 error

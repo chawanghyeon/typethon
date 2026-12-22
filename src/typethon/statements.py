@@ -1,6 +1,17 @@
 import ast
+import copy
+from typing import cast
 
-from typethon.astutil import READ_BACK, assigned_target, is_none, method_call, same_expression, source_text
+from typethon.astutil import (
+    READ_BACK,
+    assigned_target,
+    is_none,
+    method_call,
+    placed,
+    same_expression,
+    side_by_side,
+    source_text,
+)
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
@@ -122,9 +133,9 @@ class Statements(CheckContext):
             return False
         if isinstance(target.slice, ast.Slice):
             raise error_at(target, Code.INVALID_INDEX, f"`{name}` takes one key, not a slice")
-        self.rewrites[target] = Rewrite(
-            self.operator_call(target, name, target.value, [target.slice, *values], base)[0]
-        )
+        call = self.operator_call(target, name, target.value, [target.slice, *values], base)[0]
+        self.reflected |= {call} if values else set()
+        self.rewrites[target] = Rewrite(call)
         return True
 
     def is_swap(self, s: ast.Assign) -> bool:
@@ -216,7 +227,36 @@ class Statements(CheckContext):
             raise error_at(s, Code.INVALID_ASSIGNMENT, f"`{s.target.id}` needs a value")
         self.assign(s.target, s.value, self.resolve(s.annotation))
 
+    def item_augmented(self, s: ast.AugAssign) -> bool:
+        target = s.target
+        if not isinstance(target, ast.Subscript) or not isinstance(target.value, ast.Name):
+            return False
+        base = self.owner_type(target)
+        if base is None or self.method_of(base, "__getitem__") is None or self.method_of(base, "__setitem__") is None:
+            return False
+        if not isinstance(target.slice, ast.Constant | ast.Name):
+            raise error_at(
+                target,
+                Code.INVALID_INDEX,
+                "an object's item is changed with a literal or a variable key, so the key is read once",
+            )
+        read = copy.deepcopy(target)
+        read.ctx = ast.Load()
+        for old, new in side_by_side(target, read):
+            if isinstance(old, ast.Name) and isinstance(new, ast.Name) and old in self.bindings.keys:
+                self.bindings.keys[new] = self.bindings.keys[old]
+        value = placed(ast.BinOp(read, s.op, s.value), s)
+        object.__setattr__(s, "__class__", ast.Assign)
+        assign = cast(ast.Assign, s)
+        targets: list[ast.expr] = [target]
+        assign.targets, assign.value, assign.type_comment = targets, value, None
+        del vars(assign)["target"], vars(assign)["op"]
+        self.stmt_Assign(assign)
+        return True
+
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
+        if self.item_augmented(s):
+            return
         self.note_change(s.target)
         target = self.place_type(s.target)
         self.check_writable(s.target)
@@ -362,7 +402,7 @@ class Statements(CheckContext):
             raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(ret)}, got {show(t)}")
 
     def owned_return(self, func: Func, value: ast.expr, ret: Type | None) -> Type:
-        if self.gives_lent(value) and self.module.executable and self.module.modes.request(func):
+        if self.gives_lent(value) and self.can_lend(func.node) and self.module.modes.request(func):
             raise CompileError()
         return self.expr(value, ret, Mode.OWN)
 

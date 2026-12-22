@@ -157,7 +157,8 @@ class Modes:
         if func is None:
             return True
         plain = not (func.generator or func.coroutine or (func.receiver and len(relatives(name, prog)) > 1))
-        return plain and name != INIT and name.rpartition(".")[2] not in KEPT
+        method = name.rpartition(".")[2]
+        return plain and name != INIT and method not in KEPT
 
     def may_take(self, func: str, param: Param, mode: Mode) -> bool:
         method = func.rpartition(".")[2]

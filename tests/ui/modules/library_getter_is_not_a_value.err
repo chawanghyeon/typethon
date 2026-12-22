@@ -1,0 +1,8 @@
+error[lent-function]: a lambda is only passed to a `Callable[...]` parameter or given as the `key` of sorted, list.sort, min and max
+ --> library_getter_is_not_a_value.py:5:12
+  |
+5 |     pick = itemgetter(1)
+  |            ^^^^^^^^^^^^^
+  = help: define it with `def` to call it by name
+
+1 error

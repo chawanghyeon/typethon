@@ -1,0 +1,7 @@
+error[unresolved-import]: typethon's `itertools` has no `tee`; it provides `accumulate`, `chain`, `combinations`, `count`, `cycle`, `dropwhile`, `groupby`, `islice`, `pairwise`, `permutations`, `product`, `repeat`, `takewhile`, `zip_longest`
+ --> library_unknown_name.py:1:1
+  |
+1 | from itertools import tee
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

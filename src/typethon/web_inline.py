@@ -3,7 +3,7 @@ import copy
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from typethon.astutil import is_store, placed, replaced_in
+from typethon.astutil import NameMap, is_store, placed, replaced_in
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.natives import built, made_name
@@ -59,20 +59,15 @@ def yielded_name(node: Function, scope: str) -> str | None:
     return None
 
 
-class Expanded(ast.NodeTransformer):
+class Expanded(NameMap):
     def __init__(self, names: dict[str, str], ex: Expansion, rest: Callable[[], list[ast.stmt]]) -> None:
-        self.names = names
+        super().__init__(names)
         self.ex = ex
         self.rest = rest
 
-    def visit_Name(self, node: ast.Name) -> ast.Name:
-        node.id = self.names.get(node.id, node.id)
-        return node
-
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
         self.generic_visit(node)
-        if node.name is not None:
-            node.name = self.names.get(node.name, node.name)
+        node.name = self.names.get(node.name or "", node.name)
         return node
 
     def visit_Expr(self, node: ast.Expr) -> ast.stmt | list[ast.stmt]:

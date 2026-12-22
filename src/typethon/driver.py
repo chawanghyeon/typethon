@@ -42,6 +42,7 @@ from typethon.models import lower_models
 from typethon.modes import Modes
 from typethon.program import Fresh, Program
 from typethon.resolve import resolve_module
+from typethon.stdlib import include_library
 from typethon.stores import Stores
 from typethon.stub import stub_source
 from typethon.syntax import (
@@ -102,6 +103,7 @@ def serves(source: str) -> bool:
 
 def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: Modes | None = None) -> Program:
     tree = parse(source)
+    include_library(tree, errors, executable)
     expand_imports(tree)
     modes = modes or Modes()
     web = collect_web(tree, errors, modes.reshaped)

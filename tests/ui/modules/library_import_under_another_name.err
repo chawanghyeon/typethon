@@ -1,0 +1,7 @@
+error[invalid-import]: `chain` is imported under its own name, without `as`
+ --> library_import_under_another_name.py:1:1
+  |
+1 | from itertools import chain as link
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

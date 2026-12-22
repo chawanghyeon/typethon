@@ -1,7 +1,7 @@
 import ast
 from functools import cache
 
-from typethon.astutil import after_imports, placed, string_literal
+from typethon.astutil import after_imports, loads_from, placed, string_literal
 from typethon.codes import Code
 from typethon.errors import error_at
 from typethon.natives import Native, Natives, built
@@ -234,7 +234,7 @@ class Imports:
             ours = False
             if isinstance(stmt, ast.Import):
                 ours = self.keep_others(stmt)
-            elif isinstance(stmt, ast.ImportFrom) and stmt.level == 0 and stmt.module in MODULES:
+            elif loads_from(stmt, MODULES):
                 self.take_from(stmt)
                 ours = True
             if ours:

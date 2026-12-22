@@ -64,6 +64,7 @@ from typethon.errors import (
     error_at,
     help_only,
     inserted,
+    inside_library,
     replaced,
 )
 from typethon.exception_classes import Thrown, lower_exception_classes
@@ -341,7 +342,7 @@ def validate_datetime_import(tree: ast.Module, module: Module) -> None:
 
 
 def first_statement(tree: ast.Module, skipped: Callable[[ast.stmt], bool]) -> int:
-    rest = [node for node in tree.body if not skipped(node)]
+    rest = [node for node in tree.body if not skipped(node) and not inside_library(node)]
     return (
         min([rest[0].lineno, *(d.lineno for d in getattr(rest[0], "decorator_list", []))]) if rest else end_line(tree)
     )

@@ -38,7 +38,8 @@ DOCS = sorted(
 
 
 def compiler_sources() -> list[Path]:
-    return sorted([*PACKAGE.glob("*.py"), *(ROOT / "tests").glob("*.py"), *(ROOT / "bench").glob("*.py")])
+    library = (PACKAGE / "library").glob("*.py")
+    return sorted([*PACKAGE.glob("*.py"), *library, *(ROOT / "tests").glob("*.py"), *(ROOT / "bench").glob("*.py")])
 
 
 def layers() -> list[str]:
@@ -56,9 +57,13 @@ def test_every_module_is_a_declared_layer() -> None:
     assert sorted(modules - set(layers())) == []
 
 
-def test_package_holds_only_modules_and_the_runtime() -> None:
-    extra = [p.name for p in files_in(PACKAGE) if p.suffix != ".py" and p.name not in ["runtime", "explain"]]
+def test_package_holds_only_modules_the_runtime_and_the_library() -> None:
+    extra = [p.name for p in files_in(PACKAGE) if p.suffix != ".py" and p.name not in ["runtime", "explain", "library"]]
     assert extra == []
+
+
+def test_library_holds_only_typethon_sources() -> None:
+    assert [p.name for p in files_in(PACKAGE / "library") if p.suffix != ".py"] == []
 
 
 def area_folders(kind: str) -> list[Path]:

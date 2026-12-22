@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Container, Iterable, Iterator
+from collections.abc import Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from types import EllipsisType
 from typing import TypeGuard, TypeVar
@@ -26,6 +26,10 @@ E = TypeVar("E", bound=ast.expr)
 
 def write_as(node: ast.AST, written: ast.AST) -> None:
     vars(node)["written"] = Written(written)
+
+
+def loads_from(stmt: ast.stmt, modules: Container[str | None]) -> TypeGuard[ast.ImportFrom]:
+    return isinstance(stmt, ast.ImportFrom) and stmt.level == 0 and stmt.module in modules
 
 
 def side_by_side(tree: ast.AST, twin: ast.AST) -> Iterator[tuple[ast.AST, ast.AST]]:
@@ -388,7 +392,7 @@ def hide_locals(tree: ast.AST) -> None:
 
 
 def called_method(base: ast.expr, name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
-    return placed(ast.Call(placed(ast.Attribute(base, name, ast.Load()), at), args, []), at)
+    return placed(ast.Call(part_of(base, name, at), args, []), at)
 
 
 def called(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
@@ -397,3 +401,28 @@ def called(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
 
 def stores_part(s: ast.Assign) -> bool:
     return isinstance(assigned_target(s), ast.Attribute | ast.Subscript)
+
+
+def is_place(e: ast.expr) -> TypeGuard[ast.Name | ast.Attribute | ast.Subscript]:
+    return isinstance(e, ast.Name | ast.Attribute | ast.Subscript)
+
+
+def part_of(e: ast.expr, name: str, at: ast.AST) -> ast.Attribute:
+    return placed(ast.Attribute(e, name, ast.Load()), at)
+
+
+def yielded(s: ast.AST) -> ast.expr | None:
+    return s.value.value if isinstance(s, ast.Expr) and isinstance(s.value, ast.Yield) else None
+
+
+def is_literal(e: ast.expr) -> bool:
+    return isinstance(e.operand if isinstance(e, ast.UnaryOp) else e, ast.Constant)
+
+
+class NameMap(ast.NodeTransformer):
+    def __init__(self, names: Mapping[str, str]) -> None:
+        self.names = names
+
+    def visit_Name(self, node: ast.Name) -> ast.Name:
+        node.id = self.names.get(node.id, node.id)
+        return node

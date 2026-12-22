@@ -291,6 +291,38 @@ Structures that would hold references, such as graphs, hold list indices instead
   `import json`, is rejected with the list of those it does; `import subprocess`, `import threading` and
   `import socket` are rejected with the reason. `import os`, `sys`, `time`, `random` and `logging` give the names
   of the bullet that starts with `import os`.
+  `import os`, is rejected with the list of those it does; `import sys` gives `sys.stdin`, `sys.stdout` and
+  `sys.stderr` only.
+- `from itertools import chain` and `import itertools` give a program parts of the standard library that are written
+  in typethon, in the files of `src/typethon/library/`, which CPython also runs, so a test compares each with the real
+  module. A program gets only the definitions it names and those they use, compiled as any generic function is, for
+  the types its calls pass, and a module it does not import costs nothing; an error in how it calls one is reported at
+  the call, naming `chain` and `T`, never a line of the library. Each takes `list`, `tuple`, `str` and `set` where
+  CPython takes an iterable, and `Sequence[T]` where it indexes, because an iterator cannot be passed to a function
+  yet, so `islice(count(), 5)` is rejected and `islice(xs, 5)` works. Results, messages, iteration order and
+  exceptions are CPython's; the names are
+  `itertools` (`chain` of two inputs, `chain.from_iterable`, `pairwise`, `product` of two inputs, `islice(xs, stop)`
+  and `islice(xs, start, stop, step)`, `count`, `repeat`, `cycle`, `accumulate(xs)` of ints and `accumulate(xs, func)`,
+  `takewhile`, `dropwhile`, `zip_longest(a, b)` with `None` for a missing item and with `fillvalue=x`,
+  `groupby(xs)` and `groupby(xs, key)`, which give each group as a list, `combinations`, `permutations`, and `batched`
+  from Python 3.12), `functools.reduce` with and without an initial value, `functools.cache` and
+  `lru_cache` with any literal `maxsize`, which drops the result used longest ago as CPython does, on a function of
+  `int`, `str` and `bool` parameters that returns an `int`, `float`, `str` or `bool`, or on a function without
+  parameters that returns anything, such as `get_settings()`, whose one object every caller shares; a cached
+  function needs a program, not an extension module,
+  `functools.partial(f, 1)`
+  of a function of the module with literal arguments, `heapq` and `bisect` on `list[int]`, `statistics` (`mean`,
+  `fmean`, `median`, `median_low`, `median_high`, `mode`, `pvariance`, `variance`, `pstdev`, `stdev` and
+  `StatisticsError`) on `float` data, whose sums are exact as `math.fsum` is but whose last digit can differ from
+  CPython's exact fractions, `operator` on `int` (`add`, `sub`, `lt` and the like) with `itemgetter(1)` and
+  `attrgetter("a.b")` in a call such as `key=itemgetter(1)` as the lambda they mean, `string`'s constants,
+  `textwrap.dedent`, and `collections`: `deque[T]` (a list inside, so `popleft` takes time in proportion to its
+  length), `Counter[T]` made from a list, `OrderedDict[K, V]` (printed as the running Python prints it), and
+  `defaultdict` as `defaultdict(int)`, `defaultdict(list)` and the like with an annotation `defaultdict[str, list[int]]`,
+  where the value is an `int`, `float`, `str`, `bool`, or a `list`, `set`, `dict`, `deque`, `Counter` or `OrderedDict`
+  of types. `len(d)`, `d[k]`, `d[k] += 1`, `k in d`, `for k in d` and `print(d)` work on them as in CPython, `d[k] += v`
+  on an object with `__getitem__` and `__setitem__` is `d[k] = d[k] + v` with the key a literal or a variable, and
+  `namedtuple` is refused in favour of `typing.NamedTuple`. A name of the program may not be one it imports.
 - `Literal["a", "b"]`, `Literal[1, 2]` and `Literal["a", None]` hold a `str` or `int` that is one of the values, as
   TypeScript's string literal types do, and are the plain `str` or `int` when the program runs. A literal or another
   `Literal` whose values are among them is accepted where one is expected, in an argument, assignment, return, default
@@ -911,7 +943,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   `inout` receiver, as Rust's two-phase borrows allow `v.push(v.len())`. An augmented assignment to a list item or dict
   value holds that place until its value is computed, so `d[k] += f(d)` is rejected when `f` changes `d`: CPython
   binds the target before the value runs, and holding it is how that binding stays valid without a reference count.
-  Of the special methods only those listed in the next item are supported; any other, such as `__hash__` or `__iter__`, is rejected.
+  Of the special methods only those listed in the next item are supported; any other, such as `__hash__`, is rejected.
 - A class may define these special methods, each called as CPython calls it, with `self` and every other parameter read
   only and the types CPython requires: `__str__` and `__repr__` (`-> str`), used by `print`, `str`, `repr` and f-strings,
   where `str` falls back to `__repr__`, containers, optionals and other dataclasses show an object by `__repr__`, and a
@@ -920,11 +952,12 @@ Structures that would hold references, such as graphs, hold list indices instead
   condition, where `__bool__` comes first; `__eq__` and `__lt__` (`other` is the class itself, and `__eq__`
   may take `other: object` when it starts with `if not isinstance(other, C): return NotImplemented`, which is always false here; `==` through a base is rejected when a subclass has an `__eq__` of its own), used by `==`, `!=`, `<` and `>` (`a > b` is `b.__lt__(a)`, as CPython reflects it), by `in`,
   `index`, `count` and `remove` of a list of the class, by `==` of containers that hold it and by `list.sort()`;
-  `__enter__` and `__exit__`, which a `with` calls, `__contains__` (`x in obj`), `__getitem__` (`obj[key]`, one key), `__setitem__` (`obj[key] = value`) and `__delitem__` (`del obj[key]`), which may change `self`, and `__call__` (`obj(...)`, whose parameters
-  may be `inout` or `own`); and `__add__`, `__sub__`, `__mul__` and `__neg__`, whose result is whatever they return. An
+  `__enter__` and `__exit__`, which a `with` calls, `__contains__` (`x in obj`), `__getitem__` (`obj[key]`, one key, which may change `self` as `defaultdict` does and may lend the item it returns), `__setitem__` (`obj[key] = value`) and `__delitem__` (`del obj[key]`), which may change `self`, and `__call__` (`obj(...)`, whose parameters
+  may be `inout` or `own`); `__iter__` (`-> Iterator[T]`, usually a generator), which `for x in obj` and the loops of a comprehension
+  call, and not `list(obj)`, `sum(obj)`, `next(obj)` or `*obj`; and `__add__`, `__sub__`, `__mul__` and `__neg__`, whose result is whatever they return. An
   operator on two objects calls the method as an ordinary method call, so a class with subclasses calls the method of
   the object's own class. `<=`, `>=`, `sorted`, `min` and `max` of such a class, a chained comparison, an augmented
-  assignment, a reflected operator such as `3 * v` and a class with `__eq__` as a dict key or set item are rejected, and so
+  assignment to the object itself, a reflected operator such as `3 * v` and a class with `__eq__` as a dict key or set item are rejected, and so
   is a class with a special method in an extension module that Python imports, because Python would not call it. A method that raises inside
   `print`, `str`, `list.sort()` or a container comparison raises there, as in CPython, and the text of an object is built
   before anything of it is written, so `print([a, b])` writes nothing when `b.__repr__` raises.

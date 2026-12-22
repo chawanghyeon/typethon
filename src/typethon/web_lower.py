@@ -292,7 +292,7 @@ class RouteWriter:
         if returns == "None":
             self.put(f"if {ok}:\n    {call}" if ok else call)
             return "None"
-        self.put(f"{var}: {returns} = {call} if {ok} else {w('unset')}()" if ok else f"{var}: {returns} = {call}")
+        self.put(f"{var}: {returns} = {call} if {ok} else {w('unset')}()" if ok else f"{var} = {call}")
         return var
 
     def failure(self, raises: bool) -> str:
