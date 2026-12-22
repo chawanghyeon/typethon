@@ -588,6 +588,12 @@ static void tt_json_put_int(tt_text *o, int64_t v) {
     tt_text_put(o, s.ptr, (size_t)s.len);
 }
 
+static const char *tt_json_named(unsigned char c) {
+    const char *named = c == '"' ? "\\\"" : c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\r' ? "\\r" : NULL;
+    named = named ? named : c == '\t' ? "\\t" : c == '\b' ? "\\b" : c == '\f' ? "\\f" : NULL;
+    return named;
+}
+
 static void tt_json_put_str(tt_text *o, const char *p, int64_t n) {
     tt_text_put(o, "\"", 1);
     int64_t from = 0;
@@ -596,8 +602,7 @@ static void tt_json_put_str(tt_text *o, const char *p, int64_t n) {
         if (c >= 0x20 && c != '"' && c != '\\') continue;
         tt_text_put(o, p + from, (size_t)(i - from));
         from = i + 1;
-        const char *named = c == '"' ? "\\\"" : c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\r' ? "\\r" : NULL;
-        named = named ? named : c == '\t' ? "\\t" : c == '\b' ? "\\b" : c == '\f' ? "\\f" : NULL;
+        const char *named = tt_json_named(c);
         char esc[8];
         if (!named) snprintf(esc, sizeof esc, "\\u%04x", (unsigned)c);
         tt_json_puts(o, named ? named : esc);

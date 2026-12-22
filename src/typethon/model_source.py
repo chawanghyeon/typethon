@@ -1,5 +1,6 @@
 import ast
 import copy
+from collections.abc import Container
 from typing import TypeVar
 
 from typethon.astutil import empty_set, generic_name, is_docstring, subscripts, tree_text, union_parts
@@ -309,10 +310,47 @@ def default_functions(decl: ModelDecl) -> list[str]:
     return texts
 
 
-def method_functions(decl: ModelDecl, used: set[str], updates: set[str]) -> list[ast.FunctionDef]:
-    texts = [*shown_functions(decl), *default_functions(decl)]
+def updated_text(decl: ModelDecl) -> str:
+    lines = ["def model_updated(self: own[Self], update: JsonValue) -> Self:"]
+    for i, f in enumerate(decl.fields):
+        lines += [f"    if {f.name!r} in update:", f"        _value{i}: {tree_text(f.annotation)} = update[{f.name!r}]"]
+        lines.append(f"        self.{f.name} = _value{i}")
+        if decl.tracked:
+            lines.append(f"        self.{SET_FIELD} |= {1 << i}")
+    return "\n".join([*lines, "    return self"])
+
+
+def json_functions(decl: ModelDecl, used: set[str], diverges: bool) -> list[str]:
+    mode = 'mode: Literal["json"]' if diverges else 'mode: Literal["json", "python"] = "python"'
+    texts: list[str] = []
+    if "model_dump" in used:
+        texts.append(DUMP_MODEL.replace("MODE", mode))
+    if "model_validate" in used:
+        texts.append(VALIDATE_MODEL)
+    if "model_updated" in used:
+        texts.append(updated_text(decl))
+    return texts
+
+
+def scalar_container(annotation: ast.expr) -> bool:
+    core, _ = core_of(annotation)
+    return (
+        isinstance(core, ast.Subscript)
+        and generic_name(core) in ("list", "set", "dict")
+        and all(immutable(p) for p in subscripts(core))
+    )
+
+
+def shares(f: FieldDecl, mutated: Container[str]) -> bool:
+    return not immutable(f.annotation) and not (scalar_container(f.annotation) and f.name not in mutated)
+
+
+def method_functions(
+    decl: ModelDecl, used: set[str], updates: set[str], diverges: bool, mutated: Container[str]
+) -> list[ast.FunctionDef]:
+    texts = [*shown_functions(decl), *default_functions(decl), *json_functions(decl, used, diverges)]
     if "model_copy" in used or updates:
-        deep = "deep: bool" if any(not immutable(f.annotation) for f in decl.fields) else "deep: bool = False"
+        deep = "deep: bool" if any(shares(f, mutated) for f in decl.fields) else "deep: bool = False"
         texts.append(f"def model_copy(self, *, {deep}) -> Self:\n    return copy.deepcopy(self)")
     for i, f in enumerate(decl.fields):
         if f.name in updates:
@@ -344,7 +382,11 @@ def simple_default(f: FieldDecl, e: ast.expr) -> bool:
     return empty and kind in ("list", "dict", "set")
 
 
-DUMP_JSON = """def model_dump_json(
+DUMP_FLAGS = """    flags = (0 if by_alias else 1) + (2 if exclude_none else 0)
+    flags += (4 if exclude_defaults else 0) + (8 if exclude_unset else 0)
+"""
+DUMP_JSON = (
+    """def model_dump_json(
     self,
     *,
     by_alias: bool = False,
@@ -353,14 +395,32 @@ DUMP_JSON = """def model_dump_json(
     exclude_unset: bool = False,
     indent: int | None = None,
 ) -> str:
-    flags = (0 if by_alias else 1) + (2 if exclude_none else 0)
-    flags += (4 if exclude_defaults else 0) + (8 if exclude_unset else 0)
-    if indent is None:
+"""
+    + DUMP_FLAGS
+    + """    if indent is None:
         return pydantic_dumps(self, flags, -1)
     return pydantic_dumps(self, flags, indent)"""
+)
 VALIDATE_JSON = """@staticmethod
 def model_validate_json(text: str) -> Self:
     try:
         return pydantic_loads(text, Self)
     except ValueError as _caught:
         raise ValidationError(str(_caught))"""
+DUMP_MODEL = (
+    """def model_dump(
+    self,
+    *,
+    MODE,
+    by_alias: bool = False,
+    exclude_none: bool = False,
+    exclude_defaults: bool = False,
+    exclude_unset: bool = False,
+) -> JsonValue:
+"""
+    + DUMP_FLAGS
+    + """    return JsonValue(pydantic_dumps(self, flags, -1))"""
+)
+VALIDATE_MODEL = VALIDATE_JSON.replace("model_validate_json(text: str)", "model_validate(value: JsonValue)").replace(
+    "pydantic_loads(text,", "pydantic_loads(value.text,"
+)

@@ -32,6 +32,7 @@ from typethon.errors import (
     written_names_only,
 )
 from typethon.extension import extension_source
+from typethon.json_value import lower_json
 from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
 from typethon.model_web import finish_models
@@ -101,6 +102,7 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     web = collect_web(tree, errors)
     CoroutineNodes().visit(tree)
     models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
+    lower_json(tree, errors, web is not None or models.uses_json)
     modes = modes or Modes()
     modes.add_copies(tree)
     module = validate(tree, errors, executable, web is not None)

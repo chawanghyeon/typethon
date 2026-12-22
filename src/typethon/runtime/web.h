@@ -190,26 +190,6 @@ static tt_str tt_web_phrase(int64_t status, int line) {
     return tt_text_take(&out);
 }
 
-static tt_str tt_web_plain(tt_str *json, int line) {
-    (void)line;
-    tt_json_doc doc = {0};
-    tt_text out = {0};
-    tt_json_parse(json, &doc);
-    if (doc.root->kind == TT_JSON_STR) tt_text_put(&out, doc.root->ptr, (size_t)doc.root->len);
-    else tt_model_repr(&out, doc.root);
-    tt_json_free(&doc);
-    return tt_text_take(&out);
-}
-
-static int64_t tt_web_size(tt_str *json, int line) {
-    (void)line;
-    tt_json_doc doc = {0};
-    bool counted = tt_json_parse(json, &doc) && (doc.root->kind == TT_JSON_LIST || doc.root->kind == TT_JSON_OBJECT);
-    int64_t n = counted ? doc.root->len : 0;
-    tt_json_free(&doc);
-    return n;
-}
-
 static bool tt_web_is_json(const tt_str *type) {
     int64_t n = 0, a = 0, slash = -1;
     while (n < type->len && type->ptr[n] != ';') n++;

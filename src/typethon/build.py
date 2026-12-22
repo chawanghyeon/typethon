@@ -525,7 +525,8 @@ class Builder(PlaceBuilder):
 
     def value(self, e: ast.expr) -> Operand:
         t = self.ty(e)
-        if isinstance(e, ast.Constant) and e not in self.prog.wraps and e.value is not None:
+        converted = e in self.prog.wraps or e in self.prog.value_reads
+        if isinstance(e, ast.Constant) and not converted and e.value is not None:
             return Constant(e.value, t)
         tmp = self.temp(t, e)
         self.into(e, Place(tmp))
@@ -542,7 +543,17 @@ class Builder(PlaceBuilder):
         self.emit_call(Intrinsic.NONEMPTY, [self.operand(e)], Place(flag), None, span_of(e))
         return Copy(Place(flag))
 
+    def into_json(self, e: ast.expr, converter: Extern, dest: Place) -> None:
+        wanted, use, call = self.prog.value_reads.pop(e), self.prog.uses[e], self.next_call()
+        self.prog.uses[e] = Mode.READ
+        given = [] if self.prog.types[e] == NONE else [self.operand(e, call)]
+        self.prog.value_reads[e], self.prog.uses[e] = wanted, use
+        self.emit_call(converter, given, dest, call, span_of(e))
+
     def into_value(self, e: ast.expr, dest: Place) -> None:
+        if e in self.prog.json_calls:
+            self.into_json(e, self.prog.json_calls[e], dest)
+            return
         member = self.typed_temp(e)
         getattr(self, f"into_{type(e).__name__}")(e, Place(member))
         self.emit_call(Intrinsic.ENUM_VALUE, [Copy(Place(member))], dest, None, span_of(e))

@@ -20,6 +20,7 @@ from typethon.types import (
     DECIMAL,
     FLOAT,
     INT,
+    JSONV,
     STR,
     UUID,
     ClassT,
@@ -58,7 +59,7 @@ KINDS: dict[type, str] = {
 }
 EXTERNAL: dict[Type, Callable[[Type], list[str]]] = {}
 PRELUDES: dict[Type, str] = {DECIMAL: DECIMAL_JSON, UUID: UUID_JSON}
-RAW = ClassT("WebJson")
+RAW = JSONV
 SCALAR_TYPES = (INT, FLOAT, BOOL, STR)
 NUMERIC = ("gt", "ge", "lt", "le", "multiple_of")
 DIGITS = ("max_digits", "decimal_places")
@@ -172,10 +173,8 @@ LIST_OPEN, LIST_CLOSE = put("["), put("]")
 
 def raw_functions(t: Type) -> list[str]:
     text = "tt_text s = {0}; tt_json_put_node(&s, node, true); out->f_text = tt_text_str(&s); return true;"
-    return [
-        define(read_head(t), f"(void)e; (void)loc; {text}"),
-        write_def(t, "tt_text_put(out, v->f_text.ptr, (size_t)v->f_text.len);"),
-    ]
+    write = "tt_text_put(out, v->f_text.ptr, (size_t)v->f_text.len);"
+    return [*codec(t, f"(void)e; (void)loc; {text}", write), text_def(t)]
 
 
 def list_guard(kind: str) -> str:
@@ -684,6 +683,17 @@ class Codec:
             return f"{decl} return tt_v_check_str(&c, v, node, e, loc);"
         count, what = SIZES[type(t)]
         return f'{decl} return tt_v_check_items(&c, {count}, "{what}", node, e, loc);'
+
+
+def loads(t: Type, title: str) -> str:
+    m, ct, shown = mangle(t), ctype(t), c_string(title)[0]
+    return (
+        f"static {ct} tt_model_loads_{m}(tt_str *text, int line) {{ {ct} r = {{0}}; tt_json_doc doc = {{0}}; "
+        "tt_errors e = {0}; e.json_mode = true; "
+        "if (!tt_json_parse(text, &doc)) tt_errors_json_invalid(&e, &doc, NULL); "
+        f"else {reader(t)}(doc.root, &r, &e, NULL); if (!tt_unwinding && e.count) tt_model_fail(&e, {shown}, line); "
+        "tt_errors_drop(&e); tt_json_free(&doc); return r; }"
+    )
 
 
 def json_prelude() -> list[str]:

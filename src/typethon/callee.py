@@ -544,7 +544,8 @@ class Callee(DecimalCalls, Temporals):
         if isinstance(recv, DynT):
             self.virtual_call(e, f, callee, recv)
         self.receive(f.value, recv, receiver.mode)
-        ret = self.invoke(e, callee, params, f"`{f.attr}`")
+        updated = f.attr.removeprefix("model_with_")
+        ret = self.invoke(e, callee, params, f"`{updated}`" if updated == f.attr else f"the update of `{updated}`")
         if isinstance(recv, DynT):
             self.calls[e] = FnDef(callee.name, virtual=True)
         return ret

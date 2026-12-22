@@ -338,3 +338,15 @@ def joined_text(parts: list[str | ast.expr], at: ast.AST) -> ast.expr:
         else:
             values.append(placed(ast.Constant(part), at))
     return values[0] if len(values) == 1 and isinstance(values[0], ast.Constant) else placed(ast.JoinedStr(values), at)
+
+
+def after_imports(body: list[ast.stmt]) -> int:
+    for i, node in enumerate(body):
+        is_text = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        if not (is_text or isinstance(node, ast.Import | ast.ImportFrom)):
+            return i
+    return len(body)
+
+
+def anchor_of(body: list[ast.stmt]) -> ast.stmt:
+    return body[0] if body else ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)

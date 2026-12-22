@@ -1,0 +1,13 @@
+error[unsupported-operator]: unsupported operand types Any and int
+ --> any_operations.py:5:12
+  |
+5 |     return x + 1
+  |            ^^^^^
+
+error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got Any
+ --> any_operations.py:9:17
+  |
+9 |     for item in xs:
+  |                 ^^
+
+2 errors

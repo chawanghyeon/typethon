@@ -748,6 +748,7 @@ class Program:
     truths: dict[ast.expr, Rewrite] = field(default_factory=dict)
     reflected: set[ast.Call] = field(default_factory=set)
     value_reads: dict[ast.expr, Type] = field(default_factory=dict)
+    json_calls: dict[ast.expr, Extern] = field(default_factory=dict)
     scopes: set[ast.Try] = field(default_factory=set)
 
     def coroutine_cycles(self) -> set[str]:

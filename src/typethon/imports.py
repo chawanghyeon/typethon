@@ -24,6 +24,7 @@ ALLOWED_IMPORTS = {
     ("enum", "auto"),
     ("typethon", "inout"),
     ("typethon", "own"),
+    ("typing", "Any"),
     ("typing", "ClassVar"),
     ("typing", "Annotated"),
     ("typing", "Final"),
@@ -55,7 +56,7 @@ IMPORTED_MODULES = ("asyncio", "copy", "datetime", "math", "sys")
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
 
 
-UNTYPED = ("Any", "object")
+UNTYPED = ("object",)
 
 
 UNTYPED_ADVICE = (
@@ -93,8 +94,6 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> C
         return error_at(
             node, Code.DEPRECATED_ALIAS, f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585)", fix
         )
-    if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name == "Any":
-        return untyped_error(node, "typing.Any", Code.UNRESOLVED_IMPORT)
     found = f"{module}.{alias.name}" if module else alias.name
     if module is not None and (module, alias.name) in UNSUPPORTED_IMPORTS:
         reason = UNSUPPORTED_IMPORTS[module, alias.name]

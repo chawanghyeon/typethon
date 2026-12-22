@@ -11,6 +11,7 @@ from typethon.astutil import is_none, tree_text, union_parts
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at
 from typethon.types import (
+    JSONV,
     ClassT,
     DictT,
     DynT,
@@ -72,7 +73,7 @@ def leaf_name(t: Type) -> str:
 
 
 def is_model_ref(t: Type) -> bool:
-    return isinstance(t, ClassT | DynT) and leaf_name(t) not in FORMATS and leaf_name(t) != "Decimal"
+    return isinstance(t, ClassT | DynT) and t != JSONV and leaf_name(t) not in FORMATS and leaf_name(t) != "Decimal"
 
 
 def needs_title(t: Type) -> bool:
@@ -472,6 +473,8 @@ class SchemaBook:
         found = scalar_schema(t, cons) if isinstance(t, Prim) else None
         if found is not None:
             return found
+        if t == JSONV:
+            return {}
         if name == "Decimal":
             return decimal_schema(mode, cons)
         if name in FORMATS:

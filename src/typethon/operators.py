@@ -14,6 +14,7 @@ from typethon.types import (
     DECIMAL,
     FLOAT,
     INT,
+    JSONV,
     NONE,
     NUMBERS,
     STR,
@@ -300,6 +301,7 @@ class Operators(CheckContext):
             hint = sought(right_type) if searched else right_type
             return self.expr(left, hint if isinstance(hint, VarTupleT) else None, Mode.READ), right_type
         left_type = self.expr(left, None, Mode.READ)
+        self.hinted.add(right)
         right_type = self.expr(right, plain(left_type), Mode.READ)
         if wrapped_by(left_type, right_type):
             left_type = self.coerce(left, left_type, right_type, Mode.READ)
@@ -384,6 +386,10 @@ class Operators(CheckContext):
                 e, Code.UNSUPPORTED_OPERATOR, "`is` compares with None, like `x is None`, or two members of one enum"
             )
         t = self.unnarrowed(e.left)
+        if t == JSONV:
+            call, _ = self.operator_call(e, "is_null", e.left, [], t)
+            self.rewrites[e] = Rewrite(call, negate=isinstance(e.ops[0], ast.IsNot))
+            return BOOL
         if not isinstance(t, OptT):
             raise error_at(e, Code.OPTIONAL_VALUE, f"this value is {show(t)} and never None")
         return BOOL

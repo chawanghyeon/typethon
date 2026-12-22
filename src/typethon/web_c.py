@@ -6,7 +6,7 @@ from typethon.intrinsics import c_string
 from typethon.json_c import dropped, reader, writer
 from typethon.openapi import docs_page, oauth2_redirect_page, openapi_bytes, redoc_page
 from typethon.program import INIT, Program, WebSite
-from typethon.types import NONE, STR, ClassT, Type, is_copy, show
+from typethon.types import JSONV, NONE, STR, ClassT, Type, is_copy, show
 from typethon.web_model import Answer, Constraints, Model, ModelFlags, ParamKind, WebApp, WebServer
 from typethon.web_readers import (
     file_reader,
@@ -43,6 +43,7 @@ MAIN = """int main(int argc, char **argv) {
 class Crossing:
     written: list[Type] = field(default_factory=list)
     read: list[Type] = field(default_factory=list)
+    loaded: list[Type] = field(default_factory=list)
     constrained: list[tuple[Type, Constraints]] = field(default_factory=list)
     subsets: list[tuple[str, ClassT, frozenset[str]]] = field(default_factory=list)
     glue: list[str] = field(default_factory=list)
@@ -150,14 +151,16 @@ def written_value(name: str, answer: Answer, site: WebSite) -> str:
     return f"tt_dump_flags = {flags}; {write} tt_dump_flags = 0;" if flags else write
 
 
-def dumped(name: str, t: Type, python: bool) -> str:
-    flag = str(python).lower()
+def written(t: Type, python: bool) -> tuple[str, str]:
     param, value = passed(t)
-    return (
-        f"static tt_str tt_web_{name}({param}, int line) {{ (void)line; tt_text out = {{0}}; "
-        f"tt_json_python_floats = {flag}; {writer(t)}(&out, {value}); tt_json_python_floats = false; "
-        "return tt_text_take(&out); }"
-    )
+    flag = str(python).lower()
+    return param, f"tt_json_python_floats = {flag}; {writer(t)}(&out, {value}); tt_json_python_floats = false;"
+
+
+def dumped(name: str, t: Type, python: bool) -> str:
+    param, write = written(t, python)
+    head = f"static tt_str tt_web_{name}({param}, int line)"
+    return f"{head} {{ (void)line; tt_text out = {{0}}; {write} return tt_text_take(&out); }}"
 
 
 def encoded(name: str, t: Type) -> str:
@@ -170,7 +173,25 @@ def unset(name: str, t: Type) -> str:
     return f"static {ctype(t)} tt_web_{name}(int line) {{ (void)line; return {zero(t)}; }}"
 
 
+def to_json(name: str, site: WebSite) -> str:
+    t, wrap = site.type, site.model
+    kept = "r" if wrap is None else f"tt_some_{mangle(wrap)}(r)"
+    made = f"{ctype(JSONV)} r = {{0}}; r.f_text = tt_text_str(&out); return {kept};"
+    param, write = ("", 'tt_json_puts(&out, "null");') if t == NONE else written(t, True)
+    head = f"static {ctype(wrap or JSONV)} tt_web_{name}({param + ', ' if param else ''}int line)"
+    return f"{head} {{ (void)line; tt_text out = {{0}}; {write} {made} }}"
+
+
+def from_json(name: str, t: Type) -> str:
+    call = f"tt_model_loads_{mangle(t)}(&v->f_text, line)"
+    return f"static {ctype(t)} tt_web_{name}({ctype(JSONV)} *v, int line) {{ return {call}; }}"
+
+
 def typed_function(name: str, site: WebSite) -> str:
+    if site.kind == "to_json":
+        return to_json(name, site)
+    if site.kind == "from_json":
+        return from_json(name, site.type)
     if site.kind == "request":
         return request_reader(name, site.type)
     if site.kind == "unset":
@@ -180,7 +201,12 @@ def typed_function(name: str, site: WebSite) -> str:
     return sent_response(name, False) if site.kind == "send" else dumped(name, site.type, site.kind == "json")
 
 
-def site_function(prog: Program, server: WebServer, name: str, site: WebSite) -> str:
+def site_function(prog: Program, server: WebServer | None, name: str, site: WebSite) -> str:
+    found = None if server is None else served_function(prog, server, name, site)
+    return typed_function(name, site) if found is None else found
+
+
+def served_function(prog: Program, server: WebServer, name: str, site: WebSite) -> str | None:
     if site.kind in ("given", "read"):
         read = server.reads[site.k]
         fields = model_names(prog, site.type)
@@ -193,18 +219,21 @@ def site_function(prog: Program, server: WebServer, name: str, site: WebSite) ->
         return sent_response(name, True, server.answers[site.k].spec.settles_status)
     if site.kind in ("respond", "text", "empty"):
         return answer_function(name, server.answers[site.k], site)
-    return typed_function(name, site)
+    return None
 
 
-def cross(prog: Program, server: WebServer, out: Crossing, name: str, site: WebSite) -> None:
-    if site.kind == "request":
+def cross(prog: Program, server: WebServer | None, out: Crossing, name: str, site: WebSite) -> None:
+    if site.kind in ("request", "from_json"):
         out.read.append(site.type)
+        out.loaded += [site.type] if site.kind == "from_json" else []
     elif site.kind == "read" and not holds_files(site.type):
+        assert server is not None
         out.read.append(site.type)
         out.constrained.append((site.type, server.reads[site.k].param.info.constraints))
-    elif site.kind in ("respond", "json", "dump") and site.type not in (NONE, RESPONSE):
+    elif site.kind in ("respond", "json", "dump", "to_json") and site.type not in (NONE, RESPONSE):
         out.written.append(site.type)
         if site.kind == "respond":
+            assert server is not None
             cross_answer(prog, server.answers[site.k], out, name, site)
 
 
@@ -219,8 +248,7 @@ def cross_answer(prog: Program, answer: Answer, out: Crossing, name: str, site: 
 
 def crossing(prog: Program) -> Crossing:
     out = Crossing()
-    for n, site in enumerate(prog.web_sites if prog.web is not None else []):
-        assert prog.web is not None
+    for n, site in enumerate(prog.web_sites):
         cross(prog, prog.web, out, f"{site.kind}_{n}", site)
         out.glue.append(site_function(prog, prog.web, f"{site.kind}_{n}", site))
     return out

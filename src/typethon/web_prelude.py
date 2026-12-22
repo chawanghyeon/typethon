@@ -154,17 +154,6 @@ def ttw__pairs(request: WebRequest, kind: int) -> dict[str, str]:
     return found
 
 
-class WebJson:
-    def __init__(self, text: str) -> None:
-        self.text = text
-
-    def __len__(self) -> int:
-        return ttw__web_size(self.text)
-
-    def __str__(self) -> str:
-        return ttw__web_plain(self.text)
-
-
 class HTTPException(Exception):
     def __init__(self, status_code: int, detail_json: str, headers: own[dict[str, str] | None]) -> None:
         shown = ttw__web_phrase(status_code) if detail_json == "null" else detail_json
@@ -183,8 +172,8 @@ class RequestValidationError(ValueError):
         super().__init__(errors_json)
         self.errors_json = errors_json
 
-    def errors(self) -> WebJson:
-        return WebJson(self.errors_json)
+    def errors(self) -> JsonValue:
+        return JsonValue(self.errors_json)
 
 
 def ttw__http_answer(request: WebRequest, exc: HTTPException) -> None:

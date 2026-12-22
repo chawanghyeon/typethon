@@ -288,8 +288,19 @@ Structures that would hold references, such as graphs, hold list indices instead
   alias names concrete types only: one with a type variable is rejected. `UserId = NewType("UserId", int)` makes a
   type that holds an `int` when the program runs and that `int` is not accepted for, as mypy keeps it apart; write
   `UserId(5)` to make one. It takes `int`, `float`, `bool` and `str` as its base, and arithmetic on it gives the base.
-  `typing.Any` and `object` are rejected, because typethon checks every value's type: write the union, class or
-  type variable the value has.
+  `object` is rejected, because typethon checks every value's type: write the union, class or type variable the
+  value has. `typing.Any` is the one type that holds a JSON value, a `dict` with `str` keys, a `list`, a `str`, an
+  `int`, a `float`, a `bool` or `None`, as `json.loads` gives one, and a class `JsonValue` of the program holds its
+  JSON text. A `dict`, `list`, `str`, `int`, `float`, `bool`, `None`, or an optional or `dict[str, ...]` of them,
+  becomes an `Any` where one is expected, and an `Any` becomes the type of the variable, parameter, field or
+  return value it is given to, which is checked when the program runs and raises a `ValueError` with pydantic's
+  validation text where the value is unfit, where CPython would carry on with the wrong type. `x["k"]`, `x[i]`, `k in x`, `len(x)`, `x.get(k, default)`, `x.keys()`, `x.values()`,
+  `x.items()`, `x is None`, `x == y`, `x < y`, a condition, `print(x)` and `str(x)` read it as CPython reads the
+  value, with CPython's `KeyError`, `IndexError` and `TypeError` text; `x == 1.0` is true for `1`, as in CPython.
+  A tuple, set, enum member, model or dataclass instance does not become an `Any`, because `print` would show it
+  other than CPython does, and arithmetic, iteration with `for`, `isinstance`, `int(x)`, `<=` and `>=` on an `Any`
+  are rejected: assign it to a typed variable first. `x.keys()` is a `list`, not a view. `Any` parameters in a
+  function a Python module exports are rejected, as `JsonValue` has special methods Python would not call.
 - Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
   `{}` takes its item type from the first `xs.append(x)`, `d[k] = v` or assignment of a filled literal to the same
   name, as mypy's partial types do, and an empty `set()` takes it from the first `s.add(x)`; using the name before
@@ -871,16 +882,30 @@ Structures that would hold references, such as graphs, hold list indices instead
   "after")` reads the fields as `self.name` and returns `self` as its last statement; it runs once every field passed.
   `@computed_field` above `@property` is a property. A model may extend a model, be generic (`class Page(BaseModel,
   Generic[T])`), hold models and name itself. `x.model_dump_json(by_alias=, exclude_none=, indent=)` and
-  `Item.model_validate_json(text)` read and write JSON as pydantic does, with its conversions, validators and error text, and `x.model_copy(update={"name": ...})`, with
-  a dict display of string keys, copies every field as `deep=True` does; a model with a list, dict, set or object
-  field needs `deep=True`, because CPython's copy shares those fields and typethon never shares. `model_dump`,
-  `model_validate`, `model_construct`, `model_json_schema`, `dict` of pydantic v1, `extra="allow"`, `ValidationInfo`,
-  `model_validator` in another mode, a validator that gets the raw input, `RootModel`, `TypeAdapter`, private
-  attributes and the other `Field` arguments are rejected with their reason: each needs a `dict[str, Any]` or an
-  `Any`, which the language has none of. `print(x)` writes `name='a' price=1.0` and
+  `Item.model_validate_json(text)` read and write JSON as pydantic does, with its conversions, validators and error text, and `x.model_copy(update=u)`, with
+  a dict display of string keys or any `Any` value, such as `x.model_dump()`, copies every field as `deep=True` does and sets
+  the fields `u` names, without validating them, as pydantic does; a model with a list, dict or set field of
+  `int`, `float`, `bool` or `str` that no statement of the program changes in place (`m.tags.append(...)`,
+  `m.tags[i] = ...`, `m.tags += ...`, `m.tags` passed to a function other than a model, `len`, `sorted` and the
+  like) shares nothing observable, so `deep=True` is not needed there; a model with an object field, or a list
+  that the program changes in place, needs `deep=True`, because CPython's copy shares those fields and typethon never
+  shares. `x.model_dump(by_alias=, exclude_none=, exclude_defaults=, exclude_unset=)` gives an `Any` with the
+  fields as the JSON types; a model with a `set`, `tuple`, `bytes`, `datetime`, `date`, `time`, `timedelta`,
+  `Decimal`, `UUID` or enum field, or a model that holds one, takes `mode="json"` and requires it, because the
+  Python values of those fields are not JSON types. `Item.model_validate(x)` reads an `Any`, such as a dict display,
+  as `model_validate_json` reads text, with its error text, and `Item(**x)` and `Item(a=1, **x)` read the `Any` and
+  the keywords the same way, a key given twice raising `TypeError` as CPython does. `model_construct`,
+  `model_json_schema`, `dict` of pydantic v1, `extra="allow"`, `ValidationInfo`, `model_validator` in another mode,
+  a validator that gets the raw input, `RootModel`, `TypeAdapter`, private attributes and the other `Field`
+  arguments are rejected with their reason. `print(x)` writes `name='a' price=1.0` and
   `repr(x)` writes `Item(name='a', price=1.0)`, with computed fields last, as pydantic does; a
   frozen model's field cannot be assigned. A model's fields, limits, aliases and validators are what the OpenAPI and
   JSON stages read.
+- `import json` gives `json.dumps(x, indent=, ensure_ascii=, sort_keys=)` and `json.loads(text)`. `x` is a `dict`
+  with `str` keys, a `list`, a `str`, an `int`, a `float`, a `bool` or an `Any`; `indent` is an `int` or `None`, and
+  the three keywords are literals; the text is `json.dumps`' own, with its separators, key order and `\uXXXX`
+  escapes. `json.loads` gives an `Any`, and its error is a `ValueError` with the text of `JSONDecodeError`.
+  `json.JSONDecodeError`, `json.dump`, `json.load` and the other keywords are rejected.
 - `len(s)` counts characters. Strings are UTF-8, as Rust's `String` is, and carry their character count beside the
   byte count, as PyPy's UTF-8 strings do, so `len(s)` takes constant time, and so do `s[i]` and `s[a:b]` on a string
   of ASCII characters alone, whose character count equals its byte count. On a string with any other character they

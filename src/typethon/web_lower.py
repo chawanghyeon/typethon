@@ -3,7 +3,7 @@ import copy
 import math
 from dataclasses import dataclass
 
-from typethon.astutil import placed, source_text, subscripts
+from typethon.astutil import after_imports, anchor_of, placed, source_text, subscripts
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.types import NONE
@@ -398,17 +398,8 @@ def without_unused(body: list[ast.stmt]) -> list[ast.stmt]:
     return kept
 
 
-def after_imports(body: list[ast.stmt]) -> int:
-    for i, node in enumerate(body):
-        is_text = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
-        if not (is_text or isinstance(node, ast.Import | ast.ImportFrom)):
-            return i
-    return len(body)
-
-
 def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
-    start = ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
-    anchor = program.body[0] if program.body else start
+    anchor = anchor_of(program.body)
     generated: list[ast.stmt] = []
     for i, spec in enumerate(program.specs, 1):
         with errors.within():

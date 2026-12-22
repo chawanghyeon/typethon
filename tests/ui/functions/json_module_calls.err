@@ -1,0 +1,31 @@
+error[invalid-arguments]: `indent` of `json.dumps` is a literal; `json.dumps` takes the value, and `indent`, `ensure_ascii` and `sort_keys` as literals
+ --> json_module_calls.py:5:34
+  |
+5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], default=str))
+  |                                  ^^^^
+
+error[invalid-arguments]: `json.loads` takes the text to read
+ --> json_module_calls.py:5:41
+  |
+5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], default=str))
+  |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `json.dumps` takes the value, and `indent`, `ensure_ascii` and `sort_keys` as literals
+ --> json_module_calls.py:5:96
+  |
+5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], default=str))
+  |                                                                                                ^^^
+
+error[unsupported-syntax]: typethon has `json.dumps` and `json.loads`, not `json.dump`
+ --> json_module_calls.py:6:11
+  |
+6 |     print(json.dump, json.JSONDecodeError)
+  |           ^^^^^^^^^
+
+error[unsupported-syntax]: typethon has `json.dumps` and `json.loads`, not `json.JSONDecodeError`
+ --> json_module_calls.py:6:22
+  |
+6 |     print(json.dump, json.JSONDecodeError)
+  |                      ^^^^^^^^^^^^^^^^^^^^
+
+5 errors

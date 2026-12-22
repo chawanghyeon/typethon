@@ -15,6 +15,7 @@ from typethon.program import (
     Class,
     Destructure,
     Enumeration,
+    Extern,
     Fresh,
     Func,
     FunctionValue,
@@ -65,6 +66,8 @@ class CheckContext(ABC):
     type_aliases: dict[str, ast.expr]
     new_types: dict[str, ast.Call]
     value_reads: dict[ast.expr, Type]
+    json_calls: dict[ast.expr, Extern]
+    hinted: set[ast.expr]
     bounds: dict[str, str]
     generic_classes: dict[str, tuple[str, ...]]
     instances: dict[str, ClassInstance]

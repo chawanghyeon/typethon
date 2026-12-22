@@ -4,10 +4,29 @@ from typethon.astutil import parsed_at, string_literal
 from typethon.context import CheckContext
 from typethon.errors import Code, InternalError, error_at
 from typethon.program import CallTarget, Extern, Intrinsic, WebSite
-from typethon.types import BOOL, BYTES, INT, NONE, STR, ClassT, Mode, Type, show
+from typethon.types import (
+    BOOL,
+    BYTES,
+    INT,
+    JSON_VALUE,
+    JSONV,
+    NONE,
+    STR,
+    ClassT,
+    DictT,
+    ListT,
+    Mode,
+    OptT,
+    Type,
+    json_native,
+    json_shaped,
+    present,
+    show,
+)
 
 HIDDEN = "$web_"
 RESPONSE = ClassT("WebResponse")
+JSON_DISPLAYS: dict[type, Type] = {ast.Dict: DictT(STR, JSONV), ast.List: ListT(JSONV)}
 SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "match": ([None], INT),
     "allowed": ([None, INT], STR),
@@ -29,6 +48,18 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "started": ([], NONE),
     "date": ([INT], STR),
     "quote_text": ([STR], STR),
+    "item": ([STR, STR], STR),
+    "has": ([STR, STR], BOOL),
+    "get": ([STR, STR, STR], STR),
+    "key": ([STR, INT], STR),
+    "value": ([STR, INT], STR),
+    "alike": ([STR, STR], BOOL),
+    "less": ([STR, STR], BOOL),
+    "truthy": ([STR], BOOL),
+    "repr": ([STR], STR),
+    "joined": ([STR, STR, STR], STR),
+    "dumps": ([STR, INT, BOOL, BOOL], STR),
+    "loads": ([STR], STR),
 }
 
 
@@ -150,7 +181,7 @@ class WebCalls(CheckContext):
         return STR
 
     def web_request_json(self, e: ast.Call, expected: Type | None) -> Type:
-        t = expected or ClassT("WebJson")
+        t = expected or JSONV
         self.site(e, WebSite("request", 0, t), [self.web_request(e)])
         return t
 
@@ -165,3 +196,42 @@ class WebCalls(CheckContext):
         [t] = self.args(e, [(None, Mode.READ)], "copy")
         self.calls[e] = Intrinsic.COPY
         return t
+
+    def web_native(self, e: ast.Call, expected: Type | None) -> Type:
+        shape = JSONV if e.args and type(e.args[0]) in JSON_DISPLAYS else None
+        [t] = self.args(e, [(shape, Mode.READ)], "native")
+        if not json_native(t):
+            kinds = "dict, list, str, int, float, bool and None values"
+            message = f"`json.dumps` writes {kinds}; CPython raises TypeError for {show(t)}"
+            raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, message)
+        self.site(e, WebSite("to_json", 0, t), e.args)
+        return JSONV
+
+    def json_hint(self, e: ast.expr, expected: Type | None) -> Type | None:
+        return JSON_DISPLAYS.get(type(e), expected) if present(expected) == JSONV else expected
+
+    def json_conversion(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
+        if expected is None or use is Mode.INOUT or t == expected or JSON_VALUE not in self.classes:
+            return None
+        if t == JSONV and present(expected) == JSONV:
+            return None
+        records = {name for name, c in self.classes.items() if c.dataclass}
+        if present(expected) == JSONV:
+            return self.json_written(e, t, expected)
+        if t == JSONV and e not in self.hinted and json_shaped(expected, records):
+            return self.json_site(e, WebSite("from_json", 0, expected), expected)
+        return None
+
+    def json_written(self, e: ast.expr, t: Type, expected: Type) -> Type | None:
+        nothing = t == NONE and isinstance(e, ast.Constant) and expected == JSONV
+        if not (nothing or json_native(t)):
+            return None
+        wrap = expected if isinstance(expected, OptT) else None
+        return self.json_site(e, WebSite("to_json", 0, t, wrap), expected)
+
+    def json_site(self, e: ast.expr, site: WebSite, target: Type) -> Type:
+        if site not in self.web_sites:
+            self.web_sites.append(site)
+        self.json_calls[e] = Extern(f"tt_web_{site.kind}_{self.web_sites.index(site)}")
+        self.value_reads[e] = target
+        return target

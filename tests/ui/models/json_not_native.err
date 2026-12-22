@@ -1,0 +1,7 @@
+error[invalid-argument-type]: argument 1 of the update of `name` must be str, got int
+  --> json_not_native.py:14:47
+   |
+14 |     changed = item.model_copy(update={"name": 1})
+   |                                               ^
+
+1 error

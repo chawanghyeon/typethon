@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Container
 from dataclasses import dataclass
 from enum import Enum
 from types import UnionType
@@ -182,6 +183,8 @@ TEMPORALS: dict[str, NamedT] = {t.name: t for t in (DATE, TIME, DATETIME, TIMEDE
 
 LIBRARY = (DECIMAL, UUID)
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES, "Decimal": DECIMAL, "UUID": UUID}
+JSON_VALUE = "JsonValue"
+JSONV = ClassT(JSON_VALUE)
 SCALARS = (INT, FLOAT, BOOL, STR)
 TEXTS = (STR, BYTES)
 NUMBERS = (INT, FLOAT)
@@ -373,6 +376,8 @@ Named = Prim | ClassT | DynT | EnumT | NamedT
 def shown_name(t: Named) -> str:
     if isinstance(t, LitT):
         return f"Literal[{', '.join(map(repr, t.values))}]"
+    if t == JSONV:
+        return "Any"
     return t.label if isinstance(t, NewT) else t.name
 
 
@@ -417,6 +422,30 @@ def admitted(e: ast.expr, t: Type, want: RefinedT) -> Type:
             "write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it"
         ),
     )
+
+
+def json_native(t: Type) -> bool:
+    if isinstance(t, Prim):
+        return plain(t) in SCALARS
+    if isinstance(t, ClassT):
+        return t == JSONV
+    if isinstance(t, DictT):
+        return plain(t.key) == STR and json_native(t.value)
+    if isinstance(t, OptT):
+        return json_native(t.inner)
+    return type(t) is ListT and json_native(t.elem)
+
+
+def json_shaped(t: Type, records: Container[str]) -> bool:
+    if isinstance(t, EnumT):
+        return True
+    if isinstance(t, Prim):
+        return plain(t) in SCALARS
+    if isinstance(t, ClassT):
+        return not isinstance(t, ParamT) and (t == JSONV or t.name in records)
+    if isinstance(t, ListT | SetT | OptT | TupleT | UnionT | DictT):
+        return all(json_shaped(c, records) for c in components(t)) and (not isinstance(t, DictT) or plain(t.key) == STR)
+    return False
 
 
 def members_of(t: Type) -> list[Type]:

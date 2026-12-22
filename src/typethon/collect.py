@@ -50,6 +50,8 @@ from typethon.syntax import (
     validate_constant_shape,
 )
 from typethon.types import (
+    JSON_VALUE,
+    JSONV,
     LIBRARY,
     NONE,
     PRIMS,
@@ -366,6 +368,8 @@ class Collector(CheckContext):
         return self.declared_type(name)
 
     def declared_type(self, name: str) -> Type | None:
+        if name == "Any" and JSON_VALUE in self.classes:
+            return JSONV
         if name in self.type_aliases:
             return self.alias_type(name)
         if name in self.new_types:

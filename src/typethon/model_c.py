@@ -2,11 +2,10 @@ from dataclasses import replace
 
 from typethon.c_types import c_function, ctype, mangle, raised_test
 from typethon.headers import HTTP, MODELS, WEB, header
-from typethon.intrinsics import c_string
-from typethon.json_c import Options, dropped, json_functions, json_prelude, reader, writer
+from typethon.json_c import Options, dropped, json_functions, json_prelude, label, loads, writer
 from typethon.mir import Body, Call, Copy, Move, place_type
 from typethon.program import Intrinsic, Program
-from typethon.types import ClassT, Type
+from typethon.types import JSON_VALUE, ClassT, Type
 from typethon.web_c import crossing
 from typethon.web_model import HANDLERS, Model, ModelField
 
@@ -98,17 +97,6 @@ def dumps(t: Type) -> str:
     )
 
 
-def loads(t: ClassT, title: str) -> str:
-    m, ct, shown = mangle(t), ctype(t), c_string(title)[0]
-    return (
-        f"static {ct} tt_model_loads_{m}(tt_str *text, int line) {{ {ct} r = {{0}}; tt_json_doc doc = {{0}}; "
-        "tt_errors e = {0}; e.json_mode = true; "
-        "if (!tt_json_parse(text, &doc)) tt_errors_json_invalid(&e, &doc, NULL); "
-        f"else {reader(t)}(doc.root, &r, &e, NULL); if (!tt_unwinding && e.count) tt_model_fail(&e, {shown}, line); "
-        "tt_errors_drop(&e); tt_json_free(&doc); return r; }"
-    )
-
-
 def json_calls(prog: Program, bodies: list[Body]) -> tuple[list[Type], list[Type]]:
     fields = prog.fields()
     written: dict[Type, None] = {}
@@ -124,15 +112,22 @@ def json_calls(prog: Program, bodies: list[Body]) -> tuple[list[Type], list[Type
     return list(written), list(read)
 
 
+def titled(t: Type, models: dict[str, Model]) -> str:
+    if not isinstance(t, ClassT):
+        return label(t)
+    model = models.get(t.name)
+    return t.name if model is None else model.title or t.name
+
+
 def model_functions(prog: Program, bodies: list[Body]) -> list[str]:
     written, read = json_calls(prog, bodies)
     web = crossing(prog)
-    if not written and not read and prog.web is None:
+    if not (written or read or prog.web is not None or prog.web_sites or JSON_VALUE in prog.classes):
         return []
     models = known_models(prog)
     options, defs = hooks(prog, {body.name: body for body in bodies}, prog.models)
     glue = [dumps(t) for t in written]
-    glue += [loads(t, models[t.name].title or t.name) for t in read if isinstance(t, ClassT)]
+    glue += [loads(t, titled(t, models)) for t in dict.fromkeys([*read, *web.loaded])]
     helpers = [header(MODELS), rejected(prog), *defs]
     if prog.web is not None:
         helpers += list(map(header, (*HTTP, *WEB)))

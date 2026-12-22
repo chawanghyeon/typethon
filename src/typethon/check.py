@@ -63,7 +63,9 @@ from typethon.types import (
     FILE,
     FLOAT,
     INT,
+    JSONV,
     LIBRARY,
+    NONE,
     SCALARS,
     STR,
     ZERO_IS_FALSE,
@@ -173,8 +175,8 @@ class Checker(
         self.generators, self.pinned = {}, set()
         self.fresh = fresh
         self.bindings, self.free = resolved.bindings, resolved.free
-        self.keyed, self.entered = lowered.keyed, lowered.entered
-        self.taken, self.lifted = lowered.taken, lowered.lifted
+        self.keyed, self.entered, self.json_calls = lowered.keyed, lowered.entered, {}
+        self.taken, self.lifted, self.hinted = lowered.taken, lowered.lifted, set()
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
         self.constructed, self.assembled, self.unpacked = lowered.fields, lowered.assembled, lowered.unpacked
@@ -266,6 +268,7 @@ class Checker(
             truths=self.truths,
             reflected=self.reflected,
             value_reads=self.value_reads,
+            json_calls=self.json_calls,
             web_sites=self.web_sites,
             scopes=self.lowered.scopes,
         )
@@ -575,6 +578,7 @@ class Checker(
     def condition(self, test: ast.expr) -> None:
         if isinstance(test, ast.BoolOp):
             self.tests.add(test)
+        self.hinted.add(test)
         t = self.expr(test, BOOL, Mode.READ)
         if t in ZERO_IS_FALSE or sized(t) or (isinstance(t, OptT) and self.tests_presence(t.inner)):
             self.truthy.add(test)
@@ -627,7 +631,8 @@ class Checker(
         self.types[e] = t
         self.uses[e] = use
         t = self.stand_in(e, t, self.member_target(t, expected), use)
-        return self.coerce(e, refined_slot(e, t, expected), expected, use)
+        t = refined_slot(e, t, expected)
+        return self.json_conversion(e, t, expected, use) or self.coerce(e, t, expected, use)
 
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
         if isinstance(t, EnumT) and use is not Mode.INOUT and self.enums[t.name].stands_for(expected):
@@ -657,13 +662,13 @@ class Checker(
         if handler is None:
             raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported expression `{source_text(e)}`")
         if isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e):
-            expected = displayed(e, expected)
+            expected = displayed(e, self.json_hint(e, expected))
         return handler(e, expected, use)
 
     def infer_Constant(self, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
         if e.value is None and isinstance(expected, OptT):
             return expected
-        return self.constant(e)
+        return NONE if e.value is None and expected == JSONV else self.constant(e)
 
     def infer_Name(self, e: ast.Name, expected: Type | None, use: Mode) -> Type:
         t = self.name_type(e)
@@ -694,6 +699,7 @@ class Checker(
         if e in self.tests:
             self.condition(v)
             return
+        self.hinted.add(v)
         if self.expr(v, BOOL, Mode.READ) == BOOL:
             return
         first = source_text(e.values[0])
