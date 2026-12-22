@@ -2,7 +2,7 @@ def main() -> None:
     items = [4]
     match items:
         case moved:
-            moved.append(5)
+            print([moved])
     print(items)
 
 

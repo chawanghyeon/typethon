@@ -23,7 +23,7 @@ error[move-out-of-borrow]: `find` lends a value stored elsewhere, as CPython ret
    |
 41 |     rows.append(find("a"))
    |                 ^^^^^^^^^
-   = help: bind it to a new name without an annotation, or copy it with `copy.deepcopy(...)`
+   = help: bind it to a new name, or copy it with `copy.deepcopy(...)`
 
 error[borrow-conflict]: this call changes the module-level `items` while it is still borrowed here
   --> lent_result_held.py:46:9

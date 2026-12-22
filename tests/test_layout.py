@@ -18,7 +18,18 @@ PARAMETER = re.compile(r"(size_t|int64_t) \w+")
 HEADER_PATHS = [PACKAGE / "runtime" / name for name in HEADERS]
 C_SOURCES = [*HEADER_PATHS, *(PACKAGE / name for name in ("c_types.py", "unicode.py", "emit_c.py", "extension.py"))]
 MAX_LINES = 1000
-TEST_HELPERS = {"conftest.py", "fuzz.py", "native.py", "web_client.py"}
+TEST_HELPERS = {
+    "conftest.py",
+    "fuzz.py",
+    "fuzz_async.py",
+    "fuzz_core.py",
+    "fuzz_flow.py",
+    "fuzz_modern.py",
+    "fuzz_types.py",
+    "fuzz_values.py",
+    "native.py",
+    "web_client.py",
+}
 DEFINITIONS = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 REPO_PATH = re.compile(r"`((?:tests|bench|docs|scripts|examples|src/typethon)/[\w./-]*[\w/])`")
 DOCS = sorted(

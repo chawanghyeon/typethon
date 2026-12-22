@@ -1,12 +1,13 @@
 import ast
+from typing import NoReturn
 
-from typethon.astutil import access_path, empty_set, leaves, method_call, source_text, takes_slice
+from typethon.astutil import access_path, empty_set, is_none, leaves, method_call, source_text, takes_slice
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
 )
 from typethon.context import CheckContext
-from typethon.errors import error_at, help_only, readonly_fix, readonly_value
+from typethon.errors import CompileError, error_at, help_only, readonly_fix, readonly_value
 from typethon.program import (
     FIELD_LOCAL,
     INIT,
@@ -18,12 +19,14 @@ from typethon.program import (
 from typethon.statements import require_assignable
 from typethon.syntax import own_nodes
 from typethon.types import (
+    NONE,
     ClassT,
     DictT,
     DynT,
     Kind,
     ListT,
     Mode,
+    OptT,
     SetT,
     TupleT,
     Type,
@@ -32,6 +35,7 @@ from typethon.types import (
     immutable,
     is_copy,
     lent_empty,
+    present,
     shared_items,
     show,
 )
@@ -84,9 +88,13 @@ class Assignments(CheckContext):
                 "so it changes field by field and is not replaced whole",
                 help_only(f"assign the fields of `{target.id}`"),
             )
+        if self.module.modes.borrows(func.name, self.bindings.key(target)):
+            self.borrow_slot(target, value, annot or (var.type if var else None))
+            return
         if not target.id.startswith(FIELD_LOCAL) and self.borrows(var, value, annot):
             self.borrow(target, value, var)
             return
+        self.learn_borrow(target, value)
         self.note_change(target)
         if isinstance(value, ast.Call):
             self.pinned.add(value)
@@ -270,8 +278,6 @@ class Assignments(CheckContext):
     def borrows(self, var: Var | None, value: ast.expr, annot: Type | None) -> bool:
         if self.current().name == INIT:
             return False
-        if isinstance(value, ast.IfExp):
-            return annot is None and (var is None or var.kind is Kind.BORROW) and self.picks_stored(value)
         if var is not None:
             return var.kind is Kind.BORROW and (annot is None or not self.lends(value))
         return annot is None and (self.lends(value) or self.is_reference(value) or self.is_stored(value))
@@ -282,38 +288,60 @@ class Assignments(CheckContext):
     def is_member(self, value: ast.expr) -> bool:
         return isinstance(value, ast.Attribute | ast.Subscript) and self.is_variable_place(value)
 
-    def picks_stored(self, value: ast.IfExp) -> bool:
-        if not all(isinstance(leaf, ast.Name | ast.Attribute | ast.Subscript | ast.Call) for leaf in leaves(value)):
-            return False
-        found = self.stored_leaves(value)
-        return len({leaf[:2] for leaf in found}) == 1 and not all(plain for *_, plain in found)
+    def learn_borrow(self, target: ast.Name, value: ast.expr) -> None:
+        modes, slot = self.module.modes, (self.current().name, self.bindings.key(target))
+        if slot[0] != INIT and slot not in modes.owning and any(map(self.lends, leaves(value))):
+            modes.borrowing.add(slot)
+            raise CompileError()
 
-    def stored_leaves(self, value: ast.expr) -> set[tuple[Type | None, bool, bool]]:
+    def borrow_slot(self, target: ast.Name, value: ast.expr, declared: Type | None) -> None:
+        found = self.borrowed_types(target, value)
+        inner = next((present(t) for t in found if t != NONE), None)
+        t = declared if declared is not None or inner is None else inner if set(found) == {inner} else OptT(inner)
+        if t is None or immutable(t) or any(got not in (t, present(t), NONE) for got in found):
+            self.own_slot(target)
+        if lent_empty(t):
+            self.current().lent.add(self.bindings.key(target))
         if isinstance(value, ast.IfExp):
-            return {found for part in self.each_branch(value, self.stored_leaves) for found in part}
-        lent = self.lends(value)
-        if self.unknown(value) or not (lent or self.is_variable_place(value)):
-            return {(None, False, True)}
-        t = self.expr(value, None, Mode.READ) if lent else self.place_type(value)
-        owned = isinstance(value, ast.Name) and not self.is_reference(value)
-        return {(t, lent and self.lends_optional(value), owned or immutable(t))}
+            self.types[value], self.uses[value] = t, Mode.READ
+        self.bind_borrow(target, value, t)
+
+    def own_slot(self, target: ast.Name) -> NoReturn:
+        self.module.modes.owning.add((self.current().name, self.bindings.key(target)))
+        raise CompileError()
+
+    def borrowed_types(self, target: ast.Name, value: ast.expr) -> list[Type]:
+        if isinstance(value, ast.IfExp):
+            return [t for part in self.each_branch(value, lambda b: self.borrowed_types(target, b)) for t in part]
+        if is_none(value):
+            return [self.none_read(value)]
+        if self.unknown(value) or not (self.lends(value) or self.is_variable_place(value)):
+            self.own_slot(target)
+        if isinstance(value, ast.Name):
+            self.alias(target, value)
+        return [self.expr(value, None, Mode.READ)]
+
+    def alias(self, target: ast.Name, source: ast.Name) -> None:
+        self.aliases.append((self.bindings.key(target), self.bindings.key(source)))
 
     def lends_optional(self, value: ast.expr) -> bool:
         callee = self.called_function(value)
         return callee is None or callee.lends is RefMode.NEVER or lent_empty(callee.ret)
 
     def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
-        for leaf in leaves(value):
-            self.borrow_one(target, leaf, var, leaf is not value)
+        self.check_borrowed(target, value, var)
         t = self.expr(value, var.type if var else None, Mode.READ)
-        self.kill_paths(set(), {self.path_key(leaf) for leaf in leaves(value)})
-        if var is None:
-            self.declare(self.current(), target, Kind.BORROW, t)
-        elif t != var.type:
+        if var is not None and t != var.type:
             raise mismatch(value, t, target.id, var.type)
+        self.bind_borrow(target, value, t)
+
+    def bind_borrow(self, target: ast.Name, value: ast.expr, t: Type) -> None:
+        self.kill_paths(set(), {self.path_key(leaf) for leaf in leaves(value)})
+        if self.variable(target)[1] is None:
+            self.declare(self.current(), target, Kind.BORROW, t)
         self.types[target] = t
 
-    def borrow_one(self, target: ast.Name, value: ast.expr, var: Var | None, picked: bool) -> None:
+    def check_borrowed(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
         key, lent = self.bindings.key(target), self.lends(value)
         lent_names = self.current().lent
         if var is not None and (key in lent_names) != (lent and self.lends_optional(value)):
@@ -326,8 +354,8 @@ class Assignments(CheckContext):
             )
         if lent:
             lent_names |= {key} if self.lends_optional(value) else set()
-        elif isinstance(value, ast.Name) and (picked or self.is_reference(value)):
-            self.aliases.append((self.bindings.key(target), self.bindings.key(value)))
+        elif isinstance(value, ast.Name) and self.is_reference(value):
+            self.alias(target, value)
         elif not self.is_member(value):
             raise error_at(
                 target,

@@ -53,9 +53,17 @@ MEMBER = (ast.Name, ast.Attribute, ast.Subscript, ast.NamedExpr)
 
 class PlaceBuilder(AwaitBuilder):
     def borrow(self, value: ast.expr, held: Place, where: Span) -> None:
-        kind = self.locals[held.local].ref or RefKind.SHARED
+        decl = self.locals[held.local]
+        kind = decl.ref or RefKind.SHARED
         if isinstance(value, ast.IfExp):
             self.branches(value, lambda branch: self.borrow(branch, held, where))
+        elif is_none(value):
+            self.push(Assign(held, Aggregate(decl.ty, ()), where))
+        elif decl.nullable and isinstance(self.prog.types[value], OptT) and value not in self.prog.lookups:
+            place = self.place(value)
+            has, inner = Copy(place.project(Field("has"))), Ref(place.project(Field("val")), kind)
+            none = Assign(held, Aggregate(decl.ty, ()), where)
+            self.diamond(has, lambda: self.push(Assign(held, inner, where)), lambda: self.push(none), where)
         else:
             self.borrow_stored(value, held, kind, where)
 
@@ -74,20 +82,6 @@ class PlaceBuilder(AwaitBuilder):
 
     def lent_kind(self, lender: str) -> RefKind:
         return RefKind.MUT if self.prog.funcs[lender].lends is RefMode.CHANGE else RefKind.SHARED
-
-    def lend(self, e: ast.expr) -> None:
-        result, where, kind = Place(0), span_of(e), self.lent_kind(self.func.name)
-        if isinstance(e, ast.IfExp):
-            self.branches(e, self.lend)
-        elif is_none(e):
-            self.push(Assign(result, Aggregate(self.func.ret, ()), where))
-        elif isinstance(self.ty(e), OptT) and e not in self.prog.lookups:
-            place = self.place(e)
-            has, held = Copy(place.project(Field("has"))), Ref(place.project(Field("val")), kind)
-            none = Assign(result, Aggregate(self.func.ret, ()), where)
-            self.diamond(has, lambda: self.push(Assign(result, held, where)), lambda: self.push(none), where)
-        else:
-            self.borrow_stored(e, result, kind, where)
 
     def is_place(self, e: ast.expr) -> bool:
         prog = self.prog

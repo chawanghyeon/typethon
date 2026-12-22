@@ -20,6 +20,8 @@ class Wanted:
     refused: set[str] = field(default_factory=set)
     failed: set[str] = field(default_factory=set)
     passed: set[tuple[str, int]] = field(default_factory=set)
+    borrowing: set[tuple[str, str]] = field(default_factory=set)
+    owning: set[tuple[str, str]] = field(default_factory=set)
 
     def add(self, other: "Wanted") -> None:
         for name in vars(self):
@@ -35,6 +37,11 @@ class Modes:
     kept: set[tuple[str, str]] = field(default_factory=set)
     changing: dict[Site, str] = field(default_factory=dict)
     fixed: set[str] = field(default_factory=set)
+    borrowing: set[tuple[str, str]] = field(default_factory=set)
+    owning: set[tuple[str, str]] = field(default_factory=set)
+
+    def borrows(self, func: str, name: str) -> bool:
+        return (func, name) in self.borrowing - self.owning
 
     def lent_by(self, func: str) -> RefMode:
         if func.replace(CHANGING_COPY, "") in self.refused:
@@ -74,16 +81,13 @@ class Modes:
         hooks = {name for m in prog.models.values() for name in hook_names(m)}
         for func in [name for name in self.lending if name in hooks or not self.may_lend(name, prog)]:
             self.refuse(func)
+        for func, name in wanted.borrowing:
+            self.borrowing |= slots(prog.funcs[func], name)
+        for func, name in wanted.owning:
+            self.owning |= slots(prog.funcs[func], name) & self.borrowing
         for func, i in wanted.passed:
             self.keep(prog.funcs[func], i, prog)
-        for (func, name), mode in wanted.modes.items():
-            if mode is Mode.OWN and (func, name) in self.kept and func not in self.refused:
-                self.refuse(func)
-                continue
-            param = next((p for p in prog.funcs[func].params if p.name == name), None)
-            if param is not None and self.may_take(func, param, mode):
-                for related in relatives(func, prog):
-                    self.inferred[related, name] = mode
+        self.learn_modes(wanted, prog)
         if self.state() == before:
             self.fixed |= {
                 written_name(func)
@@ -92,6 +96,16 @@ class Modes:
             }
             self.changing = {site: func for site, func in self.changing.items() if written_name(func) not in self.fixed}
         return self.state() != before
+
+    def learn_modes(self, wanted: Wanted, prog: Program) -> None:
+        for (func, name), mode in wanted.modes.items():
+            if mode is Mode.OWN and (func, name) in self.kept and func not in self.refused:
+                self.refuse(func)
+                continue
+            param = next((p for p in prog.funcs[func].params if p.name == name), None)
+            if param is not None and self.may_take(func, param, mode):
+                for related in relatives(func, prog):
+                    self.inferred[related, name] = mode
 
     def state(self) -> list[object]:
         return [type(held)(held) for held in vars(self).values()]
@@ -129,6 +143,10 @@ class Modes:
         if mode is Mode.INOUT:
             return param.default is None and param.mode is Mode.READ
         return param.mode is Mode.READ or (func, param.name) in self.inferred
+
+
+def slots(func: Func, name: str) -> set[tuple[str, str]]:
+    return {(func.name, key) for key, var in func.vars.items() if var.name == name}
 
 
 def written_name(func: str) -> str:

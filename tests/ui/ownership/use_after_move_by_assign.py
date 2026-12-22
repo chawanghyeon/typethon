@@ -17,6 +17,7 @@ def look(xs: list[int]) -> int:
 def main() -> None:
     xs = [1]
     ys = xs
+    take(ys)
     grow(xs)
 
 

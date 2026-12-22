@@ -1,15 +1,15 @@
 # moved-value
 
-Assigning a list, dict, set or object, or passing it to an `own` parameter, moves it: the old name no longer holds it. In CPython both names would hold the same object, so typethon asks for a copy where the value is still needed.
+Putting a list, dict, set or object into another container or object, or passing it to an `own` parameter, moves it: the old name no longer holds it. In CPython both places would hold the same object, so typethon asks for a copy where the value is still needed. `ys = xs` alone does not move a value that is used again: both names then show one object.
 
 ## Rejected
 
 ```python
 def main() -> None:
     xs = [1]
-    ys = xs
-    ys.append(2)
-    print(xs)
+    rows = [xs]
+    rows.append([2])
+    print(xs, rows)
 
 
 if __name__ == "__main__":
@@ -21,9 +21,9 @@ if __name__ == "__main__":
 ```python
 def main() -> None:
     xs = [1]
-    ys = xs.copy()
-    ys.append(2)
-    print(xs)
+    rows = [xs.copy()]
+    rows.append([2])
+    print(xs, rows)
 
 
 if __name__ == "__main__":

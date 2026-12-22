@@ -30,8 +30,9 @@ if __name__ == "__main__":
 
 ## Values and ownership
 
-- A variable holds a value, never a reference. `b = a` moves the value: `a` cannot be used again until it is
-  assigned. Copies are spelled as in CPython and are always independent: `str(s)` for a string, `xs.copy()` for a
+- One variable owns each value. `b = a` moves the value when `a` is not used again, and otherwise makes `b` borrow it, so
+  both names show one object, as in CPython. A value put into a list, a dict, an object or an `own` parameter moves:
+  `rows.append(a)` followed by a use of `a` is rejected. Copies are spelled as in CPython and are always independent: `str(s)` for a string, `xs.copy()` for a
   list or dict whose elements are `int`, `float`, `bool`, `str` or tuples of them, and `copy.deepcopy(x)` after
   `import copy` for everything else. The compiler rejects `.copy()` where CPython would share inner objects, and
   every move error names the copy that fits the type.
@@ -47,7 +48,8 @@ if __name__ == "__main__":
 - `x = xs[i]` or `x = obj.field` borrows the element or field until `x`'s last use, and `xs` or `obj` cannot change
   until then. Changes through `x`, such as `x.balance += 1`, `x.append(0)` or passing `x` as `inout`, change the
   element in place, and then `xs` or `obj` cannot be read either until `x`'s last use, as with Rust's
-  `let x = &mut xs[i]`. A name that borrows can borrow another place later but cannot hold a new value.
+  `let x = &mut xs[i]`. A name that borrows can borrow another place later, or hold `None`, but not a new value:
+  `best: Item | None = None` followed by `best = row` in a loop, and `x = xs[0] if xs else None`, borrow.
   `x = a`, where `a` is a loop variable, another borrowing name or a parameter, borrows what `a` borrows, so
   `richest = a` inside a loop keeps the list borrowed until `richest`'s last use, as Rust's reborrow `&*a` does.
 
@@ -306,11 +308,12 @@ Structures that would hold references, such as graphs, hold list indices instead
   raises `TimeoutError` when the time is out; `asyncio.CancelledError` and `asyncio.TimeoutError` are caught as in
   CPython. A task runs apart from the code that made it, so `create_task` and `gather` take coroutine calls whose
   parameters are owned or copied, as `own[...]`, `str`, tuples and numbers are, never an `inout` parameter, a borrowed
-  list or object or a borrowed `self`: two tasks never reach the same value. A task cancelled with `.cancel()` or by
-  the end of `asyncio.run` stops at its `await` and drops its locals without running its `except` blocks, as a
-  generator closes; awaiting it raises `CancelledError`. The result of a task of a list, string or object can be
+  list or object or a borrowed `self`: two tasks never reach the same value. The event loop is one thread and runs tasks
+  in asyncio's order. `.cancel()`, a timeout of `wait_for` and the end of `asyncio.run` raise `asyncio.CancelledError` at
+  the `await` where the task waits, so `with` blocks leave, `finally` runs and an `except asyncio.CancelledError` sees it,
+  as in CPython; awaiting a cancelled task raises `CancelledError`. The result of a task of a list, string or object can be
   taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object.
-  `async for`, `async with`, async generators, `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
+  `async with` calls `__aenter__` and `__aexit__`. A nested `async def`, `async for`, async generators, `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
   `gather(..., return_exceptions=True)` are rejected, and extension modules do not export coroutines yet.
 - A `def` inside a function is a nested function: it reads the variables of the functions around it when it is
   called, as CPython's closures do, and calls itself and the nested functions beside it. It compiles as a function
@@ -453,175 +456,6 @@ Structures that would hold references, such as graphs, hold list indices instead
   classes it calls read, and an initializer that raises ends the program as an uncaught exception does. A default value
   may name a module value as a whole (`def f(xs: list[int] = PRIMES)`); the call that omits the argument reads the value.
   A default of an exported function, a field default and an annotation that names a module value are not supported yet.
-- `async def` makes a coroutine, as a generator is made by `yield`: `async def fetch(id: int) -> str` and `await fetch(1)`
-  inside another `async def`, for functions, methods, `@staticmethod` and `@classmethod`; the result may be any type,
-  `None` included, and an exception passes through `await` to a `try` around it. It compiles as Rust compiles an
-  `async fn`: one struct of the locals, and a function that polls the future it awaits and resumes at the `await` it
-  stopped at, so a chain of awaits is one allocation per task. A coroutine is made only to be awaited, as
-  `await f(x)`, or to be passed to `asyncio.create_task`, `asyncio.gather` or `asyncio.wait_for`; it is not stored in
-  a variable, a list or a field, returned, or passed on, because the frame it makes must stay where its first poll
-  found it, as Rust's `Pin` keeps it. A forgotten `await` is an `invalid-async` error with a fix. A coroutine that
-  awaits itself, directly or through others, keeps the frame of that call on the heap, as Rust asks for `Box::pin`.
-  `main` may be `async def main() -> None` when the guard reads `asyncio.run(main())`; `asyncio.run` is not called
-  anywhere else. With `import asyncio`: `await asyncio.sleep(s)` (`sleep(0)` yields once), `asyncio.create_task(f(x))`
-  gives an `asyncio.Task[T]` that is `await`ed, asked `.done()` or `.cancel()`led, and runs from the end of the queue as
-  in CPython; `await asyncio.gather(f(), g())` gives a `list[T]` when every result has one type and is unpacked as
-  `a, b = await asyncio.gather(f(), g())` when they differ; `await asyncio.wait_for(f(), timeout)` stops `f` and
-  raises `TimeoutError` when the time is out; `asyncio.CancelledError` and `asyncio.TimeoutError` are caught as in
-  CPython. A task runs apart from the code that made it, so `create_task` and `gather` take coroutine calls whose
-  parameters are owned or copied, as `own[...]`, `str`, tuples and numbers are, never an `inout` parameter, a borrowed
-  list or object or a borrowed `self`: two tasks never reach the same value. A task cancelled with `.cancel()` or by
-  the end of `asyncio.run` stops at its `await` and drops its locals without running its `except` blocks, as a
-  generator closes; awaiting it raises `CancelledError`. The result of a task of a list, string or object can be
-  taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object.
-  `async for`, `async with`, async generators, `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
-  `gather(..., return_exceptions=True)` are rejected, and extension modules do not export coroutines yet.
-- A `def` inside a function is a nested function: it reads the variables of the functions around it when it is
-  called, as CPython's closures do, and calls itself and the nested functions beside it. It compiles as a function
-  of its own that takes those variables as extra read-only arguments, so a direct call costs what any call costs.
-  A nested function cannot change a variable it reads from outside, as Rust's `Fn` closure cannot; pass that
-  variable as an `inout` parameter. A variable it reads must be assigned before the nested function is first
-  called or passed, and a nested function whose name is also a variable, defined twice, or reading a variable
-  that another one shadows where it is called is rejected.
-- `f: Callable[[int, str], bool]`, with `from collections.abc import Callable`, is a parameter that takes a
-  function: a function of the module, a nested function or a lambda, and `f(1, "a")` calls it. The function value
-  is a pointer to a struct on the caller's stack that holds the call and the variables the function reads, as
-  Rust passes a closure as `&dyn Fn`, so passing one allocates nothing. It borrows those variables for the call,
-  so the call cannot also change them through an `inout` argument. A function value is lent to the call it is
-  passed to: it is not stored in a variable, a list or a field, returned, printed or declared `inout` or `own`,
-  because the variables it points at live only in the caller. A function passed as a value takes each parameter
-  by position and read-only, and cannot be a generator, a method or a builtin such as `len`; pass a lambda that
-  calls it. A lambda is passed to a `Callable[...]` parameter, which gives its parameter types, or given as a
-  `key=`; storing one in a variable is rejected, as PEP 8 asks for a `def`. Extension modules do not take a
-  Python function as an argument yet.
-- `T = TypeVar("T")` at the top level is a type variable, and a top-level function whose parameters use one, or
-  take a `Sequence[X]` or `Iterable[X]`, is generic: `def first(xs: list[T]) -> T`. typethon checks its body once
-  with `T` standing for every type, so it may move, pass, return, store, compare with `==` and print a `T`, as mypy
-  allows for an unbounded type variable, and then compiles one copy per set of argument types its calls pass, as Rust
-  compiles a generic function, so a generic call costs what a plain call costs. Each call's arguments say what `T`
-  is: two arguments that make `T` different types, a `T` that appears only in the return type, and a `None` that
-  leaves `T` open are rejected. A `Callable[[T], V]` parameter takes a function, or a lambda whose return type
-  becomes `V`. Moves follow each copy's types: `return xs[0]` copies an `int` or a `str` and is rejected for a list
-  or an object, as the error inside that copy names the call it came from. A `Sequence[X]` parameter takes a list or
-  a `tuple[X, ...]` and is read-only; an `Iterable[X]` parameter takes a list, set, tuple, dict (its keys) or `str`
-  and is only looped over; a `Mapping[K, V]` parameter is a read-only `dict[K, V]`. A type variable bound to a class of
-  the module, `S = TypeVar("S", bound=Shape)`, stands for that class or any subclass: the body reads the fields and
-  calls the methods of `Shape` on an `S` and passes it where a `Shape` is taken, each call's copy calls the
-  subclass's own methods, and an argument outside the class is rejected. A type variable takes no other bound,
-  constraints or variance yet, a function that calls itself with a larger type, as `f([x])` from `f(x)`, is rejected
-  because it would need endless copies, and an extension module does not export a generic function, which has no copy
-  until the module calls it. A method whose parameters use a type variable of its own, or take a `Sequence[X]` or
-  `Iterable[X]`, is generic in the same way: `def first(self, items: list[T]) -> T` in a plain class, or
-  `def map(self, f: Callable[[T], U]) -> Box[U]` in `Box(Generic[T])`, where `T` is the class's and `U` the method's.
-  A call of one on an object lent as its base is rejected, because each subclass compiles its own copies, and so is an
-  `__init__` that takes a type variable, as each field has one type; an extension module leaves a generic method out
-  of the class Python sees.
-- `class Stack(Generic[T]):` is a generic class, a plain class or a `@dataclass` whose fields and methods use `T`.
-  typethon checks it once with `T` standing for every type, as it checks a generic function, and compiles one copy
-  per set of type arguments the program names, so `Stack[int]` and `Stack[str]` are two classes with their own
-  struct and methods, as Rust monomorphizes `Vec<T>`. An annotation names the type arguments, `s: Stack[int]`, as
-  does a call, `Stack[int]()`; a call without them takes them from the variable it fills, `s: Stack[int] = Stack()`,
-  or from its arguments, `Box(3)` makes a `Box[int]`, and a call that says neither is rejected. A generic function
-  takes a generic class, `def drain(s: inout[Stack[T]]) -> list[T]`, and binds `T` from the copy it gets. A pattern
-  or `isinstance` test names the class without arguments and tests the copy the value holds. A dataclass copy prints
-  as CPython prints it, `Box(value=3)`. A class extends a copy: `class IntStack(Stack[int])` is a plain class and
-  `class NamedStack(Stack[T])` is generic in the type variables its base names, as in CPython, with no `Generic[...]`
-  of its own. It inherits the base's fields and methods with the type arguments in place of the base's type variables
-  and stands in for the copy it extends, so a `Stack[int]` parameter takes an `IntStack` and calls its overrides;
-  each copy of a generic class also makes the copies of the generic subclasses that extend it, as a class with
-  subclasses always dispatches, and `isinstance(s, NamedStack)` tests for the copy that extends the value's class.
-  A bare `Stack` in an annotation or as a base, a type argument outside a bound, a generic class with another base,
-  and a class that names itself with a larger type argument, as `Tree[list[T]]` in `Tree[T]`, are rejected, and an
-  extension module does not take, return or export a copy yet.
-- `match` takes literal patterns (`case 0:`, `case -1:`, `case "go":`), enum members (`case Color.RED:`), `None`,
-  `True` and `False`, `_`, a capture (`case n:`), alternatives (`case 1 | 2:`), `as` (`case (0, y) as p:`), tuple
-  patterns with one item per tuple item (`case (0, y):`), class patterns (`case Circle(r=0):`, `case Point(x, y):`)
-  and guards (`case n if n > 0:`). A class pattern takes fields by name, or by position in a `@dataclass`, whose
-  `__match_args__` lists its fields in order; a class with its own `__init__` takes names only, as CPython raises
-  `TypeError` on positions it has no `__match_args__` for. On a value that may hold a subclass it tests the class
-  as `isinstance` does and narrows the subject, so its fields read the subclass's; on a `T | None` it is false for
-  `None`; a field it names must exist, where CPython would fail the match quietly. A builtin type's pattern takes
-  at most one pattern for the whole value, as CPython's do: on a union `case int(n):` tests the tag and binds the
-  `int`, `case str():` matches any `str`, and a literal such as `case 0:` matches only the `int` member. Before names are resolved
-  the statement becomes an `if`/`elif` chain: each pattern a test of `==`, `is None` and the tuple items, each
-  capture an assignment, so a capture moves, copies or borrows as `n = subject` would, and after `case None:` the
-  subject is narrowed to `T` in the later cases. A subject that is not a variable, field or item, or one a guard
-  could change through a call, is evaluated once into a hidden variable, as CPython evaluates it once. As in Rust,
-  every value must reach a case: a missing enum member, subclass, union member, `None`, `True` or `False` is an error that names the value
-  and offers a case that raises `NotImplementedError`, and a case that earlier unguarded cases cover is an error
-  whose safe fix removes it, found by the usefulness algorithm of `rustc_pattern_analysis`. So the last case runs
-  without a test, and a function whose cases all return needs no `return` after the `match`. A class with
-  subclasses counts as one case per class, itself included, since its own objects exist too, and a union one case
-  per member. The last case sees the subject narrowed to the members no earlier case covers in full, so after
-  `case Color.RED:` and `case Color.GREEN:` on `Color | str`, `case str(name):` binds a `str`. Mapping and starred
-  patterns, `|` alternatives that bind names, a pattern that tests a subclass or a union member of a tuple item,
-  and a subclass pattern on a union that holds its base are not supported yet.
-- `assert c` and `assert c, message` panic with the message, or with the failed condition as Rust's `assert!` does.
-- `raise E`, `raise E()` and `raise E(message)` raise the exception; uncaught, it panics with the message, or with
-  the exception's name when there is none. `E` is `Exception`, `ArithmeticError` (`ZeroDivisionError`,
-  `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `AssertionError`,
-  `RuntimeError` (`NotImplementedError`, `RecursionError`), `MemoryError`, `UnicodeError` (`UnicodeDecodeError`,
-  `UnicodeEncodeError`, under `ValueError`, raised by `encode` and `decode`), or a class of the module such as
-  `class ParseError(ValueError): pass`, which names one base exception defined above it and holds only `pass`. The
-  message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
-  key instead, an `int`, `str` or `bool`. A `raise` ends its path as `return` does, and `if x is None: raise ...`
-  narrows `x` after it. `raise E(...) from err` takes the exception a handler caught, or `None`: which handler
-  catches the new exception and what the program prints are as in CPython, but the exception is not kept as the
-  new one's `__cause__`, so an uncaught one ends the process with its own message alone, without the chain of
-  causes that CPython's traceback shows, as a panic message differs from a traceback in any case. Any other
-  expression after `from` is rejected.
-- `type(x).__name__` is a `str`: the name of `x`'s class as CPython gives it (`int`, `str`, `list`, `dict`, `tuple`,
-  `NoneType`, `function`, an enum, class or generic class without its arguments). For an object of a class with
-  subclasses it is the name of the class the object holds, for a union or optional the name of the member held, and for
-  a caught exception the name of the raised class, including classes of the module. `x` is still evaluated. `type(x)`
-  anywhere else is rejected in favour of `isinstance` or `type(x).__name__`.
-- `name := value` inside `if`, `elif`, `while`, comprehension conditions, `and`/`or` and call arguments assigns
-  `name` as `name = value` does, and the expression is then the variable: it follows the ownership rules of reading
-  the name there, so `(m := d.get(k)) is not None` narrows `m` in the body. The variable belongs to the function, also
-  when assigned inside a comprehension. A variable assigned on one side of `and` or `or` only is possibly unassigned
-  after it, so `if a and (n := f()) > 0: print(n)` is rejected as unassigned, because a condition is evaluated into one
-  value before it is tested. `:=` inside a lambda is rejected.
-- `try` with `except E:`, `except (A, B):`, `except E as e:` and `else:` catches an exception by class through
-  CPython's hierarchy, including the `IndexError`, `KeyError`, `ZeroDivisionError` and others that operations
-  raise; the first handler that matches runs, and an exception no handler matches keeps unwinding. `e` holds the
-  caught exception for `print(e)`, `str(e)`, `f"{e}"` and `raise e`, and exists only inside its handler, as CPython
-  deletes the name when the handler ends: a variable `e` of the function is a different variable, which leaving the
-  handler deletes, whether it ends, raises, breaks, continues or returns, so it can be assigned again after the handler
-  but not read before that. A bare `raise` inside a handler re-raises the exception it handles. A
-  variable assigned inside `try` may be unassigned in a handler, so reading it after the `try` needs an assignment on
-  every path. `finally:` runs on every way out: the end of the block, `return`, `break`, `continue` and an
-  exception, which then keeps unwinding; a `return`, `break` or `continue` that leaves the `finally` itself is rejected,
-  because it drops the exception, as Python 3.14 warns. A bare `except:` is rejected as PEP 8 advises, in favour of `except Exception:`. A panic that
-  ends the process, such as running out of stack in an executable, is not an exception and cannot be caught. An
-  allocation the system refuses ends the process with `panic: out of memory`, as Rust's allocator aborts, while a
-  repeat count or width too large to allocate, as in `[0] * 2**62`, raises `MemoryError` before allocating, as in
-  CPython.
-- A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples, `frozenset` of them and
-  earlier constants is a constant; every use reads that value, as Rust's `const` does. Any other module-level assignment, such as a list,
-  dict or set, a comprehension, an object (`CONFIG = Config("x")`) or a call (`BY_ID = {p.id: p for p in ITEMS}`), is a
-  module value: it is built once, before `main()` runs, in the order the module lists it, as CPython builds it on
-  import, and it is dropped when the program ends. Every function, method, generator, nested function and lambda reads
-  it through a shared borrow, so a value that CPython would share between all calls is shared only for reading: an
-  assignment to one of its items, a method that changes it (`PRIMES.append(7)`), passing it as an `inout` argument and
-  moving it into another value are `readonly-global` errors, and a function that needs to change it takes it as an
-  `inout[...]` parameter or keeps it in an object. A module value used where CPython would share it, such as `B = A`
-  for a list `A`, is a move out of `A` and is rejected the same way; `str`, `int`, `float`, `bool`, enums and tuples of
-  them are copied instead. An initializer sees only what CPython has defined above it, including what the functions and
-  classes it calls read, and an initializer that raises ends the program as an uncaught exception does. A default value
-  may name a module value as a whole (`def f(xs: list[int] = PRIMES)`); the call that omits the argument reads the value.
-  A default of an exported function, a field default and an annotation that names a module value are not supported yet.
-- `async def` makes a coroutine, and `await` runs one inside another `async def`. A coroutine is a frame in the frame of
-  the coroutine that awaits it, as a Rust future is, so a chain of calls is one allocation per task. A call of a
-  coroutine function is awaited where it is written or passed to `asyncio.create_task`, `asyncio.gather` or
-  `asyncio.wait_for`; a call that nothing awaits is an error. The program starts with `asyncio.run(main())` in the
-  `__main__` guard. The event loop is one thread and runs tasks in asyncio's order: `create_task` puts a task at the end
-  of the queue, `asyncio.sleep(0)` lets the others run once, and `gather` starts its coroutines from left to right.
-  `task.cancel()`, a timeout of `wait_for` and the end of `asyncio.run` raise `asyncio.CancelledError` at the `await`
-  where the task waits, so `with` blocks leave and an `except asyncio.CancelledError` runs, as in CPython. `gather`
-  gives a list when its results have one type, and a tuple where they are unpacked. A task runs while its maker goes on,
-  so it cannot borrow: a coroutine passed to `create_task` or `gather` takes `own[...]` parameters, numbers and strings.
-  `async with` calls `__aenter__` and `__aexit__`. A nested `async def`, `async for`, an async generator and
-  `asyncio.Queue`, `Lock` or `Event` are rejected.
 - `with` takes a manager and runs the body between its entry and its exit, as Rust runs `Drop` on every way out of a
   scope: the exit runs when the body ends, and on `return`, `break`, `continue` and an exception, which keeps
   unwinding after the exit has run. The manager is a class of the program with `__enter__` and `__exit__`, a call of

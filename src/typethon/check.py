@@ -106,7 +106,7 @@ def displayed(e: ast.expr, expected: Type | None) -> Type | None:
 def lent_moved(e: ast.expr) -> CompileError:
     text = source_text(e.func if isinstance(e, ast.Call) else e)
     message = f"`{text}` lends a value stored elsewhere, as CPython returns the stored object, so it cannot be moved"
-    help_text = "bind it to a new name without an annotation, or copy it with `copy.deepcopy(...)`"
+    help_text = "bind it to a new name, or copy it with `copy.deepcopy(...)`"
     return error_at(e, Code.MOVE_OUT_OF_BORROW, message, help_only(help_text))
 
 

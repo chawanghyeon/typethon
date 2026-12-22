@@ -3,7 +3,7 @@ from enum import Enum
 
 from typethon.codes import Code
 from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
-from typethon.effects import Effects, Roots, passes_on, results
+from typethon.effects import Effects, Roots, assigns, passes_on, results
 from typethon.errors import (
     Applicability,
     CompileError,
@@ -232,6 +232,9 @@ class Keeping:
     roots: dict[str, Roots]
 
 
+HELD_VALUE = Field("val")
+
+
 class ReachingLoans:
     backward = False
 
@@ -404,6 +407,7 @@ class BorrowChecker:
                     self.check(stmt, state, self.active(reach[k], live[k]))
                 except CompileError:
                     self.wanted.passed |= self.given_to(stmt)
+                    self.want_named(stmt)
                     raise
 
     def given_to(self, node: Statement | Terminator) -> set[tuple[str, int]]:
@@ -414,6 +418,25 @@ class BorrowChecker:
             for i, op in enumerate(call.args)
             if isinstance(call.callee, FnDef) and isinstance(op, Move) and (call is node or op.place == written(node))
         }
+
+    def hands_on(self, s: Assign, reached: set[Local]) -> bool:
+        given = {op.place.local for op in rvalue_operands(s.rvalue) if isinstance(op, Move)}
+        return passes_on(s.rvalue) and bool(given & reached) and set(s.place.projection) <= {HELD_VALUE}
+
+    def want_borrows(self, local: Local) -> None:
+        for s in assigns(self.body):
+            if any(isinstance(op, Move) and op.place == Place(local) for op in rvalue_operands(s.rvalue)):
+                self.want_named(s)
+
+    def want_named(self, node: Statement | Terminator) -> None:
+        if not isinstance(node, Assign) or not passes_on(node.rvalue) or not set(node.place.projection) <= {HELD_VALUE}:
+            return
+        reached, size = {node.place.local}, 0
+        while size < len(reached):
+            size = len(reached)
+            reached |= {s.place.local for s in assigns(self.body) if self.hands_on(s, reached)}
+        locals_of = [self.body.locals[local] for local in reached]
+        self.wanted.borrowing |= {(self.body.name, d.name) for d in locals_of if d.kind is Kind.LOCAL and d.name}
 
     def name(self, local: Local) -> str:
         return self.body.locals[local].text
@@ -497,6 +520,7 @@ class BorrowChecker:
     def require_init(self, place: Place, uninit: Unset, span: Span) -> None:
         reason = uninit.reason(place.local)
         if reason is not None:
+            self.want_borrows(place.local)
             notes = tuple(
                 Note(n.span, f"{n.message}, in the previous iteration") if n.span == span else n for n in reason.notes
             )
@@ -528,6 +552,7 @@ class BorrowChecker:
         decl = self.body.locals[place.local]
         name = self.name(place.local)
         if decl.kind is Kind.BORROW:
+            self.wanted.owning.add((self.body.name, decl.name or ""))
             raise error_in(
                 where, Code.MOVE_OUT_OF_BORROW, f"cannot move out of `{name}`; it borrows a field or a list element"
             )

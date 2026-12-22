@@ -376,7 +376,7 @@ class Builder(PlaceBuilder):
 
     def stmt_Return(self, s: ast.Return) -> None:
         if s.value is not None and self.func.lends is not RefMode.NEVER:
-            self.lend(s.value)
+            self.borrow(s.value, Place(0), span_of(s.value))
         elif s.value is not None:
             self.push(Assign(Place(0), Use(self.value(s.value)), span_of(s)))
         self.end_statement(s)

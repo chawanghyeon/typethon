@@ -16,7 +16,8 @@ def third(xs: list[int]) -> None:
 def main() -> None:
     zs = [1]
     total = zs
-    print(zs, total, first(), second())
+    rows = [total]
+    print(zs, rows, first(), second())
 
 
 if __name__ == "__main__":

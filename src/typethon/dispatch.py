@@ -99,10 +99,14 @@ class Dispatch(CheckContext):
         value = call.args[0]
         self.reads_exception(value)
         if isinstance(value, ast.Constant) and value.value is None:
-            self.types[value], self.uses[value] = NONE, Mode.READ
+            self.none_read(value)
         elif self.expr(value, None, Mode.READ) == NONE:
             raise error_at(value, Code.INVALID_CALL, "`type` takes a value, and this call returns None")
         return STR
+
+    def none_read(self, value: ast.expr) -> Type:
+        self.types[value], self.uses[value] = NONE, Mode.READ
+        return NONE
 
     def instance_call(self, e: ast.Call) -> Type:
         tested = e.args[1] if len(e.args) == 2 and isinstance(e.args[1], ast.Name) else None

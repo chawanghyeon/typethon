@@ -51,7 +51,7 @@ def test_check_module_reports_what_python_cannot_call(tmp_path: Path, capsys: py
 
 
 UNFIXED = "from typing import List\n\n\ndef main() -> None:\n    xs: List[int] = []\n"
-UNFIXED += "    n = xs\n    print(n, xs)\r\n"
+UNFIXED += "    n = [xs]\n    print(n, xs)\r\n"
 
 
 FIXED = UNFIXED.replace("from typing import List\n", "").replace("List[int]", "list[int]")
@@ -74,7 +74,7 @@ def test_unsafe_fixes_apply_the_rest(tmp_path: Path, capsys: pytest.CaptureFixtu
     source = tmp_path / "prog.py"
     source.write_bytes(UNFIXED.encode())
     assert main(["check", "--fix", "--unsafe-fixes", str(source)]) == 0
-    assert source.read_bytes().decode() == FIXED.replace("n = xs", "n = xs.copy()") + GUARD
+    assert source.read_bytes().decode() == FIXED.replace("n = [xs]", "n = [xs.copy()]") + GUARD
     assert capsys.readouterr().err == "fixed 3 errors\n"
 
 

@@ -197,6 +197,9 @@ class CheckContext(ABC):
     def called_function(self, value: ast.expr) -> Func | None: ...
 
     @abstractmethod
+    def none_read(self, value: ast.expr) -> Type: ...
+
+    @abstractmethod
     def lends(self, value: ast.expr) -> bool: ...
 
     @abstractmethod

@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from fuzz_modern import Modern
 from native import GUARD, PANIC, run_cpython, run_native
 
 from typethon import driver
@@ -764,6 +765,12 @@ class Generator:
             self.change_object(name, changes)
 
 
+def generate(seed: int, wild: bool = False, kind: str = "mixed") -> str:
+    if kind == "classic" or (kind == "mixed" and seed % 2 == 0):
+        return Generator(seed, wild).program()
+    return Modern(seed, wild).program()
+
+
 def check(code: str, workdir: Path) -> str | None:
     try:
         driver.check(code)
@@ -808,12 +815,15 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path, default=Path("build/fuzz"))
     parser.add_argument("--wild", action="store_true", help="break the ownership rules; accepted programs must be safe")
+    parser.add_argument(
+        "--kind", choices=["mixed", "classic", "modern"], default="mixed", help="even seeds are classic"
+    )
     args = parser.parse_args()
     run = check_wild if args.wild else check
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         for seed in range(args.seed, args.seed + args.count):
-            code = Generator(seed, args.wild).program()
+            code = generate(seed, args.wild, args.kind)
             problem = run(code, Path(tmp))
             if problem:
                 failures += 1

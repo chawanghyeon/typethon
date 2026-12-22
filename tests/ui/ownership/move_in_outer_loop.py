@@ -6,7 +6,7 @@ def main() -> None:
         for i in range(1):
             xs = [i]
         ys = xs
-        print(ys)
+        print([ys])
 
 
 if __name__ == "__main__":
