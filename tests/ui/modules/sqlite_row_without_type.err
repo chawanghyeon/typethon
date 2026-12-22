@@ -1,0 +1,8 @@
+error[missing-annotation]: `fetchall` does not know the type of a row: the columns of a query have no type until you name it
+ --> sqlite_row_without_type.py:7:12
+  |
+7 |     rows = conn.execute("SELECT id FROM t").fetchall()
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: say what a row is where you read it, as `rows: list[tuple[int, str]] = cur.fetchall()`
+
+1 error

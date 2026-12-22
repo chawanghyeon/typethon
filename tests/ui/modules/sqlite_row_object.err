@@ -1,0 +1,8 @@
+error[unresolved-import]: `sqlite3.Row` is not supported: columns have no type until a row is read as a typed tuple
+ --> sqlite_row_object.py:6:24
+  |
+6 |     conn.row_factory = sqlite3.Row
+  |                        ^^^^^^^^^^^
+  = help: read `rows: list[tuple[int, str]] = cur.fetchall()`
+
+1 error

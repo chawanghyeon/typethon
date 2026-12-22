@@ -391,6 +391,11 @@ class Intrinsic(Enum):
     IS_SIGNED = "is_signed"
     DEC_DIGITS = "dec_digits"
     DEC_PLACES = "dec_places"
+    SQLITE_PACK = "sqlite_pack"
+    SQLITE_PACKS = "sqlite_packs"
+    SQLITE_ONE = "sqlite_one"
+    SQLITE_ALL = "sqlite_all"
+    SQLITE_MANY = "sqlite_many"
 
 
 GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
@@ -794,6 +799,7 @@ class Program:
     web: WebServer | None = None
     regexes: list[Regex] | None = None
     drops_defaults: bool = False
+    sqlite: bool = False
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

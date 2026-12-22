@@ -7,10 +7,11 @@ from typethon.hashing import NATIVES as DIGESTS
 from typethon.natives import PREFIX, lookup
 from typethon.program import CallTarget, Extern
 from typethon.re_prelude import NATIVES as MATCHING
+from typethon.sqlite_prelude import NATIVES as DATABASE
 from typethon.types import Mode, ParamT, Type, show
 from typethon.url_prelude import NATIVES as ADDRESSES
 
-NATIVES = {**DIGESTS, **MATCHING, **ADDRESSES}
+NATIVES = {**DIGESTS, **MATCHING, **ADDRESSES, **DATABASE}
 
 
 class NativeCalls(CheckContext):

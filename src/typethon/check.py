@@ -57,6 +57,7 @@ from typethon.resolve import (
     resolve_constants,
 )
 from typethon.special import SPECIAL, generated_from_fields, shown_by_class
+from typethon.sqlite_calls import SqliteCalls
 from typethon.statements import Statements
 from typethon.syntax import Module, frozen_displays, type_var_bound
 from typethon.system_calls import SystemCalls
@@ -147,6 +148,7 @@ class Checker(
     NativeCalls,
     SystemCalls,
     FsCalls,
+    SqliteCalls,
     Assignments,
     Narrowing,
     LibraryObjects,
@@ -215,7 +217,7 @@ class Checker(
             module.temporal,
         )
         self.math, self.copy_module, self.web_sites = module.math, module.copy, []
-        self.only_read, self.temporaries = set(), set()
+        self.only_read, self.temporaries, self.row_hints = set(), set(), {}
         self.start_awaits(module)
         self.func, self.self_type, self.loops, self.handling, self.initializing = None, None, 0, 0, False
         self.bare_returns: dict[str, ast.Return] = {}
@@ -871,6 +873,9 @@ class Checker(
             return self.native_call(e)
         if self.is_fs_call(e):
             return self.fs_call(e)
+        if self.is_sqlite_call(e):
+            return self.sqlite_pack(e)
+        self.sqlite_hint(e, expected)
         self.require_concrete(e)
         template = self.generic_called(e)
         return self.call(e) if template is None else self.construct_generic(e, template, expected)

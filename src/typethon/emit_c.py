@@ -97,6 +97,7 @@ from typethon.program import INIT, Extern, FnDef, Intrinsic, Program, SystemFn
 from typethon.re_c import regex_functions
 from typethon.sets import set_functions, shared_functions
 from typethon.special import method_of, runs_user_code
+from typethon.sqlite_c import rows_call, sqlite_functions, sqlite_runtime
 from typethon.system import definitions as system_definitions
 from typethon.system import needed as system_headers
 from typethon.system import render as system_render
@@ -634,6 +635,11 @@ class FuncEmitter:
         model = self.place(term.destination)[1]
         self.finish(term, f"tt_model_loads_{mangle(model)}({args[0]}, {term.span.line})")
 
+    def sqlite_rows(self, term: Call, types: list[Type], args: list[str]) -> None:
+        assert term.destination is not None and isinstance(term.callee, Intrinsic)
+        result = self.place(term.destination)[1]
+        self.finish(term, rows_call(term.callee, result, args, term.span.line))
+
     def finish(self, term: Call, value: str) -> None:
         if term.destination is None:
             self.emit(f"{value};")
@@ -790,6 +796,9 @@ STATEMENTS = {
     Intrinsic.ENUM_OF: FuncEmitter.enum_of,
     Intrinsic.EXCEPTION_NAME: FuncEmitter.exception_name,
     Intrinsic.MODEL_LOADS: FuncEmitter.model_loads,
+    Intrinsic.SQLITE_ONE: FuncEmitter.sqlite_rows,
+    Intrinsic.SQLITE_ALL: FuncEmitter.sqlite_rows,
+    Intrinsic.SQLITE_MANY: FuncEmitter.sqlite_rows,
 }
 UNICODE = {Intrinsic(name) for name in UNICODE_METHODS}
 
@@ -907,7 +916,7 @@ def user_equal(prog: Program) -> frozenset[str]:
 
 
 def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
-    out = [*runtime(), *map(header, optional_headers(prog, bodies))]
+    out = [*runtime(), *sqlite_runtime(prog), *map(header, optional_headers(prog, bodies))]
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
     frozens = [t for t in sets if isinstance(t, FrozenSetT)]
@@ -948,7 +957,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
-    models = model_functions(prog, bodies)
+    models = [*model_functions(prog, bodies), *sqlite_functions(prog, bodies)]
     digest = digest_definitions(functions, prog.web is not None)
     matching = regex_functions(prog)
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))

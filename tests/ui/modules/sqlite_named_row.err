@@ -1,0 +1,8 @@
+error[invalid-assignment]: `fetchall` cannot read rows as list[User]: a row is a tuple of int, float, str or bytes columns
+  --> sqlite_named_row.py:12:25
+   |
+12 |     users: list[User] = conn.execute("SELECT 1, 'a'").fetchall()
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: say what a row is where you read it, as `rows: list[tuple[int, str]] = cur.fetchall()`
+
+1 error

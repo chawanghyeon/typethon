@@ -28,7 +28,20 @@ from typethon.mir import (
 )
 from typethon.program import INIT, ONCE, Extern, FnDef, Func, Intrinsic, Program, RefMode
 from typethon.special import SPECIAL, family
-from typethon.types import ClassT, ClosureT, CoroT, DynT, FnT, IterT, Kind, OptT, Type, components
+from typethon.types import (
+    ClassT,
+    ClosureT,
+    CoroT,
+    DynT,
+    FnT,
+    IterT,
+    Kind,
+    OptT,
+    Type,
+    components,
+    holds_loans,
+    immutable,
+)
 from typethon.web_model import hook_names
 
 Node = Statement | Terminator
@@ -55,6 +68,11 @@ def spread(t: Type) -> list[Type]:
 class Roots:
     params: set[int] = field(default_factory=set)
     names: set[str] = field(default_factory=set)
+
+
+def lending_params(prog: Program) -> dict[str, Roots]:
+    made = {name: func for name, func in prog.funcs.items() if isinstance(func.ret, ClassT) and holds_loans(func.ret)}
+    return {name: Roots({i for i, p in enumerate(func.params) if not immutable(p.type)}) for name, func in made.items()}
 
 
 def nodes(body: Body) -> list[Node]:
@@ -119,6 +137,7 @@ class Effects:
         self.hooks = [name for m in prog.models.values() for name in hook_names(m)]
         self.values = {t.func for b in bodies for d in b.locals for t in spread(d.ty) if isinstance(t, ClosureT)}
         self.of = {body.name: self.own(body) for body in bodies}
+        self.lending = lending_params(prog)
         self.roots = {body.name: Roots() for body in bodies if prog.funcs[body.name].lends is not RefMode.NEVER}
         for _ in self.roots:
             for body in bodies:

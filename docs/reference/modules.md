@@ -107,3 +107,6 @@ process's stdin and may have replaced `sys.stderr`, and a file closed by a manag
 `sys.stdout` where `basicConfig` says so, with its own levels, and never reaches the handlers Python configured.
 `sys.argv` and `__name__` as a logger name are rejected in a module, as Python owns them, and `sys.exit` raises
 `SystemExit` in Python, so the interpreter ends when the caller does not catch it.
+
+A module cannot `import sqlite3`: the program that holds the connection is a native executable linked with `-lsqlite3`, and
+an extension module is linked with nothing but Python.

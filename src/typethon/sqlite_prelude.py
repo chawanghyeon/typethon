@@ -1,0 +1,194 @@
+from typethon.natives import Native, Natives
+from typethon.types import BOOL, BYTES, FLOAT, INT, NONE, SQLITE_HANDLE, STR, Type
+
+H = SQLITE_HANDLE
+SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
+    "open": ((STR, FLOAT, STR, BOOL, BOOL), H),
+    "cursor": ((H,), H),
+    "share": ((H,), H),
+    "execute": ((H, STR, BYTES, BOOL), NONE),
+    "script": ((H, STR), NONE),
+    "commit": ((H,), NONE),
+    "rollback": ((H,), NONE),
+    "close": ((H,), NONE),
+    "close_cursor": ((H,), NONE),
+    "in_transaction": ((H,), BOOL),
+    "total_changes": ((H,), INT),
+    "rowcount": ((H,), INT),
+    "lastrowid": ((H,), INT),
+    "has_lastrowid": ((H,), BOOL),
+}
+NATIVES: Natives = {
+    f"sqlite_{name}": (Native(params, result, f"tt_sqlite_{name}"),) for name, (params, result) in SIGNATURES.items()
+}
+HIDDEN = "$sqlite_"
+CONNECT = HIDDEN + "connect"
+SCOPE = "SqliteScope"
+CONNECTION = "SqliteConnection"
+CURSOR = "SqliteCursor"
+ERRORS = (
+    "Error",
+    "Warning",
+    "InterfaceError",
+    "DatabaseError",
+    "DataError",
+    "OperationalError",
+    "IntegrityError",
+    "InternalError",
+    "ProgrammingError",
+    "NotSupportedError",
+)
+NAMES = (*ERRORS, CONNECTION, CURSOR, SCOPE)
+IMPORTS = "from typing import Self\nfrom typethon import inout, own\n"
+
+PRELUDE = """
+class Warning(Exception):
+    pass
+
+
+class Error(Exception):
+    pass
+
+
+class InterfaceError(Error):
+    pass
+
+
+class DatabaseError(Error):
+    pass
+
+
+class DataError(DatabaseError):
+    pass
+
+
+class OperationalError(DatabaseError):
+    pass
+
+
+class IntegrityError(DatabaseError):
+    pass
+
+
+class InternalError(DatabaseError):
+    pass
+
+
+class ProgrammingError(DatabaseError):
+    pass
+
+
+class NotSupportedError(DatabaseError):
+    pass
+
+
+class SqliteCursor:
+    def __init__(self, h: own[ttw__sqlite_handle]) -> None:
+        self.h = h
+
+    def execute(self, sql: str, parameters: bytes = b"") -> "SqliteCursor":
+        ttw__native_sqlite_execute(self.h, sql, parameters, False)
+        return SqliteCursor(ttw__native_sqlite_share(self.h))
+
+    def executemany(self, sql: str, seq_of_parameters: bytes) -> "SqliteCursor":
+        ttw__native_sqlite_execute(self.h, sql, seq_of_parameters, True)
+        return SqliteCursor(ttw__native_sqlite_share(self.h))
+
+    def executescript(self, sql_script: str) -> "SqliteCursor":
+        ttw__native_sqlite_script(self.h, sql_script)
+        return SqliteCursor(ttw__native_sqlite_share(self.h))
+
+    def close(self) -> None:
+        ttw__native_sqlite_close_cursor(self.h)
+
+    @property
+    def rowcount(self) -> int:
+        return ttw__native_sqlite_rowcount(self.h)
+
+    @property
+    def lastrowid(self) -> int | None:
+        if ttw__native_sqlite_has_lastrowid(self.h):
+            return ttw__native_sqlite_lastrowid(self.h)
+        return None
+
+    def fetchone(self) -> bytes:
+        return b""
+
+    def fetchall(self) -> bytes:
+        return b""
+
+    def fetchmany(self, size: int = 1) -> bytes:
+        return b""
+
+
+class SqliteConnection:
+    def __init__(self, h: own[ttw__sqlite_handle]) -> None:
+        self.h = h
+
+    def cursor(self) -> SqliteCursor:
+        return SqliteCursor(ttw__native_sqlite_cursor(self.h))
+
+    def execute(self, sql: str, parameters: bytes = b"") -> SqliteCursor:
+        h = ttw__native_sqlite_cursor(self.h)
+        ttw__native_sqlite_execute(h, sql, parameters, False)
+        return SqliteCursor(h)
+
+    def executemany(self, sql: str, seq_of_parameters: bytes) -> SqliteCursor:
+        h = ttw__native_sqlite_cursor(self.h)
+        ttw__native_sqlite_execute(h, sql, seq_of_parameters, True)
+        return SqliteCursor(h)
+
+    def executescript(self, sql_script: str) -> SqliteCursor:
+        h = ttw__native_sqlite_cursor(self.h)
+        ttw__native_sqlite_script(h, sql_script)
+        return SqliteCursor(h)
+
+    def commit(self) -> None:
+        ttw__native_sqlite_commit(self.h)
+
+    def rollback(self) -> None:
+        ttw__native_sqlite_rollback(self.h)
+
+    def close(self: inout[Self]) -> None:
+        ttw__native_sqlite_close(self.h)
+
+    @property
+    def in_transaction(self) -> bool:
+        return ttw__native_sqlite_in_transaction(self.h)
+
+    @property
+    def total_changes(self) -> int:
+        return ttw__native_sqlite_total_changes(self.h)
+
+
+class SqliteScope:
+    def __init__(self, conn: SqliteConnection) -> None:
+        self.h = ttw__native_sqlite_share(conn.h)
+
+    def __enter__(self) -> None:
+        pass
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        if exc_type is None:
+            ttw__native_sqlite_commit(self.h)
+        else:
+            ttw__native_sqlite_rollback(self.h)
+
+
+def ttw__sqlite_connect(
+    database: str,
+    timeout: float = 5.0,
+    detect_types: int = 0,
+    isolation_level: str | None = "",
+    check_same_thread: bool = True,
+    uri: bool = False,
+) -> SqliteConnection:
+    level = ""
+    if isolation_level is not None:
+        level = isolation_level.upper()
+    if level != "" and level != "DEFERRED" and level != "IMMEDIATE" and level != "EXCLUSIVE":
+        raise ValueError("isolation_level string must be '', 'DEFERRED', 'IMMEDIATE', or 'EXCLUSIVE'")
+    if detect_types != 0:
+        raise NotSupportedError("detect_types is not supported")
+    return SqliteConnection(ttw__native_sqlite_open(database, timeout, level, isolation_level is not None, uri))
+"""

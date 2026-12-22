@@ -702,6 +702,7 @@ PROGRAM_ONLY = (
     "library_lru_cache",
     "program_without_main",
     "return_inferred",
+    "sqlite_",
 )
 CALLABLE = [p for p in PROGRAMS if "asyncio.run(" not in p.read_text() and not p.stem.startswith(PROGRAM_ONLY)]
 

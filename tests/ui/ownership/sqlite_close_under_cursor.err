@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `conn` while cursor `cur` borrows it
+ --> sqlite_close_under_cursor.py:7:5
+  |
+7 |     conn.close()
+  |     ^^^^^^^^^^^^
+
+1 error

@@ -75,6 +75,7 @@ from typethon.types import (
     copy_call,
     is_copy,
     item_type,
+    listed_item,
     member_help,
     ordered,
     printable,
@@ -495,6 +496,9 @@ class Callee(DecimalCalls, Temporals):
         if made is not None:
             return made
         callee = self.method_of(recv, f.attr)
+        rows = None if callee is None else self.sqlite_rows(e, f, callee, recv)
+        if rows is not None:
+            return rows
         if callee is not None and callee.decorator == "property":
             raise error_at(
                 e,
@@ -637,6 +641,7 @@ class Callee(DecimalCalls, Temporals):
     def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
         if callee is not (changing := self.changing_call(e, callee)):
             return self.invoke(e, changing, changing.params, what)
+        self.sqlite_params(e, callee)
         if callee.patterns and callee.template is None:
             return self.call_generic(e, callee, params)
         self.bind_call(e, params, what)
@@ -754,7 +759,7 @@ class Callee(DecimalCalls, Temporals):
             self.sort_order(e, given, "sorted", [e.args[0]])
             return copied_items(ListT(given.elem), e, "`sorted`")
         listed = not isinstance(e.args[0], ast.GeneratorExp)
-        item = given.elem if listed and isinstance(given, ListT) else given
+        item = listed_item(given, listed)
         if name == "sum":
             return self.sum_start(e, item)
         self.reduced_item(e, name, item)

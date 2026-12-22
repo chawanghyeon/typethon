@@ -50,6 +50,7 @@ from typethon.syntax import (
     validate_constant_shape,
 )
 from typethon.types import (
+    HIDDEN_TYPES,
     INFERRED,
     JSON_VALUE,
     JSONV,
@@ -108,7 +109,7 @@ LENT = "a function value is lent to the call it is passed to, as Rust lends a cl
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(IMPORTED_MODULES)
 RESERVED |= {"None", "True", "False"}
-SHADOWED = BUILTINS - set(PRIMS) - set(GENERICS)
+SHADOWED = RESERVED - set(PRIMS) - set(GENERICS)
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
@@ -374,7 +375,7 @@ class Collector(CheckContext):
         if name in self.new_types:
             return self.new_type(name)
         cls = class_of(name, self.temporal)
-        return PRIMS.get(name) if cls is None else TEMPORALS[cls]
+        return PRIMS.get(name) or HIDDEN_TYPES.get(name) if cls is None else TEMPORALS[cls]
 
     def alias_type(self, name: str) -> Type:
         value = self.type_aliases[name]

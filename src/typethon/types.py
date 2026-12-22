@@ -167,6 +167,9 @@ UUID = Prim("UUID")
 NONE = Prim("None")
 EXCEPTION = Prim("exception")
 FILE = Prim("file")
+SQLITE_HANDLE = Prim("sqlite")
+LENDING_CLASSES = ("SqliteCursor",)
+HIDDEN_TYPES = {"$sqlite_handle": SQLITE_HANDLE}
 CATCH_ALL = "$any"
 INFERRED = Prim("the type its body gives")
 DATE = NamedT((INT,) * 3, "date", ("year", "month", "day"))
@@ -367,7 +370,11 @@ def lent_empty(t: Type) -> bool:
 
 
 def holds_loans(t: Type) -> bool:
-    return isinstance(t, IterT | ClosureT | CoroT)
+    return isinstance(t, IterT | ClosureT | CoroT) or (isinstance(t, ClassT) and t.name in LENDING_CLASSES)
+
+
+def listed_item(t: Type, listed: bool = True) -> Type:
+    return t.elem if listed and isinstance(t, ListT) else t
 
 
 def present(t: Type | None) -> Type | None:

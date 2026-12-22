@@ -618,7 +618,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   scope: the exit runs when the body ends, and on `return`, `break`, `continue` and an exception, which keeps
   unwinding after the exit has run. The manager is a class of the program with `__enter__` and `__exit__`, a call of
   `open(...)`, or a call of a `@contextmanager` function (`from contextlib import contextmanager`); a variable or any
-  other expression is rejected, because the exit has to be known when the program is compiled. `as` takes one name,
+  other expression is rejected, because the exit has to be known when the program is compiled, except `with conn:` of
+  `import sqlite3` programs, which is `sqlite3`'s own. `as` takes one name,
   and several managers in one `with` nest left to right and exit right to left. A class whose `__enter__` is
   annotated `-> Self` and ends in `return self` makes the name after `as` the object itself, so `self: inout[Self]`
   there changes the object the body reads; any other `__enter__` gives its result to the name. `__exit__` takes
@@ -1306,6 +1307,47 @@ documentation pages included. Anything outside the lists below is rejected with 
   exception handlers on a WebSocket route, `HTTPConnection`, and a route with a request body, `Request`, `Response`
   or `BackgroundTasks` parameter, which is an error.
 - Not supported yet: middleware of a mounted app and `app.mount` of anything but a `FastAPI` app or `StaticFiles`.
+
+## sqlite3
+
+`import sqlite3` gives a typed `sqlite3`: the program is linked with the system's `-lsqlite3` only when it imports the
+module, and an extension module cannot import it. `from sqlite3 import connect` and `import sqlite3 as db` work too, and a
+name not listed here is rejected with the list of what exists.
+
+- `sqlite3.connect(path, timeout=5.0, isolation_level="", uri=False)` takes a path or `":memory:"` and gives a
+  `sqlite3.Connection`; `timeout` is a `float`, and `detect_types` other than 0 raises `NotSupportedError`. A statement
+  that changes data starts a transaction first, as in CPython 3.11, and `conn.commit()` ends it; `isolation_level=None`
+  turns the implicit `BEGIN` off, so each statement commits at once. The attribute `conn.isolation_level` cannot be set
+  after the connection opens.
+- `Connection` has `execute`, `executemany`, `executescript`, `cursor`, `commit`, `rollback`, `close`, `in_transaction`
+  and `total_changes`. `execute` and the other query methods of a connection make a cursor and give it back, as CPython does.
+  A cursor has `execute`, `executemany`, `executescript`, `close`, `fetchone`, `fetchall`, `fetchmany`, `rowcount`
+  and `lastrowid` (`int | None`). Not supported: `sqlite3.Row` and `row_factory`, `for row in cur`, `description`,
+  `arraysize`, `create_function`, `register_adapter`, `iterdump` and `backup`; each is an error that names it.
+- `with conn:` commits when the body ends and rolls back when it raises, and does not close the connection, as in CPython.
+  `with sqlite3.connect(path) as conn:` is the same and needs `as` and no other manager in that `with`. Close the
+  connection yourself, `finally: conn.close()`.
+- A parameter list is a tuple, a list or a `dict[str, T]` of `int`, `float`, `bool`, `str`, `bytes` and `None`
+  (`T | None`); `executemany` takes a list of those. The values are bound as SQLite's five types, a `bool` as `0` or `1`,
+  and the messages for too few or too many values, a missing name and two statements in one call are CPython's.
+  Anything else, such as a `Decimal` or an enum, is a compile error: pass `.value` or a `str`.
+- A column has no type in the program, so a row is read into the type it is assigned to, as TypeScript's `JSON.parse`
+  result is cast and Rust's `row.get::<T>()` names `T`: `row: tuple[int, str] | None = cur.fetchone()` and
+  `rows: list[tuple[int, str]] = cur.fetchall()` (also `fetchmany(n)`), where each column is `int`, `float`, `str` or
+  `bytes`, or one of them `| None` for a column that may be NULL. A `NamedTuple` is not a row type, because CPython
+  gives a plain tuple. A call without that type is a compile error. At run time each row is checked before it is built: a different number of columns, or
+  a value of another SQLite type than the annotation says (a NULL for `int`, text for `int`, an integer for
+  `float`, which CPython gives as an `int`), raises `sqlite3.DataError` with `column 1 (name) holds None, but the row type says str`. A `bool`
+  column is read as `int`.
+- `sqlite3.Error`, `Warning`, `InterfaceError`, `DatabaseError`, `DataError`, `OperationalError`, `IntegrityError`,
+  `InternalError`, `ProgrammingError` and `NotSupportedError` form CPython's hierarchy, and SQLite's result codes map to
+  them as CPython maps them, with SQLite's own message, as `UNIQUE constraint failed: users.name`. A closed
+  connection or cursor raises `ProgrammingError` with `Cannot operate on a closed database.` or `... cursor.`. A
+  program may not define a name of this list, nor `SqliteConnection`, `SqliteCursor` or `SqliteScope`.
+- A cursor uses its connection, so a cursor that is still read later keeps a shared loan of it: `conn.close()` while
+  `cur.fetchall()` follows is a `borrow-conflict`. A cursor cannot outlive the connection it was made from.
+- A FastAPI dependency may open and close the connection as `def get_db(): conn = sqlite3.connect("app.db"); try: yield
+  conn; finally: conn.close()`, and a route takes `db: sqlite3.Connection = Depends(get_db)`.
 
 ## Hashing, encoding and random bytes
 

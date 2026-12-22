@@ -43,6 +43,7 @@ DECIMAL_JSON = "decimal_json.h"
 UUID_JSON = "uuid_json.h"
 TEMPLATES = ("list.h", "set.h")
 HTTP = ("url.h", "http.h")
+SQLITE = "sqlite.h"
 WEB = ("form.h", "web.h", "websocket.h")
 SEND = "send.h"
 DIGEST = "digest.h"
@@ -67,6 +68,7 @@ HEADERS = (
     *WEB,
     SEND,
     DIGEST,
+    SQLITE,
     *TEMPLATES,
 )
 SECTION = "//// "

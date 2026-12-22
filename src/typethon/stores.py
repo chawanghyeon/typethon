@@ -2,7 +2,7 @@ import ast
 import copy
 from collections.abc import Callable, Collection
 
-from typethon.astutil import READ_BACK, is_method, names_of, placed, stores_part
+from typethon.astutil import READ_BACK, assigning, is_method, names_of, placed, stores_part
 from typethon.errors import Span, span_of
 from typethon.program import KEY_LOCAL
 
@@ -87,9 +87,10 @@ class Stores:
         name = stored_name(s)
         if name is None or span_of(name) not in self.reread or rebinds(rest, name.id):
             return []
-        slot, target = f"{name.id}{self.fresh()}", placed(ast.Name(name.id, ast.Store()), name)
+        again = assigning(name.id, stored_place(s, name), name)
+        slot, target = f"{name.id}{self.fresh()}", again.targets[0]
         for n in [target, *(n for n in names_of(rest, name.id) if "slot" not in vars(n))]:
             vars(n)["slot"] = slot
-        again = placed(ast.Assign([target], stored_place(s, name)), s)
+        placed(again, s)
         vars(again)[READ_BACK] = True
         return [again]

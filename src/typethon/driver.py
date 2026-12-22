@@ -44,6 +44,7 @@ from typethon.modes import Modes
 from typethon.program import Fresh, Program
 from typethon.re_module import lower_re
 from typethon.resolve import resolve_module
+from typethon.sqlite import collect_sqlite
 from typethon.stdlib import include_library
 from typethon.stores import Stores
 from typethon.stub import stub_source
@@ -111,6 +112,7 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     expand_imports(tree)
     regexes = lower_re(tree, errors)
     lower_urls(tree, errors)
+    sqlite = collect_sqlite(tree, errors, executable)
     modes = modes or Modes()
     web = collect_web(tree, errors, modes.reshaped)
     CoroutineNodes().visit(tree)
@@ -131,6 +133,7 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     finish_models(prog, models, errors)
     prog.web = web
     prog.regexes = regexes
+    prog.sqlite = sqlite
     prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
     return prog
 
@@ -193,7 +196,8 @@ def compiler() -> list[str]:
 def compile_c(code: str, c_path: Path, flags: list[str], out: Path) -> Path:
     c_path.write_text(code)
     given = shlex.split(os.environ.get("CFLAGS", ""))
-    command = [*compiler(), *flags, *given, str(c_path), "-o", str(out), "-lm"]
+    libraries = ["-lm", *(["-lsqlite3"] if "#include <sqlite3.h>" in code else [])]
+    command = [*compiler(), *flags, *given, str(c_path), "-o", str(out), *libraries]
     result = subprocess.run(command, check=False, capture_output=True, text=True)
     if result.returncode != 0:
         raise InternalError(f"the C compiler rejected {c_path}:\n{result.stderr}")

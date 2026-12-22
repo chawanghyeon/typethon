@@ -83,7 +83,7 @@ from typethon.modes import Modes
 from typethon.module_values import builds_at_start, declare_value, module_value_function, validate_order
 from typethon.program import Enumeration
 from typethon.system import SYSTEM_MODULES, dotted, logger_name
-from typethon.types import PRIMS
+from typethon.types import HIDDEN_TYPES, PRIMS
 
 if sys.version_info >= (3, 12):
     ALLOWED_IMPORTS.add(("typing", "override"))
@@ -196,7 +196,7 @@ class Module:
         return set(self.aliases) | set(self.new_types)
 
     def known_types(self) -> set[str]:
-        return {*PRIMS, *self.definitions(), *self.type_names()}
+        return {*PRIMS, *HIDDEN_TYPES, *self.definitions(), *self.type_names()}
 
 
 class NegativeLiterals(ast.NodeTransformer):

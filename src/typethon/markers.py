@@ -3,7 +3,18 @@ import copy
 import sys
 from dataclasses import dataclass, field
 
-from typethon.astutil import field_name, in_order, is_none, loaded, named, named_base, placed, tree_text, unquoted
+from typethon.astutil import (
+    assigning,
+    field_name,
+    in_order,
+    is_none,
+    loaded,
+    named,
+    named_base,
+    placed,
+    tree_text,
+    unquoted,
+)
 from typethon.class_shape import changes_self, is_field, members, type_annotations
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
@@ -325,7 +336,7 @@ def bound_protocol(ann: ast.expr, protocols: set[str], type_vars: dict[str, ast.
     name = f"{inner.id}${len(type_vars) + 1}"
     bound = ast.keyword("bound", loaded(inner.id, inner))
     call = ast.Call(loaded("TypeVar", inner), [placed(ast.Constant(name), inner)], [bound])
-    assign = placed(ast.Assign([placed(ast.Name(name, ast.Store()), inner)], placed(call, inner)), inner)
+    assign = assigning(name, placed(call, inner), inner)
     ast.fix_missing_locations(assign)
     type_vars[name] = assign
     return loaded(name, inner)

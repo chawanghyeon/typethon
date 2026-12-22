@@ -1,0 +1,9 @@
+[(1, 'a'), (2, 'b')]
+DataError: the query returns 1 columns, but the row type has 2
+DataError: the query returns 3 columns, but the row type has 2
+DataError: column 0 (name) holds str, but the row type says int
+DataError: column 1 (NULL) holds None, but the row type says str
+[]
+[(1.5,)]
+DataError: column 0 (1) holds int, but the row type says float
+(3, None)

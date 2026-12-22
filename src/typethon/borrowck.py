@@ -66,6 +66,7 @@ from typethon.modes import Wanted
 from typethon.program import FIELD_LOCAL, FnDef, Intrinsic, Program, RefMode
 from typethon.types import (
     ClassT,
+    ClosureT,
     CoroT,
     DynT,
     Fields,
@@ -392,7 +393,7 @@ class BorrowChecker:
             by_stmt,
             self.live_after(),
             self.live,
-            Keeping(self.iterators, set(self.lent_by), activated, effects.roots, self.views),
+            Keeping(self.iterators, set(self.lent_by), activated, effects.roots | effects.lending, self.views),
         )
         self.reach = solve(body, self.loan_analysis)
 
@@ -806,9 +807,10 @@ class BorrowChecker:
             return (
                 f"cannot {verb} `{root}` while the coroutine `{holder.text}` borrows it, as it may wait at an `await`"
             )
+        kind = "cursor" if isinstance(holder.ty, ClassT) else "iterator"
         if temporary:
-            return f"`{root}` is dropped at the end of its statement while iterator `{holder.text}` still borrows it"
-        return f"cannot {verb} `{root}` while iterator `{holder.text}` borrows it"
+            return f"`{root}` is dropped at the end of its statement while {kind} `{holder.text}` still borrows it"
+        return f"cannot {verb} `{root}` while {kind} `{holder.text}` borrows it"
 
     def conflict(self, kind: Access, loan: Loan, call: int | None) -> str:
         root = self.name(loan.place.local)
@@ -817,7 +819,7 @@ class BorrowChecker:
         if holder.kind is Kind.ITER:
             return loop_conflict(kind, root)
         unnamed = self.body.locals[loan.place.local].kind is Kind.TEMP
-        if isinstance(holder.ty, IterT | CoroT):
+        if holds_loans(holder.ty) and not isinstance(holder.ty, ClosureT):
             return self.held_by_future(verb, root, holder, unnamed)
         if holder.kind is Kind.BORROW and unnamed:
             return f"`{holder.name}` borrows from `{root}`, which has no name and is gone after this statement"

@@ -375,6 +375,10 @@ def bound_in(node: ast.AST) -> tuple[set[str], set[str]]:
     return {n.id for n in parts if is_store(n)}, {a.arg for a in parts if isinstance(a, ast.arg)}
 
 
+def assigning(name: str, value: ast.expr, at: ast.AST) -> ast.Assign:
+    return placed(ast.Assign([placed(ast.Name(name, ast.Store()), at)], value), at)
+
+
 def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:
     if isinstance(node, ast.AnnAssign):
         return node.target

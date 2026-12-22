@@ -1,0 +1,8 @@
+error[invalid-argument-type]: SQL parameters are one row, each a tuple, list or dict[str, ...] of int, float, bool, str, bytes or None, got tuple[int, list[int]]
+ --> sqlite_bad_parameter.py:6:33
+  |
+6 |     conn.execute("SELECT ?, ?", (1, [2]))
+  |                                 ^^^^^^^^
+  = help: a tuple with `None` takes its type from a variable, as `row: tuple[str, int | None] = ...`
+
+1 error

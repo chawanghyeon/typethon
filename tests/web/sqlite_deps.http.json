@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/names"},
+  {"method": "GET", "path": "/price/ink"},
+  {"method": "GET", "path": "/price/none"},
+  {"method": "POST", "path": "/items?name=cap&cost=0.5"},
+  {"method": "POST", "path": "/items?name=pen&cost=2"},
+  {"method": "POST", "path": "/items?name=x"},
+  {"method": "POST", "path": "/items?name=y&cost=abc"},
+  {"method": "GET", "path": "/names"}
+]
