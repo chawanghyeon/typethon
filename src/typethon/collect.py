@@ -2,9 +2,11 @@ import ast
 from dataclasses import dataclass
 
 from typethon.astutil import (
+    annotated_parts,
     display_items,
     field_name,
     generic_name,
+    named,
     source_text,
     subscripts,
     type_names,
@@ -36,10 +38,12 @@ from typethon.syntax import (
     BUILTINS,
     IMPORTED_MODULES,
     IMPORTED_NAMES,
+    UNTYPED,
     is_callable,
     is_frozen_call,
     is_generic,
     iterated_type,
+    untyped_error,
     validate_constant_shape,
 )
 from typethon.types import (
@@ -53,10 +57,13 @@ from typethon.types import (
     IterT,
     Kind,
     ListT,
+    LitT,
     Mode,
     NamedT,
+    NewT,
     OptT,
     ParamT,
+    Prim,
     TupleT,
     Type,
     UnionT,
@@ -65,6 +72,8 @@ from typethon.types import (
     frozenset_type,
     immutable,
     is_copy,
+    joined_literal,
+    refined_slot,
     set_type,
     show,
     union_of,
@@ -80,6 +89,7 @@ GENERICS = (
     "Union",
     "Iterator",
     "Callable",
+    "Literal",
     *ABSTRACT,
     "Mapping",
 )
@@ -101,9 +111,48 @@ def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
 
 
 def moded(ann: ast.expr) -> tuple[Mode, ast.expr]:
+    ann = annotated_parts(ann)[0]
     if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
         return Mode(ann.value.id), ann.slice
     return Mode.READ, ann
+
+
+def literal_values(node: ast.Subscript) -> tuple[list[str], list[int], bool]:
+    texts: list[str] = []
+    numbers: list[int] = []
+    none = False
+    for part in subscripts(node):
+        value = part.value if isinstance(part, ast.Constant) else part
+        if isinstance(value, str):
+            texts.append(value)
+        elif type(value) is int:
+            numbers.append(value)
+        elif value is None:
+            none = True
+        else:
+            raise error_at(
+                part,
+                Code.INVALID_TYPE_FORM,
+                "a `Literal` holds `str` and `int` values and `None`",
+                help_only("annotate `bool` or the enum, which already list their values"),
+            )
+    return texts, numbers, none
+
+
+def same_literal(a: Type, b: Type) -> bool:
+    return isinstance(a, LitT) and isinstance(b, LitT) and a.name == b.name
+
+
+def merged_literals(members: list[Type]) -> list[Type]:
+    merged: list[Type] = []
+    for m in members:
+        at = next((k for k, o in enumerate(merged) if same_literal(o, m)), None)
+        held = None if at is None else merged[at]
+        if at is not None and isinstance(held, LitT) and isinstance(m, LitT):
+            merged[at] = joined_literal(held, m)
+        else:
+            merged.append(m)
+    return merged
 
 
 def varying(parts: list[ast.expr]) -> bool:
@@ -153,13 +202,20 @@ class Collector(CheckContext):
                 cls.keyword_only.add(name)
 
     def constant_value(self, value: ast.expr, expected: Type | None, name: str) -> ast.expr:
-        validate_constant_shape(value, (), "a default value")
+        validate_constant_shape(value, self.new_types, "a default value")
         t = self.constant_type(value, expected)
         if expected is not None and t != expected:
             raise mismatch(value, t, name, expected)
         return fold(value)
 
     def constant_type(self, value: ast.expr, expected: Type | None) -> Type:
+        if isinstance(value, ast.Call) and named(value.func, self.new_types):
+            made = self.new_type(value.func.id)
+            t = self.constant_type(value.args[0], PRIMS[made.name])
+            if t != PRIMS[made.name] or isinstance(t, NewT):
+                raise mismatch(value.args[0], t, value.func.id, PRIMS[made.name])
+            self.types[value] = made
+            return refined_slot(value, made, expected)
         if not is_frozen_call(value):
             return self.expr(value, expected, Mode.READ)
         hint = expected.elem if isinstance(expected, FrozenSetT) else None
@@ -209,20 +265,10 @@ class Collector(CheckContext):
 
     def resolve(self, node: ast.expr, allow_none: bool = False) -> Type:
         node = unquoted(node)
-        if isinstance(node, ast.Name) and node.id in self.type_vars and node.id not in self.type_args:
-            raise error_at(
-                node,
-                Code.INVALID_GENERIC,
-                f"`{node.id}` is a type variable, so it appears only in a function whose parameters use it or a class "
-                "that lists it in `Generic[...]`",
-            )
-        if isinstance(node, ast.Name) and node.id in self.generic_classes:
-            params = ", ".join(self.generic_classes[node.id])
-            raise error_at(
-                node,
-                Code.INVALID_GENERIC,
-                f"`{node.id}` is generic, so it names its type arguments, as `{node.id}[{params}]`",
-            )
+        inner, extra = annotated_parts(node)
+        if extra:
+            return self.resolve(inner, allow_none)
+        self.reject_bare_name(node)
         named = self.named_type(node.id) if isinstance(node, ast.Name) else None
         if named is not None:
             return named
@@ -242,7 +288,35 @@ class Collector(CheckContext):
                 Code.INVALID_TYPE_FORM,
                 "`Final` marks a module constant; a local or a field cannot be declared final",
             )
+        if isinstance(node, ast.Name) and node.id in UNTYPED:
+            raise untyped_error(node, node.id, Code.INVALID_TYPE_FORM)
         raise error_at(node, Code.INVALID_TYPE_FORM, f"unknown type `{source_text(node)}`")
+
+    def reject_bare_name(self, node: ast.expr) -> None:
+        if isinstance(node, ast.Name) and node.id in self.type_vars and node.id not in self.type_args:
+            raise error_at(
+                node,
+                Code.INVALID_GENERIC,
+                f"`{node.id}` is a type variable, so it appears only in a function whose parameters use it or a class "
+                "that lists it in `Generic[...]`",
+            )
+        if isinstance(node, ast.Name) and node.id in self.generic_classes:
+            params = ", ".join(self.generic_classes[node.id])
+            raise error_at(
+                node,
+                Code.INVALID_GENERIC,
+                f"`{node.id}` is generic, so it names its type arguments, as `{node.id}[{params}]`",
+            )
+
+    def generic_Literal(self, node: ast.Subscript) -> Type:
+        texts, numbers, none = literal_values(node)
+        found = [(name, tuple(dict.fromkeys(values))) for name, values in (("str", texts), ("int", numbers)) if values]
+        members: list[Type] = [LitT(name, values) for name, values in found]
+        if not members:
+            raise error_at(
+                node, Code.INVALID_TYPE_FORM, "a `Literal` of only `None` is `None`", help_only("write `None`")
+            )
+        return self.union_type(node, members, none)
 
     def generic_list(self, node: ast.Subscript) -> Type:
         return ListT(self.resolve(node.slice))
@@ -268,7 +342,33 @@ class Collector(CheckContext):
             return EnumT(name)
         if name in self.record_nodes:
             return self.record_type(name)
-        return PRIMS.get(name)
+        return self.declared_type(name)
+
+    def declared_type(self, name: str) -> Type | None:
+        if name in self.type_aliases:
+            return self.alias_type(name)
+        return self.new_type(name) if name in self.new_types else PRIMS.get(name)
+
+    def alias_type(self, name: str) -> Type:
+        value = self.type_aliases[name]
+        if name in self.resolving:
+            raise error_at(value, Code.INVALID_TYPE_FORM, f"the type alias `{name}` names itself")
+        self.resolving.add(name)
+        try:
+            return self.resolve(value, True)
+        finally:
+            self.resolving.discard(name)
+
+    def new_type(self, name: str) -> NewT:
+        base = self.resolve(self.new_types[name].args[1])
+        if not isinstance(base, Prim) or base.name not in PRIMS:
+            raise error_at(
+                self.new_types[name].args[1],
+                Code.INVALID_TYPE_FORM,
+                f"`{name}` is made from {show(base)}, and typethon makes a `NewType` only from int, float, bool or str",
+                help_only("make a `@dataclass` class with a field of that type"),
+            )
+        return NewT(base.name, name)
 
     def class_type(self, name: str) -> ClassT | DynT:
         return DynT(name) if name in self.open_names else ClassT(name)
@@ -315,9 +415,12 @@ class Collector(CheckContext):
             members += t.members if isinstance(t, UnionT) else [] if t == NONE else [t]
         if nones > 1:
             raise error_at(node, Code.INVALID_TYPE_FORM, "`None` appears twice in this type")
+        return self.union_type(node, merged_literals(members), nones > 0)
+
+    def union_type(self, node: ast.expr, members: list[Type], none: bool) -> Type:
         bases = {name: c.base for name, c in self.classes.items() if c.base is not None}
         inner = members[0] if len(members) == 1 else union_of(members, node, bases)
-        return OptT(inner) if nones else inner
+        return OptT(inner) if none else inner
 
     def generic_Iterator(self, node: ast.Subscript) -> Type:
         raise error_at(

@@ -1,14 +1,17 @@
 import ast
+from collections.abc import Container
 from dataclasses import dataclass
 from typing import TypeGuard
 
 from typethon.astutil import (
     field_name,
+    generic_name,
     generic_params,
     named,
     named_base,
     placed,
     tree_text,
+    union_parts,
 )
 from typethon.codes import Code
 from typethon.dataclass_shape import class_options, field_info
@@ -37,6 +40,50 @@ def constant(node: ast.stmt) -> tuple[str, Constant] | None:
     if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
         return node.target.id, Constant(node.value, final_type(node.annotation))
     return None
+
+
+TYPE_FORMS = (
+    "list",
+    "dict",
+    "set",
+    "tuple",
+    "Optional",
+    "Union",
+    "Literal",
+    "Annotated",
+    "Callable",
+    "Sequence",
+    "Iterable",
+    "Iterator",
+    "Mapping",
+)
+TYPE_STATEMENT: type | None = getattr(ast, "TypeAlias", None)
+
+
+def declared_alias(node: ast.stmt) -> tuple[str, ast.expr, bool] | None:
+    if TYPE_STATEMENT is not None and isinstance(node, TYPE_STATEMENT):
+        fields = vars(node)
+        return fields["name"].id, fields["value"], bool(fields["type_params"])
+    if isinstance(node, ast.AnnAssign) and named(node.annotation, ("TypeAlias",)) and node.value is not None:
+        return (node.target.id, node.value, False) if isinstance(node.target, ast.Name) else None
+    return None
+
+
+def new_type_call(node: ast.stmt) -> tuple[str, ast.Call] | None:
+    found = constant(node)
+    if found is None or not isinstance(found[1].value, ast.Call) or not named(found[1].value.func, ("NewType",)):
+        return None
+    return found[0], found[1].value
+
+
+def is_type_form(value: ast.expr, known: Container[str]) -> bool:
+    if isinstance(value, ast.Name):
+        return value.id in known
+    parts = union_parts(value)
+    if parts is not None:
+        return not all(map(is_none, parts)) and all(is_none(p) or is_type_form(p, known) for p in parts)
+    name = generic_name(value)
+    return name is not None and (name in known or name in TYPE_FORMS)
 
 
 def final_type(annotation: ast.expr) -> ast.expr | None:
@@ -84,12 +131,55 @@ def single_base(node: ast.ClassDef, what: str, base: str) -> None:
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, message)
 
 
+@dataclass(frozen=True)
+class EnumKind:
+    mixin: str
+    prints_value: bool
+
+
+ENUM_KINDS = {
+    ("Enum",): EnumKind("", False),
+    ("StrEnum",): EnumKind("str", True),
+    ("IntEnum",): EnumKind("int", True),
+    ("str", "Enum"): EnumKind("str", False),
+    ("int", "Enum"): EnumKind("int", False),
+}
+ENUM_BASES = ("Enum", "StrEnum", "IntEnum")
+
+
 def is_enum(node: ast.ClassDef) -> bool:
-    return based_on(node, "Enum")
+    return any(named(b, ENUM_BASES) for b in node.bases)
+
+
+def enum_kind(node: ast.ClassDef) -> EnumKind:
+    names = tuple(b.id for b in node.bases if isinstance(b, ast.Name))
+    if node.keywords or node.decorator_list or len(names) != len(node.bases) or names not in ENUM_KINDS:
+        raise error_at(
+            node,
+            Code.INVALID_CLASS_DEFINITION,
+            "an enum has the base `Enum`, `StrEnum`, `IntEnum`, `(str, Enum)` or `(int, Enum)`, and no decorator",
+            help_only("CPython takes the data type before `Enum`, as in `class Color(str, Enum):`"),
+        )
+    return ENUM_KINDS[names]
+
+
+def enum_numbers(
+    node: ast.ClassDef, kind: EnumKind, names: list[str], values: list[int | str | None]
+) -> list[int | str]:
+    if None not in values:
+        return [v for v in values if v is not None]
+    if kind.mixin == "str" and not kind.prints_value:
+        raise error_at(
+            node,
+            Code.INVALID_CLASS_DEFINITION,
+            "`auto()` in a `(str, Enum)` gives the member's number as a `str`",
+            help_only("derive from `StrEnum`, whose `auto()` is the lower case name, or write each value"),
+        )
+    return [name.lower() if kind.mixin == "str" else i + 1 for i, name in enumerate(names)]
 
 
 def validate_enum(node: ast.ClassDef) -> Enumeration:
-    single_base(node, "an enum", "Enum")
+    kind = enum_kind(node)
     named = [enum_member(item, node.name) for item in node.body]
     names = [name for name, _ in named]
     for i, name in enumerate(names):
@@ -103,9 +193,12 @@ def validate_enum(node: ast.ClassDef) -> Enumeration:
             "an enum numbers its members with `auto()` only when every member uses it",
             help_only("write `auto()` for every member, or a value for every member"),
         )
-    numbered = [i + 1 if v is None else v for i, v in enumerate(values)]
+    numbered = enum_numbers(node, kind, names, values)
     if len({type(v) for v in numbered}) > 1:
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "the members of an enum are all `int` or all `str`")
+    if kind.mixin and type(numbered[0]).__name__ != kind.mixin:
+        message = f"the members of an enum that is also a `{kind.mixin}` are all `{kind.mixin}`"
+        raise error_at(node, Code.INVALID_CLASS_DEFINITION, message)
     for i, v in enumerate(numbered):
         if v in numbered[:i]:
             first = names[numbered.index(v)]
@@ -115,7 +208,7 @@ def validate_enum(node: ast.ClassDef) -> Enumeration:
                 f"`{names[i]}` has the value of `{first}`, which CPython makes another name for `{first}`",
                 help_only("give each member its own value"),
             )
-    return Enumeration(node.name, tuple(names), tuple(numbered), node)
+    return Enumeration(node.name, tuple(names), tuple(numbered), node, kind.mixin, kind.prints_value)
 
 
 def enum_member(item: ast.stmt, owner: str) -> tuple[str, int | str | None]:

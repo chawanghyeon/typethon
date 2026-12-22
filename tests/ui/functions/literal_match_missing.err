@@ -1,0 +1,8 @@
+error[non-exhaustive-match]: the cases do not cover `'idle'`
+ --> literal_match_missing.py:5:11
+  |
+5 |     match mode:
+  |           ^^^^
+  = help: add `case 'idle':` that raises (unsafe fix)
+
+1 error

@@ -41,6 +41,7 @@ from typethon.types import (
     FLOAT,
     INT,
     NONE,
+    PRIMS,
     STR,
     ClassT,
     DictT,
@@ -49,6 +50,7 @@ from typethon.types import (
     ListT,
     Mode,
     NamedT,
+    NewT,
     SetT,
     TupleT,
     Type,
@@ -120,9 +122,18 @@ class Callee(Methods):
         got = self.expr(a, t, mode)
         if t is not None and got != t:
             raise error_at(
-                a, Code.INVALID_ARGUMENT_TYPE, f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}"
+                a,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}",
+                self.value_fix(a, got, t),
             )
         return got
+
+    def value_fix(self, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
+        if not isinstance(got, EnumT) or self.enums[got.name].value_type() != wanted:
+            return None
+        text = f"{source_text(a)}.value"
+        return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
 
     def arity(self, e: ast.Call, given: list[ast.expr], count: int | tuple[int, ...], what: str) -> None:
         counts = (count,) if isinstance(count, int) else count
@@ -194,19 +205,11 @@ class Callee(Methods):
         assert isinstance(e.func, ast.Name)
         self.not_type_var(e.func)
         if name in self.current().vars:
-            held = self.current().vars[name].type
-            if self.method_of(held, "__call__") is not None:
-                f = placed(ast.Attribute(e.func, "__call__", ast.Load()), e.func)
-                e.func = f
-                return self.call_attribute(e, f)
-            raise error_at(e.func, Code.INVALID_CALL, f"`{name}` is not a function")
+            return self.call_object(e, e.func)
         if name in self.funcs or name in self.classes or name in self.record_nodes:
             return self.call_named(e, name)
-        if name in self.enums:
-            no_keywords(e)
-            self.args(e, [(self.enums[name].value_type(), Mode.READ)], f"`{name}`")
-            self.calls[e] = EnumT(name)
-            return EnumT(name)
+        if name in self.new_types or name in self.enums:
+            return self.named_value(e, name)
         if e in self.keyed:
             return self.keyed_call(e, name)
         if name in ("set", "frozenset", "tuple"):
@@ -221,6 +224,23 @@ class Callee(Methods):
                 help_only("compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`"),
             )
         raise error_at(e.func, Code.UNRESOLVED_REFERENCE, f"`{name}` is not defined")
+
+    def call_object(self, e: ast.Call, held: ast.Name) -> Type:
+        if self.method_of(self.current().vars[held.id].type, "__call__") is None:
+            raise error_at(held, Code.INVALID_CALL, f"`{held.id}` is not a function")
+        f = placed(ast.Attribute(held, "__call__", ast.Load()), held)
+        e.func = f
+        return self.call_attribute(e, f)
+
+    def named_value(self, e: ast.Call, name: str) -> Type:
+        t = EnumT(name) if name in self.enums else self.named_type(name)
+        assert isinstance(t, EnumT | NewT)
+        no_keywords(e)
+        self.args(
+            e, [(self.enums[name].value_type() if isinstance(t, EnumT) else PRIMS[t.name], Mode.READ)], f"`{name}`"
+        )
+        self.calls[e] = t if isinstance(t, EnumT) else Intrinsic(t.name)
+        return t
 
     def call_named(self, e: ast.Call, name: str) -> Type:
         callee = self.funcs.get(name) or (None if e in self.assembled else self.funcs.get(f"{name}.__init__"))

@@ -3,15 +3,30 @@ import ast
 from typethon.astutil import compares_identity
 from typethon.class_shape import is_none
 from typethon.context import CheckContext, Narrowed
-from typethon.types import NONE, Mode, OptT, Type, UnionT
+from typethon.types import NONE, LitT, Mode, OptT, Type, UnionT, joined_literal
 
 
 def merged(parts: list[Narrowed]) -> Narrowed:
     return {name: t for part in parts for name, t in part.items()}
 
 
+def either(a: Type | None, b: Type | None) -> Type | None:
+    if a is None or b is None:
+        return None
+    if isinstance(a, LitT) and isinstance(b, LitT):
+        return joined_literal(a, b)
+    return a if a == b else None
+
+
 def common(parts: list[Narrowed]) -> Narrowed:
-    return {name: t for name, t in parts[0].items() if all(part.get(name) == t for part in parts[1:])}
+    found: Narrowed = {}
+    for name, first in parts[0].items():
+        held: Type | None = first
+        for part in parts[1:]:
+            held = either(held, part.get(name))
+        if held is not None:
+            found[name] = held
+    return found
 
 
 def exits(body: list[ast.stmt]) -> bool:
@@ -86,7 +101,24 @@ class Narrowing(CheckContext):
             return common(trues), merged(falses)
         if isinstance(test, ast.Call) and test in self.instance_tests:
             return self.instance_tests[test]
-        return self.none_narrowing(test)
+        none = self.none_narrowing(test)
+        return none if any(none) else self.literal_narrowing(test)
+
+    def literal_narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]:
+        if not (
+            isinstance(test, ast.Compare)
+            and len(test.ops) == 1
+            and isinstance(test.ops[0], ast.Eq | ast.NotEq)
+            and isinstance(test.comparators[0], ast.Constant)
+        ):
+            return {}, {}
+        key, t, value = self.path_key(test.left), self.types.get(test.left), test.comparators[0].value
+        if key is None or not isinstance(t, LitT) or value not in t.values:
+            return {}, {}
+        held, rest = [tuple(v for v in t.values if (v == value) is same) for same in (True, False)]
+        same: Narrowed = {key: LitT(t.name, held)}
+        other: Narrowed = {key: LitT(t.name, rest)} if rest else {}
+        return (same, other) if isinstance(test.ops[0], ast.Eq) else (other, same)
 
     def none_narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]:
         if not (

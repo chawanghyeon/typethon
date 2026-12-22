@@ -166,6 +166,21 @@ def every_arg(node: ast.FunctionDef | ast.Lambda) -> list[ast.arg]:
     return [*a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else [])]
 
 
+def annotated_parts(node: ast.expr) -> tuple[ast.expr, list[ast.expr]]:
+    inner: ast.expr = node
+    extra: list[ast.expr] = []
+    while isinstance(inner, ast.Subscript) and named(inner.value, ("Annotated",)):
+        parts = subscripts(inner)
+        if len(parts) < 2:
+            raise error_at(
+                inner,
+                Code.INVALID_TYPE_FORM,
+                "`Annotated` takes a type and at least one more part, as `Annotated[int, Query(gt=0)]`",
+            )
+        inner, extra = parts[0], [*parts[1:], *extra]
+    return inner, extra
+
+
 def type_names(annotation: ast.expr | None) -> set[str]:
     if annotation is None:
         return set()

@@ -1,0 +1,8 @@
+error[invalid-assignment]: int is not a `UserId`, a type of its own over int
+  --> new_type_plain_int.py:12:16
+   |
+12 |     print(load(n))
+   |                ^
+   = help: write `UserId(...)` around the value
+
+1 error

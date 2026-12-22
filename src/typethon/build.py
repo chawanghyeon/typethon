@@ -188,7 +188,7 @@ class Builder(DisplayBuilder):
         if takes_slice(target):
             self.store_slice(value, target)
             return
-        self.store(target, self.value(value), self.prog.types[value])
+        self.store(target, self.value(value), self.read_type(value))
 
     stmt_AnnAssign = stmt_Assign
 
@@ -280,7 +280,7 @@ class Builder(DisplayBuilder):
             old = self.temp(t, s.target)
             self.push(Assign(Place(old), Use(Copy(dest)), where))
             v = self.operand(s.value)
-            if (t, self.prog.types[s.value]) == (INT, INT):
+            if (t, self.read_type(s.value)) == (INT, INT):
                 self.guard_int(op_name(s.op), (Copy(Place(old)), v), s, where)
             self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
         elif changed_in_place(s.op, t):
@@ -452,14 +452,15 @@ class Builder(DisplayBuilder):
         self.current = self.new_block()
 
     def is_place(self, e: ast.expr) -> bool:
-        made = e in self.prog.fresh_subscripts or e in self.prog.rewrites or self.type_named(e)
+        prog = self.prog
+        made = e in prog.fresh_subscripts or e in prog.rewrites or e in prog.value_reads or self.type_named(e)
         return isinstance(e, MEMBER) and not made and not self.enum_read(e)
 
     def enum_read(self, e: ast.expr) -> bool:
         return isinstance(e, ast.Attribute) and (e in self.prog.members or isinstance(self.ty(e.value), EnumT))
 
     def ty(self, e: ast.expr) -> Type:
-        return self.prog.wraps.get(e) or self.prog.boxes.get(e) or self.prog.types[e]
+        return self.prog.wraps.get(e) or self.prog.boxes.get(e) or self.read_type(e)
 
     def place(self, e: ast.expr) -> Place:
         if isinstance(e, ast.NamedExpr):
@@ -581,7 +582,18 @@ class Builder(DisplayBuilder):
         cond = self.test(e.test)
         self.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
 
+    def read_type(self, e: ast.expr) -> Type:
+        return self.prog.value_reads.get(e) or self.prog.types[e]
+
+    def into_value(self, e: ast.expr, dest: Place) -> None:
+        member = self.typed_temp(e)
+        getattr(self, f"into_{type(e).__name__}")(e, Place(member))
+        self.emit_call(Intrinsic.ENUM_VALUE, [Copy(Place(member))], dest, None, span_of(e))
+
     def into(self, e: ast.expr, dest: Place) -> None:
+        if e in self.prog.value_reads:
+            self.into_value(e, dest)
+            return
         wrap = self.prog.wraps.get(e)
         steps = [t for t in (wrap, *wrapping(wrap, self.prog.types[e]), self.prog.boxes.get(e)) if t is not None]
         self.converted(e, dest, steps)
@@ -705,7 +717,7 @@ class Builder(DisplayBuilder):
     def into_BinOp(self, e: ast.BinOp, dest: Place) -> None:
         left = self.operand(e.left)
         right = self.operand(e.right)
-        types = (self.prog.types[e.left], self.prog.types[e.right])
+        types = (self.read_type(e.left), self.read_type(e.right))
         if isinstance(e.op, ast.Mult) and any(t == STR or isinstance(t, ListT) for t in types):
             seq_first = types[1] == INT
             self.emit_call(Intrinsic.REPEAT, [left, right] if seq_first else [right, left], dest, None, span_of(e))
@@ -738,7 +750,7 @@ class Builder(DisplayBuilder):
             def run() -> None:
                 right = self.operand(part)
                 name = IDENTITY.get(op_name(op), op_name(op))
-                self.compare_into(name, (previous[0], right), self.prog.types[part], dest, e)
+                self.compare_into(name, (previous[0], right), self.read_type(part), dest, e)
                 previous[0] = right
 
             return run
@@ -837,7 +849,7 @@ class Builder(DisplayBuilder):
         if isinstance(target, EnumT):
             self.emit_call(Intrinsic.ENUM_OF, ops, dest, call, span_of(e))
             return
-        conversion = CONVERSIONS.get((target, *(self.prog.types[a] for a in args)))
+        conversion = CONVERSIONS.get((target, *(self.read_type(a) for a in args)))
         if conversion is not None and conversion.guard is not None:
             self.guard_int(conversion.guard, tuple(ops), e, span_of(e))
         self.emit_call(target, ops, dest, call, span_of(e))

@@ -84,7 +84,7 @@ class Assignments(CheckContext):
         t = self.stored_value(value, expected)
         if expected is not None and t != expected:
             raise mismatch(value, t, target.id, expected)
-        self.bind_local(func, target, var, t)
+        self.bind_local(func, target, var, expected or t)
 
     def bind_local(self, func: Func, target: ast.Name, var: Var | None, t: Type) -> None:
         if var is None:

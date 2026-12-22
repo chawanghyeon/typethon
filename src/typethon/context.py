@@ -56,6 +56,9 @@ class CheckContext(ABC):
     prechecked: set[ast.expr]
     lifted: dict[str, Lifted]
     type_vars: dict[str, ast.Assign]
+    type_aliases: dict[str, ast.expr]
+    new_types: dict[str, ast.Call]
+    value_reads: dict[ast.expr, Type]
     bounds: dict[str, str]
     generic_classes: dict[str, tuple[str, ...]]
     instances: dict[str, ClassInstance]
@@ -102,6 +105,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def record_type(self, name: str) -> NamedT: ...
+
+    @abstractmethod
+    def named_type(self, name: str) -> Type | None: ...
 
     @abstractmethod
     def next_item(self, e: ast.Call) -> Type: ...
@@ -291,6 +297,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def instance_named(self, name: str, t: Type | None, at: ast.AST) -> str | None: ...
+
+    @abstractmethod
+    def held_value(self, e: ast.expr, t: Type, wanted: Type | None = None) -> Type: ...
 
     @abstractmethod
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type: ...

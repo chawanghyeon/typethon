@@ -26,11 +26,14 @@ from typethon.class_shape import (
     attributes_of,
     base_name,
     constant,
+    declared_alias,
     is_enum,
     is_field,
     is_none,
     is_record,
+    is_type_form,
     methods_of,
+    new_type_call,
     validate_class,
     validate_enum,
     validate_exception,
@@ -55,6 +58,7 @@ from typethon.errors import (
     replaced,
 )
 from typethon.program import Enumeration
+from typethon.types import PRIMS
 
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
@@ -66,15 +70,21 @@ ALLOWED_IMPORTS = {
     ("dataclasses", "dataclass"),
     ("dataclasses", "field"),
     ("enum", "Enum"),
+    ("enum", "IntEnum"),
+    ("enum", "StrEnum"),
     ("enum", "auto"),
     ("typethon", "inout"),
     ("typethon", "own"),
     ("typing", "ClassVar"),
+    ("typing", "Annotated"),
     ("typing", "Final"),
     ("typing", "Generic"),
+    ("typing", "Literal"),
     ("typing", "NamedTuple"),
+    ("typing", "NewType"),
     ("typing", "Optional"),
     ("typing", "Self"),
+    ("typing", "TypeAlias"),
     ("typing", "TypeVar"),
     ("typing", "Union"),
 }
@@ -112,6 +122,10 @@ BUILTINS = {
     "next",
 }
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
+UNTYPED = ("Any", "object")
+UNTYPED_ADVICE = (
+    "write the type the value has: a union such as `int | str`, a class, or a type variable of a generic function"
+)
 GUARD = '`if __name__ == "__main__"` guard'
 FUTURE_IMPORT = "from __future__ import annotations"
 FUTURE_HELP = f"add `{FUTURE_IMPORT}`, so CPython does not evaluate annotations"
@@ -157,6 +171,8 @@ class Module:
     type_vars: dict[str, ast.Assign] = field(default_factory=dict)
     generic_classes: dict[str, tuple[str, ...]] = field(default_factory=dict)
     attributes: set[str] = field(default_factory=set)
+    aliases: dict[str, ast.expr] = field(default_factory=dict)
+    new_types: dict[str, ast.Call] = field(default_factory=dict)
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
@@ -164,6 +180,12 @@ class Module:
     def definitions(self) -> set[str]:
         named = {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums) | set(self.records)
         return named | set(self.type_vars)
+
+    def type_names(self) -> set[str]:
+        return set(self.aliases) | set(self.new_types)
+
+    def known_types(self) -> set[str]:
+        return {*PRIMS, *self.definitions(), *self.type_names()}
 
 
 class NegativeLiterals(ast.NodeTransformer):
@@ -225,7 +247,9 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
     with errors.within():
         validate_exports(tree, module)
     with errors.within():
-        validate_imported_names(tree, names, module.import_line)
+        validate_imported_names(tree, names, module)
+    with errors.within():
+        validate_type_names(module)
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef):
             with errors.within():
@@ -277,12 +301,14 @@ def top_level_item(node: ast.stmt, module: Module, tree: ast.Module) -> set[str]
 
 def top_level(node: ast.stmt, module: Module) -> None:
     named = constant(node)
+    if declares_type(node, module):
+        return
     if isinstance(node, ast.Assign) and named is not None and calls_type_var(named[1].value):
         validate_type_var(node, named[0], module)
     elif declares_exports(node) and named is not None:
         module.exports = export_names(node, named[1].value, module.exports)
     elif named is not None:
-        validate_constant(node, named[0], named[1], module.constants)
+        validate_constant(node, named[0], named[1], module)
     elif isinstance(node, ast.ClassDef):
         top_class(node, module)
     elif isinstance(node, ast.FunctionDef):
@@ -294,6 +320,53 @@ def top_level(node: ast.stmt, module: Module) -> None:
         raise error_at(
             node, Code.INVALID_TOP_LEVEL, f"only def, class, imports and the {GUARD} may appear at the top level"
         )
+
+
+def declares_type(node: ast.stmt, module: Module) -> bool:
+    alias, made = declared_alias(node), new_type_call(node)
+    value = constant(node)
+    if alias is None and value is not None and isinstance(node, ast.Assign):
+        alias = (value[0], value[1].value, False) if is_type_form(value[1].value, module.known_types()) else None
+    found = alias or made
+    if found is None:
+        return False
+    name = found[0]
+    if name in module.type_names() or name in module.constants:
+        raise already_named(node, name, "type")
+    if alias is not None:
+        validate_alias(node, *alias, module)
+    elif made is not None:
+        validate_new_type(*made, module)
+    return True
+
+
+def validate_alias(node: ast.stmt, name: str, value: ast.expr, generic: bool, module: Module) -> None:
+    variables = [n for n in ast.walk(value) if named(n, module.type_vars)]
+    if generic or variables:
+        raise error_at(
+            variables[0] if variables else node,
+            Code.INVALID_GENERIC,
+            f"`{name}` would be a generic alias, which typethon does not support yet",
+            help_only("write the type out where it is used"),
+        )
+    module.aliases[name] = value
+
+
+def validate_new_type(name: str, call: ast.Call, module: Module) -> None:
+    if len(call.args) != 2 or call.keywords or string_literal(call.args[0]) != name:
+        raise error_at(
+            call,
+            Code.INVALID_TYPE_FORM,
+            f'`NewType` takes the name of the variable and its base type, as `{name} = NewType("{name}", int)`',
+        )
+    module.new_types[name] = call
+
+
+def validate_type_names(module: Module) -> None:
+    taken = module.definitions() | set(module.constants) | set(module.bases())
+    for name, value in {**module.aliases, **module.new_types}.items():
+        if name in taken:
+            raise already_named(value, name, "type")
 
 
 def calls_type_var(value: ast.expr) -> bool:
@@ -484,8 +557,10 @@ def annotations(tree: ast.AST) -> list[ast.expr]:
     return found
 
 
-def validate_imported_names(tree: ast.Module, names: set[str], line: int) -> None:
-    for part in (n for e in annotations(tree) for n in ast.walk(e)):
+def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -> None:
+    line = module.import_line
+    spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values()]
+    for part in (n for e in spelled for n in ast.walk(e)):
         if isinstance(part, ast.Name) and part.id in IMPORTED_NAMES and part.id not in names:
             statement = f"from {IMPORTED_NAMES[part.id]} import {part.id}"
             fix = Fix(f"add `{statement}`", Applicability.SAFE, (inserted(line, statement + "\n"),))
@@ -577,12 +652,13 @@ def utf8(text: str) -> bool:
     return True
 
 
-def validate_constant(node: ast.stmt, name: str, value: Constant, constants: dict[str, Constant]) -> None:
+def validate_constant(node: ast.stmt, name: str, value: Constant, module: Module) -> None:
+    constants = module.constants
     if name in constants:
         raise error_at(
             node, Code.NAME_CONFLICT, f"`{name}` is already a module constant", help_only("bind each constant once")
         )
-    validate_constant_value(value, constants, "a module constant")
+    validate_constant_value(value, {*constants, *module.new_types}, "a module constant")
     constants[name] = value
 
 
@@ -596,7 +672,7 @@ def validate_constant_value(
 
 
 def validate_class_constants(node: ast.ClassDef, module: Module) -> None:
-    known = set(module.constants)
+    known = {*module.constants, *module.new_types}
     taken = {f.name for f in methods_of([node])} | {field_name(i) for i in node.body if is_field(i)}
     for _, item, name, value in attributes_of(node):
         if name in taken:
@@ -613,7 +689,8 @@ def is_frozen_call(e: ast.expr) -> TypeGuard[ast.Call]:
 def validate_constant_shape(
     value: ast.expr, known: Container[str], what: str, earlier: str = "earlier module constants"
 ) -> None:
-    if is_frozen_call(value):
+    wraps = isinstance(value, ast.Call) and named(value.func, known) and len(value.args) == 1 and not value.keywords
+    if wraps or is_frozen_call(value):
         for arg in value.args:
             for item in display_items(arg) or [arg]:
                 validate_constant_shape(item, known, what, earlier)
@@ -697,11 +774,18 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> C
         return error_at(
             node, Code.DEPRECATED_ALIAS, f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585)", fix
         )
+    if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name == "Any":
+        return untyped_error(node, "typing.Any", Code.UNRESOLVED_IMPORT)
     found = f"{module}.{alias.name}" if module else alias.name
     names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS) if m == module]
     modules = [f"`{m}`" for m in sorted({*IMPORTED_MODULES, *(m for m, _ in ALLOWED_IMPORTS)})]
     provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; {provides}")
+
+
+def untyped_error(node: ast.AST, name: str, code: Code) -> CompileError:
+    message = f"`{name}` stands for every type, and typethon types each value strictly"
+    return error_at(node, code, message, help_only(UNTYPED_ADVICE))
 
 
 def imported(node: ast.stmt) -> str | None:

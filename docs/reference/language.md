@@ -84,6 +84,14 @@ references, such as graphs, hold list indices instead.
   between versions. Two members with one value are rejected, as CPython would make the second another name for the
   first, and so are ordering, methods in the enum body and an enum that crosses into Python from an extension
   module. A set of members prints in a fixed order of its own, because CPython hashes a member by its name, a `str`.
+  `StrEnum`, `IntEnum`, `class Color(str, Enum):` and `class Color(int, Enum):` are enums too, with the data type
+  before `Enum` as CPython asks. In `==`, `<`, `in` and arithmetic their members are the `str` or `int` they hold, and a
+  member of a `StrEnum` or `IntEnum` also goes where that `str` or `int` is expected: passed to a parameter, returned or
+  used as a key of a `dict[str, V]`. A member of a `(str, Enum)` or `(int, Enum)` does not, because `print`, `str()`
+  and f-strings show `Color.RED` for it and the value for the other two (`red`, `1`), as CPython 3.11 and later do;
+  write `.value`. `repr` is `<Color.RED: 'red'>` for all. `auto()` numbers a `StrEnum` with the lower case names and an
+  `IntEnum` from 1; it is rejected in `(str, Enum)`, where CPython makes the number a `str`. An enum body holds no
+  methods, properties or `@classmethod`s yet.
 - In a class with `__init__`, the first `self.x = value` in `__init__` declares the field `x` and its type, as mypy
   infers an attribute from `__init__`; an annotation in the class body, `x: int`, fixes the type instead. The
   compiler turns `__init__` into a function whose fields are locals and which returns them as one object at every
@@ -176,6 +184,22 @@ references, such as graphs, hold list indices instead.
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
   `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as
   `import sys`, is rejected with the list of those it does.
+- `Literal["a", "b"]`, `Literal[1, 2]` and `Literal["a", None]` hold a `str` or `int` that is one of the values, as
+  TypeScript's string literal types do, and are the plain `str` or `int` when the program runs. A literal or another
+  `Literal` whose values are among them is accepted where one is expected, in an argument, assignment, return, default
+  or element; a `str` that is not known to be one is rejected, with the advice to write a value or test the value
+  first. A `Literal` is read as `str` or `int` wherever those are read. `x == "a"` narrows `x` to the values left in
+  the branch, and `match` on a `Literal` is complete when every value has a case, so it needs no `case _:`. Values
+  other than `str`, `int` and `None`, such as `True` or an enum member, are rejected: annotate `bool` or the enum.
+  An extension module raises `ValueError` for a Python value that is none of the values.
+- `Annotated[T, extra...]` means `T` wherever an annotation stands; the extra parts are for decorators and
+  frameworks, and `astutil.annotated_parts(node)` gives them to the stages that read them. `Name = int | str`,
+  `Name: TypeAlias = ...` and, where the running Python parses it, `type Name = ...` at the top level name a type. An
+  alias names concrete types only: one with a type variable is rejected. `UserId = NewType("UserId", int)` makes a
+  type that holds an `int` when the program runs and that `int` is not accepted for, as mypy keeps it apart; write
+  `UserId(5)` to make one. It takes `int`, `float`, `bool` and `str` as its base, and arithmetic on it gives the base.
+  `typing.Any` and `object` are rejected, because typethon checks every value's type: write the union, class or
+  type variable the value has.
 - Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
   `{}` takes its item type from the first `xs.append(x)`, `d[k] = v` or assignment of a filled literal to the same
   name, as mypy's partial types do, and an empty `set()` takes it from the first `s.add(x)`; using the name before

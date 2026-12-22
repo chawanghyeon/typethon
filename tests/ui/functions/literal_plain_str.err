@@ -1,0 +1,8 @@
+error[invalid-assignment]: str is not known to be one of the values of Literal['fast', 'slow']
+  --> literal_plain_str.py:10:15
+   |
+10 |     print(run(text))
+   |               ^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+1 error

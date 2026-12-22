@@ -1,0 +1,8 @@
+error[unresolved-import]: `typing.Any` stands for every type, and typethon types each value strictly
+ --> any_annotation.py:1:1
+  |
+1 | from typing import Any
+  | ^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type the value has: a union such as `int | str`, a class, or a type variable of a generic function
+
+1 error

@@ -4,9 +4,12 @@ from typethon.extension import (
     dataclass_source,
     exported,
     exported_names,
+    field_types,
     initializer,
     methods,
     record_sources,
+    refined_header,
+    signature_types,
 )
 from typethon.program import Func, Param, ParamKind, Program, shown_params
 from typethon.types import NONE, ClassT, ListT, show
@@ -57,6 +60,8 @@ def stub_source(prog: Program) -> str:
     records = [n for n, (t, _) in prog.records.items() if n in public or t in reached]
     imports = dataclass_import(prog, classes)
     imports += ["from typing import NamedTuple"] if records else []
+    members = [f for t in classes for f in methods(prog, t)]
+    imports += refined_header([*reached, *signature_types([*funcs, *members]), *field_types(prog, classes)])
     blocks = ["\n".join(imports)] if imports else []
     if prog.exports is not None:
         blocks.append("__all__ = [" + ", ".join(f'"{name}"' for name in prog.exports) + "]")

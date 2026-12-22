@@ -218,6 +218,33 @@ static int tt_py_str(const tt_py_at *at, PyObject *o, tt_str *out) {
     return 1;
 }
 
+static int tt_py_other(const tt_py_at *at, const char *expected, PyObject *o) {
+    PyObject *where = tt_py_where(at);
+    const char *none = at->or_none ? " | None" : "";
+    if (where) PyErr_Format(PyExc_ValueError, "%U must be %s%s, not %R", where, expected, none, o);
+    Py_XDECREF(where);
+    return 0;
+}
+
+static int tt_py_literal_int(const tt_py_at *at, PyObject *o, int64_t *out, const char *expected,
+                             const int64_t *values, int n) {
+    if (!tt_py_int(at, o, out)) return 0;
+    for (int i = 0; i < n; i++)
+        if (*out == values[i]) return 1;
+    return tt_py_other(at, expected, o);
+}
+
+static int tt_py_literal_str(const tt_py_at *at, PyObject *o, tt_str *out, const char *expected,
+                             const char *const *values, const int64_t *sizes, int n) {
+    if (!PyUnicode_Check(o)) return tt_py_wrong(at, expected, o);
+    Py_ssize_t size;
+    const char *p = PyUnicode_AsUTF8AndSize(o, &size);
+    if (!p) return 0;
+    for (int i = 0; i < n; i++)
+        if (size == sizes[i] && memcmp(p, values[i], (size_t)size) == 0) return tt_py_str(at, o, out);
+    return tt_py_other(at, expected, o);
+}
+
 static size_t tt_py_write(const char *p, size_t n) {
     if (tt_unwinding) return n;
     Py_ssize_t used = 0;

@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `auto()` in a `(str, Enum)` gives the member's number as a `str`
+ --> str_enum_auto_mixin.py:4:1
+  |
+4 | class Tag(str, Enum):
+  | ^^^^^^^^^^^^^^^^^^^^^
+  = help: derive from `StrEnum`, whose `auto()` is the lower case name, or write each value
+
+1 error

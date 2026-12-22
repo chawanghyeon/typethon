@@ -603,9 +603,14 @@ class Enumeration:
     members: tuple[str, ...]
     values: tuple[int | str, ...]
     node: ast.ClassDef = field(compare=False, repr=False)
+    mixin: str = ""
+    prints_value: bool = False
 
     def value_type(self) -> Type:
         return STR if isinstance(self.values[0], str) else INT
+
+    def stands_for(self, expected: Type | None) -> bool:
+        return self.prints_value and expected == self.value_type()
 
 
 @dataclass
@@ -648,6 +653,7 @@ class Program:
     rewrites: dict[ast.expr, Rewrite] = field(default_factory=dict)
     truths: dict[ast.expr, Rewrite] = field(default_factory=dict)
     reflected: set[ast.Call] = field(default_factory=set)
+    value_reads: dict[ast.expr, Type] = field(default_factory=dict)
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

@@ -3,11 +3,15 @@ from typethon.intrinsics import c_string, constant
 from typethon.program import Enumeration
 
 
-def text_table(name: str, texts: list[str]) -> str:
+def text_arrays(texts: list[str]) -> tuple[str, str]:
     literals = [c_string(text) for text in texts]
-    data = ", ".join(literal for literal, _ in literals)
-    sizes = ", ".join(f"INT64_C({n})" for _, n in literals)
-    return f"static const char *const {name}[] = {{{data}}}; static const int64_t {name}_n[] = {{{sizes}}};"
+    data, sizes = ", ".join(literal for literal, _ in literals), ", ".join(f"INT64_C({n})" for _, n in literals)
+    return f"{{{data}}}", f"{{{sizes}}}"
+
+
+def text_table(name: str, texts: list[str]) -> str:
+    data, sizes = text_arrays(texts)
+    return f"static const char *const {name}[] = {data}; static const int64_t {name}_n[] = {sizes};"
 
 
 def int_table(e: Enumeration) -> str:
@@ -39,9 +43,10 @@ def value_function(e: Enumeration, m: str) -> str:
 
 def enum_functions(e: Enumeration) -> list[str]:
     m = f"E_{e.name}"
-    shown = text_table("t", [f"{e.name}.{member}" for member in e.members])
+    pairs = list(zip(e.members, e.values, strict=True))
+    shown = text_table("t", [str(v) if e.prints_value else f"{e.name}.{member}" for member, v in pairs])
     names = text_table("t", list(e.members))
-    reprs = text_table("t", [f"<{e.name}.{member}: {v!r}>" for member, v in zip(e.members, e.values, strict=True)])
+    reprs = text_table("t", [f"<{e.name}.{member}: {v!r}>" for member, v in pairs])
     return [
         f"static void tt_print_{m}(int64_t v) {{ {shown} tt_out_put(t[v], (size_t)t_n[v]); }}",
         f"static void tt_repr_{m}(int64_t v) {{ {reprs} tt_out_put(t[v], (size_t)t_n[v]); }}",

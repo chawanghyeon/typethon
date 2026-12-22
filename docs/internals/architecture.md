@@ -15,7 +15,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `emit_c.py` | MIR → C, one label per basic block | |
 | `generators.py` | each generator's state: a struct of its locals, the function that makes it, one that resumes it at the `yield` it stopped at, and one that closes it by unwinding from that `yield` | `rustc_mir_transform::coroutine`, CPython `gen_close` |
 | `callables.py` | each function value's C: a struct per `Callable[...]` type that holds the call, a struct per function passed as a value that adds the variables it reads, and a thunk that calls the function with them | `rustc_codegen_ssa::meth` closure vtables, C++ lambda closure types |
-| `enums.py` | each enum's tables of names, texts and values, and the functions that print, look up, compare and hash its members | |
+| `enums.py` | each enum's tables of names, texts and values, and the functions that print, look up, compare and hash its members; a `StrEnum` or `IntEnum` prints its value, and `build.py` reads a member of an enum that is also a `str` or `int` through its value where one is expected | CPython `Lib/enum.py` |
 | `intrinsics.py` | the C each intrinsic call becomes, as a template or a function of its argument types, and C literals | `rustc_codegen_ssa::mir::intrinsic` |
 | `vtables.py` | one vtable per class whose objects stand in for a base: its number, field offsets and one slot per method, nested so it starts with its base's and is cast up or down as C++ single inheritance does, and the boxes, thunks and helpers each object needs | `rustc_codegen_ssa::meth`, the Itanium C++ ABI vtable |
 | `dicts.py` | each dict type's entries in insertion order and an index into them probed linearly, as CPython's compact dict keeps entries apart from its index | CPython `Objects/dictobject.c` |
@@ -64,7 +64,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `special.py` | the special methods a class may define, their parameter counts and result types, and which classes show, compare and order by a method of their own, read by the checker, the builder and the emitter | CPython data model |
 | `program.py` | the typed program: functions, classes and side tables, with the bindings `resolve.py` and the keys `lower.py` fill | `rustc_middle::ty` |
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
-| `types.py` | type model and the exception hierarchy | |
+| `types.py` | type model and the exception hierarchy; `LitT` and `NewT` are `Prim`s that compare equal to their base, so every stage below the checker sees `str` or `int`, and `refined_slot` is where the checker keeps the values and the distinct type | TypeScript literal types, mypy `NewType` |
 | `astutil.py` | shape helpers on Python AST nodes every stage reads: call arguments, access paths, structural equality, the names and parts of an annotation | `rustc_ast::util` |
 | `errors.py` | `CompileError` and its diagnostics: code, span, notes and fix, printed as text or JSON | `rustc_errors` |
 | `codes.py` | the error codes, one kebab-case name per rule, each explained in `explain/CODE.md` with a rejected and an accepted program that `tests/test_codes.py` compiles | ty and mypy error codes, `rustc_error_codes` |

@@ -1,0 +1,8 @@
+error[invalid-generic]: `Pair` would be a generic alias, which typethon does not support yet
+ --> generic_alias.py:4:14
+  |
+4 | Pair = tuple[T, T]
+  |              ^
+  = help: write the type out where it is used
+
+1 error

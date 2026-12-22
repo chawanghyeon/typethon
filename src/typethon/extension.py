@@ -5,6 +5,7 @@ from typethon.astutil import tree_text
 from typethon.c_types import c_function, ctype, drop, live_entry, mangle, prototype, variants
 from typethon.codes import Code
 from typethon.emit_c import generate
+from typethon.enums import text_arrays
 from typethon.errors import error_at, help_only
 from typethon.headers import EXTENSION, header
 from typethon.intrinsics import c_string, constant
@@ -25,8 +26,10 @@ from typethon.types import (
     FnT,
     FrozenSetT,
     ListT,
+    LitT,
     Mode,
     NamedT,
+    NewT,
     OptT,
     SetT,
     TupleT,
@@ -36,6 +39,7 @@ from typethon.types import (
     components,
     is_copy,
     made_of,
+    refinements,
     runtime_class,
     show,
 )
@@ -168,8 +172,34 @@ def sequence_api(t: ListT) -> str:
     return "PyTuple" if isinstance(t, VarTupleT) else "PyList"
 
 
+def literal_from_python(t: LitT, at: str, o: str, out: str) -> str:
+    shown = c_string(show(t))[0]
+    if t.name == "int":
+        numbers = ", ".join(constant(v) for v in t.values)
+        return f"tt_py_literal_int({at}, {o}, {out}, {shown}, (const int64_t[]){{{numbers}}}, {len(t.values)})"
+    values, sizes = text_arrays([str(v) for v in t.values])
+    return (
+        f"tt_py_literal_str({at}, {o}, {out}, {shown}, (const char *const[]){values}, "
+        f"(const int64_t[]){sizes}, {len(t.values)})"
+    )
+
+
 def from_python(t: Type, at: str, o: str, out: str) -> str:
+    if isinstance(t, LitT):
+        return literal_from_python(t, at, o, out)
     return f"{FROM_PYTHON.get(t) or 'tt_py_into_' + mangle(t)}({at}, {o}, {out})"
+
+
+def field_types(prog: Program, classes: list[ClassT]) -> list[Type]:
+    return [ft for t in classes for ft in prog.classes[t.name].fields.values()]
+
+
+def refined_header(types: list[Type]) -> list[str]:
+    found = [r for t in types for r in refinements(t)]
+    names = sorted({"Literal" if isinstance(r, LitT) else "NewType" for r in found})
+    made = {r.label: r.name for r in found if isinstance(r, NewT)}
+    imports = [f"from typing import {', '.join(names)}"] if names else []
+    return [*imports, *(f'{label} = NewType("{label}", {base})' for label, base in made.items())]
 
 
 def dropped(owned: list[tuple[Type, str]]) -> str:
@@ -631,6 +661,7 @@ def described(prog: Program, classes: list[ClassT]) -> str:
         *head,
         "global dataclass, field",
         *dataclass_import(prog, classes),
+        *refined_header(field_types(prog, classes)),
         *(dataclass_source(prog, t, tree_text, []) for t in classes),
     ]
     types = ", ".join(f"tt_py_type_{mangle(t)}" for t in classes)

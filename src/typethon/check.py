@@ -80,6 +80,7 @@ from typethon.types import (
     member_for,
     member_help,
     printable,
+    refined_slot,
     show,
     sized,
     stored,
@@ -158,10 +159,10 @@ class Checker(
         self.taken, self.lifted = lowered.taken, lowered.lifted
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
-        self.constructed = lowered.fields
-        self.assembled, self.unpacked = lowered.assembled, lowered.unpacked
+        self.constructed, self.assembled, self.unpacked = lowered.fields, lowered.assembled, lowered.unpacked
         self.copies, self.lone = lowered.copies, lowered.lone
         self.lowered, self.type_vars, self.type_args, self.given = lowered, module.type_vars, {}, {}
+        self.type_aliases, self.new_types, self.value_reads = module.aliases, module.new_types, {}
         self.start_generics(module)
         self.checked: set[str] = set()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
@@ -237,6 +238,7 @@ class Checker(
             rewrites=self.rewrites,
             truths=self.truths,
             reflected=self.reflected,
+            value_reads=self.value_reads,
         )
 
     def calls_in(self, func: Func) -> list[ast.Call]:
@@ -508,6 +510,8 @@ class Checker(
             or name in self.classes
             or name in self.enums
             or name in self.record_nodes
+            or name in self.type_aliases
+            or name in self.new_types
             or (name in self.funcs and self.func is not None)
         ):
             raise already_named(node, name, "variable")
@@ -558,9 +562,12 @@ class Checker(
         self.types[e] = t
         self.uses[e] = use
         t = self.stand_in(e, t, self.member_target(t, expected), use)
-        return self.coerce(e, t, expected, use)
+        return self.coerce(e, refined_slot(e, t, expected), expected, use)
 
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
+        if isinstance(t, EnumT) and use is not Mode.INOUT and self.enums[t.name].stands_for(expected):
+            self.value_reads[e] = self.enums[t.name].value_type()
+            return self.value_reads[e]
         if isinstance(t, ParamT) and isinstance(expected, ClassT | DynT) and self.bounds.get(t.name) == expected.name:
             return expected
         if isinstance(t, ClosureT) and isinstance(expected, FnT):
@@ -648,6 +655,8 @@ class Checker(
             raise error_at(v, Code.INVALID_FORMAT, "an f-string field takes only the `!s` and `!r` conversions")
         self.reads_exception(v.value)
         t = self.expr(v.value, None, Mode.READ)
+        if v.conversion == -1 and isinstance(t, EnumT) and self.enums[t.name].prints_value:
+            t = self.held_value(v.value, t)
         if v.value in self.lone and isinstance(t, TupleT):
             raise error_at(
                 v.value,

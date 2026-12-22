@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
-from typethon.astutil import source_text
+from typethon.astutil import source_text, tree_text
 from typethon.codes import Code
 from typethon.context import CheckContext, Narrowed
 from typethon.errors import Applicability, CompileError, Edit, Fix, Span, error_at, help_only, inserted
@@ -20,6 +20,7 @@ from typethon.types import (
     ClassT,
     DynT,
     EnumT,
+    LitT,
     Mode,
     NamedT,
     OptT,
@@ -73,6 +74,8 @@ class Space:
             return [ABSENT, PRESENT]
         if t == BOOL:
             return [("bool", True), ("bool", False)]
+        if isinstance(t, LitT):
+            return [("value", tree_text(ast.Constant(v))) for v in t.values]
         if isinstance(t, EnumT):
             return [("member", m) for m in self.enums[t.name].members]
         if isinstance(t, DynT):

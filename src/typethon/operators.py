@@ -30,6 +30,7 @@ from typethon.types import (
     hashable,
     member_help,
     ordered,
+    plain,
     shared_items,
     show,
     wrapped_by,
@@ -136,7 +137,17 @@ class Operators(CheckContext):
             call, _ = self.operator_call(e, method, e.left, [e.right], left)
             return self.rewrite_as(e, Rewrite(call))
         right = self.expr(e.right, left if isinstance(left, ListT | SetT | DictT) else None, Mode.READ)
-        return self.binop_type(e.op, left, right, e)
+        left, right = self.held_value(e.left, left), self.held_value(e.right, right)
+        return plain(self.binop_type(e.op, left, right, e))
+
+    def held_value(self, e: ast.expr, t: Type, wanted: Type | None = None) -> Type:
+        if not isinstance(t, EnumT) or not self.enums[t.name].mixin:
+            return t
+        value = self.enums[t.name].value_type()
+        if wanted not in (None, value):
+            return t
+        self.value_reads[e] = value
+        return value
 
     def rewrite_as(self, e: ast.expr, rewrite: Rewrite) -> Type:
         self.rewrites[e] = rewrite
@@ -152,7 +163,7 @@ class Operators(CheckContext):
             return self.rewrite_as(e, Rewrite(call))
         require_value(t, e)
         if (isinstance(e.op, ast.USub | ast.UAdd) and t in NUMBERS) or (isinstance(e.op, ast.Invert) and t == INT):
-            return t
+            return plain(t)
         raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported operand type {show(t)}")
 
     def infer_Compare(self, e: ast.Compare, expected: Type | None, use: Mode) -> Type:
@@ -213,6 +224,8 @@ class Operators(CheckContext):
             item = sought(right)
             if wrapped_by(left, item):
                 left = self.coerce(e.left, left, item, Mode.READ)
+            elif item is not None:
+                left = self.held_value(e.left, left, item)
             if not contains(right, left):
                 raise error_at(
                     e,
@@ -251,10 +264,10 @@ class Operators(CheckContext):
             hint = sought(right_type) if searched else right_type
             return self.expr(left, hint if isinstance(hint, VarTupleT) else None, Mode.READ), right_type
         left_type = self.expr(left, None, Mode.READ)
-        right_type = self.expr(right, left_type, Mode.READ)
+        right_type = self.expr(right, plain(left_type), Mode.READ)
         if wrapped_by(left_type, right_type):
             left_type = self.coerce(left, left_type, right_type, Mode.READ)
-        return left_type, right_type
+        return self.held_value(left, left_type, right_type), self.held_value(right, right_type, left_type)
 
     def chain(self, e: ast.Compare) -> Type:
         if any(isinstance(op, ast.In | ast.NotIn | ast.Is | ast.IsNot) for op in e.ops):
@@ -307,6 +320,10 @@ class Operators(CheckContext):
                 help_only("add `@dataclass` to compare fields"),
             )
         if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
+            return BOOL
+        if isinstance(left, EnumT) and self.enums[left.name].mixin:
+            for side in (e.left, e.comparators[0]):
+                self.held_value(side, left)
             return BOOL
         if isinstance(left, EnumT):
             raise error_at(

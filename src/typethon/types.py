@@ -12,6 +12,25 @@ class Prim:
     name: str
 
 
+@dataclass(frozen=True, eq=False)
+class RefinedT(Prim):
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Prim) and other.name == self.name
+
+    def __hash__(self) -> int:
+        return hash((self.name,))
+
+
+@dataclass(frozen=True, eq=False)
+class LitT(RefinedT):
+    values: tuple[int | str, ...]
+
+
+@dataclass(frozen=True, eq=False)
+class NewT(RefinedT):
+    label: str
+
+
 @dataclass(frozen=True)
 class ListT:
     elem: "Type"
@@ -280,6 +299,65 @@ def present(t: Type | None) -> Type | None:
     return t.inner if isinstance(t, OptT) else t
 
 
+Named = Prim | ClassT | DynT | EnumT | NamedT
+
+
+def shown_name(t: Named) -> str:
+    if isinstance(t, LitT):
+        return f"Literal[{', '.join(map(repr, t.values))}]"
+    return t.label if isinstance(t, NewT) else t.name
+
+
+def joined_literal(a: LitT, b: LitT) -> LitT:
+    return LitT(a.name, tuple(dict.fromkeys((*a.values, *b.values))))
+
+
+def plain(t: Type) -> Type:
+    return PRIMS[t.name] if isinstance(t, RefinedT) else t
+
+
+def refinements(t: Type) -> list[LitT | NewT]:
+    found = [t] if isinstance(t, LitT | NewT) else []
+    return [*found, *(r for part in components(t) for r in refinements(part))]
+
+
+def refused(e: ast.expr, t: Type, want: LitT) -> str:
+    given = repr(e.value) if isinstance(e, ast.Constant) else show(t)
+    return f"{given} is not known to be one of the values of {show(want)}"
+
+
+def admitted(e: ast.expr, t: Type, want: RefinedT) -> Type:
+    if isinstance(want, NewT):
+        if isinstance(t, NewT) and t.label == want.label:
+            return want
+        raise error_at(
+            e,
+            Code.INVALID_ASSIGNMENT,
+            f"{show(t)} is not a `{want.label}`, a type of its own over {want.name}",
+            help_only(f"write `{want.label}(...)` around the value"),
+        )
+    assert isinstance(want, LitT)
+    if isinstance(t, LitT) and set(t.values) <= set(want.values):
+        return want
+    if isinstance(e, ast.Constant) and not isinstance(t, LitT) and e.value in want.values:
+        return want
+    raise error_at(
+        e,
+        Code.INVALID_ASSIGNMENT,
+        refused(e, t, want),
+        help_only(
+            "write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it"
+        ),
+    )
+
+
+def refined_slot(e: ast.expr, t: Type, expected: Type | None) -> Type:
+    slot = present(expected)
+    members: list[Type | None] = list(slot.members) if isinstance(slot, UnionT) else [slot]
+    want = next((m for m in members if isinstance(m, RefinedT) and isinstance(t, Prim) and m.name == t.name), None)
+    return t if want is None else admitted(e, t, want)
+
+
 def show(t: Type) -> str:
     if isinstance(t, ListT):
         return f"tuple[{show(t.elem)}, ...]" if isinstance(t, VarTupleT) else f"list[{show(t.elem)}]"
@@ -291,7 +369,7 @@ def show(t: Type) -> str:
         return " | ".join([*map(show, embedded(t)), *(["None"] if isinstance(t, OptT) else [])])
     if isinstance(t, TupleT) and not isinstance(t, NamedT):
         return f"tuple[{', '.join(show(e) for e in t.elems)}]"
-    return t.name
+    return shown_name(t)
 
 
 def shown_generic(t: SetT | IterT | FnT | ClosureT) -> str:

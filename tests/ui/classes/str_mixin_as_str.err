@@ -1,0 +1,8 @@
+error[invalid-argument-type]: argument 1 of `shown` must be str, got Tag
+  --> str_mixin_as_str.py:13:17
+   |
+13 |     print(shown(Tag.A))
+   |                 ^^^^^
+   = help: pass its value: `Tag.A.value` (unsafe fix)
+
+1 error

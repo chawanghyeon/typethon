@@ -168,7 +168,7 @@ class Statements(CheckContext):
         )
         poured = joined and shared_items(target)
         taken = poured and not self.is_variable_place(s.value)
-        value = self.expr(s.value, target, Mode.OWN if taken else Mode.READ)
+        value = self.held_value(s.value, self.expr(s.value, target, Mode.OWN if taken else Mode.READ))
         result = target if taken and value == target else self.binop_type(s.op, target, value, s)
         if result != target:
             raise error_at(
