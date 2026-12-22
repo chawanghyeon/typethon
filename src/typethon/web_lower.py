@@ -64,6 +64,10 @@ class WebProgram:
     def app(self) -> WebApp:
         return self.server.app
 
+    @property
+    def apps(self) -> list[WebApp]:
+        return self.server.apps
+
     def unit_function(self, name: str) -> Function:
         return self.unit.function(name)
 
@@ -266,7 +270,7 @@ class RouteWriter:
         return var
 
     def failure(self, raises: bool) -> str:
-        if raises or "RequestValidationError" in self.program.app.handlers:
+        if raises or "RequestValidationError" in self.program.apps[self.spec.app].handlers:
             return f"raise RequestValidationError({w('errors')}({REQUEST}), {w('body_json')}({REQUEST}))"
         return f"{w('invalid')}({REQUEST})"
 
@@ -299,13 +303,19 @@ class RouteWriter:
             self.put("\n".join(lines))
 
 
-def dispatch_source(program: WebProgram) -> str:
-    n = f"{V}n"
-    lines = [f"async def {V}dispatch({REQUEST}: WebRequest) -> None:", f"    {n}: int = {w('match')}({REQUEST})"]
-    for i in range(1, len(program.specs) + 1):
-        lines += [f"    {'if' if i == 1 else 'elif'} {n} == {i}:", f"        await {V}route{i}({REQUEST})"]
-    refused = f"raise {V}refused({REQUEST}, {n})"
-    return "\n".join([*lines, f"    if {n} < 0:", f"        {refused}"]) + "\n"
+def entry_source(program: WebProgram) -> str:
+    n, scope = f"{V}n", f"{V}scope"
+    lines = [
+        f"async def {V}{ENTRY}({REQUEST}: WebRequest) -> None:",
+        f"    {n}: int = {w('match')}({REQUEST})",
+        f"    {scope}: int = {w('scope')}({REQUEST})",
+    ]
+    for app in program.apps:
+        lines += [
+            f"    {'if' if app.index == 0 else 'elif'} {scope} == {app.index}:",
+            f"        await {V}app{app.index}({REQUEST}, {n})",
+        ]
+    return "\n".join(lines) + "\n"
 
 
 def depth(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> int:
@@ -321,22 +331,28 @@ def handler_call(program: WebProgram, function: str) -> str:
     return f"{w('send')}({REQUEST}, {call})"
 
 
-def exception_handlers(program: WebProgram) -> list[tuple[str, str]]:
+def exception_handlers(program: WebProgram, app: WebApp) -> list[tuple[str, str]]:
     found = {
         "HTTPException": f"{V}http_answer({REQUEST}, {FAILURE})",
         "RequestValidationError": f"{w('invalid')}({REQUEST})",
         "Exception": f"{w('server_error')}({REQUEST}, str({FAILURE}))",
     }
-    for name, function in program.app.handlers.items():
+    for name, function in app.handlers.items():
         found[name] = handler_call(program, function)
     return sorted(found.items(), key=lambda item: -depth(item[0], program.unit))
 
 
-def entry_source(program: WebProgram) -> str:
-    lines = [f"async def {V}{ENTRY}({REQUEST}: WebRequest) -> None:", "    try:"]
-    lines.append(f"        await {V}dispatch({REQUEST})")
+def app_source(program: WebProgram, app: WebApp) -> str:
+    n = f"{V}n"
+    lines = [f"async def {V}app{app.index}({REQUEST}: WebRequest, {n}: int) -> None:", "    try:"]
+    for number in range(app.first + 1, app.first + len(app.routes) + 1):
+        lines += [
+            f"        {'if' if number == app.first + 1 else 'elif'} {n} == {number}:",
+            f"            await {V}route{number}({REQUEST})",
+        ]
+    lines += [f"        if {n} < 0:", f"            raise {V}refused({REQUEST}, {n})"]
     lines += [f"        if not {w('answered')}({REQUEST}):", f"            raise RuntimeError({SWALLOWED!r})"]
-    for name, expression in exception_handlers(program):
+    for name, expression in exception_handlers(program, app):
         lines += [f"    except {name} as {FAILURE}:", f"        {expression}"]
     return "\n".join(lines) + "\n"
 
@@ -397,7 +413,7 @@ def replaced_functions(program: WebProgram) -> set[str]:
             visit(dep.override)
 
     found.update([program.app.lifespan] if program.app.lifespan is not None else [])
-    for route in program.app.routes:
+    for route in (r for app in program.apps for r in app.routes):
         found.add(route.func)
         for dep in [*route.dependencies, *(p.depends for p in route.params if p.depends is not None)]:
             visit(dep)
@@ -447,7 +463,9 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
             generated += RouteWriter(program, spec, i).function()
     with errors.within():
         generated += lifespan_function(program, anchor)
-    generated += built(dispatch_source(program), anchor) + built(entry_source(program), anchor)
+    for app in program.apps:
+        generated += built(app_source(program, app), anchor)
+    generated += built(entry_source(program), anchor)
     tasks = program.scheduled.source() if program.scheduled.used else ""
     prelude = built(prelude_text(program), anchor)
     generated += built(tasks, anchor) + built(program.state_source, anchor)

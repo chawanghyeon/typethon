@@ -1,0 +1,8 @@
+error[invalid-arguments]: an app mounted at a path with parameters cannot give `servers`, as its document names that path
+ --> mount_servers_params.py:6:1
+  |
+6 | app.mount("/tenants/{tenant}", sub)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give `root_path_in_servers=False` to the mounted app, or drop `servers`
+
+1 error

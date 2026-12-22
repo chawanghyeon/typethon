@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import loaded, placed, source_text, starred, subscripted
+from typethon.astutil import loaded, placed, source_text, starred, string_literal, subscripted
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.exception_classes import base_initializer
@@ -18,6 +18,7 @@ RESPONSE_PARAMS = {
 }
 HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
 DEFAULT_STATUS = {"RedirectResponse": 307}
+SCOPE_KEYS = ("root_path", "path", "method", "type", "scheme")
 MEDIA = {
     "HTMLResponse": "text/html",
     "PlainTextResponse": "text/plain",
@@ -65,6 +66,14 @@ class Names(ast.NodeTransformer):
                 node, Code.UNSUPPORTED_SYNTAX, f"`{source_text(node)}` is written only as a parameter of a route"
             )
         return placed(ast.Name(CANONICAL[leaf], ast.Load()), node)
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        value = node.value
+        if isinstance(value, ast.Attribute) and value.attr == "scope" and string_literal(node.slice) not in SCOPE_KEYS:
+            keys = ", ".join(f"`{key}`" for key in SCOPE_KEYS)
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"`request.scope[...]` has the keys {keys} here")
+        self.generic_visit(node)
+        return node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         leaf = self.web_leaf(node.func)

@@ -52,6 +52,8 @@ SWAGGER_CSS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"
 REDOC_JS = "https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js"
 FONTS = "https://fonts.googleapis.com/css?family=Montserrat:300,400,700|Roboto:300,400,700"
 OAUTH2_REDIRECT = "/docs/oauth2-redirect"
+ROOT_RAW = "\x01"
+ROOT_JSON = "\x02"
 SWAGGER_PARAMETERS: Json = {
     "dom_id": "#swagger-ui",
     "layout": "BaseLayout",
@@ -504,25 +506,27 @@ class Builder:
             components["schemas"] = {name: definitions[name] for name in sorted(definitions)}
         if components:
             document["components"] = components
-        return with_root(self.app, mapping(ordered(document, "OpenAPI")))
-
-
-def with_root(app: WebApp, document: Json) -> Json:
-    given = document.get("servers")
-    listed = given if isinstance(given, list) else []
-    urls = {item.get("url") for item in listed if isinstance(item, dict)}
-    if app.root_path and app.root_path_in_servers and app.root_path not in urls:
-        document["servers"] = [{"url": app.root_path}, *listed]
-    return document
+        return mapping(ordered(document, "OpenAPI"))
 
 
 def openapi_document(app: WebApp) -> dict[str, object]:
     return Builder(app).build()
 
 
-def openapi_bytes(app: WebApp) -> bytes:
-    text = json.dumps(openapi_document(app), ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":"))
-    return text.encode("utf-8")
+def served_at(document: dict[str, object], root: str, app: WebApp) -> dict[str, object]:
+    if not root or not app.root_path_in_servers:
+        return document
+    declared = document.get("servers", [])
+    listed = declared if isinstance(declared, list) else []
+    if root in {item.get("url") for item in listed if isinstance(item, dict)}:
+        return document
+    return {**document, "servers": [{"url": root}, *listed]}
+
+
+def openapi_bytes(app: WebApp, root: str = "") -> bytes:
+    document = served_at(openapi_document(app), root, app)
+    text = json.dumps(document, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":"))
+    return (text.replace('"\\u0001"', ROOT_JSON) if root == ROOT_RAW else text).encode("utf-8")
 
 
 def html_safe_json(value: object) -> str:
@@ -533,7 +537,7 @@ def indented(lines: list[str]) -> str:
     return "".join(f"    {line}\n" for line in lines)
 
 
-def docs_page(app: WebApp) -> str:
+def docs_page(app: WebApp, root: str = "") -> str:
     head = [
         "<!DOCTYPE html>",
         "<html>",
@@ -550,10 +554,10 @@ def docs_page(app: WebApp) -> str:
         "<!-- `SwaggerUIBundle` is now available on the page -->",
         "<script>",
         "const ui = SwaggerUIBundle({",
-        f"    url: '{app.root_path}{app.openapi_url}',",
+        f"    url: '{root}{app.openapi_url}',",
     ]
     options = "".join(f"{html_safe_json(k)}: {html_safe_json(v)},\n" for k, v in SWAGGER_PARAMETERS.items())
-    redirect = f"oauth2RedirectUrl: window.location.origin + '{app.root_path}{OAUTH2_REDIRECT}',"
+    redirect = f"oauth2RedirectUrl: window.location.origin + '{root}{OAUTH2_REDIRECT}',"
     tail = [
         "presets: [",
         "    SwaggerUIBundle.presets.apis,",
@@ -566,7 +570,7 @@ def docs_page(app: WebApp) -> str:
     return "\n" + indented(head) + "    " + options + redirect + middle + "\n" + indented(closing) + "    "
 
 
-def redoc_page(app: WebApp) -> str:
+def redoc_page(app: WebApp, root: str = "") -> str:
     head = [
         "<!DOCTYPE html>",
         "<html>",
@@ -593,7 +597,7 @@ def redoc_page(app: WebApp) -> str:
         "<noscript>",
         "    ReDoc requires Javascript to function. Please enable it to browse the documentation.",
         "</noscript>",
-        f'<redoc spec-url="{app.root_path}{app.openapi_url}"></redoc>',
+        f'<redoc spec-url="{root}{app.openapi_url}"></redoc>',
         f'<script src="{REDOC_JS}"> </script>',
         "</body>",
         "</html>",

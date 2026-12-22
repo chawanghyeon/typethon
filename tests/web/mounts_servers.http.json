@@ -1,0 +1,18 @@
+[
+  {"method": "GET", "path": "/v1/ping"},
+  {"method": "GET", "path": "/v2/ping"},
+  {"method": "GET", "path": "/raw/ping"},
+  {"method": "GET", "path": "/closed/ping"},
+  {"method": "GET", "path": "/v1/openapi.json"},
+  {"method": "GET", "path": "/v2/openapi.json"},
+  {"method": "GET", "path": "/raw/openapi.json"},
+  {"method": "GET", "path": "/closed/openapi.json"},
+  {"method": "GET", "path": "/v1/docs"},
+  {"method": "GET", "path": "/v2/docs"},
+  {"method": "GET", "path": "/v2/redoc"},
+  {"method": "GET", "path": "/raw/redoc"},
+  {"method": "GET", "path": "/closed/docs"},
+  {"method": "GET", "path": "/v3/ping"},
+  {"method": "GET", "path": "/v1"},
+  {"method": "GET", "path": "/raw"}
+]

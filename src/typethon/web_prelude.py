@@ -91,9 +91,31 @@ class WebAddress:
         self.port = port
 
 
+class WebScope:
+    def __init__(self, root_path: str, path: str, method: str) -> None:
+        self.root_path = root_path
+        self.path = path
+        self.method = method
+
+    def __getitem__(self, key: str) -> str:
+        if key == "root_path":
+            return self.root_path
+        if key == "path":
+            return self.path
+        if key == "method":
+            return self.method
+        if key == "type" or key == "scheme":
+            return "http"
+        raise KeyError(key)
+
+
 class WebRequest:
     def __init__(self, handle: int) -> None:
         self.handle = handle
+
+    @property
+    def scope(self) -> WebScope:
+        return WebScope(ttw__web_part(self, 6), ttw__web_part(self, 1), ttw__web_part(self, 0))
 
     @property
     def method(self) -> str:

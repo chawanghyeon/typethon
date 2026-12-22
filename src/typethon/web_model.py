@@ -193,7 +193,7 @@ class Route:
     callbacks: list["Route"] = field(default_factory=list)
 
 
-@dataclass
+@dataclass(eq=False)
 class WebApp:
     variable: str
     title: str = "FastAPI"
@@ -214,6 +214,17 @@ class WebApp:
     extra: dict[str, object] = field(default_factory=dict)
     root_path: str = ""
     root_path_in_servers: bool = True
+    index: int = 0
+    first: int = 0
+    mounts: list["Mount"] = field(default_factory=list)
+
+
+@dataclass(eq=False)
+class Mount:
+    path: str
+    app: WebApp
+    before: int
+    at: ast.AST
 
 
 @dataclass
@@ -239,6 +250,7 @@ class RouteSpec:
     flags: ModelFlags
     unmodeled: bool = False
     settles_status: bool = False
+    app: int = 0
 
 
 @dataclass
@@ -263,6 +275,7 @@ class WebServer:
     reads: list[Read] = field(default_factory=list)
     answers: list[Answer] = field(default_factory=list)
     request_state: bool = False
+    apps: list[WebApp] = field(default_factory=list)
 
 
 def hook_names(m: Model) -> list[str]:

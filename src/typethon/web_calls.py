@@ -32,6 +32,7 @@ RESPONSE = ClassT("WebResponse")
 JSON_DISPLAYS: dict[type, Type] = {ast.Dict: DictT(STR, JSONV), ast.List: ListT(JSONV)}
 SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "match": ([None], INT),
+    "scope": ([None], INT),
     "allowed": ([None, INT], STR),
     "body": ([None, BOOL], BOOL),
     "count": ([None], INT),

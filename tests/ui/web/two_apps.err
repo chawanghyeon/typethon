@@ -1,8 +1,8 @@
-error[name-conflict]: a program has one `FastAPI` app
+error[name-conflict]: `first` and `second` are both served, as neither is mounted in the other
  --> two_apps.py:4:10
   |
 4 | second = FastAPI()
   |          ^^^^^^^^^
-  = help: use an `APIRouter` for the rest
+  = help: mount one with `first.mount(path, second)`
 
 1 error

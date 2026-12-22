@@ -1000,6 +1000,19 @@ documentation pages included. Anything outside the lists below is rejected with 
   compile time and wins in the order route, `include_router`, router, app. `app.include_router(router, ...)` copies
   the routes the router holds at that line, and the tags, dependencies and responses of the app, the `include_router`
   call, the router and the route are merged in that order, as FastAPI merges them.
+- A program may declare several `FastAPI` apps. The one that `uvicorn.run(...)` names serves, else the one no other app
+  mounts, else the one called `app`; every other app must be mounted, in the served app or in an app it mounts.
+  `app.mount("/sub", sub)` takes a text path (empty, or starting with `/`, with `{name}` and `{name:int}` parameters, at
+  most seven) and an app declared above it, and puts it among the routes of `app` where the call stands, so the first of
+  the routes and mounts that matches the path answers, as in starlette. A request under the prefix goes to the sub-app,
+  which answers its own 404, 405 and slash redirect with its own `exception_handler`s, dependencies, `title`, `servers`
+  and documentation options: its `/openapi.json`, `/docs`, `/docs/oauth2-redirect` and `/redoc` sit under the prefix and
+  its document names the prefix in `servers`, as FastAPI does from the `root_path` of the request. `request.scope["root_path"]`
+  is the prefix, `request.url` the whole path, `request.base_url` the root of the served app, and `request.path_params`
+  holds the parameters of the mount path before those of the route. One app may be mounted at several paths; mounts nest
+  four deep. Rejected: an app mounted in itself, a mounted app's `lifespan` or `on_event` (starlette's `Mount` runs none),
+  a `root_path` on a mounted app, `request.app.state` in a program of several apps, a `servers` list on an app mounted at a path with parameters, and any `request.scope[...]` key other than `root_path`,
+  `path`, `method`, `type` and `scheme`.
 - `@app.get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `trace`, `api_route(methods=[...])` and
   `app.add_api_route(path, function, ...)` take `status_code` (a number or `status.HTTP_...`), `summary`,
   `description` (else the docstring), `response_description`, `operation_id`, `tags`, `dependencies`, `responses`,
@@ -1076,7 +1089,7 @@ documentation pages included. Anything outside the lists below is rejected with 
   that uses scopes runs once for each set of scopes, and `/openapi.json` lists the schemes under `securitySchemes` and
   the scopes of each operation. A scope has no space in it. A scheme that is not in this list, such as `OpenIdConnect`,
   is rejected.
-- Not supported yet: `WebSocket`, `StreamingResponse`, `FileResponse`, middleware, `app.mount` and a second
+- Not supported yet: `WebSocket`, `StreamingResponse`, `FileResponse`, middleware and `app.mount` of anything but a
   `FastAPI` app.
 
 ## Hashing, encoding and random bytes

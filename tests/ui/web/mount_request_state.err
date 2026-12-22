@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `request.app` is the app that answers, so a program of several apps has no one state for it
+  --> mount_request_state.py:10:21
+   |
+10 |     return {"name": request.app.state.name}
+   |                     ^^^^^^^^^^^
+   = help: name the app, as `app.state.name`
+
+1 error

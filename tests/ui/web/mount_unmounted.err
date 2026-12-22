@@ -1,0 +1,8 @@
+error[name-conflict]: `other` is not mounted in the served app `app`
+ --> mount_unmounted.py:4:9
+  |
+4 | other = FastAPI()
+  |         ^^^^^^^^^
+  = help: mount it with `app.mount(path, other)`
+
+1 error

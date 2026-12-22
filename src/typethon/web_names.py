@@ -2,6 +2,7 @@ V = "ttw__"
 
 INTRINSICS = {
     "match": "(request) -> int: the number of the route that answers, 0 when a page did, below 0 for 404 or 405",
+    "scope": "(request) -> int: the number of the app, served or mounted, whose routes decided the request",
     "allowed": "(request, matched) -> str: the methods the matched path takes, empty when no path matched",
     "body": "(request, form) -> bool: parses the body once; an unreadable JSON body is a validation error",
     "count": "(request) -> int: how many validation errors the request has so far",

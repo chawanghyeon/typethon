@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a mounted app starts no `lifespan` or event handler of its own, as starlette's `Mount` runs none
+ --> mount_events.py:4:7
+  |
+4 | sub = FastAPI()
+  |       ^^^^^^^^^
+  = help: give them to the served app
+
+1 error

@@ -1,0 +1,7 @@
+error[invalid-arguments]: a mount path has at most 7 parameters, each named once, none `path`
+ --> mount_path_param.py:6:11
+  |
+6 | app.mount("/{path}", sub)
+  |           ^^^^^^^^^
+
+1 error

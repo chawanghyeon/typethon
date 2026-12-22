@@ -1,0 +1,7 @@
+error[invalid-arguments]: mounts nest at most 4 deep, and an app is never mounted in itself or in an app it mounts
+ --> mount_cycle.py:6:1
+  |
+6 | app.mount("/other", other)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

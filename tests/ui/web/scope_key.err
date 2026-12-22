@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `request.scope[...]` has the keys `root_path`, `path`, `method`, `type`, `scheme` here
+ --> scope_key.py:8:27
+  |
+8 |     return {"client": str(request.scope["client"])}
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

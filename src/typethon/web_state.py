@@ -149,6 +149,7 @@ class Walker(ast.NodeTransformer):
     def __init__(self, program: WebProgram, facts: Facts, final: bool) -> None:
         self.unit = program.unit
         self.app = program.app
+        self.alone = len(program.apps) == 1
         self.facts = facts
         self.final = final
         self.scopes: list[Scope] = []
@@ -202,6 +203,13 @@ class Walker(ast.NodeTransformer):
         if isinstance(owner, ast.Name) and owner.id in self.names.requests:
             return Ref("request", e.attr, owner)
         if self.request_app(owner):
+            if not self.alone:
+                raise error_at(
+                    owner,
+                    Code.UNSUPPORTED_SYNTAX,
+                    "`request.app` is the app that answers, so a program of several apps has no one state for it",
+                    help_only(f"name the app, as `{self.app.variable}.state.{e.attr}`"),
+                )
             return Ref("app", e.attr, owner)
         return None
 

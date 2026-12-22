@@ -1,0 +1,8 @@
+error[unresolved-reference]: `router` is not a `FastAPI` app of this program
+ --> mount_not_app.py:6:17
+  |
+6 | app.mount("/r", router)
+  |                 ^^^^^^
+  = help: `mount` takes an app declared before it
+
+1 error

@@ -4,10 +4,10 @@ from typethon.c_types import c_function, ctype, drop, mangle, zero
 from typethon.errors import UsageError
 from typethon.intrinsics import c_string
 from typethon.json_c import dropped, reader, writer
-from typethon.openapi import docs_page, oauth2_redirect_page, openapi_bytes, redoc_page
+from typethon.openapi import ROOT_RAW, docs_page, oauth2_redirect_page, openapi_bytes, redoc_page
 from typethon.program import INIT, Program, WebSite
 from typethon.types import JSONV, NONE, STR, ClassT, Type, is_copy, show
-from typethon.web_model import Answer, Constraints, Model, ModelFlags, ParamKind, WebApp, WebServer
+from typethon.web_model import Answer, Constraints, Model, ModelFlags, Mount, ParamKind, RouteSpec, WebApp, WebServer
 from typethon.web_readers import (
     file_reader,
     holds_files,
@@ -21,6 +21,8 @@ from typethon.web_readers import (
 RESPONSE = ClassT("WebResponse")
 HTML = "text/html; charset=utf-8"
 JSON_TYPE = "application/json"
+NO_ROW = "{NULL, NULL, NULL, NULL, 0, 0, NULL}"
+MOUNT_REST = "/{path:path}"
 TEXT_CLASSES = {"HTMLResponse": HTML, "PlainTextResponse": "text/plain; charset=utf-8", "Response": None}
 MAIN = """int main(int argc, char **argv) {
     char top;
@@ -261,26 +263,26 @@ class Page:
     body: str
 
 
-def described(prog: Program, server: WebServer) -> WebApp:
-    app = server.app
-    app.models = dict(prog.models) | {name: Model(name, [], e.node) for name, e in prog.enums.items()}
+def described(prog: Program, server: WebServer) -> None:
+    models = dict(prog.models) | {name: Model(name, [], e.node) for name, e in prog.enums.items()}
+    for app in server.apps:
+        app.models = models
     for site in prog.web_sites:
         if site.kind == "read":
             server.reads[site.k].param.info.type = site.type
         elif site.kind in ("respond", "text", "empty") and site.model is not None:
             server.answers[site.k].spec.route.returns = site.model
-    return app
 
 
-def pages(app: WebApp) -> list[Page]:
+def pages(app: WebApp, root: str) -> list[Page]:
     if app.openapi_url is None:
         return []
-    found = [Page(app.openapi_url, JSON_TYPE, openapi_bytes(app).decode())]
+    found = [Page(app.openapi_url, JSON_TYPE, openapi_bytes(app, root).decode())]
     if app.docs_url is not None:
-        found.append(Page(app.docs_url, HTML, docs_page(app)))
+        found.append(Page(app.docs_url, HTML, docs_page(app, root)))
         found.append(Page("/docs/oauth2-redirect", HTML, oauth2_redirect_page()))
     if app.redoc_url is not None:
-        found.append(Page(app.redoc_url, HTML, redoc_page(app)))
+        found.append(Page(app.redoc_url, HTML, redoc_page(app, root)))
     return found
 
 
@@ -288,22 +290,63 @@ def methods_array(name: str, methods: tuple[str, ...]) -> str:
     return f"static const char *const {name}[] = {{{', '.join(map(quoted, methods))}, NULL}};"
 
 
+def page_row(page: Page) -> str:
+    body, n = c_string(page.body)
+    return f"{{{quoted(page.path)}, tt_web_page_methods, {quoted(page.media)}, {body}, {n}, 0, NULL}}"
+
+
+def route_row(index: int, spec: RouteSpec) -> str:
+    return f"{{{quoted(spec.route.path)}, tt_web_methods_{index}, NULL, NULL, 0, {index + 1}, NULL}}"
+
+
+def mount_row(mount: Mount, child: str) -> str:
+    pattern = mount.path + MOUNT_REST
+    return f"{{{quoted(pattern)}, NULL, NULL, NULL, 0, 0, &{child}}}"
+
+
+def mounted_root(parent: str, path: str) -> str:
+    return ROOT_RAW if parent == ROOT_RAW or "{" in path else parent + path
+
+
+@dataclass
+class Layout:
+    server: WebServer
+    lines: list[str]
+    tables: int = 0
+
+    def routes(self, app: WebApp, start: int, stop: int) -> list[str]:
+        return [route_row(app.first + k, self.server.specs[app.first + k]) for k in range(start, stop)]
+
+    def rows(self, app: WebApp, root: str) -> list[str]:
+        rows = [page_row(page) for page in pages(app, root)]
+        done = 0
+        for mount in app.mounts:
+            rows += self.routes(app, done, mount.before)
+            done = mount.before
+            rows.append(mount_row(mount, self.table(mount.app, mounted_root(root, mount.path))))
+        return rows + self.routes(app, done, len(app.routes))
+
+    def table(self, app: WebApp, root: str) -> str:
+        rows = self.rows(app, root)
+        name = f"tt_web_table_{self.tables}"
+        self.tables += 1
+        self.lines.append(f"static const tt_web_route {name}_rows[] = {{{', '.join(rows or [NO_ROW])}}};")
+        head = f"{{{name}_rows, {len(rows)}, NULL, 0, false, false, NULL, {app.index}, NULL}}"
+        self.lines.append(f"static tt_web_table {name} = {head};")
+        return name
+
+
 def table(prog: Program, server: WebServer) -> tuple[list[str], str]:
-    shown = pages(described(prog, server))
+    described(prog, server)
     lines = [methods_array("tt_web_page_methods", ("GET", "HEAD"))]
-    rows = []
-    for page in shown:
-        body, n = c_string(page.body)
-        rows.append(f"{{{quoted(page.path)}, tt_web_page_methods, {quoted(page.media)}, {body}, {n}}}")
-    for i, spec in enumerate(server.specs):
-        lines.append(methods_array(f"tt_web_methods_{i}", spec.route.methods))
-        rows.append(f"{{{quoted(spec.route.path)}, tt_web_methods_{i}, NULL, NULL, 0}}")
-    rows = rows or ["{NULL, NULL, NULL, NULL, 0}"]
-    lines.append(f"static const tt_web_route tt_web_routes[] = {{{', '.join(rows)}}};")
-    count = len(shown) + len(server.specs)
+    lines += [methods_array(f"tt_web_methods_{i}", spec.route.methods) for i, spec in enumerate(server.specs)]
+    root = server.app.root_path.rstrip("/")
+    rows = Layout(server, lines).rows(server.app, root)
+    lines.append(f"static const tt_web_route tt_web_routes[] = {{{', '.join(rows or [NO_ROW])}}};")
     logs = ", ".join(str(on).lower() for on in (server.info, server.access))
-    root = quoted(server.app.root_path or None)
-    given = f"{{tt_web_routes, {count}, {len(shown)}, {quoted(server.host)}, {server.port}, {logs}, {root}}}"
+    given = (
+        f"{{tt_web_routes, {len(rows)}, {quoted(server.host)}, {server.port}, {logs}, {quoted(root or None)}, 0, NULL}}"
+    )
     return lines, given
 
 
