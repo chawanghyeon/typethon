@@ -625,6 +625,10 @@ class Builder(PlaceBuilder):
         if self.prog.types[arg] == NONE:
             self.push(Assign(dest, Use(Constant("NoneType", STR)), span_of(e)))
             return
+        held = self.holding_of(arg)
+        if held is not None:
+            self.name_of(Place(held), EXCEPTION, dest, span_of(e))
+            return
         place = Place(0) if named(arg, (UNFINISHED,)) else self.address(arg)
         self.name_of(place, self.prog.types[arg], dest, span_of(e))
 
@@ -640,6 +644,7 @@ class Builder(PlaceBuilder):
             self.emit_call(name, [self.ref_to(place, t, RefKind.SHARED, None, where)], dest, None, where)
         else:
             shown = t.name if isinstance(t, ClassT) and t.name in self.prog.models else class_name(t)
+            shown = self.prog.class_names.get(shown, shown)
             self.push(Assign(dest, Use(Constant(shown, STR)), where))
 
     def member_name(self, place: Place, t: UnionT, i: int, dest: Place, where: Span) -> None:

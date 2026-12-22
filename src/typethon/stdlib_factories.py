@@ -181,7 +181,7 @@ class FactoryRewriter(ast.NodeTransformer):
             return self.lambda_factory(e)
         if isinstance(e, ast.Name) and e.id in self.classes:
             return self.class_factory(e)
-        if isinstance(e, ast.Name) and e.id in self.functions:
+        if named(e, self.functions):
             return self.function_factory(self.functions[e.id], e)
         return FACTORIES
 

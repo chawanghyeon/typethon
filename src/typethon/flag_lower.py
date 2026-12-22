@@ -12,6 +12,7 @@ from typethon.astutil import (
     decorated_by,
     int_literal,
     is_literal,
+    name_import,
     named,
     only_name,
     placed,
@@ -21,7 +22,7 @@ from typethon.astutil import (
 from typethon.class_shape import class_parts
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
-from typethon.import_forms import imports_name, name_import
+from typethon.import_forms import imports_name
 
 CLASHES = (
     "__init__",

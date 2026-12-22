@@ -19,6 +19,7 @@ from typethon.astutil import (
     loaded,
     named,
     names_of,
+    parents_in,
     placed,
     read_names,
     rows_listed,
@@ -26,6 +27,7 @@ from typethon.astutil import (
     source_text,
     starred,
     store_name,
+    stored_attributes,
     whole,
     write_as,
 )
@@ -33,7 +35,7 @@ from typethon.async_loops import lower_async_loops
 from typethon.builtin_lowering import BuiltinRewriter
 from typethon.choices import ChoiceRewriter
 from typethon.class_attributes import AttributeReads, lower_class_attributes
-from typethon.class_shape import INIT_RETURNS, field_names, initializer, is_field, method_decorator, methods_of
+from typethon.class_shape import INIT_RETURNS, field_names, initializer, is_field, members, method_decorator, methods_of
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
 from typethon.contexts import Managers, collect_managers, lower_with
@@ -44,7 +46,6 @@ from typethon.errors import Diagnostics, error_at, help_only
 from typethon.file_lowering import lower_files
 from typethon.inherit import Copies, declared_fields, duplicate, inherit_classes
 from typethon.key_arguments import KeyRewriter, key_function
-from typethon.markers import SETTER
 from typethon.program import FIELD_LOCAL, UNFINISHED, Keyed, Taken, Taking, field_local, taken_from
 from typethon.resolve import Substitute, local_names
 from typethon.syntax import BUILTINS, Module, is_callable, is_generic, yields
@@ -555,33 +556,12 @@ class YieldFromRewriter(ast.NodeTransformer):
         return placed(ast.For(generator.target, source, [body], []), node)
 
 
-def set_in_init(init: ast.FunctionDef, setters: set[str]) -> None:
-    receiver = init.args.args[0].arg if init.args.args else ""
-    for n in ast.walk(init):
-        if isinstance(n, ast.Attribute) and n.attr in setters and named(n.value, (receiver,)):
-            if isinstance(n.ctx, ast.Store):
-                raise error_at(
-                    n,
-                    Code.INVALID_ASSIGNMENT,
-                    f"`{n.attr}` is set through its setter, which needs a finished object held in a variable",
-                    help_only(f"assign the field behind `{n.attr}` in `__init__`"),
-                )
-
-
-def setter_names(c: ast.ClassDef) -> set[str]:
-    methods = methods_of([c])
-    properties = {m.name for m in methods if method_decorator(m) == "property"}
-    return {m.name.removeprefix(SETTER) for m in methods if m.name.startswith(SETTER)} & properties
-
-
 def lower_methods(module: Module, errors: Diagnostics) -> None:
     for c in module.classes:
         fields = field_names(c)
         for item in methods_of([c]):
             if method_decorator(item) == "classmethod":
                 as_static(item, c.name)
-            elif item.name == "__init__":
-                set_in_init(item, setter_names(c))
             elif method_decorator(item) == "property" and item.name in fields:
                 raise error_at(
                     item,
@@ -756,8 +736,48 @@ class Assembled(ast.NodeTransformer):
         ]
 
 
+def uses_whole(stmt: ast.stmt, receiver: str, methods: Container[str]) -> bool:
+    parents = parents_in(stmt)
+    for node in ast.walk(stmt):
+        if not named(node, (receiver,)):
+            continue
+        parent = parents.get(node)
+        if isinstance(parent, ast.Call) and called_name(parent) == "type":
+            continue
+        if not isinstance(parent, ast.Attribute) or parent.attr in methods:
+            return True
+    return False
+
+
+def split_at_whole_use(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str) -> list[ast.stmt]:
+    methods = {name for name in members(cls) if name != "__init__"}
+    at = next((k for k, s in enumerate(init.body) if uses_whole(s, receiver, methods)), len(init.body))
+    tail = init.body[at:]
+    init.body = init.body[:at]
+    return tail
+
+
+def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], at: ast.AST) -> list[ast.stmt]:
+    made = [Renamed(receiver, NEW_OBJECT).visit(s) for s in tail]
+    assigned = {n.attr for s in made for n in stored_attributes(s)}
+    late = [name for name in assigned if name not in known]
+    if late:
+        raise error_at(
+            tail[0],
+            Code.UNBOUND_VARIABLE,
+            f"field `self.{late[0]}` is first assigned after this statement, which uses the whole object",
+            help_only(f"assign `self.{late[0]}` before it"),
+        )
+    for node in ast.walk(ast.Module(made, [])):
+        if isinstance(node, ast.Return) and node.value is None:
+            node.value = loaded(NEW_OBJECT, node)
+    end = placed(ast.Return(loaded(NEW_OBJECT, at)), at)
+    return [*made, end]
+
+
 def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered) -> None:
     receiver = init.args.args.pop(0).arg
+    tail = split_at_whole_use(cls, init, receiver)
     locals_ = FieldLocals(receiver)
     locals_.visit(init)
     declared = {field_name(item): item for item in cls.body if is_field(item)}
@@ -780,11 +800,17 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
         raise error_at(missing[0], Code.UNBOUND_VARIABLE, f"field `self.{name}` is not assigned in `__init__`")
     DeclaredFields({name: item.annotation for name, item in declared.items()}).visit(init)
     lowered.fields[cls.name] = fields
-    if not isinstance(init.body[-1], ast.Return | ast.Raise):
+    if not tail and (not init.body or not isinstance(init.body[-1], ast.Return | ast.Raise)):
         end = ast.Return(None, lineno=init.lineno, end_lineno=init.lineno)
         end.col_offset, end.end_col_offset = init.col_offset + 4, init.col_offset + 4 + len(init.name)
         init.body.append(end)
-    Assembled(cls.name, fields, lowered.assembled, post_init(cls) is not None).visit(init)
+    assembled = Assembled(cls.name, fields, lowered.assembled, post_init(cls) is not None)
+    assembled.visit(init)
+    if tail:
+        made = placed(
+            ast.Assign([placed(ast.Name(NEW_OBJECT, ast.Store()), tail[0])], assembled.built(tail[0])), tail[0]
+        )
+        init.body += [made, *finished_tail(tail, receiver, {*fields, *members(cls)}, tail[-1])]
     init.returns = loaded("Self", init.returns or init)
     init.decorator_list = [loaded("staticmethod", init)]
 

@@ -1,8 +1,0 @@
-error[invalid-assignment]: `size` is set through its setter, which needs a finished object held in a variable
- --> setter_in_init.py:9:9
-  |
-9 |         self.size = 3
-  |         ^^^^^^^^^
-  = help: assign the field behind `size` in `__init__`
-
-1 error

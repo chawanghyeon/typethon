@@ -827,7 +827,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   with. `choice(xs)`, `sample(xs, k)` and `choices(xs, ...)` of a variable or attribute path are the items `xs[i]` at
   the positions CPython picks, so an object of a class is lent or copied by the rules of an index, and `choice` also
   takes a `str`; of any other expression they take a list of items that are not shared. `choices` with `cum_weights`
-  and `random.Random` objects are not supported. `logging` supports
+  is not supported. `logging` supports
   `logger = logging.getLogger("name")` at module level or in a call, and `__name__` in a program that is run, where it
   is `"__main__"`; `logging.basicConfig(level=..., format=..., stream=sys.stdout)` with a `format` written out from
   `%(asctime)s`, `%(levelname)s`, `%(levelno)d`, `%(name)s`, `%(message)s`, `%(process)d`, `%(processName)s` and
@@ -993,6 +993,28 @@ Structures that would hold references, such as graphs, hold list indices instead
   and `args` are a `list[str]` (a shell command is a list of one); `output` and `stderr` of a `CalledProcessError` or
   `TimeoutExpired` are `str` (decoded with replacement). `Popen`, `encoding`, `errors`, a file as `stdout`, `bufsize`
   and `preexec_fn` are not supported.
+- `import tomllib` gives `loads(text)`, which reads a TOML 1.0 document into a `dict[str, Any]` (assign it to a typed
+  variable, or index it and convert as for `json.loads`). Strings, integers, floats, booleans, arrays, tables, inline
+  tables and arrays of tables follow CPython's `tomllib`, with its checks (a key defined twice, a table redefined, an
+  inline table extended) and `TOMLDecodeError` with the message and `(at line L, column C)` it gives. A date, time or
+  date-time has no `Any` form, so it is held as the text `str()` of the CPython object gives (`1979-05-27 07:32:00+00:00`),
+  where CPython gives a `datetime`. An integer must fit in 64 bits, and a float that is `inf` or `nan` raises
+  `TOMLDecodeError`, because `Any` holds neither. `parse_float=` is not supported, and `tomllib.load` is rejected,
+  because it takes a binary file, which typethon does not hold yet: read the text and call `loads`.
+- `import configparser` gives `ConfigParser`, `RawConfigParser`, `DEFAULTSECT`, the exception classes and `SectionProxy`.
+  A parser takes `defaults`, `strict`, `empty_lines_in_values`, `default_section` and `inline_comment_prefixes`; reads
+  with `read(filenames)` (a name or a list; a file that cannot be opened is skipped as in CPython, and the result lists
+  the files read), `read_string` and `read_dict`; and has `sections`, `has_section`, `has_option`, `options`, `items`,
+  `get`, `getint`, `getfloat`, `getboolean` (each with `raw=`, `vars=` and `fallback=`), `set`, `add_section`,
+  `remove_option`, `remove_section`, `defaults`, `cfg["name"]` (a `SectionProxy` with `[]`, `in`, `get`, `getint`,
+  `getfloat`, `getboolean`, `keys`, `values`, `items`), `cfg["name"] = {...}`, `del cfg["name"]` and
+  `cfg.write(f, space_around_delimiters=...)` where `f` is a file `open(..., "w")` made or `sys.stdout`. Values are
+  always `str`; `ConfigParser` expands `%(name)s` and `%%` as `BasicInterpolation` does, with CPython's errors.
+  Where it differs: a `SectionProxy` is a copy made when it is taken, so `cfg["a"]["x"] = "1"` is rejected (use
+  `cfg.set`); `get` takes a `str` fallback, `getint` an `int` and `getfloat` a `float`, so `fallback=None` is rejected,
+  and `getboolean` treats `fallback=None` as no fallback. `allow_no_value`, `delimiters`, `comment_prefixes`,
+  `converters`, `ExtendedInterpolation`, `interpolation=`, `read_file` and a custom `optionxform`
+  are not supported.
 - `import tempfile` gives `gettempdir()`, `gettempprefix()`, `mkdtemp(suffix, prefix, dir)` and
   `TemporaryDirectory(suffix, prefix, dir, ignore_cleanup_errors)`, which is entered by `with ... as name`, gives the
   directory's text, and removes it and what it holds when the `with` ends, and has `.name` and `cleanup()`.
@@ -1651,6 +1673,46 @@ carries CPython's message, and one computed at run time is rejected as `unsuppor
 - `\B` on an empty string follows the CPython that builds the program (a match from 3.14, none before).
 - `re.error` is the class a compile error stands for: the program catches nothing with it, because no pattern fails
   while it runs.
+
+## Command line programs
+
+`import argparse` (or `from argparse import ArgumentParser`) reads a parser when the program is compiled, as `re` reads a
+pattern. The compiler runs the `argparse` of the CPython it runs on over the calls it finds, so CPython checks them and
+supplies the defaults, the destination names, the help, usage and version texts, and the program parses the command line
+at run time with typethon code that follows `argparse.py`. A parser is built by statements at the top level, in `main()`
+or in a helper that ends with `return parser`, and every option is written out: text, numbers, truth values, lists, the
+names of module constants, `argparse.SUPPRESS`, `OPTIONAL`, `ZERO_OR_MORE`, `ONE_OR_MORE` and a formatter class. A value
+computed at run time is rejected as `unsupported-syntax`. A parser is used only through its methods: it is not stored in
+a list, passed as an argument or returned from anything but a builder helper.
+
+- `ArgumentParser(prog=, usage=, description=, epilog=, formatter_class=, add_help=, allow_abbrev=, argument_default=)`,
+  `add_argument` with `action` (`store`, `store_const`, `store_true`, `store_false`, `append`, `count`, `help`,
+  `version`, `argparse.BooleanOptionalAction`), `nargs` (`"?"`, `"*"`, `"+"`, a number, `argparse.PARSER` of sub-commands),
+  `const`, `default`, `type`, `choices`, `required`, `help`, `metavar`, `dest` and `version`, `add_mutually_exclusive_group`,
+  `add_argument_group`, `add_subparsers(dest=, required=, title=, description=, help=, metavar=)` with `add_parser(name,
+  help=, aliases=, ...)` and `set_defaults`. `type` is `int`, `float`, `str`, `Path` or a function of the program with one
+  `str` parameter and a return annotation of `int`, `float`, `str` or `bool`, which may raise `ValueError`, `TypeError` or
+  `argparse.ArgumentTypeError`.
+- `parser.parse_args()` reads `sys.argv[1:]` and `parser.parse_args(list)` the list. It gives an object of a class the
+  compiler writes with one typed field per destination: `args.count` is an `int`, `args.name` a `str`, `args.files` a
+  `list[str]`, and a field with no default and no `required` is `T | None`. `parser.error(message)`,
+  `parser.print_help()`, `parser.print_usage()`, `parser.format_help()` and `parser.format_usage()` work as in CPython,
+  and an error prints the usage, `PROG: error: MESSAGE` and exits with 2, `--help` and `--version` print and exit with 0.
+  `args: argparse.Namespace` in a signature names that class, when the program has one parser. `set_defaults(func=cmd)`
+  with a function of the program makes `args.func(args)` call it, as long as the call is written so.
+- The scan is `argparse`'s own: `--opt=value`, `-ovalue`, clusters such as `-vvx`, `--` , negative numbers, prefixes of
+  long options when `allow_abbrev` is true, `nargs` matched as its patterns do, mutually exclusive groups, required
+  arguments, `choices`, and the messages of each error.
+- The help, usage and version texts are made when the program is compiled, with `COLUMNS=80` and no colors, so they are
+  wrapped at 80 columns wherever the program runs, as CPython does on a terminal of that width. A parser without `prog=`
+  shows the name of the program as `os.path.basename(sys.argv[0])` does, which wraps the usage as the program's name
+  does at run time only when it is as short as the placeholder; give `prog=` for text that must not change.
+- Differences: the fields of a sub-command that was not chosen hold their defaults, where CPython has no attribute, so
+  `print(args)` shows all of them; a `type=` function is called once per value, and an error of one is reported when the
+  value is read, in the order the values appear. Rejected with a reason: `parse_known_args`, `namespace=`, `parents=`,
+  `argparse.FileType`, `nargs=argparse.REMAINDER`, `append_const`, `extend`, `argparse.SUPPRESS` as a default, a float
+  `type` with an int default, two arguments of one parser with one destination, and two parsers whose destination has
+  two types.
 
 ## Web programs
 

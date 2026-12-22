@@ -7,6 +7,7 @@ from typethon.astutil import (
     called,
     called_name,
     display_items,
+    imports_by_name,
     int_literal,
     placed,
     sole_argument,
@@ -14,7 +15,7 @@ from typethon.astutil import (
 )
 from typethon.codes import Code
 from typethon.errors import FILE_START, Diagnostics, error_at, span_of
-from typethon.hashing import ImportedNames, has_import, unsupported
+from typethon.hashing import ImportedNames, unsupported
 from typethon.jwt_prelude import ALGORITHMS, TIME_CALL, TIME_KEYS
 from typethon.jwt_prelude import LIBRARIES as TOKENS
 from typethon.jwt_prelude import SHOWN as TOKEN_NAMES
@@ -248,7 +249,7 @@ def wanted(imports: Imports, rewriter: Rewriter) -> list[str]:
 
 
 def prelude(tree: ast.Module, keys: list[str], anchor: ast.stmt) -> list[ast.stmt]:
-    texts = [TYPE_IMPORT] if "jwt_time" in keys and not has_import(tree, "TypeVar") else []
+    texts = [TYPE_IMPORT] if "jwt_time" in keys and not imports_by_name(tree, "TypeVar") else []
     return built("\n".join([*texts, *(SOURCES[key] for key in keys)]), anchor)
 
 

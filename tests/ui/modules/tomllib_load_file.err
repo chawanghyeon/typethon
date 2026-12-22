@@ -1,0 +1,7 @@
+error[unresolved-import]: `tomllib.load` is a function of a binary file, and typethon has no binary files yet; read the text with `open(path).read()` or `Path(path).read_text()` and call `tomllib.loads`
+ --> tomllib_load_file.py:6:15
+  |
+6 |         print(tomllib.load(f))
+  |               ^^^^^^^^^^^^
+
+1 error

@@ -381,6 +381,10 @@ def only_positional(a: ast.arguments) -> bool:
     return not (a.vararg or a.kwarg or a.kwonlyargs)
 
 
+def own_statements(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.stmt]:
+    return [s for s in function.body if not is_docstring(s)]
+
+
 def is_docstring(node: ast.stmt) -> bool:
     return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
 
@@ -603,6 +607,12 @@ class OwnStatements(ast.NodeTransformer):
         return node
 
 
+def visited(visitor: ast.NodeTransformer, e: ast.expr) -> ast.expr:
+    made = visitor.visit(e)
+    assert isinstance(made, ast.expr)
+    return made
+
+
 def visit_arguments(visitor: ast.NodeTransformer, call: ast.Call) -> None:
     call.args = [visitor.visit(a) for a in call.args]
     for kw in call.keywords:
@@ -800,3 +810,23 @@ class Shadowing(ast.NodeTransformer):
         if isinstance(e, ast.Name) and e.id in names and not any(e.id in found for found in self.hidden):
             return e.id
         return None
+
+
+def name_import(module: str, name: str, at: ast.AST) -> ast.ImportFrom:
+    return placed(ast.ImportFrom(module, [ast.alias(name)], 0), at)
+
+
+def module_import(module: str, at: ast.AST) -> ast.Import:
+    return placed(ast.Import([ast.alias(module)]), at)
+
+
+def imports_whole(tree: ast.Module, module: str) -> bool:
+    return any_alias(tree, ast.Import, module)
+
+
+def imports_by_name(tree: ast.Module, name: str) -> bool:
+    return any_alias(tree, ast.ImportFrom, name)
+
+
+def any_alias(tree: ast.Module, kind: type[ast.Import | ast.ImportFrom], name: str) -> bool:
+    return any(isinstance(s, kind) and any(a.name == name for a in s.names) for s in tree.body)

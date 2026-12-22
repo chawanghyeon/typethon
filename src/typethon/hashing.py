@@ -2,7 +2,7 @@ import ast
 from collections.abc import Mapping
 from functools import cache
 
-from typethon.astutil import after_imports, loaded, loads_from, placed, string_literal
+from typethon.astutil import after_imports, imports_by_name, loaded, loads_from, placed, string_literal
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at
 from typethon.natives import Native, Natives, built
@@ -305,12 +305,8 @@ class Rewriter(ImportedNames):
         return node
 
 
-def has_import(tree: ast.Module, name: str) -> bool:
-    return any(isinstance(s, ast.ImportFrom) and any(a.name == name for a in s.names) for s in tree.body)
-
-
 def prelude(tree: ast.Module, modules: list[str], anchor: ast.stmt) -> list[ast.stmt]:
-    texts = [IMPORTS[n] for n in IMPORTS if not has_import(tree, n)]
+    texts = [IMPORTS[n] for n in IMPORTS if not imports_by_name(tree, n)]
     texts += [COMMON] if any(m in GENERIC for m in modules) else []
     texts += [source(m) for m in modules]
     return built("\n".join(texts), anchor)

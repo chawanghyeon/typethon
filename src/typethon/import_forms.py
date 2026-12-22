@@ -2,7 +2,17 @@ import ast
 from collections.abc import Callable, Container, Sequence
 from functools import partial
 
-from typethon.astutil import bound_in, defines, is_store, loaded, named, part_of, placed, starred, write_as
+from typethon.astutil import (
+    bound_in,
+    defines,
+    is_store,
+    loaded,
+    module_import,
+    named,
+    part_of,
+    starred,
+    write_as,
+)
 from typethon.codes import Code
 from typethon.errors import error_at
 
@@ -59,10 +69,6 @@ def imported_member(defined: Container[str], names: Container[str] | None, modul
     return local_name(a) not in defined and (renames(a, module) if names is None else a.name in names)
 
 
-def name_import(module: str, name: str, at: ast.AST) -> ast.ImportFrom:
-    return placed(ast.ImportFrom(module, [ast.alias(name)], 0), at)
-
-
 def imports_name(tree: ast.Module, module: str, name: str) -> bool:
     froms = [s for s in tree.body if isinstance(s, ast.ImportFrom) and s.module == module]
     return any(local_name(a) == a.name == name for s in froms for a in s.names)
@@ -88,7 +94,7 @@ def unfold_imports(tree: ast.Module, module: str, names: Container[str]) -> None
         wanted = taken_aliases(stmt, fits)
         members |= {local_name(a): a.name if named else None for a in wanted}
         if wanted:
-            body.append(placed(ast.Import([ast.alias(module)]), stmt))
+            body.append(module_import(module, stmt))
         body += [stmt] if stmt.names else []
     tree.body = body
     if members:

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from typethon.astutil import bound_in, keep_written, placed, plain_names
-from typethon.class_shape import constant
+from typethon.class_shape import constant, members
 from typethon.codes import Code
 from typethon.errors import (
     Applicability,
@@ -509,7 +509,7 @@ class Loader:
 
     def checks(self, unit: Unit) -> list[Callable[[], object]]:
         line = import_line(unit.tree)
-        tops = [node for node in unit.tree.body if isinstance(node, ast.FunctionDef)]
+        tops = list(members(unit.tree).values())
         found: list[Callable[[], object]] = [
             lambda: check_imported_names(annotations(unit.tree), unit.imported, line),
             lambda: check_context_imports(tops, unit.imported, line),

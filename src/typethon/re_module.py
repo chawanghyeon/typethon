@@ -17,6 +17,7 @@ from typethon.astutil import (
     source_text,
     string_literal,
     union_parts,
+    visited,
 )
 from typethon.class_shape import constant
 from typethon.codes import Code
@@ -276,9 +277,7 @@ class Rewriter(ast.NodeTransformer):
         return self.expression(args[key]) if key in args else self.number(default, at)
 
     def expression(self, e: ast.expr) -> ast.expr:
-        made = self.visit(e)
-        assert isinstance(made, ast.expr)
-        return made
+        return visited(self, e)
 
     def positioned(self, node: ast.Call, pid: int, args: dict[str, ast.expr]) -> list[ast.expr]:
         return [

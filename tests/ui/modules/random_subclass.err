@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a class that inherits `random.Random` is not supported
+ --> random_subclass.py:4:14
+  |
+4 | class Loaded(random.Random):
+  |              ^^^^^^^^^^^^^
+  = help: hold a `random.Random` in a field
+
+1 error

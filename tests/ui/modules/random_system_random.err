@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `random.SystemRandom` reads the operating system's entropy for every number, and typethon has `secrets` for that
+ --> random_system_random.py:5:11
+  |
+5 |     rng = random.SystemRandom()
+  |           ^^^^^^^^^^^^^^^^^^^
+  = help: use `secrets.randbelow` or `secrets.choice`
+
+1 error

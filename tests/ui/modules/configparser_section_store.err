@@ -1,0 +1,7 @@
+error[invalid-assignment]: can only assign to a variable, a field or a list element
+ --> configparser_section_store.py:7:5
+  |
+7 |     cfg["a"]["x"] = "2"
+  |     ^^^^^^^^^^^^^
+
+1 error

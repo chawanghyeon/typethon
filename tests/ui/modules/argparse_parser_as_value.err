@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `argparse.ArgumentParser` is not supported here
+ --> argparse_parser_as_value.py:4:17
+  |
+4 | def run(parser: argparse.ArgumentParser) -> None:
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

@@ -1,0 +1,7 @@
+error[unsupported-syntax]: the default 'many' is not a valid `int` value
+ --> argparse_bad_default.py:6:5
+  |
+6 |     parser.add_argument("--count", type=int, default="many")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

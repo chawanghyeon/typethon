@@ -1,0 +1,13 @@
+error[unresolved-attribute]: `Namespace` has no field `cuont`
+ --> argparse_unknown_field.py:8:11
+  |
+8 |     print(args.cuont)
+  |           ^^^^^^^^^^
+
+error[invalid-assignment]: cannot assign int to `total` of type str
+ --> argparse_unknown_field.py:9:18
+  |
+9 |     total: str = args.count
+  |                  ^^^^^^^^^^
+
+2 errors

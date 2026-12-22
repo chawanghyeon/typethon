@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `parse_known_args` is not supported: it gives a namespace that holds fields it does not know
+ --> argparse_parse_known_args.py:7:18
+  |
+7 |     args, rest = parser.parse_known_args([])
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

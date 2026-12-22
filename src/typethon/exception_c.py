@@ -33,7 +33,7 @@ TRACKED = (Intrinsic.EXC_CONTEXT, Intrinsic.EXC_SUPPRESSED)
 
 def class_names(prog: Program) -> str:
     names = [*EXCEPTIONS, *prog.exceptions]
-    cases = " ".join(f'if (error == {exception_code(prog, n)}) return "{n}";' for n in names)
+    cases = " ".join(f'if (error == {exception_code(prog, n)}) return "{prog.class_names.get(n, n)}";' for n in names)
     return f'static const char *tt_exception_class_name(tt_error error) {{ {cases} return "Exception"; }}'
 
 

@@ -1,3 +1,4 @@
+import ast
 import keyword
 import os
 import platform
@@ -12,6 +13,7 @@ from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 from typing import TypeVar
 
+from typethon.argparse_lower import lower_argparse
 from typethon.astutil import CoroutineNodes
 from typethon.auth_imports import lower_auth
 from typethon.borrowck import check_borrows
@@ -53,6 +55,7 @@ from typethon.modes import Modes
 from typethon.module_names import expand_module_names
 from typethon.program import Fresh, Program
 from typethon.project import Joined, Origin, join, module_origin, parse, restored_c
+from typethon.random_objects import lower_random
 from typethon.ranges import remove_proved_checks
 from typethon.re_module import lower_re
 from typethon.resolve import resolve_module
@@ -114,16 +117,22 @@ def serves(source: str, origin: Origin | None = None) -> bool:
     return finds_app(tree, unit_of(tree))
 
 
-def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
-    tree = joined.tree
+def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> None:
     expand_module_names(tree, errors)
     expand_decorators(tree, errors)
     lower_context_forms(tree)
     lower_struct(tree, errors)
     lower_files(tree, errors)
     lower_total_ordering(tree)
+    lower_argparse(tree, errors)
+    lower_random(tree, errors)
     include_library(tree, errors, executable)
     expand_imports(tree)
+
+
+def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
+    tree = joined.tree
+    library_stages(tree, errors, executable)
     lower_origins(tree, errors)
     tokens = lower_auth(tree, errors)
     lower_flags(tree)
@@ -162,6 +171,9 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     prog.regexes = regexes
     prog.sqlite = sqlite
     prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
+    classes = {*prog.classes, *prog.exceptions}
+    shown = {name: text.rpartition(".")[2] for name, text in errors.shown.items() if name in classes}
+    prog.class_names = shown
     prog.renames = joined.renames
     if web is not None:
         check_schema_names(prog, errors)
@@ -204,6 +216,8 @@ def checked_bodies(
     except CompileError:
         if modes.size == known:
             raise
+        return checked_bodies(source, executable, modes, origin)
+    if modes.size != known:
         return checked_bodies(source, executable, modes, origin)
     bodies = build_mir(prog, errors.broken)
     implicit_copies(bodies, prog.fields())

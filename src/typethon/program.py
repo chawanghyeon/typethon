@@ -903,6 +903,7 @@ class Program:
     dump_specs: list[DumpSpec] = field(default_factory=list)
     sqlite: bool = False
     renames: dict[str, str] = field(default_factory=dict)
+    class_names: dict[str, str] = field(default_factory=dict)
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

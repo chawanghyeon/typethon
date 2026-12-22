@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `type=` takes `int`, `float`, `str`, `Path` or a function of the program, which is checked at compile time
+ --> argparse_file_type.py:6:40
+  |
+6 |     parser.add_argument("source", type=argparse.FileType("r"))
+  |                                        ^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

@@ -16,7 +16,7 @@ from typethon.conversions import CONVERSIONS, REDUCIBLE, shown
 from typethon.dataclass_tools import check_asdict
 from typethon.datetimes import class_of
 from typethon.decimals import NATIVE_CALLS
-from typethon.errors import CHANGING_COPY, Applicability, Fix, error_at, help_only, inserted, replaced, span_of
+from typethon.errors import CHANGING_COPY, Applicability, Edit, Fix, error_at, help_only, inserted, replaced, span_of
 from typethon.exception_values import ExceptionValues
 from typethon.files import SPECIAL_CALLS
 from typethon.fs import is_path_name
@@ -536,6 +536,8 @@ class Callee(MathCalls, ExceptionValues, Temporals):
             )
         if isinstance(recv, DynT):
             self.virtual_call(e, f, callee, recv)
+        if isinstance(f.value, ast.Call):
+            self.temporaries.add(f.value)
         self.receive(f.value, recv, receiver.mode)
         updated = f.attr.removeprefix("model_with_")
         ret = self.invoke(e, callee, params, f"`{updated}`" if updated == f.attr else f"the update of `{updated}`")
@@ -905,9 +907,12 @@ class Callee(MathCalls, ExceptionValues, Temporals):
 
     def copy_fix(self, call: ast.Call, hint: str) -> Fix:
         edits = (replaced(call, hint),)
-        if hint.startswith("copy.") and not self.copy_module:
-            edits += self.import_fix("copy").edits
-        return Fix(f"use `{hint}`", Applicability.UNSAFE, edits)
+        return Fix(
+            f"use `{hint}`", Applicability.UNSAFE, self.with_copy_module(edits) if hint.startswith("copy.") else edits
+        )
+
+    def with_copy_module(self, edits: tuple[Edit, ...]) -> tuple[Edit, ...]:
+        return edits if self.copy_module else edits + self.import_fix("copy").edits
 
     def check_shallow_copy(self, call: ast.Call, f: ast.Attribute, t: Type) -> None:
         fix = self.copy_fix(call, copy_call(t, source_text(f.value)))

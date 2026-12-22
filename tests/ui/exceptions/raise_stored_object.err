@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: `raise` takes the exception, and `h.problem` stays in its owner; raise a copy
+  --> raise_stored_object.py:15:15
+   |
+15 |         raise h.problem
+   |               ^^^^^^^^^
+   = help: raise `copy.deepcopy(h.problem)` (unsafe fix)
+
+1 error

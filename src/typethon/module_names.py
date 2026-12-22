@@ -1,9 +1,9 @@
 import ast
 
-from typethon.astutil import Shadowing, loaded, write_as
+from typethon.astutil import Shadowing, loaded, name_import, write_as
 from typethon.codes import Code
 from typethon.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
-from typethon.import_forms import defined_names, local_name, name_import
+from typethon.import_forms import defined_names, local_name
 from typethon.imports import DEPRECATED_ALIASES, deprecated_alias, importable, unavailable_import
 from typethon.system import dotted
 

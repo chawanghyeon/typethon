@@ -660,6 +660,14 @@ class Statements(CheckContext):
             return True
         if not isinstance(t, ClassT) or t.name not in self.module.thrown.bases:
             raise error_at(exc, Code.INVALID_RAISE, f"`raise` takes an exception, got {show(t)}")
+        if isinstance(exc, ast.Attribute | ast.Subscript):
+            text = f"copy.deepcopy({source_text(exc)})"
+            raise error_at(
+                exc,
+                Code.MOVE_OUT_OF_BORROW,
+                f"`raise` takes the exception, and `{source_text(exc)}` stays in its owner; raise a copy",
+                Fix(f"raise `{text}`", Applicability.UNSAFE, self.with_copy_module((replaced(exc, text),))),
+            )
         self.thrown[s] = t.name
         return True
 

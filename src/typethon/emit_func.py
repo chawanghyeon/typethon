@@ -80,7 +80,6 @@ from typethon.types import (
     CATCH_ALL,
     COMPOUND,
     EXCEPTION,
-    EXCEPTIONS,
     FLOAT,
     INT,
     NONE,
@@ -584,9 +583,7 @@ class FuncEmitter:
         self.finish(term, f"tt_enum_{mangle(enum)}({args[0]}, {term.span.line})")
 
     def exception_name(self, term: Call, types: list[Type], args: list[str]) -> None:
-        names = [*EXCEPTIONS, *self.prog.exceptions]
-        tests = "".join(f'({args[0]})->error == {self.exception_code(n)} ? "{n}" : ' for n in names)
-        self.finish(term, f'tt_str_cstr({tests}"Exception")')
+        self.finish(term, f"tt_str_cstr(tt_exception_class_name(({args[0]})->error))")
 
     def model_loads(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert term.destination is not None

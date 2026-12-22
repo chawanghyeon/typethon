@@ -7,7 +7,7 @@ from typing import TypeVar
 
 from typethon.closures import Lifted
 from typethon.codes import Code
-from typethon.errors import CompileError, Diagnostics, Fix, Note
+from typethon.errors import CompileError, Diagnostics, Edit, Fix, Note
 from typethon.lower import Matched
 from typethon.natives import Native
 from typethon.program import (
@@ -348,6 +348,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def stored_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type: ...
+
+    @abstractmethod
+    def with_copy_module(self, edits: tuple[Edit, ...]) -> tuple[Edit, ...]: ...
 
     @abstractmethod
     def extern(self, e: ast.Call, found: Native) -> Type: ...

@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `add_argument` is given its names as text written out
+ --> argparse_computed_option.py:7:5
+  |
+7 |     parser.add_argument(name, action="store_true")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

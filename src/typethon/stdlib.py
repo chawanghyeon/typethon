@@ -13,6 +13,7 @@ from typethon.astutil import (
     NameMap,
     assigned_name,
     attributes_in,
+    call_args,
     hide_locals,
     is_literal,
     is_store,
@@ -21,6 +22,7 @@ from typethon.astutil import (
     placed,
     read_names,
     untaken,
+    visit_arguments,
 )
 from typethon.class_shape import members
 from typethon.codes import Code
@@ -83,6 +85,8 @@ MODULES = (
     "zlib",
     "gzip",
     "subprocess",
+    "tomllib",
+    "configparser",
 )
 VIRTUAL = {
     "operator": ("itemgetter", "attrgetter"),
@@ -97,6 +101,8 @@ GETTER_ITEM = ("operator", "item")
 CACHE = ("functools", "cache")
 LRU_CACHE = ("functools", "lru_cache")
 PARTIAL = ("functools", "partial")
+TOML_LOADS = ("tomllib", "loads")
+PARSERS = (("configparser", "ConfigParser"), ("configparser", "RawConfigParser"))
 CHAIN = ("itertools", "chain")
 MOST_CHAINED = 4
 CHAINED = "`chain` takes up to four inputs; give more as one list to `chain.from_iterable([...])`"
@@ -111,8 +117,11 @@ FORMS: dict[Key, str] = {
     LRU_CACHE: "as the decorator `@lru_cache` of a function at the top of the module",
     PARTIAL: "as a call such as `partial(f, 1)` of a function of this module, which becomes a lambda",
     DEFAULTDICT: "as `defaultdict(list)` with a factory and in an annotation such as `defaultdict[str, list[int]]`",
+    TOML_LOADS: "as a call such as `tomllib.loads(text)`, which gives an `Any` that holds the document",
 }
 MISSING: dict[Key, str] = {
+    ("tomllib", "load"): "a function of a binary file, and typethon has no binary files yet; read the text with "
+    "`open(path).read()` or `Path(path).read_text()` and call `tomllib.loads`",
     NAMEDTUPLE: "a function that makes a class from field names, and typethon needs the type of "
     "each field; write `class Point(NamedTuple)` with `from typing import NamedTuple`",
 }
@@ -461,6 +470,32 @@ class Rewriter(FactoryRewriter):
         self.problems: list[CompileError] = []
         self.used: dict[str, set[str]] = {}
         self.start_factories(tree)
+        self.reads_toml = False
+        self.parsers = self.parser_names(tree)
+
+    def parser_names(self, tree: ast.Module) -> set[str]:
+        found: set[str] = set()
+        for node in ast.walk(tree):
+            made = (
+                node.value.func
+                if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Call)
+                else None
+            )
+            name = assigned_name(node)
+            if made is not None and name is not None and self.target(made) in PARSERS:
+                found.add(name)
+            if isinstance(node, ast.arg) and node.annotation is not None and self.target(node.annotation) in PARSERS:
+                found.add(node.arg)
+        return found
+
+    def written_config(self, node: ast.Call, func: ast.Attribute) -> ast.expr | None:
+        named = all(k.arg == "space_around_delimiters" for k in node.keywords)
+        if not node.args or len(node.args) + len(node.keywords) > 2 or not named:
+            return None
+        sink, *rest = call_args(node)
+        formatted = placed(ast.Attribute(func.value, "format_ini", ast.Load()), node)
+        text = placed(ast.Call(formatted, rest, []), node)
+        return self.visit(placed(ast.Call(placed(ast.Attribute(sink, "write", ast.Load()), node), [text], []), node))
 
     def module(self, body: list[ast.stmt]) -> list[ast.stmt]:
         out: list[ast.stmt] = []
@@ -536,8 +571,19 @@ class Rewriter(FactoryRewriter):
         self.generic_visit(node)
         return node
 
+    def config_call(self, node: ast.Call, key: Key | None) -> ast.expr | None:
+        func = node.func
+        if key == TOML_LOADS:
+            return self.toml(node)
+        if isinstance(func, ast.Attribute) and func.attr == "write" and isinstance(func.value, ast.Name):
+            return self.written_config(node, func) if func.value.id in self.parsers else None
+        return None
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
         key = self.target(node.func)
+        lowered = self.config_call(node, key)
+        if lowered is not None:
+            return lowered
         made = None if key is None else self.formed(node, key)
         if made is not None:
             return made
@@ -601,6 +647,14 @@ class Rewriter(FactoryRewriter):
         params = [self.names(("functools", f"partial{i}"), "partial") for i in range(left)]
         return partial_lambda(node, function, bound, params)
 
+    def toml(self, node: ast.Call) -> ast.expr:
+        visit_arguments(self, node)
+        self.used.setdefault("tomllib", set()).add("loads")
+        node.func = loaded(self.names(TOML_LOADS), node.func)
+        self.reads_toml = True
+        owner = placed(ast.Attribute(loaded("json", node), "loads", ast.Load()), node)
+        return placed(ast.Call(owner, [node], []), node)
+
     def overloaded(self, node: ast.Call, key: Key) -> ast.expr:
         variant = next((name for name, wanted in OVERLOADS[key] if wanted(node)), key[1])
         node.args = [a for a in map(self.visit, node.args) if isinstance(a, ast.expr)]
@@ -623,6 +677,8 @@ def include_library(tree: ast.Module, errors: Diagnostics, executable: bool = Tr
     if problems:
         raise CompileError(*(d for p in problems for d in p.diagnostics))
     tree.body = splice(body, imports, rewriter.used, names)
+    if rewriter.reads_toml and not any(isinstance(s, ast.Import) and s.names[0].name == "json" for s in tree.body):
+        tree.body.insert(0, placed(ast.Import([ast.alias("json")]), imports.first("tomllib")))
     errors.shown.update(names.shown())
     errors.library_at = span_of(imports.statements[0][0])
 

@@ -2,7 +2,7 @@ import ast
 import copy
 from dataclasses import dataclass
 
-from typethon.astutil import is_docstring, source_text
+from typethon.astutil import own_statements, source_text
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
 from typethon.web_model import Route, path_format
@@ -74,7 +74,7 @@ def view_of(route: Route) -> RouteView:
 
 
 def returned_expression(function: Function) -> ast.expr:
-    body = [s for s in function.body if not is_docstring(s)]
+    body = own_statements(function)
     only = body[0] if len(body) == 1 else None
     if not isinstance(only, ast.Return) or only.value is None or len(function.args.args) != 1:
         raise error_at(

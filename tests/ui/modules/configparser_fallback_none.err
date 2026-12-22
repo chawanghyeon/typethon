@@ -1,0 +1,7 @@
+error[optional-value]: `None` needs a `T | None` type here
+ --> configparser_fallback_none.py:7:38
+  |
+7 |     print(cfg.get("a", "y", fallback=None))
+  |                                      ^^^^
+
+1 error
