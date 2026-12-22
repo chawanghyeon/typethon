@@ -36,6 +36,13 @@ class WebHeaders:
     def get_or(self, key: str, default: str) -> str:
         i = self.place(key)
         return self.values[i] if i >= 0 else default
+    def getlist(self, key: str) -> list[str]:
+        name = key.lower()
+        found: list[str] = []
+        for i in range(len(self.names)):
+            if self.names[i] == name:
+                found.append(self.values[i])
+        return found
 
     def __contains__(self, key: str) -> bool:
         return self.place(key) >= 0
@@ -348,4 +355,350 @@ def ttw__sec_pair(request: WebRequest, kind: int, name: str) -> str:
         if ttw__web_pair(request, kind, i, False) == name:
             found = ttw__web_pair(request, kind, i, True)
     return found
+"""
+
+MIDDLEWARE_PRELUDE = """
+class BaseHTTPMiddleware:
+    def __init__(self, app: int) -> None:
+        self.app = app
+
+
+def ttw__taken(request: WebRequest) -> WebResponse:
+    made = WebResponse(ttw__web_reply_body(request), ttw__web_reply_status(request), None)
+    for i in range(ttw__web_pairs(request, 4)):
+        made.headers.append(ttw__web_pair(request, 4, i, False), ttw__web_pair(request, 4, i, True))
+    ttw__web_reply_clear(request)
+    return made
+
+
+def ttw__host_of(header: str | None) -> str | None:
+    if header is None:
+        return None
+    name = header
+    colon = header.rfind(":")
+    if colon >= 0:
+        port = header[colon + 1 :]
+        if port == "" or not (port.isascii() and port.isdigit()):
+            return None
+        name = header[:colon]
+    allowed = "abcdefghijklmnopqrstuvwxyz0123456789._~%!$&'()*+,;=-"
+    lowered = name.lower()
+    if lowered == "":
+        return None
+    for c in lowered:
+        if c not in allowed:
+            return None
+    return lowered
+"""
+
+STREAM_PRELUDE = """
+def ttw__stream_response(
+    body: own[bytes], status_code: int, media_type: str | None, headers: dict[str, str] | None
+) -> WebResponse:
+    given = False
+    if headers is not None:
+        for name in headers:
+            if name.lower() == "content-length":
+                given = True
+    made = ttw__made_response(body, status_code, media_type, headers)
+    if not given:
+        del made.headers["content-length"]
+    return made
+"""
+
+FILE_PRELUDE = """
+class FileRanges:
+    def __init__(self, starts: list[int], ends: list[int], status: int, text: str) -> None:
+        self.starts = starts
+        self.ends = ends
+        self.status = status
+        self.text = text
+
+
+def ttw__file_stat(path: str) -> int:
+    size = ttw__web_file_size(path)
+    if size == -1:
+        raise RuntimeError(f"File at path {path} does not exist.")
+    if size < 0:
+        raise RuntimeError(f"File at path {path} is not a file.")
+    return size
+
+
+def ttw__file_head(
+    path: str,
+    media_type: str | None,
+    filename: str | None,
+    disposition: str,
+    headers: dict[str, str] | None,
+    size: int,
+) -> WebHeaders:
+    head = WebHeaders()
+    if headers is not None:
+        for name, value in headers.items():
+            head.append(name, value)
+    named = path
+    if filename is not None:
+        if filename != "":
+            named = filename
+    guessed = ttw__web_mime_of(named)
+    kind = "application/octet-stream"
+    if media_type is not None:
+        kind = media_type
+    elif guessed != "":
+        kind = guessed
+    if "content-type" not in head:
+        charset = kind.startswith("text/") and "charset=" not in kind.lower()
+        head.append("content-type", kind + "; charset=utf-8" if charset else kind)
+    if "accept-ranges" not in head:
+        head.append("accept-ranges", "bytes")
+    if filename is not None:
+        quoted = ttw__web_quote_path(filename)
+        shown = f'{disposition}; filename="{filename}"'
+        if quoted != filename:
+            shown = f"{disposition}; filename*=utf-8''{quoted}"
+        if "content-disposition" not in head:
+            head.append("content-disposition", shown)
+    if "content-length" not in head:
+        head.append("content-length", str(size))
+    if "last-modified" not in head:
+        head.append("last-modified", ttw__web_file_date(path))
+    if "etag" not in head:
+        head.append("etag", ttw__web_file_etag(path))
+    return head
+
+
+def ttw__file_made(head: WebHeaders, status: int, body: own[bytes]) -> WebResponse:
+    made = WebResponse(body, status, None)
+    for i in range(len(head)):
+        made.headers.append(head.names[i], head.values[i])
+    return made
+
+
+def ttw__is_int(text: str) -> bool:
+    digits = text
+    if text.startswith("+") or text.startswith("-"):
+        digits = text[1:]
+    return digits != "" and digits.isascii() and digits.isdigit() and len(digits) < 19
+
+
+def ttw__parse_ranges(text: str, size: int) -> FileRanges:
+    found = FileRanges([], [], 0, "")
+    for raw in text.split(","):
+        part = raw.strip()
+        if part == "" or part == "-" or "-" not in part:
+            continue
+        first, dash, last = part.partition("-")
+        first = first.strip()
+        last = last.strip()
+        if (first != "" and not ttw__is_int(first)) or (last != "" and not ttw__is_int(last)):
+            continue
+        if first == "" and last == "":
+            continue
+        end = size
+        if first == "":
+            found.starts.append(max(size - int(last), 0))
+        else:
+            if last != "" and int(last) < size:
+                end = int(last) + 1
+            found.starts.append(int(first))
+        found.ends.append(end)
+    return found
+
+
+def ttw__merged(found: FileRanges) -> FileRanges:
+    starts: list[int] = []
+    ends: list[int] = []
+    for i in range(len(found.starts)):
+        at = len(starts)
+        while at > 0 and (
+            starts[at - 1] > found.starts[i] or (starts[at - 1] == found.starts[i] and ends[at - 1] > found.ends[i])
+        ):
+            at -= 1
+        starts.insert(at, found.starts[i])
+        ends.insert(at, found.ends[i])
+    out = FileRanges([starts[0]], [ends[0]], 0, "")
+    for i in range(1, len(starts)):
+        last = len(out.starts) - 1
+        if starts[i] <= out.ends[last]:
+            out.ends[last] = max(out.ends[last], ends[i])
+        else:
+            out.starts.append(starts[i])
+            out.ends.append(ends[i])
+    return out
+
+
+def ttw__select(text: str, size: int) -> FileRanges:
+    units, equals, spec = text.partition("=")
+    if equals == "":
+        return FileRanges([], [], 400, "Malformed range header.")
+    if units.strip().lower() != "bytes":
+        return FileRanges([], [], 400, "Only support bytes range")
+    if spec.count(",") + 1 > 100:
+        return FileRanges([], [], 0, "")
+    found = ttw__parse_ranges(spec, size)
+    if len(found.starts) == 0:
+        return FileRanges([], [], 400, "Range header: range must be requested")
+    for i in range(len(found.starts)):
+        if found.starts[i] < 0 or found.starts[i] >= size:
+            return FileRanges([], [], 416, "")
+    for i in range(len(found.starts)):
+        if found.starts[i] >= found.ends[i]:
+            return FileRanges([], [], 400, "Range header: start must be less than end")
+    if len(found.starts) == 1:
+        return found
+    return ttw__merged(found)
+
+
+def ttw__fresh(if_range: str, head: WebHeaders) -> bool:
+    if if_range.startswith("W/"):
+        return False
+    return if_range == head["last-modified"] or if_range == head["etag"]
+
+
+def ttw__body(path: str, start: int, end: int, header_only: bool) -> bytes:
+    if header_only:
+        return b""
+    return ttw__web_file_range(path, start, end)
+
+
+def ttw__single(head: WebHeaders, path: str, chosen: FileRanges, size: int, header_only: bool) -> WebResponse:
+    start = chosen.starts[0]
+    end = chosen.ends[0]
+    made = ttw__file_made(head, 206, ttw__body(path, start, end, header_only))
+    made.headers["content-range"] = f"bytes {start}-{end - 1}/{size}"
+    made.headers["content-length"] = str(end - start)
+    return made
+
+
+def ttw__multiple(head: WebHeaders, path: str, chosen: FileRanges, size: int, header_only: bool) -> WebResponse:
+    boundary = ttw__web_random_hex(13)
+    kind = head["content-type"]
+    parts: list[bytes] = []
+    total = 0
+    for i in range(len(chosen.starts)):
+        start = chosen.starts[i]
+        end = chosen.ends[i]
+        lead = f"--{boundary}\\r\\nContent-Type: {kind}\\r\\nContent-Range: bytes {start}-{end - 1}/{size}\\r\\n\\r\\n"
+        encoded = lead.encode("latin-1")
+        total += len(encoded) + (end - start) + 2
+        parts.append(encoded)
+        parts.append(ttw__body(path, start, end, header_only))
+        parts.append(b"\\r\\n")
+    tail = f"--{boundary}--".encode("latin-1")
+    total += len(tail)
+    parts.append(tail)
+    made = ttw__file_made(head, 206, b"".join(parts))
+    made.headers["content-type"] = f"multipart/byteranges; boundary={boundary}"
+    made.headers["content-length"] = str(total)
+    return made
+
+
+def ttw__file_answer(request: WebRequest, head: WebHeaders, path: str, status: int, size: int) -> WebResponse:
+    method = request.method.upper()
+    given = request.headers
+    asked = given.get("range")
+    text = asked if asked is not None else ""
+    simple = status != 200 or asked is None or (method != "GET" and method != "HEAD")
+    if not simple:
+        if_range = given.get("if-range")
+        if if_range is not None:
+            simple = not ttw__fresh(if_range, head)
+    chosen = FileRanges([], [], 0, "")
+    if not simple:
+        chosen = ttw__select(text, size)
+    if chosen.status == 400:
+        return ttw__made_response(chosen.text.encode(), 400, "text/plain", None)
+    if chosen.status == 416:
+        return ttw__made_response(b"", 416, "text/plain", {"Content-Range": f"bytes */{size}"})
+    if len(chosen.starts) == 0:
+        return ttw__file_made(head, status, ttw__body(path, 0, size, method == "HEAD"))
+    if len(chosen.starts) == 1:
+        return ttw__single(head, path, chosen, size, method == "HEAD")
+    return ttw__multiple(head, path, chosen, size, method == "HEAD")
+
+
+def ttw__file_response(
+    request: WebRequest,
+    path: str,
+    status_code: int,
+    media_type: str | None,
+    filename: str | None,
+    disposition: str,
+    headers: dict[str, str] | None,
+) -> WebResponse:
+    size = ttw__file_stat(path)
+    head = ttw__file_head(path, media_type, filename, disposition, headers, size)
+    return ttw__file_answer(request, head, path, status_code, size)
+
+
+def ttw__not_modified(head: WebHeaders, given: WebHeaders) -> bool:
+    matches = given.get("if-none-match")
+    text = matches if matches is not None else ""
+    if text != "":
+        if text.strip() == "*":
+            return True
+        for tag in text.split(","):
+            if tag.strip().removeprefix("W/") == head["etag"]:
+                return True
+        return False
+    since = given.get("if-modified-since")
+    if since is None:
+        return False
+    asked = ttw__web_http_seconds(since)
+    changed = ttw__web_http_seconds(head["last-modified"])
+    return asked >= 0 and changed >= 0 and asked >= changed
+
+
+def ttw__static_file(request: WebRequest, path: str, size: int) -> WebResponse:
+    head = ttw__file_head(path, None, None, "attachment", None, size)
+    if ttw__not_modified(head, request.headers):
+        made = ttw__made_response(b"", 304, None, None)
+        made.headers.append("etag", head["etag"])
+        return made
+    return ttw__file_answer(request, head, path, 200, size)
+
+
+def ttw__static_size(path: str) -> int:
+    if path == "":
+        return -1
+    return ttw__web_file_size(path)
+
+
+def ttw__redirect_slash(request: WebRequest) -> WebResponse:
+    url = request.url
+    query = "?" + url.query if url.query != "" else ""
+    target = f"{url.scheme}://{url.netloc}{url.path}/{query}"
+    return ttw__redirect_response(ttw__web_quote_text(target), 307, None)
+
+
+def ttw__static_page(
+    request: WebRequest, directory: str, static_path: str, follow: bool, size: int
+) -> WebResponse:
+    if size == -2:
+        index = ttw__web_static_lookup(directory, static_path + "/index.html", follow)
+        found = ttw__static_size(index)
+        if found >= 0:
+            if not request.url.path.endswith("/"):
+                return ttw__redirect_slash(request)
+            return ttw__static_file(request, index, found)
+    missing = ttw__web_static_lookup(directory, "404.html", follow)
+    length = ttw__static_size(missing)
+    if length >= 0:
+        head = ttw__file_head(missing, None, None, "attachment", None, length)
+        return ttw__file_answer(request, head, missing, 404, length)
+    raise HTTPException(404, "null", None)
+
+
+def ttw__static_response(
+    request: WebRequest, directory: str, static_path: str, html: bool, follow: bool
+) -> WebResponse:
+    if request.method != "GET" and request.method != "HEAD":
+        raise HTTPException(405, "null", {"Allow": "GET, HEAD"})
+    found = ttw__web_static_lookup(directory, static_path, follow)
+    size = ttw__static_size(found)
+    if size >= 0:
+        return ttw__static_file(request, found, size)
+    if html:
+        return ttw__static_page(request, directory, static_path, follow, size)
+    raise HTTPException(404, "null", None)
 """

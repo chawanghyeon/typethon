@@ -5,6 +5,8 @@ from typethon.astutil import compares_identity, is_none, is_not
 from typethon.context import CheckContext, Narrowed, R
 from typethon.types import NONE, LitT, Mode, OptT, Type, UnionT, joined_literal
 
+ASSIGNED = ".="
+
 
 def merged(parts: list[Narrowed]) -> Narrowed:
     return {name: t for part in parts for name, t in part.items()}
@@ -30,7 +32,16 @@ def common(parts: list[Narrowed]) -> Narrowed:
 
 
 def exits(body: list[ast.stmt]) -> bool:
-    return bool(body) and isinstance(body[-1], ast.Return | ast.Break | ast.Continue | ast.Raise)
+    last = body[-1] if body else None
+    if isinstance(last, ast.If):
+        return exits(last.body) and exits(last.orelse)
+    return isinstance(last, ast.Return | ast.Break | ast.Continue | ast.Raise)
+
+
+def members(t: Type) -> list[Type]:
+    inner = t.inner if isinstance(t, OptT) else t
+    parts = list(inner.members) if isinstance(inner, UnionT) else []
+    return [*parts, *([inner] if isinstance(t, OptT) else [])]
 
 
 def possible(narrowed: Narrowed, key: str, t: OptT | UnionT) -> list[Type]:
@@ -56,19 +67,30 @@ class Narrowing(CheckContext):
     instance_tests: dict[ast.Call, tuple[Narrowed, Narrowed]]
     unwrapped: dict[ast.expr, Type]
 
-    def block(self, body: list[ast.stmt]) -> None:
+    def block(self, body: list[ast.stmt]) -> Narrowed | None:
         saved = dict(self.narrowed)
         self.killed.append(set())
         for s in body:
             self.stmt(s)
-            if isinstance(s, ast.If) and not s.orelse and exits(s.body):
-                self.narrow(self.narrowing(s.test)[1])
-            elif isinstance(s, ast.Assert):
+            if isinstance(s, ast.Assert):
                 self.narrow(self.narrowing(s.test)[0])
+        end = None if exits(body) else dict(self.narrowed)
         killed = self.killed.pop()
         if self.killed:
             self.killed[-1] |= killed
         self.narrowed = {k: v for k, v in saved.items() if k not in killed}
+        return end
+
+    def narrow_stored(self, s: ast.Assign, read_back: bool) -> None:
+        key, declared = self.path_key(s.targets[0]), self.types.get(s.targets[0])
+        if key is None or declared is None:
+            return
+        got = declared.inner if read_back and isinstance(declared, OptT) else self.types.get(s.value)
+        if got is not None and got in members(declared):
+            self.narrow({key: got, f"{key}{ASSIGNED}": got})
+
+    def assigned(self, e: ast.expr) -> bool:
+        return f"{self.path_key(e)}{ASSIGNED}" in self.narrowed
 
     def path_key(self, e: ast.expr) -> str | None:
         if isinstance(e, ast.NamedExpr):
@@ -175,11 +197,12 @@ class Narrowing(CheckContext):
         if self.killed:
             self.killed[-1] |= keys
 
-    def narrowed_block(self, body: list[ast.stmt], names: Narrowed) -> None:
+    def narrowed_block(self, body: list[ast.stmt], names: Narrowed) -> Narrowed | None:
         saved = dict(self.narrowed)
         self.narrow(names)
-        self.block(body)
+        end = self.block(body)
         self.narrowed = {k: v for k, v in saved.items() if k in self.narrowed or k in names}
+        return end
 
     def kill_assigned(self, body: list[ast.stmt], lent: bool = False) -> None:
         nodes = [n for s in body for n in ast.walk(s)]

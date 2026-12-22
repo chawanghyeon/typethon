@@ -7,6 +7,7 @@ from typethon.astutil import assigned_target, called_statement, is_none, method_
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
 from typethon.model_fields import text_keyed
+from typethon.natives import built
 from typethon.syntax import validate_annotation_order
 from typethon.types import Type
 from typethon.web_ids import evaluated_id
@@ -26,6 +27,7 @@ from typethon.web_params import (
     route_dependency,
     table_of,
     text_option,
+    texts_in,
     unit_of,
 )
 from typethon.web_rewrite import DEFAULT_STATUS, MEDIA, rewrite_program
@@ -78,14 +80,28 @@ INFO_OPTIONS = {
 APP_SETTINGS = ("dependencies", "responses", "generate_unique_id_function", "default_response_class")
 SERVE_OPTIONS = ("host", "port", "log_level", "access_log")
 QUIET_LEVELS = ("critical", "error", "warning")
-RESPONSE_CLASSES = ("Response", "JSONResponse", "HTMLResponse", "PlainTextResponse", "RedirectResponse")
+RESPONSE_CLASSES = (
+    "Response",
+    "JSONResponse",
+    "HTMLResponse",
+    "PlainTextResponse",
+    "RedirectResponse",
+    "StreamingResponse",
+    "FileResponse",
+)
 BODY_CLASSES = ("JSONResponse", "HTMLResponse", "PlainTextResponse", "RedirectResponse", "Response")
-UNSUPPORTED_RESPONSES = ("StreamingResponse", "FileResponse", "ORJSONResponse", "UJSONResponse")
+UNSUPPORTED_RESPONSES = ("ORJSONResponse", "UJSONResponse")
 WEB_MODULES = ("fastapi", "starlette", "uvicorn")
 MOUNT_PATH = re.compile(r"(?:[^{}]|\{[A-Za-z_][A-Za-z0-9_]*(?::(?:str|path|int|float|uuid))?\})*")
 MOUNT_DEPTH = 4
 MOUNT_PARAMS = 7
 NESTING = f"mounts nest at most {MOUNT_DEPTH} deep, and an app is never mounted in itself or in an app it mounts"
+STATIC_OPTIONS = ("directory", "html", "check_dir", "follow_symlink")
+STATIC_METHODS = '["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"]'
+STATIC_ALIASES = {
+    "ttw_Request": "starlette.requests.Request",
+    "ttw_Response": "starlette.responses.Response",
+}
 
 
 @dataclass
@@ -192,6 +208,8 @@ class Scanner:
         self.serve: dict[str, object] = {}
         self.dropped: set[str] = set()
         self.module_state: list[ast.stmt] = []
+        self.mounted: list[ast.stmt] = []
+        self.needs: set[str] = set()
 
     def run(self, tree: ast.Module) -> list[ast.stmt]:
         kept: list[ast.stmt] = []
@@ -201,7 +219,7 @@ class Scanner:
                 consumed = self.statement(node)
             if not consumed:
                 kept.append(node)
-        return kept
+        return [*kept, *self.mounted]
 
     def statement(self, node: ast.stmt) -> bool:
         if is_web_import(node):
@@ -264,11 +282,12 @@ class Scanner:
             raise error_at(
                 deps, Code.INVALID_ARGUMENT_TYPE, "`dependencies` is a list written out, as `[Depends(check)]`"
             )
-        if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        texts = texts_in(tags)
+        if texts is None:
             raise error_at(options["tags"], Code.INVALID_ARGUMENT_TYPE, "`tags` is a list of texts")
         unique = options.get("generate_unique_id_function")
         return Settings(
-            tags=self.tag_names(options.get("tags"), tags),
+            tags=self.tag_names(options.get("tags"), texts),
             dependencies=tuple(deps.elts) if deps is not None else (),
             responses=self.responses_of(options.get("responses")),
             deprecated=flag(options, "deprecated", self.literals, False),
@@ -277,9 +296,9 @@ class Scanner:
             response_class=options.get("default_response_class"),
         )
 
-    def tag_names(self, e: ast.expr | None, tags: list[object]) -> tuple[str, ...]:
+    def tag_names(self, e: ast.expr | None, tags: list[str]) -> tuple[str, ...]:
         marks = [isinstance(n, ast.Attribute) for n in e.elts] if isinstance(e, ast.List) else [False] * len(tags)
-        return tuple(EnumTag(str(t)) if mark else str(t) for t, mark in zip(tags, marks, strict=True))
+        return tuple(EnumTag(t) if mark else t for t, mark in zip(tags, marks, strict=True))
 
     def unique_function(self, e: ast.expr) -> str:
         name = self.function_of(e).name
@@ -397,9 +416,11 @@ class Scanner:
             raise error_at(call, Code.INVALID_ARGUMENTS, "`mount` takes the path and the app, then `name=` by name")
         given = found | options
         text_option(options, "name", self.literals)
-        owner.mounts.append(
-            Mount(self.mount_path(given["path"]), self.mounted_app(given["app"]), len(target.pending), call)
-        )
+        path, mounted = self.mount_path(given["path"]), given["app"]
+        if isinstance(mounted, ast.Call) and self.unit.imports.web_name(mounted.func) == "StaticFiles":
+            self.mount_files(target, path, mounted, call)
+        else:
+            owner.mounts.append(Mount(path, self.mounted_app(mounted), len(target.pending), call))
 
     def mount_path(self, e: ast.expr) -> str:
         path = self.literals.value(e)
@@ -433,6 +454,37 @@ class Scanner:
         if len(call.args) != 2:
             raise error_at(call, Code.INVALID_ARGUMENTS, "`add_api_route` takes the path and the function by position")
         self.add_route(target, Declared(self.function_of(call.args[1]), call.args[0], keywords(call), call))
+
+    def mount_files(self, router: Router, prefix: str, files: ast.Call, at: ast.Call) -> None:
+        options = self.call_options(files)
+        reject_unknown(options, STATIC_OPTIONS, "`StaticFiles(...)`")
+        directory = text_option(options, "directory", self.literals)
+        if directory is None:
+            raise error_at(
+                files, Code.INVALID_ARGUMENTS, '`StaticFiles` takes `directory` as a text, as `directory="static"`'
+            )
+        html = flag(options, "html", self.literals, False)
+        follow = flag(options, "follow_symlink", self.literals, False)
+        flag(options, "check_dir", self.literals, True)
+        self.static_route(router, prefix, (directory, html, follow), at)
+
+    def static_route(self, router: Router, prefix: str, given: tuple[str, bool, bool], at: ast.Call) -> None:
+        name = f"ttw_static_{len(self.mounted)}"
+        directory, html, follow = given
+        body = f"return ttw__static_response(request, {directory!r}, static_path, {html}, {follow})"
+        head = f"async def {name}(static_path: str, request: ttw_Request) -> ttw_Response:"
+        [node] = built(f"{head}\n    {body}\n", at)
+        assert isinstance(node, ast.AsyncFunctionDef)
+        self.unit.imports.names.update(STATIC_ALIASES)
+        self.unit.defs[name] = node
+        self.mounted.append(node)
+        self.needs.add("files")
+        options = {
+            "methods": ast.parse(STATIC_METHODS, mode="eval").body,
+            "include_in_schema": ast.parse("False", mode="eval").body,
+        }
+        path = placed(ast.Constant(f"{prefix}/{{static_path:path}}"), at)
+        self.add_route(router, Declared(node, path, options, at))
 
     def method_add_middleware(self, target: Router, call: ast.Call) -> None:
         self.require_app(target, call).middleware.append(call)
@@ -507,10 +559,16 @@ class Scanner:
         elif attr == "on_event" and len(d.args) == 1:
             self.on_event(self.require_app(router, d), d.args[0], node.name)
         elif attr == "middleware":
-            self.require_app(router, d).middleware.append(placed(ast.Call(d, [ast.Name(node.name, ast.Load())], []), d))
+            self.http_middleware(router, d, node)
         else:
             raise error_at(d, Code.UNSUPPORTED_SYNTAX, f"`@{source_text(d.func)}(...)` is not supported yet")
         return True
+
+    def http_middleware(self, router: Router, d: ast.Call, node: Function) -> None:
+        kind = self.literals.value(d.args[0]) if len(d.args) == 1 and not d.keywords else None
+        if kind != "http":
+            raise error_at(d, Code.INVALID_ARGUMENTS, '`@app.middleware("http")` is the only kind of middleware')
+        self.require_app(router, d).middleware.append(placed(ast.Call(d, [ast.Name(node.name, ast.Load())], []), d))
 
     def declared(self, node: Function, d: ast.Call, attr: str) -> Declared:
         options = keywords(d)
@@ -760,6 +818,13 @@ class Scanner:
                     Code.UNSUPPORTED_SYNTAX,
                     "a mounted app takes no `root_path`, as the path it is mounted at is its root",
                 )
+            if app is not root and app.middleware:
+                raise error_at(
+                    app.middleware[0],
+                    Code.UNSUPPORTED_SYNTAX,
+                    "middleware of a mounted app is not supported yet",
+                    help_only("add it to the served app"),
+                )
             if app is not root and (app.lifespan is not None or app.startup or app.shutdown):
                 raise error_at(
                     self.sites[app.variable],
@@ -793,7 +858,9 @@ class Scanner:
             given.get("access_log", True) is True,
             apps=apps,
         )
-        return WebProgram(server, self.unit, kept, Scheduled(self.unit), module_state=self.module_state)
+        lowered = WebProgram(server, self.unit, kept, Scheduled(self.unit), module_state=self.module_state)
+        lowered.needs = self.needs
+        return lowered
 
 
 def finds_app(tree: ast.Module, unit: Unit) -> bool:

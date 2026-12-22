@@ -380,4 +380,4 @@ def hide_locals(tree: ast.AST) -> None:
         names, given = bound_in(node)
         for n in ast.walk(node):
             if isinstance(n, ast.Name) and n.id in names - given and not n.id.startswith("$"):
-                n.id = f"${n.id}"
+                n.id = f"$_{n.id}"

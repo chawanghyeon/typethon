@@ -818,7 +818,7 @@ def accessors(t: ClassT, name: str, ft: Type, frozen: bool) -> list[str]:
     ]
 
 
-def built(prog: Program, t: ClassT, bodies: dict[str, Body]) -> list[str]:
+def constructors(prog: Program, t: ClassT, bodies: dict[str, Body]) -> list[str]:
     m, init = mangle(t), initializer(prog, t)
     params = "PyObject *args, PyObject *kw"
     if init is None:
@@ -896,7 +896,7 @@ def python_class(prog: Program, t: ClassT, bodies: dict[str, Body]) -> str:
     value = value_of(t, "self")
     return "\n".join(
         [
-            *built(prog, t, bodies),
+            *constructors(prog, t, bodies),
             *(line for name, ft in fields.items() for line in accessors(t, name, ft, frozen)),
             *(
                 f"static PyObject *{getter(f)}(PyObject *self, void *c) {{ "

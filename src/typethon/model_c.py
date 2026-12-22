@@ -1,12 +1,13 @@
 from dataclasses import replace
 
 from typethon.c_types import c_function, ctype, mangle, raised_test
-from typethon.headers import HTTP, MODELS, WEB, header
+from typethon.headers import HTTP, MODELS, SEND, WEB, header
 from typethon.json_c import Options, dropped, json_functions, json_prelude, label, loads, writer
 from typethon.mir import Body, Call, Copy, Move, place_type
 from typethon.program import Intrinsic, Program
 from typethon.types import JSON_VALUE, ClassT, Type
 from typethon.web_c import crossing
+from typethon.web_files import mime_function
 from typethon.web_model import HANDLERS, Model, ModelField
 
 Hooks = dict[tuple[str, str], str]
@@ -130,9 +131,10 @@ def model_functions(prog: Program, bodies: list[Body]) -> list[str]:
     glue += [loads(t, titled(t, models)) for t in dict.fromkeys([*read, *web.loaded])]
     helpers = [header(MODELS), rejected(prog), *defs]
     if prog.web is not None:
-        helpers += list(map(header, (*HTTP, *WEB)))
+        helpers += list(map(header, (*HTTP, *WEB, *([SEND] if prog.web.files else []))))
     types = [*written, *read, *web.written, *web.read]
     options = replace(
         options, constrained=tuple(web.constrained), subsets=tuple(web.subsets), drops_defaults=prog.drops_defaults
     )
-    return [*json_prelude(), *helpers, *json_functions(types, models, options), *glue, *web.glue]
+    mime = [mime_function()] if prog.web is not None and prog.web.files else []
+    return [*json_prelude(), *helpers, *json_functions(types, models, options), *glue, *web.glue, *mime]

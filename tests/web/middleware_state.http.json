@@ -1,0 +1,14 @@
+[
+  {"method": "GET", "path": "/me", "headers": {"x-user": "ann"}},
+  {"method": "GET", "path": "/me"},
+  {"method": "GET", "path": "/me", "headers": {"x-user": "blocked"}},
+  {"method": "GET", "path": "/fail"},
+  {"method": "GET", "path": "/missing", "headers": {"x-user": "bo"}},
+  {"method": "POST", "path": "/me"},
+  {"method": "GET", "path": "/sub/deep"},
+  {"method": "GET", "path": "/sub/none"},
+  {"method": "GET", "path": "/sub/deep/"},
+  {"method": "GET", "path": "/docs"},
+  {"method": "HEAD", "path": "/docs"},
+  {"method": "GET", "path": "/openapi.json"}
+]

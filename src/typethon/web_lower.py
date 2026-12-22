@@ -5,13 +5,14 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 
-from typethon.astutil import after_imports, anchor_of, placed, source_text, string_literal, subscripts
+from typethon.astutil import after_imports, anchor_of, placed, source_text, string_literal, subscripts, tree_text
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.natives import built
 from typethon.types import NONE
 from typethon.web_handlers import Handling, handler_of
 from typethon.web_inline import Expansion, bound_names, expanded, yield_of, yielded_name
+from typethon.web_middleware import CALL, layer_statements, replaced_by_layers
 from typethon.web_model import Answer, Dependency, ModelField, ParamKind, Read, RouteParam, RouteSpec, WebApp, WebServer
 from typethon.web_names import ENTRY, V, w
 from typethon.web_params import (
@@ -26,7 +27,17 @@ from typethon.web_params import (
     leaf,
     returns_of,
 )
-from typethon.web_prelude import BASE_PATH, MAKE_REQUEST, PRELUDE, REQUEST_INIT, REQUEST_STATE, SECURITY
+from typethon.web_prelude import (
+    BASE_PATH,
+    FILE_PRELUDE,
+    MAKE_REQUEST,
+    MIDDLEWARE_PRELUDE,
+    PRELUDE,
+    REQUEST_INIT,
+    REQUEST_STATE,
+    SECURITY,
+    STREAM_PRELUDE,
+)
 from typethon.web_tasks import Scheduled
 
 REQUEST = f"{V}request"
@@ -59,6 +70,7 @@ class WebProgram:
     state_source: str = ""
     starting: list[ast.stmt] = field(default_factory=list)
     request_fields: str = ""
+    needs: set[str] = field(default_factory=set)
 
     @property
     def app(self) -> WebApp:
@@ -95,7 +107,7 @@ def keyword_arguments(params: list[RouteParam], values: dict[str, str]) -> str:
 def annotation_text(p: RouteParam) -> str:
     node = p.info.node
     assert isinstance(node, ast.arg) and node.annotation is not None
-    return source_text(node.annotation)
+    return tree_text(node.annotation)
 
 
 def awaited(call: str, is_async: bool) -> str:
@@ -303,19 +315,27 @@ class RouteWriter:
             self.put("\n".join(lines))
 
 
-def entry_source(program: WebProgram) -> str:
-    n, scope = f"{V}n", f"{V}scope"
-    lines = [
-        f"async def {V}{ENTRY}({REQUEST}: WebRequest) -> None:",
-        f"    {n}: int = {w('match')}({REQUEST})",
-        f"    {scope}: int = {w('scope')}({REQUEST})",
-    ]
-    for app in program.apps:
+def route_lines(app: WebApp, depth: str) -> list[str]:
+    n = f"{V}n"
+    lines: list[str] = []
+    for number in range(app.first + 1, app.first + len(app.routes) + 1):
         lines += [
-            f"    {'if' if app.index == 0 else 'elif'} {scope} == {app.index}:",
-            f"        await {V}app{app.index}({REQUEST}, {n})",
+            f"{depth}{'elif' if lines else 'if'} {n} == {number}:",
+            f"{depth}    await {V}route{number}({REQUEST})",
         ]
-    return "\n".join(lines) + "\n"
+    return [*lines, f"{depth}if {n} < 0:", f"{depth}    raise {V}refused({REQUEST}, {n})"]
+
+
+def dispatch_source(program: WebProgram) -> str:
+    n = f"{V}n"
+    lines = [f"async def {V}dispatch({REQUEST}: WebRequest) -> None:", f"    {n}: int = {w('match')}({REQUEST})"]
+    for app in program.apps[1:]:
+        lines += [
+            f"    if {w('scope')}({REQUEST}) == {app.index}:",
+            f"        await {V}app{app.index}({REQUEST}, {n})",
+            "        return",
+        ]
+    return "\n".join([*lines, *route_lines(program.app, "    ")]) + "\n"
 
 
 def depth(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> int:
@@ -343,18 +363,31 @@ def exception_handlers(program: WebProgram, app: WebApp) -> list[tuple[str, str]
 
 
 def app_source(program: WebProgram, app: WebApp) -> str:
-    n = f"{V}n"
-    lines = [f"async def {V}app{app.index}({REQUEST}: WebRequest, {n}: int) -> None:", "    try:"]
-    for number in range(app.first + 1, app.first + len(app.routes) + 1):
-        lines += [
-            f"        {'if' if number == app.first + 1 else 'elif'} {n} == {number}:",
-            f"            await {V}route{number}({REQUEST})",
-        ]
-    lines += [f"        if {n} < 0:", f"            raise {V}refused({REQUEST}, {n})"]
+    head = f"async def {V}app{app.index}({REQUEST}: WebRequest, {V}n: int) -> None:"
+    return "\n".join([head, *guarded_lines(route_lines(app, "        "), exception_handlers(program, app))]) + "\n"
+
+
+def guarded_lines(run: list[str], handlers: list[tuple[str, str]]) -> list[str]:
+    lines = ["    try:", *run]
     lines += [f"        if not {w('answered')}({REQUEST}):", f"            raise RuntimeError({SWALLOWED!r})"]
-    for name, expression in exception_handlers(program, app):
+    for name, expression in handlers:
         lines += [f"    except {name} as {FAILURE}:", f"        {expression}"]
-    return "\n".join(lines) + "\n"
+    return lines
+
+
+def entry_source(program: WebProgram) -> str:
+    handlers = exception_handlers(program, program.app)
+    run = [f"        await {V}dispatch({REQUEST})"]
+    head = f"async def {V}{ENTRY}({REQUEST}: WebRequest) -> None:"
+    if not program.app.middleware:
+        return "\n".join([head, *guarded_lines(run, handlers)]) + "\n"
+    inner = [h for h in handlers if h[0] != "Exception"]
+    [outer] = [h for h in handlers if h[0] == "Exception"]
+    lines = [f"async def {V}inner({REQUEST}: WebRequest) -> None:", *guarded_lines(run, inner)]
+    lines += [f"async def {CALL}({REQUEST}: WebRequest) -> WebResponse:", f"    await {V}inner({REQUEST})"]
+    lines += [f"    return {V}taken({REQUEST})", head, "    try:"]
+    lines += [f"        {V}made = await {V}layer0({REQUEST})", f"        {w('send')}({REQUEST}, {V}made)"]
+    return "\n".join([*lines, f"    except Exception as {FAILURE}:", f"        {outer[1]}"]) + "\n"
 
 
 def lifespan_function(program: WebProgram, anchor: ast.AST) -> list[ast.stmt]:
@@ -420,9 +453,9 @@ def replaced_functions(program: WebProgram) -> set[str]:
     return found
 
 
-def kept_statements(program: WebProgram) -> list[ast.stmt]:
+def kept_statements(program: WebProgram, layered: set[str]) -> list[ast.stmt]:
     used = referenced(program.body)
-    dropped = {name for name in replaced_functions(program) if name not in used}
+    dropped = {name for name in [*replaced_functions(program), *layered] if name not in used}
     return [n for n in program.body if not (isinstance(n, Function) and n.name in dropped)]
 
 
@@ -452,7 +485,14 @@ def prelude_text(program: WebProgram) -> str:
         text = text.replace(BASE_PATH, f'ttw__web_part(self, 3), {root + "/"!r}, "")')
     if program.request_fields:
         text = program.request_fields + text.replace(REQUEST_INIT, REQUEST_INIT + REQUEST_STATE) + MAKE_REQUEST
-    return IMPORTS + text + (SECURITY if program.unit.schemes else "")
+    return IMPORTS + text + (SECURITY if program.unit.schemes else "") + optional_prelude(program)
+
+
+def optional_prelude(program: WebProgram) -> str:
+    parts = [MIDDLEWARE_PRELUDE] if program.app.middleware else []
+    parts += [STREAM_PRELUDE] if "stream" in program.needs else []
+    parts += [FILE_PRELUDE] if "files" in program.needs else []
+    return "".join(parts)
 
 
 def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
@@ -463,12 +503,18 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
             generated += RouteWriter(program, spec, i).function()
     with errors.within():
         generated += lifespan_function(program, anchor)
-    for app in program.apps:
+    for app in program.apps[1:]:
         generated += built(app_source(program, app), anchor)
-    generated += built(entry_source(program), anchor)
+    layers: list[ast.stmt] = []
+    layered: set[str] = set()
+    if program.app.middleware:
+        with errors.within():
+            layers = layer_statements(program.app, program.unit, anchor)
+            layered = replaced_by_layers(program.app, program.unit)
+    generated += built(dispatch_source(program), anchor) + built(entry_source(program), anchor) + layers
     tasks = program.scheduled.source() if program.scheduled.used else ""
     prelude = built(prelude_text(program), anchor)
     generated += built(tasks, anchor) + built(program.state_source, anchor)
-    kept = without_unused(kept_statements(program), generated)
+    kept = without_unused(kept_statements(program, layered), generated)
     index = after_imports(kept)
     return [*kept[:index], *prelude, *kept[index:], *generated]

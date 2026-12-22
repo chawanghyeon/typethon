@@ -1,0 +1,106 @@
+[
+ {
+  "method": "GET",
+  "path": "/send/ann",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/log",
+  "headers": {},
+  "body": "",
+  "delay": 0.3
+ },
+ {
+  "method": "GET",
+  "path": "/stream/3",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/stream/0",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/file",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "HEAD",
+  "path": "/file",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/file",
+  "headers": {
+   "range": "bytes=0-4"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/file",
+  "headers": {
+   "range": "bytes=-6"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/file",
+  "headers": {
+   "range": "bytes=100-"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/file",
+  "headers": {
+   "range": "items=0-4"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/file",
+  "headers": {
+   "range": "bytes=5-2"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/file",
+  "headers": {
+   "range": "bytes=0-4",
+   "if-range": "\"nope\""
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/plain",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/download",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing-file",
+  "headers": {},
+  "body": ""
+ }
+]

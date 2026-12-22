@@ -1,8 +1,7 @@
-error[unsupported-operator]: this value may be any of int | str
+error[unsupported-operator]: unsupported operand types str and int
  --> union_narrowing_ended.py:4:16
   |
 4 |         return v + 1
   |                ^^^^^
-  = help: test `isinstance(..., int)` or `isinstance(..., str)` first, which narrows the value to that type
 
 1 error

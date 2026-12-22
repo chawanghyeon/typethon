@@ -1,0 +1,7 @@
+error[invalid-arguments]: `@app.middleware("http")` is the only kind of middleware
+ --> middleware_kind.py:6:2
+  |
+6 | @app.middleware("websocket")
+  |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a middleware class is made again for each request, so it keeps nothing in `self`
+ --> middleware_state_in_class.py:9:9
+  |
+9 |         self.seen.append(request.method)
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: keep state in a module value
+
+1 error

@@ -4,9 +4,10 @@ from typethon.astutil import loaded, placed, source_text, starred, string_litera
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.exception_classes import base_initializer
+from typethon.natives import made_name
 from typethon.web_handlers import JsonText, intrinsic_call
 from typethon.web_lower import WebProgram
-from typethon.web_names import CANONICAL, CHANGED
+from typethon.web_names import CANONICAL, CHANGED, V
 from typethon.web_params import Function, Unit, keywords, leaf, rewrite_signature, signature
 
 RESPONSE_PARAMS = {
@@ -15,6 +16,17 @@ RESPONSE_PARAMS = {
     "HTMLResponse": ("content", "status_code", "headers", "media_type", "background"),
     "PlainTextResponse": ("content", "status_code", "headers", "media_type", "background"),
     "RedirectResponse": ("url", "status_code", "headers", "background"),
+    "StreamingResponse": ("content", "status_code", "headers", "media_type", "background"),
+    "FileResponse": (
+        "path",
+        "status_code",
+        "headers",
+        "media_type",
+        "background",
+        "filename",
+        "stat_result",
+        "content_disposition_type",
+    ),
 }
 HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
 DEFAULT_STATUS = {"RedirectResponse": 307}
@@ -25,7 +37,10 @@ MEDIA = {
     "JSONResponse": "application/json",
     "Response": None,
     "RedirectResponse": None,
+    "StreamingResponse": None,
+    "FileResponse": None,
 }
+REQUEST = "$request"
 
 
 def json_read(e: ast.expr) -> ast.Attribute | None:
@@ -38,15 +53,33 @@ def json_read(e: ast.expr) -> ast.Attribute | None:
 
 
 class Names(ast.NodeTransformer):
-    def __init__(self, unit: Unit) -> None:
+    def __init__(self, unit: Unit, routes: set[str], needs: set[str]) -> None:
         self.unit = unit
+        self.routes = routes
+        self.needs = needs
+        self.current: str | None = None
         self.http_error = False
         self.http_errors: set[str] = set()
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
+        return self.within(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.stmt:
+        return self.within(node)
+
+    def within(self, node: Function) -> Function:
+        outer = self.current
+        self.current = outer or node.name
+        self.generic_visit(node)
+        self.current = outer
+        return node
 
     def web_leaf(self, node: ast.expr) -> str | None:
         return self.unit.imports.web_name(node)
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
+        if node.id.startswith(V):
+            return placed(ast.Name(made_name(node.id), node.ctx), node)
         leaf = self.web_leaf(node)
         return node if leaf is None else self.canonical(node, leaf)
 
@@ -148,12 +181,14 @@ class Names(ast.NodeTransformer):
             found[key] = value
         if "background" in found:
             raise error_at(found["background"], Code.UNSUPPORTED_SYNTAX, "background tasks are not supported yet")
+        if "stat_result" in found:
+            raise error_at(found["stat_result"], Code.UNSUPPORTED_SYNTAX, "`stat_result` is read from the file itself")
         return {key: self.visit(value) for key, value in found.items()}
 
     def response_call(self, node: ast.Call, name: str) -> ast.expr:
         args = self.arguments(node, name)
         first = RESPONSE_PARAMS[name][0]
-        if first not in args and name in ("JSONResponse", "RedirectResponse"):
+        if first not in args and name in ("JSONResponse", "RedirectResponse", "StreamingResponse", "FileResponse"):
             raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` needs `{first}`")
         content = args.get(first, placed(ast.Constant(None), node))
         status = args.get("status_code", placed(ast.Constant(DEFAULT_STATUS.get(name, 200)), node))
@@ -162,9 +197,35 @@ class Names(ast.NodeTransformer):
         if name == "RedirectResponse":
             target = intrinsic_call("quote_text", [content], node)
             return self.made_response([target, status, headers], "redirect_response", node)
+        if name == "StreamingResponse":
+            return self.streamed(content, [status, media, headers], node)
+        if name == "FileResponse":
+            return self.file_response(args, status, headers, node)
         if name == "JSONResponse":
             content = self.json_text(content)
         return self.made_response([encoded(content), status, media, headers], "made_response", node)
+
+    def streamed(self, content: ast.expr, rest: list[ast.expr], node: ast.Call) -> ast.expr:
+        self.needs.add("stream")
+        chunk = placed(ast.Name("$chunk", ast.Store()), node)
+        part = intrinsic_call("encoded", [loaded("$chunk", node)], node)
+        items = placed(ast.ListComp(part, [ast.comprehension(chunk, content, [], 0)]), node)
+        join = placed(ast.Attribute(placed(ast.Constant(b""), node), "join", ast.Load()), node)
+        body = placed(ast.Call(join, [items], []), node)
+        return self.made_response([body, *rest], "stream_response", node)
+
+    def file_response(self, args: dict[str, ast.expr], status: ast.expr, headers: ast.expr, node: ast.Call) -> ast.expr:
+        if self.current not in self.routes:
+            raise error_at(
+                node,
+                Code.UNSUPPORTED_SYNTAX,
+                "`FileResponse` reads the Range header of its request, so write it in the route function",
+            )
+        self.needs.add("files")
+        none = placed(ast.Constant(None), node)
+        kind = args.get("content_disposition_type", placed(ast.Constant("attachment"), node))
+        given = [args["path"], status, args.get("media_type", none), args.get("filename", none), kind, headers]
+        return self.made_response([loaded(REQUEST, node), *given], "file_response", node)
 
     def made_response(self, args: list[ast.expr], function: str, node: ast.Call) -> ast.expr:
         return placed(ast.Call(loaded(f"${function}", node), args, []), node)
@@ -193,7 +254,7 @@ def rewrite_changed(function: Function, unit: Unit) -> None:
 
 
 def rewrite_program(program: WebProgram, errors: Diagnostics) -> None:
-    names = Names(program.unit)
+    names = Names(program.unit, {r.func for app in program.apps for r in app.routes}, program.needs)
     for node in program.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == program.app.lifespan:
             node.args.args = []
@@ -203,3 +264,4 @@ def rewrite_program(program: WebProgram, errors: Diagnostics) -> None:
                 program.scheduled.lower(function)
                 rewrite_changed(function, program.unit)
             names.visit(node)
+    program.server.files = "files" in program.needs

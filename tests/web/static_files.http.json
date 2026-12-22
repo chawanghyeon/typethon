@@ -1,0 +1,130 @@
+[
+ {
+  "method": "GET",
+  "path": "/api",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static/notes.txt",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static/notes.txt",
+  "headers": {
+   "range": "bytes=6-10"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static/notes.txt",
+  "headers": {
+   "if-none-match": "*"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static/notes.txt",
+  "headers": {
+   "if-modified-since": "Sat, 01 Jan 2050 00:00:00 GMT"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static/notes.txt",
+  "headers": {
+   "if-modified-since": "Mon, 01 Jan 1990 00:00:00 GMT"
+  },
+  "body": ""
+ },
+ {
+  "method": "HEAD",
+  "path": "/static/notes.txt",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "POST",
+  "path": "/static/notes.txt",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static/missing.txt",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static/../static_files.py",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static/%2e%2e/static_files.py",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/static/site",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/site/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/site",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/site/docs",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/site/docs/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/site/nope.txt",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/site/index.html",
+  "headers": {},
+  "body": ""
+ }
+]

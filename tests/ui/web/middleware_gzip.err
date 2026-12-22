@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `GZipMiddleware` is not provided: it needs a deflate encoder that writes the bytes zlib writes
+ --> middleware_gzip.py:5:20
+  |
+5 | app.add_middleware(GZipMiddleware, minimum_size=500)
+  |                    ^^^^^^^^^^^^^^
+
+1 error

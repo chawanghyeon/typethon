@@ -55,7 +55,7 @@ def tables() -> tuple[str, ...]:
     )
 
 
-def digest_definitions(functions: list[str]) -> list[str]:
-    if not any(PREFIX in text for text in functions):
+def digest_definitions(functions: list[str], tagged: bool) -> list[str]:
+    if not tagged and not any(PREFIX in text for text in functions):
         return []
     return [*tables(), header(DIGEST)]

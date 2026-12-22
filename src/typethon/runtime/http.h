@@ -322,7 +322,7 @@ static int tt_http_request_line(tt_hconn *c, const char *b, int64_t s, int64_t e
     c->http10 = b[eol - 1] == '0';
     c->req.method = tt_str_new(b + s, m - s);
     c->req.version = tt_str_new(c->http10 ? "1.0" : "1.1", 3);
-    c->head_only = tt_http_ieq(b + s, m - s, "HEAD");
+    c->head_only = tt_http_ieq(b + s, m - s, "head");
     return tt_http_target(c, b, t0, t1);
 }
 

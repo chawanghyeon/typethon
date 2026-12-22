@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `FileResponse` reads the Range header of its request, so write it in the route function
+ --> file_response_helper.py:8:12
+  |
+8 |     return FileResponse("page.html")
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

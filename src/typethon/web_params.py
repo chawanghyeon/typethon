@@ -520,6 +520,12 @@ def is_generator(node: Definition) -> bool:
     return not isinstance(node, ast.ClassDef) and has_yield(own_nodes(node))
 
 
+def texts_in(value: object) -> list[str] | None:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        return None
+    return [str(v) for v in value]
+
+
 def returns_of(node: Function) -> ast.expr:
     if node.returns is None:
         raise error_at(

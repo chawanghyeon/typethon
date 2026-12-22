@@ -207,7 +207,7 @@ class WebApp:
     webhooks: list[Route] = field(default_factory=list)
     models: dict[str, Model] = field(default_factory=dict)
     handlers: dict[str, str] = field(default_factory=dict)
-    middleware: list[ast.expr] = field(default_factory=list)
+    middleware: list[ast.Call] = field(default_factory=list)
     lifespan: str | None = None
     startup: list[str] = field(default_factory=list)
     shutdown: list[str] = field(default_factory=list)
@@ -275,6 +275,7 @@ class WebServer:
     reads: list[Read] = field(default_factory=list)
     answers: list[Answer] = field(default_factory=list)
     request_state: bool = False
+    files: bool = False
     apps: list[WebApp] = field(default_factory=list)
 
 

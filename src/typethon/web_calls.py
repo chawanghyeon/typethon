@@ -65,6 +65,18 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "joined": ([STR, STR, STR], STR),
     "dumps": ([STR, INT, BOOL, BOOL], STR),
     "loads": ([STR], STR),
+    "file_size": ([STR], INT),
+    "file_etag": ([STR], STR),
+    "file_date": ([STR], STR),
+    "file_range": ([STR, INT, INT], BYTES),
+    "mime_of": ([STR], STR),
+    "quote_path": ([STR], STR),
+    "random_hex": ([INT], STR),
+    "static_lookup": ([STR, STR, BOOL], STR),
+    "http_seconds": ([STR], INT),
+    "reply_status": ([None], INT),
+    "reply_body": ([None], BYTES),
+    "reply_clear": ([None], NONE),
 }
 
 

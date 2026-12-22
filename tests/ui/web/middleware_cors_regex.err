@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `allow_origin_regex` is not supported yet: list the origins in `allow_origins`
+ --> middleware_cors_regex.py:5:55
+  |
+5 | app.add_middleware(CORSMiddleware, allow_origin_regex=r"https://.*\.example\.com")
+  |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

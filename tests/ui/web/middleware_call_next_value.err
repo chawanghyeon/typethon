@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `call_next` is only called, as `await call_next(request)`
+ --> middleware_call_next_value.py:8:13
+  |
+8 |     later = call_next
+  |             ^^^^^^^^^
+
+1 error

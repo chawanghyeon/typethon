@@ -61,6 +61,9 @@ def binding(n: ast.AST) -> tuple[ast.expr | None, ast.expr | None]:
     return (n.target, n.value) if isinstance(n, ast.AnnAssign) else (None, None)
 
 
+STORED = "a field or a list element"
+
+
 class Assignments(CheckContext):
     aliases: list[tuple[str, str]]
     uses: dict[ast.expr, Mode]
@@ -365,24 +368,25 @@ class Assignments(CheckContext):
         key, lent = self.bindings.key(target), self.lends(value)
         lent_names = self.current().lent
         if var is not None and (key in lent_names) != (lent and self.lends_optional(value)):
-            what = "a value stored in a dict" if key in lent_names else "a field or a list element"
-            raise error_at(
-                target,
-                Code.BORROWED_MUTATION,
-                f"`{target.id}` borrows {what}",
-                help_only("give the new value another name"),
-            )
+            raise self.rebinds_borrow(target, var, "a value stored in a dict" if key in lent_names else STORED)
         if lent:
             lent_names |= {key} if self.lends_optional(value) else set()
         elif isinstance(value, ast.Name) and self.is_reference(value):
             self.alias(target, value)
         elif not self.is_member(value):
-            raise error_at(
-                target,
-                Code.BORROWED_MUTATION,
-                f"`{target.id}` borrows a field or a list element",
-                help_only("give the new value another name"),
-            )
+            raise self.rebinds_borrow(target, var, STORED)
+
+    def rebinds_borrow(self, target: ast.Name, var: Var | None, what: str) -> CompileError:
+        slot = (self.current().name, self.bindings.key(target))
+        if var is not None and immutable(var.type) and slot not in self.module.modes.taking:
+            self.module.modes.taking.add(slot)
+            return CompileError()
+        return error_at(
+            target,
+            Code.BORROWED_MUTATION,
+            f"`{target.id}` borrows {what}",
+            help_only("give the new value another name"),
+        )
 
     def require_unfrozen(self, e: ast.expr) -> None:
         for node in access_path(e):

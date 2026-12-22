@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `packages=...` is not supported in `StaticFiles(...)` yet
+ --> static_packages.py:5:43
+  |
+5 | app.mount("/static", StaticFiles(packages=["pkg"]), name="static")
+  |                                           ^^^^^^^
+
+1 error

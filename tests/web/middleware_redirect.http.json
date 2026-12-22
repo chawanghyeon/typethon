@@ -1,0 +1,34 @@
+[
+ {
+  "method": "GET",
+  "path": "/x",
+  "headers": {
+   "host": "testserver"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/x?a=1&b=2",
+  "headers": {
+   "host": "example.com:80"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/x",
+  "headers": {
+   "host": "example.com:8080"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/x",
+  "headers": {
+   "host": "Example.COM:443"
+  },
+  "body": ""
+ }
+]

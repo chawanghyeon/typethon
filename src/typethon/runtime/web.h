@@ -626,6 +626,7 @@ static int64_t tt_web_mounted(const tt_web_ctx *c) {
 
 static int64_t tt_web_pairs_of(tt_web_ctx *c, int64_t kind, tt_pairs **pairs) {
     if (kind == 0) return c->request->header_count;
+    if (kind == 4) return c->response->header_count;
     if (kind == 3) return tt_web_mounted(c) + (c->route ? c->route->params : 0);
     tt_web_texts(c, kind == 1 ? TT_IN_QUERY : TT_IN_COOKIE, "", NULL, false);
     *pairs = kind == 1 ? &c->query : &c->cookies;
@@ -665,11 +666,32 @@ static tt_str tt_web_pair(void *request, int64_t kind, int64_t i, bool value, in
     tt_pairs *pairs = NULL;
     if (kind == 3) return tt_web_parameter(c, i, value);
     tt_web_pairs_of(c, kind, &pairs);
-    if (kind == 0) {
-        tt_json text = tt_web_header_node(c, value ? &c->request->headers[i].value : &c->request->headers[i].name);
+    if (kind == 0 || kind == 4) {
+        tt_header *h = kind == 0 ? &c->request->headers[i] : &c->response->headers[i];
+        tt_json text = tt_web_header_node(c, value ? &h->value : &h->name);
         return tt_str_new(text.ptr, text.len);
     }
     return tt_copy_str(value ? &pairs->items[i].value : &pairs->items[i].name);
+}
+
+static int64_t tt_web_reply_status(void *request, int line) {
+    (void)line;
+    return tt_web_of(request)->response->status;
+}
+
+static tt_bytes tt_web_reply_body(void *request, int line) {
+    (void)line;
+    tt_str *body = &tt_web_of(request)->response->body;
+    return body->len == 0 ? tt_bytes_new("", 0) : tt_bytes_new(body->ptr, body->len);
+}
+
+static void tt_web_reply_clear(void *request, int line) {
+    (void)line;
+    tt_web_ctx *c = tt_web_of(request);
+    tt_http_headers_drop(c->response->headers, c->response->header_count);
+    tt_drop_str(&c->response->body);
+    *c->response = (tt_response){.body = tt_no_str()};
+    c->answered = c->direct = false;
 }
 
 static void tt_web_http_response(void *request, int64_t status, tt_str *detail, tt_str *headers, int line) {

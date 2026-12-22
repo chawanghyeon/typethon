@@ -1089,8 +1089,32 @@ documentation pages included. Anything outside the lists below is rejected with 
   that uses scopes runs once for each set of scopes, and `/openapi.json` lists the schemes under `securitySchemes` and
   the scopes of each operation. A scope has no space in it. A scheme that is not in this list, such as `OpenIdConnect`,
   is rejected.
-- Not supported yet: `WebSocket`, `StreamingResponse`, `FileResponse`, middleware and `app.mount` of anything but a
-  `FastAPI` app.
+- `StreamingResponse(content, status_code=, headers=, media_type=)` takes a generator, list or any iterable of `str` or
+  `bytes`, and answers with chunked transfer encoding as uvicorn does. The chunks are collected before anything is
+  sent, so the answer is one chunk, a generator that raises gives a 500 instead of a cut answer, and a stream that
+  never ends is not supported.
+- `FileResponse(path, status_code=, headers=, media_type=, filename=, content_disposition_type=)` is written in the
+  route function itself, as it reads the `Range`, `If-Range` and method of its request. It sends the headers of
+  starlette 1.11.2 (`content-type` guessed with `mimetypes`, `accept-ranges`, `content-disposition`, `content-length`,
+  `last-modified` and an `etag` made as starlette makes it), one range as 206, several as `multipart/byteranges` with a
+  random boundary, 400 for a malformed range and 416 for one past the end. The whole file is read into memory, a
+  missing file raises `RuntimeError` as in starlette, and a range number is read as ASCII digits with an optional sign.
+- `app.mount(path, StaticFiles(directory="...", html=False, follow_symlink=False))` serves a folder as starlette does:
+  405 with `Allow: GET, HEAD` for another method, 404 for a missing file, a folder or a path outside the folder, 304 for
+  a matching `If-None-Match` or an `If-Modified-Since` in the usual `Sun, 06 Nov 1994 08:49:37 GMT` form, and with
+  `html=True` a folder's `index.html` (redirecting to the path with a slash), and `404.html`. It is a route of the app,
+  not a sub-application, so it is matched in the order of `get`, `post` and `mount` calls. `packages=` is rejected and
+  `check_dir` is not checked, since a missing folder gives 404.
+- Middleware wraps the routes in starlette's order: the last one added is the outermost, and an exception a middleware
+  raises is not handled by an exception handler but by the `Exception` one, as starlette's is. `@app.middleware("http")`
+  and the `dispatch` of a class based on `BaseHTTPMiddleware` are `async def (request, call_next)` that call
+  `await call_next(request)` with the request they took, and nothing else with `call_next`; a class is made again for
+  each request, so it keeps nothing in `self`, and a module value keeps what lasts. `CORSMiddleware` (but not
+  `allow_origin_regex`), `TrustedHostMiddleware` (a Host header in square brackets, which is an IPv6 address, is read as
+  invalid) and `HTTPSRedirectMiddleware` are written from their options. `GZipMiddleware` needs a deflate encoder and
+  `SessionMiddleware` a signed cookie, so both are rejected, as is `FastAPI(middleware=[...])`.
+- Not supported yet: `WebSocket`, middleware of a mounted app and `app.mount` of anything but a `FastAPI` app or
+  `StaticFiles`.
 
 ## Hashing, encoding and random bytes
 

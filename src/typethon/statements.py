@@ -8,6 +8,7 @@ from typethon.collect import (
 from typethon.context import CheckContext
 from typethon.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.markers import SETTER
+from typethon.narrow import common
 from typethon.program import (
     Destructure,
     Func,
@@ -61,8 +62,8 @@ class Statements(CheckContext):
         handler(s)
         if isinstance(s, ast.Assign | ast.AnnAssign):
             self.kill_assigned([s])
-        if isinstance(s, ast.Assign) and READ_BACK in vars(s):
-            self.present_again(s.targets[0])
+        if isinstance(s, ast.Assign):
+            self.narrow_stored(s, READ_BACK in vars(s))
 
     def stmt_Assign(self, s: ast.Assign) -> None:
         if isinstance(s.targets[0], ast.Tuple) and self.is_swap(s):
@@ -83,11 +84,6 @@ class Statements(CheckContext):
                 f"`{text}` makes every target one {shared} in CPython",
                 help_only("assign each its own"),
             )
-
-    def present_again(self, target: ast.expr) -> None:
-        t, key = self.types[target], self.path_key(target)
-        if isinstance(t, OptT) and key is not None:
-            self.narrow({key: t.inner})
 
     def set_property(self, target: ast.expr, value: ast.expr) -> bool:
         if isinstance(target, ast.Subscript) and self.partial_kind(target.value, ast.Dict) is not None:
@@ -241,10 +237,15 @@ class Statements(CheckContext):
         when_true, when_false = self.narrowing(s.test)
         if isinstance(s, ast.While):
             self.loop(s.body, when_true)
-        else:
-            self.narrowed_block(s.body, when_true)
-            when_false = {**when_false, **self.otherwise.get(s, {})}
-        self.narrowed_block(s.orelse, when_false)
+            self.narrowed_block(s.orelse, when_false)
+            return
+        ends = [
+            self.narrowed_block(s.body, when_true),
+            self.narrowed_block(s.orelse, {**when_false, **self.otherwise.get(s, {})}),
+        ]
+        reached = [end for end in ends if end is not None]
+        if reached:
+            self.narrow(common(reached))
 
     def stmt_Assert(self, s: ast.Assert) -> None:
         self.condition(s.test)

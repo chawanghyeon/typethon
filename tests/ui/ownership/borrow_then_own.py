@@ -1,7 +1,8 @@
 def main() -> None:
-    names = ["a", "b"]
-    first = names[0]
-    first = "z"
+    rows = [["a"], ["b"]]
+    first = rows[0]
+    print(first)
+    first = ["z"]
     print(first)
 
 

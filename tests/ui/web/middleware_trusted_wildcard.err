@@ -1,0 +1,7 @@
+error[invalid-arguments]: Domain wildcard patterns must be like '*.example.com'.
+ --> middleware_trusted_wildcard.py:5:1
+  |
+5 | app.add_middleware(TrustedHostMiddleware, allowed_hosts=["example.*"])
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error
