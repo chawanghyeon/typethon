@@ -1,0 +1,15 @@
+error[invalid-arguments]: `Item` takes keyword arguments only, as pydantic's models do
+  --> positional_and_unknown.py:10:14
+   |
+10 |     a = Item("pen", 1.0)
+   |              ^^^^^
+   = help: name each argument; pydantic takes keywords only (unsafe fix)
+
+error[invalid-arguments]: `Item` has no field `colour`; pydantic would ignore the argument
+  --> positional_and_unknown.py:11:44
+   |
+11 |     b = Item(name="pen", price=1.0, colour="red")
+   |                                            ^^^^^
+   = help: remove it
+
+2 errors

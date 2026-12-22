@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `extra` is "ignore" or "forbid"; "allow" keeps undeclared keys in a `dict[str, Any]`
+ --> extra_allow.py:5:37
+  |
+5 |     model_config = ConfigDict(extra="allow")
+  |                                     ^^^^^^^
+  = help: declare the fields the model holds
+
+1 error

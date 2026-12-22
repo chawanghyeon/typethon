@@ -71,12 +71,16 @@ def without_alias(node: ast.ImportFrom, alias: ast.alias, tree: ast.Module, buil
     return Fix(f"write `{builtin}[...]`", Applicability.SAFE, (statement, *uses))
 
 
+def renamed_import(node: ast.stmt, alias: ast.alias) -> CompileError:
+    return error_at(node, Code.INVALID_IMPORT, f"`{alias.name}` is imported under its own name, without `as`")
+
+
 def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> CompileError:
     module_name = node.module if isinstance(node, ast.ImportFrom) else None
     names = [(module_name, a) for a in node.names]
     module, alias = next((m, a) for m, a in names if (m, a.name) not in ALLOWED_IMPORTS or a.asname is not None)
     if alias.asname is not None:
-        return error_at(node, Code.INVALID_IMPORT, f"`{alias.name}` is imported under its own name, without `as`")
+        return renamed_import(node, alias)
     if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name in DEPRECATED_ALIASES:
         fix = without_alias(node, alias, tree, DEPRECATED_ALIASES[alias.name])
         return error_at(

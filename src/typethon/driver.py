@@ -33,6 +33,8 @@ from typethon.errors import (
 from typethon.extension import extension_source
 from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
+from typethon.model_web import finish_models
+from typethon.models import lower_models
 from typethon.program import Fresh, Program
 from typethon.resolve import resolve_module
 from typethon.stub import stub_source
@@ -87,12 +89,16 @@ def parse(source: str) -> ast.Module:
 
 
 def front_end(source: str, errors: Diagnostics, executable: bool = True) -> Program:
-    module = validate(parse(source), errors, executable)
+    tree = parse(source)
+    models = lower_models(tree, errors)
+    module = validate(tree, errors, executable)
     fresh = Fresh()
     lowered = lower_module(module, fresh, errors)
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
-    return check_types(module, lowered, resolved, fresh, errors)
+    prog = check_types(module, lowered, resolved, fresh, errors)
+    finish_models(prog, models, errors)
+    return prog
 
 
 def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:

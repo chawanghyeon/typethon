@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import access_path, method_call, source_text, takes_slice
+from typethon.astutil import access_path, empty_set, method_call, source_text, takes_slice
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
@@ -14,9 +14,6 @@ from typethon.program import (
     Var,
 )
 from typethon.statements import require_assignable
-from typethon.syntax import (
-    empty_set,
-)
 from typethon.types import (
     ClassT,
     DictT,

@@ -1,0 +1,8 @@
+error[invalid-assignment]: `Item` is frozen, so pydantic raises `ValidationError` where the program assigns `name`
+  --> print_and_frozen.py:13:5
+   |
+13 |     item.name = "b"
+   |     ^^^^^^^^^
+   = help: build a changed copy with `model_copy(update={...})`
+
+1 error

@@ -9,11 +9,13 @@ from typethon.astutil import (
     Comprehension,
     access_path,
     call_args,
+    calls_builtin,
     display_items,
     every_arg,
     field_name,
     generic_params,
     is_coroutine,
+    is_docstring,
     named,
     named_base,
     placed,
@@ -297,10 +299,6 @@ def first_statement(tree: ast.Module, skipped: Callable[[ast.stmt], bool]) -> in
     return (
         min([rest[0].lineno, *(d.lineno for d in getattr(rest[0], "decorator_list", []))]) if rest else end_line(tree)
     )
-
-
-def is_docstring(node: ast.stmt) -> bool:
-    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
 
 
 def is_future_import(node: ast.stmt) -> bool:
@@ -827,18 +825,10 @@ def is_store(n: ast.AST) -> TypeGuard[ast.Name]:
     return isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
 
 
-def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
-    return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
-
-
 def collected(e: Comprehension) -> ast.expr:
     if isinstance(e, ast.DictComp):
         return placed(ast.Tuple([e.key, e.value], ast.Load()), e.key)
     return e.elt
-
-
-def empty_set(e: ast.expr, names: tuple[str, ...] = ("set", "frozenset")) -> bool:
-    return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id in names and not call_args(e)
 
 
 def folded(e: ast.expr) -> bool:

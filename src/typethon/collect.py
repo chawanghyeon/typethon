@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from typethon.astutil import (
     annotated_parts,
+    called_name,
     display_items,
     field_name,
     generic_name,
@@ -99,6 +100,7 @@ LENT = "a function value is lent to the call it is passed to, as Rust lends a cl
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(IMPORTED_MODULES)
 RESERVED |= {"None", "True", "False"}
+SHADOWED = BUILTINS - set(PRIMS) - set(GENERICS)
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
@@ -157,6 +159,14 @@ def merged_literals(members: list[Type]) -> list[Type]:
     return merged
 
 
+def shadowable(name: str, func: Func | None) -> bool:
+    return (
+        func is not None
+        and name in SHADOWED
+        and all(called_name(n) != name for n in ast.walk(func.node) if isinstance(n, ast.Call))
+    )
+
+
 def varying(parts: list[ast.expr]) -> bool:
     return len(parts) == 2 and isinstance(parts[1], ast.Constant) and parts[1].value is Ellipsis
 
@@ -179,7 +189,7 @@ class Collector(CheckContext):
 
     def declare(self, func: Func, node: ast.Name | ast.arg, kind: Kind, t: Type) -> None:
         name = node.id if isinstance(node, ast.Name) else node.arg
-        self.check_name(name, node)
+        self.check_name(name, node, func)
         shown = source_text(node) if name.startswith("$") else name
         func.vars[self.bindings.key(node) if isinstance(node, ast.Name) else name] = Var(kind, t, shown)
 

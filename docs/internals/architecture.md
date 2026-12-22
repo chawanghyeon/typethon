@@ -17,6 +17,9 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `coroutines.py` | each coroutine's frame: a struct of its locals that embeds the frames it awaits, the function that polls it and resumes at the `await` it stopped at, the one that cancels it by unwinding from that `await`, and the glue that spawns, boxes and runs it, as the C of `asyncio.sleep`, `gather` and `create_task` | `rustc_mir_transform::coroutine`, Rust `Future::poll`, `Box::pin` |
 | `callables.py` | each function value's C: a struct per `Callable[...]` type that holds the call, a struct per function passed as a value that adds the variables it reads, and a thunk that calls the function with them | `rustc_codegen_ssa::meth` closure vtables, C++ lambda closure types |
 | `enums.py` | each enum's tables of names, texts and values, and the functions that print, look up, compare and hash its members; a `StrEnum` or `IntEnum` prints its value, and `build.py` reads a member of an enum that is also a `str` or `int` through its value where one is expected | CPython `Lib/enum.py` |
+| `model_c.py` | `model_dump_json` and `model_validate_json` of each model: the validators a field and a model run after they are read, and the text of a `ValidationError` | pydantic-core `SchemaValidator`, `SchemaSerializer` |
+| `json_c.py` | for each type that crosses the web boundary, the C that reads it from a parsed JSON tree with pydantic's lax conversions, messages and error locations, reads it from text and writes it as JSON; a registry where `date`, `datetime`, `Decimal` and `UUID` add their own | pydantic-core validators and serializers |
+| `regex_c.py` | a `pattern` constraint compiled with CPython's regex parser into the words a small backtracking matcher in `validate.h` runs, with search semantics and the Unicode categories it needs | Rust `regex` as pydantic-core uses it |
 | `intrinsics.py` | the C each intrinsic call becomes, as a template or a function of its argument types, and C literals | `rustc_codegen_ssa::mir::intrinsic` |
 | `vtables.py` | one vtable per class whose objects stand in for a base: its number, field offsets and one slot per method, nested so it starts with its base's and is cast up or down as C++ single inheritance does, and the boxes, thunks and helpers each object needs | `rustc_codegen_ssa::meth`, the Itanium C++ ABI vtable |
 | `dicts.py` | each dict type's entries in insertion order and an index into them probed linearly, as CPython's compact dict keeps entries apart from its index | CPython `Objects/dictobject.c` |
@@ -72,6 +75,11 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `dataclass_shape.py` | the options of `@dataclass(...)`, each `field(...)` and the expression a `default_factory` makes | CPython `Lib/dataclasses.py` |
 | `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions (their arities, argument kinds and C) and `str` methods by name, read by the checker and the emitter | |
 | `special.py` | the special methods a class may define, their parameter counts and result types, and which classes show, compare and order by a method of their own, read by the checker, the builder and the emitter | CPython data model |
+| `model_web.py` | after checking, each model's fields with their checked types for the web stages, and the errors for a model printed with `str`, a frozen model assigned to | `rustc_hir_typeck` after-checks, pydantic `BaseModel` |
+| `models.py` | before `syntax.py`: each `class M(BaseModel)` into a `@dataclass` class, each call of a model with its defaults filled in, and the `pydantic` imports removed | pydantic `_model_construction`, `rustc_ast_lowering` |
+| `model_source.py` | the checking `__init__` of a model, its validators, `model_copy` and JSON methods, written as source text and parsed, and the helpers that print `ValidationError` as pydantic does | pydantic-core `ValidationError` |
+| `model_fields.py` | what `Field(...)`, `Annotated[...]` and `model_config` say about a model, read once into plain data | pydantic `FieldInfo`, `ConfigDict` |
+| `web_model.py` | the data the web stages share: models, fields, routes and apps | rustc `rustc_middle::ty` |
 | `program.py` | the typed program: functions, classes and side tables, with the bindings `resolve.py` and the keys `lower.py` fill | `rustc_middle::ty` |
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
 | `types.py` | type model and the exception hierarchy; `LitT` and `NewT` are `Prim`s that compare equal to their base, so every stage below the checker sees `str` or `int`, and `refined_slot` is where the checker keeps the values and the distinct type | TypeScript literal types, mypy `NewType` |
@@ -85,7 +93,8 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 
 ## How it is built
 
-1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. `driver.py` runs the stages below
+1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. A file that imports `pydantic` goes through `models.py` first, which
+   rewrites each model class into a `@dataclass` class with the `__init__` that checks its fields, so every later stage sees plain classes. `driver.py` runs the stages below
    and calls the C compiler; `cli.py` is the command line.
 2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `syntax.py` and `class_shape.py` reject
    top-level statements, classes and signatures outside the subset. `lower.py` rewrites each

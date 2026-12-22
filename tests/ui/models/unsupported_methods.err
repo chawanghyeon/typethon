@@ -1,0 +1,13 @@
+error[unsupported-syntax]: `model_dump` gives a `dict[str, Any]`, and typethon has no `Any`; read the fields or call `model_dump_json()`
+  --> unsupported_methods.py:10:11
+   |
+10 |     print(item.model_dump())
+   |           ^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: `model_validate` takes a `dict[str, Any]` or any object; call the model or use `model_validate_json(text)`
+  --> unsupported_methods.py:11:11
+   |
+11 |     print(Item.model_validate({"name": "b"}))
+   |           ^^^^^^^^^^^^^^^^^^^
+
+2 errors

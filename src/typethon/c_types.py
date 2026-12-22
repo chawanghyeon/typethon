@@ -14,6 +14,7 @@ from typethon.types import (
     BYTES,
     COMPOUND,
     EXCEPTION,
+    EXCEPTIONS,
     FLOAT,
     FUTURES,
     INT,
@@ -39,6 +40,7 @@ from typethon.types import (
     Type,
     UnionT,
     VarTupleT,
+    ancestors,
     components,
     dict_fields,
     embedded,
@@ -848,3 +850,18 @@ def class_functions(prog: Program) -> list[str]:
         defs += class_shown(prog, name)
         defs += class_less(prog, name)
     return defs
+
+
+def error_code(name: str) -> str:
+    return "TT_" + re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()
+
+
+def exception_code(prog: Program, name: str) -> str:
+    bases = prog.exceptions
+    return f"(tt_error)(TT_USER + {list(bases).index(name)})" if name in bases else error_code(name)
+
+
+def raised_test(prog: Program, errors: tuple[str, ...]) -> str:
+    bases = prog.exceptions
+    names = [n for n in [*EXCEPTIONS, *bases] if set(ancestors(n, bases)) & set(errors)]
+    return " || ".join(f"tt_raised.error == {exception_code(prog, n)}" for n in names)

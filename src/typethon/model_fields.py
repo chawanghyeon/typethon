@@ -1,0 +1,384 @@
+import ast
+import copy
+import re
+from dataclasses import dataclass, field
+from typing import TypeVar
+
+from typethon.astutil import (
+    annotated_parts,
+    generic_name,
+    keyword_items,
+    named,
+    placed,
+    string_literal,
+    union_parts,
+)
+from typethon.codes import Code
+from typethon.dataclass_shape import flag_value
+from typethon.errors import error_at, help_only
+
+LIMITS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length")
+FIELD_KEYS = {
+    "default",
+    "default_factory",
+    "alias",
+    "validation_alias",
+    "serialization_alias",
+    "title",
+    "description",
+    "examples",
+    "deprecated",
+    "exclude",
+    "frozen",
+    "pattern",
+    *LIMITS,
+}
+CONFIG_KEYS = (
+    "extra",
+    "frozen",
+    "populate_by_name",
+    "from_attributes",
+    "str_strip_whitespace",
+    "alias_generator",
+    "title",
+    "protected_namespaces",
+)
+BOOLEAN_CONFIG = ("frozen", "populate_by_name", "from_attributes", "str_strip_whitespace")
+ALIAS_GENERATORS = ("to_camel", "to_pascal", "to_snake")
+SCALARS = ("int", "float", "bool", "str")
+SIZED = {"list": "List", "set": "Set", "dict": "Dictionary", "tuple": "Tuple"}
+FACTORIES = {"list": "[]", "dict": "{}", "set": "set()"}
+DEFAULT = "model_default_"
+N = TypeVar("N", bound=ast.AST)
+SNAKE_STEPS = (
+    (r"([A-Z]+)([A-Z][a-z])", r"\1_\2"),
+    (r"([a-z])([A-Z])", r"\1_\2"),
+    (r"([0-9])([A-Z])", r"\1_\2"),
+    (r"([a-z])([0-9])", r"\1_\2"),
+)
+
+
+@dataclass
+class FieldDecl:
+    name: str
+    annotation: ast.expr
+    node: ast.AnnAssign
+    default: ast.expr | None = None
+    default_factory: ast.expr | None = None
+    alias: str | None = None
+    serialization_alias: str | None = None
+    title: str | None = None
+    description: str | None = None
+    examples: list[object] = field(default_factory=list)
+    deprecated: bool = False
+    exclude: bool = False
+    frozen: bool = False
+    limits: dict[str, int | float] = field(default_factory=dict)
+    pattern: str | None = None
+
+    @property
+    def required(self) -> bool:
+        return self.default is None and self.default_factory is None
+
+    @property
+    def filled(self) -> ast.expr | None:
+        return self.default if self.default is not None else self.default_factory
+
+
+@dataclass
+class Config:
+    extra: str = "ignore"
+    frozen: bool = False
+    populate_by_name: bool = False
+    from_attributes: bool = False
+    str_strip_whitespace: bool = False
+    alias_generator: str | None = None
+    title: str | None = None
+
+
+@dataclass
+class Validator:
+    name: str
+    fields: tuple[str, ...]
+    mode: str
+    node: ast.FunctionDef
+
+
+@dataclass
+class ModelDecl:
+    node: ast.ClassDef
+    base: str | None
+    fields: list[FieldDecl]
+    config: Config
+    validators: list[Validator] = field(default_factory=list)
+    model_validators: list[ast.FunctionDef] = field(default_factory=list)
+    computed: list[str] = field(default_factory=list)
+    doc: str | None = None
+    type_vars: tuple[str, ...] = ()
+    built_defaults: list[str] = field(default_factory=list)
+
+    @property
+    def name(self) -> str:
+        return self.node.name
+
+    def by_name(self, name: str) -> FieldDecl | None:
+        return next((f for f in self.fields if f.name == name), None)
+
+
+def located(made: N, at: ast.AST) -> N:
+    for node in ast.walk(made):
+        if not isinstance(node, ast.expr_context):
+            placed(node, at)
+    return made
+
+
+def parsed_expression(text: str, at: ast.AST) -> ast.expr:
+    return located(ast.parse(text, mode="eval").body, at)
+
+
+def is_ellipsis(e: ast.expr) -> bool:
+    return isinstance(e, ast.Constant) and e.value is Ellipsis
+
+
+def field_call(e: ast.expr | None) -> ast.Call | None:
+    return e if isinstance(e, ast.Call) and named(e.func, ("Field",)) else None
+
+
+def field_settings(call: ast.Call) -> dict[str, ast.expr]:
+    values: dict[str, ast.expr] = {}
+    if len(call.args) > 1:
+        raise error_at(call.args[1], Code.INVALID_ARGUMENTS, "`Field` takes only the default as a positional argument")
+    if call.args:
+        values["default"] = call.args[0]
+    for kw in call.keywords:
+        if kw.arg is None or kw.arg not in FIELD_KEYS:
+            allowed = ", ".join(sorted(FIELD_KEYS))
+            raise error_at(kw.value, Code.UNSUPPORTED_SYNTAX, f"`Field` takes {allowed}; typethon has no more")
+        values[kw.arg] = kw.value
+    return values
+
+
+def text_setting(values: dict[str, ast.expr], key: str) -> str | None:
+    value = values.get(key)
+    if value is None:
+        return None
+    text = string_literal(value)
+    if text is None:
+        raise error_at(
+            value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is a string literal, known when the program is compiled"
+        )
+    return text
+
+
+def flag_setting(values: dict[str, ast.expr], key: str) -> bool:
+    value = values.get(key)
+    if value is None:
+        return False
+    if not isinstance(value, ast.Constant) or not isinstance(value.value, bool | str):
+        raise error_at(
+            value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is `True`, `False` or a message, known at compile time"
+        )
+    return bool(value.value)
+
+
+def limit_settings(values: dict[str, ast.expr]) -> dict[str, int | float]:
+    limits: dict[str, int | float] = {}
+    for key in LIMITS:
+        value = values.get(key)
+        if value is None:
+            continue
+        number = value.value if isinstance(value, ast.Constant) else None
+        if isinstance(number, bool) or not isinstance(number, int | float):
+            raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is a number literal, known at compile time")
+        limits[key] = number
+    return limits
+
+
+def example_settings(values: dict[str, ast.expr]) -> list[object]:
+    value = values.get("examples")
+    if value is None:
+        return []
+    try:
+        found = ast.literal_eval(value)
+    except ValueError:
+        found = None
+    if not isinstance(found, list):
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, "`examples` is a list of literals, known at compile time")
+    return found
+
+
+def float_default(default: ast.expr, annotation: ast.expr) -> ast.expr:
+    value = default.value if isinstance(default, ast.Constant) else None
+    if isinstance(value, int) and not isinstance(value, bool) and kind_of(core_of(annotation)[0]) == "float":
+        return placed(ast.Constant(float(value)), default)
+    return default
+
+
+def factory_expression(factory: ast.expr) -> ast.expr:
+    if isinstance(factory, ast.Name) and factory.id in FACTORIES:
+        return parsed_expression(FACTORIES[factory.id], factory)
+    if isinstance(factory, ast.Lambda) and not factory.args.args:
+        return copy.deepcopy(factory.body)
+    if isinstance(factory, ast.Name | ast.Attribute):
+        return located(ast.Call(copy.deepcopy(factory), [], []), factory)
+    raise error_at(
+        factory,
+        Code.INVALID_ARGUMENT_TYPE,
+        "`default_factory` is `list`, `dict`, `set`, a function name or a lambda without parameters",
+    )
+
+
+def aliases_of(values: dict[str, ast.expr]) -> tuple[str | None, str | None]:
+    alias = text_setting(values, "alias")
+    validation = text_setting(values, "validation_alias")
+    serialization = text_setting(values, "serialization_alias")
+    first = validation or alias
+    return first, serialization or alias
+
+
+def build_field(name: str, annotation: ast.expr, node: ast.AnnAssign, values: dict[str, ast.expr]) -> FieldDecl:
+    decl = FieldDecl(name, annotation, node)
+    default, factory = values.get("default"), values.get("default_factory")
+    if default is not None and factory is not None:
+        raise error_at(node, Code.INVALID_ARGUMENTS, "`default` and `default_factory` cannot be used together")
+    if default is not None and not is_ellipsis(default):
+        decl.default = float_default(copy.deepcopy(default), annotation)
+    if factory is not None:
+        decl.default_factory = factory_expression(factory)
+    decl.alias, decl.serialization_alias = aliases_of(values)
+    decl.title, decl.description = text_setting(values, "title"), text_setting(values, "description")
+    decl.examples = example_settings(values)
+    decl.deprecated, decl.exclude = flag_setting(values, "deprecated"), flag_setting(values, "exclude")
+    decl.frozen = flag_setting(values, "frozen")
+    decl.limits, decl.pattern = limit_settings(values), text_setting(values, "pattern")
+    return decl
+
+
+def parse_field(item: ast.AnnAssign) -> FieldDecl:
+    assert isinstance(item.target, ast.Name)
+    annotation, metadata = annotated_parts(item.annotation)
+    values: dict[str, ast.expr] = {}
+    for meta in metadata:
+        call = field_call(meta)
+        if call is None:
+            raise error_at(meta, Code.UNSUPPORTED_SYNTAX, "`Annotated[...]` of a model field holds only `Field(...)`")
+        values |= field_settings(call)
+    call = field_call(item.value)
+    if call is not None:
+        values |= field_settings(call)
+    elif item.value is not None:
+        values["default"] = item.value
+    if item.target.id.startswith("_"):
+        raise error_at(
+            item, Code.UNSUPPORTED_SYNTAX, "a model has no private attributes yet; a field name starts with a letter"
+        )
+    return build_field(item.target.id, annotation, item, values)
+
+
+def core_of(annotation: ast.expr) -> tuple[ast.expr, bool]:
+    parts = union_parts(annotation)
+    if parts is not None:
+        rest = [p for p in parts if not is_none(p)]
+        if len(rest) == 1 and len(rest) != len(parts):
+            return core_of(rest[0])[0], True
+        return annotation, False
+    if generic_name(annotation) == "Optional" and isinstance(annotation, ast.Subscript):
+        return core_of(annotation.slice)[0], True
+    return annotation, False
+
+
+def is_none(e: ast.expr) -> bool:
+    return isinstance(e, ast.Constant) and e.value is None
+
+
+def kind_of(core: ast.expr) -> str:
+    if isinstance(core, ast.Name) and core.id in SCALARS:
+        return core.id
+    name = generic_name(core)
+    return name if name in SIZED else "other"
+
+
+def type_name(core: ast.expr) -> str | None:
+    kind = kind_of(core)
+    if kind != "other":
+        return kind
+    return core.id if isinstance(core, ast.Name) else generic_name(core)
+
+
+def to_pascal(snake: str) -> str:
+    return re.sub("([0-9A-Za-z])_(?=[0-9A-Z])", lambda m: m.group(1), snake.title())
+
+
+def to_camel(snake: str) -> str:
+    if re.match("^[a-z]+[A-Za-z0-9]*$", snake) and not re.search(r"\d[a-z]", snake):
+        return snake
+    return re.sub("(^_*[A-Z])", lambda m: m.group(1).lower(), to_pascal(snake))
+
+
+def to_snake(camel: str) -> str:
+    for pattern, replacement in SNAKE_STEPS:
+        camel = re.sub(pattern, replacement, camel)
+    return camel.replace("-", "_").lower()
+
+
+GENERATORS = {"to_camel": to_camel, "to_pascal": to_pascal, "to_snake": to_snake}
+
+
+def config_items(value: ast.expr) -> dict[str, ast.expr]:
+    if isinstance(value, ast.Call) and named(value.func, ("ConfigDict",)) and not value.args:
+        items = keyword_items(value.keywords)
+        if items is not None:
+            return items
+    if isinstance(value, ast.Dict):
+        found = {string_literal(k): v for k, v in zip(value.keys, value.values, strict=True) if k is not None}
+        if None not in found and len(found) == len(value.keys):
+            return {key: v for key, v in found.items() if key is not None}
+    raise error_at(value, Code.UNSUPPORTED_SYNTAX, "`model_config` is `ConfigDict(...)` with keyword arguments")
+
+
+def set_config(config: Config, key: str, value: ast.expr) -> None:
+    if key not in CONFIG_KEYS:
+        known = ", ".join(CONFIG_KEYS)
+        raise error_at(
+            value, Code.UNSUPPORTED_SYNTAX, f"`{key}` is not a supported model setting; typethon reads {known}"
+        )
+    if key in BOOLEAN_CONFIG:
+        setattr(config, key, flag_value(value, key))
+    elif key == "extra":
+        extra = string_literal(value)
+        if extra not in ("ignore", "forbid"):
+            raise error_at(
+                value,
+                Code.UNSUPPORTED_SYNTAX,
+                '`extra` is "ignore" or "forbid"; "allow" keeps undeclared keys in a `dict[str, Any]`',
+                help_only("declare the fields the model holds"),
+            )
+        config.extra = extra
+    elif key == "alias_generator":
+        if not isinstance(value, ast.Name) or value.id not in ALIAS_GENERATORS:
+            raise error_at(value, Code.UNSUPPORTED_SYNTAX, "`alias_generator` is `to_camel`, `to_pascal` or `to_snake`")
+        config.alias_generator = value.id
+    elif key == "title":
+        config.title = string_literal(value)
+
+
+def apply_config(base: Config, items: dict[str, ast.expr]) -> Config:
+    config = copy.copy(base)
+    for key, value in items.items():
+        set_config(config, key, value)
+    return config
+
+
+def generated_alias(config: Config, name: str) -> str | None:
+    if config.alias_generator is None:
+        return None
+    alias = GENERATORS[config.alias_generator](name)
+    return None if alias == name else alias
+
+
+def with_aliases(decl: FieldDecl, config: Config) -> FieldDecl:
+    if decl.alias is None:
+        decl.alias = generated_alias(config, decl.name)
+    if decl.serialization_alias is None:
+        decl.serialization_alias = decl.alias
+    return decl

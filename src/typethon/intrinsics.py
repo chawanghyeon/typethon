@@ -58,6 +58,10 @@ def constant(v: object) -> str:
     return f"tt_{'bytes' if isinstance(v, bytes) else 'str'}_new({literal}, {n})"
 
 
+def number_constant(t: Type, v: object) -> str:
+    return constant(float(v) if t == FLOAT and isinstance(v, int) else v)
+
+
 TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.APPEND: "tt_push_{m}({0}, {1})",
     Intrinsic.POP: "tt_pop_{m}({0}, {line})",
@@ -170,6 +174,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.FILE_WRITE: "tt_file_write({0}, {1}, {line})",
     Intrinsic.FILE_CLOSE: "tt_file_close({0}, {line})",
     Intrinsic.FILE_FLUSH: "tt_file_flush({0}, {line})",
+    Intrinsic.MODEL_DUMPS: "tt_model_dumps_{m}({0}, {1}, {2}, {3})",
 }
 TEXT_OR_BYTES = (
     *(Intrinsic(name) for name in ("join", "strip", "lstrip", "rstrip")),

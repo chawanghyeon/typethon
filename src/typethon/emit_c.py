@@ -1,4 +1,3 @@
-import re
 from dataclasses import replace
 
 from typethon import coroutines, generators
@@ -11,6 +10,8 @@ from typethon.c_types import (
     ctype,
     drop,
     equality_functions,
+    error_code,
+    exception_code,
     exception_functions,
     is_boxed,
     list_functions,
@@ -18,6 +19,7 @@ from typethon.c_types import (
     opt_functions,
     order_functions,
     prototype,
+    raised_test,
     shown_functions,
     str_item,
     struct_def,
@@ -86,6 +88,7 @@ from typethon.mir import (
     is_reference,
     project_type,
 )
+from typethon.model_c import model_functions
 from typethon.program import INIT, FnDef, Intrinsic, Program
 from typethon.sets import set_functions, shared_functions
 from typethon.special import method_of, runs_user_code
@@ -184,10 +187,6 @@ def module_values(init: Body | None) -> list[str]:
     statics = [f"static {ctype(d.ty)} {value_name(d.name)};" for d in held]
     released = " ".join(drop(d.ty, "&" + value_name(d.name)) for d in reversed(held) if d.owns_heap)
     return [*statics, f"static void tt_drop_values(void) {{ {released} }}"]
-
-
-def error_code(name: str) -> str:
-    return "TT_" + re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()
 
 
 def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str | None:
@@ -534,17 +533,12 @@ class FuncEmitter:
         return f"tt_raise({error_code(term.error)}, {literal}, {term.span.line}); goto bb{term.unwind};"
 
     def exception_code(self, name: str) -> str:
-        bases = self.prog.exceptions
-        return f"(tt_error)(TT_USER + {list(bases).index(name)})" if name in bases else error_code(name)
-
-    def caught(self, errors: tuple[str, ...]) -> list[str]:
-        bases = self.prog.exceptions
-        return [n for n in [*EXCEPTIONS, *bases] if set(ancestors(n, bases)) & set(errors)]
+        return exception_code(self.prog, name)
 
     def catch_call(self, errors: tuple[str, ...], held: str) -> str:
         if CATCH_ALL in errors:
             return f"{{ tt_unwinding = false; {held} = tt_take(); }}"
-        test = " || ".join(f"tt_raised.error == {self.exception_code(n)}" for n in self.caught(errors))
+        test = raised_test(self.prog, errors)
         return f"if ({test}) {{ tt_unwinding = false; {held} = tt_take(); }}"
 
     def raise_call(self, name: str | None, types: list[Type], args: list[str], line: int) -> str:
@@ -596,6 +590,11 @@ class FuncEmitter:
         names = [*EXCEPTIONS, *self.prog.exceptions]
         tests = "".join(f'({args[0]})->error == {self.exception_code(n)} ? "{n}" : ' for n in names)
         self.finish(term, f'tt_str_cstr({tests}"Exception")')
+
+    def model_loads(self, term: Call, types: list[Type], args: list[str]) -> None:
+        assert term.destination is not None
+        model = self.place(term.destination)[1]
+        self.finish(term, f"tt_model_loads_{mangle(model)}({args[0]}, {term.span.line})")
 
     def finish(self, term: Call, value: str) -> None:
         if term.destination is None:
@@ -681,7 +680,7 @@ class GeneratorEmitter(FrameEmitter):
         elif isinstance(term, Return):
             self.emit(self.finished())
         elif isinstance(term, Resume):
-            stop = " || ".join(f"tt_raised.error == {self.exception_code(n)}" for n in self.caught(("StopIteration",)))
+            stop = raised_test(self.prog, ("StopIteration",))
             self.emit(f"if ({stop}) {{ tt_generator_raised(); }} {self.finished()}")
         else:
             super().terminator(term)
@@ -752,6 +751,7 @@ STATEMENTS = {
     Intrinsic.SWAP: FuncEmitter.swap,
     Intrinsic.ENUM_OF: FuncEmitter.enum_of,
     Intrinsic.EXCEPTION_NAME: FuncEmitter.exception_name,
+    Intrinsic.MODEL_LOADS: FuncEmitter.model_loads,
 }
 UNICODE = {Intrinsic(name) for name in UNICODE_METHODS}
 
@@ -874,18 +874,19 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
-    unicode = definitions(set().union(reprs, *(e.unicode for e in emitters)))
+    models = model_functions(prog, bodies)
+    unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     init = named.get(INIT)
     tail = [MAIN.replace("RUN", run_main(prog))] if glue is None else glue
     statics = module_values(init)
     instances = vtable_instances(prog)
     defs = used_definitions(
         [d for type_defs in helpers for d in type_defs],
-        [*out, "\n".join(instances), *unicode, *statics, *functions, *tail],
+        [*out, "\n".join(instances), *unicode, *statics, *models, *functions, *tail],
     )
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
     out += thunks(prog, bodies)
-    out += [*instances, *defs, *unicode, *statics]
+    out += [*instances, *defs, *unicode, *statics, *models]
     out.insert(0, literals.definition())
     return "\n".join([*out, *functions, *tail]) + "\n"

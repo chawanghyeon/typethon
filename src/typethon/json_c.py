@@ -1,0 +1,602 @@
+import ast
+import json
+import sys
+import zlib
+from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass, field
+
+from typethon.c_types import ctype, drop, live_entry, mangle, prototype, variants
+from typethon.codes import Code
+from typethon.enums import int_table, value_table
+from typethon.errors import CompileError, error_at
+from typethon.headers import JSON, VALIDATE, header
+from typethon.intrinsics import c_string, constant, number_constant
+from typethon.program import Enumeration
+from typethon.regex_c import UNICODE_TABLES, code_table, compile_regex, unicode_definition
+from typethon.types import (
+    BOOL,
+    FLOAT,
+    INT,
+    STR,
+    ClassT,
+    DictT,
+    EnumT,
+    ListT,
+    LitT,
+    NamedT,
+    OptT,
+    SetT,
+    TupleT,
+    Type,
+    UnionT,
+    VarTupleT,
+    components,
+    is_copy,
+    present,
+    refinements,
+    show,
+)
+from typethon.web_model import ComputedField, Constraints, Model, ModelField, pydantic_version
+
+KINDS: dict[type, str] = {
+    OptT: "opt",
+    ListT: "seq",
+    VarTupleT: "seq",
+    SetT: "set",
+    DictT: "dict",
+    TupleT: "tuple",
+    NamedT: "tuple",
+    UnionT: "union",
+    ClassT: "model",
+    EnumT: "enum",
+}
+EXTERNAL: dict[Type, Callable[[Type], list[str]]] = {}
+SCALAR_TYPES = (INT, FLOAT, BOOL, STR)
+NUMERIC = ("gt", "ge", "lt", "le", "multiple_of")
+LENGTHS = ("min_length", "max_length")
+ALLOWED: dict[Type, tuple[str, ...]] = {INT: NUMERIC, FLOAT: NUMERIC, STR: (*LENGTHS, "pattern")}
+SIZES: dict[type, tuple[str, str]] = {
+    ListT: ("v->len", "List"),
+    VarTupleT: ("v->len", "Tuple"),
+    SetT: ("v->used", "Set"),
+    DictT: ("v->used", "Dictionary"),
+}
+SCALAR_VALUES: dict[Type, tuple[type, ...]] = {INT: (int,), FLOAT: (int, float), BOOL: (bool,), STR: (str,)}
+EMPTY_CALLS = ("list", "dict", "set", "tuple")
+MISSING = object()
+
+
+def suffix(c: Constraints | None) -> str:
+    if c is None or c == Constraints():
+        return ""
+    return f"_c{zlib.crc32(repr(c).encode()):08x}"
+
+
+def refined(t: Type) -> str:
+    literals = [r for r in refinements(t) if isinstance(r, LitT)]
+    return f"_l{zlib.crc32(repr(literals).encode()):08x}" if literals else ""
+
+
+def reader(t: Type, c: Constraints | None = None) -> str:
+    return f"tt_json_read_{mangle(t)}{refined(t)}{suffix(c)}"
+
+
+def checker(t: Type, c: Constraints) -> str:
+    return f"tt_json_check_{mangle(t)}{suffix(c)}"
+
+
+def writer(t: Type) -> str:
+    return f"tt_json_write_{mangle(t)}"
+
+
+def text_reader(t: Type) -> str:
+    return f"tt_text_read_{mangle(t)}{refined(t)}"
+
+
+def texts_reader(t: Type) -> str:
+    return f"tt_texts_read_{mangle(t)}{refined(t)}"
+
+
+def read_head(t: Type, c: Constraints | None = None) -> str:
+    return f"static bool {reader(t, c)}(tt_json *node, {ctype(t)} *out, tt_errors *e, const tt_loc *loc)"
+
+
+def write_def(t: Type, body: str) -> str:
+    return f"static void {writer(t)}(tt_text *out, {ctype(t)} *v) {{ {body} }}"
+
+
+def define(head: str, body: str) -> str:
+    return f"{head} {{ {body} }}"
+
+
+def dropped(t: Type, ptr: str) -> str:
+    return "" if is_copy(t) else drop(t, ptr)
+
+
+def released(held: list[tuple[Type, str]]) -> str:
+    return " ".join(f"if (got[{i}]) {drop(t, ptr)}" for i, (t, ptr) in enumerate(held) if not is_copy(t))
+
+
+def put(text: str) -> str:
+    literal, n = c_string(text)
+    return f"tt_text_put(out, {literal}, {n});"
+
+
+OPEN, CLOSE, COMMA, COLON, QUOTE = put("{"), put("}"), put(","), put(":"), put('"')
+LIST_OPEN, LIST_CLOSE = put("["), put("]")
+
+
+def list_guard(kind: str) -> str:
+    return f"if (node->kind != TT_JSON_LIST) return tt_fail(e, loc, node, {kind});"
+
+
+def expected_text(values: Iterable[object]) -> str:
+    shown = [repr(v) for v in values]
+    return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} or {shown[-1]}"
+
+
+def label(t: Type) -> str:
+    if isinstance(t, VarTupleT):
+        return f"tuple[{label(t.elem)},...]"
+    if isinstance(t, ListT | SetT):
+        return f"{'list' if isinstance(t, ListT) else 'set'}[{label(t.elem)}]"
+    if isinstance(t, DictT):
+        return f"dict[{label(t.key)},{label(t.value)}]"
+    if isinstance(t, TupleT):
+        return f"tuple[{','.join(map(label, t.elems))}]"
+    if isinstance(t, OptT):
+        return f"nullable[{label(t.inner)}]"
+    return f"enum[{t.name}]" if isinstance(t, EnumT) else show(t)
+
+
+def literal_value(node: ast.expr) -> object:
+    if isinstance(node, ast.Constant):
+        return node.value
+    negated = isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant)
+    if negated and isinstance(node.operand.value, int | float):  # type: ignore[attr-defined]
+        return -node.operand.value  # type: ignore[attr-defined]
+    return MISSING
+
+
+def scalar_literal(t: Type, value: object) -> str | None:
+    kinds = SCALAR_VALUES.get(t)
+    if kinds is None or not isinstance(value, kinds) or (t != BOOL and isinstance(value, bool)):
+        return None
+    return number_constant(t, value)
+
+
+def bound(value: float | int | None) -> str:
+    if value is None:
+        return "{0}"
+    return f"{{1, {constant(value)}, 0}}" if isinstance(value, int) else f"{{2, 0, {constant(value)}}}"
+
+
+def empty_display(node: ast.expr) -> bool:
+    if isinstance(node, ast.List | ast.Set | ast.Tuple):
+        return not node.elts
+    if isinstance(node, ast.Dict):
+        return not node.keys
+    return (
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in EMPTY_CALLS and not node.args
+    )
+
+
+def member_choice(i: int, ct: str) -> str:
+    return f"({ct}){{{i}, .m{i} = v}}"
+
+
+@dataclass(frozen=True)
+class Options:
+    enums: Mapping[str, Enumeration] = field(default_factory=dict)
+    literals: Collection[str] = ()
+    defaults: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    field_hooks: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    before_hooks: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    computed: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    model_hooks: Mapping[str, str] = field(default_factory=dict)
+    constrained: tuple[tuple[Type, Constraints], ...] = ()
+    at: ast.AST | None = None
+
+
+class Codec:
+    def __init__(self, models: Mapping[str, Model], options: Options) -> None:
+        self.models = models
+        self.enums = options.enums
+        self.literals = options.literals
+        self.defaults = options.defaults
+        self.field_hooks = options.field_hooks
+        self.before_hooks = options.before_hooks
+        self.computed = options.computed
+        self.model_hooks = options.model_hooks
+        self.at: ast.AST = options.at or ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
+        self.defs: list[str] = []
+        self.seen: set[str] = set()
+        self.done: set[str] = set()
+        self.uses_unicode = False
+
+    def fail(self, message: str) -> CompileError:
+        return error_at(self.at, Code.INVALID_TYPE_FORM, message)
+
+    def model(self, t: ClassT) -> Model:
+        if t.name not in self.models:
+            raise self.fail(
+                f"`{t.name}` is not a pydantic model or dataclass, so it cannot be read from or written as JSON"
+            )
+        return self.models[t.name]
+
+    def parts(self, t: Type) -> list[Type]:
+        if isinstance(t, ClassT):
+            model = self.model(t)
+            return [*(f.type for f in model.fields), *(c.type for c in model.computed)]
+        return components(t)
+
+    def add(self, t: Type) -> None:
+        if reader(t) in self.seen or (t in SCALAR_TYPES and not isinstance(t, LitT)):
+            return
+        self.seen.add(reader(t))
+        for part in self.parts(t):
+            self.add(part)
+        self.defs += self.functions(t)
+
+    def functions(self, t: Type) -> list[str]:
+        if isinstance(t, LitT):
+            return self.defs_literal(t)
+        if t in EXTERNAL:
+            return EXTERNAL[t](t)
+        kind = KINDS.get(type(t))
+        if kind is None:
+            raise self.fail(f"{show(t)} cannot be read from or written as JSON")
+        make: Callable[[Type], list[str]] = getattr(self, f"defs_{kind}")
+        return [*make(t), self.text_def(t), *self.sequence_texts(t)]
+
+    def text_def(self, t: Type) -> str:
+        return define(
+            f"static bool {text_reader(t)}(tt_str *text, {ctype(t)} *out, tt_errors *e, const tt_loc *loc)",
+            f"tt_json n = tt_v_text_node(text); return {reader(t)}(&n, out, e, loc);",
+        )
+
+    def defs_literal(self, t: LitT) -> list[str]:
+        fail = f'return tt_fail_expected(e, "literal_error", loc, node, {c_string(expected_text(t.values))[0]});'
+        if t.name == "int":
+            tests = " || ".join(f"node->i == {constant(v)}" for v in t.values)
+            found = f"if (node->kind == TT_JSON_INT && !node->big && ({tests})) {{ *out = node->i; return true; }}"
+        else:
+            tests = " || ".join(
+                f"(node->len == {n} && memcmp(node->ptr, {text}, {n}) == 0)"
+                for text, n in (c_string(str(v)) for v in t.values)
+            )
+            found = f"if (node->kind == TT_JSON_STR && ({tests})) return tt_json_read_str(node, out, e, loc);"
+        return [define(read_head(t), f"{found} {fail}"), self.text_def(t)]
+
+    def sequence_texts(self, t: Type) -> list[str]:
+        if not isinstance(t, ListT | SetT):
+            return []
+        params = f"tt_str *items, int64_t count, {ctype(t)} *out, tt_errors *e, const tt_loc *loc"
+        head = f"static bool {texts_reader(t)}({params})"
+        return [define(head, self.collect(t, "count", "&items[i]", text_reader(t.elem)))]
+
+    def collect(self, t: ListT | SetT, count: str, item: str, read: str) -> str:
+        m, ct = mangle(t), ctype(t)
+        init, add = (f"tt_new_{m}({count})", "tt_push") if isinstance(t, ListT) else ("{0}", "tt_add")
+        return (
+            f"{ct} r = {init}; bool ok = true; "
+            f"for (int64_t i = 0; i < {count}; i++) {{ tt_loc at = {{loc, NULL, i}}; {ctype(t.elem)} v; "
+            f"if ({read}({item}, &v, e, &at)) {add}_{m}(&r, v); else ok = false; }} "
+            f"if (!ok) {{ tt_drop_{m}(&r); return false; }} *out = r; return true;"
+        )
+
+    def defs_opt(self, t: OptT) -> list[str]:
+        return [define(read_head(t), self.opt_body(t, reader(t.inner))), self.opt_write(t)]
+
+    def opt_body(self, t: OptT, inner_reader: str) -> str:
+        return (
+            f"if (node->kind == TT_JSON_NULL) {{ *out = ({ctype(t)}){{0}}; return true; }} {ctype(t.inner)} v; "
+            f"if (!{inner_reader}(node, &v, e, loc)) return false; *out = tt_some_{mangle(t)}(v); return true;"
+        )
+
+    def opt_write(self, t: OptT) -> str:
+        return write_def(
+            t, f'if (!v->has) tt_json_puts(out, "null"); else {writer(t.inner)}(out, tt_val_{mangle(t)}(v));'
+        )
+
+    def defs_seq(self, t: ListT) -> list[str]:
+        tuple_like = isinstance(t, VarTupleT)
+        lax = "tt_v_floor(e, TT_LAX); " if tuple_like else ""
+        guard = list_guard("TT_ET_TUPLE" if tuple_like else "TT_ET_LIST")
+        read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem))
+        loop = f"for (int64_t i = 0; i < v->len; i++) {{ if (i) {COMMA} {writer(t.elem)}(out, &v->data[i]); }}"
+        return [define(read_head(t), f"{guard} {lax}{read}"), write_def(t, f"{LIST_OPEN} {loop} {LIST_CLOSE}")]
+
+    def defs_set(self, t: SetT) -> list[str]:
+        read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem))
+        each = f"TT_EACH_LIVE(v, j) {{ if (!first) {COMMA} first = false; {writer(t.elem)}(out, &v->keys.data[j]); }}"
+        return [
+            define(read_head(t), f"{list_guard('TT_ET_SET')} tt_v_floor(e, TT_LAX); {read}"),
+            write_def(t, f"{LIST_OPEN} bool first = true; {each} {LIST_CLOSE}"),
+        ]
+
+    def key_writer(self, key: Type) -> str:
+        item = "&v->keys.data[i]"
+        text = key == STR or (isinstance(key, EnumT) and self.enums[key.name].value_type() == STR)
+        if text:
+            return f"{writer(key)}(out, {item});"
+        if key in (INT, BOOL) or isinstance(key, EnumT):
+            return f"{QUOTE} {writer(key)}(out, {item}); {QUOTE}"
+        raise self.fail(f"a dict with {show(key)} keys cannot be written as JSON")
+
+    def defs_dict(self, t: DictT) -> list[str]:
+        m, ct = mangle(t), ctype(t)
+        key, value = t.key, t.value
+        drops = f"if (kok) {{ {dropped(key, '&k')} }} if (vok) {{ {dropped(value, '&v')} }} ok = false;"
+        read = (
+            f"if (node->kind != TT_JSON_OBJECT) return tt_fail(e, loc, node, TT_ET_DICT); {ct} r = "
+            f"{{0}}; bool ok = true; "
+            f"for (int64_t i = 0; i < node->len; i++) {{ tt_loc at = {{loc, node->names[i].ptr, 0}}, "
+            f'shown = {{&at, "[key]", 0}}; '
+            f"{ctype(key)} k; {ctype(value)} v; "
+            f"bool kok = {reader(key)}(&node->names[i], &k, e, &shown), vok = "
+            f"{reader(value)}(&node->items[i], &v, e, &at); "
+            f"if (kok && vok) tt_put_{m}(&r, k, v); else {{ {drops} }} }} "
+            f"if (!ok) {{ tt_drop_{m}(&r); return false; }} *out = r; return true;"
+        )
+        live = live_entry("&v->gone", "i")
+        each = (
+            f"for (int64_t i = 0; i < v->keys.len; i++) if ({live}) {{ if (!first) {COMMA} first = false; "
+            f"{self.key_writer(key)} {COLON} {writer(value)}(out, &v->vals.data[i]); }}"
+        )
+        return [define(read_head(t), read), write_def(t, f"{OPEN} bool first = true; {each} {CLOSE}")]
+
+    def element_block(self, i: int, element: Type) -> str:
+        return (
+            f"{{ tt_loc at = {{loc, NULL, {i}}}; if (node->len > {i}) "
+            f"got[{i}] = {reader(element)}(&node->items[{i}], &r.f{i}, e, &at); "
+            f"else tt_fail(e, &at, node, TT_ET_MISSING); if (!got[{i}]) ok = false; }}"
+        )
+
+    def defs_tuple(self, t: TupleT) -> list[str]:
+        n = len(t.elems)
+        blocks = " ".join(self.element_block(i, element) for i, element in enumerate(t.elems))
+        cleanup = released([(element, f"&r.f{i}") for i, element in enumerate(t.elems)])
+        read = (
+            f"{list_guard('TT_ET_TUPLE')} tt_v_floor(e, TT_LAX); {ctype(t)} r = {{0}}; bool ok = true, "
+            f"got[{max(n, 1)}] = {{false}}; "
+            f"{blocks} if (node->len > {n}) {{ tt_fail_tuple_long(e, loc, node, {n}, node->len); ok = false; }} "
+            f"if (!ok) {{ {cleanup} return false; }} *out = r; return true;"
+        )
+        items = f" {COMMA} ".join(f"{writer(element)}(out, &v->f{i});" for i, element in enumerate(t.elems))
+        return [define(read_head(t), read), write_def(t, f"{LIST_OPEN} {items} {LIST_CLOSE}")]
+
+    def member_block(self, t: UnionT, i: int, member: Type) -> str:
+        ct = ctype(t)
+        release = "" if is_copy(t) else f"if (best >= 0) tt_drop_{mangle(t)}(&result);"
+        better = "(fields && t.fields && fields != t.fields ? fields < t.fields : t.degree < rank)"
+        choice = member_choice(i, ct)
+        return (
+            f"{{ tt_errors t = {{0}}; t.json_mode = e->json_mode; tt_loc at = {{loc, "
+            f"{c_string(label(member))[0]}, 0}}; "
+            f"{ctype(member)} v; if ({reader(member)}(node, &v, &t, &at)) {{ "
+            f"if (t.degree == TT_EXACT && !t.fields) {{ {release} *out = {choice}; "
+            f"tt_errors_drop(&t); tt_errors_drop(&fail); return true; }} "
+            f"if (best < 0 || {better}) {{ {release} result = {choice}; best = {i}; rank = t.degree; "
+            f"fields = t.fields; }} "
+            f"else {{ {dropped(member, '&v')} }} }} else if (best < 0) tt_errors_merge(&fail, &t); "
+            f"tt_errors_drop(&t); }}"
+        )
+
+    def defs_union(self, t: UnionT) -> list[str]:
+        blocks = " ".join(self.member_block(t, i, member) for i, member in enumerate(t.members))
+        read = (
+            f"int best = -1, rank = 0; int64_t fields = 0; {ctype(t)} result = {{0}}; tt_errors fail = {{0}}; "
+            f"fail.json_mode = e->json_mode; {blocks} "
+            "if (best >= 0) { *out = result; tt_v_floor(e, rank); if (fields) e->fields = tt_v_fields(e, fields - 1); "
+            "tt_errors_drop(&fail); return true; } tt_errors_merge(e, &fail); return false;"
+        )
+        chosen = variants(t, lambda member, name: f"{writer(member)}(out, &v->{name});", "v->tag")
+        return [define(read_head(t), read), write_def(t, chosen)]
+
+    def defs_enum(self, t: EnumT) -> list[str]:
+        enum = self.enums[t.name]
+        kind = "literal_error" if t.name in self.literals else "enum"
+        fail = f'return tt_fail_expected(e, "{kind}", loc, node, {c_string(expected_text(enum.values))[0]});'
+        if isinstance(enum.values[0], int):
+            return self.int_enum(t, enum, fail)
+        return self.str_enum(t, enum, fail)
+
+    def int_enum(self, t: EnumT, enum: Enumeration, fail: str) -> list[str]:
+        table = int_table(enum)
+        read = (
+            f"{table} int64_t v = 0; tt_errors lax = {{0}}; bool found = tt_json_read_int(node, &v, &lax, loc); "
+            f"tt_errors_drop(&lax); for (int64_t i = 0; found && i < {len(enum.values)}; i++) if (t[i] == v) "
+            f"{{ if (node->kind != TT_JSON_INT) tt_v_floor(e, TT_LAX); *out = i; return true; }} {fail}"
+        )
+        return [define(read_head(t), read), write_def(t, f"{table} tt_json_put_int(out, t[*v]);")]
+
+    def str_enum(self, t: EnumT, enum: Enumeration, fail: str) -> list[str]:
+        tables = value_table(enum)
+        read = (
+            f"{tables} if (node->kind == TT_JSON_STR) for (int64_t i = 0; i < {len(enum.values)}; i++) "
+            "if (node->len == t_n[i] && memcmp(node->ptr, t[i], (size_t)t_n[i]) == 0) { *out = i; return true; } "
+            f"{fail}"
+        )
+        return [define(read_head(t), read), write_def(t, f"{tables} tt_json_put_str(out, t[*v], t_n[*v]);")]
+
+    def check_model(self, model: Model) -> None:
+        if model.extra == "allow":
+            raise self.fail(
+                f"`{model.name}` allows extra fields, which typethon cannot keep in a class with fixed fields"
+            )
+        unhooked = [n for n, v in model.field_validators.items() if v and (model.name, n) not in self.field_hooks]
+        if unhooked or (model.model_validators and model.name not in self.model_hooks):
+            raise self.fail(f"`{model.name}` has validators that no function was given for")
+
+    def constant(self, t: Type, node: ast.expr) -> str:
+        if isinstance(t, OptT):
+            if isinstance(node, ast.Constant) and node.value is None:
+                return f"({ctype(t)}){{0}}"
+            return f"tt_some_{mangle(t)}({self.constant(t.inner, node)})"
+        scalar = scalar_literal(t, literal_value(node))
+        if scalar is not None:
+            return scalar
+        if isinstance(t, EnumT) and isinstance(node, ast.Attribute) and node.attr in self.enums[t.name].members:
+            return f"INT64_C({self.enums[t.name].members.index(node.attr)})"
+        if isinstance(t, ListT | SetT | DictT) and empty_display(node):
+            return f"({ctype(t)}){{0}}"
+        raise self.fail("a default value of this kind needs the function that computes it, given as `defaults`")
+
+    def default_value(self, model: Model, f: ModelField) -> str | None:
+        named = self.defaults.get((model.name, f.name))
+        if named is not None:
+            return f"{named}()"
+        built = f.default if f.default is not None else f.default_factory
+        return None if built is None else self.constant(f.type, built)
+
+    def field_steps(self, model: Model, f: ModelField, target: str) -> list[str]:
+        before, after = self.before_hooks.get((model.name, f.name)), self.field_hooks.get((model.name, f.name))
+        steps = [f"{before}(&{target}, e, &at, v)"] if before else []
+        if model.str_strip_whitespace and STR in (f.type, present(f.type)):
+            held = f"&{target}" if f.type == STR else f"tt_val_{mangle(f.type)}(&{target})"
+            steps.append(f"tt_v_strip({held})" if f.type == STR else f"(!{target}.has || tt_v_strip({held}))")
+        if f.constraints != Constraints():
+            steps.append(f"{checker(f.type, f.constraints)}(&{target}, v, e, &at)")
+        return [*steps, *([f"{after}(&{target}, e, &at, v)"] if after else [])]
+
+    def field_block(self, model: Model, f: ModelField, i: int) -> str:
+        key, n = c_string(f.key)
+        target = f"r.f_{f.name}"
+        self.at = f.node
+        self.require(f.type, f.constraints)
+        steps = [
+            f"if (got[{i}] && !{step}) {{ {dropped(f.type, f'&{target}')} got[{i}] = false; }} "
+            for step in self.field_steps(model, f, target)
+        ]
+        default = self.default_value(model, f)
+        absent = f"{target} = {default}; got[{i}] = true;" if default else "tt_fail(e, &at, node, TT_ET_MISSING);"
+        return (
+            f"{{ tt_json *v = tt_json_get(node, {key}, {n}); tt_loc at = {{loc, {key}, 0}}; "
+            f"if (v) {{ got[{i}] = {reader(f.type)}(v, &{target}, e, &at); {''.join(steps)}set++; "
+            f"}} else {{ {absent} }} "
+            f"if (!got[{i}]) ok = false; }}"
+        )
+
+    def known_def(self, t: ClassT, model: Model) -> str:
+        tests = [f"(n == {n} && memcmp(p, {lit}, {n}) == 0)" for lit, n in (c_string(f.key) for f in model.fields)]
+        head = f"static bool tt_json_known_{mangle(t)}(const char *p, int64_t n)"
+        return f"{head} {{ return {' || '.join(tests) or 'false'}; }}"
+
+    def defs_model(self, t: ClassT) -> list[str]:
+        model = self.model(t)
+        self.at = model.node
+        self.check_model(model)
+        fields = model.fields
+        blocks = " ".join(self.field_block(model, f, i) for i, f in enumerate(fields))
+        cleanup = " ".join(dropped(f.type, f"&r.f_{f.name}") for f in fields)
+        guarded = released([(f.type, f"&r.f_{f.name}") for f in fields])
+        extra = (
+            f"for (int64_t j = 0; j < node->len; j++) if (!tt_json_known_{mangle(t)}(node->names[j].ptr, "
+            f"node->names[j].len)) "
+            "{ tt_loc at = {loc, node->names[j].ptr, 0}; tt_fail(e, &at, &node->items[j], TT_ET_EXTRA); ok = false; } "
+            if model.extra == "forbid"
+            else ""
+        )
+        hook = self.model_hooks.get(model.name)
+        after = f"if (!{hook}(&r, e, loc, node)) {{ {cleanup} return false; }} " if hook else ""
+        read = (
+            f'if (node->kind != TT_JSON_OBJECT) return tt_fail_model(e, loc, node, "{model.name}", '
+            f"{str(model.dataclass).lower()}); "
+            f"{ctype(t)} r = {{0}}; bool ok = true, got[{max(len(fields), 1)}] = {{false}}; int64_t set "
+            f"= 0; {blocks} {extra}"
+            f"if (!ok) {{ {guarded} return false; }} {after}e->fields = tt_v_fields(e, set); *out = r; return true;"
+        )
+        return [define(read_head(t), read), self.model_write(t, model), self.known_def(t, model)]
+
+    def field_write(self, model: Model, f: ModelField | ComputedField, comma: str) -> str:
+        if isinstance(f, ComputedField):
+            key = put(f"{json.dumps(f.name, ensure_ascii=False)}:")
+            value = f"{ctype(f.type)} got = {self.computed[model.name, f.name]}(v); if (tt_unwinding) return;"
+            return f"{{ {comma} {key} {value} {writer(f.type)}(out, &got); {dropped(f.type, '&got')} }}"
+        alias, name = (put(f"{json.dumps(k, ensure_ascii=False)}:") for k in (f.shown_key, f.name))
+        key = name if alias == name else f"if (tt_dump_names) {{ {name} }} else {{ {alias} }}"
+        text = f"{comma} {key} {writer(f.type)}(out, &v->f_{f.name});"
+        return f"if (!tt_dump_present || v->f_{f.name}.has) {{ {text} }}" if isinstance(f.type, OptT) else text
+
+    def model_write(self, t: ClassT, model: Model) -> str:
+        shown: list[ModelField | ComputedField] = [f for f in model.fields if not f.exclude]
+        shown += model.computed
+        optional = any(isinstance(f.type, OptT) for f in shown)
+        if not optional:
+            parts = [self.field_write(model, f, COMMA if i else "") for i, f in enumerate(shown)]
+            return write_def(t, f"{OPEN} {' '.join(parts)} {CLOSE}")
+        comma = f"if (!first) {COMMA} first = false;"
+        parts = [self.field_write(model, f, comma) for f in shown]
+        return write_def(t, f"{OPEN} bool first = true; {' '.join(parts)} {CLOSE}")
+
+    def require(self, t: Type, c: Constraints) -> None:
+        if c == Constraints():
+            return
+        name = checker(t, c)
+        if name in self.done:
+            return
+        self.done.add(name)
+        self.add(t)
+        head = f"static bool {name}({ctype(t)} *v, tt_json *node, tt_errors *e, const tt_loc *loc)"
+        if isinstance(t, OptT):
+            self.require(t.inner, c)
+            self.defs.append(
+                define(head, f"return !v->has || {checker(t.inner, c)}(tt_val_{mangle(t)}(v), node, e, loc);")
+            )
+        else:
+            self.defs.append(define(head, self.check_code(t, c)))
+        read = f"if (!{reader(t)}(node, out, e, loc)) return false; if ({name}(out, node, e, loc)) return true;"
+        self.defs.append(define(read_head(t, c), f"{read} {dropped(t, 'out')} return false;"))
+
+    def cons_literal(self, c: Constraints) -> str:
+        parts = [
+            f".{k} = {bound(v)}"
+            for k, v in zip(("gt", "ge", "lt", "le", "multiple"), (c.gt, c.ge, c.lt, c.le, c.multiple_of), strict=True)
+        ]
+        parts += [f".{k} = {-1 if v is None else v}" for k, v in (("min_len", c.min_length), ("max_len", c.max_length))]
+        table = ""
+        if c.pattern is not None:
+            regex = compile_regex(c.pattern, self.at)
+            self.uses_unicode = self.uses_unicode or regex.unicode
+            table = code_table(regex)
+            parts += [
+                f".pattern = {c_string(c.pattern)[0]}",
+                ".code = code",
+                f".category = {UNICODE_TABLES if regex.unicode else 'NULL'}",
+            ]
+        return f"{table} static const tt_cons c = {{{', '.join(parts)}}};"
+
+    def check_code(self, t: Type, c: Constraints) -> str:
+        used = {n for n in (*NUMERIC, *LENGTHS, "pattern") if getattr(c, n) is not None}
+        allowed = ALLOWED.get(t) or (LENGTHS if type(t) in SIZES else ())
+        stray = used - set(allowed)
+        if stray:
+            raise self.fail(f"`{min(stray)}` does not apply to {show(t)}")
+        decl = self.cons_literal(c)
+        if t in (INT, FLOAT):
+            numbers = ("true", "*v", "0") if t == INT else ("false", "0", "*v")
+            return f"{decl} return tt_v_check_number(&c, {', '.join(numbers)}, node, e, loc);"
+        if t == STR:
+            return f"{decl} return tt_v_check_str(&c, v, node, e, loc);"
+        count, what = SIZES[type(t)]
+        return f'{decl} return tt_v_check_items(&c, {count}, "{what}", node, e, loc);'
+
+
+def json_prelude() -> list[str]:
+    defines = [
+        f"#define TT_JSON_PY313 {int(sys.version_info >= (3, 13))}",
+        f'#define TT_PYDANTIC "{pydantic_version()}"',
+    ]
+    return ["\n".join(defines), header(JSON), header(VALIDATE)]
+
+
+def json_functions(types: Iterable[Type], models: Mapping[str, Model], options: Options | None = None) -> list[str]:
+    options = options or Options()
+    codec = Codec(models, options)
+    for t in types:
+        codec.add(t)
+    for t, c in options.constrained:
+        codec.require(t, c)
+    defs = list(dict.fromkeys(codec.defs))
+    return [*([unicode_definition()] if codec.uses_unicode else []), *map(prototype, defs), *defs]

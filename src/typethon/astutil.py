@@ -101,6 +101,11 @@ def call_args(e: ast.Call) -> list[ast.expr]:
     return [*e.args, *(kw.value for kw in e.keywords)]
 
 
+def keyword_items(keywords: list[ast.keyword]) -> dict[str, ast.expr] | None:
+    items = {kw.arg: kw.value for kw in keywords if kw.arg is not None}
+    return items if len(items) == len(keywords) else None
+
+
 def method_call(e: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
     if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute):
         return e, e.func
@@ -255,3 +260,15 @@ def type_arguments(node: ast.Subscript, params: tuple[str, ...]) -> list[ast.exp
             f"`{name}` takes {len(params)} type argument(s), as `{name}[{', '.join(params)}]`",
         )
     return parts
+
+
+def is_docstring(node: ast.stmt) -> bool:
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+
+
+def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
+    return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
+
+
+def empty_set(e: ast.expr, names: tuple[str, ...] = ("set", "frozenset")) -> bool:
+    return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id in names and not call_args(e)

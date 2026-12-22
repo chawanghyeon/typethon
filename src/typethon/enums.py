@@ -14,6 +14,10 @@ def text_table(name: str, texts: list[str]) -> str:
     return f"static const char *const {name}[] = {data}; static const int64_t {name}_n[] = {sizes};"
 
 
+def value_table(e: Enumeration) -> str:
+    return text_table("t", [str(v) for v in e.values])
+
+
 def int_table(e: Enumeration) -> str:
     return f"static const int64_t t[] = {{{', '.join(constant(v) for v in e.values)}}};"
 
@@ -27,7 +31,7 @@ def lookup(e: Enumeration, m: str) -> str:
             f"{raise_shown('TT_VALUE_ERROR', 'tt_print_int(v); ' + error, 'return 0;')} }}"
         )
     return (
-        f"static int64_t tt_enum_{m}(tt_str *v, int line) {{ {text_table('t', [str(v) for v in e.values])} "
+        f"static int64_t tt_enum_{m}(tt_str *v, int line) {{ {value_table(e)} "
         f"for (int64_t i = 0; i < {len(e.values)}; i++) "
         "if (v->len == t_n[i] && (t_n[i] == 0 || memcmp(v->ptr, t[i], (size_t)t_n[i]) == 0)) return i; "
         f"{raise_shown('TT_VALUE_ERROR', 'tt_repr_str(v); ' + error, 'return 0;')} }}"
@@ -37,7 +41,7 @@ def lookup(e: Enumeration, m: str) -> str:
 def value_function(e: Enumeration, m: str) -> str:
     if isinstance(e.values[0], int):
         return f"static int64_t tt_evalue_{m}(int64_t v) {{ {int_table(e)} return t[v]; }}"
-    table = text_table("t", [str(v) for v in e.values])
+    table = value_table(e)
     return f"static tt_str tt_evalue_{m}(int64_t v) {{ {table} return tt_str_new(t[v], t_n[v]); }}"
 
 

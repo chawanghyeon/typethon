@@ -28,6 +28,7 @@ from typethon.types import (
     UnionT,
     embedded,
 )
+from typethon.web_model import Model
 
 
 class Fresh:
@@ -356,6 +357,8 @@ class Intrinsic(Enum):
     JOIN_OF = "join_of"
     TASK_CANCEL = "task_cancel"
     TASK_DONE = "task_done"
+    MODEL_DUMPS = "model_dumps"
+    MODEL_LOADS = "model_loads"
 
 
 GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
@@ -719,6 +722,8 @@ class Program:
             if name in seen:
                 cyclic.add(name)
         return cyclic
+
+    models: dict[str, Model] = field(default_factory=dict)
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

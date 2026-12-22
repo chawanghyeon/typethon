@@ -1,0 +1,157 @@
+import ast
+import importlib.metadata
+from dataclasses import dataclass, field
+from enum import Enum
+
+from typethon.types import Type
+
+DEFAULT_VERSION = "2.10"
+HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
+
+
+def pydantic_version() -> str:
+    try:
+        found = importlib.metadata.version("pydantic")
+    except importlib.metadata.PackageNotFoundError:
+        return DEFAULT_VERSION
+    return ".".join(found.split(".")[:2])
+
+
+class ParamKind(Enum):
+    PATH = "path"
+    QUERY = "query"
+    HEADER = "header"
+    COOKIE = "cookie"
+    BODY = "body"
+    FORM = "form"
+    FILE = "file"
+    REQUEST = "request"
+    RESPONSE = "response"
+    BACKGROUND = "background"
+    DEPENDS = "depends"
+
+
+@dataclass(frozen=True)
+class Constraints:
+    gt: float | int | None = None
+    ge: float | int | None = None
+    lt: float | int | None = None
+    le: float | int | None = None
+    multiple_of: float | int | None = None
+    min_length: int | None = None
+    max_length: int | None = None
+    pattern: str | None = None
+
+
+@dataclass
+class ModelField:
+    name: str
+    type: Type
+    node: ast.AST
+    alias: str | None = None
+    default: ast.expr | None = None
+    default_factory: ast.expr | None = None
+    constraints: Constraints = field(default_factory=Constraints)
+    title: str | None = None
+    description: str | None = None
+    examples: list[object] = field(default_factory=list)
+    deprecated: bool = False
+    exclude: bool = False
+    frozen: bool = False
+    serialization_alias: str | None = None
+
+    @property
+    def required(self) -> bool:
+        return self.default is None and self.default_factory is None
+
+    @property
+    def key(self) -> str:
+        return self.alias or self.name
+
+    @property
+    def shown_key(self) -> str:
+        return self.serialization_alias or self.name
+
+
+@dataclass(frozen=True)
+class ComputedField:
+    name: str
+    func: str
+    type: Type
+
+
+@dataclass
+class Model:
+    name: str
+    fields: list[ModelField]
+    node: ast.ClassDef
+    doc: str | None = None
+    extra: str = "ignore"
+    field_validators: dict[str, list[str]] = field(default_factory=dict)
+    model_validators: list[str] = field(default_factory=list)
+    before_validators: dict[str, list[str]] = field(default_factory=dict)
+    computed: list[ComputedField] = field(default_factory=list)
+    default_functions: dict[str, str] = field(default_factory=dict)
+    populate_by_name: bool = False
+    frozen: bool = False
+    from_attributes: bool = False
+    str_strip_whitespace: bool = False
+    title: str | None = None
+    dataclass: bool = False
+
+
+@dataclass
+class Dependency:
+    func: str
+    params: list["RouteParam"]
+    is_async: bool = False
+    yields: bool = False
+    use_cache: bool = True
+
+
+@dataclass
+class RouteParam:
+    name: str
+    kind: ParamKind
+    info: ModelField
+    embed: bool = False
+    depends: Dependency | None = None
+
+
+@dataclass
+class Route:
+    path: str
+    methods: tuple[str, ...]
+    func: str
+    name: str
+    params: list[RouteParam]
+    returns: Type | None
+    node: ast.AST
+    is_async: bool = False
+    status_code: int = 200
+    tags: tuple[str, ...] = ()
+    summary: str | None = None
+    description: str | None = None
+    response_description: str = "Successful Response"
+    operation_id: str | None = None
+    deprecated: bool = False
+    include_in_schema: bool = True
+    dependencies: list[Dependency] = field(default_factory=list)
+    responses: dict[int, dict[str, object]] = field(default_factory=dict)
+
+
+@dataclass
+class WebApp:
+    variable: str
+    title: str = "FastAPI"
+    version: str = "0.1.0"
+    summary: str | None = None
+    description: str = ""
+    openapi_url: str | None = "/openapi.json"
+    docs_url: str | None = "/docs"
+    redoc_url: str | None = "/redoc"
+    routes: list[Route] = field(default_factory=list)
+    models: dict[str, Model] = field(default_factory=dict)
+    handlers: dict[str, str] = field(default_factory=dict)
+    middleware: list[ast.expr] = field(default_factory=list)
+    lifespan: str | None = None

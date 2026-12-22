@@ -31,6 +31,7 @@ from typethon.program import (
     Rewrite,
     Taken,
     Taking,
+    Var,
 )
 from typethon.special import method_of
 from typethon.syntax import (
@@ -94,6 +95,9 @@ def point_items(t: Type) -> tuple[Type, ...]:
     if isinstance(t, TupleT) and not isinstance(t, NamedT):
         return t.elems
     return (t.elem,) if isinstance(t, ListT) else ()
+
+
+MODEL_BUILTINS = ("pydantic_dumps", "pydantic_loads")
 
 
 def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
@@ -225,12 +229,12 @@ class Callee(Methods):
             return self.call_named(e, name)
         if name in self.new_types or name in self.enums:
             return self.named_value(e, name)
-        if e in self.keyed:
-            return self.keyed_call(e, name)
-        if name in ("set", "frozenset", "tuple"):
-            return getattr(self, f"{name}_of")(e)
-        if name in BUILTINS or name in SPECIAL_CALLS:
-            return self.special_call(e, name) if name in SPECIAL_CALLS else self.builtin_call(e, name)
+        if e in self.keyed or name in ("set", "frozenset", "tuple"):
+            return self.keyed_call(e, name) if e in self.keyed else getattr(self, f"{name}_of")(e)
+        if name in MODEL_BUILTINS or name in SPECIAL_CALLS:
+            return self.special_call(e, name) if name in SPECIAL_CALLS else self.model_call(e, name)
+        if name in BUILTINS:
+            return self.builtin_call(e, name)
         if self.is_type_call(e):
             raise error_at(
                 e,
@@ -282,6 +286,17 @@ class Callee(Methods):
     def new_object(self, e: ast.Call, name: str) -> Type:
         self.calls[e] = ClassT(name)
         return ClassT(name)
+
+    def model_call(self, e: ast.Call, name: str) -> Type:
+        if name == "pydantic_dumps":
+            self.args(e, [(None, Mode.READ), (BOOL, Mode.READ), (BOOL, Mode.READ), (INT, Mode.READ)], f"`{name}`")
+            self.calls[e] = Intrinsic.MODEL_DUMPS
+            return STR
+        text, target = e.args
+        self.arguments[e] = [text]
+        self.args(e, [(STR, Mode.READ)], f"`{name}`")
+        self.calls[e] = Intrinsic.MODEL_LOADS
+        return self.resolve(target)
 
     def builtin_call(self, e: ast.Call, name: str) -> Type:
         if name in LOOP_BUILTINS:
@@ -461,13 +476,18 @@ class Callee(Methods):
         self.calls[e] = Intrinsic.COPY
         return t
 
+    def static_owner(self, base: ast.expr) -> tuple[str | None, Var | None]:
+        if isinstance(base, ast.Subscript) and generic_name(base) in self.generic_classes:
+            return self.class_instance(base).name, None
+        if not isinstance(base, ast.Name):
+            return None, None
+        var = self.current().vars.get(self.bindings.key(base))
+        if var is not None:
+            return (var.type.name if isinstance(var.type, ClassT) else None), var
+        return (base.id if base.id in self.classes else None), None
+
     def static_method(self, f: ast.Attribute) -> Func | None:
-        if not isinstance(f.value, ast.Name):
-            return None
-        var = self.current().vars.get(self.bindings.key(f.value))
-        owner = var.type.name if var is not None and isinstance(var.type, ClassT) else None
-        if var is None and f.value.id in self.classes:
-            owner = f.value.id
+        owner, var = self.static_owner(f.value)
         callee = self.funcs.get(f"{owner}.{f.attr}")
         if var is None and owner is not None and (callee is None or callee.receiver):
             raise error_at(
@@ -830,6 +850,8 @@ class Callee(Methods):
     def receive(self, base: ast.expr, recv: Type, use: Mode) -> None:
         if use is Mode.INOUT or self.is_variable_place(base):
             self.expr(base, None, use)
+        elif use is Mode.OWN:
+            self.uses[base] = use
 
     def reads_exception(self, e: ast.expr) -> None:
         if isinstance(e, ast.Name):

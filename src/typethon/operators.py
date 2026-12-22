@@ -1,13 +1,12 @@
 import ast
 
-from typethon.astutil import placed, source_text, stands_for, write_as
+from typethon.astutil import empty_set, placed, source_text, stands_for, write_as
 from typethon.class_shape import is_none
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
 from typethon.program import SET_OPERATORS, Intrinsic, Rewrite
 from typethon.special import BINARY
-from typethon.syntax import empty_set
 from typethon.types import (
     BOOL,
     BYTES,

@@ -1,0 +1,126 @@
+import ast
+
+from typethon.codes import Code
+from typethon.errors import Diagnostics, error_at, help_only
+from typethon.model_fields import DEFAULT, FieldDecl, ModelDecl
+from typethon.models import Models
+from typethon.program import Func, Program
+from typethon.types import ClassT, DynT, OptT, Type, UnionT
+from typethon.web_model import ComputedField, Constraints, Model, ModelField
+
+
+def length_limit(f: FieldDecl, key: str) -> int | None:
+    value = f.limits.get(key)
+    if isinstance(value, float):
+        raise error_at(f.node, Code.INVALID_ARGUMENT_TYPE, f"`{key}` counts characters or items, so it is an `int`")
+    return value
+
+
+def constraints_of(f: FieldDecl) -> Constraints:
+    limit = f.limits.get
+    return Constraints(
+        limit("gt"),
+        limit("ge"),
+        limit("lt"),
+        limit("le"),
+        limit("multiple_of"),
+        length_limit(f, "min_length"),
+        length_limit(f, "max_length"),
+        f.pattern,
+    )
+
+
+def field_info(f: FieldDecl, t: Type) -> ModelField:
+    return ModelField(
+        f.name,
+        t,
+        f.node,
+        f.alias,
+        f.default,
+        f.default_factory,
+        constraints_of(f),
+        f.title,
+        f.description,
+        f.examples,
+        f.deprecated,
+        f.exclude,
+        f.frozen,
+        f.serialization_alias,
+    )
+
+
+def validator_names(decl: ModelDecl, owner: str, mode: str) -> dict[str, list[str]]:
+    names: dict[str, list[str]] = {}
+    for v in decl.validators:
+        for target in (t for t in v.fields if v.mode == mode):
+            names.setdefault(target, []).append(f"{owner}.{v.name}")
+    return names
+
+
+def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
+    cls = prog.classes[name]
+    fields = [field_info(f, cls.fields[f.name]) for f in decl.fields if f.name in cls.fields]
+    config = decl.config
+    return Model(
+        name,
+        list(fields),
+        cls.node,
+        decl.doc,
+        config.extra,
+        validator_names(decl, name, "after"),
+        [f"{name}.{m.name}" for m in decl.model_validators],
+        validator_names(decl, name, "before"),
+        [ComputedField(c, f"{name}.{c}", prog.funcs[f"{name}.{c}"].ret) for c in decl.computed],
+        {f: f"{name}.{DEFAULT}{f}" for f in decl.built_defaults},
+        config.populate_by_name,
+        config.frozen,
+        config.from_attributes,
+        config.str_strip_whitespace,
+        config.title,
+    )
+
+
+def declared_name(t: Type | None, names: set[str]) -> str | None:
+    if isinstance(t, ClassT | DynT):
+        base = t.name.partition("[")[0]
+        return base if base in names else None
+    if isinstance(t, OptT):
+        return declared_name(t.inner, names)
+    if isinstance(t, UnionT):
+        return next((n for m in t.members if (n := declared_name(m, names)) is not None), None)
+    return None
+
+
+def check_store(prog: Program, node: ast.Attribute, models: Models) -> None:
+    owner = declared_name(prog.types.get(node.value), set(models.decls))
+    if owner is None:
+        return
+    decl = models.decls[owner]
+    target = decl.by_name(node.attr)
+    if decl.config.frozen or (target is not None and target.frozen):
+        raise error_at(
+            node,
+            Code.INVALID_ASSIGNMENT,
+            f"`{owner}` is frozen, so pydantic raises `ValidationError` where the program assigns `{node.attr}`",
+            help_only("build a changed copy with `model_copy(update={...})`"),
+        )
+
+
+def check_function(prog: Program, func: Func, models: Models) -> None:
+    for node in ast.walk(func.node):
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
+            check_store(prog, node, models)
+
+
+def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
+    if not models.decls:
+        return
+    for func in prog.funcs.values():
+        if func.name.rpartition(".")[2].startswith("model_with_"):
+            continue
+        with errors.within():
+            check_function(prog, func, models)
+    for name in prog.classes:
+        decl = models.decls.get(name.partition("[")[0])
+        if decl is not None:
+            prog.models[name] = model_info(prog, name, decl)

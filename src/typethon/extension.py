@@ -8,7 +8,7 @@ from typethon.emit_c import generate
 from typethon.enums import text_arrays
 from typethon.errors import error_at, help_only
 from typethon.headers import EXTENSION, header
-from typethon.intrinsics import c_string, constant
+from typethon.intrinsics import c_string, constant, number_constant
 from typethon.mir import Body
 from typethon.program import INIT, Class, Func, Param, ParamKind, Program, field_params, public, shown_params
 from typethon.special import SPECIAL
@@ -484,7 +484,7 @@ def default_value(t: Type, value: ast.expr) -> str:
         return f"({ctype(t)}){{{items}}}"
     assert isinstance(value, ast.Constant)
     v = value.value
-    return constant(float(v) if t == FLOAT and isinstance(v, int) else v)
+    return number_constant(t, v)
 
 
 def conversion(label: str, p: Param, k: int, ref: bool, fail: str) -> list[str]:

@@ -22,8 +22,11 @@ RUNTIME = (
 ASYNC = ("tasks.h", "pool.h", "loop.h", "coroutines.h")
 EXTENSION = "extension.h"
 UNICODE = "unicode.h"
+JSON = "json.h"
+VALIDATE = "validate.h"
+MODELS = "models.h"
 TEMPLATES = ("list.h", "set.h")
-HEADERS = (*RUNTIME, *ASYNC, EXTENSION, UNICODE, *TEMPLATES)
+HEADERS = (*RUNTIME, *ASYNC, EXTENSION, UNICODE, JSON, VALIDATE, MODELS, *TEMPLATES)
 SECTION = "//// "
 
 

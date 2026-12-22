@@ -3,7 +3,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from typethon.assignments import Assignments
-from typethon.astutil import called_name, placed, source_text
+from typethon.astutil import called_name, empty_set, placed, source_text
 from typethon.awaits import Awaits
 from typethon.callee import Callee
 from typethon.class_shape import base_name, is_none
@@ -11,6 +11,7 @@ from typethon.codes import Code
 from typethon.collect import (
     PINNED,
     RESERVED,
+    shadowable,
 )
 from typethon.context import Narrowed
 from typethon.dataclass_shape import class_options
@@ -53,7 +54,7 @@ from typethon.resolve import (
 )
 from typethon.special import SPECIAL, generated_from_fields, shown_by_class
 from typethon.statements import Statements
-from typethon.syntax import Module, empty_set, frozen_displays, type_var_bound
+from typethon.syntax import Module, frozen_displays, type_var_bound
 from typethon.types import (
     BOOL,
     BYTES,
@@ -529,9 +530,9 @@ class Checker(
             self.defaults_of(record, defined_before(values, declared, record))
         self.constant_values = values
 
-    def check_name(self, name: str, node: ast.AST) -> None:
+    def check_name(self, name: str, node: ast.AST, func: Func | None = None) -> None:
         if (
-            name in RESERVED
+            (name in RESERVED and not shadowable(name, func))
             or name in self.classes
             or name in self.enums
             or name in self.record_nodes

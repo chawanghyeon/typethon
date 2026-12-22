@@ -791,6 +791,35 @@ references, such as graphs, hold list indices instead.
   the assignment there. An augmented assignment to a property is rejected. `@functools.cached_property` is rejected,
   because it keeps its result in a field that the object does not have, and a method cannot add one. An extension module
   gives Python callers a static method and a read-only attribute for each; a setter stays inside the module.
+- `class Item(BaseModel):` with `from pydantic import BaseModel, Field` is a `@dataclass` class whose `__init__` takes the
+  fields by keyword, as pydantic's does, and checks them when the object is built; the types need no check, because
+  every argument already has the type of its field. `x: int = 0`, `Field(default=...)` and `Field(default_factory=list)`
+  fill a missing keyword at each call with a new value, so `tags: list[str] = []` gives each object its own list, as
+  pydantic copies it. `Field(...)` or `Annotated[T, Field(...)]` takes `alias`, `validation_alias`, `serialization_alias`,
+  `title`, `description`, `examples`, `deprecated`, `exclude`, `frozen`, `gt`, `ge`, `lt`, `le`, `multiple_of`,
+  `min_length`, `max_length` and `pattern`; a violated limit raises `ValidationError`, a `ValueError` whose text is
+  pydantic's, `1 validation error for Item` with each field's message, `type`, `input_value` and `input_type` and
+  the link to the error's page under the installed pydantic's version. `pattern` is checked only when a model is read
+  from JSON, so building such a model in the program is rejected; `multiple_of` takes an `int` field. `model_config =
+  ConfigDict(...)` or a class keyword reads `extra` (`"ignore"` or `"forbid"`), `frozen`, `populate_by_name`,
+  `from_attributes`, `str_strip_whitespace` for `str` and `str | None` fields, `alias_generator` (`to_camel`,
+  `to_pascal`, `to_snake`) and `title`; an argument that names no field is rejected where pydantic ignores it, and an
+  aliased field is set by its alias unless `populate_by_name` is on. `@field_validator("a", "b")` in `after` or `before`
+  mode takes `cls` and the value, which has the type of the field, and returns it; `before` runs before the limits and
+  `after` after them, and a `ValueError` or `AssertionError` in either becomes the field's error. `@model_validator(mode=
+  "after")` reads the fields as `self.name` and returns `self` as its last statement; it runs once every field passed.
+  `@computed_field` above `@property` is a property. A model may extend a model, be generic (`class Page(BaseModel,
+  Generic[T])`), hold models and name itself. `x.model_dump_json(by_alias=, exclude_none=, indent=)` and
+  `Item.model_validate_json(text)` read and write JSON as pydantic does, with its conversions, validators and error text, and `x.model_copy(update={"name": ...})`, with
+  a dict display of string keys, copies every field as `deep=True` does; a model with a list, dict, set or object
+  field needs `deep=True`, because CPython's copy shares those fields and typethon never shares. `model_dump`,
+  `model_validate`, `model_construct`, `model_json_schema`, `dict` of pydantic v1, `extra="allow"`, `ValidationInfo`,
+  `model_validator` in another mode, a validator that gets the raw input, `RootModel`, `TypeAdapter`, private
+  attributes and the other `Field` arguments are rejected with their reason: each needs a `dict[str, Any]` or an
+  `Any`, which the language has none of. `print(x)` writes `name='a' price=1.0` and
+  `repr(x)` writes `Item(name='a', price=1.0)`, with computed fields last, as pydantic does; a
+  frozen model's field cannot be assigned. A model's fields, limits, aliases and validators are what the OpenAPI and
+  JSON stages read.
 - `len(s)` counts characters. Strings are UTF-8, as Rust's `String` is, and carry their character count beside the
   byte count, as PyPy's UTF-8 strings do, so `len(s)` takes constant time, and so do `s[i]` and `s[a:b]` on a string
   of ASCII characters alone, whose character count equals its byte count. On a string with any other character they

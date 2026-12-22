@@ -1,0 +1,498 @@
+import ast
+import contextlib
+import copy
+import inspect
+from collections.abc import Container
+from dataclasses import dataclass, field
+
+from typethon.astutil import (
+    generic_name,
+    generic_params,
+    is_docstring,
+    is_method,
+    keyword_items,
+    named,
+    named_base,
+    placed,
+    string_literal,
+)
+from typethon.class_shape import constant, is_field, methods_of
+from typethon.codes import Code
+from typethon.errors import Applicability, CompileError, Diagnostics, Edit, Fix, Span, error_at, help_only, inserted
+from typethon.imports import renamed_import
+from typethon.model_fields import (
+    ALIAS_GENERATORS,
+    Config,
+    FieldDecl,
+    ModelDecl,
+    Validator,
+    apply_config,
+    config_items,
+    is_none,
+    located,
+    parse_field,
+    with_aliases,
+)
+from typethon.model_source import GIVEN, helper_functions, init_function, method_functions
+
+SUPPORTED = (
+    "BaseModel",
+    "ConfigDict",
+    "Field",
+    "ValidationError",
+    "computed_field",
+    "field_validator",
+    "model_validator",
+)
+DECORATORS = ("field_validator", "model_validator", "computed_field")
+SUPPORT_IMPORTS = (("dataclasses", "dataclass"), ("typethon", "inout"), ("typethon", "own"), ("typing", "Self"))
+MODEL_MODES = ("before", "after")
+REJECTED = {
+    "model_dump": "gives a `dict[str, Any]`, and typethon has no `Any`; read the fields or call `model_dump_json()`",
+    "model_validate": "takes a `dict[str, Any]` or any object; call the model or use `model_validate_json(text)`",
+    "model_construct": "builds an object from a `dict[str, Any]` unchecked; call the model with typed arguments",
+    "model_json_schema": "gives a `dict[str, Any]`; the schema of the app is served at `/openapi.json`",
+    "model_rebuild": "has nothing to rebuild; typethon resolves every annotation when it compiles",
+    "parse_obj": "is pydantic v1; call the model with typed arguments",
+    "parse_raw": "is pydantic v1; use `model_validate_json(text)`",
+}
+
+
+@dataclass
+class Models:
+    decls: dict[str, ModelDecl] = field(default_factory=dict)
+
+
+@dataclass
+class Body:
+    fields: list[ast.AnnAssign] = field(default_factory=list)
+    methods: list[ast.FunctionDef] = field(default_factory=list)
+    settings: dict[str, ast.expr] = field(default_factory=dict)
+    doc: str | None = None
+
+
+def pydantic_import(node: ast.stmt) -> bool:
+    if isinstance(node, ast.ImportFrom):
+        return (node.module or "").split(".")[0] == "pydantic"
+    return isinstance(node, ast.Import) and any(a.name.split(".")[0] == "pydantic" for a in node.names)
+
+
+def checked_import(node: ast.ImportFrom, alias: ast.alias) -> None:
+    allowed = {"pydantic": SUPPORTED, "pydantic.alias_generators": ALIAS_GENERATORS}.get(node.module or "", ())
+    if alias.asname is not None:
+        raise renamed_import(node, alias)
+    if alias.name not in allowed:
+        provided = ", ".join(f"`{name}`" for name in allowed) or "nothing"
+        message = f"typethon has no `{node.module}.{alias.name}`; it provides {provided} from there"
+        raise error_at(node, Code.UNRESOLVED_IMPORT, message)
+
+
+def take_imports(tree: ast.Module, errors: Diagnostics) -> set[str]:
+    found: set[str] = set()
+    for node in [n for n in tree.body if pydantic_import(n)]:
+        tree.body.remove(node)
+        with errors.within():
+            if not isinstance(node, ast.ImportFrom):
+                message = "pydantic is imported by name, as `from pydantic import BaseModel`"
+                raise error_at(node, Code.INVALID_IMPORT, message)
+        for alias in node.names if isinstance(node, ast.ImportFrom) else []:
+            found.add(alias.name)
+            with errors.within():
+                assert isinstance(node, ast.ImportFrom)
+                checked_import(node, alias)
+    return found
+
+
+def update_pairs(call: ast.Call) -> list[tuple[str, ast.expr]]:
+    update = next((kw.value for kw in call.keywords if kw.arg == "update"), None)
+    if update is None or is_none(update):
+        return []
+    pairs: list[tuple[str, ast.expr]] = []
+    if isinstance(update, ast.Dict):
+        for key, value in zip(update.keys, update.values, strict=True):
+            text = None if key is None else string_literal(key)
+            if text is not None:
+                pairs.append((text, value))
+    if not isinstance(update, ast.Dict) or len(pairs) != len(update.keys):
+        message = "`update` of `model_copy` is a dict display with string keys, because each field has its own type"
+        raise error_at(update, Code.UNSUPPORTED_SYNTAX, message)
+    return pairs
+
+
+class Scan(ast.NodeVisitor):
+    def __init__(self) -> None:
+        self.used: set[str] = set()
+        self.updates: set[str] = set()
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        self.used.add(node.attr)
+        self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        if is_method(node, "model_copy"):
+            with contextlib.suppress(CompileError):
+                self.updates |= {key for key, _ in update_pairs(node)}
+        self.generic_visit(node)
+
+
+def model_base(node: ast.ClassDef, decls: Container[str]) -> ast.expr | None:
+    return next((b for b in node.bases if (name := named_base(b)) == "BaseModel" or (name and name in decls)), None)
+
+
+def pydantic_decorator(deco: ast.expr) -> tuple[str, ast.Call | None] | None:
+    call = deco if isinstance(deco, ast.Call) else None
+    target = deco.func if isinstance(deco, ast.Call) else deco
+    if isinstance(target, ast.Name) and target.id in DECORATORS:
+        return target.id, call
+    return None
+
+
+def class_settings(node: ast.ClassDef) -> dict[str, ast.expr]:
+    items = keyword_items(node.keywords)
+    if items is None:
+        raise error_at(
+            node, Code.UNSUPPORTED_SYNTAX, 'a model takes settings by keyword, as `class M(BaseModel, extra="forbid")`'
+        )
+    return items
+
+
+def read_body(node: ast.ClassDef) -> Body:
+    body = Body()
+    for i, item in enumerate(node.body):
+        if isinstance(item, ast.Pass):
+            continue
+        if (
+            i == 0
+            and isinstance(item, ast.Expr)
+            and isinstance(item.value, ast.Constant)
+            and isinstance(item.value.value, str)
+        ):
+            body.doc = inspect.cleandoc(item.value.value)
+        elif isinstance(item, ast.FunctionDef):
+            body.methods.append(item)
+        elif (config := constant(item)) is not None and config[0] == "model_config":
+            body.settings |= config_items(config[1].value)
+        elif is_field(item):
+            body.fields.append(item)
+        else:
+            raise error_at(
+                item, Code.INVALID_CLASS_DEFINITION, "a model body holds `model_config`, fields, validators and methods"
+            )
+    return body
+
+
+def validator_mode(call: ast.Call) -> str:
+    mode = "after"
+    for kw in call.keywords:
+        if kw.arg == "mode":
+            mode = string_literal(kw.value) or ""
+        elif kw.arg != "check_fields":
+            raise error_at(
+                kw.value, Code.UNSUPPORTED_SYNTAX, f"`field_validator` takes `mode`; `{kw.arg}` is not supported"
+            )
+    if mode not in MODEL_MODES:
+        message = f"a `{mode}` validator gets the raw input, of any type, which typethon cannot name"
+        raise error_at(call, Code.UNSUPPORTED_SYNTAX, message)
+    return mode
+
+
+def only_classmethod(item: ast.FunctionDef) -> None:
+    others = [d for d in item.decorator_list if pydantic_decorator(d) is None and not named(d, ("classmethod",))]
+    if others:
+        raise error_at(others[0], Code.UNSUPPORTED_SYNTAX, "a validator takes `@classmethod` and no other decorator")
+    item.decorator_list = [located(ast.Name("classmethod", ast.Load()), item)]
+
+
+def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Container[str]) -> Validator:
+    if call is None or not call.args:
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            '`field_validator` names the fields it checks, as `@field_validator("name")`',
+        )
+    names: list[str] = []
+    for arg in call.args:
+        text = string_literal(arg)
+        if text is None or text not in fields:
+            raise error_at(arg, Code.INVALID_ARGUMENTS, "`field_validator` names fields the model declares")
+        names.append(text)
+    mode = validator_mode(call)
+    a = item.args
+    if len(a.args) != 2 or a.vararg or a.kwonlyargs or a.kwarg or a.defaults:
+        message = "a validator takes `cls` and the value; typethon has no `ValidationInfo`"
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, message)
+    value = a.args[1].annotation
+    if mode == "before" and isinstance(value, ast.Name) and value.id in ("Any", "object"):
+        message = (
+            "typethon has no `Any`; annotate the value with the type of the field, which a typed call always passes"
+        )
+        raise error_at(value, Code.INVALID_TYPE_FORM, message)
+    only_classmethod(item)
+    return Validator(item.name, tuple(names), mode, item)
+
+
+class ReturnSelf(ast.NodeTransformer):
+    def visit_Return(self, node: ast.Return) -> ast.Return:
+        if node.value is not None and not named(node.value, ("self",)):
+            raise error_at(node, Code.INVALID_RETURN_TYPE, "a model validator returns `self`")
+        node.value = None
+        return node
+
+
+def read_model_validator(item: ast.FunctionDef, call: ast.Call | None) -> None:
+    mode = next((string_literal(kw.value) for kw in call.keywords if kw.arg == "mode"), None) if call else None
+    if mode != "after":
+        message = (
+            'only `@model_validator(mode="after")` is supported; the other modes get the raw input, a `dict[str, Any]`'
+        )
+        raise error_at(call or item, Code.UNSUPPORTED_SYNTAX, message)
+    if len(item.args.args) != 1 or item.args.args[0].arg != "self" or len(item.decorator_list) != 1:
+        raise error_at(
+            item, Code.INVALID_CLASS_DEFINITION, "an `after` model validator is a method that takes only `self`"
+        )
+    item.args.args[0].annotation = located(ast.parse("inout[Self]", mode="eval").body, item)
+    item.returns = located(ast.Constant(None), item)
+    item.decorator_list = []
+    ReturnSelf().visit(item)
+
+
+def read_computed(item: ast.FunctionDef, call: ast.Call | None) -> None:
+    if call is not None and (call.args or call.keywords):
+        raise error_at(call, Code.UNSUPPORTED_SYNTAX, "`computed_field` takes no arguments yet")
+    rest = [d for d in item.decorator_list if pydantic_decorator(d) is None]
+    if len(rest) != 1 or not named(rest[0], ("property",)):
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, "`@computed_field` goes above `@property`")
+    item.decorator_list = rest
+
+
+@dataclass
+class Methods:
+    validators: list[Validator] = field(default_factory=list)
+    models: list[ast.FunctionDef] = field(default_factory=list)
+    computed: list[str] = field(default_factory=list)
+
+
+def classify(methods: list[ast.FunctionDef], fields: Container[str]) -> Methods:
+    found = Methods()
+    for item in methods:
+        marked = [m for d in item.decorator_list if (m := pydantic_decorator(d)) is not None]
+        if len(marked) > 1:
+            raise error_at(
+                item,
+                Code.INVALID_CLASS_DEFINITION,
+                "a method has one of `field_validator`, `model_validator` and `computed_field`",
+            )
+        if not marked:
+            continue
+        kind, call = marked[0]
+        if kind == "field_validator":
+            found.validators.append(read_validator(item, call, fields))
+        elif kind == "model_validator":
+            read_model_validator(item, call)
+            found.models.append(item)
+        else:
+            read_computed(item, call)
+            found.computed.append(item.name)
+    return found
+
+
+def generic_names(node: ast.ClassDef) -> tuple[str, ...]:
+    return tuple(p.id for b in node.bases for p in generic_params(b) or [] if isinstance(p, ast.Name))
+
+
+def merged(parent: ModelDecl | None, config: Config, items: list[ast.AnnAssign]) -> dict[str, FieldDecl]:
+    fields = {f.name: f for f in parent.fields} if parent is not None else {}
+    for item in items:
+        decl = with_aliases(parse_field(item), config)
+        fields[decl.name] = decl
+    return fields
+
+
+def declare(node: ast.ClassDef, decls: dict[str, ModelDecl]) -> ModelDecl:
+    base = model_base(node, decls)
+    assert base is not None
+    extra = [b for b in node.bases if b is not base and generic_params(b) is None]
+    if extra:
+        raise error_at(extra[0], Code.INVALID_CLASS_DEFINITION, "a model has one model base and `Generic[...]`")
+    parent = decls.get(named_base(base) or "")
+    body = read_body(node)
+    base_config = parent.config if parent is not None else Config()
+    config = apply_config(base_config, {**class_settings(node), **body.settings})
+    fields = merged(parent, config, body.fields)
+    methods = classify(body.methods, fields)
+    own = {m.name for m in body.methods}
+    decl = ModelDecl(node, None if named_base(base) == "BaseModel" else named_base(base), list(fields.values()), config)
+    decl.doc, decl.type_vars = body.doc, generic_names(node)
+    inherited = (parent.validators, parent.model_validators, parent.computed) if parent is not None else ([], [], [])
+    decl.validators = [*(v for v in inherited[0] if v.name not in own), *methods.validators]
+    decl.model_validators = [*(m for m in inherited[1] if m.name not in own), *methods.models]
+    decl.computed = [*(c for c in inherited[2] if c not in own), *methods.computed]
+    return decl
+
+
+def positional_fix(node: ast.Call, decl: ModelDecl) -> Fix | None:
+    if len(node.args) > len(decl.fields):
+        return None
+    edits = tuple(inserted(a.lineno, f"{f.name}=", a.col_offset) for a, f in zip(node.args, decl.fields, strict=False))
+    return Fix("name each argument; pydantic takes keywords only", Applicability.UNSAFE, edits)
+
+
+def keyed_field(decl: ModelDecl, kw: ast.keyword) -> FieldDecl:
+    key = kw.arg
+    for f in decl.fields:
+        if f.alias == key or (f.name == key and (f.alias is None or decl.config.populate_by_name)):
+            return f
+        if f.name == key:
+            span = Span(kw.lineno, kw.col_offset, kw.lineno, kw.col_offset + len(f.name))
+            fix = Fix(f"write `{f.alias}=`", Applicability.UNSAFE, (Edit(span, str(f.alias)),))
+            message = f"`{f.name}` is set by its alias `{f.alias}`, as `populate_by_name` is off in `{decl.name}`"
+            raise error_at(kw.value, Code.INVALID_ARGUMENTS, message, fix)
+    message = f"`{decl.name}` has no field `{key}`; pydantic would ignore the argument"
+    raise error_at(kw.value, Code.INVALID_ARGUMENTS, message, help_only("remove it"))
+
+
+def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
+    given = {kw.arg for kw in node.keywords}
+    if decl.model_validators:
+        mask = sum(1 << i for i, f in enumerate(decl.fields) if f.name in given)
+        node.keywords.append(placed(ast.keyword(GIVEN, placed(ast.Constant(mask), node)), node))
+    for f in decl.fields:
+        if f.name not in given and f.filled is not None:
+            node.keywords.append(placed(ast.keyword(f.name, copy.deepcopy(f.filled)), node))
+
+
+def construct(node: ast.Call, decl: ModelDecl) -> None:
+    if node.args:
+        raise error_at(
+            node.args[0],
+            Code.INVALID_ARGUMENTS,
+            f"`{decl.name}` takes keyword arguments only, as pydantic's models do",
+            positional_fix(node, decl),
+        )
+    for kw in node.keywords:
+        if kw.arg is None:
+            raise error_at(
+                kw.value, Code.UNSUPPORTED_SYNTAX, "`**` cannot unpack into a model, whose fields have their own types"
+            )
+        kw.arg = keyed_field(decl, kw).name
+    checked = [f.name for f in decl.fields if f.pattern is not None]
+    if checked:
+        message = f"`{checked[0]}` has a `pattern`, which typethon checks only when a model is read from JSON"
+        raise error_at(node, Code.INVALID_CALL, message)
+    fill_defaults(node, decl)
+
+
+def copied(node: ast.Call, method: ast.Attribute) -> ast.expr:
+    if node.args or any(kw.arg not in ("update", "deep") for kw in node.keywords):
+        raise error_at(node, Code.INVALID_ARGUMENTS, "`model_copy` takes the keywords `update` and `deep`")
+    kept = [kw for kw in node.keywords if kw.arg == "deep"]
+    chain: ast.expr = placed(ast.Call(method, [], kept), node)
+    for key, value in update_pairs(node):
+        step = placed(ast.Attribute(chain, f"model_with_{key}", ast.Load()), node)
+        chain = placed(ast.Call(step, [value], []), node)
+    return chain
+
+
+class Sites(ast.NodeTransformer):
+    def __init__(self, decls: dict[str, ModelDecl], errors: Diagnostics) -> None:
+        self.decls = decls
+        self.errors = errors
+        self.current: ModelDecl | None = None
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        outer, self.current = self.current, self.decls.get(node.name)
+        self.generic_visit(node)
+        self.current = outer
+        return node
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.Attribute:
+        self.generic_visit(node)
+        if node.attr in REJECTED:
+            with self.errors.within():
+                raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"`{node.attr}` {REJECTED[node.attr]}")
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        with self.errors.within():
+            return self.rewritten(node)
+        return node
+
+    def rewritten(self, node: ast.Call) -> ast.expr:
+        name = node.func.id if isinstance(node.func, ast.Name) else generic_name(node.func)
+        decl = self.current if name == "cls" and self.current is not None else self.decls.get(name or "")
+        if decl is not None:
+            construct(node, decl)
+        elif isinstance(node.func, ast.Attribute) and node.func.attr == "model_copy":
+            return copied(node, node.func)
+        return node
+
+
+def plain_field(f: FieldDecl) -> ast.AnnAssign:
+    target = placed(ast.Name(f.name, ast.Store()), f.node)
+    return placed(ast.AnnAssign(target, f.annotation, None, 1), f.node)
+
+
+def lower_class(decl: ModelDecl, used: set[str], updates: set[str]) -> None:
+    node = decl.node
+    own = [f for f in decl.fields if any(f.node is item for item in node.body)]
+    body: list[ast.stmt] = [plain_field(f) for f in own]
+    body += methods_of([node])
+    body += [init_function(decl), *method_functions(decl, used, updates)]
+    node.body = body
+    node.bases = [b for b in node.bases if generic_params(b) is not None or named_base(b) != "BaseModel"]
+    node.keywords = []
+    node.decorator_list = [located(ast.Name("dataclass", ast.Load()), node)]
+
+
+def insert_at(tree: ast.Module) -> int:
+    index = 0
+    for node in tree.body:
+        if not (is_docstring(node) or (isinstance(node, ast.ImportFrom) and node.module == "__future__")):
+            break
+        index += 1
+    return index
+
+
+def add_support(tree: ast.Module, decls: dict[str, ModelDecl], used: set[str]) -> None:
+    first = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in decls)
+    at = tree.body.index(first)
+    made = ast.parse("class ValidationError(ValueError):\n    pass").body
+    tree.body[at:at] = [located(n, first) for n in [*made, *helper_functions(first)]]
+    imports: list[ast.stmt] = [ast.ImportFrom(module, [ast.alias(name)], 0) for module, name in SUPPORT_IMPORTS]
+    if "model_copy" in used:
+        imports.append(ast.Import([ast.alias("copy")]))
+    start = insert_at(tree)
+    anchor = tree.body[start] if start < len(tree.body) else first
+    tree.body[start:start] = [located(n, anchor) for n in imports]
+
+
+def drop_annotated(tree: ast.Module) -> None:
+    if any(isinstance(n, ast.Name) and n.id == "Annotated" for n in ast.walk(tree)):
+        return
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module == "typing":
+            node.names = [a for a in node.names if a.name != "Annotated"]
+    tree.body = [n for n in tree.body if not (isinstance(n, ast.ImportFrom) and not n.names)]
+
+
+def lower_models(tree: ast.Module, errors: Diagnostics) -> Models:
+    imported = take_imports(tree, errors)
+    if not imported:
+        return Models()
+    scan = Scan()
+    scan.visit(tree)
+    decls: dict[str, ModelDecl] = {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and model_base(node, decls) is not None:
+            with errors.within():
+                decls[node.name] = declare(node, decls)
+    Sites(decls, errors).visit(tree)
+    for decl in decls.values():
+        with errors.within():
+            lower_class(decl, scan.used, scan.updates)
+    errors.abort_if_errors()
+    if decls:
+        add_support(tree, decls, scan.used)
+    drop_annotated(tree)
+    return Models(decls)
