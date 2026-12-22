@@ -1021,6 +1021,48 @@ Structures that would hold references, such as graphs, hold list indices instead
   `import shutil` gives `copyfile`, `copymode`, `copystat` (with times to the second), `copy`, `copy2`,
   `copytree(src, dst, dirs_exist_ok)`, `rmtree(path, ignore_errors)`, `move`, `which`, `Error` and `SameFileError`;
   `copytree` follows symbolic links and takes no `ignore`. These modules are POSIX only.
+- `import urllib.parse` (or `from urllib.parse import ...`) gives `urlparse`, `urlsplit`, `urlunparse`, `urlunsplit`,
+  `urljoin`, `urldefrag`, `urlencode`, `quote`, `quote_plus`, `quote_from_bytes`, `unquote`, `unquote_plus`,
+  `unquote_to_bytes`, `parse_qs` and `parse_qsl`, with the results CPython 3.11 gives, and `ParseResult`, `SplitResult` and
+  `DefragResult`. A result is an object, not a tuple: it has its fields (`scheme`, `netloc`, `path`, `params`, `query`,
+  `fragment`), `username`, `password`, `hostname`, `port` (a `ValueError` for a port that is not a number or above 65535),
+  `geturl()`, `len`, an index, iteration, `==` and CPython's `repr`, but it cannot be unpacked in an assignment, has no
+  `_replace` or `_asdict`, and compares only with a result of its own kind. `urlunparse` and `urlunsplit` take a result
+  or a tuple of `str`. `urlencode` takes a `dict[str, T]` of `str`, numbers or `bool`, or with `doseq=True` a
+  `dict[str, list[str]]`; `quote` and `unquote` take `str` and use UTF-8 (no `encoding` or `errors`), and every function
+  takes `str` only, not `bytes`. `urlsplit` does not apply CPython's NFKC check of the host or its check of an IPv6
+  address.
+- `import httpx` gives `Client`, `AsyncClient`, `Response`, `Headers`, `get`, `post`, `put`, `patch`, `delete`, `head`,
+  `options`, `request` and the exceptions `HTTPError`, `RequestError`, `TransportError`, `TimeoutException`,
+  `ConnectTimeout`, `ReadTimeout`, `WriteTimeout`, `PoolTimeout`, `NetworkError`, `ConnectError`, `ReadError`,
+  `WriteError`, `CloseError`, `ProtocolError`, `LocalProtocolError`, `RemoteProtocolError`, `UnsupportedProtocol`,
+  `DecodingError`, `TooManyRedirects`, `HTTPStatusError` (with `response`) and `InvalidURL`, with httpx's messages. The
+  client takes `base_url`, `timeout` (a number or `None`, 5 seconds by default), `headers`, `follow_redirects`, `verify`
+  and `max_redirects`; its `get`, `post`, `put`, `patch`, `delete`, `head`, `options` and `request` take `params`,
+  `headers`, `cookies`, `timeout`, `follow_redirects` and, for a body, `content` (`bytes` or `str`), `data` (a
+  `dict[str, str]`) or `json` (anything `Any` takes), all as keywords. `params` is a `dict` display or an `Any` whose
+  values are `str`, numbers, `bool`, `None` or lists of them. A `Response` has `status_code`, `reason_phrase`, `headers`
+  (case-insensitive, keys in lower case), `content`, `text`, `url` (a `str`), `encoding`, `http_version`, `json()` (an
+  `Any`, or the type it is assigned to), `raise_for_status()` and `is_success` and the like. A client is a value that
+  tasks share: it is copied where it is passed, `async with` and `with` close it, and `aclose()` and `close()` do too.
+  A client kept in `app.state` or a module value is closed at the end of the program if the program does not close it.
+  Not supported, and rejected where written: `httpx.Timeout`, `URL`, `Limits`, `Cookies`, `auth`, `proxy`, `transport`,
+  `event_hooks`, `stream`, `files`, `http2`, `Response.history` and `elapsed`, a client's `headers` or `params` as
+  attributes, a list of pairs as `params`, and an existing query key replaced by `params` (it is added). A coroutine
+  that `gather` or `create_task` takes must have only parameters a task may own, so `client.get(url)` is accepted there
+  and `client.get(url, params={...})` is not.
+- `import requests` gives `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `request`, `Session`, `Response`
+  and the exceptions of `requests.exceptions`, with `status_code`, `ok`, `reason`, `headers`, `text`, `content`, `url`,
+  `json()` and `raise_for_status()` (`404 Client Error: Not Found for url: ...`). Redirects are followed (30 at most),
+  there is no timeout unless one is given, and a session has no `headers`, `auth` or `cookies` attributes. The messages of
+  `ConnectionError` and `Timeout` are shorter than those of urllib3, which name an object address. `urllib.request.urlopen(url,
+  data=None, timeout=None)` gives a response with `read()`, `status`, `getcode()`, `geturl()` and `headers`, and raises
+  `urllib.error.URLError` and `HTTPError` (`HTTP Error 404: Not Found`); `Request`, handlers and openers are not
+  supported. A program uses one of `httpx`, `requests` and `urllib.request`, because they share the names of their errors.
+  The three read a response whole into memory, send HTTP/1.1 over a pool of kept-alive connections, decode `gzip` and
+  `deflate`, and speak TLS through the system's OpenSSL, loaded at run time with `dlopen`: the certificate and the host
+  name are checked unless `verify=False`, and a program on a machine without `libssl` stops at its first `https` request
+  with an error that says so. They are not available in an extension module.
 - `+ - * / // % **` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
   two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
 - `int ** int` is an `int`, as mypy types it for a non-negative literal exponent, and a negative exponent stops the

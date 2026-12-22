@@ -152,6 +152,9 @@ class Diagnostics:
         except CompileError as e:
             self.record(e, node, note, file)
 
+    def unresolved(self, node: ast.AST, message: str, fix: Fix | None = None) -> None:
+        self.record(error_at(node, Code.UNRESOLVED_IMPORT, message, fix))
+
     def forget(self, followers: list[Diagnostic]) -> None:
         self.found = [d for d in self.found if self.outside_library(d) not in followers]
 

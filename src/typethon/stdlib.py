@@ -15,6 +15,7 @@ from typethon.astutil import (
     attributes_in,
     call_args,
     hide_locals,
+    is_false,
     is_literal,
     is_store,
     loaded,
@@ -62,6 +63,11 @@ def gives_items(call: ast.Call) -> bool:
     return bool(call.args)
 
 
+def sequences_given(call: ast.Call) -> bool:
+    given = [k.value for k in call.keywords if k.arg == "doseq"] + call.args[1:2]
+    return not all(map(is_false, given))
+
+
 MODULES = (
     "string",
     "itertools",
@@ -87,6 +93,7 @@ MODULES = (
     "subprocess",
     "tomllib",
     "configparser",
+    "urllib.parse",
 )
 VIRTUAL = {
     "operator": ("itemgetter", "attrgetter"),
@@ -162,6 +169,7 @@ OVERLOADS: dict[Key, Variants] = {
     ("gzip", "compress"): (("compress_plain", lambda c: not has_keyword(c, "mtime")),),
     ("subprocess", "run"): (("run_text", is_text_mode),),
     ("subprocess", "check_output"): (("check_output_text", is_text_mode),),
+    ("urllib.parse", "urlencode"): (("urlencode__doseq", sequences_given),),
 }
 VARIANTS = {variant: key[1] for key, variants in OVERLOADS.items() for variant, _ in variants}
 PREPARED: dict[Key, Callable[[ast.Call], str | None]] = {COUNTER: counter_arguments, CHAIN_MAP: chain_arguments}
@@ -347,7 +355,7 @@ class Names:
             self.internal[key] = self((key[0], base)) + suffix
             self.written[self.internal[key]] = shown or display(key[1])
         if key not in self.internal:
-            name = untaken(f"_{key[0]}_{key[1]}", self.taken)
+            name = untaken(f"_{key[0].replace('.', '_')}_{key[1]}", self.taken)
             self.internal[key] = name
             self.written[name] = shown or display(key[1])
         return self.internal[key]

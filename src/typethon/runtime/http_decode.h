@@ -1,0 +1,252 @@
+#include <ctype.h>
+#include <strings.h>
+#include <zlib.h>
+
+typedef struct {
+    char *ptr;
+    int64_t len, cap;
+} tt_net_buf;
+
+typedef struct {
+    int mode, state;
+    int64_t left;
+} tt_net_frame;
+
+enum { TT_NB_FIXED, TT_NB_CHUNKED, TT_NB_CLOSE };
+enum { TT_NC_SIZE, TT_NC_DATA, TT_NC_CRLF, TT_NC_TAIL, TT_NC_END };
+
+static void tt_net_reserve(tt_net_buf *b, int64_t more) {
+    int64_t need = tt_size(b->len, more, 1);
+    if (need <= b->cap) return;
+    b->cap = tt_grown(b->cap, need, 512);
+    b->ptr = tt_realloc(b->ptr, (size_t)b->cap);
+}
+
+static void tt_net_put(tt_net_buf *b, const char *p, int64_t n) {
+    if (n <= 0) return;
+    tt_net_reserve(b, n);
+    memcpy(b->ptr + b->len, p, (size_t)n);
+    b->len += n;
+}
+
+static void tt_net_put_text(tt_net_buf *b, const char *s) { tt_net_put(b, s, (int64_t)strlen(s)); }
+
+static void tt_net_clear(tt_net_buf *b) {
+    tt_free(b->ptr);
+    *b = (tt_net_buf){NULL, 0, 0};
+}
+
+static char *tt_net_dup(const char *p, int64_t n) {
+    char *s = tt_alloc((size_t)tt_size(1, n, 1));
+    if (n > 0) memcpy(s, p, (size_t)n);
+    s[n] = 0;
+    return s;
+}
+
+static char *tt_net_dup_text(const char *s) { return tt_net_dup(s, (int64_t)strlen(s)); }
+
+static char *tt_net_take_text(tt_net_buf *b) {
+    char *s = tt_net_dup(b->ptr, b->len);
+    tt_net_clear(b);
+    return s;
+}
+
+static size_t tt_net_line_size(const char *line, const char *end) { return end ? (size_t)(end - line) : strlen(line); }
+
+static bool tt_net_find_header(const char *blob, const char *name, const char **value, int64_t *len) {
+    size_t n = strlen(name);
+    const char *line = blob;
+    while (*line) {
+        const char *end = strchr(line, '\n');
+        size_t size = tt_net_line_size(line, end);
+        if (size > n && line[n] == ':' && strncasecmp(line, name, n) == 0) {
+            const char *v = line + n + 1;
+            while (v < line + size && *v == ' ') v++;
+            *value = v;
+            *len = (int64_t)(line + size - v);
+            return true;
+        }
+        if (!end) break;
+        line = end + 1;
+    }
+    return false;
+}
+
+static bool tt_net_has_word(const char *v, int64_t len, const char *word) {
+    int64_t n = (int64_t)strlen(word);
+    for (int64_t i = 0; i + n <= len; i++) {
+        if (strncasecmp(v + i, word, (size_t)n) == 0) return true;
+    }
+    return false;
+}
+
+static bool tt_net_header_has(const char *blob, const char *name, const char *word) {
+    const char *v = NULL;
+    int64_t n = 0;
+    return tt_net_find_header(blob, name, &v, &n) && tt_net_has_word(v, n, word);
+}
+
+static void tt_net_inflate_text(z_stream *z, int rc, char *why, size_t room) {
+    const char *detail = z->msg ? z->msg : "incomplete or truncated stream";
+    snprintf(why, room, "Error %d while decompressing data: %s", rc, detail);
+}
+
+static int tt_net_inflate(const tt_net_buf *in, int window, tt_net_buf *out, char *why, size_t room) {
+    z_stream z;
+    memset(&z, 0, sizeof z);
+    if (in->len > (int64_t)UINT32_MAX || inflateInit2(&z, window) != Z_OK) tt_out_of_memory();
+    z.next_in = (Bytef *)in->ptr;
+    z.avail_in = (uInt)in->len;
+    int rc = Z_OK;
+    while (rc == Z_OK) {
+        tt_net_reserve(out, 4096);
+        z.next_out = (Bytef *)(out->ptr + out->len);
+        z.avail_out = (uInt)(out->cap - out->len);
+        rc = inflate(&z, Z_NO_FLUSH);
+        out->len = out->cap - (int64_t)z.avail_out;
+    }
+    if (rc != Z_STREAM_END) tt_net_inflate_text(&z, rc, why, room);
+    inflateEnd(&z);
+    return rc == Z_STREAM_END ? Z_OK : rc;
+}
+
+static int tt_net_decode_one(const char *name, int64_t n, tt_net_buf *body, char *why, size_t room) {
+    bool gzip = tt_net_has_word(name, n, "gzip");
+    bool deflate = tt_net_has_word(name, n, "deflate");
+    if (!gzip && !deflate) return Z_OK;
+    tt_net_buf out = {NULL, 0, 0};
+    int rc = tt_net_inflate(body, gzip ? 31 : 15, &out, why, room);
+    if (rc != Z_OK && deflate) {
+        out.len = 0;
+        rc = tt_net_inflate(body, -15, &out, why, room);
+    }
+    if (rc == Z_OK) {
+        tt_net_clear(body);
+        *body = out;
+    } else {
+        tt_net_clear(&out);
+    }
+    return rc;
+}
+
+static int tt_net_decode(const char *list, int64_t n, tt_net_buf *body, char *why, size_t room) {
+    int64_t end = n;
+    int rc = Z_OK;
+    while (end > 0 && rc == Z_OK && body->len > 0) {
+        int64_t start = end;
+        while (start > 0 && list[start - 1] != ',') start--;
+        rc = tt_net_decode_one(list + start, end - start, body, why, room);
+        end = start > 0 ? start - 1 : 0;
+    }
+    return rc;
+}
+
+static int64_t tt_net_eol(const tt_net_buf *in, int64_t pos) {
+    for (int64_t i = pos; i + 1 < in->len; i++) {
+        if (in->ptr[i] == '\r' && in->ptr[i + 1] == '\n') return i;
+    }
+    return -1;
+}
+
+static int tt_net_chunk_size(tt_net_frame *f, tt_net_buf *in, int64_t *pos) {
+    int64_t eol = tt_net_eol(in, *pos);
+    if (eol < 0) return in->len - *pos > 1024 ? -1 : 0;
+    int64_t size = 0, i = *pos;
+    for (; i < eol && isxdigit((unsigned char)in->ptr[i]); i++) {
+        int digit = in->ptr[i] > '9' ? (in->ptr[i] | 32) - 'a' + 10 : in->ptr[i] - '0';
+        if (size > ((int64_t)1 << 56)) return -1;
+        size = size * 16 + digit;
+    }
+    if (i == *pos || (i < eol && in->ptr[i] != ';' && in->ptr[i] != ' ')) return -1;
+    *pos = eol + 2;
+    f->left = size;
+    f->state = size == 0 ? TT_NC_TAIL : TT_NC_DATA;
+    return 1;
+}
+
+static int tt_net_chunk_end(tt_net_frame *f, tt_net_buf *in, int64_t *pos) {
+    if (f->state == TT_NC_CRLF) {
+        if (in->len - *pos < 2) return 0;
+        if (in->ptr[*pos] != '\r' || in->ptr[*pos + 1] != '\n') return -1;
+        *pos += 2;
+        f->state = TT_NC_SIZE;
+        return 1;
+    }
+    int64_t eol = tt_net_eol(in, *pos);
+    if (eol < 0) return in->len - *pos > 8192 ? -1 : 0;
+    if (eol == *pos) f->state = TT_NC_END;
+    *pos = eol + 2;
+    return 1;
+}
+
+static int tt_net_unframe(tt_net_frame *f, tt_net_buf *in, int64_t *pos, tt_net_buf *out) {
+    for (;;) {
+        int64_t room = in->len - *pos;
+        if (f->mode == TT_NB_CLOSE || f->mode == TT_NB_FIXED || f->state == TT_NC_DATA) {
+            int64_t n = f->mode == TT_NB_CLOSE || room < f->left ? room : f->left;
+            tt_net_put(out, in->ptr + *pos, n);
+            *pos += n;
+            if (f->mode == TT_NB_CLOSE) return 0;
+            f->left -= n;
+            if (f->left > 0) return 0;
+            if (f->mode == TT_NB_FIXED) return 1;
+            f->state = TT_NC_CRLF;
+            continue;
+        }
+        int step = f->state == TT_NC_SIZE ? tt_net_chunk_size(f, in, pos) : tt_net_chunk_end(f, in, pos);
+        if (step <= 0) return step;
+        if (f->state == TT_NC_END) return 1;
+    }
+}
+
+static void tt_net_compact(tt_net_buf *in, int64_t *pos) {
+    if (*pos <= 0) return;
+    memmove(in->ptr, in->ptr + *pos, (size_t)(in->len - *pos));
+    in->len -= *pos;
+    *pos = 0;
+}
+
+typedef struct {
+    int status, minor;
+    char *reason;
+    tt_net_buf headers;
+} tt_net_head;
+
+static bool tt_net_status_line(const char *p, int64_t n, tt_net_head *h) {
+    if (n < 12 || strncmp(p, "HTTP/1.", 7) != 0 || (p[7] != '0' && p[7] != '1') || p[8] != ' ') return false;
+    if (!isdigit((unsigned char)p[9]) || !isdigit((unsigned char)p[10]) || !isdigit((unsigned char)p[11])) return false;
+    h->minor = p[7] - '0';
+    h->status = (p[9] - '0') * 100 + (p[10] - '0') * 10 + (p[11] - '0');
+    int64_t skip = n > 12 && p[12] == ' ' ? 13 : 12;
+    h->reason = tt_net_dup(p + skip, n > skip ? n - skip : 0);
+    return true;
+}
+
+static bool tt_net_header_line(const char *p, int64_t n, tt_net_buf *out) {
+    const char *colon = memchr(p, ':', (size_t)n);
+    if (colon == NULL || colon == p) return false;
+    const char *v = colon + 1;
+    const char *end = p + n;
+    while (v < end && (*v == ' ' || *v == '\t')) v++;
+    while (end > v && (end[-1] == ' ' || end[-1] == '\t')) end--;
+    tt_net_put(out, p, colon - p);
+    tt_net_put(out, ": ", 2);
+    tt_net_put(out, v, end - v);
+    tt_net_put(out, "\n", 1);
+    return true;
+}
+
+static bool tt_net_parse_head(const char *p, int64_t n, tt_net_head *h) {
+    const char *end = p + n;
+    const char *eol = memchr(p, '\n', (size_t)n);
+    if (eol == NULL || eol == p || eol[-1] != '\r' || !tt_net_status_line(p, eol - 1 - p, h)) return false;
+    const char *line = eol + 1;
+    while (line < end) {
+        eol = memchr(line, '\n', (size_t)(end - line));
+        if (eol == NULL || eol == line || eol[-1] != '\r') break;
+        if (eol - 1 == line) return true;
+        if (!tt_net_header_line(line, eol - 1 - line, &h->headers)) return false;
+        line = eol + 1;
+    }
+    return true;
+}

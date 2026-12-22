@@ -170,13 +170,24 @@ static void tt_out_format(const char *format, ...) {
     tt_out_put(b, (size_t)n);
 }
 
-static void (*tt_zone_release)(void);
+static void (*tt_exit_hooks[4])(void);
+static int tt_exit_count;
+
+static void tt_on_exit(void (*hook)(void)) {
+    for (int i = 0; i < tt_exit_count; i++)
+        if (tt_exit_hooks[i] == hook) return;
+    tt_exit_hooks[tt_exit_count++] = hook;
+}
+
+static void tt_run_exit_hooks(void) {
+    for (int i = tt_exit_count; i-- > 0;) tt_exit_hooks[i]();
+}
 
 #ifdef TT_COUNT_ALLOCS
 static int64_t tt_live_blocks = 0;
 #define TT_COUNT(n) (tt_live_blocks += (n))
 static void tt_check_allocs(void) {
-    if (tt_zone_release) tt_zone_release();
+    tt_run_exit_hooks();
     if (tt_live_blocks != 0) {
         tt_out_flush();
         fprintf(stderr, "typethon: %lld blocks still allocated at exit\n", (long long)tt_live_blocks);
@@ -185,7 +196,9 @@ static void tt_check_allocs(void) {
 }
 #else
 #define TT_COUNT(n) ((void)0)
-static void tt_check_allocs(void) {}
+static void tt_check_allocs(void) {
+    tt_run_exit_hooks();
+}
 #endif
 
 static void tt_panic_str(tt_str msg, int line) {

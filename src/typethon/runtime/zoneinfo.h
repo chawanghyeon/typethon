@@ -585,7 +585,7 @@ static void tt_zi_register(tt_zone *z) {
         tt_zi_zones = tt_realloc(tt_zi_zones, (size_t)tt_size(0, tt_zi_cap, (int64_t)sizeof(tt_zone *)));
     }
     tt_zi_zones[tt_zi_count++] = z;
-    tt_zone_release = tt_zi_release;
+    tt_on_exit(tt_zi_release);
 }
 
 static int64_t tt_zi_open(tt_str *key, int line) {

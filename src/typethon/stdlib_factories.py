@@ -8,6 +8,7 @@ from typethon.astutil import (
     called,
     classes_by_name,
     definition_names,
+    dotted_name,
     loaded,
     named,
     names_within,
@@ -122,8 +123,9 @@ class FactoryRewriter(ast.NodeTransformer):
     def target(self, e: ast.expr) -> Key | None:
         if isinstance(e, ast.Name):
             return self.imports.names.get(e.id)
-        if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id in self.imports.modules:
-            return (self.imports.modules[e.value.id], e.attr)
+        owner = dotted_name(e.value) if isinstance(e, ast.Attribute) else None
+        if isinstance(e, ast.Attribute) and owner is not None and owner in self.imports.modules:
+            return (self.imports.modules[owner], e.attr)
         return None
 
     def refused(self, node: ast.expr, text: str) -> ast.expr:

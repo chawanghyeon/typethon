@@ -119,6 +119,7 @@ FUTURES = {
     "asyncio.ws": "Awebsocket",
     "asyncio.stream": "Astream",
     "asyncio.sync": "Asyncwait",
+    "asyncio.net": "Anet",
     "asyncio.anext": "Aanext",
     "asyncio.aclose": "Aaclose",
 }
@@ -224,7 +225,17 @@ ZERO_IS_FALSE = (*NUMBERS, DECIMAL, TIMEDELTA)
 KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, *LIBRARY, EnumT, ParamT)
 VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY, EXCEPTION, EnumT)
 WEBSOCKET = ClassT("WebSocket")
-HANDLES: tuple[Leaf, ...] = (*VALUES, WEBSOCKET, BoxFnT)
+CLIENT_VALUES = (
+    "HttpxClient",
+    "HttpxAsyncClient",
+    "HttpxResponse",
+    "HttpxHeaders",
+    "RequestsSession",
+    "RequestsResponse",
+    "RequestsHeaders",
+    "UrlopenResponse",
+)
+HANDLES: tuple[Leaf, ...] = (*VALUES, WEBSOCKET, BoxFnT, *(ClassT(name) for name in CLIENT_VALUES))
 ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY)
 KEY_KINDS = "int, str, bool, an enum, or a tuple or union of them"
 

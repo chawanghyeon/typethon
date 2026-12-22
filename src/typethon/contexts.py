@@ -12,6 +12,7 @@ from typethon.astutil import (
     first_return,
     functions_by_name,
     is_coroutine,
+    is_false,
     is_none,
     loaded,
     named,
@@ -61,6 +62,7 @@ class Managers:
     generators: dict[str, GeneratorManager] = field(default_factory=dict)
     inlined: dict[str, ast.FunctionDef] = field(default_factory=dict)
     entered: set[ast.Call] = field(default_factory=set)
+    makers: dict[str, str] = field(default_factory=dict)
 
 
 def transform(method: Method, visitor: ast.NodeTransformer) -> None:
@@ -133,7 +135,7 @@ class ExitReturns(ast.NodeTransformer):
 
     def visit_Return(self, node: ast.Return) -> ast.Return:
         value = node.value
-        if value is not None and not is_none(value) and not (isinstance(value, ast.Constant) and value.value is False):
+        if value is not None and not is_none(value) and not is_false(value):
             raise error_at(
                 node,
                 Code.INVALID_RETURN_TYPE,
@@ -272,6 +274,8 @@ def collect_managers(module: Module, managers: Managers) -> None:
         elif is_async_context_manager(func):
             managers.inlined[func.name] = checked_async_manager(func)
             module.funcs.remove(func)
+        elif isinstance(func.returns, ast.Name) and func.returns.id in managers.classes[False]:
+            managers.makers[func.name] = func.returns.id
 
 
 class Spliced(ast.NodeTransformer):
@@ -418,7 +422,7 @@ class WithRewriter(ast.NodeTransformer):
                 )
             return self.class_scope(node, call, target, body, True)
         if isinstance(call, ast.Call) and name is not None:
-            if name in self.managers.classes[asynchronous]:
+            if name in self.managers.classes[asynchronous] or (name in self.managers.makers and not asynchronous):
                 return self.class_scope(node, call, target, body, asynchronous)
             if name == "open" and not asynchronous:
                 return self.closing_scope(node, call, target, body, False)
@@ -467,6 +471,7 @@ class WithRewriter(ast.NodeTransformer):
         asynchronous: bool,
     ) -> list[ast.stmt]:
         name = called_name(call) if isinstance(call, ast.Call) else None
+        name = self.managers.makers.get(name or "", name)
         manager = self.managers.classes[asynchronous].get(name or "", ClassManager(False))
         alias = manager.alias and target is not None
         held = target.id if alias and target is not None else self.hidden()

@@ -1,0 +1,747 @@
+enum { TT_NET_DONE, TT_NET_READ, TT_NET_WRITE, TT_NET_DNS, TT_NET_STEP };
+enum { TT_NP_START, TT_NP_RESOLVE, TT_NP_CONNECT, TT_NP_TLS, TT_NP_SEND, TT_NP_HEAD, TT_NP_BODY, TT_NP_DONE };
+enum {
+    TT_NE_NONE,
+    TT_NE_CONNECT,
+    TT_NE_CONNECT_TIMEOUT,
+    TT_NE_READ_TIMEOUT,
+    TT_NE_WRITE_TIMEOUT,
+    TT_NE_READ,
+    TT_NE_WRITE,
+    TT_NE_PROTOCOL,
+    TT_NE_REDIRECTS,
+    TT_NE_UNSUPPORTED,
+    TT_NE_URL,
+    TT_NE_DECODING,
+    TT_NE_CLOSED
+};
+
+#ifdef MSG_NOSIGNAL
+#define TT_NET_NOSIGNAL MSG_NOSIGNAL
+#else
+#define TT_NET_NOSIGNAL 0
+#endif
+
+typedef struct {
+    char *scheme, *host, *target, *userinfo;
+    int port;
+    bool secure;
+} tt_net_url;
+
+typedef struct tt_net_conn tt_net_conn;
+struct tt_net_conn {
+    int fd, port;
+    void *ssl;
+    char *host;
+    bool secure;
+    tt_net_conn *next;
+};
+
+typedef struct tt_net_client tt_net_client;
+struct tt_net_client {
+    tt_net_conn *idle;
+    void *ctx;
+    bool verify, closed;
+    int refs;
+    tt_net_client *next;
+};
+
+typedef struct tt_net_req tt_net_req;
+struct tt_net_req {
+    tt_net_client *client;
+    tt_net_url url;
+    char *method, *headers, *error_text;
+    tt_net_buf body, out, in, raw;
+    tt_net_frame frame;
+    tt_net_head head;
+    double timeout;
+    int64_t max_redirects, redirects, out_sent, in_pos;
+    bool async, resolved, reused, retried, keep, head_only, follow, foreign, plain;
+    bool progressed;
+    int phase, error, gai, sys, fd;
+    struct addrinfo *addrs, *addr;
+    tt_net_conn *conn;
+    void *extra;
+    tt_net_req *next;
+};
+
+static tt_net_client *tt_net_clients;
+static tt_net_req *tt_net_reqs;
+
+static int tt_net_fail(tt_net_req *r, int kind, const char *text) {
+    if (r->error == TT_NE_NONE) {
+        r->error = kind;
+        r->error_text = tt_net_dup_text(text);
+    }
+    r->phase = TT_NP_DONE;
+    return TT_NET_DONE;
+}
+
+static int tt_net_fail_errno(tt_net_req *r, int kind, int code) {
+    char note[200];
+    snprintf(note, sizeof note, "[Errno %d] %s", code, strerror(code));
+    return tt_net_fail(r, kind, note);
+}
+
+static int tt_net_fail_tls(tt_net_req *r, const char *text) { return tt_net_fail(r, TT_NE_CONNECT, text); }
+
+static int tt_net_fail_gai(tt_net_req *r) {
+    char text[200];
+    snprintf(text, sizeof text, "[Errno %d] %s", r->gai, gai_strerror(r->gai));
+    return tt_net_fail(r, TT_NE_CONNECT, text);
+}
+
+static void tt_net_url_clear(tt_net_url *u) {
+    tt_free(u->scheme);
+    tt_free(u->host);
+    tt_free(u->target);
+    tt_free(u->userinfo);
+    memset(u, 0, sizeof *u);
+}
+
+static void tt_net_target(tt_net_buf *out, const char *p, int64_t n) {
+    static const char upper[] = "0123456789ABCDEF";
+    for (int64_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)p[i];
+        if (c > 0x20 && c < 0x7f && strchr("\"<>\\^`{|}", c) == NULL) {
+            tt_net_put(out, p + i, 1);
+        } else {
+            char e[3] = {'%', upper[c >> 4], upper[c & 15]};
+            tt_net_put(out, e, 3);
+        }
+    }
+}
+
+static int tt_net_authority(tt_net_url *u, const char *a, int64_t n, char *why, size_t room) {
+    const char *at = NULL;
+    for (int64_t i = 0; i < n; i++) {
+        if (a[i] == '@') at = a + i;
+    }
+    if (at != NULL) {
+        u->userinfo = tt_net_dup(a, at - a);
+        n -= at + 1 - a;
+        a = at + 1;
+    }
+    const char *colon = NULL;
+    const char *end = a + n;
+    for (const char *p = a; p < end; p++) {
+        if (*p == ']') colon = NULL;
+        else if (*p == ':') colon = p;
+    }
+    int64_t hostlen = colon != NULL ? colon - a : n;
+    if (hostlen > 1 && a[0] == '[' && a[hostlen - 1] == ']') u->host = tt_net_dup(a + 1, hostlen - 2);
+    else u->host = tt_net_dup(a, hostlen);
+    for (char *h = u->host; *h; h++) *h = (char)tolower((unsigned char)*h);
+    long port = u->secure ? 443 : 80;
+    if (colon != NULL && colon + 1 < end) {
+        const char *digit = colon + 1;
+        port = 0;
+        while (digit < end && isdigit((unsigned char)*digit) && port <= 65535) port = port * 10 + (*digit++ - '0');
+        if (digit != end || port > 65535) {
+            snprintf(why, room, "Invalid port: '%.*s'", (int)(end - colon - 1), colon + 1);
+            return TT_NE_URL;
+        }
+    }
+    u->port = (int)port;
+    if (u->host[0] == 0) {
+        snprintf(why, room, "No host given in the URL");
+        return TT_NE_URL;
+    }
+    return TT_NE_NONE;
+}
+
+static int tt_net_url_parse(const char *s, int64_t n, tt_net_url *u, char *why, size_t room) {
+    memset(u, 0, sizeof *u);
+    int64_t at = 0;
+    while (at + 2 < n && s[at] != '/' && s[at] != '?' && !(s[at] == ':' && s[at + 1] == '/' && s[at + 2] == '/')) at++;
+    if (at + 2 >= n || s[at] != ':') {
+        snprintf(why, room, "Request URL is missing an 'http://' or 'https://' protocol.");
+        return TT_NE_UNSUPPORTED;
+    }
+    u->scheme = tt_net_dup(s, at);
+    for (char *c = u->scheme; *c; c++) *c = (char)tolower((unsigned char)*c);
+    u->secure = strcmp(u->scheme, "https") == 0;
+    if (!u->secure && strcmp(u->scheme, "http") != 0) {
+        snprintf(why, room, "Request URL has an unsupported protocol '%s://'.", u->scheme);
+        return TT_NE_UNSUPPORTED;
+    }
+    int64_t start = at + 3, stop = start;
+    while (stop < n && s[stop] != '/' && s[stop] != '?' && s[stop] != '#') stop++;
+    int kind = tt_net_authority(u, s + start, stop - start, why, room);
+    int64_t end = stop;
+    while (end < n && s[end] != '#') end++;
+    tt_net_buf target = {NULL, 0, 0};
+    if (stop == end || s[stop] == '?') tt_net_put(&target, "/", 1);
+    tt_net_target(&target, s + stop, end - stop);
+    u->target = tt_net_take_text(&target);
+    return kind;
+}
+
+static void tt_net_hostport(const tt_net_url *u, tt_net_buf *out) {
+    bool colons = strchr(u->host, ':') != NULL;
+    char port[16];
+    snprintf(port, sizeof port, ":%d", u->port);
+    if (colons) tt_net_put(out, "[", 1);
+    tt_net_put_text(out, u->host);
+    if (colons) tt_net_put(out, "]", 1);
+    if (u->port != (u->secure ? 443 : 80)) tt_net_put_text(out, port);
+}
+
+static void tt_net_origin(const tt_net_url *u, tt_net_buf *out) {
+    tt_net_put_text(out, u->scheme);
+    tt_net_put(out, "://", 3);
+    tt_net_hostport(u, out);
+}
+
+static void tt_net_dots(tt_net_buf *path) {
+    tt_net_buf out = {NULL, 0, 0};
+    int64_t i = 0, tail = path->len;
+    for (int64_t k = 0; k < path->len; k++) {
+        if (path->ptr[k] == '?' || path->ptr[k] == '#') {
+            tail = k;
+            break;
+        }
+    }
+    while (i < tail) {
+        int64_t end = i + 1;
+        while (end < tail && path->ptr[end] != '/') end++;
+        int64_t size = end - i - 1;
+        const char *seg = path->ptr + i + 1;
+        bool dot = size == 1 && seg[0] == '.';
+        bool up = size == 2 && seg[0] == '.' && seg[1] == '.';
+        if (up) {
+            while (out.len > 0 && out.ptr[out.len - 1] != '/') out.len--;
+            if (out.len > 0) out.len--;
+        }
+        if (!dot && !up) tt_net_put(&out, path->ptr + i, end - i);
+        if ((dot || up) && end == tail) tt_net_put(&out, "/", 1);
+        i = end;
+    }
+    tt_net_put(&out, path->ptr + tail, path->len - tail);
+    tt_net_clear(path);
+    *path = out;
+}
+
+static char *tt_net_locate(const tt_net_url *base, const char *loc, int64_t n) {
+    tt_net_buf out = {NULL, 0, 0};
+    const char *colon = memchr(loc, ':', (size_t)n);
+    const char *slash = memchr(loc, '/', (size_t)n);
+    if (colon != NULL && colon + 2 < loc + n && colon[1] == '/' && (slash == NULL || slash > colon)) {
+        tt_net_put(&out, loc, n);
+        return tt_net_take_text(&out);
+    }
+    if (n >= 2 && loc[0] == '/' && loc[1] == '/') {
+        tt_net_put_text(&out, base->scheme);
+        tt_net_put(&out, ":", 1);
+        tt_net_put(&out, loc, n);
+        return tt_net_take_text(&out);
+    }
+    tt_net_origin(base, &out);
+    if (n > 0 && loc[0] == '/') {
+        tt_net_put(&out, loc, n);
+    } else if (n > 0 && loc[0] == '?') {
+        const char *query = strchr(base->target, '?');
+        tt_net_put(&out, base->target, query ? query - base->target : (int64_t)strlen(base->target));
+        tt_net_put(&out, loc, n);
+    } else {
+        const char *dir = strrchr(base->target, '/');
+        tt_net_put(&out, base->target, dir - base->target + 1);
+        tt_net_put(&out, loc, n);
+    }
+    int64_t from = (int64_t)strlen(base->scheme) + 3;
+    tt_net_buf rest = {NULL, 0, 0};
+    tt_net_put(&rest, out.ptr + from, out.len - from);
+    int64_t path = 0;
+    while (path < rest.len && rest.ptr[path] != '/') path++;
+    tt_net_buf tail = {NULL, 0, 0};
+    tt_net_put(&tail, rest.ptr + path, rest.len - path);
+    tt_net_dots(&tail);
+    out.len = from + path;
+    tt_net_put(&out, tail.ptr, tail.len);
+    tt_net_clear(&rest);
+    tt_net_clear(&tail);
+    return tt_net_take_text(&out);
+}
+
+static void tt_net_conn_close(tt_net_conn *c) {
+    tt_hc_tls_close(c->ssl);
+    close(c->fd);
+    tt_free(c->host);
+    tt_free(c);
+}
+
+static bool tt_net_conn_alive(tt_net_conn *c) {
+    struct pollfd p = {c->fd, POLLIN, 0};
+    return poll(&p, 1, 0) == 0;
+}
+
+static tt_net_conn *tt_net_conn_pop(tt_net_client *client, const tt_net_url *u) {
+    tt_net_conn **link = &client->idle;
+    while (*link != NULL) {
+        tt_net_conn *c = *link;
+        bool same = c->port == u->port && c->secure == u->secure && strcmp(c->host, u->host) == 0;
+        if (!same && tt_net_conn_alive(c)) {
+            link = &c->next;
+            continue;
+        }
+        *link = c->next;
+        if (same && tt_net_conn_alive(c)) return c;
+        tt_net_conn_close(c);
+    }
+    return NULL;
+}
+
+static void tt_net_conn_park(tt_net_client *client, tt_net_conn *c) {
+    int count = 0;
+    tt_net_conn **link = &client->idle;
+    while (*link != NULL && ++count < 16) link = &(*link)->next;
+    while (*link != NULL) {
+        tt_net_conn *old = *link;
+        *link = old->next;
+        tt_net_conn_close(old);
+    }
+    c->next = client->idle;
+    client->idle = c;
+}
+
+static void tt_net_conn_done(tt_net_req *r) {
+    tt_net_conn *c = r->conn;
+    r->conn = NULL;
+    if (c == NULL) return;
+    if (r->keep && r->error == TT_NE_NONE && !r->client->closed) tt_net_conn_park(r->client, c);
+    else tt_net_conn_close(c);
+}
+
+static ssize_t tt_net_raw(const tt_net_conn *c, bool write, char *buf, int n) {
+    ssize_t k = write ? send(c->fd, buf, (size_t)n, TT_NET_NOSIGNAL) : recv(c->fd, buf, (size_t)n, 0);
+    return k;
+}
+
+static int tt_net_io(tt_net_req *r, bool write, char *buf, int n) {
+    tt_net_conn *c = r->conn;
+    if (c->ssl == NULL) {
+        ssize_t k = tt_net_raw(c, write, buf, n);
+        while (k < 0 && errno == EINTR) k = tt_net_raw(c, write, buf, n);
+        if (k >= 0) return (int)k;
+        if (errno != EAGAIN && errno != EWOULDBLOCK) {
+            r->sys = errno;
+            return -2;
+        }
+        return write ? -3 : -1;
+    }
+    tt_hc_tls.err_clear();
+    int k = write ? tt_hc_tls.ssl_write(c->ssl, buf, n) : tt_hc_tls.ssl_read(c->ssl, buf, n);
+    if (k > 0) return k;
+    int why = tt_hc_tls.ssl_error(c->ssl, k);
+    if (why == TT_HC_SSL_WANT_READ) return -1;
+    if (why == TT_HC_SSL_WANT_WRITE) return -3;
+    if (why == TT_HC_SSL_ZERO_RETURN || (why == TT_HC_SSL_SYSCALL && k == 0)) return 0;
+    r->sys = why == TT_HC_SSL_SYSCALL ? errno : EIO;
+    return -2;
+}
+
+#define TT_NW(k) ((k) == -1 ? TT_NET_READ : (k) == -3 ? TT_NET_WRITE : 0)
+
+static tt_net_req *tt_net_of(int64_t handle) { return (tt_net_req *)(intptr_t)handle; }
+
+static void tt_net_rewind(tt_net_req *r) { r->out.len = r->in.len = r->in_pos = r->out_sent = 0; }
+
+static int tt_net_fill(tt_net_req *r) {
+    tt_net_reserve(&r->in, 16384);
+    return tt_net_io(r, false, r->in.ptr + r->in.len, 16384);
+}
+
+static int tt_net_retry(tt_net_req *r) {
+    tt_net_conn *c = r->conn;
+    r->conn = NULL;
+    if (c != NULL) tt_net_conn_close(c);
+    r->reused = false;
+    r->retried = true;
+    tt_net_rewind(r);
+    r->phase = TT_NP_RESOLVE;
+    return TT_NET_STEP;
+}
+
+static int tt_net_lost(tt_net_req *r, bool writing, int k) {
+    bool fresh = r->in.len == 0 && r->head.status == 0;
+    if (r->reused && !r->retried && fresh) return tt_net_retry(r);
+    if (k == -2) return tt_net_fail_errno(r, writing ? TT_NE_WRITE : TT_NE_READ, r->sys);
+    return tt_net_fail(r, TT_NE_PROTOCOL, "Server disconnected without sending a response.");
+}
+
+static void tt_net_base64(tt_net_buf *out, const char *p, int64_t n) {
+    static const char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (int64_t i = 0; i < n; i += 3) {
+        uint32_t chunk = (uint32_t)(unsigned char)p[i] << 16;
+        if (i + 1 < n) chunk |= (uint32_t)(unsigned char)p[i + 1] << 8;
+        if (i + 2 < n) chunk |= (uint32_t)(unsigned char)p[i + 2];
+        char four[4] = {table[chunk >> 18], table[(chunk >> 12) & 63], '=', '='};
+        if (i + 1 < n) four[2] = table[(chunk >> 6) & 63];
+        if (i + 2 < n) four[3] = table[chunk & 63];
+        tt_net_put(out, four, 4);
+    }
+}
+
+static bool tt_net_line_is(const char *line, size_t size, const char *name) {
+    size_t n = strlen(name);
+    return size >= n && strncasecmp(line, name, n) == 0;
+}
+
+static bool tt_net_line_skipped(const tt_net_req *r, const char *line, size_t size) {
+    if (tt_net_line_is(line, size, "host:") || tt_net_line_is(line, size, "content-length:")) return true;
+    if (r->foreign && tt_net_line_is(line, size, "authorization:")) return true;
+    return r->plain && (tt_net_line_is(line, size, "content-type:") || tt_net_line_is(line, size, "transfer-encoding:"));
+}
+
+static void tt_net_headers_out(tt_net_req *r) {
+    const char *line = r->headers;
+    while (*line) {
+        const char *end = strchr(line, '\n');
+        size_t len = tt_net_line_size(line, end);
+        if (len > 0 && !tt_net_line_skipped(r, line, len)) {
+            tt_net_put(&r->out, line, (int64_t)len);
+            tt_net_put(&r->out, "\r\n", 2);
+        }
+        if (!end) break;
+        line = end + 1;
+    }
+}
+
+static void tt_net_build(tt_net_req *r) {
+    tt_net_buf *o = &r->out;
+    tt_net_put_text(o, r->method);
+    tt_net_put(o, " ", 1);
+    tt_net_put_text(o, r->url.target);
+    tt_net_put(o, " HTTP/1.1\r\nHost: ", 17);
+    tt_net_hostport(&r->url, o);
+    tt_net_put(o, "\r\n", 2);
+    tt_net_headers_out(r);
+    const char *seen = NULL;
+    int64_t size = 0;
+    if (r->url.userinfo != NULL && !tt_net_find_header(r->headers, "authorization", &seen, &size)) {
+        tt_net_put_text(o, "Authorization: Basic ");
+        tt_net_base64(o, r->url.userinfo, (int64_t)strlen(r->url.userinfo));
+        tt_net_put(o, "\r\n", 2);
+    }
+    bool sends = strcmp(r->method, "POST") == 0 || strcmp(r->method, "PUT") == 0 || strcmp(r->method, "PATCH") == 0;
+    if (r->body.len > 0 || sends) {
+        char length[64];
+        snprintf(length, sizeof length, "Content-Length: %lld\r\n", (long long)r->body.len);
+        tt_net_put_text(o, length);
+    }
+    tt_net_put(o, "\r\n", 2);
+    tt_net_put(o, r->body.ptr, r->body.len);
+    r->out_sent = 0;
+    r->head_only = strcmp(r->method, "HEAD") == 0;
+}
+
+static void tt_net_lookup(tt_net_req *r) {
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    char port[16];
+    snprintf(port, sizeof port, "%d", r->url.port);
+    r->addrs = NULL;
+    r->gai = getaddrinfo(r->url.host, port, &hints, &r->addrs);
+    if (r->gai != 0) r->addrs = NULL;
+    r->resolved = true;
+}
+
+static int tt_net_do_start(tt_net_req *r) {
+    r->conn = tt_net_conn_pop(r->client, &r->url);
+    r->reused = r->conn != NULL;
+    r->phase = r->reused ? TT_NP_SEND : TT_NP_RESOLVE;
+    return TT_NET_STEP;
+}
+
+static int tt_net_do_resolve(tt_net_req *r) {
+    if (!r->resolved) {
+        if (r->async && !tt_hc_is_address(r->url.host)) return TT_NET_DNS;
+        tt_net_lookup(r);
+    }
+    if (r->gai != 0) return tt_net_fail_gai(r);
+    r->addr = r->addrs;
+    r->phase = TT_NP_CONNECT;
+    return TT_NET_STEP;
+}
+
+static int tt_net_open_socket(tt_net_req *r) {
+    struct addrinfo *a = r->addr;
+    int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+    if (fd < 0) return -1;
+    int on = 1;
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+#ifdef SO_NOSIGPIPE
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#endif
+    return fd;
+}
+
+static int tt_net_connected(tt_net_req *r) {
+    tt_net_conn *c = tt_alloc(sizeof(tt_net_conn));
+    *c = (tt_net_conn){r->fd, r->url.port, NULL, tt_net_dup_text(r->url.host), r->url.secure, NULL};
+    r->conn = c;
+    r->fd = -1;
+    freeaddrinfo(r->addrs);
+    r->addrs = r->addr = NULL;
+    r->resolved = false;
+    r->phase = r->url.secure ? TT_NP_TLS : TT_NP_SEND;
+    r->progressed = true;
+    return TT_NET_STEP;
+}
+
+static int tt_net_next_address(tt_net_req *r, int code) {
+    r->sys = code;
+    if (r->fd >= 0) close(r->fd);
+    r->fd = -1;
+    r->addr = r->addr->ai_next;
+    return TT_NET_STEP;
+}
+
+static int tt_net_do_connect(tt_net_req *r) {
+    if (r->fd >= 0) {
+        struct pollfd probe = {r->fd, POLLOUT, 0};
+        if (poll(&probe, 1, 0) == 0) return TT_NET_WRITE;
+        int err = 0;
+        socklen_t size = sizeof err;
+        getsockopt(r->fd, SOL_SOCKET, SO_ERROR, &err, &size);
+        if (err == 0) return tt_net_connected(r);
+        tt_net_next_address(r, err);
+    }
+    while (r->addr != NULL) {
+        r->fd = tt_net_open_socket(r);
+        if (r->fd < 0) {
+            r->addr = r->addr->ai_next;
+            r->sys = errno;
+            continue;
+        }
+        int rc = connect(r->fd, r->addr->ai_addr, r->addr->ai_addrlen);
+        int code = errno;
+        if (rc == 0) return tt_net_connected(r);
+        if (code == EINPROGRESS) return TT_NET_WRITE;
+        tt_net_next_address(r, code);
+    }
+    return tt_net_fail_errno(r, TT_NE_CONNECT, r->sys);
+}
+
+static int tt_net_do_tls(tt_net_req *r) {
+    tt_net_conn *c = r->conn;
+    tt_net_client *client = r->client;
+    char text[300];
+    if (c->ssl == NULL) {
+        if (client->ctx == NULL) client->ctx = tt_hc_tls_context(client->verify, text, sizeof text);
+        if (client->ctx == NULL) return tt_net_fail(r, TT_NE_CONNECT, text);
+        c->ssl = tt_hc_tls_session(client->ctx, c->fd, r->url.host, client->verify);
+        if (c->ssl == NULL) return tt_net_fail(r, TT_NE_CONNECT, "[SSL] the TLS session could not be created");
+    }
+    tt_hc_tls.err_clear();
+    int rc = tt_hc_tls.ssl_connect(c->ssl);
+    if (rc == 1) {
+        r->phase = TT_NP_SEND;
+        r->progressed = true;
+        return TT_NET_STEP;
+    }
+    int code = tt_hc_tls.ssl_error(c->ssl, rc);
+    if (code == TT_HC_SSL_WANT_READ) return TT_NET_READ;
+    if (code == TT_HC_SSL_WANT_WRITE) return TT_NET_WRITE;
+    tt_hc_tls_describe(c->ssl, text, sizeof text);
+    return tt_net_fail_tls(r, text);
+}
+
+static int tt_net_do_send(tt_net_req *r) {
+    if (r->out.len == 0) tt_net_build(r);
+    while (r->out_sent < r->out.len) {
+        int64_t left = r->out.len - r->out_sent;
+        int k = tt_net_io(r, true, r->out.ptr + r->out_sent, (int)(left < 65536 ? left : 65536));
+        if (TT_NW(k)) return TT_NW(k);
+        if (k <= 0) return tt_net_lost(r, true, k);
+        r->out_sent += k;
+        r->progressed = true;
+    }
+    r->phase = TT_NP_HEAD;
+    return TT_NET_STEP;
+}
+
+static int64_t tt_net_head_end(const tt_net_buf *in) {
+    for (int64_t i = 0; i + 3 < in->len; i++) {
+        if (memcmp(in->ptr + i, "\r\n\r\n", 4) == 0) return i + 4;
+    }
+    return -1;
+}
+
+static void tt_net_head_clear(tt_net_head *h) {
+    tt_free(h->reason);
+    tt_net_clear(&h->headers);
+    *h = (tt_net_head){0, 0, NULL, {NULL, 0, 0}};
+}
+
+static int tt_net_framing(tt_net_req *r, const char *blob) {
+    const char *v = NULL;
+    int64_t n = 0;
+    int status = r->head.status;
+    r->frame = (tt_net_frame){TT_NB_CLOSE, TT_NC_SIZE, 0};
+    bool bodiless = r->head_only || status == 204 || status == 304;
+    if (bodiless) r->frame.mode = TT_NB_FIXED;
+    else if (tt_net_header_has(blob, "transfer-encoding", "chunked")) r->frame.mode = TT_NB_CHUNKED;
+    else if (tt_net_find_header(blob, "content-length", &v, &n)) {
+        char *stop = NULL;
+        long long size = strtoll(v, &stop, 10);
+        if (stop == v || size < 0) return tt_net_fail(r, TT_NE_PROTOCOL, "Illegal Content-Length header");
+        r->frame = (tt_net_frame){TT_NB_FIXED, TT_NC_SIZE, size};
+    }
+    bool old = r->head.minor == 0;
+    r->keep = old ? tt_net_header_has(blob, "connection", "keep-alive") : !tt_net_header_has(blob, "connection", "close");
+    if (r->frame.mode == TT_NB_CLOSE) r->keep = false;
+    r->phase = TT_NP_BODY;
+    return TT_NET_STEP;
+}
+
+static int tt_net_head_done(tt_net_req *r, int64_t end) {
+    tt_net_head_clear(&r->head);
+    if (!tt_net_parse_head(r->in.ptr, end, &r->head)) return tt_net_fail(r, TT_NE_PROTOCOL, "illegal status line or header");
+    tt_net_put(&r->head.headers, "", 1);
+    r->in_pos = end;
+    tt_net_compact(&r->in, &r->in_pos);
+    if (r->head.status >= 100 && r->head.status < 200) {
+        tt_net_head_clear(&r->head);
+        return TT_NET_STEP;
+    }
+    return tt_net_framing(r, r->head.headers.ptr);
+}
+
+static int tt_net_do_head(tt_net_req *r) {
+    for (;;) {
+        int64_t end = tt_net_head_end(&r->in);
+        if (end >= 0) return tt_net_head_done(r, end);
+        if (r->in.len > 65536) return tt_net_fail(r, TT_NE_PROTOCOL, "Receive buffer too long");
+        int k = tt_net_fill(r);
+        if (TT_NW(k)) return TT_NW(k);
+        if (k <= 0) return tt_net_lost(r, false, k);
+        r->in.len += k;
+        r->progressed = true;
+    }
+}
+
+static bool tt_net_redirecting(const tt_net_req *r, const char **loc, int64_t *n) {
+    int s = r->head.status;
+    bool listed = s == 301 || s == 302 || s == 303 || s == 307 || s == 308;
+    return r->follow && listed && tt_net_find_header(r->head.headers.ptr, "location", loc, n) && *n > 0;
+}
+
+static bool tt_net_same_origin(const tt_net_url *a, const tt_net_url *b) {
+    bool kept = a->secure == b->secure || (!a->secure && b->secure && a->port == 80 && b->port == 443);
+    return kept && strcmp(a->host, b->host) == 0 && (a->port == b->port || a->secure != b->secure);
+}
+
+static void tt_net_reset(tt_net_req *r) {
+    tt_net_head_clear(&r->head);
+    tt_net_clear(&r->raw);
+    tt_net_rewind(r);
+    r->frame = (tt_net_frame){0, 0, 0};
+}
+
+static bool tt_net_demotes(const tt_net_req *r) {
+    int s = r->head.status;
+    bool head = strcmp(r->method, "HEAD") == 0, get = strcmp(r->method, "GET") == 0;
+    if (s == 303) return !head;
+    if (s == 302) return !head && !get;
+    return s == 301 && strcmp(r->method, "POST") == 0;
+}
+
+static int tt_net_redirect(tt_net_req *r, const char *loc, int64_t n) {
+    char why[200];
+    tt_net_url next;
+    char *absolute = tt_net_locate(&r->url, loc, n);
+    int kind = tt_net_url_parse(absolute, (int64_t)strlen(absolute), &next, why, sizeof why);
+    tt_free(absolute);
+    if (kind != TT_NE_NONE) {
+        tt_net_url_clear(&next);
+        return tt_net_fail(r, kind, why);
+    }
+    if (++r->redirects > r->max_redirects) {
+        tt_net_url_clear(&next);
+        return tt_net_fail(r, TT_NE_REDIRECTS, "Exceeded maximum allowed redirects.");
+    }
+    if (!tt_net_same_origin(&r->url, &next)) r->foreign = true;
+    if (tt_net_demotes(r)) {
+        tt_free(r->method);
+        r->method = tt_net_dup_text("GET");
+        r->body.len = 0;
+        r->plain = true;
+    }
+    tt_net_conn_done(r);
+    tt_net_url_clear(&r->url);
+    r->url = next;
+    tt_net_reset(r);
+    r->reused = r->retried = false;
+    r->phase = TT_NP_START;
+    return TT_NET_STEP;
+}
+
+static int tt_net_finish(tt_net_req *r) {
+    const char *loc = NULL, *coding = NULL;
+    int64_t n = 0, size = 0;
+    if (tt_net_redirecting(r, &loc, &n)) return tt_net_redirect(r, loc, n);
+    char why[200];
+    if (tt_net_find_header(r->head.headers.ptr, "content-encoding", &coding, &size)) {
+        if (tt_net_decode(coding, size, &r->raw, why, sizeof why) != Z_OK) return tt_net_fail(r, TT_NE_DECODING, why);
+    }
+    tt_net_conn_done(r);
+    r->phase = TT_NP_DONE;
+    return TT_NET_DONE;
+}
+
+static int tt_net_ended(tt_net_req *r) {
+    if (r->frame.mode == TT_NB_CLOSE) return tt_net_finish(r);
+    char text[200];
+    if (r->frame.mode == TT_NB_CHUNKED) {
+        snprintf(text, sizeof text, "peer closed connection without sending complete message body (incomplete chunked read)");
+    } else {
+        long long got = (long long)r->raw.len, want = got + (long long)r->frame.left;
+        snprintf(text, sizeof text, "peer closed connection without sending complete message body (received %lld bytes, expected %lld)", got, want);
+    }
+    return tt_net_fail(r, TT_NE_PROTOCOL, text);
+}
+
+static int tt_net_do_body(tt_net_req *r) {
+    for (;;) {
+        int done = tt_net_unframe(&r->frame, &r->in, &r->in_pos, &r->raw);
+        tt_net_compact(&r->in, &r->in_pos);
+        if (done < 0) return tt_net_fail(r, TT_NE_PROTOCOL, "illegal chunk header");
+        if (done > 0) return tt_net_finish(r);
+        int k = tt_net_fill(r);
+        if (TT_NW(k)) return TT_NW(k);
+        if (k == 0) return tt_net_ended(r);
+        if (k < 0) return tt_net_fail_errno(r, TT_NE_READ, r->sys);
+        r->in.len += k;
+        r->progressed = true;
+    }
+}
+
+static int tt_net_advance(tt_net_req *r) {
+    for (;;) {
+        int step = TT_NET_DONE;
+        switch (r->phase) {
+            case TT_NP_START: step = tt_net_do_start(r); break;
+            case TT_NP_RESOLVE: step = tt_net_do_resolve(r); break;
+            case TT_NP_CONNECT: step = tt_net_do_connect(r); break;
+            case TT_NP_TLS: step = tt_net_do_tls(r); break;
+            case TT_NP_SEND: step = tt_net_do_send(r); break;
+            case TT_NP_HEAD: step = tt_net_do_head(r); break;
+            case TT_NP_BODY: step = tt_net_do_body(r); break;
+            default: return TT_NET_DONE;
+        }
+        if (step != TT_NET_STEP) return step;
+    }
+}
+
+static int tt_net_fd(const tt_net_req *r) { return r->phase == TT_NP_CONNECT ? r->fd : r->conn->fd; }
+
+static void tt_net_expired(tt_net_req *r) {
+    bool connecting = r->phase <= TT_NP_TLS;
+    int kind = connecting ? TT_NE_CONNECT_TIMEOUT : r->phase == TT_NP_SEND ? TT_NE_WRITE_TIMEOUT : TT_NE_READ_TIMEOUT;
+    tt_net_fail(r, kind, "timed out");
+}

@@ -43,6 +43,7 @@ from typethon.flag_lower import lower_flags
 from typethon.fs_lower import lower_files
 from typethon.function_rules import check_function_rules
 from typethon.hashing import expand_imports
+from typethon.http_client import collect_http
 from typethon.items import Items
 from typethon.json_value import lower_json
 from typethon.keywords import lower_keywords
@@ -117,7 +118,7 @@ def serves(source: str, origin: Origin | None = None) -> bool:
     return finds_app(tree, unit_of(tree))
 
 
-def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> None:
+def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
     expand_module_names(tree, errors)
     expand_decorators(tree, errors)
     lower_context_forms(tree)
@@ -126,13 +127,15 @@ def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> N
     lower_total_ordering(tree)
     lower_argparse(tree, errors)
     lower_random(tree, errors)
+    http = collect_http(tree, errors, executable)
     include_library(tree, errors, executable)
     expand_imports(tree)
+    return http
 
 
 def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
     tree = joined.tree
-    library_stages(tree, errors, executable)
+    http = library_stages(tree, errors, executable)
     lower_origins(tree, errors)
     tokens = lower_auth(tree, errors)
     lower_flags(tree)
@@ -147,7 +150,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     CoroutineNodes().visit(tree)
     models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
     uses_asdict = lower_asdict(tree, errors)
-    lower_json(tree, errors, web is not None or models.uses_json or uses_asdict or tokens)
+    lower_json(tree, errors, web is not None or models.uses_json or uses_asdict or tokens or http)
     lower_keywords(tree)
     modes.add_copies(tree)
     module = validate(tree, errors, executable, web is not None, joined.top)
@@ -278,7 +281,7 @@ def compiler() -> list[str]:
 def compile_c(code: str, c_path: Path, flags: list[str], out: Path) -> Path:
     c_path.write_text(code)
     given = shlex.split(os.environ.get("CFLAGS", ""))
-    needs = {"-lsqlite3": "#include <sqlite3.h>", "-lz": "#include <zlib.h>"}
+    needs = {"-lsqlite3": "#include <sqlite3.h>", "-lz": "#include <zlib.h>", "-ldl": "#include <dlfcn.h>"}
     libraries = ["-lm", *(flag for flag, include in needs.items() if include in code)]
     command = [*compiler(), *flags, *given, str(c_path), "-o", str(out), *libraries]
     result = subprocess.run(command, check=False, capture_output=True, text=True)

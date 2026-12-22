@@ -26,8 +26,7 @@ class Rewriter(ast.NodeTransformer):
         self.errors = errors
 
     def refuse(self, node: ast.AST, message: str, fix: Fix | None = None) -> None:
-        with self.errors.within():
-            raise error_at(node, Code.UNRESOLVED_IMPORT, message, fix)
+        self.errors.unresolved(node, message, fix)
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         if not (isinstance(node.value, ast.Name) and node.value.id == MODULE):

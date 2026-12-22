@@ -31,6 +31,7 @@ from typethon.enums import enum_functions
 from typethon.exception_c import TRACKED, exception_functions
 from typethon.fs import FS_PREFIX
 from typethon.headers import ASYNC, FS_HEADER, PROCESS_HEADER, RUNTIME, SYNC, header, native_headers
+from typethon.http_c import net_definitions
 from typethon.mir import (
     Body,
     Call,
@@ -166,6 +167,15 @@ def shows_repr(prog: Program, shown: list[Type]) -> bool:
     return STR in held or EXCEPTION in held
 
 
+def native_definitions(prog: Program, functions: list[str]) -> list[str]:
+    return [
+        *digest_definitions(functions, prog.web is not None),
+        *gzip_definitions(functions),
+        *password_definitions(functions),
+        *net_definitions(functions, any(f.asynchronous for f in prog.funcs.values())),
+    ]
+
+
 def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
     out = [*runtime(), *sqlite_runtime(prog), *map(header, optional_headers(prog, bodies))]
     out[0] = tracking(bodies) + out[0]
@@ -214,11 +224,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if shows_repr(prog, shown) or sets else set()
     models = [*model_functions(prog, bodies), *sqlite_functions(prog, bodies), *sync_functions(prog, bodies)]
-    digest = [
-        *digest_definitions(functions, prog.web is not None),
-        *gzip_definitions(functions),
-        *password_definitions(functions),
-    ]
+    digest = native_definitions(prog, functions)
     matching = regex_functions(prog)
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     out[RUNTIME_END:RUNTIME_END], system_helpers = system_support(emitters)

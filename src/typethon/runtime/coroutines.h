@@ -10,6 +10,10 @@ typedef struct {
     bool started;
 } tt_Astream;
 
+typedef struct {
+    int64_t req;
+} tt_Anet;
+
 typedef struct tt_handle tt_handle;
 struct tt_handle {
     tt_task task;

@@ -55,6 +55,8 @@ BCRYPT = "bcrypt.h"
 ARGON2 = "argon2.h"
 JWT_TIME = "jwt_time.h"
 GZIP_STREAM = "gzip_stream.h"
+NET = ("http_tls.h", "http_decode.h", "http_client.h", "http_calls.h")
+NET_ASYNC = "http_async.h"
 HEADERS = (
     *RUNTIME,
     *SYSTEM,
@@ -84,6 +86,8 @@ HEADERS = (
     ARGON2,
     JWT_TIME,
     GZIP_STREAM,
+    *NET,
+    NET_ASYNC,
     *TEMPLATES,
 )
 SECTION = "//// "

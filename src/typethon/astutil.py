@@ -195,6 +195,15 @@ def named(e: ast.AST | None, names: Container[str]) -> TypeGuard[ast.Name]:
     return isinstance(e, ast.Name) and e.id in names
 
 
+def dotted_name(e: ast.expr) -> str | None:
+    if isinstance(e, ast.Name):
+        return e.id
+    if not isinstance(e, ast.Attribute):
+        return None
+    owner = dotted_name(e.value)
+    return None if owner is None else f"{owner}.{e.attr}"
+
+
 READ_BACK = "read_back"
 
 
@@ -268,6 +277,10 @@ def union_parts(node: ast.expr) -> list[ast.expr] | None:
 
 def starred(args: list[ast.expr]) -> bool:
     return any(isinstance(a, ast.Starred) for a in args)
+
+
+def is_false(e: ast.AST) -> bool:
+    return isinstance(e, ast.Constant) and e.value is False
 
 
 def is_ellipsis(e: ast.AST) -> bool:
