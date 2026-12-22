@@ -14,7 +14,7 @@ from typethon.collect import (
     SHADOWED,
     shadowable,
 )
-from typethon.context import Narrowed
+from typethon.context import LoopExits, Narrowed
 from typethon.dataclass_shape import class_options
 from typethon.dispatch import Dispatch
 from typethon.displays import Displays
@@ -211,7 +211,7 @@ class Checker(
         self.record_nodes, self.records, self.record_defaults, self.resolving = module.records, {}, {}, set()
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
-        self.narrowed, self.killed = {}, []
+        self.narrowed, self.killed, self.exits = {}, [], []
         self.enums, self.members, self.import_line, self.temporal = (
             module.enums,
             {},
@@ -362,7 +362,18 @@ class Checker(
 
     @contextmanager
     def aside(self) -> Generator[None]:
-        names = ("func", "self_type", "loops", "handling", "partial", "aliases", "narrowed", "killed", "declared")
+        names = (
+            "func",
+            "self_type",
+            "loops",
+            "handling",
+            "partial",
+            "aliases",
+            "narrowed",
+            "killed",
+            "exits",
+            "declared",
+        )
         saved = {name: getattr(self, name) for name in (*names, "type_args")}
         try:
             yield
@@ -574,6 +585,7 @@ class Checker(
         self.aliases = []
         self.narrowed = {}
         self.killed = []
+        self.exits = []
         inlined = inline_constants(func.node, self.free[func.node], self.constant_values)
         self.declared = {e: self.constant_types[name] for e, name in inlined.items() if name in self.constant_types}
         self.frozen |= frozen_displays(func.node)
@@ -623,11 +635,17 @@ class Checker(
         assert self.func is not None
         return self.func
 
-    def loop(self, body: list[ast.stmt], names: Narrowed | None = None) -> None:
+    def loop(self, body: list[ast.stmt], names: Narrowed | None = None) -> LoopExits:
+        stable = self.stable_keys(body)
         self.kill_assigned(body, lent=True)
         self.loops += 1
-        self.narrowed_block(body, names or {})
+        self.exits.append(LoopExits())
+        end = self.narrowed_block(body, names or {})
+        exits = self.exits.pop()
         self.loops -= 1
+        self.verify_stable(body, stable, [end, *exits.continues, *exits.breaks])
+        self.narrow(stable)
+        return exits
 
     def condition(self, test: ast.expr) -> None:
         if isinstance(test, ast.BoolOp):

@@ -1,0 +1,8 @@
+error[invalid-assignment]: `*rest` takes the rest of a list, a `tuple[T, ...]` or a str, and a tuple[int, int, int] has a type for each of its items
+ --> nested_target_star.py:3:16
+  |
+3 |     for a, (b, *rest) in rows:
+  |                ^^^^^
+  = help: index the items, like `(b, *rest)[0]`, or hold them in a list
+
+1 error

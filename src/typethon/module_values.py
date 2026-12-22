@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Container
 
-from typethon.astutil import attributes_in, bound_in, named, placed
+from typethon.astutil import attributes_in, bound_in, functions_in, named, placed
 from typethon.class_shape import Constant, constant, methods_of, type_annotations
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
@@ -104,7 +104,8 @@ def validate_order(tree: ast.Module, values: dict[str, ast.stmt], setup: list[tu
             raise built_early(built[1].value, built[0], later[0])
     positions = {name: defined[name] for name in values}
     for position, node in enumerate(tree.body):
-        funcs = [n for n in ast.walk(node) if isinstance(n, ast.FunctionDef)]
-        late = next(((f, n) for f in funcs for n in [late_default(f, positions, position)] if n is not None), None)
+        late = next(
+            ((f, n) for f in functions_in(node) for n in [late_default(f, positions, position)] if n is not None), None
+        )
         if late is not None:
             raise built_early(late[1], late[0].name, late[1].id)

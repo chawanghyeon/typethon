@@ -2,7 +2,7 @@ import ast
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypeVar
 
 from typethon.closures import Lifted
@@ -31,6 +31,12 @@ from typethon.types import AsyncIterT, ClassT, DictT, DynT, Kind, ListT, Mode, N
 
 Narrowed = dict[str, Type]
 R = TypeVar("R")
+
+
+@dataclass
+class LoopExits:
+    breaks: list[Narrowed] = field(default_factory=list)
+    continues: list[Narrowed] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -90,6 +96,7 @@ class CheckContext(ABC):
     destructures: dict[ast.Assign, Destructure]
     chained: dict[str, ast.Assign]
     loops: int
+    exits: list[LoopExits]
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     matches: dict[ast.If, Matched]
     narrowed: Narrowed
@@ -389,7 +396,10 @@ class CheckContext(ABC):
     def check_name(self, name: str, node: ast.AST, func: Func | None = None) -> None: ...
 
     @abstractmethod
-    def loop(self, body: list[ast.stmt], names: Narrowed | None = None) -> None: ...
+    def loop(self, body: list[ast.stmt], names: Narrowed | None = None) -> LoopExits: ...
+
+    @abstractmethod
+    def after_loop(self, s: ast.While, end: Narrowed | None, exits: LoopExits) -> None: ...
 
     @abstractmethod
     def block(self, body: list[ast.stmt]) -> Narrowed | None: ...

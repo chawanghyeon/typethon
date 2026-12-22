@@ -7,6 +7,7 @@ from typethon.astutil import (
     assigning,
     field_name,
     in_order,
+    is_moded,
     is_none,
     loaded,
     named,
@@ -328,7 +329,7 @@ def erase_markers(node: ast.ClassDef, known: dict[str, ast.ClassDef], markers: M
 
 def bound_protocol(ann: ast.expr, protocols: set[str], type_vars: dict[str, ast.Assign]) -> ast.expr:
     inner = unquoted(ann)
-    if isinstance(inner, ast.Subscript) and named(inner.value, ("inout", "own")):
+    if is_moded(inner):
         inner.slice = bound_protocol(inner.slice, protocols, type_vars)
         return inner
     if not named(inner, protocols):

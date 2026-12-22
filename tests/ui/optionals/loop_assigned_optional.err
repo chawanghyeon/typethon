@@ -1,0 +1,8 @@
+error[optional-value]: this value is int | None
+  --> loop_assigned_optional.py:15:12
+   |
+15 |     return x + 1
+   |            ^^^^^
+   = help: check `is not None` first
+
+1 error

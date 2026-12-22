@@ -1,0 +1,8 @@
+error[optional-value]: this value is int | None
+  --> loop_stale_narrowing.py:13:9
+   |
+13 |         total += cur
+   |         ^^^^^^^^^^^^
+   = help: check `is not None` first
+
+1 error

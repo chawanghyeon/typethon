@@ -10,7 +10,18 @@ from typethon.errors import CompileError, error_at, help_only
 from typethon.headers import EXTENSION, header
 from typethon.intrinsics import c_string, constant, number_constant
 from typethon.mir import Body
-from typethon.program import INIT, Class, Func, Param, ParamKind, Program, field_params, public, shown_params
+from typethon.program import (
+    INIT,
+    Class,
+    Func,
+    Param,
+    ParamKind,
+    Program,
+    field_params,
+    positional_params,
+    public,
+    shown_params,
+)
 from typethon.special import SPECIAL
 from typethon.types import (
     BOOL,
@@ -97,6 +108,12 @@ def exported_names(prog: Program, names: list[str]) -> list[str]:
 
 def check_signature(func: Func) -> None:
     for p in func.params:
+        if p.kind is ParamKind.KWARGS:
+            raise error_at(
+                func.node,
+                Code.INVALID_EXPORT,
+                f"`{func.name}` cannot be called from Python: `**{p.name}` is not bound by the module yet",
+            )
         if p.only and not (func.receiver and p is func.params[0]):
             raise error_at(
                 func.node,
@@ -567,7 +584,7 @@ PARAM_LETTERS = {ParamKind.POSITIONAL: "p", ParamKind.PACKED: "*", ParamKind.KEY
 
 def binding(label: str, named: list[Param], self: int, slots: int) -> list[str]:
     names = ", ".join(f'"{p.name}"' for p in named) or "NULL"
-    positional = [p for p in named if p.kind is ParamKind.POSITIONAL]
+    positional = positional_params(named)
     required = sum(p.default is None for p in positional)
     kinds = "".join(PARAM_LETTERS[p.kind].upper() if p.default is None else PARAM_LETTERS[p.kind] for p in named)
     return [

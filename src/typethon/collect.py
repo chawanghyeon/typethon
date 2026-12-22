@@ -59,10 +59,12 @@ from typethon.types import (
     LIBRARY,
     NONE,
     PRIMS,
+    STR,
     TEMPORALS,
     AsyncIterT,
     ClassT,
     CoroT,
+    DictT,
     DynT,
     EnumT,
     FnT,
@@ -640,6 +642,8 @@ class Collector(CheckContext):
             self.parameter(func, a.vararg, None, ParamKind.PACKED)
         for arg, default in zip(a.kwonlyargs, a.kw_defaults, strict=True):
             self.parameter(func, arg, default, ParamKind.KEYWORD)
+        if a.kwarg is not None:
+            self.parameter(func, a.kwarg, None, ParamKind.KWARGS)
         self.funcs[func.name] = func
         return func
 
@@ -651,6 +655,12 @@ class Collector(CheckContext):
                     arg.annotation or arg,
                     Code.INVALID_INOUT,
                     f"`*{arg.arg}` is a new tuple of the extra arguments; it is not `inout` or `own`",
+                )
+            if kind is ParamKind.KWARGS:
+                raise error_at(
+                    arg.annotation or arg,
+                    Code.INVALID_INOUT,
+                    f"`**{arg.arg}` is a new dict of the extra keywords; it is not `inout` or `own`",
                 )
             if is_callable(ann):
                 raise error_at(ann, Code.LENT_FUNCTION, f"a function value is lent; it is not `{mode.value}`")
@@ -683,11 +693,12 @@ class Collector(CheckContext):
             raise error_at(
                 default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
             )
-        t = VarTupleT(t) if kind is ParamKind.PACKED else t
-        taken = self.module.modes.of(func.name, arg.arg, mode)
+        t = VarTupleT(t) if kind is ParamKind.PACKED else DictT(STR, t) if kind is ParamKind.KWARGS else t
+        keywords = kind is ParamKind.KWARGS
+        taken = Mode.OWN if keywords else self.module.modes.of(func.name, arg.arg, mode)
         value = None if default is None else self.default_of(func.name, default, t, arg.arg)
         only = bool(vars(arg).get("positional_only"))
-        param = Param(arg.arg, t, taken, value, kind, only=only, inferred=taken is not mode)
+        param = Param(arg.arg, t, taken, value, kind, only=only, inferred=taken is not mode and not keywords)
         self.add_param(func, arg, param)
 
     def default_of(self, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:

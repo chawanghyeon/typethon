@@ -565,7 +565,7 @@ def inherited(name: str, base: str) -> str:
 
 def public(name: str) -> bool:
     method = name.rpartition(".")[2]
-    plain = LOCALS not in name and "(" not in name and "[" not in name
+    plain = LOCALS not in name and "(" not in name and "[" not in name and not name.startswith("$")
     return plain and not method.startswith("_") and SUPER not in method
 
 
@@ -573,6 +573,7 @@ class ParamKind(Enum):
     POSITIONAL = "positional"
     PACKED = "packed"
     KEYWORD = "keyword"
+    KWARGS = "kwargs"
 
 
 @dataclass
@@ -594,12 +595,17 @@ class Param:
     inferred: bool = False
 
 
+def positional_params(params: list[Param]) -> list[Param]:
+    return [p for p in params if p.kind is ParamKind.POSITIONAL]
+
+
 def field_params(cls: "Class") -> list[Param]:
     return [Param(name, ft, Mode.OWN, cls.defaults.get(name)) for name, ft in cls.fields.items()]
 
 
 def shown_params(params: list[Param], shown: Callable[[Param], str]) -> list[str]:
-    out = [f"*{shown(p)}" if p.kind is ParamKind.PACKED else shown(p) for p in params]
+    stars = {ParamKind.PACKED: "*", ParamKind.KWARGS: "**"}
+    out = [f"{stars.get(p.kind, '')}{shown(p)}" for p in params]
     kinds = [p.kind for p in params]
     if ParamKind.KEYWORD in kinds and ParamKind.PACKED not in kinds:
         out.insert(kinds.index(ParamKind.KEYWORD), "*")

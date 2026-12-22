@@ -300,7 +300,7 @@ def in_order(names: Iterable[E]) -> list[E]:
 
 def every_arg(node: ast.FunctionDef | ast.Lambda) -> list[ast.arg]:
     a = node.args
-    return [*a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else [])]
+    return [*a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else []), *([a.kwarg] if a.kwarg else [])]
 
 
 def annotated_parts(node: ast.expr) -> tuple[ast.expr, list[ast.expr]]:
@@ -401,6 +401,12 @@ def assigning(name: str, value: ast.expr, at: ast.AST) -> ast.Assign:
     return placed(ast.Assign([placed(ast.Name(name, ast.Store()), at)], value), at)
 
 
+def annotated_assign(node: ast.Assign, annotation: ast.expr) -> ast.AnnAssign:
+    target = node.targets[0]
+    assert isinstance(target, ast.Name)
+    return placed(ast.AnnAssign(target, annotation, node.value, 1), node)
+
+
 def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:
     if isinstance(node, ast.AnnAssign):
         return node.target
@@ -445,6 +451,14 @@ def binder_name(node: ast.AST) -> str | None:
     if defines(node) or isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar):
         return node.name
     return node.rest if isinstance(node, ast.MatchMapping) else None
+
+
+def is_moded(e: ast.AST) -> TypeGuard[ast.Subscript]:
+    return isinstance(e, ast.Subscript) and named(e.value, ("inout", "own"))
+
+
+def functions_in(node: ast.AST) -> list[ast.FunctionDef]:
+    return [n for n in ast.walk(node) if isinstance(n, ast.FunctionDef)]
 
 
 def plain_names(exprs: Iterable[ast.expr]) -> list[str]:

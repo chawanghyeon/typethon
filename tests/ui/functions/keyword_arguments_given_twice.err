@@ -1,0 +1,7 @@
+error[invalid-arguments]: `point` got two values for `x`
+ --> keyword_arguments_given_twice.py:6:22
+  |
+6 |     print(point(1, x=2))
+  |                      ^
+
+1 error

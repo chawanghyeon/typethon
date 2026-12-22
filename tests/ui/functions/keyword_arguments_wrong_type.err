@@ -1,0 +1,7 @@
+error[mismatched-types]: dict values must share one type, got str and int
+ --> keyword_arguments_wrong_type.py:6:26
+  |
+6 |     print(tags("a", size=3))
+  |                          ^
+
+1 error

@@ -294,13 +294,14 @@ class Statements(CheckContext):
         self.condition(s.test)
         when_true, when_false = self.narrowing(s.test)
         if isinstance(s, ast.While):
-            self.loop(s.body, when_true)
-            self.narrowed_block(s.orelse, when_false)
+            exits = self.loop(s.body, when_true)
+            self.after_loop(s, self.narrowed_block(s.orelse, when_false), exits)
             return
-        ends = [
-            self.narrowed_block(s.body, when_true),
-            self.narrowed_block(s.orelse, {**when_false, **self.otherwise.get(s, {})}),
-        ]
+        before = dict(self.narrowed)
+        ends = [self.narrowed_block(s.body, when_true)]
+        kept, self.narrowed = self.narrowed, before
+        ends.append(self.narrowed_block(s.orelse, {**when_false, **self.otherwise.get(s, {})}))
+        self.narrowed = {k: t for k, t in self.narrowed.items() if k in kept}
         reached = [end for end in ends if end is not None]
         if reached:
             self.narrow(common(reached))
@@ -460,6 +461,8 @@ class Statements(CheckContext):
     def stmt_Break(self, s: ast.Break | ast.Continue) -> None:
         if not self.loops:
             raise error_at(s, Code.INVALID_LOOP, "`break` and `continue` must be inside a loop")
+        leaving = self.exits[-1]
+        (leaving.breaks if isinstance(s, ast.Break) else leaving.continues).append(dict(self.narrowed))
 
     stmt_Continue = stmt_Break
 

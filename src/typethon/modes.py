@@ -51,6 +51,7 @@ class Modes:
     lent: set[tuple[str, str]] = field(default_factory=set)
     shared: set[tuple[str, str]] = field(default_factory=set)
     returns: dict[str, Type] = field(default_factory=dict)
+    unstable: set[Span] = field(default_factory=set)
 
     def takes(self, func: str, name: str) -> bool:
         return (func, name) in self.taking - self.lent

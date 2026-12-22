@@ -131,7 +131,7 @@ def separable(loop: ast.For, name: str, every: list[ast.Name], parents: Parents,
 
 
 def parameters(func: ast.FunctionDef) -> set[str]:
-    packed = [func.args.vararg] if func.args.vararg else []
+    packed = [a for a in (func.args.vararg, func.args.kwarg) if a is not None]
     return {a.arg for a in [*func.args.posonlyargs, *func.args.args, *packed, *func.args.kwonlyargs]}
 
 

@@ -1,0 +1,13 @@
+error[unbound-variable]: `text` is used before it is assigned
+ --> declared_unassigned_path.py:5:12
+  |
+5 |     return text
+  |            ^^^^
+
+error[invalid-assignment]: `x` needs a value
+ --> declared_unassigned_path.py:9:5
+  |
+9 |     x: int
+  |     ^^^^^^
+
+2 errors

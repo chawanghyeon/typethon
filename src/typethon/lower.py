@@ -7,6 +7,7 @@ from typing import TypeGuard
 
 from typethon.astutil import (
     Comprehension,
+    annotated_assign,
     as_list,
     called,
     field_name,
@@ -32,6 +33,7 @@ from typethon.codes import Code
 from typethon.contexts import Managers, collect_managers, lower_with
 from typethon.dataclass_init import POST_INIT, add_initializers, post_init, prepare_dataclasses
 from typethon.dataclass_shape import is_keyword_only
+from typethon.declared import declare_before_assignment
 from typethon.errors import Diagnostics, error_at, help_only
 from typethon.file_lowering import lower_files
 from typethon.inherit import Copies, declared_fields, duplicate, inherit_classes
@@ -740,6 +742,8 @@ class Lowered:
 def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
     SystemRewriter(scope.systems, local_names(func)).visit(func)
     PowCalls().visit(func)
+    declare_before_assignment(func)
+    NestedTargets(fresh).visit(func)
     lower_with(func, scope.managers, lowered.scopes, fresh)
     lower_async_loops(func, fresh)
     lower_files(func, scope.sys_imported, fresh)
@@ -748,7 +752,6 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     ChoiceRewriter(fresh, scope.getters).visit(func)
     TemplateRewriter(lowered.lone).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
-    NestedTargets(fresh).visit(func)
     StarRewriter(fresh, lowered.taken, scope.getters).visit(func)
     MapRewriter(fresh, scope.defined | local_names(func)).visit(func)
     IterableRewriter(fresh, lowered.taken, scope.yielding).visit(func)
@@ -873,8 +876,7 @@ class DeclaredFields(ast.NodeTransformer):
         if field_name == target.id or field_name not in self.declared:
             return node
         self.seen.add(target.id)
-        annotation = copy.deepcopy(self.declared[field_name])
-        return placed(ast.AnnAssign(target, annotation, node.value, 1), node)
+        return annotated_assign(node, copy.deepcopy(self.declared[field_name]))
 
 
 def match_args(cls: ast.ClassDef) -> list[str] | None:

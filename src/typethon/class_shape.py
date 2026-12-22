@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TypeGuard
 
 from typethon.astutil import (
+    every_arg,
     field_name,
     generic_name,
     generic_params,
@@ -370,7 +371,7 @@ def validate_post_init(node: ast.ClassDef, item: ast.FunctionDef, init: ast.Func
             "`__post_init__` runs at the end of the `__init__` that `@dataclass` writes",
             help_only("add `@dataclass` and remove `__init__`, or call the method from `__init__`"),
         )
-    if len(item.args.args) > 1 or item.args.kwonlyargs or item.args.vararg:
+    if len(item.args.args) > 1 or item.args.kwonlyargs or item.args.vararg or item.args.kwarg:
         raise error_at(item, Code.INVALID_CLASS_DEFINITION, "`__post_init__` takes only `self`")
 
 
@@ -532,7 +533,7 @@ def validate_special(node: ast.FunctionDef) -> None:
     params = SPECIAL[node.name].params
     args = node.args
     given = len(args.args) - 1
-    if params is not None and (given != params or args.defaults or args.vararg or args.kwonlyargs):
+    if params is not None and (given != params or args.defaults or args.vararg or args.kwarg or args.kwonlyargs):
         what = "only `self`" if params == 0 else "`self` and one other parameter"
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, f"`{node.name}` takes {what}, as CPython calls it")
 
@@ -551,11 +552,8 @@ def validate_async_method(node: ast.FunctionDef, kind: str | None) -> None:
 
 def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
     merge_positional_only(node)
-    args = node.args
-    if args.kwarg:
-        raise error_at(args.kwarg, Code.UNSUPPORTED_SYNTAX, "`**kwargs` is not supported")
     seen: set[str] = set()
-    for i, arg in enumerate([*args.args, *([args.vararg] if args.vararg else []), *args.kwonlyargs]):
+    for i, arg in enumerate(every_arg(node)):
         if arg.arg in seen:
             raise error_at(arg, Code.INVALID_SYNTAX, f"duplicate argument '{arg.arg}' in function definition")
         seen.add(arg.arg)

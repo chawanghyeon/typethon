@@ -3,8 +3,9 @@ from collections.abc import Callable
 from types import UnionType
 from typing import TypeGuard
 
-from typethon.astutil import is_none, is_not
-from typethon.context import CheckContext, Narrowed, R
+from typethon.astutil import is_none, is_not, is_store
+from typethon.context import CheckContext, LoopExits, Narrowed, R
+from typethon.errors import CompileError, span_of
 from typethon.types import NONE, LitT, Mode, OptT, Type, UnionT, immutable, joined_literal
 
 ASSIGNED = ".="
@@ -211,7 +212,26 @@ class Narrowing(CheckContext):
         self.narrowed = {k: v for k, v in saved.items() if k in self.narrowed or k in names}
         return end
 
+    def stable_keys(self, body: list[ast.stmt]) -> Narrowed:
+        if span_of(body[0]) in self.module.modes.unstable:
+            return {}
+        stored = {self.stored_key(n) for s in body for n in ast.walk(s) if is_store(n)}
+        return {k: t for k, t in self.narrowed.items() if k in stored and k in self.current().vars}
+
+    def verify_stable(self, body: list[ast.stmt], stable: Narrowed, ends: list[Narrowed | None]) -> None:
+        held = [end for end in ends if end is not None]
+        if any(end.get(key) != t for key, t in stable.items() for end in held):
+            self.module.modes.unstable.add(span_of(body[0]))
+            raise CompileError()
+
+    def after_loop(self, s: ast.While, end: Narrowed | None, exits: LoopExits) -> None:
+        endless = isinstance(s.test, ast.Constant) and bool(s.test.value)
+        states = [*([] if end is None or endless else [end]), *exits.breaks]
+        if states:
+            self.narrow(common(states))
+
     def kill_assigned(self, body: list[ast.stmt], lent: bool = False) -> None:
+        stable = self.stable_keys(body) if lent else {}
         nodes = [n for s in body for n in ast.walk(s)]
         updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
         stored = [n for n in nodes if isinstance(n, ast.Name | ast.Attribute) and isinstance(n.ctx, ast.Store)]
@@ -221,6 +241,7 @@ class Narrowing(CheckContext):
         values = [n.value for n in nodes if isinstance(n, ast.Assign | ast.AnnAssign) and n.value is not None]
         given = [*(a for n in calls for a in n.args), *receivers, *values] if lent else []
         self.kill_paths(changed, {self.path_key(a) for a in given})
+        self.narrow(stable)
 
     def stored_key(self, e: ast.Name | ast.Attribute) -> str | None:
         if isinstance(e, ast.Name):

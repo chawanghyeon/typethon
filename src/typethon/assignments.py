@@ -379,10 +379,15 @@ class Assignments(CheckContext):
         elif not self.is_member(value):
             raise self.rebinds_borrow(target, var, STORED)
 
-    def rebinds_borrow(self, target: ast.Name, var: Var | None, what: str) -> CompileError:
+    def takes_copy(self, target: ast.Name, var: Var | None) -> bool:
         slot = (self.current().name, self.bindings.key(target))
-        if var is not None and immutable(var.type) and slot not in self.module.modes.taking:
-            self.module.modes.taking.add(slot)
+        if var is None or not immutable(var.type) or slot in self.module.modes.taking:
+            return False
+        self.module.modes.taking.add(slot)
+        return True
+
+    def rebinds_borrow(self, target: ast.Name, var: Var | None, what: str) -> CompileError:
+        if self.takes_copy(target, var):
             return CompileError()
         return error_at(
             target,
@@ -424,6 +429,8 @@ class Assignments(CheckContext):
                 e, Code.BORROWED_MUTATION, f"cannot change loop variable `{var.name}`; it borrows a list element"
             )
         if self.rebinds(e):
+            if self.takes_copy(root, var):
+                raise CompileError()
             raise error_at(
                 e, Code.BORROWED_MUTATION, f"cannot change `{var.name}`; it borrows a field or a list element"
             )

@@ -35,6 +35,7 @@ from typethon.fs_lower import lower_files
 from typethon.function_rules import check_function_rules
 from typethon.hashing import expand_imports
 from typethon.json_value import lower_json
+from typethon.keywords import lower_keywords
 from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
 from typethon.model_web import check_schema_names, finish_models
@@ -52,6 +53,7 @@ from typethon.syntax import (
     validate,
 )
 from typethon.url_prelude import lower_urls
+from typethon.walks import walk_parameters
 from typethon.web import collect_web, finds_app
 from typethon.web_params import unit_of
 
@@ -116,6 +118,7 @@ def front_end(
     CoroutineNodes().visit(tree)
     models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
     lower_json(tree, errors, web is not None or models.uses_json)
+    lower_keywords(tree)
     modes.add_copies(tree)
     module = validate(tree, errors, executable, web is not None, joined.top)
     check_function_rules(module, errors)
@@ -124,6 +127,7 @@ def front_end(
     stores = Stores(fresh, modes.reread - modes.moved)
     for func in functions(module):
         stores.settle(func.body)
+        walk_parameters(func, fresh)
     lowered = lower_module(module, fresh, errors)
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)

@@ -12,13 +12,16 @@ from typethon.extension import (
     signature_types,
 )
 from typethon.program import Func, Param, ParamKind, Program, shown_params
-from typethon.types import NONE, ClassT, ListT, show
+from typethon.types import NONE, ClassT, DictT, ListT, show
 
 
 def parameter(p: Param) -> str:
     if p.kind is ParamKind.PACKED:
         assert isinstance(p.type, ListT)
         return f"{p.name}: {show(p.type.elem)}"
+    if p.kind is ParamKind.KWARGS:
+        assert isinstance(p.type, DictT)
+        return f"{p.name}: {show(p.type.value)}"
     return f"{p.name}: {show(p.type)}{'' if p.default is None else ' = ...'}"
 
 

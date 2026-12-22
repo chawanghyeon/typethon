@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a call takes one `**` argument
+ --> keyword_arguments_two_spreads.py:8:32
+  |
+8 |     print(tags("x", **first, **second))
+  |                                ^^^^^^
+
+1 error

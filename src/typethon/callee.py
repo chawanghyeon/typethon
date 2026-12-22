@@ -2,8 +2,6 @@ import ast
 import copy
 
 from typethon.astutil import (
-    called,
-    called_method,
     generic_name,
     is_none,
     loaded,
@@ -20,6 +18,7 @@ from typethon.decimals import NATIVE_CALLS
 from typethon.errors import CHANGING_COPY, Applicability, Fix, error_at, help_only, inserted, replaced, span_of
 from typethon.files import SPECIAL_CALLS
 from typethon.fs import is_path_name
+from typethon.keywords import Hidden, given_twice, keyword_binding, spread_arguments, takes_keywords
 from typethon.lower import NOT_A_KEY
 from typethon.methods import (
     KEYWORD_METHODS,
@@ -40,6 +39,7 @@ from typethon.program import (
     Taken,
     Taking,
     Var,
+    positional_params,
 )
 from typethon.special import method_of
 from typethon.syntax import (
@@ -114,6 +114,11 @@ def point_items(t: Type) -> tuple[Type, ...]:
 
 
 MODEL_BUILTINS = ("pydantic_dumps", "pydantic_loads")
+
+
+def qualified_name(callee: Func) -> str:
+    name = callee.node.name.replace(CHANGING_COPY, "")
+    return f"{callee.owner}.{name}" if callee.owner else name
 
 
 def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
@@ -199,19 +204,23 @@ class Callee(DecimalCalls, Temporals):
         given = dict(zip(names[:positional], e.args, strict=False))
         for kw in e.keywords:
             if kw.arg is None:
-                raise error_at(kw.value, Code.UNSUPPORTED_SYNTAX, "`**kwargs` is not supported")
+                raise error_at(
+                    kw.value,
+                    Code.UNSUPPORTED_SYNTAX,
+                    "`**` in a call fills only a `**kwargs` parameter, and this one has none",
+                )
             if kw.arg not in names:
                 raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"{what} has no parameter `{kw.arg}`")
             if kw.arg in given:
-                raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"{what} got two values for `{kw.arg}`")
+                raise given_twice(kw, what)
             given[kw.arg] = kw.value
         return given
 
     def infer_Starred(self, e: ast.Starred, expected: Type | None, use: Mode) -> Type:
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`*` unpacks a tuple only into the `*args` parameter of a function")
 
-    def bind_packed(self, e: ast.Call, params: list[Param], what: str) -> None:
-        positional = [p.name for p in params if p.kind is ParamKind.POSITIONAL]
+    def bind_packed(self, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> None:
+        positional = [p.name for p in positional_params(params)]
         packed = next((p.name for p in params if p.kind is ParamKind.PACKED), None)
         extra = e.args[len(positional) :]
         if extra and packed is None:
@@ -221,26 +230,17 @@ class Callee(DecimalCalls, Temporals):
                 f"{what} takes {len(positional)} positional argument(s), got {len(e.args)}",
                 help_only("pass the rest by keyword"),
             )
-        given = self.keyword_values(e, [p.name for p in params if p.name != packed], what, len(positional))
+        if takes_keywords(params):
+            given = keyword_binding(e, params, what, name or what.strip("`"), Hidden(self.fresh, self.taken))
+        else:
+            given = self.keyword_values(e, [p.name for p in params if p.name != packed], what, len(positional))
         if packed is not None:
-            given[packed] = self.packed_arguments(e, extra)
+            given[packed] = packed_tuple(e, extra)
         self.bound(e, [(p.name, p.default) for p in params], given, what)
 
-    def packed_arguments(self, e: ast.Call, extra: list[ast.expr]) -> ast.expr:
-        only = extra[0] if len(extra) == 1 else None
-        if not isinstance(only, ast.Starred) or not isinstance(only.value, ast.Name):
-            return packed_tuple(e, extra)
-        var, item = self.named_variable(only.value), only.value
-        if var is not None and isinstance(var.type, TupleT):
-            size = len(var.type.elems)
-            parts: list[ast.expr] = [
-                placed(ast.Subscript(loaded(item.id, item), placed(ast.Constant(i), item), ast.Load()), item)
-                for i in range(size)
-            ]
-            return packed_tuple(e, parts)
-        if var is None or type(var.type) is not ListT:
-            return packed_tuple(e, extra)
-        return called("tuple", [called_method(item, "copy", [], item)], item)
+    def starred_type(self, name: ast.Name) -> Type | None:
+        var = self.named_variable(name)
+        return None if var is None else var.type
 
     def call(self, e: ast.Call) -> Type:
         if isinstance(e.func, ast.Name):
@@ -626,13 +626,14 @@ class Callee(DecimalCalls, Temporals):
             self.temporaries.add(a)
         return p.mode
 
-    def bind_call(self, e: ast.Call, params: list[Param], what: str) -> list[ast.expr]:
-        only = {p.name for p in params if p.only}
+    def bind_call(self, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> list[ast.expr]:
+        spread_arguments(e, self.starred_type)
+        only = set() if takes_keywords(params) else {p.name for p in params if p.only}
         by_name = next((kw for kw in e.keywords if kw.arg in only), None)
         if by_name is not None:
             raise error_at(by_name.value, Code.INVALID_ARGUMENTS, f"{what} takes `{by_name.arg}` by position only")
         if any(p.kind is not ParamKind.POSITIONAL for p in params):
-            self.bind_packed(e, params, what)
+            self.bind_packed(e, params, what, name)
         else:
             self.bind(e, [(p.name, p.default) for p in params], what)
         return self.arguments.get(e, e.args)
@@ -647,7 +648,7 @@ class Callee(DecimalCalls, Temporals):
         self.sqlite_params(e, callee)
         if callee.patterns and callee.template is None:
             return self.call_generic(e, callee, params)
-        self.bind_call(e, params, what)
+        self.bind_call(e, params, what, qualified_name(callee))
         given = self.arguments.get(e, e.args)
         for a, p in zip(given, params, strict=False):
             self.passed(a, p)

@@ -359,7 +359,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   annotation stays required in an extension module, on a generator, a decorated function (`@property`,
   `@contextmanager`), `__enter__` and `__exit__`, a protocol or abstract method, a generic function and a method of
   a generic class, and a function whose result a module value needs before it is built.
-  Locals take the type of their first assignment. An empty `[]` or
+  Locals take the type of their first assignment. `x: T` without a
+  value gives `x` the type `T` at the first assignment of `x` that follows, and the paths that reach a use of `x`
+  without an assignment are rejected as an unassigned variable. An empty `[]` or
   `{}` takes its item type from the first `xs.append(x)`, `d[k] = v` or assignment of a filled literal to the same
   name, as mypy's partial types do, and an empty `set()` takes it from the first `s.add(x)`; using the name before
   that, or never filling it, asks for an annotation like `xs: list[int] = []`.
@@ -370,9 +372,17 @@ Structures that would hold references, such as graphs, hold list indices instead
   here (`sep`, `end`, `reverse`, `start`, `maxsplit`, `strict`).
 - `def f(first: str, *rest: str, sep: str = ", ")` gathers the extra positional arguments into `rest`, a
   `tuple[str, ...]` built at the call and lent to the function, and the parameters after `*rest` or a bare `*` are
-  keyword-only, as in CPython. `f(*t)` passes a `tuple[str, ...]` as `rest` itself, without a copy, and `f(*xs)`
-  with a `list[str]` variable passes a tuple of a copy of the list; any other `*`
-  in a call and `**kwargs` are rejected. Extension modules bind them as CPython does,
+  keyword-only, as in CPython. `f(*t)` passes a `tuple[str, ...]` as `rest` itself, without a copy, a `list[str]` as `tuple(xs)`, and a variable
+  of a tuple of known length such as `tuple[int, str]` as its parts, `f(a, b)`; any other `*` in a call is rejected.
+  `def f(name: str, **fields: T)` gathers the keywords no parameter takes into `fields`, a `dict[str, T]` built at
+  the call that the function owns and may change, in the order they were written; a name that is positional-only
+  goes there too. `f("a", x=1, **d)` with a `d` of `dict[str, T]` adds the entries of `d` after them and raises
+  CPython's `TypeError` (`f() got multiple values for keyword argument 'x'`) when a key of `d` names a parameter or
+  keyword the call gives already; `**d` must be a variable or a field, a call has one `**`, and every parameter that a
+  key of `d` could fill must be given by position or by name, because only the keys tell, so `f(1, **d)` with
+  `def f(a: int, b: int = 0, **kw: int)` is rejected. `def g(*args: T, **kwargs: T): return f(*args, **kwargs)`
+  forwards both, and `**` in a call of a function without `**kwargs` is rejected. A function a Python module exports
+  takes no `**kwargs` yet. Extension modules bind them as CPython does,
   with its messages, and the stub writes `*rest: str` and `*`. Parameters before a `/` are positional-only, as in
   `def clamp(value: int, low: int, high: int, /)`: a call that names one by keyword is rejected, because CPython would
   raise `TypeError`. An extension module does not export a function or method with one yet, because its binder takes
@@ -381,7 +391,15 @@ Structures that would hold references, such as graphs, hold list indices instead
   `for i, x in enumerate(xs, start)`, `for i, c in enumerate(s)`, `for a, b in zip(xs, ys)`, `for x in reversed(xs)`,
   `for c in reversed(s)`, `for i in reversed(range(n))`, `for a, b in pairs` over a list or set of tuples,
   `for i in range(a, b, step)`, `break`, `continue`, `return`,
-  and an `else` block on `for` and `while` that runs when the loop ends without `break`. `zip` and `enumerate` take
+  and an `else` block on `for` and `while` that runs when the loop ends without `break`. A loop target may hold
+  tuples inside tuples, `for i, (a, b) in enumerate(pairs)`, `for (a, b), c in rows` and `{k: v for k, (v, _) in
+  d.items()}`; each name reads its part of the item, as `row[0]` would, and `_` reads nothing. A loop narrows as its
+  body allows: after `while x is None: x = f()` and after a `while True:` that ends in `break` where `x is not None`
+  was tested, `x` is present; a variable that is present before a loop and present again at the end of its body and
+  at each `continue` and `break` stays present in every pass, and one that is not is unnarrowed in the whole loop.
+  A function parameter that the body rebinds to a part of itself, `node = node.after`, borrows the caller's value
+  as `cur = node` first would, so `while node is not None: ...; node = node.after` walks a structure without a
+  copy. `zip` and `enumerate` take
   whatever a `for` loop takes except `items()`: a list, a `tuple[T, ...]`, a set, a dict or its `keys()` and `values()`,
   a str, `range(...)` and a generator call or iterator variable, and `zip` advances its sources in order and stops at
   the first one that ends, as CPython does, so an iterator behind the one that ended has not given up an item.

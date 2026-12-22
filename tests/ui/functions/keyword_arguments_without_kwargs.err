@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `**` in a call fills only a `**kwargs` parameter, and this one has none
+ --> keyword_arguments_without_kwargs.py:7:22
+  |
+7 |     print(point(1, **more))
+  |                      ^^^^
+
+1 error
