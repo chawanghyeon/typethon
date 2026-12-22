@@ -110,6 +110,22 @@ references, such as graphs, hold list indices instead.
   where a subclass overrides the constant and has an `__init__` of its own, whose `super().__init__()` would read
   the base's value where CPython reads the override. An extension module gives Python callers a read-only attribute on
   the object, as for a property, and none on the class.
+- `@dataclass(frozen=True, slots=True, kw_only=True, eq=True)` takes these options and only these; `repr`, `init` and
+  `match_args` may be given as `True`, and `order=True`, `unsafe_hash`, `weakref_slot` and `False` for `eq`, `repr`,
+  `init` or `match_args` are rejected, because an object has no `<` or hash yet. `slots=True` changes nothing, as no
+  object takes another attribute. In a `frozen=True` class an assignment to a field, through `inout`, a method or a
+  loop variable, a change of a field's list or dict and a nested field assignment are errors that name the class, as
+  Rust's `&T` is read-only all the way down, and `__init__` is the one `@dataclass` writes, as CPython's frozen
+  `__setattr__` refuses the assignments of a handwritten one. A frozen object is not hashable here yet, so it is no
+  dict key or set item. A subclass keeps the `frozen=` of its base, as CPython requires.
+- `from dataclasses import field` gives a field `field(default=x)`, `field(kw_only=True)` and `field(default_factory=F)`,
+  where `F` is `list`, `dict`, `set`, `int`, `str`, `float`, `bool`, a class, a function without parameters or
+  `lambda: expr`, and a call evaluates it each time, as CPython does. `kw_only=True` on the class or the field makes the
+  field a keyword-only parameter placed after the others, in `repr` and `==` it stays where it is declared, a
+  keyword-only field is left out of `__match_args__`, and the rule that a field without a default may not follow one
+  with a default covers the other fields only. `__post_init__(self)` runs at the end of the generated `__init__`
+  after the fields are set, and its plain `self` may change them, as in `__init__`. Another `field` argument, such as `init=False`, `repr=False` or `metadata`, is rejected,
+  as is `__post_init__` in a class with its own `__init__`.
 - A class may name one class defined above it as its base: `class Square(Shape):`. The subclass takes a copy of
   each base method it does not define and compiles it again with `self` as the subclass, as Rust compiles a trait's
   default methods for each implementing type, so `self.area()` in an inherited method calls the subclass's `area`, as

@@ -1,5 +1,6 @@
 from typethon.extension import (
     crossing,
+    dataclass_import,
     dataclass_source,
     exported,
     exported_names,
@@ -37,8 +38,7 @@ def init_signature(func: Func) -> str:
 def class_stub(prog: Program, t: ClassT) -> str:
     init = initializer(prog, t)
     calls = [*([init_signature(init)] if init else []), *(signature(f, "    ") for f in methods(prog, t))]
-    source = dataclass_source(prog, t, lambda _: "...", calls)
-    return source if prog.classes[t.name].dataclass else source.removeprefix("@dataclass\n")
+    return dataclass_source(prog, t, lambda _: "...", calls)
 
 
 def exception_stubs(prog: Program) -> list[str]:
@@ -55,7 +55,7 @@ def stub_source(prog: Program) -> str:
     classes = [ClassT(name) for name in prog.class_order if ClassT(name) in reached]
     public = set(exported_names(prog, list(prog.records)))
     records = [n for n, (t, _) in prog.records.items() if n in public or t in reached]
-    imports = ["from dataclasses import dataclass"] if any(prog.classes[t.name].dataclass for t in classes) else []
+    imports = dataclass_import(prog, classes)
     imports += ["from typing import NamedTuple"] if records else []
     blocks = ["\n".join(imports)] if imports else []
     if prog.exports is not None:

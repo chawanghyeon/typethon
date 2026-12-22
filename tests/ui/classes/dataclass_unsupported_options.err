@@ -1,0 +1,37 @@
+error[invalid-class-definition]: `@dataclass(order=...)`: comparing objects with `<` is not supported yet; sort with `key=`
+ --> dataclass_unsupported_options.py:4:12
+  |
+4 | @dataclass(order=True)
+  |            ^^^^^^^^^^
+
+error[invalid-class-definition]: `@dataclass(eq=False)` is not supported
+ --> dataclass_unsupported_options.py:9:12
+  |
+9 | @dataclass(eq=False)
+  |            ^^^^^^^^
+
+error[invalid-class-definition]: `@dataclass(unsafe_hash=...)`: an object has no hash yet, so it cannot be a dict key or set item
+  --> dataclass_unsupported_options.py:14:12
+   |
+14 | @dataclass(unsafe_hash=True)
+   |            ^^^^^^^^^^^^^^^^
+
+error[invalid-class-definition]: `frozen=` is `True` or `False`
+  --> dataclass_unsupported_options.py:19:19
+   |
+19 | @dataclass(frozen=1)
+   |                   ^
+
+error[invalid-class-definition]: `@dataclass(init=False)` is not supported
+  --> dataclass_unsupported_options.py:24:12
+   |
+24 | @dataclass(init=False, bogus=True)
+   |            ^^^^^^^^^^
+
+error[invalid-class-definition]: `@dataclass(...)` takes keyword options only
+  --> dataclass_unsupported_options.py:29:12
+   |
+29 | @dataclass(True)
+   |            ^^^^
+
+6 errors

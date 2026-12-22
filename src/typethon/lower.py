@@ -23,8 +23,10 @@ from typethon.class_attributes import AttributeReads, lower_class_attributes
 from typethon.class_shape import INIT_RETURNS, initializer, is_field, method_decorator, methods_of
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
+from typethon.dataclass_init import POST_INIT, add_initializers, post_init, prepare_dataclasses
+from typethon.dataclass_shape import is_keyword_only
 from typethon.errors import Diagnostics, error_at, help_only
-from typethon.inherit import Copies, built_fields, declared_fields, duplicate, inherit_classes
+from typethon.inherit import Copies, declared_fields, duplicate, inherit_classes
 from typethon.program import FIELD_LOCAL, Keyed, Taken, Taking, field_local, taken_from
 from typethon.resolve import Substitute, local_names
 from typethon.syntax import BUILTINS, Module, is_callable, is_generic, loaded, store_name, yields
@@ -755,11 +757,15 @@ class FieldLocals(ast.NodeTransformer):
         return node
 
 
+NEW_OBJECT = FIELD_LOCAL
+
+
 class Assembled(ast.NodeTransformer):
-    def __init__(self, cls: str, fields: list[str], assembled: set[ast.Call]) -> None:
+    def __init__(self, cls: str, fields: list[str], assembled: set[ast.Call], post_init: bool) -> None:
         self.cls = cls
         self.fields = fields
         self.assembled = assembled
+        self.post_init = post_init
 
     def built(self, node: ast.AST) -> ast.Call:
         call = ast.Call(
@@ -768,9 +774,20 @@ class Assembled(ast.NodeTransformer):
         self.assembled.add(call)
         return placed(call, node)
 
-    def visit_Return(self, node: ast.Return) -> ast.stmt:
-        node.value = self.built(node)
-        return node
+    def visit_Return(self, node: ast.Return) -> ast.stmt | list[ast.stmt]:
+        built = self.built(node)
+        if not self.post_init:
+            node.value = built
+            return node
+        call = ast.Call(
+            func=placed(ast.Attribute(loaded(NEW_OBJECT, node), POST_INIT, ast.Load()), node), args=[], keywords=[]
+        )
+        node.value = loaded(NEW_OBJECT, node)
+        return [
+            placed(ast.Assign([placed(ast.Name(NEW_OBJECT, ast.Store()), node)], built), node),
+            placed(ast.Expr(placed(call, node)), node),
+            node,
+        ]
 
 
 def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered) -> None:
@@ -801,7 +818,7 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
         end = ast.Return(None, lineno=init.lineno, end_lineno=init.lineno)
         end.col_offset, end.end_col_offset = init.col_offset + 4, init.col_offset + 4 + len(init.name)
         init.body.append(end)
-    Assembled(cls.name, fields, lowered.assembled).visit(init)
+    Assembled(cls.name, fields, lowered.assembled, post_init(cls) is not None).visit(init)
     init.returns = loaded("Self", init.returns or init)
     init.decorator_list = [loaded("staticmethod", init)]
 
@@ -829,7 +846,9 @@ class DeclaredFields(ast.NodeTransformer):
 
 
 def match_args(cls: ast.ClassDef) -> list[str] | None:
-    return built_fields(cls) if cls.decorator_list else None
+    if not cls.decorator_list:
+        return None
+    return [field_name(item) for item in cls.body if is_field(item) and not is_keyword_only(item)]
 
 
 def yielding(module: Module) -> set[str]:
@@ -873,7 +892,11 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     for cls in module.classes:
         cls.bases = [b for b in cls.bases if generic_params(b) is None]
     lower_class_attributes(module, errors)
+    prepare_dataclasses(module.classes)
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
+    with errors.within():
+        add_initializers(module.classes)
+    errors.abort_if_errors()
     with errors.within():
         lower_methods(module, errors)
     generic = [c for c in module.classes if c.name in module.generic_classes]

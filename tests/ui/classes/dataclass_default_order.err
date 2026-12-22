@@ -1,0 +1,7 @@
+error[invalid-class-definition]: field `c` needs a default because an earlier field has one, as in CPython
+ --> dataclass_default_order.py:8:5
+  |
+8 |     c: int
+  |     ^^^^^^
+
+1 error

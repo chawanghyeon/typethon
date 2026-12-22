@@ -15,6 +15,8 @@ from typethon.class_shape import final_type, is_field, is_none, method_decorator
 from typethon.codes import Code
 from typethon.consteval import fold
 from typethon.context import CheckContext
+from typethon.dataclass_init import ordered_fields
+from typethon.dataclass_shape import Factory, factory_expr, field_info
 from typethon.errors import (
     FILE_START,
     Applicability,
@@ -83,7 +85,7 @@ GENERICS = (
 )
 LENT = "a function value is lent to the call it is passed to, as Rust lends a closure as `&dyn Fn`"
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
-RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | set(IMPORTED_NAMES) | set(IMPORTED_MODULES)
+RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(IMPORTED_MODULES)
 RESERVED |= {"None", "True", "False"}
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
@@ -138,20 +140,17 @@ class Collector(CheckContext):
 
     def class_fields(self, node: ast.ClassDef) -> None:
         cls = self.classes[node.name]
-        for item in node.body:
-            if not is_field(item):
-                continue
+        for item in ordered_fields(node):
             assert isinstance(item.target, ast.Name)
             name = item.target.id
+            info = field_info(item)
             cls.fields[name] = self.resolve(item.annotation)
-            if item.value is not None:
-                cls.defaults[name] = self.constant_value(item.value, cls.fields[name], name)
-            elif cls.defaults:
-                raise error_at(
-                    item,
-                    Code.INVALID_CLASS_DEFINITION,
-                    f"field `{name}` needs a default because an earlier field has one, as in CPython",
-                )
+            if info.default is not None:
+                cls.defaults[name] = self.constant_value(info.default, cls.fields[name], name)
+            if info.factory is not None:
+                cls.factories[name] = factory_expr(info.factory)
+            if info.kw_only:
+                cls.keyword_only.add(name)
 
     def constant_value(self, value: ast.expr, expected: Type | None, name: str) -> ast.expr:
         validate_constant_shape(value, (), "a default value")
@@ -531,7 +530,10 @@ class Collector(CheckContext):
                 default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
             )
         t = VarTupleT(t) if kind is ParamKind.PACKED else t
-        value = None if default is None else self.constant_value(default, t, arg.arg)
+        if isinstance(default, Factory):
+            value: ast.expr | None = default.value
+        else:
+            value = None if default is None else self.constant_value(default, t, arg.arg)
         self.add_param(func, arg, Param(arg.arg, t, mode, value, kind))
 
     def add_param(self, func: Func, arg: ast.arg, param: Param) -> None:

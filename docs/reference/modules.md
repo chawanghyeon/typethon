@@ -58,9 +58,11 @@ module, and leave the `.so` and `.pyi` it writes out of version control. The bac
 `description`, `readme`, `requires-python`, `dependencies` and `scripts` from `[project]` and rejects any other key,
 `dynamic` included, so a wheel never leaves out metadata the project declares.
 
+A dataclass whose field or `__init__` default is built for each call, as `field(default_factory=list)`, is rejected from `__all__` and from what an exported function reaches, because the module cannot run it yet.
+
 Each class is a Python type whose objects hold the typethon value itself, as PyO3 makes a `#[pyclass]`. It is built
 with the dataclass's `__init__` signature, shows as the dataclass's `repr`, compares with `==` field by field and is
-unhashable, as `@dataclass` with `eq=True` makes it; it takes no other attributes and no subclasses, as a PyO3 class
+unhashable, as `@dataclass` with `eq=True` makes it, or hashed by its fields' tuple and read-only when it is `frozen=True`, where setting a field raises `AttributeError`, the base of CPython's `FrozenInstanceError`; it takes no other attributes and no subclasses, as a PyO3 class
 does by default. A subclass in the module is a type of its own, without its base in `__bases__` or in its stub, and a function or class that takes, returns or holds a class with subclasses is rejected, because such a value does not cross into Python yet. It has each inherited public method that compiles for it, and leaves out one that does not, such as a `@classmethod` whose `cls(name)` the subclass's `__init__` does not take, where CPython would raise `TypeError` at the call. Its public methods are Python methods, as `#[pymethods]` are, except a generic method, which has a copy only for the types the module calls it with and is left out of the class and its stub. A field reads as a copy, as
 `#[pyo3(get)]` clones it, so `shelf.items.append(item)` changes a new list and not the shelf, and a field set to a
 value of the wrong type raises `TypeError`, as in `Item.count must be int, not str`. A read parameter or `self`

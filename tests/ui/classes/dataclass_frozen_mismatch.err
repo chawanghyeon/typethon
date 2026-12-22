@@ -1,0 +1,15 @@
+error[invalid-class-definition]: cannot inherit a non-frozen dataclass from a frozen one, as CPython refuses
+ --> dataclass_frozen_mismatch.py:9:2
+  |
+9 | @dataclass
+  |  ^^^^^^^^^
+  = help: give `Moving` and `Point` the same `frozen=`
+
+error[invalid-class-definition]: cannot inherit a frozen dataclass from a non-frozen one, as CPython refuses
+  --> dataclass_frozen_mismatch.py:19:2
+   |
+19 | @dataclass(frozen=True)
+   |  ^^^^^^^^^^^^^^^^^^^^^^
+   = help: give `Fixed` and `Plain` the same `frozen=`
+
+2 errors

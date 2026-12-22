@@ -39,6 +39,7 @@ from typethon.class_shape import (
 )
 from typethon.codes import Code
 from typethon.conversions import MATH_CONSTANTS
+from typethon.dataclass_shape import is_field_call
 from typethon.errors import (
     FILE_START,
     Applicability,
@@ -63,6 +64,7 @@ ALLOWED_IMPORTS = {
     ("collections.abc", "Mapping"),
     ("collections.abc", "Sequence"),
     ("dataclasses", "dataclass"),
+    ("dataclasses", "field"),
     ("enum", "Enum"),
     ("enum", "auto"),
     ("typethon", "inout"),
@@ -473,6 +475,8 @@ def annotations(tree: ast.AST) -> list[ast.expr]:
             found.append(node.annotation)
         if isinstance(node, ast.FunctionDef) and node.returns is not None:
             found.append(node.returns)
+        if isinstance(node, ast.AnnAssign) and is_field_call(node.value):
+            found.append(node.value)
         if isinstance(node, ast.FunctionDef | ast.ClassDef):
             found += node.decorator_list
         if isinstance(node, ast.ClassDef):

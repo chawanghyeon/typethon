@@ -11,6 +11,7 @@ from typethon.astutil import (
     tree_text,
 )
 from typethon.codes import Code
+from typethon.dataclass_shape import class_options, field_info
 from typethon.errors import (
     error_at,
     help_only,
@@ -196,10 +197,19 @@ def validate_class(node: ast.ClassDef) -> None:
     bases = [b for b in node.bases if generic_params(b) is None]
     if len(bases) > 1 or node.keywords or not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has one base class, as in `class Square(Shape):`")
-    for deco in node.decorator_list:
-        if not (isinstance(deco, ast.Name) and deco.id == "dataclass"):
-            raise error_at(deco, Code.INVALID_CLASS_DEFINITION, "the only class decorator allowed is `@dataclass`")
+    if len(node.decorator_list) > 1:
+        raise error_at(
+            node.decorator_list[1], Code.INVALID_CLASS_DEFINITION, "a class takes one decorator, `@dataclass`"
+        )
+    options = class_options(node)
     init = initializer(node)
+    if options is not None and options.frozen and init is not None:
+        raise error_at(
+            init,
+            Code.INVALID_CLASS_DEFINITION,
+            "a frozen dataclass has no `__init__` of its own, as CPython's frozen `__setattr__` refuses its fields",
+            help_only("remove `__init__` and let `@dataclass` write it"),
+        )
     if not node.decorator_list and init is None and not bases:
         raise error_at(
             node,
@@ -216,6 +226,7 @@ def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> Non
         if isinstance(item, ast.FunctionDef):
             compare_own_class(node.name, item)
             validate_method(item)
+            validate_post_init(node, item, init)
             continue
         if class_attribute(item) is not None:
             validate_attribute(node, item)
@@ -238,6 +249,21 @@ def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> Non
                     f"`{field_name(item)}: ClassVar[{tree_text(item.annotation)}] = ...` for a constant"
                 ),
             )
+        field_info(item)
+
+
+def validate_post_init(node: ast.ClassDef, item: ast.FunctionDef, init: ast.FunctionDef | None) -> None:
+    if item.name != "__post_init__":
+        return
+    if not node.decorator_list or init is not None:
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            "`__post_init__` runs at the end of the `__init__` that `@dataclass` writes",
+            help_only("add `@dataclass` and remove `__init__`, or call the method from `__init__`"),
+        )
+    if len(item.args.args) > 1 or item.args.kwonlyargs or item.args.vararg:
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, "`__post_init__` takes only `self`")
 
 
 BODY_SHAPE = (
@@ -324,7 +350,7 @@ def validate_method(node: ast.FunctionDef) -> None:
         validate_initializer(node)
     elif node.name in SPECIAL:
         validate_special(node)
-    elif node.name.startswith("__") and node.name.endswith("__"):
+    elif node.name.startswith("__") and node.name.endswith("__") and node.name != "__post_init__":
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"special method `{node.name}` is not supported")
     kind = method_decorator(node)
     args = node.args.args

@@ -1,0 +1,22 @@
+error[invalid-assignment]: cannot change `self.x`: `Point` is a frozen dataclass
+  --> dataclass_frozen_assign.py:13:9
+   |
+13 |         self.x += 1
+   |         ^^^^^^
+   = help: build a new `Point` with the changed value
+
+error[invalid-assignment]: cannot change `p.y`: `Point` is a frozen dataclass
+  --> dataclass_frozen_assign.py:17:5
+   |
+17 |     p.y = 0
+   |     ^^^
+   = help: build a new `Point` with the changed value
+
+error[invalid-assignment]: cannot change `p.x`: `Point` is a frozen dataclass
+  --> dataclass_frozen_assign.py:22:5
+   |
+22 |     p.x = 5
+   |     ^^^
+   = help: build a new `Point` with the changed value
+
+3 errors

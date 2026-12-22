@@ -9,7 +9,7 @@ from typethon.errors import error_at, help_only
 from typethon.headers import EXTENSION, header
 from typethon.intrinsics import c_string, constant
 from typethon.mir import Body
-from typethon.program import Func, Param, ParamKind, Program, field_params, public, shown_params
+from typethon.program import Class, Func, Param, ParamKind, Program, field_params, public, shown_params
 from typethon.special import SPECIAL
 from typethon.types import (
     BOOL,
@@ -331,6 +331,10 @@ def methods(prog: Program, t: ClassT) -> list[Func]:
     return [f for f in prog.funcs.values() if f.owner == t.name and public(f.name)]
 
 
+def constant_default(e: ast.expr) -> bool:
+    return isinstance(e, ast.Constant) or (isinstance(e, ast.Tuple) and all(map(constant_default, e.elts)))
+
+
 def signature_types(funcs: list[Func]) -> list[Type]:
     for f in funcs:
         lent = next((p.name for p in f.params if isinstance(p.type, FnT)), None)
@@ -340,6 +344,14 @@ def signature_types(funcs: list[Func]) -> list[Type]:
                 Code.INVALID_EXPORT,
                 f"`{f.name}` takes the function `{lent}`, and Python cannot pass one into an extension module yet",
                 help_only("call it from a function of the module, or leave it out of `__all__`"),
+            )
+        built = next((p.name for p in f.params if p.default is not None and not constant_default(p.default)), None)
+        if built is not None:
+            raise error_at(
+                f.node,
+                Code.INVALID_EXPORT,
+                f"`{f.name}` builds the default of `{built}` at each call, and Python cannot call one that does yet",
+                help_only("give it a constant default, or leave it out of `__all__`"),
             )
         if f.generator:
             raise error_at(
@@ -551,12 +563,35 @@ def exception_types(name: str, prog: Program) -> str:
     )
 
 
+def field_default(cls: Class, name: str, value: Callable[[ast.expr], str]) -> str:
+    parts: list[str] = []
+    if name in cls.defaults:
+        parts.append(f"default={value(cls.defaults[name])}")
+    if name in cls.factories:
+        parts.append(f"default_factory=lambda: {value(cls.factories[name])}")
+    if name in cls.keyword_only:
+        parts.append("kw_only=True")
+    if len(parts) == 1 and name in cls.defaults:
+        return f" = {value(cls.defaults[name])}"
+    return f" = field({', '.join(parts)})" if parts else ""
+
+
+def dataclass_decorator(cls: Class) -> str:
+    return "@dataclass(frozen=True)" if cls.frozen else "@dataclass"
+
+
+def dataclass_import(prog: Program, classes: list[ClassT]) -> list[str]:
+    described = [prog.classes[t.name] for t in classes if prog.classes[t.name].dataclass]
+    uses_field = any(cls.factories or cls.keyword_only for cls in described)
+    imported = "dataclass, field" if uses_field else "dataclass"
+    return [f"from dataclasses import {imported}"] if described else []
+
+
 def dataclass_source(prog: Program, t: ClassT, value: Callable[[ast.expr], str], calls: list[str]) -> str:
     cls = prog.classes[t.name]
-    given = {n: f" = {value(e)}" for n, e in cls.defaults.items()}
-    fields = [f"    {n}: {show(ft)}{given.get(n, '')}" for n, ft in cls.fields.items()]
+    fields = [f"    {n}: {show(ft)}{field_default(cls, n, value)}" for n, ft in cls.fields.items()]
     body = [*fields, *([""] if fields and calls else []), *calls] or ["    pass"]
-    return "\n".join(["@dataclass", f"class {t.name}:", *body])
+    return "\n".join([*([dataclass_decorator(cls)] if cls.dataclass else []), f"class {t.name}:", *body])
 
 
 def record_sources(prog: Program, value: Callable[[ast.expr], str]) -> list[str]:
@@ -592,7 +627,12 @@ def described(prog: Program, classes: list[ClassT]) -> str:
     classes = [t for t in classes if prog.classes[t.name].dataclass]
     if not classes:
         return ""
-    lines = [*head, "from dataclasses import dataclass", *(dataclass_source(prog, t, tree_text, []) for t in classes)]
+    lines = [
+        *head,
+        "global dataclass, field",
+        *dataclass_import(prog, classes),
+        *(dataclass_source(prog, t, tree_text, []) for t in classes),
+    ]
     types = ", ".join(f"tt_py_type_{mangle(t)}" for t in classes)
     return f" || !tt_py_describe(m, {c_string(chr(10).join(lines))[0]}, (PyTypeObject *[]){{{types}}}, {len(classes)})"
 
@@ -657,12 +697,17 @@ def constructor(prog: Program, t: ClassT, head: str) -> str:
     )
 
 
-def accessors(t: ClassT, name: str, ft: Type) -> list[str]:
+def accessors(t: ClassT, name: str, ft: Type, frozen: bool) -> list[str]:
     m, field = mangle(t), f"{value_of(t, 'self')}.f_{name}"
-    return [
+    getter = (
         f"static PyObject *tt_py_get_{m}_{name}(PyObject *self, void *c) {{ tt_py_object *b = (tt_py_object *)self; "
         f"if (!tt_py_borrow(b, false)) return NULL; PyObject *r = {to_python(ft, '&' + field)}; "
-        "tt_py_release(b); return r; }",
+        "tt_py_release(b); return r; }"
+    )
+    if frozen:
+        return [getter]
+    return [
+        getter,
         f"static int tt_py_set_{m}_{name}(PyObject *self, PyObject *value, void *c) {{ "
         f'tt_py_object *b = (tt_py_object *)self; const tt_py_at at = {{.name = "{t.name}.{name}"}}; {ctype(ft)} v; '
         "if (!tt_py_undeletable(value) || !tt_py_borrow(b, true)) return -1; "
@@ -693,12 +738,36 @@ def shown_and_compared(t: ClassT) -> list[str]:
     ]
 
 
+def field_row(m: str, name: str, frozen: bool) -> str:
+    setter = "NULL" if frozen else f"tt_py_set_{m}_{name}"
+    return f'{{"{name}", tt_py_get_{m}_{name}, {setter}, NULL, NULL}},'
+
+
+def hashed(prog: Program, t: ClassT) -> list[str]:
+    cls = prog.classes[t.name]
+    if not (cls.frozen and cls.dataclass):
+        return []
+    m, value, fields = mangle(t), value_of(t, "self"), cls.fields
+    items = " ".join(
+        f"if (ok) {{ PyObject *v = {to_python(ft, f'&{value}.f_{name}')}; ok = v != NULL; "
+        f"if (ok) PyTuple_SET_ITEM(items, {k}, v); }}"
+        for k, (name, ft) in enumerate(fields.items())
+    )
+    return [
+        f"static Py_hash_t tt_py_hash_{m}(PyObject *self) {{ tt_py_object *b = (tt_py_object *)self; "
+        f"if (!tt_py_borrow(b, false)) return -1; PyObject *items = PyTuple_New({len(fields)}); Py_hash_t h = -1; "
+        f"if (items) {{ bool ok = true; {items} if (ok) h = PyObject_Hash(items); Py_DECREF(items); }} "
+        "tt_py_release(b); return h; }"
+    ]
+
+
 def class_slots(prog: Program, t: ClassT) -> dict[str, str]:
     m, cls, init = mangle(t), prog.classes[t.name], initializer(prog, t)
     params = init.params if init else field_params(cls)
     slots = {"new": f"tt_py_new_{m}", "dealloc": f"tt_py_dealloc_{m}"}
     if cls.dataclass:
-        slots |= {"repr": f"tt_py_repr_{m}", "richcompare": f"tt_py_compare_{m}", "hash": "PyObject_HashNotImplemented"}
+        hash_slot = f"tt_py_hash_{m}" if cls.frozen else "PyObject_HashNotImplemented"
+        slots |= {"repr": f"tt_py_repr_{m}", "richcompare": f"tt_py_compare_{m}", "hash": hash_slot}
     return slots | {
         "doc": text_signature(t.name, [], params),
         "getset": f"tt_py_fields_{m}",
@@ -709,7 +778,8 @@ def class_slots(prog: Program, t: ClassT) -> dict[str, str]:
 def python_class(prog: Program, t: ClassT, bodies: dict[str, Body]) -> str:
     m, fields = mangle(t), prog.classes[t.name].fields
     props = [f for f in methods(prog, t) if f.decorator == "property"]
-    rows = [f'{{"{n}", tt_py_get_{m}_{n}, tt_py_set_{m}_{n}, NULL, NULL}},' for n in fields]
+    frozen = prog.classes[t.name].frozen
+    rows = [field_row(m, n, frozen) for n in fields]
     rows += [f'{{"{f.name.rpartition(".")[2]}", {getter(f)}, NULL, NULL, NULL}},' for f in props]
     rows_methods = [method_row(f) for f in methods(prog, t) if f not in props]
     if initializer(prog, t) is None:
@@ -725,7 +795,7 @@ def python_class(prog: Program, t: ClassT, bodies: dict[str, Body]) -> str:
     return "\n".join(
         [
             *built(prog, t, bodies),
-            *(line for name, ft in fields.items() for line in accessors(t, name, ft)),
+            *(line for name, ft in fields.items() for line in accessors(t, name, ft, frozen)),
             *(
                 f"static PyObject *{getter(f)}(PyObject *self, void *c) {{ "
                 f"return {python_name(f)}(self, NULL, 0, NULL); }}"
@@ -735,6 +805,7 @@ def python_class(prog: Program, t: ClassT, bodies: dict[str, Body]) -> str:
             f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(rows)} {{NULL, NULL, NULL, NULL, NULL}}}};",
             f"static void tt_py_dealloc_{m}(PyObject *self) {{ {drop(t, '&' + value)} tt_py_free(self); }}",
             *(shown_and_compared(t) if prog.classes[t.name].dataclass else []),
+            *hashed(prog, t),
             f"static PyType_Slot tt_py_slots_{m}[] = {{"
             + " ".join(f"{{Py_tp_{slot}, (void *){f}}}," for slot, f in slots.items())
             + " {0, NULL}};",

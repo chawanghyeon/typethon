@@ -1,0 +1,8 @@
+error[invalid-class-definition]: a frozen dataclass has no `__init__` of its own, as CPython's frozen `__setattr__` refuses its fields
+ --> dataclass_frozen_init.py:8:5
+  |
+8 |     def __init__(self, x: int) -> None:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: remove `__init__` and let `@dataclass` write it
+
+1 error

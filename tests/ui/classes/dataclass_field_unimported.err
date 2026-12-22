@@ -1,0 +1,8 @@
+error[missing-import]: `field` is used without an import
+ --> dataclass_field_unimported.py:6:24
+  |
+6 |     items: list[str] = field(default_factory=list)
+  |                        ^^^^^
+  = help: add `from dataclasses import field` (safe fix)
+
+1 error

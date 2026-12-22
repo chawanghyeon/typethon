@@ -1,0 +1,21 @@
+error[invalid-class-definition]: `__post_init__` runs at the end of the `__init__` that `@dataclass` writes
+  --> dataclass_post_init_misuse.py:11:5
+   |
+11 |     def __post_init__(self) -> None:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: add `@dataclass` and remove `__init__`, or call the method from `__init__`
+
+error[invalid-class-definition]: `__post_init__` takes only `self`
+  --> dataclass_post_init_misuse.py:19:5
+   |
+19 |     def __post_init__(self, scale: int) -> None:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-class-definition]: `__post_init__` runs at the end of the `__init__` that `@dataclass` writes
+  --> dataclass_post_init_misuse.py:27:5
+   |
+27 |     def __post_init__(self) -> None:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: add `@dataclass` and remove `__init__`, or call the method from `__init__`
+
+3 errors

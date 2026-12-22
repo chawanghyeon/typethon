@@ -568,6 +568,9 @@ class Class:
     defaults: dict[str, ast.expr] = field(default_factory=dict)
     dataclass: bool = True
     base: str | None = None
+    frozen: bool = False
+    factories: dict[str, ast.expr] = field(default_factory=dict)
+    keyword_only: set[str] = field(default_factory=set)
 
 
 def held_classes(t: Type) -> list[tuple[str, bool]]:

@@ -175,6 +175,7 @@ def defined_before(values: dict[str, ast.expr], declared: dict[str, Constant], n
 
 def inline_defaults(func: ast.FunctionDef, scope: dict[str, ast.expr]) -> None:
     func.args.defaults = [inline_value(d, scope) for d in func.args.defaults]
+    func.args.kw_defaults = [d if d is None else inline_value(d, scope) for d in func.args.kw_defaults]
 
 
 def inline_class_body(cls: ast.ClassDef, scope: dict[str, ast.expr]) -> None:

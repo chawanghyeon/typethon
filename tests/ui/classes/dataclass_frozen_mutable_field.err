@@ -1,0 +1,8 @@
+error[invalid-assignment]: cannot change `h.outer`: `Holder` is a frozen dataclass
+  --> dataclass_frozen_mutable_field.py:22:5
+   |
+22 |     h.outer.count = 3
+   |     ^^^^^^^
+   = help: build a new `Holder` with the changed value
+
+1 error

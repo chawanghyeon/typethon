@@ -17,6 +17,7 @@ from typethon.syntax import (
     empty_set,
 )
 from typethon.types import (
+    ClassT,
     DictT,
     DynT,
     Kind,
@@ -228,11 +229,23 @@ class Assignments(CheckContext):
             raise mismatch(value, t, target.id, var.type)
         self.types[target] = t
 
+    def require_unfrozen(self, e: ast.expr) -> None:
+        for node in access_path(e):
+            base = self.variable_place(node.value) if isinstance(node, ast.Attribute) else None
+            if isinstance(base, ClassT | DynT) and self.classes[base.name].frozen:
+                raise error_at(
+                    node,
+                    Code.INVALID_ASSIGNMENT,
+                    f"cannot change `{source_text(node)}`: `{base.name}` is a frozen dataclass",
+                    help_only(f"build a new `{base.name}` with the changed value"),
+                )
+
     def note_change(self, e: ast.expr) -> None:
         self.kill_paths(set(), {self.path_key(e)})
         root = access_path(e)[0]
         if not self.is_variable_place(e) or not isinstance(root, ast.Name):
             return
+        self.require_unfrozen(e)
         name = self.bindings.key(root)
         var = self.current().vars.get(name)
         if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):

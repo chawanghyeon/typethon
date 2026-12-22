@@ -12,6 +12,7 @@ from typethon.collect import (
     RESERVED,
 )
 from typethon.context import Narrowed
+from typethon.dataclass_shape import class_options
 from typethon.dispatch import Dispatch
 from typethon.displays import Displays
 from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, help_only, replaced
@@ -437,7 +438,9 @@ class Checker(
         if node.name in RESERVED or node.name in self.classes:
             raise already_named(node, node.name, "class")
         base = base_name(node) if node.bases and isinstance(node.bases[0], ast.Name) else None
-        self.classes[node.name] = Class(node.name, {}, node, dataclass=bool(node.decorator_list), base=base)
+        options = class_options(node)
+        frozen = (options is not None and options.frozen) or (base in self.classes and self.classes[base].frozen)
+        self.classes[node.name] = Class(node.name, {}, node, dataclass=options is not None, base=base, frozen=frozen)
 
     def check_exports(self) -> None:
         for name in self.module.exports or []:

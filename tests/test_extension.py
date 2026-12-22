@@ -883,3 +883,59 @@ def names(xs: list[str]) -> str:
 def test_a_module_compiles_a_copy_of_a_generic_helper_and_class_for_each_type_it_uses(tmp_path: Path) -> None:
     got, want = both(tmp_path, GENERIC, "import mod\n\nprint(mod.largest([3, 9, 2]), mod.names(['a', 'ccc', 'bb']))\n")
     assert got == want
+
+
+OPTIONS = """from dataclasses import dataclass, field
+from typing import Self
+
+from typethon import inout
+
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+    y: int = 0
+
+
+@dataclass
+class Rect:
+    width: int
+    height: int
+    area: int = 0
+    name: str = field(default="r", kw_only=True)
+
+    def __post_init__(self: inout[Self]) -> None:
+        self.area = self.width * self.height
+
+
+def moved(p: Point, dx: int) -> Point:
+    return Point(p.x + dx, p.y)
+
+
+def grow(r: Rect) -> Rect:
+    return Rect(r.width + 1, r.height + 1, name=r.name)
+"""
+
+OPTION_CALLS = """import dataclasses
+
+import mod
+
+p = mod.Point(1)
+print(p, mod.moved(p, 2), hash(p) == hash(mod.Point(1)), {p: 1}[mod.Point(1, 0)])
+try:
+    p.x = 3
+except AttributeError as e:
+    print(type(e).__name__ in ("AttributeError", "FrozenInstanceError"))
+r = mod.Rect(2, 3, name="n")
+print(r, mod.grow(r), mod.Rect(1, 1, 5))
+try:
+    mod.Rect(1, 2, 3, "x")
+except TypeError:
+    print("TypeError")
+print([f.name for f in dataclasses.fields(mod.Rect)], mod.Rect.__match_args__)
+"""
+
+
+def test_a_frozen_and_a_keyword_only_dataclass_behave_to_python_as_they_do_in_cpython(tmp_path: Path) -> None:
+    got, want = both(tmp_path, OPTIONS, OPTION_CALLS)
+    assert got == want

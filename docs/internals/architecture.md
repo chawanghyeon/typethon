@@ -54,10 +54,12 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `closures.py` | each nested `def` and lambda lifted into a function of its own that takes the variables it reads from the functions around it as its first parameters, its calls passing them and its other uses made into function values, as lambda lifting does | `rustc_ast_lowering` closures, Johnsson's lambda lifting |
 | `class_attributes.py` | each constant of a class body written as a `@property` that returns its value, before subclasses copy their base's methods, and each `Cls.NAME` read and each `self.NAME` read in `__init__` replaced by that value | `rustc_ast_lowering`, mypy `ClassVar` |
 | `inherit.py` | each subclass given copies of its base's fields and methods, with the type arguments of a generic base in place of its type variables, each method compiled again for the subclass, `super().m()` turned into a hidden copy of the base's `m` and `super().__init__(...)` into the base's object unpacked into the subclass's fields | Rust's default trait methods, compiled for each implementing type; C++ class templates, whose member functions are instantiated only when used |
+| `dataclass_init.py` | the `__init__` of a `@dataclass` that has a keyword-only field, a `default_factory` or a `__post_init__`, written from the fields, as the generated `__init__` of CPython's `dataclasses` | CPython `Lib/dataclasses.py` `_init_fn` |
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
 | `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use, and each `math.pi`, `math.e`, `math.tau`, `math.inf` and `math.nan` written as the float it is | CPython `Python/ast.c` |
 | `class_shape.py` | class, enum, named tuple and exception shape: the fields, methods and decorators a class body may hold | CPython `Python/ast.c` |
+| `dataclass_shape.py` | the options of `@dataclass(...)`, each `field(...)` and the expression a `default_factory` makes | CPython `Lib/dataclasses.py` |
 | `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions (their arities, argument kinds and C) and `str` methods by name, read by the checker and the emitter | |
 | `special.py` | the special methods a class may define, their parameter counts and result types, and which classes show, compare and order by a method of their own, read by the checker, the builder and the emitter | CPython data model |
 | `program.py` | the typed program: functions, classes and side tables, with the bindings `resolve.py` and the keys `lower.py` fill | `rustc_middle::ty` |
@@ -86,7 +88,9 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    Python's own scoping rules, and passes them at each call, as lambda lifting does; any other use of a function's
    name becomes a function value that carries those variables. Before that, `inherit.py`
    copies each base's fields and methods into its subclass, so every later stage sees classes without bases and
-   `self.area()` in an inherited method calls the subclass's `area`, as CPython's lookup does. `resolve.py` then walks each
+   `self.area()` in an inherited method calls the subclass's `area`, as CPython's lookup does. After it, `dataclass_init.py` writes the `__init__` of each `@dataclass` that has a keyword-only field,
+   a `default_factory` or a `__post_init__`, from its merged fields, so those options need no rule of their own
+   below the front end; the factory's expression is the default of its parameter, evaluated at each call. `resolve.py` then walks each
    function once with a stack of scopes, as rustc_resolve keeps a stack of ribs: each generator of a comprehension,
    each handler's `as` name and each loop whose variable is used only inside it binds its own variable, and it
    replaces each module constant with its value. `consteval.py`

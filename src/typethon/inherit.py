@@ -12,6 +12,8 @@ from typethon.astutil import (
 )
 from typethon.class_shape import base_name, initializer, is_field, method_decorator, validate_class_body
 from typethon.codes import Code
+from typethon.dataclass_init import POST_INIT
+from typethon.dataclass_shape import class_options
 from typethon.errors import Diagnostics, Note, error_at, help_only, span_of
 from typethon.program import inherited
 from typethon.special import GENERATED, SPECIAL
@@ -140,7 +142,7 @@ class SuperCalls(ast.NodeTransformer):
         if node.attr == "__init__":
             raise error_at(node, Code.INVALID_CALL, "`super().__init__(...)` is a statement of its own")
         found = members(self.base).get(node.attr)
-        if found is None or (node.attr.startswith("__") and node.attr not in SPECIAL):
+        if found is None or (node.attr.startswith("__") and node.attr not in (*SPECIAL, POST_INIT)):
             raise error_at(node, Code.UNRESOLVED_ATTRIBUTE, f"`{self.base.name}` has no method `{node.attr}`")
         name = inherited(node.attr, self.base.name)
         self.needed[name] = found
@@ -153,6 +155,19 @@ def merged_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> lis
     own = [item for item in cls.body if is_field(item)]
     fields |= {field_name(item): item for item in own}
     return [*fields.values(), *(item for item in cls.body if not is_field(item))]
+
+
+def require_same_frozen(cls: ast.ClassDef, base: ast.ClassDef) -> None:
+    mine, theirs = class_options(cls), class_options(base)
+    if mine is None or theirs is None or mine.frozen == theirs.frozen:
+        return
+    kind = "a frozen dataclass from a non-frozen one" if mine.frozen else "a non-frozen dataclass from a frozen one"
+    raise error_at(
+        cls.decorator_list[0],
+        Code.INVALID_CLASS_DEFINITION,
+        f"cannot inherit {kind}, as CPython refuses",
+        help_only(f"give `{cls.name}` and `{base.name}` the same `frozen=`"),
+    )
 
 
 def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> None:
@@ -177,6 +192,7 @@ def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> No
                 help_only(f"add `@dataclass` to `{cls.name}`"),
             )
         cls.decorator_list = [copy.deepcopy(d) for d in base.decorator_list]
+    require_same_frozen(cls, base)
     cls.body = merged_fields(cls, base, types)
 
 
