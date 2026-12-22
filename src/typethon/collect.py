@@ -511,6 +511,8 @@ class Collector(CheckContext):
         return TaskT(self.resolve(node.slice, allow_none=True))
 
     def return_type(self, node: ast.FunctionDef, name: str) -> Type:
+        if node.returns is None and yields(node):
+            return (AsyncIterT if is_coroutine(node) else IterT)(name, INFERRED)
         if node.returns is None:
             found = self.module.modes.returns.get(name, INFERRED)
             return CoroT(name, found) if is_coroutine(node) else found
@@ -635,7 +637,8 @@ class Collector(CheckContext):
         defaults: list[ast.expr | None] = [None] * (len(a.args) - len(a.defaults))
         for i, (arg, default) in enumerate(zip(a.args, [*defaults, *a.defaults], strict=True)):
             if i < len(captured):
-                self.add_param(func, arg, Param(arg.arg, captured[i], Mode.READ, captured=True))
+                taken = Mode.OWN if isinstance(func.ret, AsyncIterT) else Mode.READ
+                self.add_param(func, arg, Param(arg.arg, captured[i], taken, captured=True))
             else:
                 self.parameter(func, arg, default, ParamKind.POSITIONAL)
         if a.vararg is not None:
@@ -734,4 +737,5 @@ class Collector(CheckContext):
         ):
             param.mode = Mode.OWN
         func.params.append(param)
-        self.declare(func, arg, Kind.CAPTURE if param.captured else MODE_KIND[param.mode], param.type)
+        borrowed = param.captured and param.mode is Mode.READ
+        self.declare(func, arg, Kind.CAPTURE if borrowed else MODE_KIND[param.mode], param.type)

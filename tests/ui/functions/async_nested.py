@@ -2,11 +2,14 @@ import asyncio
 
 
 async def main() -> None:
-    async def inner() -> int:
-        await asyncio.sleep(0)
-        return 1
+    words = ["a", "b"]
 
-    print(await inner())
+    async def show() -> None:
+        await asyncio.sleep(0)
+        print(words)
+
+    task = asyncio.create_task(show())
+    await task
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
-error[missing-annotation]: function `numbers` needs a return annotation like `-> None`: a generator is annotated `Iterator[T]`, with the type it yields
- --> return_needs_annotation.py:1:1
+error[missing-annotation]: function `first` needs a return annotation like `-> None`: its copies for each type need the type written
+ --> return_needs_annotation.py:6:1
   |
-1 | def numbers():
-  | ^^^^^^^^^^^^^^
+6 | def first(xs: list[T]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^
   = help: write the type it returns after the parameters
 
 1 error

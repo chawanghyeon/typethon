@@ -320,7 +320,7 @@ def validate(
     for func in [*module.funcs, *methods_of(module.classes)]:
         for node in nested_functions(func):
             with errors.within():
-                validate_nested_function(node)
+                validate_plain_function(node)
     module.postponed = "annotations" in names
     if not module.postponed and not serves:
         with errors.within():
@@ -959,17 +959,6 @@ def validate_async_entry(tree: ast.Module, module: Module) -> None:
 
 def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:
     return [n for n in ast.walk(func) if isinstance(n, ast.FunctionDef) and n is not func]
-
-
-def validate_nested_function(node: ast.FunctionDef) -> None:
-    if is_coroutine(node):
-        raise error_at(
-            node,
-            Code.INVALID_ASYNC,
-            f"`async def {node.name}` cannot be nested: a coroutine is a top-level function or a method",
-            help_only("move it out of the function and pass what it reads as parameters"),
-        )
-    validate_plain_function(node)
 
 
 def validate_plain_function(node: ast.FunctionDef) -> None:

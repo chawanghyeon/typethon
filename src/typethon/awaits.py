@@ -5,7 +5,7 @@ from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.methods import no_keywords
-from typethon.program import CallTarget, FnDef, Func, Intrinsic
+from typethon.program import CallTarget, FnDef, Func, Intrinsic, Param
 from typethon.syntax import Module
 from typethon.types import (
     BOOL,
@@ -30,8 +30,10 @@ FRAME = (
 )
 
 
-def owned_advice(shared: str) -> Fix:
-    return help_only(f"pass `{shared}` as an owned value, such as `own[...]`, or a copy")
+def owned_advice(shared: Param) -> Fix:
+    if shared.captured:
+        return help_only(f"`{shared.name}` is read from the function around it: take it as an `own[...]` parameter")
+    return help_only(f"pass `{shared.name}` as an owned value, such as `own[...]`, or a copy")
 
 
 class Awaits(CheckContext):
@@ -156,7 +158,7 @@ class Awaits(CheckContext):
                 call,
                 Code.INVALID_ASYNC,
                 f"{what} runs `{callee.name if callee else ''}` as a task of its own, which cannot borrow "
-                f"`{shared}`: the caller could change it while the task waits",
+                f"`{shared.name}`: the caller could change it while the task waits",
                 owned_advice(shared),
             )
 
@@ -229,7 +231,7 @@ class Awaits(CheckContext):
                 func.node,
                 Code.INVALID_ASYNC,
                 f"`{func.name}` cleans up at a `yield`, which CPython runs later in a task of its own once the "
-                f"generator is dropped, so it cannot borrow `{shared}`",
+                f"generator is dropped, so it cannot borrow `{shared.name}`",
                 owned_advice(shared),
             )
 
@@ -242,8 +244,8 @@ class Awaits(CheckContext):
         raise error_at(e, Code.INVALID_ASYNC, f"`{source_text(e)}` makes a coroutine that nothing awaits", fix)
 
 
-def shared_parameter(callee: Func) -> str | None:
+def shared_parameter(callee: Func) -> Param | None:
     for p in callee.params:
         if p.mode is Mode.INOUT or (p.mode is Mode.READ and not is_copy(p.type)):
-            return p.name
+            return p
     return None

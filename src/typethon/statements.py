@@ -47,6 +47,7 @@ from typethon.types import (
     KEY_KINDS,
     NONE,
     STR,
+    AsyncIterT,
     ClassT,
     CoroT,
     DictT,
@@ -354,11 +355,24 @@ class Statements(CheckContext):
                 Code.INVALID_GENERATOR,
                 f"`{func.name}` yields {show(func.ret.item)}, and a bare `yield` gives None",
             )
+        if func.ret.item == INFERRED:
+            self.first_yield(func, y.value)
+            return
         t = self.expr(y.value, func.ret.item, Mode.OWN)
         if t != func.ret.item:
             raise error_at(
                 y.value, Code.INVALID_RETURN_TYPE, f"`{func.name}` yields {show(func.ret.item)}, got {show(t)}"
             )
+
+    def first_yield(self, func: Func, value: ast.expr) -> None:
+        assert isinstance(func.ret, IterT)
+        t = self.expr(value, None, Mode.OWN)
+        if t == NONE:
+            kind = "AsyncIterator" if isinstance(func.ret, AsyncIterT) else "Iterator"
+            raise error_at(
+                value, Code.INVALID_GENERATOR, f"`{func.name}` yields values; an `{kind}[None]` yields nothing"
+            )
+        func.ret = type(func.ret)(func.ret.func, t)
 
     def is_lambda_func(self, func: Func) -> bool:
         lifted = self.lifted.get(func.name)

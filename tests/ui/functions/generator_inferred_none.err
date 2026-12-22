@@ -1,0 +1,7 @@
+error[optional-value]: `None` needs a `T | None` type here
+ --> generator_inferred_none.py:2:11
+  |
+2 |     yield None
+  |           ^^^^
+
+1 error

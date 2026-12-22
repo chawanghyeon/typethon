@@ -69,7 +69,6 @@ from typethon.types import (
     EXCEPTION,
     FILE,
     FLOAT,
-    INFERRED,
     INT,
     JSONV,
     LIBRARY,
@@ -334,12 +333,12 @@ class Checker(
             self.funcs[name].recursive = name in reached
 
     def settled(self, func: Func, at: ast.AST) -> None:
-        if func.returned != INFERRED or self.is_lambda_func(func):
+        if not func.unsettled or self.is_lambda_func(func):
             return
         if self.reads_unbuilt(func):
             raise error_at(at, Code.MISSING_ANNOTATION, UNBUILT.format(name=shown_name(func.name)), UNBUILT_FIX)
         self.check_aside(func)
-        if func.returned != INFERRED:
+        if not func.unsettled:
             return
         if func.node in self.errors.broken:
             raise CompileError()

@@ -1,5 +1,10 @@
-def numbers():
-    yield 1
+from typing import TypeVar
+
+T = TypeVar("T")
+
+
+def first(xs: list[T]):
+    return xs[0]
 
 
 def main() -> None:

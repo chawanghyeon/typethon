@@ -28,7 +28,6 @@ def return_reason(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | N
     generic_class = owner is not None and owner.name in module.generic_classes
     checks = [
         (not module.executable, EXTENSION),
-        (yields(node), GENERATOR),
         (bool(node.decorator_list) and not keeps_inferring(node), DECORATED),
         (owner is not None and node.name in CONTEXT_METHODS, ENTER),
         (leaves_open(node, module, owner), SUBCLASSES),
@@ -47,7 +46,7 @@ def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | N
         node.returns = placed(ast.Constant(None), node)
         return
     reason = return_reason(node, module, owner)
-    for n in own_nodes(node) if reason is None else []:
+    for n in own_nodes(node) if reason is None and not yields(node) else []:
         if isinstance(n, ast.Return) and n.value is None:
             n.value = placed(ast.Constant(None), n)
     if reason is not None:

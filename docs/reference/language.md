@@ -460,8 +460,14 @@ Structures that would hold references, such as graphs, hold list indices instead
   the `await` where the task waits, so `with` blocks leave, `finally` runs and an `except asyncio.CancelledError` sees it,
   as in CPython; awaiting a cancelled task raises `CancelledError`. The result of a task of a list, string or object can be
   taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object.
-  `async with` calls `__aenter__` and `__aexit__`. A nested `async def`, `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
+  `async with` calls `__aenter__` and `__aexit__`. `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
   `gather(..., return_exceptions=True)` are rejected, and extension modules do not export coroutines yet.
+- A nested `async def` is lifted as a nested `def` is, its captured variables first. A coroutine that is awaited at once
+  may read them by borrow. A nested async generator outlives the statement that made it, so it takes its captures owned:
+  a `str` or other immutable value is copied, and one the function uses again is rejected with the fix to pass it as an
+  `own[...]` parameter. A task takes no borrowed capture, as a task takes no borrowed argument.
+- A generator or async generator may leave out its return annotation: `Iterator[T]` or `AsyncIterator[T]` is taken
+  from the first `yield`. A `yield None` or a bare `yield` is rejected, as such a generator yields nothing.
 - An object a module holds, such as `manager = ConnectionManager()`, may be used across an `await`: `await
   manager.broadcast(x)` lends the whole object to the coroutine, whose `self` other tasks may change while it waits, as in
   CPython. What it holds is read again after each `await`, so an item, a slice or a view of one of its lists or dicts is

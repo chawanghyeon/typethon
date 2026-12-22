@@ -9,6 +9,7 @@ from typethon.format_spec import FormatField
 from typethon.regex_compile import Regex
 from typethon.types import (
     FLOAT,
+    INFERRED,
     INT,
     NONE,
     STR,
@@ -662,6 +663,10 @@ class Func:
         if isinstance(self.ret, CoroT):
             return self.ret.result
         return NONE if self.generator else self.ret
+
+    @property
+    def unsettled(self) -> bool:
+        return self.returned == INFERRED or (isinstance(self.ret, IterT) and self.ret.item == INFERRED)
 
     @property
     def signature(self) -> tuple[object, ...]:
