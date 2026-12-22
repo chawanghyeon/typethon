@@ -6,15 +6,29 @@ static $ct tt_new_$m(int64_t cap) {
     l.data = cap ? tt_alloc((size_t)tt_size(0, cap, sizeof($e))) : NULL;
     return l;
 }
+static $e *tt_block_$m($ct *l) { return l->cap < 0 ? l->data - tt_front(l->cap) : l->data; }
+static void tt_settle_$m($ct *l) {
+    $e *block = tt_block_$m(l);
+    if (l->len) memmove(block, l->data, sizeof($e) * (size_t)l->len);
+    l->cap = tt_front(l->cap) + tt_room(l->cap);
+    l->data = block;
+}
 static void tt_reserve_$m($ct *l, int64_t len) {
+    if (l->cap < 0) {
+        if (len <= tt_room(l->cap)) return;
+        bool roomy = tt_front(l->cap) > l->len;
+        tt_settle_$m(l);
+        if (roomy && len <= l->cap) return;
+    }
     l->cap = tt_grown(l->cap, len, 4);
     l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof($e)));
 }
 static void tt_push_$m($ct *l, $e v) {
-    if (l->len == l->cap) tt_reserve_$m(l, l->len + 1);
+    if (l->len >= l->cap) tt_reserve_$m(l, l->len + 1);
     l->data[l->len++] = v;
 }
 static $ct tt_fit_$m($ct l) {
+    if (l.cap < 0) tt_settle_$m(&l);
     if (l.len < l.cap) {
         if (l.len) {
             l.data = tt_realloc(l.data, (size_t)tt_size(0, l.len, sizeof($e)));
@@ -36,12 +50,36 @@ static $e tt_pop_$m($ct *l, int line) {
 static $e tt_pop_at_$m($ct *l, int64_t i, const char *msg, int line) {
     if (!tt_check_index(&i, l->len, msg, line)) return ($e){0};
     $e v = l->data[i];
+    if (i == 0 && tt_can_shift(l->cap, l->len)) {
+        l->cap = tt_shifted(l->cap, 1);
+        l->data++;
+        l->len--;
+        return v;
+    }
     memmove(&l->data[i], &l->data[i + 1], sizeof($e) * (size_t)(l->len - i - 1));
     l->len--;
     return v;
 }
+static bool tt_open_front_$m($ct *l) {
+    if (l->cap < 0 && tt_front(l->cap) > 0) return true;
+    int64_t front = l->len + 4, room = l->len + 4;
+    if (l->len < 8 || room > TT_SHIFT_MAX / 2) return false;
+    $e *block = tt_alloc((size_t)tt_size(0, front + room, sizeof($e)));
+    memcpy(block + front, l->data, sizeof($e) * (size_t)l->len);
+    tt_free(tt_block_$m(l));
+    l->data = block + front;
+    l->cap = tt_fronted(front, room);
+    return true;
+}
 static void tt_insert_$m($ct *l, int64_t i, $e v) {
     i = tt_clamp_index(i, l->len);
+    if (i == 0 && tt_open_front_$m(l)) {
+        l->cap = tt_shifted(l->cap, -1);
+        l->data--;
+        l->len++;
+        l->data[0] = v;
+        return;
+    }
     tt_push_$m(l, v);
     memmove(&l->data[i + 1], &l->data[i], sizeof($e) * (size_t)(l->len - 1 - i));
     l->data[i] = v;
@@ -73,7 +111,7 @@ static $e tt_take_$m($ct l, int64_t i, int line) {
 }
 static void tt_drop_$m($ct *l) {
     $drop_items
-    tt_free(l->data);
+    tt_free(tt_block_$m(l));
 }
 static void tt_clear_$m($ct *l) {
     $drop_items
@@ -103,7 +141,7 @@ static $ct tt_view_$m($ct *l, int64_t a, int64_t b) {
 }
 static $ct tt_view_take_$m($ct l, int64_t a, int64_t b) {
     $ct r = tt_view_$m(&l, a, b);
-    tt_free(l.data);
+    tt_free(tt_block_$m(&l));
     return r;
 }
 static $ct tt_step_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, int line) {
@@ -136,7 +174,7 @@ static void tt_extend_$m($ct *l, $ct *r) {
 }
 static void tt_absorb_$m($ct *l, $ct r) {
     for (int64_t i = 0; i < r.len; i++) tt_push_$m(l, r.data[i]);
-    tt_free(r.data);
+    tt_free(tt_block_$m(&r));
 }
 static void tt_drop_item_$m($ct *l, int64_t p) { $drop_at }
 static bool tt_splice_at_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, $ct *r, bool take, int line) {
@@ -166,7 +204,7 @@ static void tt_splice_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t giv
     tt_splice_at_$m(l, a, b, step, given, r, false, line);
 }
 static void tt_splice_move_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, $ct r, int line) {
-    if (tt_splice_at_$m(l, a, b, step, given, &r, true, line)) tt_free(r.data);
+    if (tt_splice_at_$m(l, a, b, step, given, &r, true, line)) tt_free(tt_block_$m(&r));
     else tt_drop_$m(&r);
 }
 static void tt_delete_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, int line) {

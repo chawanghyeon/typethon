@@ -3,7 +3,14 @@ import copy
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from typethon.astutil import Comprehension, assigned_target, bound_in, named, order_of, placed
+from typethon.astutil import (
+    Comprehension,
+    bound_in,
+    bound_names,
+    order_of,
+    placed,
+    read_names,
+)
 from typethon.class_shape import Constant, constant
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
@@ -99,7 +106,7 @@ def blocks_of(node: ast.AST) -> list[list[ast.stmt]]:
 
 
 def assigns_name(s: ast.stmt, name: str) -> bool:
-    return isinstance(s, ast.Assign | ast.AnnAssign) and s.value is not None and named(assigned_target(s), (name,))
+    return isinstance(s, ast.Assign | ast.AnnAssign) and s.value is not None and name in bound_names(s)
 
 
 def assigned_before(n: ast.Name, loop: ast.For, parents: Parents, bindings: Bindings) -> bool:
@@ -117,7 +124,7 @@ def assigned_before(n: ast.Name, loop: ast.For, parents: Parents, bindings: Bind
                 return True
             if here is not None:
                 return False
-        if isinstance(parent, ast.For) and child in parent.body and n.id in bindings.targets(parent.target):
+        if isinstance(parent, ast.For) and child in parent.body and n.id in read_names(parent.target):
             return True
         child = parent
     return False

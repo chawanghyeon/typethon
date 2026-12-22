@@ -20,6 +20,7 @@ from typethon.astutil import (
     names_of,
     placed,
     read_names,
+    rows_listed,
     source_text,
     starred,
     whole,
@@ -455,8 +456,12 @@ class MapRewriter(ast.NodeTransformer):
             )
         return node
 
+    def mapped_source(self, loop: ast.For | ast.comprehension) -> ast.Call | None:
+        loop.iter = rows_listed(loop.iter)
+        return self.mapped(loop.iter)
+
     def visit_For(self, node: ast.For) -> ast.stmt:
-        call = self.mapped(node.iter)
+        call = self.mapped_source(node)
         if call is None:
             self.generic_visit(node)
             return node
@@ -479,7 +484,7 @@ class MapRewriter(ast.NodeTransformer):
     visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = comprehension
 
     def expanded(self, g: ast.comprehension) -> list[ast.comprehension]:
-        call = self.mapped(g.iter)
+        call = self.mapped_source(g)
         if call is None:
             return [g]
         param, body, source = self.applied(call)

@@ -1,4 +1,4 @@
-error[unresolved-import]: typethon's `itertools` has no `tee`; it provides `accumulate`, `chain`, `combinations`, `count`, `cycle`, `dropwhile`, `groupby`, `islice`, `pairwise`, `permutations`, `product`, `repeat`, `takewhile`, `zip_longest`
+error[unresolved-import]: typethon's `itertools` has no `tee`; it provides `accumulate`, `chain`, `combinations`, `combinations_with_replacement`, `compress`, `count`, `cycle`, `dropwhile`, `filterfalse`, `groupby`, `islice`, `pairwise`, `permutations`, `product`, `repeat`, `starmap`, `takewhile`, `zip_longest`
  --> library_unknown_name.py:1:1
   |
 1 | from itertools import tee

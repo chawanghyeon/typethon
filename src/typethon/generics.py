@@ -25,7 +25,7 @@ from typethon.collect import (
     varying,
 )
 from typethon.context import ClassInstance
-from typethon.errors import CompileError, Diagnostics, Note, error_at, help_only, span_of
+from typethon.errors import CompileError, Diagnostics, Note, error_at, help_only, inside_library, span_of
 from typethon.inherit import Copies, duplicate
 from typethon.lower import Lowered, lower_class, lower_function, method_templates
 from typethon.markers import PROTOCOL_BUILT, abstract_message
@@ -380,7 +380,8 @@ class Generics(Collector):
         node.name = name.removeprefix(f"{generic.owner}.") if generic.owner else name
         before = set(self.lowered.lifted)
         assert self.lowered.scope is not None
-        note = Note(span_of(call), f"in `{generic.name}` called with {shown_args(types)}")
+        outer = self.copies.get(self.func.node) if inside_library(call) and self.func is not None else None
+        note = outer or Note(span_of(call), f"in `{generic.name}` called with {shown_args(types)}")
         with self.errors.within(node, note):
             lower_function(node, name, self.lowered.scope, self.lowered, self.fresh)
             self.resolve_copies([node], before, note)

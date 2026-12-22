@@ -346,23 +346,33 @@ Structures that would hold references, such as graphs, hold list indices instead
   CPython takes an iterable, and `Sequence[T]` where it indexes, because an iterator cannot be passed to a function
   yet, so `islice(count(), 5)` is rejected and `islice(xs, 5)` works. Results, messages, iteration order and
   exceptions are CPython's; the names are
-  `itertools` (`chain` of two inputs, `chain.from_iterable`, `pairwise`, `product` of two inputs, `islice(xs, stop)`
+  `itertools` (`chain` of two to four inputs, `chain.from_iterable`, `pairwise`, `product` of two or three inputs and `product(xs, repeat=2)` or
+  `repeat=3` of a variable or a field, `islice(xs, stop)`
   and `islice(xs, start, stop, step)`, `count`, `repeat`, `cycle`, `accumulate(xs)` of ints and `accumulate(xs, func)`,
-  `takewhile`, `dropwhile`, `zip_longest(a, b)` with `None` for a missing item and with `fillvalue=x`,
-  `groupby(xs)` and `groupby(xs, key)`, which give each group as a list, `combinations`, `permutations`, and `batched`
-  from Python 3.12), `functools.reduce` with and without an initial value, `functools.cache` and
+  `takewhile`, `dropwhile`, `filterfalse`, `compress`, `starmap` over pairs, `zip_longest(a, b)` and `zip_longest(a, b, c)`
+  with `None` for a missing item and with `fillvalue=x`,
+  `groupby(xs)` and `groupby(xs, key)`, which give each group as a list, `combinations`,
+  `combinations_with_replacement`, `permutations`, and `batched`
+  from Python 3.12; `tee` and `islice` of an iterator are missing, because an iterator is not passed to a function and
+  one iterator cannot stand for several), `functools.reduce` with and without an initial value, `functools.cache` and
   `lru_cache` with any literal `maxsize`, which drops the result used longest ago as CPython does, on a function of
   `int`, `str` and `bool` parameters that returns an `int`, `float`, `str` or `bool`, or on a function without
   parameters that returns anything, such as `get_settings()`, whose one object every caller shares; a cached
   function needs a program, not an extension module,
   `functools.partial(f, 1)`
-  of a function of the module with literal arguments, `heapq` and `bisect` on `list[int]`, `statistics` (`mean`,
+  of a function of the module with literal arguments, `heapq` and `bisect` on a list of any items that `<` orders: ints,
+  floats, strings, tuples and objects of a class with `__lt__`, where `heappush` and `heapreplace` move the item in and
+  `heappop` moves it out and the heap array is CPython's, element for element (`nsmallest` and `nlargest`, also with `key=`, `bisect` and `insort` with `key=`, and `merge` of two lists), `statistics` (`mean`,
   `fmean`, `median`, `median_low`, `median_high`, `mode`, `pvariance`, `variance`, `pstdev`, `stdev` and
   `StatisticsError`) on `float` data, whose sums are exact as `math.fsum` is but whose last digit can differ from
   CPython's exact fractions, `operator` on `int` (`add`, `sub`, `lt` and the like) with `itemgetter(1)` and
   `attrgetter("a.b")` in a call such as `key=itemgetter(1)` as the lambda they mean, `string`'s constants,
-  `textwrap.dedent`, and `collections`: `deque[T]` (a list inside, so `popleft` takes time in proportion to its
-  length), `Counter[T]` made from a list, `OrderedDict[K, V]` (printed as the running Python prints it), and
+  `textwrap.dedent`, `textwrap.wrap`, `fill`, `shorten` and `indent` (`width`, `initial_indent`, `subsequent_indent` and
+  `break_long_words` for `wrap` and `fill`, `placeholder` for `shorten`; the other options of `TextWrapper` are
+  missing), `string.Template` with `substitute` and `safe_substitute` of a `dict[str, str]` and keywords of text,
+  `calendar` (`isleap`, `leapdays`, `weekday`, `monthrange`, `monthcalendar`, `day_name`, `day_abbr`, `month_name`,
+  `month_abbr` and `MONDAY` to `SUNDAY`), and `collections`: `deque[T]` (a list inside, which takes
+  constant time on average at both ends, as every list does for `xs.pop(0)` and `xs.insert(0, x)`), `Counter[T]` made from a list, `OrderedDict[K, V]` (printed as the running Python prints it), and
   `defaultdict` as `defaultdict(int)`, `defaultdict(list)` and the like with an annotation `defaultdict[str, list[int]]`,
   where the value is an `int`, `float`, `str`, `bool`, or a `list`, `set`, `dict`, `deque`, `Counter` or `OrderedDict`
   of types. `len(d)`, `d[k]`, `d[k] += 1`, `k in d`, `for k in d` and `print(d)` work on them as in CPython, `d[k] += v`

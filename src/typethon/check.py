@@ -238,7 +238,7 @@ class Checker(
     def run(self) -> Program:
         self.known_modes = self.module.modes.size
         self.collect_items()
-        self.tried |= {f.name for f in self.funcs.values() if delegates(f)}
+        self.tried |= {f.name for f in self.funcs.values() if delegates(f) or self.library_template(f)}
         plain = [f for f in self.funcs.values() if f.node not in self.copies and f.name not in self.tried]
         self.check_all([*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
         self.check_implements()

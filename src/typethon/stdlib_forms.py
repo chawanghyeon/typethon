@@ -1,7 +1,7 @@
 import ast
 import copy
 
-from typethon.astutil import N, is_literal, named, placed, string_literal, tree_text
+from typethon.astutil import N, int_literal, is_literal, named, placed, string_literal, tree_text
 from typethon.natives import built
 
 LOCATED = (ast.expr, ast.stmt, ast.arg, ast.keyword, ast.alias, ast.excepthandler, ast.pattern)
@@ -23,6 +23,26 @@ HEADS: dict[str, tuple[int, str, str]] = {
 }
 CONTAINERS = ("list", "set", "dict", "deque", "Counter", "OrderedDict")
 LIBRARY_HEADS = ("deque", "Counter", "OrderedDict")
+
+
+REPEATS = (2, 3)
+
+
+def has_keyword(call: ast.Call, name: str) -> bool:
+    return any(k.arg == name for k in call.keywords)
+
+
+def repeated_inputs(node: ast.Call) -> list[ast.expr] | str | None:
+    given = [k for k in node.keywords if k.arg == "repeat"]
+    if not given:
+        return None
+    count = int_literal(given[0].value)
+    if len(node.keywords) != 1 or len(node.args) != 1 or count not in REPEATS:
+        return "`product` repeats one input as `product(xs, repeat=2)` or `product(xs, repeat=3)`"
+    only = node.args[0]
+    if not isinstance(only, ast.Name | ast.Attribute):
+        return "`product(xs, repeat=n)` reads `xs` once for each repeat, so `xs` is a variable or a field"
+    return [only, *(copy.deepcopy(only) for _ in range((count or 0) - 1))]
 
 
 def relocated(node: N, at: ast.AST) -> N:

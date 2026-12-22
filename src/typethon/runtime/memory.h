@@ -72,6 +72,22 @@ static int64_t tt_size(int64_t base, int64_t count, int64_t each) {
     return total;
 }
 
+#define TT_SHIFT_MAX 0x7fffffffLL
+
+static int64_t tt_front(int64_t cap) { return (-cap) >> 32; }
+
+static int64_t tt_room(int64_t cap) { return (-cap) & 0xffffffffLL; }
+
+static int64_t tt_fronted(int64_t front, int64_t room) { return -(front * 0x100000000LL + room); }
+
+static int64_t tt_shifted(int64_t cap, int64_t by) {
+    return cap < 0 ? tt_fronted(tt_front(cap) + by, tt_room(cap) - by) : tt_fronted(by, cap - by);
+}
+
+static bool tt_can_shift(int64_t cap, int64_t len) {
+    return cap < 0 ? tt_front(cap) < TT_SHIFT_MAX : len >= 8 && cap <= TT_SHIFT_MAX;
+}
+
 static int64_t tt_grown(int64_t cap, int64_t need, int64_t least) {
     int64_t c = cap ? cap : least;
     while (c < need) c = tt_size(0, c, 2);

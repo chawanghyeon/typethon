@@ -6,12 +6,33 @@ from typing import TypeVar
 T = TypeVar("T")
 U = TypeVar("U")
 K = TypeVar("K")
+V = TypeVar("V")
 
 
 def chain(first: Iterable[T], second: Iterable[T]) -> Iterator[T]:
     for x in first:
         yield x
     for x in second:
+        yield x
+
+
+def chain_three(first: Iterable[T], second: Iterable[T], third: Iterable[T]) -> Iterator[T]:
+    for x in first:
+        yield x
+    for x in second:
+        yield x
+    for x in third:
+        yield x
+
+
+def chain_four(first: Iterable[T], second: Iterable[T], third: Iterable[T], fourth: Iterable[T]) -> Iterator[T]:
+    for x in first:
+        yield x
+    for x in second:
+        yield x
+    for x in third:
+        yield x
+    for x in fourth:
         yield x
 
 
@@ -30,6 +51,13 @@ def product(first: Sequence[T], second: Sequence[U]) -> Iterator[tuple[T, U]]:
     for x in first:
         for y in second:
             yield x, y
+
+
+def product_three(first: Sequence[T], second: Sequence[U], third: Sequence[V]) -> Iterator[tuple[T, U, V]]:
+    for x in first:
+        for y in second:
+            for z in third:
+                yield x, y, z
 
 
 def islice(xs: Sequence[T], stop: int | None) -> Iterator[T]:
@@ -123,6 +151,45 @@ def zip_longest_none(first: Sequence[T], second: Sequence[U]) -> Iterator[tuple[
         yield x, y
 
 
+def zip_longest_three(
+    first: Sequence[T], second: Sequence[T], third: Sequence[T], fillvalue: T
+) -> Iterator[tuple[T, T, T]]:
+    longest = max(len(first), len(second))
+    for i in range(max(longest, len(third))):
+        x = first[i] if i < len(first) else fillvalue
+        y = second[i] if i < len(second) else fillvalue
+        z = third[i] if i < len(third) else fillvalue
+        yield x, y, z
+
+
+def zip_longest_three_none(
+    first: Sequence[T], second: Sequence[U], third: Sequence[V]
+) -> Iterator[tuple[T | None, U | None, V | None]]:
+    longest = max(len(first), len(second))
+    for i in range(max(longest, len(third))):
+        x = first[i] if i < len(first) else None
+        y = second[i] if i < len(second) else None
+        z = third[i] if i < len(third) else None
+        yield x, y, z
+
+
+def starmap(function: Callable[[T, U], V], pairs: Sequence[tuple[T, U]]) -> Iterator[V]:
+    for left, right in pairs:
+        yield function(left, right)
+
+
+def filterfalse(predicate: Callable[[T], bool], xs: Sequence[T]) -> Iterator[T]:
+    for x in xs:
+        if not predicate(x):
+            yield x
+
+
+def compress(data: Sequence[T], selectors: Sequence[bool]) -> Iterator[T]:
+    for i in range(min(len(data), len(selectors))):
+        if selectors[i]:
+            yield data[i]
+
+
 def groupby(xs: Sequence[T], key: Callable[[T], K]) -> Iterator[tuple[K, list[T]]]:
     keys = [key(x) for x in xs]
     start = 0
@@ -161,6 +228,26 @@ def combinations(xs: Sequence[T], r: int) -> Iterator[tuple[T, ...]]:
         indices[i] += 1
         for j in range(i + 1, r):
             indices[j] = indices[j - 1] + 1
+        yield tuple([xs[k] for k in indices])
+
+
+def combinations_with_replacement(xs: Sequence[T], r: int) -> Iterator[tuple[T, ...]]:
+    n = len(xs)
+    if r < 0:
+        raise ValueError("r must be non-negative")
+    if n == 0 and r > 0:
+        return
+    indices = [0] * r
+    yield tuple([xs[k] for k in indices])
+    while True:
+        i = r - 1
+        while i >= 0 and indices[i] == n - 1:
+            i -= 1
+        if i < 0:
+            return
+        top = indices[i] + 1
+        for j in range(i, r):
+            indices[j] = top
         yield tuple([xs[k] for k in indices])
 
 
@@ -203,15 +290,19 @@ __all__ = [
     "chain",
     "chain__from_iterable",
     "combinations",
+    "combinations_with_replacement",
+    "compress",
     "count",
     "cycle",
     "dropwhile",
+    "filterfalse",
     "groupby",
     "islice",
     "pairwise",
     "permutations",
     "product",
     "repeat",
+    "starmap",
     "takewhile",
     "zip_longest",
 ]

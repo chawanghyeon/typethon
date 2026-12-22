@@ -47,6 +47,9 @@ class LibraryObjects(CheckContext):
         made = self.instances.get(func.owner or "")
         return made is not None and made.template in self.errors.shown
 
+    def library_template(self, func: Func) -> bool:
+        return bool(func.patterns) and func.template is None and func.name in self.errors.shown
+
     def held_by_library(self, e: ast.expr) -> ast.expr:
         t = self.variable_place(e) if is_place(e) else None
         made = self.instances.get(t.name) if isinstance(t, ClassT) else None

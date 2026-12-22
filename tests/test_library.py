@@ -2,17 +2,21 @@ import __future__
 
 import ast
 import bisect
+import calendar
 import collections
+import copy
 import functools
 import heapq
 import importlib.util
 import itertools
 import operator
+import random
 import statistics
 import string
 import sys
 import textwrap
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -154,11 +158,7 @@ def test_itertools_raises_what_cpython_raises() -> None:
         lambda m: list(m.permutations([1], -1)),
         lambda m: list(m.islice([1], -1)),
     ):
-        with pytest.raises(ValueError) as real:
-            call(itertools)
-        with pytest.raises(ValueError) as ours:
-            call(lib)
-        assert str(ours.value) == str(real.value)
+        refused_alike(lib, itertools, ValueError, call)
 
 
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="itertools.batched is new in 3.12")
@@ -195,28 +195,50 @@ def test_operator_functions_give_what_cpython_gives() -> None:
             assert getattr(lib, name)(*args) == real(*args), name
 
 
+def same(lib: ModuleType, real: ModuleType, name: str, ours: list, theirs: list, *args: object) -> None:
+    given = [(copy.deepcopy(a), a) for a in args]
+    mine = getattr(lib, name)(ours, *(a for a, _ in given))
+    assert mine == getattr(real, name)(theirs, *(a for _, a in given)), name
+    assert ours == theirs, name
+
+
+def alike(lib: ModuleType, real: ModuleType, name: str, *args: object, form: str = "", **options: object) -> None:
+    got, want = getattr(lib, form or name)(*args, **options), getattr(real, name)(*args, **options)
+    assert (list(got) if isinstance(want, Iterable) else got) == (list(want) if isinstance(want, Iterable) else want)
+
+
+def refused_alike(
+    lib: ModuleType, real: ModuleType, error: type[Exception], call: Callable[[ModuleType], object]
+) -> None:
+    with pytest.raises(error) as wanted:
+        call(real)
+    with pytest.raises(error) as got:
+        call(lib)
+    assert str(got.value) == str(wanted.value)
+
+
+def rewritten(source: str) -> list[str]:
+    tree, _ = included(source)
+    return [ast.unparse(s) for s in tree.body if s.lineno > 0]
+
+
 def test_heapq_gives_what_cpython_gives() -> None:
     lib = load("heapq")
     data = [5, 3, 8, 1, 9, 2, 7, 3, 3, -4]
     ours: list[int] = []
     real: list[int] = []
     for n in data:
-        lib.heappush(ours, n)
-        heapq.heappush(real, n)
-        assert ours == real
+        same(lib, heapq, "heappush", ours, real, n)
     while real:
-        assert lib.heappop(ours) == heapq.heappop(real)
-        assert ours == real
+        same(lib, heapq, "heappop", ours, real)
     mine, theirs = list(data), list(data)
-    lib.heapify(mine)
-    heapq.heapify(theirs)
-    assert mine == theirs
-    assert lib.heappushpop(mine, 0) == heapq.heappushpop(theirs, 0) and mine == theirs
-    assert lib.heappushpop(mine, 99) == heapq.heappushpop(theirs, 99) and mine == theirs
-    assert lib.heapreplace(mine, 4) == heapq.heapreplace(theirs, 4) and mine == theirs
+    same(lib, heapq, "heapify", mine, theirs)
+    same(lib, heapq, "heappushpop", mine, theirs, 0)
+    same(lib, heapq, "heappushpop", mine, theirs, 99)
+    same(lib, heapq, "heapreplace", mine, theirs, 4)
     for n in (-1, 0, 3, 50):
-        assert lib.nsmallest(n, data) == heapq.nsmallest(n, data)
-        assert lib.nlargest(n, data) == heapq.nlargest(n, data)
+        alike(lib, heapq, "nsmallest", n, data)
+        alike(lib, heapq, "nlargest", n, data)
     for call in (lib.heappop, heapq.heappop):
         with pytest.raises(IndexError, match="index out of range"):
             call([])
@@ -327,7 +349,9 @@ def test_statistics_raises_what_cpython_raises(name: str) -> None:
 
 def test_string_constants_are_cpythons() -> None:
     lib = load("string")
-    assert {n: getattr(lib, n) for n in provided("string")} == {n: getattr(string, n) for n in provided("string")}
+    names = [n for n in provided("string") if isinstance(getattr(lib, n), str)]
+    assert len(names) == 9
+    assert {n: getattr(lib, n) for n in names} == {n: getattr(string, n) for n in names}
 
 
 @pytest.mark.parametrize(
@@ -472,7 +496,7 @@ def test_what_the_library_does_not_give_is_refused_at_the_import_or_the_use(sour
 PROGRAMS_WITH_ERRORS = [
     "from itertools import chain\n\n\ndef main() -> None:\n    print(list(chain([1], ['a'])))\n",
     "from heapq import heappush\n\n\ndef main() -> None:\n    xs = [1.5]\n    heappush(xs, 2)\n",
-    "from bisect import bisect_left\n\n\ndef main() -> None:\n    print(bisect_left(['a'], 'b'))\n",
+    "from bisect import bisect_left\n\n\ndef main() -> None:\n    print(bisect_left([1], 'b'))\n",
 ]
 
 
@@ -603,3 +627,256 @@ def test_a_default_dict_copy_gives_what_cpython_gives(head: str, factory: type) 
     ours.clear()
     real.clear()
     assert repr(ours) == repr(real)
+
+
+@dataclass
+class Job:
+    cost: int
+
+    def __lt__(self, other: "Job") -> bool:
+        return self.cost < other.cost
+
+
+def test_heapq_orders_tuples_strings_and_classes_as_cpython_does() -> None:
+    lib = load("heapq")
+    rng = random.Random(7)
+    ours: list[tuple[int, str]] = []
+    real: list[tuple[int, str]] = []
+    for _ in range(300):
+        item = (rng.randrange(8), rng.choice("abc"))
+        same(lib, heapq, "heappush", ours, real, item)
+        name, args = rng.choice([("heappop", ()), ("heappushpop", (item,)), ("heapreplace", (item,)), ("heapify", ())])
+        same(lib, heapq, name, ours, real, *args)
+    words = [rng.choice(["fig", "apple", "kiwi", "date", "pear"]) + str(rng.randrange(5)) for _ in range(40)]
+    same(lib, heapq, "heapify", list(words), list(words))
+    ours_jobs, real_jobs = ([Job(n) for n in (5, 3, 8, 1, 9, 2, 7, 3)] for _ in range(2))
+    same(lib, heapq, "heapify", ours_jobs, real_jobs)
+    for cost in (4, 0, 6):
+        same(lib, heapq, "heappush", ours_jobs, real_jobs, Job(cost))
+        same(lib, heapq, "heappop", ours_jobs, real_jobs)
+        same(lib, heapq, "heapreplace", ours_jobs, real_jobs, Job(cost))
+        same(lib, heapq, "heappushpop", ours_jobs, real_jobs, Job(cost))
+
+
+def test_nsmallest_nlargest_and_merge_with_keys_give_what_cpython_gives() -> None:
+    lib = load("heapq")
+    words = ["pear", "fig", "apple", "kiwi", "date", "plum", "yam"]
+    pairs = [(1, "b"), (2, "a"), (2, "c")]
+    for n in (-1, 0, 1, 3, 20):
+        for name in ("nsmallest", "nlargest"):
+            alike(lib, heapq, name, n, words, form=f"{name}_key", key=len)
+            alike(lib, heapq, name, n, words)
+            alike(lib, heapq, name, n, pairs)
+    rng = random.Random(3)
+    for _ in range(60):
+        first, second = ([rng.randrange(6) for _ in range(rng.randrange(7))] for _ in range(2))
+        alike(lib, heapq, "merge", first, second)
+        alike(lib, heapq, "merge", sorted(first), sorted(second))
+    left, right = [(1, "x"), (3, "y")], [(1, "w"), (2, "z")]
+    assert list(lib.merge(left, right)) == list(heapq.merge(left, right))
+
+
+def second_of(pair: tuple[str, int]) -> int:
+    return pair[1]
+
+
+def test_bisect_with_keys_and_any_items_gives_what_cpython_gives() -> None:
+    lib = load("bisect")
+    names = ["ann", "bob", "bob", "dee", "eve"]
+    for x in ("aaa", "ann", "bob", "cat", "eve", "zed"):
+        assert lib.bisect_left(names, x) == bisect.bisect_left(names, x)
+        assert lib.bisect_right(names, x) == bisect.bisect_right(names, x)
+    table = [("x", 10), ("y", 20), ("y", 20), ("z", 30)]
+    for x in (5, 10, 20, 25, 40):
+        for lo, hi in ((0, None), (1, 3)):
+            left = bisect.bisect_left(table, x, lo, hi, key=second_of)
+            assert lib.bisect_left_key(table, x, lo, hi, key=second_of) == left
+            right = bisect.bisect_right(table, x, lo, hi, key=second_of)
+            assert lib.bisect_right_key(table, x, lo, hi, key=second_of) == right
+            assert lib.bisect_key(table, x, lo, hi, key=second_of) == right
+    mine, theirs = list(table), list(table)
+    for item in (("a", 20), ("b", 5), ("c", 99), ("d", 20)):
+        lib.insort_left_key(mine, item, key=second_of)
+        bisect.insort_left(theirs, item, key=second_of)
+        lib.insort_right_key(mine, item, key=second_of)
+        bisect.insort_right(theirs, item, key=second_of)
+        lib.insort_key(mine, item, key=second_of)
+        bisect.insort(theirs, item, key=second_of)
+    assert mine == theirs
+    with pytest.raises(ValueError, match="lo must be non-negative"):
+        lib.bisect_left_key(table, 1, -1, key=second_of)
+
+
+DEQUE_CALLS: dict[str, Callable[[int, int], tuple[object, ...]]] = {
+    "append": lambda step, shift: (step,),
+    "appendleft": lambda step, shift: (step,),
+    "rotate": lambda step, shift: (shift,),
+    "extend": lambda step, shift: ([step, step + 1],),
+    "extendleft": lambda step, shift: ([step, step + 1],),
+    "insert": lambda step, shift: (shift, step),
+    "__setitem__": lambda step, shift: (shift, step),
+    "__delitem__": lambda step, shift: (shift,),
+    "remove": lambda step, shift: (step - 2,),
+    "pop": lambda step, shift: (),
+    "popleft": lambda step, shift: (),
+    "reverse": lambda step, shift: (),
+}
+
+
+@pytest.mark.parametrize("maxlen", [None, 4, 9])
+def test_a_deque_follows_cpython_through_random_operations(maxlen: int | None) -> None:
+    rng = random.Random(11)
+    ours, real = load("collections").deque__of([1, 2, 3], maxlen), collections.deque([1, 2, 3], maxlen)
+    for step in range(900):
+        name = rng.choice([*DEQUE_CALLS])
+        args = DEQUE_CALLS[name](step, rng.randrange(-12, 12))
+        done = []
+        for d in (ours, real):
+            try:
+                done.append(repr(getattr(d, name)(*args)))
+            except (IndexError, ValueError) as e:
+                done.append(type(e).__name__)
+        assert done[0] == done[1] and list(ours) == list(real) and repr(ours) == repr(real), (name, args)
+
+
+def test_the_new_itertools_give_what_cpython_gives() -> None:
+    lib = load("itertools")
+    xs, ys, zs = [1, 2], ["a", "b", "c"], [True, False]
+    assert list(lib.product_three(xs, ys, zs)) == list(itertools.product(xs, ys, zs))
+    assert list(lib.zip_longest_three(xs, ys, [9], 0)) == list(itertools.zip_longest(xs, ys, [9], fillvalue=0))
+    assert list(lib.zip_longest_three_none(xs, ys, zs)) == list(itertools.zip_longest(xs, ys, zs))
+    assert list(lib.starmap(pow, [(2, 3), (3, 2)])) == list(itertools.starmap(pow, [(2, 3), (3, 2)]))
+    assert list(lib.filterfalse(lambda n: n > 1, [0, 1, 2, 3])) == [0, 1]
+    assert list(lib.compress(ys, [True, False, True, True])) == list(itertools.compress(ys, [True, False, True, True]))
+    assert list(lib.compress(ys, [])) == list(itertools.compress(ys, []))
+    for pool in ([], [1], [1, 2, 3], ["a", "b", "c", "d"]):
+        for r in range(6):
+            ours = list(lib.combinations_with_replacement(pool, r))
+            assert ours == list(itertools.combinations_with_replacement(pool, r))
+    refused_alike(lib, itertools, ValueError, lambda m: list(m.combinations_with_replacement([1], -1)))
+
+
+def test_calendar_gives_what_cpython_gives() -> None:
+    lib = load("calendar")
+    for year in (*range(-5, 12), 1899, 1900, 1999, 2000, 2023, 2024, 2100, 9998, 9999, 10000, 12345):
+        assert lib.isleap(year) == calendar.isleap(year)
+        assert lib.leapdays(year, year + 37) == calendar.leapdays(year, year + 37)
+        for month in range(1, 13):
+            if 1 <= year <= 9999:
+                assert lib.monthrange(year, month) == calendar.monthrange(year, month)
+                assert lib.monthcalendar(year, month) == calendar.monthcalendar(year, month)
+            for day in (1, 15, 28):
+                assert lib.weekday(year, month, day) == calendar.weekday(year, month, day)
+    for args in ((2024, 13, 1), (2024, 0, 1), (2024, 2, 30), (2023, 2, 29), (2024, 4, 0)):
+        with pytest.raises(ValueError) as real:
+            calendar.weekday(*args)
+        with pytest.raises(ValueError) as ours:
+            lib.weekday(*args)
+        assert str(ours.value) == str(real.value)
+    for month in (0, 13, -1):
+        with pytest.raises(ValueError) as real:
+            calendar.monthrange(2024, month)
+        with pytest.raises(ValueError) as ours:
+            lib.monthrange(2024, month)
+        assert str(ours.value) == str(real.value)
+    assert lib.day_name == list(calendar.day_name) and lib.month_name == list(calendar.month_name)
+    assert lib.day_abbr == list(calendar.day_abbr) and lib.month_abbr == list(calendar.month_abbr)
+
+
+def texts_for_wrapping(rng: random.Random) -> list[str]:
+    alphabet = ["a", "b", "é", "1", "_", "-", "-", "--", " ", " ", "\t", "\n", ".", ",", "!", "x"]
+    return ["".join(rng.choice(alphabet) for _ in range(rng.randrange(60))) for _ in range(400)]
+
+
+def test_wrap_fill_and_shorten_give_what_cpython_gives() -> None:
+    lib = load("textwrap")
+    rng = random.Random(21)
+    for text in texts_for_wrapping(rng):
+        width, whole = rng.randrange(1, 18), rng.random() < 0.5
+        assert lib.wrap(text, width) == textwrap.wrap(text, width), (text, width)
+        assert lib.fill(text, width) == textwrap.fill(text, width), (text, width)
+        ours = lib.wrap(text, width + 3, initial_indent="> ", subsequent_indent="  ", break_long_words=whole)
+        real = textwrap.wrap(text, width + 3, initial_indent="> ", subsequent_indent="  ", break_long_words=whole)
+        assert ours == real, (text, width, whole)
+        assert lib.indent(text, "+ ") == textwrap.indent(text, "+ ")
+        assert lib.shorten(text, width + 4) == textwrap.shorten(text, width + 4), (text, width)
+        assert lib.shorten(text, width + 8, placeholder="...") == textwrap.shorten(text, width + 8, placeholder="...")
+    for call in (
+        lambda m: m.wrap("x", 0),
+        lambda m: m.fill("x", -3),
+        lambda m: m.shorten("a b", 2, placeholder="[..]"),
+    ):
+        refused_alike(lib, textwrap, ValueError, call)
+    for text in ("a\nb\n\n  \nc", "one\r\ntwo\rthree\x0bfour\nfive", "", "x\u2028y\u2029 \n z", "\n\n", "tail"):
+        assert lib.indent(text, "> ") == textwrap.indent(text, "> ")
+
+
+def test_string_template_gives_what_cpython_gives() -> None:
+    lib = load("string")
+    rng = random.Random(4)
+    pieces = ["$", "$$", "{", "}", "a", "b_1", "é", " ", "\n", "\r\n", "x", "1", "-"]
+    values = {"a": "A", "b_1": "B", "x": "X"}
+    for _ in range(500):
+        text = "".join(rng.choice(pieces) for _ in range(rng.randrange(1, 10)))
+        for method in ("substitute", "safe_substitute"):
+            try:
+                expected = getattr(string.Template(text), method)(values)
+            except (KeyError, ValueError) as e:
+                with pytest.raises(type(e)) as ours:
+                    getattr(lib.Template(text), method)(values)
+                assert str(ours.value) == str(e), (text, method)
+            else:
+                assert getattr(lib.Template(text), method)(values) == expected, (text, method)
+    assert lib.Template("$who $what").substitute({"who": "a", "what": "b"}, who="c") == "c b"
+    assert lib.Template("$who $what").safe_substitute(who="c") == "c $what"
+
+
+def test_a_chain_picks_by_the_number_of_its_inputs() -> None:
+    source = "from itertools import chain\n\nprint(chain(a, b, c))\nprint(chain(a, b))\nprint(chain(a, b, c, d))\n"
+    shown = rewritten(source)
+    assert shown == [
+        "print(_itertools_chain_three(a, b, c))",
+        "print(_itertools_chain(a, b))",
+        "print(_itertools_chain_four(a, b, c, d))",
+    ]
+
+
+def test_product_with_repeat_reads_the_input_again_and_zip_longest_picks_by_its_inputs() -> None:
+    source = (
+        "from itertools import product, zip_longest\n\n"
+        "print(product(xs, repeat=2))\nprint(product(xs, repeat=3))\nprint(product(xs, ys, zs))\n"
+        "print(zip_longest(a, b, c))\nprint(zip_longest(a, b, c, fillvalue=0))\nprint(zip_longest(a, b))\n"
+    )
+    assert rewritten(source) == [
+        "print(_itertools_product(xs, xs))",
+        "print(_itertools_product_three(xs, xs, xs))",
+        "print(_itertools_product_three(xs, ys, zs))",
+        "print(_itertools_zip_longest_three_none(a, b, c))",
+        "print(_itertools_zip_longest_three(a, b, c, fillvalue=0))",
+        "print(_itertools_zip_longest_none(a, b))",
+    ]
+
+
+def test_a_key_selects_the_keyed_form_of_a_search_and_of_nsmallest() -> None:
+    source = (
+        "from bisect import bisect, insort_left\nfrom heapq import nlargest\n\n"
+        "print(bisect(a, x, key=f))\ninsort_left(a, x, key=f)\nprint(nlargest(2, a, key=f))\nprint(nlargest(2, a))\n"
+    )
+    assert rewritten(source) == [
+        "print(_bisect_bisect_key(a, x, key=f))",
+        "_bisect_insort_left_key(a, x, key=f)",
+        "print(_heapq_nlargest_key(2, a, key=f))",
+        "print(_heapq_nlargest(2, a))",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("from itertools import product\nprint(product(xs, repeat=4))\n", "`product` repeats one input"),
+        ("from itertools import product\nprint(product(f(), repeat=2))\n", "so `xs` is a variable or a field"),
+        ("from itertools import product\nprint(product(xs, ys, repeat=2))\n", "`product` repeats one input"),
+    ],
+)
+def test_a_repeat_that_cannot_be_read_again_is_refused(source: str, message: str) -> None:
+    assert message in refused(source)

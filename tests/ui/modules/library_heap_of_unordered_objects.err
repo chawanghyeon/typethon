@@ -1,0 +1,7 @@
+error[unsupported-operator]: `Box` objects compare by identity in CPython (in `heappush` called with list[Box], Box)
+  --> library_heap_of_unordered_objects.py:11:5
+   |
+11 |     heappush(boxes, Box(1))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

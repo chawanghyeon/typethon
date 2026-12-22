@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from typing import Final
+
+MONDAY: Final = 0
+TUESDAY: Final = 1
+WEDNESDAY: Final = 2
+THURSDAY: Final = 3
+FRIDAY: Final = 4
+SATURDAY: Final = 5
+SUNDAY: Final = 6
+
+day_name: list[str] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+day_abbr: list[str] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+month_name: list[str] = [
+    "",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+]
+month_abbr: list[str] = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def isleap(year: int) -> bool:
+    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+
+def leapdays(y1: int, y2: int) -> int:
+    first = y1 - 1
+    last = y2 - 1
+    return (last // 4 - first // 4) - (last // 100 - first // 100) + (last // 400 - first // 400)
+
+
+def days_in_month(year: int, month: int) -> int:
+    if month == 2:
+        return 29 if isleap(year) else 28
+    return 30 if month in [4, 6, 9, 11] else 31
+
+
+def weekday(year: int, month: int, day: int) -> int:
+    y = year if 1 <= year <= 9999 else 2000 + year % 400
+    if month < 1 or month > 12:
+        raise ValueError("month must be in 1..12")
+    if day < 1 or day > days_in_month(y, month):
+        raise ValueError("day is out of range for month")
+    before = y - 1
+    days = before * 365 + before // 4 - before // 100 + before // 400 + day
+    for m in range(1, month):
+        days += days_in_month(y, m)
+    return (days + 6) % 7
+
+
+def monthrange(year: int, month: int) -> tuple[int, int]:
+    if month < 1 or month > 12:
+        raise ValueError(f"bad month number {month}; must be 1-12")
+    return weekday(year, month, 1), days_in_month(year, month)
+
+
+def monthcalendar(year: int, month: int) -> list[list[int]]:
+    first, count = monthrange(year, month)
+    days = [0] * first + list(range(1, count + 1)) + [0] * ((0 - first - count) % 7)
+    weeks: list[list[int]] = []
+    for start in range(0, len(days), 7):
+        weeks.append(days[start : start + 7])
+    return weeks
+
+
+__all__ = [
+    "FRIDAY",
+    "MONDAY",
+    "SATURDAY",
+    "SUNDAY",
+    "THURSDAY",
+    "TUESDAY",
+    "WEDNESDAY",
+    "day_abbr",
+    "day_name",
+    "isleap",
+    "leapdays",
+    "month_abbr",
+    "month_name",
+    "monthcalendar",
+    "monthrange",
+    "weekday",
+]

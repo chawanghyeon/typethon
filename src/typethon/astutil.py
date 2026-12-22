@@ -498,6 +498,12 @@ def visit_arguments(visitor: ast.NodeTransformer, call: ast.Call) -> None:
         kw.value = visitor.visit(kw.value)
 
 
+def rows_listed(source: ast.expr) -> ast.expr:
+    if isinstance(source, ast.Tuple) and source.elts and all(isinstance(row, ast.Tuple) for row in source.elts):
+        return as_list(source)
+    return source
+
+
 def stored_attributes(node: ast.AST) -> list[ast.Attribute]:
     return [n for n in ast.walk(node) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)]
 

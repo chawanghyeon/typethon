@@ -65,9 +65,15 @@ class deque(Generic[T]):
         size = len(self.items)
         if size == 0:
             return
-        for _ in range(n % size):
-            moved = self.items.pop()
-            self.items.insert(0, moved)
+        steps = n % size
+        if steps * 2 <= size:
+            for _ in range(steps):
+                moved = self.items.pop()
+                self.items.insert(0, moved)
+        else:
+            for _ in range(size - steps):
+                moved = self.items.pop(0)
+                self.items.append(moved)
 
     def reverse(self: inout[Self]) -> None:
         self.items.reverse()

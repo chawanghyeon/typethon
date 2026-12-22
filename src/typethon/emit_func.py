@@ -364,7 +364,8 @@ class FuncEmitter:
 
     def freed(self, place: Place, text: str, ty: Type) -> str:
         if self.body.locals[place.local].shallow and not place.projection:
-            return f"tt_drop_lent_{mangle(ty)}(&{text});" if isinstance(ty, DictT) else f"tt_free(({text}).data);"
+            held = f"{mangle(ty)}(&{text})"
+            return f"tt_drop_lent_{held};" if isinstance(ty, DictT) else f"tt_free(tt_block_{held});"
         return drop(ty, "&" + text)
 
     def unary(self, rv: UnaryOp) -> str:

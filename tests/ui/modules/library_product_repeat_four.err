@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `product` repeats one input as `product(xs, repeat=2)` or `product(xs, repeat=3)`
+ --> library_product_repeat_four.py:6:16
+  |
+6 |     print(list(product(xs, repeat=4)))
+  |                ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

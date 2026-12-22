@@ -34,8 +34,10 @@ from typethon.stdlib_forms import (
     cache_problem,
     cached_function,
     getter_lambda,
+    has_keyword,
     partial_lambda,
     plain_parameters,
+    repeated_inputs,
     specialized,
 )
 
@@ -64,6 +66,7 @@ MODULES = (
     "csv",
     "tempfile",
     "shutil",
+    "calendar",
 )
 VIRTUAL = {
     "operator": ("itemgetter", "attrgetter"),
@@ -80,6 +83,10 @@ CACHE = ("functools", "cache")
 LRU_CACHE = ("functools", "lru_cache")
 PARTIAL = ("functools", "partial")
 DEFAULTDICT = ("collections", "defaultdict")
+CHAIN = ("itertools", "chain")
+MOST_CHAINED = 4
+CHAINED = "`chain` takes up to four inputs; give more as one list to `chain.from_iterable([...])`"
+PRODUCT = ("itertools", "product")
 FORMS: dict[Key, str] = {
     ("operator", "itemgetter"): "as a call such as `key=itemgetter(1)`, which becomes a lambda",
     ("operator", "attrgetter"): "as a call such as `key=attrgetter('x')`, which becomes a lambda",
@@ -92,16 +99,40 @@ MISSING: dict[Key, str] = {
     ("collections", "namedtuple"): "a function that makes a class from field names, and typethon needs the type of "
     "each field; write `class Point(NamedTuple)` with `from typing import NamedTuple`",
 }
-OVERLOADS: dict[Key, tuple[str, Callable[[ast.Call], bool]]] = {
-    ("itertools", "islice"): ("islice_range", lambda c: len(c.args) >= 3),
-    ("itertools", "accumulate"): ("accumulate_sum", lambda c: len(c.args) + len(c.keywords) == 1),
-    ("itertools", "zip_longest"): ("zip_longest_none", lambda c: all(k.arg != "fillvalue" for k in c.keywords)),
-    ("itertools", "groupby"): ("groupby_values", lambda c: len(c.args) + len(c.keywords) == 1),
-    ("collections", "deque"): ("deque__of", gives_items),
-    ("collections", "OrderedDict"): ("OrderedDict__of", gives_items),
-    ("functools", "reduce"): ("reduce_with_initial", lambda c: len(c.args) + len(c.keywords) == 3),
+SEARCHES = ("bisect", "bisect_left", "bisect_right", "insort", "insort_left", "insort_right")
+Variants = tuple[tuple[str, Callable[[ast.Call], bool]], ...]
+
+
+def keyed(call: ast.Call) -> bool:
+    return has_keyword(call, "key") or len(call.args) + len(call.keywords) == 3
+
+
+def keyed_search(call: ast.Call) -> bool:
+    return has_keyword(call, "key")
+
+
+OVERLOADS: dict[Key, Variants] = {
+    ("itertools", "islice"): (("islice_range", lambda c: len(c.args) >= 3),),
+    ("itertools", "accumulate"): (("accumulate_sum", lambda c: len(c.args) + len(c.keywords) == 1),),
+    ("itertools", "zip_longest"): (
+        ("zip_longest_three", lambda c: len(c.args) == 3 and has_keyword(c, "fillvalue")),
+        ("zip_longest_three_none", lambda c: len(c.args) == 3),
+        ("zip_longest_none", lambda c: not has_keyword(c, "fillvalue")),
+    ),
+    ("itertools", "chain"): (
+        ("chain_three", lambda c: len(c.args) == 3),
+        ("chain_four", lambda c: len(c.args) == 4),
+    ),
+    ("itertools", "groupby"): (("groupby_values", lambda c: len(c.args) + len(c.keywords) == 1),),
+    ("itertools", "product"): (("product_three", lambda c: len(c.args) == 3),),
+    ("collections", "deque"): (("deque__of", gives_items),),
+    ("collections", "OrderedDict"): (("OrderedDict__of", gives_items),),
+    ("functools", "reduce"): (("reduce_with_initial", lambda c: len(c.args) + len(c.keywords) == 3),),
+    ("heapq", "nsmallest"): (("nsmallest_key", keyed),),
+    ("heapq", "nlargest"): (("nlargest_key", keyed),),
+    **{("bisect", name): ((f"{name}_key", keyed_search),) for name in SEARCHES},
 }
-VARIANTS = {variant: key[1] for key, (variant, _) in OVERLOADS.items()}
+VARIANTS = {variant: key[1] for key, variants in OVERLOADS.items() for variant, _ in variants}
 FACTORIES = "int, float, str, bool, list[T], set[T], dict[K, V], deque[T], Counter[T] or OrderedDict[K, V]"
 LRU_SIZE = 128
 UNFIT = 0
@@ -477,10 +508,24 @@ class Rewriter(ast.NodeTransformer):
             return self.partial(node)
         if key == DEFAULTDICT:
             return self.defaulted(node)
+        expanded = self.expanded(node, key) if key in (CHAIN, PRODUCT) else None
+        if expanded is not None:
+            return expanded
         if key in OVERLOADS:
             return self.overloaded(node, key)
         self.generic_visit(node)
         return node
+
+    def expanded(self, node: ast.Call, key: Key | None) -> ast.expr | None:
+        if key == CHAIN and len(node.args) > MOST_CHAINED:
+            return self.refused(node, CHAINED)
+        found = repeated_inputs(node) if key == PRODUCT else None
+        if isinstance(found, str):
+            return self.refused(node, found)
+        if found is None:
+            return None
+        node.args, node.keywords = found, []
+        return self.overloaded(node, PRODUCT)
 
     def refused(self, node: ast.expr, text: str) -> ast.expr:
         self.problems.append(error_at(node, Code.UNSUPPORTED_SYNTAX, text))
@@ -552,10 +597,10 @@ class Rewriter(ast.NodeTransformer):
         return placed(ast.Subscript(loaded(self.clone(head), node), made, ast.Load()), node)
 
     def overloaded(self, node: ast.Call, key: Key) -> ast.expr:
-        variant, wanted = OVERLOADS[key]
+        variant = next((name for name, wanted in OVERLOADS[key] if wanted(node)), key[1])
         node.args = [a for a in map(self.visit, node.args) if isinstance(a, ast.expr)]
         node.keywords = [k for k in map(self.visit, node.keywords) if isinstance(k, ast.keyword)]
-        node.func = self.replacement(node.func, (key[0], variant if wanted(node) else key[1]))
+        node.func = self.replacement(node.func, (key[0], variant))
         return node
 
 
