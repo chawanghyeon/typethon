@@ -1,4 +1,5 @@
 static void tt_task_drop(tt_task *task) {
+    if (!task->drop) return;
     tt_suspended kept = tt_close_begin();
     task->drop(task->frame);
     tt_close_end(kept);

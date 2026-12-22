@@ -829,9 +829,14 @@ def pow10_table() -> str:
     return f"static const uint64_t tt_pow10[{len(rows)}][2] = {{{', '.join(rows)}}};"
 
 
-def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
+def runtime() -> list[str]:
     out = [header(name) for name in RUNTIME]
     out.insert(RUNTIME.index("format.h"), pow10_table())
+    return out
+
+
+def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
+    out = runtime()
     if any(f.coroutine for f in prog.funcs.values()):
         out += [header(name) for name in ASYNC]
     found = collect_containers(prog, bodies)

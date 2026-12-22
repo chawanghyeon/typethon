@@ -3,12 +3,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from native import harness_c
 
 from typethon import driver
-from typethon.emit_c import Literals, pow10_table
-from typethon.headers import RUNTIME, header
 from typethon.json_c import json_prelude
-from typethon.unicode import definitions
 
 HARNESS = """int main(void) {
     char top;
@@ -93,10 +91,8 @@ FLOATS = [
 def run_harness(tmp_path: Path, mode: str, text: str) -> str:
     exe = tmp_path / "json_harness"
     if not exe.exists():
-        parts = [Literals().definition(), json_prelude()[0], *(header(n) for n in RUNTIME)]
-        parts.insert(1 + RUNTIME.index("format.h"), pow10_table())
-        parts += [*definitions({"isspace", "repr"}), *json_prelude()[1:], HARNESS]
-        driver.compile_c("\n".join(parts), tmp_path / "json_harness.c", [*driver.C_FLAGS, *driver.SANITIZE_FLAGS], exe)
+        code = harness_c([*json_prelude(), HARNESS], {"repr"})
+        driver.compile_c(code, tmp_path / "json_harness.c", [*driver.C_FLAGS, *driver.SANITIZE_FLAGS], exe)
     done = subprocess.run([str(exe)], input=(mode + text).encode(), check=False, capture_output=True, timeout=60)
     assert done.returncode == 0, done.stderr.decode()
     return done.stdout.decode()

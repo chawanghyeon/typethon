@@ -7,7 +7,9 @@ import sysconfig
 from pathlib import Path
 
 from typethon import driver
+from typethon.emit_c import Literals, runtime
 from typethon.headers import header
+from typethon.unicode import definitions
 
 ROOT = Path(__file__).parent.parent
 RUNNER = importlib.util.spec_from_file_location("bench_run", ROOT / "bench" / "run.py")
@@ -109,3 +111,7 @@ def both(tmp_path: Path, module: str, caller: str) -> tuple[str, str]:
 
 def generated_c(path: Path) -> str:
     return driver.to_c(path.read_text()).replace(header("file.h"), "")
+
+
+def harness_c(parts: list[str], uses: set[str]) -> str:
+    return "\n".join([Literals().definition(), *runtime(), *definitions({"isspace", *uses}), *parts])
