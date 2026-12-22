@@ -174,7 +174,7 @@ class Places(CheckContext):
             raise error_at(
                 e,
                 Code.UNRESOLVED_ATTRIBUTE,
-                f"`{base.name}` has no field `{e.attr}`",
+                f"`{show(base)}` has no field `{e.attr}`",
                 help_only(f"assign `self.{e.attr}` in `__init__` first")
                 if first
                 else help_only(

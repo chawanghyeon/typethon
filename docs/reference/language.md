@@ -392,8 +392,10 @@ Structures that would hold references, such as graphs, hold list indices instead
   types must differ to `isinstance`: the same type twice, two list types, a class with its subclass, `int` with
   `bool` (CPython counts `True` as `1`) and `int` with `float` (CPython takes `1 == 1.0`) are rejected. A display of
   mixed items needs an annotation such as `list[int | str]`, as `[1, "a"]` alone has no item type. In a program that uses
-  `Any`, `json` or a FastAPI app, a dict or list display of mixed JSON values without an annotation is a `dict[str, Any]`
-  or `list[Any]`, and so is `results = {"id": id}` when a later `results.update({"q": q})` adds another type. An extension
+  `Any`, `json` or a FastAPI app, a dict or list display of mixed values without an annotation is a `dict[str, Any]`
+  or `list[Any]`, whether the values are JSON values or models, such as `{"item_id": item_id, "item": item}`, and so is
+  `results = {"id": id}` when a later `results.update({"q": q})` or `results.update({"item": item})` adds another type,
+  and `{"id": id, **x.model_dump()}`, where `**` takes an `Any`. An extension
   module passes a union to and from Python, testing the object's type as `isinstance` would.
 - `Optional[T]` means `T | None` and `Union[A, B]` means `A | B`, as in `typing`, and `NAME: Final = value` or
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
@@ -477,9 +479,29 @@ Structures that would hold references, such as graphs, hold list indices instead
   validation text where the value is unfit, where CPython would carry on with the wrong type. `x["k"]`, `x[i]`, `k in x`, `len(x)`, `x.get(k, default)`, `x.keys()`, `x.values()`,
   `x.items()`, `x is None`, `x == y`, `x < y`, a condition, `print(x)` and `str(x)` read it as CPython reads the
   value, with CPython's `KeyError`, `IndexError` and `TypeError` text; `x == 1.0` is true for `1`, as in CPython.
-  A tuple, set, enum member, model or dataclass instance does not become an `Any`, because `print` would show it
-  other than CPython does, and arithmetic, iteration with `for`, `isinstance`, `int(x)`, `<=` and `>=` on an `Any`
-  are rejected: assign it to a typed variable first. `x.keys()` is a `list`, not a view. `Any` parameters in a
+  A model, dataclass instance or enum member, and an optional, list, set, tuple or dict of them, also becomes an
+  `Any` where one is expected (`{"item": item}`, `results.update({"user": user})`, `results["q"] = q`, `x: Any = item`),
+  as the JSON that FastAPI's `jsonable_encoder` makes of it, a model as `model_dump(mode="json", by_alias=True)`, so the
+  answer is FastAPI's. CPython keeps the object there, and `print`, `==` or `["name"]` would see the object, so such an
+  `Any` is marked as holding objects: `print`, `str`, `repr`, an f-string, `==`, `<`, `len`, `in`, `x[k]`, `x.get`,
+  `x.keys()`, `x.values()`, `x.items()`, a condition, `**x` and `json.dumps` on it raise `TypeError`, where CPython shows
+  or reads the object, while returning it, writing it as a route's answer, `jsonable_encoder`, `update`, `x[k] = v`
+  and putting it in another `Any`, list or dict work. The mark stays on a container that holds it; `x["item_id"]` of a
+  `dict[str, Any]` is a plain `Any`. `jsonable_encoder(x)` of such a value is a plain `Any`. A `datetime`, `date`, `time`,
+  `timedelta`, `Decimal`, `UUID` or `bytes` alone does not become an `Any`, because `jsonable_encoder` writes it
+  differently from a model field; put it in a model or write `str(x)`. Arithmetic, iteration with `for`, `isinstance`, `int(x)`, `<=` and `>=` on an `Any`
+  are rejected: assign it to a typed variable first, as in `names: list[str] = data["names"]`. `x.keys()` is a `list`, not a view. `Any`
+  held in a variable, a field or an item of a `dict[str, Any]` or `list[Any]` is changed in place by `x.update(d)`,
+  `x[k] = v`, `del x[k]`, `x.pop(k, default)` (the default is required) and `x.append(v)`, as in
+  `item_dict.update({"price_with_tax": 1.2})` and `data["tags"].append("x")`, with CPython's `KeyError`, `IndexError` and
+  `TypeError` text, and `d["a"]["b"] = 1` of a `dict[str, Any]` d changes the item in the dict. An item read out of an
+  `Any` (`x["a"]`, `x.get(k)`, `x.values()`, `x.items()`, `**x`) is a copy that CPython shares with `x`, so changing
+  one in place raises `TypeError` instead of leaving `x` as it was; read it, change it and assign it back
+  (`inner = x["a"]; inner = {...}; x["a"] = inner`). `setdefault`, `extend`, `insert`, `remove`, `clear`, `sort`, `popitem`
+  and `x.pop(k)` without a default are rejected on an `Any`, because a class with a method `setdefault` takes the name from
+  every dict. `{**x}` and `f(**x)` of a function with `**kwargs: Any` read the members of an `Any` object as the
+  entries of a new `dict[str, Any]`. Every change writes the JSON text again, so a loop that changes a large `Any` takes
+  time in proportion to its size for each change. `Any` parameters in a
   function a Python module exports are rejected, as `JsonValue` has special methods Python would not call.
 - Parameters need annotations; locals take the type of their first assignment. A return annotation may be left out of
   a function or method: its type is the type of its first `return value`, and `None` when it has no such `return`,
@@ -1870,8 +1892,11 @@ documentation pages included. Anything outside the lists below is rejected with 
   `status_code`, `headers` and `media_type`. `HTTPException`, a class based on it, `RequestValidationError` (with `exc.errors()` and `exc.body`), `@app.exception_handler(E)`
   and `http_exception_handler` and `request_validation_exception_handler` of `fastapi.exception_handlers` work as in FastAPI; the 404, 405 with `Allow`, slash redirect and 500 answers are
   starlette's.
-- `jsonable_encoder(value)` gives a copy of the value, which `JSONResponse` writes; its options are rejected, because they
-  change what is written.
+- `jsonable_encoder(value)` gives a copy of a value of `int`, `float`, `bool`, `str`, list and dict types, which
+  `JSONResponse` writes, and an `Any` that holds the JSON of a model, a dataclass object, an enum member or a list, set,
+  tuple, dict or optional of them, as `model_dump(mode="json", by_alias=True)` writes a model, so `items[item_id] =
+  jsonable_encoder(item)` stores a dict in a `dict[str, Any]` and `return jsonable_encoder(item)` answers what FastAPI
+  answers; its options are rejected, because they change what is written.
 - `BackgroundTasks.add_task(f, ...)` keeps the arguments and runs `f` on the event loop after the answer, `lifespan=` and
   `@app.on_event("startup")` and `("shutdown")` run around the server, and `uvicorn.run(app, host=, port=, log_level=,
   access_log=)` under the `__main__` guard gives the defaults of the program's command line.

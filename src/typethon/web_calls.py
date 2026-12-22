@@ -67,6 +67,7 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "truthy": ([STR], BOOL),
     "repr": ([STR], STR),
     "joined": ([STR, STR, STR], STR),
+    "edit": ([STR, STR, STR, INT], STR),
     "dumps": ([STR, INT, BOOL, BOOL], STR),
     "loads": ([STR], STR),
     "file_size": ([STR], INT),
@@ -280,6 +281,17 @@ class WebCalls(CheckContext):
         self.calls[e] = Intrinsic.COPY
         return t
 
+    def web_encode(self, e: ast.Call, expected: Type | None) -> Type:
+        [t] = self.args(e, [(None, Mode.READ)], "encode")
+        if JSON_VALUE not in self.classes or json_native(t) or not json_shaped(t, self.record_names()):
+            self.calls[e] = Intrinsic.COPY
+            return t
+        return self.to_json(e, t)
+
+    def to_json(self, e: ast.Call, t: Type) -> Type:
+        self.site(e, WebSite("to_json", 0, t), e.args)
+        return JSONV
+
     def web_native(self, e: ast.Call, expected: Type | None) -> Type:
         shape = JSONV if e.args and type(e.args[0]) in JSON_DISPLAYS else None
         [t] = self.args(e, [(shape, Mode.READ)], "native")
@@ -287,8 +299,7 @@ class WebCalls(CheckContext):
             kinds = "dict, list, str, int, float, bool and None values"
             message = f"`json.dumps` writes {kinds}; CPython raises TypeError for {show(t)}"
             raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, message)
-        self.site(e, WebSite("to_json", 0, t), e.args)
-        return JSONV
+        return self.to_json(e, t)
 
     def loosened(self, e: ast.expr) -> bool:
         return span_of(e) in self.module.modes.loose - self.module.modes.strict
@@ -317,19 +328,23 @@ class WebCalls(CheckContext):
             return None
         if t == JSONV and present(expected) == JSONV:
             return None
-        records = {name for name, c in self.classes.items() if c.dataclass and not c.typed}
+        records = self.record_names()
         if present(expected) == JSONV:
-            return self.json_written(e, t, expected)
+            return self.json_written(e, t, expected, records)
         if t == JSONV and e not in self.hinted and json_shaped(expected, records):
             return self.json_site(e, WebSite("from_json", 0, expected), expected)
         return None
 
-    def json_written(self, e: ast.expr, t: Type, expected: Type) -> Type | None:
+    def record_names(self) -> set[str]:
+        return {name for name, c in self.classes.items() if c.dataclass and not c.typed}
+
+    def json_written(self, e: ast.expr, t: Type, expected: Type, records: set[str]) -> Type | None:
         nothing = t == NONE and isinstance(e, ast.Constant) and expected == JSONV
-        if not (nothing or json_native(t)):
+        objects = not (nothing or json_native(t))
+        if objects and not json_shaped(t, records):
             return None
         wrap = expected if isinstance(expected, OptT) else None
-        return self.json_site(e, WebSite("to_json", 0, t, wrap), expected)
+        return self.json_site(e, WebSite("to_json", int(objects), t, wrap), expected)
 
     def json_site(self, e: ast.expr, site: WebSite, target: Type) -> Type:
         if site not in self.web_sites:

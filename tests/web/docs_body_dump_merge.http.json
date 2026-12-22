@@ -1,0 +1,9 @@
+[
+  {"method": "POST", "path": "/items/", "json": {"name": "Foo", "price": 10.5, "tax": 1.5}},
+  {"method": "POST", "path": "/items/", "json": {"name": "Foo", "price": 10.5}},
+  {"method": "POST", "path": "/items/", "json": {"name": "Foo"}},
+  {"method": "PUT", "path": "/items/3", "json": {"name": "Foo", "description": "d", "price": 10, "tax": 2}},
+  {"method": "PUT", "path": "/items/3?q=x", "json": {"name": "Foo", "price": 10}},
+  {"method": "PUT", "path": "/items/abc", "json": {"name": "Foo", "price": 10}},
+  {"method": "POST", "path": "/many/", "json": {"item": {"name": "A", "price": 1}, "other": {"name": "B", "price": 2.5, "tax": 0.5}}}
+]

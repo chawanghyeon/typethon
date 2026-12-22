@@ -1,7 +1,18 @@
 import ast
 from collections.abc import Callable
 
-from typethon.astutil import Comprehension, all_leaves, leaves, loaded, named, placed, source_text, starred, store_name
+from typethon.astutil import (
+    Comprehension,
+    all_leaves,
+    called,
+    leaves,
+    loaded,
+    named,
+    placed,
+    source_text,
+    starred,
+    store_name,
+)
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
@@ -21,6 +32,7 @@ from typethon.syntax import (
 )
 from typethon.types import (
     BOOL,
+    JSONV,
     STR,
     DictT,
     Kind,
@@ -156,6 +168,9 @@ class Displays(CheckContext):
         prior = self.collected[s.target]
         merge = s.mode is Gather.MERGE
         t = self.iterated(s.value)
+        if merge and t == JSONV:
+            s.value = called("$json_entries", [s.value], s.value)
+            t = self.iterated(s.value)
         if merge and isinstance(t, DictT):
             elem: Type = t
         elif not merge and isinstance(t, ListT) and not isinstance(t, VarTupleT):

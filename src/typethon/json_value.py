@@ -6,54 +6,142 @@ from typethon.errors import Diagnostics, error_at
 from typethon.natives import built
 from typethon.web_names import made
 
+PRELUDE_IMPORTS = "from typing import Self\nfrom typethon import inout\n"
 JSON_VALUE_SOURCE = """
 class JsonValue:
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, objects: bool = False, shared: bool = False) -> None:
         self.text = text
+        self.objects = objects
+        self.shared = shared
 
     def __len__(self) -> int:
+        if self.objects:
+            ttw__json_objects()
         return ttw__web_size(self.text)
 
     def __bool__(self) -> bool:
+        if self.objects:
+            ttw__json_objects()
         return ttw__web_truthy(self.text)
 
     def __contains__(self, key: "JsonValue") -> bool:
+        if self.objects:
+            ttw__json_objects()
         return ttw__web_has(self.text, key.text)
 
     def __getitem__(self, key: "JsonValue") -> "JsonValue":
-        return JsonValue(ttw__web_item(self.text, key.text))
+        if self.objects:
+            ttw__json_objects()
+        return ttw__json_child(ttw__web_item(self.text, key.text))
+
+    def __setitem__(self: inout[Self], key: "JsonValue", value: "JsonValue") -> None:
+        if self.shared:
+            ttw__json_alias()
+        self.text = ttw__web_edit(self.text, key.text, value.text, 0)
+        if value.objects:
+            self.objects = True
+
+    def __delitem__(self: inout[Self], key: "JsonValue") -> None:
+        if self.shared:
+            ttw__json_alias()
+        self.text = ttw__web_edit(self.text, key.text, "null", 1)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, JsonValue):
             return NotImplemented
+        if self.objects or other.objects:
+            ttw__json_objects()
         return ttw__web_alike(self.text, other.text)
 
     def __lt__(self, other: "JsonValue") -> bool:
+        if self.objects or other.objects:
+            ttw__json_objects()
         return ttw__web_less(self.text, other.text)
 
     def __str__(self) -> str:
+        if self.objects:
+            ttw__json_objects()
         return ttw__web_plain(self.text)
 
     def __repr__(self) -> str:
+        if self.objects:
+            ttw__json_objects()
         return ttw__web_repr(self.text)
 
     def is_null(self) -> bool:
         return self.text == "null"
 
     def get(self, key: str, default: "JsonValue | None" = None) -> "JsonValue":
+        if self.objects:
+            ttw__json_objects()
         if default is None:
-            return JsonValue(ttw__web_get(self.text, key, "null"))
-        return JsonValue(ttw__web_get(self.text, key, default.text))
+            return ttw__json_child(ttw__web_get(self.text, key, "null"))
+        return ttw__json_child(ttw__web_get(self.text, key, default.text))
 
     def keys(self) -> list[str]:
+        if self.objects:
+            ttw__json_objects()
         return [ttw__web_key(self.text, i) for i in range(ttw__web_size(self.text))]
 
     def values(self) -> "list[JsonValue]":
-        return [JsonValue(ttw__web_value(self.text, i)) for i in range(ttw__web_size(self.text))]
+        if self.objects:
+            ttw__json_objects()
+        return [ttw__json_child(ttw__web_value(self.text, i)) for i in range(ttw__web_size(self.text))]
 
     def items(self) -> "list[tuple[str, JsonValue]]":
+        if self.objects:
+            ttw__json_objects()
         count = ttw__web_size(self.text)
-        return [(ttw__web_key(self.text, i), JsonValue(ttw__web_value(self.text, i))) for i in range(count)]
+        return [(ttw__web_key(self.text, i), ttw__json_child(ttw__web_value(self.text, i))) for i in range(count)]
+
+    def update(self: inout[Self], other: "JsonValue") -> None:
+        if self.shared:
+            ttw__json_alias()
+        self.text = ttw__web_edit(self.text, "null", other.text, 2)
+        if other.objects:
+            self.objects = True
+
+    def append(self: inout[Self], item: "JsonValue") -> None:
+        if self.shared:
+            ttw__json_alias()
+        self.text = ttw__web_edit(self.text, "null", item.text, 3)
+        if item.objects:
+            self.objects = True
+
+    def pop(self: inout[Self], key: str, default: "JsonValue") -> "JsonValue":
+        if self.shared:
+            ttw__json_alias()
+        found = ttw__web_get(self.text, key, "?")
+        if found == "?":
+            return JsonValue(default.text, default.objects)
+        name = ttw__web_native(key)
+        self.text = ttw__web_edit(self.text, name.text, "null", 1)
+        return JsonValue(found, self.objects)
+
+
+def ttw__json_objects() -> None:
+    raise TypeError(
+        "an `Any` that holds a model or another typed object has no JSON value here: "
+        "typethon keeps its JSON where CPython keeps the object"
+    )
+
+
+def ttw__json_alias() -> None:
+    raise TypeError(
+        "an item of an `Any` is changed in place: "
+        "CPython shares it with the `Any` it was read from, typethon holds a copy"
+    )
+
+
+def ttw__json_child(text: str) -> JsonValue:
+    return JsonValue(text, False, text.startswith("{") or text.startswith("["))
+
+
+def ttw__json_entries(value: JsonValue) -> dict[str, JsonValue]:
+    if value.objects:
+        ttw__json_objects()
+    count = ttw__web_size(value.text)
+    return {ttw__web_key(value.text, i): ttw__json_child(ttw__web_value(value.text, i)) for i in range(count)}
 
 
 def ttw__json_loads(text: str) -> JsonValue:
@@ -61,6 +149,8 @@ def ttw__json_loads(text: str) -> JsonValue:
 
 
 def ttw__json_dumps(value: JsonValue, indent: int, escape: bool, sort: bool) -> str:
+    if value.objects:
+        ttw__json_objects()
     return ttw__web_dumps(value.text, indent, escape, sort)
 
 
@@ -156,4 +246,4 @@ def lower_json(tree: ast.Module, errors: Diagnostics, wanted: bool) -> None:
     if not (wanted or uses_module or imports_any(tree)):
         return
     index = after_imports(tree.body)
-    tree.body[index:index] = built(JSON_VALUE_SOURCE, anchor_of(tree.body))
+    tree.body[index:index] = built(PRELUDE_IMPORTS + JSON_VALUE_SOURCE, anchor_of(tree.body))

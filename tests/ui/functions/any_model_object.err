@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `Any` has no field `name`
+  --> any_model_object.py:14:11
+   |
+14 |     print(results["item"].name)
+   |           ^^^^^^^^^^^^^^^^^^^^
+
+1 error

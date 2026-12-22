@@ -193,10 +193,10 @@ def unset(name: str, t: Type) -> str:
 def to_json(name: str, site: WebSite) -> str:
     t, wrap = site.type, site.model
     kept = "r" if wrap is None else f"tt_some_{mangle(wrap)}(r)"
-    made = f"{ctype(JSONV)} r = {{0}}; r.f_text = tt_text_str(&out); return {kept};"
+    made = f"{ctype(JSONV)} r = {{0}}; r.f_text = tt_text_str(&out); r.f_objects = tt_json_objects; return {kept};"
     param, write = ("", 'tt_json_puts(&out, "null");') if t == NONE else written(t, True)
     head = f"static {ctype(wrap or JSONV)} tt_web_{name}({param + ', ' if param else ''}int line)"
-    return f"{head} {{ (void)line; tt_text out = {{0}}; {write} {made} }}"
+    return f"{head} {{ (void)line; tt_text out = {{0}}; tt_json_objects = {str(site.k == 1).lower()}; {write} {made} }}"
 
 
 def from_json(name: str, t: Type) -> str:

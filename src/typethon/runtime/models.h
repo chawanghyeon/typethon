@@ -419,6 +419,105 @@ static tt_str tt_web_joined(tt_str *a, tt_str *b, tt_str *name, int line) {
     return tt_text_str(&out);
 }
 
+static void tt_jv_pair(tt_text *out, bool *first, const tt_json *name, const tt_json *value) {
+    if (!*first) tt_text_put(out, ",", 1);
+    *first = false;
+    tt_json_put_str(out, name->ptr, name->len);
+    tt_text_put(out, ":", 1);
+    tt_json_put_node(out, value, true);
+}
+
+static void tt_jv_put_object(tt_text *out, const tt_json *n, const tt_json *name, const tt_json *with) {
+    bool first = true, found = false;
+    tt_text_put(out, "{", 1);
+    for (int64_t i = 0; i < n->len; i++) {
+        bool same = tt_json_same_text(&n->names[i], name);
+        found = found || same;
+        if (same && !with) continue;
+        tt_jv_pair(out, &first, &n->names[i], same ? with : &n->items[i]);
+    }
+    if (!found && with) tt_jv_pair(out, &first, name, with);
+    tt_text_put(out, "}", 1);
+}
+
+static void tt_jv_put_list(tt_text *out, const tt_json *n, int64_t at, const tt_json *with, bool more) {
+    bool first = true;
+    tt_text_put(out, "[", 1);
+    for (int64_t i = 0; i < n->len; i++) {
+        if (i == at && !with) continue;
+        if (!first) tt_text_put(out, ",", 1);
+        first = false;
+        tt_json_put_node(out, i == at ? with : &n->items[i], true);
+    }
+    if (more) {
+        if (!first) tt_text_put(out, ",", 1);
+        tt_json_put_node(out, with, true);
+    }
+    tt_text_put(out, "]", 1);
+}
+
+static void tt_jv_put_update(tt_text *out, const tt_json *x, const tt_json *y) {
+    bool first = true;
+    tt_text_put(out, "{", 1);
+    for (int64_t i = 0; i < x->len; i++) {
+        const tt_json *over = tt_json_get(y, x->names[i].ptr, x->names[i].len);
+        tt_jv_pair(out, &first, &x->names[i], over ? over : &x->items[i]);
+    }
+    for (int64_t i = 0; i < y->len; i++)
+        if (!tt_json_get(x, y->names[i].ptr, y->names[i].len)) tt_jv_pair(out, &first, &y->names[i], &y->items[i]);
+    tt_text_put(out, "}", 1);
+}
+
+static int64_t tt_jv_slot(const tt_json *n, const tt_json *k, int line) {
+    char msg[120];
+    if (!tt_jv_numeric(k) || k->kind == TT_JSON_FLOAT) {
+        snprintf(msg, sizeof msg, "list indices must be integers or slices, not %s", tt_model_kind(k));
+        tt_raise(TT_TYPE_ERROR, msg, line);
+        return -1;
+    }
+    int64_t i = tt_jv_int(k);
+    if (k->big) i = INT64_MAX;
+    i += i < 0 ? n->len : 0;
+    if (i < 0 || i >= n->len) {
+        tt_raise(TT_INDEX_ERROR, "list assignment index out of range", line);
+        return -1;
+    }
+    return i;
+}
+
+static void tt_jv_edit_item(tt_text *out, const tt_json *n, const tt_json *k, const tt_json *v, bool set, int line) {
+    if (n->kind == TT_JSON_OBJECT) {
+        bool named = k->kind == TT_JSON_STR && tt_json_get(n, k->ptr, k->len) != NULL;
+        if (!set && !named) tt_jv_key_error(k, line);
+        else if (k->kind != TT_JSON_STR) tt_jv_raise(TT_TYPE_ERROR, "an Any object has str keys, not %s", tt_model_kind(k), line);
+        else tt_jv_put_object(out, n, k, set ? v : NULL);
+    } else if (n->kind == TT_JSON_LIST) {
+        int64_t at = tt_jv_slot(n, k, line);
+        if (at >= 0) tt_jv_put_list(out, n, at, set ? v : NULL, false);
+    } else if (set) {
+        tt_jv_raise(TT_TYPE_ERROR, "'%s' object does not support item assignment", tt_model_kind(n), line);
+    } else {
+        tt_jv_raise(TT_TYPE_ERROR, "'%s' object doesn't support item deletion", tt_model_kind(n), line);
+    }
+}
+
+static tt_str tt_web_edit(tt_str *json, tt_str *key, tt_str *value, int64_t how, int line) {
+    tt_json_doc dn = {0}, dk = {0}, dv = {0};
+    tt_text out = {0};
+    const tt_json *n = tt_jv(json, &dn), *k = tt_jv(key, &dk), *v = tt_jv(value, &dv);
+    bool object = n->kind == TT_JSON_OBJECT;
+    if (how <= 1) tt_jv_edit_item(&out, n, k, v, how == 0, line);
+    else if (how == 2 && object && v->kind == TT_JSON_OBJECT) tt_jv_put_update(&out, n, v);
+    else if (how == 2 && object) tt_jv_raise(TT_TYPE_ERROR, "update() takes an object here, not %s", tt_model_kind(v), line);
+    else if (how == 3 && n->kind == TT_JSON_LIST) tt_jv_put_list(&out, n, -1, v, true);
+    else if (how == 2) tt_jv_raise(TT_ATTRIBUTE_ERROR, "'%s' object has no attribute 'update'", tt_model_kind(n), line);
+    else tt_jv_raise(TT_ATTRIBUTE_ERROR, "'%s' object has no attribute 'append'", tt_model_kind(n), line);
+    tt_json_free(&dn);
+    tt_json_free(&dk);
+    tt_json_free(&dv);
+    return tt_text_str(&out);
+}
+
 static void tt_jv_escape(tt_text *o, uint32_t cp) {
     char esc[16];
     snprintf(esc, sizeof esc, "\\u%04x", (unsigned)cp);

@@ -62,6 +62,8 @@ INTRINSICS = {
     "truthy": "(json) -> bool: whether Python finds a JSON value true",
     "repr": "(json) -> str: a JSON value as Python prints it",
     "joined": "(a, b, name) -> str: the members of two JSON objects, as `name(**a, **b)` merges them",
+    "edit": "(json, key, value, how) -> str: a JSON list or object, item set (0), deleted (1), updated (2), added (3)",
+    "encode": "(value) -> JsonValue: what `jsonable_encoder` makes of a model, enum, or list or dict of them",
     "dumps": "(json, indent, ascii, sort) -> str: a JSON value as `json.dumps` writes it, indent -1 for none",
     "native": "(value) -> JsonValue: a dict, list, str, int, float or bool as the JSON value `json.dumps` writes",
     "loads": "(text) -> str: the JSON that `json.loads` reads from text, with its error",

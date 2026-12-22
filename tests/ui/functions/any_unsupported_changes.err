@@ -1,0 +1,19 @@
+error[invalid-arguments]: `pop` is missing argument `default`
+ --> any_unsupported_changes.py:6:5
+  |
+6 |     other.pop("k")
+  |     ^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `extend` needs a list, got Any
+ --> any_unsupported_changes.py:7:5
+  |
+7 |     other.extend([1])
+  |     ^^^^^^^^^^^^
+
+error[unresolved-attribute]: `clear` needs a list or dict or set, got Any
+ --> any_unsupported_changes.py:8:5
+  |
+8 |     other.clear()
+  |     ^^^^^^^^^^^
+
+3 errors

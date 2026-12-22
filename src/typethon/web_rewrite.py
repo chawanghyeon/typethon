@@ -4,7 +4,6 @@ from typethon.astutil import (
     awaited_call,
     called,
     called_method,
-    is_place,
     loaded,
     method_call,
     placed,
@@ -228,10 +227,7 @@ class Names(ast.NodeTransformer):
                 Code.UNSUPPORTED_SYNTAX,
                 "`jsonable_encoder` takes the value alone here: its options change what is written",
             )
-        value = self.visit(given["obj"])
-        if is_place(value):
-            return intrinsic_call("copy", [value], value)
-        return value
+        return intrinsic_call("encode", [self.visit(given["obj"])], node)
 
     def http_exception(self, node: ast.Call) -> ast.expr:
         return placed(ast.Call(loaded("HTTPException", node), self.http_arguments(node), []), node)
