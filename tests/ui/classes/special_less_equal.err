@@ -1,8 +1,8 @@
-error[unsupported-operator]: `<=` and `>=` would call `__le__`, which this class does not define; CPython raises TypeError here
+error[unsupported-operator]: `V` has no method for `<=`; CPython raises TypeError here
   --> special_less_equal.py:10:11
    |
 10 |     print(V(1) <= V(2))
    |           ^^^^^^^^^^^^
-   = help: define `__le__`, write `not (b < a)` for `a <= b`, or compare with `<` and `==`
+   = help: define the method, or compare with an operator the class defines
 
 1 error

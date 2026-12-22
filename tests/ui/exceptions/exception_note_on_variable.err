@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `add_note` is accepted on the name an `except ... as` gives, where no other name holds the exception
+ --> exception_note_on_variable.py:3:5
+  |
+3 |     e.add_note("not in a handler")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: add the note there, or make a new exception with the note in its message
+
+1 error

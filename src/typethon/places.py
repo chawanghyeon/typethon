@@ -12,6 +12,8 @@ from typethon.program import INIT, Enumeration, Rewrite, Var
 from typethon.syntax import BUILTINS, Module, undefined
 from typethon.types import (
     BYTES,
+    EXCEPTION,
+    FLOAT,
     INT,
     NONE,
     STR,
@@ -63,13 +65,19 @@ class Places(CheckContext):
         if self.enum_named(e) is not None:
             return None
         base = self.variable_place(e.value)
-        if base is None or isinstance(base, EnumT) or self.is_path(base) or self.getter(e, base) is not None:
+        if base is None or self.computed(e, base):
             return None
         if isinstance(e, ast.Subscript) and (base in TEXTS or isinstance(e.slice, ast.Slice)):
             return None
         if isinstance(e, ast.Subscript) and isinstance(base, ClassT | DynT):
             return None
         return base
+
+    def computed(self, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
+        if isinstance(base, EnumT) or base in (UUID, INT, FLOAT, EXCEPTION) or self.is_path(base):
+            return True
+        thrown = isinstance(e, ast.Attribute) and self.exception_object(e, base)
+        return thrown or self.getter(e, base) is not None
 
     def variable_place(self, e: ast.expr) -> Type | None:
         if isinstance(e, ast.Name):
@@ -330,9 +338,14 @@ class Places(CheckContext):
             return None
         if getter is not None:
             return self.rewrite_lent(e, self.operator_call(e, e.attr, e.value, [], base)[0])
-        if isinstance(base, EnumT):
-            return self.enum_attribute(e, base)
-        return self.uuid_attribute(e) if base == UUID else self.number_attribute(e, base)
+        return self.value_attribute(e, base)
+
+    def value_attribute(self, e: ast.Attribute, base: Type) -> Type | None:
+        if base == UUID:
+            return self.uuid_attribute(e)
+        if base == EXCEPTION or self.exception_object(e, base):
+            return self.exception_attribute(e)
+        return self.enum_attribute(e, base) if isinstance(base, EnumT) else self.number_attribute(e, base)
 
     def item_call(self, e: ast.Subscript, base: Type) -> Type:
         if isinstance(e.slice, ast.Slice) or not isinstance(e.ctx, ast.Load):

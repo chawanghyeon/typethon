@@ -29,6 +29,7 @@ from typethon.mir import (
     Len,
     Local,
     LocalDecl,
+    Make,
     MissingReturn,
     Move,
     Operand,
@@ -57,6 +58,7 @@ from typethon.program import (
     Func,
     Intrinsic,
     LoopKind,
+    NewException,
     Program,
     RefMode,
     SystemFn,
@@ -757,7 +759,7 @@ class LoopBuilder(BuildContext):
 
     def emit_call(
         self,
-        callee: Intrinsic | FnDef | Extern | SystemFn | FormatField | Raise | Catch,
+        callee: Intrinsic | FnDef | Extern | SystemFn | NewException | FormatField | Raise | Make | Catch,
         args: list[Operand],
         dest: Place | None,
         call: int | None,

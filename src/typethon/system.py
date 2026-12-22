@@ -23,6 +23,8 @@ REJECTED = {
     "sse_starlette": (
         'return `StreamingResponse(events(), media_type="text/event-stream")` of a generator that yields "data: ..."'
     ),
+    "traceback": "typethon keeps no stack frames, so there is no traceback to format or print; "
+    'write `f"{type(e).__name__}: {e}"` or read `e.__cause__`',
 }
 ERA = 0 if sys.version_info < (3, 12) else 1 if sys.version_info < (3, 14) else 2
 LOG_FORMAT = "%(levelname)s:%(name)s:%(message)s"

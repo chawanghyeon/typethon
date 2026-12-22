@@ -535,7 +535,21 @@ class Statements(CheckContext):
             self.handling += 1
             self.block(handler.body)
             self.handling -= 1
+            self.reject_shared_note(handler)
         self.block(s.orelse)
+
+    def reject_shared_note(self, handler: ast.ExceptHandler) -> None:
+        if handler.name is None:
+            return
+        key = self.bindings.handlers[handler]
+        if key in self.noted and key in self.handed:
+            raise error_at(
+                self.noted[key],
+                Code.SHARED_REFERENCE,
+                f"`{handler.name}` is stored or passed on in this handler, and CPython would show the note there too, "
+                "where typethon holds a copy that does not change",
+                help_only(f"add the note before `{handler.name}` is stored or passed on, or store a new exception"),
+            )
 
     def caught_variable(self, handler: ast.ExceptHandler, name: str) -> Var:
         errors = self.catches[handler]
@@ -613,22 +627,15 @@ class Statements(CheckContext):
                 help_only(f"use one of {names} or an exception class"),
             )
 
-    def raise_cause(self, cause: ast.expr) -> None:
+    def raise_cause(self, s: ast.Raise, cause: ast.expr) -> None:
         if isinstance(cause, ast.Constant) and cause.value is None:
+            self.causes[s] = None
             return
-        if self.caught_object(cause):
-            return
-        var = self.named_variable(cause)
-        if var is None or var.type != EXCEPTION:
-            raise error_at(
-                cause,
-                Code.INVALID_RAISE,
-                "`from` takes the exception a handler caught, as in `except KeyError as err:`, or `None`",
-            )
-        self.read_caught(cause)
+        if self.expr(cause, EXCEPTION, Mode.READ) != EXCEPTION:
+            raise error_at(cause, Code.INVALID_RAISE, "`from` takes an exception or `None`")
+        self.causes[s] = cause
 
     def read_caught(self, caught: ast.expr) -> None:
-        self.reads_exception(caught)
         self.expr(caught, None, Mode.READ)
 
     def caught_object(self, e: ast.expr) -> bool:
@@ -642,7 +649,10 @@ class Statements(CheckContext):
         if isinstance(plain, ast.Name) and self.named_variable(plain) is None and plain.id not in self.funcs:
             if plain.id not in self.module.thrown.bases:
                 return False
-        t = self.expr(exc, None, Mode.OWN)
+        t = self.expr(exc, None, Mode.READ if isinstance(exc, ast.Attribute | ast.Subscript) else Mode.OWN)
+        if t == EXCEPTION:
+            self.uses[exc] = Mode.READ
+            return True
         if not isinstance(t, ClassT) or t.name not in self.module.thrown.bases:
             raise error_at(exc, Code.INVALID_RAISE, f"`raise` takes an exception, got {show(t)}")
         self.thrown[s] = t.name
@@ -658,7 +668,7 @@ class Statements(CheckContext):
                 )
             return
         if s.cause is not None:
-            self.raise_cause(s.cause)
+            self.raise_cause(s, s.cause)
         if not (self.raises_again(s.exc) or self.throws(s, s.exc)):
             self.raises_builtin(s)
 
@@ -666,7 +676,7 @@ class Statements(CheckContext):
         var = self.named_variable(exc)
         if var is None or var.type != EXCEPTION:
             return self.caught_object(exc)
-        self.read_caught(exc)
+        self.expr(exc, None, Mode.READ)
         return True
 
     def raises_builtin(self, s: ast.Raise) -> None:

@@ -539,11 +539,10 @@ def marker(e: ast.expr, unit: Unit) -> Marker | None:
     assert name is not None
     if len(e.args) > 1 or starred(e.args):
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes its first argument by position and the rest by name")
-    options = keywords(e)
-    first = e.args[0] if e.args else options.get("dependency")
-    if name in MARKERS and e.args:
-        options["default"] = e.args[0]
-    return Marker(name, e, options, first)
+    options, given = keywords(e), e.args[0] if e.args else None
+    if name in MARKERS and given is not None:
+        options["default"] = given
+    return Marker(name, e, options, given or options.get("dependency"))
 
 
 def split_annotated(ann: ast.expr, unit: Unit) -> tuple[ast.expr, list[ast.expr]]:

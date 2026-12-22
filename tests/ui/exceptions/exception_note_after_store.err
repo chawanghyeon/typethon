@@ -1,0 +1,8 @@
+error[shared-reference]: `e` is stored or passed on in this handler, and CPython would show the note there too, where typethon holds a copy that does not change
+ --> exception_note_after_store.py:7:9
+  |
+7 |         e.add_note("late")
+  |         ^^^^^^^^^^^^^^^^^^
+  = help: add the note before `e` is stored or passed on, or store a new exception
+
+1 error

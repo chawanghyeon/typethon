@@ -3,7 +3,7 @@ from enum import Enum
 
 from typethon.errors import Span
 from typethon.format_spec import FormatField
-from typethon.program import Extern, FnDef, Intrinsic, SystemFn
+from typethon.program import Extern, FnDef, Intrinsic, NewException, SystemFn
 from typethon.types import (
     NONE,
     ClassT,
@@ -230,6 +230,12 @@ class SwitchInt:
 @dataclass(frozen=True)
 class Raise:
     error: str | None
+    chain: str = ""
+
+
+@dataclass(frozen=True)
+class Make:
+    error: str
 
 
 @dataclass(frozen=True)
@@ -239,7 +245,7 @@ class Catch:
 
 @dataclass(frozen=True)
 class Call:
-    callee: Intrinsic | FnDef | Extern | SystemFn | FormatField | Raise | Catch
+    callee: Intrinsic | FnDef | Extern | SystemFn | NewException | FormatField | Raise | Make | Catch
     args: tuple[Operand, ...]
     destination: Place | None
     target: BlockId
@@ -476,23 +482,22 @@ def show_suspension(term: Yield | Await) -> str:
     return f"{dest}await {show_place(term.future)}{limit} -> {edges('ready', term)}"
 
 
+def show_callee(term: Call) -> str:
+    callee = term.callee
+    if isinstance(callee, FormatField | Intrinsic):
+        return "format" if isinstance(callee, FormatField) else callee.value
+    if isinstance(callee, Raise):
+        return f"raise {callee.error or ''}".rstrip()
+    if isinstance(callee, Make | NewException):
+        return f"make {callee.error}"
+    return f"catch {' | '.join(callee.errors)}" if isinstance(callee, Catch) else callee.name
+
+
 def show_terminator(term: Terminator) -> str:
     if isinstance(term, Call):
         dest = f"{show_place(term.destination)} = " if term.destination else ""
         args = ", ".join(map(show_operand, term.args))
-        callee = term.callee
-        name = (
-            "format"
-            if isinstance(callee, FormatField)
-            else f"raise {callee.error or ''}".rstrip()
-            if isinstance(callee, Raise)
-            else f"catch {' | '.join(callee.errors)}"
-            if isinstance(callee, Catch)
-            else callee.value
-            if isinstance(callee, Intrinsic)
-            else callee.name
-        )
-        return f"{dest}{name}({args}) -> {edges('return', term)}"
+        return f"{dest}{show_callee(term)}({args}) -> {edges('return', term)}"
     if isinstance(term, SwitchInt):
         return f"switchInt({show_operand(term.discr)}) -> [true: bb{term.then}, false: bb{term.orelse}]"
     if isinstance(term, Assert):

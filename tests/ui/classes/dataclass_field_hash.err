@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `field(hash=...)` is not supported: an object has no hash yet, so it cannot be a dict key or set item
+ --> dataclass_field_hash.py:6:35
+  |
+6 |     name: str = field(default="", hash=False)
+  |                                   ^^^^^^^^^^
+  = help: `field` takes `default`, `default_factory`, `kw_only`, `compare` and `repr`
+
+1 error

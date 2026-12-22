@@ -1,7 +1,0 @@
-error[invalid-type-form]: unknown type `ValueError`
- --> exception_parameter_kept.py:1:35
-  |
-1 | def keep(exc: ValueError) -> list[ValueError]:
-  |                                   ^^^^^^^^^^
-
-1 error

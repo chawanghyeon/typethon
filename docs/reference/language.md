@@ -270,14 +270,17 @@ Structures that would hold references, such as graphs, hold list indices instead
   `self.Status` and a quoted `"Order.Status"` are not read. `__slots__ = ("x", "y")`, `[...]` or `()` in a class
   without a base is checked, not stored: every attribute the class sets must be listed, as CPython raises
   `AttributeError` for another, and the line is then dropped, as objects have only the fields their class sets.
-- `@dataclass(frozen=True, slots=True, kw_only=True, eq=True)` takes these options and only these; `repr`, `init` and
+- `@dataclass(frozen=True, slots=True, kw_only=True, eq=False)` takes these options and only these; `repr`, `init` and
   `match_args` may be given as `True`, `order=True` writes `__lt__` and `__le__` that compare the fields in order (a class
   that defines one itself with `order=True` is rejected, as CPython raises), and `unsafe_hash`, `weakref_slot` and
-  `False` for `eq`, `repr`, `init` or `match_args` are rejected, because an object has no hash yet. `replace(obj, f=v)`,
+  `False` for `repr`, `init` or `match_args` are rejected, because an object has no hash yet. `eq=False` leaves the class
+  without the `__eq__` that `@dataclass` writes, so `==` on its objects is rejected as it is for a class without
+  `@dataclass`, because CPython would compare their identity and typethon's objects have none; a class of that kind
+  is not exported to Python, as is one with `compare=False` or `repr=False` fields. `replace(obj, f=v)`,
   `astuple(obj)`, `fields(obj)` (only `.name`) and `is_dataclass(x)`, decided when compiling, are accepted from
   `dataclasses`: `replace` reads the old object's fields as it builds the new one, so a field not given must be an
   `int`, `float`, `bool`, `str`, enum or optional of these, and `astuple` takes the same kinds of fields, because
-  CPython would share or deep-copy anything else. `InitVar` and `field(compare=, repr=, hash=)` are rejected. `slots=True` changes nothing, as no
+  CPython would share or deep-copy anything else. `InitVar` and `field(hash=)` are rejected. `slots=True` changes nothing, as no
   object takes another attribute. In a `frozen=True` class an assignment to a field, through `inout`, a method or a
   loop variable, a change of a field's list or dict and a nested field assignment are errors that name the class, as
   Rust's `&T` is read-only all the way down, and `__init__` is the one `@dataclass` writes, as CPython's frozen
@@ -295,8 +298,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   field a keyword-only parameter placed after the others, in `repr` and `==` it stays where it is declared, a
   keyword-only field is left out of `__match_args__`, and the rule that a field without a default may not follow one
   with a default covers the other fields only. `__post_init__(self)` runs at the end of the generated `__init__`
-  after the fields are set, and its plain `self` may change them, as in `__init__`. Another `field` argument, such as `init=False`, `repr=False` or `metadata`, is rejected,
-  as is `__post_init__` in a class with its own `__init__`.
+  after the fields are set, and its plain `self` may change them, as in `__init__`. `field(compare=False)` leaves the field out of `==` and `field(repr=False)` out of `repr`, as in CPython. Another
+  `field` argument, such as `init=False`, `hash` or `metadata`, is rejected, as is `InitVar` and `__post_init__` in a
+  class with its own `__init__`.
 - A class may name one class defined above it as its base: `class Square(Shape):`. The subclass takes a copy of
   each base method it does not define and compiles it again with `self` as the subclass, as Rust compiles a trait's
   default methods for each implementing type, so `self.area()` in an inherited method calls the subclass's `area`, as
@@ -759,18 +763,37 @@ Structures that would hold references, such as graphs, hold list indices instead
   `__init__`, fields and methods: `except ParseError as e` then reads `e.line` and calls its methods, a function takes and
   returns such an exception as any object, `raise make_error()` raises it, and `str(e)` is what CPython keeps in `args`:
   the argument of `super().__init__(...)`, else what the class was called with by position. In an extension module such a
-  class stays inside the module. A function or method takes the exception a handler caught as a plain parameter
-  annotated with a builtin exception, `exc: ValueError` or `exc: Exception`, and only reads it: it prints it, takes `str(exc)`
-  or `f"{exc}"`, passes it on or raises it again; the class named is not compared with the class caught, and such a type
-  is not a field, a result or an item of a list. An exception handler of a web app for a builtin exception
-  (`@app.exception_handler(ValueError)`) takes it this way. The
+  class stays inside the module. A builtin exception type, `ValueError` or `Exception`, or a class of the module
+  that adds no fields, written in an annotation means one value type, `Exception`, whatever class it names: an
+  exception is a value that holds its class, its message, its notes and its causes, and each store, argument or
+  `return` of it moves or copies that value, so a program may keep it in a variable, a field, a list or an
+  `Exception | None`, return it, pass it on `own`, and raise it again later with `raise e`. `ValueError("x")`,
+  `KeyError(1)` and `Exception()` make one without raising it, with at most one argument, a `str` message or, for a
+  `KeyError`, an `int`, `str` or `bool` key. An exception object of a class of the module that has fields stays that
+  class as long as it is held as its own class; where an `Exception` is wanted it is converted to the value, which keeps its
+  class and message but is not read back as that class, so catch it with `except ParseError as e` to read its fields. `isinstance(e, KeyError)` tests the class of the value
+  through CPython's hierarchy and does not narrow it, `type(e).__name__` is the class raised, `repr(e)` is CPython's
+  (`KeyError('a')`), and `e.args` is a `tuple[str, ...]` that holds the message, or the key of a `KeyError` that is a
+  `str`; an exception whose arguments are not one text, which are a `KeyError` of an `int`, `bool` or tuple, an
+  `OSError`, a `UnicodeError` or an object with fields, panics at `e.args` instead of giving a tuple CPython would not.
+  Two exceptions are never compared with `==` or `is`, as CPython compares them by identity and a copy has none.
+  An exception handler of a web app for a builtin exception (`@app.exception_handler(ValueError)`) takes it this way. The
   message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
   key instead, an `int`, `str` or `bool`. A `raise` ends its path as `return` does, and `if x is None: raise ...`
-  narrows `x` after it. `raise E(...) from err` takes the exception a handler caught, or `None`: which handler
-  catches the new exception and what the program prints are as in CPython, but the exception is not kept as the
-  new one's `__cause__`, so an uncaught one ends the process with its own message alone, without the chain of
-  causes that CPython's traceback shows, as a panic message differs from a traceback in any case. Any other
-  expression after `from` is rejected.
+  narrows `x` after it. `raise E(...) from err` takes any exception value, or `None`: the new exception keeps a copy of `err` as its
+  `__cause__`, read as `e.__cause__`, an `Exception | None`, and `raise ... from None` sets `__suppress_context__`.
+  An exception raised in a handler, or in a `finally` that runs while one unwinds, has the exception it was handling
+  as its `__context__`, in a program that reads `__context__` or `__suppress_context__`, which is where the
+  compiler tracks the handled exceptions; elsewhere nothing is kept. Each exception is a value, so a `__cause__` and a
+  `__context__` read are copies, and a cause that was copied before it grew a note does not show it. An exception
+  that nothing catches ends the process with its own message alone, without the chain of causes and contexts that
+  CPython's traceback shows, as a panic message differs from a traceback in any case. `e.add_note(text)` adds a
+  note to the exception of an `except ... as e` handler, `e.__notes__` reads them as a `list[str]` and raises
+  `AttributeError` before the first note, as CPython does; `add_note` is rejected where `e` is stored or passed on in
+  the same handler, because CPython shares one exception where typethon holds copies. `traceback` has no frames to
+  show, so `import traceback` is rejected with the reason, as is `traceback.format_exc()`; write
+  `f"{type(e).__name__}: {e}"` for the line it ends with. `ExceptionGroup` and `except*` are not supported, and
+  an extension module drops `__cause__`, `__context__` and notes when it raises an exception to Python.
 - `import os`, `sys`, `time`, `random` and `logging` give these names, and no others; any other name is rejected
   with `unresolved-import`, and a name used without its import with `missing-import`. A variable, parameter, class or
   function cannot have the name of a module the file imports. `os.getenv(k)` and `os.environ.get(k)` give
@@ -800,7 +823,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   itself, whose message is a `str`, or a text written out followed by the values it formats; `setLevel` and
   `isEnabledFor`. A logger writes to stderr unless `basicConfig` names `sys.stdout`, and filters by its own level or
   its parent's by dotted name as CPython does; a warning or worse from a logger that nothing configured is written
-  bare to stderr, as CPython's last-resort handler does. `exception` writes the message without the traceback, so a
+  bare to stderr, as CPython's last-resort handler does. `exception` writes the message without the traceback, as typethon keeps no frames, so a
   program that logs to stdout is rejected where it uses `exception` or `exc_info=True`. Handlers, filters, `extra` and
   `Logger` objects are not supported.
 - `type(x).__name__` is a `str`: the name of `x`'s class as CPython gives it (`int`, `str`, `list`, `dict`, `tuple`,
@@ -817,7 +840,8 @@ Structures that would hold references, such as graphs, hold list indices instead
 - `try` with `except E:`, `except (A, B):`, `except E as e:` and `else:` catches an exception by class through
   CPython's hierarchy, including the `IndexError`, `KeyError`, `ZeroDivisionError` and others that operations
   raise; the first handler that matches runs, and an exception no handler matches keeps unwinding. `e` holds the
-  caught exception for `print(e)`, `str(e)`, `f"{e}"` and `raise e`, and exists only inside its handler, as CPython
+  caught exception for `print(e)`, `str(e)`, `repr(e)`, `f"{e}"`, `raise e` and every use of an exception value described
+  above, and exists only inside its handler, as CPython
   deletes the name when the handler ends: a variable `e` of the function is a different variable, which leaving the
   handler deletes, whether it ends, raises, breaks, continues or returns, so it can be assigned again after the handler
   but not read before that. A bare `raise` inside a handler re-raises the exception it handles. A
@@ -1290,21 +1314,30 @@ Structures that would hold references, such as graphs, hold list indices instead
   `inout` receiver, as Rust's two-phase borrows allow `v.push(v.len())`. An augmented assignment to a list item or dict
   value holds that place until its value is computed, so `d[k] += f(d)` is rejected when `f` changes `d`: CPython
   binds the target before the value runs, and holding it is how that binding stays valid without a reference count.
-  Of the special methods only those listed in the next item are supported; any other, such as `__hash__`, is rejected.
+  Of the special methods only those listed in the next item are supported; any other, such as `__hash__`, `__format__`
+  or the in-place `__iadd__`, is rejected.
 - A class may define these special methods, each called as CPython calls it, with `self` and every other parameter read
   only and the types CPython requires: `__str__` and `__repr__` (`-> str`), used by `print`, `str`, `repr` and f-strings,
   where `str` falls back to `__repr__`, containers, optionals and other dataclasses show an object by `__repr__`, and a
   `__repr__` replaces the one `@dataclass` writes (a `@dataclass` subclass writes its own again, as CPython does);
   `__len__` (`-> int`, a negative result is `ValueError`) and `__bool__` (`-> bool`), used by `len(x)`, `bool(x)` and a
   condition, where `__bool__` comes first; `__eq__` and `__lt__` (`other` is the class itself, and `__eq__`
-  may take `other: object` when it starts with `if not isinstance(other, C): return NotImplemented`, which is always false here; `==` through a base is rejected when a subclass has an `__eq__` of its own), used by `==`, `!=`, `<` and `>` (`a > b` is `b.__lt__(a)`, as CPython reflects it), by `in`,
+  may take `other: object` when it starts with `if not isinstance(other, C): return NotImplemented`, which is always false here; `==` through a base is rejected when a subclass has an `__eq__` of its own), used by `==`, `!=`, `<` and `>` (`a > b` is `b.__lt__(a)` where the class has no `__gt__`, and `a < b` is `b.__gt__(a)` where it has no `__lt__`, as CPython reflects it), by `in`,
   `index`, `count` and `remove` of a list of the class, by `==` of containers that hold it and by `list.sort()`;
   `__enter__` and `__exit__`, which a `with` calls, `__contains__` (`x in obj`), `__getitem__` (`obj[key]`, one key, which may change `self` as `defaultdict` does and may lend the item it returns), `__setitem__` (`obj[key] = value`) and `__delitem__` (`del obj[key]`), which may change `self`, and `__call__` (`obj(...)`, whose parameters
   may be `inout` or `own`); `__iter__` (`-> Iterator[T]`, usually a generator), which `for x in obj` and the loops of a comprehension
-  call, and not `list(obj)`, `sum(obj)`, `next(obj)` or `*obj`; and `__add__`, `__sub__`, `__mul__`, `__and__`, `__or__`, `__neg__` and `__pos__` (`+obj`), whose result is whatever they return. An
+  call, and not `list(obj)`, `sum(obj)`, `next(obj)` or `*obj`; and `__add__`, `__sub__`, `__mul__`, `__truediv__`,
+  `__floordiv__`, `__mod__`, `__pow__`, `__matmul__`, `__and__`, `__or__`, `__xor__`, `__invert__`, `__neg__` and `__pos__` (`+obj`), whose result is whatever they return, their reflected
+  forms `__radd__`, `__rsub__`, `__rmul__` and the rest, which `3 * v` calls when `int` has no way to take a `v` (the
+  operands run in their written order), `__le__`, `__gt__` and `__ge__`, which `<=`, `>` and `>=` call and
+  which are rejected for a class that has none of them and the other ordering methods, `__abs__`, `__int__` and
+  `__float__`, which `abs`, `int` and `float` call (`__int__` returns `int` and `__float__` returns `float`), and
+  `__del__` (`-> None`), which runs when the object is dropped, in the order the compiler drops the variables of
+  a function, which is the order they were first assigned, as CPython clears them; an exception it raises is lost, as
+  CPython prints and ignores it, and an object whose fields were moved out one by one never runs it. An
   operator on two objects calls the method as an ordinary method call, so a class with subclasses calls the method of
-  the object's own class. `<=`, `>=`, `sorted`, `min` and `max` of such a class, a chained comparison, an augmented
-  assignment to the object itself, a reflected operator such as `3 * v` and a class with `__eq__` as a dict key or set item are rejected, and so
+  the object's own class. `sorted`, `min` and `max` of such a class, a chained comparison, an augmented
+  assignment to the object itself and a class with `__eq__` as a dict key or set item are rejected, and so
   is a class with a special method in an extension module that Python imports, because Python would not call it. A method that raises inside
   `print`, `str`, `list.sort()` or a container comparison raises there, as in CPython, and the text of an object is built
   before anything of it is written, so `print([a, b])` writes nothing when `b.__repr__` raises.

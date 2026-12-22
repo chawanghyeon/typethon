@@ -1,0 +1,7 @@
+error[invalid-raise]: `from` takes an exception or `None`
+ --> raise_from_not_an_exception.py:4:36
+  |
+4 |         raise ValueError("a") from n
+  |                                    ^
+
+1 error

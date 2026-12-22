@@ -417,6 +417,14 @@ class Intrinsic(Enum):
     IS_SIGNED = "is_signed"
     DEC_DIGITS = "dec_digits"
     DEC_PLACES = "dec_places"
+    EXC_ARGS = "exc_args"
+    EXC_NOTES = "exc_notes"
+    EXC_CAUSE = "exc_cause"
+    EXC_CONTEXT = "exc_context"
+    EXC_SUPPRESSED = "exc_suppressed"
+    ADD_NOTE = "add_note"
+    EXC_OF = "exc_of"
+    EXC_HELD = "exc_held"
     SQLITE_PACK = "sqlite_pack"
     SQLITE_PACKS = "sqlite_packs"
     SQLITE_ONE = "sqlite_one"
@@ -424,6 +432,13 @@ class Intrinsic(Enum):
     SQLITE_MANY = "sqlite_many"
 
 
+EXCEPTION_ATTRIBUTES = {
+    "args": Intrinsic.EXC_ARGS,
+    "__notes__": Intrinsic.EXC_NOTES,
+    "__cause__": Intrinsic.EXC_CAUSE,
+    "__context__": Intrinsic.EXC_CONTEXT,
+    "__suppress_context__": Intrinsic.EXC_SUPPRESSED,
+}
 GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
 FOLDED = {Gather.SUM: Intrinsic.SUM_STEP, Gather.MIN: Intrinsic.MIN_STEP, Gather.MAX: Intrinsic.MAX_STEP}
 FOLD_ENDS = {Gather.SUM: Intrinsic.SUM_END, Gather.MIN: Intrinsic.MIN_END, Gather.MAX: Intrinsic.MAX_END}
@@ -479,6 +494,11 @@ class InstanceOf:
 
 
 @dataclass(frozen=True)
+class NewException:
+    error: str
+
+
+@dataclass(frozen=True)
 class WebSite:
     kind: str
     k: int
@@ -496,7 +516,7 @@ class SystemFn:
     name: str
 
 
-CallTarget = Intrinsic | FnDef | Extern | SystemFn | InstanceOf | ClassT | SetT | EnumT | NamedT
+CallTarget = Intrinsic | FnDef | Extern | SystemFn | InstanceOf | NewException | ClassT | SetT | EnumT | NamedT
 
 
 def defaulted_get(e: ast.expr, calls: Mapping[ast.Call, CallTarget]) -> TypeGuard[ast.Call]:
@@ -741,6 +761,9 @@ class Class:
     keyword_only: set[str] = field(default_factory=set)
     abstract: tuple[str, ...] = ()
     thrown: bool = False
+    eq: bool = True
+    uncompared: set[str] = field(default_factory=set)
+    unshown: set[str] = field(default_factory=set)
 
 
 def held_classes(t: Type) -> list[tuple[str, bool]]:
@@ -840,11 +863,12 @@ class Program:
     truths: dict[ast.expr, Rewrite] = field(default_factory=dict)
     reflected: set[ast.Call] = field(default_factory=set)
     value_reads: dict[ast.expr, Type] = field(default_factory=dict)
-    json_calls: dict[ast.expr, Extern] = field(default_factory=dict)
+    json_calls: dict[ast.expr, Extern | Intrinsic] = field(default_factory=dict)
     scopes: set[ast.Try] = field(default_factory=set)
     lent_items: set[ast.expr] = field(default_factory=set)
     borrowed: set[ast.expr] = field(default_factory=set)
     bound_values: dict[ast.expr, FunctionValue] = field(default_factory=dict)
+    causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
 
     def coroutine_cycles(self) -> set[str]:
         graph = {
@@ -884,6 +908,9 @@ class Program:
 
     def fields(self) -> Fields:
         return {name: c.fields for name, c in self.classes.items()}
+
+    def compared(self) -> Fields:
+        return {name: {f: t for f, t in c.fields.items() if f not in c.uncompared} for name, c in self.classes.items()}
 
     def open_classes(self) -> list[str]:
         return [name for name in self.classes if any(c.base == name for c in self.classes.values())]

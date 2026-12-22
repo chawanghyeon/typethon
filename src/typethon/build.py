@@ -37,6 +37,7 @@ from typethon.mir import (
     Goto,
     Index,
     Local,
+    Make,
     MissingReturn,
     Move,
     Operand,
@@ -54,6 +55,7 @@ from typethon.mir import (
     Yield,
 )
 from typethon.program import (
+    EXCEPTION_ATTRIBUTES,
     FOLDED,
     IN_PLACE,
     SET_OPERATORS,
@@ -66,6 +68,7 @@ from typethon.program import (
     InstanceOf,
     Intrinsic,
     NestedDef,
+    NewException,
     Program,
     RefMode,
     Rewrite,
@@ -503,28 +506,11 @@ class Builder(PlaceBuilder):
             self.holding[local] = held
 
     def handled(self, handler: ast.ExceptHandler) -> Local:
-        held = self.temp(EXCEPTION, handler.name or "the exception being handled")
+        held = self.temp(EXCEPTION, handler.name or "the exception being handled", None, Kind.CAUGHT)
         key = self.prog.bindings.handlers[handler] if handler.name is not None else None
         if key is not None and self.func.vars[key].type == EXCEPTION:
             self.vars[key] = held
         return held
-
-    def stmt_Raise(self, s: ast.Raise) -> None:
-        named = self.vars.get(self.prog.bindings.key(s.exc)) if isinstance(s.exc, ast.Name) else None
-        if s.exc is None or named in self.holding:
-            source = self.handling[-1] if named not in self.holding else self.holding[named]
-            held = self.ref_to(Place(source), EXCEPTION, RefKind.SHARED, None, span_of(s))
-            self.emit_call(Raise(None), [held], None, None, span_of(s))
-        elif s in self.prog.thrown:
-            self.emit_call(Raise(self.prog.thrown[s]), [self.operand(s.exc)], None, None, span_of(s))
-        elif self.prog.types.get(s.exc) == EXCEPTION:
-            self.emit_call(Raise(None), [self.operand(s.exc)], None, None, span_of(s))
-        else:
-            name, arg = self.prog.raises[s]
-            self.emit_call(Raise(name), [] if arg is None else [self.operand(arg)], None, None, span_of(s))
-        self.end_statement(s)
-        self.terminate(Unreachable())
-        self.current = self.new_block()
 
     def operand(self, e: ast.expr, call: int | None = None) -> Operand:
         use = self.prog.uses[e]
@@ -556,7 +542,7 @@ class Builder(PlaceBuilder):
         return moved(Place(tmp), t)
 
     def shallow_name(self, e: ast.expr) -> bool:
-        local = self.vars.get(self.prog.bindings.key(e)) if isinstance(e, ast.Name) else None
+        local = self.local_named(e)
         return local is not None and self.locals[local].shallow
 
     def test(self, e: ast.expr) -> Operand:
@@ -570,10 +556,14 @@ class Builder(PlaceBuilder):
         self.emit_call(Intrinsic.NONEMPTY, [self.operand(e)], Place(flag), None, span_of(e))
         return Copy(Place(flag))
 
-    def into_json(self, e: ast.expr, converter: Extern, dest: Place) -> None:
+    def into_json(self, e: ast.expr, converter: Extern | Intrinsic, dest: Place) -> None:
         wanted, use, call = self.prog.value_reads.pop(e), self.prog.uses[e], self.next_call()
         self.prog.uses[e] = Mode.READ
-        given = [] if self.prog.types[e] == NONE else [self.operand(e, call)]
+        held = self.holding_of(e) if converter is Intrinsic.EXC_HELD else None
+        if held is not None:
+            given = [self.ref_to(Place(held), EXCEPTION, RefKind.SHARED, call, span_of(e))]
+        else:
+            given = [] if self.prog.types[e] == NONE else [self.operand(e, call)]
         self.prog.value_reads[e], self.prog.uses[e] = wanted, use
         self.emit_call(converter, given, dest, call, span_of(e))
 
@@ -676,6 +666,8 @@ class Builder(PlaceBuilder):
             self.emit_call(read, [self.operand(e.value)], dest, None, span_of(e))
         elif self.ty(e.value) == UUID:
             self.emit_call(Intrinsic.UUID_HEX, [self.operand(e.value)], dest, None, span_of(e))
+        elif self.ty(e.value) == EXCEPTION:
+            self.emit_call(EXCEPTION_ATTRIBUTES[e.attr], [self.operand(e.value)], dest, None, span_of(e))
         else:
             self.into_Name(e, dest)
 
@@ -895,8 +887,9 @@ class Builder(PlaceBuilder):
         elif e.args and isinstance(e.args[0], ast.GeneratorExp) and self.prog.comprehensions[e.args[0]][2] in FOLDED:
             self.fold(e, dest)
         elif isinstance(target, InstanceOf):
-            if dest is not None:
-                self.instance_test(e, target, dest)
+            self.instance_test(e, target, dest)
+        elif isinstance(target, NewException):
+            self.make_exception(e, target, dest)
         elif target is Intrinsic.NEXT:
             self.next_into(e, dest)
         elif target is Intrinsic.GATHER_OF:
@@ -935,7 +928,15 @@ class Builder(PlaceBuilder):
 
         self.diamond(Copy(Place(more)), taken, ended, where)
 
-    def instance_test(self, e: ast.Call, target: InstanceOf, dest: Place) -> None:
+    def make_exception(self, e: ast.Call, target: NewException, dest: Place | None) -> None:
+        made = self.result_place(dest, EXCEPTION, e)
+        call = self.next_call()
+        given = [self.operand(a, call) for a in e.args]
+        self.emit_call(Make(target.error), given, made, call, span_of(e))
+
+    def instance_test(self, e: ast.Call, target: InstanceOf, dest: Place | None) -> None:
+        if dest is None:
+            return
         where = span_of(e)
         if target.never:
             self.push(Assign(dest, Use(Constant(False, BOOL)), where))

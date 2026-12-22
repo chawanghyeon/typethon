@@ -7,7 +7,7 @@ from typethon.datetimes import binary, unary
 from typethon.decimals import decimal_comparable, decimal_type
 from typethon.errors import error_at, help_only
 from typethon.program import SET_OPERATORS, Intrinsic, Rewrite
-from typethon.special import BINARY, UNARY
+from typethon.special import BINARY, REFLECTED, UNARY
 from typethon.types import (
     BOOL,
     BYTES,
@@ -52,6 +52,14 @@ OPERATORS: dict[Type, tuple[type[ast.operator], ...]] = {
 }
 
 
+OPERATOR_SYMBOLS: dict[type[ast.cmpop], str] = {
+    ast.Eq: "==",
+    ast.NotEq: "!=",
+    ast.Lt: "<",
+    ast.Gt: ">",
+    ast.LtE: "<=",
+    ast.GtE: ">=",
+}
 COMPARING: dict[type[ast.cmpop], str] = {
     ast.Eq: "__eq__",
     ast.NotEq: "__eq__",
@@ -60,7 +68,7 @@ COMPARING: dict[type[ast.cmpop], str] = {
     ast.LtE: "__le__",
     ast.GtE: "__ge__",
 }
-REFLECTED: dict[type[ast.cmpop], str] = {ast.Gt: "__lt__", ast.GtE: "__le__"}
+MIRRORED: dict[type[ast.cmpop], str] = {ast.Gt: "__lt__", ast.GtE: "__le__", ast.Lt: "__gt__", ast.LtE: "__ge__"}
 COMBINED = frozenset((INT, FLOAT))
 COMPARED = frozenset((INT, FLOAT, BOOL))
 
@@ -154,7 +162,18 @@ class Operators(CheckContext):
             return called
         right = self.expr(e.right, left if isinstance(left, ListT | SetT | DictT) else None, Mode.READ)
         left, right = self.held_value(e.left, left), self.held_value(e.right, right)
+        if self.reflected_method(e, left, right):
+            return self.reflected_binop(e, right)
         return plain(self.binop_type(e.op, left, right, e))
+
+    def reflected_method(self, e: ast.BinOp, left: Type, right: Type) -> bool:
+        method = REFLECTED.get(type(e.op))
+        return method is not None and left != right and self.method_of(right, method) is not None
+
+    def reflected_binop(self, e: ast.BinOp, right: Type) -> Type:
+        call, _ = self.operator_call(e, REFLECTED[type(e.op)], e.right, [e.left], right)
+        self.reflected.add(call)
+        return self.rewrite_as(e, Rewrite(call))
 
     def held_value(self, e: ast.expr, t: Type, wanted: Type | None = None) -> Type:
         if not isinstance(t, EnumT) or not self.enums[t.name].mixin:
@@ -334,19 +353,19 @@ class Operators(CheckContext):
         return BOOL
 
     def order_method(self, op: ast.cmpop, t: Type) -> tuple[str | None, bool]:
-        choices = ((COMPARING.get(type(op)), False), (REFLECTED.get(type(op)), True))
+        choices = ((COMPARING.get(type(op)), False), (MIRRORED.get(type(op)), True))
         return next((c for c in choices if c[0] is not None and self.method_of(t, c[0])), (None, False))
 
     def user_order(self, op: ast.cmpop, t: Type, e: ast.Compare) -> Type | None:
         name, swapped = self.order_method(op, t)
-        if self.method_of(t, "__lt__") is not None and name is None and not isinstance(op, ast.Eq | ast.NotEq):
-            raise error_at(
-                e,
-                Code.UNSUPPORTED_OPERATOR,
-                "`<=` and `>=` would call `__le__`, which this class does not define; CPython raises TypeError here",
-                help_only("define `__le__`, write `not (b < a)` for `a <= b`, or compare with `<` and `==`"),
-            )
         if name is None:
+            if type(op) in MIRRORED and any(self.method_of(t, m) is not None for m in MIRRORED.values()):
+                raise error_at(
+                    e,
+                    Code.UNSUPPORTED_OPERATOR,
+                    f"`{show(t)}` has no method for `{OPERATOR_SYMBOLS[type(op)]}`; CPython raises TypeError here",
+                    help_only("define the method, or compare with an operator the class defines"),
+                )
             return None
         if len(e.ops) != 1:
             raise error_at(
@@ -370,6 +389,7 @@ class Operators(CheckContext):
             return BOOL
         self.path_comparison(left, right, e)
         left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
+        self.reject_exception_compare(e, left)
         user = self.user_order(op, left, e)
         if user is not None:
             return user
@@ -379,7 +399,11 @@ class Operators(CheckContext):
                 e,
                 Code.UNSUPPORTED_OPERATOR,
                 f"`{plain}` objects compare by identity in CPython",
-                help_only("add `@dataclass` to compare fields"),
+                help_only(
+                    "remove `eq=False` to compare fields"
+                    if self.classes[plain].dataclass
+                    else "add `@dataclass` to compare fields"
+                ),
             )
         if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
             return BOOL

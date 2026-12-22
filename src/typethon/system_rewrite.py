@@ -31,7 +31,7 @@ def repeatable(e: ast.expr) -> bool:
 
 
 def bound_arguments(node: ast.Call, names: tuple[str, ...], limit: int) -> dict[str, ast.expr] | None:
-    if len(node.args) > limit or any(isinstance(a, ast.Starred) for a in node.args):
+    if len(node.args) > limit or starred(node.args):
         return None
     found = dict(zip(names, node.args, strict=False))
     for kw in node.keywords:

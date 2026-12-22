@@ -2,7 +2,7 @@ import ast
 from dataclasses import dataclass
 
 from typethon.program import Class, Func
-from typethon.types import BOOL, INT, NONE, STR, ClassT, DynT, Type, components
+from typethon.types import BOOL, FLOAT, INT, NONE, STR, ClassT, DynT, Type, components
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,26 @@ SPECIAL: dict[str, Special] = {
     "__or__": Special(1, None),
     "__xor__": Special(1, None),
     "__invert__": Special(0, None),
+    "__truediv__": Special(1, None),
+    "__floordiv__": Special(1, None),
+    "__mod__": Special(1, None),
+    "__pow__": Special(1, None),
+    "__matmul__": Special(1, None),
+    "__radd__": Special(1, None),
+    "__rsub__": Special(1, None),
+    "__rmul__": Special(1, None),
+    "__rtruediv__": Special(1, None),
+    "__rfloordiv__": Special(1, None),
+    "__rmod__": Special(1, None),
+    "__rpow__": Special(1, None),
+    "__rmatmul__": Special(1, None),
+    "__abs__": Special(0, None),
+    "__int__": Special(0, INT),
+    "__float__": Special(0, FLOAT),
+    "__del__": Special(0, NONE),
+    "__rand__": Special(1, None),
+    "__ror__": Special(1, None),
+    "__rxor__": Special(1, None),
 }
 
 CHANGING = ("__call__", "__iter__", "__getitem__", "__setitem__", "__delitem__")
@@ -48,8 +68,15 @@ BINARY: dict[type[ast.operator], str] = {
     ast.BitAnd: "__and__",
     ast.BitOr: "__or__",
     ast.BitXor: "__xor__",
+    ast.Div: "__truediv__",
+    ast.FloorDiv: "__floordiv__",
+    ast.Mod: "__mod__",
+    ast.Pow: "__pow__",
+    ast.MatMult: "__matmul__",
 }
 UNARY: dict[type[ast.unaryop], str] = {ast.USub: "__neg__", ast.UAdd: "__pos__", ast.Invert: "__invert__"}
+REFLECTED = {op: name.replace("__", "__r", 1) for op, name in BINARY.items()}
+CONVERTING = {"abs": "__abs__", "int": "__int__", "float": "__float__"}
 
 
 def method_of(funcs: dict[str, Func], cls: str, name: str) -> Func | None:
@@ -62,7 +89,8 @@ def shown_by_class(funcs: dict[str, Func], classes: dict[str, Class], cls: str, 
     if classes[cls].thrown and kind != "eq":
         return True
     needed = {"str": "__repr__", "repr": "__repr__", "eq": "__eq__"}[kind]
-    return classes[cls].dataclass or method_of(funcs, cls, needed) is not None
+    generated = classes[cls].dataclass and (kind != "eq" or classes[cls].eq)
+    return generated or method_of(funcs, cls, needed) is not None
 
 
 def generated_from_fields(funcs: dict[str, Func], cls: str, kind: str) -> bool:

@@ -230,6 +230,10 @@ class Collector(CheckContext):
                 cls.factories[name] = factory_expr(info.factory)
             if info.kw_only:
                 cls.keyword_only.add(name)
+            if not info.compare:
+                cls.uncompared.add(name)
+            if not info.shown:
+                cls.unshown.add(name)
 
     def constant_value(self, value: ast.expr, expected: Type | None, name: str) -> ast.expr:
         validate_constant_shape(value, self.new_types, "a default value")
@@ -382,6 +386,8 @@ class Collector(CheckContext):
         if name in self.new_types:
             return self.new_type(name)
         cls = class_of(name, self.temporal)
+        if cls is None and (name in EXCEPTIONS or name in self.exceptions):
+            return EXCEPTION
         return PRIMS.get(name) or HIDDEN_TYPES.get(name) if cls is None else TEMPORALS[cls]
 
     def alias_type(self, name: str) -> Type:
@@ -687,8 +693,6 @@ class Collector(CheckContext):
             t = (
                 self.parameter_function(func, arg, ann, mode)
                 if is_callable(ann)
-                else self.caught_type(ann, mode, kind, default)
-                if ann is not None and named(unquoted(ann), EXCEPTIONS)
                 else self.resolve(ann)
                 if ann is not None
                 else self.self_type
@@ -714,16 +718,6 @@ class Collector(CheckContext):
         only = bool(vars(arg).get("positional_only"))
         param = Param(arg.arg, t, taken, value, kind, only=only, inferred=taken is not mode and not keywords)
         self.add_param(func, arg, param)
-
-    def caught_type(self, ann: ast.expr, mode: Mode, kind: ParamKind, default: ast.expr | None) -> Type:
-        if mode is not Mode.READ or default is not None or kind not in (ParamKind.POSITIONAL, ParamKind.KEYWORD):
-            raise error_at(
-                ann,
-                Code.INVALID_TYPE_FORM,
-                "a parameter of a builtin exception type only reads the exception a handler caught, so it takes no "
-                "`inout`, `own`, default or `*`",
-            )
-        return EXCEPTION
 
     def parameter_function(self, func: Func, arg: ast.arg, ann: ast.Subscript, mode: Mode) -> FnT | BoxFnT:
         sig = self.callable_type(ann)

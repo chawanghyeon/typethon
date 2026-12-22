@@ -100,7 +100,6 @@ class Dispatch(CheckContext):
         if call.keywords or len(call.args) != 1 or isinstance(call.args[0], ast.Starred):
             raise error_at(call, Code.INVALID_CALL, "`type` takes one value, as in `type(x).__name__`")
         value = call.args[0]
-        self.reads_exception(value)
         if named(value, (UNFINISHED,)) and self.self_type is not None:
             self.read_as(value, self.self_type)
         elif isinstance(value, ast.Constant) and value.value is None:
@@ -117,6 +116,8 @@ class Dispatch(CheckContext):
         tested = e.args[1] if len(e.args) == 2 and isinstance(e.args[1], ast.Name) else None
         if tested is not None:
             self.not_type_var(tested)
+            if self.exception_test(e, tested):
+                return BOOL
         if e.keywords or tested is None or tested.id not in {*self.classes, *self.record_nodes, *BUILTIN_CLASSES}:
             raise error_at(
                 e,

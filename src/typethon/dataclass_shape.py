@@ -8,12 +8,14 @@ from typethon.codes import Code
 from typethon.errors import error_at, help_only
 
 FLAGS = ("frozen", "kw_only", "slots", "order")
-DEFAULT_ON = ("eq", "repr", "init", "match_args")
+DEFAULT_ON = ("repr", "init", "match_args")
+NO_HASH = "an object has no hash yet, so it cannot be a dict key or set item"
 REFUSED = {
-    "unsafe_hash": "an object has no hash yet, so it cannot be a dict key or set item",
+    "unsafe_hash": NO_HASH,
     "weakref_slot": "an object has no weak reference",
 }
-FIELD_KEYWORDS = ("default", "default_factory", "kw_only")
+FIELD_KEYWORDS = ("default", "default_factory", "kw_only", "compare", "repr")
+FIELD_REFUSED = {"hash": NO_HASH}
 FACTORY_CONSTANTS = {"int": 0, "str": "", "float": 0.0, "bool": False}
 FACTORY_SHAPE = "`default_factory` is `list`, `dict`, `set`, a class or a `lambda:` without parameters"
 UNFIT = (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, ast.NamedExpr, ast.Starred)
@@ -24,6 +26,7 @@ class Options:
     frozen: bool = False
     kw_only: bool = False
     order: bool = False
+    eq: bool = True
 
 
 class Factory(ast.expr):
@@ -36,6 +39,8 @@ class FieldInfo:
     default: ast.expr | None
     factory: ast.expr | None
     kw_only: bool | None
+    compare: bool = True
+    shown: bool = True
 
 
 def flag_value(value: ast.expr, what: str) -> bool:
@@ -46,7 +51,7 @@ def flag_value(value: ast.expr, what: str) -> bool:
 
 def option_value(kw: ast.keyword, found: dict[str, bool]) -> None:
     name = kw.arg or "**"
-    if name in FLAGS:
+    if name in (*FLAGS, "eq"):
         found[name] = flag_value(kw.value, f"{name}=")
     elif name in DEFAULT_ON:
         if not flag_value(kw.value, f"{name}="):
@@ -68,7 +73,10 @@ def decorator_options(deco: ast.expr) -> Options:
     for kw in deco.keywords:
         option_value(kw, found)
     return Options(
-        frozen=found.get("frozen", False), kw_only=found.get("kw_only", False), order=found.get("order", False)
+        frozen=found.get("frozen", False),
+        kw_only=found.get("kw_only", False),
+        order=found.get("order", False),
+        eq=found.get("eq", True),
     )
 
 
@@ -89,19 +97,22 @@ def field_info(item: ast.AnnAssign) -> FieldInfo:
     given = {kw.arg: kw.value for kw in value.keywords if kw.arg in FIELD_KEYWORDS}
     refused = next((kw for kw in value.keywords if kw.arg not in FIELD_KEYWORDS), None)
     if refused is not None:
+        reason = FIELD_REFUSED.get(refused.arg or "", "it is not an option `field` has here")
         raise error_at(
             refused,
             Code.INVALID_CLASS_DEFINITION,
-            f"`field({refused.arg or '**'}=...)` is not supported",
-            help_only("`field` takes `default`, `default_factory` and `kw_only`"),
+            f"`field({refused.arg or '**'}=...)` is not supported: {reason}",
+            help_only("`field` takes `default`, `default_factory`, `kw_only`, `compare` and `repr`"),
         )
     if "default" in given and "default_factory" in given:
         raise error_at(value, Code.INVALID_CLASS_DEFINITION, "`field` cannot take both `default` and `default_factory`")
-    only = given.get("kw_only")
+    only, compare, shown = given.get("kw_only"), given.get("compare"), given.get("repr")
     return FieldInfo(
         given.get("default"),
         given.get("default_factory"),
         None if only is None else flag_value(only, "kw_only="),
+        True if compare is None else flag_value(compare, "compare="),
+        True if shown is None else flag_value(shown, "repr="),
     )
 
 

@@ -1,7 +1,8 @@
-error[invalid-except]: the caught exception `e` can only be printed, passed to `str()`, put in an f-string or raised
+error[unsupported-operator]: exceptions compare by identity in CPython, and exception values here are copies
  --> try_as_compared.py:5:15
   |
 5 |         print(e == e)
-  |               ^
+  |               ^^^^^^
+  = help: compare `type(e).__name__` or `str(e)`
 
 1 error

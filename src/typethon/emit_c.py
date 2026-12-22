@@ -6,7 +6,6 @@ from typethon.c_types import (
     ctype,
     drop,
     equality_functions,
-    exception_functions,
     is_boxed,
     list_functions,
     mangle,
@@ -28,6 +27,7 @@ from typethon.digest_c import digest_definitions, gzip_definitions
 from typethon.emit_frames import FrameEmitter, emitter, frame_structs
 from typethon.emit_func import FuncEmitter, Literals, value_name
 from typethon.enums import enum_functions
+from typethon.exception_c import TRACKED, exception_functions
 from typethon.fs import FS_PREFIX
 from typethon.headers import ASYNC, FS_HEADER, PROCESS_HEADER, RUNTIME, SYNC, header, native_headers
 from typethon.mir import (
@@ -36,7 +36,7 @@ from typethon.mir import (
 )
 from typethon.model_c import model_functions
 from typethon.password_c import password_definitions
-from typethon.program import INIT, Extern, Program
+from typethon.program import INIT, Extern, Intrinsic, Program
 from typethon.re_c import regex_functions
 from typethon.sets import set_functions, shared_functions
 from typethon.special import method_of
@@ -46,6 +46,7 @@ from typethon.system import definitions as system_definitions
 from typethon.system import needed as system_headers
 from typethon.types import (
     BYTES,
+    EXCEPTION,
     STR,
     SYNC_PREFIX,
     ClassT,
@@ -134,9 +135,12 @@ def system_support(emitters: list[FuncEmitter]) -> tuple[list[str], list[str]]:
     return [header(name) for name in system_headers(used)], system_definitions(ctype, mangle)
 
 
+def calls_of(bodies: list[Body]) -> list[Call]:
+    return [b.terminator for body in bodies for b in body.blocks if isinstance(b.terminator, Call)]
+
+
 def uses_fs(bodies: list[Body], prefix: str = FS_PREFIX) -> bool:
-    calls = [b.terminator for body in bodies for b in body.blocks if isinstance(b.terminator, Call)]
-    return any(isinstance(c.callee, Extern) and c.callee.name.startswith(prefix) for c in calls)
+    return any(isinstance(c.callee, Extern) and c.callee.name.startswith(prefix) for c in calls_of(bodies))
 
 
 def optional_headers(prog: Program, bodies: list[Body]) -> list[str]:
@@ -151,8 +155,19 @@ def user_equal(prog: Program) -> frozenset[str]:
     return frozenset(name for name in prog.classes if method_of(prog.funcs, name, "__eq__") is not None)
 
 
+def tracking(bodies: list[Body]) -> str:
+    tracked = any(isinstance(c.callee, Intrinsic) and c.callee in TRACKED for c in calls_of(bodies))
+    return "#define TT_TRACK_CONTEXT 1\n" if tracked else ""
+
+
+def shows_repr(prog: Program, shown: list[Type]) -> bool:
+    held = [*shown, *(t for f in prog.fields().values() for t in f.values())]
+    return STR in held or EXCEPTION in held
+
+
 def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
     out = [*runtime(), *sqlite_runtime(prog), *map(header, optional_headers(prog, bodies))]
+    out[0] = tracking(bodies) + out[0]
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
     frozens = [t for t in sets if isinstance(t, FrozenSetT)]
@@ -175,7 +190,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
     out += vt_structs + [struct_def(prog, t) for t in values if not temporal(t)] + fn_structs
     lesser, equal = user_less(prog), user_equal(prog)
-    helpers = [exception_functions(bodies), class_functions(prog), *(list_functions(t, equal, lesser) for t in lists)]
+    helpers = [exception_functions(prog), class_functions(prog), *(list_functions(t, equal, lesser) for t in lists)]
     helpers += [
         vtable_functions(prog, named),
         *map(dict_functions, dicts),
@@ -187,17 +202,16 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples]), *map(box_functions, found.fns)]
     helpers += [*map(union_functions, found.unions), FOLD_DEFS]
     enums = [EnumT(name) for name in prog.enums]
-    helpers += [shown_functions(t) for t in [STR, BYTES, *enums, *lists, *values, *frozens] if printable(t)]
+    helpers += [shown_functions(t) for t in [STR, BYTES, EXCEPTION, *enums, *lists, *values, *frozens] if printable(t)]
     helpers += [enum_functions(e) for e in prog.enums.values()]
-    fields = prog.fields()
     wrapped = user_equality(prog)
-    helpers += [equality_functions(t, fields, wrapped) for t in [*values, *lists, *frozens]]
+    helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]
     literals = Literals()
     emitters = [emitter(prog, body, literals) for body in bodies]
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
-    reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
+    reprs = {"repr"} if shows_repr(prog, shown) or sets else set()
     models = [*model_functions(prog, bodies), *sqlite_functions(prog, bodies), *sync_functions(prog, bodies)]
     digest = [
         *digest_definitions(functions, prog.web is not None),

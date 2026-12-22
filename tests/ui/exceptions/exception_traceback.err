@@ -1,0 +1,7 @@
+error[unresolved-import]: typethon has no `traceback`: typethon keeps no stack frames, so there is no traceback to format or print; write `f"{type(e).__name__}: {e}"` or read `e.__cause__`
+ --> exception_traceback.py:1:1
+  |
+1 | import traceback
+  | ^^^^^^^^^^^^^^^^
+
+1 error

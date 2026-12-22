@@ -52,7 +52,7 @@ class ImplicitCopies:
             return op
         local = op.place.local
         reused = moves_whole(self.body, op.place) and (local in live or self.lent(local, live))
-        shared = self.body.locals[local].kind is Kind.GLOBAL
+        shared = self.body.locals[local].kind in (Kind.GLOBAL, Kind.CAUGHT)
         return Copy(op.place) if reused or shared or not movable(self.body, op.place) else op
 
     def statement(self, stmt: Statement, live: frozenset[Local]) -> Statement:

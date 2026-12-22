@@ -5,6 +5,7 @@ from typethon.c_types import (
     ctype,
     drop,
     error_code,
+    error_test,
     exception_code,
     is_boxed,
     mangle,
@@ -16,6 +17,7 @@ from typethon.c_types import (
 from typethon.callables import box_value, closure_value
 from typethon.conversions import UNICODE_METHODS
 from typethon.decimals import comparison as native_comparison
+from typethon.exception_c import KEY_KINDS, make_call
 from typethon.format_spec import FormatField
 from typethon.intrinsics import (
     INTRINSICS,
@@ -48,6 +50,7 @@ from typethon.mir import (
     Keep,
     Len,
     Lookup,
+    Make,
     MissingReturn,
     Move,
     Operand,
@@ -76,6 +79,7 @@ from typethon.types import (
     BYTES,
     CATCH_ALL,
     COMPOUND,
+    EXCEPTION,
     EXCEPTIONS,
     FLOAT,
     INT,
@@ -425,9 +429,11 @@ class FuncEmitter:
         return next(m for m in view.members if isinstance(m, DynT) and m.name in lineage)
 
     def read_place(self, rv: Len | ClassTest) -> str:
-        text = self.place(rv.place)[0]
+        text, ty = self.place(rv.place)
         if isinstance(rv, Len):
             return f"{text}.len"
+        if ty == EXCEPTION:
+            return f"({error_test(self.prog, (rv.cls,), text)})"
         low, high = self.ranges[rv.cls]
         return f"tt_isa((const tt_vt *)({text}).vt, {low}, {high})"
 
@@ -503,12 +509,20 @@ class FuncEmitter:
         return exception_code(self.prog, name)
 
     def catch_call(self, errors: tuple[str, ...], held: str) -> str:
+        taken = f"tt_unwinding = false; {held} = tt_take(); tt_caught(&{held});"
         if CATCH_ALL in errors:
-            return f"{{ tt_unwinding = false; {held} = tt_take(); }}"
-        test = raised_test(self.prog, errors)
-        return f"if ({test}) {{ tt_unwinding = false; {held} = tt_take(); }}"
+            return f"{{ {taken} }}"
+        return f"if ({raised_test(self.prog, errors)}) {{ {taken} }}"
 
-    def raise_call(self, name: str | None, types: list[Type], args: list[str], line: int) -> str:
+    def raise_call(self, callee: Raise, types: list[Type], args: list[str], line: int) -> str:
+        chained = callee.chain == "from"
+        cause, given = (args[-1], len(args) - 1) if chained else ("NULL", len(args))
+        raised = self.raised_call(callee.error, types[:given], args[:given], line)
+        if not callee.chain:
+            return raised
+        return f"{{ bool tt_was = tt_unwinding; {raised} if (!tt_was) tt_chain_from({cause}); }}"
+
+    def raised_call(self, name: str | None, types: list[Type], args: list[str], line: int) -> str:
         if name is None:
             return f"tt_reraise({args[0]});"
         code = self.exception_code(name)
@@ -522,6 +536,12 @@ class FuncEmitter:
             self.unicode.add("repr")
         return f"tt_key_error_{mangle(types[0])}({args[0]}, {line}); tt_raised.error = {code};"
 
+    def made_exception(self, name: str, types: list[Type], args: list[str]) -> str:
+        key = KEY_KINDS.get(types[0]) if types and "KeyError" in ancestors(name, self.prog.exceptions) else None
+        if key == "str":
+            self.unicode.add("repr")
+        return make_call(self.prog, name, args[0] if args else None, key)
+
     def call(self, term: Call) -> None:
         types = [self.operand_type(op) for op in term.args]
         args = [self.operand(op) for op in term.args]
@@ -529,7 +549,10 @@ class FuncEmitter:
             self.finish(term, format_value(term.callee, types[0], args[0], term.span.line))
             return
         if isinstance(term.callee, Raise):
-            self.emit(self.raise_call(term.callee.error, types, args, term.span.line))
+            self.emit(self.raise_call(term.callee, types, args, term.span.line))
+            return
+        if isinstance(term.callee, Make):
+            self.finish(term, self.made_exception(term.callee.error, types, args))
             return
         if isinstance(term.callee, Catch):
             assert term.destination is not None
@@ -544,7 +567,7 @@ class FuncEmitter:
         if term.callee in STATEMENTS:
             STATEMENTS[term.callee](self, term, types, args)
             return
-        if (term.callee is Intrinsic.REPR and types[0] == STR) or term.callee is Intrinsic.POPITEM:
+        if (term.callee is Intrinsic.REPR and types[0] in (STR, EXCEPTION)) or term.callee is Intrinsic.POPITEM:
             self.unicode.add("repr")
         if term.callee in (Intrinsic.INT, Intrinsic.FLOAT) and types[0] == STR:
             self.unicode.add("int")

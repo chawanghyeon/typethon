@@ -1,0 +1,7 @@
+error[unresolved-attribute]: an exception has `args`, `__notes__`, `__cause__`, `__context__` and `__suppress_context__`, not `__traceback__`
+ --> exception_attribute_unknown.py:5:15
+  |
+5 |         print(e.__traceback__)
+  |               ^^^^^^^^^^^^^^^
+
+1 error

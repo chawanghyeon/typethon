@@ -243,7 +243,7 @@ class Checker(
         )
         self.bare_returns, self.reading_values = {}, []
         self.start_library()
-        self.exception_reads: set[ast.Name] = set()
+        self.start_exceptions()
         self.raises, self.catches, self.rewrites, self.truths, self.reflected = {}, {}, {}, {}, set()
 
     def run(self) -> Program:
@@ -319,6 +319,7 @@ class Checker(
             lent_items=self.lent_items,
             borrowed=self.borrowed,
             bound_values=self.bound_values,
+            causes=self.causes,
         )
 
     def calls_in(self, func: Func) -> list[ast.Call]:
@@ -535,7 +536,8 @@ class Checker(
                 if not shown_by_class(self.funcs, self.classes, t.name, kind):
                     return t.name
                 if generated_from_fields(self.funcs, t.name, kind):
-                    work += [(ft, inner) for ft in self.classes[t.name].fields.values()]
+                    left = self.classes[t.name].uncompared if kind == "eq" else self.classes[t.name].unshown
+                    work += [(ft, inner) for fn, ft in self.classes[t.name].fields.items() if fn not in left]
         return None
 
     def require_shown(self, t: Type, node: ast.expr, code: Code, kind: str = "str") -> None:
@@ -571,6 +573,7 @@ class Checker(
             {},
             node,
             dataclass=options is not None,
+            eq=options is None or options.eq,
             base=base,
             frozen=frozen,
             abstract=left,
@@ -735,10 +738,19 @@ class Checker(
         t = refined_slot(e, t, expected)
         return self.json_conversion(e, t, expected, use) or self.coerce(e, t, expected, use)
 
-    def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
+    def converted(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
+        exception = self.exception_conversion(e, t, expected, use)
+        if exception is not None:
+            return exception
         if isinstance(t, EnumT) and use is not Mode.INOUT and self.enums[t.name].stands_for(expected):
             self.value_reads[e] = self.enums[t.name].value_type()
             return self.value_reads[e]
+        return None
+
+    def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
+        converted = self.converted(e, t, expected, use)
+        if converted is not None:
+            return converted
         if isinstance(t, ParamT) and isinstance(expected, ClassT | DynT) and self.bounds.get(t.name) == expected.name:
             return expected
         if isinstance(t, ClosureT | BoxFnT) and isinstance(expected, FnT):
@@ -786,12 +798,8 @@ class Checker(
             return made
         t = self.name_type(e)
         self.unlent(e, t, expected, use)
-        if t == EXCEPTION and e not in self.exception_reads:
-            raise error_at(
-                e,
-                Code.INVALID_EXCEPT,
-                f"the caught exception `{e.id}` can only be printed, passed to `str()`, put in an f-string or raised",
-            )
+        if t == EXCEPTION and use is Mode.OWN:
+            self.handed.add(self.bindings.key(e))
         return self.moved_whole(e, t, expected) if use is Mode.OWN else t
 
     def infer_NamedExpr(self, e: ast.NamedExpr, expected: Type | None, use: Mode) -> Type:
@@ -839,7 +847,6 @@ class Checker(
     def formatted(self, v: ast.FormattedValue) -> None:
         if v.conversion not in (-1, ord("s")):
             raise error_at(v, Code.INVALID_FORMAT, "an f-string field takes only the `!s` and `!r` conversions")
-        self.reads_exception(v.value)
         t = self.expr(v.value, None, Mode.READ)
         if temporal(t) and v.format_spec is not None and v.conversion == -1:
             self.temporal_field(v)

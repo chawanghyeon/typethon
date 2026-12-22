@@ -1,7 +1,0 @@
-error[unresolved-attribute]: exception has no fields
- --> exception_cause_read.py:8:19
-  |
-8 |             print(e.__cause__)
-  |                   ^^^^^^^^^^^
-
-1 error

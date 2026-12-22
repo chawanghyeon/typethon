@@ -214,7 +214,7 @@ def str_item(t: Type, ptr: str) -> str:
         return f"tt_print_{mangle(t)}(*{ptr});"
     if t in (DECIMAL, UUID):
         return f"tt_print_{mangle(t)}({'*' if t == UUID else ''}{ptr});"
-    return repr_item(t, ptr)
+    return f"tt_print_exception({ptr});" if t == EXCEPTION else repr_item(t, ptr)
 
 
 def repr_item(t: Type, ptr: str) -> str:
@@ -226,7 +226,7 @@ def repr_item(t: Type, ptr: str) -> str:
         return 'tt_out_text("<function>");'
     if isinstance(t, EnumT):
         return f"tt_repr_{mangle(t)}(*{ptr});"
-    if t in (DECIMAL, UUID):
+    if t in (DECIMAL, UUID, EXCEPTION):
         return f"tt_repr_{mangle(t)}({ptr});"
     assert isinstance(t, Prim)
     return f"tt_print_{t.name}(*{ptr});"
@@ -295,7 +295,7 @@ def list_values(t: ListT) -> dict[str, str]:
         "key": key,
         "item": item,
         "copy_items": copy_items,
-        "drop_items": "" if copied else f"for (int64_t i = 0; i < l->len; i++) {drop(t.elem, '&l->data[i]')}",
+        "drop_items": "" if copied else f"for (int64_t i = l->len; i-- > 0;) {drop(t.elem, '&l->data[i]')}",
         "drop_at": "" if copied else drop(t.elem, "&l->data[p]"),
         "item_copy": duplicate(t.elem, "l->data[i]"),
         "copy_from": duplicate(t.elem, "r->data[i]"),
@@ -695,7 +695,7 @@ def tuple_functions(t: TupleT) -> list[str]:
     owned = [(i, e) for i, e in enumerate(t.elems) if not is_copy(e)]
     defs: list[str] = []
     if owned:
-        drops = " ".join(drop(e, f"&p->f{i}") for i, e in owned)
+        drops = " ".join(drop(e, f"&p->f{i}") for i, e in reversed(owned))
         copies = " ".join(f"r.f{i} = tt_copy_{mangle(e)}(&p->f{i});" for i, e in owned)
         defs += owner_functions(t, drops, copies)
     if printable(t):
@@ -836,21 +836,6 @@ def each_variant(t: UnionT, item: Callable[[Type, str], str]) -> str:
     return variants(t, lambda e, name: item(e, f"&p->{name}"), "p->tag")
 
 
-EXCEPTION_FUNCTIONS = [
-    "static tt_str tt_exception_str(tt_exception *e) { "
-    'return e->key == TT_NO_ARGS ? tt_str_new("", 0) : tt_copy_str(&e->text); }',
-    "static tt_str tt_str_cstr(const char *s) { return tt_str_new(s, (int64_t)strlen(s)); }",
-    "static void tt_print_exception(tt_exception *e) { if (e->key != TT_NO_ARGS) tt_print_str(&e->text); }",
-    "static void tt_reraise(tt_exception *e) { tt_raise_str(e->error, e->text, e->line); tt_raised.key = e->key; "
-    "tt_raised.key_int = e->key_int; if (e->key == TT_STR_KEY) tt_keep(&tt_raised.key_str, e->key_str, e->line); "
-    "tt_hand_over(e); }",
-]
-
-
-def exception_functions(bodies: list[Body]) -> list[str]:
-    return EXCEPTION_FUNCTIONS if any(d.ty == EXCEPTION for body in bodies for d in body.locals) else []
-
-
 def user_text(func: str) -> str:
     return (
         f"if (tt_unwinding) return; tt_text *was = tt_capture(NULL); tt_str s = {c_function(func)}(p); "
@@ -864,9 +849,16 @@ def thrown_functions(prog: Program, name: str, user_str: Func | None) -> list[st
     code = exception_code(prog, name)
     return [
         f"static void tt_forget_{m}(void *p) {{ tt_drop_{m}(p); tt_free(p); }}",
+        f"static void *tt_clone_{m}(void *p) {{ {ct} v = tt_copy_{m}(p); "
+        f"{ct} *c = tt_alloc(sizeof v); *c = v; return c; }}",
         f"static void tt_throw_{m}({ct} v, int line) {{ tt_str s = {text}; "
-        f"if (tt_unwinding) {{ tt_drop_{m}(&v); return; }} tt_raise_str({code}, s, line); tt_drop_str(&s); "
-        f"{ct} *p = tt_alloc(sizeof v); *p = v; tt_raised.data = p; tt_raised.drop = tt_forget_{m}; }}",
+        f"if (tt_unwinding) {{ tt_drop_{m}(&v); tt_drop_str(&s); return; }} tt_raise_str({code}, s, line); "
+        f"tt_drop_str(&s); {ct} *p = tt_alloc(sizeof v); *p = v; tt_raised.data = p; "
+        f"tt_raised.drop = tt_forget_{m}; tt_raised.clone = tt_clone_{m}; }}",
+        f"static tt_exception tt_exception_of_{m}({ct} *p, int line) {{ {ct} v = tt_copy_{m}(p); tt_str s = {text}; "
+        f"tt_exception e = {{0}}; tt_keep(&e.text, s, line); tt_drop_str(&s); e.error = {code}; e.line = line; "
+        f"e.data = tt_alloc(sizeof v); *({ct} *)e.data = v; e.drop = tt_forget_{m}; "
+        f"e.clone = tt_clone_{m}; return e; }}",
     ]
 
 
@@ -874,7 +866,7 @@ def class_shown(prog: Program, name: str) -> list[str]:
     c = prog.classes[name]
     t, m, ct = ClassT(name), mangle(ClassT(name)), ctype(ClassT(name))
     user_repr, user_str = method_of(prog.funcs, name, "__repr__"), method_of(prog.funcs, name, "__str__")
-    fields = [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items()]
+    fields = [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items() if fn not in c.unshown]
     if c.thrown:
         shown = f'tt_out_text("{name}("); tt_repr_str(&p->f_args_text); tt_out_text(")");'
         text = "tt_print_str(&p->f_args_text);"
@@ -899,6 +891,17 @@ def user_less(prog: Program) -> frozenset[str]:
     return frozenset(name for name in prog.classes if class_less(prog, name))
 
 
+def finalizer(prog: Program, name: str) -> str:
+    final = method_of(prog.funcs, name, "__del__")
+    if final is None:
+        return ""
+    return (
+        f"{{ tt_suspended was = tt_made_begin(); {c_function(final.name)}(p); "
+        "if (tt_unwinding) { tt_exception lost = tt_take(); tt_drop_exception(&lost); tt_unwinding = false; } "
+        "tt_close_end(was); } "
+    )
+
+
 def class_functions(prog: Program) -> list[str]:
     defs: list[str] = []
     for name in prog.class_order:
@@ -907,7 +910,7 @@ def class_functions(prog: Program) -> list[str]:
         owned = [(fn, ft) for fn, ft in c.fields.items() if not is_copy(ft)]
         drops = " ".join(drop(ft, f"&p->f_{fn}") for fn, ft in owned)
         copies = " ".join(f"r.f_{fn} = tt_copy_{mangle(ft)}(&p->f_{fn});" for fn, ft in owned)
-        defs += owner_functions(t, f"(void)p; {drops}", copies)
+        defs += owner_functions(t, f"(void)p; {finalizer(prog, name)}{drops}", copies)
         defs += class_shown(prog, name)
         defs += class_less(prog, name)
     return defs
@@ -922,7 +925,11 @@ def exception_code(prog: Program, name: str) -> str:
     return f"(tt_error)(TT_USER + {list(bases).index(name)})" if name in bases else error_code(name)
 
 
-def raised_test(prog: Program, errors: tuple[str, ...]) -> str:
+def error_test(prog: Program, errors: tuple[str, ...], subject: str) -> str:
     bases = prog.exceptions
     names = [n for n in [*EXCEPTIONS, *bases] if set(ancestors(n, bases)) & set(errors)]
-    return " || ".join(f"tt_raised.error == {exception_code(prog, n)}" for n in names)
+    return " || ".join(f"({subject}).error == {exception_code(prog, n)}" for n in names)
+
+
+def raised_test(prog: Program, errors: tuple[str, ...]) -> str:
+    return error_test(prog, errors, "tt_raised")

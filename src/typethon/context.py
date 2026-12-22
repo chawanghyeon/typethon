@@ -21,6 +21,7 @@ from typethon.program import (
     Func,
     FunctionValue,
     Gather,
+    Intrinsic,
     Keyed,
     Param,
     Rewrite,
@@ -65,9 +66,11 @@ class CheckContext(ABC):
     keyed: dict[ast.Call, Keyed]
     entered: set[ast.Subscript]
     boxings: set[tuple[str, str]]
-    exception_reads: set[ast.Name]
+    handed: set[str]
+    noted: dict[str, ast.Call]
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     thrown: dict[ast.Raise, str]
+    causes: dict[ast.Raise, ast.expr | None]
     handling: int
     comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]]
     viewable: set[ast.expr]
@@ -89,7 +92,7 @@ class CheckContext(ABC):
     type_aliases: dict[str, ast.expr]
     new_types: dict[str, ast.Call]
     value_reads: dict[ast.expr, Type]
-    json_calls: dict[ast.expr, Extern]
+    json_calls: dict[ast.expr, Extern | Intrinsic]
     hinted: set[ast.expr]
     bounds: dict[str, str]
     generic_classes: dict[str, tuple[str, ...]]
@@ -340,6 +343,9 @@ class CheckContext(ABC):
     def settle_names(self, node: ast.FunctionDef) -> None: ...
 
     @abstractmethod
+    def caught_object(self, e: ast.expr) -> bool: ...
+
+    @abstractmethod
     def extern(self, e: ast.Call, found: Native) -> Type: ...
 
     @abstractmethod
@@ -495,7 +501,22 @@ class CheckContext(ABC):
     def stored_value(self, value: ast.expr, expected: Type | None) -> Type: ...
 
     @abstractmethod
-    def reads_exception(self, e: ast.expr) -> None: ...
+    def exception_test(self, e: ast.Call, tested: ast.Name) -> bool: ...
+
+    @abstractmethod
+    def exception_attribute(self, e: ast.Attribute) -> Type: ...
+
+    @abstractmethod
+    def exception_object(self, e: ast.Attribute, base: Type) -> bool: ...
+
+    @abstractmethod
+    def start_exceptions(self) -> None: ...
+
+    @abstractmethod
+    def exception_conversion(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None: ...
+
+    @abstractmethod
+    def reject_exception_compare(self, e: ast.Compare, t: Type) -> None: ...
 
     @abstractmethod
     def is_type_call(self, e: ast.expr) -> bool: ...

@@ -1,0 +1,7 @@
+error[unsupported-syntax]: special method `__hash__` is not supported
+ --> special_hash_not_supported.py:5:5
+  |
+5 |     def __hash__(self) -> int:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

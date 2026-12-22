@@ -1,0 +1,8 @@
+error[unsupported-operator]: `Money` has no method for `>=`; CPython raises TypeError here
+  --> special_le_missing.py:10:11
+   |
+10 |     print(Money(1) >= Money(2))
+   |           ^^^^^^^^^^^^^^^^^^^^
+   = help: define the method, or compare with an operator the class defines
+
+1 error

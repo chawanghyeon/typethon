@@ -15,9 +15,9 @@ from typethon.codes import Code
 from typethon.conversions import CONVERSIONS, REDUCIBLE, shown
 from typethon.dataclass_tools import check_asdict
 from typethon.datetimes import class_of
-from typethon.decimal_check import DecimalCalls
 from typethon.decimals import NATIVE_CALLS
 from typethon.errors import CHANGING_COPY, Applicability, Fix, error_at, help_only, inserted, replaced, span_of
+from typethon.exception_values import ExceptionValues
 from typethon.files import SPECIAL_CALLS
 from typethon.fs import is_path_name
 from typethon.key_arguments import NOT_A_KEY
@@ -45,7 +45,7 @@ from typethon.program import (
     Var,
     positional_params,
 )
-from typethon.special import method_of
+from typethon.special import CONVERTING, method_of
 from typethon.syntax import (
     BUILTINS,
     undefined,
@@ -145,7 +145,7 @@ def method_owner(t: Type) -> str:
     return next((kind for kind, held in kinds.items() if isinstance(t, held)), t.name if isinstance(t, Prim) else "")
 
 
-class Callee(MathCalls, DecimalCalls, Temporals):
+class Callee(MathCalls, ExceptionValues, Temporals):
     math: bool
     copy_module: bool
     import_line: int
@@ -268,7 +268,7 @@ class Callee(MathCalls, DecimalCalls, Temporals):
             return self.call_object(e, e.func)
         if name in self.funcs or name in self.classes or name in self.record_nodes:
             return self.call_named(e, name)
-        if name in self.new_types or name in self.enums or class_of(name, self.temporal) is not None:
+        if self.names_value(name):
             return self.named_value(e, name)
         if e in self.keyed or name in ("set", "frozenset", "tuple"):
             return self.keyed_call(e, name) if e in self.keyed else getattr(self, f"{name}_of")(e)
@@ -292,7 +292,13 @@ class Callee(MathCalls, DecimalCalls, Temporals):
         e.func = f
         return self.call_attribute(e, f)
 
+    def names_value(self, name: str) -> bool:
+        known = name in self.new_types or name in self.enums or class_of(name, self.temporal) is not None
+        return known or self.names_exception(name)
+
     def named_value(self, e: ast.Call, name: str) -> Type:
+        if self.names_exception(name):
+            return self.new_exception(e, name)
         cls = class_of(name, self.temporal)
         if cls is not None and name not in self.new_types and name not in self.enums:
             return self.temporal_new(e, cls)
@@ -555,6 +561,18 @@ class Callee(MathCalls, DecimalCalls, Temporals):
         self.receivers.add(call)
         return call, t
 
+    def object_builtin(self, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
+        if name in SIZED_BUILTINS:
+            return self.sized_object(e, name, t)
+        return self.converted_object(e, name, t) if name in CONVERTING else None
+
+    def converted_object(self, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
+        if self.method_of(t, CONVERTING[name]) is None:
+            return None
+        call, ret = self.operator_call(e, CONVERTING[name], e.args[0], [], t)
+        self.rewrites[e] = Rewrite(call)
+        return ret
+
     def sized_object(self, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
         wanted = [("__bool__", False), ("__len__", True)] if name == "bool" else [("__len__", True)]
         for method, counted in wanted:
@@ -568,8 +586,6 @@ class Callee(MathCalls, DecimalCalls, Temporals):
     def passed(self, a: ast.expr, p: Param) -> Mode:
         if p.inferred:
             self.temporaries.add(a)
-        if p.type == EXCEPTION:
-            self.reads_exception(a)
         return p.mode
 
     def bind_call(self, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> list[ast.expr]:
@@ -614,8 +630,6 @@ class Callee(MathCalls, DecimalCalls, Temporals):
         if name == "print":
             return self.print_arguments(e)
         intrinsic = Intrinsic(name)
-        if intrinsic is Intrinsic.STR and e.args:
-            self.reads_exception(e.args[0])
         if len(e.args) == 2 and any(len(key) == 3 and key[0] is intrinsic for key in CONVERSIONS):
             left, right = self.args(e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
             if (intrinsic, left, right) not in CONVERSIONS:
@@ -630,8 +644,8 @@ class Callee(MathCalls, DecimalCalls, Temporals):
 
     def builtin_result(self, e: ast.Call, name: str, t: Type) -> Type:
         intrinsic = Intrinsic(name)
-        if name in SIZED_BUILTINS and isinstance(t, ClassT | DynT):
-            found = self.sized_object(e, name, t)
+        if isinstance(t, ClassT | DynT):
+            found = self.object_builtin(e, name, t)
             if found is not None:
                 return found
         if (name in SIZED_BUILTINS and sized(t)) or (name == "bool" and t in ZERO_IS_FALSE):
@@ -649,7 +663,6 @@ class Callee(MathCalls, DecimalCalls, Temporals):
 
     def print_arguments(self, e: ast.Call) -> Type:
         for k, arg in enumerate(e.args):
-            self.reads_exception(arg)
             t = self.expr(arg, None, Mode.READ)
             spoken = self.enum_text(arg, t)
             a = arg
@@ -914,7 +927,3 @@ class Callee(MathCalls, DecimalCalls, Temporals):
             self.expr(base, None, use)
         elif use is Mode.OWN:
             self.uses[base] = use
-
-    def reads_exception(self, e: ast.expr) -> None:
-        if isinstance(e, ast.Name):
-            self.exception_reads.add(e)

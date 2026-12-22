@@ -1,0 +1,7 @@
+error[invalid-arguments]: `ValueError` takes at most one argument, the message
+ --> exception_made_two_arguments.py:2:9
+  |
+2 |     e = ValueError("a", "b")
+  |         ^^^^^^^^^^^^^^^^^^^^
+
+1 error

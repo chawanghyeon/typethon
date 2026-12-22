@@ -26,6 +26,7 @@ from typethon.special import SPECIAL
 from typethon.types import (
     BOOL,
     BYTES,
+    EXCEPTION,
     FLOAT,
     INT,
     LIBRARY,
@@ -478,6 +479,29 @@ def crossing_roots(prog: Program, funcs: list[Func]) -> list[tuple[Type, ast.AST
 KEPT_INSIDE = help_only("call it from a function of the module, or leave it out of `__all__`")
 
 
+def reject_exception_value(t: Type, node: ast.AST) -> None:
+    if t == EXCEPTION:
+        raise error_at(
+            node,
+            Code.INVALID_EXPORT,
+            f"an exception is a value only inside the module, and {REACHED} one yet",
+            help_only("raise it, or pass its `str(e)` across"),
+        )
+
+
+def reject_dataclass_options(prog: Program, t: Type) -> None:
+    if not isinstance(t, ClassT):
+        return
+    cls = prog.classes[t.name]
+    if cls.dataclass and (not cls.eq or cls.uncompared or cls.unshown):
+        raise error_at(
+            cls.node,
+            Code.INVALID_EXPORT,
+            f"`{t.name}` leaves out `eq`, `compare=False` or `repr=False`, and {REACHED} one yet",
+            help_only("export a dataclass that compares and shows every field"),
+        )
+
+
 def reject_function_value(t: Type, node: ast.AST) -> None:
     if isinstance(t, FnT | BoxFnT):
         raise error_at(
@@ -495,6 +519,8 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
     def visit(t: Type, node: ast.AST) -> None:
         check_library(t, node)
         reject_function_value(t, node)
+        reject_exception_value(t, node)
+        reject_dataclass_options(prog, t)
         if t in entered:
             return
         if isinstance(t, DynT) or (isinstance(t, ClassT) and "[" in t.name):

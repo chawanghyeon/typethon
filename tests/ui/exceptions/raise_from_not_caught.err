@@ -1,13 +1,7 @@
-error[invalid-raise]: `from` takes the exception a handler caught, as in `except KeyError as err:`, or `None`
- --> raise_from_not_caught.py:2:32
-  |
-2 |     raise ValueError("a") from KeyError("b")
-  |                                ^^^^^^^^^^^^^
-
-error[invalid-raise]: `from` takes the exception a handler caught, as in `except KeyError as err:`, or `None`
+error[invalid-raise]: `from` takes an exception or `None`
  --> raise_from_not_caught.py:7:32
   |
 7 |     raise ValueError("a") from err
   |                                ^^^
 
-2 errors
+1 error

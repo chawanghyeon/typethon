@@ -191,7 +191,7 @@ static bool tt_splice_at_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t 
         }
         return true;
     }
-    for (int64_t p = a; p < a + k; p++) tt_drop_item_$m(l, p);
+    for (int64_t p = a + k; p-- > a;) tt_drop_item_$m(l, p);
     int64_t len = tt_size(l->len - k, r->len, 1);
     tail = l->len - a - k;
     if (len > l->cap) tt_reserve_$m(l, len);

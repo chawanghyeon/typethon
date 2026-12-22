@@ -14,10 +14,7 @@ static void tt_task_keep_error(tt_task *task) {
 
 static void tt_task_raise(tt_task *task) {
     if (!task->failed || tt_unwinding) return;
-    tt_raise_str(task->error.error, task->error.text, task->error.line);
-    tt_raised.key = task->error.key;
-    tt_raised.key_int = task->error.key_int;
-    if (task->error.key_str.ptr) tt_keep(&tt_raised.key_str, task->error.key_str, task->error.line);
+    tt_reraise(&task->error);
 }
 
 static void tt_task_release(tt_task *task) {

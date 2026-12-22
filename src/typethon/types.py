@@ -221,7 +221,7 @@ TEXTS = (STR, BYTES)
 NUMBERS = (INT, FLOAT)
 ZERO_IS_FALSE = (*NUMBERS, DECIMAL, TIMEDELTA)
 KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, *LIBRARY, EnumT, ParamT)
-VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY, EnumT)
+VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY, EXCEPTION, EnumT)
 WEBSOCKET = ClassT("WebSocket")
 HANDLES: tuple[Leaf, ...] = (*VALUES, WEBSOCKET, BoxFnT)
 ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY)
@@ -259,6 +259,7 @@ class Kind(Enum):
     UPDATE = "augmented assignment target"
     INDEXED = "indexed item"
     GLOBAL = "module value"
+    CAUGHT = "caught exception"
 
 
 def embedded(t: Type) -> list[Type]:

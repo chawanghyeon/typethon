@@ -7,8 +7,8 @@ from typethon.astutil import (
     method_call,
     source_text,
 )
-from typethon.build_await import AwaitBuilder
 from typethon.build_loops import moved
+from typethon.build_raises import RaiseBuilder
 from typethon.errors import Span, span_of
 from typethon.mir import (
     Aggregate,
@@ -35,6 +35,7 @@ from typethon.program import (
     defaulted_get,
 )
 from typethon.types import (
+    EXCEPTION,
     INT,
     UUID,
     ClassT,
@@ -57,7 +58,7 @@ from typethon.types import (
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript, ast.NamedExpr)
 
 
-class PlaceBuilder(AwaitBuilder):
+class PlaceBuilder(RaiseBuilder):
     def borrow(self, value: ast.expr, held: Place, where: Span) -> None:
         decl = self.locals[held.local]
         kind = decl.ref or RefKind.SHARED
@@ -126,7 +127,10 @@ class PlaceBuilder(AwaitBuilder):
         prog = self.prog
         made = e in prog.fresh_subscripts or e in prog.rewrites or e in prog.value_reads or self.type_named(e)
         made = made or e in prog.bound_values
-        made = made or (isinstance(e, ast.Attribute) and self.prog.types.get(e.value) == UUID)
+        read = (
+            self.prog.value_reads.get(e.value) or self.prog.types.get(e.value) if isinstance(e, ast.Attribute) else None
+        )
+        made = made or read in (UUID, EXCEPTION)
         return isinstance(e, MEMBER) and not made and not self.enum_read(e)
 
     def enum_read(self, e: ast.expr) -> bool:

@@ -18,6 +18,7 @@ from typethon.conversions import (
 )
 from typethon.coroutines import ASYNC_INTRINSICS
 from typethon.decimals import NATIVE_RENDERS
+from typethon.exception_c import EXCEPTION_RENDERS
 from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.program import SET_CHAINS, SET_METHODS, Intrinsic
 from typethon.types import (
@@ -486,4 +487,5 @@ INTRINSICS: dict[Intrinsic, Render] = {
     **{i: partial(set_operation, i) for i in SET_METHODS.values()},
     **{i: partial(keyed_of, i) for i in (Intrinsic.SORT_BY, Intrinsic.SORTED_BY, Intrinsic.MIN_BY, Intrinsic.MAX_BY)},
     **NATIVE_RENDERS,
+    **EXCEPTION_RENDERS,
 }

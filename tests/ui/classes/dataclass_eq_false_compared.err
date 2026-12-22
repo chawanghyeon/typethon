@@ -1,0 +1,8 @@
+error[unsupported-operator]: `Handle` objects compare by identity in CPython
+  --> dataclass_eq_false_compared.py:12:11
+   |
+12 |     print(a == b)
+   |           ^^^^^^
+   = help: remove `eq=False` to compare fields
+
+1 error
