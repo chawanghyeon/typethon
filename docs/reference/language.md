@@ -36,7 +36,7 @@ if __name__ == "__main__":
   `import copy` for everything else. The compiler rejects `.copy()` where CPython would share inner objects, and
   every move error names the copy that fits the type.
 - `int`, `float` and `bool` are copied on every use.
-- A `str`, and a tuple or optional made only of `int`, `float`, `bool` and `str`, never changes, so sharing it and
+- A `str` or `bytes`, and a tuple or optional made only of `int`, `float`, `bool`, `str` and `bytes`, never changes, so sharing it and
   copying it look the same, as CPython shares strings. Such a value moves on its last use and is copied where a
   move would be rejected: `[i.name for i in items]`, `out.append(w)` in a loop over `words`, `t = s` followed by
   a use of `s`, `seen.append(s)` for a read parameter `s`, or `print(s, {s: 1})`, where another argument still
@@ -71,7 +71,7 @@ references, such as graphs, hold list indices instead.
 
 ## Types and syntax
 
-- `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` and `set[T]` whose keys and items are `int`, `str`,
+- `int` (64-bit), `float`, `bool`, `str`, `bytes`, `list[T]`, `dict[K, V]` and `set[T]` whose keys and items are `int`, `str`,
   `bool`, enums, or tuples or unions of them, such as `set[tuple[int, int]]`, `T | None`, unions such as `int | str`,
   `tuple[A, B]`, `tuple[T, ...]`, `NamedTuple` classes, enums, and classes with fields and methods. A class with fields needs `@dataclass` or an `__init__` method,
   because CPython builds `P(1, "a")` only through one of them.
@@ -354,7 +354,8 @@ references, such as graphs, hold list indices instead.
 - `raise E`, `raise E()` and `raise E(message)` raise the exception; uncaught, it panics with the message, or with
   the exception's name when there is none. `E` is `Exception`, `ArithmeticError` (`ZeroDivisionError`,
   `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `AssertionError`,
-  `RuntimeError` (`NotImplementedError`, `RecursionError`), `MemoryError`, or a class of the module such as
+  `RuntimeError` (`NotImplementedError`, `RecursionError`), `MemoryError`, `UnicodeError` (`UnicodeDecodeError`,
+  `UnicodeEncodeError`, under `ValueError`, raised by `encode` and `decode`), or a class of the module such as
   `class ParseError(ValueError): pass`, which names one base exception defined above it and holds only `pass`. The
   message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
   key instead, an `int`, `str` or `bool`. A `raise` ends its path as `return` does, and `if x is None: raise ...`
@@ -570,6 +571,17 @@ references, such as graphs, hold list indices instead.
   `float(s)` accepts: the same whitespace, signs, underscores and digits, a fraction and an exponent, and `inf`,
   `infinity` and `nan` in any case; the digits are rewritten in ASCII and read by C's `strtod`, which rounds
   correctly as CPython's `dtoa.c` does. Hexadecimal and `nan(...)`, which `strtod` reads, are rejected as in CPython.
+- `bytes` is an immutable sequence of ints from 0 to 255, copied where a `str` is. `b"..."` literals take CPython's
+  escapes, and `bytes(n)`, `bytes([1, 2])`, `bytes(b)` and `bytes.fromhex("0a ff")` build one. `len`, `b[i]` (an `int`),
+  slices with or without a step, `for x in b`, `+`, `*`, `==`, `<`, `in` with an `int` or a `bytes`, a dict key, a set item,
+  `print`, `repr` and f-strings (`b'a\x00'`) work as in CPython; `300 in b` raises `ValueError`, and `bytes([300])`
+  raises `ValueError`. `startswith`, `endswith`, `find`, `count`, `replace`, `split`, `rsplit`, `strip`, `lstrip`,
+  `rstrip`, `upper`, `lower` (ASCII only, as CPython's), `bytes.join(list[bytes])` and `hex()` follow CPython. `s.encode()`
+  and `b.decode()` take the encoding (`"utf-8"`, `"ascii"` or `"latin-1"`, and the aliases CPython knows) and `errors`
+  (`"strict"`, `"ignore"` or `"replace"`) as string literals, as the compiler picks the codec, and raise
+  `UnicodeDecodeError` or `UnicodeEncodeError` with CPython's message. `bytearray` is rejected, as a buffer
+  that changes in place would share its storage; build a `list[int]` and call `bytes(items)`. A `str` and a `bytes` never
+  mix: `"a" + b"b"` and `b"a" == "a"` are errors, as `python -b` and mypy treat them.
 - f-strings format `int`, `float`, `bool` and `str` with CPython's format spec mini-language: fill, alignment,
   sign, `#`, `0`, width, `,` and `_` grouping, precision and the types `bcdoxX` and `eEfFgG%`. Output matches
   CPython's `format`, and a random test compares the two. A spec is a literal, `!s` and `!r` are the conversions,

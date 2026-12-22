@@ -88,9 +88,12 @@ static void tt_text_put(tt_text *t, const char *p, size_t n) {
     t->len += n;
 }
 
+#define TT_MOST_ITEMS ((int64_t)1 << 47)
+
 static bool tt_size_fits(int64_t base, int64_t count, int64_t each, int line) {
     int64_t product, total;
-    if (!__builtin_mul_overflow(count, each, &product) && !__builtin_add_overflow(base, product, &total) && total >= 0)
+    if (!__builtin_mul_overflow(count, each, &product) && !__builtin_add_overflow(base, product, &total) && total >= 0 &&
+        total <= TT_MOST_ITEMS)
         return true;
     tt_raise(TT_MEMORY_ERROR, "out of memory", line);
     return false;

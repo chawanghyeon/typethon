@@ -47,6 +47,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
 | `methods.py` | the methods of `list`, `str`, `dict` and `set`: the arguments each takes, the type it gives and the change it makes to its receiver, mixed into the checker | `rustc_hir_typeck::method` |
+| `byte_methods.py` | the `bytes` type's methods, `bytes.fromhex`, and `str.encode` and `bytes.decode` with the codec and error handler as literals the checker turns into constants, mixed into the checker | `rustc_hir_typeck::method` |
 | `context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
 | `lower.py` | desugaring before names are resolved: each `match` into an `if`/`elif` chain of tests and capture assignments, each `key=` into a list comprehension of keys, a `map(f, xs)` or `filter(f, xs)` that a `for`, a comprehension or `list`, `sum` or `join` reads into the generator, loop or comprehension it means, `list(x)` and `dict(x)` into comprehensions whose loop variables each record the code they stand for and whether it copies, hands out or reads the items, so the checker states a broken rule in the program's words, `d.setdefault(k, v)` into the entry `d[k]` that adds `v` first, `a = b = v` into one temporary stored into each target, `a, *rest = xs` into a length check, an index for each name and a comprehension for `rest`, `(*xs, y)` into `tuple([*xs, y])`, `print(*xs)` into a `join`, and `@classmethod` into `@staticmethod` | `rustc_ast_lowering` |
 | `unpacking.py` | `a, *rest = xs` into one assignment per target, after a test that `xs` holds enough items | `rustc_ast_lowering` destructuring assignment |
@@ -163,7 +164,7 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    CPython's order, and `unicode.py` writes the Unicode tables read from the running CPython. `headers.py` lists
    the hand-written C of the `runtime/` folder in the order it is emitted, one header per concern as CPython
    keeps one file per object type: output and panics, exceptions, memory, `str`, hashing, indexing, `str`
-   methods, arithmetic, `math` functions, builtins, substring search and float formatting, then `extension.h` for extension modules
+   methods, arithmetic, builtins, substring search, float formatting and `bytes`, then `extension.h` for extension modules
    and `unicode.h` for the Unicode tables. `list.h` and `set.h` hold the per-type list and set functions as C
    templates, as Cython keeps its utility code in `Cython/Utility/`: each `//// name` section is filled in for one
    element type, so the C reads as C and only the parts that differ by type stay in Python.

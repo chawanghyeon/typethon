@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `bytes` has no method `copy` in typethon
+ --> bytes_methods_unsupported.py:3:11
+  |
+3 |     print(data.copy())
+  |           ^^^^^^^^^
+  = help: it has count, decode, endswith, find, hex, join, lower, lstrip, replace, rsplit, rstrip, split, startswith, strip, upper
+
+1 error

@@ -17,6 +17,7 @@ VALUES = {
     "float": ["2.5", "-0.5", "1e300", 'float("inf")', 'float("nan")'],
     "bool": ["True", "False"],
     "str": ['"ab"', '"é"'],
+    "bytes": ['b"ab"', 'b"\\xff"'],
     "list[int]": ["[1, 2]", "[-4]"],
     "list[str]": ['["a", "b"]'],
     "tuple": ["(1, 2)", "(2,)"],

@@ -1,9 +1,9 @@
 import ast
 
 from typethon.astutil import as_list, is_method, loaded, named, placed, source_text
+from typethon.byte_methods import ByteMethods
 from typethon.class_shape import is_none
 from typethon.codes import Code
-from typethon.context import CheckContext
 from typethon.conversions import STR_CASES, STR_PREDICATES
 from typethon.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.program import (
@@ -48,7 +48,7 @@ from typethon.types import (
 
 SPLITS = ("split", "rsplit")
 SPLIT_PARAMS = (("sep", STR), ("maxsplit", INT))
-KEYWORD_METHODS = ("sort", *SPLITS)
+KEYWORD_METHODS = ("sort", *SPLITS, "encode", "decode")
 STR_OPTIONAL: dict[str, tuple[list[Type], Type, Intrinsic, Intrinsic]] = {
     **{name: ([], STR, Intrinsic(f"{name}_chars"), Intrinsic(name)) for name in ("strip", "lstrip", "rstrip")},
     **{name: ([INT], STR, Intrinsic(name), Intrinsic(f"{name}_space")) for name in ("ljust", "rjust", "center")},
@@ -80,7 +80,7 @@ DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
 TUPLE_METHODS = ("count", "index")
 METHOD_OWNERS = {
     "list": LIST_METHODS,
-    "str": {*STR_OPTIONAL, *STR_SIGNATURES, *STR_RANGED, *SPLITS, "join"},
+    "str": {*STR_OPTIONAL, *STR_SIGNATURES, *STR_RANGED, *SPLITS, "join", "encode"},
     "dict": {"get", "pop", "popitem", "clear", "update", "setdefault", "items", *DICT_VIEWS},
     "set": {"add", "discard", "remove", "pop", "clear", *SET_METHODS},
 }
@@ -114,7 +114,7 @@ def no_keywords(e: ast.Call) -> None:
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "keyword arguments are not supported")
 
 
-class Methods(CheckContext):
+class Methods(ByteMethods):
     calls: dict[ast.Call, CallTarget]
     lookups: set[ast.Call]
     generators: dict[ast.GeneratorExp, Gather]
@@ -334,35 +334,49 @@ class Methods(CheckContext):
 
     def str_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
         self.receive(f.value, recv, Mode.READ)
+        if name == "encode":
+            return self.str_encode(e)
         if name == "join":
-            return self.joined(e)
+            return self.joined(e, STR)
         if name in SPLITS:
-            return self.split(e, name)
+            return self.split(e, name, STR)
         if name in STR_RANGED:
             return self.str_ranged(e, name)
         if name in STR_SIGNATURES:
-            params, ret = STR_SIGNATURES[name]
-            self.args(e, [(p, Mode.READ) for p in params], f"`{name}`")
-            return ret
+            return self.read_args(e, name, STR_SIGNATURES[name])
         required, ret, full, short = STR_OPTIONAL[name]
         given = len(e.args) > len(required)
         self.args(e, [(p, Mode.READ) for p in [*required, STR][: len(required) + given]], f"`{name}`")
         self.calls[e] = full if given else short
         return ret
 
-    def joined(self, e: ast.Call) -> Type:
-        if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp):
-            self.generators[e.args[0]] = Gather.JOIN
-            self.expr(e.args[0], None, Mode.OWN)
+    def read_args(self, e: ast.Call, name: str, signature: tuple[list[Type], Type]) -> Type:
+        params, ret = signature
+        self.args(e, [(p, Mode.READ) for p in params], f"`{name}`")
+        return ret
+
+    def joined(self, e: ast.Call, text: Type) -> Type:
+        generator = e.args[0] if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp) else None
+        if generator is not None and text != STR:
+            raise error_at(
+                generator,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"`join` of {show(text)} takes a `list[{show(text)}]`, not a generator",
+                help_only("write the generator as a list comprehension in `[...]`"),
+            )
+        if generator is not None:
+            self.generators[generator] = Gather.JOIN
+            self.expr(generator, None, Mode.OWN)
             return STR
         if len(e.args) != 1:
-            self.args(e, [(ListT(STR), Mode.READ)], "`join`")
-        items = self.expr(e.args[0], ListT(STR), Mode.READ)
-        if not isinstance(items, ListT):
+            self.args(e, [(ListT(text), Mode.READ)], "`join`")
+        items = self.expr(e.args[0], ListT(text), Mode.READ)
+        if not isinstance(items, ListT) and text == STR:
             return self.expr(self.looped(e, items, Gather.JOIN), None, Mode.OWN)
-        if items.elem != STR:
-            raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`join` takes str items, got {show(items)}")
-        return STR
+        if not isinstance(items, ListT) or items.elem != text:
+            what = f"`join` takes {show(text)} items, got {show(items)}"
+            raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, what)
+        return text
 
     def str_ranged(self, e: ast.Call, name: str) -> Type:
         texts, ints, ret = STR_RANGED[name]
@@ -384,15 +398,15 @@ class Methods(CheckContext):
             options = "a str or a `tuple[str, ...]`" if several else "a str"
             raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"argument 1 of {what} must be {options}, got {show(t)}")
 
-    def split(self, e: ast.Call, name: str) -> Type:
+    def split(self, e: ast.Call, name: str, text: Type) -> Type:
         if len(e.args) > len(SPLIT_PARAMS):
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes at most 2 arguments, got {len(e.args)}")
         given = self.keyword_values(e, [p for p, _ in SPLIT_PARAMS], f"`{name}`")
-        passed = [(given[p], t) for p, t in SPLIT_PARAMS if p in given and not is_none(given[p])]
+        passed = [(given[p], text if t == STR else t) for p, t in SPLIT_PARAMS if p in given and not is_none(given[p])]
         self.arguments[e] = [a for a, _ in passed]
         self.args(e, [(t, Mode.READ) for _, t in passed], f"`{name}`")
         self.calls[e] = Intrinsic(name)
-        return ListT(STR)
+        return ListT(text)
 
     def set_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: SetT) -> Type:
         if isinstance(recv, FrozenSetT) and name in SET_CHANGING:

@@ -19,10 +19,12 @@ from typethon.conversions import (
 from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.program import SET_CHAINS, SET_METHODS, Intrinsic
 from typethon.types import (
+    BYTES,
     FLOAT,
     INT,
     INT_MIN,
     STR,
+    TEXTS,
     DictT,
     ListT,
     SetT,
@@ -33,8 +35,8 @@ from typethon.types import (
 )
 
 
-def c_string(s: str) -> tuple[str, int]:
-    data = s.encode()
+def c_string(s: str | bytes) -> tuple[str, int]:
+    data = s if isinstance(s, bytes) else s.encode()
     body = "".join(chr(c) if 32 <= c < 127 and chr(c) not in '"\\?' else f"\\{c:03o}" for c in data)
     return f'"{body}"', len(data)
 
@@ -50,9 +52,9 @@ def constant(v: object) -> str:
         if text in special:
             return special[text]
         return text if any(c in text for c in ".e") else text + ".0"
-    assert isinstance(v, str)
+    assert isinstance(v, str | bytes)
     literal, n = c_string(v)
-    return f"tt_str_new({literal}, {n})"
+    return f"tt_{'bytes' if isinstance(v, bytes) else 'str'}_new({literal}, {n})"
 
 
 TEMPLATES: dict[Intrinsic, str] = {
@@ -150,7 +152,26 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.NEXT: "tt_resume_{m}({0}, false)",
     Intrinsic.YIELDED: "(({0})->state > 0)",
     Intrinsic.LIST_SWAP: "tt_swap_{m}({0}, {1}, {2}, {line})",
+    Intrinsic.ENCODE: "tt_str_encode({0}, {1}, {2}, {line})",
+    Intrinsic.DECODE: "tt_bytes_decode({0}, {1}, {2}, {line})",
+    Intrinsic.BYTES_HEX: "tt_bytes_hex({0})",
+    Intrinsic.FROMHEX: "tt_bytes_fromhex({0}, {line})",
 }
+TEXT_OR_BYTES = (
+    *(Intrinsic(name) for name in ("join", "strip", "lstrip", "rstrip")),
+    *(Intrinsic(f"{name}_chars") for name in ("strip", "lstrip", "rstrip")),
+    *(Intrinsic(name) for name in ("upper", "lower", "replace", "str_index", "str_slice", "str_step", "str_next")),
+)
+
+
+def by_receiver(template: str, types: list[Type], args: list[str], line: int) -> str:
+    return rendered(template.replace("tt_str_", "tt_bytes_") if types[0] == BYTES else template, types, args, line)
+
+
+def rendered(render: "Render", types: list[Type], args: list[str], line: int) -> str:
+    if isinstance(render, str):
+        return render.format(*args, m=mangle(types[0]), line=line)
+    return render(types, args, line)
 
 
 def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
@@ -264,6 +285,8 @@ RANGED: dict[Intrinsic, str] = {
 
 
 def ranged_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
+    if types[0] == BYTES:
+        return f"tt_bytes_{intrinsic.value}({', '.join(args)})"
     start = args[2] if len(args) > 2 else "0"
     end = args[3] if len(args) > 3 else "INT64_MAX"
     items = f"({args[1]})->data, ({args[1]})->len" if isinstance(types[1], VarTupleT) else f"{args[1]}, 1"
@@ -275,9 +298,10 @@ def expandtabs_of(types: list[Type], args: list[str], line: int) -> str:
 
 
 def split_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
-    sep = args[1] if len(types) > 1 and types[1] == STR else "NULL"
+    sep = args[1] if len(types) > 1 and types[1] in TEXTS else "NULL"
     limit = args[-1] if types[-1] == INT and len(types) > 1 else "-1"
-    return f"tt_str_{intrinsic.value}({args[0]}, {sep}, {limit}, {line})"
+    prefix = "tt_bytes_" if types[0] == BYTES else "tt_str_"
+    return f"{prefix}{intrinsic.value}({args[0]}, {sep}, {limit}, {line})"
 
 
 def set_of(types: list[Type], args: list[str], line: int) -> str:
@@ -357,6 +381,7 @@ Render = str | Callable[[list[Type], list[str], int], str]
 
 INTRINSICS: dict[Intrinsic, Render] = {
     **TEMPLATES,
+    **{i: partial(by_receiver, TEMPLATES[i]) for i in TEXT_OR_BYTES},
     **{intrinsic: partial(convert, intrinsic) for intrinsic, *_ in CONVERSIONS},
     **{Intrinsic(name): partial(math_render, name) for name in MATH_ARITIES},
     Intrinsic.HYPOT: hypot_render,

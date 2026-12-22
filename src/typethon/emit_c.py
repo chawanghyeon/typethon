@@ -35,7 +35,16 @@ from typethon.enums import enum_functions
 from typethon.format_spec import FormatField
 from typethon.generators import DONE, drop_function, resume_prototype
 from typethon.headers import RUNTIME, header
-from typethon.intrinsics import INTRINSICS, c_string, constant, format_value, same_item, tuple_fields, value_test
+from typethon.intrinsics import (
+    INTRINSICS,
+    c_string,
+    constant,
+    format_value,
+    rendered,
+    same_item,
+    tuple_fields,
+    value_test,
+)
 from typethon.mir import (
     Aggregate,
     Assert,
@@ -80,6 +89,7 @@ from typethon.sets import set_functions, shared_functions
 from typethon.special import method_of, runs_user_code
 from typethon.types import (
     BOOL,
+    BYTES,
     COMPOUND,
     EXCEPTIONS,
     FLOAT,
@@ -87,6 +97,7 @@ from typethon.types import (
     NONE,
     NUMBERS,
     STR,
+    TEXTS,
     ClassT,
     ClosureT,
     DictT,
@@ -177,9 +188,9 @@ def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str
     if op in ("In", "NotIn"):
         found = membership(right_type, right, left, t)
         return found if op == "In" else f"(!{found})"
-    if t == STR and op in ("Eq", "NotEq"):
+    if t in TEXTS and op in ("Eq", "NotEq"):
         return f"tt_str_eq({left}, {right})" if op == "Eq" else f"(!tt_str_eq({left}, {right}))"
-    if t == STR:
+    if t in TEXTS:
         return f"(tt_str_cmp({left}, {right}) {SYMBOLS[op]} 0)"
     if isinstance(t, COMPOUND):
         return value_test(op, t, [left, right])
@@ -194,6 +205,8 @@ def membership(t: Type, container: str, item: str, item_type: Type) -> str:
         return f"tt_in{exact}_{mangle(t)}({container}, {item})"
     if isinstance(t, TupleT):
         return f"({' || '.join(same_item(e, item, x, item_type) for e, x in tuple_fields(t, container))})"
+    if t == BYTES and item_type == INT:
+        return f"tt_bytes_has_byte({container}, {item})"
     return f"(tt_str_find_from({container}, {item}, 0) >= 0)"
 
 
@@ -236,19 +249,21 @@ def print_text(operand: Operand, t: Type, v: str) -> str:
 
 
 def print_call(t: Type, v: str) -> str:
-    if isinstance(t, Prim) and t != STR:
+    if isinstance(t, Prim) and t not in TEXTS:
         return f"tt_print_{t.name}({v});"
     return str_item(t, "&" + v if is_copy(t) else v)
 
 
 class Literals:
     def __init__(self) -> None:
-        self.offsets = {chr(c): c for c in range(128)}
+        self.offsets: dict[str | bytes, int] = {chr(c): c for c in range(128)}
         self.offsets[""] = 0
         self.size = 128
 
-    def view(self, text: str) -> str:
-        n = len(text.encode())
+    def view(self, text: str | bytes) -> str:
+        if isinstance(text, bytes) and text.isascii():
+            text = text.decode("ascii")
+        n = len(text if isinstance(text, bytes) else text.encode())
         if text not in self.offsets:
             self.offsets[text] = self.size
             self.size += n
@@ -357,7 +372,7 @@ class FuncEmitter:
 
     def operand(self, op: Operand) -> str:
         if isinstance(op, Constant):
-            return self.literals.view(op.value) if isinstance(op.value, str) else constant(op.value)
+            return self.literals.view(op.value) if isinstance(op.value, str | bytes) else constant(op.value)
         if isinstance(op, Move) and op.place.projection[-1:] == (Field("val"),):
             base, outer = self.place(Place(op.place.local, op.place.projection[:-1]))
             if is_boxed(outer, self.boxed):
@@ -557,7 +572,7 @@ class FuncEmitter:
             self.unicode.add("repr")
         if term.callee in (Intrinsic.INT, Intrinsic.FLOAT) and types[0] == STR:
             self.unicode.add("int")
-        elif term.callee in UNICODE:
+        elif term.callee in UNICODE and types[0] != BYTES:
             assert isinstance(term.callee, Intrinsic)
             self.unicode.add(term.callee.value)
         self.finish(term, call_value(term.callee, types, args, term.span.line))
@@ -690,10 +705,7 @@ def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], li
         return f"({recv})->vt->m_{callee.name.rpartition('.')[2]}({', '.join([f'({recv})->data', *rest])})"
     if isinstance(callee, FnDef):
         return f"{c_function(callee.name)}({', '.join(args)})"
-    render = INTRINSICS[callee]
-    if isinstance(render, str):
-        return render.format(*args, m=mangle(types[0]), line=line)
-    return render(types, args, line)
+    return rendered(INTRINSICS[callee], types, args, line)
 
 
 def emitter(prog: Program, body: Body, literals: Literals) -> FuncEmitter:
@@ -762,7 +774,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
     helpers += [*map(union_functions, found.unions), FOLD_DEFS]
     enums = [EnumT(name) for name in prog.enums]
-    helpers += [shown_functions(t) for t in [STR, *enums, *lists, *values, *frozens] if printable(t)]
+    helpers += [shown_functions(t) for t in [STR, BYTES, *enums, *lists, *values, *frozens] if printable(t)]
     helpers += [enum_functions(e) for e in prog.enums.values()]
     fields = prog.fields()
     wrapped = user_equality(prog)

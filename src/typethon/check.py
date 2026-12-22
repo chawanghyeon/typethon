@@ -54,6 +54,7 @@ from typethon.statements import Statements
 from typethon.syntax import Module, empty_set, frozen_displays, type_var_bound
 from typethon.types import (
     BOOL,
+    BYTES,
     EXCEPTION,
     FLOAT,
     INT,
@@ -793,6 +794,8 @@ class Checker(
             return FLOAT
         if isinstance(v, str):
             return STR
+        if isinstance(v, bytes):
+            return BYTES
         if v is None:
             raise error_at(e, Code.OPTIONAL_VALUE, "`None` needs a `T | None` type here")
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{source_text(e)}`")

@@ -16,6 +16,7 @@ RUNTIME = (
     "builtins.h",
     "search.h",
     "format.h",
+    "bytes.h",
 )
 EXTENSION = "extension.h"
 UNICODE = "unicode.h"

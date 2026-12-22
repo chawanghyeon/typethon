@@ -116,6 +116,7 @@ BUILTINS = {
     "oct",
     "print",
     "str",
+    "bytes",
     "repr",
     "int",
     "float",
@@ -133,6 +134,7 @@ BUILTINS = {
     "isinstance",
     "next",
 }
+BYTEARRAY = "`bytearray` is not supported: a buffer that changes in place would share its storage with every view of it"
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
 UNTYPED = ("Any", "object")
 UNTYPED_ADVICE = (
@@ -231,6 +233,13 @@ class MathConstants(ast.NodeTransformer):
             return placed(ast.Constant(MATH_CONSTANTS[node.attr]), node)
         self.generic_visit(node)
         return node
+
+
+def undefined(node: ast.AST, name: str, code: Code, message: str) -> CompileError:
+    if name == "bytearray":
+        advice = "change a `list[int]` and call `bytes(items)`, or build a new `bytes`"
+        return error_at(node, Code.UNSUPPORTED_SYNTAX, BYTEARRAY, help_only(advice))
+    return error_at(node, code, message)
 
 
 def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> Module:

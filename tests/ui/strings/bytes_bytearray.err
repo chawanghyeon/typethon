@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `bytearray` is not supported: a buffer that changes in place would share its storage with every view of it
+ --> bytes_bytearray.py:6:15
+  |
+6 | def helper(x: bytearray) -> None:
+  |               ^^^^^^^^^
+  = help: change a `list[int]` and call `bytes(items)`, or build a new `bytes`
+
+1 error

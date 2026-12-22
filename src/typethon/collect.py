@@ -43,6 +43,7 @@ from typethon.syntax import (
     is_frozen_call,
     is_generic,
     iterated_type,
+    undefined,
     untyped_error,
     validate_constant_shape,
 )
@@ -290,7 +291,7 @@ class Collector(CheckContext):
             )
         if isinstance(node, ast.Name) and node.id in UNTYPED:
             raise untyped_error(node, node.id, Code.INVALID_TYPE_FORM)
-        raise error_at(node, Code.INVALID_TYPE_FORM, f"unknown type `{source_text(node)}`")
+        raise undefined(node, source_text(node), Code.INVALID_TYPE_FORM, f"unknown type `{source_text(node)}`")
 
     def reject_bare_name(self, node: ast.expr) -> None:
         if isinstance(node, ast.Name) and node.id in self.type_vars and node.id not in self.type_args:

@@ -14,10 +14,10 @@ from typethon.program import INIT, Class, Func, Param, ParamKind, Program, field
 from typethon.special import SPECIAL
 from typethon.types import (
     BOOL,
+    BYTES,
     FLOAT,
     INT,
     NONE,
-    SCALARS,
     STR,
     ClassT,
     DictT,
@@ -49,18 +49,26 @@ PY_CHECKS = {
     "int": "PyLong_Check({})",
     "bool": "PyBool_Check({})",
     "str": "PyUnicode_Check({})",
+    "bytes": "PyBytes_Check({})",
     "list": "PyList_Check({})",
     "dict": "PyDict_Check({})",
     "set": "PySet_Check({})",
     "frozenset": "PyFrozenSet_Check({})",
     "tuple": "PyTuple_Check({})",
 }
-FROM_PYTHON: dict[Type, str] = {INT: "tt_py_int", FLOAT: "tt_py_float", BOOL: "tt_py_bool", STR: "tt_py_str"}
+FROM_PYTHON: dict[Type, str] = {
+    INT: "tt_py_int",
+    FLOAT: "tt_py_float",
+    BOOL: "tt_py_bool",
+    STR: "tt_py_str",
+    BYTES: "tt_py_bytes",
+}
 TO_PYTHON: dict[Type, str] = {
     INT: "PyLong_FromLongLong(*{v})",
     FLOAT: "PyFloat_FromDouble(*{v})",
     BOOL: "PyBool_FromLong(*{v})",
     STR: "PyUnicode_DecodeUTF8(({v})->ptr, ({v})->len, NULL)",
+    BYTES: "PyBytes_FromStringAndSize(({v})->ptr, ({v})->len)",
 }
 MIRRORED = (INT, BOOL)
 
@@ -445,7 +453,7 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
             parts = [*prog.classes[t.name].fields.values(), *signature_types(constructed_by(prog, t))]
         for part in parts:
             visit(part)
-        if t not in SCALARS:
+        if t not in FROM_PYTHON:
             seen.append(t)
 
     for t in [*signature_types(funcs), *(ClassT(name) for name in exported_names(prog, prog.class_order))]:

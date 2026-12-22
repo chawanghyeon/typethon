@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from typethon.format_spec import FormatField, field
 from typethon.program import Intrinsic
-from typethon.types import BOOL, EXCEPTION, FLOAT, INT, NUMBERS, STR, Prim, TupleT, Type, printable
+from typethon.types import BOOL, BYTES, EXCEPTION, FLOAT, INT, NUMBERS, STR, ListT, Prim, TupleT, Type, printable
 
 REDUCIBLE: dict[str, tuple[Prim, ...]] = {
     "min": (INT, FLOAT, STR),
@@ -96,6 +96,9 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     (Intrinsic.ABS, FLOAT): Conversion(FLOAT, "fabs({0})"),
     (Intrinsic.CHR, INT): Conversion(STR, f"tt_chr({{0}}, {str(C_INT_CHR).lower()}, {{line}})"),
     (Intrinsic.ORD, STR): Conversion(INT, "tt_ord({0}, {line})"),
+    (Intrinsic.BYTES, INT): Conversion(BYTES, "tt_bytes_zeros({0}, {line})"),
+    (Intrinsic.BYTES, BYTES): Conversion(BYTES, "tt_copy_bytes({0})"),
+    (Intrinsic.BYTES, ListT(INT)): Conversion(BYTES, "tt_bytes_of_ints(({0})->data, ({0})->len, {line})"),
     (Intrinsic.ROUND, INT): Conversion(INT, "{0}"),
     (Intrinsic.ROUND, FLOAT): Conversion(INT, "tt_float_to_int(rint({0}), {line})"),
     (Intrinsic.ROUND, FLOAT, INT): Conversion(FLOAT, "tt_round_digits({0}, {1}, {line})"),

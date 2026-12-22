@@ -34,9 +34,11 @@ from typethon.program import (
 from typethon.special import method_of
 from typethon.syntax import (
     BUILTINS,
+    undefined,
 )
 from typethon.types import (
     BOOL,
+    BYTES,
     EXCEPTION,
     FLOAT,
     INT,
@@ -68,6 +70,7 @@ from typethon.types import (
     sized,
 )
 
+MODULE_CALLS = {"math": "math_call", "copy": "deepcopy", "bytes": "bytes_static"}
 LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
 SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}
 REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
@@ -228,7 +231,7 @@ class Callee(Methods):
                 "`type(x)` is only supported as `type(x).__name__`",
                 help_only("compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`"),
             )
-        raise error_at(e.func, Code.UNRESOLVED_REFERENCE, f"`{name}` is not defined")
+        raise undefined(e.func, name, Code.UNRESOLVED_REFERENCE, f"`{name}` is not defined")
 
     def call_object(self, e: ast.Call, held: ast.Name) -> Type:
         if self.method_of(self.current().vars[held.id].type, "__call__") is None:
@@ -300,11 +303,8 @@ class Callee(Methods):
         return INT
 
     def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
-        if isinstance(f.value, ast.Name) and f.value.id == "math" and "math" not in self.current().vars:
-            return self.math_call(e, f)
-        if isinstance(f.value, ast.Name) and f.value.id == "copy" and "copy" not in self.current().vars:
-            no_keywords(e)
-            return self.deepcopy(e, f)
+        if isinstance(f.value, ast.Name) and f.value.id in MODULE_CALLS and f.value.id not in self.current().vars:
+            return getattr(self, MODULE_CALLS[f.value.id])(e, f)
         if e in self.keyed:
             return self.keyed_call(e, "sort")
         static = self.static_method(f)
@@ -610,6 +610,8 @@ class Callee(Methods):
             return self.list_method(e, f, name, recv)
         if recv == STR and name in METHOD_OWNERS["str"]:
             return self.str_method(e, f, name, recv)
+        if recv == BYTES:
+            return self.bytes_method(e, f, name)
         if isinstance(recv, SetT) and name in METHOD_OWNERS["set"]:
             return self.set_method(e, f, name, recv)
         if name == "copy":

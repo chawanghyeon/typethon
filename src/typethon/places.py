@@ -9,10 +9,12 @@ from typethon.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.markers import SETTER
 from typethon.operators import require_value
 from typethon.program import INIT, Enumeration, Rewrite, Var
-from typethon.syntax import BUILTINS, Module
+from typethon.syntax import BUILTINS, Module, undefined
 from typethon.types import (
+    BYTES,
     INT,
     STR,
+    TEXTS,
     ClassT,
     DictT,
     DynT,
@@ -21,6 +23,7 @@ from typethon.types import (
     ListT,
     Mode,
     NamedT,
+    Prim,
     SetT,
     TupleT,
     Type,
@@ -28,6 +31,14 @@ from typethon.types import (
     item_type,
     show,
 )
+
+CHANGED_IN_PLACE = {
+    STR: ("a string cannot be changed in place", "build a new string"),
+    BYTES: (
+        "bytes cannot be changed in place, as in CPython",
+        "build a new bytes, or change a `list[int]` and call `bytes(items)`",
+    ),
+}
 
 
 class Places(CheckContext):
@@ -49,7 +60,7 @@ class Places(CheckContext):
         base = self.variable_place(e.value)
         if base is None or isinstance(base, EnumT) or self.getter(e, base) is not None:
             return None
-        if isinstance(e, ast.Subscript) and (base == STR or isinstance(e.slice, ast.Slice)):
+        if isinstance(e, ast.Subscript) and (base in TEXTS or isinstance(e.slice, ast.Slice)):
             return None
         if isinstance(e, ast.Subscript) and isinstance(base, ClassT | DynT):
             return None
@@ -97,7 +108,7 @@ class Places(CheckContext):
                 f"the builtin `{e.id}` is not a function value",
                 help_only(f"pass a lambda that calls it, like `lambda x: {e.id}(x)`"),
             )
-        raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
+        raise undefined(e, e.id, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
 
     def module_value(self, e: ast.Name) -> Var | None:
         func, init = self.current(), self.funcs.get(INIT)
@@ -167,10 +178,9 @@ class Places(CheckContext):
             return self.narrowed_type(e, self.field_type(e, base))
         if isinstance(e, ast.Attribute):
             return self.field_type(e, base)
-        if base == STR:
-            raise error_at(
-                e, Code.INVALID_ASSIGNMENT, "a string cannot be changed in place", help_only("build a new string")
-            )
+        if isinstance(base, Prim) and base in TEXTS:
+            message, advice = CHANGED_IN_PLACE[base]
+            raise error_at(e, Code.INVALID_ASSIGNMENT, message, help_only(advice))
         if isinstance(base, TupleT):
             return base.elems[self.tuple_index(e, base)]
         keyed = e.slice if isinstance(e.slice, ast.Call) and e.slice in self.keyed else None
@@ -250,9 +260,9 @@ class Places(CheckContext):
         made = self.made_attribute(e, base)
         if made is not None:
             return made
-        if isinstance(e, ast.Subscript) and base == STR and e not in self.entered:
-            self.index_bounds(e, "string")
-            return STR
+        if isinstance(e, ast.Subscript) and base in TEXTS and e not in self.entered:
+            self.index_bounds(e, "string" if base == STR else "bytes")
+            return base if isinstance(e.slice, ast.Slice) else item_type(base) or base
         if takes_slice(e) and isinstance(base, ListT):
             self.index_bounds(e, "list")
             return copied_items(base, e, "`xs[a:b]`")

@@ -391,7 +391,8 @@ class LoopBuilder(BuildContext):
 
     def next_char(self, char: Place, text: Local, offset: Local, where: Span, backward: bool = False) -> None:
         cursor = self.ref_to(Place(offset), INT, RefKind.MUT, None, where)
-        self.push(Drop(char, where))
+        if not is_copy(self.locals[char.local].ty):
+            self.push(Drop(char, where))
         step = Intrinsic.STR_LAST if backward else Intrinsic.STR_NEXT
         self.emit_call(step, [Copy(Place(text)), cursor], char, None, where)
 

@@ -10,11 +10,13 @@ from typethon.special import BINARY
 from typethon.syntax import empty_set
 from typethon.types import (
     BOOL,
+    BYTES,
     FLOAT,
     INT,
     NONE,
     NUMBERS,
     STR,
+    TEXTS,
     DictT,
     EnumT,
     ListT,
@@ -43,6 +45,7 @@ OPERATORS: dict[Type, tuple[type[ast.operator], ...]] = {
     FLOAT: (*ARITHMETIC, ast.Pow),
     BOOL: BITS,
     STR: (ast.Add,),
+    BYTES: (ast.Add,),
 }
 
 
@@ -70,8 +73,8 @@ def contains(container: Type, item: Type) -> bool:
         return container.key == item
     if isinstance(container, SetT):
         return container.elem == item
-    if container == STR:
-        return item == STR
+    if container in TEXTS:
+        return item == container or (container == BYTES and item == INT)
     if isinstance(container, ListT):
         return found_by_equality(container.elem, item)
     return isinstance(container, TupleT) and all(found_by_equality(e, item) for e in container.elems)
@@ -175,7 +178,7 @@ class Operators(CheckContext):
         if (
             isinstance(op, ast.Mult)
             and INT in (left, right)
-            and (STR in (left, right) or any(isinstance(t, ListT) for t in (left, right)))
+            and any(t in TEXTS or isinstance(t, ListT) for t in (left, right))
         ):
             return repeated(right if left == INT else left, node)
         if isinstance(left, TupleT) and isinstance(right, TupleT) and isinstance(op, ast.Add):

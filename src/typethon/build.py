@@ -72,12 +72,14 @@ from typethon.program import (
 from typethon.special import runs_user_code
 from typethon.types import (
     BOOL,
+    BYTES,
     EXCEPTION,
     FLOAT,
     INT,
     INT_MAX,
     NONE,
     STR,
+    TEXTS,
     ClassT,
     DictT,
     DynT,
@@ -131,7 +133,7 @@ def concatenation(t: Type) -> Intrinsic:
 def changed_in_place(op: ast.operator, t: Type) -> bool:
     if isinstance(t, FrozenSetT):
         return False
-    return isinstance(t, SetT | DictT) or (isinstance(op, ast.Add) and (isinstance(t, ListT) or t == STR))
+    return isinstance(t, SetT | DictT) or (isinstance(op, ast.Add) and (isinstance(t, ListT) or t in TEXTS))
 
 
 def rebinding(s: ast.AugAssign, t: Type) -> Intrinsic:
@@ -694,12 +696,12 @@ class Builder(DisplayBuilder):
         self.borrow_into(e.value, seq, call)
         part = e.slice
         if isinstance(part, ast.Slice) and part.step is not None:
-            name = Intrinsic.STR_STEP if t == STR else Intrinsic.LIST_STEP
+            name = Intrinsic.STR_STEP if t in TEXTS else Intrinsic.LIST_STEP
             self.emit_call(name, [Copy(Place(seq)), *self.slice_operands(part)], dest, call, span_of(e))
         elif isinstance(part, ast.Slice):
             lower = Constant(0, INT) if part.lower is None else self.value(part.lower)
             upper = Constant(INT_MAX, INT) if part.upper is None else self.value(part.upper)
-            name = Intrinsic.STR_SLICE if t == STR else Intrinsic.LIST_SLICE
+            name = Intrinsic.STR_SLICE if t in TEXTS else Intrinsic.LIST_SLICE
             self.emit_call(name, [Copy(Place(seq)), lower, upper], dest, call, span_of(e))
         else:
             self.emit_call(Intrinsic.STR_INDEX, [Copy(Place(seq)), self.value(part)], dest, call, span_of(e))
@@ -722,10 +724,10 @@ class Builder(DisplayBuilder):
         left = self.operand(e.left)
         right = self.operand(e.right)
         types = (self.read_type(e.left), self.read_type(e.right))
-        if isinstance(e.op, ast.Mult) and any(t == STR or isinstance(t, ListT) for t in types):
+        if isinstance(e.op, ast.Mult) and any(t in TEXTS or isinstance(t, ListT) for t in types):
             seq_first = types[1] == INT
             self.emit_call(Intrinsic.REPEAT, [left, right] if seq_first else [right, left], dest, None, span_of(e))
-        elif types[0] == STR or isinstance(types[0], ListT | TupleT):
+        elif types[0] in TEXTS or isinstance(types[0], ListT | TupleT):
             self.emit_call(concatenation(types[0]), [left, right], dest, None, span_of(e))
         elif isinstance(types[0], SetT):
             self.emit_call(SET_OPERATORS[type(e.op)][0], [left, right], dest, None, span_of(e))
@@ -749,13 +751,16 @@ class Builder(DisplayBuilder):
             self.push(Assign(dest, rv, span_of(e)))
             return
         previous = [self.operand(e.left)]
+        previous_type = [self.read_type(e.left)]
 
         def link(op: ast.cmpop, part: ast.expr) -> Callable[[], None]:
             def run() -> None:
                 right = self.operand(part)
                 name = IDENTITY.get(op_name(op), op_name(op))
-                self.compare_into(name, (previous[0], right), self.read_type(part), dest, e)
+                types = (previous_type[0], self.read_type(part))
+                self.compare_into(name, (previous[0], right), types, dest, e)
                 previous[0] = right
+                previous_type[0] = types[1]
 
             return run
 
@@ -779,15 +784,17 @@ class Builder(DisplayBuilder):
         self.current = end
 
     def compare_into(
-        self, name: str, operands: tuple[Operand, Operand], right_type: Type, dest: Place, e: ast.Compare
+        self, name: str, operands: tuple[Operand, Operand], types: tuple[Type, Type], dest: Place, e: ast.Compare
     ) -> None:
         left, right = operands
         where = span_of(e)
-        if name in ("Eq", "NotEq") and runs_user_code(self.prog.funcs, self.prog.classes, right_type, ("__eq__",)):
+        if name in ("Eq", "NotEq") and runs_user_code(self.prog.funcs, self.prog.classes, types[1], ("__eq__",)):
             equal = Place(self.temp(BOOL, e))
             self.emit_call(Intrinsic.VALUE_EQ, [left, right], equal, None, where)
             self.push(Assign(dest, Use(Copy(equal)) if name == "Eq" else UnaryOp("Not", Copy(equal), e.lineno), where))
             return
+        if name in ("In", "NotIn") and types == (INT, BYTES):
+            self.assert_holds(Fits("Byte", (left,)), e, "byte must be in range(0, 256)", where, "ValueError")
         self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), where))
 
     def into_UnaryOp(self, e: ast.UnaryOp, dest: Place) -> None:

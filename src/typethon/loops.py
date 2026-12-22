@@ -13,7 +13,7 @@ from typethon.program import CallTarget, DictView, ForLoop, Intrinsic, LoopKind,
 from typethon.syntax import calls_builtin
 from typethon.types import (
     INT,
-    STR,
+    TEXTS,
     DictT,
     EnumT,
     IterT,
@@ -24,6 +24,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    item_type,
     shared_copy,
     shares,
     show,
@@ -209,12 +210,14 @@ class Loops(Collector):
             return Kind.LOCAL, t.item, LoopKind.ITERATOR, None
         if isinstance(t, DictT):
             return Kind.LOOP, t.key, LoopKind.VIEW, DictView.KEYS
-        if t == STR:
-            return Kind.LOCAL, STR, LoopKind.STR, None
+        if t in TEXTS:
+            return Kind.LOCAL, item_type(t) or t, LoopKind.STR, None
         if isinstance(t, ListT | SetT):
             return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
         raise error_at(
-            it, Code.INVALID_LOOP, f"can only loop over a list, a set, a str, range(...) or an iterator, got {show(t)}"
+            it,
+            Code.INVALID_LOOP,
+            f"can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got {show(t)}",
         )
 
     def iterated(self, it: ast.expr) -> Type:

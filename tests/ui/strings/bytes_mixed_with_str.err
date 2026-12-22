@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported operand types str and bytes
+ --> bytes_mixed_with_str.py:4:11
+  |
+4 |     print(text + data)
+  |           ^^^^^^^^^^^
+
+1 error

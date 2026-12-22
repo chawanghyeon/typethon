@@ -9,7 +9,7 @@ then exactly the functions and classes it lists are visible, so helpers taking t
 a generic function listed there is rejected, as it has a copy only for the types the module calls it with. The
 file needs no `main` or guard; a guard that is there does not run on import, as in CPython. A module-level list, dict, set or object is built when the module is imported, in the module's order, and an initializer that raises makes the `import` raise that exception; the module's functions read it and never change it, and it lives until the interpreter exits. Every program in
 `tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
-prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, classes, and lists, dicts,
+prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, `bytes`, classes, and lists, dicts,
 sets, tuples and optionals of them, and may return `None`; an `inout` parameter of another type than a class is a compile error for
 now. A list, dict, tuple or optional argument is copied into a typethon value, as PyO3 extracts a `Vec` or a
 `HashMap`, so the function never shares a Python object; a result is a new `list`, `dict` in insertion order,
@@ -30,7 +30,10 @@ soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs t
 `dict` does, so `e.args[0]` is the key, a tuple key included, and a program's panic message is its `repr`. A `raise` reaches Python as the
 exception it names, with the message as its only argument or with none, and each exception class of the module is a
 Python exception type of that module built on its base, as PyO3's `create_exception!` makes one, so
-`except ValueError` catches a `ParseError` and `mod.ParseError` names it.
+`except ValueError` catches a `ParseError` and `mod.ParseError` names it. A `bytes` argument takes a `bytes` and
+copies it, and a `bytes` result is a new `bytes`; a `UnicodeDecodeError` or `UnicodeEncodeError` raised inside the
+module reaches Python as `UnicodeError`, with the message CPython gives, because Python's two subclasses build only from
+the object and the position, which the module does not keep.
 
 A project ships its typethon modules through `typethon.backend`, a PEP 517 build backend, as a PyO3 project ships
 through maturin:

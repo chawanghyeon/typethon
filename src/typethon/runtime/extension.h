@@ -245,6 +245,12 @@ static int tt_py_literal_str(const tt_py_at *at, PyObject *o, tt_str *out, const
     return tt_py_other(at, expected, o);
 }
 
+static int tt_py_bytes(const tt_py_at *at, PyObject *o, tt_bytes *out) {
+    if (!PyBytes_Check(o)) return tt_py_wrong(at, "bytes", o);
+    *out = tt_bytes_new(PyBytes_AS_STRING(o), PyBytes_GET_SIZE(o));
+    return 1;
+}
+
 static size_t tt_py_write(const char *p, size_t n) {
     if (tt_unwinding) return n;
     Py_ssize_t used = 0;
@@ -277,6 +283,9 @@ static PyObject **const tt_py_errors[] = {
     [TT_RUNTIME_ERROR] = &PyExc_RuntimeError,
     [TT_STOP_ITERATION] = &PyExc_StopIteration,
     [TT_TYPE_ERROR] = &PyExc_TypeError,
+    [TT_UNICODE_ERROR] = &PyExc_UnicodeError,
+    [TT_UNICODE_DECODE_ERROR] = &PyExc_UnicodeDecodeError,
+    [TT_UNICODE_ENCODE_ERROR] = &PyExc_UnicodeEncodeError,
     [TT_VALUE_ERROR] = &PyExc_ValueError,
     [TT_ZERO_DIVISION_ERROR] = &PyExc_ZeroDivisionError,
 };
@@ -312,6 +321,7 @@ static PyObject *tt_py_raise(void) {
         return NULL;
     }
     PyObject *type = e.error >= TT_USER ? tt_py_user_errors[e.error - TT_USER] : *tt_py_errors[e.error];
+    if (e.error == TT_UNICODE_DECODE_ERROR || e.error == TT_UNICODE_ENCODE_ERROR) type = PyExc_UnicodeError;
     if (e.key == TT_NO_ARGS) {
         PyErr_SetNone(type);
         tt_drop_exception(&e);

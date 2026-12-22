@@ -331,6 +331,11 @@ class Intrinsic(Enum):
     ISASCII = "isascii"
     ISIDENTIFIER = "isidentifier"
     ISPRINTABLE = "isprintable"
+    ENCODE = "encode"
+    DECODE = "decode"
+    BYTES = "bytes"
+    BYTES_HEX = "bytes_hex"
+    FROMHEX = "fromhex"
 
 
 GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}

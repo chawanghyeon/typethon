@@ -11,11 +11,13 @@ from typethon.program import LAMBDA, LOCALS, SUPER, Program
 from typethon.special import method_of
 from typethon.types import (
     BOOL,
+    BYTES,
     COMPOUND,
     EXCEPTION,
     FLOAT,
     INT,
     STR,
+    TEXTS,
     ClassT,
     ClosureT,
     DictT,
@@ -74,6 +76,11 @@ STR_LIST_DEFS = [
     "tt_push_L_str(&r, tt_str_new(s->ptr + start, b - w - start)); "
     "if (c == '\\r' && b < s->len && s->ptr[b] == '\\n') b++; start = b; } "
     "if (start < s->len) tt_push_L_str(&r, tt_str_new(s->ptr + start, s->len - start)); return r; }",
+]
+BYTES_LIST_DEFS = [
+    f"static tt_L_bytes tt_bytes_{name}(tt_bytes *s, tt_bytes *sep, int64_t limit, int line) {{ "
+    f"tt_bytes_parts p = tt_bytes_{name}_parts(s, sep, limit, line); return (tt_L_bytes){{p.data, p.len, p.cap}}; }}"
+    for name in ("split", "rsplit")
 ]
 PARTED = TupleT((STR, STR, STR))
 
@@ -142,7 +149,7 @@ def c_function(name: str) -> str:
 
 
 def zero(t: Type) -> str:
-    return "tt_no_str()" if t == STR else f"({ctype(t)}){{0}}"
+    return "tt_no_str()" if t in TEXTS else f"({ctype(t)}){{0}}"
 
 
 def ctype(t: Type) -> str:
@@ -174,6 +181,8 @@ def repr_item(t: Type, ptr: str) -> str:
         return f"tt_repr_{mangle(t)}({ptr});"
     if t == STR:
         return f"tt_repr_str({ptr});"
+    if t == BYTES:
+        return f"tt_repr_bytes({ptr});"
     if isinstance(t, EnumT):
         return f"tt_repr_{mangle(t)}(*{ptr});"
     assert isinstance(t, Prim)
@@ -274,7 +283,8 @@ def list_functions(t: ListT, equal: frozenset[str] = frozenset(), lesser: frozen
         values |= TUPLE_ENDS if isinstance(t, VarTupleT) else LIST_ENDS
     defs = [d for section in sections for d in instantiate("list.h", section, values)]
     keys = key_functions(t) if isinstance(t, VarTupleT) and hashable(t) else []
-    return defs + keys + order_by_functions(t, lesser) + (STR_LIST_DEFS if t == ListT(STR) else [])
+    texts = {ListT(STR): STR_LIST_DEFS, ListT(BYTES): BYTES_LIST_DEFS}
+    return defs + keys + order_by_functions(t, lesser) + texts.get(t, [])
 
 
 def prototype(definition: str) -> str:
@@ -380,7 +390,7 @@ def sort_body(t: ListT, check: str) -> str:
 def less_than(t: Type, a: str, b: str) -> str:
     if t in (INT, FLOAT, BOOL):
         return f"{a} < {b}"
-    if t == STR:
+    if t in TEXTS:
         return f"tt_str_cmp(&{a}, &{b}) < 0"
     if isinstance(t, ClassT):
         return f"tt_lt_{mangle(t)}(&{a}, &{b})"
@@ -534,8 +544,8 @@ def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
         return f"{out} = tt_pyhash_int({value});"
     if t == BOOL:
         return f"{out} = {value};"
-    if t == STR:
-        return f"{out} = (int64_t)tt_hash_str(&{value});"
+    if t in TEXTS:
+        return f"{out} = (int64_t)tt_hash_{mangle(t)}(&{value});"
     if isinstance(t, UnionT):
         return variants(t, lambda e, name: python_hash(e, f"{value}.{name}", out, depth + 1), f"{value}.tag")
     acc, lane = f"acc{depth}", f"lane{depth}"

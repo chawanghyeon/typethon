@@ -19,7 +19,7 @@ def wide(node: ast.AST) -> Exception:
 def checked(value: object, node: ast.AST) -> object:
     if leaves_64_bits(value):
         raise wide(node)
-    if isinstance(value, str | tuple) and len(value) > MAX_ITEMS:
+    if isinstance(value, str | bytes | tuple) and len(value) > MAX_ITEMS:
         raise too_long(len(value), node)
     return value
 
@@ -33,8 +33,8 @@ def too_long(size: int, node: ast.AST) -> Exception:
 
 
 def repeated_size(left: object, right: object) -> int:
-    seq, count = (left, right) if isinstance(left, str | tuple) else (right, left)
-    if isinstance(seq, str | tuple) and isinstance(count, int):
+    seq, count = (left, right) if isinstance(left, str | bytes | tuple) else (right, left)
+    if isinstance(seq, str | bytes | tuple) and isinstance(count, int):
         return len(seq) * max(count, 0)
     return 0
 
@@ -71,7 +71,7 @@ def literal(value: object, node: ast.expr) -> ast.expr:
     if isinstance(value, tuple):
         elts = [literal(v, node) for v in value]
         return placed(ast.Tuple(elts=elts, ctx=ast.Load()), node)
-    assert value is None or isinstance(value, int | float | str)
+    assert value is None or isinstance(value, int | float | str | bytes)
     return placed(ast.Constant(value), node)
 
 

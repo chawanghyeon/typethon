@@ -123,15 +123,18 @@ INT = Prim("int")
 FLOAT = Prim("float")
 BOOL = Prim("bool")
 STR = Prim("str")
+BYTES = Prim("bytes")
 NONE = Prim("None")
 EXCEPTION = Prim("exception")
 INFERRED = Prim("the type its body gives")
 
-PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR}
-SCALARS = tuple(PRIMS.values())
+PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES}
+SCALARS = (INT, FLOAT, BOOL, STR)
+TEXTS = (STR, BYTES)
 NUMBERS = (INT, FLOAT)
-KEYS: tuple[Leaf, ...] = (INT, STR, BOOL, EnumT, ParamT)
-VALUES: tuple[Leaf, ...] = (*SCALARS, EnumT)
+KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, EnumT, ParamT)
+VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, EnumT)
+ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES)
 KEY_KINDS = "int, str, bool, an enum, or a tuple or union of them"
 
 
@@ -211,7 +214,7 @@ def searchable(t: Type) -> bool:
 
 
 def ordered(t: Type) -> bool:
-    return made_of(t, SCALARS, ListT | TupleT)
+    return made_of(t, ORDERED, ListT | TupleT)
 
 
 def shares(item: Type) -> bool:
@@ -233,7 +236,7 @@ def item_type(t: Type) -> Type | None:
         return t.elem
     if isinstance(t, DictT):
         return t.key
-    return STR if t == STR else None
+    return STR if t == STR else INT if t == BYTES else None
 
 
 def set_type(elem: Type, node: ast.AST) -> SetT:
@@ -279,13 +282,15 @@ def shared_copy(kind: type, item: Type, node: ast.AST, operation: str) -> Compil
 def copy_call(t: Type, text: str) -> str:
     if t == STR:
         return f"str({text})"
+    if t == BYTES:
+        return f"bytes({text})"
     if isinstance(t, ListT | DictT | SetT) and not shared_items(t):
         return f"{text}.copy()"
     return f"copy.deepcopy({text})"
 
 
 def sized(t: Type) -> bool:
-    return t == STR or isinstance(t, ListT | DictT | SetT | TupleT)
+    return t in TEXTS or isinstance(t, ListT | DictT | SetT | TupleT)
 
 
 def is_copy(t: Type) -> bool:
@@ -502,6 +507,9 @@ EXCEPTIONS = {
     "RecursionError": "RuntimeError",
     "MemoryError": "Exception",
     "StopIteration": "Exception",
+    "UnicodeError": "ValueError",
+    "UnicodeDecodeError": "UnicodeError",
+    "UnicodeEncodeError": "UnicodeError",
 }
 
 

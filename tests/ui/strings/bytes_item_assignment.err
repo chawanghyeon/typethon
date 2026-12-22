@@ -1,0 +1,8 @@
+error[invalid-assignment]: bytes cannot be changed in place, as in CPython
+ --> bytes_item_assignment.py:3:5
+  |
+3 |     data[0] = 65
+  |     ^^^^^^^
+  = help: build a new bytes, or change a `list[int]` and call `bytes(items)`
+
+1 error
