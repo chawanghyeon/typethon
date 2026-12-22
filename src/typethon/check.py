@@ -77,6 +77,7 @@ from typethon.types import (
     STR,
     ZERO_IS_FALSE,
     AsyncIterT,
+    BoxFnT,
     ClassT,
     ClosureT,
     CoroT,
@@ -505,6 +506,10 @@ class Checker(
         work, seen = [(t, kind)], set()
         while work:
             t, kind = work.pop()
+            if isinstance(t, BoxFnT):
+                if kind != "eq":
+                    return show(t)
+                continue
             inner = "eq" if kind == "eq" else "repr"
             work += [(c, kind if isinstance(t, OptT | UnionT) else inner) for c in components(t)]
             if isinstance(t, DynT):
@@ -524,12 +529,8 @@ class Checker(
         self.reject_path_repr(t, node, code, kind)
         name = self.plain_class(t, node, kind)
         if name is not None:
-            raise error_at(
-                node,
-                code,
-                f"cannot show `{name}`: CPython prints its address",
-                help_only("add `@dataclass` for a repr"),
-            )
+            fix = None if name.startswith("Callable[") else help_only("add `@dataclass` for a repr")
+            raise error_at(node, code, f"cannot show `{name}`: CPython prints its address", fix)
 
     def constructor_fields(self, node: ast.ClassDef) -> None:
         func = self.funcs[f"{node.name}.__init__"]
@@ -727,7 +728,7 @@ class Checker(
             return self.value_reads[e]
         if isinstance(t, ParamT) and isinstance(expected, ClassT | DynT) and self.bounds.get(t.name) == expected.name:
             return expected
-        if isinstance(t, ClosureT) and isinstance(expected, FnT):
+        if isinstance(t, ClosureT | BoxFnT) and isinstance(expected, FnT):
             return self.lent_function(e, t, expected)
         if wrapped_by(t, expected) and use is not Mode.INOUT:
             assert isinstance(expected, OptT | UnionT)
@@ -761,7 +762,7 @@ class Checker(
 
     def infer_Name(self, e: ast.Name, expected: Type | None, use: Mode) -> Type:
         t = self.name_type(e)
-        self.unlent(e, t, expected)
+        self.unlent(e, t, expected, use)
         if t == EXCEPTION and e not in self.exception_reads:
             raise error_at(
                 e,

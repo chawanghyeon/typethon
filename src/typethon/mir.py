@@ -151,6 +151,7 @@ class UnaryOp:
 class Aggregate:
     ty: Type
     operands: tuple[Operand, ...]
+    func: str | None = None
 
 
 @dataclass(frozen=True)

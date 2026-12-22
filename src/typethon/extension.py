@@ -31,6 +31,7 @@ from typethon.types import (
     LIBRARY,
     NONE,
     STR,
+    BoxFnT,
     ClassT,
     DictT,
     DynT,
@@ -421,13 +422,13 @@ def signature_types(funcs: list[Func]) -> list[Type]:
     for f in funcs:
         if any(holds_temporal(t) for t in [*(p.type for p in f.params), f.ret]):
             raise temporal_error(f.node, f"`{f.name}`")
-        lent = next((p.name for p in f.params if isinstance(p.type, FnT)), None)
+        lent = next((p.name for p in f.params if isinstance(p.type, FnT | BoxFnT)), None)
         if lent is not None:
             raise error_at(
                 f.node,
                 Code.INVALID_EXPORT,
                 f"`{f.name}` takes the function `{lent}`, and Python cannot pass one into an extension module yet",
-                help_only("call it from a function of the module, or leave it out of `__all__`"),
+                KEPT_INSIDE,
             )
         built = next((p.name for p in f.params if p.default is not None and not constant_default(p.default)), None)
         if built is not None:
@@ -474,12 +475,26 @@ def crossing_roots(prog: Program, funcs: list[Func]) -> list[tuple[Type, ast.AST
     ]
 
 
+KEPT_INSIDE = help_only("call it from a function of the module, or leave it out of `__all__`")
+
+
+def reject_function_value(t: Type, node: ast.AST) -> None:
+    if isinstance(t, FnT | BoxFnT):
+        raise error_at(
+            node,
+            Code.INVALID_EXPORT,
+            f"{show(t)} is a function value, and {REACHED} one yet",
+            KEPT_INSIDE,
+        )
+
+
 def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
     seen: list[Type] = []
     entered: set[Type] = set()
 
     def visit(t: Type, node: ast.AST) -> None:
         check_library(t, node)
+        reject_function_value(t, node)
         if t in entered:
             return
         if isinstance(t, DynT) or (isinstance(t, ClassT) and "[" in t.name):

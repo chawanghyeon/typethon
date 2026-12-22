@@ -19,6 +19,7 @@ from typethon.check import check_types
 from typethon.codes import Code
 from typethon.copies import implicit_copies
 from typethon.dataclass_tools import lower_asdict
+from typethon.decorators import expand_decorators
 from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
 from typethon.errors import (
@@ -103,6 +104,7 @@ def serves(source: str, origin: Origin | None = None) -> bool:
 
 def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
     tree = joined.tree
+    expand_decorators(tree, errors)
     lower_files(tree, errors)
     include_library(tree, errors, executable)
     expand_imports(tree)

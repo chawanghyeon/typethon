@@ -254,6 +254,8 @@ class Callee(DecimalCalls, Temporals):
             return self.asyncio_call(e, e.func) if self.is_asyncio(e.func) else self.call_attribute(e, e.func)
         if isinstance(e.func, ast.Subscript) and generic_name(e.func) in self.generic_classes:
             return self.call_named(e, self.class_instance(e.func).name)
+        if isinstance(e.func, ast.Call | ast.Subscript):
+            return self.call_expression(e)
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "unsupported call")
 
     def call_name(self, e: ast.Call, name: str) -> Type:
@@ -376,7 +378,8 @@ class Callee(DecimalCalls, Temporals):
         if found is not None:
             return found
         t = self.bound_call(e, f)
-        self.receivers.add(e)
+        if self.calls.get(e) is not Intrinsic.CALL:
+            self.receivers.add(e)
         return t
 
     def class_call(self, e: ast.Call, f: ast.Attribute) -> Type | None:
@@ -481,6 +484,8 @@ class Callee(DecimalCalls, Temporals):
             return self.task_call(e, f, recv)
         if isinstance(recv, AsyncIterT):
             return self.async_iter_call(e, f, recv)
+        if self.stored_function(recv, f.attr):
+            return self.call_field(e, f)
         return self.path_method(e, f, recv) if self.is_path(recv) else None
 
     def bound_call(self, e: ast.Call, f: ast.Attribute) -> Type:

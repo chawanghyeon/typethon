@@ -64,6 +64,7 @@ from typethon.types import (
     STR,
     TEMPORALS,
     AsyncIterT,
+    BoxFnT,
     ClassT,
     CoroT,
     DictT,
@@ -113,7 +114,6 @@ GENERICS = (
     "Mapping",
     "asyncio_Task",
 )
-LENT = "a function value is lent to the call it is passed to, as Rust lends a closure as `&dyn Fn`"
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(IMPORTED_MODULES)
 RESERVED |= {"None", "True", "False"}
@@ -493,7 +493,7 @@ class Collector(CheckContext):
         return self.given.get(arg.arg) or (VarTupleT(elem) if kind == "Sequence" else ListT(elem))
 
     def generic_Callable(self, node: ast.Subscript) -> Type:
-        raise error_at(node, Code.LENT_FUNCTION, "`Callable[...]` is only the type of a parameter", help_only(LENT))
+        return BoxFnT(self.callable_type(node))
 
     def given_none(self, e: ast.expr) -> bool:
         if isinstance(e, ast.Constant) and e.value is None:
@@ -667,8 +667,8 @@ class Collector(CheckContext):
                     Code.INVALID_INOUT,
                     f"`**{arg.arg}` is a new dict of the extra keywords; it is not `inout` or `own`",
                 )
-            if is_callable(ann):
-                raise error_at(ann, Code.LENT_FUNCTION, f"a function value is lent; it is not `{mode.value}`")
+            if is_callable(ann) and mode is Mode.INOUT:
+                raise error_at(ann, Code.LENT_FUNCTION, "a function value is never changed; it is not `inout`")
         abstract = abstract_name(ann)
         if isinstance(ann, ast.Subscript) and abstract is not None:
             if mode is not Mode.READ:
@@ -678,7 +678,7 @@ class Collector(CheckContext):
             t = self.abstract_type(func, arg, ann, abstract)
         else:
             t = (
-                self.callable_type(ann)
+                self.parameter_function(func, arg, ann, mode)
                 if is_callable(ann)
                 else self.caught_type(ann, mode, kind, default)
                 if ann is not None and named(unquoted(ann), EXCEPTIONS)
@@ -717,6 +717,11 @@ class Collector(CheckContext):
                 "`inout`, `own`, default or `*`",
             )
         return EXCEPTION
+
+    def parameter_function(self, func: Func, arg: ast.arg, ann: ast.Subscript, mode: Mode) -> FnT | BoxFnT:
+        sig = self.callable_type(ann)
+        owned = mode is Mode.OWN or (func.name, arg.arg) in self.module.modes.functions
+        return BoxFnT(sig) if owned else sig
 
     def default_of(self, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
         if isinstance(default, Factory):

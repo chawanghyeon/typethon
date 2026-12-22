@@ -31,6 +31,7 @@ from typethon.types import (
     STR,
     TEXTS,
     ZERO_IS_FALSE,
+    BoxFnT,
     DictT,
     ListT,
     OptT,
@@ -434,6 +435,12 @@ def nonempty(types: list[Type], args: list[str], line: int) -> str:
     return f"(({arg})->len > 0)"
 
 
+def called_value(types: list[Type], args: list[str], line: int) -> str:
+    if isinstance(types[0], BoxFnT):
+        return f"(*{args[0]})->head.call({', '.join([f'&(*{args[0]})->head', *args[1:]])})"
+    return f"{args[0]}->call({', '.join(args)})"
+
+
 Render = str | Callable[[list[Type], list[str], int], str]
 
 
@@ -458,7 +465,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.SUM_STEP: sum_step,
     Intrinsic.SET_OF: set_of,
     Intrinsic.TUPLE_OF: lambda types, args, line: f"tt_fit_{mangle(types[0])}({args[0]})",
-    Intrinsic.CALL: lambda types, args, line: f"{args[0]}->call({', '.join(args)})",
+    Intrinsic.CALL: called_value,
     **{i: partial(split_of, i) for i in (Intrinsic.SPLIT, Intrinsic.RSPLIT)},
     **{i: partial(ranged_of, i) for i in RANGED},
     Intrinsic.EXPANDTABS: expandtabs_of,

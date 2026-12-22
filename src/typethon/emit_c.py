@@ -22,7 +22,7 @@ from typethon.c_types import (
     user_equality,
     user_less,
 )
-from typethon.callables import function_structs, thunks
+from typethon.callables import box_functions, box_typedefs, boxes, function_structs, thunks
 from typethon.dicts import dict_functions
 from typethon.digest_c import digest_definitions, gzip_definitions
 from typethon.emit_frames import FrameEmitter, emitter, frame_structs
@@ -162,18 +162,23 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     named = {body.name: body for body in bodies}
     vt_typedefs, vt_structs = vtable_types(prog, named)
     plain = [t for t in lists if not isinstance(t, VarTupleT)]
-    fn_types, fn_structs = function_structs(prog, bodies)
+    fn_types, fn_structs = function_structs(prog, bodies, found.fns)
     out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*plain, *values, *fn_types] if not temporal(t)]
+    out += [line for t in found.fns for line in box_typedefs(t)]
     out += vt_typedefs
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
     out += vt_structs + [struct_def(prog, t) for t in values if not temporal(t)] + fn_structs
     lesser, equal = user_less(prog), user_equal(prog)
     helpers = [exception_functions(bodies), class_functions(prog), *(list_functions(t, equal, lesser) for t in lists)]
-    helpers.append(vtable_functions(prog, named))
-    helpers += [*map(dict_functions, dicts), *map(set_functions, sets), shared_functions() if sets else []]
+    helpers += [
+        vtable_functions(prog, named),
+        *map(dict_functions, dicts),
+        *map(set_functions, sets),
+        shared_functions() if sets else [],
+    ]
     boxed = prog.boxed()
     helpers += [opt_functions(t, is_boxed(t, boxed)) for t in opts]
-    helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples])]
+    helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples]), *map(box_functions, found.fns)]
     helpers += [*map(union_functions, found.unions), FOLD_DEFS]
     enums = [EnumT(name) for name in prog.enums]
     helpers += [shown_functions(t) for t in [STR, BYTES, *enums, *lists, *values, *frozens] if printable(t)]
@@ -197,12 +202,13 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     tail = main_function(prog, bool(system_helpers)) if glue is None else glue
     statics = module_values(init)
     instances = vtable_instances(prog)
+    closures = boxes(prog, bodies)
     defs = used_definitions(
         [d for type_defs in helpers for d in type_defs],
-        [*out, "\n".join(instances), *unicode, *statics, *models, *matching, *functions, *tail],
+        [*out, "\n".join(instances), *unicode, *statics, *models, *matching, *functions, *closures, *tail],
     )
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
-    out += thunks(prog, bodies)
+    out += [*thunks(prog, bodies, found.fns), *closures]
     out += [*instances, *defs, *unicode, *statics, *models, *digest, *matching]
     return assembled([literals.definition(), *out], [*functions, *tail])

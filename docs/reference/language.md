@@ -543,17 +543,52 @@ Structures that would hold references, such as graphs, hold list indices instead
 - A local variable or parameter may have the name of a function of the module, a builtin or a library name, as
   `total = 0` beside `def total(...)`, and is then that variable in the whole function. A function that also calls the
   outer one by that name is rejected, because CPython raises `UnboundLocalError` there.
-- `f: Callable[[int, str], bool]`, with `from collections.abc import Callable`, is a parameter that takes a
-  function: a function of the module, a nested function or a lambda, and `f(1, "a")` calls it. The function value
-  is a pointer to a struct on the caller's stack that holds the call and the variables the function reads, as
-  Rust passes a closure as `&dyn Fn`, so passing one allocates nothing. It borrows those variables for the call,
-  so the call cannot also change them through an `inout` argument. A function value is lent to the call it is
-  passed to: it is not stored in a variable, a list or a field, returned, printed or declared `inout` or `own`,
-  because the variables it points at live only in the caller. A function passed as a value takes each parameter
-  by position and read-only, and cannot be a generator, a method or a builtin such as `len`; pass a lambda that
-  calls it. A lambda is passed to a `Callable[...]` parameter, which gives its parameter types, or given as a
-  `key=`; storing one in a variable is rejected, as PEP 8 asks for a `def`. Extension modules do not take a
-  Python function as an argument yet.
+- `f: Callable[[int, str], bool]`, with `from collections.abc import Callable`, is a function value: a function of
+  the module, a nested function, a lambda or a call of a function that returns one, and `f(1, "a")` calls it. A
+  `Callable[...]` parameter lends the function to the call, as Rust passes a closure as `&dyn Fn`: the value is a
+  pointer to a struct on the caller's stack that holds the call and the variables the function reads, so passing one
+  allocates nothing, and it borrows those variables for the call, so the call cannot also change them through an
+  `inout` argument. A function value takes each parameter by position and read-only, and cannot be a generator, a
+  coroutine, a method or a builtin such as `len`; pass a lambda that calls it.
+- A `Callable[...]` anywhere else, as the type of a variable, a field, an item of a list or dict, a return value, an
+  optional (`Callable[[int], int] | None`) or a module value, is an owned function value, as Rust's `Box<dyn Fn>`
+  is. `OPS: dict[str, Callable[[int, int], int]] = {"+": add, "-": sub}`, `def adder(n: int) -> Callable[[int], int]`
+  that returns a nested function or a lambda, a dataclass field `on_click: Callable[[str], str]` and
+  `handlers[name](x)`, `self.on_click(x)` and `adder(1)(2)` all work. A lambda takes its parameter types from the
+  `Callable[...]` it is assigned to, passed to or returned as, so `double = lambda n: n * 2` with no annotation is
+  rejected, and a function name needs none: `g = add` is a `Callable[[int, int], int]`. The value holds the
+  variables its function reads, each copied when its type is immutable (`int`, `str`, a tuple, another function
+  value) or moved out of the variable when it is not (a list or an object, which then cannot be used again, as
+  after any move), so a closure never shares a variable with its maker. A variable it reads must therefore never
+  change after the function value is made: a variable assigned twice, or in a loop (the `[lambda: i for i in ...]`
+  trap, where CPython's functions all see the last `i`), is rejected, and so is a function value that reads a
+  variable it cannot own. An owned function value is a counted block on the heap, so copying one (`g = f`, reading
+  it from a dict or list) adds one to its count and no code runs twice; a function of the module that reads no
+  variable needs no block at all. An owned function value lends itself to a `Callable[...]` parameter. It cannot be
+  printed (CPython prints an address), is compared by identity, and cannot be a dict key or cross to Python in an
+  extension module yet.
+- A `Callable[...]` parameter that the function stores, returns or captures, as in `self.handler = handler`,
+  `handlers[name] = handler` or `lambda x: f(g(x))`, becomes an owned function value: typethon learns it from the body
+  as it learns `inout` and `own`, and the callers then pass owned function values. `own[Callable[...]]` says it
+  in the signature. A parameter of a generic function stays lent, and `inout[Callable[...]]` is rejected.
+- A decorator written in the program, a top-level function whose last statement returns the function it defines
+  (`return wrapper`), is applied at compile time: typethon copies the wrapper once for each function it decorates,
+  with the wrapper's `*args: P.args, **kwargs: P.kwargs` written as the parameters of that function (annotations and
+  defaults included, so FastAPI still reads `Depends` and `Query` from them), `func(*args, **kwargs)` as a direct
+  call of the original, which stays under a hidden name, and `R` as its return type, so the decorated function is an
+  ordinary function with the types of the original and no function value exists at run time. A `ParamSpec`, a
+  `TypeVar`, `Concatenate` and `@functools.wraps(func)` need no support beyond that; `func.__name__` and
+  `func.__doc__` are the strings of the function the wrapper stands for, which `wraps` passes on and a wrapper
+  without it replaces by its own name, as CPython does. The forms: a decorator typed `Callable[P, R]`,
+  `Callable[[int], int]`, `Callable[..., R]` or not typed at all; a decorator with arguments, `@retry(times=3)`,
+  written as three functions, whose arguments are written in place when they are literals or names and are kept in a
+  module variable, assigned where the decorator is applied, when they are anything else; a variable the decorator
+  assigns before the wrapper, which a wrapper may rebind with `nonlocal` (one module variable for each decorated
+  function, changed with `global`); stacked decorators, applied bottom first; methods (`self` is a parameter like any
+  other); and `async def` wrappers that `await func(...)`. A wrapper may use `args` and `kwargs` only in `func(*args,
+  **kwargs)`, may call `func` and read `func.__name__`, but cannot use `func` as a value, and a decorator that
+  registers the function and returns it, `return func`, is rejected: register in a function that runs at start.
+  A decorator that no function uses is not compiled, so its `ParamSpec` annotations cost nothing.
 - `T = TypeVar("T")` at the top level is a type variable, and a top-level function whose parameters use one, or
   take a `Sequence[X]` or `Iterable[X]`, is generic: `def first(xs: list[T]) -> T`. typethon checks its body once
   with `T` standing for every type, so it may move, pass, return, store, compare with `==` and print a `T`, as mypy

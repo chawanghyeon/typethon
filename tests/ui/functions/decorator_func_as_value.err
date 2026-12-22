@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `args` is used only to call `func` as `func(*args, ...)`
+  --> decorator_func_as_value.py:12:15
+   |
+12 |         print(args)
+   |               ^^^^
+   = help: the decorated function is only called in the wrapper, as `func(*args, **kwargs)`, or named with `__name__`
+
+1 error

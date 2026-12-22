@@ -17,7 +17,9 @@ from typethon.astutil import (
     loaded,
     loads_from,
     placed,
+    read_names,
     subscripts,
+    untaken,
 )
 from typethon.class_shape import members
 from typethon.codes import Code
@@ -297,10 +299,7 @@ class Names:
 
     def __call__(self, key: Key, shown: str | None = None) -> str:
         if key not in self.internal:
-            name = f"_{key[0]}_{key[1]}"
-            while name in self.taken:
-                name += "_"
-            self.taken.add(name)
+            name = untaken(f"_{key[0]}_{key[1]}", self.taken)
             self.internal[key] = name
             self.written[name] = shown or display(key[1])
         return self.internal[key]
@@ -347,7 +346,7 @@ def closure(source: Source, names: Iterable[str], parts: Collection[str] = ()) -
         name = work.pop()
         if name not in keep:
             keep.add(name)
-            work += [n.id for n in ast.walk(source.defs[name]) if isinstance(n, ast.Name) and n.id in source.defs]
+            work += [n for n in read_names(source.defs[name]) if n in source.defs]
             work += [f"{name}{QUALIFIER}{part}" for part in parts if f"{name}{QUALIFIER}{part}" in source.defs]
     return keep
 

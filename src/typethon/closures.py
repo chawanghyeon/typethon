@@ -26,6 +26,8 @@ class Scope:
     context: tuple["Binder", ...] = ()
     params: set[str] = field(default_factory=set)
     stored: set[str] = field(default_factory=set)
+    stores: dict[str, int] = field(default_factory=dict)
+    looped: set[str] = field(default_factory=set)
     defs: dict[str, "Scope"] = field(default_factory=dict)
     children: list["Scope"] = field(default_factory=list)
     uses: list[tuple[ast.Name, tuple["Binder", ...]]] = field(default_factory=list)
@@ -36,6 +38,9 @@ class Scope:
 
     def captures(self) -> list[str]:
         return sorted(name for name, _ in self.needs)
+
+    def unstable(self) -> set[str]:
+        return {n for n in self.stored if self.stores.get(n, 0) + (n in self.params) > 1 or n in self.looped}
 
 
 @dataclass(eq=False)
@@ -90,6 +95,7 @@ class Collector:
         self.scope = scope
         self.nest = nest
         self.context: list[Binder] = []
+        self.loops = 0
 
     def visit(self, node: ast.AST) -> None:
         if isinstance(node, ast.FunctionDef):
@@ -103,14 +109,24 @@ class Collector:
         else:
             if isinstance(node, ast.ExceptHandler) and node.name is not None:
                 self.scope.stored.add(node.name)
+                self.store(node.name)
+            looping = isinstance(node, ast.For | ast.While | ast.AsyncFor)
+            self.loops += looping
             for child in ast.iter_child_nodes(node):
                 self.visit(child)
+            self.loops -= looping
+
+    def store(self, name: str) -> None:
+        self.scope.stores[name] = self.scope.stores.get(name, 0) + 1
+        if self.loops:
+            self.scope.looped.add(name)
 
     def name(self, node: ast.Name) -> None:
         if isinstance(node.ctx, ast.Load):
             self.scope.uses.append((node, tuple(self.context)))
         elif not any(node.id in b.names for b in self.context):
             self.scope.stored.add(node.id)
+            self.store(node.id)
 
     def comprehension(self, node: Comprehension) -> None:
         self.visit(node.generators[0].iter)
@@ -209,6 +225,9 @@ class Rewriter(ComprehensionScopes):
                 )
         return [loaded(name, site) for name in inner.captures()]
 
+    def unstable(self, inner: Scope) -> frozenset[str]:
+        return frozenset(n for n, b in inner.needs if isinstance(b, Binder) or n in b.unstable())
+
     def function(self, node: ast.Name) -> Scope | None:
         found = lookup(self.scope, node.id, tuple(self.context))
         if found is None or not found.function:
@@ -221,7 +240,7 @@ class Rewriter(ComprehensionScopes):
             return node
         inner = self.function(node)
         if inner is not None:
-            return FunctionValue(inner.name, self.captured(inner, node), node, node.id)
+            return FunctionValue(inner.name, self.captured(inner, node), node, node.id, self.unstable(inner))
         if lookup(self.scope, node.id, tuple(self.context)) is None and node.id in self.functions:
             return FunctionValue(node.id, [], node, node.id)
         return node
@@ -240,11 +259,11 @@ class Rewriter(ComprehensionScopes):
 
     def visit_Lambda(self, node: ast.Lambda) -> ast.expr:
         inner = self.nest.scopes[node]
-        return FunctionValue(inner.name, self.captured(inner, node), node, source_text(node))
+        return FunctionValue(inner.name, self.captured(inner, node), node, source_text(node), self.unstable(inner))
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
         inner = self.nest.scopes[node]
-        return NestedDef(FunctionValue(inner.name, self.captured(inner, node), node, node.name))
+        return NestedDef(FunctionValue(inner.name, self.captured(inner, node), node, node.name, self.unstable(inner)))
 
     def enter(self, node: Comprehension) -> None:
         self.context.append(self.nest.binders[node])

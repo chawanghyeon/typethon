@@ -1,7 +1,7 @@
 import ast
 import copy
 
-from typethon.astutil import definition_names, is_docstring, named, own_nodes, placed, read_names
+from typethon.astutil import declaring, definition_names, is_docstring, named, own_nodes, placed, read_names, untaken
 from typethon.class_shape import attribute_wrapper, attributes_of, based_on
 from typethon.codes import Code
 from typethon.errors import CompileError, Diagnostics, error_at, help_only
@@ -57,14 +57,6 @@ def assigned_through(
     return found
 
 
-def unique_name(owner: str, attr: str, taken: set[str]) -> str:
-    name = f"{owner}__{attr}"
-    while name in taken:
-        name += "_"
-    taken.add(name)
-    return name
-
-
 class Reassigned(ast.NodeTransformer):
     def __init__(self, names: dict[int, str]) -> None:
         self.names = names
@@ -78,13 +70,11 @@ class Reassigned(ast.NodeTransformer):
 
 
 def declared_value(item: ast.stmt, var: str, at: ast.AST) -> ast.stmt:
-    target = placed(ast.Name(var, ast.Store()), at)
     assert isinstance(item, ast.Assign | ast.AnnAssign)
     value = copy.deepcopy(item.value)
     assert value is not None
-    if isinstance(item, ast.AnnAssign) and isinstance(item.annotation, ast.Subscript):
-        return placed(ast.AnnAssign(target, copy.deepcopy(item.annotation.slice), value, 1), at)
-    return placed(ast.Assign([target], value), at)
+    wrapped = item.annotation if isinstance(item, ast.AnnAssign) else None
+    return declaring(var, wrapped.slice if isinstance(wrapped, ast.Subscript) else None, value, at)
 
 
 def reject_receiver(node: ast.Attribute, owner: str, receiver: tuple[str, str] | None) -> CompileError:
@@ -127,7 +117,7 @@ def share_assigned_attributes(tree: ast.Module) -> Shared:
         for node, owner, by_receiver in assigned_through(scope, receiver, classes):
             if by_receiver and has_subclass(tree, owner):
                 raise reject_receiver(node, owner, receiver)
-            var = shared.setdefault((owner, node.attr), unique_name(owner, node.attr, taken))
+            var = shared.setdefault((owner, node.attr), untaken(f"{owner}__{node.attr}", taken))
             names[id(node)] = var
             if var not in declared.setdefault(id(scope), []):
                 declared[id(scope)].append(var)

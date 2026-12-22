@@ -1,4 +1,5 @@
 import ast
+import copy
 from abc import ABC, abstractmethod
 from collections.abc import Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -401,6 +402,11 @@ def assigning(name: str, value: ast.expr, at: ast.AST) -> ast.Assign:
     return placed(ast.Assign([placed(ast.Name(name, ast.Store()), at)], value), at)
 
 
+def declaring(name: str, annotation: ast.expr | None, value: ast.expr, at: ast.AST) -> ast.Assign | ast.AnnAssign:
+    made = assigning(name, value, at)
+    return made if annotation is None else annotated_assign(made, copy.deepcopy(annotation))
+
+
 def only_name(node: ast.Assign) -> ast.Name:
     target = node.targets[0]
     assert isinstance(target, ast.Name)
@@ -439,8 +445,36 @@ def attributes_in(node: ast.AST) -> set[str]:
     return {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
 
 
-def global_names(nodes: Iterable[ast.AST]) -> set[str]:
-    return {name for n in nodes if isinstance(n, ast.Global) for name in n.names}
+def global_names(nodes: Iterable[ast.AST], kind: type[ast.Global | ast.Nonlocal] = ast.Global) -> set[str]:
+    return {name for n in nodes if isinstance(n, kind) for name in n.names}
+
+
+def parameter_names(args: ast.AST) -> set[str]:
+    return {a.arg for a in ast.walk(args) if isinstance(a, ast.arg)}
+
+
+def fixed_parameters(a: ast.arguments) -> list[ast.arg]:
+    return [*a.posonlyargs, *a.args, *a.kwonlyargs]
+
+
+def positional_defaults(a: ast.arguments) -> list[tuple[ast.arg, ast.expr | None]]:
+    given = [*a.posonlyargs, *a.args]
+    return list(zip(given, [*([None] * (len(given) - len(a.defaults))), *a.defaults], strict=True))
+
+
+def keyword_defaults(a: ast.arguments) -> list[tuple[ast.arg, ast.expr | None]]:
+    return list(zip(a.kwonlyargs, a.kw_defaults, strict=True))
+
+
+def untaken(name: str, taken: set[str]) -> str:
+    while name in taken:
+        name += "_"
+    taken.add(name)
+    return name
+
+
+def functions_by_name(body: list[ast.stmt]) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    return {s.name: s for s in body if isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef)}
 
 
 def constant_list(values: Iterable[int | str], at: ast.AST) -> ast.List:

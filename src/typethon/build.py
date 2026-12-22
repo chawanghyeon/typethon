@@ -439,7 +439,7 @@ class Builder(PlaceBuilder):
     stmt_NestedDef = stmt_Pass
 
     def into_FunctionValue(self, e: FunctionValue, dest: Place) -> None:
-        self.aggregate_of(e, e.captures, dest)
+        self.aggregate_of(e, e.captures, dest, e.func)
 
     def stmt_Try(self, s: ast.Try) -> None:
         landing, first = self.new_block(), len(self.locals)

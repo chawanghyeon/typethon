@@ -17,9 +17,30 @@ from typethon.program import (
     RefMode,
     shown_name,
 )
-from typethon.types import INFERRED, NONE, ClosureT, DynT, FnT, IterT, Mode, OptT, Type, UnionT, show
+from typethon.types import (
+    INFERRED,
+    NONE,
+    BoxFnT,
+    ClassT,
+    ClosureT,
+    DynT,
+    FnT,
+    IterT,
+    Mode,
+    OptT,
+    Type,
+    UnionT,
+    present,
+    show,
+)
 
-PASSED = "pass it to a `Callable[...]` parameter, or call it"
+PASSED = "store it where a `Callable[...]` is expected, pass it to a `Callable[...]` parameter, or call it"
+LENT_STORED = "`{name}` is a function lent to this call; a function that is stored, returned or captured is owned"
+
+
+def signature_of(t: Type | None) -> FnT | None:
+    t = present(t)
+    return t.sig if isinstance(t, BoxFnT) else t if isinstance(t, FnT) else None
 
 
 class FunctionValues(Collector):
@@ -56,13 +77,14 @@ class FunctionValues(Collector):
         return func
 
     def lambda_function(self, e: FunctionValue, expected: Type | None) -> Func:
-        if not isinstance(expected, FnT):
+        expected = signature_of(expected)
+        if expected is None:
             raise error_at(
                 e,
                 Code.LENT_FUNCTION,
-                "a lambda is only passed to a `Callable[...]` parameter or given as the `key` of sorted, list.sort, "
-                "min and max",
-                help_only("define it with `def` to call it by name"),
+                "a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from "
+                "the `key` of sorted, list.sort, min and max",
+                help_only("annotate the variable or field `Callable[...]`, or define the function with `def`"),
             )
         node = self.lifted[e.func].node
         a = node.args
@@ -87,18 +109,51 @@ class FunctionValues(Collector):
 
     def infer_FunctionValue(self, e: FunctionValue, expected: Type | None, use: Mode) -> Type:
         lifted = self.lifted.get(e.func)
-        if lifted is not None and lifted.lam:
+        lam = lifted is not None and lifted.lam
+        if lam:
             func = self.funcs.get(e.func) or self.lambda_function(e, expected)
         else:
             func = self.defined(e.func, e.captures) if lifted is not None else self.funcs[e.func]
-        if not isinstance(expected, FnT):
+        owned = isinstance(present(expected), BoxFnT) or (expected is None and not lam)
+        if not owned and not isinstance(expected, FnT):
             raise error_at(e, Code.LENT_FUNCTION, f"the function `{e.text}` is not a value here", help_only(PASSED))
         if func.lends is not RefMode.NEVER:
             self.module.modes.refuse(func.name)
             raise CompileError()
         for name, p in zip(e.captures, func.params, strict=False):
-            self.expr(name, p.type, p.mode)
-        return ClosureT(func.name, self.function_type(e, func, func.params[len(e.captures) :]))
+            if owned:
+                self.owned_capture(e, name, p)
+            else:
+                self.expr(name, p.type, p.mode)
+        sig = self.function_type(e, func, func.params[len(e.captures) :])
+        return BoxFnT(sig) if owned else ClosureT(func.name, sig)
+
+    def owned_capture(self, e: FunctionValue, name: ast.expr, p: Param) -> None:
+        assert isinstance(name, ast.Name)
+        if name.id in e.unstable:
+            raise error_at(
+                name,
+                Code.SHARED_REFERENCE,
+                f"`{name.id}` is assigned again or in a loop, and CPython's function would read its latest value, "
+                f"while `{e.text}` keeps the value `{name.id}` has when it is made",
+                help_only("make the function in a helper that takes the value as a parameter"),
+            )
+        if isinstance(p.type, FnT):
+            self.owned_function(name)
+        self.expr(name, p.type, Mode.OWN)
+
+    def owned_function(self, e: ast.expr) -> None:
+        func = self.current()
+        param = next((p for p in func.params if isinstance(e, ast.Name) and p.name == e.id and not p.captured), None)
+        if param is None or param.name in func.patterns:
+            raise error_at(
+                e,
+                Code.LENT_FUNCTION,
+                LENT_STORED.format(name=source_text(e)),
+                help_only("take it as `own[Callable[...]]` or call it where it is lent"),
+            )
+        self.module.modes.functions.add((func.name, param.name))
+        raise CompileError()
 
     def function_type(self, e: FunctionValue, func: Func, params: list[Param]) -> FnT:
         self.settled(func, e)
@@ -116,7 +171,7 @@ class FunctionValues(Collector):
             raise error_at(e, Code.LENT_FUNCTION, f"`{e.text}` is {what}, which cannot be passed as a function value")
         return FnT(tuple(p.type for p in params), func.ret)
 
-    def lent_function(self, e: ast.expr, t: ClosureT, expected: FnT) -> FnT:
+    def lent_function(self, e: ast.expr, t: ClosureT | BoxFnT, expected: FnT) -> FnT:
         if t.sig != expected:
             raise error_at(
                 e,
@@ -130,19 +185,48 @@ class FunctionValues(Collector):
         if name in self.lifted:
             func = self.defined(name, e.args[: self.lifted[name].captures])
             return self.invoke(e, func, func.params, f"`{shown_name(name)}`")
-        var = self.current().vars.get(name)
-        return self.call_value(e, var.type) if var is not None and isinstance(var.type, FnT) else None
-
-    def call_value(self, e: ast.Call, t: FnT) -> Type:
         assert isinstance(e.func, ast.Name)
+        var = self.visible(e.func)
+        t = None if var is None else self.narrowed_type(e.func, var.type)
+        return self.call_value(e, t) if isinstance(t, FnT | BoxFnT) else None
+
+    def call_value(self, e: ast.Call, t: FnT | BoxFnT, typed: bool = False) -> Type:
+        sig = t.sig if isinstance(t, BoxFnT) else t
+        what = f"`{source_text(e.func)}`"
         if e.keywords:
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"`{e.func.id}` takes its arguments by position")
-        self.args(e, [(p, Mode.READ) for p in t.params], f"`{e.func.id}`")
-        self.expr(e.func, t, Mode.READ)
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes its arguments by position")
+        self.args(e, [(p, Mode.READ) for p in sig.params], what)
+        if not typed:
+            self.expr(e.func, t, Mode.READ)
         self.arguments[e] = [e.func, *e.args]
         self.calls[e] = Intrinsic.CALL
-        return t.ret
+        return sig.ret
 
-    def unlent(self, e: ast.Name, t: Type, expected: Type | None) -> None:
-        if isinstance(t, FnT) and not isinstance(expected, FnT):
-            raise error_at(e, Code.LENT_FUNCTION, f"the function `{e.id}` is not a value here", help_only(PASSED))
+    def call_expression(self, e: ast.Call) -> Type:
+        t = self.expr(e.func, None, Mode.READ)
+        if not isinstance(t, BoxFnT):
+            raise error_at(e, Code.INVALID_CALL, f"`{source_text(e.func)}` is {show(t)}, which is not a function")
+        return self.call_value(e, t, True)
+
+    def stored_function(self, recv: Type, attr: str) -> bool:
+        if not isinstance(recv, ClassT | DynT) or recv.name not in self.classes:
+            return False
+        return isinstance(present(self.classes[recv.name].fields.get(attr)), BoxFnT)
+
+    def call_field(self, e: ast.Call, f: ast.Attribute) -> Type:
+        t = self.expr(f, None, Mode.READ)
+        if not isinstance(t, BoxFnT):
+            raise error_at(
+                e,
+                Code.INVALID_CALL,
+                f"`{source_text(f)}` may be None here",
+                help_only(f"test `{source_text(f)} is not None` before calling it"),
+            )
+        return self.call_value(e, t, True)
+
+    def unlent(self, e: ast.Name, t: Type, expected: Type | None, use: Mode) -> None:
+        if not isinstance(t, FnT) or isinstance(expected, FnT):
+            return
+        if isinstance(present(expected), BoxFnT) or use is Mode.OWN:
+            self.owned_function(e)
+        raise error_at(e, Code.LENT_FUNCTION, f"the function `{e.id}` is not a value here", help_only(PASSED))

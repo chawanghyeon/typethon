@@ -23,6 +23,7 @@ from typethon.types import (
     TEXTS,
     UUID,
     AsyncIterT,
+    BoxFnT,
     ClassT,
     ClosureT,
     CoroT,
@@ -118,7 +119,7 @@ PREFIXES: dict[type, str] = {ListT: "L_", VarTupleT: "Q_", SetT: "S_", FrozenSet
 NAMED: dict[type, str] = {ClassT: "C_", DynT: "V_", EnumT: "E_", NamedT: "N_"}
 
 
-COMPOSED: dict[type, str] = {TupleT: "T", UnionT: "U", FnT: "F"}
+COMPOSED: dict[type, str] = {TupleT: "T", UnionT: "U", FnT: "F", BoxFnT: "H"}
 
 
 def mangle(t: Type) -> str:
@@ -128,8 +129,8 @@ def mangle(t: Type) -> str:
         return f"D_{mangle(t.key)}_{mangle(t.value)}"
     if isinstance(t, ClassT | DynT | EnumT | NamedT):
         return NAMED[type(t)] + c_name(t.name)
-    if isinstance(t, TupleT | UnionT | FnT):
-        parts = [*t.params, t.ret] if isinstance(t, FnT) else embedded(t)
+    if isinstance(t, TupleT | UnionT | FnT | BoxFnT):
+        parts = [*t.params, t.ret] if isinstance(t, FnT) else components(t) if isinstance(t, BoxFnT) else embedded(t)
         return COMPOSED[type(t)] + "".join(f"{len(m)}{m}" for m in map(mangle, parts))
     if isinstance(t, IterT | ClosureT):
         prefix = "Y" if isinstance(t, AsyncIterT) else "G" if isinstance(t, IterT) else "C"
@@ -205,10 +206,10 @@ def str_item(t: Type, ptr: str) -> str:
 def repr_item(t: Type, ptr: str) -> str:
     if isinstance(t, COMPOUND):
         return f"tt_repr_{mangle(t)}({ptr});"
-    if t == STR:
-        return f"tt_repr_str({ptr});"
-    if t == BYTES:
-        return f"tt_repr_bytes({ptr});"
+    if t in (STR, BYTES):
+        return f"tt_repr_{'str' if t == STR else 'bytes'}({ptr});"
+    if isinstance(t, BoxFnT):
+        return 'tt_out_text("<function>");'
     if isinstance(t, EnumT):
         return f"tt_repr_{mangle(t)}(*{ptr});"
     if t in (DECIMAL, UUID):
@@ -528,6 +529,7 @@ class Containers:
     opts: list[OptT]
     tuples: list[TupleT]
     unions: list[UnionT]
+    fns: list[BoxFnT]
 
 
 def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
@@ -553,6 +555,7 @@ def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
         [t for t in seen if isinstance(t, OptT)],
         [t for t in seen if isinstance(t, TupleT)],
         [t for t in seen if isinstance(t, UnionT)],
+        [t for t in seen if isinstance(t, BoxFnT)],
     )
 
 

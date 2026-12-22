@@ -520,11 +520,14 @@ class FunctionValue(ast.expr):
     _fields = ("captures",)
     captures: list[ast.expr]
 
-    def __init__(self, func: str, captures: list[ast.expr], node: ast.AST, text: str) -> None:
+    def __init__(
+        self, func: str, captures: list[ast.expr], node: ast.AST, text: str, unstable: frozenset[str] = frozenset()
+    ) -> None:
         super().__init__()
         self.func = func
         self.captures = captures
         self.text = text
+        self.unstable = unstable
         write_as(placed(self, node), ast.Name(text))
 
 

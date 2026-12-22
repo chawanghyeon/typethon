@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `register` does not return a function it defines
+ --> decorator_registration.py:6:1
+  |
+6 | def register(func: Callable[[int], int]) -> Callable[[int], int]:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: a decorator is a function whose last statement returns the function it defines, as `return wrapper`
+
+1 error

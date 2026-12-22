@@ -1,36 +1,21 @@
 error[lent-function]: the function `f` is not a value here
- --> function_value_positions.py:9:9
+ --> function_value_positions.py:5:11
   |
-9 |     g = f
-  |         ^
-  = help: pass it to a `Callable[...]` parameter, or call it
+5 |     print(f)
+  |           ^
+  = help: store it where a `Callable[...]` is expected, pass it to a `Callable[...]` parameter, or call it
 
-error[lent-function]: the function `f` is not a value here
+error[invalid-argument-type]: cannot print Callable[[int], int]
   --> function_value_positions.py:14:11
    |
-14 |     print(f)
+14 |     print(g)
    |           ^
-   = help: pass it to a `Callable[...]` parameter, or call it
 
-error[lent-function]: the function `inc` is not a value here
-  --> function_value_positions.py:18:9
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+  --> function_value_positions.py:18:14
    |
-18 |     g = inc
-   |         ^^^
-   = help: pass it to a `Callable[...]` parameter, or call it
-
-error[lent-function]: the function `inc` is not a value here
-  --> function_value_positions.py:23:17
-   |
-23 |     handlers = [inc]
-   |                 ^^^
-   = help: pass it to a `Callable[...]` parameter, or call it
-
-error[lent-function]: a lambda is only passed to a `Callable[...]` parameter or given as the `key` of sorted, list.sort, min and max
-  --> function_value_positions.py:28:14
-   |
-28 |     double = lambda n: n * 2  # noqa: E731
+18 |     double = lambda n: n * 2  # noqa: E731
    |              ^^^^^^^^^^^^^^^
-   = help: define it with `def` to call it by name
+   = help: annotate the variable or field `Callable[...]`, or define the function with `def`
 
-5 errors
+3 errors

@@ -29,6 +29,7 @@ from typethon.mir import (
 from typethon.program import INIT, ONCE, Extern, FnDef, Func, Intrinsic, Program, RefMode
 from typethon.special import SPECIAL, family
 from typethon.types import (
+    BoxFnT,
     ClassT,
     ClosureT,
     CoroT,
@@ -58,6 +59,16 @@ class Effect:
         self.reads |= other.reads
         self.writes |= other.writes
         return len(self.reads) + len(self.writes) > before
+
+
+def boxed_funcs(bodies: list[Body]) -> set[str]:
+    return {
+        s.rvalue.func
+        for body in bodies
+        for block in body.blocks
+        for s in block.statements
+        if isinstance(s, Assign) and isinstance(s.rvalue, Aggregate) and s.rvalue.func is not None
+    }
 
 
 def spread(t: Type) -> list[Type]:
@@ -136,6 +147,7 @@ class Effects:
         self.special = [name for name in prog.funcs if name.rpartition(".")[2] in SPECIAL]
         self.hooks = [name for m in prog.models.values() for name in hook_names(m)]
         self.values = {t.func for b in bodies for d in b.locals for t in spread(d.ty) if isinstance(t, ClosureT)}
+        self.values |= boxed_funcs(bodies)
         self.of = {body.name: self.own(body) for body in bodies}
         self.lending = lending_params(prog)
         self.roots = {body.name: Roots() for body in bodies if prog.funcs[body.name].lends is not RefMode.NEVER}
@@ -275,7 +287,8 @@ class Effects:
             return []
         types = [place_type(body, op.place, self.fields) for op in node.args if isinstance(op, Copy | Move)]
         hooked = isinstance(node.callee, Extern) or node.callee in (Intrinsic.MODEL_LOADS, Intrinsic.MODEL_DUMPS)
-        return [*self.resumed(types), *self.implied(types), *(self.hooks if hooked else [])]
+        stored = self.values if node.callee is Intrinsic.CALL and any(isinstance(t, BoxFnT) for t in types) else []
+        return [*self.resumed(types), *stored, *self.implied(types), *(self.hooks if hooked else [])]
 
     def resumed(self, types: list[Type]) -> list[str]:
         found = [t.func for t in types if isinstance(t, IterT | CoroT | ClosureT)]

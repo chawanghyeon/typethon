@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typethon.astutil import (
     assigned_target,
     called_name,
+    fixed_parameters,
     loaded,
     placed,
     replaced_in,
@@ -73,14 +74,9 @@ class Scope:
     lifespan: bool = False
 
 
-def arguments_of(node: Function) -> list[ast.arg]:
-    a = node.args
-    return [*a.posonlyargs, *a.args, *a.kwonlyargs]
-
-
 def names_of(node: Function, unit: Unit, outer: Names) -> Names:
     apps, requests = set(outer.apps), set(outer.requests)
-    for arg in arguments_of(node):
+    for arg in fixed_parameters(node.args):
         kind = None if arg.annotation is None else unit.imports.web_name(unquoted(arg.annotation))
         if kind == "FastAPI":
             apps.add(arg.arg)
@@ -113,7 +109,7 @@ def plain_type(annotation: ast.expr) -> ast.expr:
 
 
 def local_types(node: Function, unit: Unit) -> dict[str, ast.expr]:
-    found = {a.arg: plain_type(a.annotation) for a in arguments_of(node) if a.annotation is not None}
+    found = {a.arg: plain_type(a.annotation) for a in fixed_parameters(node.args) if a.annotation is not None}
     for n in ast.walk(node):
         if not isinstance(n, ast.Assign | ast.AnnAssign):
             continue

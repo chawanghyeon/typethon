@@ -12,7 +12,7 @@ from typethon.c_types import (
     str_item,
     zero,
 )
-from typethon.callables import closure_value
+from typethon.callables import box_value, closure_value
 from typethon.conversions import UNICODE_METHODS
 from typethon.decimals import comparison as native_comparison
 from typethon.format_spec import FormatField
@@ -82,6 +82,7 @@ from typethon.types import (
     STR,
     TEXTS,
     AsyncIterT,
+    BoxFnT,
     ClassT,
     ClosureT,
     CoroT,
@@ -148,7 +149,7 @@ def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str
         return f"tt_str_eq({left}, {right})" if op == "Eq" else f"(!tt_str_eq({left}, {right}))"
     if t in TEXTS:
         return f"(tt_str_cmp({left}, {right}) {SYMBOLS[op]} 0)"
-    if isinstance(t, COMPOUND):
+    if isinstance(t, COMPOUND | BoxFnT):
         return value_test(op, t, [left, right])
     return None
 
@@ -398,7 +399,7 @@ class FuncEmitter:
 
     def viewed_ref(self, view: OptT | DynT | UnionT | FnT, source: str, t: Type) -> str:
         if isinstance(view, FnT):
-            return f"&({source}).head"
+            return f"&({source})->head" if isinstance(t, BoxFnT) else f"&({source}).head"
         return f"&({ctype(view)}){{{self.viewed(view, t, source)}}}"
 
     def viewed(self, view: OptT | DynT | UnionT, t: Type, source: str) -> str:
@@ -429,6 +430,8 @@ class FuncEmitter:
     def aggregate(self, rv: Aggregate, values: str) -> str:
         if isinstance(rv.ty, ClosureT):
             return closure_value(rv.ty, values)
+        if isinstance(rv.ty, BoxFnT) and rv.func is not None:
+            return box_value(rv.ty, rv.func, values)
         if isinstance(rv.ty, DynT):
             return boxed(rv.ty, self.operand_type(rv.operands[0]), values)
         if isinstance(rv.ty, OptT) and rv.operands:

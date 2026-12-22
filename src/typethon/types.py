@@ -151,6 +151,11 @@ class ClosureT:
     sig: FnT
 
 
+@dataclass(frozen=True)
+class BoxFnT:
+    sig: FnT
+
+
 Type = (
     Prim
     | ListT
@@ -167,8 +172,9 @@ Type = (
     | TaskT
     | FnT
     | ClosureT
+    | BoxFnT
 )
-Leaf = Type | type[EnumT] | type[ClosureT] | type[ParamT]
+Leaf = Type | type[EnumT] | type[ClosureT] | type[ParamT] | type[BoxFnT]
 
 INT = Prim("int")
 FLOAT = Prim("float")
@@ -208,7 +214,7 @@ ZERO_IS_FALSE = (*NUMBERS, DECIMAL, TIMEDELTA)
 KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, *LIBRARY, EnumT, ParamT)
 VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY, EnumT)
 WEBSOCKET = ClassT("WebSocket")
-HANDLES: tuple[Leaf, ...] = (*VALUES, WEBSOCKET)
+HANDLES: tuple[Leaf, ...] = (*VALUES, WEBSOCKET, BoxFnT)
 ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY)
 KEY_KINDS = "int, str, bool, an enum, or a tuple or union of them"
 
@@ -265,6 +271,8 @@ def components(t: Type) -> list[Type]:
         return [t.elem]
     if isinstance(t, DictT):
         return [t.key, t.value]
+    if isinstance(t, BoxFnT):
+        return [*t.sig.params, t.sig.ret]
     return embedded(t)
 
 
@@ -492,7 +500,7 @@ def show(t: Type) -> str:
         return f"tuple[{show(t.elem)}, ...]" if isinstance(t, VarTupleT) else f"list[{show(t.elem)}]"
     if isinstance(t, DictT):
         return f"dict[{show(t.key)}, {show(t.value)}]"
-    if isinstance(t, SetT | IterT | FnT | ClosureT | CoroT | TaskT):
+    if isinstance(t, SetT | IterT | FnT | ClosureT | BoxFnT | CoroT | TaskT):
         return shown_generic(t)
     if isinstance(t, OptT | UnionT):
         return " | ".join([*map(show, embedded(t)), *(["None"] if isinstance(t, OptT) else [])])
@@ -501,8 +509,8 @@ def show(t: Type) -> str:
     return shown_name(t)
 
 
-def shown_generic(t: SetT | IterT | FnT | ClosureT | CoroT | TaskT) -> str:
-    if isinstance(t, ClosureT):
+def shown_generic(t: SetT | IterT | FnT | ClosureT | BoxFnT | CoroT | TaskT) -> str:
+    if isinstance(t, ClosureT | BoxFnT):
         t = t.sig
     if isinstance(t, FnT):
         return f"Callable[[{', '.join(map(show, t.params))}], {show(t.ret)}]"
@@ -537,7 +545,7 @@ def class_name(t: Type) -> str:
         return "async_generator"
     if isinstance(t, IterT):
         return "generator"
-    if isinstance(t, FnT | ClosureT):
+    if isinstance(t, FnT | ClosureT | BoxFnT):
         return "function"
     return runtime_class(t).partition("[")[0]
 

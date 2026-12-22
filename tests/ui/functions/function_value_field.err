@@ -1,8 +1,7 @@
-error[lent-function]: `Callable[...]` is only the type of a parameter
- --> function_value_field.py:7:10
-  |
-7 |     run: Callable[[int], int]
-  |          ^^^^^^^^^^^^^^^^^^^^
-  = help: a function value is lent to the call it is passed to, as Rust lends a closure as `&dyn Fn`
+error[invalid-argument-type]: cannot show `Callable[[int], int]`: CPython prints its address
+  --> function_value_field.py:15:11
+   |
+15 |     print(Handler(inc))
+   |           ^^^^^^^^^^^^
 
 1 error

@@ -1,8 +1,8 @@
-error[lent-function]: a lambda is only passed to a `Callable[...]` parameter or given as the `key` of sorted, list.sort, min and max
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
  --> key_lambda_outside.py:2:11
   |
 2 |     key = lambda s: len(s)
   |           ^^^^^^^^^^^^^^^^
-  = help: define it with `def` to call it by name
+  = help: annotate the variable or field `Callable[...]`, or define the function with `def`
 
 1 error

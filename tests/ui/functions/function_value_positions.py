@@ -1,27 +1,17 @@
 from collections.abc import Callable
 
 
-def inc(n: int) -> int:
-    return n + 1
-
-
-def kept(f: Callable[[int], int], x: int) -> int:
-    g = f
-    return g(x)
-
-
 def printed(f: Callable[[int], int]) -> None:
     print(f)
 
 
-def stored() -> None:
+def inc(n: int) -> int:
+    return n + 1
+
+
+def shown() -> None:
     g = inc
-    print(g(1))
-
-
-def listed() -> None:
-    handlers = [inc]
-    print(len(handlers))
+    print(g)
 
 
 def named_lambda() -> None:
@@ -30,10 +20,8 @@ def named_lambda() -> None:
 
 
 def main() -> None:
-    print(kept(inc, 1))
     printed(inc)
-    stored()
-    listed()
+    shown()
     named_lambda()
 
 

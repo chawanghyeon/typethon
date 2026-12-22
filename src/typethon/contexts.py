@@ -10,6 +10,7 @@ from typethon.astutil import (
     called_name,
     compares_identity,
     first_return,
+    functions_by_name,
     is_coroutine,
     is_none,
     loaded,
@@ -175,7 +176,7 @@ def lower_exit(method: Method) -> None:
 
 def collect_classes(module: Module, managers: Managers) -> None:
     for cls in module.classes:
-        methods = {m.name: m for m in cls.body if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)}
+        methods = functions_by_name(cls.body)
         for asynchronous in (False, True):
             enter, leave = methods.get(ENTERS[asynchronous]), methods.get(EXITS[asynchronous])
             if enter is None and leave is None:

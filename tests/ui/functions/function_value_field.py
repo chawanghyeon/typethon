@@ -7,8 +7,12 @@ class Handler:
     run: Callable[[int], int]
 
 
+def inc(n: int) -> int:
+    return n + 1
+
+
 def main() -> None:
-    pass
+    print(Handler(inc))
 
 
 if __name__ == "__main__":

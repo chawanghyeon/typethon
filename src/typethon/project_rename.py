@@ -10,6 +10,7 @@ from typethon.astutil import (
     binder_name,
     comprehension_targets,
     global_names,
+    parameter_names,
     placed,
     string_literal,
 )
@@ -95,10 +96,6 @@ def bound_names(body: list[ast.stmt]) -> set[str]:
         if not isinstance(node, SCOPES):
             work.extend(ast.iter_child_nodes(node))
     return names - shared
-
-
-def parameters(args: ast.arguments) -> set[str]:
-    return {a.arg for a in ast.walk(args) if isinstance(a, ast.arg)}
 
 
 def dotted(node: ast.Attribute) -> tuple[ast.Name, list[ast.Attribute]] | None:
@@ -289,7 +286,7 @@ class Renamer(ComprehensionScopes):
         node.args = self.visit(node.args)
         if node.returns is not None:
             node.returns = self.annotation(node.returns)
-        node.body = self.inside(node.body, Scope(bound_names(node.body) | parameters(node.args)))
+        node.body = self.inside(node.body, Scope(bound_names(node.body) | parameter_names(node.args)))
         return node
 
     visit_AsyncFunctionDef = visit_FunctionDef
@@ -300,7 +297,7 @@ class Renamer(ComprehensionScopes):
 
     def visit_Lambda(self, node: ast.Lambda) -> ast.Lambda:
         node.args = self.visit(node.args)
-        self.scopes.append(Scope(parameters(node.args)))
+        self.scopes.append(Scope(parameter_names(node.args)))
         node.body = self.visit(node.body)
         self.scopes.pop()
         return node

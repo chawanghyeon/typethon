@@ -179,6 +179,7 @@ layers = [
     "stdlib",
     "stdlib_forms",
     "function_rules",
+    "decorators",
     "fs_lower",
     "import_forms",
     "fs",

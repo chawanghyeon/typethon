@@ -201,11 +201,11 @@ class DisplayBuilder(CursorBuilder):
             self.into_ListComp(e, dest)
         return spread
 
-    def aggregate_of(self, e: ast.expr, parts: list[ast.expr], dest: Place) -> None:
-        self.aggregate(e, [self.operand(part) for part in parts], dest)
+    def aggregate_of(self, e: ast.expr, parts: list[ast.expr], dest: Place, func: str | None = None) -> None:
+        self.aggregate(e, [self.operand(part) for part in parts], dest, func)
 
-    def aggregate(self, e: ast.expr, ops: list[Operand], dest: Place) -> None:
-        self.push(Assign(dest, Aggregate(self.prog.types[e], tuple(ops)), span_of(e)))
+    def aggregate(self, e: ast.expr, ops: list[Operand], dest: Place, func: str | None = None) -> None:
+        self.push(Assign(dest, Aggregate(self.prog.types[e], tuple(ops), func), span_of(e)))
 
     def into_Set(self, e: ast.Set, dest: Place) -> None:
         if e not in self.prog.frozen:

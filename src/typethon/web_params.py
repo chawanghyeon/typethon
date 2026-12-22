@@ -11,8 +11,10 @@ from typethon.astutil import (
     has_yield,
     is_ellipsis,
     is_number,
+    keyword_defaults,
     own_nodes,
     placed,
+    positional_defaults,
     source_text,
     starred,
     subscripts,
@@ -589,9 +591,7 @@ def signature(node: Function) -> list[tuple[ast.arg, ast.expr | None]]:
         raise error_at(
             node, Code.UNSUPPORTED_SYNTAX, f"`{node.name}` takes `*args` or `**kwargs`, which FastAPI cannot read"
         )
-    positional = [*a.posonlyargs, *a.args]
-    defaults: list[ast.expr | None] = [None] * (len(positional) - len(a.defaults)) + list(a.defaults)
-    return [*zip(positional, defaults, strict=True), *zip(a.kwonlyargs, a.kw_defaults, strict=True)]
+    return [*positional_defaults(a), *keyword_defaults(a)]
 
 
 def class_signature(node: ast.ClassDef) -> list[tuple[ast.arg, ast.expr | None]]:
