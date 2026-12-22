@@ -124,6 +124,14 @@ def is_method(e: ast.Call, name: str) -> bool:
     return isinstance(e.func, ast.Attribute) and e.func.attr == name
 
 
+def starred(parts: list[ast.expr]) -> bool:
+    return any(isinstance(e, ast.Starred) for e in parts)
+
+
+def as_list(e: ast.List | ast.Set | ast.Tuple) -> ast.List:
+    return placed(ast.List(e.elts, ast.Load()), e)
+
+
 DISPLAYS = (ast.List, ast.Set, ast.Tuple)
 
 

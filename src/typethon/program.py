@@ -106,6 +106,8 @@ class Gather(Enum):
     SUM = "sum"
     MIN = "min"
     MAX = "max"
+    POUR = "pour"
+    MERGE = "merge"
 
 
 class DictView(Enum):
@@ -367,6 +369,16 @@ class Collect(ast.stmt):
         return [self.value]
 
 
+class Steps(ast.stmt):
+    _fields = ("body",)
+    body: list[ast.stmt]
+
+    def __init__(self, body: list[ast.stmt], node: ast.AST) -> None:
+        super().__init__()
+        self.body = body
+        placed(self, node)
+
+
 class FunctionValue(ast.expr):
     _fields = ("captures",)
     captures: list[ast.expr]
@@ -564,7 +576,7 @@ class Program:
     unwrapped: dict[ast.expr, Type]
     for_loops: dict[ast.For, ForLoop]
     truthy: set[ast.expr]
-    comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]]
+    comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]]
     formats: dict[ast.FormattedValue, FormatField]
     receivers: set[ast.Call]
     frozen: set[ast.Set]

@@ -47,7 +47,7 @@ class CheckContext(ABC):
     exception_reads: set[ast.Name]
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     handling: int
-    comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]]
+    comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]]
     collected: dict[str, Type | None]
     generators: dict[ast.GeneratorExp, Gather]
     pinned: set[ast.expr]
@@ -185,6 +185,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def base_type(self, base: ast.expr) -> Type: ...
+
+    @abstractmethod
+    def iterated(self, it: ast.expr) -> Type: ...
 
     @abstractmethod
     def variable_place(self, e: ast.expr) -> Type | None: ...

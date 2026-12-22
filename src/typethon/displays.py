@@ -1,18 +1,24 @@
 import ast
 
-from typethon.astutil import Comprehension, placed, source_text
+from typethon.astutil import Comprehension, named, placed, source_text, starred
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
+from typethon.lower import loop_only
 from typethon.program import (
     FOLDED,
     GATHERED,
     Collect,
     Gather,
+    Steps,
+    Taking,
     accumulator,
+    taken_from,
 )
 from typethon.syntax import (
     collected,
+    loaded,
+    store_name,
 )
 from typethon.types import (
     BOOL,
@@ -24,8 +30,10 @@ from typethon.types import (
     TupleT,
     Type,
     VarTupleT,
+    copied_items,
     dict_type,
     set_type,
+    shared_items,
     show,
 )
 
@@ -69,17 +77,75 @@ class Displays(CheckContext):
         if mode in (Gather.ANY, Gather.ALL) and len(e.generators) != 1:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`{mode.value}` takes a generator with one `for`")
         name = f"$c{self.fresh()}"
-        loop = comprehension_loop(e, name, mode)
+        return self.gathered(e, name, comprehension_loop(e, name, mode), mode, elem)
+
+    def gathered(self, e: ast.expr, name: str, steps: ast.stmt, mode: Gather, elem: Type | None) -> Type:
         self.collected[name] = COLLECTED.get(mode, elem)
-        self.stmt(loop)
+        self.stmt(steps)
         t = self.collected.pop(name)
         assert t is not None
         result = ListT(t) if mode is Gather.LIST else set_type(t, e) if mode is Gather.SET else t
         self.define_local(name, accumulator(mode, result), source_text(e))
-        self.comprehensions[e] = (name, loop, mode)
+        self.comprehensions[e] = (name, steps, mode)
         return result
 
+    def stmt_Steps(self, s: Steps) -> None:
+        self.block(s.body)
+
+    def spread(self, e: ast.List | ast.Set | ast.Dict, elem: Type | None, mode: Gather) -> Type:
+        name = f"$c{self.fresh()}"
+        if isinstance(e, ast.Dict):
+            body = [self.spread_entry(name, k, v) for k, v in zip(e.keys, e.values, strict=True)]
+        else:
+            body = [self.spread_item(name, part, mode) for part in e.elts]
+        return self.gathered(e, name, Steps(body, e), mode, elem)
+
+    def spread_entry(self, name: str, key: ast.expr | None, value: ast.expr) -> ast.stmt:
+        if key is None:
+            return Collect(name, value, Gather.MERGE, value)
+        return Collect(name, placed(ast.Tuple([key, value], ast.Load()), key), Gather.DICT, key)
+
+    def spread_item(self, name: str, part: ast.expr, mode: Gather) -> ast.stmt:
+        if not isinstance(part, ast.Starred):
+            return Collect(name, part, mode, part)
+        value = part.value
+        if mode is Gather.LIST and self.is_list(value):
+            return Collect(name, value, Gather.POUR, part)
+        item = f"$s{self.fresh()}"
+        self.taken |= {item: taken_from(part, value, Taking.LISTS)}
+        add = Collect(name, loaded(item, part), mode, part)
+        return placed(ast.For(store_name(item, part), value, [add], []), part)
+
+    def is_list(self, value: ast.expr) -> bool:
+        if isinstance(value, ast.Tuple) or loop_only(value) or named(value, self.enums):
+            return False
+        t = self.iterated(value)
+        self.prechecked.add(value)
+        return type(t) is ListT
+
+    def pour(self, s: Collect) -> None:
+        prior = self.collected[s.target]
+        merge = s.mode is Gather.MERGE
+        t = self.iterated(s.value)
+        if merge and isinstance(t, DictT):
+            elem: Type = t
+        elif not merge and isinstance(t, ListT) and not isinstance(t, VarTupleT):
+            elem = t.elem
+        else:
+            what = "`**` takes a dict" if merge else "`*` takes a list"
+            raise error_at(s, Code.INVALID_ARGUMENT_TYPE, f"{what}, got {show(t)}")
+        if prior is not None and elem != prior:
+            raise error_at(s, Code.MISMATCHED_TYPES, f"items must share one type, got {show(prior)} and {show(elem)}")
+        self.collected[s.target] = elem
+        lent = not shared_items(t) or self.is_variable_place(s.value)
+        self.uses[s.value] = Mode.READ if lent else Mode.OWN
+        if lent:
+            copied_items(t, s, f"`{'**' if merge else '*'}{source_text(s.value)}`")
+
     def stmt_Collect(self, s: Collect) -> None:
+        if s.mode in (Gather.POUR, Gather.MERGE):
+            self.pour(s)
+            return
         if s.mode is Gather.JOIN:
             t = self.expr(s.value, STR, Mode.READ)
             if t != STR:
@@ -126,6 +192,8 @@ class Displays(CheckContext):
         return TupleT(tuple(self.stored_value(el, hint) for el, hint in zip(e.elts, hints, strict=True)))
 
     def infer_List(self, e: ast.List, expected: Type | None, use: Mode) -> Type:
+        if starred(e.elts):
+            return self.spread(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
         return self.list_literal(e, expected)
 
     def infer_Dict(self, e: ast.Dict, expected: Type | None, use: Mode) -> Type:
@@ -138,11 +206,12 @@ class Displays(CheckContext):
                     help_only("annotate it like `d: dict[str, int] = {}`"),
                 )
             return expected
+        if None in e.keys:
+            return self.spread(e, expected if isinstance(expected, DictT) else None, Gather.DICT)
         key_t = expected.key if isinstance(expected, DictT) else None
         value_t = expected.value if isinstance(expected, DictT) else None
         for k, v in zip(e.keys, e.values, strict=True):
-            if k is None:
-                raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`**` in a dict literal is not supported")
+            assert k is not None
             key_t = self.literal_part(k, key_t, "keys")
             value_t = self.literal_part(v, value_t, "values")
         assert key_t is not None and value_t is not None
@@ -158,9 +227,9 @@ class Displays(CheckContext):
 
     def infer_Set(self, e: ast.Set, expected: Type | None, use: Mode) -> Type:
         elem = expected.elem if isinstance(expected, SetT) else None
+        if starred(e.elts):
+            return self.spread(e, elem, Gather.SET)
         for el in e.elts:
-            if isinstance(el, ast.Starred):
-                raise error_at(el, Code.UNSUPPORTED_SYNTAX, "`*` in a set display is not supported")
             t = self.stored_value(el, elem)
             if elem is not None and t != elem:
                 raise error_at(

@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import is_method, named, placed, source_text
+from typethon.astutil import as_list, is_method, named, placed, source_text
 from typethon.class_shape import is_none
 from typethon.codes import Code
 from typethon.context import CheckContext
@@ -425,7 +425,7 @@ class Methods(CheckContext):
             )
         arg = e.args[0]
         if isinstance(arg, ast.Tuple) and arg.elts:
-            arg = e.args[0] = placed(ast.List(arg.elts, ast.Load()), arg)
+            arg = e.args[0] = as_list(arg)
         if isinstance(arg, ast.GeneratorExp):
             self.generators[arg] = Gather.SET
         t = self.expr(arg, None, Mode.OWN if isinstance(arg, ast.GeneratorExp) else Mode.READ)

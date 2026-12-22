@@ -1,8 +1,5 @@
 import ast
 
-from typethon.astutil import (
-    Comprehension,
-)
 from typethon.build_loops import LoopBuilder, moved
 from typethon.errors import span_of
 from typethon.format_spec import AS_IS
@@ -26,19 +23,21 @@ from typethon.program import (
     Collect,
     Gather,
     Intrinsic,
+    Steps,
 )
 from typethon.types import (
     BOOL,
     FLOAT,
     INT,
     STR,
+    Mode,
     OptT,
     TupleT,
 )
 
 
 class DisplayBuilder(LoopBuilder):
-    def into_ListComp(self, e: Comprehension, dest: Place) -> None:
+    def into_ListComp(self, e: ast.expr, dest: Place) -> None:
         name, _, mode = self.prog.comprehensions[e]
         t = self.locals[self.vars[name]].ty
         start = (
@@ -49,13 +48,13 @@ class DisplayBuilder(LoopBuilder):
         local = self.comprehend(e, start)
         self.push(Assign(dest, Use(moved(Place(local), t)), span_of(e)))
 
-    def comprehend(self, e: Comprehension, start: Rvalue) -> Local:
+    def comprehend(self, e: ast.expr, start: Rvalue) -> Local:
         name, loop, _ = self.prog.comprehensions[e]
         local = self.vars[name]
         saved, self.scope = self.scope, []
         self.drop_owned(local, span_of(e))
         self.push(Assign(Place(local), start, span_of(e)))
-        self.stmt_For(loop)
+        self.block([loop])
         self.scope = saved
         return local
 
@@ -81,8 +80,22 @@ class DisplayBuilder(LoopBuilder):
         end = Intrinsic.FOLD_OR if default else FOLD_ENDS[mode]
         self.emit_call(end, [total, *default], dest, None, where)
 
+    def stmt_Steps(self, s: Steps) -> None:
+        self.block(s.body)
+
+    def add_to(self, s: Collect, acc: Place, change: Intrinsic, parts: list[ast.expr]) -> None:
+        call = self.next_call()
+        ops = [self.operand(part, call) for part in parts]
+        ref = self.ref_to(acc, self.locals[acc.local].ty, RefKind.MUT, call, span_of(s))
+        self.emit_call(change, [ref, *ops], None, call, span_of(s))
+        self.end_statement(s)
+
     def stmt_Collect(self, s: Collect) -> None:
         local = self.vars[s.target]
+        if s.mode in (Gather.POUR, Gather.MERGE):
+            moved_in = self.prog.uses[s.value] is Mode.OWN
+            self.add_to(s, Place(local), Intrinsic.ABSORB if moved_in else Intrinsic.EXTEND, [s.value])
+            return
         if s.mode is Gather.JOIN:
             self.join_item(s, Place(local))
             return
@@ -90,11 +103,7 @@ class DisplayBuilder(LoopBuilder):
         if s.mode not in steps:
             self.found(s, local)
             return
-        call = self.next_call()
-        ops = [self.operand(part, call) for part in s.parts()]
-        ref = self.ref_to(Place(local), self.locals[local].ty, RefKind.MUT, call, span_of(s))
-        self.emit_call(steps[s.mode], [ref, *ops], None, call, span_of(s))
-        self.end_statement(s)
+        self.add_to(s, Place(local), steps[s.mode], s.parts())
 
     def join_items(self, e: ast.Call, dest: Place | None) -> None:
         assert isinstance(e.func, ast.Attribute)
@@ -114,11 +123,7 @@ class DisplayBuilder(LoopBuilder):
 
         self.diamond(Copy(Place(flag)), lambda: None, separate, span_of(s))
         self.push(Assign(Place(flag), Use(Constant(False, BOOL)), span_of(s)))
-        call = self.next_call()
-        item = self.operand(s.value, call)
-        ref = self.ref_to(acc, STR, RefKind.MUT, call, span_of(s))
-        self.emit_call(Intrinsic.STR_PUSH, [ref, item], None, call, span_of(s))
-        self.end_statement(s)
+        self.add_to(s, acc, Intrinsic.STR_PUSH, [s.value])
 
     def found(self, s: Collect, local: Local) -> None:
         hit = self.test(s.value)
@@ -151,7 +156,14 @@ class DisplayBuilder(LoopBuilder):
         return Place(piece)
 
     def into_List(self, e: ast.List | ast.Tuple | ast.Set, dest: Place) -> None:
-        self.aggregate_of(e, e.elts, dest)
+        if not self.gathered(e, dest):
+            self.aggregate_of(e, e.elts, dest)
+
+    def gathered(self, e: ast.expr, dest: Place) -> bool:
+        spread = e in self.prog.comprehensions
+        if spread:
+            self.into_ListComp(e, dest)
+        return spread
 
     def aggregate_of(self, e: ast.expr, parts: list[ast.expr], dest: Place) -> None:
         self.aggregate(e, [self.operand(part) for part in parts], dest)
@@ -171,6 +183,8 @@ class DisplayBuilder(LoopBuilder):
         self.scope.append(items)
 
     def into_Dict(self, e: ast.Dict, dest: Place) -> None:
+        if self.gathered(e, dest):
+            return
         ops: list[Operand] = []
         for k, v in zip(e.keys, e.values, strict=True):
             assert k is not None

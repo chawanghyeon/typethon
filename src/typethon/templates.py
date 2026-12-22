@@ -2,7 +2,7 @@ import ast
 import re
 import string
 
-from typethon.astutil import placed
+from typethon.astutil import placed, starred
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 
@@ -54,7 +54,7 @@ def field_path(value: ast.expr, path: str, node: ast.AST) -> ast.expr:
 
 class FormatCall:
     def __init__(self, node: ast.Call) -> None:
-        if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords):
+        if starred(node.args) or any(k.arg is None for k in node.keywords):
             raise error_at(node, Code.INVALID_FORMAT, "`format` takes its arguments written out, without `*` or `**`")
         self.node = node
         self.keywords = {k.arg: k.value for k in node.keywords if k.arg is not None}
@@ -144,7 +144,7 @@ def printf_spec(m: re.Match[str], node: ast.AST) -> tuple[int, str]:
 def printf_values(node: ast.BinOp, count: int, lone: set[ast.expr]) -> list[ast.expr]:
     right = node.right
     if isinstance(right, ast.Tuple):
-        if any(isinstance(e, ast.Starred) for e in right.elts):
+        if starred(right.elts):
             raise error_at(right, Code.INVALID_FORMAT, "`%` takes its values written out, without `*`")
         values = list(right.elts)
     elif count == 1:

@@ -1,0 +1,31 @@
+error[shared-reference]: `*rows` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+  --> spread_shares_items.py:10:13
+   |
+10 |     return [*rows, [3]]
+   |             ^^^^^
+
+error[shared-reference]: `*ps` puts the same Point objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+  --> spread_shares_items.py:14:23
+   |
+14 |     return [Point(0), *ps]
+   |                       ^^^
+
+error[shared-reference]: `**table` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+  --> spread_shares_items.py:18:25
+   |
+18 |     return {"k": [0], **table}
+   |                         ^^^^^
+
+error[shared-reference]: `*table.values()` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+  --> spread_shares_items.py:22:13
+   |
+22 |     return [*table.values()]
+   |             ^^^^^^^^^^^^^^^
+
+error[shared-reference]: `*rest` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+  --> spread_shares_items.py:26:12
+   |
+26 |     first, *rest = rows
+   |            ^^^^^
+
+5 errors

@@ -6,6 +6,7 @@ from functools import partial
 from typing import TypeGuard
 
 from typethon.astutil import (
+    as_list,
     field_name,
     generic_params,
     impure,
@@ -13,7 +14,9 @@ from typethon.astutil import (
     named,
     placed,
     source_text,
+    starred,
     whole,
+    write_as,
 )
 from typethon.class_attributes import AttributeReads, lower_class_attributes
 from typethon.class_shape import INIT_RETURNS, initializer, is_field, method_decorator, methods_of
@@ -352,8 +355,12 @@ def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list
     if case.guard is not None:
         names = [n for n in ast.walk(case.guard) if isinstance(n, ast.Name)]
         tests.append(Substitute(names, {name: value for name, value, _ in binds}, {}).visit(case.guard))
-    stores = [placed(ast.Assign([store_name(name, node)], value), node) for name, value, node in binds]
+    stores = [assigned(name, value, node) for name, value, node in binds]
     return conjunction(tests, case.pattern), [*stores, *case.body]
+
+
+def assigned(name: str, value: ast.expr, node: ast.AST) -> ast.Assign:
+    return placed(ast.Assign([store_name(name, node)], value), node)
 
 
 class ChainRewriter(ast.NodeTransformer):
@@ -369,6 +376,98 @@ class ChainRewriter(ast.NodeTransformer):
         value = ast.Assign([store_name(temp, node)], node.value)
         stores = [ast.Assign([target], loaded(temp, node.value)) for target in node.targets]
         return [placed(s, node) for s in [value, *stores]]
+
+
+def length_of(sequence: ast.expr) -> ast.expr:
+    return placed(ast.Call(loaded("len", sequence), [copy.deepcopy(sequence)], []), sequence)
+
+
+def number(value: int, node: ast.AST) -> ast.expr:
+    return placed(ast.Constant(value), node)
+
+
+def too_few(sequence: ast.expr, needed: int, node: ast.AST) -> ast.stmt:
+    said = f"not enough values to unpack (expected at least {needed}, got "
+    shown = placed(ast.FormattedValue(length_of(sequence), -1), node)
+    message = placed(ast.JoinedStr([placed(ast.Constant(said), node), shown, placed(ast.Constant(")"), node)]), node)
+    error = placed(ast.Call(loaded("ValueError", node), [message], []), node)
+    short = compared(length_of(sequence), ast.Lt(), number(needed, node), node)
+    return placed(ast.If(short, [placed(ast.Raise(error), node)], []), node)
+
+
+def read_names(e: ast.expr) -> set[str]:
+    return {n.id for n in ast.walk(e) if isinstance(n, ast.Name)}
+
+
+def stored_names(target: ast.Tuple, getters: Container[str]) -> set[str]:
+    names: set[str] = set()
+    for t in target.elts:
+        place = t.value if isinstance(t, ast.Starred) else t
+        root = simple_root(place, getters)
+        names |= {root.id} if root is not None else read_names(place)
+    return names
+
+
+class StarRewriter(ast.NodeTransformer):
+    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken], getters: set[str]) -> None:
+        self.fresh = fresh
+        self.getters = getters
+        self.taken = taken
+
+    def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
+        target = node.targets[0]
+        if len(node.targets) != 1 or not isinstance(target, ast.Tuple):
+            return node
+        stars = [k for k, t in enumerate(target.elts) if isinstance(t, ast.Starred)]
+        if not stars:
+            return node
+        star = target.elts[stars[0]]
+        if len(stars) > 1 or not isinstance(star, ast.Starred) or not isinstance(star.value, ast.Name):
+            raise error_at(star, Code.UNSUPPORTED_SYNTAX, "a tuple target takes one `*name`")
+        return self.unpacked(node, target, stars[0])
+
+    def unpacked(self, node: ast.Assign, target: ast.Tuple, at: int) -> list[ast.stmt]:
+        value = node.value
+        steps: list[ast.stmt] = []
+        if simple_root(value, self.getters) is None or stored_names(target, self.getters) & read_names(value):
+            temp = f"$u{self.fresh()}"
+            steps.append(assigned(temp, value, node))
+            value = loaded(temp, node)
+        after = len(target.elts) - at - 1
+        if at or after:
+            steps.append(too_few(value, at + after, node))
+        steps += [self.store(t, self.item(value, k, node)) for k, t in enumerate(target.elts[:at])]
+        star = target.elts[at]
+        assert isinstance(star, ast.Starred)
+        steps.append(self.store(star.value, self.rest(value, at, after, star)))
+        for k, t in enumerate(target.elts[at + 1 :], 1):
+            steps.append(self.store(t, self.item(value, k - after - 1, node)))
+        return steps
+
+    def store(self, target: ast.expr, value: ast.expr) -> ast.stmt:
+        return placed(ast.Assign([target], value), target)
+
+    def item(self, sequence: ast.expr, index: int, node: ast.AST) -> ast.expr:
+        position = number(index, node)
+        if index < 0:
+            position = placed(ast.UnaryOp(ast.USub(), number(-index, node)), node)
+        return placed(ast.Subscript(copy.deepcopy(sequence), position, ast.Load()), node)
+
+    def rest(self, sequence: ast.expr, at: int, after: int, star: ast.Starred) -> ast.expr:
+        index, item = f"$i{self.fresh()}", f"$v{self.fresh()}"
+        self.taken[item] = taken_from(star, sequence, Taking.LISTS)
+        pair = placed(ast.Tuple([store_name(index, star), store_name(item, star)], ast.Store()), star)
+        counted = placed(ast.Call(loaded("enumerate", star), [copy.deepcopy(sequence)], []), star)
+        end = placed(ast.BinOp(length_of(sequence), ast.Sub(), number(after, star)), star)
+        inside = [
+            compared(loaded(index, star), ast.GtE(), number(at, star), star),
+            compared(loaded(index, star), ast.Lt(), end, star),
+        ]
+        return placed(ast.ListComp(loaded(item, star), [ast.comprehension(pair, counted, inside, 0)]), star)
+
+
+def text_of(value: ast.expr, node: ast.AST) -> ast.expr:
+    return placed(ast.Call(loaded("str", node), [value], []), node)
 
 
 class IterableRewriter(ast.NodeTransformer):
@@ -395,6 +494,31 @@ class IterableRewriter(ast.NodeTransformer):
         generator, (key,) = bound_names(node.args[0], 1, self.fresh, self.taken, by)
         return placed(ast.DictComp(key, value, [generator]), node)
 
+    def visit_Tuple(self, node: ast.Tuple) -> ast.expr:
+        self.generic_visit(node)
+        if not isinstance(node.ctx, ast.Load) or not starred(node.elts):
+            return node
+        items = as_list(node)
+        call = placed(ast.Call(loaded("tuple", node), [items], []), node)
+        write_as(call, node)
+        return call
+
+    def shown(self, arg: ast.expr) -> ast.expr:
+        if not isinstance(arg, ast.Starred):
+            return text_of(arg, arg)
+        name = f"$p{self.fresh()}"
+        each = ast.comprehension(store_name(name, arg), arg.value, [], 0)
+        return placed(ast.Starred(placed(ast.ListComp(text_of(loaded(name, arg), arg), [each]), arg), ast.Load()), arg)
+
+    def printed(self, node: ast.Call) -> ast.Call:
+        sep = next((kw.value for kw in node.keywords if kw.arg == "sep"), placed(ast.Constant(" "), node))
+        shown = placed(ast.List([self.shown(a) for a in node.args], ast.Load()), node)
+        joined = placed(ast.Call(placed(ast.Attribute(sep, "join", ast.Load()), node), [shown], []), node)
+        node.args.clear()
+        node.args.append(joined)
+        node.keywords = [kw for kw in node.keywords if kw.arg != "sep"]
+        return node
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if named(node.func, KEY_CONSUMERS) and len(node.args) == 1 and is_fromkeys(node.args[0]):
             inner = node.args[0]
@@ -403,6 +527,8 @@ class IterableRewriter(ast.NodeTransformer):
         self.generic_visit(node)
         if is_fromkeys(node):
             return self.fromkeys(node, fromkeys_value(node))
+        if named(node.func, ("print",)) and starred(node.args):
+            return self.printed(node)
         if named(node.func, ("list", "tuple")) and len(node.args) == 1 and not node.keywords:
             comp = self.listed_items(node)
             if named(node.func, ("tuple",)):
@@ -552,6 +678,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     YieldFromRewriter(fresh, lowered.taken).visit(func)
     TemplateRewriter(lowered.lone).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
+    StarRewriter(fresh, lowered.taken, scope.getters).visit(func)
     IterableRewriter(fresh, lowered.taken, scope.yielding).visit(func)
     KeyRewriter(fresh, lowered.keyed, scope.callables | callable_names(func), scope.getters).visit(func)
     if "setdefault" not in scope.methods:

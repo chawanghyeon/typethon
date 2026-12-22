@@ -140,7 +140,7 @@ class Checker(
         self.for_loops: dict[ast.For, ForLoop] = {}
         self.truthy: set[ast.expr] = set()
         self.tests: set[ast.BoolOp] = set()
-        self.comprehensions: dict[ast.expr, tuple[str, ast.For, Gather]] = {}
+        self.comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]] = {}
         self.collected: dict[str, Type | None] = {}
         self.generators, self.pinned = {}, set()
         self.fresh = fresh

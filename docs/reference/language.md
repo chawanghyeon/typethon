@@ -361,7 +361,8 @@ references, such as graphs, hold list indices instead.
   expected, as are module constants annotated with it. It indexes, slices, iterates, joins with `+`, repeats with
   `*`, compares and prints as CPython's tuple, hashes as CPython's `tuplehash`, so a dict key or a set item of it
   follows CPython's order, and takes `count` and `index`. Changing it, `del t[i]` and the list methods are
-  rejected; unpacking it into names is rejected because its length is known only when it runs.
+  rejected; unpacking it into names is rejected because its length is known only when it runs, but `first, *rest = t`
+  takes it, as it takes a list. `(*xs, y)` is `tuple([*xs, y])`.
 - `class Point(NamedTuple):` with fields `x: int` and defaults `y: int = 0`, as `from typing import NamedTuple`
   gives it, is a tuple whose items have names: it is laid out as `tuple[int, int]`, copied like one when its items
   are, and indexes, unpacks, compares, sorts, hashes and joins with `+` as a tuple, while `p.x` reads item 0 and
@@ -414,6 +415,15 @@ references, such as graphs, hold list indices instead.
   over a dict view of them and `min` or `max` with a key, which hand out an object the view still holds, and
   `yield from xs`, which hands out the objects `xs` still holds. `list(gen())` of objects is accepted, as nothing
   else holds the objects a generator makes.
+- `[*xs, y, *zs]`, `{*s, x}` and `{**d, k: v, **e}` add their parts left to right, as CPython does, and `*` takes
+  whatever a `for` loop takes, `**` a dict; a later key replaces the value and keeps the first position. A list or
+  dict of lists, dicts or objects is rejected as `list(xs)` is, because CPython puts the same inner objects in both,
+  except a value nothing else holds, as in `[*made(), x]` or `{**table(), k: v}`, whose items move into the new one.
+- `a, *rest = xs`, `*init, last = xs` and `a, *mid, b = xs` take a list, a `tuple[T, ...]` or a `str` and make
+  `rest` a list; too few values raise `ValueError` with CPython's message, as `not enough values to unpack
+  (expected at least 1, got 0)`. A list of lists, dicts or objects is rejected for `rest`, as `list(xs)` is, and a
+  fixed tuple on the right is not supported yet. `print(*xs, sep=s, end=e)` prints the `str` of each item of
+  anything a `for` loop takes, joined by `sep`, and mixes with plain arguments.
 - `{k: v for k in xs if c}` builds a dict with the clauses of a list comprehension, evaluating each key before its
   value, as CPython 3.8 does. `dict(x)` is `{k: v for k, v in x}`, so it takes pairs from `zip`, `enumerate`,
   `d.items()`, a list of tuples or a generator of pairs; it is rejected when the values are lists, dicts or objects,

@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a tuple target takes one `*name`
+  --> spread_shapes.py:18:8
+   |
+18 |     a, *b, *c = xs
+   |        ^^
+
+1 error
