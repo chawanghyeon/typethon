@@ -1,0 +1,20 @@
+error[unsupported-syntax]: `os.environ` is read only in typethon, as a program gives its children no environment to change
+ --> system_unsupported_names.py:8:5
+  |
+8 |     os.environ["HOME"] = "/tmp"
+  |     ^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: `sys.argv` is a copy in typethon, so changing it changes nothing
+  --> system_unsupported_names.py:12:5
+   |
+12 |     sys.argv.append("x")
+   |     ^^^^^^^^^^^^^^^
+   = help: copy it into a list of your own first: `args = list(sys.argv)`
+
+error[unsupported-syntax]: `log` is a logger, which is used through its methods, as `log.info(...)`
+  --> system_unsupported_names.py:21:11
+   |
+21 |     print(log)
+   |           ^^^
+
+3 errors

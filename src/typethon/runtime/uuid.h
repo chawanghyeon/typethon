@@ -92,7 +92,7 @@ static void tt_uuid_literal(const char *p, int64_t n, int line) {
     tt_text_put(&t, "invalid literal for int() with base 16: '", 41);
     tt_text_put(&t, p, (size_t)n);
     tt_text_put(&t, "'", 1);
-    tt_raise_text(TT_VALUE_ERROR, &t, t.len, line);
+    tt_raise_text(TT_VALUE_ERROR, &t, (int64_t)t.len, line);
 }
 
 static bool tt_uuid_digits_of(const char *p, int64_t n, uint8_t out[16]) {

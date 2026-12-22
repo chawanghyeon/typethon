@@ -21,6 +21,7 @@ typedef enum {
     TT_RECURSION_ERROR,
     TT_RUNTIME_ERROR,
     TT_STOP_ITERATION,
+    TT_SYSTEM_EXIT,
     TT_TIMEOUT_ERROR,
     TT_TYPE_ERROR,
     TT_UNICODE_ERROR,
@@ -159,7 +160,19 @@ static void tt_generator_raised(void) {
     tt_raise(TT_RUNTIME_ERROR, "generator raised StopIteration", line);
 }
 
+static _Noreturn void tt_system_exit(void) {
+    tt_out_flush();
+    int code = 0;
+    if (tt_raised.key == TT_INT_KEY) code = (int)(tt_raised.key_int & 0xFF);
+    if (tt_raised.key == TT_NO_KEY) {
+        code = 1;
+        fprintf(stderr, "%.*s\n", (int)tt_raised.text.len, tt_raised.text.ptr);
+    }
+    exit(code);
+}
+
 static void tt_report(void) {
     tt_unwinding = false;
+    if (tt_raised.error == TT_SYSTEM_EXIT) tt_system_exit();
     tt_panic_str(tt_raised.text, tt_raised.line);
 }

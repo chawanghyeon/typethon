@@ -620,6 +620,7 @@ EXCEPTIONS = {
     "IsADirectoryError": "OSError",
     "NotADirectoryError": "OSError",
     "CancelledError": "BaseException",
+    "SystemExit": "BaseException",
     "TimeoutError": "Exception",
     "DecimalException": "ArithmeticError",
     "InvalidOperation": "DecimalException",

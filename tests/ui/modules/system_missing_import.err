@@ -1,0 +1,8 @@
+error[missing-import]: `os.getcwd` is used without `import os`
+ --> system_missing_import.py:2:11
+  |
+2 |     print(os.getcwd())
+  |           ^^^^^^^^^
+  = help: add `import os` (safe fix)
+
+1 error

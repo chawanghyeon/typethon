@@ -1,8 +1,7 @@
-error[unresolved-import]: `sys.argv` is not supported
+error[unresolved-import]: `sys.getrefcount` is not supported here
  --> sys_unsupported.py:5:11
   |
-5 |     print(sys.argv)
-  |           ^^^^^^^^
-  = help: `sys` provides `stdin`, `stdout` and `stderr`
+5 |     print(sys.getrefcount([]))
+  |           ^^^^^^^^^^^^^^^
 
 1 error

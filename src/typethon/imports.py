@@ -5,6 +5,7 @@ from typethon.datetimes import TEMPORAL_IMPORTS
 from typethon.decimals import DECIMAL_IMPORTS
 from typethon.errors import Applicability, CompileError, Fix, deleted_lines, error_at, help_only, replaced
 from typethon.hashing import MODULES
+from typethon.system import REJECTED, SYSTEM_MODULES
 
 REWRITTEN_MODULES = ("fastapi", "json", "pydantic")
 ALLOWED_IMPORTS = {
@@ -97,12 +98,18 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> C
             node, Code.DEPRECATED_ALIAS, f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585)", fix
         )
     found = f"{module}.{alias.name}" if module else alias.name
+    root = (module or alias.name).partition(".")[0]
+    if root in REJECTED:
+        return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{root}`: {REJECTED[root]}")
     if module is not None and (module, alias.name) in UNSUPPORTED_IMPORTS:
         reason = UNSUPPORTED_IMPORTS[module, alias.name]
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
     names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS | TEMPORAL_IMPORTS) if m == module]
     modules = [
-        f"`{m}`" for m in sorted({*IMPORTED_MODULES, *MODULES, *REWRITTEN_MODULES, *(m for m, _ in ALLOWED_IMPORTS)})
+        f"`{m}`"
+        for m in sorted(
+            {*IMPORTED_MODULES, *MODULES, *SYSTEM_MODULES, *REWRITTEN_MODULES, *(m for m, _ in ALLOWED_IMPORTS)}
+        )
     ]
     provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; {provides}")

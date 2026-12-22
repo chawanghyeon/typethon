@@ -37,6 +37,7 @@ from typethon.markers import SETTER
 from typethon.program import FIELD_LOCAL, Keyed, Taken, Taking, field_local, taken_from
 from typethon.resolve import Substitute, local_names
 from typethon.syntax import BUILTINS, Module, is_callable, is_generic, store_name, yields
+from typethon.system_rewrite import SystemRewriter, SystemScope, logs_to_stdout
 from typethon.templates import TemplateRewriter
 from typethon.types import BUILTIN_CLASSES
 from typethon.unpacking import NestedTargets, StarRewriter, assigned, compared, read_names, simple_root
@@ -713,6 +714,7 @@ class Scope:
     getters: set[str]
     managers: Managers
     sys_imported: bool
+    systems: SystemScope
 
 
 @dataclass
@@ -736,6 +738,7 @@ class Lowered:
 
 
 def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
+    SystemRewriter(scope.systems, local_names(func)).visit(func)
     PowCalls().visit(func)
     lower_with(func, scope.managers, lowered.scopes, fresh)
     lower_files(func, scope.sys_imported, fresh)
@@ -947,8 +950,10 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     defined = {f.name for f in module.funcs}
     methods = {m.name for m in methods_of(module.classes)}
     getters = {m.name for m in methods_of(module.classes) if method_decorator(m) == "property"}
+    streaming = logs_to_stdout(f for _, f in named_functions(module))
+    systems = SystemScope(module.systems, module.loggers, module.executable, streaming)
     lowered.scope = Scope(
-        classes, BUILTINS | defined, yielding(module), defined, methods, getters, managers, module.sys
+        classes, BUILTINS | defined, yielding(module), defined, methods, getters, managers, module.sys, systems
     )
     for name, func in named_functions(module):
         with errors.within(func):

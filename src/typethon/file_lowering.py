@@ -74,12 +74,12 @@ class FileLowering(ast.NodeTransformer):
         return node
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if not named(node.value, ("sys",)):
+        if not named(node.value, ("sys",)) or node.attr not in STREAMS:
             self.generic_visit(node)
             return node
         if not self.sys_imported:
             raise error_at(node, Code.MISSING_IMPORT, f"`sys.{node.attr}` is used without `import sys`")
-        if node.attr not in STREAMS or not isinstance(node.ctx, ast.Load):
+        if not isinstance(node.ctx, ast.Load):
             raise error_at(
                 node,
                 Code.UNRESOLVED_IMPORT,

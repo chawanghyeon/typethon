@@ -57,6 +57,7 @@ from typethon.resolve import (
 from typethon.special import SPECIAL, generated_from_fields, shown_by_class
 from typethon.statements import Statements
 from typethon.syntax import Module, frozen_displays, type_var_bound
+from typethon.system_calls import SystemCalls
 from typethon.temporals import literal_spec
 from typethon.types import (
     BOOL,
@@ -142,6 +143,7 @@ class Checker(
     Awaits,
     WebCalls,
     NativeCalls,
+    SystemCalls,
     Assignments,
     Narrowing,
     Loops,
@@ -594,6 +596,7 @@ class Checker(
             or name in self.record_nodes
             or name in self.type_aliases
             or name in self.new_types
+            or name in self.module.systems
             or (name in self.funcs and self.func is not None)
         ):
             raise already_named(node, name, "variable")

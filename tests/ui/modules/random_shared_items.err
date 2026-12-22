@@ -1,0 +1,15 @@
+error[shared-reference]: `random.choice` hands out an item of the list in CPython, so Card would be shared
+  --> random_shared_items.py:11:12
+   |
+11 |     return random.choice(cards)
+   |            ^^^^^^^^^^^^^^^^^^^^
+   = help: pick an index with `random.randrange(len(xs))` and copy that item with `copy.deepcopy`
+
+error[shared-reference]: `random.sample` hands out an item of the list in CPython, so Card would be shared
+  --> random_shared_items.py:15:12
+   |
+15 |     return random.sample(cards, 2)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: pick an index with `random.randrange(len(xs))` and copy that item with `copy.deepcopy`
+
+2 errors

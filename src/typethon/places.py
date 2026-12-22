@@ -115,6 +115,10 @@ class Places(CheckContext):
                 f"the builtin `{e.id}` is not a function value",
                 help_only(f"pass a lambda that calls it, like `lambda x: {e.id}(x)`"),
             )
+        if e.id in self.module.systems:
+            raise error_at(
+                e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is a module, so only its functions and values are used"
+            )
         raise undefined(e, e.id, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
 
     def visible(self, e: ast.Name) -> Var | None:

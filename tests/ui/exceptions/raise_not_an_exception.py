@@ -1,5 +1,5 @@
 def f() -> None:
-    raise SystemExit
+    raise KeyboardInterrupt
 
 
 def main() -> None:

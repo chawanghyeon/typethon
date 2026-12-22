@@ -21,6 +21,7 @@ RUNTIME = (
 )
 ASYNC = ("tasks.h", "pool.h", "loop.h", "coroutines.h")
 TEMPORAL_JSON = "datetime_json.h"
+SYSTEM = ("system.h", "random.h")
 EXTENSION = "extension.h"
 UNICODE = "unicode.h"
 JSON = "json.h"
@@ -43,6 +44,7 @@ SEND = "send.h"
 DIGEST = "digest.h"
 HEADERS = (
     *RUNTIME,
+    *SYSTEM,
     *ASYNC,
     TEMPORAL_JSON,
     EXTENSION,

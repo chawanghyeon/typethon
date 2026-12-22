@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a traceback is written to stderr only, and this program logs to stdout, where CPython would print it too
+ --> system_stdout_traceback.py:9:5
+  |
+9 |     logger.exception("failed")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

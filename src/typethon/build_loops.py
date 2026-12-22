@@ -48,7 +48,19 @@ from typethon.mir import (
     indexed,
     node_places,
 )
-from typethon.program import INIT, DictView, Extern, FnDef, Func, Intrinsic, LoopKind, Program, RefMode, Var
+from typethon.program import (
+    INIT,
+    DictView,
+    Extern,
+    FnDef,
+    Func,
+    Intrinsic,
+    LoopKind,
+    Program,
+    RefMode,
+    SystemFn,
+    Var,
+)
 from typethon.types import BOOL, INT, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy, lent_empty
 
 ZERO_DIVISION = (
@@ -721,7 +733,7 @@ class LoopBuilder(BuildContext):
 
     def emit_call(
         self,
-        callee: Intrinsic | FnDef | Extern | FormatField | Raise | Catch,
+        callee: Intrinsic | FnDef | Extern | SystemFn | FormatField | Raise | Catch,
         args: list[Operand],
         dest: Place | None,
         call: int | None,

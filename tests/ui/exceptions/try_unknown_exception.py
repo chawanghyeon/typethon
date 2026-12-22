@@ -1,7 +1,7 @@
 def f(s: str) -> None:
     try:
         print(s[0])
-    except SystemExit:
+    except KeyboardInterrupt:
         print("none")
 
 

@@ -288,8 +288,9 @@ Structures that would hold references, such as graphs, hold list indices instead
 - `Optional[T]` means `T | None` and `Union[A, B]` means `A | B`, as in `typing`, and `NAME: Final = value` or
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
   `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as
-  `import os`, is rejected with the list of those it does; `import sys` gives `sys.stdin`, `sys.stdout` and
-  `sys.stderr` only.
+  `import json`, is rejected with the list of those it does; `import subprocess`, `import threading` and
+  `import socket` are rejected with the reason. `import os`, `sys`, `time`, `random` and `logging` give the names
+  of the bullet that starts with `import os`.
 - `Literal["a", "b"]`, `Literal[1, 2]` and `Literal["a", None]` hold a `str` or `int` that is one of the values, as
   TypeScript's string literal types do, and are the plain `str` or `int` when the program runs. A literal or another
   `Literal` whose values are among them is accepted where one is expected, in an argument, assignment, return, default
@@ -500,6 +501,35 @@ Structures that would hold references, such as graphs, hold list indices instead
   new one's `__cause__`, so an uncaught one ends the process with its own message alone, without the chain of
   causes that CPython's traceback shows, as a panic message differs from a traceback in any case. Any other
   expression after `from` is rejected.
+- `import os`, `sys`, `time`, `random` and `logging` give these names, and no others; any other name is rejected
+  with `unresolved-import`, and a name used without its import with `missing-import`. A variable, parameter, class or
+  function cannot have the name of a module the file imports. `os.getenv(k)` and `os.environ.get(k)` give
+  `str | None`, and with a default a `str`; `os.environ[k]` raises `KeyError` as CPython does, `k in os.environ` tests
+  it, and `os.environ` cannot be changed or used whole. A module-level `X = os.getenv("X")` is a module value,
+  worked out when the program starts, and read-only like any other. `os.getpid()`, `os.getcwd()`,
+  `os.listdir(path=".")`, `os.makedirs(name, mode=511, exist_ok=False)` and `os.remove(path)` raise `OSError` and
+  its subclasses with CPython's message, as `open` does. `os.path` has `join` (any number of parts), `exists`,
+  `isfile`, `isdir`, `basename`, `dirname` and `splitext`, and `os.sep` and `os.name` are the texts they are on this
+  machine. `sys.exit()`, `sys.exit(3)` and `sys.exit("message")` raise `SystemExit`, which `except Exception` does not
+  catch; uncaught, it ends the process with that status, or with 1 and the message on stderr. `sys.argv` is a new list
+  of the arguments each time it is read, so changing it changes nothing and is rejected, and it is rejected in an
+  extension module. `sys.maxsize` and `sys.platform` are constants. `time.time`, `time.perf_counter`,
+  `time.monotonic` and their `_ns` forms read the clock, `time.sleep(seconds)` blocks the thread, and
+  `time.strftime(format)` formats the local time now. `random` is CPython's Mersenne Twister: `seed`, `random`,
+  `getrandbits`, `randrange`, `randint`, `uniform`, `gauss`, `shuffle`, `choice` and `sample` give the numbers CPython
+  gives after the same `seed(int)`, with its `ValueError` and `IndexError` messages of the Python it was built with.
+  `choice` and `sample` hand out items of a list in CPython, so a list of items that are shared, such as objects of a
+  class, is rejected; `random.Random` objects are not supported. `logging` supports
+  `logger = logging.getLogger("name")` at module level or in a call, and `__name__` in a program that is run, where it
+  is `"__main__"`; `logging.basicConfig(level=..., format=..., stream=sys.stdout)` with a `format` written out from
+  `%(asctime)s`, `%(levelname)s`, `%(levelno)d`, `%(name)s`, `%(message)s`, `%(process)d`, `%(processName)s` and
+  `%(threadName)s`; `debug`, `info`, `warning`, `error`, `critical`, `exception` and `log` on a logger and on `logging`
+  itself, whose message is a `str`, or a text written out followed by the values it formats; `setLevel` and
+  `isEnabledFor`. A logger writes to stderr unless `basicConfig` names `sys.stdout`, and filters by its own level or
+  its parent's by dotted name as CPython does; a warning or worse from a logger that nothing configured is written
+  bare to stderr, as CPython's last-resort handler does. `exception` writes the message without the traceback, so a
+  program that logs to stdout is rejected where it uses `exception` or `exc_info=True`. Handlers, filters, `extra` and
+  `Logger` objects are not supported.
 - `type(x).__name__` is a `str`: the name of `x`'s class as CPython gives it (`int`, `str`, `list`, `dict`, `tuple`,
   `NoneType`, `function`, an enum, class or generic class without its arguments). For an object of a class with
   subclasses it is the name of the class the object holds, for a union or optional the name of the member held, and for

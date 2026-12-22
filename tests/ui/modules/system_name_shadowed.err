@@ -1,0 +1,8 @@
+error[name-conflict]: `time` is already a name
+ --> system_name_shadowed.py:5:5
+  |
+5 |     time = 5
+  |     ^^^^
+  = help: choose another variable name
+
+1 error

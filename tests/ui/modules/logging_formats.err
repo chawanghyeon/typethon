@@ -1,0 +1,25 @@
+error[invalid-format]: a log message with arguments is a text written out
+  --> logging_formats.py:15:17
+   |
+15 |     logger.info(text, 1)
+   |                 ^^^^
+
+error[invalid-format]: not all arguments converted during string formatting
+  --> logging_formats.py:19:5
+   |
+19 |     logger.info("one %s", 1, 2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `info` takes no keyword but `exc_info=True`
+  --> logging_formats.py:23:31
+   |
+23 |     logger.info("kept", extra=1)
+   |                               ^
+
+error[unsupported-syntax]: `logger` is a logger, which is used through its methods, as `logger.info(...)`
+  --> logging_formats.py:27:12
+   |
+27 |     kept = logger
+   |            ^^^^^^
+
+4 errors

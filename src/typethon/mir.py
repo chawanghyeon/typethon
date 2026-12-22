@@ -3,7 +3,7 @@ from enum import Enum
 
 from typethon.errors import Span
 from typethon.format_spec import FormatField
-from typethon.program import Extern, FnDef, Intrinsic
+from typethon.program import Extern, FnDef, Intrinsic, SystemFn
 from typethon.types import (
     NONE,
     ClassT,
@@ -237,7 +237,7 @@ class Catch:
 
 @dataclass(frozen=True)
 class Call:
-    callee: Intrinsic | FnDef | Extern | FormatField | Raise | Catch
+    callee: Intrinsic | FnDef | Extern | SystemFn | FormatField | Raise | Catch
     args: tuple[Operand, ...]
     destination: Place | None
     target: BlockId

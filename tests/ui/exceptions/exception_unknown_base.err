@@ -1,7 +1,7 @@
-error[invalid-class-definition]: `SystemExit` is neither an exception typethon raises nor a class defined above `E`
+error[invalid-class-definition]: `KeyboardInterrupt` is neither an exception typethon raises nor a class defined above `E`
  --> exception_unknown_base.py:1:9
   |
-1 | class E(SystemExit):
-  |         ^^^^^^^^^^
+1 | class E(KeyboardInterrupt):
+  |         ^^^^^^^^^^^^^^^^^
 
 1 error

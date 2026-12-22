@@ -1,4 +1,4 @@
-class E(SystemExit):
+class E(KeyboardInterrupt):
     pass
 
 

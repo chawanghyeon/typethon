@@ -284,6 +284,39 @@ static $e tt_min_or_$m($ct *l, $e dflt) {
     return tt_min_$m(l, 0);
 }
 
+//// random
+static void tt_shuffle_$m(int64_t *st, $ct *l) {
+    for (int64_t i = l->len - 1; i >= 1; i--) {
+        int64_t j = tt_rng_below(st, i + 1);
+        $e t = l->data[i];
+        l->data[i] = l->data[j];
+        l->data[j] = t;
+    }
+}
+static $e tt_choice_$m(int64_t *st, $ct *l, int line) {
+    if (l->len == 0) {
+        tt_raise(TT_INDEX_ERROR, "Cannot choose from an empty sequence", line);
+        return $zero;
+    }
+    int64_t i = tt_rng_below(st, l->len);
+    return $item_copy;
+}
+static $ct tt_sample_$m(int64_t *st, $ct *l, int64_t k, int line) {
+    if (k < 0 || k > l->len) {
+        tt_raise(TT_VALUE_ERROR, "Sample larger than population or is negative", line);
+        return tt_new_$m(0);
+    }
+    $ct r = tt_new_$m(k);
+    int64_t *picked = tt_alloc((size_t)tt_size(0, k, sizeof(int64_t)));
+    tt_rng_sample(st, l->len, k, picked);
+    for (int64_t n = 0; n < k; n++) {
+        int64_t i = picked[n];
+        r.data[r.len++] = $item_copy;
+    }
+    tt_free(picked);
+    return r;
+}
+
 //// repr
 static void tt_repr_$m($ct *l) {
     $open

@@ -92,9 +92,12 @@ from typethon.mir import (
     project_type,
 )
 from typethon.model_c import model_functions
-from typethon.program import INIT, Extern, FnDef, Intrinsic, Program
+from typethon.program import INIT, Extern, FnDef, Intrinsic, Program, SystemFn
 from typethon.sets import set_functions, shared_functions
 from typethon.special import method_of, runs_user_code
+from typethon.system import definitions as system_definitions
+from typethon.system import needed as system_headers
+from typethon.system import render as system_render
 from typethon.types import (
     BOOL,
     BYTES,
@@ -174,6 +177,11 @@ MAIN = """int main(void) {
 }"""
 
 
+SYSTEM_MAIN = MAIN.replace("int main(void)", "int main(int argc, char **argv)").replace(
+    "tt_runtime_init(&top);", "tt_runtime_init(&top);\n    tt_args_set(argc, argv);"
+)
+
+
 def value_name(name: str | None) -> str:
     return f"tt_mv_{name}"
 
@@ -186,8 +194,8 @@ def run_main(prog: Program) -> str:
     return f"{c_function(INIT)}(); if (!tt_unwinding) {{ {call} tt_drop_values(); }}" if INIT in prog.funcs else call
 
 
-def main_function(prog: Program) -> list[str]:
-    return [MAIN.replace("RUN", run_main(prog))] if prog.web is None else web_main(prog)
+def main_function(prog: Program, system: bool) -> list[str]:
+    return [(SYSTEM_MAIN if system else MAIN).replace("RUN", run_main(prog))] if prog.web is None else web_main(prog)
 
 
 def module_values(init: Body | None) -> list[str]:
@@ -301,6 +309,7 @@ class FuncEmitter:
         self.ranges = prog.class_ranges()
         self.boxed = prog.boxed()
         self.unicode: set[str] = set()
+        self.systems: set[str] = set()
         self.lines: list[str] = []
 
     def local_type(self, local: int) -> str:
@@ -588,6 +597,11 @@ class FuncEmitter:
             assert term.destination is not None
             self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0]))
             return
+        if isinstance(term.callee, SystemFn):
+            self.systems.add(term.callee.name)
+            listed = next((t for t in types if isinstance(t, ListT)), INT)
+            self.finish(term, system_render(term.callee.name, types, args, mangle(listed), term.span.line))
+            return
         assert isinstance(term.callee, Intrinsic | FnDef | Extern)
         if term.callee in STATEMENTS:
             STATEMENTS[term.callee](self, term, types, args)
@@ -866,6 +880,20 @@ def runtime() -> list[str]:
     return out
 
 
+RUNTIME_END = len(RUNTIME) + 1
+
+
+def system_support(emitters: list[FuncEmitter]) -> tuple[list[str], list[str]]:
+    used = set().union(*(e.systems for e in emitters))
+    if not used:
+        return [], []
+    return [header(name) for name in system_headers(used)], system_definitions(ctype, mangle)
+
+
+def user_equal(prog: Program) -> frozenset[str]:
+    return frozenset(name for name in prog.classes if method_of(prog.funcs, name, "__eq__") is not None)
+
+
 def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
     out = runtime()
     if any(f.coroutine for f in prog.funcs.values()):
@@ -890,8 +918,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out += vt_typedefs
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
     out += vt_structs + [struct_def(prog, t) for t in values if not temporal(t)] + fn_structs
-    lesser = user_less(prog)
-    equal = frozenset(name for name in prog.classes if method_of(prog.funcs, name, "__eq__") is not None)
+    lesser, equal = user_less(prog), user_equal(prog)
     helpers = [exception_functions(bodies), class_functions(prog), *(list_functions(t, equal, lesser) for t in lists)]
     helpers.append(vtable_functions(prog, named))
     helpers += [*map(dict_functions, dicts), *map(set_functions, sets), shared_functions() if sets else []]
@@ -914,8 +941,10 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     models = model_functions(prog, bodies)
     digest = digest_definitions(functions, prog.web is not None)
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
+    out[RUNTIME_END:RUNTIME_END], system_helpers = system_support(emitters)
+    helpers.append(system_helpers)
     init = named.get(INIT)
-    tail = main_function(prog) if glue is None else glue
+    tail = main_function(prog, bool(system_helpers)) if glue is None else glue
     statics = module_values(init)
     instances = vtable_instances(prog)
     defs = used_definitions(

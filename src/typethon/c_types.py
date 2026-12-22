@@ -285,6 +285,7 @@ def list_values(t: ListT) -> dict[str, str]:
         "drop_x": "(void)x;" if copied else drop(t.elem, "&x"),
         "drop_default": "" if copied else drop(t.elem, "&dflt"),
         "best": "l->data[best]" if copied else f"tt_copy_{em}(&l->data[best])",
+        "zero": zero(t.elem),
         "empty": EMPTY,
     }
 
@@ -297,7 +298,7 @@ def reduce_sections(t: ListT) -> list[str]:
 def list_functions(t: ListT, equal: frozenset[str] = frozenset(), lesser: frozenset[str] = frozenset()) -> list[str]:
     values = list_values(t)
     found = searchable(t.elem) or (isinstance(t.elem, ClassT | DynT) and t.elem.name in equal)
-    sections = ["list"] + (["search"] if found else []) + reduce_sections(t)
+    sections = ["list", "random"] + (["search"] if found else []) + reduce_sections(t)
     if t.elem in (INT, FLOAT):
         sections.append("mixed")
         values |= {"other": "double", "cmp": "tt_cmp_if"} if t.elem == INT else {"other": "int64_t", "cmp": "tt_cmp_fi"}

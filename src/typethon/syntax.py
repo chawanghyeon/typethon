@@ -8,7 +8,6 @@ from typing import TypeGuard
 from typethon.astutil import (
     Comprehension,
     access_path,
-    call_args,
     calls_builtin,
     display_items,
     every_arg,
@@ -55,16 +54,14 @@ from typethon.conversions import MATH_CONSTANTS
 from typethon.dataclass_shape import is_field_call
 from typethon.datetimes import EXPORTS, normalize
 from typethon.decimals import DECIMAL_NAMES
+from typethon.entry_guard import GUARD, is_main_guard, run_target, validate_guards
 from typethon.errors import (
-    FILE_START,
     Applicability,
     CompileError,
     Diagnostics,
     Fix,
     already_named,
-    deleted_lines,
     error_at,
-    error_in,
     help_only,
     inserted,
     replaced,
@@ -83,6 +80,7 @@ from typethon.markers import Markers, erase_markers, protocol_misuse, protocol_p
 from typethon.modes import Modes
 from typethon.module_values import builds_at_start, declare_value, module_value_function, validate_order
 from typethon.program import Enumeration
+from typethon.system import SYSTEM_MODULES, dotted, logger_name
 from typethon.types import PRIMS
 
 if sys.version_info >= (3, 12):
@@ -122,14 +120,12 @@ BUILTINS = {
     "input",
 }
 BYTEARRAY = "`bytearray` is not supported: a buffer that changes in place would share its storage with every view of it"
-GUARD = '`if __name__ == "__main__"` guard'
 FUTURE_IMPORT = "from __future__ import annotations"
 FUTURE_HELP = f"add `{FUTURE_IMPORT}`, so CPython does not evaluate annotations"
 TOP_LEVEL_SHAPE = (
     "the top level holds def, class, imports, `NAME = value`, statements that run when the module loads"
     f" and the {GUARD}; a tuple or chained assignment names no module value"
 )
-GUARD_TEXT = '\n\nif __name__ == "__main__":\n    main()\n'
 
 
 CONSTANT_OPERATORS: dict[type[ast.AST], Callable[..., object]] = {
@@ -183,6 +179,8 @@ class Module:
     markers: Markers = field(default_factory=Markers)
     asyncio: bool = False
     async_entry: bool = False
+    systems: set[str] = field(default_factory=set)
+    loggers: dict[str, str] = field(default_factory=dict)
     modes: Modes = field(default_factory=Modes)
 
     def bases(self) -> dict[str, str]:
@@ -360,7 +358,7 @@ def import_line(tree: ast.Module) -> int:
 def top_level_item(node: ast.stmt, module: Module, tree: ast.Module, position: int) -> set[str]:
     if isinstance(node, ast.ImportFrom) and is_allowed_import(node):
         return {a.name for a in node.names}
-    if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in IMPORTED_MODULES:
+    if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in (*IMPORTED_MODULES, *SYSTEM_MODULES):
         raise unavailable_import(node, tree)
     if not is_main_guard(node):
         top_level(node, module, position)
@@ -402,6 +400,8 @@ def top_level(node: ast.stmt, module: Module, position: int) -> None:
         validate_type_var(node, named[0], module)
     elif declares_exports(node) and named is not None:
         module.exports = export_names(node, named[1].value, module.exports)
+    elif named is not None and is_logger(named[1].value):
+        declare_logger(node, named[0], named[1], module)
     elif named is not None and (builds_value(named[1].value, module) or named[0] in module.rebound):
         declare_value(node, named[0], named[1], module.constants, module.values)
         module.setup.append((position, module.values[named[0]]))
@@ -412,8 +412,8 @@ def top_level(node: ast.stmt, module: Module, position: int) -> None:
     elif isinstance(node, ast.FunctionDef):
         validate_plain_function(node)
         module.funcs.append(node)
-    elif imported(node) in IMPORTED_MODULES:
-        setattr(module, str(imported(node)), True)
+    elif imported(node) in (*IMPORTED_MODULES, *SYSTEM_MODULES):
+        import_module(str(imported(node)), module)
     else:
         top_level_statement(node, module, position)
 
@@ -423,6 +423,30 @@ def top_level_statement(node: ast.stmt, module: Module, position: int) -> None:
         raise error_at(node, Code.INVALID_TOP_LEVEL, TOP_LEVEL_SHAPE)
     if not is_docstring(node):
         module.setup.append((position, node))
+
+
+def import_module(name: str, module: Module) -> None:
+    if name in SYSTEM_MODULES:
+        module.systems.add(name)
+    if name in IMPORTED_MODULES:
+        setattr(module, name, True)
+
+
+def is_logger(value: ast.expr) -> bool:
+    return isinstance(value, ast.Call) and dotted(value.func) == "logging.getLogger"
+
+
+def declare_logger(node: ast.stmt, name: str, value: Constant, module: Module) -> None:
+    call = value.value
+    assert isinstance(call, ast.Call)
+    if "logging" not in module.systems:
+        fix = Fix("add `import logging`", Applicability.SAFE, (inserted(module.import_line, "import logging\n"),))
+        raise error_at(call.func, Code.MISSING_IMPORT, "`logging.getLogger` is used without `import logging`", fix)
+    if name in module.constants or name in module.values or name in module.loggers or name in module.definitions():
+        raise already_named(node, name, "logger")
+    if value.annotation is not None and dotted(value.annotation) != "logging.Logger":
+        raise error_at(value.annotation, Code.INVALID_CONSTANT, "a logger is annotated `logging.Logger` or not at all")
+    module.loggers[name] = logger_name(call, module.executable)
 
 
 def declares_type(node: ast.stmt, module: Module) -> bool:
@@ -635,32 +659,6 @@ def validate_exports(tree: ast.Module, module: Module) -> None:
                 Code.INVALID_TOP_LEVEL,
                 f"`{name}` in `__all__` is not a top-level function, class or exception",
             )
-
-
-def validate_guards(tree: ast.Module, required: bool) -> bool:
-    guards = [node for node in tree.body if is_main_guard(node)]
-    if not guards and not required:
-        return False
-    if not guards:
-        fix = Fix(f"add the {GUARD} as the last statement", Applicability.SAFE, (inserted(end_line(tree), GUARD_TEXT),))
-        raise error_in(
-            FILE_START, Code.INVALID_ENTRY_POINT, f"the program has no {GUARD}, so CPython never runs `main`", fix=fix
-        )
-    if len(guards) > 1:
-        fix = Fix(f"remove the second {GUARD}", Applicability.UNSAFE, (deleted_lines(guards[1]),))
-        raise error_at(
-            guards[1], Code.INVALID_ENTRY_POINT, f"the {GUARD} appears twice; CPython would run `main` twice", fix
-        )
-    if tree.body[-1] is not guards[0]:
-        moved = (deleted_lines(guards[0]), inserted(end_line(tree), GUARD_TEXT))
-        raise error_at(
-            guards[0],
-            Code.INVALID_ENTRY_POINT,
-            f"the {GUARD} must be the last statement; CPython runs it before the definitions below it exist",
-            Fix(f"move the {GUARD} to the end", Applicability.UNSAFE, moved),
-        )
-    validate_guard(guards[0])
-    return True
 
 
 def annotations(tree: ast.AST) -> list[ast.expr]:
@@ -921,35 +919,6 @@ def store_name(name: str, node: ast.AST) -> ast.Name:
     return placed(ast.Name(name, ast.Store()), node)
 
 
-def is_main_guard(node: ast.stmt) -> TypeGuard[ast.If]:
-    if not isinstance(node, ast.If) or node.orelse:
-        return False
-    test = node.test
-    return (
-        isinstance(test, ast.Compare)
-        and isinstance(test.left, ast.Name)
-        and test.left.id == "__name__"
-        and len(test.ops) == 1
-        and isinstance(test.ops[0], ast.Eq)
-        and isinstance(test.comparators[0], ast.Constant)
-        and test.comparators[0].value == "__main__"
-    )
-
-
-def run_target(e: ast.expr) -> ast.expr | None:
-    if isinstance(e, ast.Call) and len(e.args) == 1 and not e.keywords:
-        f = e.func
-        return e.args[0] if isinstance(f, ast.Attribute) and f.attr == "run" and named(f.value, ("asyncio",)) else None
-    return None
-
-
-def calls_main(s: ast.stmt) -> bool:
-    if not isinstance(s, ast.Expr):
-        return False
-    inner = run_target(s.value) or s.value
-    return calls_builtin(inner, "main") and not call_args(inner)
-
-
 def validate_async_entry(tree: ast.Module, module: Module) -> None:
     guard = next((n for n in tree.body if is_main_guard(n)), None)
     module.async_entry = guard is not None and any(
@@ -958,12 +927,6 @@ def validate_async_entry(tree: ast.Module, module: Module) -> None:
     if module.async_entry and not module.asyncio:
         fix = Fix("add `import asyncio`", Applicability.SAFE, (inserted(module.import_line, "import asyncio\n"),))
         raise error_at(guard or tree, Code.MISSING_IMPORT, "`asyncio.run` is used without `import asyncio`", fix)
-
-
-def validate_guard(node: ast.If) -> None:
-    extra = [s for i, s in enumerate(node.body) if i or not calls_main(s)]
-    if extra:
-        raise error_at(extra[0], Code.INVALID_ENTRY_POINT, f"the {GUARD} may only call `main()`")
 
 
 def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:

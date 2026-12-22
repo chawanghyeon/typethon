@@ -68,15 +68,25 @@ static void tt_raise_os(int e, tt_str *path, int line) {
     tt_raise_text(tt_errno_kind(e), &t, t.len, line);
 }
 
-static tt_file tt_file_open(tt_str *path, char mode, int line) {
-    tt_file f = {0};
+static char *tt_cstr(tt_str *s) {
+    char *name = tt_alloc((size_t)tt_size(s->len, 1, 1));
+    if (s->len) memcpy(name, s->ptr, (size_t)s->len);
+    name[s->len] = 0;
+    return name;
+}
+
+static char *tt_path_cstr(tt_str *path, int line) {
     if (memchr(path->ptr, 0, (size_t)path->len)) {
         tt_raise(TT_VALUE_ERROR, "embedded null byte", line);
-        return f;
+        return NULL;
     }
-    char *name = tt_alloc((size_t)tt_size(path->len, 1, 1));
-    if (path->len) memcpy(name, path->ptr, (size_t)path->len);
-    name[path->len] = 0;
+    return tt_cstr(path);
+}
+
+static tt_file tt_file_open(tt_str *path, char mode, int line) {
+    tt_file f = {0};
+    char *name = tt_path_cstr(path, line);
+    if (!name) return f;
     const char *how = mode == 'r' ? "r" : mode == 'w' ? "w" : mode == 'a' ? "a" : "wx";
     FILE *fp = fopen(name, how);
     int err = errno;

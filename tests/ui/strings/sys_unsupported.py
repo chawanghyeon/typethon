@@ -2,7 +2,7 @@ import sys
 
 
 def main() -> None:
-    print(sys.argv)
+    print(sys.getrefcount([]))
 
 
 if __name__ == "__main__":

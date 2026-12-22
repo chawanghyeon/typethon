@@ -457,7 +457,12 @@ class Extern:
     name: str
 
 
-CallTarget = Intrinsic | FnDef | Extern | InstanceOf | ClassT | SetT | EnumT | NamedT
+@dataclass(frozen=True)
+class SystemFn:
+    name: str
+
+
+CallTarget = Intrinsic | FnDef | Extern | SystemFn | InstanceOf | ClassT | SetT | EnumT | NamedT
 
 
 @dataclass(frozen=True)

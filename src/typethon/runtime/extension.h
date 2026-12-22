@@ -297,6 +297,7 @@ static PyObject **const tt_py_errors[] = {
     [TT_RECURSION_ERROR] = &PyExc_RecursionError,
     [TT_RUNTIME_ERROR] = &PyExc_RuntimeError,
     [TT_STOP_ITERATION] = &PyExc_StopIteration,
+    [TT_SYSTEM_EXIT] = &PyExc_SystemExit,
     [TT_TIMEOUT_ERROR] = &PyExc_TimeoutError,
     [TT_TYPE_ERROR] = &PyExc_TypeError,
     [TT_UNICODE_ERROR] = &PyExc_UnicodeError,

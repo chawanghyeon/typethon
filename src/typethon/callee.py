@@ -357,6 +357,8 @@ class Callee(DecimalCalls, Temporals):
         return isinstance(f.value, ast.Name) and f.value.id == "asyncio" and "asyncio" not in self.current().vars
 
     def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
+        if self.is_system(f):
+            return self.system_call(e, f)
         if isinstance(f.value, ast.Name) and f.value.id in MODULE_CALLS and f.value.id not in self.current().vars:
             return getattr(self, MODULE_CALLS[f.value.id])(e, f)
         if e in self.keyed:
