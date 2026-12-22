@@ -117,6 +117,9 @@ class CheckContext(ABC):
     def next_item(self, e: ast.Call) -> Type: ...
 
     @abstractmethod
+    def throw_item(self, e: ast.Call) -> Type: ...
+
+    @abstractmethod
     def local_call(self, e: ast.Call, name: str) -> Type | None: ...
 
     @abstractmethod
@@ -214,6 +217,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def owner_type(self, e: ast.expr) -> Type | None: ...
+
+    @abstractmethod
+    def read_caught(self, caught: ast.expr) -> None: ...
 
     @abstractmethod
     def lineage(self, name: str) -> list[str]: ...

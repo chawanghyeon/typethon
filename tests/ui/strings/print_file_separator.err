@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `sep` and `end` of `print(..., file=...)` are string literals
+ --> print_file_separator.py:4:29
+  |
+4 |         print("a", "b", sep=sep, file=f)
+  |                             ^^^
+  = help: write the text where `print` is called
+
+1 error

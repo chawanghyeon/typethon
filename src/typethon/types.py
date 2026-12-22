@@ -126,6 +126,8 @@ STR = Prim("str")
 BYTES = Prim("bytes")
 NONE = Prim("None")
 EXCEPTION = Prim("exception")
+FILE = Prim("file")
+CATCH_ALL = "$any"
 INFERRED = Prim("the type its body gives")
 
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES}
@@ -510,6 +512,13 @@ EXCEPTIONS = {
     "UnicodeError": "ValueError",
     "UnicodeDecodeError": "UnicodeError",
     "UnicodeEncodeError": "UnicodeError",
+    "EOFError": "Exception",
+    "OSError": "Exception",
+    "FileNotFoundError": "OSError",
+    "FileExistsError": "OSError",
+    "PermissionError": "OSError",
+    "IsADirectoryError": "OSError",
+    "NotADirectoryError": "OSError",
 }
 
 

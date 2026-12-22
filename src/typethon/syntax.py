@@ -18,6 +18,7 @@ from typethon.astutil import (
     placed,
     source_text,
     string_literal,
+    subscripts,
     type_arguments,
     type_names,
     unquoted,
@@ -28,6 +29,7 @@ from typethon.class_shape import (
     base_name,
     constant,
     declared_alias,
+    is_context_manager,
     is_enum,
     is_field,
     is_none,
@@ -70,9 +72,11 @@ ALLOWED_IMPORTS = {
     ("abc", "abstractmethod"),
     ("collections.abc", "Callable"),
     ("collections.abc", "Iterable"),
+    ("collections.abc", "Generator"),
     ("collections.abc", "Iterator"),
     ("collections.abc", "Mapping"),
     ("collections.abc", "Sequence"),
+    ("contextlib", "contextmanager"),
     ("dataclasses", "dataclass"),
     ("dataclasses", "field"),
     ("enum", "Enum"),
@@ -102,7 +106,7 @@ UNSUPPORTED_IMPORTS = {
 }
 ABSTRACT = ("Sequence", "Iterable")
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
-IMPORTED_MODULES = ("copy", "math")
+IMPORTED_MODULES = ("copy", "math", "sys")
 BUILTINS = {
     "len",
     "bool",
@@ -133,6 +137,8 @@ BUILTINS = {
     "all",
     "isinstance",
     "next",
+    "open",
+    "input",
 }
 BYTEARRAY = "`bytearray` is not supported: a buffer that changes in place would share its storage with every view of it"
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
@@ -176,6 +182,7 @@ class Module:
     constants: dict[str, Constant]
     values: dict[str, ast.stmt] = field(default_factory=dict)
     guard: bool = False
+    sys: bool = False
     exports: list[str] | None = None
     exceptions: list[ast.ClassDef] = field(default_factory=list)
     postponed: bool = False
@@ -242,6 +249,22 @@ def undefined(node: ast.AST, name: str, code: Code, message: str) -> CompileErro
     return error_at(node, code, message)
 
 
+class GeneratorTypes(ast.NodeTransformer):
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        self.generic_visit(node)
+        if not named(node.value, ("Generator",)):
+            return node
+        parts = subscripts(node)
+        if len(parts) not in (1, 3) or not all(map(is_none, parts[1:])):
+            raise error_at(
+                node,
+                Code.INVALID_TYPE_FORM,
+                "a generator here takes nothing through `send` and returns nothing",
+                help_only("write `Generator[T, None, None]` or `Iterator[T]`"),
+            )
+        return placed(ast.Subscript(placed(ast.Name("Iterator", ast.Load()), node.value), parts[0], ast.Load()), node)
+
+
 def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> Module:
     constants = MathConstants()
     constants.visit(tree)
@@ -272,7 +295,11 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
     with errors.within():
         validate_imported_names(tree, names, module)
     with errors.within():
+        GeneratorTypes().visit(tree)
+    with errors.within():
         validate_type_names(module)
+    with errors.within():
+        validate_context_imports(module, names)
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef):
             with errors.within():
@@ -612,6 +639,18 @@ def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -
             raise error_at(part, Code.MISSING_IMPORT, f"`{part.id}` is used without an import", fix)
 
 
+def validate_context_imports(module: Module, names: set[str]) -> None:
+    if "contextmanager" in names:
+        return
+    for func in module.funcs:
+        if is_context_manager(func):
+            statement = "from contextlib import contextmanager"
+            fix = Fix(f"add `{statement}`", Applicability.SAFE, (inserted(module.import_line, statement + "\n"),))
+            raise error_at(
+                func.decorator_list[0], Code.MISSING_IMPORT, "`contextmanager` is used without an import", fix
+            )
+
+
 def is_callable(annotation: ast.expr | None) -> TypeGuard[ast.Subscript]:
     return isinstance(annotation, ast.Subscript) and named(annotation.value, ("Callable",))
 
@@ -922,7 +961,7 @@ def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:
 
 
 def validate_plain_function(node: ast.FunctionDef) -> None:
-    if node.decorator_list:
+    if node.decorator_list and not is_context_manager(node):
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
     validate_function(node)
 

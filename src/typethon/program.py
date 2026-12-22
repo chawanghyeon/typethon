@@ -336,6 +336,19 @@ class Intrinsic(Enum):
     BYTES = "bytes"
     BYTES_HEX = "bytes_hex"
     FROMHEX = "fromhex"
+    THROW = "throw"
+    OPEN_READ = "open_read"
+    OPEN_WRITE = "open_write"
+    OPEN_APPEND = "open_append"
+    OPEN_CREATE = "open_create"
+    INPUT = "input"
+    STD_STREAM = "std_stream"
+    FILE_READ = "file_read"
+    FILE_READLINE = "file_readline"
+    FILE_READLINES = "file_readlines"
+    FILE_WRITE = "file_write"
+    FILE_CLOSE = "file_close"
+    FILE_FLUSH = "file_flush"
 
 
 GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
@@ -662,6 +675,7 @@ class Program:
     truths: dict[ast.expr, Rewrite] = field(default_factory=dict)
     reflected: set[ast.Call] = field(default_factory=set)
     value_reads: dict[ast.expr, Type] = field(default_factory=dict)
+    scopes: set[ast.Try] = field(default_factory=set)
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

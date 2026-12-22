@@ -1,0 +1,121 @@
+import ast
+from typing import NoReturn
+
+from typethon.astutil import placed
+from typethon.byte_methods import ByteMethods
+from typethon.codes import Code
+from typethon.errors import error_at, help_only
+from typethon.program import Intrinsic
+from typethon.types import FILE, INT, NONE, STR, ListT, Mode, Type
+
+OPENS = {
+    "r": Intrinsic.OPEN_READ,
+    "w": Intrinsic.OPEN_WRITE,
+    "a": Intrinsic.OPEN_APPEND,
+    "x": Intrinsic.OPEN_CREATE,
+}
+OPEN_PARAMS = ["file", "mode", "buffering", "encoding", "errors", "newline"]
+UNSUPPORTED_PARAMS = ("buffering", "errors", "newline")
+UTF8 = ("utf-8", "utf8", "u8", "utf", "utf_8")
+SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw")
+FILE_METHODS: dict[str, tuple[list[Type], Type, Intrinsic]] = {
+    "read": ([], STR, Intrinsic.FILE_READ),
+    "readline": ([], STR, Intrinsic.FILE_READLINE),
+    "readlines": ([], ListT(STR), Intrinsic.FILE_READLINES),
+    "write": ([STR], INT, Intrinsic.FILE_WRITE),
+    "close": ([], NONE, Intrinsic.FILE_CLOSE),
+    "flush": ([], NONE, Intrinsic.FILE_FLUSH),
+}
+FILE_ONLY = "a file stays in the variable `open(...)` or `with` stored it in, where its methods are called"
+OWNED_BY_PYTHON = "an extension module does not own the stdin and stderr of the process, Python does"
+
+
+class Files(ByteMethods):
+    def binary_open(self, mode: ast.expr) -> NoReturn:
+        raise error_at(
+            mode,
+            Code.UNSUPPORTED_SYNTAX,
+            "a binary file is not supported yet",
+            help_only("open it as text"),
+        )
+
+    def special_call(self, e: ast.Call, name: str) -> Type:
+        if name == "open":
+            return self.open_file(e)
+        if name == "input":
+            return self.input_line(e)
+        if name == "$throw":
+            return self.throw_item(e)
+        return self.std_stream(e)
+
+    def open_file(self, e: ast.Call) -> Type:
+        if len(e.args) > len(OPEN_PARAMS):
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"`open` takes at most {len(OPEN_PARAMS)} arguments")
+        given = self.keyword_values(e, OPEN_PARAMS, "`open`")
+        if "file" not in given:
+            raise error_at(e, Code.INVALID_ARGUMENTS, "`open` is missing argument `file`")
+        for name in UNSUPPORTED_PARAMS:
+            if name in given:
+                raise error_at(given[name], Code.INVALID_ARGUMENTS, f"`open` does not take `{name}`")
+        self.utf8_encoding(given.get("encoding"))
+        mode = self.open_mode(given.get("mode"), e)
+        self.arguments[e] = [given["file"]]
+        self.args(e, [(STR, Mode.READ)], "`open`")
+        self.calls[e] = OPENS[mode]
+        return FILE
+
+    def utf8_encoding(self, encoding: ast.expr | None) -> None:
+        if encoding is None:
+            return
+        text = encoding.value if isinstance(encoding, ast.Constant) else None
+        if not isinstance(text, str) or text.lower() not in UTF8:
+            raise error_at(
+                encoding,
+                Code.INVALID_ARGUMENT_TYPE,
+                "files are read and written as UTF-8",
+                help_only('write `encoding="utf-8"` or leave it out'),
+            )
+
+    def open_mode(self, mode: ast.expr | None, e: ast.Call) -> str:
+        if mode is None:
+            return "r"
+        text = mode.value if isinstance(mode, ast.Constant) else None
+        if not isinstance(text, str):
+            raise error_at(mode, Code.INVALID_ARGUMENT_TYPE, "the mode of `open` is a string literal")
+        if "b" in text:
+            self.binary_open(mode)
+        plain = text.removesuffix("t")
+        if plain not in OPENS:
+            reason = "`+` modes read and write one file, which a file here does not" if "+" in text else "unknown mode"
+            raise error_at(mode, Code.INVALID_ARGUMENT_TYPE, f"`{text}` is not a mode of `open`: {reason}")
+        return plain
+
+    def input_line(self, e: ast.Call) -> Type:
+        if e.keywords or len(e.args) > 1:
+            raise error_at(e, Code.INVALID_ARGUMENTS, "`input` takes an optional prompt")
+        if not self.module.executable:
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"`input` is not available: {OWNED_BY_PYTHON}")
+        prompt = e.args[0] if e.args else placed(ast.Constant(""), e)
+        self.arguments[e] = [prompt]
+        self.args(e, [(STR, Mode.READ)], "`input`")
+        self.calls[e] = Intrinsic.INPUT
+        return STR
+
+    def std_stream(self, e: ast.Call) -> Type:
+        stream = e.args[0].value if isinstance(e.args[0], ast.Constant) else 1
+        if stream != 1 and not self.module.executable:
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"`sys.stdin` and `sys.stderr` are out: {OWNED_BY_PYTHON}")
+        self.args(e, [(INT, Mode.READ)], "`sys` stream")
+        self.calls[e] = Intrinsic.STD_STREAM
+        return FILE
+
+    def file_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
+        if name not in FILE_METHODS:
+            names = ", ".join(FILE_METHODS)
+            raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"a file has no method `{name}`", help_only(f"use {names}"))
+        if e.keywords:
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes no keyword arguments")
+        self.pinned.add(f.value)
+        self.receive(f.value, FILE, Mode.INOUT)
+        params, ret, self.calls[e] = FILE_METHODS[name]
+        return self.read_args(e, name, (params, ret))

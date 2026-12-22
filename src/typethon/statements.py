@@ -20,6 +20,7 @@ from typethon.syntax import (
     stored_roots,
 )
 from typethon.types import (
+    CATCH_ALL,
     EXCEPTION,
     EXCEPTIONS,
     INFERRED,
@@ -320,7 +321,7 @@ class Statements(CheckContext):
             raise error_at(key, Code.INVALID_INDEX, f"a key of {show(t)} must be {show(t.key)}")
 
     def known_exception(self, node: ast.AST, name: str) -> None:
-        if name not in EXCEPTIONS and name not in self.exceptions:
+        if name not in EXCEPTIONS and name not in self.exceptions and name != CATCH_ALL:
             names = ", ".join(EXCEPTIONS)
             raise error_at(
                 node,
@@ -339,8 +340,11 @@ class Statements(CheckContext):
                 Code.INVALID_RAISE,
                 "`from` takes the exception a handler caught, as in `except KeyError as err:`, or `None`",
             )
-        self.reads_exception(cause)
-        self.expr(cause, None, Mode.READ)
+        self.read_caught(cause)
+
+    def read_caught(self, caught: ast.expr) -> None:
+        self.reads_exception(caught)
+        self.expr(caught, None, Mode.READ)
 
     def stmt_Raise(self, s: ast.Raise) -> None:
         if s.exc is None:

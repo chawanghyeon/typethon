@@ -7,6 +7,7 @@ import sysconfig
 from pathlib import Path
 
 from typethon import driver
+from typethon.headers import header
 
 ROOT = Path(__file__).parent.parent
 RUNNER = importlib.util.spec_from_file_location("bench_run", ROOT / "bench" / "run.py")
@@ -104,3 +105,7 @@ def both(tmp_path: Path, module: str, caller: str) -> tuple[str, str]:
     assert (got.returncode, got.stderr) == (0, "")
     assert want.returncode == 0, want.stderr
     return got.stdout, want.stdout
+
+
+def generated_c(path: Path) -> str:
+    return driver.to_c(path.read_text()).replace(header("file.h"), "")

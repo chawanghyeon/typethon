@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `exc` is the exception an `__exit__` receives, which typethon can only test against None
+ --> exit_reads_exception.py:9:15
+  |
+9 |         print(exc)
+  |               ^^^
+  = help: write `exc is None` or `exc is not None`
+
+1 error

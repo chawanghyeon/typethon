@@ -381,6 +381,7 @@ class Builder(DisplayBuilder):
         if s.value is not None:
             self.push(Assign(Place(0), Use(self.value(s.value)), span_of(s)))
         self.end_statement(s)
+        self.leave_scopes(0)
         self.leave_handlers(0)
         self.returns.append(self.current)
         self.current = self.new_block()
@@ -395,10 +396,14 @@ class Builder(DisplayBuilder):
 
     def stmt_Try(self, s: ast.Try) -> None:
         landing, first = self.new_block(), len(self.locals)
+        if s in self.prog.scopes:
+            self.exits.append((s.orelse, len(self.loops), len(self.landings)))
         self.landings.append(landing)
         self.current = self.jump_to_new([self.current])
         self.block(s.body)
         self.landings.pop()
+        if s in self.prog.scopes:
+            self.exits.pop()
         owned: list[Statement] = [
             Drop(Place(t), span_of(s)) for t in range(first, len(self.locals)) if self.locals[t].owns_heap
         ]

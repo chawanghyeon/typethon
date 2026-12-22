@@ -1,0 +1,8 @@
+error[invalid-return-type]: an `__exit__` returns None or False here; one that returns True swallows the exception
+ --> exit_swallows.py:9:9
+  |
+9 |         return True
+  |         ^^^^^^^^^^^
+  = help: a `@contextmanager` function swallows an exception with `except` around its `yield`
+
+1 error

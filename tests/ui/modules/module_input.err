@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `input` is not available: an extension module does not own the stdin and stderr of the process, Python does
+ --> module_input.py:5:12
+  |
+5 |     return input("name? ")
+  |            ^^^^^^^^^^^^^^^
+
+1 error

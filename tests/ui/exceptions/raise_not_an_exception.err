@@ -3,6 +3,6 @@ error[invalid-raise]: `SystemExit` is not an exception typethon knows
   |
 2 |     raise SystemExit
   |           ^^^^^^^^^^
-  = help: use one of Exception, ArithmeticError, ZeroDivisionError, OverflowError, LookupError, IndexError, KeyError, ValueError, TypeError, AssertionError, RuntimeError, NotImplementedError, RecursionError, MemoryError, StopIteration, UnicodeError, UnicodeDecodeError, UnicodeEncodeError or an exception class
+  = help: use one of Exception, ArithmeticError, ZeroDivisionError, OverflowError, LookupError, IndexError, KeyError, ValueError, TypeError, AssertionError, RuntimeError, NotImplementedError, RecursionError, MemoryError, StopIteration, UnicodeError, UnicodeDecodeError, UnicodeEncodeError, EOFError, OSError, FileNotFoundError, FileExistsError, PermissionError, IsADirectoryError, NotADirectoryError or an exception class
 
 1 error

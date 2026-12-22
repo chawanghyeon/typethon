@@ -81,6 +81,10 @@ def method_call(e: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
     return None
 
 
+def called_name(e: ast.expr) -> str | None:
+    return e.func.id if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) else None
+
+
 def compares_identity(e: ast.Compare) -> bool:
     return isinstance(e.ops[0], ast.Is | ast.IsNot)
 

@@ -1,0 +1,8 @@
+error[invalid-call]: `tagged` is a `@contextmanager` function, which only a `with` enters
+  --> contextmanager_called.py:11:9
+   |
+11 |     t = tagged("a")
+   |         ^^^^^^^^^^^
+   = help: write `with tagged(...):`
+
+1 error

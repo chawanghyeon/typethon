@@ -128,6 +128,7 @@ class LoopBuilder(BuildContext):
         self.landings: list[BlockId] = []
         self.handling: list[Local] = []
         self.deleting: list[tuple[Local, Span, int]] = []
+        self.exits: list[tuple[list[ast.stmt], int, int]] = []
         self.landing_of: dict[BlockId, BlockId] = {}
         self.gone: dict[Local, Local] = {}
         self.finishing: Callable[[], None] | None = None
@@ -172,6 +173,13 @@ class LoopBuilder(BuildContext):
     def delete(self, local: Local, where: Span) -> None:
         self.drop_owned(local, where)
         self.push(Delete(Place(local), where))
+
+    def leave_scopes(self, depth: int) -> None:
+        for leave, loops, landed in reversed(self.exits):
+            if loops >= depth:
+                inside, self.landings = self.landings, self.landings[:landed]
+                self.block(leave)
+                self.landings = inside
 
     def leave_handlers(self, depth: int) -> None:
         for local, where, entered in reversed(self.deleting):
@@ -565,8 +573,12 @@ class LoopBuilder(BuildContext):
             self.push(Drop(Place(local), span_of(s)))
 
     def stmt_Break(self, s: ast.Break) -> None:
-        self.leave_handlers(len(self.loops))
+        self.leave_blocks()
         self.break_loop()
+
+    def leave_blocks(self) -> None:
+        self.leave_scopes(len(self.loops))
+        self.leave_handlers(len(self.loops))
 
     def break_loop(self) -> None:
         self.loops[-1].breaks.append(self.current)
@@ -622,7 +634,7 @@ class LoopBuilder(BuildContext):
         self.push(Assign(dest, BinaryOp(op, *operands, where.line), where))
 
     def stmt_Continue(self, s: ast.Continue) -> None:
-        self.leave_handlers(len(self.loops))
+        self.leave_blocks()
         self.loops[-1].continues.append(self.current)
         self.current = self.new_block()
 

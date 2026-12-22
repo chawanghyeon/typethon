@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a binary file is not supported yet
+ --> open_binary.py:2:27
+  |
+2 |     with open("data.bin", "rb") as f:
+  |                           ^^^^
+  = help: open it as text
+
+1 error

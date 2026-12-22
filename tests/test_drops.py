@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 import pytest
-from native import GUARD, PROGRAMS
+from native import GUARD, PROGRAMS, generated_c
 
 from typethon import driver
 from typethon.mir import Body, Drop, successors, unwind_of
@@ -63,6 +63,6 @@ def test_a_value_assigned_by_a_call_that_panics_is_not_dropped() -> None:
 
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
 def test_no_storage_is_zeroed_to_make_a_drop_harmless(path: Path) -> None:
-    code = driver.to_c(path.read_text())
+    code = generated_c(path)
     body = code[code.index("static void tt_drop_") :]
     assert ZEROING.findall(body) == []

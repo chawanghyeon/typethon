@@ -97,3 +97,7 @@ them without running `__init__`, as CPython's `object.__reduce_ex__` restores a 
 `cls.__new__` and its state; such a class is not a dataclass to Python unless it has `@dataclass`, and prints
 and compares as `object` does. Pickle finds a class by its module and name, so an object of a
 class left out of the module, by a leading `_` or `__all__`, does not pickle.
+
+A module opens files and writes to `sys.stdout` as a program does, and `with` works inside it, since the module holds
+its manager and files itself. `input`, `sys.stdin` and `sys.stderr` are rejected in a module, because Python owns the
+process's stdin and may have replaced `sys.stderr`, and a file closed by a manager is closed before the call returns.

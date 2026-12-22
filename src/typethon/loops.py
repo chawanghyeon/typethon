@@ -13,6 +13,7 @@ from typethon.program import CallTarget, DictView, ForLoop, Intrinsic, LoopKind,
 from typethon.syntax import calls_builtin
 from typethon.types import (
     INT,
+    NONE,
     TEXTS,
     DictT,
     EnumT,
@@ -245,6 +246,14 @@ class Loops(Collector):
         if self.expr(default, t.item, Mode.OWN) != t.item:
             raise error_at(default, Code.INVALID_ARGUMENT_TYPE, f"the default of `next` must be {show(t.item)} or None")
         return t.item
+
+    def throw_item(self, e: ast.Call) -> Type:
+        source, caught = e.args
+        if not isinstance(self.iterated(source), IterT):
+            raise error_at(source, Code.INVALID_ARGUMENT_TYPE, "a `with` resumes the generator it made")
+        self.read_caught(caught)
+        self.calls[e] = Intrinsic.THROW
+        return NONE
 
     def dict_view(self, it: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
         view = method_call(it)

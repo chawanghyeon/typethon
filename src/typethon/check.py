@@ -3,7 +3,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from typethon.assignments import Assignments
-from typethon.astutil import placed, source_text
+from typethon.astutil import called_name, placed, source_text
 from typethon.callee import Callee
 from typethon.class_shape import base_name, is_none
 from typethon.codes import Code
@@ -16,6 +16,7 @@ from typethon.dataclass_shape import class_options
 from typethon.dispatch import Dispatch
 from typethon.displays import Displays
 from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, help_only, replaced
+from typethon.files import FILE_ONLY
 from typethon.format_spec import FormatField, field
 from typethon.function_values import FunctionValues
 from typethon.generics import Generics
@@ -56,6 +57,7 @@ from typethon.types import (
     BOOL,
     BYTES,
     EXCEPTION,
+    FILE,
     FLOAT,
     INT,
     NUMBERS,
@@ -94,8 +96,7 @@ DISPLAYS: dict[type, str] = {ast.List: "list", ast.Dict: "dict", ast.Set: "set",
 
 
 def displayed(e: ast.expr, expected: Type | None) -> Type | None:
-    name = e.func.id if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) else "set"
-    return member_for(DISPLAYS.get(type(e), name), expected)
+    return member_for(DISPLAYS.get(type(e), called_name(e) or "set"), expected)
 
 
 def condition_error(test: ast.expr, t: Type) -> CompileError:
@@ -249,6 +250,7 @@ class Checker(
             truths=self.truths,
             reflected=self.reflected,
             value_reads=self.value_reads,
+            scopes=self.lowered.scopes,
         )
 
     def calls_in(self, func: Func) -> list[ast.Call]:
@@ -578,6 +580,13 @@ class Checker(
                 Code.PINNED_ITERATOR,
                 "an iterator can only be stored in a variable, looped over with `for` or passed to `next`",
                 help_only(PINNED),
+            )
+        if t == FILE and e not in self.pinned:
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                FILE_ONLY,
+                help_only("read or write it where it is open, and pass the text to other functions"),
             )
         self.types[e] = t
         self.uses[e] = use

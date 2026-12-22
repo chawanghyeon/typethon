@@ -24,9 +24,11 @@ from typethon.class_attributes import AttributeReads, lower_class_attributes
 from typethon.class_shape import INIT_RETURNS, initializer, is_field, method_decorator, methods_of
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
+from typethon.contexts import Managers, collect_managers, lower_with
 from typethon.dataclass_init import POST_INIT, add_initializers, post_init, prepare_dataclasses
 from typethon.dataclass_shape import is_keyword_only
 from typethon.errors import Diagnostics, error_at, help_only
+from typethon.file_lowering import lower_files
 from typethon.inherit import Copies, declared_fields, duplicate, inherit_classes
 from typethon.markers import SETTER
 from typethon.program import FIELD_LOCAL, Keyed, Taken, Taking, field_local, taken_from
@@ -707,6 +709,8 @@ class Scope:
     defined: set[str]
     methods: set[str]
     getters: set[str]
+    managers: Managers
+    sys_imported: bool
 
 
 @dataclass
@@ -726,10 +730,13 @@ class Lowered:
     class_templates: dict[str, ast.ClassDef] = field(default_factory=dict)
     lone: set[ast.expr] = field(default_factory=set)
     scope: Scope | None = None
+    scopes: set[ast.Try] = field(default_factory=set)
 
 
 def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
     PowCalls().visit(func)
+    lower_with(func, scope.managers, lowered.scopes, fresh)
+    lower_files(func, scope.sys_imported, fresh)
     MatchRewriter(fresh, lowered.matches, scope.classes, scope.getters).visit(func)
     YieldFromRewriter(fresh, lowered.taken).visit(func)
     TemplateRewriter(lowered.lone).visit(func)
@@ -916,6 +923,9 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     errors.abort_if_errors()
     with errors.within():
         lower_methods(module, errors)
+    managers = Managers()
+    with errors.within():
+        collect_managers(module, managers)
     generic = [c for c in module.classes if c.name in module.generic_classes]
     lowered.class_templates = {c.name: duplicate(c, lowered.unpacked) for c in generic}
     lowered.templates = {f.name: copy.deepcopy(f) for f in module.funcs if is_generic(f, module.type_vars)}
@@ -933,7 +943,9 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     defined = {f.name for f in module.funcs}
     methods = {m.name for m in methods_of(module.classes)}
     getters = {m.name for m in methods_of(module.classes) if method_decorator(m) == "property"}
-    lowered.scope = Scope(classes, BUILTINS | defined, yielding(module), defined, methods, getters)
+    lowered.scope = Scope(
+        classes, BUILTINS | defined, yielding(module), defined, methods, getters, managers, module.sys
+    )
     for name, func in named_functions(module):
         with errors.within(func):
             lower_function(func, name, lowered.scope, lowered, fresh)

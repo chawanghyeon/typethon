@@ -1,4 +1,4 @@
-import sys
+import ctypes
 
 
 def main() -> None:

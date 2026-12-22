@@ -11,6 +11,7 @@ from typethon.astutil import (
 from typethon.codes import Code
 from typethon.conversions import CONVERSIONS, MATH_ARITIES, MATH_CALLS, MATH_ROUNDING, REDUCIBLE, shown
 from typethon.errors import Applicability, Fix, error_at, help_only, inserted, replaced
+from typethon.files import SPECIAL_CALLS
 from typethon.lower import NOT_A_KEY
 from typethon.methods import (
     KEYWORD_METHODS,
@@ -38,7 +39,6 @@ from typethon.syntax import (
 )
 from typethon.types import (
     BOOL,
-    BYTES,
     EXCEPTION,
     FLOAT,
     INT,
@@ -53,6 +53,7 @@ from typethon.types import (
     Mode,
     NamedT,
     NewT,
+    Prim,
     SetT,
     TupleT,
     Type,
@@ -103,6 +104,11 @@ def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
     placed(packed, extra[0])
     packed.end_lineno, packed.end_col_offset = extra[-1].end_lineno, extra[-1].end_col_offset
     return packed
+
+
+def method_owner(t: Type) -> str:
+    kinds = {"dict": DictT, "list": ListT, "set": SetT}
+    return next((kind for kind, held in kinds.items() if isinstance(t, held)), t.name if isinstance(t, Prim) else "")
 
 
 class Callee(Methods):
@@ -222,8 +228,8 @@ class Callee(Methods):
             return self.keyed_call(e, name)
         if name in ("set", "frozenset", "tuple"):
             return getattr(self, f"{name}_of")(e)
-        if name in BUILTINS:
-            return self.builtin_call(e, name)
+        if name in BUILTINS or name in SPECIAL_CALLS:
+            return self.special_call(e, name) if name in SPECIAL_CALLS else self.builtin_call(e, name)
         if self.is_type_call(e):
             raise error_at(
                 e,
@@ -597,8 +603,6 @@ class Callee(Methods):
 
     def method(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type:
         name = f.attr
-        if isinstance(recv, DictT) and name in METHOD_OWNERS["dict"]:
-            return self.dict_method(e, f, name, recv)
         if isinstance(recv, VarTupleT) and name not in TUPLE_METHODS:
             raise error_at(
                 f,
@@ -606,14 +610,9 @@ class Callee(Methods):
                 f"a tuple has no method `{name}`, as it cannot be changed",
                 help_only(f"annotate list[{show(recv.elem)}] to change it in place, or build a new tuple"),
             )
-        if isinstance(recv, ListT) and name in METHOD_OWNERS["list"]:
-            return self.list_method(e, f, name, recv)
-        if recv == STR and name in METHOD_OWNERS["str"]:
-            return self.str_method(e, f, name, recv)
-        if recv == BYTES:
-            return self.bytes_method(e, f, name)
-        if isinstance(recv, SetT) and name in METHOD_OWNERS["set"]:
-            return self.set_method(e, f, name, recv)
+        owner = method_owner(recv)
+        if owner in ("file", "bytes") or name in METHOD_OWNERS.get(owner, ()):
+            return getattr(self, f"{owner}_method")(e, f, name, recv)
         if name == "copy":
             self.receive(f.value, recv, Mode.READ)
             self.require_owned_copy(f, e, f.value, recv)

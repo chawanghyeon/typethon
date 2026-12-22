@@ -1,11 +1,11 @@
 import ast
 
 from typethon.astutil import as_list, is_method, loaded, named, placed, source_text
-from typethon.byte_methods import ByteMethods
 from typethon.class_shape import is_none
 from typethon.codes import Code
 from typethon.conversions import STR_CASES, STR_PREDICATES
 from typethon.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.files import Files
 from typethon.program import (
     SET_CHANGES,
     SET_MANY,
@@ -114,7 +114,7 @@ def no_keywords(e: ast.Call) -> None:
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "keyword arguments are not supported")
 
 
-class Methods(ByteMethods):
+class Methods(Files):
     calls: dict[ast.Call, CallTarget]
     lookups: set[ast.Call]
     generators: dict[ast.GeneratorExp, Gather]

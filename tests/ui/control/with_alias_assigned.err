@@ -1,0 +1,8 @@
+error[invalid-assignment]: `g` holds the manager until the `with` ends, so it is not assigned inside
+  --> with_alias_assigned.py:17:9
+   |
+17 |         g = Guard()
+   |         ^
+   = help: assign the value to another name
+
+1 error

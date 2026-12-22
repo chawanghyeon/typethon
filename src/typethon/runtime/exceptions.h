@@ -1,14 +1,21 @@
 typedef enum {
     TT_ARITHMETIC_ERROR,
     TT_ASSERTION_ERROR,
+    TT_E_O_F_ERROR,
     TT_EXCEPTION,
+    TT_FILE_EXISTS_ERROR,
+    TT_FILE_NOT_FOUND_ERROR,
     TT_GENERATOR_EXIT,
     TT_INDEX_ERROR,
+    TT_IS_A_DIRECTORY_ERROR,
     TT_KEY_ERROR,
     TT_LOOKUP_ERROR,
     TT_MEMORY_ERROR,
+    TT_NOT_A_DIRECTORY_ERROR,
     TT_NOT_IMPLEMENTED_ERROR,
+    TT_O_S_ERROR,
     TT_OVERFLOW_ERROR,
+    TT_PERMISSION_ERROR,
     TT_RECURSION_ERROR,
     TT_RUNTIME_ERROR,
     TT_STOP_ITERATION,
@@ -53,7 +60,7 @@ static void tt_keep(tt_str *into, tt_str from, int line) {
     tt_forget_cursor(into->ptr);
     char *text = realloc(into->ptr, (size_t)from.len + 1);
     if (!text) tt_out_of_memory();
-    memcpy(text, from.ptr, (size_t)from.len);
+    if (from.len) memcpy(text, from.ptr, (size_t)from.len);
     *into = (tt_str){text, from.len, from.chars};
 }
 

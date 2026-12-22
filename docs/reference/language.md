@@ -209,7 +209,8 @@ references, such as graphs, hold list indices instead.
 - `Optional[T]` means `T | None` and `Union[A, B]` means `A | B`, as in `typing`, and `NAME: Final = value` or
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
   `list[...]` and the other builtins, as PEP 585 deprecates them. An import typethon does not provide, such as
-  `import sys`, is rejected with the list of those it does.
+  `import os`, is rejected with the list of those it does; `import sys` gives `sys.stdin`, `sys.stdout` and
+  `sys.stderr` only.
 - `Literal["a", "b"]`, `Literal[1, 2]` and `Literal["a", None]` hold a `str` or `int` that is one of the values, as
   TypeScript's string literal types do, and are the plain `str` or `int` when the program runs. A literal or another
   `Literal` whose values are among them is accepted where one is expected, in an argument, assignment, return, default
@@ -403,6 +404,45 @@ references, such as graphs, hold list indices instead.
   classes it calls read, and an initializer that raises ends the program as an uncaught exception does. A default value
   may name a module value as a whole (`def f(xs: list[int] = PRIMES)`); the call that omits the argument reads the value.
   A default of an exported function, a field default and an annotation that names a module value are not supported yet.
+- `with` takes a manager and runs the body between its entry and its exit, as Rust runs `Drop` on every way out of a
+  scope: the exit runs when the body ends, and on `return`, `break`, `continue` and an exception, which keeps
+  unwinding after the exit has run. The manager is a class of the program with `__enter__` and `__exit__`, a call of
+  `open(...)`, or a call of a `@contextmanager` function (`from contextlib import contextmanager`); a variable or any
+  other expression is rejected, because the exit has to be known when the program is compiled. `as` takes one name,
+  and several managers in one `with` nest left to right and exit right to left. A class whose `__enter__` is
+  annotated `-> Self` and ends in `return self` makes the name after `as` the object itself, so `self: inout[Self]`
+  there changes the object the body reads; any other `__enter__` gives its result to the name. `__exit__` takes
+  `self` and the three arguments CPython passes, annotated as `object`, and may use them only as `exc_type is None` or
+  `exc_type is not None`, which tells whether the body raised; it returns `None` or `False`, because typethon cannot
+  type the exception CPython passes, and a `return True` that would swallow the exception is rejected. A
+  `@contextmanager` function yields once, as a statement: its code before the `yield` is the entry, `yield x` gives
+  `x` to `as`, and a bare `yield` with `-> Iterator[None]` gives none; code after the `yield` is the exit, and a
+  `try` with `except` around the `yield` sees an exception of the body and swallows it by not re-raising, as
+  CPython does. A `@contextmanager` function is only entered by a `with`; a call anywhere else is rejected. The
+  generator that yields a second time raises `RuntimeError`, but one that yields again after handling an exception of
+  the body is not reported, where CPython raises `RuntimeError`. `async with` follows the same rules with
+  `__aenter__`, `__aexit__` and `await`, and needs `async def`; `@asynccontextmanager` is not supported. A name stored
+  by `with ... as f` is not assigned inside the body.
+- `open(path, mode="r", encoding="utf-8")` gives a text file: `mode` is a string literal `r`, `w`, `a` or `x` (with
+  an optional `t`), and a mode with `b` or `+`, or an `errors`, `newline` or `buffering` argument, is rejected;
+  binary files wait for `bytes`. A file is a value that stays in the variable `open` or `with ... as` stored it in, as
+  Rust's `File` does: it cannot be passed, returned, stored in a field or a list, or copied, and its methods are
+  called on that variable. It closes where the variable's owner drops, as a `File` does, and `f.close()` closes it
+  at once; any later `read` or `write` raises `ValueError: I/O operation on closed file.`. The methods are `read()`,
+  `readline()`, `readlines()`, `write(s)` (which gives the number of characters), `close()` and `flush()`, and `for line in f`
+  gives each line with its newline. `print(..., file=f)` takes literal `sep` and `end`, and `f.writelines(xs)` is a
+  statement. Text is UTF-8, read with universal newlines (`\r\n` and `\r` become `\n`), and bytes that are not UTF-8
+  raise `UnicodeDecodeError` with CPython's message at the first `read`, `readline` or `readlines`; CPython decodes
+  in blocks of 8192 bytes, so for a file larger than that its position counts from the block, and the lines before
+  the block can be read first, which this does not do. A path that cannot be opened raises `FileNotFoundError`,
+  `FileExistsError`, `PermissionError`, `IsADirectoryError`, `NotADirectoryError` or `OSError`, all of them
+  `OSError`, with CPython's message, as in `[Errno 2] No such file or directory: 'data.txt'`. Reading a file opened
+  only for writing, or the reverse, raises `OSError` where CPython raises `io.UnsupportedOperation`, which is an
+  `OSError` too. `sys.stdout.write(s)` writes where `print` does, in order with it, and `sys.stderr.write(s)` writes
+  at once; `sys.stdin` has `read`, `readline`, `readlines` and iteration, and `input(prompt)` writes the prompt, flushes
+  and reads one line without its newline or raises `EOFError`. `sys.stdin` and `input` read the process's own stdin, so
+  they are rejected in an extension module, where Python owns it, as is `sys.stderr`. A file name given
+  as `pathlib.Path` is not supported.
 - `+ - * / // % **` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
   two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
 - `int ** int` is an `int`, as mypy types it for a non-negative literal exponent, and a negative exponent stops the
@@ -697,7 +737,7 @@ references, such as graphs, hold list indices instead.
   condition, where `__bool__` comes first; `__eq__` and `__lt__` (`other` is the class itself, and `__eq__`
   may take `other: object` when it starts with `if not isinstance(other, C): return NotImplemented`, which is always false here; `==` through a base is rejected when a subclass has an `__eq__` of its own), used by `==`, `!=`, `<` and `>` (`a > b` is `b.__lt__(a)`, as CPython reflects it), by `in`,
   `index`, `count` and `remove` of a list of the class, by `==` of containers that hold it and by `list.sort()`;
-  `__contains__` (`x in obj`), `__getitem__` (`obj[key]`, one key, read only) and `__call__` (`obj(...)`, whose parameters
+  `__enter__` and `__exit__`, which a `with` calls, `__contains__` (`x in obj`), `__getitem__` (`obj[key]`, one key, read only) and `__call__` (`obj(...)`, whose parameters
   may be `inout` or `own`); and `__add__`, `__sub__`, `__mul__` and `__neg__`, whose result is whatever they return. An
   operator on two objects calls the method as an ordinary method call, so a class with subclasses calls the method of
   the object's own class. `<=`, `>=`, `sorted`, `min` and `max` of such a class, a chained comparison, an augmented

@@ -5,7 +5,7 @@ The module or name is not one typethon provides. A typethon program imports only
 ## Rejected
 
 ```python
-import sys
+import ctypes
 
 
 def main() -> None:

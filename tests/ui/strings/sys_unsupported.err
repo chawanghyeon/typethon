@@ -1,0 +1,8 @@
+error[unresolved-import]: `sys.argv` is not supported
+ --> sys_unsupported.py:5:11
+  |
+5 |     print(sys.argv)
+  |           ^^^^^^^^
+  = help: `sys` provides `stdin`, `stdout` and `stderr`
+
+1 error

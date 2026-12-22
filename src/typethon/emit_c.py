@@ -90,6 +90,7 @@ from typethon.special import method_of, runs_user_code
 from typethon.types import (
     BOOL,
     BYTES,
+    CATCH_ALL,
     COMPOUND,
     EXCEPTIONS,
     FLOAT,
@@ -536,6 +537,8 @@ class FuncEmitter:
         return [n for n in [*EXCEPTIONS, *bases] if set(ancestors(n, bases)) & set(errors)]
 
     def catch_call(self, errors: tuple[str, ...], held: str) -> str:
+        if CATCH_ALL in errors:
+            return f"{{ tt_unwinding = false; {held} = tt_take(); }}"
         test = " || ".join(f"tt_raised.error == {self.exception_code(n)}" for n in self.caught(errors))
         return f"if ({test}) {{ tt_unwinding = false; {held} = tt_take(); }}"
 

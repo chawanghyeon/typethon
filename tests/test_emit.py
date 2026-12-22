@@ -4,7 +4,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from native import GUARD, PROGRAMS
+from native import GUARD, PROGRAMS, generated_c
 
 from typethon import driver, emit_c
 from typethon.callee import BUILTINS, LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING, METHOD_OWNERS
@@ -40,7 +40,8 @@ C_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
 def test_output_goes_through_the_runtime_buffer(path: Path) -> None:
-    assert STDIO_OUTPUT.findall(C_LITERAL.sub("''", driver.to_c(path.read_text()))) == []
+    code = generated_c(path)
+    assert STDIO_OUTPUT.findall(C_LITERAL.sub("''", code)) == []
 
 
 def test_a_literal_is_filled_by_one_loop() -> None:
@@ -59,7 +60,7 @@ def test_every_intrinsic_has_one_rendering() -> None:
 
 def test_every_name_the_checker_accepts_names_an_intrinsic() -> None:
     accepted = set().union(*METHOD_OWNERS.values(), BUILTINS - LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING)
-    assert accepted - {i.value for i in Intrinsic} == {"items", "keys", "values", "remove", "isinstance"}
+    assert accepted - {i.value for i in Intrinsic} == {"items", "keys", "values", "remove", "isinstance", "open"}
 
 
 def test_each_exception_typethon_knows_has_a_c_code_and_a_python_type() -> None:

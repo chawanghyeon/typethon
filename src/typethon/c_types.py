@@ -82,6 +82,12 @@ BYTES_LIST_DEFS = [
     f"tt_bytes_parts p = tt_bytes_{name}_parts(s, sep, limit, line); return (tt_L_bytes){{p.data, p.len, p.cap}}; }}"
     for name in ("split", "rsplit")
 ]
+FILE_LIST_DEFS = [
+    "static tt_L_str tt_file_readlines(tt_file *f, int line) { tt_L_str r = tt_new_L_str(0); "
+    "for (;;) { tt_str s = tt_file_readline(f, line); "
+    "if (tt_unwinding) { tt_drop_L_str(&r); return (tt_L_str){0}; } "
+    "if (s.len == 0) { tt_drop_str(&s); return r; } tt_push_L_str(&r, s); } }",
+]
 PARTED = TupleT((STR, STR, STR))
 
 
@@ -283,7 +289,7 @@ def list_functions(t: ListT, equal: frozenset[str] = frozenset(), lesser: frozen
         values |= TUPLE_ENDS if isinstance(t, VarTupleT) else LIST_ENDS
     defs = [d for section in sections for d in instantiate("list.h", section, values)]
     keys = key_functions(t) if isinstance(t, VarTupleT) and hashable(t) else []
-    texts = {ListT(STR): STR_LIST_DEFS, ListT(BYTES): BYTES_LIST_DEFS}
+    texts = {ListT(STR): [*STR_LIST_DEFS, *FILE_LIST_DEFS], ListT(BYTES): BYTES_LIST_DEFS}
     return defs + keys + order_by_functions(t, lesser) + texts.get(t, [])
 
 

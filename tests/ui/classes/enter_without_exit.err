@@ -1,0 +1,7 @@
+error[invalid-class-definition]: `Half` defines `__enter__` or `__exit__` without the other
+ --> enter_without_exit.py:5:5
+  |
+5 |     def __enter__(self) -> None:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

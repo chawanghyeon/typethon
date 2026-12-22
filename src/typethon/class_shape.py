@@ -441,6 +441,12 @@ def attributes_of(node: ast.ClassDef) -> list[tuple[int, ast.stmt, str, Constant
 
 
 METHOD_DECORATORS = ("staticmethod", "classmethod", "property")
+CONTEXT_METHODS = ("__enter__", "__exit__", "__aenter__", "__aexit__")
+
+
+def is_context_manager(node: ast.FunctionDef) -> bool:
+    return len(node.decorator_list) == 1 and named(node.decorator_list[0], ("contextmanager",))
+
 
 FIRST_PARAMETERS = {None: "self", "classmethod": "cls", "property": "self"}
 
@@ -472,7 +478,7 @@ def validate_method(node: ast.FunctionDef) -> None:
         validate_initializer(node)
     elif node.name in SPECIAL:
         validate_special(node)
-    elif node.name.startswith("__") and node.name.endswith("__") and node.name != "__post_init__":
+    elif node.name[:2] == node.name[-2:] == "__" and node.name not in (*CONTEXT_METHODS, "__post_init__"):
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"special method `{node.name}` is not supported")
     kind = method_decorator(node)
     args = node.args.args

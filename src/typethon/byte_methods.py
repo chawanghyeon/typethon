@@ -87,7 +87,7 @@ class ByteMethods(CheckContext):
         self.codec_call(e, "encode")
         return BYTES
 
-    def bytes_method(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+    def bytes_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
         if name not in BYTES_METHODS:
             raise error_at(
                 f,

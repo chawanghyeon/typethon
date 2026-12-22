@@ -1,7 +1,7 @@
-error[unresolved-import]: typethon has no `sys`; it has the modules `__future__`, `abc`, `collections.abc`, `copy`, `dataclasses`, `enum`, `math`, `typethon`, `typing`
+error[unresolved-import]: typethon has no `ctypes`; it has the modules `__future__`, `abc`, `collections.abc`, `contextlib`, `copy`, `dataclasses`, `enum`, `math`, `sys`, `typethon`, `typing`
  --> import_unavailable.py:1:1
   |
-1 | import sys
-  | ^^^^^^^^^^
+1 | import ctypes
+  | ^^^^^^^^^^^^^
 
 1 error

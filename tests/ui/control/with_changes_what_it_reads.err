@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `xs` while iterator `seen(xs)` borrows it
+  --> with_changes_what_it_reads.py:14:9
+   |
+14 |         xs.append(n)
+   |         ^^^^^^^^^^^^
+
+1 error

@@ -1,0 +1,7 @@
+error[invalid-arguments]: `read` takes 0 argument(s), got 1
+ --> read_size.py:3:15
+  |
+3 |         print(f.read(4))
+  |               ^^^^^^^^^
+
+1 error

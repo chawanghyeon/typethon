@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `r+` is not a mode of `open`: `+` modes read and write one file, which a file here does not
+ --> open_update_mode.py:2:27
+  |
+2 |     with open("data.txt", "r+") as f:
+  |                           ^^^^
+
+1 error

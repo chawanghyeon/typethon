@@ -1,0 +1,372 @@
+import ast
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from typethon.astutil import called_name, compares_identity, loaded, named, placed, unquoted
+from typethon.class_shape import is_context_manager, is_none
+from typethon.codes import Code
+from typethon.errors import error_at, help_only
+from typethon.syntax import Module, own_nodes, store_name, yields
+from typethon.types import CATCH_ALL
+from typethon.unpacking import assigned
+
+FAILED = "$failed"
+ENTERS = {False: "__enter__", True: "__aenter__"}
+EXITS = {False: "__exit__", True: "__aexit__"}
+Method = ast.FunctionDef | ast.AsyncFunctionDef
+MANAGERS = (
+    "a `with` takes a class of this module with `__enter__` and `__exit__`, `open(...)` or a `@contextmanager` function"
+)
+
+
+@dataclass(frozen=True)
+class ClassManager:
+    alias: bool
+
+
+@dataclass(frozen=True)
+class GeneratorManager:
+    swallows: bool
+    unit: bool
+
+
+@dataclass
+class Managers:
+    classes: dict[bool, dict[str, ClassManager]] = field(default_factory=lambda: {False: {}, True: {}})
+    generators: dict[str, GeneratorManager] = field(default_factory=dict)
+    entered: set[ast.Call] = field(default_factory=set)
+
+
+def transform(method: Method, visitor: ast.NodeTransformer) -> None:
+    method.body[:] = map(visitor.visit, method.body)
+
+
+class Returned(ast.NodeTransformer):
+    def __init__(self, receiver: str) -> None:
+        self.receiver = receiver
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        return node
+
+    def visit_Return(self, node: ast.Return) -> ast.Return:
+        if node.value is not None and not named(node.value, (self.receiver,)):
+            raise error_at(
+                node,
+                Code.INVALID_RETURN_TYPE,
+                f"`__enter__` returns `{self.receiver}`, which the name after `as` stands for",
+                help_only("return something else only from an `__enter__` annotated with another type"),
+            )
+        node.value = None
+        return node
+
+
+class Tested(ast.NodeTransformer):
+    def __init__(self, names: set[str]) -> None:
+        self.names = names
+
+    def failed(self, node: ast.AST, negated: bool) -> ast.expr:
+        flag = loaded(FAILED, node)
+        return placed(ast.UnaryOp(ast.Not(), flag), node) if negated else flag
+
+    def visit_Compare(self, node: ast.Compare) -> ast.expr:
+        tested = len(node.ops) == 1 and compares_identity(node) and is_none(node.comparators[0])
+        if tested and named(node.left, self.names):
+            return self.failed(node, isinstance(node.ops[0], ast.Is))
+        self.generic_visit(node)
+        return node
+
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
+        if isinstance(node.op, ast.Not) and named(node.operand, self.names):
+            return self.failed(node, True)
+        self.generic_visit(node)
+        return node
+
+    def visit_If(self, node: ast.If | ast.IfExp) -> ast.AST:
+        if named(node.test, self.names):
+            node.test = self.failed(node.test, False)
+        self.generic_visit(node)
+        return node
+
+    visit_IfExp = visit_If
+
+    def visit_Name(self, node: ast.Name) -> ast.Name:
+        if node.id in self.names:
+            raise error_at(
+                node,
+                Code.UNSUPPORTED_SYNTAX,
+                f"`{node.id}` is the exception an `__exit__` receives, which typethon can only test against None",
+                help_only(f"write `{node.id} is None` or `{node.id} is not None`"),
+            )
+        return node
+
+
+class ExitReturns(ast.NodeTransformer):
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        return node
+
+    def visit_Return(self, node: ast.Return) -> ast.Return:
+        value = node.value
+        if value is not None and not is_none(value) and not (isinstance(value, ast.Constant) and value.value is False):
+            raise error_at(
+                node,
+                Code.INVALID_RETURN_TYPE,
+                "an `__exit__` returns None or False here; one that returns True swallows the exception",
+                help_only("a `@contextmanager` function swallows an exception with `except` around its `yield`"),
+            )
+        node.value = None
+        return node
+
+
+def lower_enter(method: Method, owner: str) -> bool:
+    a = method.args
+    if len(a.args) != 1 or a.vararg or a.kwonlyargs or a.defaults:
+        raise error_at(method, Code.INVALID_ARGUMENTS, f"`{method.name}` takes only `self`")
+    assert method.returns is not None
+    returns = unquoted(method.returns)
+    if not named(returns, ("Self", owner)):
+        return False
+    transform(method, Returned(a.args[0].arg))
+    method.returns = placed(ast.Constant(None), method.returns)
+    return True
+
+
+def lower_exit(method: Method) -> None:
+    a = method.args
+    if len(a.args) != 4 or a.vararg or a.kwonlyargs or a.defaults:
+        raise error_at(
+            method,
+            Code.INVALID_ARGUMENTS,
+            f"`{method.name}` takes `self` and the three arguments CPython passes: type, value and traceback",
+        )
+    assert method.returns is not None
+    returns = unquoted(method.returns)
+    if not (is_none(returns) or named(returns, ("bool",))):
+        raise error_at(method.returns, Code.INVALID_RETURN_TYPE, f"`{method.name}` returns None or False here")
+    receiver, *given = a.args
+    transform(method, Tested({g.arg for g in given}))
+    transform(method, ExitReturns())
+    a.args = [receiver, placed(ast.arg(FAILED, loaded("bool", method)), method)]
+    method.returns = placed(ast.Constant(None), method.returns)
+
+
+def collect_classes(module: Module, managers: Managers) -> None:
+    for cls in module.classes:
+        methods = {m.name: m for m in cls.body if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)}
+        for asynchronous in (False, True):
+            enter, leave = methods.get(ENTERS[asynchronous]), methods.get(EXITS[asynchronous])
+            if enter is None and leave is None:
+                continue
+            if enter is None or leave is None:
+                raise error_at(
+                    enter or leave or cls,
+                    Code.INVALID_CLASS_DEFINITION,
+                    f"`{cls.name}` defines `{ENTERS[asynchronous]}` or `{EXITS[asynchronous]}` without the other",
+                )
+            managers.classes[asynchronous][cls.name] = ClassManager(lower_enter(enter, cls.name))
+            lower_exit(leave)
+
+
+def yield_statement(func: ast.FunctionDef) -> ast.Expr:
+    nodes = own_nodes(func)
+    found = [n for n in nodes if isinstance(n, ast.Yield | ast.YieldFrom)]
+    statements = [n for n in nodes if isinstance(n, ast.Expr) and isinstance(n.value, ast.Yield)]
+    if not yields(func) or len(found) != 1 or len(statements) != 1:
+        raise error_at(
+            func,
+            Code.INVALID_GENERATOR,
+            f"`{func.name}` is a `@contextmanager` function, which yields exactly once, as a statement",
+        )
+    return statements[0]
+
+
+def handles_yield(func: ast.FunctionDef, point: ast.Expr) -> bool:
+    tries = [n for n in own_nodes(func) if isinstance(n, ast.Try) and n.handlers]
+    around = [t for t in tries if any(point is n for stmt in t.body for n in ast.walk(stmt))]
+    return any(not isinstance(h.body[-1], ast.Raise) for t in around for h in t.handlers)
+
+
+def lower_generator(func: ast.FunctionDef) -> GeneratorManager:
+    point = yield_statement(func)
+    assert isinstance(point.value, ast.Yield)
+    returns = func.returns
+    unit = isinstance(returns, ast.Subscript) and named(returns.value, ("Iterator",)) and is_none(returns.slice)
+    if unit:
+        assert isinstance(returns, ast.Subscript)
+        returns.slice = placed(loaded("bool", returns.slice), returns.slice)
+        if point.value.value is None or is_none(point.value.value):
+            point.value.value = placed(ast.Constant(False), point)
+    func.decorator_list = []
+    return GeneratorManager(handles_yield(func, point), unit)
+
+
+def collect_managers(module: Module, managers: Managers) -> None:
+    collect_classes(module, managers)
+    for func in module.funcs:
+        if is_context_manager(func):
+            managers.generators[func.name] = lower_generator(func)
+
+
+def stable(body: list[ast.stmt], name: str) -> None:
+    for s in body:
+        for n in ast.walk(s):
+            if isinstance(n, ast.Name) and n.id == name and not isinstance(n.ctx, ast.Load):
+                raise error_at(
+                    n,
+                    Code.INVALID_ASSIGNMENT,
+                    f"`{name}` holds the manager until the `with` ends, so it is not assigned inside",
+                    help_only("assign the value to another name"),
+                )
+
+
+class WithRewriter(ast.NodeTransformer):
+    def __init__(self, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
+        self.managers = managers
+        self.scopes = scopes
+        self.fresh = fresh
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        if node.decorator_list:
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
+        self.generic_visit(node)
+        return node
+
+    def visit_With(self, node: ast.With) -> list[ast.stmt]:
+        self.generic_visit(node)
+        return self.nest(node, node.items, node.body, False)
+
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> list[ast.stmt]:
+        self.generic_visit(node)
+        return self.nest(node, node.items, node.body, True)
+
+    def nest(
+        self, node: ast.stmt, items: list[ast.withitem], body: list[ast.stmt], asynchronous: bool
+    ) -> list[ast.stmt]:
+        for item in reversed(items):
+            body = self.manage(node, item, body, asynchronous)
+        return body
+
+    def hidden(self) -> str:
+        return f"$w{self.fresh()}"
+
+    def manage(self, node: ast.stmt, item: ast.withitem, body: list[ast.stmt], asynchronous: bool) -> list[ast.stmt]:
+        call, target = item.context_expr, item.optional_vars
+        if target is not None and not isinstance(target, ast.Name):
+            raise error_at(target, Code.UNSUPPORTED_SYNTAX, "`as` takes one plain name")
+        name = called_name(call)
+        if isinstance(call, ast.Call) and name is not None:
+            if name in self.managers.classes[asynchronous]:
+                return self.class_scope(node, call, target, body, asynchronous)
+            if name == "open" and not asynchronous:
+                return self.file_scope(node, call, target, body)
+            if name in self.managers.generators and not asynchronous:
+                return self.generator_scope(node, call, target, body)
+        raise error_at(call, Code.UNSUPPORTED_SYNTAX, MANAGERS, help_only("build the manager in the `with`"))
+
+    def statement(self, node: ast.stmt, value: ast.expr) -> ast.stmt:
+        return placed(ast.Expr(value), node)
+
+    def method_call(
+        self, node: ast.stmt, held: str, method: str, args: list[bool], asynchronous: bool = False
+    ) -> ast.expr:
+        func = placed(ast.Attribute(loaded(held, node), method, ast.Load()), node)
+        call = placed(ast.Call(func=func, args=[placed(ast.Constant(a), node) for a in args], keywords=[]), node)
+        return placed(ast.Await(call), node) if asynchronous else call
+
+    def reraise(self, node: ast.stmt) -> ast.stmt:
+        return placed(ast.Raise(exc=None, cause=None), node)
+
+    def caught(self, node: ast.stmt, body: list[ast.stmt], name: str | None = None) -> ast.ExceptHandler:
+        return placed(ast.ExceptHandler(type=loaded(CATCH_ALL, node), name=name, body=body), node)
+
+    def scope(
+        self, node: ast.stmt, setup: list[ast.stmt], body: list[ast.stmt], handler: ast.ExceptHandler, leave: ast.stmt
+    ) -> list[ast.stmt]:
+        guarded = placed(ast.Try(body=body, handlers=[handler], orelse=[leave], finalbody=[]), node)
+        self.scopes.add(guarded)
+        return [*setup, guarded]
+
+    def class_scope(
+        self, node: ast.stmt, call: ast.Call, target: ast.Name | None, body: list[ast.stmt], asynchronous: bool
+    ) -> list[ast.stmt]:
+        assert isinstance(call.func, ast.Name)
+        manager = self.managers.classes[asynchronous][call.func.id]
+        alias = manager.alias and target is not None
+        held = target.id if alias and target is not None else self.hidden()
+        if alias:
+            stable(body, held)
+        enter = self.method_call(node, held, ENTERS[asynchronous], [], asynchronous)
+        entered = (
+            assigned(target.id, enter, node)
+            if target is not None and not manager.alias
+            else self.statement(node, enter)
+        )
+
+        def leave(failed: bool) -> ast.stmt:
+            return self.statement(node, self.method_call(node, held, EXITS[asynchronous], [failed], asynchronous))
+
+        handler = self.caught(node, [leave(True), self.reraise(node)])
+        return self.scope(node, [assigned(held, call, node), entered], body, handler, leave(False))
+
+    def file_scope(
+        self, node: ast.stmt, call: ast.Call, target: ast.Name | None, body: list[ast.stmt]
+    ) -> list[ast.stmt]:
+        held = target.id if target is not None else self.hidden()
+        if target is not None:
+            stable(body, held)
+
+        def close() -> ast.stmt:
+            return self.statement(node, self.method_call(node, held, "close", []))
+
+        handler = self.caught(node, [close(), self.reraise(node)])
+        return self.scope(node, [assigned(held, call, node)], body, handler, close())
+
+    def generator_scope(
+        self, node: ast.stmt, call: ast.Call, target: ast.Name | None, body: list[ast.stmt]
+    ) -> list[ast.stmt]:
+        assert isinstance(call.func, ast.Name)
+        info = self.managers.generators[call.func.id]
+        if info.unit and target is not None:
+            raise error_at(target, Code.INVALID_ASSIGNMENT, f"`{call.func.id}` yields nothing, so `as` has no value")
+        self.managers.entered.add(call)
+        held, error_name = self.hidden(), f"$e{self.fresh()}"
+        step = placed(ast.Call(func=loaded("next", node), args=[loaded(held, node)], keywords=[]), node)
+        entered = self.statement(node, step) if target is None else assigned(target.id, step, node)
+        message = placed(ast.Constant("generator didn't stop"), node)
+        error = placed(ast.Call(func=loaded("RuntimeError", node), args=[message], keywords=[]), node)
+        stop = placed(ast.Raise(exc=error, cause=None), node)
+        step_var = store_name(f"$u{self.fresh()}", node)
+        done = placed(ast.For(target=step_var, iter=loaded(held, node), body=[stop], orelse=[]), node)
+        args: list[ast.expr] = [loaded(held, node), loaded(error_name, node)]
+        thrown = placed(ast.Call(func=loaded("$throw", node), args=args, keywords=[]), node)
+        after = [] if info.swallows else [self.reraise(node)]
+        handler = self.caught(node, [self.statement(node, thrown), *after], error_name)
+        setup = [*self.kept_arguments(call), assigned(held, call, call), entered]
+        return self.scope(node, setup, body, handler, done)
+
+    def kept_arguments(self, call: ast.Call) -> list[ast.stmt]:
+        kept: list[ast.stmt] = []
+
+        def keep(value: ast.expr) -> ast.expr:
+            if isinstance(value, ast.Name | ast.Constant | ast.Starred):
+                return value
+            name = self.hidden()
+            kept.append(assigned(name, value, value))
+            return loaded(name, value)
+
+        call.args = [keep(a) for a in call.args]
+        for kw in call.keywords:
+            kw.value = keep(kw.value)
+        return kept
+
+
+def lower_with(func: ast.FunctionDef, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
+    WithRewriter(managers, scopes, fresh).generic_visit(func)
+    for n in ast.walk(func):
+        if isinstance(n, ast.Call) and named(n.func, managers.generators) and n not in managers.entered:
+            assert isinstance(n.func, ast.Name)
+            raise error_at(
+                n,
+                Code.INVALID_CALL,
+                f"`{n.func.id}` is a `@contextmanager` function, which only a `with` enters",
+                help_only("write `with " + n.func.id + "(...):`"),
+            )

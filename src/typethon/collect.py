@@ -179,7 +179,8 @@ class Collector(CheckContext):
     def declare(self, func: Func, node: ast.Name | ast.arg, kind: Kind, t: Type) -> None:
         name = node.id if isinstance(node, ast.Name) else node.arg
         self.check_name(name, node)
-        func.vars[self.bindings.key(node) if isinstance(node, ast.Name) else name] = Var(kind, t, name)
+        shown = source_text(node) if name.startswith("$") else name
+        func.vars[self.bindings.key(node) if isinstance(node, ast.Name) else name] = Var(kind, t, shown)
 
     def check_main(self) -> None:
         main = self.funcs.get("main")
