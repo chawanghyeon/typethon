@@ -1,0 +1,10 @@
+[
+  {"method": "POST", "path": "/money", "json": {"label": "a", "amount": 1.5, "tags": ["x", "y"]}},
+  {"method": "POST", "path": "/money", "json": {"label": "a", "amount": 2, "note": "n"}},
+  {"method": "POST", "path": "/money", "json": {"label": "a", "amount": "abc"}},
+  {"method": "GET", "path": "/money/q"},
+  {"method": "GET", "path": "/money-list"},
+  {"method": "POST", "path": "/summary", "json": {"first": 1, "rest": [2, 3]}},
+  {"method": "POST", "path": "/summary", "json": {"first": 1}},
+  {"method": "POST", "path": "/report", "json": {"title": "t", "money": {"label": "m", "amount": 3.25, "tags": ["k"]}, "summaries": [{"first": 4, "rest": []}, {"first": 5, "rest": [6]}]}}
+]

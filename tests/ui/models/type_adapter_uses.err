@@ -1,0 +1,25 @@
+error[unsupported-syntax]: a `TypeAdapter` is made once, as a module-level `name = TypeAdapter(T)`
+ --> type_adapter_uses.py:7:13
+  |
+7 |     inner = TypeAdapter(int)
+  |             ^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon gives a `TypeAdapter` `validate_python`, `validate_json`, `dump_python`, `dump_json`; `json_schema` is not one of them
+  --> type_adapter_uses.py:12:11
+   |
+12 |     print(numbers.json_schema())
+   |           ^^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `validate_json` takes the value alone
+  --> type_adapter_uses.py:13:40
+   |
+13 |     print(numbers.validate_json("[1]", strict=True))
+   |                                        ^^^^^^^^^^^
+
+error[unsupported-syntax]: `numbers` is a `TypeAdapter`; only its methods can be called
+  --> type_adapter_uses.py:14:11
+   |
+14 |     print(numbers)
+   |           ^^^^^^^
+
+4 errors

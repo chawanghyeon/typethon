@@ -55,6 +55,7 @@ SCALARS = ("int", "float", "bool", "str", "Decimal")
 SIZED = {"list": "List", "set": "Set", "dict": "Dictionary", "tuple": "Tuple"}
 FACTORIES = {"list": "[]", "dict": "{}", "set": "set()"}
 DEFAULT = "model_default_"
+SERIALIZE = "model_ser_"
 N = TypeVar("N", bound=ast.AST)
 SNAKE_STEPS = (
     (r"([A-Z]+)([A-Z][a-z])", r"\1_\2"),
@@ -116,6 +117,14 @@ class Validator:
 
 
 @dataclass
+class SerializerDecl:
+    name: str
+    field: str
+    json_only: bool
+    node: ast.FunctionDef
+
+
+@dataclass
 class ModelDecl:
     node: ast.ClassDef
     base: str | None
@@ -130,6 +139,8 @@ class ModelDecl:
     tracked: bool = False
     privates: list[FieldDecl] = field(default_factory=list)
     root: bool = False
+    serializers: dict[str, SerializerDecl] = field(default_factory=dict)
+    whole: SerializerDecl | None = None
 
     @property
     def name(self) -> str:
@@ -440,3 +451,7 @@ def with_aliases(decl: FieldDecl, config: Config) -> FieldDecl:
     if decl.serialization_alias is None:
         decl.serialization_alias = decl.alias
     return decl
+
+
+def served_by(decl: ModelDecl) -> list[SerializerDecl]:
+    return [*decl.serializers.values(), *([decl.whole] if decl.whole is not None else [])]

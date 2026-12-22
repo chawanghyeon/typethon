@@ -33,6 +33,7 @@ from typethon.model_fields import (
     Config,
     FieldDecl,
     ModelDecl,
+    SerializerDecl,
     Validator,
     apply_config,
     config_items,
@@ -40,10 +41,12 @@ from typethon.model_fields import (
     located,
     parse_field,
     parse_private,
+    served_by,
     with_aliases,
 )
 from typethon.model_source import GIVEN, SET_FIELD, field_lines, helper_functions, init_function, method_functions
 from typethon.model_types import CONSTRAINED, Unconstrained
+from typethon.type_adapters import Adapter, replace_adapters, rewrite_calls, take_adapters
 
 SUPPORTED = (
     "AliasChoices",
@@ -53,14 +56,18 @@ SUPPORTED = (
     "PrivateAttr",
     "RootModel",
     "SecretStr",
+    "TypeAdapter",
     "ValidationError",
     "computed_field",
+    "field_serializer",
     "field_validator",
+    "model_serializer",
     "model_validator",
     *CONSTRAINED,
 )
 ROOTS = ("BaseModel", "RootModel")
-DECORATORS = ("field_validator", "model_validator", "computed_field")
+DECORATORS = ("field_validator", "model_validator", "computed_field", "field_serializer", "model_serializer")
+WHEN_USED = ("always", "json")
 SUPPORT_IMPORTS = (
     ("dataclasses", "dataclass"),
     ("typethon", "inout"),
@@ -135,6 +142,13 @@ class SecretStr:
     def __eq__(self, other: object) -> bool:
         return isinstance(other, SecretStr) and self.secret_value == other.secret_value
 """
+UNCHECKED_EMAIL = "checks the address with the `email-validator` package, whose rules typethon does not carry"
+REASONS = {
+    "EmailStr": UNCHECKED_EMAIL,
+    "NameEmail": UNCHECKED_EMAIL,
+    "ValidationInfo": "gives a validator the fields read before it, which a typed validator does not take",
+    "SerializationInfo": "gives a serializer the dump options, which a typed serializer does not take",
+}
 REJECTED = {
     "model_construct": "builds an object from a `dict[str, Any]` unchecked; call the model with typed arguments",
     "model_json_schema": "gives a `dict[str, Any]`; the schema of the app is served at `/openapi.json`",
@@ -149,6 +163,7 @@ class Models:
     decls: dict[str, ModelDecl] = field(default_factory=dict)
     drops_defaults: bool = False
     uses_json: bool = False
+    fields_set: bool = False
 
 
 @dataclass
@@ -174,6 +189,9 @@ def checked_import(node: ast.ImportFrom, alias: ast.alias) -> None:
     if alias.asname is not None:
         raise renamed_import(node, alias)
     if alias.name not in allowed:
+        if alias.name in REASONS and node.module == "pydantic":
+            message = f"typethon has no `pydantic.{alias.name}`, which {REASONS[alias.name]}"
+            raise error_at(node, Code.UNRESOLVED_IMPORT, message, help_only("write the field as `str` and check it"))
         provided = ", ".join(f"`{name}`" for name in allowed) or "nothing"
         message = f"typethon has no `{node.module}.{alias.name}`; it provides {provided} from there"
         raise error_at(node, Code.UNRESOLVED_IMPORT, message)
@@ -363,6 +381,16 @@ def only_classmethod(item: ast.FunctionDef) -> None:
     item.decorator_list = [located(ast.Name("classmethod", ast.Load()), item)]
 
 
+def named_fields(call: ast.Call, fields: Container[str], what: str) -> list[str]:
+    names: list[str] = []
+    for arg in call.args:
+        text = string_literal(arg)
+        if text is None or text not in fields:
+            raise error_at(arg, Code.INVALID_ARGUMENTS, f"`{what}` names fields the model declares")
+        names.append(text)
+    return names
+
+
 def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Container[str]) -> Validator:
     if call is None or not call.args:
         raise error_at(
@@ -370,12 +398,7 @@ def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Contain
             Code.INVALID_CLASS_DEFINITION,
             '`field_validator` names the fields it checks, as `@field_validator("name")`',
         )
-    names: list[str] = []
-    for arg in call.args:
-        text = string_literal(arg)
-        if text is None or text not in fields:
-            raise error_at(arg, Code.INVALID_ARGUMENTS, "`field_validator` names fields the model declares")
-        names.append(text)
+    names = named_fields(call, fields, "field_validator")
     mode = validator_mode(call)
     a = item.args
     if len(a.args) != 2 or a.vararg or a.kwonlyargs or a.kwarg or a.defaults:
@@ -414,10 +437,71 @@ def read_model_validator(item: ast.FunctionDef, call: ast.Call | None) -> None:
     ReturnSelf().visit(item)
 
 
+def serializer_options(call: ast.Call | None, name: str) -> bool:
+    json_only = False
+    for kw in call.keywords if call is not None else []:
+        text = string_literal(kw.value)
+        if kw.arg == "mode" and text == "plain":
+            continue
+        if kw.arg == "when_used" and text in WHEN_USED:
+            json_only = text == "json"
+            continue
+        if kw.arg == "mode":
+            message = f"`{name}` is in `plain` mode; a `wrap` serializer calls a handler that typethon cannot name"
+        elif kw.arg == "when_used":
+            message = f'`when_used` of `{name}` is "always" or "json"'
+        else:
+            message = f"`{name}` takes `mode` and `when_used`; write the return type as the annotation of the method"
+        raise error_at(kw.value, Code.UNSUPPORTED_SYNTAX, message)
+    return json_only
+
+
+def other_decorators(item: ast.FunctionDef) -> list[ast.expr]:
+    return [d for d in item.decorator_list if pydantic_decorator(d) is None]
+
+
+def serializer_shape(item: ast.FunctionDef, params: int, name: str) -> None:
+    a = item.args
+    wanted = "`self`" if params == 1 else "`self` and the value"
+    if len(a.args) == params + 1 and not (a.vararg or a.kwonlyargs or a.kwarg or a.defaults):
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            f"a `{name}` method takes {wanted}; typethon has no `SerializationInfo`",
+        )
+    if len(a.args) != params or a.args[0].arg != "self" or a.vararg or a.kwonlyargs or a.kwarg or a.defaults:
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, f"a `{name}` method takes {wanted}")
+    if item.returns is None:
+        message = f"a `{name}` method writes its return type, which is the type of the value in the OpenAPI schema"
+        raise error_at(item, Code.INVALID_RETURN_TYPE, message)
+    others = other_decorators(item)
+    if others:
+        raise error_at(others[0], Code.UNSUPPORTED_SYNTAX, f"a `{name}` method takes no other decorator")
+    item.decorator_list = []
+
+
+def read_field_serializer(item: ast.FunctionDef, call: ast.Call | None, fields: Container[str]) -> list[SerializerDecl]:
+    if call is None or not call.args:
+        message = '`field_serializer` names the fields it writes, as `@field_serializer("name")`'
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, message)
+    names = named_fields(call, fields, "field_serializer")
+    json_only = serializer_options(call, "field_serializer")
+    serializer_shape(item, 2, "field_serializer")
+    return [SerializerDecl(item.name, name, json_only, item) for name in names]
+
+
+def read_model_serializer(item: ast.FunctionDef, call: ast.Call | None) -> SerializerDecl:
+    if call is not None and call.args:
+        raise error_at(call.args[0], Code.INVALID_ARGUMENTS, "`model_serializer` takes keywords only")
+    json_only = serializer_options(call, "model_serializer")
+    serializer_shape(item, 1, "model_serializer")
+    return SerializerDecl(item.name, "", json_only, item)
+
+
 def read_computed(item: ast.FunctionDef, call: ast.Call | None) -> None:
     if call is not None and (call.args or call.keywords):
         raise error_at(call, Code.UNSUPPORTED_SYNTAX, "`computed_field` takes no arguments yet")
-    rest = [d for d in item.decorator_list if pydantic_decorator(d) is None]
+    rest = other_decorators(item)
     if len(rest) != 1 or not named(rest[0], ("property",)):
         raise error_at(item, Code.INVALID_CLASS_DEFINITION, "`@computed_field` goes above `@property`")
     item.decorator_list = rest
@@ -428,6 +512,8 @@ class Methods:
     validators: list[Validator] = field(default_factory=list)
     models: list[ast.FunctionDef] = field(default_factory=list)
     computed: list[str] = field(default_factory=list)
+    serializers: list[SerializerDecl] = field(default_factory=list)
+    whole: list[SerializerDecl] = field(default_factory=list)
 
 
 def classify(methods: list[ast.FunctionDef], fields: Container[str]) -> Methods:
@@ -438,7 +524,7 @@ def classify(methods: list[ast.FunctionDef], fields: Container[str]) -> Methods:
             raise error_at(
                 item,
                 Code.INVALID_CLASS_DEFINITION,
-                "a method has one of `field_validator`, `model_validator` and `computed_field`",
+                "a method has one of `field_validator`, `model_validator`, `computed_field` and the serializers",
             )
         if not marked:
             continue
@@ -448,6 +534,10 @@ def classify(methods: list[ast.FunctionDef], fields: Container[str]) -> Methods:
         elif kind == "model_validator":
             read_model_validator(item, call)
             found.models.append(item)
+        elif kind == "field_serializer":
+            found.serializers += read_field_serializer(item, call, fields)
+        elif kind == "model_serializer":
+            found.whole.append(read_model_serializer(item, call))
         else:
             read_computed(item, call)
             found.computed.append(item.name)
@@ -482,6 +572,23 @@ def root_items(node: ast.ClassDef, base: ast.expr, items: list[ast.AnnAssign]) -
     return [made]
 
 
+def serializers_of(
+    parent: ModelDecl | None, own: set[str], methods: Methods
+) -> tuple[dict[str, SerializerDecl], SerializerDecl | None]:
+    if len(methods.whole) > 1:
+        raise error_at(methods.whole[1].node, Code.INVALID_CLASS_DEFINITION, "a model has one `model_serializer`")
+    kept = [s for s in (parent.serializers.values() if parent is not None else []) if s.name not in own]
+    whole = methods.whole[0] if methods.whole else None
+    if whole is None and parent is not None and parent.whole is not None and parent.whole.name not in own:
+        whole = parent.whole
+    found: dict[str, SerializerDecl] = {}
+    for made in [*kept, *methods.serializers]:
+        if found.setdefault(made.field, made) is not made:
+            message = f"`{made.field}` has two `field_serializer` methods, which pydantic rejects"
+            raise error_at(made.node, Code.INVALID_CLASS_DEFINITION, message)
+    return found, whole
+
+
 def declare(node: ast.ClassDef, decls: dict[str, ModelDecl]) -> ModelDecl:
     base = model_base(node, decls)
     assert base is not None
@@ -499,6 +606,9 @@ def declare(node: ast.ClassDef, decls: dict[str, ModelDecl]) -> ModelDecl:
         fields["root"].root = True
     methods = classify(body.methods, fields)
     own = {m.name for m in body.methods}
+    if root and (methods.serializers or methods.whole):
+        message = "a `RootModel` writes its `root` as it is; a serializer needs a model with fields"
+        raise error_at((methods.serializers or methods.whole)[0].node, Code.INVALID_CLASS_DEFINITION, message)
     decl = ModelDecl(node, None if named_base(base) in ROOTS else named_base(base), list(fields.values()), config)
     decl.doc, decl.type_vars, decl.root = body.doc, generic_names(node), root
     inherited_privates = parent.privates if parent is not None else []
@@ -507,6 +617,7 @@ def declare(node: ast.ClassDef, decls: dict[str, ModelDecl]) -> ModelDecl:
     decl.validators = [*(v for v in inherited[0] if v.name not in own), *methods.validators]
     decl.model_validators = [*(m for m in inherited[1] if m.name not in own), *methods.models]
     decl.computed = [*(c for c in inherited[2] if c not in own), *methods.computed]
+    decl.serializers, decl.whole = serializers_of(parent, own, methods)
     return decl
 
 
@@ -698,8 +809,12 @@ def insert_at(tree: ast.Module) -> int:
     return index
 
 
-def add_support(tree: ast.Module, decls: dict[str, ModelDecl], used: set[str]) -> None:
-    first = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in decls)
+def support_anchor(tree: ast.Module, decls: dict[str, ModelDecl], adapters: dict[str, Adapter]) -> ast.stmt | None:
+    models = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in decls]
+    return models[0] if models else next((a.node for a in adapters.values()), None)
+
+
+def add_support(tree: ast.Module, first: ast.stmt, used: set[str]) -> None:
     at = tree.body.index(first)
     made = ast.parse(VALIDATION_ERROR).body
     tree.body[at:at] = [located(n, first) for n in [*made, *helper_functions(first)]]
@@ -735,6 +850,11 @@ def mentions(annotation: ast.expr, names: tuple[str, ...]) -> bool:
     return False
 
 
+def written_types(decl: ModelDecl) -> list[ast.expr]:
+    served = served_by(decl)
+    return [*(f.annotation for f in decl.fields), *(s.node.returns for s in served if s.node.returns is not None)]
+
+
 def diverging(decls: dict[str, ModelDecl], enums: set[str]) -> set[str]:
     found: set[str] = set()
     names = (*DIVERGES, *enums)
@@ -742,7 +862,7 @@ def diverging(decls: dict[str, ModelDecl], enums: set[str]) -> set[str]:
     while grown:
         grown = False
         for name, decl in decls.items():
-            if name not in found and any(mentions(f.annotation, (*names, *found)) for f in decl.fields):
+            if name not in found and any(mentions(a, (*names, *found)) for a in written_types(decl)):
                 found.add(name)
                 grown = True
     return found
@@ -754,14 +874,18 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
         return Models()
     scan = Scan()
     scan.visit(tree)
+    adapters = take_adapters(tree, errors)
     decls: dict[str, ModelDecl] = {}
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and model_base(node, decls) is not None:
             with errors.within():
                 decls[node.name] = declare(node, decls)
-                decls[node.name].tracked = tracked or "exclude_unset" in scan.keywords
+                decls[node.name].tracked = (
+                    tracked or "exclude_unset" in scan.keywords or "model_fields_set" in scan.used
+                )
     scan.mutated = scan.mutating(decls)
     Sites(decls, errors).visit(tree)
+    rewrite_calls(tree, adapters, errors)
     enums = {
         n.name for n in tree.body if isinstance(n, ast.ClassDef) and any(named_base(b) in ENUM_BASES for b in n.bases)
     }
@@ -774,7 +898,10 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
         Unconstrained().visit(tree)
     if "SecretStr" in imported:
         add_secret(tree)
-    if decls:
-        add_support(tree, decls, scan.used)
+    first = support_anchor(tree, decls, adapters)
+    if first is not None:
+        add_support(tree, first, scan.used)
+    replace_adapters(tree, adapters, lambda a: mentions(a, (*DIVERGES, *enums, *unlike)))
     drop_annotated(tree)
-    return Models(decls, "exclude_defaults" in scan.keywords, bool(decls) and bool(scan.used & set(JSON_METHODS)))
+    uses_json = bool(adapters) or (bool(decls) and bool(scan.used & set(JSON_METHODS)))
+    return Models(decls, "exclude_defaults" in scan.keywords, uses_json, "model_fields_set" in scan.used)

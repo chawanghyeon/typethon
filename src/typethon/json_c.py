@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from typethon.astutil import blank, named
-from typethon.c_types import c_name, ctype, drop, live_entry, mangle, prototype, variants
+from typethon.c_types import c_function, c_name, ctype, drop, live_entry, mangle, prototype, variants
 from typethon.codes import Code
 from typethon.datetimes import JSON_TEMPORALS, WRITTEN
 from typethon.decimals import decimal_bound
@@ -46,7 +46,7 @@ from typethon.types import (
     show,
 )
 from typethon.url_types import is_url, rule_of
-from typethon.web_model import ComputedField, Constraints, Model, ModelField, pydantic_version
+from typethon.web_model import ComputedField, Constraints, Model, ModelField, Serialization, pydantic_version
 
 KINDS: dict[type, str] = {
     OptT: "opt",
@@ -286,7 +286,9 @@ class Codec:
             return []
         if isinstance(t, ClassT):
             model = self.model(t)
-            return [*(f.type for f in model.fields), *(c.type for c in model.computed)]
+            served = [f.serializer.type for f in model.fields if f.serializer is not None]
+            served += [model.serializer.type] if model.serializer is not None else []
+            return [*(f.type for f in model.fields), *(c.type for c in model.computed), *served]
         return [ClassT(t.name)] if isinstance(t, DynT) else components(t)
 
     def add(self, t: Type) -> None:
@@ -645,9 +647,26 @@ class Codec:
             return f"{{ {comma} {key} {value} {writer(f.type)}(out, &got); {dropped(f.type, '&got')} }}"
         alias, name = (put(f"{json.dumps(k, ensure_ascii=False)}:") for k in (f.shown_key, f.name))
         key = name if alias == name else f"if (tt_dump_flags & TT_DUMP_NAMES) {{ {name} }} else {{ {alias} }}"
-        text = f"{comma} {key} {writer(f.type)}(out, &v->f_{f.name});"
+        text = f"{comma} {key} {self.field_value(f)}"
         tests = self.left_out(model, f)
         return f"if (!({' || '.join(tests)})) {{ {text} }}" if tests else text
+
+    def serialized(self, s: Serialization) -> str:
+        call = f"{ctype(s.type)} got = {c_function(s.func)}(v); if (tt_unwinding) return; {writer(s.type)}(out, &got);"
+        return f"{{ {call} {dropped(s.type, '&got')} }}"
+
+    def written(self, s: Serialization | None, plain: str) -> str:
+        if s is None:
+            return plain
+        return (
+            f"if (tt_dump_flags & TT_DUMP_PYTHON) {{ {plain} }} else {self.serialized(s)}"
+            if s.json_only
+            else self.serialized(s)
+        )
+
+    def field_value(self, f: ModelField) -> str:
+        plain = f"{writer(f.type)}(out, &v->f_{f.name});"
+        return self.written(f.serializer, plain)
 
     def left_out(self, model: Model, f: ModelField) -> list[str]:
         value, tests = f"v->f_{f.name}", []
@@ -656,7 +675,7 @@ class Codec:
         if model.tracked:
             index = model.fields.index(f)
             tests.append(f"((tt_dump_flags & TT_DUMP_GIVEN) && !(v->f_{SET_FIELD} >> {index} & 1))")
-        if self.drops_defaults and not f.required:
+        if self.drops_defaults and not f.required and f.serializer is None:
             tests.append(f"((tt_dump_flags & TT_DUMP_CHANGED) && {self.same_as_default(model, f)}(v))")
         return tests
 
@@ -673,7 +692,8 @@ class Codec:
         return name
 
     def model_write(self, t: ClassT, model: Model) -> str:
-        return write_def(t, self.model_text(model, None))
+        plain = self.model_text(model, None)
+        return write_def(t, self.written(model.serializer, plain))
 
     def model_text(self, model: Model, names: Collection[str] | None) -> str:
         shown: list[ModelField | ComputedField] = [f for f in model.fields if not f.exclude]
@@ -686,6 +706,9 @@ class Codec:
         return f"{OPEN} bool first = true; {' '.join(parts)} {CLOSE}"
 
     def subset(self, name: str, t: ClassT, names: Collection[str]) -> str:
+        if self.model(t).serializer is not None:
+            message = f"`{t.name}` has a `model_serializer`, which writes the whole model, so no fields can be picked"
+            raise self.fail(message)
         return f"static void {name}(tt_text *out, {ctype(t)} *v) {{ {self.model_text(self.model(t), names)} }}"
 
     def require(self, t: Type, c: Constraints) -> None:

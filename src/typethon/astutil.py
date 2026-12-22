@@ -465,6 +465,12 @@ def plain_names(exprs: Iterable[ast.expr]) -> list[str]:
     return [e.id for e in exprs if isinstance(e, ast.Name)]
 
 
+def sole_argument(call: ast.Call, alone: bool = True) -> ast.expr | None:
+    if len(call.args) != 1 or isinstance(call.args[0], ast.Starred) or (alone and call.keywords):
+        return None
+    return call.args[0]
+
+
 def plain_items(e: ast.expr | None) -> list[ast.expr] | None:
     items = e.elts if isinstance(e, ast.List | ast.Tuple) else None
     return None if items is None or any(isinstance(x, ast.Starred) for x in items) else items

@@ -1,0 +1,15 @@
+error[unresolved-import]: typethon has no `pydantic.EmailStr`, which checks the address with the `email-validator` package, whose rules typethon does not carry
+ --> email_str.py:1:1
+  |
+1 | from pydantic import BaseModel, EmailStr, NameEmail
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the field as `str` and check it
+
+error[unresolved-import]: typethon has no `pydantic.NameEmail`, which checks the address with the `email-validator` package, whose rules typethon does not carry
+ --> email_str.py:1:1
+  |
+1 | from pydantic import BaseModel, EmailStr, NameEmail
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the field as `str` and check it
+
+2 errors

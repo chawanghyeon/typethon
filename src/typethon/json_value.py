@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import after_imports, anchor_of, called, placed
+from typethon.astutil import after_imports, anchor_of, called, placed, sole_argument
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.natives import built
@@ -119,7 +119,7 @@ def dumps_call(node: ast.Call) -> ast.Call:
 
 
 def loads_call(node: ast.Call) -> ast.Call:
-    if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+    if sole_argument(node) is None:
         raise error_at(node, Code.INVALID_ARGUMENTS, "`json.loads` takes the text to read")
     return called("$json_loads", node.args, node)
 

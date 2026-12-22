@@ -2,11 +2,13 @@ import ast
 
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only, restore
-from typethon.model_fields import DEFAULT, DIGIT_KEYS, FieldDecl, ModelDecl
+from typethon.model_fields import DEFAULT, DIGIT_KEYS, SERIALIZE, FieldDecl, ModelDecl, SerializerDecl
 from typethon.models import Models
 from typethon.program import Func, Program
 from typethon.types import ClassT, DynT, OptT, Type, UnionT
-from typethon.web_model import ComputedField, Constraints, Model, ModelField
+from typethon.web_model import ComputedField, Constraints, Model, ModelField, Serialization
+
+CHANGED_COPY = "build a changed copy with `model_copy(update={...})`"
 
 
 def length_limit(f: FieldDecl, key: str) -> int | None:
@@ -63,9 +65,18 @@ def validator_names(decl: ModelDecl, owner: str, mode: str) -> dict[str, list[st
     return names
 
 
+def serialization(prog: Program, func: str, written: SerializerDecl) -> Serialization:
+    found = prog.funcs[func]
+    return Serialization(func, found.ret, found.node.returns, written.json_only)
+
+
 def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
     cls = prog.classes[name]
     fields = [field_info(f, cls.fields[f.name]) for f in decl.fields if f.name in cls.fields]
+    for info in fields:
+        written = decl.serializers.get(info.name)
+        if written is not None:
+            info.serializer = serialization(prog, f"{name}.{SERIALIZE}{info.name}", written)
     config = decl.config
     return Model(
         name,
@@ -87,6 +98,7 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         json_schema_extra=config.json_schema_extra,
         privates=[field_info(f, cls.fields[f.name]) for f in decl.privates if f.name in cls.fields],
         root=decl.root,
+        serializer=None if decl.whole is None else serialization(prog, f"{name}.{SERIALIZE}", decl.whole),
     )
 
 
@@ -114,7 +126,15 @@ def check_store(prog: Program, node: ast.Attribute, models: Models) -> None:
             node,
             Code.INVALID_ASSIGNMENT,
             f"`{owner}` is frozen, so pydantic raises `ValidationError` where the program assigns `{node.attr}`",
-            help_only("build a changed copy with `model_copy(update={...})`"),
+            help_only(CHANGED_COPY),
+        )
+    if models.fields_set and decl.tracked and target is not None:
+        raise error_at(
+            node,
+            Code.INVALID_ASSIGNMENT,
+            f"assigning `{node.attr}` adds it to `model_fields_set` in pydantic, "
+            "which typethon records only when the object is built",
+            help_only(CHANGED_COPY),
         )
 
 

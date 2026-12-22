@@ -1,0 +1,43 @@
+error[unsupported-syntax]: `field_serializer` is in `plain` mode; a `wrap` serializer calls a handler that typethon cannot name
+ --> serializer_modes.py:9:33
+  |
+9 |     @field_serializer("a", mode="wrap")
+  |                                 ^^^^^^
+
+error[invalid-class-definition]: a `field_serializer` method takes `self` and the value; typethon has no `SerializationInfo`
+  --> serializer_modes.py:18:5
+   |
+18 |     def informed(self, value: int, info: Any) -> int:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-return-type]: a `field_serializer` method writes its return type, which is the type of the value in the OpenAPI schema
+  --> serializer_modes.py:26:5
+   |
+26 |     def untyped(self, value: int):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `field_serializer` names fields the model declares
+  --> serializer_modes.py:33:23
+   |
+33 |     @field_serializer("zzz")
+   |                       ^^^^^
+
+error[unsupported-syntax]: `when_used` of `field_serializer` is "always" or "json"
+  --> serializer_modes.py:41:38
+   |
+41 |     @field_serializer("a", when_used="unless-none")
+   |                                      ^^^^^^^^^^^^^
+
+error[invalid-class-definition]: a model has one `model_serializer`
+  --> serializer_modes.py:54:5
+   |
+54 |     def second(self) -> dict[str, int]:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-class-definition]: a `RootModel` writes its `root` as it is; a serializer needs a model with fields
+  --> serializer_modes.py:60:5
+   |
+60 |     def listed(self) -> list[int]:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+7 errors

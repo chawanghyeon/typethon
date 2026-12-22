@@ -1,0 +1,7 @@
+error[invalid-class-definition]: `amount` has two `field_serializer` methods, which pydantic rejects
+  --> serializer_twice.py:14:5
+   |
+14 |     def cents(self, value: float) -> int:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

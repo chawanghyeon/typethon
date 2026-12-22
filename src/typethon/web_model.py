@@ -61,6 +61,14 @@ class Constraints:
         return replace(self, discriminator=None) != Constraints()
 
 
+@dataclass(frozen=True)
+class Serialization:
+    func: str
+    type: Type
+    returns: ast.expr | None
+    json_only: bool = False
+
+
 @dataclass
 class ModelField:
     name: str
@@ -83,6 +91,7 @@ class ModelField:
     strip: bool = False
     choices: tuple[str, ...] = ()
     schema_extra: dict[str, object] = field(default_factory=dict)
+    serializer: Serialization | None = None
 
     @property
     def required(self) -> bool:
@@ -126,6 +135,7 @@ class Model:
     json_schema_extra: dict[str, object] = field(default_factory=dict)
     privates: list[ModelField] = field(default_factory=list)
     root: bool = False
+    serializer: Serialization | None = None
 
     def tag_values(self, key: str) -> list[str] | None:
         tag = next((f.type for f in self.fields if f.key == key), None)
@@ -285,4 +295,12 @@ def hook_names(m: Model) -> list[str]:
     checked = [
         name for table in (m.field_validators, m.before_validators) for names in table.values() for name in names
     ]
-    return [*checked, *m.model_validators, *m.default_functions.values(), *(c.func for c in m.computed)]
+    served = [f.serializer for f in m.fields if f.serializer is not None]
+    served += [m.serializer] if m.serializer is not None else []
+    return [
+        *checked,
+        *m.model_validators,
+        *m.default_functions.values(),
+        *(c.func for c in m.computed),
+        *(s.func for s in served),
+    ]

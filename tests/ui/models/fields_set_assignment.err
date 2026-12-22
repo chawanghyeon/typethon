@@ -1,0 +1,8 @@
+error[invalid-assignment]: assigning `price` adds it to `model_fields_set` in pydantic, which typethon records only when the object is built
+  --> fields_set_assignment.py:11:5
+   |
+11 |     item.price = 2.0
+   |     ^^^^^^^^^^
+   = help: build a changed copy with `model_copy(update={...})`
+
+1 error

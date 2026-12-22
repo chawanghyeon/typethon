@@ -369,10 +369,16 @@ class SchemaBook:
         schema = self.typed(model.fields[0], mode)
         return described(schema, model)
 
+    def serialized_def(self, model: Model, mode: str) -> Json:
+        assert model.serializer is not None
+        return self.value_schema(model.serializer.type, model.serializer.returns, mode, Constraints())
+
     def model_def(self, name: str, mode: str) -> Json:
         model = self.model_of(name)
         if model.root:
             return self.root_def(model, mode)
+        if mode == SERIALIZATION and model.serializer is not None:
+            return self.serialized_def(model, mode)
         properties: Json = {}
         required: list[str] = []
         for info in model.fields:
@@ -424,7 +430,7 @@ class SchemaBook:
         except (ArithmeticError, ValueError, TypeError, SyntaxError, RecursionError) as e:
             raise error_at(expr, Code.UNSUPPORTED_SYNTAX, "the OpenAPI document shows only literal defaults") from e
 
-    def annotate(self, schema: Json, info: ModelField) -> Json:
+    def annotate(self, schema: Json, info: ModelField, defaulted: bool = True) -> Json:
         if info.title is not None:
             schema["title"] = info.title
         if info.description is not None:
@@ -433,13 +439,16 @@ class SchemaBook:
             schema["deprecated"] = True
         if info.examples:
             schema["examples"] = jsonable(info.examples)
-        if info.default is not None:
+        if info.default is not None and defaulted:
             schema["default"] = self.literal(info.default)
         schema.update({key: jsonable(value) for key, value in info.schema_extra.items()})
         return schema
 
     def typed(self, info: ModelField, mode: str) -> Json:
         self.at = info.node
+        written = info.serializer if mode == SERIALIZATION else None
+        if written is not None:
+            return self.annotate(self.value_schema(written.type, written.returns, mode, Constraints()), info, False)
         ann = annotation_of(info.node)
         return self.annotate(self.value_schema(info.type, ann, mode, info.constraints), info)
 

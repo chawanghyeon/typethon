@@ -1079,9 +1079,26 @@ Structures that would hold references, such as graphs, hold list indices instead
   `Decimal`, `UUID` or enum field, or a model that holds one, takes `mode="json"` and requires it, because the
   Python values of those fields are not JSON types. `Item.model_validate(x)` reads an `Any`, such as a dict display,
   as `model_validate_json` reads text, with its error text, and `Item(**x)` and `Item(a=1, **x)` read the `Any` and
-  the keywords the same way, a key given twice raising `TypeError` as CPython does. `model_construct`,
-  `model_json_schema`, `dict` of pydantic v1, `extra="allow"`, `ValidationInfo`, `model_validator` in another mode,
-  a validator that gets the raw input, `TypeAdapter` and the other `Field` arguments are rejected with their reason.
+  the keywords the same way, a key given twice raising `TypeError` as CPython does. `@field_serializer("a", "b")` on a
+  method that takes `self` and the value and writes its return type, and `@model_serializer` on a method that takes only
+  `self` and writes its return type, are the plain-mode serializers of pydantic: JSON, `model_dump_json`,
+  `model_dump` and a route's answer write the field, or the whole model, as the method returns it, and the OpenAPI
+  schema of the answer (`-Output`) follows the return type, with no `default`, as pydantic's does. `when_used` is
+  `"always"` or `"json"`; a `"json"` serializer is skipped by `model_dump()`, which is `mode="python"`, and applies to
+  `mode="json"` and to every answer. A subclass takes the serializers of its base, and the last one named for a field
+  wins. `mode="wrap"`, `return_type=`, `SerializationInfo`, `"unless-none"`, a serializer of a `RootModel` and a
+  `model_serializer` together with `response_model_include` are rejected. `x.model_fields_set` is a `set[str]` of the
+  fields the call gave and `model_copy(update=)` set; a program that reads it cannot assign a field of such a model,
+  since pydantic would add the field to the set. `NAME = TypeAdapter(T)` at module level, where `T` is any type that a
+  field may have, gives `NAME.validate_json(text)`, `NAME.validate_python(x)` (which takes an `Any`, as
+  `Model.model_validate` does), `NAME.dump_json(value, indent=, by_alias=, exclude_none=, exclude_defaults=,
+  exclude_unset=)` and `NAME.dump_python(value, mode=, by_alias=, ...)` with the conversions and error text
+  of a field, the title of an error being the type as pydantic-core names it (`list[Item]`, `dict[str,int]`); the
+  adapter is not a value, so `config=`, `Annotated` limits, other methods and a `TypeAdapter` made inside a function
+  are rejected. `EmailStr` and `NameEmail` check the address with the `email-validator` package, whose rules typethon
+  does not carry, so they are rejected; write the field as `str`. `model_construct`, `model_json_schema`, `dict` of
+  pydantic v1, `extra="allow"`, `use_enum_values`, `validate_assignment`, `ValidationInfo`, `model_validator` in
+  another mode, a validator that gets the raw input and the other `Field` arguments are rejected with their reason.
   `PositiveInt`, `NegativeInt`, `NonNegativeInt`, `NonPositiveInt`, their `Float` forms, `conint`, `confloat`,
   `constr` (`min_length`, `max_length`, `pattern`, `strip_whitespace`), `conlist` and `conset` are the same limits as
   `Field(gt=0)` and the others, with the same errors, on a field's whole type or on `T | None`; inside `list[...]` or

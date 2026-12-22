@@ -10,6 +10,7 @@ from typethon.errors import error_at
 from typethon.model_fields import (
     DEFAULT,
     DIGIT_KEYS,
+    SERIALIZE,
     SIZED,
     FieldDecl,
     ModelDecl,
@@ -17,6 +18,7 @@ from typethon.model_fields import (
     core_of,
     kind_of,
     located,
+    served_by,
     type_name,
 )
 from typethon.web_model import HANDLERS, pydantic_version
@@ -314,6 +316,23 @@ def default_functions(decl: ModelDecl) -> list[str]:
     return texts
 
 
+def serializer_functions(decl: ModelDecl) -> list[str]:
+    texts: list[str] = []
+    for s in served_by(decl):
+        assert s.node.returns is not None
+        given = f"self.{s.field}" if s.field else ""
+        head = f"def {SERIALIZE}{s.field}(self) -> {tree_text(s.node.returns)}:"
+        texts.append(f"{head}\n    return self.{s.name}({given})")
+    return texts
+
+
+def fields_set_text(decl: ModelDecl) -> str:
+    lines = ["@property", "def model_fields_set(self) -> set[str]:", "    found: set[str] = set()"]
+    for i, f in enumerate(decl.fields):
+        lines += [f"    if self.{SET_FIELD} & {1 << i} != 0:", f"        found.add({f.name!r})"]
+    return "\n".join([*lines, "    return found"])
+
+
 def updated_text(decl: ModelDecl) -> str:
     lines = ["def model_updated(self: own[Self], update: JsonValue) -> Self:"]
     for i, f in enumerate(decl.fields):
@@ -324,11 +343,15 @@ def updated_text(decl: ModelDecl) -> str:
     return "\n".join([*lines, "    return self"])
 
 
+def dump_mode(json_only: bool) -> str:
+    return 'mode: Literal["json"]' if json_only else 'mode: Literal["json", "python"] = "python"'
+
+
 def json_functions(decl: ModelDecl, used: set[str], diverges: bool) -> list[str]:
-    mode = 'mode: Literal["json"]' if diverges else 'mode: Literal["json", "python"] = "python"'
+    mode = dump_mode(diverges)
     texts: list[str] = []
     if "model_dump" in used:
-        texts.append(DUMP_MODEL.replace("MODE", mode))
+        texts.append(DUMP_MODEL.replace("MODE", mode).replace("PYTHON", "" if diverges else PYTHON_FLAG))
     if "model_validate" in used:
         texts.append(VALIDATE_MODEL)
     if "model_updated" in used:
@@ -352,7 +375,14 @@ def shares(f: FieldDecl, mutated: Container[str]) -> bool:
 def method_functions(
     decl: ModelDecl, used: set[str], updates: set[str], diverges: bool, mutated: Container[str]
 ) -> list[ast.FunctionDef]:
-    texts = [*shown_functions(decl), *default_functions(decl), *json_functions(decl, used, diverges)]
+    texts = [
+        *shown_functions(decl),
+        *default_functions(decl),
+        *serializer_functions(decl),
+        *json_functions(decl, used, diverges),
+    ]
+    if "model_fields_set" in used and decl.tracked:
+        texts.append(fields_set_text(decl))
     if "model_copy" in used or updates:
         deep = "deep: bool" if any(shares(f, mutated) for f in decl.fields) else "deep: bool = False"
         texts.append(f"def model_copy(self, *, {deep}) -> Self:\n    return copy.deepcopy(self)")
@@ -389,6 +419,9 @@ def simple_default(f: FieldDecl, e: ast.expr) -> bool:
 DUMP_FLAGS = """    flags = (0 if by_alias else 1) + (2 if exclude_none else 0)
     flags += (4 if exclude_defaults else 0) + (8 if exclude_unset else 0)
 """
+PYTHON_FLAG = """    if mode == "python":
+        flags += 16
+"""
 DUMP_JSON = (
     """def model_dump_json(
     self,
@@ -423,7 +456,7 @@ DUMP_MODEL = (
 ) -> JsonValue:
 """
     + DUMP_FLAGS
-    + """    return JsonValue(pydantic_dumps(self, flags, -1))"""
+    + """PYTHON    return JsonValue(pydantic_dumps(self, flags, -1))"""
 )
 VALIDATE_MODEL = VALIDATE_JSON.replace("model_validate_json(text: str)", "model_validate(value: JsonValue)").replace(
     "pydantic_loads(text,", "pydantic_loads(value.text,"
