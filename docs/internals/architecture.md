@@ -45,6 +45,8 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `borrowck.py` | moves, initialization, borrow conflicts | `rustc_borrowck` |
 | `effects.py` | which module values each function reads and changes, through every call it makes, for the borrow checker to reject a call that changes one the caller still borrows | |
 | `copies.py` | a move of an immutable value that is borrowed, a field or element, or used again becomes a copy | Mojo implicit copies, moved on last use |
+| `ranges.py` | deletes each `assert` of the MIR that a forward dataflow analysis proves: an `int` operation that cannot overflow, a divisor that is not zero, a list index that is in range because of a loop bound, a condition or an earlier check of the same index; a fact about `len(xs)` ends at anything that may change the list, and no fact is kept about a list that is a module value | rustc `ConstProp`, LLVM `CorrelatedValuePropagation` |
+| `bounds.py` | the facts `ranges.py` keeps: sparse difference constraints `x - y <= c` over `int` locals, the `len` of a list and zero, searched for the tightest bound, eliminated when a variable changes, joined and widened at loop headers | Miné's octagon and difference-bound domains |
 | `dataflow.py` | forward and backward worklist solver, and liveness | `rustc_mir_dataflow` |
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
 | `build_places.py` | the place each expression that names one stands for, a borrow of it, and the value a lending function returns by reference | `rustc_mir_build::builder::expr::as_place` |
@@ -241,7 +243,14 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    moved place is borrowed, a field or an element, or is used again later by a liveness analysis; a move the borrow
    checker accepts stays a move, so no program that compiled before gains a copy.
    `borrowck.py` runs dataflow analyses over it (`dataflow.py`) and rejects use after a move, changes through a
-   read-only borrow, aliasing inout arguments and changes to a list during a loop over it. `drops.py` then keeps,
+   read-only borrow, aliasing inout arguments and changes to a list during a loop over it. `ranges.py` then deletes
+   each `assert` it proves: a forward dataflow over the `int` locals keeps differences `x - y <= c` between locals, the
+   `len` of a list and zero, learns them from each comparison a `switchInt` branches on, from an earlier `assert` that
+   passed and from `len`, forgets those about a local when it is assigned and those about a list's `len` when the
+   list, or a reference that reaches it, is assigned, moved, borrowed mutably or passed on, and at every `await` and
+   `yield`, and widens them at loop headers, so a counted loop reads `xs[i]` and steps its counter without a check, as
+   LLVM's range analysis removes the checks rustc emits. A list that is a module value is never assumed unchanged,
+   because any call may change it. `drops.py` then keeps,
    removes or opens each drop by what is initialized there, and guards a drop with a flag where a value is moved on
    one path only, as rustc's drop elaboration does. Every call and `assert` has an unwind edge to a cleanup block
    that drops every owned local and ends in `resume`, as rustc's MIR does; dataflow treats a call's result as

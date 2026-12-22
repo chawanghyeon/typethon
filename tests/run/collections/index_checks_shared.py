@@ -1,0 +1,99 @@
+import asyncio
+from collections.abc import Iterator
+
+
+class Table:
+    def __init__(self) -> None:
+        self.rows = [1, 2, 3]
+        self.nested = [[1, 2], [3, 4]]
+
+    def held(self) -> list[int]:
+        return self.rows
+
+    def shrink(self) -> None:
+        self.rows.pop()
+
+
+TABLE = Table()
+SHARED = [5, 6, 7]
+
+
+def lent() -> None:
+    table = Table()
+    n = len(table.rows)
+    print(table.rows[n - 1])
+    table.held().pop()
+    try:
+        print(table.rows[n - 1])
+    except IndexError as e:
+        print("held", e)
+    inner = table.nested[0]
+    size = len(inner)
+    print(table.nested[0][size - 1])
+    table.nested[0].clear()
+    try:
+        print(table.nested[0][size - 1])
+    except IndexError as e:
+        print("nested", e)
+
+
+def globals_changed() -> None:
+    n = len(SHARED)
+    print(SHARED[n - 1])
+    drop_shared()
+    try:
+        print(SHARED[n - 1])
+    except IndexError as e:
+        print("global", e)
+
+
+def drop_shared() -> None:
+    SHARED.pop()
+
+
+async def shrinker() -> None:
+    TABLE.shrink()
+    TABLE.shrink()
+
+
+async def waits() -> None:
+    task = asyncio.create_task(shrinker())
+    n = len(TABLE.rows)
+    print(TABLE.rows[n - 1])
+    await asyncio.sleep(0)
+    try:
+        print(TABLE.rows[n - 1])
+    except IndexError as e:
+        print("awaited", e)
+    await task
+
+
+def steps(xs: list[int]) -> Iterator[int]:
+    n = len(xs)
+    for i in range(n):
+        yield xs[i]
+
+
+def sliced(xs: list[list[int]]) -> None:
+    top = xs[1:]
+    n = len(xs)
+    try:
+        print(top[n - 1])
+    except IndexError as e:
+        print("slice", e)
+    i = len(top) - 1
+    while i >= -len(top):
+        print(top[i])
+        i -= 1
+
+
+async def main() -> None:
+    lent()
+    globals_changed()
+    await waits()
+    print(list(steps([1, 2])))
+    sliced([[1], [2], [3]])
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

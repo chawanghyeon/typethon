@@ -393,6 +393,10 @@ def node_operands(node: Statement | Terminator) -> list[Operand]:
     return [node.value] if isinstance(node, Yield) else []
 
 
+def borrow_of(node: Statement | Terminator) -> Ref | Lookup | None:
+    return node.rvalue if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Lookup) else None
+
+
 def written(node: Statement | Terminator) -> Place | None:
     if isinstance(node, Assign):
         return node.place

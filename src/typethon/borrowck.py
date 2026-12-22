@@ -50,6 +50,7 @@ from typethon.mir import (
     SwitchInt,
     Terminator,
     Yield,
+    borrow_of,
     defined,
     is_reference,
     movable,
@@ -372,8 +373,8 @@ class BorrowChecker:
         for block in body.blocks:
             by_stmt[id(block.terminator)] = self.lent_globals(block.terminator)
             for stmt in block.statements:
-                if isinstance(stmt, Assign) and isinstance(stmt.rvalue, Ref | Lookup):
-                    rv = stmt.rvalue
+                rv = borrow_of(stmt)
+                if rv is not None and isinstance(stmt, Assign):
                     loan = Loan(len(self.loans), rv.place, rv.kind, stmt.place.local, rv.call)
                     self.loans.append(loan)
                     by_stmt[id(stmt)] = [loan]

@@ -1,0 +1,10 @@
+add 9223372036854775807
+add OverflowError: integer result does not fit in 64 bits
+negate -5
+negate OverflowError: integer result does not fit in 64 bits
+divide OverflowError: integer result does not fit in 64 bits
+divide -4
+climb 9223372036854775807
+climb OverflowError: integer result does not fit in 64 bits
+mult OverflowError: integer result does not fit in 64 bits
+mult 9223372030926249001

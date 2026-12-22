@@ -95,9 +95,13 @@ def forward_step(body: Body, analysis: Analysis[S], entry: list[S], b: BlockId) 
     *_, before, after = walk(analysis, block, entry[b])
     term = block.terminator
     unwound = unwind_of(term)
+    refine = getattr(analysis, "refine", None)
     changed: list[BlockId] = []
     for s in successors(term):
-        state = analysis.unwind(before, term, s) if s == unwound else after
+        if s == unwound:
+            state = analysis.unwind(before, term, s)
+        else:
+            state = after if refine is None else refine(after, term, s)
         joined = analysis.join(entry[s], state)
         if joined != entry[s]:
             entry[s] = joined

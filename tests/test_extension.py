@@ -698,6 +698,7 @@ PROGRAM_ONLY = (
     "changed_globals",
     "lending_",
     "global_rebound",
+    "index_checks_alias",
     "library_functools_operator",
     "library_lru_cache",
     "program_without_main",

@@ -43,6 +43,7 @@ from typethon.models import lower_models
 from typethon.modes import Modes
 from typethon.program import Fresh, Program
 from typethon.project import Origin, join, module_origin, parse, restored_c
+from typethon.ranges import remove_proved_checks
 from typethon.re_module import lower_re
 from typethon.resolve import resolve_module
 from typethon.sqlite import collect_sqlite
@@ -166,6 +167,7 @@ def lower(source: str, executable: bool = True, origin: Origin | None = None) ->
     with written_names_only(source):
         prog, bodies, errors = checked_bodies(source, executable, Modes(), origin)
         errors.abort_if_errors()
+    remove_proved_checks(bodies, prog.fields())
     elaborate_drops(bodies, prog.fields())
     return prog, bodies
 
