@@ -1555,10 +1555,26 @@ documentation pages included. Anything outside the lists below is rejected with 
   the generator back once 64 KiB are unsent. An exception inside the generator after the head was sent ends the
   connection without the closing chunk. A `return` inside `try` or `with` is left first, and then the stream runs, as
   CPython sends the response after the function returned; this holds for one such `return` outside a loop, and any other
-  stays collected. A `StreamingResponse` made anywhere else (a helper function, an exception handler, a variable
-  that is returned later) and every one in a program with middleware is collected before anything is sent: the answer
-  is one chunk, a generator that raises gives a 500 instead of a cut answer, and a stream that never ends is not
-  supported.
+  stays collected. The response may also be kept in a variable and returned later (`response = StreamingResponse(...)`,
+  then `response.headers[...] = ...`, `response.status_code`, `response.media_type`, `response.set_cookie(...)`, and
+  `return response`), when the name is assigned once, is used for nothing else and every `return` of it is outside
+  `try`, `with` and loops; a `return a if c else b` where a branch is a `StreamingResponse`, and `return helper(x)` of a
+  top-level function whose body is one `return StreamingResponse(...)` (its parameters used once each, and called with
+  arguments that make no call) stream the same way. Several guarded returns of streams, a helper of any other shape, an
+  exception handler's stream and a stream returned from an `except` or `finally` are collected before anything is sent:
+  the answer is one chunk, a generator that raises gives a 500 instead of a cut answer, and a stream that never ends is
+  not supported. `sse_starlette` is rejected with a hint to use `fastapi.sse`; a route that yields (FastAPI's JSON Lines
+  and `EventSourceResponse` streaming) is not supported yet.
+  With middleware the stream is live too: the layers run when the route reaches its head, change its status and
+  headers, and the head is sent when the outermost layer returns that response; the chunks follow from the route, which
+  runs on after the layers have returned, so a client that leaves, a slow client, `HEAD`, a declared `content-length`,
+  an exception in the middle of the stream and a kept connection behave as without middleware. An exception the route
+  raises before its head reaches the layers as it does for any answer, and a layer that returns a response of its own
+  (or raises) drops the route, closing its generator and dependencies. A user middleware that reads the request after
+  `call_next` returns cannot see what the route does after its head, so when the program keeps `request.state` or a
+  session, a stream stays collected if any user middleware mentions `request` after `call_next` other than as its
+  argument or as the attribute base of a read before it. A layer that reads or changes `response.body` or the body
+  iterator of a streamed response is not supported.
 - `FileResponse(path, status_code=, headers=, media_type=, filename=, content_disposition_type=)` is written in the
   route function itself, as it reads the `Range`, `If-Range` and method of its request. It sends the headers of
   starlette 1.11.2 (`content-type` guessed with `mimetypes`, `accept-ranges`, `content-disposition`, `content-length`,
@@ -1589,8 +1605,12 @@ documentation pages included. Anything outside the lists below is rejected with 
   does: not an answer that has a `content-encoding`, is 206 or is of an excluded type, and a body of `minimum_size` or
   more when the request's `accept-encoding` holds `gzip`; it adds `vary: Accept-Encoding` to every answer it considers
   and `content-encoding` and the new `content-length` to the compressed one. An answer without `content-length`, such
-  as a `StreamingResponse`, is compressed as one chunk with a sync flush, which is what starlette writes for a stream
-  of one chunk, and a stream of several chunks gives the same content but not the same compressed bytes. The bytes
+  as a `StreamingResponse`, is decided at its first body chunk as starlette's `GZipResponder` does: each chunk is
+  compressed and flushed with a sync flush as it is made, and the end is the final block, so a live feed arrives chunk
+  by chunk; a type in `exclude_content_types`, such as `text/event-stream`, stays plain, and a stream with no body at
+  all stays uncompressed without a `vary` header (with `minimum_size=0` it is compressed with its `content-length`).
+  An exception before the first chunk of a compressed stream gives the plain 500 of the server, which closes the
+  connection, where starlette's keeps it. The bytes
   equal CPython's only when its zlib and the one linked (`-lz`) write the same deflate stream. `compresslevel` is from
   -1 to 9, and `thread_minimum_size` is accepted and ignored.
   `SessionMiddleware(secret_key=, session_cookie=, max_age=, path=, same_site=, https_only=, domain=, partitioned=)`

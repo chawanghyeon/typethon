@@ -3,7 +3,7 @@ import copy
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from typethon.astutil import assigned_target, loaded, placed, string_literal
+from typethon.astutil import assigned_target, loaded, placed, starred, string_literal
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.system import CONSTANTS, LOG_CALLS, LOG_LEVELS, dotted, logger_name
@@ -120,7 +120,7 @@ class SystemRewriter(ast.NodeTransformer):
     def logger_call(self, node: ast.Call, attr: str, name: str, root: bool) -> ast.expr:
         if attr not in LOG_CALLS:
             raise error_at(node.func, Code.UNRESOLVED_ATTRIBUTE, f"`{attr}` is not supported on a logger in typethon")
-        if any(isinstance(a, ast.Starred) for a in node.args):
+        if starred(node.args):
             raise error_at(node, Code.INVALID_ARGUMENTS, "a logger call takes its arguments written out")
         self.check_keywords(node, attr)
         args = [self.visit(a) for a in node.args]

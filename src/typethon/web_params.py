@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from types import UnionType
 
 from typethon.astutil import (
+    bound_arguments,
     called_name,
     defines,
     has_yield,
@@ -475,7 +476,7 @@ class Literals:
         if not isinstance(made, ast.Call) or not isinstance(cls, ast.ClassDef) or any(map(defines, cls.body)):
             return None
         defaults = {arg.arg: value for arg, value in class_signature(cls)}
-        given = dict(zip(defaults, made.args, strict=False)) | {k.arg: k.value for k in made.keywords if k.arg}
+        given = bound_arguments(defaults, made)
         return given.get(e.attr) or defaults.get(e.attr)
 
     def enum_member(self, e: ast.Attribute) -> ast.expr | None:

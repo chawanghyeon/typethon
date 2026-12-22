@@ -52,6 +52,7 @@ GZIP = "gzip.h"
 BCRYPT = "bcrypt.h"
 ARGON2 = "argon2.h"
 JWT_TIME = "jwt_time.h"
+GZIP_STREAM = "gzip_stream.h"
 HEADERS = (
     *RUNTIME,
     *SYSTEM,
@@ -79,6 +80,7 @@ HEADERS = (
     BCRYPT,
     ARGON2,
     JWT_TIME,
+    GZIP_STREAM,
     *TEMPLATES,
 )
 SECTION = "//// "

@@ -8,6 +8,7 @@ from typethon.astutil import (
     bound_in,
     bound_names,
     order_of,
+    parents_in,
     placed,
     read_names,
 )
@@ -161,7 +162,7 @@ def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bi
 
 def loop_splits(func: ast.FunctionDef, bindings: Bindings) -> dict[ast.For, set[str]]:
     loops = [n for n in ast.walk(func) if isinstance(n, ast.For) and isinstance(n.target, ast.Name | ast.Tuple)]
-    parents = {child: parent for parent in ast.walk(func) for child in ast.iter_child_nodes(parent)} if loops else {}
+    parents = parents_in(func) if loops else {}
     split: dict[ast.For, set[str]] = {}
     for name in sorted({x for loop in loops for x in bindings.targets(loop.target)} - parameters(func)):
         every = bindings.names_in([func], {name})

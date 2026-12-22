@@ -24,7 +24,7 @@ from typethon.types import EXCEPTIONS, NONE, ancestors
 from typethon.web_gzip import GZIP_PRELUDE
 from typethon.web_handlers import Handling, handler_of, socket_handler_of
 from typethon.web_inline import Expansion, bound_names, expanded, yield_of, yielded_name
-from typethon.web_middleware import CALL, call_name, installs, layer_name, stacked_layers
+from typethon.web_middleware import CALL, call_name, installs, layer_name, stacked_layers, streams_live
 from typethon.web_model import (
     Answer,
     Dependency,
@@ -101,6 +101,7 @@ LAYERED_APP = (
 )
 SOCKET_ENTRY = f"{V}socket_entry"
 MIDDLEWARE_NEEDS = {"SessionMiddleware": "session", "GZipMiddleware": "gzip"}
+LIVE = "live"
 
 
 @dataclass
@@ -116,6 +117,7 @@ class WebProgram:
     request_fields: str = ""
     needs: set[str] = field(default_factory=set)
     urls: dict[str, list[UrlRoute]] = field(default_factory=dict)
+    inlined: set[str] = field(default_factory=set)
 
     @property
     def app(self) -> WebApp:
@@ -244,13 +246,14 @@ class RouteWriter:
         node = program.unit_function(self.route.func)
         if self.route.websocket:
             return socket_handler_of(node, self.spec, self.index)
-        handling = Handling(
-            program.unit.models,
-            program.reshaped,
-            program.server.request_state,
-            not any(app.middleware for app in program.apps),
-        )
-        return handler_of(node, self.spec, self.index, handling)
+        state, app = program.server.request_state, program.apps[self.spec.app]
+        live = streams_live(program.app, program.unit, state) and (app is program.app or not app.middleware)
+        handling = Handling(program.unit.models, program.reshaped, state, live, program.unit.defs)
+        made = handler_of(node, self.spec, self.index, handling)
+        if handling.streams and program.app.middleware:
+            program.needs.add(LIVE)
+        program.inlined |= handling.inlined
+        return made
 
     def body(self, steps: list[Step]) -> list[ast.stmt]:
         out: list[ast.stmt] = []
@@ -539,6 +542,16 @@ def layered_app_source(program: WebProgram, app: WebApp, first: int) -> str:
     )
 
 
+def called_inner(program: WebProgram) -> list[str]:
+    if LIVE not in program.needs:
+        return [f"    await {V}inner({REQUEST})"]
+    return [
+        f"    await {w('run_inner')}({REQUEST})",
+        f"    if not {w('ran')}({REQUEST}):",
+        f"        await {V}inner({REQUEST})",
+    ]
+
+
 def entry_source(program: WebProgram) -> str:
     handlers = exception_handlers(program, program.app)
     run = [f"        await {V}dispatch({REQUEST})"]
@@ -550,7 +563,7 @@ def entry_source(program: WebProgram) -> str:
     inner = [h for h in handlers if h[0] != "Exception"]
     [outer] = [h for h in handlers if h[0] == "Exception"]
     lines = [f"async def {V}inner({REQUEST}: WebRequest) -> None:", *guarded_lines(run, inner)]
-    lines += [f"async def {CALL}({REQUEST}: WebRequest) -> WebResponse:", f"    await {V}inner({REQUEST})"]
+    lines += [f"async def {CALL}({REQUEST}: WebRequest) -> WebResponse:", *called_inner(program)]
     lines += [f"    return {V}taken({REQUEST})", head, "    try:"]
     lines += [f"        {V}made = await {V}layer0({REQUEST})", f"        {w('send')}({REQUEST}, {V}made)"]
     return "\n".join([*lines, f"    except Exception as {FAILURE}:", f"        {outer[1]}"]) + "\n"
@@ -620,9 +633,13 @@ def replaced_functions(program: WebProgram) -> set[str]:
 
 
 def kept_statements(program: WebProgram, layered: set[str]) -> list[ast.stmt]:
-    used = referenced(program.body)
-    dropped = {name for name in [*replaced_functions(program), *layered] if name not in used}
-    return [n for n in program.body if not (isinstance(n, Function) and n.name in dropped)]
+    dropped, count = {*replaced_functions(program), *layered, *program.inlined}, -1
+    kept = program.body
+    while len(dropped) != count:
+        count = len(dropped)
+        kept = [n for n in program.body if not (isinstance(n, Function) and n.name in dropped)]
+        dropped -= referenced(kept)
+    return kept
 
 
 def used_words(body: list[ast.stmt]) -> set[str]:

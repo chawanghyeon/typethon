@@ -1,5 +1,10 @@
 [
   {"method": "GET", "path": "/events/3"},
   {"method": "GET", "path": "/events/0"},
-  {"method": "GET", "path": "/events/2", "headers": {"origin": "http://example.com"}}
+  {"method": "GET", "path": "/events/2", "headers": {"origin": "http://example.com"}},
+  {"method": "HEAD", "path": "/events/2"},
+  {"method": "GET", "path": "/early/2"},
+  {"method": "GET", "path": "/early/9"},
+  {"method": "GET", "path": "/early/2", "headers": {"x-deny": "1"}},
+  {"method": "GET", "path": "/sized"}
 ]

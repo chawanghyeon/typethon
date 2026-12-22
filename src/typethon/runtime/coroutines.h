@@ -5,9 +5,9 @@ typedef struct {
 } tt_Awebsocket;
 
 typedef struct {
-    void *conn;
-    int line, kind;
-    bool started, failed;
+    void *conn, *request;
+    int line, kind, failed;
+    bool started;
 } tt_Astream;
 
 typedef struct tt_handle tt_handle;

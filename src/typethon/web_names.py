@@ -87,6 +87,9 @@ INTRINSICS = {
     "stream_put": "(request, chunk) -> future: sends one chunk and waits while the client reads too slowly",
     "stream_end": "(request) -> future: ends the streamed answer",
     "is_gone": "(request) -> bool: whether the client of a streamed answer has left",
+    "run_inner": "(request) -> future: runs the route as a job, ready when it ended or waits to send its head",
+    "ran": "(request) -> bool: whether `run_inner` ran the route",
+    "waiting": "(request) -> bool: whether the route waits, at the head of a streamed answer, for the layers around it",
     "ws_json": "(text) -> T: the text read as the type of the variable it is assigned to",
 }
 CANONICAL = {

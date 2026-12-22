@@ -14,6 +14,9 @@ REJECTED = {
     "subprocess": "it starts other programs, which no typed signature describes",
     "threading": "typethon runs one thread, as its borrow checker assumes",
     "socket": "typethon has no sockets yet; a server program is served by the web runtime",
+    "sse_starlette": (
+        'return `StreamingResponse(events(), media_type="text/event-stream")` of a generator that yields "data: ..."'
+    ),
 }
 ERA = 0 if sys.version_info < (3, 12) else 1 if sys.version_info < (3, 14) else 2
 LOG_FORMAT = "%(levelname)s:%(name)s:%(message)s"

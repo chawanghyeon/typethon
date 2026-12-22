@@ -32,11 +32,24 @@ def ttw__gzip_excluded(response: WebResponse, excluded: list[str]) -> bool:
     return media.startswith("application/grpc+") and "application/grpc" in excluded
 
 
+def ttw__gzip_open(request: WebRequest, response: inout[WebResponse], minimum: int, level: int) -> None:
+    zipped = "gzip" in request.headers.get_or("accept-encoding", "")
+    had = "vary" in response.headers
+    ttw__native_gzip_live(request.handle, level, minimum, zipped, had, response.headers.get_or("vary", ""))
+    ttw__vary(response, "Accept-Encoding")
+    if zipped:
+        response.headers["content-encoding"] = "gzip"
+        del response.headers["content-length"]
+
+
 def ttw__gzip_apply(
     request: WebRequest, response: inout[WebResponse], minimum: int, level: int, excluded: list[str]
 ) -> None:
     skipped = "content-encoding" in response.headers or ttw__status_of(response) == 206
     if skipped or ttw__gzip_excluded(response, excluded):
+        return
+    if response.live:
+        ttw__gzip_open(request, response, minimum, level)
         return
     streamed = len(response.body) > 0 and "content-length" not in response.headers
     if len(response.body) < minimum and not streamed:

@@ -1,0 +1,7 @@
+error[unresolved-import]: typethon has no `sse_starlette`: return `StreamingResponse(events(), media_type="text/event-stream")` of a generator that yields "data: ..."
+ --> sse_starlette_refused.py:2:1
+  |
+2 | from sse_starlette import EventSourceResponse
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

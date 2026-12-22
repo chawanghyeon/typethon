@@ -481,6 +481,10 @@ def falls_through(body: list[ast.stmt]) -> bool:
     return not body or not isinstance(body[-1], ast.Return | ast.Raise)
 
 
+def undocumented(body: list[ast.stmt]) -> list[ast.stmt]:
+    return body[is_docstring(body[0]) :]
+
+
 def functions_by_name(body: Iterable[ast.AST]) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     return {s.name: s for s in body if isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef)}
 
@@ -545,6 +549,18 @@ def keyword_values(node: ast.Call) -> dict[str, ast.expr]:
 def assigned_name(node: ast.AST) -> str | None:
     target = assigned_target(node) if isinstance(node, ast.Assign | ast.AnnAssign) else None
     return target.id if isinstance(target, ast.Name) else None
+
+
+def bound_arguments(names: Iterable[str], call: ast.Call) -> dict[str, ast.expr]:
+    return dict(zip(names, call.args, strict=False)) | keyword_values(call)
+
+
+class OwnStatements(ast.NodeTransformer):
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+        return node
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
+        return node
 
 
 def visit_arguments(visitor: ast.NodeTransformer, call: ast.Call) -> None:
@@ -669,6 +685,10 @@ def own_nodes(node: ast.AST) -> list[ast.AST]:
         if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
             found += own_nodes(child)
     return found
+
+
+def parents_in(node: ast.AST) -> dict[ast.AST, ast.AST]:
+    return {child: parent for parent in ast.walk(node) for child in ast.iter_child_nodes(parent)}
 
 
 def names_within(node: ast.AST) -> list[ast.Name]:

@@ -1,0 +1,11 @@
+[
+  {"method": "GET", "path": "/held/3"},
+  {"method": "GET", "path": "/held/0"},
+  {"method": "GET", "path": "/choice/3"},
+  {"method": "GET", "path": "/choice/3?plain=true"},
+  {"method": "GET", "path": "/helper/3"},
+  {"method": "HEAD", "path": "/helper/3"},
+  {"method": "GET", "path": "/guarded/2"},
+  {"method": "GET", "path": "/guarded/9"},
+  {"method": "GET", "path": "/guarded/2?short=true"}
+]

@@ -102,6 +102,9 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "stream_put": ([None, BYTES], STREAM),
     "stream_end": ([None], STREAM),
     "is_gone": ([None], BOOL),
+    "run_inner": ([None], STREAM),
+    "ran": ([None], BOOL),
+    "waiting": ([None], BOOL),
 }
 
 

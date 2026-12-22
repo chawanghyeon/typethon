@@ -2,7 +2,7 @@ import ast
 import copy
 from dataclasses import dataclass
 
-from typethon.astutil import placed, source_text
+from typethon.astutil import called_name, functions_by_name, order_of, parents_in, placed, read_as, source_text
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
 from typethon.natives import built, made_name
@@ -130,6 +130,51 @@ def installs(app: WebApp, unit: Unit, kind: str) -> bool:
         not isinstance(call.func, ast.Call) and len(call.args) == 1 and unit.imports.web_name(call.args[0]) == kind
         for call in app.middleware
     )
+
+
+def dispatcher(entry: Entry, unit: Unit) -> Function | None:
+    node = unit.defs.get(entry.target)
+    if isinstance(node, ast.ClassDef):
+        node = functions_by_name(node.body).get("dispatch")
+    return node if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) else None
+
+
+def inside_loop(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
+    while node in parents:
+        node = parents[node]
+        if isinstance(node, ast.For | ast.AsyncFor | ast.While):
+            return True
+    return False
+
+
+def uses_request_later(node: Function) -> bool:
+    names = [a.arg for a in node.args.args][-2:]
+    if len(names) != 2:
+        return False
+    request, call_next = names
+    parents = parents_in(node)
+    calls = [n for n in ast.walk(node) if isinstance(n, ast.Call) and called_name(n) == call_next]
+    first = min((order_of(c) for c in calls), default=None)
+    looped = any(inside_loop(c, parents) for c in calls)
+    for n in read_as(ast.walk(node), request):
+        parent = parents.get(n)
+        if isinstance(parent, ast.Call) and parent in calls:
+            continue
+        reads = isinstance(parent, ast.Attribute) and parent.value is n
+        if looped or not reads or first is None or not order_of(n) < first:
+            return True
+    return False
+
+
+def streams_live(app: WebApp, unit: Unit, request_state: bool) -> bool:
+    if not app.middleware or not request_state:
+        return True
+    try:
+        found = entries(app, unit)
+    except CompileError:
+        return False
+    nodes = [dispatcher(e, unit) for e in found if e.kind in ("function", "class")]
+    return not any(node is not None and uses_request_later(node) for node in nodes)
 
 
 def replaced_by_layers(app: WebApp, unit: Unit) -> set[str]:

@@ -257,6 +257,7 @@ class WebResponse:
         self.status_code = status_code
         self.media_type = media_type
         self.headers = WebHeaders()
+        self.live = False
 
     def set_cookie(
         self: inout[Self],
@@ -376,6 +377,7 @@ def ttw__vary(response: inout[WebResponse], name: str) -> None:
 
 def ttw__taken(request: WebRequest) -> WebResponse:
     made = WebResponse(ttw__web_reply_body(request), ttw__web_reply_status(request), None)
+    made.live = ttw__web_waiting(request)
     for i in range(ttw__web_pairs(request, 4)):
         made.headers.append(ttw__web_pair(request, 4, i, False), ttw__web_pair(request, 4, i, True))
     ttw__web_reply_clear(request)

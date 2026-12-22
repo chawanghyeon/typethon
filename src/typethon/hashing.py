@@ -6,7 +6,7 @@ from typethon.astutil import after_imports, loaded, loads_from, placed, string_l
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at
 from typethon.natives import Native, Natives, built
-from typethon.types import BOOL, BYTES, INT, STR
+from typethon.types import BOOL, BYTES, INT, NONE, STR
 
 ALGORITHMS = {
     "md5": (16, 64),
@@ -34,6 +34,7 @@ NATIVES: Natives = {
     "random_below": (Native((INT,), INT, "tt_digest_random_below"),),
     "now": (Native((), INT, "tt_digest_now"),),
     "gzip": (Native((BYTES, INT, BOOL), BYTES, "tt_gzip_compress"),),
+    "gzip_live": (Native((INT, INT, INT, BOOL, BOOL, STR), NONE, "tt_gzip_live"),),
     "b64_encode": (Native((BYTES, BYTES), BYTES, "tt_digest_b64_encode"),),
     "b64_decode": (
         Native((STR, BYTES, BOOL), BYTES, "tt_digest_b64_decode_text"),

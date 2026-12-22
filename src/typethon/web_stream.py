@@ -1,10 +1,16 @@
 import ast
+import copy
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 
 from typethon.astutil import (
+    OwnStatements,
+    assigned_name,
     assigned_target,
     assigning,
     attributes_in,
+    bound_arguments,
+    bound_names,
     called_name,
     falls_through,
     functions_by_name,
@@ -13,17 +19,36 @@ from typethon.astutil import (
     is_place,
     loaded,
     named,
+    names_of,
     own_nodes,
+    parents_in,
     placed,
+    read_as,
     read_names,
+    replaced_in,
     sole_argument,
     store_name,
+    undocumented,
 )
 from typethon.web_names import intrinsic_call
 from typethon.web_params import Function, Unit
 
 COLLECTED = "$stream_response"
+HELD = "$stream_held"
 CHUNK = "$chunk"
+ALLOWED_USES = ("headers", "status_code", "media_type", "set_cookie", "delete_cookie")
+IMPURE = (
+    ast.Call,
+    ast.Await,
+    ast.Yield,
+    ast.YieldFrom,
+    ast.NamedExpr,
+    ast.Lambda,
+    ast.ListComp,
+    ast.SetComp,
+    ast.DictComp,
+    ast.GeneratorExp,
+)
 ASYNC_ITERATORS = ("AsyncIterator", "AsyncGenerator", "AsyncIterable")
 
 
@@ -41,6 +66,7 @@ class Live:
     content: ast.expr
     rest: list[ast.expr]
     waits: bool
+    made: ast.expr | None = None
 
 
 def joined_items(body: ast.expr) -> ast.comprehension | None:
@@ -51,15 +77,27 @@ def joined_items(body: ast.expr) -> ast.comprehension | None:
     return gen if isinstance(gen.target, ast.Name) and gen.target.id == CHUNK else None
 
 
+def held_parts(value: ast.Call) -> Live | None:
+    made, source, waits = value.args
+    return Live(source, [], isinstance(waits, ast.Constant) and bool(waits.value), made)
+
+
 def live_parts(value: ast.expr | None) -> Live | None:
+    if isinstance(value, ast.Call) and called_name(value) == HELD and len(value.args) == 3:
+        return held_parts(value)
     if not isinstance(value, ast.Call) or called_name(value) != COLLECTED or len(value.args) != 4 or value.keywords:
         return None
     gen = joined_items(value.args[0])
     return None if gen is None else Live(gen.iter, value.args[1:], bool(gen.is_async))
 
 
+def streams_here(node: ast.Return) -> bool:
+    return live_parts(node.value) is not None
+
+
 class Scan(ast.NodeVisitor):
-    def __init__(self) -> None:
+    def __init__(self, wanted: Callable[[ast.Return], bool] = streams_here) -> None:
+        self.wanted = wanted
         self.guard = 0
         self.loop = 0
         self.found: list[tuple[ast.Return, bool, bool]] = []
@@ -77,7 +115,7 @@ class Scan(ast.NodeVisitor):
         return None
 
     def visit_Return(self, node: ast.Return) -> None:
-        if live_parts(node.value) is not None:
+        if self.wanted(node):
             self.found.append((node, self.guard > 0, self.loop > 0))
 
     def nested(self, node: ast.AST, guard: int, loop: int) -> None:
@@ -124,15 +162,19 @@ def placement_of(body: list[ast.stmt], live: bool) -> Placement:
     return Placement({node for node, guard, _ in scan.found if not guard}, wrapped)
 
 
+def head_of(rest: list[ast.expr], at: ast.AST) -> ast.Call:
+    return placed(ast.Call(loaded(COLLECTED, at), [placed(ast.Constant(b""), at), *rest], []), at)
+
+
 def waited(e: ast.expr, at: ast.AST) -> ast.stmt:
     return placed(ast.Expr(placed(ast.Await(e), at)), at)
 
 
-def pouring(live: Live, source: ast.expr, n: int, request: str, at: ast.AST) -> list[ast.stmt]:
+def pouring(live: Live, source: ast.expr, made: ast.expr, request: str, at: ast.AST) -> list[ast.stmt]:
     def call(name: str, *more: ast.expr) -> ast.Call:
         return intrinsic_call(name, [loaded(request, at), *more], at)
 
-    send = placed(ast.Expr(call("send", loaded(f"$made{n}", at))), at)
+    send = placed(ast.Expr(call("send", made)), at)
     chunk = store_name(CHUNK, at)
     put = waited(call("stream_put", intrinsic_call("encoded", [loaded(CHUNK, at)], at)), at)
     kind = ast.AsyncFor if live.waits else ast.For
@@ -141,13 +183,19 @@ def pouring(live: Live, source: ast.expr, n: int, request: str, at: ast.AST) -> 
     return [send, placed(ast.Try(body, [leave], [], []), at), placed(ast.Return(None), at)]
 
 
+def source_of(live: Live, name: str, at: ast.AST) -> tuple[list[ast.stmt], ast.expr]:
+    if is_place(live.content):
+        return [], live.content
+    return [assigning(name, live.content, live.content)], loaded(name, at)
+
+
 def expansion(live: Live, n: int, request: str, wrap: bool, at: ast.AST) -> tuple[list[ast.stmt], list[ast.stmt]]:
-    name = f"$source{n}"
-    first: list[ast.stmt] = [] if is_place(live.content) else [assigning(name, live.content, live.content)]
-    source = live.content if is_place(live.content) else loaded(name, at)
-    head = placed(ast.Call(loaded(COLLECTED, at), [placed(ast.Constant(b""), at), *live.rest], []), at)
-    first.append(assigning(f"$made{n}", head, at))
-    pour = pouring(live, source, n, request, at)
+    first, source = source_of(live, f"$source{n}", at)
+    made = live.made
+    if made is None:
+        first.append(assigning(f"$made{n}", head_of(live.rest, at), at))
+        made = loaded(f"$made{n}", at)
+    pour = pouring(live, source, made, request, at)
     if wrap:
         return [*first, placed(ast.Break(), at)], pour
     return [*first, *pour], []
@@ -213,3 +261,147 @@ def makes_async(content: ast.expr | None, unit: Unit, stack: list[Function]) -> 
         kinds = [makes_async_generator(f) for f in called_functions(content, unit, stack)]
         return bool(kinds) and all(kinds)
     return False
+
+
+def returned_streams(body: list[ast.stmt], wanted: Callable[[ast.Return], bool]) -> list[tuple[ast.Return, bool, bool]]:
+    scan = Scan(wanted)
+    for stmt in body:
+        scan.visit(stmt)
+    return scan.found
+
+
+class Branches(OwnStatements):
+    def visit_Return(self, node: ast.Return) -> ast.stmt:
+        e = node.value
+        if not isinstance(e, ast.IfExp) or not any(isinstance(n, ast.expr) and live_parts(n) for n in ast.walk(e)):
+            return node
+        yes, no = placed(ast.Return(e.body), node), placed(ast.Return(e.orelse), node)
+        return self.visit(placed(ast.If(e.test, [yes], [no]), node))
+
+
+def substituted(value: ast.expr, given: Mapping[str, ast.expr], at: ast.AST) -> ast.expr:
+    made = copy.deepcopy(value)
+    for n in ast.walk(made):
+        placed(n, at)
+
+    class Arguments(ast.NodeTransformer):
+        def visit_Name(self, node: ast.Name) -> ast.expr:
+            found = given.get(node.id)
+            return copy.deepcopy(found) if found is not None and isinstance(node.ctx, ast.Load) else node
+
+    return Arguments().visit(made)
+
+
+def built_value(func: ast.AST | None) -> ast.expr | None:
+    if not isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef) or func.decorator_list:
+        return None
+    a = func.args
+    body = undocumented(func.body)
+    if a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or len(body) != 1:
+        return None
+    only = body[0]
+    value = only.value if isinstance(only, ast.Return) else None
+    return value if live_parts(value) is not None else None
+
+
+def given_arguments(call: ast.Call, func: Function) -> dict[str, ast.expr] | None:
+    names = [a.arg for a in func.args.args]
+    given = bound_arguments(names, call)
+    whole = len(call.args) + len(call.keywords) == len(names) and set(given) == set(names)
+    return given if whole else None
+
+
+def free_names(value: ast.expr, params: Collection[str]) -> set[str]:
+    return read_names(value) - bound_names(value) - set(params)
+
+
+def inlined_value(e: ast.expr, defs: Mapping[str, ast.AST], shadowed: set[str]) -> ast.expr | None:
+    call = e.value if isinstance(e, ast.Await) else e
+    func = defs.get(called_name(call) or "")
+    value = built_value(func)
+    if value is None or not isinstance(call, ast.Call) or not isinstance(func, Function):
+        return None
+    given = given_arguments(call, func)
+    if given is None or isinstance(e, ast.Await) != isinstance(func, ast.AsyncFunctionDef):
+        return None
+    pure = all(not isinstance(n, IMPURE) for arg in given.values() for n in ast.walk(arg))
+    once = all(len(read_as(ast.walk(value), name)) <= 1 for name in given)
+    if not pure or not once or free_names(value, given) & shadowed:
+        return None
+    return substituted(value, given, e)
+
+
+class Inlining(OwnStatements):
+    def __init__(self, defs: Mapping[str, ast.AST], shadowed: set[str]) -> None:
+        self.defs = defs
+        self.shadowed = shadowed
+        self.inlined: set[str] = set()
+
+    def value(self, e: ast.expr) -> ast.expr:
+        if isinstance(e, ast.IfExp):
+            e.body, e.orelse = self.value(e.body), self.value(e.orelse)
+            return e
+        made = inlined_value(e, self.defs, self.shadowed)
+        if made is None:
+            return e
+        self.inlined.add(called_name(e.value if isinstance(e, ast.Await) else e) or "")
+        return made
+
+    def visit_Return(self, node: ast.Return) -> ast.Return:
+        node.value = None if node.value is None else self.value(node.value)
+        return node
+
+    def visit_Assign(self, node: ast.Assign) -> ast.Assign:
+        node.value = self.value(node.value)
+        return node
+
+
+def stream_assignment(stmt: ast.stmt) -> tuple[str, Live] | None:
+    name = assigned_name(stmt) if isinstance(stmt, ast.Assign) else None
+    live = live_parts(stmt.value) if isinstance(stmt, ast.Assign) else None
+    return None if live is None or name is None else (name, live)
+
+
+def named_member(node: ast.AST | None) -> str | None:
+    return node.attr if isinstance(node, ast.Attribute) else None
+
+
+def kept_variable(body: list[ast.stmt], name: str) -> list[tuple[ast.Return, bool, bool]] | None:
+    parents: dict[ast.AST, ast.AST] = {}
+    for stmt in body:
+        parents |= parents_in(stmt)
+    uses = names_of(body, name)
+    stores = [n for n in uses if isinstance(n.ctx, ast.Store)]
+    reached = [n for n in uses if isinstance(parents.get(n), ast.Return)]
+    plain = [n for n in uses if n not in stores and n not in reached]
+    if len(stores) != 1 or not all(named_member(parents.get(n)) in ALLOWED_USES for n in plain):
+        return None
+    found = returned_streams(body, lambda r: named(r.value, (name,)))
+    unguarded = bool(found) and not any(guard for _, guard, _ in found)
+    return found if unguarded and len(found) == len(reached) else None
+
+
+def held_return(node: ast.Return, name: str, source: ast.expr, waits: bool) -> None:
+    flag = placed(ast.Constant(int(waits)), node)
+    node.value = placed(ast.Call(loaded(HELD, node), [loaded(name, node), copy.deepcopy(source), flag], []), node)
+
+
+def kept_variables(body: list[ast.stmt]) -> list[ast.stmt]:
+    out: list[ast.stmt] = []
+    for stmt in body:
+        found = stream_assignment(stmt)
+        returns = None if found is None else kept_variable(body, found[0])
+        if found is None or returns is None:
+            out.append(stmt)
+            continue
+        name, live = found
+        held, source = source_of(live, f"$held_{name}", stmt)
+        out += held
+        out.append(assigning(name, head_of(live.rest, stmt), stmt))
+        for node, _, _ in returns:
+            held_return(node, name, source, live.waits)
+    return out
+
+
+def prepared(body: list[ast.stmt], inlining: Inlining) -> list[ast.stmt]:
+    return kept_variables(replaced_in(replaced_in(body, inlining), Branches()))

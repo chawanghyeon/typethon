@@ -29,9 +29,21 @@ typedef struct {
     tt_span spans[TT_WEB_MOUNT_SPANS];
 } tt_web_mount;
 
+typedef struct tt_deflate tt_deflate;
+struct tt_deflate {
+    void (*feed)(tt_deflate *z, const char *p, int64_t n, bool last, tt_text *out);
+    void (*drop)(tt_deflate *z);
+    void (*empty)(tt_deflate *z, tt_response *r, tt_text *out);
+    int64_t minimum;
+    bool started, zipped;
+};
+
 typedef struct {
     tt_request *request;
     tt_response *response;
+    tt_task *inner;
+    tt_deflate *zip;
+    bool ran, wanted, released, live, followed;
     tt_errors errors;
     tt_json_doc doc;
     tt_json raw;
@@ -56,6 +68,8 @@ static const char *tt_web_host;
 static tt_web_ctx *tt_web_of(void *request) { return (tt_web_ctx *)(intptr_t)*(int64_t *)request; }
 
 static void tt_web_ctx_drop(tt_web_ctx *c) {
+    if (c->zip) c->zip->drop(c->zip);
+    c->zip = NULL;
     tt_errors_drop(&c->errors);
     tt_json_free(&c->doc);
     tt_pairs_drop(&c->query);
@@ -105,6 +119,7 @@ static void tt_web_reply(tt_web_ctx *c, int status, const char *type, tt_text *b
     bool bare = tt_web_bare(status);
     c->response->status = status;
     c->answered = true;
+    c->live = false;
     tt_str length = tt_int_text(digits, (int64_t)body->len);
     if (!bare) tt_web_header(c, "content-length", length.ptr, length.len);
     if (type) tt_web_header(c, "content-type", type, (int64_t)strlen(type));

@@ -6,7 +6,7 @@ from typethon.errors import UsageError
 from typethon.intrinsics import c_string
 from typethon.json_c import dropped, reader, writer
 from typethon.openapi import ROOT_RAW, docs_page, oauth2_redirect_page, openapi_bytes, redoc_page
-from typethon.program import INIT, Program, WebSite
+from typethon.program import INIT, Func, Program, WebSite
 from typethon.types import JSONV, NONE, STR, ClassT, Type, is_copy, show
 from typethon.web_model import (
     RUNTIME_KEYS,
@@ -89,6 +89,7 @@ def sent_response(name: str, merged: bool, settled_status: bool = False) -> str:
         ("" if settled_status else f"if ({status}.has) c->response->status = (int){status}.val;")
         if merged
         else f"c->response->status = {status}.has ? (int){status}.val : 200; c->direct = c->answered = true; "
+        "c->live = v->f_live && v->f_body.len == 0; "
         "tt_drop_str(&c->response->body); c->response->body = tt_str_new(v->f_body.ptr, v->f_body.len);"
     )
     skipped = "if (c->direct) return; " if merged else ""
@@ -368,19 +369,29 @@ def table(prog: Program, server: WebServer) -> tuple[list[str], str]:
     return lines, given
 
 
-def lifespan_job(prog: Program) -> list[str]:
-    func = prog.funcs.get("$lifespan")
-    if func is None:
-        return []
-    m, frame = mangle(func.ret), ctype(func.ret)
+def background_job(func: Func, name: str, given: str) -> list[str]:
+    m, kind = mangle(func.ret), f"tt_web_{name}"
+    params = f"void *{given}" if given else "void"
     return [
-        f"typedef struct {{ tt_task task; {frame} frame; }} tt_web_span;",
-        f"static bool tt_web_life_poll(void *p, tt_task *t) {{ return tt_poll_{m}(&((tt_web_span *)p)->frame, t); }}",
-        f"static void tt_web_life_done(void *p) {{ tt_drop_{m}(&((tt_web_span *)p)->frame); tt_free(p); }}",
-        "static tt_task *tt_web_life(void) { tt_web_span *s = tt_alloc(sizeof *s); memset(s, 0, sizeof *s); "
-        f"s->frame = {c_function('$lifespan')}(); s->task.poll = tt_web_life_poll; s->task.drop = tt_web_life_done; "
+        f"typedef struct {{ tt_task task; {ctype(func.ret)} frame; }} {kind};",
+        f"static bool {kind}_poll(void *p, tt_task *t) {{ return tt_poll_{m}(&(({kind} *)p)->frame, t); }}",
+        f"static void {kind}_done(void *p) {{ tt_drop_{m}(&(({kind} *)p)->frame); tt_free(p); }}",
+        f"static tt_task *{kind}_new({params}) {{ {kind} *s = tt_alloc(sizeof *s); memset(s, 0, sizeof *s); "
+        f"s->frame = {c_function(func.name)}({given}); s->task.poll = {kind}_poll; s->task.drop = {kind}_done; "
         "s->task.frame = s; return &s->task; }",
     ]
+
+
+def lifespan_job(prog: Program) -> list[str]:
+    func = prog.funcs.get("$lifespan")
+    return [] if func is None else background_job(func, "life", "")
+
+
+def inner_job(prog: Program) -> list[str]:
+    func = prog.funcs.get("$inner")
+    if func is None:
+        return ["static tt_task *tt_web_inner_new(void *request) { (void)request; return NULL; }"]
+    return background_job(func, "inner", "request")
 
 
 def runtime_texts(server: WebServer) -> tuple[list[str], str, str]:
@@ -407,8 +418,8 @@ def web_main(prog: Program) -> list[str]:
         after = "tt_drop_values();"
     texts, filled, freed = runtime_texts(prog.web)
     lines, before, after = [*texts, *lines], before + filled, after + freed
-    life = lifespan_job(prog)
-    before += " tt_http_lifespan = tt_web_life;" if life else ""
+    life = [*lifespan_job(prog), *inner_job(prog)]
+    before += " tt_http_lifespan = tt_web_life_new;" if "$lifespan" in prog.funcs else ""
     made = f"job->request = {c_function('$make_request')}((int64_t)(intptr_t)&job->ctx); "
     plain = "job->request.f_handle = (int64_t)(intptr_t)&job->ctx; "
     kept = prog.web.request_state
@@ -417,8 +428,10 @@ def web_main(prog: Program) -> list[str]:
         *life,
         f"typedef struct {{ tt_task task; tt_web_ctx ctx; {ctype(ClassT('WebRequest'))} request; "
         f"{frame} frame; }} tt_web_job;",
-        f"static bool tt_web_poll(void *p, tt_task *task) {{ return tt_poll_{m}(&((tt_web_job *)p)->frame, task); }}",
-        "static void tt_web_done(void *p) { tt_web_job *job = p; "
+        "static bool tt_web_poll(void *p, tt_task *task) { tt_web_job *job = p; if (!job->ctx.followed) { "
+        f"if (!tt_poll_{m}(&job->frame, task)) return false; job->ctx.followed = true; }} "
+        "return tt_web_follow(&job->ctx, task); }",
+        "static void tt_web_done(void *p) { tt_web_job *job = p; tt_web_inner_drop(&job->ctx); "
         f"tt_drop_{m}(&job->frame); {drop(ClassT('WebRequest'), '&job->request') if kept else ''} "
         "tt_web_ctx_drop(&job->ctx); tt_free(job); }",
         "static tt_task *tt_web_app(tt_request *request, tt_response *response) { "

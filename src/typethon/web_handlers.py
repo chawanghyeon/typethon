@@ -1,19 +1,22 @@
 import ast
 import copy
 import json
-from collections.abc import Collection
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
 
 from typethon.astutil import (
+    OwnStatements,
     assigned_target,
     blank,
+    bound_names,
     falls_through,
-    is_docstring,
+    functions_by_name,
     is_none,
     joined_text,
     loaded,
     named,
     names_of,
+    parameter_names,
     placed,
     plain_items,
     replaced_in,
@@ -21,12 +24,22 @@ from typethon.astutil import (
     subscripted,
     subscripts,
     tree_text,
+    undocumented,
     unquoted,
 )
 from typethon.web_model import ParamKind, RouteParam, RouteSpec
 from typethon.web_names import intrinsic_call
 from typethon.web_params import Function, is_mutable
-from typethon.web_stream import Placement, asynced, expansion, live_parts, placement_of, poured_after
+from typethon.web_stream import (
+    Inlining,
+    Placement,
+    asynced,
+    expansion,
+    live_parts,
+    placement_of,
+    poured_after,
+    prepared,
+)
 
 HANDLER = "$handler"
 REQUEST = "$request"
@@ -124,7 +137,7 @@ def mentions(ann: ast.expr | None, names: set[str]) -> bool:
     return ann is not None and any(named(n, names) for n in ast.walk(ann))
 
 
-class RouteReturns(ast.NodeTransformer):
+class RouteReturns(OwnStatements):
     def __init__(self, spec: RouteSpec, k: int, returns: ast.expr | None, models: set[str]) -> None:
         self.spec = spec
         self.k = k
@@ -139,12 +152,6 @@ class RouteReturns(ast.NodeTransformer):
         self.lenient = mentions(self.returns, models)
         self.model = self.model or (tree_text(self.returns) if self.lenient and self.returns is not None else "")
         self.plain = spec.response_class == "JSONResponse" and spec.flags.plain and not remodeled
-
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
-        return node
-
-    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AsyncFunctionDef:
-        return node
 
     def streamed(self, node: ast.Return, wrap: bool) -> list[ast.stmt]:
         live = live_parts(node.value)
@@ -191,6 +198,9 @@ class Handling:
     reshaped: Collection[str]
     shares_request: bool
     live: bool = False
+    defs: Mapping[str, ast.AST] = field(default_factory=dict)
+    streams: bool = False
+    inlined: set[str] = field(default_factory=set)
 
 
 def handler_arguments(made_node: Function, spec: RouteSpec) -> list[ast.arg]:
@@ -213,7 +223,7 @@ def handler_signature(made_node: Function, given: list[ast.arg], leading: list[a
 
 def opened(node: Function, spec: RouteSpec) -> tuple[Function, list[ast.arg], list[ast.stmt]]:
     made_node = copy.deepcopy(node)
-    body = made_node.body[is_docstring(made_node.body[0]) :]
+    body = undocumented(made_node.body)
     return made_node, handler_arguments(made_node, spec), body
 
 
@@ -235,7 +245,13 @@ def handler_of(node: Function, spec: RouteSpec, index: int, handling: Handling) 
         request = own
         given = [a for a in given if a is not own]
     body = returned_at_once(body)
+    if handling.live:
+        shadowed = bound_names(made_node) | parameter_names(made_node) | set(functions_by_name(ast.walk(made_node)))
+        inlining = Inlining(handling.defs, shadowed)
+        body = prepared(body, inlining)
+        handling.inlined |= inlining.inlined
     placing = placement_of(body, handling.live)
+    handling.streams = handling.streams or placing.streams()
     returns = RouteReturns(spec, index - 1, made_node.returns, handling.models)
     returns.placing = placing
     returns.plain = returns.plain and f"{HANDLER}{index}" not in handling.reshaped
