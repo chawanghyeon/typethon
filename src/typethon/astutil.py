@@ -167,6 +167,13 @@ def named(e: ast.AST | None, names: Container[str]) -> TypeGuard[ast.Name]:
     return isinstance(e, ast.Name) and e.id in names
 
 
+READ_BACK = "read_back"
+
+
+def names_of(nodes: Iterable[ast.AST], name: str) -> list[ast.Name]:
+    return [n for node in nodes for n in ast.walk(node) if isinstance(n, ast.Name) and n.id == name]
+
+
 def is_method(e: ast.Call, name: str) -> bool:
     return isinstance(e.func, ast.Attribute) and e.func.attr == name
 

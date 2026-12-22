@@ -22,10 +22,10 @@ error[shared-reference]: `*table.values()` puts the same list[int] objects in bo
 22 |     return [*table.values()]
    |             ^^^^^^^^^^^^^^^
 
-error[shared-reference]: `*rest` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
-  --> spread_shares_items.py:26:12
+error[shared-reference]: `+` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+  --> spread_shares_items.py:27:12
    |
-26 |     first, *rest = rows
-   |            ^^^^^
+27 |     return rest + [first]
+   |            ^^^^^^^^^^^^^^
 
 5 errors

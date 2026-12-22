@@ -1,0 +1,8 @@
+error[borrowed-mutation]: cannot change `matching`; its items belong to the lists it borrows from
+  --> view_appended.py:13:5
+   |
+13 |     matching.append(User("c", True))
+   |     ^^^^^^^^
+   = help: collect `copy.deepcopy` of each item into a list of its own
+
+1 error

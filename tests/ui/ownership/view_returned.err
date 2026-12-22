@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: cannot move out of `matching`; its items belong to the lists it borrows from
+  --> view_returned.py:12:12
+   |
+12 |     return matching
+   |            ^^^^^^^^
+   = help: keep it in this function, or collect `copy.deepcopy` of each item
+
+1 error

@@ -221,6 +221,8 @@ class Kind(Enum):
     LOOP = "loop variable"
     ITER = "loop iterator"
     BORROW = "borrowing variable"
+    VIEW = "list of borrowed items"
+    GATHER = "list gathering borrowed items"
     UPDATE = "augmented assignment target"
     INDEXED = "indexed item"
     GLOBAL = "module value"

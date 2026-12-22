@@ -53,6 +53,10 @@ class LocalDecl:
         return self.ref is None and self.ty != NONE and not is_copy(self.ty)
 
     @property
+    def shallow(self) -> bool:
+        return self.kind in (Kind.VIEW, Kind.GATHER)
+
+    @property
     def text(self) -> str:
         return self.name or self.source
 
@@ -197,7 +201,14 @@ class Delete:
     span: Span
 
 
-Statement = Assign | Drop | Delete
+@dataclass(frozen=True)
+class Keep:
+    holder: Local
+    place: Place
+    span: Span
+
+
+Statement = Assign | Drop | Delete | Keep
 
 
 @dataclass(frozen=True)
@@ -391,6 +402,8 @@ def node_places(node: Statement | Terminator) -> tuple[list[Place], Place | None
     reads = [p for op in node_operands(node) for p in operand_places(op)]
     if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Lookup | Len | ClassTest):
         reads.append(node.rvalue.place)
+    if isinstance(node, Keep):
+        reads.append(node.place)
     return reads, node.place if isinstance(node, Drop | Delete) else written(node)
 
 
@@ -497,6 +510,8 @@ def show_body(body: Body) -> str:
                 lines.append(f"        drop({show_place(stmt.place)}){when};")
             elif isinstance(stmt, Delete):
                 lines.append(f"        delete({show_place(stmt.place)});")
+            elif isinstance(stmt, Keep):
+                lines.append(f"        keep(_{stmt.holder}, {show_place(stmt.place)});")
             else:
                 lines.append(f"        {show_place(stmt.place)} = {show_rvalue(stmt.rvalue)};")
         lines.append(f"        {show_terminator(block.terminator)};")
@@ -522,6 +537,14 @@ def movable(body: Body, place: Place) -> bool:
     decl = body.locals[place.local]
     temporary = decl.kind is Kind.TEMP and decl.ref is None and not isinstance(decl.ty, DynT)
     return moves_whole(body, place) or (temporary and all(isinstance(p, Field) for p in place.projection))
+
+
+def moves_part(body: Body, place: Place, fields: Fields) -> bool:
+    decl = body.locals[place.local]
+    if decl.ref is not None or decl.kind not in (Kind.LOCAL, Kind.OWN) or not place.projection:
+        return False
+    holders = [place_type(body, Place(place.local, place.projection[:k]), fields) for k in range(len(place.projection))]
+    return all(isinstance(p, Field) for p in place.projection) and all(isinstance(t, ClassT | TupleT) for t in holders)
 
 
 def whole(place: Place) -> Local | None:

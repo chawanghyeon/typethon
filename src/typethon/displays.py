@@ -23,6 +23,7 @@ from typethon.types import (
     BOOL,
     STR,
     DictT,
+    Kind,
     ListT,
     Mode,
     SetT,
@@ -33,6 +34,7 @@ from typethon.types import (
     dict_type,
     set_type,
     shared_items,
+    shares,
     show,
 )
 
@@ -51,6 +53,9 @@ def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
 
 
 class Displays(CheckContext):
+    def start_displays(self) -> None:
+        self.viewable, self.lenders, self.lent_items, self.lent_gathers = set(), set(), set(), set()
+
     def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
         return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
 
@@ -76,7 +81,17 @@ class Displays(CheckContext):
         if mode in (Gather.ANY, Gather.ALL) and len(e.generators) != 1:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`{mode.value}` takes a generator with one `for`")
         name = f"$c{self.fresh()}"
-        return self.gathered(e, name, comprehension_loop(e, name, mode), mode, elem)
+        outer = self.lenders
+        self.lenders = {*outer, *self.lent_name(e, mode)}
+        try:
+            return self.gathered(e, name, comprehension_loop(e, name, mode), mode, elem)
+        finally:
+            self.lenders = outer
+
+    def lent_name(self, e: Comprehension, mode: Gather) -> list[str]:
+        if mode is Gather.LIST and isinstance(e, ast.ListComp) and e in self.viewable and isinstance(e.elt, ast.Name):
+            return [e.elt.id]
+        return []
 
     def gathered(self, e: ast.expr, name: str, steps: ast.stmt, mode: Gather, elem: Type | None) -> Type:
         self.collected[name] = COLLECTED.get(mode, elem)
@@ -84,7 +99,8 @@ class Displays(CheckContext):
         t = self.collected.pop(name)
         assert t is not None
         result = ListT(t) if mode is Gather.LIST else set_type(t, e) if mode is Gather.SET else t
-        self.define_local(name, accumulator(mode, result), source_text(e))
+        kind = Kind.GATHER if name in self.lent_gathers else Kind.LOCAL
+        self.define_local(name, accumulator(mode, result), source_text(e), kind)
         self.comprehensions[e] = (name, steps, mode)
         return result
 
@@ -162,12 +178,27 @@ class Displays(CheckContext):
             self.collect_entry(s)
             return
         prior = self.collected[s.target]
-        t = self.stored_value(s.value, prior)
+        t = self.collected_item(s, prior)
         if prior is not None and t != prior:
             raise error_at(
                 s.value, Code.MISMATCHED_TYPES, f"items must share one type, got {show(prior)} and {show(t)}"
             )
         self.collected[s.target] = t
+
+    def collected_item(self, s: Collect, prior: Type | None) -> Type:
+        lent = self.lent_item(s)
+        return self.stored_value(s.value, prior) if lent is None else lent
+
+    def lent_item(self, s: Collect) -> Type | None:
+        value = s.value
+        if s.mode is not Gather.LIST or not isinstance(value, ast.Name) or value.id not in self.lenders:
+            return None
+        var = self.variable(value)[1]
+        if var is None or var.kind is not Kind.LOOP or not shares(var.type):
+            return None
+        self.lent_items.add(value)
+        self.lent_gathers.add(s.target)
+        return self.expr(value, None, Mode.READ)
 
     def collect_entry(self, s: Collect) -> None:
         key, value = s.parts()

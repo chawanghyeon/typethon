@@ -14,6 +14,7 @@ from typethon.astutil import (
     is_method,
     loaded,
     named,
+    names_of,
     placed,
     source_text,
     starred,
@@ -630,9 +631,8 @@ def lower_methods(module: Module, errors: Diagnostics) -> None:
 
 def as_static(node: ast.FunctionDef, owner: str) -> None:
     cls = node.args.args.pop(0).arg
-    for n in ast.walk(node):
-        if isinstance(n, ast.Name) and n.id == cls:
-            n.id = owner
+    for n in names_of([node], cls):
+        n.id = owner
     node.decorator_list = [placed(ast.Name("staticmethod", ast.Load()), node.decorator_list[0])]
 
 

@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `users` while `other` borrows it
+  --> view_moved.py:14:5
+   |
+14 |     users.clear()
+   |     ^^^^^^^^^^^^^
+
+1 error

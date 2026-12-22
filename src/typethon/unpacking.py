@@ -104,7 +104,7 @@ class StarRewriter(ast.NodeTransformer):
 
     def rest(self, sequence: ast.expr, at: int, after: int, star: ast.Starred) -> ast.expr:
         index, item = f"$i{self.fresh()}", f"$v{self.fresh()}"
-        self.taken[item] = taken_from(star, sequence, Taking.LISTS)
+        self.taken[item] = taken_from(star, sequence, Taking.REST)
         pair = placed(ast.Tuple([store_name(index, star), store_name(item, star)], ast.Store()), star)
         counted = placed(ast.Call(loaded("enumerate", star), [copy.deepcopy(sequence)], []), star)
         end = placed(ast.BinOp(length_of(sequence), ast.Sub(), number(after, star)), star)

@@ -115,6 +115,7 @@ layers = [
     "byte_methods",
     "context",
     "lower",
+    "stores",
     "choices",
     "contexts",
     "file_lowering",

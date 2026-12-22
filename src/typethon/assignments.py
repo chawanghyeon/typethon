@@ -11,6 +11,7 @@ from typethon.errors import CompileError, error_at, help_only, readonly_fix, rea
 from typethon.program import (
     FIELD_LOCAL,
     INIT,
+    KEY_LOCAL,
     FnDef,
     Func,
     RefMode,
@@ -91,7 +92,8 @@ class Assignments(CheckContext):
         if self.module.modes.borrows(func.name, self.bindings.key(target)):
             self.borrow_slot(target, value, annot or (var.type if var else None))
             return
-        if not target.id.startswith(FIELD_LOCAL) and self.borrows(var, value, annot):
+        taken = self.module.modes.takes(func.name, self.bindings.key(target))
+        if not taken and not target.id.startswith((FIELD_LOCAL, KEY_LOCAL)) and self.borrows(var, value, annot):
             self.borrow(target, value, var)
             return
         self.learn_borrow(target, value)
@@ -99,14 +101,30 @@ class Assignments(CheckContext):
         if isinstance(value, ast.Call):
             self.pinned.add(value)
         expected = annot or (var.type if var else None)
-        t = self.stored_value(value, expected)
+        t = self.stored_value(self.lendable(value), expected)
         if expected is not None and t != expected:
             raise mismatch(value, t, target.id, expected)
-        self.bind_local(func, target, var, expected or t)
+        self.bind_local(func, target, var, expected or t, self.list_kind(target, var, value))
 
-    def bind_local(self, func: Func, target: ast.Name, var: Var | None, t: Type) -> None:
+    def lendable(self, value: ast.expr) -> ast.expr:
+        if isinstance(value, ast.ListComp):
+            self.viewable.add(value)
+        return value
+
+    def list_kind(self, target: ast.Name, var: Var | None, value: ast.expr) -> Kind:
+        lent = value in self.comprehensions and self.comprehensions[value][0] in self.lent_gathers
+        if var is not None and (var.kind is Kind.VIEW) != lent:
+            raise self.item_ownership(target, lent)
+        return Kind.VIEW if lent else Kind.LOCAL
+
+    def item_ownership(self, target: ast.Name, lent: bool) -> CompileError:
+        held = "borrows its items" if lent else "owns its items"
+        text = f"`{target.id}` holds a list that {'owns' if lent else 'borrows'} its items, and this one {held}"
+        return error_at(target, Code.BORROWED_MUTATION, text, help_only("give the new list another name"))
+
+    def bind_local(self, func: Func, target: ast.Name, var: Var | None, t: Type, kind: Kind = Kind.LOCAL) -> None:
         if var is None:
-            self.declare(func, target, Kind.LOCAL, t)
+            self.declare(func, target, kind, t)
         self.types[target] = t
 
     def starts_partial(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:

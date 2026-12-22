@@ -45,6 +45,7 @@ class Taking(Enum):
     DICTS = "dicts"
     HANDS_OUT = "hands out"
     READS = "reads"
+    REST = "rest"
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ class LoopKind(Enum):
     ITEMS = "items"
     MEMBERS = "members"
     ITERATOR = "iterator"
+    CONSUME = "consume"
 
 
 class Destructure(Enum):
@@ -208,6 +210,7 @@ class Intrinsic(Enum):
     FSUM = "fsum"
     POW_MOD = "pow_mod"
     APPEND = "append"
+    APPEND_LENT = "append_lent"
     POP = "pop"
     POP_AT = "pop_at"
     LIST_DEL = "list_del"
@@ -528,6 +531,7 @@ def shown_name(name: str) -> str:
 
 
 FIELD_LOCAL = "self."
+KEY_LOCAL = "$k"
 
 
 def field_local(name: str) -> str:
@@ -750,6 +754,7 @@ class Program:
     value_reads: dict[ast.expr, Type] = field(default_factory=dict)
     json_calls: dict[ast.expr, Extern] = field(default_factory=dict)
     scopes: set[ast.Try] = field(default_factory=set)
+    lent_items: set[ast.expr] = field(default_factory=set)
 
     def coroutine_cycles(self) -> set[str]:
         graph = {

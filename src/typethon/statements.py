@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import is_none, method_call, same_expression, source_text
+from typethon.astutil import READ_BACK, is_none, method_call, same_expression, source_text
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
@@ -61,6 +61,8 @@ class Statements(CheckContext):
         handler(s)
         if isinstance(s, ast.Assign | ast.AnnAssign):
             self.kill_assigned([s])
+        if isinstance(s, ast.Assign) and READ_BACK in vars(s):
+            self.present_again(s.targets[0])
 
     def stmt_Assign(self, s: ast.Assign) -> None:
         if isinstance(s.targets[0], ast.Tuple) and self.is_swap(s):
@@ -81,6 +83,11 @@ class Statements(CheckContext):
                 f"`{text}` makes every target one {shared} in CPython",
                 help_only("assign each its own"),
             )
+
+    def present_again(self, target: ast.expr) -> None:
+        t, key = self.types[target], self.path_key(target)
+        if isinstance(t, OptT) and key is not None:
+            self.narrow({key: t.inner})
 
     def set_property(self, target: ast.expr, value: ast.expr) -> bool:
         if isinstance(target, ast.Subscript) and self.partial_kind(target.value, ast.Dict) is not None:

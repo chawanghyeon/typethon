@@ -1,7 +1,7 @@
 def main() -> None:
     rows = [[1], [2]]
-    copied = list(rows)
-    print(copied)
+    kept = {"k": list(rows)}
+    print(kept)
 
 
 if __name__ == "__main__":

@@ -71,6 +71,7 @@ def number_constant(t: Type, v: object) -> str:
 
 TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.APPEND: "tt_push_{m}({0}, {1})",
+    Intrinsic.APPEND_LENT: "tt_push_{m}({0}, *{1})",
     Intrinsic.POP: "tt_pop_{m}({0}, {line})",
     Intrinsic.POP_AT: 'tt_pop_at_{m}({0}, {1}, "pop index out of range", {line})',
     Intrinsic.LIST_DEL: "tt_pop_at_{m}({0}, {1}, TT_LIST_STORE, {line})",

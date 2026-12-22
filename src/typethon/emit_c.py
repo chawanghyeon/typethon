@@ -68,6 +68,7 @@ from typethon.mir import (
     Fits,
     Goto,
     Index,
+    Keep,
     Len,
     Lookup,
     MissingReturn,
@@ -398,13 +399,12 @@ class FuncEmitter:
         return f"tt_copy_{mangle(ty)}(&{text})" if cloned else text
 
     def statement(self, stmt: Statement) -> None:
-        if isinstance(stmt, Delete):
+        if isinstance(stmt, Delete | Keep):
             return
         if isinstance(stmt, Drop):
             text, ty = self.place(stmt.place)
-            self.emit(
-                drop(ty, "&" + text) if stmt.flag is None else f"if ({self.var(stmt.flag)}) {drop(ty, '&' + text)}"
-            )
+            freed = self.freed(stmt.place, text, ty)
+            self.emit(freed if stmt.flag is None else f"if ({self.var(stmt.flag)}) {freed}")
             return
         dest, ty = self.place(stmt.place)
         rv = stmt.rvalue
@@ -421,6 +421,11 @@ class FuncEmitter:
             self.literal(dest, rv.ty, rv.operands)
         else:
             self.emit(f"{dest} = {self.rvalue(rv)};")
+
+    def freed(self, place: Place, text: str, ty: Type) -> str:
+        if self.body.locals[place.local].shallow and not place.projection:
+            return f"tt_free(({text}).data);"
+        return drop(ty, "&" + text)
 
     def unary(self, rv: UnaryOp) -> str:
         return f"({UNARY[rv.op]}{self.operand(rv.operand)})"

@@ -14,10 +14,11 @@ def both(xs: inout[list[int]], ys: list[int]) -> None:
     pass
 def look(xs: list[int]) -> int:
     return len(xs)
-def main() -> None:
-    b = Box([1], ['a'])
+def give(b: Box) -> None:
     zs = [b.items[0]]
     names = [b.name.copy()]
+def main() -> None:
+    give(Box([1], ['a']))
 
 
 if __name__ == "__main__":

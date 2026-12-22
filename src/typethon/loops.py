@@ -8,7 +8,7 @@ from typethon.collect import (
 )
 from typethon.errors import CompileError, error_at, help_only
 from typethon.methods import DICT_VIEWS
-from typethon.program import CallTarget, DictView, ForLoop, Intrinsic, LoopKind, Taken, Taking
+from typethon.program import CallTarget, DictView, ForLoop, Intrinsic, LoopKind, RefMode, Taken, Taking
 from typethon.types import (
     INT,
     NONE,
@@ -29,7 +29,7 @@ from typethon.types import (
     show,
 )
 
-GATHERED_INTO = {Taking.LISTS: ListT, Taking.DICTS: DictT}
+GATHERED_INTO = {Taking.LISTS: ListT, Taking.DICTS: DictT, Taking.REST: ListT}
 PARTS = (LoopKind.ELEMENTS, LoopKind.VIEW, LoopKind.STR, LoopKind.RANGE, LoopKind.ITERATOR)
 PARTS_TAKEN = "a list, a `tuple[T, ...]`, a set, a dict, a dict view, a str, `range(...)` or an iterator"
 
@@ -77,7 +77,8 @@ class Loops(Collector):
         if not isinstance(target, ast.Name):
             raise error_at(target, Code.INVALID_LOOP, "a loop unpacks into plain variables")
         by = self.taken.get(target.id)
-        if by is not None and by.how is not Taking.READS and kind is Kind.LOOP and shares(elem):
+        lent = target.id in self.lenders
+        if by is not None and by.how is not Taking.READS and kind is Kind.LOOP and shares(elem) and not lent:
             raise taken_items(by, elem)
         func, var = self.variable(target)
         if var is None:
@@ -89,7 +90,7 @@ class Loops(Collector):
 
     def tuple_loop(self, s: ast.For, target: ast.Tuple) -> None:
         it, backward = self.loop_source(s)
-        unpacked = self.tuple_elements(it)
+        unpacked = self.tuple_elements(it, self.rest_of(target))
         self.record(s, ForLoop(unpacked.how, it, backward, None, unpacked.parts, unpacked.strict))
         if len(unpacked.elems) != len(target.elts):
             raise error_at(
@@ -101,7 +102,12 @@ class Loops(Collector):
             self.loop_var(name, kind, elem)
         self.loop(s.body)
 
-    def tuple_elements(self, it: ast.expr) -> Unpacked:
+    def rest_of(self, target: ast.Tuple) -> Taken | None:
+        last = target.elts[-1]
+        by = self.taken.get(last.id) if isinstance(last, ast.Name) else None
+        return by if by is not None and by.how is Taking.REST else None
+
+    def tuple_elements(self, it: ast.expr, rest: Taken | None) -> Unpacked:
         view = self.dict_view(it)
         if view is not None and view[1].attr == "items":
             call, f = view
@@ -111,7 +117,7 @@ class Loops(Collector):
             assert isinstance(t, DictT)
             return Unpacked(LoopKind.ITEMS, [Kind.LOOP, Kind.LOOP], [t.key, t.value])
         if calls_builtin(it, "enumerate"):
-            return self.enumerate_elements(it)
+            return self.enumerate_elements(it, rest)
         if calls_builtin(it, "zip"):
             return self.zip_elements(it)
         t = self.iterated(it)
@@ -125,11 +131,11 @@ class Loops(Collector):
             )
         return Unpacked(LoopKind.ROWS, [Kind.LOOP] * len(t.elem.elems), list(t.elem.elems))
 
-    def enumerate_elements(self, it: ast.Call) -> Unpacked:
+    def enumerate_elements(self, it: ast.Call, rest: Taken | None) -> Unpacked:
         args = call_args(it)
         if not 1 <= len(args) <= 2 or len(it.args) < 1 or any(kw.arg != "start" for kw in it.keywords):
             raise error_at(it, Code.INVALID_ARGUMENTS, "`enumerate` takes an iterable and an optional int start")
-        part, kind, elem = self.part_of(args[0], "enumerate")
+        part, kind, elem = self.part_of(args[0], "enumerate", rest)
         if len(args) == 2 and self.expr(args[1], INT, Mode.READ) != INT:
             raise error_at(args[1], Code.INVALID_ARGUMENT_TYPE, "the `enumerate` start must be an int")
         return Unpacked(LoopKind.ENUMERATE, [Kind.LOCAL, kind], [INT, elem], (part,))
@@ -147,11 +153,11 @@ class Loops(Collector):
         strict = any(is_constant(f, True) for f in flags)
         return Unpacked(LoopKind.ZIP, [kind for _, kind, _ in found], [elem for _, _, elem in found], parts, strict)
 
-    def part_of(self, it: ast.expr, what: str) -> tuple[ForLoop, Kind, Type]:
+    def part_of(self, it: ast.expr, what: str, rest: Taken | None = None) -> tuple[ForLoop, Kind, Type]:
         view = self.dict_view(it)
         if view is not None and view[1].attr == "items":
             raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` does not take `items()`; loop over it directly")
-        kind, elem, how, shown = self.loop_over(it)
+        kind, elem, how, shown = self.loop_over(it, rest)
         if how not in PARTS:
             raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` takes {PARTS_TAKEN}")
         source = view[1].value if view is not None and shown is not None else it
@@ -168,8 +174,20 @@ class Loops(Collector):
     def loop_element(self, s: ast.For) -> tuple[Kind, Type]:
         it, backward = self.loop_source(s)
         kind, elem, how, view = self.loop_over(it)
+        if how is LoopKind.ELEMENTS and view is None and not backward and shares(elem) and self.fresh_list(it):
+            kind, how = Kind.LOCAL, LoopKind.CONSUME
         self.record(s, ForLoop(how, it, backward, view))
         return kind, elem
+
+    def fresh_list(self, it: ast.expr) -> bool:
+        if type(self.types.get(it)) is not ListT:
+            return False
+        if isinstance(it, ast.List | ast.Tuple):
+            return True
+        if isinstance(it, ast.ListComp):
+            return self.comprehensions[it][0] not in self.lent_gathers
+        callee = self.called_function(it)
+        return callee is not None and callee.lends is RefMode.NEVER
 
     def record(self, s: ast.For, loop: ForLoop) -> None:
         listed = isinstance(self.types.get(loop.source), ListT) and loop.view is None
@@ -189,7 +207,7 @@ class Loops(Collector):
                 raise error_at(a, Code.INVALID_ARGUMENT_TYPE, "range arguments must be int")
         return Kind.LOCAL, INT, LoopKind.RANGE, None
 
-    def loop_over(self, it: ast.expr) -> tuple[Kind, Type, LoopKind, DictView | None]:
+    def loop_over(self, it: ast.expr, rest: Taken | None = None) -> tuple[Kind, Type, LoopKind, DictView | None]:
         counted = self.counted_over(it)
         if counted is not None:
             return counted
@@ -202,9 +220,11 @@ class Loops(Collector):
             self.uses[it] = Mode.READ
             assert isinstance(t, ListT)
             return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
-        return self.element_loop(it, self.iterated(it))
+        return self.element_loop(it, self.iterated(it), rest)
 
-    def element_loop(self, it: ast.expr, t: Type) -> tuple[Kind, Type, LoopKind, DictView | None]:
+    def element_loop(
+        self, it: ast.expr, t: Type, rest: Taken | None = None
+    ) -> tuple[Kind, Type, LoopKind, DictView | None]:
         if isinstance(t, IterT):
             return Kind.LOCAL, t.item, LoopKind.ITERATOR, None
         if isinstance(t, DictT):
@@ -213,6 +233,14 @@ class Loops(Collector):
             return Kind.LOCAL, item_type(t) or t, LoopKind.STR, None
         if isinstance(t, ListT | SetT):
             return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
+        if rest is not None:
+            raise error_at(
+                rest.at,
+                Code.INVALID_ASSIGNMENT,
+                f"`{rest.text}` takes the rest of a list, a `tuple[T, ...]` or a str, "
+                f"and a {show(t)} has a type for each of its items",
+                help_only(f"index the items, like `{rest.source}[0]`, or hold them in a list"),
+            )
         raise error_at(
             it,
             Code.INVALID_LOOP,

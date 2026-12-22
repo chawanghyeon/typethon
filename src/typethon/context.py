@@ -57,6 +57,10 @@ class CheckContext(ABC):
     thrown: dict[ast.Raise, str]
     handling: int
     comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]]
+    viewable: set[ast.expr]
+    lenders: set[str]
+    lent_items: set[ast.expr]
+    lent_gathers: set[str]
     collected: dict[str, Type | None]
     generators: dict[ast.GeneratorExp, Gather]
     pinned: set[ast.expr]
@@ -198,13 +202,16 @@ class CheckContext(ABC):
     def each_branch(self, e: ast.IfExp, visit: Callable[[ast.expr], R]) -> list[R]: ...
 
     @abstractmethod
-    def called_function(self, value: ast.expr) -> Func | None: ...
-
-    @abstractmethod
     def none_read(self, value: ast.expr) -> Type: ...
 
     @abstractmethod
+    def narrow(self, names: Narrowed) -> None: ...
+
+    @abstractmethod
     def lends(self, value: ast.expr) -> bool: ...
+
+    @abstractmethod
+    def called_function(self, value: ast.expr) -> Func | None: ...
 
     @abstractmethod
     def passed(self, a: ast.expr, p: Param) -> Mode: ...
@@ -338,7 +345,7 @@ class CheckContext(ABC):
     def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None: ...
 
     @abstractmethod
-    def bind_local(self, func: Func, target: ast.Name, var: Var | None, t: Type) -> None: ...
+    def bind_local(self, func: Func, target: ast.Name, var: Var | None, t: Type, kind: Kind = Kind.LOCAL) -> None: ...
 
     @abstractmethod
     def check_writable(self, target: ast.expr) -> None: ...
@@ -406,8 +413,8 @@ class CheckContext(ABC):
     @abstractmethod
     def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type: ...
 
-    def define_local(self, name: str, t: Type, spelling: str) -> None:
-        self.current().vars[name] = Var(Kind.LOCAL, t, spelling)
+    def define_local(self, name: str, t: Type, spelling: str, kind: Kind = Kind.LOCAL) -> None:
+        self.current().vars[name] = Var(kind, t, spelling)
 
     @abstractmethod
     def entry_type(self, e: ast.Subscript, base: Type) -> Type: ...

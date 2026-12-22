@@ -31,8 +31,11 @@ if __name__ == "__main__":
 ## Values and ownership
 
 - One variable owns each value. `b = a` moves the value when `a` is not used again, and otherwise makes `b` borrow it, so
-  both names show one object, as in CPython. A value put into a list, a dict, an object or an `own` parameter moves:
-  `rows.append(a)` followed by a use of `a` is rejected. Copies are spelled as in CPython and are always independent: `str(s)` for a string, `xs.copy()` for a
+  both names show one object, as in CPython. A value put into a list, a dict, an object or an `own` parameter moves, so
+  `rows = [a]` followed by a use of `a` is rejected. After `d[k] = a`, `self.last = a` or `rows.append(a)` as a statement,
+  later uses of `a` in that block borrow the value from where it was stored, so `db[item.id] = item` followed by
+  `return item` works as in CPython, until the container changes. Copies are spelled as in CPython and are always
+  independent: `str(s)` for a string, `xs.copy()` for a
   list or dict whose elements are `int`, `float`, `bool`, `str` or tuples of them, and `copy.deepcopy(x)` after
   `import copy` for everything else. The compiler rejects `.copy()` where CPython would share inner objects, and
   every move error names the copy that fits the type.
@@ -44,7 +47,9 @@ if __name__ == "__main__":
   reads `s`. Mojo copies its implicitly copyable values the same
   way and moves them on their last use.
 - A value is freed when its owner is reassigned or the function returns.
-- Fields and list elements of lists, dicts and objects cannot be moved out; copy them.
+- A field of an object a variable owns can be moved out, as `Report(order.name, order.tags)` takes `order.tags`; then that
+  field, and `order` as a whole, cannot be used until the field is assigned again, as with Rust's partial moves. List and
+  dict elements, and the fields of a borrowed object, cannot be moved out; copy them.
 - `x = xs[i]` or `x = obj.field` borrows the element or field until `x`'s last use, and `xs` or `obj` cannot change
   until then. Changes through `x`, such as `x.balance += 1`, `x.append(0)` or passing `x` as `inout`, change the
   element in place, and then `xs` or `obj` cannot be read either until `x`'s last use, as with Rust's
@@ -52,6 +57,14 @@ if __name__ == "__main__":
   `best: Item | None = None` followed by `best = row` in a loop, and `x = xs[0] if xs else None`, borrow.
   `x = a`, where `a` is a loop variable, another borrowing name or a parameter, borrows what `a` borrows, so
   `richest = a` inside a loop keeps the list borrowed until `richest`'s last use, as Rust's reborrow `&*a` does.
+- `matching = [u for u in users if u.active]` and `values = list(d.values())`, when the new list is assigned to a name
+  and its items are borrowed loop variables, make a list of borrows, as Rust's `Vec<&T>` is. The list holds a loan on
+  each item and on the source, so `users` cannot change until `matching`'s last use, and `matching` cannot change
+  either: no `append`, `sort`, assignment to an item or field, and it cannot be moved, returned, stored in a field,
+  passed as `own`, or held across an `await` or a `yield`. Freeing it frees only its buffer, not the items. A name
+  holds either an owned list or a list of borrows, never both.
+- A `for` loop over a list display or a call that gives a fresh list, such as `{i.name: i for i in [Item("a")]}`
+  or `[i for i in make()]`, moves each item out of the list, so the loop variable owns it and can be stored.
 
 ## Parameters
 
@@ -597,7 +610,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   `*`, compares and prints as CPython's tuple, hashes as CPython's `tuplehash`, so a dict key or a set item of it
   follows CPython's order, and takes `count` and `index`. Changing it, `del t[i]` and the list methods are
   rejected; unpacking it into names is rejected because its length is known only when it runs, but `first, *rest = t`
-  takes it, as it takes a list. `(*xs, y)` is `tuple([*xs, y])`.
+  takes a `tuple[T, ...]`, as it takes a list, and a fixed tuple such as `tuple[int, str, int]` is rejected there with
+  the message that `*rest` takes the rest of a sequence. `(*xs, y)` is `tuple([*xs, y])`.
 - `class Point(NamedTuple):` with fields `x: int` and defaults `y: int = 0`, as `from typing import NamedTuple`
   gives it, is a tuple whose items have names: it is laid out as `tuple[int, int]`, copied like one when its items
   are, and indexes, unpacks, compares, sorts, hashes and joins with `+` as a tuple, while `p.x` reads item 0 and

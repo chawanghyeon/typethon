@@ -1,0 +1,8 @@
+error[borrowed-mutation]: `found` holds a list that borrows its items, and this one owns its items
+  --> view_rebinds_view.py:13:5
+   |
+13 |     found = [User("c", True)]
+   |     ^^^^^
+   = help: give the new list another name
+
+1 error

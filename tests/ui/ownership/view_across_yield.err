@@ -1,0 +1,8 @@
+error[borrow-conflict]: `matching` borrows items of other lists, which can change while this `yield` waits
+  --> view_across_yield.py:13:5
+   |
+13 |     yield 1
+   |     ^^^^^^^
+   = help: use `matching` before the `yield`, or collect copies
+
+1 error

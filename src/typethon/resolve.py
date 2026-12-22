@@ -32,7 +32,7 @@ class Resolver:
         self.visit_all(ast.iter_child_nodes(node))
 
     def scope_Name(self, n: ast.Name) -> None:
-        key = next((rib[n.id] for rib in reversed(self.ribs) if n.id in rib), None)
+        key = vars(n).get("slot") or next((rib[n.id] for rib in reversed(self.ribs) if n.id in rib), None)
         if key is not None:
             self.bindings.keys[n] = key
         elif is_store(n):

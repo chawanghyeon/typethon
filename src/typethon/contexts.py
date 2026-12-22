@@ -3,7 +3,7 @@ import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from typethon.astutil import called_name, compares_identity, is_none, loaded, named, placed, unquoted
+from typethon.astutil import called_name, compares_identity, is_none, loaded, named, names_of, placed, unquoted
 from typethon.class_shape import is_context_manager
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
@@ -208,15 +208,14 @@ def collect_managers(module: Module, managers: Managers) -> None:
 
 
 def stable(body: list[ast.stmt], name: str) -> None:
-    for s in body:
-        for n in ast.walk(s):
-            if isinstance(n, ast.Name) and n.id == name and not isinstance(n.ctx, ast.Load):
-                raise error_at(
-                    n,
-                    Code.INVALID_ASSIGNMENT,
-                    f"`{name}` holds the manager until the `with` ends, so it is not assigned inside",
-                    help_only("assign the value to another name"),
-                )
+    for n in names_of(body, name):
+        if not isinstance(n.ctx, ast.Load):
+            raise error_at(
+                n,
+                Code.INVALID_ASSIGNMENT,
+                f"`{name}` holds the manager until the `with` ends, so it is not assigned inside",
+                help_only("assign the value to another name"),
+            )
 
 
 def leaving(node: ast.AST, looped: bool) -> ast.stmt | None:

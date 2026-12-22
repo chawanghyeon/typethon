@@ -1,0 +1,43 @@
+error[moved-value]: `order.tags` is used after it was moved
+  --> moved_field_used.py:13:17
+   |
+12 |     rows = [order.tags]
+   |             ---------- moved here
+13 |     print(rows, order.tags)
+   |                 ^^^^^^^^^^
+   = help: keep a copy: `order.tags.copy()` (unsafe fix)
+
+error[moved-value]: `order` is used after `order.tags` was moved out of it
+  --> moved_field_used.py:19:17
+   |
+18 |     rows = [order.tags]
+   |             ---------- moved here
+19 |     print(rows, order)
+   |                 ^^^^^
+   = help: keep a copy: `order.tags.copy()` (unsafe fix)
+
+error[moved-value]: `order.tags` is used after it was moved
+  --> moved_field_used.py:26:21
+   |
+26 |         rows.append(order.tags)
+   |                     ^^^^^^^^^^
+   |                     ---------- moved here
+   = help: keep a copy: `order.tags.copy()` (unsafe fix)
+
+error[moved-value]: `order` is used after `order.tags` was moved out of it
+  --> moved_field_used.py:36:12
+   |
+34 |         rows.append(order.tags)
+   |                     ---------- moved here
+36 |     return order
+   |            ^^^^^
+   = help: keep a copy: `order.tags.copy()` (unsafe fix)
+
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> moved_field_used.py:40:13
+   |
+40 |     return [order.tags]
+   |             ^^^^^^^^^^
+   = help: copy it: `order.tags.copy()` (unsafe fix)
+
+5 errors

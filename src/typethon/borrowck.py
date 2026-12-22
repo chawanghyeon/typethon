@@ -1,9 +1,9 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from typethon.codes import Code
 from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
-from typethon.effects import Effects, Roots, assigns, passes_on, results
+from typethon.effects import Effects, Roots, assigns, nodes, passes_on, results
 from typethon.errors import (
     Applicability,
     CompileError,
@@ -33,6 +33,7 @@ from typethon.mir import (
     Drop,
     Field,
     Index,
+    Keep,
     Len,
     Local,
     LocalDecl,
@@ -50,6 +51,7 @@ from typethon.mir import (
     Yield,
     defined,
     movable,
+    moves_part,
     moves_whole,
     narrowed_whole,
     node_operands,
@@ -59,8 +61,21 @@ from typethon.mir import (
     written,
 )
 from typethon.modes import Wanted
-from typethon.program import FIELD_LOCAL, FnDef, Program, RefMode
-from typethon.types import ClassT, CoroT, DynT, Fields, IterT, Kind, Mode, TupleT, copy_call, holds_loans, immutable
+from typethon.program import FIELD_LOCAL, FnDef, Intrinsic, Program, RefMode
+from typethon.types import (
+    ClassT,
+    CoroT,
+    DynT,
+    Fields,
+    IterT,
+    Kind,
+    Mode,
+    TupleT,
+    Type,
+    copy_call,
+    holds_loans,
+    immutable,
+)
 
 
 def copy_fix(hint: str, where: Span | None, verb: str) -> Fix | None:
@@ -91,6 +106,7 @@ UNASSIGNED = Reason(Code.UNBOUND_VARIABLE, "is used before it is assigned")
 class Unset:
     unassigned: int
     moved: dict[Local, Reason]
+    parts: dict[Place, Reason] = field(default_factory=dict)
 
     def reason(self, local: Local) -> Reason | None:
         return self.moved.get(local) or (UNASSIGNED if self.unassigned >> local & 1 else None)
@@ -102,10 +118,10 @@ Uninit = Unset | None
 def merged_unset(a: Unset, b: Unset) -> Unset:
     known = a.unassigned | sum(1 << local for local in a.moved)
     moved = {**{k: v for k, v in b.moved.items() if not known >> k & 1}, **a.moved}
-    return Unset(a.unassigned | (b.unassigned & ~known), moved)
+    return Unset(a.unassigned | (b.unassigned & ~known), moved, {**b.parts, **a.parts})
 
 
-TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW)
+TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW, Kind.VIEW, Kind.GATHER)
 
 
 class Access(Enum):
@@ -170,11 +186,24 @@ def place_text(body: Body, place: Place, fields: Fields) -> str:
     return text
 
 
+MOVING = (Assign, Call, Await, Yield)
+
+
+def moved_reason(op: Move, t: Type, text: str, span: Span) -> Reason:
+    fix = copy_fix(copy_call(t, text), op.span, "keep a copy")
+    return Reason(Code.MOVED_VALUE, "is used after it was moved", (Note(op.span or span, "moved here"),), fix)
+
+
+def nested(outer: Place, inner: Place) -> bool:
+    return outer.local == inner.local and inner.projection[: len(outer.projection)] == outer.projection
+
+
 class MaybeUninit:
     backward = False
 
-    def __init__(self, body: Body) -> None:
+    def __init__(self, body: Body, fields: Fields) -> None:
         self.body = body
+        self.fields = fields
 
     def bottom(self) -> Uninit:
         return None
@@ -190,16 +219,30 @@ class MaybeUninit:
         for op in ops:
             if isinstance(op, Move) and moves_whole(self.body, op.place) and self.body.locals[op.place.local].name:
                 decl = self.body.locals[op.place.local]
-                notes = (Note(op.span or span, "moved here"),)
-                fix = copy_fix(copy_call(decl.ty, decl.name or "it"), op.span, "keep a copy")
-                out[op.place.local] = Reason(Code.MOVED_VALUE, "is used after it was moved", notes, fix)
+                out[op.place.local] = moved_reason(op, decl.ty, decl.name or "it", span)
+        return out
+
+    def moved_parts(self, ops: list[Operand], span: Span) -> dict[Place, Reason]:
+        out: dict[Place, Reason] = {}
+        for op in ops:
+            if isinstance(op, Move) and moves_part(self.body, op.place, self.fields):
+                t, text = place_type(self.body, op.place, self.fields), place_text(self.body, op.place, self.fields)
+                out[op.place] = moved_reason(op, t, text, span)
         return out
 
     def transfer(self, state: Uninit, node: Statement | Terminator) -> Uninit:
-        return self.effect(state, node, defined(node))
+        return self.with_parts(self.effect(state, node, defined(node)), node, written(node))
+
+    def with_parts(self, state: Uninit, node: Statement | Terminator, target: Place | None) -> Uninit:
+        if state is None or not isinstance(node, MOVING):
+            return state
+        parts = {**state.parts, **self.moved_parts(node_operands(node), node.span)}
+        if target is not None:
+            parts = {place: reason for place, reason in parts.items() if not nested(target, place)}
+        return state if parts == state.parts else replace(state, parts=parts)
 
     def unwind(self, state: Uninit, node: Terminator, cleanup: BlockId) -> Uninit:
-        return self.effect(state, node, None)
+        return self.with_parts(self.effect(state, node, None), node, None)
 
     def effect(self, state: Uninit, node: Statement | Terminator, local: Local | None) -> Uninit:
         if state is not None and isinstance(node, Delete):
@@ -208,7 +251,7 @@ class MaybeUninit:
                 "is used after CPython deleted it on leaving the `except` block",
                 (Note(node.span, "deleted here"),),
             )
-            return Unset(state.unassigned, {**state.moved, node.place.local: reason})
+            return Unset(state.unassigned, {**state.moved, node.place.local: reason}, state.parts)
         if state is None or not isinstance(node, Assign | Call | Await):
             return state
         moved = self.moved(node_operands(node), node.span)
@@ -218,7 +261,7 @@ class MaybeUninit:
         kept = {k: v for k, v in state.moved.items() if k != local} if local in state.moved else state.moved
         if local is not None:
             moved.pop(local, None)
-        return Unset(state.unassigned & ~cleared, {**kept, **moved} if moved else kept)
+        return Unset(state.unassigned & ~cleared, {**kept, **moved} if moved else kept, state.parts)
 
 
 Kept = frozenset[tuple[int, Local]]
@@ -230,9 +273,11 @@ class Keeping:
     results: set[Local]
     activated: dict[int, int]
     roots: dict[str, Roots]
+    views: set[Local]
 
 
 HELD_VALUE = Field("val")
+BORROWED_ITEMS = "its items belong to the lists it borrows from"
 
 
 class ReachingLoans:
@@ -246,13 +291,13 @@ class ReachingLoans:
         keeping: Keeping,
     ) -> None:
         self.iterators, self.keepers = keeping.iterators, keeping.iterators | keeping.results
-        self.activated, self.roots = keeping.activated, keeping.roots
+        self.activated, self.roots, self.views = keeping.activated, keeping.roots, keeping.views
         self.loans = loans
         self.live_after = live_after
         self.live_in = live_in
 
     def iterator(self, place: Place) -> bool:
-        return not place.projection and place.local in self.iterators
+        return place.local in self.views or (not place.projection and place.local in self.iterators)
 
     def kept(self, node: Statement | Terminator) -> list[Operand]:
         operands = node_operands(node)
@@ -324,17 +369,24 @@ class BorrowChecker:
                     loan = Loan(len(self.loans), rv.place, rv.kind, stmt.place.local, rv.call)
                     self.loans.append(loan)
                     by_stmt[id(stmt)] = [loan]
+                elif isinstance(stmt, Keep):
+                    self.loans.append(Loan(len(self.loans), stmt.place, RefKind.SHARED, stmt.holder, None))
+                    by_stmt[id(stmt)] = [self.loans[-1]]
         activated: dict[int, int] = {}
         for loan in [loan for loan in self.loans if loan.two_phase]:
             activated[loan.id] = len(self.loans)
             self.loans.append(replace(loan, id=len(self.loans), call=None))
-        self.uninit_analysis = MaybeUninit(body)
-        self.iterators = {i for i, d in enumerate(body.locals) if holds_loans(d.ty) and d.ref is None}
+        self.uninit_analysis = MaybeUninit(body, fields)
+        self.iterators = {i for i, d in enumerate(body.locals) if (holds_loans(d.ty) and d.ref is None) or d.shallow}
+        self.views = {i for i, d in enumerate(body.locals) if d.shallow}
         self.live_analysis = Liveness({i for i, d in enumerate(body.locals) if d.ref is not None} | self.iterators)
         self.uninit = solve(body, self.uninit_analysis)
         self.live = solve(body, self.live_analysis)
         self.loan_analysis = ReachingLoans(
-            by_stmt, self.live_after(), self.live, Keeping(self.iterators, set(self.lent_by), activated, effects.roots)
+            by_stmt,
+            self.live_after(),
+            self.live,
+            Keeping(self.iterators, set(self.lent_by), activated, effects.roots, self.views),
         )
         self.reach = solve(body, self.loan_analysis)
 
@@ -425,17 +477,32 @@ class BorrowChecker:
 
     def want_borrows(self, local: Local) -> None:
         for s in assigns(self.body):
-            if any(isinstance(op, Move) and op.place == Place(local) for op in rvalue_operands(s.rvalue)):
+            moves = [op for op in rvalue_operands(s.rvalue) if isinstance(op, Move) and op.place == Place(local)]
+            if moves:
                 self.want_named(s)
+                self.wanted.reread |= {op.span for op in moves if op.span is not None and self.stored_from(s)}
 
-    def want_named(self, node: Statement | Terminator) -> None:
-        if not isinstance(node, Assign) or not passes_on(node.rvalue) or not set(node.place.projection) <= {HELD_VALUE}:
-            return
-        reached, size = {node.place.local}, 0
+    def stored_from(self, s: Assign) -> bool:
+        reached = self.reached_from(s)
+        for node in nodes(self.body):
+            given = any(isinstance(op, Move) and op.place.local in reached for op in node_operands(node))
+            if given and isinstance(node, Call) and node.callee in (Intrinsic.DICT_SET, Intrinsic.APPEND):
+                return True
+            if given and isinstance(node, Assign) and node.place.projection:
+                return True
+        return False
+
+    def reached_from(self, s: Assign) -> set[Local]:
+        if not passes_on(s.rvalue) or not set(s.place.projection) <= {HELD_VALUE}:
+            return set()
+        reached, size = {s.place.local}, 0
         while size < len(reached):
             size = len(reached)
-            reached |= {s.place.local for s in assigns(self.body) if self.hands_on(s, reached)}
-        locals_of = [self.body.locals[local] for local in reached]
+            reached |= {other.place.local for other in assigns(self.body) if self.hands_on(other, reached)}
+        return reached
+
+    def want_named(self, node: Statement | Terminator) -> None:
+        locals_of = [self.body.locals[local] for local in self.reached_from(node)] if isinstance(node, Assign) else []
         self.wanted.borrowing |= {(self.body.name, d.name) for d in locals_of if d.kind is Kind.LOCAL and d.name}
 
     def name(self, local: Local) -> str:
@@ -444,8 +511,12 @@ class BorrowChecker:
     def check(self, stmt: Statement | Terminator, uninit: Unset, loans: list[Loan]) -> None:
         if self.shared:
             self.check_effects(stmt, [loan for loan in loans if loan.place.local in self.shared])
+        if isinstance(stmt, Await | Yield):
+            self.check_suspension(stmt, loans)
         if isinstance(stmt, Assign):
             self.check_assign(stmt, uninit, loans)
+        elif isinstance(stmt, Keep):
+            self.check_keep(stmt, uninit, loans)
         elif isinstance(stmt, Drop | Delete):
             self.write(stmt.place, uninit, loans, stmt.span)
         elif isinstance(stmt, MissingReturn):
@@ -457,6 +528,29 @@ class BorrowChecker:
         elif isinstance(stmt, SwitchInt | Assert | Yield):
             for op in node_operands(stmt):
                 self.operand(op, uninit, loans, stmt.span)
+
+    def check_keep(self, stmt: Keep, uninit: Unset, loans: list[Loan]) -> None:
+        item = self.body.locals[stmt.place.local]
+        if item.ref is RefKind.MUT:
+            raise error_in(
+                stmt.span,
+                Code.BORROWED_MUTATION,
+                f"`{item.text}` is changed in this function, so a list cannot keep it as it is",
+                fix=help_only("collect a copy of it, such as `copy.deepcopy(...)`"),
+            )
+        self.use(stmt.place, Access.SHARED, uninit, loans, stmt.span)
+
+    def check_suspension(self, stmt: Await | Yield, loans: list[Loan]) -> None:
+        for loan in loans:
+            holder = self.body.locals[loan.holder]
+            if holder.shallow:
+                where = "await" if isinstance(stmt, Await) else "yield"
+                raise error_in(
+                    stmt.span,
+                    Code.BORROW_CONFLICT,
+                    f"`{holder.text}` borrows items of other lists, which can change while this `{where}` waits",
+                    fix=help_only(f"use `{holder.text}` before the `{where}`, or collect copies"),
+                )
 
     def check_effects(self, stmt: Statement | Terminator, loans: list[Loan]) -> None:
         if not loans or not isinstance(stmt, Call | Drop | Await | Yield):
@@ -491,7 +585,7 @@ class BorrowChecker:
 
     def write(self, place: Place, uninit: Unset, loans: list[Loan], span: Span) -> None:
         if place.projection:
-            self.require_init(place, uninit, span)
+            self.require_init(place, uninit, span, True)
         self.access(place, Access.WRITE, loans, span)
 
     def check_call(self, term: Call | Await, uninit: Unset, loans: list[Loan]) -> None:
@@ -517,7 +611,7 @@ class BorrowChecker:
             self.check_move(op, span)
             self.use(op.place, Access.MOVE, uninit, loans, span)
 
-    def require_init(self, place: Place, uninit: Unset, span: Span) -> None:
+    def require_init(self, place: Place, uninit: Unset, span: Span, written: bool = False) -> None:
         reason = uninit.reason(place.local)
         if reason is not None:
             self.want_borrows(place.local)
@@ -529,6 +623,13 @@ class BorrowChecker:
             if reason is UNASSIGNED and name.startswith(FIELD_LOCAL):
                 text = f"field `{name}` is not assigned on every path of `__init__`"
             raise error_in(span, reason.code, text, notes, reason.fix)
+        for part, why in uninit.parts.items():
+            if (nested(part, place) and not (written and part == place)) or (nested(place, part) and not written):
+                text = place_text(self.body, part, self.fields)
+                said = f"`{text}` {why.text}"
+                if part != place and nested(place, part):
+                    said = f"`{place_text(self.body, place, self.fields)}` is used after `{text}` was moved out of it"
+                raise error_in(span, why.code, said, why.notes, why.fix)
 
     def copy_hint(self, op: Move) -> Fix | None:
         place = op.place
@@ -541,7 +642,14 @@ class BorrowChecker:
         if root.kind is Kind.GLOBAL:
             fix = self.copy_hint(op) or readonly_fix(root.text)
             raise error_in(where, Code.READONLY_GLOBAL, readonly_value(root.text, "moved out"), fix=fix)
-        if movable(self.body, place):
+        if root.kind is Kind.VIEW and root.name and not place.projection:
+            raise error_in(
+                where,
+                Code.MOVE_OUT_OF_BORROW,
+                f"cannot move out of `{root.text}`; {BORROWED_ITEMS}",
+                fix=help_only("keep it in this function, or collect `copy.deepcopy` of each item"),
+            )
+        if movable(self.body, place) or moves_part(self.body, place, self.fields):
             return
         inside = any(isinstance(p, Field | Index | Downcast) for p in place.projection)
         if root.kind in (Kind.READ, Kind.INOUT) and (not inside or narrowed_whole(self.body, place)):
@@ -588,6 +696,16 @@ class BorrowChecker:
             )
         raise error_in(span, Code.BORROWED_MUTATION, f"cannot change `{name}`; it borrows a field or a list element")
 
+    def check_borrowed_items(self, place: Place, kind: Access, span: Span) -> None:
+        decl = self.body.locals[place.local]
+        if decl.kind is Kind.VIEW and (kind is not Access.WRITE or place.projection):
+            raise error_in(
+                span,
+                Code.BORROWED_MUTATION,
+                f"cannot change `{decl.text}`; {BORROWED_ITEMS}",
+                fix=help_only("collect `copy.deepcopy` of each item into a list of its own"),
+            )
+
     def want_change(self, decl: LocalDecl, rebinds: bool) -> None:
         if not rebinds:
             self.want(decl, Mode.INOUT)
@@ -628,6 +746,7 @@ class BorrowChecker:
     ) -> None:
         if kind in CHANGES:
             self.check_mutable(place, span, kind is Access.WRITE and len(place.projection) == 1)
+            self.check_borrowed_items(place, kind, span)
         blocking = [
             loan
             for loan in loans
@@ -683,6 +802,8 @@ HELD = {
     Kind.UPDATE: "cannot {verb} `{root}` while `{text}` waits for the value of its augmented assignment",
     Kind.INDEXED: "cannot {verb} `{root}` while its item `{text}` waits for an index",
     Kind.BORROW: "cannot {verb} `{root}` while `{name}` borrows it",
+    Kind.VIEW: "cannot {verb} `{root}` while the list `{name}` still holds items borrowed from it",
+    Kind.GATHER: "cannot {verb} `{root}` while the list `{name}` gathers items borrowed from it",
 }
 
 
@@ -702,6 +823,8 @@ def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wan
         with errors.within(None, notes.get(body.name)):
             checker.run()
             checker.finished = True
+        if not checker.finished:
+            wanted.broken.add(body.name)
         if not checker.finished and prog.funcs[body.name].lends is not RefMode.NEVER:
             wanted.failed.add(body.name)
         wanted.add(checker.wanted)

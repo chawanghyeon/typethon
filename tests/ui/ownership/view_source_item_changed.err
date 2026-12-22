@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `users` while the list `matching` still holds items borrowed from it
+  --> view_source_item_changed.py:13:5
+   |
+13 |     users[0].name = "z"
+   |     ^^^^^^^^^^^^^
+
+1 error

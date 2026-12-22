@@ -156,6 +156,7 @@ class Checker(
         self.errors = errors
         self.module = module
         self.exceptions, self.thrown = module.bases(), {}
+        self.start_displays()
         self.classes: dict[str, Class] = {}
         self.funcs: dict[str, Func] = {}
         self.types: dict[ast.expr, Type] = {}
@@ -194,9 +195,13 @@ class Checker(
         self.aliases: list[tuple[str, str]] = []
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
-        self.enums, self.members, self.import_line = module.enums, {}, module.import_line
+        self.enums, self.members, self.import_line, self.temporal = (
+            module.enums,
+            {},
+            module.import_line,
+            module.temporal,
+        )
         self.math, self.copy_module, self.web_sites = module.math, module.copy, []
-        self.temporal = module.temporal
         self.only_read, self.temporaries = set(), set()
         self.start_awaits(module)
         self.func, self.self_type, self.loops, self.handling = None, None, 0, 0
@@ -271,6 +276,7 @@ class Checker(
             json_calls=self.json_calls,
             web_sites=self.web_sites,
             scopes=self.lowered.scopes,
+            lent_items=self.lent_items,
         )
 
     def calls_in(self, func: Func) -> list[ast.Call]:
@@ -609,6 +615,8 @@ class Checker(
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         if use is Mode.INOUT and isinstance(expected, OptT):
             self.kill_paths({self.path_key(e)}, set())
+        if use is Mode.READ and isinstance(e, ast.ListComp):
+            self.viewable.add(e)
         t = self.infer(e, self.declared.get(e) if expected is None else expected, use)
         if isinstance(t, IterT) and e not in self.pinned:
             raise error_at(

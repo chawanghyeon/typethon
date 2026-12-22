@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Item:
+    name: str
+    n: int
+    tags: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Store:
+    rows: dict[str, Item] = field(default_factory=dict)
+    order: list[Item] = field(default_factory=list)
+    last: Item | None = None
+    grid: dict[str, dict[int, Item]] = field(default_factory=dict)
+
+    def add(self, item: Item) -> Item:
+        self.rows[item.name] = item
+        return item
+
+    def push(self, item: Item) -> Item:
+        self.order.append(item)
+        item.n += 1
+        return item
+
+    def place(self, item: Item) -> str:
+        self.grid[item.name][item.n] = item
+        item.tags.append("placed")
+        return f"{item.name}{item.n}"
+
+
+table: dict[int, Item] = {}
+
+
+def register(n: int, name: str) -> Item:
+    made = Item(name, n)
+    table[made.n] = made
+    made.tags.append("new")
+    return made
+
+
+def rename(n: int, name: str) -> Item | None:
+    if n not in table:
+        return None
+    changed = Item(name, n, ["renamed"])
+    table[n] = changed
+    return changed
+
+
+def main() -> None:
+    store = Store()
+    print(store.add(Item("a", 1)))
+    print(len(store.rows))
+    pushed = store.push(Item("b", 2))
+    print(pushed.n)
+    print(store.order)
+    store.grid["c"] = {}
+    print(store.place(Item("c", 3)), store.grid)
+    print(register(7, "x").tags, table)
+    print(rename(7, "y"))
+    print(rename(8, "z"), table[7].tags)
+    rows: list[Item] = []
+    for i in range(3):
+        item = Item(str(i), i)
+        rows.append(item)
+        item.n *= 10
+        if item.n > 5:
+            print("big", item.name)
+    print(rows)
+    latest = Item("last", 9)
+    store.last = latest
+    print(latest.name, store.last)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: cannot move out of loop variable `item`
+  --> loop_appends_to_iterated_list.py:12:22
+   |
+12 |         items.append(item)
+   |                      ^^^^
+   = help: copy it: `copy.deepcopy(item)` (unsafe fix)
+
+1 error

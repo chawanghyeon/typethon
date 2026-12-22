@@ -40,6 +40,7 @@ from typethon.models import lower_models
 from typethon.modes import Modes
 from typethon.program import Fresh, Program
 from typethon.resolve import resolve_module
+from typethon.stores import Stores
 from typethon.stub import stub_source
 from typethon.syntax import (
     validate,
@@ -108,6 +109,9 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     module = validate(tree, errors, executable, web is not None)
     module.modes = modes
     fresh = Fresh()
+    stores = Stores(fresh, modes.reread - modes.moved)
+    for func in functions(module):
+        stores.settle(func.body)
     lowered = lower_module(module, fresh, errors)
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)

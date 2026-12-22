@@ -1,0 +1,8 @@
+error[invalid-assignment]: `*rest` takes the rest of a list, a `tuple[T, ...]` or a str, and a tuple[int, str, int] has a type for each of its items
+ --> star_fixed_tuple.py:3:12
+  |
+3 |     first, *rest = t
+  |            ^^^^^
+  = help: index the items, like `t[0]`, or hold them in a list
+
+1 error

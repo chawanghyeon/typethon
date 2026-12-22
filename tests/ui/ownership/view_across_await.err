@@ -1,0 +1,8 @@
+error[borrow-conflict]: `matching` borrows items of other lists, which can change while this `await` waits
+  --> view_across_await.py:17:5
+   |
+17 |     await pause()
+   |     ^^^^^^^^^^^^^
+   = help: use `matching` before the `await`, or collect copies
+
+1 error

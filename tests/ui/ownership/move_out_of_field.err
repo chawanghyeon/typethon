@@ -1,7 +1,7 @@
 error[move-out-of-borrow]: cannot move out of a field or a list element
-  --> move_out_of_field.py:19:10
+  --> move_out_of_field.py:18:10
    |
-19 |     take(b.items)
+18 |     take(b.items)
    |          ^^^^^^^
    = help: copy it: `b.items.copy()` (unsafe fix)
 

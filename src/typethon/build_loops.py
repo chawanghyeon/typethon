@@ -3,6 +3,7 @@ import sys
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import TypeVar
 
 from typethon.astutil import method_call, source_text
 from typethon.errors import Span, span_of
@@ -62,6 +63,8 @@ NONNEGATIVE = {
 }
 OVERFLOWING = ("Add", "Sub", "Mult", "FloorDiv", "LShift", "USub", "Pow")
 TOO_BIG = "integer result does not fit in 64 bits"
+
+R = TypeVar("R")
 
 
 def moved(place: Place, t: Type, where: Span | None = None) -> Operand:
@@ -314,6 +317,8 @@ class LoopBuilder(BuildContext):
             self.member_loop(s)
         elif how is LoopKind.ITERATOR:
             self.iterator_loop(s)
+        elif how is LoopKind.CONSUME:
+            self.consume_loop(s)
         else:
             self.list_loop(s)
 
@@ -486,12 +491,16 @@ class LoopBuilder(BuildContext):
         self.emit_call(Intrinsic.YIELDED, [Copy(Place(ref))], Place(more), None, where)
         return item, more
 
-    def iterator_loop(self, s: ast.For) -> None:
-        source = self.loop_source(s)
+    def loop_owned(self, s: ast.For, make: Callable[[], R]) -> tuple[R, list[Local]]:
         outer, self.scope = self.scope, []
-        ref, held = self.iterator_ref(source, Kind.ITER)
+        made = make()
         owned, self.scope = self.scope, outer
         self.end_statement(s)
+        return made, owned
+
+    def iterator_loop(self, s: ast.For) -> None:
+        source = self.loop_source(s)
+        (ref, held), owned = self.loop_owned(s, lambda: self.iterator_ref(source, Kind.ITER))
         header = self.current = self.jump_to_new([self.current])
         item, more = self.advance(ref, source, span_of(s))
         targets = s.target.elts if isinstance(s.target, ast.Tuple) else [s.target]
@@ -508,6 +517,29 @@ class LoopBuilder(BuildContext):
                 )
 
         self.owning_loop(s, more, header, enter, lambda: [item, *owned, *([held] if held is not None else [])])
+
+    def consume_loop(self, s: ast.For) -> None:
+        assert isinstance(s.target, ast.Name)
+        source, elem, where = self.loop_source(s), self.prog.types[s.target], span_of(s.target)
+        t, var = self.prog.types[source], self.var_place(s.target)
+        made, owned = self.loop_owned(s, lambda: self.value(source))
+        assert isinstance(made, Move)
+        held = made.place.local
+
+        def change(how: Intrinsic, dest: Place | None) -> None:
+            self.emit_call(how, [self.ref_to(Place(held), t, RefKind.MUT, None, where)], dest, None, where)
+
+        change(Intrinsic.REVERSE, None)
+        header = self.current = self.jump_to_new([self.current])
+        more, item = self.temp(BOOL, source), self.temp(elem, source)
+        remaining = self.length_of_place(Place(held), where)
+        self.push(Assign(Place(more), BinaryOp("Gt", remaining, Constant(0, INT), s.lineno), where))
+
+        def enter() -> None:
+            change(Intrinsic.POP, Place(item))
+            self.overwrite(var, moved(Place(item), elem), elem, where)
+
+        self.owning_loop(s, more, header, enter, lambda: [item, *owned, held])
 
     def overwrite(self, dest: Place, op: Operand, t: Type, where: Span) -> None:
         if not is_copy(t):
