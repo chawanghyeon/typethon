@@ -537,6 +537,11 @@ class FuncEmitter:
         enum = self.place(term.destination)[1]
         self.finish(term, f"tt_enum_{mangle(enum)}({args[0]}, {term.span.line})")
 
+    def exception_name(self, term: Call, types: list[Type], args: list[str]) -> None:
+        names = [*EXCEPTIONS, *self.prog.exceptions]
+        tests = "".join(f'({args[0]})->error == {self.exception_code(n)} ? "{n}" : ' for n in names)
+        self.finish(term, f'tt_str_cstr({tests}"Exception")')
+
     def finish(self, term: Call, value: str) -> None:
         if term.destination is None:
             self.emit(f"{value};")
@@ -609,6 +614,7 @@ STATEMENTS = {
     Intrinsic.PRINT: FuncEmitter.print_values,
     Intrinsic.SWAP: FuncEmitter.swap,
     Intrinsic.ENUM_OF: FuncEmitter.enum_of,
+    Intrinsic.EXCEPTION_NAME: FuncEmitter.exception_name,
 }
 UNICODE = {Intrinsic(name) for name in UNICODE_METHODS}
 

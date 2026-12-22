@@ -310,6 +310,19 @@ class Statements(CheckContext):
                 help_only(f"use one of {names} or an exception class"),
             )
 
+    def raise_cause(self, cause: ast.expr) -> None:
+        if isinstance(cause, ast.Constant) and cause.value is None:
+            return
+        var = self.named_variable(cause)
+        if var is None or var.type != EXCEPTION:
+            raise error_at(
+                cause,
+                Code.INVALID_RAISE,
+                "`from` takes the exception a handler caught, as in `except KeyError as err:`, or `None`",
+            )
+        self.reads_exception(cause)
+        self.expr(cause, None, Mode.READ)
+
     def stmt_Raise(self, s: ast.Raise) -> None:
         if s.exc is None:
             if not self.handling:
@@ -319,7 +332,9 @@ class Statements(CheckContext):
                     "a bare `raise` re-raises the exception being handled, so it belongs inside `except`",
                 )
             return
-        if isinstance(s.exc, ast.Name) and s.cause is None:
+        if s.cause is not None:
+            self.raise_cause(s.cause)
+        if isinstance(s.exc, ast.Name):
             _, var = self.variable(s.exc)
             if var is not None and var.type == EXCEPTION:
                 self.reads_exception(s.exc)

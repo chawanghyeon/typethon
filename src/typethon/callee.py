@@ -193,6 +193,13 @@ class Callee(Methods):
             return getattr(self, f"{name}_of")(e)
         if name in BUILTINS:
             return self.builtin_call(e, name)
+        if self.is_type_call(e):
+            raise error_at(
+                e,
+                Code.INVALID_CALL,
+                "`type(x)` is only supported as `type(x).__name__`",
+                help_only("compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`"),
+            )
         raise error_at(e.func, Code.UNRESOLVED_REFERENCE, f"`{name}` is not defined")
 
     def call_named(self, e: ast.Call, name: str) -> Type:

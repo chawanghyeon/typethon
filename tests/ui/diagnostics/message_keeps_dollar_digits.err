@@ -1,7 +1,8 @@
-error[unsupported-syntax]: unsupported expression `(y := 'cost $12')`
- --> message_keeps_dollar_digits.py:2:10
+error[invalid-copy]: a str has no `.copy()` in CPython
+ --> message_keeps_dollar_digits.py:2:9
   |
-2 |     x = (y := "cost $12")
-  |          ^^^^^^^^^^^^^^^
+2 |     x = "cost $12".copy()
+  |         ^^^^^^^^^^^^^^^
+  = help: use `str('cost $12')` (unsafe fix)
 
 1 error

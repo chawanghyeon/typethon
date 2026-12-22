@@ -1,5 +1,5 @@
 def main() -> None:
-    x = (y := "cost $12")
+    x = "cost $12".copy()
     print(x)
 
 

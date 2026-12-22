@@ -167,8 +167,11 @@ class Assignments(CheckContext):
             changed = not grown <= func.mutable_borrows
             func.mutable_borrows |= grown
 
+    def named_variable(self, value: ast.expr) -> Var | None:
+        return self.variable(value)[1] if isinstance(value, ast.Name) else None
+
     def is_reference(self, value: ast.expr) -> bool:
-        var = self.variable(value)[1] if isinstance(value, ast.Name) else None
+        var = self.named_variable(value)
         if var is None or is_copy(var.type):
             return False
         return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ, Kind.CAPTURE)

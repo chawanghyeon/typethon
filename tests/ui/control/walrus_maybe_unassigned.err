@@ -1,0 +1,13 @@
+error[unbound-variable]: `n` is used before it is assigned
+ --> walrus_maybe_unassigned.py:4:11
+  |
+4 |     print(n)
+  |           ^
+
+error[unbound-variable]: `m` is used before it is assigned
+ --> walrus_maybe_unassigned.py:9:15
+  |
+9 |         print(m)
+  |               ^
+
+2 errors

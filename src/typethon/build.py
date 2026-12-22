@@ -89,11 +89,12 @@ from typethon.types import (
     TupleT,
     Type,
     UnionT,
+    class_name,
     is_copy,
     wrapping,
 )
 
-MEMBER = (ast.Name, ast.Attribute, ast.Subscript)
+MEMBER = (ast.Name, ast.Attribute, ast.Subscript, ast.NamedExpr)
 IDENTITY = {"Is": "Eq", "IsNot": "NotEq"}
 
 
@@ -160,30 +161,30 @@ class Builder(DisplayBuilder):
         if kind is Destructure.UNPACK:
             self.unpack(s)
             return
-        t = self.prog.types[s.value]
+        self.assign_value(target, s.value)
+        self.end_statement(s)
+
+    def assign_value(self, target: ast.expr, value: ast.expr) -> None:
         if isinstance(target, ast.Name) and self.locals[self.variable(target)].kind is Kind.BORROW:
             ref = self.locals[self.variable(target)].ref or RefKind.SHARED
-            lent = self.lookup(s.value, ref) if s.value in self.prog.lookups else Ref(self.place(s.value), ref)
+            lent = self.lookup(value, ref) if value in self.prog.lookups else Ref(self.place(value), ref)
             self.push(Assign(Place(self.variable(target)), lent, span_of(target)))
-            self.end_statement(s)
             return
         if takes_slice(target):
-            self.store_slice(s, target)
+            self.store_slice(value, target)
             return
-        self.store(target, self.value(s.value), t)
-        self.end_statement(s)
+        self.store(target, self.value(value), self.prog.types[value])
 
     stmt_AnnAssign = stmt_Assign
 
-    def store_slice(self, s: ast.Assign | ast.AnnAssign, target: ast.Subscript) -> None:
-        assert s.value is not None and isinstance(target.slice, ast.Slice)
+    def store_slice(self, value: ast.expr, target: ast.Subscript) -> None:
+        assert isinstance(target.slice, ast.Slice)
         call = self.next_call()
-        apart = self.detached_from(target.value, [s.value])
-        source = apart.get(s.value) or self.operand(s.value, call)
+        apart = self.detached_from(target.value, [value])
+        source = apart.get(value) or self.operand(value, call)
         items = self.operand(target.value, call)
-        change = Intrinsic.SPLICE_MOVE if self.prog.uses[s.value] is Mode.OWN else Intrinsic.SPLICE
+        change = Intrinsic.SPLICE_MOVE if self.prog.uses[value] is Mode.OWN else Intrinsic.SPLICE
         self.emit_call(change, [items, *self.slice_operands(target.slice), source], None, call, span_of(target))
-        self.end_statement(s)
 
     def store(self, target: ast.expr, op: Operand, t: Type) -> None:
         if not (isinstance(target, ast.Subscript) and isinstance(self.prog.types[target.value], DictT)):
@@ -437,7 +438,7 @@ class Builder(DisplayBuilder):
         self.current = self.new_block()
 
     def is_place(self, e: ast.expr) -> bool:
-        made = e in self.prog.fresh_subscripts or e in self.prog.getters
+        made = e in self.prog.fresh_subscripts or e in self.prog.getters or self.type_named(e)
         return isinstance(e, MEMBER) and not made and not self.enum_read(e)
 
     def enum_read(self, e: ast.expr) -> bool:
@@ -447,6 +448,9 @@ class Builder(DisplayBuilder):
         return self.prog.wraps.get(e) or self.prog.boxes.get(e) or self.prog.types[e]
 
     def place(self, e: ast.expr) -> Place:
+        if isinstance(e, ast.NamedExpr):
+            self.assign_value(e.target, e.value)
+            return self.place(e.target)
         if isinstance(e, ast.Name):
             return self.narrowed_place(e, self.var_place(e))
         assert isinstance(e, ast.Attribute | ast.Subscript)
@@ -581,14 +585,59 @@ class Builder(DisplayBuilder):
             return
         self.push(Assign(dest, Use(Constant(e.value, t)), span_of(e)))
 
+    def into_NamedExpr(self, e: ast.NamedExpr, dest: Place) -> None:
+        self.assign_value(e.target, e.value)
+        self.into_Name(e.target, dest)
+
     def into_Name(self, e: ast.expr, dest: Place) -> None:
         place = self.place(e)
         op = moved(place, self.prog.types[e], span_of(e))
         self.push(Assign(dest, Use(op), span_of(e)))
 
+    def type_named(self, e: ast.expr) -> bool:
+        return isinstance(e, ast.Attribute) and e.attr == "__name__"
+
+    def into_type_name(self, e: ast.Attribute, dest: Place) -> None:
+        assert isinstance(e.value, ast.Call)
+        arg = e.value.args[0]
+        if self.prog.types[arg] == NONE:
+            self.push(Assign(dest, Use(Constant("NoneType", STR)), span_of(e)))
+            return
+        self.name_of(self.address(arg), self.prog.types[arg], dest, span_of(e))
+
+    def name_of(self, place: Place, t: Type, dest: Place, where: Span) -> None:
+        if isinstance(t, OptT):
+            has, none = Copy(place.project(Field("has"))), Constant("NoneType", STR)
+            held = partial(self.name_of, place.project(Field("val")), t.inner, dest, where)
+            self.diamond(has, held, lambda: self.push(Assign(dest, Use(none), where)), where)
+        elif isinstance(t, UnionT):
+            self.member_name(place, t, 0, dest, where)
+        elif isinstance(t, DynT) or t == EXCEPTION:
+            name = Intrinsic.CLASS_NAME if isinstance(t, DynT) else Intrinsic.EXCEPTION_NAME
+            self.emit_call(name, [self.ref_to(place, t, RefKind.SHARED, None, where)], dest, None, where)
+        else:
+            self.push(Assign(dest, Use(Constant(class_name(t), STR)), where))
+
+    def member_name(self, place: Place, t: UnionT, i: int, dest: Place, where: Span) -> None:
+        held = partial(self.name_of, place.project(Field(f"m{i}")), t.members[i], dest, where)
+        if i == len(t.members) - 1:
+            held()
+            return
+        is_member = self.temp(BOOL, "the member held")
+        tag = BinaryOp("Eq", Copy(place.project(Field("tag"))), Constant(i, INT), where.line)
+        self.push(Assign(Place(is_member), tag, where))
+        self.diamond(
+            Copy(Place(is_member)),
+            held,
+            partial(self.member_name, place, t, i + 1, dest, where),
+            where,
+        )
+
     def into_Attribute(self, e: ast.Attribute, dest: Place) -> None:
         if e in self.prog.getters:
             self.call_expr(self.prog.getters[e], dest)
+        elif self.type_named(e):
+            self.into_type_name(e, dest)
         elif e in self.prog.members:
             self.push(Assign(dest, Use(Constant(self.prog.members[e], self.prog.types[e])), span_of(e)))
         elif self.enum_read(e):

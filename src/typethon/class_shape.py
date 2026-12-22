@@ -350,3 +350,8 @@ def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
         seen.add(arg.arg)
         if arg.annotation is None and not (receiver and i == 0):
             raise error_at(arg, Code.MISSING_ANNOTATION, f"parameter `{arg.arg}` needs a type annotation")
+    for bound in [n for f in ast.walk(node) if isinstance(f, ast.Lambda) for n in ast.walk(f.body)]:
+        if isinstance(bound, ast.NamedExpr):
+            raise error_at(
+                bound, Code.UNSUPPORTED_SYNTAX, "`:=` is not supported inside a lambda", help_only("write a `def`")
+            )

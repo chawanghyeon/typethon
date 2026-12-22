@@ -9,6 +9,8 @@ from typethon.program import CallTarget, Func, InstanceOf
 from typethon.types import (
     BOOL,
     BUILTIN_CLASSES,
+    NONE,
+    STR,
     ClassT,
     DynT,
     FnT,
@@ -65,6 +67,25 @@ class Dispatch(CheckContext):
 
     def lineage(self, name: str) -> list[str]:
         return [name, *self.ancestors(name)]
+
+    def is_type_call(self, e: ast.expr) -> bool:
+        if not (isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "type"):
+            return False
+        taken = (*self.funcs, *self.classes, *self.enums, *self.record_nodes, *self.current().vars, *self.lifted)
+        return "type" not in taken
+
+    def type_name(self, e: ast.Attribute) -> Type:
+        call = e.value
+        assert isinstance(call, ast.Call)
+        if call.keywords or len(call.args) != 1 or isinstance(call.args[0], ast.Starred):
+            raise error_at(call, Code.INVALID_CALL, "`type` takes one value, as in `type(x).__name__`")
+        value = call.args[0]
+        self.reads_exception(value)
+        if isinstance(value, ast.Constant) and value.value is None:
+            self.types[value], self.uses[value] = NONE, Mode.READ
+        elif self.expr(value, None, Mode.READ) == NONE:
+            raise error_at(value, Code.INVALID_CALL, "`type` takes a value, and this call returns None")
+        return STR
 
     def instance_call(self, e: ast.Call) -> Type:
         tested = e.args[1] if len(e.args) == 2 and isinstance(e.args[1], ast.Name) else None

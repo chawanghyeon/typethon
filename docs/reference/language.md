@@ -283,7 +283,22 @@ references, such as graphs, hold list indices instead.
   `class ParseError(ValueError): pass`, which names one base exception defined above it and holds only `pass`. The
   message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
   key instead, an `int`, `str` or `bool`. A `raise` ends its path as `return` does, and `if x is None: raise ...`
-  narrows `x` after it. `raise ... from` is rejected.
+  narrows `x` after it. `raise E(...) from err` takes the exception a handler caught, or `None`: which handler
+  catches the new exception and what the program prints are as in CPython, but the exception is not kept as the
+  new one's `__cause__`, so an uncaught one ends the process with its own message alone, without the chain of
+  causes that CPython's traceback shows, as a panic message differs from a traceback in any case. Any other
+  expression after `from` is rejected.
+- `type(x).__name__` is a `str`: the name of `x`'s class as CPython gives it (`int`, `str`, `list`, `dict`, `tuple`,
+  `NoneType`, `function`, an enum, class or generic class without its arguments). For an object of a class with
+  subclasses it is the name of the class the object holds, for a union or optional the name of the member held, and for
+  a caught exception the name of the raised class, including classes of the module. `x` is still evaluated. `type(x)`
+  anywhere else is rejected in favour of `isinstance` or `type(x).__name__`.
+- `name := value` inside `if`, `elif`, `while`, comprehension conditions, `and`/`or` and call arguments assigns
+  `name` as `name = value` does, and the expression is then the variable: it follows the ownership rules of reading
+  the name there, so `(m := d.get(k)) is not None` narrows `m` in the body. The variable belongs to the function, also
+  when assigned inside a comprehension. A variable assigned on one side of `and` or `or` only is possibly unassigned
+  after it, so `if a and (n := f()) > 0: print(n)` is rejected as unassigned, because a condition is evaluated into one
+  value before it is tested. `:=` inside a lambda is rejected.
 - `try` with `except E:`, `except (A, B):`, `except E as e:` and `else:` catches an exception by class through
   CPython's hierarchy, including the `IndexError`, `KeyError`, `ZeroDivisionError` and others that operations
   raise; the first handler that matches runs, and an exception no handler matches keeps unwinding. `e` holds the

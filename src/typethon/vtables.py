@@ -5,7 +5,7 @@ from typethon.types import NONE, DynT
 
 HEAD = (
     "struct tt_vt { int64_t cls; int64_t size; void (*drop)(void *); void (*copy)(void *, void *); "
-    "void (*repr)(void *); bool (*eq)(void *, void *); };"
+    "void (*repr)(void *); bool (*eq)(void *, void *); const char *name; int64_t name_len; };"
 )
 
 
@@ -55,7 +55,9 @@ def head(prog: Program, cls: str) -> str:
     c = c_name(cls)
     eq = f"tt_ve_{c}" if prog.classes[cls].dataclass else "NULL"
     ident = prog.class_ranges()[cls][0]
-    return f"{{{ident}, sizeof(tt_C_{c}), tt_vd_{c}, tt_vc_{c}, tt_vr_{c}, {eq}}}"
+    name = cls.partition("[")[0].encode()
+    text = "".join(f"\\{b:03o}" for b in name)
+    return f'{{{ident}, sizeof(tt_C_{c}), tt_vd_{c}, tt_vc_{c}, tt_vr_{c}, {eq}, "{text}", {len(name)}}}'
 
 
 def fits(prog: Program, cls: str, slot: Func) -> bool:
@@ -128,6 +130,7 @@ def vtable_functions(prog: Program, bodies: dict[str, Body]) -> list[str]:
             "static bool tt_isa(const tt_vt *vt, int64_t low, int64_t high) { "
             "return vt->cls >= low && vt->cls < high; }"
         )
+        defs.append("static tt_str tt_class_name(const tt_vt *vt) { return tt_str_new(vt->name, vt->name_len); }")
     for cls, target in sorted(prog.boxings):
         c, t = c_name(cls), c_name(target)
         defs.append(

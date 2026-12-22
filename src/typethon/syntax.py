@@ -617,17 +617,6 @@ def validate_exception_names(module: Module) -> None:
 
 def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
     assert s.exc is not None
-    if s.cause is not None:
-        raise error_at(
-            s,
-            Code.UNSUPPORTED_SYNTAX,
-            "`raise ... from` is not supported",
-            Fix(
-                "raise the new exception on its own",
-                Applicability.UNSAFE,
-                (replaced(s, f"raise {source_text(s.exc)}" if s.exc else "raise"),),
-            ),
-        )
     call = s.exc if isinstance(s.exc, ast.Call) else None
     name = call.func if call is not None else s.exc
     if not isinstance(name, ast.Name) or (call is not None and call.keywords):

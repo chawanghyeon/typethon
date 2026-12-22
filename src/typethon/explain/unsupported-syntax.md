@@ -1,13 +1,15 @@
 # unsupported-syntax
 
-The construct is valid Python that typethon does not compile yet, such as the walrus operator, keyword arguments to a function, `*args`, `finally` or slice assignment. Write it with the constructs typethon supports.
+The construct is valid Python that typethon does not compile, such as `finally`, `global` or `**kwargs`. Write it with the constructs typethon supports.
 
 ## Rejected
 
 ```python
 def main() -> None:
-    x = (y := 3)
-    print(x)
+    try:
+        print("work")
+    finally:
+        print("done")
 
 
 if __name__ == "__main__":
@@ -18,9 +20,8 @@ if __name__ == "__main__":
 
 ```python
 def main() -> None:
-    y = 3
-    x = y
-    print(x)
+    print("work")
+    print("done")
 
 
 if __name__ == "__main__":

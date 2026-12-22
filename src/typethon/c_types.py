@@ -728,6 +728,7 @@ def each_variant(t: UnionT, item: Callable[[Type, str], str]) -> str:
 EXCEPTION_FUNCTIONS = [
     "static tt_str tt_exception_str(tt_exception *e) { "
     'return e->key == TT_NO_ARGS ? tt_str_new("", 0) : tt_copy_str(&e->text); }',
+    "static tt_str tt_str_cstr(const char *s) { return tt_str_new(s, (int64_t)strlen(s)); }",
     "static void tt_print_exception(tt_exception *e) { if (e->key != TT_NO_ARGS) tt_print_str(&e->text); }",
     "static void tt_reraise(tt_exception *e) { tt_raise_str(e->error, e->text, e->line); tt_raised.key = e->key; "
     "tt_raised.key_int = e->key_int; if (e->key == TT_STR_KEY) tt_keep(&tt_raised.key_str, e->key_str, e->line); }",

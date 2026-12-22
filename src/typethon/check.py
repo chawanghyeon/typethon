@@ -476,7 +476,7 @@ class Checker(
         )
 
     def place_base(self, e: ast.Attribute | ast.Subscript) -> Type | None:
-        if isinstance(e.value, ast.Name) and e.value.id in self.enums:
+        if self.enum_named(e) is not None:
             return None
         base = self.variable_place(e.value)
         if base is None or isinstance(base, EnumT) or self.getter(e, base) is not None:
@@ -744,9 +744,15 @@ class Checker(
             )
         return self.moved_whole(e, t, expected) if use is Mode.OWN else t
 
+    def infer_NamedExpr(self, e: ast.NamedExpr, expected: Type | None, use: Mode) -> Type:
+        self.assign(e.target, e.value, None)
+        self.uses[e.target] = use
+        return self.infer_Name(e.target, expected, use)
+
     def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
-        if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id in self.enums:
-            return self.enum_member(e, self.enums[e.value.id])
+        named = self.named_attribute(e)
+        if named is not None:
+            return named
         base = self.base_type(e.value)
         made = self.made_attribute(e, base)
         if made is not None:
@@ -762,6 +768,17 @@ class Checker(
         return self.member_type(e, base)
 
     infer_Subscript = infer_Attribute
+
+    def enum_named(self, e: ast.Attribute | ast.Subscript) -> Enumeration | None:
+        return self.enums.get(e.value.id) if isinstance(e.value, ast.Name) else None
+
+    def named_attribute(self, e: ast.expr) -> Type | None:
+        if not isinstance(e, ast.Attribute):
+            return None
+        if e.attr == "__name__" and self.is_type_call(e.value):
+            return self.type_name(e)
+        enum = self.enum_named(e)
+        return None if enum is None else self.enum_member(e, enum)
 
     def made_attribute(self, e: ast.expr, base: Type) -> Type | None:
         getter = self.getter(e, base)

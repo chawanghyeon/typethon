@@ -56,6 +56,8 @@ class Narrowing(CheckContext):
         self.narrowed = {k: v for k, v in saved.items() if k not in killed}
 
     def path_key(self, e: ast.expr) -> str | None:
+        if isinstance(e, ast.NamedExpr):
+            return self.path_key(e.target)
         if isinstance(e, ast.Name):
             key = self.bindings.key(e)
             return key if key in self.current().vars else None

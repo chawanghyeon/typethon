@@ -128,6 +128,8 @@ class Intrinsic(Enum):
     ENUM_OF = "enum_of"
     ENUM_NAME = "enum_name"
     ENUM_VALUE = "enum_value"
+    CLASS_NAME = "class_name"
+    EXCEPTION_NAME = "exception_name"
     NONEMPTY = "nonempty"
     BOOL = "bool"
     STR = "str"

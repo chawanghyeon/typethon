@@ -301,6 +301,16 @@ def runtime_class(t: Type) -> str:
     return RUNTIME_CLASSES.get(type(t)) or getattr(t, "name", "")
 
 
+def class_name(t: Type) -> str:
+    if t == NONE:
+        return "NoneType"
+    if isinstance(t, IterT):
+        return "generator"
+    if isinstance(t, FnT | ClosureT):
+        return "function"
+    return runtime_class(t).partition("[")[0]
+
+
 def member_help(t: Type | None) -> Fix | None:
     if not isinstance(t, UnionT):
         return None

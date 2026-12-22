@@ -172,6 +172,9 @@ class CheckContext(ABC):
     def changed(self, target: ast.Subscript) -> Type: ...
 
     @abstractmethod
+    def named_variable(self, value: ast.expr) -> Var | None: ...
+
+    @abstractmethod
     def slice_target(self, target: ast.Subscript) -> ListT: ...
 
     @abstractmethod
@@ -221,6 +224,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def reads_exception(self, e: ast.expr) -> None: ...
+
+    @abstractmethod
+    def is_type_call(self, e: ast.expr) -> bool: ...
 
     @abstractmethod
     def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None: ...
