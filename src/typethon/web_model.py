@@ -8,6 +8,9 @@ from typethon.types import LitT, Type
 
 DEFAULT_VERSION = "2.10"
 HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
+INFO_FIELD = "model_field_name"
+INFO_HELD = "model_data_"
+INFO_KNOWN = "model_has_"
 RUNTIME_KEYS = ("title", "summary", "description", "version")
 RUNTIME_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 RAW_MARK = "\x03"
@@ -104,6 +107,11 @@ class ModelField:
     choices: tuple[str, ...] = ()
     schema_extra: dict[str, object] = field(default_factory=dict)
     serializer: Serialization | None = None
+    enforced: Constraints | None = None
+
+    @property
+    def checks(self) -> Constraints:
+        return self.enforced if self.enforced is not None else self.constraints
 
     @property
     def required(self) -> bool:
@@ -156,6 +164,7 @@ class Model:
     privates: list[ModelField] = field(default_factory=list)
     root: bool = False
     serializer: Serialization | None = None
+    validate_default: bool = False
 
     def tag_values(self, key: str) -> list[str] | None:
         tag = next((f.type for f in self.fields if f.key == key), None)

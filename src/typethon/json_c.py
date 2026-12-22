@@ -65,6 +65,8 @@ KINDS: dict[type, str] = {
 EXTERNAL: dict[Type, Callable[[Type], list[str]]] = {}
 PRELUDES: dict[Type, str] = {DECIMAL: DECIMAL_JSON, UUID: UUID_JSON}
 RAW = JSONV
+EXTRAS = DictT(STR, RAW)
+EXTRA_FIELD = "model_extra"
 SECRET = ClassT("SecretStr")
 SCALAR_TYPES = (INT, FLOAT, BOOL, STR)
 NUMERIC = ("gt", "ge", "lt", "le", "multiple_of")
@@ -290,7 +292,8 @@ class Codec:
             model = self.model(t)
             served = [f.serializer.type for f in model.fields if f.serializer is not None]
             served += [model.serializer.type] if model.serializer is not None else []
-            return [*(f.type for f in model.fields), *(c.type for c in model.computed), *served]
+            kept = [EXTRAS] if model.extra == "allow" else []
+            return [*(f.type for f in model.fields), *(c.type for c in model.computed), *served, *kept]
         return [ClassT(t.name)] if isinstance(t, DynT) else components(t)
 
     def add(self, t: Type) -> None:
@@ -501,10 +504,6 @@ class Codec:
         return codec(t, read, f"{tables} tt_json_put_str(out, t[*v], t_n[*v]);")
 
     def check_model(self, model: Model) -> None:
-        if model.extra == "allow":
-            raise self.fail(
-                f"`{model.name}` allows extra fields, which typethon cannot keep in a class with fixed fields"
-            )
         unhooked = [n for n, v in model.field_validators.items() if v and (model.name, n) not in self.field_hooks]
         if unhooked or (model.model_validators and model.name not in self.model_hooks):
             raise self.fail(f"`{model.name}` has validators that no function was given for")
@@ -533,23 +532,26 @@ class Codec:
     def field_steps(self, model: Model, f: ModelField, target: str, at: str = "&at") -> list[str]:
         def hooked(hooks: Mapping[tuple[str, str], str]) -> list[str]:
             hook = hooks.get((model.name, f.name))
-            return [f"{hook}(&{target}, e, {at}, v)"] if hook else []
+            return [f"{hook}(&{target}, e, {at}, v, &r, got)"] if hook else []
 
         steps = hooked(self.before_hooks)
         if (model.str_strip_whitespace or f.strip) and STR in (f.type, present(f.type)):
             held = f"&{target}" if f.type == STR else f"tt_val_{mangle(f.type)}(&{target})"
             steps.append(f"tt_v_strip({held})" if f.type == STR else f"(!{target}.has || tt_v_strip({held}))")
-        if f.constraints.limited:
-            steps.append(f"{checker(f.type, f.constraints)}(&{target}, v, e, {at})")
+        if f.checks.limited:
+            steps.append(f"{checker(f.type, f.checks)}(&{target}, v, e, {at})")
         return steps + hooked(self.field_hooks)
 
     def checks(self, model: Model, f: ModelField, target: str, ok: str, at: str = "&at") -> str:
         steps = self.field_steps(model, f, target, at)
-        return " ".join(f"if ({ok} && !{step}) {{ {dropped(f.type, f'&{target}')} {ok} = false; }}" for step in steps)
+        wiped = f"memset(&{target}, 0, sizeof {target});"
+        return " ".join(
+            f"if ({ok} && !{step}) {{ {dropped(f.type, f'&{target}')} {wiped} {ok} = false; }}" for step in steps
+        )
 
     def prepared(self, f: ModelField) -> str:
         self.at = f.node
-        self.require(f.type, f.constraints)
+        self.require(f.type, f.checks)
         return f"r.f_{f.name}"
 
     def lookup_keys(self, model: Model, f: ModelField) -> list[str]:
@@ -568,11 +570,32 @@ class Codec:
         default = self.default_value(model, f)
         seen = f"r.f_{SET_FIELD} |= INT64_C(1) << {i}; " if model.tracked else ""
         absent = f"{target} = {default}; got[{i}] = true;" if default else "tt_fail(e, &at, node, TT_ET_MISSING);"
+        if default and steps and model.validate_default:
+            absent += " " + self.checked_default(f, target, steps)
         return (
             f"{{ tt_json *v = tt_json_get(node, {key}, {n}); tt_loc at = {{loc, {key}, 0}}; {later}"
             f"if (v) {{ got[{i}] = {read_with}(v, &{target}, e, &at); {steps} set++; {seen}"
             f"}} else {{ {absent} }} "
             f"if (!got[{i}]) ok = false; }}"
+        )
+
+    def checked_default(self, f: ModelField, target: str, steps: str) -> str:
+        shown = f"tt_text dt = {{0}}; {writer(f.type)}(&dt, &{target}); tt_str ds = tt_text_str(&dt);"
+        parsed = "tt_json_doc dd = {0}; tt_json_parse(&ds, &dd); tt_json *v = dd.root;"
+        return f"{{ {shown} {parsed} {steps} tt_json_free(&dd); tt_drop_str(&ds); }}"
+
+    def extra_read(self, t: ClassT) -> str:
+        known = f"tt_json_known_{mangle(t)}(node->names[j].ptr, node->names[j].len)"
+        copied = f"if (!{known}) {{ sub.names[k] = node->names[j]; sub.items[k++] = node->items[j]; }}"
+        return (
+            "{ int64_t n = 0; "
+            f"for (int64_t j = 0; j < node->len; j++) if (!{known}) n++; "
+            "tt_json sub = *node; sub.len = n; sub.names = NULL; sub.items = NULL; "
+            "if (n) { sub.names = tt_alloc((size_t)n * sizeof(tt_json)); "
+            "sub.items = tt_alloc((size_t)n * sizeof(tt_json)); } "
+            f"int64_t k = 0; for (int64_t j = 0; j < node->len; j++) {copied} "
+            f"{reader(EXTRAS)}(&sub, &r.f_{EXTRA_FIELD}, e, loc); "
+            "if (n) { tt_free(sub.names); tt_free(sub.items); } set += n; } "
         )
 
     def after_hook(self, model: Model, cleanup: str) -> str:
@@ -613,6 +636,8 @@ class Codec:
         fields = model.fields
         blocks = " ".join(self.field_block(model, f, i) for i, f in enumerate(fields))
         cleanup = " ".join(dropped(f.type, f"&r.f_{f.name}") for f in [*fields, *model.privates])
+        allowed = model.extra == "allow"
+        cleanup += f" {dropped(EXTRAS, f'&r.f_{EXTRA_FIELD}')}" if allowed else ""
         guarded = released([(f.type, f"&r.f_{f.name}") for f in fields])
         extra = (
             f"for (int64_t j = 0; j < node->len; j++) if (!tt_json_known_{mangle(t)}(node->names[j].ptr, "
@@ -628,7 +653,7 @@ class Codec:
             f"{str(model.dataclass).lower()}); "
             f"{ctype(t)} r = {{0}}; bool ok = true, got[{max(len(fields), 1)}] = {{false}}; int64_t set "
             f"= 0; {blocks} {extra}"
-            f"if (!ok) {{ {guarded} return false; }} {self.private_steps(model)}"
+            f"if (!ok) {{ {guarded} return false; }} {self.extra_read(t) if allowed else ''}{self.private_steps(model)}"
             f"{after}e->fields = tt_v_fields(e, set); *out = r; return true;"
         )
         return [define(read_head(t), read), self.model_write(t, model), self.known_def(t, model)]
@@ -637,6 +662,7 @@ class Codec:
         base = ClassT(t.name)
         model, m, ct = self.model(base), c_name(t.name), ctype(base)
         names = [(f.name, ctype(f.type)) for f in model.fields] + [(SET_FIELD, "int64_t")] * model.tracked
+        names += [(EXTRA_FIELD, ctype(EXTRAS))] * (model.extra == "allow")
         held = ", ".join(f".f_{name} = *({of} *)((char *)v->data + v->vt->o_{name})" for name, of in names)
         read = f"{ct} r; if (!{reader(base)}(node, &r, e, loc)) return false; *out = tt_box_{m}_as_{m}(r); return true;"
         shown = f"{ct} held = {{{held}}}; {writer(base)}(out, &held);"
@@ -700,13 +726,23 @@ class Codec:
         return write_def(t, self.written(model.serializer, plain))
 
     def model_text(self, model: Model, names: Collection[str] | None) -> str:
-        shown: list[ModelField | ComputedField] = [f for f in model.fields if not f.exclude]
-        shown = [f for f in [*shown, *model.computed] if names is None or f.name in names]
-        if not self.specs and not any(self.left_out(model, f) for f in shown):
-            parts = [self.field_write(model, f, COMMA if i else "") for i, f in enumerate(shown)]
+        fields = [f for f in model.fields if not f.exclude]
+        kept = model.extra == "allow" and names is None
+        items: list[ModelField | ComputedField | None] = [*fields, *([None] if kept else []), *model.computed]
+        shown = [f for f in items if f is None or names is None or f.name in names]
+        if (
+            not self.specs
+            and not kept
+            and not any(isinstance(f, ModelField) and self.left_out(model, f) for f in shown)
+        ):
+            parts = [self.field_write(model, f, COMMA if i else "") for i, f in enumerate(f for f in shown if f)]
             return f"{OPEN} {' '.join(parts)} {CLOSE}"
         comma = f"if (!first) {COMMA} first = false;"
-        parts = [self.picked(self.field_write(model, f, comma), f) for f in shown]
+        if kept and self.specs:
+            raise self.fail("`include` and `exclude` cannot pick among the extra keys that a model allows")
+        parts = [
+            self.extra_write(comma) if f is None else self.picked(self.field_write(model, f, comma), f) for f in shown
+        ]
         return f"{OPEN} bool first = true; {self.entered(' '.join(parts))} {CLOSE}"
 
     def picked(self, part: str, f: ModelField | ComputedField) -> str:
@@ -721,6 +757,12 @@ class Codec:
         enter = "const tt_dump_node *inc0 = tt_dump_inc, *exc0 = tt_dump_exc; tt_dump_enter();"
         keep = "const tt_dump_node *inc1 = tt_dump_inc, *exc1 = tt_dump_exc; (void)inc1; (void)exc1;"
         return f"{enter} {keep} {parts} tt_dump_inc = inc0; tt_dump_exc = exc0;"
+
+    def extra_write(self, comma: str) -> str:
+        return (
+            f"{{ tt_text xt = {{0}}; {writer(EXTRAS)}(&xt, &v->f_{EXTRA_FIELD}); "
+            f"if (xt.len > 2) {{ {comma} tt_text_put(out, xt.ptr + 1, xt.len - 2); }} tt_free(xt.ptr); }}"
+        )
 
     def subset(self, name: str, t: ClassT, names: Collection[str]) -> str:
         if self.model(t).serializer is not None:

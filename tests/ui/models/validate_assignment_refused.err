@@ -1,0 +1,7 @@
+error[invalid-class-definition]: `validate_assignment` runs the `model_validator` again after each assignment, which typethon does not
+  --> validate_assignment_refused.py:17:5
+   |
+17 |     def ordered(self) -> "Checked":
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

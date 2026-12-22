@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `Engine` is a class pydantic has no schema for, so `Car` needs `arbitrary_types_allowed=True` to hold it
+  --> arbitrary_type_field.py:11:5
+   |
+11 |     engine: Engine
+   |     ^^^^^^^^^^^^^^
+   = help: add it to `model_config`
+
+1 error

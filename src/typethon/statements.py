@@ -51,6 +51,7 @@ from typethon.types import (
     ClassT,
     CoroT,
     DictT,
+    DynT,
     IterT,
     Kind,
     ListT,
@@ -131,13 +132,20 @@ class Statements(CheckContext):
         base = self.owner_type(target)
         if base is not None and self.item_change(target, base, "__setitem__", [value]):
             return True
-        if base is None or not isinstance(target, ast.Attribute) or self.getter(target, base) is None:
+        if base is None or not isinstance(target, ast.Attribute):
             return False
         setter = SETTER + target.attr
-        if self.method_of(base, setter) is None:
+        if self.method_of(base, setter) is None or not (
+            self.getter(target, base) or self.validated_field(target, base)
+        ):
             return False
         self.rewrites[target] = Rewrite(self.operator_call(target, setter, target.value, [value], base)[0])
         return True
+
+    def validated_field(self, target: ast.Attribute, base: Type) -> bool:
+        if not isinstance(base, ClassT | DynT) or target.attr not in self.classes[base.name].fields:
+            return False
+        return not self.current().node.name.startswith(("__init__", SETTER, "model_with_", "model_updated"))
 
     def item_change(self, target: ast.expr, base: Type, name: str, values: list[ast.expr]) -> bool:
         if not isinstance(target, ast.Subscript) or self.method_of(base, name) is None:

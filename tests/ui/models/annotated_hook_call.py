@@ -4,7 +4,7 @@ from pydantic import AfterValidator, BaseModel
 
 
 class Order(BaseModel):
-    name: Annotated[str, AfterValidator(lambda value: value.upper())]
+    name: Annotated[str, AfterValidator(str.removeprefix)]
 
 
 def main() -> None:

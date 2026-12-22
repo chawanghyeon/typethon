@@ -1,7 +1,7 @@
-error[invalid-arguments]: `AfterValidator` takes the name of a function of the program that takes the value and returns it
+error[invalid-arguments]: `AfterValidator` takes the name of a function of the program that takes the value and returns it, a lambda or a method of `str`
  --> annotated_hook_call.py:7:26
   |
-7 |     name: Annotated[str, AfterValidator(lambda value: value.upper())]
-  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+7 |     name: Annotated[str, AfterValidator(str.removeprefix)]
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 1 error

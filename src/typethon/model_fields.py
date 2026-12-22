@@ -18,7 +18,7 @@ from typethon.astutil import (
 )
 from typethon.codes import Code
 from typethon.dataclass_shape import flag_value
-from typethon.errors import error_at, help_only
+from typethon.errors import error_at
 from typethon.model_types import expand, joined, nullable_member
 
 DIGIT_KEYS = ("max_digits", "decimal_places")
@@ -54,9 +54,38 @@ CONFIG_KEYS = (
     "title",
     "protected_namespaces",
     "json_schema_extra",
+    "str_to_lower",
+    "str_to_upper",
+    "str_min_length",
+    "str_max_length",
+    "validate_default",
+    "validate_assignment",
+    "arbitrary_types_allowed",
 )
-BOOLEAN_CONFIG = ("frozen", "populate_by_name", "from_attributes", "str_strip_whitespace")
+BOOLEAN_CONFIG = (
+    "frozen",
+    "populate_by_name",
+    "from_attributes",
+    "str_strip_whitespace",
+    "str_to_lower",
+    "str_to_upper",
+    "validate_default",
+    "validate_assignment",
+    "arbitrary_types_allowed",
+)
+STRING_LENGTHS = ("str_min_length", "str_max_length")
+EXTRAS = ("ignore", "forbid", "allow")
+EXTRA = "model_extra"
+REFUSED_CONFIG = {
+    "use_enum_values": "stores the value of an enum member in place of the member, so a field annotated with the enum "
+    "would hold a `str` or `int`; annotate the field with the value's type and read `.value` where the enum is needed",
+    "strict": "turns off the conversions of pydantic's lax mode, which typethon's readers keep; give a `Field` or "
+    "`Annotated` the type it must have instead",
+    "revalidate_instances": "validates a model object again where it is given as a field, which typed code never needs",
+    "coerce_numbers_to_str": "accepts a number where a `str` is expected, which a typed call never passes",
+}
 RENAMED_CONFIG = {"validate_by_name": "populate_by_name"}
+ASSIGN_SETTER = "__set_"
 HOOK_NAMES = ("AfterValidator", "BeforeValidator", "PlainSerializer")
 SETTINGS_KEYS = ("env_prefix", "env_file", "env_file_encoding", "case_sensitive", "env_ignore_empty")
 SETTINGS_REJECTED = {
@@ -106,6 +135,10 @@ class FieldDecl:
     schema_extra: dict[str, object] = field(default_factory=dict)
     shown: bool = True
     hooks: list[ast.Call] = field(default_factory=list)
+    config_limits: dict[str, int] = field(default_factory=dict)
+
+    def takes_key(self, key: str | None, by_name: bool) -> bool:
+        return self.alias == key or key in self.choices or (self.name == key and (self.alias is None or by_name))
 
     @property
     def required(self) -> bool:
@@ -126,6 +159,13 @@ class Config:
     alias_generator: str | None = None
     title: str | None = None
     json_schema_extra: dict[str, object] = field(default_factory=dict)
+    str_to_lower: bool = False
+    str_to_upper: bool = False
+    str_min_length: int | None = None
+    str_max_length: int | None = None
+    validate_default: bool = False
+    validate_assignment: bool = False
+    arbitrary_types_allowed: bool = False
     settings: bool = False
     env_prefix: str = ""
     env_files: tuple[str, ...] = ()
@@ -139,6 +179,8 @@ class Validator:
     fields: tuple[str, ...]
     mode: str
     node: ast.FunctionDef
+    reads: tuple[str, ...] = ()
+    named: bool = False
 
 
 @dataclass
@@ -487,10 +529,21 @@ def set_settings_key(config: Config, key: str, value: ast.expr) -> bool:
     return key in SETTINGS_KEYS
 
 
+def string_length(value: ast.expr, key: str) -> int:
+    found = value.value if isinstance(value, ast.Constant) else None
+    if not isinstance(found, int) or isinstance(found, bool) or found < 0:
+        raise error_at(
+            value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is a whole number of at least 0, known when compiled"
+        )
+    return found
+
+
 def set_config(config: Config, key: str, value: ast.expr) -> None:
     key = RENAMED_CONFIG.get(key, key)
     if set_settings_key(config, key, value):
         return
+    if key in REFUSED_CONFIG:
+        raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{key}` {REFUSED_CONFIG[key]}")
     if key not in CONFIG_KEYS:
         known = ", ".join(CONFIG_KEYS)
         raise error_at(
@@ -498,17 +551,23 @@ def set_config(config: Config, key: str, value: ast.expr) -> None:
         )
     if key in BOOLEAN_CONFIG:
         setattr(config, key, flag_value(value, key))
+    elif key in STRING_LENGTHS:
+        setattr(config, key, string_length(value, key))
     elif key == "extra":
-        extra = string_literal(value)
-        if extra not in ("ignore", "forbid"):
-            raise error_at(
-                value,
-                Code.UNSUPPORTED_SYNTAX,
-                '`extra` is "ignore" or "forbid"; "allow" keeps undeclared keys in a `dict[str, Any]`',
-                help_only("declare the fields the model holds"),
-            )
-        config.extra = extra
-    elif key == "alias_generator":
+        config.extra = extra_mode(value)
+    else:
+        set_named_config(config, key, value)
+
+
+def extra_mode(value: ast.expr) -> str:
+    extra = string_literal(value)
+    if extra not in EXTRAS:
+        raise error_at(value, Code.UNSUPPORTED_SYNTAX, '`extra` is "ignore", "forbid" or "allow"')
+    return extra
+
+
+def set_named_config(config: Config, key: str, value: ast.expr) -> None:
+    if key == "alias_generator":
         if not isinstance(value, ast.Name) or value.id not in ALIAS_GENERATORS:
             raise error_at(value, Code.UNSUPPORTED_SYNTAX, "`alias_generator` is `to_camel`, `to_pascal` or `to_snake`")
         config.alias_generator = value.id

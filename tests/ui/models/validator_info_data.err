@@ -1,0 +1,7 @@
+error[invalid-arguments]: `info.data` is read by the name of a field declared before the checked one: none
+  --> validator_info_data.py:11:24
+   |
+11 |         return value + info.data["confirm"]
+   |                        ^^^^^^^^^^^^^^^^^^^^
+
+1 error

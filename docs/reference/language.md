@@ -1255,8 +1255,24 @@ Structures that would hold references, such as graphs, hold list indices instead
   without checking them, `Item.model_json_schema(mode=)` is the schema pydantic writes, made at compile time and
   read as an `Any`, and `Item.model_fields` is read only where its keys are, as in `list(Item.model_fields)`,
   `for name in Item.model_fields` and `"name" in Item.model_fields`. `dict` of
-  pydantic v1, `extra="allow"`, `use_enum_values`, `validate_assignment`, `ValidationInfo`, `model_validator` in
-  another mode, a validator that gets the raw input and the other `Field` arguments are rejected with their reason.
+  pydantic v1, `use_enum_values`, `strict`, `revalidate_instances`, `coerce_numbers_to_str`, `InstanceOf`,
+  `SkipValidation`, `WrapSerializer`, `WrapValidator`, `model_validator` in another mode, a validator that gets the raw
+  input and the other `Field` arguments are rejected with their reason. `ConfigDict(str_to_lower=True)`,
+  `str_to_upper`, `str_min_length` and `str_max_length` apply to each `str` and `str | None` field as pydantic does
+  (strip, then the limits, then the case, then the validators; a `Field` limit replaces the one of the config), and are
+  rejected for a field that holds `str` inside another type; a subclass keeps them. `validate_default=True` checks a
+  default when the model is read from JSON, as a call of the model always does here. `extra="allow"` keeps the keys no
+  field names in `model_extra` (also `__pydantic_extra__`), a `dict[str, Any]` that a call fills from its keywords that
+  name no field and a JSON read from its undeclared keys, written after the fields; a subclass and its base agree on
+  it, and a `RootModel` cannot allow extras. `validate_assignment=True` checks `m.x = v` with the checks of the field
+  and raises `ValidationError`, leaving the field unchanged; `m.x += 1` and a model with a `model_validator` are
+  rejected. A model field of a class of the program that is no model, dataclass or enum needs
+  `arbitrary_types_allowed=True`. A `@field_validator` takes `info: ValidationInfo`, where `info.data["x"]`,
+  `info.data.get("x")` and `"x" in info.data` read the field `x` declared before the checked one, `info.field_name`
+  is the field's name and `info.context` is `None`; `@field_validator("*")` checks every field. An
+  `AfterValidator`, `BeforeValidator` or `PlainSerializer` takes a function of the program, a one-parameter lambda
+  or a method of `str` (`str.strip`, `str.lower`, ...), and `Name = Annotated[str, AfterValidator(f)]` at module level
+  is used as the whole annotation of a model field and nowhere else.
   `PositiveInt`, `NegativeInt`, `NonNegativeInt`, `NonPositiveInt`, their `Float` forms, `conint`, `confloat`,
   `constr` (`min_length`, `max_length`, `pattern`, `strip_whitespace`), `conlist` and `conset` are the same limits as
   `Field(gt=0)` and the others, with the same errors, on a field's whole type or on `T | None`; inside `list[...]` or

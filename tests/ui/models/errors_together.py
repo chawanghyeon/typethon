@@ -2,7 +2,7 @@ from pydantic import BaseModel, ConfigDict
 
 
 class Open(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(strict=True)
 
     name: str
 

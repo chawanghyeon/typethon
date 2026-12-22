@@ -3,6 +3,7 @@ from dataclasses import replace
 from typethon.c_types import c_function, ctype, mangle, raised_test
 from typethon.dump_specs import definitions
 from typethon.headers import HTTP, MODELS, SEND, WEB, WEBURL, header
+from typethon.intrinsics import c_string
 from typethon.json_c import Options, dropped, json_functions, json_prelude, label, loads, writer
 from typethon.mir import Body, Call, Copy, Move, place_type
 from typethon.program import Intrinsic, Program
@@ -10,7 +11,7 @@ from typethon.types import JSON_VALUE, ClassT, Type
 from typethon.url_types import is_url
 from typethon.web_c import crossing
 from typethon.web_files import mime_function
-from typethon.web_model import HANDLERS, Model, ModelField
+from typethon.web_model import HANDLERS, INFO_FIELD, INFO_HELD, INFO_KNOWN, Model, ModelField
 
 Hooks = dict[tuple[str, str], str]
 
@@ -24,7 +25,7 @@ def plain_model(prog: Program, name: str) -> Model:
 
 
 def known_models(prog: Program) -> dict[str, Model]:
-    plain = {name: plain_model(prog, name) for name, cls in prog.classes.items() if cls.dataclass}
+    plain = {name: plain_model(prog, name) for name, cls in prog.classes.items() if not cls.thrown}
     return plain | prog.models
 
 
@@ -42,20 +43,39 @@ def rejected(prog: Program) -> str:
     return f"static bool tt_model_raised({params}) {{ {' '.join(tests)} return false; }}"
 
 
-def hook_def(hook: str, ct: str, steps: list[str]) -> str:
-    head = f"static bool {hook}({ct} *v, tt_errors *e, const tt_loc *loc, tt_json *node)"
-    return f"{head} {{ {' '.join(steps)} return true; }}"
+def hook_def(hook: str, ct: str, steps: list[str], model: str = "") -> str:
+    owner = f", {model} *self, const bool *got" if model else ""
+    head = f"static bool {hook}({ct} *v, tt_errors *e, const tt_loc *loc, tt_json *node{owner})"
+    return f"{head} {{ {'(void)self; (void)got; ' if model else ''}{' '.join(steps)} return true; }}"
 
 
 def checked(call: str) -> str:
     return f"{call}; if (tt_unwinding) return tt_model_raised(e, loc, node);"
 
 
-def field_hook(prog: Program, bodies: dict[str, Body], hook: str, names: list[str]) -> str:
+def validator_call(prog: Program, bodies: dict[str, Body], name: str, at: tuple[str, str]) -> tuple[str, str]:
+    body, order = bodies[name], [f.name for f in prog.models[at[0]].fields]
+    prelude, args = "", ["v" if body.locals[1].ref is not None else "*v"]
+    for i, p in enumerate(prog.funcs[name].params[1:], 2):
+        if p.name == INFO_FIELD:
+            literal, n = c_string(at[1])
+            prelude, held = f"tt_str nm = tt_str_view({literal}, {n}); ", "nm"
+        elif p.name.startswith(INFO_KNOWN):
+            held = f"got[{order.index(p.name.removeprefix(INFO_KNOWN))}]"
+        else:
+            held = f"self->f_{p.name.removeprefix(INFO_HELD)}"
+        args.append(("&" if body.locals[i].ref is not None else "") + held)
+    return prelude, f"{c_function(name)}({', '.join(args)})"
+
+
+def field_hook(prog: Program, bodies: dict[str, Body], hook: str, names: list[str], at: tuple[str, str]) -> str:
     t = prog.funcs[names[0]].ret
     ct = ctype(t)
-    calls = [(checked(f"{ct} r = {called(bodies, name, 'v')}"), replaced(bodies, name, t)) for name in names]
-    return hook_def(hook, ct, [f"{{ {call} {old} *v = r; }}" for call, old in calls])
+    steps = []
+    for name in names:
+        prelude, call = validator_call(prog, bodies, name, at)
+        steps.append(f"{{ {prelude}{checked(f'{ct} r = {call}')} {replaced(bodies, name, t)} *v = r; }}")
+    return hook_def(hook, ct, steps, ctype(ClassT(at[0])))
 
 
 def replaced(bodies: dict[str, Body], name: str, t: Type) -> str:
@@ -73,7 +93,7 @@ def hooked(prog: Program, bodies: dict[str, Body], models: dict[str, Model], kin
         found = model.before_validators if kind == "before" else model.field_validators
         for field, names in found.items():
             table[name, field] = f"tt_model_{kind}_{mangle(ClassT(name))}_{field}"
-            defs.append(field_hook(prog, bodies, table[name, field], names))
+            defs.append(field_hook(prog, bodies, table[name, field], names, (name, field)))
     return table
 
 

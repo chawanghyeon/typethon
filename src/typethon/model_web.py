@@ -3,7 +3,17 @@ import ast
 from typethon.astutil import stored_attributes
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only, restore
-from typethon.model_fields import DEFAULT, DIGIT_KEYS, SERIALIZE, ComputedDecl, FieldDecl, ModelDecl, SerializerDecl
+from typethon.model_fields import (
+    ASSIGN_SETTER,
+    DEFAULT,
+    DIGIT_KEYS,
+    SERIALIZE,
+    ComputedDecl,
+    FieldDecl,
+    ModelDecl,
+    SerializerDecl,
+)
+from typethon.model_source import effective
 from typethon.models import Models
 from typethon.program import Func, Program
 from typethon.types import ClassT, DynT, OptT, Type, UnionT
@@ -56,6 +66,7 @@ def field_info(f: FieldDecl, t: Type) -> ModelField:
         strip=f.strip,
         choices=f.choices,
         schema_extra=f.schema_extra,
+        enforced=constraints_of(effective(f)) if f.config_limits else None,
     )
 
 
@@ -107,6 +118,7 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         privates=[field_info(f, cls.fields[f.name]) for f in decl.privates if f.name in cls.fields],
         root=decl.root,
         serializer=None if decl.whole is None else serialization(prog, f"{name}.{SERIALIZE}", decl.whole),
+        validate_default=config.validate_default,
     )
 
 
@@ -121,11 +133,14 @@ def declared_name(t: Type | None, names: set[str]) -> str | None:
     return None
 
 
+def owning_model(prog: Program, node: ast.Attribute, models: Models) -> ModelDecl | None:
+    return models.decls.get(declared_name(prog.types.get(node.value), set(models.decls)) or "")
+
+
 def check_store(prog: Program, node: ast.Attribute, models: Models) -> None:
-    owner = declared_name(prog.types.get(node.value), set(models.decls))
-    if owner is None:
+    decl = owning_model(prog, node, models)
+    if decl is None:
         return
-    decl = models.decls[owner]
     target = decl.by_name(node.attr)
     if any(p.name == node.attr for p in decl.privates):
         return
@@ -133,7 +148,7 @@ def check_store(prog: Program, node: ast.Attribute, models: Models) -> None:
         raise error_at(
             node,
             Code.INVALID_ASSIGNMENT,
-            f"`{owner}` is frozen, so pydantic raises `ValidationError` where the program assigns `{node.attr}`",
+            f"`{decl.name}` is frozen, so pydantic raises `ValidationError` where the program assigns `{node.attr}`",
             help_only(CHANGED_COPY),
         )
     if models.fields_set and decl.tracked and target is not None:
@@ -146,16 +161,26 @@ def check_store(prog: Program, node: ast.Attribute, models: Models) -> None:
         )
 
 
+def check_augmented(prog: Program, node: ast.Attribute, models: Models) -> None:
+    decl = owning_model(prog, node, models)
+    if decl is not None and decl.config.validate_assignment and decl.by_name(node.attr) is not None:
+        message = f"`{node.attr}` is changed in place, which skips the checks of `validate_assignment` in `{decl.name}`"
+        raise error_at(node, Code.INVALID_ASSIGNMENT, message, help_only(f"assign `{node.attr}` its new value"))
+
+
 def check_function(prog: Program, func: Func, models: Models) -> None:
     for node in stored_attributes(func.node):
         check_store(prog, node, models)
+    for node in ast.walk(func.node):
+        if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Attribute):
+            check_augmented(prog, node.target, models)
 
 
 def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
     if not models.decls:
         return
     for func in prog.funcs.values():
-        if func.name.rpartition(".")[2].startswith(("model_with_", "model_updated")):
+        if func.name.rpartition(".")[2].startswith(("model_with_", "model_updated", ASSIGN_SETTER)):
             continue
         with errors.within():
             check_function(prog, func, models)

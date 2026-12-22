@@ -1,6 +1,8 @@
 import ast
 import copy
+import re
 from collections.abc import Container
+from dataclasses import replace
 from typing import TypeVar
 
 from typethon.astutil import (
@@ -18,7 +20,9 @@ from typethon.astutil import (
 from typethon.codes import Code
 from typethon.decimals import decimal_text
 from typethon.errors import error_at
+from typethon.model_extra import allows, extra_parameter, extra_store
 from typethon.model_fields import (
+    ASSIGN_SETTER,
     DEFAULT,
     DIGIT_KEYS,
     SERIALIZE,
@@ -199,10 +203,14 @@ def constraint_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     return [*number_checks(f, kind), *sized_checks(f, kind)] if kind in ("int", "float") else sized_checks(f, kind)
 
 
+def effective(f: FieldDecl) -> FieldDecl:
+    return replace(f, limits={**f.config_limits, **f.limits}) if f.config_limits else f
+
+
 def chain_lines(f: FieldDecl, shown: str) -> list[str]:
     core, optional = core_of(f.annotation)
     lines: list[str] = []
-    for i, (condition, kind, message) in enumerate(constraint_checks(f, kind_of(core))):
+    for i, (condition, kind, message) in enumerate(constraint_checks(effective(f), kind_of(core))):
         lines += [f"{'if' if i == 0 else 'elif'} {condition}:", f"    {error_call(f, kind, message, shown)}"]
     return [f"if self.{f.name} is not None:", *indented(lines)] if optional and lines else lines
 
@@ -215,8 +223,13 @@ def strip_lines(f: FieldDecl) -> list[str]:
     return [f"if self.{f.name} is not None:", f"    {line}"] if optional else [line]
 
 
+def validator_call(owner: str, v: Validator, f: FieldDecl) -> str:
+    given = [f"self.{f.name}", *(part for name in v.reads for part in (f"_ok_{name}", f"self.{name}"))]
+    return f"{owner}.{v.name}({', '.join([*given, *([repr(f.name)] if v.named else [])])})"
+
+
 def validator_lines(owner: str, v: Validator, f: FieldDecl, mark: str, shown: str) -> list[str]:
-    lines = [f"if len(_errors) == {mark}:", "    try:", f"        self.{f.name} = {owner}.{v.name}(self.{f.name})"]
+    lines = [f"if len(_errors) == {mark}:", "    try:", f"        self.{f.name} = {validator_call(owner, v, f)}"]
     for exception, prefix, kind in HANDLERS:
         message = f"{prefix!r} + str(_caught)"
         lines += [f"    except {exception} as _caught:", f"        {error_call(f, kind, message, shown)}"]
@@ -253,6 +266,15 @@ def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
     if not checked:
         return []
     return [*lines, *([f"{mark} = len(_errors)"] if mine else []), *checked]
+
+
+def noted_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
+    lines = field_lines(decl, f, index)
+    if not any(f.name in v.reads for v in decl.validators):
+        return lines
+    if not lines:
+        return [f"_ok_{f.name} = True"]
+    return [f"_was_{f.name} = len(_errors)", *lines, f"_ok_{f.name} = len(_errors) == _was_{f.name}"]
 
 
 def given_lines(decl: ModelDecl) -> list[str]:
@@ -300,6 +322,7 @@ def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
 
 def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
     listed = [f"{f.name}: {parameter_type(f.annotation)}" for f in decl.fields]
+    listed += [extra_parameter()] if allows(decl) else []
     given = [f"{GIVEN}: int"] if decl.model_validators or decl.tracked else []
     params = ", ".join([*listed, *given, *(["model_raw: bool = False"] if raw else [])])
     header = (
@@ -307,10 +330,11 @@ def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
     )
     function = parsed(header, decl.node, ast.FunctionDef)
     stored = [f"self.{f.name} = {f.name}" for f in decl.fields] or ["pass"]
+    stored += [extra_store()] if allows(decl) else []
     stored += [f"self.{SET_FIELD} = {GIVEN}"] if decl.tracked else []
     stored += [f"self.{p.name} = {tree_text(p.filled)}" for p in decl.privates if p.filled is not None]
     body = statements(stored, decl.node)
-    checks = [s for i, f in enumerate(decl.fields) for s in statements(field_lines(decl, f, i), f.node)]
+    checks = [s for i, f in enumerate(decl.fields) for s in statements(noted_lines(decl, f, i), f.node)]
     if checks:
         checks = [*statements(["_errors: list[str] = []"], decl.node), *checks]
         checks += statements([f"if _errors:\n    _model_failed({title_text(decl)}, _errors)"], decl.node)
@@ -340,6 +364,28 @@ def shown_functions(decl: ModelDecl) -> list[str]:
         f"def __str__(self) -> str:\n    return {joined(' ')}",
         f"def __repr__(self) -> str:\n    return {title} + '(' + {joined(', ')} + ')'",
     ]
+
+
+def setter_text(decl: ModelDecl, f: FieldDecl, index: int) -> str:
+    title = decl.config.title or decl.name
+    reads = dict.fromkeys(name for v in decl.validators if f.name in v.fields for name in v.reads)
+    checks = [f"_ok_{name} = True" for name in reads]
+    checks += [re.sub(rf"self\.{f.name}\b", "_new", line) for line in field_lines(decl, f, index)]
+    head = f"def {ASSIGN_SETTER}{f.name}(self: inout[Self], value: {parameter_type(f.annotation)}) -> None:"
+    body = [f"_new: {tree_text(f.annotation)} = value", "_errors: list[str] = []", *checks]
+    body += ["if _errors:", f"    _model_failed({title!r}, _errors)", f"self.{f.name} = _new"]
+    return "\n".join([head, *indented(body)])
+
+
+def setter_functions(decl: ModelDecl) -> list[str]:
+    if not decl.config.validate_assignment:
+        return []
+    if decl.model_validators:
+        message = (
+            "`validate_assignment` runs the `model_validator` again after each assignment, which typethon does not"
+        )
+        raise error_at(decl.model_validators[0], Code.INVALID_CLASS_DEFINITION, message)
+    return [setter_text(decl, f, i) for i, f in enumerate(decl.fields)]
 
 
 def default_functions(decl: ModelDecl) -> list[str]:
@@ -415,6 +461,7 @@ def method_functions(
         *shown_functions(decl),
         *default_functions(decl),
         *serializer_functions(decl),
+        *setter_functions(decl),
         *json_functions(decl, used, diverges),
     ]
     if "model_fields_set" in used and decl.tracked:

@@ -2,7 +2,7 @@ import ast
 import copy
 import inspect
 import re
-from collections.abc import Container
+from collections.abc import Collection, Container, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 
@@ -27,11 +27,14 @@ from typethon.astutil import (
 )
 from typethon.class_shape import constant, is_field, members, methods_of
 from typethon.codes import Code
-from typethon.errors import Applicability, CompileError, Diagnostics, Edit, Fix, Span, error_at, help_only, inserted
+from typethon.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, inserted
 from typethon.imports import renamed_import
-from typethon.model_annotated import annotated_hooks
+from typethon.model_aliases import refuse_elsewhere, substitute_aliases, take_aliases
+from typethon.model_annotated import annotated_hooks, changed_text_settings
 from typethon.model_calls import RAW, FieldKeys, raw_construct, schema_call
+from typethon.model_classes import check_arbitrary, keyed_field, plain_classes
 from typethon.model_computed import computed_decl
+from typethon.model_extra import EXTRA_ATTRIBUTE, EXTRA_FIELD, allows, check_extra, extra_declaration, split_extras
 from typethon.model_fields import (
     ALIAS_GENERATORS,
     ComputedDecl,
@@ -50,11 +53,11 @@ from typethon.model_fields import (
     with_aliases,
 )
 from typethon.model_generics import generic_names, inherited_fields, model_bases, open_bounds, type_variables
+from typethon.model_info import rewrite_info
 from typethon.model_settings import SETTINGS_SUPPORT, settings_call, settings_functions
 from typethon.model_source import (
     GIVEN,
     SET_FIELD,
-    field_lines,
     helper_functions,
     init_function,
     method_functions,
@@ -79,6 +82,7 @@ SUPPORTED = (
     "BeforeValidator",
     "PlainSerializer",
     "ValidationError",
+    "ValidationInfo",
     "computed_field",
     "field_serializer",
     "field_validator",
@@ -170,8 +174,11 @@ UNCHECKED_EMAIL = "checks the address with the `email-validator` package, whose 
 REASONS = {
     "EmailStr": UNCHECKED_EMAIL,
     "NameEmail": UNCHECKED_EMAIL,
-    "ValidationInfo": "gives a validator the fields read before it, which a typed validator does not take",
     "SerializationInfo": "gives a serializer the dump options, which a typed serializer does not take",
+    "InstanceOf": "tests the class of a value without reading it, which a typed field never needs",
+    "SkipValidation": "keeps a value unchecked, which a typed field never holds",
+    "WrapSerializer": "runs a handler around the default writer, which typethon has no value for",
+    "WrapValidator": "runs a handler around the default checks and merges their errors, which typethon does not do",
 }
 MOVED = {"BaseSettings": "moved to `pydantic_settings`, as `from pydantic_settings import BaseSettings`"}
 REJECTED = {
@@ -419,25 +426,35 @@ def named_fields(call: ast.Call, fields: Container[str], what: str) -> list[str]
     return names
 
 
-def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Container[str]) -> Validator:
+def validator_targets(call: ast.Call, fields: Collection[str]) -> list[str]:
+    if len(call.args) == 1 and string_literal(call.args[0]) == "*":
+        return list(fields)
+    return named_fields(call, fields, "field_validator")
+
+
+def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Mapping[str, FieldDecl]) -> Validator:
     if call is None or not call.args:
         raise error_at(
             item,
             Code.INVALID_CLASS_DEFINITION,
             '`field_validator` names the fields it checks, as `@field_validator("name")`',
         )
-    names = named_fields(call, fields, "field_validator")
+    names = validator_targets(call, fields)
     mode = validator_mode(call)
     a = item.args
-    if len(a.args) != 2 or a.vararg or a.kwonlyargs or a.kwarg or a.defaults:
-        message = "a validator takes `cls` and the value; typethon has no `ValidationInfo`"
-        raise error_at(item, Code.INVALID_CLASS_DEFINITION, message)
+    if len(a.args) < 2 or len(a.args) > 3 or a.vararg or a.kwonlyargs or a.kwarg or a.defaults:
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, "a validator takes `cls`, the value and `info`")
     value = a.args[1].annotation
     if mode == "before" and isinstance(value, ast.Name) and value.id in ("Any", "object"):
         message = "a `before` validator gets the value as the type of the field, which a typed call always passes"
         raise error_at(value, Code.INVALID_TYPE_FORM, message)
     only_classmethod(item)
-    return Validator(item.name, tuple(names), mode, item)
+    reads = rewrite_info(item, names, fields)
+    if len(a.args) == 3 and reads is None:
+        raise error_at(
+            a.args[2], Code.INVALID_CLASS_DEFINITION, "the third parameter of a validator is `info: ValidationInfo`"
+        )
+    return Validator(item.name, tuple(names), mode, item, *(reads or ((), False)))
 
 
 class ReturnSelf(ast.NodeTransformer):
@@ -544,7 +561,7 @@ class Methods:
     whole: list[SerializerDecl] = field(default_factory=list)
 
 
-def classify(methods: list[ast.FunctionDef], fields: Container[str]) -> Methods:
+def classify(methods: list[ast.FunctionDef], fields: Mapping[str, FieldDecl]) -> Methods:
     found = Methods()
     for item in methods:
         marked = [m for d in item.decorator_list if (m := pydantic_decorator(d)) is not None]
@@ -629,11 +646,15 @@ def declare(
     config = apply_config(base_config, {**class_settings(node), **body.settings})
     rooted = named_base(base) == "RootModel"
     root = rooted or (parent is not None and parent.root)
+    check_extra(parent.config if parent is not None else None, config, root, node)
     fields = merged(parent, base, config, root_items(node, base, body.fields) if rooted else body.fields)
     if root and "root" in fields:
         fields["root"].root = True
     methods = classify(body.methods, fields)
-    hooks = annotated_hooks([f for f in fields.values() if any(f.node is item for item in body.fields)], functions)
+    if parent is not None:
+        changed_text_settings(parent.config, config, node)
+    own_fields = [f for f in fields.values() if any(f.node is item for item in body.fields)]
+    hooks = annotated_hooks(own_fields, functions, config)
     methods.validators = [*hooks.validators, *methods.validators]
     methods.serializers += hooks.serializers
     node.body += hooks.methods
@@ -658,27 +679,6 @@ def positional_fix(node: ast.Call, decl: ModelDecl) -> Fix | None:
         return None
     edits = tuple(inserted(a.lineno, f"{f.name}=", a.col_offset) for a, f in zip(node.args, decl.fields, strict=False))
     return Fix("name each argument; pydantic takes keywords only", Applicability.UNSAFE, edits)
-
-
-def named_in_errors(decl: ModelDecl, f: FieldDecl, kw: ast.keyword) -> None:
-    if kw.arg in f.choices and kw.arg != f.alias and (decl.model_validators or field_lines(decl, f, 0)):
-        message = f"`{f.name}` is checked, and pydantic names the key given in its error; write `{f.alias}=`"
-        raise error_at(kw.value, Code.INVALID_ARGUMENTS, message)
-
-
-def keyed_field(decl: ModelDecl, kw: ast.keyword) -> FieldDecl:
-    key = kw.arg
-    for f in decl.fields:
-        if f.alias == key or key in f.choices or (f.name == key and (f.alias is None or decl.config.populate_by_name)):
-            named_in_errors(decl, f, kw)
-            return f
-        if f.name == key:
-            span = Span(kw.lineno, kw.col_offset, kw.lineno, kw.col_offset + len(f.name))
-            fix = Fix(f"write `{f.alias}=`", Applicability.UNSAFE, (Edit(span, str(f.alias)),))
-            message = f"`{f.name}` is set by its alias `{f.alias}`, as `populate_by_name` is off in `{decl.name}`"
-            raise error_at(kw.value, Code.INVALID_ARGUMENTS, message, fix)
-    message = f"`{decl.name}` has no field `{key}`; pydantic would ignore the argument"
-    raise error_at(kw.value, Code.INVALID_ARGUMENTS, message, help_only("remove it"))
 
 
 def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
@@ -722,11 +722,13 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
         node.keywords.append(placed(ast.keyword("root", node.args.pop()), node))
     if node.args:
         raise positional(node, decl)
+    if any(kw.arg is None for kw in node.keywords):
+        message = "`**` cannot unpack into a model, whose fields have their own types"
+        raise error_at(next(kw.value for kw in node.keywords if kw.arg is None), Code.UNSUPPORTED_SYNTAX, message)
+    split_extras(node, decl)
     for kw in [kw for kw in node.keywords if kw.arg != RAW]:
-        if kw.arg is None:
-            raise error_at(
-                kw.value, Code.UNSUPPORTED_SYNTAX, "`**` cannot unpack into a model, whose fields have their own types"
-            )
+        if kw.arg == EXTRA_FIELD and allows(decl):
+            continue
         target = keyed_field(decl, kw)
         kw.arg, kw.value = target.name, fitted(kw.value, target)
     checked = [f.name for f in decl.fields if f.pattern is not None and not any(k.arg == RAW for k in node.keywords)]
@@ -786,6 +788,8 @@ class Sites(ast.NodeTransformer):
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.Attribute:
         self.generic_visit(node)
+        if node.attr == EXTRA_ATTRIBUTE:
+            node.attr = EXTRA_FIELD
         if node.attr in REJECTED:
             with self.errors.within():
                 raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"`{node.attr}` {REJECTED[node.attr]}")
@@ -826,6 +830,8 @@ def lower_class(decl: ModelDecl, scan: "Scan", diverges: bool, names: Container[
     if decl.tracked and decl.base is None:
         [marked] = ast.parse(f"{SET_FIELD}: int").body
         body.append(located(marked, node))
+    if allows(decl) and decl.base is None:
+        body.append(extra_declaration(node))
     body += methods_of([node])
     used = scan.used | {"model_validate"} if decl.config.settings else scan.used
     body += [
@@ -917,18 +923,26 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
     scan = Scan()
     scan.visit(tree)
     adapters = take_adapters(tree, errors)
+    aliases = take_aliases(tree)
     decls: dict[str, ModelDecl] = {}
     functions, variables = members(tree), type_variables(tree)
     open_bounds(tree)
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and model_base(node, decls) is not None:
             with errors.within():
+                substitute_aliases(node, aliases)
                 decls[node.name] = declare(node, decls, functions, variables)
                 decls[node.name].tracked = (
                     tracked or "exclude_unset" in scan.keywords or "model_fields_set" in scan.used
                 )
     scan.mutated = scan.mutating(decls)
     settings = any(d.config.settings for d in decls.values())
+    plain = plain_classes(tree, decls)
+    for decl in decls.values():
+        with errors.within():
+            check_arbitrary(decl, plain)
+    with errors.within():
+        refuse_elsewhere(tree, aliases)
     if "model_fields" in scan.used:
         FieldKeys(tree, decls, errors).visit(tree)
     sites = Sites(decls, errors)
@@ -952,6 +966,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
     replace_adapters(tree, adapters, lambda a: mentions(a, (*DIVERGES, *enums, *unlike)))
     drop_annotated(tree)
     uses_json = bool(adapters) or settings or (bool(decls) and bool(scan.used & set(JSON_METHODS)))
+    uses_json = uses_json or any(allows(d) for d in decls.values())
     return Models(
         decls, "exclude_defaults" in scan.keywords, uses_json, "model_fields_set" in scan.used, list(sites.specs)
     )

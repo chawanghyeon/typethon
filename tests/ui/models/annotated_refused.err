@@ -1,0 +1,29 @@
+error[unresolved-import]: typethon has no `pydantic.InstanceOf`, which tests the class of a value without reading it, which a typed field never needs
+ --> annotated_refused.py:3:1
+  |
+3 | from pydantic import BaseModel, InstanceOf, PlainSerializer, SkipValidation, WrapSerializer, WrapValidator
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the field as `str` and check it
+
+error[unresolved-import]: typethon has no `pydantic.SkipValidation`, which keeps a value unchecked, which a typed field never holds
+ --> annotated_refused.py:3:1
+  |
+3 | from pydantic import BaseModel, InstanceOf, PlainSerializer, SkipValidation, WrapSerializer, WrapValidator
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the field as `str` and check it
+
+error[unresolved-import]: typethon has no `pydantic.WrapSerializer`, which runs a handler around the default writer, which typethon has no value for
+ --> annotated_refused.py:3:1
+  |
+3 | from pydantic import BaseModel, InstanceOf, PlainSerializer, SkipValidation, WrapSerializer, WrapValidator
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the field as `str` and check it
+
+error[unresolved-import]: typethon has no `pydantic.WrapValidator`, which runs a handler around the default checks and merges their errors, which typethon does not do
+ --> annotated_refused.py:3:1
+  |
+3 | from pydantic import BaseModel, InstanceOf, PlainSerializer, SkipValidation, WrapSerializer, WrapValidator
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the field as `str` and check it
+
+4 errors

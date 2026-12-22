@@ -1,0 +1,13 @@
+error[invalid-class-definition]: `extra="allow"` is the same in a subclass as in its base model, whose objects the subclass stands in for
+ --> extra_subclass.py:8:1
+  |
+8 | class Open(Base):
+  | ^^^^^^^^^^^^^^^^^
+
+error[invalid-class-definition]: `extra="allow"` needs a model with fields, not a `RootModel`
+  --> extra_subclass.py:12:1
+   |
+12 | class Names(RootModel[list[str]]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

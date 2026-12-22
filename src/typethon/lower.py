@@ -620,6 +620,12 @@ def set_in_init(init: ast.FunctionDef, setters: set[str]) -> None:
                 )
 
 
+def setter_names(c: ast.ClassDef) -> set[str]:
+    methods = methods_of([c])
+    properties = {m.name for m in methods if method_decorator(m) == "property"}
+    return {m.name.removeprefix(SETTER) for m in methods if m.name.startswith(SETTER)} & properties
+
+
 def lower_methods(module: Module, errors: Diagnostics) -> None:
     for c in module.classes:
         fields = field_names(c)
@@ -627,7 +633,7 @@ def lower_methods(module: Module, errors: Diagnostics) -> None:
             if method_decorator(item) == "classmethod":
                 as_static(item, c.name)
             elif item.name == "__init__":
-                set_in_init(item, {m.name.removeprefix(SETTER) for m in methods_of([c]) if m.name.startswith(SETTER)})
+                set_in_init(item, setter_names(c))
             elif method_decorator(item) == "property" and item.name in fields:
                 raise error_at(
                     item,
