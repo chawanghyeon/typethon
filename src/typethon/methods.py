@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Sequence
 
-from typethon.astutil import as_list, is_method, is_none, loaded, named, placed, source_text
+from typethon.astutil import as_list, is_method, is_none, loaded, named, placed, source_text, store_name
 from typethon.codes import Code
 from typethon.conversions import STR_CASES, STR_PREDICATES
 from typethon.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
@@ -19,7 +19,6 @@ from typethon.program import (
     Taking,
     taken_from,
 )
-from typethon.syntax import store_name
 from typethon.types import (
     BOOL,
     INT,

@@ -15,6 +15,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from typethon import driver
 from typethon.project import SCRIPT, script
 
@@ -344,9 +346,13 @@ def socket_session(port: int, item: dict[str, object]) -> Transcript:
         status, seen = parse_head(read_head(connection))
         if status != 101:
             return Transcript(status, seen, [], read_remaining(connection))
+        early: list[Frame] = []
         for step in steps:
-            connection.sendall(step_bytes(step))
-        return Transcript(status, seen, read_frames(connection, any(s[0] == "close" for s in steps)))
+            if step[0] == "read":
+                early += [read_frame(connection) for _ in range(int(str(step[1])))]
+            else:
+                connection.sendall(step_bytes(step))
+        return Transcript(status, seen, early + read_frames(connection, any(s[0] == "close" for s in steps)))
 
 
 def read_remaining(connection: socket.socket) -> bytes:
@@ -376,3 +382,11 @@ def socket_differences(path: str, got: Transcript, want: Transcript) -> list[str
     if got.frames != want.frames or got.body != want.body:
         found.append(f"{path}: frames {got.frames}, FastAPI gives {want.frames}")
     return found
+
+
+SKIPPED = "{} not installed: add fastapi, uvicorn and python-multipart to the dev dependencies to compare with CPython"
+
+
+def needs(missing: list[str]) -> None:
+    if missing:
+        pytest.skip(SKIPPED.format(", ".join(missing)))

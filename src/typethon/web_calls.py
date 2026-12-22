@@ -30,6 +30,7 @@ from typethon.types import (
 HIDDEN = "$web_"
 MIXED = (Code.MISMATCHED_TYPES, Code.OPTIONAL_VALUE, Code.MISSING_ANNOTATION)
 RESPONSE = ClassT("WebResponse")
+STREAM = CoroT("asyncio.stream", NONE)
 JSON_DISPLAYS: dict[type, Type] = {ast.Dict: DictT(STR, JSONV), ast.List: ListT(JSONV)}
 SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "match": ([None], INT),
@@ -97,6 +98,10 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "ws_ctx": ([INT], INT),
     "ws_is": ([None], BOOL),
     "ws_fail": ([None, STR], NONE),
+    "stream_open": ([None], STREAM),
+    "stream_put": ([None, BYTES], STREAM),
+    "stream_end": ([None], STREAM),
+    "is_gone": ([None], BOOL),
 }
 
 

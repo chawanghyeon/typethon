@@ -25,6 +25,7 @@ from web_client import (
     load_sessions,
     masked_frame,
     missing_modules,
+    needs,
     parse_head,
     read_frame,
     read_head,
@@ -42,7 +43,6 @@ from web_client import (
 WEB = Path(__file__).parent / "web"
 PROGRAMS = sorted(p for p in [*WEB.glob("*.py"), *WEB.glob("*/app/main.py")] if p.with_suffix(".http.json").exists())
 SOCKETS = sorted(p for p in WEB.glob("*.py") if p.with_suffix(".ws.json").exists())
-SKIPPED = "{} not installed: add fastapi, uvicorn and python-multipart to the dev dependencies to compare with CPython"
 
 
 def program_id(program: Path) -> str:
@@ -65,11 +65,6 @@ def answers(program: Path, tmp_path: Path, ask: Callable[[Server], T]) -> tuple[
         reference.stop()
     assert (code, failures(log)) == (0, [])
     return got, want
-
-
-def needs(missing: list[str]) -> None:
-    if missing:
-        pytest.skip(SKIPPED.format(", ".join(missing)))
 
 
 @pytest.mark.parametrize("program", PROGRAMS, ids=program_id)

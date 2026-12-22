@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from typethon.astutil import (
     blank,
+    falls_through,
     is_docstring,
     is_none,
     joined_text,
@@ -21,8 +22,9 @@ from typethon.astutil import (
     unquoted,
 )
 from typethon.web_model import ParamKind, RouteParam, RouteSpec
-from typethon.web_names import made
+from typethon.web_names import intrinsic_call
 from typethon.web_params import Function, is_mutable
+from typethon.web_stream import Placement, asynced, expansion, live_parts, placement_of, poured_after
 
 HANDLER = "$handler"
 REQUEST = "$request"
@@ -30,10 +32,6 @@ GIVEN = (ParamKind.REQUEST, ParamKind.RESPONSE, ParamKind.BACKGROUND, ParamKind.
 UNTYPED = ("dict", "list", "Any", "object", "tuple", "set")
 LITERALS = {"str": str, "int": int, "bool": bool}
 Part = ast.expr | str
-
-
-def intrinsic_call(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
-    return placed(ast.Call(loaded(made(name), at), args, []), at)
 
 
 def literal_node(value: str | int | None, at: ast.AST) -> ast.Constant:
@@ -128,6 +126,9 @@ class RouteReturns(ast.NodeTransformer):
     def __init__(self, spec: RouteSpec, k: int, returns: ast.expr | None, models: set[str]) -> None:
         self.spec = spec
         self.k = k
+        self.placing = Placement()
+        self.streams = 0
+        self.pour: list[ast.stmt] = []
         self.request = REQUEST
         self.python = spec.unmodeled or (returns is None and spec.model is None)
         self.returns = None if untyped(returns) else returns
@@ -143,7 +144,17 @@ class RouteReturns(ast.NodeTransformer):
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AsyncFunctionDef:
         return node
 
+    def streamed(self, node: ast.Return, wrap: bool) -> list[ast.stmt]:
+        live = live_parts(node.value)
+        assert live is not None
+        self.streams += 1
+        first, pour = expansion(live, self.streams, self.request, wrap, node)
+        self.pour = pour or self.pour
+        return first
+
     def visit_Return(self, node: ast.Return) -> list[ast.stmt]:
+        if node in self.placing.inline or node is self.placing.wrapped:
+            return self.streamed(node, node is self.placing.wrapped)
         value = node.value
         if value is None or is_none(value):
             return [*self.empty(node), placed(ast.Return(None), node)]
@@ -177,6 +188,7 @@ class Handling:
     models: set[str]
     reshaped: Collection[str]
     shares_request: bool
+    live: bool = False
 
 
 def handler_arguments(made_node: Function, spec: RouteSpec) -> list[ast.arg]:
@@ -211,15 +223,19 @@ def handler_of(node: Function, spec: RouteSpec, index: int, handling: Handling) 
     if own is not None:
         request = own
         given = [a for a in given if a is not own]
+    placing = placement_of(body, handling.live)
     returns = RouteReturns(spec, index - 1, made_node.returns, handling.models)
+    returns.placing = placing
     returns.plain = returns.plain and f"{HANDLER}{index}" not in handling.reshaped
     returns.request = request.arg
     body = replaced_in(body, returns)
-    if not body or not isinstance(body[-1], ast.Return | ast.Raise):
+    if falls_through(body):
         body += returns.empty(node)
+    if returns.pour:
+        body = poured_after(body, returns.pour, node)
     handler_signature(made_node, given, [request], index)
     made_node.body = body
-    return made_node
+    return asynced(made_node) if placing.streams() else made_node
 
 
 def socket_handler_of(node: Function, spec: RouteSpec, index: int) -> Function:

@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Callable
 
-from typethon.astutil import Comprehension, all_leaves, leaves, loaded, named, placed, source_text, starred
+from typethon.astutil import Comprehension, all_leaves, leaves, loaded, named, placed, source_text, starred, store_name
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
@@ -18,7 +18,6 @@ from typethon.program import (
 )
 from typethon.syntax import (
     collected,
-    store_name,
 )
 from typethon.types import (
     BOOL,

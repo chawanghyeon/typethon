@@ -23,6 +23,7 @@ from typethon.astutil import (
     rows_listed,
     source_text,
     starred,
+    store_name,
     whole,
     write_as,
 )
@@ -42,7 +43,7 @@ from typethon.inherit import Copies, declared_fields, duplicate, inherit_classes
 from typethon.markers import SETTER
 from typethon.program import FIELD_LOCAL, Keyed, Taken, Taking, field_local, taken_from
 from typethon.resolve import Substitute, local_names
-from typethon.syntax import BUILTINS, Module, is_callable, is_generic, store_name, yields
+from typethon.syntax import BUILTINS, Module, is_callable, is_generic, yields
 from typethon.system_rewrite import SystemRewriter, SystemScope, logs_to_stdout
 from typethon.templates import TemplateRewriter
 from typethon.types import BUILTIN_CLASSES

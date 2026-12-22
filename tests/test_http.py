@@ -348,7 +348,7 @@ class Reply:
     body: bytes
 
     def header(self, name: str) -> str | None:
-        return next((value for key, value in self.headers if key == name), None)
+        return next((value for key, value in self.headers if key.lower() == name), None)
 
 
 class Wire:

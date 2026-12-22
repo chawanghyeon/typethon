@@ -18,13 +18,14 @@ from typethon.astutil import (
     names_of,
     placed,
     replaced_in,
+    store_name,
     unquoted,
     yielding,
 )
 from typethon.class_shape import is_async_context_manager, is_context_manager
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
-from typethon.syntax import Module, own_nodes, store_name, yields
+from typethon.syntax import Module, own_nodes, yields
 from typethon.types import CATCH_ALL
 from typethon.unpacking import assigned
 

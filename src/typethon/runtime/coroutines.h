@@ -4,6 +4,12 @@ typedef struct {
     int64_t handle;
 } tt_Awebsocket;
 
+typedef struct {
+    void *conn;
+    int line, kind;
+    bool started, failed;
+} tt_Astream;
+
 typedef struct tt_handle tt_handle;
 struct tt_handle {
     tt_task task;

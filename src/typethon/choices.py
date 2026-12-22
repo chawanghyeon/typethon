@@ -2,8 +2,7 @@ import ast
 import copy
 from collections.abc import Callable
 
-from typethon.astutil import is_not, loaded, placed
-from typethon.syntax import store_name
+from typethon.astutil import is_not, loaded, placed, store_name
 from typethon.unpacking import simple_root
 
 Tested = ast.If | ast.While | ast.IfExp | ast.Assert

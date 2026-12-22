@@ -1,10 +1,10 @@
 import ast
 from collections.abc import Callable
 
-from typethon.astutil import joined_text, loaded, named, placed, starred, string_literal
+from typethon.astutil import joined_text, loaded, named, placed, starred, store_name, string_literal
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
-from typethon.syntax import own_nodes, store_name
+from typethon.syntax import own_nodes
 
 STREAMS = {"stdin": 0, "stdout": 1, "stderr": 2}
 STREAM_CALL = "$std_stream"

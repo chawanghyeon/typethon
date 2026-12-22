@@ -190,19 +190,22 @@ class RouteWriter:
             self.put(f"if not {w('body')}({REQUEST}, {self.body_kind(flat) == 'form'}):\n    {unread}")
             self.put(f"if {w('count')}({REQUEST}) > 0:\n    {self.failure(False)}\n    return")
         values = self.solve(params)
-        self.finish(params, values)
+        handler = self.handler()
+        self.finish(params, values, isinstance(handler, ast.AsyncFunctionDef))
         head = f"async def {V}route{self.index}({REQUEST}: WebRequest) -> None: pass"
         [func] = built(head, self.route.node)
         assert isinstance(func, ast.AsyncFunctionDef)
         func.body = self.body(self.steps)
-        return [self.handler(), func]
+        return [handler, func]
 
     def handler(self) -> Function:
         program = self.program
         node = program.unit_function(self.route.func)
         if self.route.websocket:
             return socket_handler_of(node, self.spec, self.index)
-        handling = Handling(program.unit.models, program.reshaped, program.server.request_state)
+        handling = Handling(
+            program.unit.models, program.reshaped, program.server.request_state, not program.app.middleware
+        )
         return handler_of(node, self.spec, self.index, handling)
 
     def body(self, steps: list[Step]) -> list[ast.stmt]:
@@ -333,12 +336,12 @@ class RouteWriter:
         self.program.server.answers.append(Answer(self.spec))
         return lines
 
-    def finish(self, params: list[RouteParam], values: dict[str, str]) -> None:
+    def finish(self, params: list[RouteParam], values: dict[str, str], streams: bool) -> None:
         shared = self.program.server.request_state
         passed = [p for p in self.route.params if not (shared and p.kind is ParamKind.REQUEST)]
         given = keyword_arguments(passed, self.handler_values(values))
         lead = "" if self.route.websocket else f"{REQUEST}{', ' if given else ''}"
-        call = awaited(f"{V}handler{self.index}({lead}{given})", self.route.is_async)
+        call = awaited(f"{V}handler{self.index}({lead}{given})", self.route.is_async or streams)
         lines = [call, *([] if self.route.websocket else self.after_call(params))]
         if can_fail(params):
             failed = self.failure(any(isinstance(step, Enter) for step in self.steps))

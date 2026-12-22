@@ -48,6 +48,15 @@ typedef enum { TT_HP_HEAD, TT_HP_LENGTH, TT_HP_SIZE, TT_HP_DATA, TT_HP_CRLF, TT_
 enum { TT_PH_READ, TT_PH_APP, TT_PH_WRITE, TT_PH_LINGER, TT_PH_SOCKET };
 enum { TT_CONN_STEP, TT_CONN_WAIT, TT_CONN_END };
 enum { TT_SP_START, TT_SP_RUN, TT_SP_DRAIN, TT_SP_STOP, TT_SP_END };
+enum { TT_ST_NONE, TT_ST_OPEN, TT_ST_DONE };
+enum { TT_SB_NONE, TT_SB_EMPTY, TT_SB_LENGTH, TT_SB_CHUNKED, TT_SB_CLOSE };
+enum { TT_STREAM_HOLD = 65536 };
+
+typedef struct {
+    int state, body;
+    int64_t left;
+    bool gone, cancel_set;
+} tt_stream;
 
 typedef struct tt_hconn {
     tt_task task;
@@ -66,7 +75,12 @@ typedef struct tt_hconn {
     tt_sleep timer;
     bool timer_on;
     tt_ws *ws;
+    tt_stream st;
 } tt_hconn;
+
+static void tt_stream_probe(tt_hconn *c);
+static int tt_stream_wait(tt_hconn *c, tt_task *self);
+static int tt_stream_finish(tt_hconn *c, bool raised);
 
 typedef struct {
     bool (*upgrade)(tt_hconn *c);

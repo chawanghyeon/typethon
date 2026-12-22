@@ -958,10 +958,6 @@ def frozen_displays(root: ast.AST) -> set[ast.Set]:
     return {n for n in ast.walk(root) if isinstance(n, ast.Set) and len(n.elts) >= 3 and all(map(folded, n.elts))}
 
 
-def store_name(name: str, node: ast.AST) -> ast.Name:
-    return placed(ast.Name(name, ast.Store()), node)
-
-
 def validate_async_entry(tree: ast.Module, module: Module) -> None:
     guard = next((n for n in tree.body if is_main_guard(n)), None)
     module.async_entry = guard is not None and any(

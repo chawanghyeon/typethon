@@ -116,6 +116,7 @@ FUTURES = {
     "asyncio.join": "Ajoin",
     "asyncio.gather": "Agather",
     "asyncio.ws": "Awebsocket",
+    "asyncio.stream": "Astream",
     "asyncio.anext": "Aanext",
     "asyncio.aclose": "Aaclose",
 }

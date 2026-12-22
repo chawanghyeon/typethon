@@ -1,7 +1,7 @@
 import os
 
 from pydantic import Field, SecretStr, ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError  # type: ignore
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 
 class FromFile(BaseSettings):

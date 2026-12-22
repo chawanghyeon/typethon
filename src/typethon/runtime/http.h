@@ -94,10 +94,20 @@ static void tt_http_access(tt_hconn *c, int status) {
     tt_free(line.ptr);
 }
 
-static bool tt_http_frame(tt_hconn *c) {
+static int tt_http_body_mode(tt_hconn *c, int chunked, int64_t length) {
+    tt_stream *s = &c->st;
+    int status = c->resp.status;
+    s->left = chunked == 0 ? length : 0;
+    if (c->head_only) return TT_SB_EMPTY;
+    if (chunked == 1) return TT_SB_CHUNKED;
+    if (chunked == 0 || status == 204 || status == 304) return TT_SB_LENGTH;
+    return c->http10 ? TT_SB_CLOSE : TT_SB_CHUNKED;
+}
+
+static bool tt_http_reply_head(tt_hconn *c) {
     tt_response *r = &c->resp;
     tt_text *out = &c->out;
-    bool bodyless = c->head_only || r->status == 204 || r->status == 304, closing = false;
+    bool closing = false;
     int64_t length = -1;
     int chunked = -1;
     if (r->status < 200 || r->status > 599) return false;
@@ -120,17 +130,41 @@ static bool tt_http_frame(tt_hconn *c) {
         tt_http_put(out, "\r\n");
     }
     if (chunked == 0 && length < 0) return false;
-    if (closing || (c->close_req && !c->http10)) {
+    c->st.body = tt_http_body_mode(c, chunked, length);
+    bool framed = chunked < 0 && !c->http10 && r->status != 204 && r->status != 304;
+    if (framed) tt_http_put(out, "Transfer-Encoding: chunked\r\n");
+    if (closing || c->close_req || c->http10) {
         c->keep = false;
-        if (!closing) tt_http_put(out, "connection: close\r\n");
+        if (!closing) tt_http_put(out, "Connection: close\r\n");
     }
-    if (chunked < 0 && !bodyless) tt_http_put(out, "transfer-encoding: chunked\r\n");
     tt_http_put(out, "\r\n");
-    if (bodyless) return true;
-    if (chunked != 0 && r->body.len > 0) tt_http_putf(out, "%llx\r\n", (unsigned long long)r->body.len);
-    tt_text_put(out, r->body.ptr, (size_t)r->body.len);
-    if (chunked != 0) tt_http_put(out, r->body.len > 0 ? "\r\n0\r\n\r\n" : "0\r\n\r\n");
-    return chunked != 0 || length == r->body.len;
+    return true;
+}
+
+static bool tt_http_reply_body(tt_hconn *c, const char *p, int64_t n) {
+    tt_stream *s = &c->st;
+    if (n <= 0 || s->body == TT_SB_EMPTY) return true;
+    if (s->body == TT_SB_LENGTH) {
+        if (n > s->left) return false;
+        s->left -= n;
+    }
+    if (s->body == TT_SB_CHUNKED) tt_http_putf(&c->out, "%llx\r\n", (unsigned long long)n);
+    tt_text_put(&c->out, p, (size_t)n);
+    if (s->body == TT_SB_CHUNKED) tt_http_put(&c->out, "\r\n");
+    return true;
+}
+
+static bool tt_http_reply_end(tt_hconn *c) {
+    tt_stream *s = &c->st;
+    if (s->body == TT_SB_CHUNKED) tt_http_put(&c->out, "0\r\n\r\n");
+    return s->body != TT_SB_LENGTH || s->left == 0;
+}
+
+static bool tt_http_frame(tt_hconn *c) {
+    tt_response *r = &c->resp;
+    if (!tt_http_reply_head(c)) return false;
+    if (r->status == 204 || r->status == 304) return true;
+    return tt_http_reply_body(c, r->body.ptr, r->body.len) && tt_http_reply_end(c);
 }
 
 static void tt_http_answer(tt_hconn *c, bool raised) {
@@ -191,14 +225,29 @@ static void tt_conn_begin(tt_hconn *c) {
     c->app_live = true;
 }
 
+static bool tt_conn_poll_app(tt_hconn *c, tt_task *self) {
+    tt_task *t = c->app;
+    tt_stream *s = &c->st;
+    bool cancel = s->gone && s->state == TT_ST_OPEN && !s->cancel_set;
+    if (cancel) self->cancelling = true;
+    bool done = t == NULL || t->poll(t->frame, self);
+    if (cancel) {
+        s->cancel_set = !self->cancelling;
+        self->cancelling = false;
+    }
+    return done;
+}
+
 static int tt_conn_app(tt_hconn *c, tt_task *self) {
     if (!c->app_live) tt_conn_begin(c);
     tt_task *t = c->app;
-    if (t && !t->poll(t->frame, self)) return TT_CONN_WAIT;
-    bool raised = tt_unwinding;
+    tt_stream_probe(c);
+    if (!tt_conn_poll_app(c, self)) return c->st.state == TT_ST_OPEN ? tt_stream_wait(c, self) : TT_CONN_WAIT;
+    bool raised = tt_unwinding && !(c->st.gone && tt_ended_cancelled());
     tt_http_report_raised();
     if (t && t->drop) t->drop(t->frame);
     c->app = NULL;
+    if (c->st.state != TT_ST_NONE) return tt_stream_finish(c, raised);
     tt_http_answer(c, raised);
     c->phase = TT_PH_WRITE;
     c->out_pos = 0;
@@ -209,6 +258,7 @@ static int tt_conn_app(tt_hconn *c, tt_task *self) {
 static int tt_conn_next(tt_hconn *c) {
     tt_http_req_drop(c);
     tt_http_resp_drop(c);
+    c->st = (tt_stream){0};
     c->out.len = 0;
     c->out_pos = 0;
     if (!c->keep || tt_loop_stopping()) {

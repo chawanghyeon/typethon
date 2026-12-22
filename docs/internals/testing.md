@@ -34,6 +34,9 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   status, body and header except `date`, `server` and `connection`, then stops both with SIGINT and fails on a
   sanitizer report, a leaked block or an exit code other than 0. The CPython side needs `fastapi`, `uvicorn` and
   `python-multipart` installed and skips the test with a message naming what is missing.
+- `tests/web/NAME.ws.json`: websocket sessions of the same program, each a path and the frames to send (`text`, `bytes`,
+  `ping`, `frag`, `raw_hex`, `close`), where `["read", n]` waits for `n` frames first, because uvicorn sends nothing after
+  the client's close. `tests/test_stream.py` checks on a raw socket when each part of a streamed answer is sent.
 - `tests/test_operators.py`: every operator on every pair of sample values, several per type; whatever the checker
   accepts must compile and print what CPython prints, or stop with a panic where CPython raises or its `int` result
   leaves 64 bits, and whatever CPython rejects with `TypeError` must be rejected.

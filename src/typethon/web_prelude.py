@@ -162,6 +162,9 @@ class WebRequest:
     async def body(self) -> bytes:
         return ttw__web_encoded(ttw__web_part(self, 5))
 
+    async def is_disconnected(self) -> bool:
+        return ttw__web_is_gone(self)
+
 
 class UploadFile:
     def __init__(self, filename: str | None, content_type: str | None, data: own[bytes]) -> None:

@@ -1497,11 +1497,23 @@ documentation pages included. Anything outside the lists below is rejected with 
   that uses scopes runs once for each set of scopes, and `/openapi.json` lists the schemes under `securitySchemes` and
   the scopes of each operation. A scope has no space in it. A scheme that is not in this list, such as `OpenIdConnect`,
   is rejected.
-- `StreamingResponse(content, status_code=, headers=, media_type=)` takes a call of an async generator of the program, a
-  generator, a list or any iterable of `str` or
-  `bytes`, and answers with chunked transfer encoding as uvicorn does. The chunks are collected before anything is
-  sent, so the answer is one chunk, a generator that raises gives a 500 instead of a cut answer, and a stream that
-  never ends is not supported.
+- `StreamingResponse(content, status_code=, headers=, media_type=)` takes a call of a generator or async generator of
+  the program (a function of the module, one nested in the route function, a method, or a variable assigned from such a
+  call or annotated `AsyncIterator`), a list or any iterable of `str` or `bytes`. Written as `return
+  StreamingResponse(...)` in a route function, it streams as starlette does: the head is sent first, then each chunk as
+  the generator makes it (a chunk of a generator that waits arrives when it is made, so an endless feed answers), then
+  the end. The answer is chunked for an HTTP/1.1 client and, without a `content-length`, raw until the connection
+  closes for an HTTP/1.0 client; a `content-length` in `headers` is counted, and data beyond or short of it ends the
+  answer with an error as h11 does. The generator runs in the frame of the route, so a dependency that yields is still
+  open while it runs and a background task starts after the last chunk. A client that leaves cancels the generator at
+  its next `await`, so its `finally` runs, and `await request.is_disconnected()` is true after that; a slow client holds
+  the generator back once 64 KiB are unsent. An exception inside the generator after the head was sent ends the
+  connection without the closing chunk. A `return` inside `try` or `with` is left first, and then the stream runs, as
+  CPython sends the response after the function returned; this holds for one such `return` outside a loop, and any other
+  stays collected. A `StreamingResponse` made anywhere else (a helper function, an exception handler, a variable
+  that is returned later) and every one in a program with middleware is collected before anything is sent: the answer
+  is one chunk, a generator that raises gives a 500 instead of a cut answer, and a stream that never ends is not
+  supported.
 - `FileResponse(path, status_code=, headers=, media_type=, filename=, content_disposition_type=)` is written in the
   route function itself, as it reads the `Range`, `If-Range` and method of its request. It sends the headers of
   starlette 1.11.2 (`content-type` guessed with `mimetypes`, `accept-ranges`, `content-disposition`, `content-length`,

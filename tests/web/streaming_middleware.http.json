@@ -1,0 +1,5 @@
+[
+  {"method": "GET", "path": "/events/3"},
+  {"method": "GET", "path": "/events/0"},
+  {"method": "GET", "path": "/events/2", "headers": {"origin": "http://example.com"}}
+]

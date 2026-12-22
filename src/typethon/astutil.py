@@ -270,6 +270,10 @@ def is_store(n: ast.AST) -> TypeGuard[ast.Name]:
     return isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
 
 
+def store_name(name: str, node: ast.AST) -> ast.Name:
+    return placed(ast.Name(name, ast.Store()), node)
+
+
 def subscripted(name: str, item: ast.expr) -> ast.Subscript:
     return placed(ast.Subscript(loaded(name, item), item, ast.Load()), item)
 
@@ -473,7 +477,11 @@ def untaken(name: str, taken: set[str]) -> str:
     return name
 
 
-def functions_by_name(body: list[ast.stmt]) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+def falls_through(body: list[ast.stmt]) -> bool:
+    return not body or not isinstance(body[-1], ast.Return | ast.Raise)
+
+
+def functions_by_name(body: Iterable[ast.AST]) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     return {s.name: s for s in body if isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef)}
 
 

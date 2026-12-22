@@ -1,3 +1,7 @@
+import ast
+
+from typethon.astutil import loaded, placed
+
 V = "ttw__"
 
 INTRINSICS = {
@@ -79,6 +83,10 @@ INTRINSICS = {
     "ws_ctx": "(handle) -> int: the request of the connection, which fails once the application is over",
     "ws_is": "(request) -> bool: whether the request opens a websocket",
     "ws_fail": "(request, text): reports the exception that ended a websocket handler",
+    "stream_open": "(request) -> future: sends the head of a streamed answer",
+    "stream_put": "(request, chunk) -> future: sends one chunk and waits while the client reads too slowly",
+    "stream_end": "(request) -> future: ends the streamed answer",
+    "is_gone": "(request) -> bool: whether the client of a streamed answer has left",
     "ws_json": "(text) -> T: the text read as the type of the variable it is assigned to",
 }
 CANONICAL = {
@@ -121,3 +129,7 @@ def w(name: str) -> str:
 
 def made(name: str) -> str:
     return w(name).replace(V, "$", 1)
+
+
+def intrinsic_call(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
+    return placed(ast.Call(loaded(made(name), at), args, []), at)

@@ -3,12 +3,9 @@ import ast
 from typethon.astutil import (
     awaited_call,
     called_method,
-    called_name,
-    has_yield,
     is_place,
     loaded,
     method_call,
-    own_nodes,
     placed,
     source_text,
     string_literal,
@@ -19,10 +16,11 @@ from typethon.errors import Diagnostics, error_at, help_only
 from typethon.exception_classes import base_initializer
 from typethon.import_forms import given_arguments
 from typethon.natives import made_name
-from typethon.web_handlers import JsonText, intrinsic_call
+from typethon.web_handlers import JsonText
 from typethon.web_lower import WebProgram
-from typethon.web_names import CANONICAL, CHANGED, V
+from typethon.web_names import CANONICAL, CHANGED, V, intrinsic_call
 from typethon.web_params import Function, Unit, keywords, leaf, rewrite_signature, signature
+from typethon.web_stream import collected, makes_async
 
 RESPONSE_PARAMS = {
     "Response": ("content", "status_code", "headers", "media_type", "background"),
@@ -93,6 +91,7 @@ class Names(ast.NodeTransformer):
         self.routes = routes
         self.needs = needs
         self.current: str | None = None
+        self.stack: list[Function] = []
         self.http_error = False
         self.http_errors: set[str] = set()
         self.own = own
@@ -106,7 +105,9 @@ class Names(ast.NodeTransformer):
     def within(self, node: Function) -> Function:
         outer = self.current
         self.current = outer or node.name
+        self.stack.append(node)
         self.generic_visit(node)
+        self.stack.pop()
         self.current = outer
         return node
 
@@ -291,18 +292,7 @@ class Names(ast.NodeTransformer):
 
     def streamed(self, content: ast.expr, rest: list[ast.expr], node: ast.Call) -> ast.expr:
         self.needs.add("stream")
-        chunk = placed(ast.Name("$chunk", ast.Store()), node)
-        part = intrinsic_call("encoded", [loaded("$chunk", node)], node)
-        waits = int(self.makes_async(content))
-        items = placed(ast.ListComp(part, [ast.comprehension(chunk, content, [], waits)]), node)
-        join = placed(ast.Attribute(placed(ast.Constant(b""), node), "join", ast.Load()), node)
-        body = placed(ast.Call(join, [items], []), node)
-        return self.made_response([body, *rest], "stream_response", node)
-
-    def makes_async(self, content: ast.expr) -> bool:
-        name = called_name(content)
-        made = None if name is None else self.unit.defs.get(name)
-        return isinstance(made, ast.AsyncFunctionDef) and has_yield(own_nodes(made))
+        return collected(content, rest, makes_async(content, self.unit, self.stack), node)
 
     def file_response(self, args: dict[str, ast.expr], status: ast.expr, headers: ast.expr, node: ast.Call) -> ast.expr:
         if self.current not in self.routes:
