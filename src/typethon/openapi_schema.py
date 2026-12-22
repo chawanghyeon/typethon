@@ -1,8 +1,11 @@
 import ast
 import inspect
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from uuid import UUID
 
 from typethon.astutil import is_none, tree_text, union_parts
 from typethon.codes import Code
@@ -22,6 +25,7 @@ from typethon.types import (
     Type,
     UnionT,
     show,
+    temporal,
 )
 from typethon.web_model import Constraints, Model, ModelField
 
@@ -64,7 +68,7 @@ def title_of(name: str) -> str:
 
 
 def leaf_name(t: Type) -> str:
-    return t.name.rsplit(".", 1)[-1] if isinstance(t, Prim | ClassT | DynT | EnumT) else ""
+    return t.name.rsplit(".", 1)[-1] if isinstance(t, Prim | ClassT | DynT | EnumT) or temporal(t) else ""
 
 
 def is_model_ref(t: Type) -> bool:
@@ -77,7 +81,33 @@ def needs_title(t: Type) -> bool:
     return not isinstance(t, EnumT) and not is_model_ref(t)
 
 
+def duration_text(value: timedelta) -> str:
+    total = abs(value)
+    fraction = f".{total.microseconds:06}".rstrip("0") if total.microseconds else ""
+    seconds, minutes, hours = total.seconds % 60, total.seconds // 60 % 60, total.seconds // 3600
+    units = {"Y": total.days // 365, "D": total.days % 365, "H": hours, "M": minutes}
+    day, clock = ("".join(f"{units[u]}{u}" for u in part if units[u]) for part in ("YD", "HM"))
+    clock += f"{seconds}{fraction}S" if seconds or fraction or not total else ""
+    return f"{'-' if value < timedelta() else ''}P{day}{'T' if clock else ''}{clock}"
+
+
+def library_text(value: date | time | timedelta | Decimal | UUID) -> str:
+    if isinstance(value, timedelta):
+        return duration_text(value)
+    return value.isoformat() if isinstance(value, date | time) else str(value)
+
+
+def library_value(e: ast.expr) -> object:
+    made = MADE.get(name_of(e.func)) if isinstance(e, ast.Call) else None
+    if made is None or not isinstance(e, ast.Call):
+        return ast.literal_eval(e)
+    named = {kw.arg: ast.literal_eval(kw.value) for kw in e.keywords if kw.arg is not None}
+    return made(*map(ast.literal_eval, e.args), **named)
+
+
 def jsonable(value: object) -> object:
+    if isinstance(value, date | time | timedelta | Decimal | UUID):
+        return library_text(value)
     if isinstance(value, dict):
         return {key: jsonable(item) for key, item in value.items()}
     if isinstance(value, set | frozenset):
@@ -223,6 +253,9 @@ def scalar_schema(t: Prim, cons: Constraints) -> Json | None:
     return string_schema(cons) if kind == "string" else {"type": kind}
 
 
+MADE: dict[str, Callable[..., object]] = {
+    made.__name__: made for made in (date, time, datetime, timedelta, Decimal, UUID)
+}
 LIMITS = ("multiple_of", "le", "ge", "lt", "gt")
 
 
@@ -350,8 +383,8 @@ class SchemaBook:
         if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name) and expr.value.id in self.models:
             return self.member_value(expr, expr.value.id)
         try:
-            return jsonable(ast.literal_eval(expr))
-        except (ValueError, TypeError, SyntaxError, RecursionError) as e:
+            return jsonable(library_value(expr))
+        except (ArithmeticError, ValueError, TypeError, SyntaxError, RecursionError) as e:
             raise error_at(expr, Code.UNSUPPORTED_SYNTAX, "the OpenAPI document shows only literal defaults") from e
 
     def annotate(self, schema: Json, info: ModelField) -> Json:
@@ -399,7 +432,7 @@ class SchemaBook:
             return self.array_schema(t, ann, mode, cons)
         if isinstance(t, DictT):
             return self.object_schema(t, ann, mode, cons)
-        if isinstance(t, TupleT):
+        if isinstance(t, TupleT) and not temporal(t):
             return self.tuple_schema(t, ann, mode)
         return self.leaf_schema(t, mode, cons)
 

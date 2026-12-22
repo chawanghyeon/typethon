@@ -106,7 +106,6 @@ DECIMAL_CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], tuple[Type, str]]
     (Intrinsic.ABS, DECIMAL): (DECIMAL, "tt_dec_abs({0}, {line})"),
     (Intrinsic.ROUND, DECIMAL): (INT, "tt_dec_round_to_int({0}, {line})"),
     (Intrinsic.ROUND, DECIMAL, INT): (DECIMAL, "tt_dec_round({0}, {1}, {line})"),
-    (Intrinsic.BOOL, DECIMAL): (BOOL, "tt_dec_truth({0})"),
     (Intrinsic.UUID, STR): (UUID, "tt_uuid_from_str({0}, {line})"),
     (Intrinsic.STR, UUID): (STR, "tt_uuid_str({0})"),
     (Intrinsic.REPR, UUID): (STR, "tt_uuid_repr({0})"),

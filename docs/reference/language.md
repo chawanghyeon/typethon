@@ -120,8 +120,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   f-strings with specs such as `f"{d:,.2f}"` and the hash equal to that of the equal `int` match CPython. A division
   by zero raises `DivisionByZero`, an undefined result `InvalidOperation`, both under `DecimalException` and
   `ArithmeticError`. `getcontext`, `Context`, `localcontext`, `as_tuple` and a `Decimal` that crosses into Python
-  from an extension module are not supported yet. A `Decimal` is not a `NewType` base and has no truth value in a
-  condition; compare it with `0`.
+  from an extension module are not supported yet. A `Decimal` is not a `NewType` base.
 - A `UUID` is 16 bytes copied like an `int`: `UUID("...")` takes CPython's forms (32 digits, hyphens, braces, a
   `urn:uuid:` prefix) and raises `ValueError` with CPython's message, `uuid4()` reads `/dev/urandom`, `uuid5(NAMESPACE_DNS,
   name)` hashes with SHA-1 as CPython does, and `str`, `repr`, `.hex`, `==`, `<`, dict keys and set items match CPython.
@@ -140,6 +139,22 @@ Structures that would hold references, such as graphs, hold list indices instead
   write `.value`. `repr` is `<Color.RED: 'red'>` for all. `auto()` numbers a `StrEnum` with the lower case names and an
   `IntEnum` from 1; it is rejected in `(str, Enum)`, where CPython makes the number a `str`. An enum body holds no
   methods, properties or `@classmethod`s yet.
+- `date`, `time`, `datetime`, `timedelta` and `timezone` come from `from datetime import ...`, or from `import datetime`
+  written as `datetime.datetime`; importing both the module and the class `datetime` is rejected, because the name
+  would mean two things. A value is a few `int64_t` fields copied like an `int`, and is a dict key, a set item and
+  sortable. Constructors raise `ValueError` and `OverflowError` as CPython's do; `timedelta` takes ints and floats,
+  rounded half to even. These work: `today`, `now(tz)`, `fromisoformat` (CPython 3.11's grammar), `isoformat(sep,
+  timespec)`, `strftime` and `strptime` with the directives that mean the same on every platform (a literal format with
+  another directive is rejected), `fromtimestamp`, `timestamp`, `fromordinal`, `fromisocalendar`, `combine`, `date()`,
+  `time()`, `replace`, `astimezone`, `weekday`, `isoweekday`, `toordinal`, `total_seconds`, the fields, `min`, `max`,
+  `resolution`, `timezone(timedelta(hours=9))`, `timezone.utc` and `UTC`, `date` and `datetime` plus or minus a
+  `timedelta`, `datetime - datetime`, `timedelta` arithmetic and `abs`, comparison (ordering a naive value with an aware
+  one raises `TypeError`, and `==` gives `False`), `min` and `max` of two values, printing, `repr` and f-strings, whose
+  format spec is read as `strftime`. `utcnow`, `utcfromtimestamp`, `ZoneInfo`, `tzinfo`, `utcoffset`, `ctime`,
+  `timetuple`, `isinstance` tests, `sum` of timedeltas, ordering a `date` against a `datetime`, ordering a `timezone`
+  and passing a value across the extension boundary are rejected. In a pydantic model, a FastAPI parameter or a response,
+  a value is read and written as pydantic-core does, with its error types, messages and `ctx`, and the OpenAPI schema
+  has the `date-time`, `date`, `time` and `duration` formats; constraints such as `gt` on these types are rejected.
 - In a class with `__init__`, the first `self.x = value` in `__init__` declares the field `x` and its type, as mypy
   infers an attribute from `__init__`; an annotation in the class body, `x: int`, fixes the type instead. The
   compiler turns `__init__` into a function whose fields are locals and which returns them as one object at every
@@ -546,7 +561,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   A `bool` compares with an `int` or a `float` as `0` or `1`, as CPython's `bool` subclasses `int`: `flag < 2`.
   A `float` variable, field or parameter still needs a `float` value, because CPython would keep the `int` and print
   `1` where Typethon prints `1.0`.
-- A condition tests any value that can be false, as CPython does: a `bool`, a number that is not zero, a `str`, list,
+- A condition tests any value that can be false, as CPython does: a `bool`, a number, `Decimal` or `timedelta` that is not zero, a `str`, list,
   dict or set that is not empty, an object by its `__bool__` or `__len__`, and a `T | None` that holds a true value, after
   which it is a `T`. A value that is always true, such as an object of a class without those methods or a member of a
   plain `Enum`, is rejected, as TypeScript rejects a condition that always holds. `a or b` gives back an operand as in

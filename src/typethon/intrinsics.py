@@ -30,6 +30,7 @@ from typethon.types import (
     NUMBERS,
     STR,
     TEXTS,
+    ZERO_IS_FALSE,
     DictT,
     ListT,
     OptT,
@@ -406,7 +407,7 @@ def present_truth(t: OptT, arg: str) -> str:
     else:
         held = f"tt_val_{mangle(t)}({arg})"
         has, value = f"({arg})->has", f"*{held}" if is_copy(inner) else held
-    if not (inner in NUMBERS or sized(inner)):
+    if not (inner in ZERO_IS_FALSE or sized(inner)):
         return f"({has})"
     return f"({has} && {nonempty([inner], [value], 0)})"
 
@@ -415,6 +416,8 @@ def nonempty(types: list[Type], args: list[str], line: int) -> str:
     t, arg = types[0], args[0]
     if t in NUMBERS:
         return f"(({arg}) != 0)"
+    if t in ZERO_IS_FALSE:
+        return f"tt_truth_{mangle(t)}({arg})"
     if isinstance(t, OptT):
         return present_truth(t, arg)
     if isinstance(t, TupleT):

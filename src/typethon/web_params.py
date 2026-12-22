@@ -242,7 +242,7 @@ def named_type(e: ast.Name, unit: Unit) -> Type:
     if e.id in LOOSE:
         return LOOSE[e.id]
     if unit.imports.names.get(e.id) in STANDARD:
-        return Prim(e.id)
+        return Prim(unit.imports.names[e.id].rsplit(".", 1)[-1])
     primitive = next((t for t in SCALARS if isinstance(t, Prim) and t.name == e.id), None)
     if primitive is not None:
         return primitive

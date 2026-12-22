@@ -1,6 +1,7 @@
 import ast
 
 from typethon.codes import Code
+from typethon.datetimes import TEMPORAL_IMPORTS
 from typethon.decimals import DECIMAL_IMPORTS
 from typethon.errors import Applicability, CompileError, Fix, deleted_lines, error_at, help_only, replaced
 
@@ -48,7 +49,7 @@ UNSUPPORTED_IMPORTS = {
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
 
 
-IMPORTED_MODULES = ("asyncio", "copy", "math", "sys")
+IMPORTED_MODULES = ("asyncio", "copy", "datetime", "math", "sys")
 
 
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
@@ -60,6 +61,10 @@ UNTYPED = ("Any", "object")
 UNTYPED_ADVICE = (
     "write the type the value has: a union such as `int | str`, a class, or a type variable of a generic function"
 )
+
+
+def importable(module: str | None, name: str) -> bool:
+    return (module, name) in ALLOWED_IMPORTS or (module, name) in TEMPORAL_IMPORTS
 
 
 def end_line(tree: ast.Module) -> int:
@@ -80,7 +85,7 @@ def renamed_import(node: ast.stmt, alias: ast.alias) -> CompileError:
 def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> CompileError:
     module_name = node.module if isinstance(node, ast.ImportFrom) else None
     names = [(module_name, a) for a in node.names]
-    module, alias = next((m, a) for m, a in names if (m, a.name) not in ALLOWED_IMPORTS or a.asname is not None)
+    module, alias = next((m, a) for m, a in names if not importable(m, a.name) or a.asname is not None)
     if alias.asname is not None:
         return renamed_import(node, alias)
     if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name in DEPRECATED_ALIASES:
@@ -94,7 +99,7 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> C
     if module is not None and (module, alias.name) in UNSUPPORTED_IMPORTS:
         reason = UNSUPPORTED_IMPORTS[module, alias.name]
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
-    names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS) if m == module]
+    names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS | TEMPORAL_IMPORTS) if m == module]
     modules = [f"`{m}`" for m in sorted({*IMPORTED_MODULES, *(m for m, _ in ALLOWED_IMPORTS)})]
     provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; {provides}")
@@ -113,5 +118,5 @@ def imported(node: ast.stmt) -> str | None:
 
 def is_allowed_import(node: ast.stmt) -> bool:
     return isinstance(node, ast.ImportFrom) and all(
-        (node.module, a.name) in ALLOWED_IMPORTS and a.asname is None for a in node.names
+        importable(node.module, a.name) and a.asname is None for a in node.names
     )

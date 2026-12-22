@@ -91,6 +91,7 @@ class CheckContext(ABC):
     records: dict[str, NamedT]
     record_defaults: dict[str, list[ast.expr | None]]
     tuple_indexes: dict[ast.Attribute | ast.Subscript, int]
+    temporal: frozenset[str]
     tuple_slices: dict[ast.Subscript, tuple[int, ...]]
     calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]

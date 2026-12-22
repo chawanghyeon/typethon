@@ -127,6 +127,7 @@ from typethon.types import (
     components,
     is_copy,
     printable,
+    temporal,
 )
 from typethon.unicode import definitions
 from typethon.vtables import vtable_functions, vtable_instances, vtable_types
@@ -846,6 +847,13 @@ def pow10_table() -> str:
     return f"static const uint64_t tt_pow10[{len(rows)}][2] = {{{', '.join(rows)}}};"
 
 
+def assembled(definitions: list[str], functions: list[str]) -> str:
+    native = native_headers("\n".join([*definitions, *functions]))
+    at = definitions.index(header("format.h")) + 1
+    definitions[at:at] = native
+    return "\n".join([*definitions, *functions]) + "\n"
+
+
 def runtime() -> list[str]:
     out = [header(name) for name in RUNTIME]
     out.insert(RUNTIME.index("format.h"), pow10_table())
@@ -872,9 +880,10 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     vt_typedefs, vt_structs = vtable_types(prog, named)
     plain = [t for t in lists if not isinstance(t, VarTupleT)]
     fn_types, fn_structs = function_structs(prog, bodies)
-    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*plain, *values, *fn_types]] + vt_typedefs
+    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*plain, *values, *fn_types] if not temporal(t)]
+    out += vt_typedefs
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
-    out += vt_structs + [struct_def(prog, t) for t in values] + fn_structs
+    out += vt_structs + [struct_def(prog, t) for t in values if not temporal(t)] + fn_structs
     lesser = user_less(prog)
     equal = frozenset(name for name in prog.classes if method_of(prog.funcs, name, "__eq__") is not None)
     helpers = [exception_functions(bodies), class_functions(prog), *(list_functions(t, equal, lesser) for t in lists)]
@@ -910,7 +919,4 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out += [line for e in emitters for line in e.declarations()]
     out += thunks(prog, bodies)
     out += [*instances, *defs, *unicode, *statics, *models]
-    out.insert(0, literals.definition())
-    native = native_headers("\n".join([*out, *functions, *tail]))
-    at = out.index(header("format.h")) + 1
-    return "\n".join([*out[:at], *native, *out[at:], *functions, *tail]) + "\n"
+    return assembled([literals.definition(), *out], [*functions, *tail])

@@ -55,6 +55,7 @@ from typethon.resolve import (
 from typethon.special import SPECIAL, generated_from_fields, shown_by_class
 from typethon.statements import Statements
 from typethon.syntax import Module, frozen_displays, type_var_bound
+from typethon.temporals import literal_spec
 from typethon.types import (
     BOOL,
     BYTES,
@@ -63,9 +64,9 @@ from typethon.types import (
     FLOAT,
     INT,
     LIBRARY,
-    NUMBERS,
     SCALARS,
     STR,
+    ZERO_IS_FALSE,
     ClassT,
     ClosureT,
     CoroT,
@@ -93,6 +94,7 @@ from typethon.types import (
     show,
     sized,
     stored,
+    temporal,
     wrapped_by,
 )
 from typethon.web_calls import WebCalls
@@ -192,6 +194,7 @@ class Checker(
         self.killed: list[set[str]] = []
         self.enums, self.members, self.import_line = module.enums, {}, module.import_line
         self.math, self.copy_module, self.web_sites = module.math, module.copy, []
+        self.temporal = module.temporal
         self.only_read, self.temporaries = set(), set()
         self.start_awaits(module)
         self.func, self.self_type, self.loops, self.handling = None, None, 0, 0
@@ -573,7 +576,7 @@ class Checker(
         if isinstance(test, ast.BoolOp):
             self.tests.add(test)
         t = self.expr(test, BOOL, Mode.READ)
-        if t in NUMBERS or sized(t) or (isinstance(t, OptT) and self.tests_presence(t.inner)):
+        if t in ZERO_IS_FALSE or sized(t) or (isinstance(t, OptT) and self.tests_presence(t.inner)):
             self.truthy.add(test)
         elif not self.object_truth(test, t) and t != BOOL:
             raise condition_error(test, t)
@@ -584,7 +587,7 @@ class Checker(
             return not enum.mixin or all(enum.values)
         if isinstance(t, ClassT | DynT):
             return all(self.method_of(t, name) is None for name in ("__bool__", "__len__"))
-        return t in NUMBERS or t == BOOL or sized(t)
+        return t in ZERO_IS_FALSE or t == BOOL or sized(t)
 
     def object_truth(self, test: ast.expr, t: Type) -> bool:
         for name in ("__bool__", "__len__"):
@@ -719,6 +722,9 @@ class Checker(
             raise error_at(v, Code.INVALID_FORMAT, "an f-string field takes only the `!s` and `!r` conversions")
         self.reads_exception(v.value)
         t = self.expr(v.value, None, Mode.READ)
+        if temporal(t) and v.format_spec is not None and v.conversion == -1:
+            self.temporal_field(v)
+            return self.formatted(v)
         if v.conversion == -1 and isinstance(t, EnumT) and self.enums[t.name].prints_value:
             t = self.held_value(v.value, t)
         if v.value in self.lone and isinstance(t, TupleT):
@@ -748,10 +754,7 @@ class Checker(
                 else f"{show(t)} takes no format spec, as in CPython",
                 member_help(t) or help_only("write `!s` to format its text"),
             )
-        assert spec is None or isinstance(spec, ast.JoinedStr)
-        if spec is not None and not all(isinstance(p, ast.Constant) for p in spec.values):
-            raise error_at(spec, Code.INVALID_FORMAT, "a format spec cannot contain `{...}`")
-        text = "".join(str(p.value) for p in spec.values if isinstance(p, ast.Constant)) if spec else ""
+        text = literal_spec(spec)
         try:
             self.formats[v] = field(t, compound or v.conversion == ord("s"), text)
         except ValueError as err:

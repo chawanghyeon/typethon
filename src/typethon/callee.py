@@ -10,6 +10,7 @@ from typethon.astutil import (
 )
 from typethon.codes import Code
 from typethon.conversions import CONVERSIONS, MATH_ARITIES, MATH_CALLS, MATH_ROUNDING, REDUCIBLE, shown
+from typethon.datetimes import class_of
 from typethon.decimal_check import DecimalCalls
 from typethon.decimals import NATIVE_CALLS
 from typethon.errors import CHANGING_COPY, Applicability, Fix, error_at, help_only, inserted, replaced, span_of
@@ -40,6 +41,7 @@ from typethon.syntax import (
     BUILTINS,
     undefined,
 )
+from typethon.temporals import Temporals
 from typethon.types import (
     BOOL,
     DECIMAL,
@@ -49,6 +51,7 @@ from typethon.types import (
     NONE,
     PRIMS,
     STR,
+    ZERO_IS_FALSE,
     ClassT,
     DictT,
     DynT,
@@ -74,6 +77,7 @@ from typethon.types import (
     shared_items,
     show,
     sized,
+    temporal,
 )
 
 MODULE_CALLS = {"math": "math_call", "copy": "deepcopy", "bytes": "bytes_static"}
@@ -119,7 +123,7 @@ def method_owner(t: Type) -> str:
     return next((kind for kind, held in kinds.items() if isinstance(t, held)), t.name if isinstance(t, Prim) else "")
 
 
-class Callee(DecimalCalls):
+class Callee(DecimalCalls, Temporals):
     math: bool
     copy_module: bool
     import_line: int
@@ -230,7 +234,7 @@ class Callee(DecimalCalls):
             return self.call_object(e, e.func)
         if name in self.funcs or name in self.classes or name in self.record_nodes:
             return self.call_named(e, name)
-        if name in self.new_types or name in self.enums:
+        if name in self.new_types or name in self.enums or class_of(name, self.temporal) is not None:
             return self.named_value(e, name)
         if e in self.keyed or name in ("set", "frozenset", "tuple"):
             return self.keyed_call(e, name) if e in self.keyed else getattr(self, f"{name}_of")(e)
@@ -255,6 +259,9 @@ class Callee(DecimalCalls):
         return self.call_attribute(e, f)
 
     def named_value(self, e: ast.Call, name: str) -> Type:
+        cls = class_of(name, self.temporal)
+        if cls is not None and name not in self.new_types and name not in self.enums:
+            return self.temporal_new(e, cls)
         t = EnumT(name) if name in self.enums else self.named_type(name)
         assert isinstance(t, EnumT | NewT)
         no_keywords(e)
@@ -335,12 +342,21 @@ class Callee(DecimalCalls):
             return getattr(self, MODULE_CALLS[f.value.id])(e, f)
         if e in self.keyed:
             return self.keyed_call(e, "sort")
-        static = self.static_method(f)
-        if static is not None:
-            return self.invoke(e, static, static.params, f"`{f.attr}`")
+        found = self.class_call(e, f)
+        if found is not None:
+            return found
         t = self.bound_call(e, f)
         self.receivers.add(e)
         return t
+
+    def class_call(self, e: ast.Call, f: ast.Attribute) -> Type | None:
+        owner = self.temporal_owner(f.value)
+        if owner is not None:
+            return self.temporal_static(e, f, owner)
+        static = self.static_method(f)
+        if static is None:
+            return None
+        return self.invoke(e, static, static.params, f"`{f.attr}`")
 
     def math_call(self, e: ast.Call, f: ast.Attribute) -> Type:
         name, what = f.attr, f"`math.{f.attr}`"
@@ -443,6 +459,8 @@ class Callee(DecimalCalls):
             self.expr(f.value, None, Mode.INOUT)
             return NONE
         recv = self.base_type(f.value)
+        if temporal(recv):
+            return self.temporal_method(e, f, recv)
         if isinstance(recv, TaskT):
             return self.task_call(e, f, recv)
         callee = self.method_of(recv, f.attr)
@@ -613,7 +631,7 @@ class Callee(DecimalCalls):
             found = self.sized_object(e, name, t)
             if found is not None:
                 return found
-        if name in SIZED_BUILTINS and sized(t):
+        if (name in SIZED_BUILTINS and sized(t)) or (name == "bool" and t in ZERO_IS_FALSE):
             intrinsic, result = SIZED_BUILTINS[name]
             self.calls[e] = intrinsic
             return result

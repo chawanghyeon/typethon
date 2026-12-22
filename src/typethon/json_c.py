@@ -7,10 +7,11 @@ from dataclasses import dataclass, field
 
 from typethon.c_types import c_name, ctype, drop, live_entry, mangle, prototype, variants
 from typethon.codes import Code
+from typethon.datetimes import JSON_TEMPORALS, WRITTEN
 from typethon.decimals import decimal_bound
 from typethon.enums import int_table, value_table
 from typethon.errors import CompileError, error_at
-from typethon.headers import DECIMAL_JSON, JSON, UUID_JSON, VALIDATE, header
+from typethon.headers import DECIMAL_JSON, JSON, TEMPORAL_JSON, UUID_JSON, VALIDATE, header
 from typethon.intrinsics import c_string, constant, number_constant
 from typethon.program import Enumeration
 from typethon.regex_c import UNICODE_TABLES, code_table, compile_regex, unicode_definition
@@ -129,6 +130,27 @@ def limits(c: Constraints) -> list[tuple[str, int | float | None]]:
 
 def define(head: str, body: str) -> str:
     return f"{head} {{ {body} }}"
+
+
+def text_def(t: Type) -> str:
+    return define(
+        f"static bool {text_reader(t)}(tt_str *text, {ctype(t)} *out, tt_errors *e, const tt_loc *loc)",
+        f"tt_json n = tt_v_text_node(text); return {reader(t)}(&n, out, e, loc);",
+    )
+
+
+def temporal_functions(t: Type) -> list[str]:
+    assert isinstance(t, NamedT)
+    write = f"char b[96]; int k = {WRITTEN[t.name]}; tt_dt_put_json(out, b, k);"
+    return [
+        define(read_head(t), f"return tt_dt_read_{t.name}(node, out, e, loc);"),
+        write_def(t, write),
+        text_def(t),
+    ]
+
+
+EXTERNAL.update(dict.fromkeys(JSON_TEMPORALS, temporal_functions))
+PRELUDES.update(dict.fromkeys(JSON_TEMPORALS, TEMPORAL_JSON))
 
 
 def dropped(t: Type, ptr: str) -> str:
@@ -289,13 +311,7 @@ class Codec:
         if kind is None:
             raise self.fail(f"{show(t)} cannot be read from or written as JSON")
         make: Callable[[Type], list[str]] = getattr(self, f"defs_{kind}")
-        return [*make(t), self.text_def(t), *self.sequence_texts(t)]
-
-    def text_def(self, t: Type) -> str:
-        return define(
-            f"static bool {text_reader(t)}(tt_str *text, {ctype(t)} *out, tt_errors *e, const tt_loc *loc)",
-            f"tt_json n = tt_v_text_node(text); return {reader(t)}(&n, out, e, loc);",
-        )
+        return [*make(t), text_def(t), *self.sequence_texts(t)]
 
     def defs_literal(self, t: LitT) -> list[str]:
         fail = f'return tt_fail_expected(e, "literal_error", loc, node, {c_string(expected_text(t.values))[0]});'
@@ -308,7 +324,7 @@ class Codec:
                 for text, n in (c_string(str(v)) for v in t.values)
             )
             found = f"if (node->kind == TT_JSON_STR && ({tests})) return tt_json_read_str(node, out, e, loc);"
-        return [define(read_head(t), f"{found} {fail}"), self.text_def(t)]
+        return [define(read_head(t), f"{found} {fail}"), text_def(t)]
 
     def sequence_texts(self, t: Type) -> list[str]:
         if not isinstance(t, ListT | SetT):

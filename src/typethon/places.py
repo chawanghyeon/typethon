@@ -31,6 +31,7 @@ from typethon.types import (
     copied_items,
     item_type,
     show,
+    temporal,
 )
 
 CHANGED_IN_PLACE = {
@@ -187,7 +188,7 @@ class Places(CheckContext):
         if isinstance(base, Prim) and base in TEXTS:
             message, advice = CHANGED_IN_PLACE[base]
             raise error_at(e, Code.INVALID_ASSIGNMENT, message, help_only(advice))
-        if isinstance(base, TupleT):
+        if isinstance(base, TupleT) and not temporal(base):
             return base.elems[self.tuple_index(e, base)]
         keyed = e.slice if isinstance(e.slice, ast.Call) and e.slice in self.keyed else None
         item = item_type(base)

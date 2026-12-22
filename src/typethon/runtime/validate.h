@@ -585,3 +585,16 @@ static void tt_nat_quiet(void) {
     tt_drop_exception(&x);
     tt_unwinding = false;
 }
+
+static bool tt_fail_why(
+    tt_errors *e, const char *type, const tt_loc *loc, tt_json *input, const char *head, const char *why
+) {
+    tt_text ctx = {0};
+    tt_json_puts(&ctx, "{\"error\":");
+    tt_json_put_str(&ctx, why, (int64_t)strlen(why));
+    tt_json_puts(&ctx, "}");
+    tt_text_put(&ctx, "", 1);
+    tt_errors_addf(e, type, loc, input, ctx.ptr, "%s%s", head, why);
+    tt_free(ctx.ptr);
+    return false;
+}

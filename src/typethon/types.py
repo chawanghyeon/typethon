@@ -2,6 +2,7 @@ import ast
 from dataclasses import dataclass
 from enum import Enum
 from types import UnionType
+from typing import TypeGuard
 
 from typethon.codes import Code
 from typethon.errors import CompileError, Fix, error_at, help_only
@@ -167,12 +168,24 @@ EXCEPTION = Prim("exception")
 FILE = Prim("file")
 CATCH_ALL = "$any"
 INFERRED = Prim("the type its body gives")
+DATE = NamedT((INT,) * 3, "date", ("year", "month", "day"))
+TIME = NamedT((INT,) * 7, "time", ("hour", "minute", "second", "microsecond", "fold", "$aware", "$offset"))
+DATETIME = NamedT(
+    (INT,) * 10,
+    "datetime",
+    ("year", "month", "day", "hour", "minute", "second", "microsecond", "fold", "$aware", "$offset"),
+)
+TIMEDELTA = NamedT((INT,) * 3, "timedelta", ("days", "seconds", "microseconds"))
+TIMEZONE = NamedT((INT,), "timezone", ("$offset",))
+ISOCALENDAR = NamedT((INT,) * 3, "IsoCalendarDate", ("year", "week", "weekday"))
+TEMPORALS: dict[str, NamedT] = {t.name: t for t in (DATE, TIME, DATETIME, TIMEDELTA, TIMEZONE, ISOCALENDAR)}
 
 LIBRARY = (DECIMAL, UUID)
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES, "Decimal": DECIMAL, "UUID": UUID}
 SCALARS = (INT, FLOAT, BOOL, STR)
 TEXTS = (STR, BYTES)
 NUMBERS = (INT, FLOAT)
+ZERO_IS_FALSE = (*NUMBERS, DECIMAL, TIMEDELTA)
 KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, *LIBRARY, EnumT, ParamT)
 VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY, EnumT)
 ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY)
@@ -254,8 +267,12 @@ def searchable(t: Type) -> bool:
     return made_of(t, KEYS, ListT | TupleT | UnionT | FrozenSetT)
 
 
+def temporal(t: Type) -> TypeGuard[NamedT]:
+    return isinstance(t, NamedT) and TEMPORALS.get(t.name) == t
+
+
 def ordered(t: Type) -> bool:
-    return made_of(t, ORDERED, ListT | TupleT)
+    return t != TIMEZONE and made_of(t, ORDERED, ListT | TupleT)
 
 
 def shares(item: Type) -> bool:
@@ -331,7 +348,7 @@ def copy_call(t: Type, text: str) -> str:
 
 
 def sized(t: Type) -> bool:
-    return t in TEXTS or isinstance(t, ListT | DictT | SetT | TupleT)
+    return t in TEXTS or (isinstance(t, ListT | DictT | SetT | TupleT) and not temporal(t))
 
 
 def is_copy(t: Type) -> bool:

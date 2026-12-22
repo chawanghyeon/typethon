@@ -62,6 +62,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
+| `temporals.py` | constructors, class methods and methods of `date`, `time`, `datetime`, `timedelta` and `timezone`, and an f-string spec on them read as `strftime`, mixed into the checker | CPython `Lib/datetime.py` |
 | `awaits.py` | `await`, `asyncio.sleep`, `create_task`, `gather`, `wait_for` and the methods of a task: a coroutine is only awaited or handed to a task, and a task takes owned or copied parameters only, mixed into the checker | `rustc_hir_typeck` `check_expr_await` |
 | `web_calls.py` | the types of the `$web_...` calls the web stages write, mixed into the checker | |
 | `decimal_check.py` | the calls of `Decimal`, `UUID`, `uuid4` and `uuid5`, `quantize` with its rounding name, the other `Decimal` methods and `UUID.hex`, mixed into the checker | `rustc_hir_typeck::method` |
@@ -111,6 +112,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `model_fields.py` | what `Field(...)`, `Annotated[...]` and `model_config` say about a model, read once into plain data | pydantic `FieldInfo`, `ConfigDict` |
 | `web_model.py` | the data the web stages share: models, fields, routes, apps and what each route reads and answers | rustc `rustc_middle::ty` |
 | `decimals.py` | `Decimal` and `UUID`: the names `decimal` and `uuid` provide, the types of their operators and comparisons, the C of their conversions and methods, read by the checker, the builder and the emitter | CPython `Lib/_pydecimal.py`, `Lib/uuid.py` |
+| `datetimes.py` | the types of `date`, `time`, `datetime`, `timedelta` and `timezone` as named tuples of ints, the names `from datetime import` gives, the signature of each constructor, method and operator, and the rewrite of `datetime.date` and `UTC` into the names later stages see; the C is `runtime/datetime.h` and `datetime_text.h`, which `emit_c.py` adds for a program that holds one of the types, and `datetime_json.h`, which `json_c.py` adds where one is read or written as JSON | CPython `Lib/datetime.py`, `Modules/_datetimemodule.c`, speedate |
 | `program.py` | the typed program: functions, classes and side tables, with the bindings `resolve.py` and the keys `lower.py` fill | `rustc_middle::ty` |
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
 | `types.py` | type model and the exception hierarchy; `LitT` and `NewT` are `Prim`s that compare equal to their base, so every stage below the checker sees `str` or `int`, and `refined_slot` is where the checker keeps the values and the distinct type | TypeScript literal types, mypy `NewType` |

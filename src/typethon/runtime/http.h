@@ -71,7 +71,7 @@ static struct {
     const char *host;
     int port, listen_fd, phase, status;
     int64_t live, date_sec;
-    bool hook_live, shutdown_logged;
+    bool hook_live, drain_logged, shutdown_logged;
     tt_sleep nap;
     char date[64];
 } tt_srv;
@@ -708,6 +708,7 @@ static int tt_conn_linger(tt_hconn *c, tt_task *self) {
         }
         if (n == 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) return TT_CONN_END;
         if (errno == EINTR) continue;
+        if (tt_loop_stopping()) return TT_CONN_END;
         int w = tt_conn_wait(c, self, false);
         if (w != TT_CONN_STEP) return w;
     }
@@ -888,23 +889,38 @@ static bool tt_srv_start(tt_task *self) {
     return true;
 }
 
+static void tt_srv_nap(void) { tt_srv.nap = (tt_sleep){.due = tt_loop_now() + 100000000LL, .armed = false}; }
+
 static bool tt_srv_run(tt_task *self) {
     if (tt_stop_wait(self)) {
         tt_http_info("Shutting down");
         tt_http_close_fd(tt_srv.listen_fd);
         tt_srv.listen_fd = -1;
         for (tt_hconn *c = tt_srv.active; c; c = c->next) tt_task_wake(&c->task);
-        if (tt_srv.live > 0) tt_http_info("Waiting for connections to close. (CTRL+C to force quit)");
+        tt_sleep_cancel(&tt_srv.nap);
+        tt_srv_nap();
         tt_srv.phase = TT_SP_DRAIN;
         return true;
     }
     int err = tt_http_accept_all();
     if (err != 0) {
-        tt_srv.nap = (tt_sleep){.due = tt_loop_now() + 100000000LL, .armed = false};
+        tt_srv_nap();
         tt_sleep_poll(&tt_srv.nap, self);
         return false;
     }
     return tt_fd_ready(tt_srv.listen_fd, false, self);
+}
+
+static bool tt_srv_drain(tt_task *self) {
+    if (tt_srv.live > 0) {
+        if (tt_srv.drain_logged || !tt_sleep_poll(&tt_srv.nap, self)) return false;
+        tt_http_info("Waiting for connections to close. (CTRL+C to force quit)");
+        tt_srv.drain_logged = true;
+        return false;
+    }
+    tt_sleep_cancel(&tt_srv.nap);
+    tt_srv.phase = TT_SP_STOP;
+    return true;
 }
 
 static bool tt_srv_stop(tt_task *self) {
@@ -925,8 +941,7 @@ static bool tt_srv_poll(void *frame, tt_task *self) {
         if (tt_srv.phase == TT_SP_START) go = tt_srv_start(self);
         else if (tt_srv.phase == TT_SP_RUN) go = tt_srv_run(self);
         else if (tt_srv.phase == TT_SP_STOP) go = tt_srv_stop(self);
-        else if (tt_srv.phase == TT_SP_DRAIN && tt_srv.live > 0) go = false;
-        else if (tt_srv.phase == TT_SP_DRAIN) tt_srv.phase = TT_SP_STOP;
+        else if (tt_srv.phase == TT_SP_DRAIN) go = tt_srv_drain(self);
         else return true;
         if (!go) return false;
     }

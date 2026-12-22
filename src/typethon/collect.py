@@ -23,6 +23,7 @@ from typethon.consteval import fold
 from typethon.context import CheckContext
 from typethon.dataclass_init import ordered_fields
 from typethon.dataclass_shape import Factory, factory_expr, field_info
+from typethon.datetimes import class_of
 from typethon.errors import (
     FILE_START,
     Applicability,
@@ -52,6 +53,7 @@ from typethon.types import (
     LIBRARY,
     NONE,
     PRIMS,
+    TEMPORALS,
     ClassT,
     CoroT,
     DynT,
@@ -366,7 +368,10 @@ class Collector(CheckContext):
     def declared_type(self, name: str) -> Type | None:
         if name in self.type_aliases:
             return self.alias_type(name)
-        return self.new_type(name) if name in self.new_types else PRIMS.get(name)
+        if name in self.new_types:
+            return self.new_type(name)
+        cls = class_of(name, self.temporal)
+        return PRIMS.get(name) if cls is None else TEMPORALS[cls]
 
     def alias_type(self, name: str) -> Type:
         value = self.type_aliases[name]

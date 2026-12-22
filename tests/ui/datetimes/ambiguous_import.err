@@ -1,0 +1,8 @@
+error[name-conflict]: `datetime` is both the module and the class here, and `datetime.datetime` cannot tell them apart
+ --> ambiguous_import.py:2:1
+  |
+2 | from datetime import datetime
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: import only the module and write `datetime.datetime`, or import only the classes
+
+1 error

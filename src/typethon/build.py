@@ -13,6 +13,7 @@ from typethon.astutil import (
 from typethon.build_loops import moved
 from typethon.build_places import PlaceBuilder
 from typethon.conversions import CONVERSIONS
+from typethon.datetimes import binary, c_name, ordering, unary
 from typethon.decimals import BINARY, UNARY
 from typethon.errors import Span, span_of
 from typethon.mir import (
@@ -58,6 +59,7 @@ from typethon.program import (
     Bindings,
     CallTarget,
     Destructure,
+    Extern,
     FunctionValue,
     InstanceOf,
     Intrinsic,
@@ -95,6 +97,7 @@ from typethon.types import (
     UnionT,
     class_name,
     is_copy,
+    temporal,
     wrapping,
 )
 
@@ -144,6 +147,25 @@ def rebinding(s: ast.AugAssign, t: Type) -> Intrinsic:
 
 def op_name(op: ast.AST) -> str:
     return type(op).__name__
+
+
+def operator_target(op: ast.operator, left: Type, right: Type) -> Intrinsic | Extern | None:
+    if isinstance(left, SetT):
+        return SET_OPERATORS[type(op)][0]
+    if DECIMAL in (left, right):
+        return BINARY[type(op)]
+    if temporal(left) or temporal(right):
+        found = binary(op, left, right)
+        return None if found is None else Extern(c_name(found[0]))
+    joins = isinstance(op, ast.Add) and (left in TEXTS or isinstance(left, ListT | TupleT))
+    return concatenation(left) if joins else None
+
+
+def library_unary(op: ast.unaryop, t: Type) -> Intrinsic | Extern | None:
+    if t == DECIMAL:
+        return UNARY.get(type(op))
+    found = unary(op, t) if temporal(t) else None
+    return None if found is None else Extern(c_name(found[0]))
 
 
 class Builder(PlaceBuilder):
@@ -287,9 +309,13 @@ class Builder(PlaceBuilder):
             old = self.temp(t, s.target)
             self.push(Assign(Place(old), Use(Copy(dest)), where))
             v = self.operand(s.value)
-            if (t, self.read_type(s.value)) == (INT, INT):
-                self.guard_int(op_name(s.op), (Copy(Place(old)), v), s, where)
-            self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
+            found = binary(s.op, t, self.read_type(s.value)) if temporal(t) else None
+            if found is not None:
+                self.emit_call(Extern(c_name(found[0])), [Copy(Place(old)), v], dest, None, where)
+            else:
+                if (t, self.read_type(s.value)) == (INT, INT):
+                    self.guard_int(op_name(s.op), (Copy(Place(old)), v), s, where)
+                self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
         elif changed_in_place(s.op, t):
             v = self.detached_from(s.target, [s.value]).get(s.value) or self.operand(s.value)
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
@@ -651,18 +677,14 @@ class Builder(PlaceBuilder):
         left = self.operand(e.left)
         right = self.operand(e.right)
         types = (self.read_type(e.left), self.read_type(e.right))
-        if DECIMAL in types:
-            self.emit_call(BINARY[type(e.op)], [left, right], dest, None, span_of(e))
+        target = operator_target(e.op, *types)
+        if isinstance(types[0], DictT):
+            target = Intrinsic.DICT_MERGE if self.prog.uses[e.left] is Mode.OWN else Intrinsic.DICT_UNION
+        if target is not None:
+            self.emit_call(target, [left, right], dest, None, span_of(e))
         elif isinstance(e.op, ast.Mult) and any(t in TEXTS or isinstance(t, ListT) for t in types):
             seq_first = types[1] == INT
             self.emit_call(Intrinsic.REPEAT, [left, right] if seq_first else [right, left], dest, None, span_of(e))
-        elif types[0] in TEXTS or isinstance(types[0], ListT | TupleT):
-            self.emit_call(concatenation(types[0]), [left, right], dest, None, span_of(e))
-        elif isinstance(types[0], SetT):
-            self.emit_call(SET_OPERATORS[type(e.op)][0], [left, right], dest, None, span_of(e))
-        elif isinstance(types[0], DictT):
-            merge = Intrinsic.DICT_MERGE if self.prog.uses[e.left] is Mode.OWN else Intrinsic.DICT_UNION
-            self.emit_call(merge, [left, right], dest, None, span_of(e))
         elif types == (INT, INT) and not (isinstance(e.op, ast.Pow) and self.prog.types[e] == FLOAT):
             self.arithmetic(op_name(e.op), (left, right), dest, e, span_of(e))
         else:
@@ -717,6 +739,10 @@ class Builder(PlaceBuilder):
     ) -> None:
         left, right = operands
         where = span_of(e)
+        ordered_by = ordering(name, types[1])
+        if ordered_by is not None:
+            self.emit_call(Extern(c_name(ordered_by)), [left, right], dest, None, where)
+            return
         if name in ("Eq", "NotEq") and runs_user_code(self.prog.funcs, self.prog.classes, types[1], ("__eq__",)):
             equal = Place(self.temp(BOOL, e))
             self.emit_call(Intrinsic.VALUE_EQ, [left, right], equal, None, where)
@@ -728,8 +754,9 @@ class Builder(PlaceBuilder):
 
     def into_UnaryOp(self, e: ast.UnaryOp, dest: Place) -> None:
         operand = self.test(e.operand) if isinstance(e.op, ast.Not) else self.operand(e.operand)
-        if self.prog.types[e.operand] == DECIMAL:
-            self.emit_call(UNARY[type(e.op)], [operand], dest, None, span_of(e))
+        library = library_unary(e.op, self.prog.types[e.operand])
+        if library is not None:
+            self.emit_call(library, [operand], dest, None, span_of(e))
             return
         if self.prog.types[e.operand] == INT:
             self.guard_int(op_name(e.op), (operand,), e, span_of(e))

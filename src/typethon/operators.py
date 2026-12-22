@@ -3,6 +3,7 @@ import ast
 from typethon.astutil import empty_set, is_none, placed, source_text, stands_for, write_as
 from typethon.codes import Code
 from typethon.context import CheckContext
+from typethon.datetimes import binary, unary
 from typethon.decimals import decimal_comparable, decimal_type
 from typethon.errors import error_at, help_only
 from typethon.program import SET_OPERATORS, Intrinsic, Rewrite
@@ -35,6 +36,7 @@ from typethon.types import (
     plain,
     shared_items,
     show,
+    temporal,
     wrapped_by,
 )
 
@@ -165,6 +167,8 @@ class Operators(CheckContext):
             call, _ = self.operator_call(e, "__neg__", e.operand, [], t)
             return self.rewrite_as(e, Rewrite(call))
         require_value(t, e)
+        if temporal(t) and unary(e.op, t) is not None:
+            return t
         if (isinstance(e.op, ast.USub | ast.UAdd) and t in (*NUMBERS, DECIMAL)) or (
             isinstance(e.op, ast.Invert) and t == INT
         ):
@@ -175,6 +179,11 @@ class Operators(CheckContext):
         return self.compare(e)
 
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
+        if temporal(left) or temporal(right):
+            return self.temporal_operands(op, left, right, node)
+        return self.value_binop_type(op, left, right, node)
+
+    def value_binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
         require_value(left, node)
         require_value(right, node)
         if DECIMAL in (left, right):
@@ -217,6 +226,12 @@ class Operators(CheckContext):
                 help_only("a Decimal combines with a Decimal or an int; `**` takes an int exponent"),
             )
         return t
+
+    def temporal_operands(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
+        found = binary(op, left, right)
+        if found is None:
+            raise error_at(node, Code.UNSUPPORTED_OPERATOR, f"unsupported operand types {show(left)} and {show(right)}")
+        return found[1]
 
     def merged(self, t: DictT, node: ast.AST) -> Type:
         operands: list[ast.expr] = []

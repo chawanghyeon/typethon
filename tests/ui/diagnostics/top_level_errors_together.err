@@ -1,10 +1,10 @@
-error[unresolved-import]: typethon has no `ctypes`; it has the modules `__future__`, `abc`, `asyncio`, `collections.abc`, `contextlib`, `copy`, `dataclasses`, `decimal`, `enum`, `math`, `sys`, `typethon`, `typing`, `uuid`
+error[unresolved-import]: typethon has no `ctypes`; it has the modules `__future__`, `abc`, `asyncio`, `collections.abc`, `contextlib`, `copy`, `dataclasses`, `datetime`, `decimal`, `enum`, `math`, `sys`, `typethon`, `typing`, `uuid`
  --> top_level_errors_together.py:1:1
   |
 1 | import ctypes
   | ^^^^^^^^^^^^^
 
-error[unresolved-import]: typethon has no `socket`; it has the modules `__future__`, `abc`, `asyncio`, `collections.abc`, `contextlib`, `copy`, `dataclasses`, `decimal`, `enum`, `math`, `sys`, `typethon`, `typing`, `uuid`
+error[unresolved-import]: typethon has no `socket`; it has the modules `__future__`, `abc`, `asyncio`, `collections.abc`, `contextlib`, `copy`, `dataclasses`, `datetime`, `decimal`, `enum`, `math`, `sys`, `typethon`, `typing`, `uuid`
  --> top_level_errors_together.py:2:1
   |
 2 | import socket

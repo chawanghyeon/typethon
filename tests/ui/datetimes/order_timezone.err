@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported comparison for timezone
+ --> order_timezone.py:5:11
+  |
+5 |     print(timezone(timedelta(hours=1)) < timezone.utc)
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

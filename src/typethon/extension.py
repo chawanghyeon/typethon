@@ -6,7 +6,7 @@ from typethon.c_types import c_function, ctype, drop, live_entry, mangle, protot
 from typethon.codes import Code
 from typethon.emit_c import generate
 from typethon.enums import text_arrays
-from typethon.errors import error_at, help_only
+from typethon.errors import CompileError, error_at, help_only
 from typethon.headers import EXTENSION, header
 from typethon.intrinsics import c_string, constant, number_constant
 from typethon.mir import Body
@@ -43,6 +43,7 @@ from typethon.types import (
     refinements,
     runtime_class,
     show,
+    temporal,
 )
 
 PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
@@ -381,8 +382,28 @@ def constant_default(e: ast.expr) -> bool:
     return isinstance(e, ast.Constant) or (isinstance(e, ast.Tuple) and all(map(constant_default, e.elts)))
 
 
+def holds_temporal(t: Type) -> bool:
+    return temporal(t) or any(holds_temporal(c) for c in components(t))
+
+
+def temporal_error(node: ast.AST, what: str) -> CompileError:
+    return error_at(
+        node,
+        Code.INVALID_EXPORT,
+        f"{what} holds a date or time, and Python cannot take or return one in an extension module yet",
+        help_only("pass an ISO 8601 `str` across, and read it with `fromisoformat` inside"),
+    )
+
+
+def reject_temporal_fields(prog: Program, t: ClassT) -> None:
+    if any(holds_temporal(ft) for ft in prog.classes[t.name].fields.values()):
+        raise temporal_error(prog.classes[t.name].node, f"`{t.name}`")
+
+
 def signature_types(funcs: list[Func]) -> list[Type]:
     for f in funcs:
+        if any(holds_temporal(t) for t in [*(p.type for p in f.params), f.ret]):
+            raise temporal_error(f.node, f"`{f.name}`")
         lent = next((p.name for p in f.params if isinstance(p.type, FnT)), None)
         if lent is not None:
             raise error_at(
@@ -470,6 +491,7 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
                 help_only("list in `__all__` only the classes that implement every abstract method"),
             )
         if isinstance(t, ClassT):
+            reject_temporal_fields(prog, t)
             parts = [*prog.classes[t.name].fields.values(), *signature_types(constructed_by(prog, t))]
         for part in parts:
             visit(part, node)

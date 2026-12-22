@@ -51,6 +51,7 @@ from typethon.types import (
     ordered,
     printable,
     searchable,
+    temporal,
     variant_fields,
 )
 
@@ -188,6 +189,8 @@ def drop(t: Type, ptr: str) -> str:
 def str_item(t: Type, ptr: str) -> str:
     if t == STR:
         return f"tt_print_str({ptr});"
+    if temporal(t):
+        return f"tt_print_{mangle(t)}({ptr});"
     if isinstance(t, OptT | UnionT | ClassT | DynT):
         return f"tt_print_{mangle(t)}({ptr});"
     if isinstance(t, EnumT):
@@ -386,6 +389,8 @@ def user_equality(prog: Program) -> dict[str, str]:
 
 
 def equality_functions(t: Type, fields: Fields, user: dict[str, str]) -> list[str]:
+    if temporal(t):
+        return []
     m, ct = mangle(t), ctype(t)
     head = f"static bool tt_eq_{m}({ct} *a, {ct} *b)"
     if isinstance(t, ClassT) and t.name in user:
@@ -486,7 +491,7 @@ def order_by_functions(t: ListT, lesser: frozenset[str]) -> list[str]:
 
 
 def order_functions(t: ListT | TupleT) -> list[str]:
-    if not ordered(t):
+    if not ordered(t) or temporal(t):
         return []
     if isinstance(t, ListT):
         pairs = [(t.elem, "a->data[i]", "b->data[i]")]
@@ -562,11 +567,18 @@ def passed(t: Type, name: str) -> tuple[str, str]:
     return (f"{ctype(t)} {name}", f"&{name}") if is_copy(t) else (f"{ctype(t)} *{name}", name)
 
 
-def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
+def scalar_hash(t: Type, value: str, out: str) -> str | None:
     if t == INT or isinstance(t, EnumT):
         return f"{out} = tt_pyhash_int({value});"
-    if t in (BOOL, DECIMAL, UUID):
-        return f"{out} = {value};" if t == BOOL else f"{out} = tt_pyhash_{mangle(t)}(&{value});"
+    if t == BOOL:
+        return f"{out} = {value};"
+    return f"{out} = tt_pyhash_{mangle(t)}(&{value});" if temporal(t) or t in (DECIMAL, UUID) else None
+
+
+def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
+    plain = scalar_hash(t, value, out)
+    if plain is not None:
+        return plain
     if t in TEXTS:
         return f"{out} = (int64_t)tt_hash_{mangle(t)}(&{value});"
     if isinstance(t, UnionT):
@@ -655,6 +667,8 @@ def tuple_repr(t: TupleT) -> str:
 
 
 def tuple_functions(t: TupleT) -> list[str]:
+    if temporal(t):
+        return key_functions(t)
     m, ct = mangle(t), ctype(t)
     owned = [(i, e) for i, e in enumerate(t.elems) if not is_copy(e)]
     defs: list[str] = []

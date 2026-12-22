@@ -20,12 +20,20 @@ RUNTIME = (
     "file.h",
 )
 ASYNC = ("tasks.h", "pool.h", "loop.h", "coroutines.h")
+TEMPORAL_JSON = "datetime_json.h"
 EXTENSION = "extension.h"
 UNICODE = "unicode.h"
 JSON = "json.h"
 VALIDATE = "validate.h"
 MODELS = "models.h"
-NATIVE = (("decimal.h", "tt_Decimal"), ("decimal_io.h", "tt_Decimal"), ("uuid.h", "tt_UUID"))
+TEMPORAL = ("tt_N_date", "tt_N_time", "tt_N_IsoCalendarDate")
+NATIVE = {
+    "decimal.h": ("tt_Decimal",),
+    "decimal_io.h": ("tt_Decimal",),
+    "uuid.h": ("tt_UUID",),
+    "datetime.h": TEMPORAL,
+    "datetime_text.h": TEMPORAL,
+}
 DECIMAL_JSON = "decimal_json.h"
 UUID_JSON = "uuid_json.h"
 TEMPLATES = ("list.h", "set.h")
@@ -34,12 +42,13 @@ WEB = ("form.h", "web.h")
 HEADERS = (
     *RUNTIME,
     *ASYNC,
+    TEMPORAL_JSON,
     EXTENSION,
     UNICODE,
     JSON,
     VALIDATE,
     MODELS,
-    *(name for name, _ in NATIVE),
+    *NATIVE,
     DECIMAL_JSON,
     UUID_JSON,
     *HTTP,
@@ -54,7 +63,7 @@ def header(name: str) -> str:
 
 
 def native_headers(text: str) -> list[str]:
-    return [header(name) for name, marker in NATIVE if marker in text]
+    return [header(name) for name, markers in NATIVE.items() if any(marker in text for marker in markers)]
 
 
 @cache

@@ -52,6 +52,7 @@ from typethon.class_shape import (
 from typethon.codes import Code
 from typethon.conversions import MATH_CONSTANTS
 from typethon.dataclass_shape import is_field_call
+from typethon.datetimes import EXPORTS, normalize
 from typethon.decimals import DECIMAL_NAMES
 from typethon.errors import (
     FILE_START,
@@ -157,6 +158,8 @@ class Module:
     values: dict[str, ast.stmt] = field(default_factory=dict)
     guard: bool = False
     sys: bool = False
+    datetime: bool = False
+    temporal: frozenset[str] = frozenset()
     exports: list[str] | None = None
     exceptions: list[ast.ClassDef] = field(default_factory=list)
     thrown: Thrown = field(default_factory=Thrown)
@@ -273,6 +276,7 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True, ser
                 fix,
             )
     errors.abort_if_errors()
+    settle_datetimes(tree, module, names, errors)
     with errors.within():
         module.guard = validate_guards(tree, executable and not serves)
     with errors.within():
@@ -308,6 +312,26 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True, ser
     if module.values:
         module.funcs.append(module_value_function(module.values))
     return module
+
+
+def settle_datetimes(tree: ast.Module, module: Module, names: set[str], errors: Diagnostics) -> None:
+    module.temporal = frozenset(names & EXPORTS)
+    with errors.within():
+        validate_datetime_import(tree, module)
+    errors.abort_if_errors()
+    normalize(tree, module.datetime, module.temporal)
+
+
+def validate_datetime_import(tree: ast.Module, module: Module) -> None:
+    if not module.datetime or "datetime" not in module.temporal:
+        return
+    node = next(n for n in tree.body if isinstance(n, ast.ImportFrom) and any(a.name == "datetime" for a in n.names))
+    raise error_at(
+        node,
+        Code.NAME_CONFLICT,
+        "`datetime` is both the module and the class here, and `datetime.datetime` cannot tell them apart",
+        help_only("import only the module and write `datetime.datetime`, or import only the classes"),
+    )
 
 
 def first_statement(tree: ast.Module, skipped: Callable[[ast.stmt], bool]) -> int:

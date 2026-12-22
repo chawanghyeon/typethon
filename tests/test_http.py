@@ -718,7 +718,10 @@ def test_an_idle_connection_is_closed_after_five_seconds(server: Running) -> Non
 def test_start_up_access_and_shutdown_lines_are_printed_as_uvicorn_prints_them(binary: Path) -> None:
     running = Running.start(binary, "log")
     assert running.proc.stdout is not None
-    ask(running.port, b"GET /path/a%20b?x=1 HTTP/1.1\r\n\r\n")
+    with Wire.open(running.port) as wire:
+        wire.sock.sendall(b"GET /path/a%20b?x=1 HTTP/1.1\r\nConnection: close\r\n\r\n")
+        while wire.fill():
+            pass
     line = running.proc.stdout.readline()
     assert re.fullmatch(r'INFO:     127\.0\.0\.1:\d+ - "GET /path/a%20b\?x=1 HTTP/1\.1" 200 OK\n', line)
     err = running.stop()

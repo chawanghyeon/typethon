@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported operand types date and date
+ --> add_dates.py:5:11
+  |
+5 |     print(date(2024, 1, 1) + date(2024, 1, 2))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

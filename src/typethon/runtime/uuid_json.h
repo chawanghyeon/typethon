@@ -58,21 +58,13 @@ static bool tt_uuid_check(tt_str *s, tt_UUID *out, char *msg, size_t cap) {
 }
 
 static bool tt_uuid_lax(tt_str *s, tt_UUID *out, tt_errors *e, const tt_loc *loc, tt_json *input) {
-    char why[160], msg[240];
+    char why[160];
     tt_UUID u = {{0}};
     if (tt_uuid_check(s, &u, why, sizeof why)) {
         *out = u;
         return true;
     }
-    snprintf(msg, sizeof msg, "Input should be a valid UUID, %s", why);
-    tt_text ctx = {0};
-    tt_json_puts(&ctx, "{\"error\":");
-    tt_json_put_str(&ctx, why, (int64_t)strlen(why));
-    tt_json_puts(&ctx, "}");
-    tt_text_put(&ctx, "", 1);
-    tt_nat_fail(e, "uuid_parsing", loc, input, msg, ctx.ptr);
-    tt_free(ctx.ptr);
-    return false;
+    return tt_fail_why(e, "uuid_parsing", loc, input, "Input should be a valid UUID, ", why);
 }
 
 static void tt_json_write_UUID(tt_text *out, tt_UUID *v) {

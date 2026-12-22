@@ -1,0 +1,7 @@
+error[unsupported-operator]: cannot compare date with datetime
+ --> date_with_datetime.py:5:11
+  |
+5 |     print(date(2024, 1, 1) < datetime(2024, 1, 1))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

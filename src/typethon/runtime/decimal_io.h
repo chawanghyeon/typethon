@@ -281,7 +281,7 @@ static tt_Decimal tt_dec_round(const tt_Decimal *d, int64_t n, int line) {
     return tt_dec_quantize(d, &one, TT_DEC_HALF_EVEN, line);
 }
 
-static bool tt_dec_truth(const tt_Decimal *d) { return d->kind != TT_DEC_FINITE || d->n != 0; }
+static bool tt_truth_Decimal(const tt_Decimal *d) { return d->kind != TT_DEC_FINITE || d->n != 0; }
 
 static void tt_bn_load(tt_bn *b, const tt_Decimal *d) {
     tt_bn_reserve(b, d->n);
