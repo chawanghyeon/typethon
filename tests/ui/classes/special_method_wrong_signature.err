@@ -1,7 +1,7 @@
-error[invalid-class-definition]: a class needs `@dataclass` or an `__init__` method, either of which builds its objects
- --> special_method_wrong_signature.py:1:1
+error[invalid-class-definition]: `__lt__` takes `self` and one other parameter, as CPython calls it
+ --> special_method_wrong_signature.py:8:5
   |
-1 | class Bad:
-  | ^^^^^^^^^^
+8 |     def __lt__(self) -> bool:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
 
 1 error

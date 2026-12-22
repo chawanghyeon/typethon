@@ -1,8 +1,8 @@
 import ast
 import copy
 
-from typethon.astutil import field_name, placed
-from typethon.class_shape import initializer, is_field
+from typethon.astutil import field_name, loaded, placed
+from typethon.class_shape import changes_self, initializer, is_field
 from typethon.codes import Code
 from typethon.dataclass_shape import (
     Factory,
@@ -13,16 +13,8 @@ from typethon.dataclass_shape import (
     keyword_only_field,
 )
 from typethon.errors import error_at
-from typethon.syntax import loaded
 
 POST_INIT = "__post_init__"
-
-
-def changes_self(method: ast.FunctionDef) -> None:
-    receiver = method.args.args[0]
-    if receiver.annotation is None:
-        changed = ast.Subscript(loaded("inout", receiver), loaded("Self", receiver), ast.Load())
-        receiver.annotation = placed(changed, receiver)
 
 
 def prepare_dataclasses(classes: list[ast.ClassDef]) -> None:

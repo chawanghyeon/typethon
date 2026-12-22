@@ -4,20 +4,22 @@ from typing import TypeVar
 
 from typethon.astutil import (
     field_name,
+    in_order,
+    loaded,
     named,
     placed,
     side_by_side,
     subscripts,
     unquoted,
 )
-from typethon.class_shape import base_name, initializer, is_field, method_decorator, validate_class_body
+from typethon.class_shape import base_name, initializer, is_field, members, method_decorator, validate_class_body
 from typethon.codes import Code
 from typethon.dataclass_init import POST_INIT
 from typethon.dataclass_shape import class_options
 from typethon.errors import Diagnostics, Note, error_at, help_only, span_of
 from typethon.program import inherited
 from typethon.special import GENERATED, SPECIAL
-from typethon.syntax import Module, loaded
+from typethon.syntax import Module
 
 Copies = dict[ast.FunctionDef, Note]
 N = TypeVar("N", bound=ast.AST)
@@ -55,10 +57,6 @@ def type_arguments(cls: ast.ClassDef, base: ast.ClassDef, generic_classes: dict[
     return dict(zip(generic_classes[base.name], subscripts(given), strict=True))
 
 
-def members(cls: ast.ClassDef) -> dict[str, ast.FunctionDef]:
-    return {item.name: item for item in cls.body if isinstance(item, ast.FunctionDef)}
-
-
 def declared_fields(cls: ast.ClassDef) -> list[str]:
     return [field_name(item) for item in cls.body if is_field(item)]
 
@@ -74,7 +72,7 @@ def built_fields(cls: ast.ClassDef) -> list[str]:
         for n in ast.walk(init)
         if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and named(n.value, (receiver,))
     ]
-    ordered = sorted(stores, key=lambda n: (n.lineno, n.col_offset))
+    ordered = in_order(stores)
     return list(dict.fromkeys(n.attr for n in ordered))
 
 
@@ -119,12 +117,23 @@ class SuperCalls(ast.NodeTransformer):
                 help_only("assign the fields this method changes"),
             )
         receiver = self.receiver(node)
+        if initializer(self.base) is None and not self.base.decorator_list:
+            return self.bare_base(node, call)
         fields = [ast.Attribute(loaded(receiver, call), f, ast.Store()) for f in built_fields(self.base)]
         target = ast.Tuple([placed(f, call) for f in fields], ast.Store())
         built = ast.Call(placed(copy.deepcopy(self.called), call.func), call.args, call.keywords)
         assign = ast.Assign([placed(target, call)], placed(built, call))
         self.unpacked.add(assign)
         return placed(assign, node)
+
+    def bare_base(self, node: ast.Expr, call: ast.Call) -> ast.stmt:
+        if call.args or call.keywords:
+            raise error_at(
+                call,
+                Code.INVALID_ARGUMENTS,
+                f"`{self.base.name}` has no `__init__` and no fields, so `super().__init__()` takes no arguments",
+            )
+        return placed(ast.Pass(), node)
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if super_call(node):
@@ -172,7 +181,8 @@ def require_same_frozen(cls: ast.ClassDef, base: ast.ClassDef) -> None:
 
 def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> None:
     init = initializer(cls)
-    if cls.decorator_list and not base.decorator_list and init is None:
+    built = initializer(base) is not None
+    if cls.decorator_list and not base.decorator_list and built and init is None:
         raise error_at(
             cls.decorator_list[0],
             Code.INVALID_CLASS_DEFINITION,
@@ -180,7 +190,7 @@ def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> No
             f"so `{base.name}.__init__` never runs",
             help_only(f"write `{cls.name}.__init__` and call `super().__init__()` in it"),
         )
-    if not base.decorator_list or (init is not None and not cls.decorator_list):
+    if (not base.decorator_list and built) or (init is not None and not cls.decorator_list):
         return
     if not cls.decorator_list:
         own = next((item for item in cls.body if is_field(item)), None)

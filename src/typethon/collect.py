@@ -634,7 +634,7 @@ class Collector(CheckContext):
             )
         t = VarTupleT(t) if kind is ParamKind.PACKED else t
         value = None if default is None else self.default_of(func.name, default, t, arg.arg)
-        self.add_param(func, arg, Param(arg.arg, t, mode, value, kind))
+        self.add_param(func, arg, Param(arg.arg, t, mode, value, kind, only=bool(vars(arg).get("positional_only"))))
 
     def default_of(self, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
         if isinstance(default, Factory):

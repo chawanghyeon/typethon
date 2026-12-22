@@ -1,0 +1,8 @@
+error[invalid-call]: Can't instantiate abstract class Shape without an implementation for abstract methods 'area', 'name'
+  --> abstract_built.py:18:11
+   |
+18 |     print(Shape())
+   |           ^^^^^^^
+   = help: build a subclass that defines `area`, `name`
+
+1 error

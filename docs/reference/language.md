@@ -73,7 +73,7 @@ references, such as graphs, hold list indices instead.
 
 - `int` (64-bit), `float`, `bool`, `str`, `list[T]`, `dict[K, V]` and `set[T]` whose keys and items are `int`, `str`,
   `bool`, enums, or tuples or unions of them, such as `set[tuple[int, int]]`, `T | None`, unions such as `int | str`,
-  `tuple[A, B]`, `tuple[T, ...]`, `NamedTuple` classes, enums, and classes with fields and methods. A class needs `@dataclass` or an `__init__` method,
+  `tuple[A, B]`, `tuple[T, ...]`, `NamedTuple` classes, enums, and classes with fields and methods. A class with fields needs `@dataclass` or an `__init__` method,
   because CPython builds `P(1, "a")` only through one of them.
 - `class Color(Enum):` with members `RED = 1`, `RED = "red"` or `RED = auto()` is an enum, as `from enum import Enum,
   auto` gives it: a member is one `int64_t` number, copied like an `int`, as a Rust enum without data is one integer.
@@ -157,6 +157,32 @@ references, such as graphs, hold list indices instead.
   it may hold to be a `@dataclass`, and `==` is false between objects of different classes, as the `__eq__` that
   `@dataclass` writes is. An extension module cannot pass such a value to or from Python yet, and gives Python
   callers each subclass as a type of its own.
+- `from abc import ABC, abstractmethod` makes an abstract class: `class Shape(ABC):` with `@abstractmethod` methods,
+  and properties written `@property` above `@abstractmethod`. The body of an abstract method is `...`, `pass`,
+  `raise NotImplementedError` or real code that a subclass reaches with `super()`; a `...` or `pass` body that should
+  give a value is compiled as `raise NotImplementedError`, so `super().m()` on it is rejected, because CPython would
+  give None. A call that builds a class with an abstract method left is a compile error with CPython's list of names,
+  `Can't instantiate abstract class Shape without an implementation for abstract methods 'area', 'name'`, as
+  CPython words it in the running version; a classmethod of the abstract class itself that calls `cls(...)` is
+  rejected for the same reason, so build through a subclass. `@abstractmethod` without `ABC` among the bases is
+  rejected, because CPython then enforces nothing, and so is an abstract static or class method or `__init__`. An
+  abstract class with no field, `__init__` or `@dataclass` is allowed as a base, as it builds no object of its own;
+  `ABC` may follow a base class, `class Mid(Shape, ABC):`, or stand beside `Generic[T]`. A
+  call on a value annotated with the abstract class always dispatches, as it does for any class with a subclass.
+  `@override` from `typing`, where the running Python has it, is an error when no base class has a method of that
+  name.
+- `from typing import Protocol` makes a protocol: `class Speaker(Protocol):` with methods whose body is `...` and
+  fields like `name: str`. A class fits it by having every method with the same parameter and return types and every
+  field at the same type, without naming it. A protocol is the type of a parameter, `def talk(s: Speaker)`, and
+  typethon compiles one copy of the function for each class it is called with, as it does for a type variable bound
+  to a class, so `s.speak()` is a direct call; two parameters of one protocol take two classes. An argument that does
+  not fit is rejected with what it lacks. A protocol is not a type for a return value, a field, a variable or a list
+  item, because a value of it would need a vtable per class that happens to fit, and `isinstance` with it is
+  rejected, as CPython needs `@runtime_checkable`; a list of mixed classes needs an abstract base class instead. A
+  protocol is not built, and a protocol may extend others (`class Both(Reads, Writes, Protocol)`). A class may name
+  protocols among its bases, `class Dog(Speaker):` or `class Dog(Animal, Speaker):`, which only asserts that it fits
+  and is checked unless the class is abstract; the protocol adds no method to it. A protocol property is a
+  `@property`, and a class fits it with a property, as a field and a property of one name cannot share a program.
 - `isinstance(s, Circle)` tests such a value against one subclass and narrows a variable to it wherever the test
   holds, in the places a `T | None` test narrows, as mypy and Kotlin's smart casts narrow: `s.radius` reads the
   `Circle` field, and `s` is a plain `Circle` when `Circle` has no subclass of its own or a value that may hold any of
@@ -212,8 +238,11 @@ references, such as graphs, hold list indices instead.
 - `def f(first: str, *rest: str, sep: str = ", ")` gathers the extra positional arguments into `rest`, a
   `tuple[str, ...]` built at the call and lent to the function, and the parameters after `*rest` or a bare `*` are
   keyword-only, as in CPython. `f(*t)` passes a `tuple[str, ...]` as `rest` itself, without a copy; any other `*`
-  in a call, `**kwargs` and positional-only parameters are rejected. Extension modules bind them as CPython does,
-  with its messages, and the stub writes `*rest: str` and `*`.
+  in a call and `**kwargs` are rejected. Extension modules bind them as CPython does,
+  with its messages, and the stub writes `*rest: str` and `*`. Parameters before a `/` are positional-only, as in
+  `def clamp(value: int, low: int, high: int, /)`: a call that names one by keyword is rejected, because CPython would
+  raise `TypeError`. An extension module does not export a function or method with one yet, because its binder takes
+  each argument by name as well.
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
   `for i, x in enumerate(xs, start)`, `for i, c in enumerate(s)`, `for a, b in zip(xs, ys)`, `for x in reversed(xs)`,
   `for c in reversed(s)`, `for i in reversed(range(n))`, `for a, b in pairs` over a list or set of tuples,
@@ -666,9 +695,15 @@ references, such as graphs, hold list indices instead.
   before anything of it is written, so `print([a, b])` writes nothing when `b.__repr__` raises.
 - A method may take one decorator. `@staticmethod` has no `self` and is called as `Cls.m()` or `obj.m()`.
   `@classmethod` takes `cls`, the class whose copy of the method runs, so `cls(...)` builds
-  one of that class. `@property` takes only `self` and is read as `obj.name`; it has no setter, and a property cannot share its
-  name with a field of its own class. An extension module
-  gives Python callers a static method and a read-only attribute for each.
+  one of that class. `@property` takes only `self` and is read as `obj.name`; a property cannot share its
+  name with a field of its own class. `@name.setter` follows the
+  property it sets, takes `self`, which it may change, and a value of the type the property gives, and returns None;
+  `obj.name = value` calls it, as in CPython, with `obj` held in a variable, and a setter cannot be used inside
+  `__init__`, where the object is not finished, so `__init__` assigns the field behind it. A subclass that
+  redefines the property without a setter hides the setter of its base, and that is rejected, since CPython refuses
+  the assignment there. An augmented assignment to a property is rejected. `@functools.cached_property` is rejected,
+  because it keeps its result in a field that the object does not have, and a method cannot add one. An extension module
+  gives Python callers a static method and a read-only attribute for each; a setter stays inside the module.
 - `len(s)` counts characters. Strings are UTF-8, as Rust's `String` is, and carry their character count beside the
   byte count, as PyPy's UTF-8 strings do, so `len(s)` takes constant time, and so do `s[i]` and `s[a:b]` on a string
   of ASCII characters alone, whose character count equals its byte count. On a string with any other character they

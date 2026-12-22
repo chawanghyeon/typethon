@@ -1,0 +1,7 @@
+error[invalid-call]: Protocols cannot be instantiated
+ --> protocol_built.py:9:11
+  |
+9 |     print(Speaker().speak())
+  |           ^^^^^^^^^
+
+1 error

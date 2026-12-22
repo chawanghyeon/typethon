@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Container, Iterator
+from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TypeGuard, TypeVar
 
@@ -18,6 +18,9 @@ class Written:
 
     def __deepcopy__(self, memo: dict[int, object]) -> "Written":
         return self
+
+
+E = TypeVar("E", bound=ast.expr)
 
 
 def write_as(node: ast.AST, written: ast.AST) -> None:
@@ -159,6 +162,14 @@ def generic_name(node: ast.expr) -> str | None:
 
 def union_parts(node: ast.expr) -> list[ast.expr] | None:
     return [node.left, node.right] if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr) else None
+
+
+def loaded(name: str, node: ast.AST) -> ast.Name:
+    return placed(ast.Name(name, ast.Load()), node)
+
+
+def in_order(names: Iterable[E]) -> list[E]:
+    return sorted(names, key=lambda n: (n.lineno, n.col_offset))
 
 
 def every_arg(node: ast.FunctionDef | ast.Lambda) -> list[ast.arg]:

@@ -1,16 +1,16 @@
-error[unresolved-import]: typethon has no `os`; it has the modules `__future__`, `collections.abc`, `copy`, `dataclasses`, `enum`, `math`, `typethon`, `typing`
+error[unresolved-import]: typethon has no `os`; it has the modules `__future__`, `abc`, `collections.abc`, `copy`, `dataclasses`, `enum`, `math`, `typethon`, `typing`
  --> top_level_errors_together.py:1:1
   |
 1 | import os
   | ^^^^^^^^^
 
-error[unresolved-import]: typethon has no `sys`; it has the modules `__future__`, `collections.abc`, `copy`, `dataclasses`, `enum`, `math`, `typethon`, `typing`
+error[unresolved-import]: typethon has no `sys`; it has the modules `__future__`, `abc`, `collections.abc`, `copy`, `dataclasses`, `enum`, `math`, `typethon`, `typing`
  --> top_level_errors_together.py:2:1
   |
 2 | import sys
   | ^^^^^^^^^^
 
-error[invalid-class-definition]: a class needs `@dataclass` or an `__init__` method, either of which builds its objects
+error[invalid-class-definition]: a class with fields needs `@dataclass` or an `__init__` method, either of which fills them
  --> top_level_errors_together.py:5:1
   |
 5 | class Point:

@@ -12,6 +12,7 @@ from typethon.astutil import (
     generic_params,
     impure,
     is_method,
+    loaded,
     named,
     placed,
     source_text,
@@ -27,9 +28,10 @@ from typethon.dataclass_init import POST_INIT, add_initializers, post_init, prep
 from typethon.dataclass_shape import is_keyword_only
 from typethon.errors import Diagnostics, error_at, help_only
 from typethon.inherit import Copies, declared_fields, duplicate, inherit_classes
+from typethon.markers import SETTER
 from typethon.program import FIELD_LOCAL, Keyed, Taken, Taking, field_local, taken_from
 from typethon.resolve import Substitute, local_names
-from typethon.syntax import BUILTINS, Module, is_callable, is_generic, loaded, store_name, yields
+from typethon.syntax import BUILTINS, Module, is_callable, is_generic, store_name, yields
 from typethon.templates import TemplateRewriter
 from typethon.types import BUILTIN_CLASSES
 from typethon.unpacking import StarRewriter, assigned, compared, read_names, simple_root
@@ -588,12 +590,27 @@ class YieldFromRewriter(ast.NodeTransformer):
         return placed(ast.For(generator.target, source, [body], []), node)
 
 
+def set_in_init(init: ast.FunctionDef, setters: set[str]) -> None:
+    receiver = init.args.args[0].arg if init.args.args else ""
+    for n in ast.walk(init):
+        if isinstance(n, ast.Attribute) and n.attr in setters and named(n.value, (receiver,)):
+            if isinstance(n.ctx, ast.Store):
+                raise error_at(
+                    n,
+                    Code.INVALID_ASSIGNMENT,
+                    f"`{n.attr}` is set through its setter, which needs a finished object held in a variable",
+                    help_only(f"assign the field behind `{n.attr}` in `__init__`"),
+                )
+
+
 def lower_methods(module: Module, errors: Diagnostics) -> None:
     for c in module.classes:
         fields = {field_name(item) for item in c.body if is_field(item)}
         for item in methods_of([c]):
             if method_decorator(item) == "classmethod":
                 as_static(item, c.name)
+            elif item.name == "__init__":
+                set_in_init(item, {m.name.removeprefix(SETTER) for m in methods_of([c]) if m.name.startswith(SETTER)})
             elif method_decorator(item) == "property" and item.name in fields:
                 raise error_at(
                     item,

@@ -2,11 +2,11 @@ import ast
 import copy
 from collections.abc import Callable, Container
 
-from typethon.astutil import impure, placed
+from typethon.astutil import impure, loaded, placed
 from typethon.codes import Code
 from typethon.errors import error_at
 from typethon.program import Taken, Taking, taken_from
-from typethon.syntax import loaded, store_name
+from typethon.syntax import store_name
 
 
 def simple_root(e: ast.expr, getters: Container[str]) -> ast.Name | None:

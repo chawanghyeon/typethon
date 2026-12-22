@@ -177,7 +177,10 @@ class Builder(DisplayBuilder):
         if kind is Destructure.UNPACK:
             self.unpack(s)
             return
-        self.assign_value(target, s.value)
+        if target in self.prog.rewrites:
+            self.call_expr(self.prog.rewrites[target].call, None)
+        else:
+            self.assign_value(target, s.value)
         self.end_statement(s)
 
     def assign_value(self, target: ast.expr, value: ast.expr) -> None:

@@ -1,0 +1,7 @@
+error[invalid-class-definition]: a setter is `@name.setter` on a method of that name, right after the `@property` it sets
+ --> setter_without_property.py:5:6
+  |
+5 |     @size.setter
+  |      ^^^^^^^^^^^
+
+1 error

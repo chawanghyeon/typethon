@@ -7,6 +7,7 @@ from typethon.astutil import (
     field_name,
     generic_name,
     generic_params,
+    loaded,
     named,
     named_base,
     placed,
@@ -34,12 +35,23 @@ def methods_of(classes: list[ast.ClassDef]) -> list[ast.FunctionDef]:
     return [item for c in classes for item in c.body if isinstance(item, ast.FunctionDef)]
 
 
+def members(cls: ast.ClassDef) -> dict[str, ast.FunctionDef]:
+    return {item.name: item for item in cls.body if isinstance(item, ast.FunctionDef)}
+
+
 def constant(node: ast.stmt) -> tuple[str, Constant] | None:
     if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
         return node.targets[0].id, Constant(node.value, None)
     if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
         return node.target.id, Constant(node.value, final_type(node.annotation))
     return None
+
+
+def changes_self(method: ast.FunctionDef) -> None:
+    receiver = method.args.args[0] if method.args.args else None
+    if receiver is not None and receiver.annotation is None:
+        parts = [loaded(name, receiver) for name in ("inout", "Self")]
+        receiver.annotation = placed(ast.Subscript(parts[0], parts[1], ast.Load()), receiver)
 
 
 def type_annotations(tree: ast.AST) -> list[ast.expr]:
@@ -293,7 +305,7 @@ def is_none(e: ast.AST) -> bool:
     return is_constant(e, None)
 
 
-def validate_class(node: ast.ClassDef) -> None:
+def validate_class(node: ast.ClassDef, protocol: bool = False) -> None:
     bases = [b for b in node.bases if generic_params(b) is None]
     if len(bases) > 1 or node.keywords or not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has one base class, as in `class Square(Shape):`")
@@ -310,11 +322,12 @@ def validate_class(node: ast.ClassDef) -> None:
             "a frozen dataclass has no `__init__` of its own, as CPython's frozen `__setattr__` refuses its fields",
             help_only("remove `__init__` and let `@dataclass` write it"),
         )
-    if not node.decorator_list and init is None and not bases:
+    declared = any(is_field(item) for item in node.body)
+    if declared and not (node.decorator_list or init is not None or bases or protocol):
         raise error_at(
             node,
             Code.INVALID_CLASS_DEFINITION,
-            "a class needs `@dataclass` or an `__init__` method, either of which builds its objects",
+            "a class with fields needs `@dataclass` or an `__init__` method, either of which fills them",
         )
     validate_class_body(node, init)
 
@@ -445,7 +458,16 @@ def method_decorator(node: ast.FunctionDef) -> str | None:
     return deco.id
 
 
+def merge_positional_only(node: ast.FunctionDef) -> None:
+    args = node.args
+    for arg in args.posonlyargs:
+        vars(arg)["positional_only"] = True
+    args.args = [*args.posonlyargs, *args.args]
+    args.posonlyargs = []
+
+
 def validate_method(node: ast.FunctionDef) -> None:
+    merge_positional_only(node)
     if node.name == "__init__":
         validate_initializer(node)
     elif node.name in SPECIAL:
@@ -505,9 +527,8 @@ def validate_special(node: ast.FunctionDef) -> None:
 
 
 def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
+    merge_positional_only(node)
     args = node.args
-    if args.posonlyargs:
-        raise error_at(node, Code.UNSUPPORTED_SYNTAX, "positional-only parameters are not supported")
     if args.kwarg:
         raise error_at(args.kwarg, Code.UNSUPPORTED_SYNTAX, "`**kwargs` is not supported")
     if node.returns is None:

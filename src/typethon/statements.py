@@ -7,8 +7,10 @@ from typethon.collect import (
 )
 from typethon.context import CheckContext
 from typethon.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.markers import SETTER
 from typethon.program import (
     Destructure,
+    Rewrite,
     Var,
 )
 from typethon.syntax import (
@@ -62,6 +64,8 @@ class Statements(CheckContext):
         if isinstance(s.targets[0], ast.Tuple):
             self.unpack(s, s.targets[0])
             return
+        if self.set_property(s.targets[0], s.value):
+            return
         self.assign(s.targets[0], s.value, None)
         chain = self.chained.get(s.targets[0].id) if isinstance(s.targets[0], ast.Name) else None
         if chain is not None and not immutable(self.types[s.value]):
@@ -72,6 +76,16 @@ class Statements(CheckContext):
                 f"`{text}` makes every target one {shared} in CPython",
                 help_only("assign each its own"),
             )
+
+    def set_property(self, target: ast.expr, value: ast.expr) -> bool:
+        base = self.owner_type(target)
+        if base is None or not isinstance(target, ast.Attribute) or self.getter(target, base) is None:
+            return False
+        setter = SETTER + target.attr
+        if self.method_of(base, setter) is None:
+            return False
+        self.rewrites[target] = Rewrite(self.operator_call(target, setter, target.value, [value], base)[0])
+        return True
 
     def is_swap(self, s: ast.Assign) -> bool:
         target, value = s.targets[0], s.value
@@ -89,6 +103,8 @@ class Statements(CheckContext):
         func = self.current()
         known = [self.target_type(e) for e in target.elts]
         expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
+        if s in self.unpacked:
+            self.base_calls.add(s.value)
         t = self.expr(s.value, None if s in self.unpacked else expected, Mode.OWN)
         elems = self.unpacked_fields(s, t)
         if isinstance(t, VarTupleT):

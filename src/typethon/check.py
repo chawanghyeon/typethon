@@ -162,7 +162,7 @@ class Checker(
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
         self.constructed, self.assembled, self.unpacked = lowered.fields, lowered.assembled, lowered.unpacked
-        self.copies, self.lone = lowered.copies, lowered.lone
+        self.copies, self.lone, self.base_calls = lowered.copies, lowered.lone, set()
         self.lowered, self.type_vars, self.type_args, self.given = lowered, module.type_vars, {}, {}
         self.type_aliases, self.new_types, self.value_reads = module.aliases, module.new_types, {}
         self.start_generics(module)
@@ -187,6 +187,7 @@ class Checker(
 
     def run(self) -> Program:
         self.collect_items()
+        self.check_implements()
         plain = [f for f in self.funcs.values() if f.node not in self.copies]
         self.check_all([*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
         self.publish_values()
@@ -199,8 +200,12 @@ class Checker(
         self.check_exports()
         self.funcs = {name: f for name, f in self.funcs.items() if name in self.checked and self.emitted(f)}
         generic = {name for name, c in self.instances.items() if any(map(self.generic_in, c.args))}
+        protocols = self.module.markers.protocols
+        self.funcs = {name: f for name, f in self.funcs.items() if f.owner not in protocols}
         self.classes = {
-            name: c for name, c in self.classes.items() if name not in self.type_vars and name not in generic
+            name: c
+            for name, c in self.classes.items()
+            if name not in self.type_vars and name not in generic and name not in protocols
         }
         order = [name for name in self.class_order() if name in self.classes]
         return Program(
@@ -453,7 +458,10 @@ class Checker(
         base = base_name(node) if node.bases and isinstance(node.bases[0], ast.Name) else None
         options = class_options(node)
         frozen = (options is not None and options.frozen) or (base in self.classes and self.classes[base].frozen)
-        self.classes[node.name] = Class(node.name, {}, node, dataclass=options is not None, base=base, frozen=frozen)
+        left = self.module.markers.abstract.get(node.name, ())
+        self.classes[node.name] = Class(
+            node.name, {}, node, dataclass=options is not None, base=base, frozen=frozen, abstract=left
+        )
 
     def check_exports(self) -> None:
         for name in self.module.exports or []:
@@ -749,6 +757,7 @@ class Checker(
             t = (FrozenSetT if e.func.id == "frozenset" else SetT)(expected.elem)
             self.calls[e] = t
             return t
+        self.require_concrete(e)
         template = self.generic_called(e)
         t = self.call(e) if template is None else self.construct_generic(e, template, expected)
         if e in self.lookups and use is Mode.OWN:

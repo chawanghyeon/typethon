@@ -1,5 +1,6 @@
 import ast
 import operator
+import sys
 from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from typing import TypeGuard
@@ -58,12 +59,15 @@ from typethon.errors import (
     inserted,
     replaced,
 )
+from typethon.markers import Markers, erase_markers, protocol_misuse, protocol_parameters
 from typethon.module_values import builds_at_start, declare_value, module_value_function, validate_order
 from typethon.program import Enumeration
 from typethon.types import PRIMS
 
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
+    ("abc", "ABC"),
+    ("abc", "abstractmethod"),
     ("collections.abc", "Callable"),
     ("collections.abc", "Iterable"),
     ("collections.abc", "Iterator"),
@@ -85,10 +89,16 @@ ALLOWED_IMPORTS = {
     ("typing", "NamedTuple"),
     ("typing", "NewType"),
     ("typing", "Optional"),
+    ("typing", "Protocol"),
     ("typing", "Self"),
     ("typing", "TypeAlias"),
     ("typing", "TypeVar"),
     ("typing", "Union"),
+}
+if sys.version_info >= (3, 12):
+    ALLOWED_IMPORTS.add(("typing", "override"))
+UNSUPPORTED_IMPORTS = {
+    ("functools", "cached_property"): "`cached_property` keeps its result in a field, and a method cannot add a field"
 }
 ABSTRACT = ("Sequence", "Iterable")
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
@@ -176,6 +186,7 @@ class Module:
     attributes: set[str] = field(default_factory=set)
     aliases: dict[str, ast.expr] = field(default_factory=dict)
     new_types: dict[str, ast.Call] = field(default_factory=dict)
+    markers: Markers = field(default_factory=Markers)
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
@@ -267,6 +278,7 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
             validate_annotation_order(tree)
     with errors.within():
         validate_order(tree, module.values)
+    bind_protocols(tree, module, errors)
     errors.abort_if_errors()
     if module.values:
         module.funcs.append(module_value_function(module.values))
@@ -420,6 +432,23 @@ def is_generic(node: ast.FunctionDef, type_vars: Container[str]) -> bool:
     return any(name in type_vars or name in ABSTRACT for name in names)
 
 
+def bind_protocols(tree: ast.Module, module: Module, errors: Diagnostics) -> None:
+    markers = module.markers
+    if not markers.protocols:
+        return
+    owners = [c for c in module.classes if c.name not in markers.protocols]
+    for func in [*module.funcs, *methods_of(owners)]:
+        protocol_parameters(func, markers.protocols, module.type_vars)
+    for use in protocol_misuse(tree, markers.protocols):
+        with errors.within():
+            raise error_at(
+                use,
+                Code.INVALID_TYPE_FORM,
+                f"`{use.id}` is a protocol: it is the type of a parameter, or a base that says a class fits it",
+                help_only("for a list of mixed classes, write an abstract base class and subclass it"),
+            )
+
+
 def top_class(node: ast.ClassDef, module: Module) -> None:
     if is_enum(node) or is_record(node):
         if node.name in module.definitions():
@@ -428,20 +457,22 @@ def top_class(node: ast.ClassDef, module: Module) -> None:
             module.enums[node.name] = validate_enum(node)
         else:
             module.records[node.name] = validate_record(node)
-    elif any(generic_params(b) is not None for b in node.bases):
+        return
+    protocol = erase_markers(node, {c.name: c for c in module.classes}, module.markers)
+    if any(generic_params(b) is not None for b in node.bases):
         validate_generic_class(node, module)
-        plain_class(node, module)
+        plain_class(node, module, protocol)
     elif node.bases and not subclass(node, module):
         validate_exception(node, module.bases())
         module.exceptions.append(node)
     else:
         if node.bases:
             validate_base(node, module)
-        plain_class(node, module)
+        plain_class(node, module, protocol)
 
 
-def plain_class(node: ast.ClassDef, module: Module) -> None:
-    validate_class(node)
+def plain_class(node: ast.ClassDef, module: Module, protocol: bool) -> None:
+    validate_class(node, protocol)
     validate_class_constants(node, module)
     module.classes.append(node)
 
@@ -564,7 +595,7 @@ def annotations(tree: ast.AST) -> list[ast.expr]:
 
 def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -> None:
     line = module.import_line
-    spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values()]
+    spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values(), *module.markers.erased]
     for part in (n for e in spelled for n in ast.walk(e)):
         if isinstance(part, ast.Name) and part.id in IMPORTED_NAMES and part.id not in names:
             statement = f"from {IMPORTED_NAMES[part.id]} import {part.id}"
@@ -796,6 +827,9 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> C
     if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name == "Any":
         return untyped_error(node, "typing.Any", Code.UNRESOLVED_IMPORT)
     found = f"{module}.{alias.name}" if module else alias.name
+    if module is not None and (module, alias.name) in UNSUPPORTED_IMPORTS:
+        reason = UNSUPPORTED_IMPORTS[module, alias.name]
+        return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
     names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS) if m == module]
     modules = [f"`{m}`" for m in sorted({*IMPORTED_MODULES, *(m for m, _ in ALLOWED_IMPORTS)})]
     provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
@@ -837,10 +871,6 @@ def folded(e: ast.expr) -> bool:
 
 def frozen_displays(root: ast.AST) -> set[ast.Set]:
     return {n for n in ast.walk(root) if isinstance(n, ast.Set) and len(n.elts) >= 3 and all(map(folded, n.elts))}
-
-
-def loaded(name: str, node: ast.AST) -> ast.Name:
-    return placed(ast.Name(name, ast.Load()), node)
 
 
 def store_name(name: str, node: ast.AST) -> ast.Name:

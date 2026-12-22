@@ -87,6 +87,13 @@ def exported_names(prog: Program, names: list[str]) -> list[str]:
 
 def check_signature(func: Func) -> None:
     for p in func.params:
+        if p.only and not (func.receiver and p is func.params[0]):
+            raise error_at(
+                func.node,
+                Code.INVALID_EXPORT,
+                f"`{func.name}` cannot be called from Python: `{p.name}` is positional-only, "
+                "and the module binds each argument by name as well",
+            )
         if p.mode == Mode.INOUT and not isinstance(p.type, ClassT):
             what = f"inout {show(p.type)}"
             raise error_at(
@@ -427,6 +434,13 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
             )
         entered.add(t)
         parts = components(t)
+        if isinstance(t, ClassT) and prog.classes[t.name].abstract:
+            raise error_at(
+                prog.classes[t.name].node,
+                Code.INVALID_EXPORT,
+                f"`{t.name}` is abstract, and Python could build one",
+                help_only("list in `__all__` only the classes that implement every abstract method"),
+            )
         if isinstance(t, ClassT):
             parts = [*prog.classes[t.name].fields.values(), *signature_types(constructed_by(prog, t))]
         for part in parts:

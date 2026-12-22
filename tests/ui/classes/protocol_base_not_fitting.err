@@ -1,0 +1,7 @@
+error[invalid-class-definition]: `Dog` does not fit `Speaker`: `Dog` has no method `speak`
+ --> protocol_base_not_fitting.py:8:11
+  |
+8 | class Dog(Speaker):
+  |           ^^^^^^^
+
+1 error

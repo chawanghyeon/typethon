@@ -5,15 +5,13 @@ from dataclasses import dataclass, field
 from typethon.astutil import (
     Comprehension,
     every_arg,
+    loaded,
     placed,
     source_text,
 )
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.program import LAMBDA, FunctionValue, NestedDef, nested, shown_name
-from typethon.syntax import (
-    loaded,
-)
 
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
 

@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import as_list, is_method, named, placed, source_text
+from typethon.astutil import as_list, is_method, loaded, named, placed, source_text
 from typethon.class_shape import is_none
 from typethon.codes import Code
 from typethon.context import CheckContext
@@ -19,7 +19,7 @@ from typethon.program import (
     Taking,
     taken_from,
 )
-from typethon.syntax import loaded, store_name
+from typethon.syntax import store_name
 from typethon.types import (
     BOOL,
     INT,

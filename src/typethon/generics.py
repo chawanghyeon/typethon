@@ -6,6 +6,7 @@ from typethon.astutil import (
     generic_name,
     is_method,
     named,
+    named_base,
     source_text,
     subscripts,
     type_arguments,
@@ -13,6 +14,7 @@ from typethon.astutil import (
     union_parts,
     unquoted,
 )
+from typethon.class_shape import members
 from typethon.codes import Code
 from typethon.collect import (
     Collector,
@@ -25,6 +27,7 @@ from typethon.context import ClassInstance
 from typethon.errors import CompileError, Diagnostics, Note, error_at, help_only, span_of
 from typethon.inherit import Copies, duplicate
 from typethon.lower import Lowered, lower_class, lower_function, method_templates
+from typethon.markers import PROTOCOL_BUILT, abstract_message
 from typethon.program import LOCALS, CallTarget, Func, FunctionValue, Param, field_params
 from typethon.resolve import defined_before, inline_class_body, resolve_scopes
 from typethon.syntax import (
@@ -198,9 +201,7 @@ class Generics(Collector):
             )
         limit = self.bounds.get(name)
         if limit is not None and not self.descends(got, limit):
-            raise error_at(
-                at, Code.INVALID_ARGUMENT_TYPE, f"`{name}` is bound to `{limit}`, but this argument is {show(got)}"
-            )
+            raise error_at(at, Code.INVALID_ARGUMENT_TYPE, self.out_of_bound(name, got, limit))
         if name in bound and bound[name] != got:
             raise error_at(
                 at,
@@ -209,7 +210,65 @@ class Generics(Collector):
             )
         bound[name] = got
 
+    def out_of_bound(self, name: str, got: Type, limit: str) -> str:
+        problem = self.protocol_problem(got, limit) if limit in self.module.markers.protocols else None
+        if problem is not None:
+            return f"`{show(got)}` does not fit the protocol `{limit}`: {problem}"
+        return f"`{name}` is bound to `{limit}`, but this argument is {show(got)}"
+
+    def protocol_problem(self, t: Type, proto: str) -> str | None:
+        found = self.classes.get(self.bounds.get(t.name, t.name)) if isinstance(t, ClassT | DynT) else None
+        if found is None:
+            return f"`{show(t)}` is not a class, so it has no members to fit `{proto}`"
+        wanted = self.classes[proto]
+        for field, ft in wanted.fields.items():
+            if found.fields.get(field) != ft:
+                return f"`{found.name}` has no field `{field}` of type {show(ft)}"
+        for method in members(wanted.node):
+            problem = self.method_problem(found.name, proto, method)
+            if problem is not None:
+                return problem
+        return None
+
+    def method_problem(self, cls: str, proto: str, name: str) -> str | None:
+        want = self.funcs[f"{proto}.{name}"]
+        got = self.funcs.get(f"{cls}.{name}")
+        if got is None:
+            return f"`{cls}` has no method `{name}`"
+        if got.decorator != want.decorator or got.signature != want.signature:
+            return f"`{cls}.{name}` does not take and return what `{proto}.{name}` does"
+        return None
+
+    def check_implements(self) -> None:
+        markers = self.module.markers
+        for cls, bases in markers.implements.items():
+            if markers.abstract.get(cls):
+                continue
+            for base in bases:
+                proto = named_base(base) or ""
+                problem = self.protocol_problem(ClassT(cls), proto)
+                if problem is not None:
+                    with self.errors.within():
+                        raise error_at(
+                            base, Code.INVALID_CLASS_DEFINITION, f"`{cls}` does not fit `{proto}`: {problem}"
+                        )
+
+    def require_concrete(self, e: ast.Call) -> None:
+        f = e.func
+        name = f.id if isinstance(f, ast.Name) else generic_name(f) if isinstance(f, ast.Subscript) else None
+        if name is None or name not in self.classes or e in self.assembled or e in self.base_calls:
+            return
+        markers = self.module.markers
+        if name in markers.protocols:
+            raise error_at(e, Code.INVALID_CALL, PROTOCOL_BUILT)
+        left = markers.abstract.get(name, ())
+        if left:
+            help_text = f"build a subclass that defines {', '.join(f'`{n}`' for n in left)}"
+            raise error_at(e, Code.INVALID_CALL, abstract_message(name, left), help_only(help_text))
+
     def descends(self, t: Type, limit: str) -> bool:
+        if limit in self.module.markers.protocols:
+            return self.protocol_problem(t, limit) is None
         name = t.name if isinstance(t, ClassT | DynT) and not isinstance(t, ParamT) else None
         while name is not None and name != limit:
             name = self.classes[name].base if name in self.classes else None

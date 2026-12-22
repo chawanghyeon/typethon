@@ -3,6 +3,7 @@ import copy
 
 from typethon.astutil import (
     generic_name,
+    loaded,
     placed,
     source_text,
     write_as,
@@ -33,7 +34,6 @@ from typethon.program import (
 from typethon.special import method_of
 from typethon.syntax import (
     BUILTINS,
-    loaded,
 )
 from typethon.types import (
     BOOL,
@@ -522,6 +522,10 @@ class Callee(Methods):
         return None
 
     def bind_call(self, e: ast.Call, params: list[Param], what: str) -> list[ast.expr]:
+        only = {p.name for p in params if p.only}
+        by_name = next((kw for kw in e.keywords if kw.arg in only), None)
+        if by_name is not None:
+            raise error_at(by_name.value, Code.INVALID_ARGUMENTS, f"{what} takes `{by_name.arg}` by position only")
         if any(p.kind is not ParamKind.POSITIONAL for p in params):
             self.bind_packed(e, params, what)
         else:

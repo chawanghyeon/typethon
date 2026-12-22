@@ -101,6 +101,7 @@ layers = [
     "consteval",
     "syntax",
     "module_values",
+    "markers",
     "class_shape",
     "dataclass_shape",
     "conversions",

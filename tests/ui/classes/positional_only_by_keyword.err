@@ -1,0 +1,7 @@
+error[invalid-arguments]: `clamp` takes `low` by position only
+ --> positional_only_by_keyword.py:6:24
+  |
+6 |     print(clamp(1, low=0, high=3))
+  |                        ^
+
+1 error

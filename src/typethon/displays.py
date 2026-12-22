@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import Comprehension, named, placed, source_text, starred
+from typethon.astutil import Comprehension, loaded, named, placed, source_text, starred
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
@@ -17,7 +17,6 @@ from typethon.program import (
 )
 from typethon.syntax import (
     collected,
-    loaded,
     store_name,
 )
 from typethon.types import (

@@ -6,6 +6,7 @@ from typethon.class_attributes import CONSTANT_ASSIGNED
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import CompileError, Diagnostics, error_at, help_only
+from typethon.markers import SETTER
 from typethon.operators import require_value
 from typethon.program import INIT, Enumeration, Rewrite, Var
 from typethon.syntax import BUILTINS, Module
@@ -61,6 +62,9 @@ class Places(CheckContext):
             return None
         self.types[e] = self.member_type(e, base)
         return self.types[e]
+
+    def owner_type(self, e: ast.expr) -> Type | None:
+        return self.variable_place(e.value) if isinstance(e, ast.Attribute) else None
 
     def place_type(self, e: ast.expr) -> Type:
         if isinstance(e, ast.Name):
@@ -119,6 +123,8 @@ class Places(CheckContext):
         if self.getter(e, base) is not None:
             constant = e.attr in self.module.attributes
             message = CONSTANT_ASSIGNED.format(name=e.attr) if constant else f"property `{e.attr}` has no setter"
+            if self.method_of(base, SETTER + e.attr) is not None:
+                message = f"property `{e.attr}` is set by a plain assignment, `obj.{e.attr} = value`"
             raise error_at(e, Code.INVALID_ASSIGNMENT, message)
         if e.attr not in fields:
             first = isinstance(e.ctx, ast.Store) and base.name in self.constructed

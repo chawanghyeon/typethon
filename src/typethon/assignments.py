@@ -243,7 +243,7 @@ class Assignments(CheckContext):
 
     def require_unfrozen(self, e: ast.expr) -> None:
         for node in access_path(e):
-            base = self.variable_place(node.value) if isinstance(node, ast.Attribute) else None
+            base = self.owner_type(node)
             if isinstance(base, ClassT | DynT) and self.classes[base.name].frozen:
                 raise error_at(
                     node,

@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `Mute` does not fit the protocol `Speaker`: `Mute` has no method `speak`
+  --> protocol_not_fitting.py:28:17
+   |
+28 |     print(greet(Mute()), greet(Loud()))
+   |                 ^^^^^^
+
+1 error

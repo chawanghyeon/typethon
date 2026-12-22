@@ -72,6 +72,7 @@ class CheckContext(ABC):
     fresh: Fresh
     taken: dict[str, Taken]
     assembled: set[ast.Call]
+    base_calls: set[ast.expr]
     unpacked: set[ast.Assign]
     types: dict[ast.expr, Type]
     uses: dict[ast.expr, Mode]
@@ -201,6 +202,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def one_equality(self, t: Type, node: ast.expr) -> None: ...
+
+    @abstractmethod
+    def owner_type(self, e: ast.expr) -> Type | None: ...
 
     @abstractmethod
     def lineage(self, name: str) -> list[str]: ...

@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `@abstractmethod` is enforced only in a class based on `ABC`
+ --> abstract_without_abc.py:6:5
+  |
+6 |     def area(self) -> float: ...
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: add `ABC` to the bases of this class
+
+1 error

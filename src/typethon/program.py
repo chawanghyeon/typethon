@@ -501,6 +501,7 @@ class Param:
     default: ast.expr | None = None
     kind: ParamKind = ParamKind.POSITIONAL
     captured: bool = False
+    only: bool = False
 
 
 def field_params(cls: "Class") -> list[Param]:
@@ -572,6 +573,7 @@ class Class:
     frozen: bool = False
     factories: dict[str, ast.expr] = field(default_factory=dict)
     keyword_only: set[str] = field(default_factory=set)
+    abstract: tuple[str, ...] = ()
 
 
 def held_classes(t: Type) -> list[tuple[str, bool]]:
