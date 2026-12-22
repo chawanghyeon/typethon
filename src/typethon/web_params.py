@@ -30,8 +30,10 @@ from typethon.model_types import expand
 from typethon.types import (
     BOOL,
     BYTES,
+    EMAIL,
     FLOAT,
     INT,
+    NAME_EMAIL,
     NONE,
     STR,
     ClassT,
@@ -277,7 +279,7 @@ def literal_type(e: ast.Subscript, unit: Unit) -> Type:
 
 WHOLE_OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul}
 ANY = Prim("Any")
-LOOSE = {"Any": ANY, "object": ANY, "dict": DictT(STR, ANY), "list": ListT(ANY)}
+LOOSE = {"EmailStr": EMAIL, "Any": ANY, "object": ANY, "dict": DictT(STR, ANY), "list": ListT(ANY)}
 STANDARD = (
     "uuid.UUID",
     "datetime.datetime",
@@ -367,7 +369,7 @@ def parts_of(t: Type) -> list[Type]:
 
 
 def is_complex(t: Type) -> bool:
-    if is_url(t):
+    if is_url(t) or t == NAME_EMAIL:
         return False
     if isinstance(t, ListT | SetT | DictT | TupleT | ClassT):
         return True
@@ -391,7 +393,7 @@ def is_file(t: Type) -> bool:
 
 
 def is_scalar(t: Type) -> bool:
-    if isinstance(t, Prim | EnumT) or is_url(t):
+    if isinstance(t, Prim | EnumT) or is_url(t) or t == NAME_EMAIL:
         return True
     if isinstance(t, ListT | SetT):
         return is_scalar(t.elem)

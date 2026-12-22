@@ -108,7 +108,11 @@ static void tt_model_error(tt_text *out, const tt_json *error) {
     tt_drop_str(&shown);
     tt_json_puts(out, ", input_type=");
     tt_json_puts(out, tt_model_kind(input));
-    tt_json_puts(out, "]\n    For further information visit https://errors.pydantic.dev/" TT_PYDANTIC "/v/");
+    tt_json_puts(out, "]");
+    const tt_json *ctx = tt_json_get(error, "ctx", 3);
+    bool custom = type->len == 11 && memcmp(type->ptr, "value_error", 11) == 0 && !(ctx && tt_json_get(ctx, "error", 5));
+    if (custom) return;
+    tt_json_puts(out, "\n    For further information visit https://errors.pydantic.dev/" TT_PYDANTIC "/v/");
     tt_model_put(out, type);
 }
 

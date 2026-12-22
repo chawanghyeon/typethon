@@ -80,6 +80,7 @@ SUPPORTED = (
     "PrivateAttr",
     "RootModel",
     "SecretStr",
+    "StringConstraints",
     "TypeAdapter",
     "AfterValidator",
     "BeforeValidator",
@@ -173,10 +174,21 @@ class SecretStr:
     def __eq__(self, other: object) -> bool:
         return isinstance(other, SecretStr) and self.secret_value == other.secret_value
 """
-UNCHECKED_EMAIL = "checks the address with the `email-validator` package, whose rules typethon does not carry"
+DISK = "looks at the disk when the value is read, so whether a model is valid would depend on the machine"
+STRICT = "reads only a value of exactly that type, where typethon reads JSON text with pydantic's lax conversions"
+CONVERTED = "converts the text it reads into another value, which typethon does not carry; write the field as `str`"
+UNSEEN = "has rules that typethon does not carry yet"
 REASONS = {
-    "EmailStr": UNCHECKED_EMAIL,
-    "NameEmail": UNCHECKED_EMAIL,
+    **dict.fromkeys(("FilePath", "DirectoryPath", "NewPath"), DISK),
+    "ImportString": "imports a Python object by its dotted name, and a compiled program has no module loader",
+    "Color": "reads CSS color names and notations by rules typethon does not carry",
+    "PaymentCardNumber": "checks the brand, length and Luhn sum of a card number by rules typethon does not carry",
+    **dict.fromkeys(("Strict", "StrictInt", "StrictFloat", "StrictStr", "StrictBool", "StrictBytes"), STRICT),
+    "AllowInfNan": "lets a `float` keep `inf` and `nan`, which typethon's `float` fields do not take apart",
+    "FiniteFloat": "refuses `inf` and `nan` in a `float`, which typethon's `float` fields do not take apart",
+    **dict.fromkeys(("Json", "Base64Bytes", "Base64Str", "Base64UrlBytes", "Base64UrlStr"), CONVERTED),
+    **dict.fromkeys(("ByteSize", "PastDate", "FutureDate", "PastDatetime", "FutureDatetime"), UNSEEN),
+    **dict.fromkeys(("AwareDatetime", "NaiveDatetime", "conbytes"), UNSEEN),
     "SerializationInfo": "gives a serializer the dump options, which a typed serializer does not take",
     "InstanceOf": "tests the class of a value without reading it, which a typed field never needs",
     "SkipValidation": "keeps a value unchecked, which a typed field never holds",
@@ -229,7 +241,12 @@ def checked_import(node: ast.ImportFrom, alias: ast.alias) -> None:
             raise error_at(node, Code.UNRESOLVED_IMPORT, f"`pydantic.{alias.name}` {MOVED[alias.name]}")
         if alias.name in REASONS and node.module == "pydantic":
             message = f"typethon has no `pydantic.{alias.name}`, which {REASONS[alias.name]}"
-            raise error_at(node, Code.UNRESOLVED_IMPORT, message, help_only("write the field as `str` and check it"))
+            raise error_at(
+                node,
+                Code.UNRESOLVED_IMPORT,
+                message,
+                help_only("write the field with its plain type and check the rule in a `field_validator`"),
+            )
         provided = ", ".join(f"`{name}`" for name in allowed) or "nothing"
         message = f"typethon has no `{node.module}.{alias.name}`; it provides {provided} from there"
         raise error_at(node, Code.UNRESOLVED_IMPORT, message)

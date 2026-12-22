@@ -1,0 +1,17 @@
+[
+  {"method": "GET", "path": "/lookup?email=Bob%40EXAMPLE.com"},
+  {"method": "GET", "path": "/lookup?email=Fred%20%3Cfred%40example.com%3E"},
+  {"method": "GET", "path": "/lookup?email=nope"},
+  {"method": "GET", "path": "/lookup?email=a%40b..com"},
+  {"method": "GET", "path": "/lookup"},
+  {"method": "GET", "path": "/optional"},
+  {"method": "GET", "path": "/optional?email=Y%40Z.org"},
+  {"method": "POST", "path": "/signup", "json": {"email": "Ann@Example.COM"}},
+  {"method": "POST", "path": "/signup", "json": {"email": "ann@example.com", "friends": ["Bo@X.org", "cy@y.org"], "sender": "Dee <dee@example.com>"}},
+  {"method": "POST", "path": "/signup", "json": {"email": "x@y", "friends": ["ok@example.com", "bad"], "sender": "none"}},
+  {"method": "POST", "path": "/signup", "json": {"email": 5}},
+  {"method": "POST", "path": "/signup", "json": {}},
+  {"method": "GET", "path": "/names?sender=Eve%20%3Ceve%40example.com%3E"},
+  {"method": "GET", "path": "/openapi.json"},
+  {"method": "GET", "path": "/docs"}
+]

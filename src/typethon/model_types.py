@@ -23,6 +23,7 @@ CONSTRUCTORS: dict[str, tuple[str, tuple[str, ...]]] = {
     "constr": ("str", (*SIZE_KEYS, "pattern", "strip_whitespace")),
     "conlist": ("list", SIZE_KEYS),
     "conset": ("set", SIZE_KEYS),
+    "condecimal": ("Decimal", (*NUMBER_KEYS, "max_digits", "decimal_places")),
 }
 CONSTRAINED = (*ALIASES, *CONSTRUCTORS)
 ITEMS = ("list", "set")

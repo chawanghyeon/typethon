@@ -1,12 +1,12 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, FilePath
 
 
-class User(BaseModel):
-    email: EmailStr
+class Upload(BaseModel):
+    path: FilePath
 
 
 def main() -> None:
-    print(repr(User(email="a@b.c")))
+    print(repr(Upload(path="a.txt")))
 
 
 if __name__ == "__main__":

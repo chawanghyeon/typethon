@@ -78,7 +78,9 @@ def missing_modules(source: str) -> list[str]:
     forms = ["python-multipart"] if needs_forms and not any(map(available, MULTIPART)) else []
     signed = ["itsdangerous"] if "SessionMiddleware" in source and not available("itsdangerous") else []
     settings = ["pydantic-settings"] if "pydantic_settings" in source and not available("pydantic_settings") else []
-    return missing + forms + signed + settings
+    mail = "EmailStr" in source or "NameEmail" in source
+    addresses = ["email-validator"] if mail and not available("email_validator") else []
+    return missing + forms + signed + settings + addresses
 
 
 def header_pairs(headers: dict[str, str | list[str]]) -> list[tuple[str, str]]:

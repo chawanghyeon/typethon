@@ -1,9 +1,11 @@
-from pydantic import BaseModel, EmailStr, NameEmail
+from pydantic import BaseModel, EmailStr
 
 
 class Contact(BaseModel):
-    email: EmailStr
-    sender: NameEmail
+    primary: EmailStr
+    others: list[EmailStr] | None = None
+    unique: set[EmailStr] = set()
+    by_name: dict[str, EmailStr] = {}
 
 
 def main() -> None:

@@ -1504,8 +1504,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   exclude_unset=)` and `NAME.dump_python(value, mode=, by_alias=, ...)` with the conversions and error text
   of a field, the title of an error being the type as pydantic-core names it (`list[Item]`, `dict[str,int]`); the
   adapter is not a value, so `config=`, `Annotated` limits, other methods and a `TypeAdapter` made inside a function
-  are rejected. `EmailStr` and `NameEmail` check the address with the `email-validator` package, whose rules typethon
-  does not carry, so they are rejected; write the field as `str`. `Item.model_construct(name=...)` stores its keywords
+  are rejected. `Item.model_construct(name=...)` stores its keywords
   without checking them, `Item.model_json_schema(mode=)` is the schema pydantic writes, made at compile time and
   read as an `Any`, and `Item.model_fields` is read only where its keys are, as in `list(Item.model_fields)`,
   `for name in Item.model_fields` and `"name" in Item.model_fields`. `dict` of
@@ -1528,7 +1527,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   or a method of `str` (`str.strip`, `str.lower`, ...), and `Name = Annotated[str, AfterValidator(f)]` at module level
   is used as the whole annotation of a model field and nowhere else.
   `PositiveInt`, `NegativeInt`, `NonNegativeInt`, `NonPositiveInt`, their `Float` forms, `conint`, `confloat`,
-  `constr` (`min_length`, `max_length`, `pattern`, `strip_whitespace`), `conlist` and `conset` are the same limits as
+  `constr` (`min_length`, `max_length`, `pattern`, `strip_whitespace`), `condecimal` (the limits of `Decimal`),
+  `Annotated[str, StringConstraints(min_length=, max_length=, pattern=, strip_whitespace=)]`, `conlist` and `conset`
+  are the same limits as
   `Field(gt=0)` and the others, with the same errors, on a field's whole type or on `T | None`; inside `list[...]` or
   another union they are rejected, as are `strict=True`, `to_lower` and `to_upper`; outside a model, in a function
   signature, they are the plain type, as in CPython, and on a route parameter they are the `Query(gt=0)` of it.
@@ -1587,6 +1588,23 @@ Structures that would hold references, such as graphs, hold list indices instead
   the three keywords are literals; the text is `json.dumps`' own, with its separators, key order and `\uXXXX`
   escapes. `json.loads` gives an `Any`, and its error is a `ValueError` with the text of `JSONDecodeError`.
   `json.JSONDecodeError`, `json.dump`, `json.load` and the other keywords are rejected.
+- `from pydantic import EmailStr, NameEmail` check an address with the syntax rules of `email-validator` 2.x as
+  pydantic calls it without a DNS lookup (`check_deliverability=False`): an `EmailStr` is a `str` that a model or route
+  reads, lower-cases after the `@`, and a text it refuses raises `ValidationError` with `value is not a valid email
+  address: An email address must have an @-sign.` or another reason of the package, of type `value_error` with no
+  documentation link, and `ctx` `{"reason": ...}` in a `422` answer. A name in front, `Fred <fred@example.com>`, is
+  dropped; a `NameEmail` keeps it as `name` and `email`, writes `Fred <fred@example.com>` (the name in quotes when it
+  holds `@`), `NameEmail(name='Fred', email='fred@example.com')` for `repr`, and takes `NameEmail(name, email)` in
+  code. The schema is `{"type": "string", "format": "email"}` or `"format": "name-email"`. An `EmailStr` is a field
+  alone, optional, the item of a `list` or a route parameter, body or answer; in a `set`, `dict`, `tuple` or another
+  union it is rejected, and outside a model, in a function signature, it is the plain `str`. Non-ASCII addresses are
+  read with these differences: no Unicode normalization (NFC is taken as given), the domain is folded with a table
+  of the running CPython's lower case and the IDNA 2008 rules are the letter, digit and mark classes, without the
+  bidirectional rule, so the text of an IDNA error may differ; an IPv6 address in brackets gives its reason in
+  CPython's wording.
+- `FilePath`, `DirectoryPath`, `NewPath`, `ImportString`, `Color`, `PaymentCardNumber`, `Strict*`, `AllowInfNan`,
+  `FiniteFloat`, `Json`, `Base64*`, `ByteSize`, `PastDate` and the other date limits, `conbytes` are rejected at the
+  import with their reason.
 - `from pydantic import HttpUrl` (also `AnyUrl`, `AnyHttpUrl`, `AnyWebsocketUrl`, `WebsocketUrl`, `FileUrl`, `FtpUrl`,
   `PostgresDsn`, `CockroachDsn`, `AmqpDsn`, `RedisDsn`, `MongoDsn`, `KafkaDsn`, `NatsDsn`, `MySQLDsn`, `MariaDBDsn`,
   `ClickHouseDsn` and `SnowflakeDsn`) gives a value that holds the URL as the `url` crate normalizes it, which pydantic-core

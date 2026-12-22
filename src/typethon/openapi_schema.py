@@ -17,6 +17,7 @@ from typethon.types import (
     DictT,
     DynT,
     EnumT,
+    FormatT,
     ListT,
     NamedT,
     OptT,
@@ -52,6 +53,7 @@ FORMATS = {
 FIXED: dict[str, Json] = {
     "JsonValue": {},
     "SecretStr": {"type": "string", "format": "password", "writeOnly": True},
+    "NameEmail": {"type": "string", "format": "name-email"},
 }
 JSON_TYPES: dict[type, str] = {
     str: "string",
@@ -89,7 +91,7 @@ def described(schema: Json, model: Model) -> Json:
 def is_model_ref(t: Type) -> bool:
     if not isinstance(t, ClassT | DynT) or t == JSONV or is_url(t):
         return False
-    return leaf_name(t) not in (*FORMATS, "Decimal", "SecretStr")
+    return leaf_name(t) not in (*FORMATS, *FIXED, "Decimal")
 
 
 def needs_title(t: Type) -> bool:
@@ -270,6 +272,8 @@ def url_schema(t: ClassT) -> Json:
 def scalar_schema(t: Prim, cons: Constraints) -> Json | None:
     if t.name == "Any":
         return {}
+    if isinstance(t, FormatT):
+        return {**string_schema(cons), "format": "email"}
     kind = SCALARS.get(t.name)
     if kind is None:
         return None

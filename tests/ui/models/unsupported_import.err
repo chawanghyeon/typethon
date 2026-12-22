@@ -1,8 +1,8 @@
-error[unresolved-import]: typethon has no `pydantic.EmailStr`, which checks the address with the `email-validator` package, whose rules typethon does not carry
+error[unresolved-import]: typethon has no `pydantic.FilePath`, which looks at the disk when the value is read, so whether a model is valid would depend on the machine
  --> unsupported_import.py:1:1
   |
-1 | from pydantic import BaseModel, EmailStr
+1 | from pydantic import BaseModel, FilePath
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write the field as `str` and check it
+  = help: write the field with its plain type and check the rule in a `field_validator`
 
 1 error

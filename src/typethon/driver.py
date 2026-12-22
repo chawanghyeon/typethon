@@ -26,6 +26,7 @@ from typethon.dataclass_funcs import lower_dataclass_functions
 from typethon.dataclass_tools import lower_asdict
 from typethon.decorators import expand_decorators
 from typethon.drops import elaborate_drops
+from typethon.email_prelude import lower_emails
 from typethon.emit_c import generate
 from typethon.enum_lower import lower_enums
 from typethon.errors import (
@@ -145,6 +146,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     lower_urls(tree, errors)
     collect_sync(tree, errors)
     decls = lower_typed_dicts(tree, errors, modes.keyed)
+    emails = lower_emails(tree)
     sqlite = collect_sqlite(tree, errors, executable)
     web = collect_web(tree, errors, modes.reshaped, joined.renames)
     CoroutineNodes().visit(tree)
@@ -173,6 +175,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     prog.web = web
     prog.regexes = regexes
     prog.sqlite = sqlite
+    prog.email = emails
     prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
     classes = {*prog.classes, *prog.exceptions}
     shown = {name: text.rpartition(".")[2] for name, text in errors.shown.items() if name in classes}

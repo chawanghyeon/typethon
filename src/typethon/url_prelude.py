@@ -1,7 +1,7 @@
 import ast
 from dataclasses import replace
 
-from typethon.astutil import named, named_base, placed, subscripts
+from typethon.astutil import named, named_base, placed, subscripts, taken_names
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.models import VALIDATION_ERROR, insert_at
@@ -28,15 +28,7 @@ SHARED = (("path", 5), ("query", 6), ("fragment", 7))
 
 
 def take_names(tree: ast.Module) -> bool:
-    found = False
-    for node in list(tree.body):
-        if isinstance(node, ast.ImportFrom) and node.module in MODULES:
-            kept = [a for a in node.names if a.name not in NAMES or a.asname is not None]
-            found = found or len(kept) != len(node.names)
-            node.names = kept
-            if not kept:
-                tree.body.remove(node)
-    return found
+    return bool(taken_names(tree, MODULES, NAMES))
 
 
 def constraint_changes(call: ast.Call) -> dict[str, object]:

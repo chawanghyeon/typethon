@@ -33,6 +33,7 @@ RE_MODULE = "re_module.h"
 VALIDATE = "validate.h"
 MODELS = "models.h"
 WEBURL = "weburl.h"
+EMAIL = ("email.h", "email_check.h")
 TEMPORAL = ("tt_N_date", "tt_N_time", "tt_N_IsoCalendarDate", "tt_N_ZoneInfo")
 NATIVE = {
     "decimal.h": ("tt_Decimal",),
@@ -73,6 +74,7 @@ HEADERS = (
     MODELS,
     RE_MODULE,
     WEBURL,
+    *EMAIL,
     *NATIVE,
     DECIMAL_JSON,
     UUID_JSON,

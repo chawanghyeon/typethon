@@ -88,6 +88,7 @@ REFUSED_CONFIG = {
 RENAMED_CONFIG = {"validate_by_name": "populate_by_name"}
 ASSIGN_SETTER = "__set_"
 HOOK_NAMES = ("AfterValidator", "BeforeValidator", "PlainSerializer")
+STRING_KEYS = ("min_length", "max_length", "pattern", "strip_whitespace")
 SETTINGS_KEYS = ("env_prefix", "env_file", "env_file_encoding", "case_sensitive", "env_ignore_empty")
 SETTINGS_REJECTED = {
     "env_nested_delimiter": "splits one variable into the fields of a nested model; give the value as JSON",
@@ -260,6 +261,18 @@ def field_settings(call: ast.Call) -> dict[str, ast.expr]:
     return values
 
 
+def string_settings(call: ast.Call) -> dict[str, ast.expr]:
+    if call.args:
+        raise error_at(call.args[0], Code.INVALID_ARGUMENTS, "`StringConstraints` takes keyword arguments only")
+    values: dict[str, ast.expr] = {}
+    for kw in call.keywords:
+        if kw.arg is None or kw.arg not in STRING_KEYS:
+            message = f"`StringConstraints` takes {', '.join(STRING_KEYS)}; typethon has no more"
+            raise error_at(kw.value, Code.UNSUPPORTED_SYNTAX, message)
+        values[kw.arg] = kw.value
+    return values
+
+
 def text_setting(values: dict[str, ast.expr], key: str) -> str | None:
     value = values.get(key)
     if value is None:
@@ -396,8 +409,10 @@ def parse_field(item: ast.AnnAssign) -> FieldDecl:
         call = field_call(meta)
         if isinstance(meta, ast.Call) and named(meta.func, HOOK_NAMES):
             hooks.append(meta)
+        elif isinstance(meta, ast.Call) and named(meta.func, ("StringConstraints",)):
+            values = joined(values, string_settings(meta))
         elif call is None:
-            held = "`Field(...)`, `AfterValidator`, `BeforeValidator` and `PlainSerializer`"
+            held = "`Field(...)`, `StringConstraints`, `AfterValidator`, `BeforeValidator` and `PlainSerializer`"
             message = f"`Annotated[...]` of a model field holds {held}"
             raise error_at(meta, Code.UNSUPPORTED_SYNTAX, message)
         else:
@@ -446,7 +461,8 @@ def type_name(core: ast.expr) -> str | None:
     kind = kind_of(core)
     if kind != "other":
         return kind
-    return head_name(core)
+    name = head_name(core)
+    return "str" if name == "EmailStr" else name
 
 
 def to_pascal(snake: str) -> str:

@@ -2,6 +2,7 @@ from dataclasses import replace
 
 from typethon.c_types import c_function, ctype, mangle, raised_test
 from typethon.dump_specs import definitions
+from typethon.email_c import email_definitions
 from typethon.headers import HTTP, MODELS, SEND, WEB, WEBURL, header
 from typethon.intrinsics import c_string
 from typethon.json_c import Options, dropped, json_functions, json_prelude, label, loads, writer
@@ -149,13 +150,16 @@ def model_functions(prog: Program, bodies: list[Body]) -> list[str]:
     written, read = json_calls(prog, bodies)
     web = crossing(prog)
     urls = any(is_url(ClassT(name)) for name in prog.classes)
-    if not (written or read or prog.web is not None or prog.web_sites or JSON_VALUE in prog.classes or urls):
+    if not (
+        written or read or prog.web is not None or prog.web_sites or JSON_VALUE in prog.classes or urls or prog.email
+    ):
         return []
     models = known_models(prog)
     options, defs = hooks(prog, {body.name: body for body in bodies}, prog.models)
     glue = [dumps(t, bool(prog.dump_specs)) for t in written]
     glue += [loads(t, titled(t, models)) for t in dict.fromkeys([*read, *web.loaded])]
-    helpers = [header(MODELS), *([header(WEBURL)] if urls else []), rejected(prog), *defs]
+    puny = [header(WEBURL)] if urls or prog.email else []
+    helpers = [header(MODELS), *puny, *(email_definitions() if prog.email else []), rejected(prog), *defs]
     helpers += definitions(prog.dump_specs)
     if prog.web is not None:
         helpers += list(map(header, (*HTTP, *WEB, *([SEND] if prog.web.files else []))))

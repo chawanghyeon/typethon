@@ -36,14 +36,23 @@ from typethon.model_fields import (
     served_by,
     type_name,
 )
+from typethon.natives import renamed
 from typethon.web_model import HANDLERS, pydantic_version
 
 HELPER_ERROR = """
-def _model_error(loc: str, message: str, kind: str, shown: str, given: str) -> str:
+def _model_line(loc: str, message: str, kind: str, shown: str, given: str) -> str:
     text = shown if len(shown) <= 50 else shown[:25] + "..." + shown[-24:]
     head = loc + "\\n  " if loc != "" else "  "
+    return head + message + " [type=" + kind + ", input_value=" + text + ", input_type=" + given
+
+
+def _model_error(loc: str, message: str, kind: str, shown: str, given: str) -> str:
     tail = "]\\n    For further information visit https://errors.pydantic.dev/VERSION/v/" + kind
-    return head + message + " [type=" + kind + ", input_value=" + text + ", input_type=" + given + tail
+    return _model_line(loc, message, kind, shown, given) + tail
+
+
+def _model_custom(loc: str, message: str, kind: str, shown: str, given: str) -> str:
+    return _model_line(loc, message, kind, shown, given) + "]"
 """
 HELPER_FAILED = """
 def _model_failed(title: str, errors: list[str]) -> None:
@@ -90,7 +99,7 @@ def immutable(annotation: ast.expr) -> bool:
     if isinstance(annotation, ast.Constant):
         return annotation.value is None or annotation.value is Ellipsis
     if isinstance(annotation, ast.Name):
-        return annotation.id in ("int", "float", "bool", "str", "Decimal", "UUID")
+        return annotation.id in ("int", "float", "bool", "str", "Decimal", "UUID", "EmailStr")
     parts = union_parts(annotation)
     if parts is not None:
         return all(immutable(p) for p in parts)
@@ -215,6 +224,53 @@ def chain_lines(f: FieldDecl, shown: str) -> list[str]:
     return [f"if self.{f.name} is not None:", *indented(lines)] if optional and lines else lines
 
 
+def email_part(value: str, part: int) -> str:
+    return f"ttw__native_email_part({value}, {part})"
+
+
+def email_check(f: FieldDecl, where: str, value: str, failed: list[str], passed: list[str]) -> list[str]:
+    why = f"_why_{f.name}"
+    message = f"'value is not a valid email address: ' + {why}"
+    error = f"_errors.append(_model_custom({where}, {message}, 'value_error', repr({value}), 'str'))"
+    return [
+        f"{why} = {email_part(value, 0)}",
+        f'if {why} != "":',
+        *indented([error, *failed]),
+        "else:",
+        *indented(passed),
+    ]
+
+
+def email_items(f: FieldDecl) -> list[str]:
+    name, index = f.name, f"_i_{f.name}"
+    item, where = f"self.{name}[{index}]", f"{(f.alias or name)!r} + '.' + str({index})"
+    passed = [f"_mail_{name}.append({email_part(item, 1)})"]
+    loop = email_check(f, where, item, [f"_good_{name} = False"], passed)
+    return [
+        f"_mail_{name}: list[str] = []",
+        f"_good_{name} = True",
+        f"for {index} in range(len(self.{name})):",
+        *indented(loop),
+        f"if _good_{name}:",
+        f"    self.{name} = _mail_{name}",
+    ]
+
+
+def email_lines(f: FieldDecl) -> list[str]:
+    if not any(isinstance(n, ast.Name) and n.id == "EmailStr" for n in ast.walk(f.annotation)):
+        return []
+    core, optional = core_of(f.annotation)
+    value = f"self.{f.name}"
+    if isinstance(core, ast.Name):
+        lines = email_check(f, repr(f.alias or f.name), value, [], [f"{value} = {email_part(value, 1)}"])
+    elif isinstance(core, ast.Subscript) and generic_name(core) == "list" and tree_text(core.slice) == "EmailStr":
+        lines = email_items(f)
+    else:
+        message = "an `EmailStr` is a field alone, optional, or the item of a `list`; write other shapes as `str`"
+        raise error_at(f.node, Code.UNSUPPORTED_SYNTAX, message)
+    return [f"if {value} is not None:", *indented(lines)] if optional else lines
+
+
 def strip_lines(f: FieldDecl) -> list[str]:
     core, optional = core_of(f.annotation)
     if kind_of(core) != "str":
@@ -257,7 +313,7 @@ def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
     checked = [line for v in before for line in validator_lines(decl.name, v, f, mark, raw)]
     if strip and before:
         checked.append(f"_inner{index} = {current}")
-    checks = chain_lines(f, (f"_inner{index}" if before else given) if strip else current)
+    checks = [*email_lines(f), *chain_lines(f, (f"_inner{index}" if before else given) if strip else current)]
     checked += strip
     if checks:
         checked += [f"if len(_errors) == {mark}:", *indented(checks)] if before else checks
@@ -317,7 +373,10 @@ def inline_body(method: ast.FunctionDef) -> list[ast.stmt]:
 
 
 def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
-    return [located(s, at) for s in ast.parse("\n".join(lines)).body]
+    tree = ast.parse("\n".join(lines))
+    for node in ast.walk(tree):
+        renamed(node)
+    return [located(s, at) for s in tree.body]
 
 
 def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:

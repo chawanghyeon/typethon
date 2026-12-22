@@ -3,27 +3,27 @@ error[unresolved-import]: typethon has no `pydantic.InstanceOf`, which tests the
   |
 3 | from pydantic import BaseModel, InstanceOf, PlainSerializer, SkipValidation, WrapSerializer, WrapValidator
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write the field as `str` and check it
+  = help: write the field with its plain type and check the rule in a `field_validator`
 
 error[unresolved-import]: typethon has no `pydantic.SkipValidation`, which keeps a value unchecked, which a typed field never holds
  --> annotated_refused.py:3:1
   |
 3 | from pydantic import BaseModel, InstanceOf, PlainSerializer, SkipValidation, WrapSerializer, WrapValidator
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write the field as `str` and check it
+  = help: write the field with its plain type and check the rule in a `field_validator`
 
 error[unresolved-import]: typethon has no `pydantic.WrapSerializer`, which runs a handler around the default writer, which typethon has no value for
  --> annotated_refused.py:3:1
   |
 3 | from pydantic import BaseModel, InstanceOf, PlainSerializer, SkipValidation, WrapSerializer, WrapValidator
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write the field as `str` and check it
+  = help: write the field with its plain type and check the rule in a `field_validator`
 
 error[unresolved-import]: typethon has no `pydantic.WrapValidator`, which runs a handler around the default checks and merges their errors, which typethon does not do
  --> annotated_refused.py:3:1
   |
 3 | from pydantic import BaseModel, InstanceOf, PlainSerializer, SkipValidation, WrapSerializer, WrapValidator
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write the field as `str` and check it
+  = help: write the field with its plain type and check the rule in a `field_validator`
 
 4 errors

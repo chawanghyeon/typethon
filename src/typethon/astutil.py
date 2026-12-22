@@ -833,6 +833,17 @@ def module_import(module: str, at: ast.AST) -> ast.Import:
     return placed(ast.Import([ast.alias(module)]), at)
 
 
+def taken_names(tree: ast.Module, modules: Container[str | None], names: Container[str]) -> set[str]:
+    found: set[str] = set()
+    for node in list(tree.body):
+        if isinstance(node, ast.ImportFrom) and node.module in modules:
+            found |= {a.name for a in node.names if a.name in names and a.asname is None}
+            node.names = [a for a in node.names if a.name not in names or a.asname is not None]
+            if not node.names:
+                tree.body.remove(node)
+    return found
+
+
 def imports_whole(tree: ast.Module, module: str) -> bool:
     return any_alias(tree, ast.Import, module)
 

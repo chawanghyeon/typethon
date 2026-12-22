@@ -15,6 +15,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "email-validator>=2.4.0",
     "fastapi>=0.168.4",
     "httpx>=0.29.0",
     "import-linter>=2.17",
@@ -107,6 +108,7 @@ layers = [
     "exception_c",
     "c_types",
     "regex_c",
+    "email_c",
     "unicode",
     "password_c",
     "digest_c",
@@ -237,6 +239,7 @@ layers = [
     "shared_attributes",
     "nested_classes",
     "model_web",
+    "email_prelude",
     "url_prelude",
     "typed_dicts",
     "models",
@@ -310,6 +313,7 @@ source_modules = [
     "typethon.exception_c",
     "typethon.c_types",
     "typethon.regex_c",
+    "typethon.email_c",
     "typethon.unicode",
     "typethon.password_c",
     "typethon.digest_c",
@@ -388,6 +392,7 @@ forbidden_modules = [
     "typethon.password_prelude",
     "typethon.module_values",
     "typethon.model_web",
+    "typethon.email_prelude",
     "typethon.url_prelude",
     "typethon.models",
     "typethon.type_adapters",

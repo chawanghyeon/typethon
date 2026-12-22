@@ -902,6 +902,7 @@ class Program:
     drops_defaults: bool = False
     dump_specs: list[DumpSpec] = field(default_factory=list)
     sqlite: bool = False
+    email: bool = False
     renames: dict[str, str] = field(default_factory=dict)
     class_names: dict[str, str] = field(default_factory=dict)
 

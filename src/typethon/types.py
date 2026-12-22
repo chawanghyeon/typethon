@@ -33,6 +33,11 @@ class NewT(RefinedT):
     label: str
 
 
+@dataclass(frozen=True, eq=False)
+class FormatT(RefinedT):
+    label: str
+
+
 @dataclass(frozen=True)
 class ListT:
     elem: "Type"
@@ -198,7 +203,14 @@ SYNC_CLASSES = frozenset(
     f"{SYNC_PREFIX}{name}" for name in ("Lock", "Event", "Condition", "Semaphore", "Queue", "Timeout", "TaskGroup")
 )
 LENDING_CLASSES = ("SqliteCursor",)
-HIDDEN_TYPES = {"$sqlite_handle": SQLITE_HANDLE, "$sync_handle": SYNC_HANDLE, "$sync_node": SYNC_NODE}
+EMAIL = FormatT("str", "EmailStr")
+NAME_EMAIL = ClassT("NameEmail")
+HIDDEN_TYPES = {
+    "$sqlite_handle": SQLITE_HANDLE,
+    "$sync_handle": SYNC_HANDLE,
+    "$sync_node": SYNC_NODE,
+    "EmailStr": EMAIL,
+}
 CATCH_ALL = "$any"
 INFERRED = Prim("the type its body gives")
 DATE = NamedT((INT,) * 3, "date", ("year", "month", "day"))
@@ -473,12 +485,19 @@ def refinements(t: Type) -> list[LitT | NewT]:
     return [*found, *(r for part in components(t) for r in refinements(part))]
 
 
+def formats(t: Type) -> list[FormatT]:
+    found = [t] if isinstance(t, FormatT) else []
+    return [*found, *(r for part in components(t) for r in formats(part))]
+
+
 def refused(e: ast.expr, t: Type, want: LitT) -> str:
     given = repr(e.value) if isinstance(e, ast.Constant) else show(t)
     return f"{given} is not known to be one of the values of {show(want)}"
 
 
 def admitted(e: ast.expr, t: Type, want: RefinedT) -> Type:
+    if isinstance(want, FormatT):
+        return want
     if isinstance(want, NewT):
         if isinstance(t, NewT) and t.label == want.label:
             return want

@@ -6,6 +6,7 @@ from typethon.codes import Code
 from typethon.errors import Applicability, Edit, Fix, Span, error_at, help_only
 from typethon.model_fields import FieldDecl, ModelDecl
 from typethon.model_source import field_lines
+from typethon.types import NAME_EMAIL
 from typethon.url_types import base_of
 
 
@@ -13,6 +14,8 @@ def plain_classes(tree: ast.Module, models: Collection[str]) -> set[str]:
     found: set[str] = set()
     for node in tree.body:
         if not isinstance(node, ast.ClassDef) or node.name in models or node.decorator_list or node.keywords:
+            continue
+        if node.name == NAME_EMAIL.name:
             continue
         if base_of(node.name) is None and all(named(b, {"object", *found}) for b in node.bases):
             found.add(node.name)

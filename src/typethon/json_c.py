@@ -23,12 +23,14 @@ from typethon.types import (
     FLOAT,
     INT,
     JSONV,
+    NAME_EMAIL,
     STR,
     UUID,
     ClassT,
     DictT,
     DynT,
     EnumT,
+    FormatT,
     FrozenSetT,
     ListT,
     LitT,
@@ -40,6 +42,7 @@ from typethon.types import (
     UnionT,
     VarTupleT,
     components,
+    formats,
     is_copy,
     present,
     refinements,
@@ -97,8 +100,8 @@ def suffix(c: Constraints | None) -> str:
 
 
 def refined(t: Type) -> str:
-    literals = [r for r in refinements(t) if isinstance(r, LitT)]
-    return f"_l{zlib.crc32(repr(literals).encode()):08x}" if literals else ""
+    marked = [*(r for r in refinements(t) if isinstance(r, LitT)), *formats(t)]
+    return f"_l{zlib.crc32(repr(marked).encode()):08x}" if marked else ""
 
 
 def reader(t: Type, c: Constraints | None = None) -> str:
@@ -286,7 +289,7 @@ class Codec:
         return self.models[t.name]
 
     def parts(self, t: Type) -> list[Type]:
-        if t in (RAW, SECRET) or is_url(t):
+        if t in (RAW, SECRET, NAME_EMAIL) or is_url(t):
             return []
         if isinstance(t, ClassT):
             model = self.model(t)
@@ -297,7 +300,7 @@ class Codec:
         return [ClassT(t.name)] if isinstance(t, DynT) else components(t)
 
     def add(self, t: Type) -> None:
-        if reader(t) in self.seen or (t in SCALAR_TYPES and not isinstance(t, LitT)):
+        if reader(t) in self.seen or (t in SCALAR_TYPES and not isinstance(t, LitT | FormatT)):
             return
         self.seen.add(reader(t))
         if t in PRELUDES:
@@ -309,19 +312,24 @@ class Codec:
     def functions(self, t: Type) -> list[str]:
         if isinstance(t, LitT):
             return self.defs_literal(t)
-        if t in PRELUDES or t in EXTERNAL:
-            return EXTERNAL[t](t) if t in EXTERNAL else []
-        if isinstance(t, ClassT) and is_url(t):
-            return self.defs_url(t)
-        if t == RAW:
-            return raw_functions(t)
-        if t == SECRET:
-            return self.defs_secret(t)
+        if isinstance(t, FormatT):
+            return [define(read_head(t), "return tt_email_read(node, out, e, loc);"), text_def(t)]
+        named = self.named_functions(t)
+        if named is not None:
+            return named
         kind = KINDS.get(type(t))
         if kind is None:
             raise self.fail(f"{show(t)} cannot be read from or written as JSON")
         make: Callable[[Type], list[str]] = getattr(self, f"defs_{kind}")
         return [*make(t), text_def(t), *self.sequence_texts(t)]
+
+    def named_functions(self, t: Type) -> list[str] | None:
+        if t in PRELUDES or t in EXTERNAL:
+            return EXTERNAL[t](t) if t in EXTERNAL else []
+        if isinstance(t, ClassT) and is_url(t):
+            return self.defs_url(t)
+        found = {RAW: raw_functions, SECRET: self.defs_secret, NAME_EMAIL: self.defs_name_email}.get(t)
+        return None if found is None else found(t)
 
     def defs_secret(self, t: Type) -> list[str]:
         read = (
@@ -330,6 +338,13 @@ class Codec:
         )
         write = 'tt_json_put_str(out, "**********", v->f_secret_value.len > 0 ? 10 : 0);'
         return [*codec(t, read, write), text_def(t)]
+
+    def defs_name_email(self, t: Type) -> list[str]:
+        read = (
+            f"tt_str n, m; if (!tt_email_read_pair(node, &n, &m, e, loc)) return false; {ctype(t)} r = {{0}}; "
+            "r.f_name = n; r.f_email = m; *out = r; return true;"
+        )
+        return [*codec(t, read, "tt_email_write_pair(out, &v->f_name, &v->f_email);"), text_def(t)]
 
     def defs_url(self, t: ClassT) -> list[str]:
         spec, n = c_string(rule_of(t.name).spec())
