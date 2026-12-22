@@ -13,6 +13,7 @@ from typethon.astutil import (
 from typethon.build_loops import moved
 from typethon.build_places import PlaceBuilder
 from typethon.conversions import CONVERSIONS
+from typethon.decimals import BINARY, UNARY
 from typethon.errors import Span, span_of
 from typethon.mir import (
     Aggregate,
@@ -69,6 +70,7 @@ from typethon.special import runs_user_code
 from typethon.types import (
     BOOL,
     BYTES,
+    DECIMAL,
     EXCEPTION,
     FLOAT,
     INT,
@@ -76,6 +78,7 @@ from typethon.types import (
     NONE,
     STR,
     TEXTS,
+    UUID,
     ClassT,
     DictT,
     DynT,
@@ -134,6 +137,8 @@ def changed_in_place(op: ast.operator, t: Type) -> bool:
 def rebinding(s: ast.AugAssign, t: Type) -> Intrinsic:
     if isinstance(t, SetT):
         return SET_OPERATORS[type(s.op)][0]
+    if t == DECIMAL:
+        return BINARY[type(s.op)]
     return Intrinsic.REPEAT if isinstance(s.op, ast.Mult) else concatenation(t)
 
 
@@ -600,6 +605,8 @@ class Builder(PlaceBuilder):
         elif self.enum_read(e):
             read = Intrinsic.ENUM_NAME if e.attr == "name" else Intrinsic.ENUM_VALUE
             self.emit_call(read, [self.operand(e.value)], dest, None, span_of(e))
+        elif self.ty(e.value) == UUID:
+            self.emit_call(Intrinsic.UUID_HEX, [self.operand(e.value)], dest, None, span_of(e))
         else:
             self.into_Name(e, dest)
 
@@ -644,7 +651,9 @@ class Builder(PlaceBuilder):
         left = self.operand(e.left)
         right = self.operand(e.right)
         types = (self.read_type(e.left), self.read_type(e.right))
-        if isinstance(e.op, ast.Mult) and any(t in TEXTS or isinstance(t, ListT) for t in types):
+        if DECIMAL in types:
+            self.emit_call(BINARY[type(e.op)], [left, right], dest, None, span_of(e))
+        elif isinstance(e.op, ast.Mult) and any(t in TEXTS or isinstance(t, ListT) for t in types):
             seq_first = types[1] == INT
             self.emit_call(Intrinsic.REPEAT, [left, right] if seq_first else [right, left], dest, None, span_of(e))
         elif types[0] in TEXTS or isinstance(types[0], ListT | TupleT):
@@ -719,6 +728,9 @@ class Builder(PlaceBuilder):
 
     def into_UnaryOp(self, e: ast.UnaryOp, dest: Place) -> None:
         operand = self.test(e.operand) if isinstance(e.op, ast.Not) else self.operand(e.operand)
+        if self.prog.types[e.operand] == DECIMAL:
+            self.emit_call(UNARY[type(e.op)], [operand], dest, None, span_of(e))
+            return
         if self.prog.types[e.operand] == INT:
             self.guard_int(op_name(e.op), (operand,), e, span_of(e))
         self.push(Assign(dest, UnaryOp(op_name(e.op), operand, e.lineno), span_of(e)))

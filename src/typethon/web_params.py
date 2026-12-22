@@ -60,6 +60,7 @@ SPECIAL = {
 UNSUPPORTED_SPECIAL = ("WebSocket", "HTTPConnection", "SecurityScopes")
 SHARED_OPTIONS = ("default", "alias", "title", "description", "deprecated", "examples")
 CONSTRAINT_OPTIONS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", "pattern")
+DIGIT_OPTIONS = ("max_digits", "decimal_places")
 EXTRA_OPTIONS = {ParamKind.HEADER: ("convert_underscores",), ParamKind.BODY: ("embed",)}
 SCALARS = (INT, FLOAT, BOOL, STR, BYTES)
 ENUM_BASES = ("Enum", "IntEnum", "StrEnum", "Flag", "IntFlag")
@@ -506,11 +507,13 @@ def constraints_of(options: dict[str, ast.expr], literals: Literals) -> Constrai
         min_length=length(options, "min_length", literals),
         max_length=length(options, "max_length", literals),
         pattern=text_option(options, "pattern", literals),
+        max_digits=length(options, "max_digits", literals),
+        decimal_places=length(options, "decimal_places", literals),
     )
 
 
 def check_options(name: str, kind: ParamKind, options: dict[str, ast.expr]) -> None:
-    allowed = (*SHARED_OPTIONS, *CONSTRAINT_OPTIONS, *EXTRA_OPTIONS.get(kind, ()))
+    allowed = (*SHARED_OPTIONS, *CONSTRAINT_OPTIONS, *DIGIT_OPTIONS, *EXTRA_OPTIONS.get(kind, ()))
     for option, value in options.items():
         if option not in allowed:
             raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}({option}=...)` is not supported yet")

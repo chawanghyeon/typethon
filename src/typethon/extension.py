@@ -17,6 +17,7 @@ from typethon.types import (
     BYTES,
     FLOAT,
     INT,
+    LIBRARY,
     NONE,
     STR,
     ClassT,
@@ -418,11 +419,29 @@ def constructed_by(prog: Program, t: ClassT) -> list[Func]:
     return [*methods(prog, t), *([init] if init else [])]
 
 
+def check_library(t: Type, node: ast.AST) -> None:
+    if t in LIBRARY:
+        raise error_at(
+            node,
+            Code.INVALID_EXPORT,
+            f"`{show(t)}` is a type from the standard library, and {REACHED} one yet",
+            help_only(f"pass its text as a `str` across, and build the {show(t)} with `{show(t)}(text)` inside"),
+        )
+
+
+def crossing_roots(prog: Program, funcs: list[Func]) -> list[tuple[Type, ast.AST]]:
+    return [
+        *((t, funcs[0].node) for t in signature_types(funcs)),
+        *((ClassT(name), prog.classes[name].node) for name in exported_names(prog, prog.class_order)),
+    ]
+
+
 def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
     seen: list[Type] = []
     entered: set[Type] = set()
 
-    def visit(t: Type) -> None:
+    def visit(t: Type, node: ast.AST) -> None:
+        check_library(t, node)
         if t in entered:
             return
         if isinstance(t, DynT) or (isinstance(t, ClassT) and "[" in t.name):
@@ -453,12 +472,12 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
         if isinstance(t, ClassT):
             parts = [*prog.classes[t.name].fields.values(), *signature_types(constructed_by(prog, t))]
         for part in parts:
-            visit(part)
+            visit(part, node)
         if t not in FROM_PYTHON:
             seen.append(t)
 
-    for t in [*signature_types(funcs), *(ClassT(name) for name in exported_names(prog, prog.class_order))]:
-        visit(t)
+    for t, node in crossing_roots(prog, funcs):
+        visit(t, node)
     return seen
 
 

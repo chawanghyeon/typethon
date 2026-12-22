@@ -7,17 +7,20 @@ from dataclasses import dataclass, field
 
 from typethon.c_types import c_name, ctype, drop, live_entry, mangle, prototype, variants
 from typethon.codes import Code
+from typethon.decimals import decimal_bound
 from typethon.enums import int_table, value_table
 from typethon.errors import CompileError, error_at
-from typethon.headers import JSON, VALIDATE, header
+from typethon.headers import DECIMAL_JSON, JSON, UUID_JSON, VALIDATE, header
 from typethon.intrinsics import c_string, constant, number_constant
 from typethon.program import Enumeration
 from typethon.regex_c import UNICODE_TABLES, code_table, compile_regex, unicode_definition
 from typethon.types import (
     BOOL,
+    DECIMAL,
     FLOAT,
     INT,
     STR,
+    UUID,
     ClassT,
     DictT,
     DynT,
@@ -53,11 +56,18 @@ KINDS: dict[type, str] = {
     EnumT: "enum",
 }
 EXTERNAL: dict[Type, Callable[[Type], list[str]]] = {}
+PRELUDES: dict[Type, str] = {DECIMAL: DECIMAL_JSON, UUID: UUID_JSON}
 RAW = ClassT("WebJson")
 SCALAR_TYPES = (INT, FLOAT, BOOL, STR)
 NUMERIC = ("gt", "ge", "lt", "le", "multiple_of")
+DIGITS = ("max_digits", "decimal_places")
 LENGTHS = ("min_length", "max_length")
-ALLOWED: dict[Type, tuple[str, ...]] = {INT: NUMERIC, FLOAT: NUMERIC, STR: (*LENGTHS, "pattern")}
+ALLOWED: dict[Type, tuple[str, ...]] = {
+    INT: NUMERIC,
+    FLOAT: NUMERIC,
+    DECIMAL: (*NUMERIC, *DIGITS),
+    STR: (*LENGTHS, "pattern"),
+}
 SIZES: dict[type, tuple[str, str]] = {
     ListT: ("v->len", "List"),
     VarTupleT: ("v->len", "Tuple"),
@@ -111,6 +121,10 @@ def codec(t: Type, read: str, write: str) -> list[str]:
 
 def write_def(t: Type, body: str) -> str:
     return f"static void {writer(t)}(tt_text *out, {ctype(t)} *v) {{ {body} }}"
+
+
+def limits(c: Constraints) -> list[tuple[str, int | float | None]]:
+    return [("gt", c.gt), ("ge", c.ge), ("lt", c.lt), ("le", c.le), ("multiple", c.multiple_of)]
 
 
 def define(head: str, body: str) -> str:
@@ -234,6 +248,7 @@ class Codec:
         self.seen: set[str] = set()
         self.done: set[str] = set()
         self.uses_unicode = False
+        self.preludes: dict[str, None] = {}
 
     def fail(self, message: str) -> CompileError:
         return error_at(self.at, Code.INVALID_TYPE_FORM, message)
@@ -257,6 +272,8 @@ class Codec:
         if reader(t) in self.seen or (t in SCALAR_TYPES and not isinstance(t, LitT)):
             return
         self.seen.add(reader(t))
+        if t in PRELUDES:
+            self.preludes[PRELUDES[t]] = None
         for part in self.parts(t):
             self.add(part)
         self.defs += self.functions(t)
@@ -264,8 +281,8 @@ class Codec:
     def functions(self, t: Type) -> list[str]:
         if isinstance(t, LitT):
             return self.defs_literal(t)
-        if t in EXTERNAL:
-            return EXTERNAL[t](t)
+        if t in PRELUDES or t in EXTERNAL:
+            return EXTERNAL[t](t) if t in EXTERNAL else []
         if t == RAW:
             return raw_functions(t)
         kind = KINDS.get(type(t))
@@ -613,11 +630,15 @@ class Codec:
         read = f"if (!{reader(t)}(node, out, e, loc)) return false; if ({name}(out, node, e, loc)) return true;"
         self.defs.append(define(read_head(t, c), f"{read} {dropped(t, 'out')} return false;"))
 
-    def cons_literal(self, c: Constraints, real: bool) -> str:
-        parts = [
-            f".{k} = {bound(v, real)}"
-            for k, v in zip(("gt", "ge", "lt", "le", "multiple"), (c.gt, c.ge, c.lt, c.le, c.multiple_of), strict=True)
+    def decimal_code(self, c: Constraints) -> str:
+        parts = [f".{k} = {decimal_bound(v)}" for k, v in limits(c)]
+        parts += [
+            f".{k} = {-1 if v is None else v}" for k, v in (("digits", c.max_digits), ("places", c.decimal_places))
         ]
+        return f"static const tt_dec_cons k = {{{', '.join(parts)}}}; return tt_dec_check(&k, v, node, e, loc);"
+
+    def cons_literal(self, c: Constraints, real: bool) -> str:
+        parts = [f".{k} = {bound(v, real)}" for k, v in limits(c)]
         parts += [f".{k} = {-1 if v is None else v}" for k, v in (("min_len", c.min_length), ("max_len", c.max_length))]
         table = ""
         if c.pattern is not None:
@@ -632,11 +653,13 @@ class Codec:
         return f"{table} static const tt_cons c = {{{', '.join(parts)}}};"
 
     def check_code(self, t: Type, c: Constraints) -> str:
-        used = {n for n in (*NUMERIC, *LENGTHS, "pattern") if getattr(c, n) is not None}
+        used = {n for n in (*NUMERIC, *DIGITS, *LENGTHS, "pattern") if getattr(c, n) is not None}
         allowed = ALLOWED.get(t) or (LENGTHS if type(t) in SIZES else ())
         stray = used - set(allowed)
         if stray:
             raise self.fail(f"`{min(stray)}` does not apply to {show(t)}")
+        if t == DECIMAL:
+            return self.decimal_code(c)
         decl = self.cons_literal(c, t == FLOAT)
         if t in (INT, FLOAT):
             numbers = ("true", "*v", "0") if t == INT else ("false", "0", "*v")
@@ -664,4 +687,5 @@ def json_functions(types: Iterable[Type], models: Mapping[str, Model], options: 
         codec.require(t, c)
     codec.defs += [codec.subset(name, t, names) for name, t, names in options.subsets]
     defs = list(dict.fromkeys(codec.defs))
-    return [*([unicode_definition()] if codec.uses_unicode else []), *map(prototype, defs), *defs]
+    preludes = [header(name) for name in codec.preludes]
+    return [*([unicode_definition()] if codec.uses_unicode else []), *preludes, *map(prototype, defs), *defs]

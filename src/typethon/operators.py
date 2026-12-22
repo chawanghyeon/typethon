@@ -3,12 +3,14 @@ import ast
 from typethon.astutil import empty_set, is_none, placed, source_text, stands_for, write_as
 from typethon.codes import Code
 from typethon.context import CheckContext
+from typethon.decimals import decimal_comparable, decimal_type
 from typethon.errors import error_at, help_only
 from typethon.program import SET_OPERATORS, Intrinsic, Rewrite
 from typethon.special import BINARY
 from typethon.types import (
     BOOL,
     BYTES,
+    DECIMAL,
     FLOAT,
     INT,
     NONE,
@@ -163,7 +165,9 @@ class Operators(CheckContext):
             call, _ = self.operator_call(e, "__neg__", e.operand, [], t)
             return self.rewrite_as(e, Rewrite(call))
         require_value(t, e)
-        if (isinstance(e.op, ast.USub | ast.UAdd) and t in NUMBERS) or (isinstance(e.op, ast.Invert) and t == INT):
+        if (isinstance(e.op, ast.USub | ast.UAdd) and t in (*NUMBERS, DECIMAL)) or (
+            isinstance(e.op, ast.Invert) and t == INT
+        ):
             return plain(t)
         raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported operand type {show(t)}")
 
@@ -173,6 +177,11 @@ class Operators(CheckContext):
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
         require_value(left, node)
         require_value(right, node)
+        if DECIMAL in (left, right):
+            return self.decimal_operation(op, left, right, node)
+        return self.combined_type(op, left, right, node)
+
+    def combined_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
         if (
             isinstance(op, ast.Mult)
             and INT in (left, right)
@@ -197,6 +206,17 @@ class Operators(CheckContext):
             f"unsupported operator for {show(left)}",
             stands if isinstance(left, ParamT) else None,
         )
+
+    def decimal_operation(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
+        t = decimal_type(op, left, right)
+        if t is None:
+            raise error_at(
+                node,
+                Code.UNSUPPORTED_OPERATOR,
+                f"unsupported operand types {show(left)} and {show(right)}",
+                help_only("a Decimal combines with a Decimal or an int; `**` takes an int exponent"),
+            )
+        return t
 
     def merged(self, t: DictT, node: ast.AST) -> Type:
         operands: list[ast.expr] = []
@@ -308,6 +328,10 @@ class Operators(CheckContext):
         return BOOL
 
     def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
+        if left != right and DECIMAL in (left, right):
+            if not decimal_comparable(left, right):
+                raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"cannot compare {show(left)} with {show(right)}")
+            return BOOL
         left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
         user = self.user_order(op, left, e)
         if user is not None:

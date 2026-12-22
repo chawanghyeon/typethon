@@ -13,6 +13,7 @@ from typethon.types import (
     BOOL,
     BYTES,
     COMPOUND,
+    DECIMAL,
     EXCEPTION,
     EXCEPTIONS,
     FLOAT,
@@ -20,6 +21,7 @@ from typethon.types import (
     INT,
     STR,
     TEXTS,
+    UUID,
     ClassT,
     ClosureT,
     CoroT,
@@ -190,6 +192,8 @@ def str_item(t: Type, ptr: str) -> str:
         return f"tt_print_{mangle(t)}({ptr});"
     if isinstance(t, EnumT):
         return f"tt_print_{mangle(t)}(*{ptr});"
+    if t in (DECIMAL, UUID):
+        return f"tt_print_{mangle(t)}({'*' if t == UUID else ''}{ptr});"
     return repr_item(t, ptr)
 
 
@@ -202,6 +206,8 @@ def repr_item(t: Type, ptr: str) -> str:
         return f"tt_repr_bytes({ptr});"
     if isinstance(t, EnumT):
         return f"tt_repr_{mangle(t)}(*{ptr});"
+    if t in (DECIMAL, UUID):
+        return f"tt_repr_{mangle(t)}({ptr});"
     assert isinstance(t, Prim)
     return f"tt_print_{t.name}(*{ptr});"
 
@@ -275,14 +281,14 @@ def list_values(t: ListT) -> dict[str, str]:
         "copy_from": duplicate(t.elem, "r->data[i]"),
         "drop_x": "(void)x;" if copied else drop(t.elem, "&x"),
         "drop_default": "" if copied else drop(t.elem, "&dflt"),
-        "best": "tt_copy_str(&l->data[best])" if t.elem == STR else "l->data[best]",
+        "best": "l->data[best]" if copied else f"tt_copy_{em}(&l->data[best])",
         "empty": EMPTY,
     }
 
 
 def reduce_sections(t: ListT) -> list[str]:
-    sections = {INT: ["sum int"], FLOAT: ["sum float"], BOOL: ["any all"]}.get(t.elem, [])
-    return sections + (["extremes"] if t.elem in (INT, FLOAT, STR) else [])
+    sections = {INT: ["sum int"], FLOAT: ["sum float"], BOOL: ["any all"], DECIMAL: ["sum dec"]}.get(t.elem, [])
+    return sections + (["extremes"] if t.elem in (INT, FLOAT, STR, DECIMAL) else [])
 
 
 def list_functions(t: ListT, equal: frozenset[str] = frozenset(), lesser: frozenset[str] = frozenset()) -> list[str]:
@@ -559,8 +565,8 @@ def passed(t: Type, name: str) -> tuple[str, str]:
 def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
     if t == INT or isinstance(t, EnumT):
         return f"{out} = tt_pyhash_int({value});"
-    if t == BOOL:
-        return f"{out} = {value};"
+    if t in (BOOL, DECIMAL, UUID):
+        return f"{out} = {value};" if t == BOOL else f"{out} = tt_pyhash_{mangle(t)}(&{value});"
     if t in TEXTS:
         return f"{out} = (int64_t)tt_hash_{mangle(t)}(&{value});"
     if isinstance(t, UnionT):
@@ -733,7 +739,7 @@ def opt_functions(t: OptT, boxed: bool) -> list[str]:
             f"static {ct} tt_copy_{m}({arg}) {{ return o->has ? tt_some_{m}(tt_copy_{mangle(t.inner)}({val})) "
             f": ({ct}){{0}}; }}",
         ]
-    if t.inner in (INT, FLOAT, STR):
+    if t.inner in (INT, FLOAT, STR, DECIMAL):
         defs += fold_steps(t)
     if printable(t):
         none = 'if (!o->has) tt_out_text("None"); else'
@@ -745,9 +751,9 @@ def opt_functions(t: OptT, boxed: bool) -> list[str]:
 
 
 def fold_steps(t: OptT) -> list[str]:
-    m, ct, e, em, text = mangle(t), ctype(t), ctype(t.inner), mangle(t.inner), t.inner == STR
+    m, ct, e, em, text = mangle(t), ctype(t), ctype(t.inner), mangle(t.inner), not is_copy(t.inner)
     arg, x = (f"{e} *x", "x") if text else (f"{e} v", "&v")
-    keep, old = ("tt_copy_str(x)", "if (a->has) tt_drop_str(&a->val); ") if text else ("v", "")
+    keep, old = (f"tt_copy_{em}(x)", f"if (a->has) {drop(t.inner, '&a->val')} ") if text else ("v", "")
     steps = [
         f"static void tt_{name}_step_{m}({ct} *a, {arg}) {{ "
         f"if (!a->has || tt_lt_{em}({low}, {high})) {{ {old}*a = ({ct}){{true, {keep}}}; }} }}"
@@ -758,7 +764,7 @@ def fold_steps(t: OptT) -> list[str]:
         f'tt_raise(TT_VALUE_ERROR, "{name}() {EMPTY}", line); return {zero(t.inner)}; }} return a.val; }}'
         for name in ("min", "max")
     ]
-    dropped = "tt_drop_str(&dflt); " if text else ""
+    dropped = drop(t.inner, "&dflt") + " " if text else ""
     return [
         *steps,
         *ends,

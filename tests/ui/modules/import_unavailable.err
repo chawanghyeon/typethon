@@ -1,4 +1,4 @@
-error[unresolved-import]: typethon has no `ctypes`; it has the modules `__future__`, `abc`, `asyncio`, `collections.abc`, `contextlib`, `copy`, `dataclasses`, `enum`, `math`, `sys`, `typethon`, `typing`
+error[unresolved-import]: typethon has no `ctypes`; it has the modules `__future__`, `abc`, `asyncio`, `collections.abc`, `contextlib`, `copy`, `dataclasses`, `decimal`, `enum`, `math`, `sys`, `typethon`, `typing`, `uuid`
  --> import_unavailable.py:1:1
   |
 1 | import ctypes

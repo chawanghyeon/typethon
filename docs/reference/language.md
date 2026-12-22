@@ -104,6 +104,34 @@ Structures that would hold references, such as graphs, hold list indices instead
   between versions. Two members with one value are rejected, as CPython would make the second another name for the
   first, and so are ordering, methods in the enum body and an enum that crosses into Python from an extension
   module. A set of members prints in a fixed order of its own, because CPython hashes a member by its name, a `str`.
+- `Decimal` and `UUID` come from `from decimal import Decimal, ...` and `from uuid import UUID, uuid4, uuid5, ...`;
+  `import decimal` and `import uuid` as modules are rejected. A `Decimal` is exact decimal arithmetic under CPython's
+  default context: 28 digits, `ROUND_HALF_EVEN`, exponents from -1000026 to 999999. `Decimal("1.10")` reads a
+  `str` as CPython does, `Decimal(3)` an `int`, `Decimal(0.1)` the exact value of the `float`, and `InvalidOperation`
+  is raised for a text that is not a number. A coefficient of up to 36 digits lives in the value itself and a longer
+  one on the heap, so a `Decimal` is owned like a `str`: moved or borrowed, never copied silently. `+ - * / // % **`
+  between two `Decimal`s or a `Decimal` and an `int` give CPython's result, including its exponent, so
+  `Decimal("1.10") + Decimal("2.205")` prints `3.305`; `**` takes an `int` exponent. Mixing a `Decimal` with a
+  `float` in arithmetic is rejected, as CPython raises `TypeError`, but `==`, `<` and the other comparisons with an
+  `int` or a `float` compare exact values. `d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)` takes any of the
+  `ROUND_` names written out, `round(d, 2)` quantizes, `round(d)` and `int(d)` give an `int` (`OverflowError` when it
+  leaves 64 bits), `float(d)`, `abs(d)`, `-d`, `d.normalize()`, `d.to_integral_value()`, `d.adjusted()` and `d.is_nan()`
+  work as in CPython, `sum(xs, Decimal(0))`, `min`, `max` and `sorted` over `Decimal`s work, and `str`, `repr`,
+  f-strings with specs such as `f"{d:,.2f}"` and the hash equal to that of the equal `int` match CPython. A division
+  by zero raises `DivisionByZero`, an undefined result `InvalidOperation`, both under `DecimalException` and
+  `ArithmeticError`. `getcontext`, `Context`, `localcontext`, `as_tuple` and a `Decimal` that crosses into Python
+  from an extension module are not supported yet. A `Decimal` is not a `NewType` base and has no truth value in a
+  condition; compare it with `0`.
+- A `UUID` is 16 bytes copied like an `int`: `UUID("...")` takes CPython's forms (32 digits, hyphens, braces, a
+  `urn:uuid:` prefix) and raises `ValueError` with CPython's message, `uuid4()` reads `/dev/urandom`, `uuid5(NAMESPACE_DNS,
+  name)` hashes with SHA-1 as CPython does, and `str`, `repr`, `.hex`, `==`, `<`, dict keys and set items match CPython.
+  A `UUID` takes no format spec and does not cross into Python from an extension module yet.
+- A `Decimal` or `UUID` field of a pydantic model or a FastAPI parameter reads and writes as pydantic does: a `Decimal`
+  from a JSON string, integer or float and written as a string, a `UUID` from any form `UUID("...")` takes and written
+  hyphenated, with pydantic's errors (`decimal_parsing`, `finite_number`, `decimal_type`, `uuid_parsing`, `uuid_type`).
+  A `Decimal` field takes `gt`, `ge`, `lt`, `le`, `multiple_of`, `max_digits` and `decimal_places` as numbers written
+  in the program (`decimal_max_digits`, `decimal_max_places` and `decimal_whole_digits` give pydantic's messages), and
+  `Field(max_digits=...)` on any other type is rejected.
   `StrEnum`, `IntEnum`, `class Color(str, Enum):` and `class Color(int, Enum):` are enums too, with the data type
   before `Enum` as CPython asks. In `==`, `<`, `in` and arithmetic their members are the `str` or `int` they hold, and a
   member of a `StrEnum` or `IntEnum` also goes where that `str` or `int` is expected: passed to a parameter, returned or

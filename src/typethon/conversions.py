@@ -2,14 +2,29 @@ import math
 import sys
 from dataclasses import dataclass
 
+from typethon.decimals import DECIMAL_CONVERSIONS
 from typethon.format_spec import FormatField, field
 from typethon.program import Intrinsic
-from typethon.types import BOOL, BYTES, EXCEPTION, FLOAT, INT, NUMBERS, STR, ListT, Prim, TupleT, Type, printable
+from typethon.types import (
+    BOOL,
+    BYTES,
+    DECIMAL,
+    EXCEPTION,
+    FLOAT,
+    INT,
+    NUMBERS,
+    STR,
+    ListT,
+    Prim,
+    TupleT,
+    Type,
+    printable,
+)
 
 REDUCIBLE: dict[str, tuple[Prim, ...]] = {
-    "min": (INT, FLOAT, STR),
-    "max": (INT, FLOAT, STR),
-    "sum": NUMBERS,
+    "min": (INT, FLOAT, STR, DECIMAL),
+    "max": (INT, FLOAT, STR, DECIMAL),
+    "sum": (*NUMBERS, DECIMAL),
     "any": (BOOL,),
     "all": (BOOL,),
 }
@@ -124,4 +139,5 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     (Intrinsic.DIVMOD, FLOAT, FLOAT): Conversion(
         TupleT((FLOAT, FLOAT)), "(({result}){{tt_ffloordiv({0}, {1}), tt_fmod({0}, {1})}})"
     ),
+    **{key: Conversion(result, c) for key, (result, c) in DECIMAL_CONVERSIONS.items()},
 }

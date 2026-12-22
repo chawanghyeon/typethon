@@ -17,13 +17,16 @@ from typethon.conversions import (
     shown,
 )
 from typethon.coroutines import ASYNC_INTRINSICS
+from typethon.decimals import NATIVE_RENDERS
 from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.program import SET_CHAINS, SET_METHODS, Intrinsic
 from typethon.types import (
     BYTES,
+    DECIMAL,
     FLOAT,
     INT,
     INT_MIN,
+    LIBRARY,
     NUMBERS,
     STR,
     TEXTS,
@@ -216,6 +219,8 @@ def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
     alt = "true" if spec.alt else "false"
     if kind == "str":
         body = f"tt_fmt_cut({convert(Intrinsic.STR, [t], [arg], line)}, {spec.prec})"
+    elif kind == "decimal":
+        body = f"tt_fmt_group(tt_dec_fmt({arg}, {ty}, {spec.prec}, '{spec.sign}', {alt}), {sep}, 3)"
     elif kind == "int" and spec.type not in FLOAT_TYPES:
         body = f"tt_fmt_int({arg}, {ty}, '{spec.sign}', {alt}, {sep}, {line})"
     else:
@@ -276,6 +281,8 @@ def sum_of(types: list[Type], args: list[str], line: int) -> str:
 
 
 def sum_step(types: list[Type], args: list[str], line: int) -> str:
+    if types[1] == DECIMAL:
+        return f"tt_dec_sum_step({args[0]}, {args[1]}, {line})"
     if types[1] == INT:
         return f"tt_isum_add({args[0]}, {args[1]}, {line})"
     return f"tt_fsum_add(&({args[0]})->f0, &({args[0]})->f1, {args[1]})"
@@ -374,7 +381,7 @@ def value_test(op: str, t: Type, args: list[str]) -> str:
 def same_item(t: Type, item: str, x: str, item_type: Type) -> str:
     if t != item_type:
         return f"(tt_cmp_if({x}, {item}) == 0)" if t == INT else f"(tt_cmp_fi({x}, {item}) == 0)"
-    if isinstance(t, TupleT):
+    if isinstance(t, TupleT) or t in LIBRARY:
         return value_test("Eq", t, [item, x if is_copy(t) else f"&{x}"])
     return f"({item} == {x})" if is_copy(t) else f"tt_str_eq({item}, &{x})"
 
@@ -447,4 +454,5 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.EXPANDTABS: expandtabs_of,
     **{i: partial(set_operation, i) for i in SET_METHODS.values()},
     **{i: partial(keyed_of, i) for i in (Intrinsic.SORT_BY, Intrinsic.SORTED_BY, Intrinsic.MIN_BY, Intrinsic.MAX_BY)},
+    **NATIVE_RENDERS,
 }

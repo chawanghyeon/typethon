@@ -47,7 +47,7 @@ from typethon.types import (
 
 SPLITS = ("split", "rsplit")
 SPLIT_PARAMS = (("sep", STR), ("maxsplit", INT))
-KEYWORD_METHODS = ("sort", *SPLITS, "encode", "decode")
+KEYWORD_METHODS = ("sort", *SPLITS, "encode", "decode", "quantize")
 STR_OPTIONAL: dict[str, tuple[list[Type], Type, Intrinsic, Intrinsic]] = {
     **{name: ([], STR, Intrinsic(f"{name}_chars"), Intrinsic(name)) for name in ("strip", "lstrip", "rstrip")},
     **{name: ([INT], STR, Intrinsic(name), Intrinsic(f"{name}_space")) for name in ("ljust", "rjust", "center")},

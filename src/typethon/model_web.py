@@ -2,7 +2,7 @@ import ast
 
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
-from typethon.model_fields import DEFAULT, FieldDecl, ModelDecl
+from typethon.model_fields import DEFAULT, DIGIT_KEYS, FieldDecl, ModelDecl
 from typethon.models import Models
 from typethon.program import Func, Program
 from typethon.types import ClassT, DynT, OptT, Type, UnionT
@@ -12,7 +12,8 @@ from typethon.web_model import ComputedField, Constraints, Model, ModelField
 def length_limit(f: FieldDecl, key: str) -> int | None:
     value = f.limits.get(key)
     if isinstance(value, float):
-        raise error_at(f.node, Code.INVALID_ARGUMENT_TYPE, f"`{key}` counts characters or items, so it is an `int`")
+        counted = "digits" if key in DIGIT_KEYS else "characters or items"
+        raise error_at(f.node, Code.INVALID_ARGUMENT_TYPE, f"`{key}` counts {counted}, so it is an `int`")
     return value
 
 
@@ -27,6 +28,8 @@ def constraints_of(f: FieldDecl) -> Constraints:
         length_limit(f, "min_length"),
         length_limit(f, "max_length"),
         f.pattern,
+        length_limit(f, "max_digits"),
+        length_limit(f, "decimal_places"),
     )
 
 

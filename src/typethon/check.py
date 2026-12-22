@@ -62,6 +62,7 @@ from typethon.types import (
     FILE,
     FLOAT,
     INT,
+    LIBRARY,
     NUMBERS,
     SCALARS,
     STR,
@@ -734,7 +735,7 @@ class Checker(
             raise error_at(
                 spec, Code.INVALID_FORMAT, "a caught exception takes no format spec, as CPython's exceptions do not"
             )
-        compound = t not in (*SCALARS, EXCEPTION)
+        compound = t not in (*SCALARS, *LIBRARY, EXCEPTION)
         if compound and not printable(t):
             raise error_at(v.value, Code.INVALID_FORMAT, f"an f-string field cannot show {show(t)}")
         self.require_shown(t, v.value, Code.INVALID_FORMAT)

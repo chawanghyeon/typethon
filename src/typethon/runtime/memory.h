@@ -108,3 +108,8 @@ static void tt_raise_text(tt_error error, tt_text *text, size_t end, int line) {
     tt_raise_str(error, tt_str_view(text->ptr, (int64_t)end), line);
     tt_free(text->ptr);
 }
+
+static void tt_raise_shown_key(tt_text *key, tt_text *was, int line) {
+    tt_capture(was);
+    tt_raise_text(TT_KEY_ERROR, key, key->len, line);
+}

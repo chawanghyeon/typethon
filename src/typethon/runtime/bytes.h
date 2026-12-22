@@ -218,8 +218,7 @@ static void tt_key_error_bytes(tt_bytes *k, int line) {
     tt_text text = {0};
     tt_text *was = tt_capture(&text);
     tt_repr_bytes(k);
-    tt_capture(was);
-    tt_raise_text(TT_KEY_ERROR, &text, text.len, line);
+    tt_raise_shown_key(&text, was, line);
     tt_raised.key = TT_TUPLE_KEY;
 }
 
@@ -232,12 +231,6 @@ static tt_str tt_bytes_hex(tt_bytes *s) {
         r.ptr[2 * i + 1] = "0123456789abcdef"[byte & 15];
     }
     return r;
-}
-
-static int tt_hex_digit(unsigned char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
 }
 
 static tt_bytes tt_bytes_fromhex(tt_str *s, int line) {

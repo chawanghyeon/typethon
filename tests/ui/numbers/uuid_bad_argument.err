@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `UUID` takes a str, got int
+ --> uuid_bad_argument.py:5:11
+  |
+5 |     print(UUID(5))
+  |           ^^^^^^^
+
+1 error

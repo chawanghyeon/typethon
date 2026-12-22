@@ -160,19 +160,22 @@ FLOAT = Prim("float")
 BOOL = Prim("bool")
 STR = Prim("str")
 BYTES = Prim("bytes")
+DECIMAL = Prim("Decimal")
+UUID = Prim("UUID")
 NONE = Prim("None")
 EXCEPTION = Prim("exception")
 FILE = Prim("file")
 CATCH_ALL = "$any"
 INFERRED = Prim("the type its body gives")
 
-PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES}
+LIBRARY = (DECIMAL, UUID)
+PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES, "Decimal": DECIMAL, "UUID": UUID}
 SCALARS = (INT, FLOAT, BOOL, STR)
 TEXTS = (STR, BYTES)
 NUMBERS = (INT, FLOAT)
-KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, EnumT, ParamT)
-VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, EnumT)
-ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES)
+KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, *LIBRARY, EnumT, ParamT)
+VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY, EnumT)
+ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY)
 KEY_KINDS = "int, str, bool, an enum, or a tuple or union of them"
 
 
@@ -332,7 +335,7 @@ def sized(t: Type) -> bool:
 
 
 def is_copy(t: Type) -> bool:
-    return made_of(t, (INT, FLOAT, BOOL, EnumT, ClosureT), OptT | TupleT | UnionT)
+    return made_of(t, (INT, FLOAT, BOOL, UUID, EnumT, ClosureT), OptT | TupleT | UnionT)
 
 
 def lent_empty(t: Type) -> bool:
@@ -568,6 +571,10 @@ EXCEPTIONS = {
     "NotADirectoryError": "OSError",
     "CancelledError": "BaseException",
     "TimeoutError": "Exception",
+    "DecimalException": "ArithmeticError",
+    "InvalidOperation": "DecimalException",
+    "DivisionByZero": "ZeroDivisionError",
+    "Overflow": "DecimalException",
 }
 
 
@@ -576,4 +583,4 @@ def ancestors(name: str, bases: dict[str, str]) -> list[str]:
     line = [name]
     while line[-1] in parents:
         line.append(parents[line[-1]])
-    return line
+    return line + (["DecimalException"] if "DivisionByZero" in line else [])

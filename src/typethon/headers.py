@@ -25,15 +25,36 @@ UNICODE = "unicode.h"
 JSON = "json.h"
 VALIDATE = "validate.h"
 MODELS = "models.h"
+NATIVE = (("decimal.h", "tt_Decimal"), ("decimal_io.h", "tt_Decimal"), ("uuid.h", "tt_UUID"))
+DECIMAL_JSON = "decimal_json.h"
+UUID_JSON = "uuid_json.h"
 TEMPLATES = ("list.h", "set.h")
 HTTP = ("url.h", "http.h")
 WEB = ("form.h", "web.h")
-HEADERS = (*RUNTIME, *ASYNC, EXTENSION, UNICODE, JSON, VALIDATE, MODELS, *HTTP, *WEB, *TEMPLATES)
+HEADERS = (
+    *RUNTIME,
+    *ASYNC,
+    EXTENSION,
+    UNICODE,
+    JSON,
+    VALIDATE,
+    MODELS,
+    *(name for name, _ in NATIVE),
+    DECIMAL_JSON,
+    UUID_JSON,
+    *HTTP,
+    *WEB,
+    *TEMPLATES,
+)
 SECTION = "//// "
 
 
 def header(name: str) -> str:
     return files("typethon").joinpath("runtime", name).read_text()
+
+
+def native_headers(text: str) -> list[str]:
+    return [header(name) for name, marker in NATIVE if marker in text]
 
 
 @cache

@@ -33,11 +33,12 @@ from typethon.c_types import (
 )
 from typethon.callables import closure_value, function_structs, thunks
 from typethon.conversions import UNICODE_METHODS
+from typethon.decimals import comparison as native_comparison
 from typethon.dicts import dict_functions
 from typethon.enums import enum_functions
 from typethon.format_spec import FormatField
 from typethon.generators import DONE, drop_function, resume_prototype
-from typethon.headers import ASYNC, RUNTIME, header
+from typethon.headers import ASYNC, RUNTIME, header, native_headers
 from typethon.intrinsics import (
     INTRINSICS,
     c_string,
@@ -196,6 +197,9 @@ def module_values(init: Body | None) -> list[str]:
 
 
 def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str | None:
+    native = native_comparison(op, t, right_type, left, right)
+    if native is not None:
+        return native
     if op in ("In", "NotIn"):
         found = membership(right_type, right, left, t)
         return found if op == "In" else f"(!{found})"
@@ -907,4 +911,6 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out += thunks(prog, bodies)
     out += [*instances, *defs, *unicode, *statics, *models]
     out.insert(0, literals.definition())
-    return "\n".join([*out, *functions, *tail]) + "\n"
+    native = native_headers("\n".join([*out, *functions, *tail]))
+    at = out.index(header("format.h")) + 1
+    return "\n".join([*out[:at], *native, *out[at:], *functions, *tail]) + "\n"

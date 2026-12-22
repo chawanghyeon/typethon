@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `Decimal` takes a str, int, float or Decimal, got list[int]
+ --> decimal_not_a_number.py:5:11
+  |
+5 |     print(Decimal([1, 2]))
+  |           ^^^^^^^^^^^^^^^
+
+1 error

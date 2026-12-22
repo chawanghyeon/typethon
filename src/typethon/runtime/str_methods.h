@@ -81,3 +81,14 @@ static tt_str tt_str_expandtabs(tt_str *s, int64_t tabsize) {
     tt_str_tabs(s, tabsize, r.ptr, &chars);
     return r;
 }
+
+static void tt_trim(const char **start, const char **end) {
+    while (*start < *end && isspace((unsigned char)**start)) ++*start;
+    while (*end > *start && isspace((unsigned char)(*end)[-1])) --*end;
+}
+
+static int tt_hex_digit(unsigned char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}

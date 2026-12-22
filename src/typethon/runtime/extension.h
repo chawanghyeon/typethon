@@ -269,6 +269,10 @@ static size_t tt_py_write(const char *p, size_t n) {
 }
 
 #define PyExc_CancelledError PyExc_BaseException
+#define PyExc_DecimalException PyExc_ArithmeticError
+#define PyExc_InvalidOperation PyExc_ArithmeticError
+#define PyExc_DivisionByZero PyExc_ZeroDivisionError
+#define PyExc_Overflow PyExc_ArithmeticError
 
 static PyObject **const tt_py_errors[] = {
     [TT_ARITHMETIC_ERROR] = &PyExc_ArithmeticError,
@@ -299,6 +303,10 @@ static PyObject **const tt_py_errors[] = {
     [TT_UNICODE_ENCODE_ERROR] = &PyExc_UnicodeEncodeError,
     [TT_VALUE_ERROR] = &PyExc_ValueError,
     [TT_ZERO_DIVISION_ERROR] = &PyExc_ZeroDivisionError,
+    [TT_DECIMAL_EXCEPTION] = &PyExc_DecimalException,
+    [TT_INVALID_OPERATION] = &PyExc_InvalidOperation,
+    [TT_DIVISION_BY_ZERO] = &PyExc_DivisionByZero,
+    [TT_OVERFLOW] = &PyExc_Overflow,
 };
 
 static PyObject *tt_py_from_utf8(tt_str s) { return PyUnicode_DecodeUTF8(s.ptr, s.len, "replace"); }

@@ -19,7 +19,8 @@ from typethon.codes import Code
 from typethon.dataclass_shape import flag_value
 from typethon.errors import error_at, help_only
 
-LIMITS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length")
+DIGIT_KEYS = ("max_digits", "decimal_places")
+LIMITS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", *DIGIT_KEYS)
 FIELD_KEYS = {
     "default",
     "default_factory",
@@ -47,7 +48,7 @@ CONFIG_KEYS = (
 )
 BOOLEAN_CONFIG = ("frozen", "populate_by_name", "from_attributes", "str_strip_whitespace")
 ALIAS_GENERATORS = ("to_camel", "to_pascal", "to_snake")
-SCALARS = ("int", "float", "bool", "str")
+SCALARS = ("int", "float", "bool", "str", "Decimal")
 SIZED = {"list": "List", "set": "Set", "dict": "Dictionary", "tuple": "Tuple"}
 FACTORIES = {"list": "[]", "dict": "{}", "set": "set()"}
 DEFAULT = "model_default_"

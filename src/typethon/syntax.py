@@ -52,6 +52,7 @@ from typethon.class_shape import (
 from typethon.codes import Code
 from typethon.conversions import MATH_CONSTANTS
 from typethon.dataclass_shape import is_field_call
+from typethon.decimals import DECIMAL_NAMES
 from typethon.errors import (
     FILE_START,
     Applicability,
@@ -611,7 +612,8 @@ def annotations(tree: ast.AST) -> list[ast.expr]:
 
 def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -> None:
     line = module.import_line
-    spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values(), *module.markers.erased]
+    used = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in DECIMAL_NAMES]
+    spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values(), *module.markers.erased, *used]
     for part in (n for e in spelled for n in ast.walk(e)):
         if isinstance(part, ast.Name) and part.id in IMPORTED_NAMES and part.id not in names:
             statement = f"from {IMPORTED_NAMES[part.id]} import {part.id}"

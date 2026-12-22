@@ -15,6 +15,7 @@ from typethon.types import (
     INT,
     STR,
     TEXTS,
+    UUID,
     ClassT,
     DictT,
     DynT,
@@ -296,6 +297,8 @@ class Places(CheckContext):
             return None
         if getter is not None:
             return self.rewrite_lent(e, self.operator_call(e, e.attr, e.value, [], base)[0])
+        if base == UUID:
+            return self.uuid_attribute(e)
         return self.enum_attribute(e, base) if isinstance(base, EnumT) else None
 
     def item_call(self, e: ast.Subscript, base: Type) -> Type:

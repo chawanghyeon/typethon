@@ -10,6 +10,8 @@ from typethon.astutil import (
 )
 from typethon.codes import Code
 from typethon.conversions import CONVERSIONS, MATH_ARITIES, MATH_CALLS, MATH_ROUNDING, REDUCIBLE, shown
+from typethon.decimal_check import DecimalCalls
+from typethon.decimals import NATIVE_CALLS
 from typethon.errors import CHANGING_COPY, Applicability, Fix, error_at, help_only, inserted, replaced, span_of
 from typethon.files import SPECIAL_CALLS
 from typethon.lower import NOT_A_KEY
@@ -17,7 +19,6 @@ from typethon.methods import (
     KEYWORD_METHODS,
     METHOD_OWNERS,
     TUPLE_METHODS,
-    Methods,
     no_keywords,
 )
 from typethon.program import (
@@ -41,6 +42,7 @@ from typethon.syntax import (
 )
 from typethon.types import (
     BOOL,
+    DECIMAL,
     EXCEPTION,
     FLOAT,
     INT,
@@ -117,7 +119,7 @@ def method_owner(t: Type) -> str:
     return next((kind for kind, held in kinds.items() if isinstance(t, held)), t.name if isinstance(t, Prim) else "")
 
 
-class Callee(Methods):
+class Callee(DecimalCalls):
     math: bool
     copy_module: bool
     import_line: int
@@ -234,8 +236,8 @@ class Callee(Methods):
             return self.keyed_call(e, name) if e in self.keyed else getattr(self, f"{name}_of")(e)
         if name in MODEL_BUILTINS or name in SPECIAL_CALLS:
             return self.special_call(e, name) if name in SPECIAL_CALLS else self.model_call(e, name)
-        if name in BUILTINS:
-            return self.builtin_call(e, name)
+        if name in BUILTINS or name in NATIVE_CALLS:
+            return self.native_call(e, name) if name in NATIVE_CALLS else self.builtin_call(e, name)
         if self.is_type_call(e):
             raise error_at(
                 e,
@@ -649,6 +651,9 @@ class Callee(Methods):
 
     def method(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type:
         name = f.attr
+        native = self.native_method(e, f, name, recv)
+        if native is not None:
+            return native
         if isinstance(recv, VarTupleT) and name not in TUPLE_METHODS:
             raise error_at(
                 f,
@@ -723,11 +728,12 @@ class Callee(Methods):
         self.reduced_item(e, "sum", elem)
         if len(e.args) == 2 and self.expr(e.args[1], elem, Mode.READ) != elem:
             raise error_at(e.args[1], Code.INVALID_ARGUMENT_TYPE, f"the start of this sum must be {show(elem)}")
-        if len(e.args) == 1 and elem == FLOAT:
+        if len(e.args) == 1 and elem in (FLOAT, DECIMAL):
+            start = "0.0" if elem == FLOAT else "Decimal(0)"
             raise error_at(
                 e,
                 Code.INVALID_ARGUMENT_TYPE,
-                "a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items",
+                f"a {show(elem)} sum needs a start, like `sum(xs, {start})`; CPython gives the int 0 for no items",
             )
         return elem
 

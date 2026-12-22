@@ -1,0 +1,13 @@
+error[invalid-arguments]: `max_digits` applies to `Decimal` fields
+ --> decimal_limits.py:7:5
+  |
+7 |     count: int = Field(max_digits=3)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `decimal_places` applies to `int`, `float` and `Decimal` fields
+  --> decimal_limits.py:12:5
+   |
+12 |     note: str = Field(decimal_places=2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

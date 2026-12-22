@@ -2,7 +2,7 @@ import ast
 import inspect
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from typethon.astutil import is_none, tree_text, union_parts
 from typethon.codes import Code
@@ -223,9 +223,15 @@ def scalar_schema(t: Prim, cons: Constraints) -> Json | None:
     return string_schema(cons) if kind == "string" else {"type": kind}
 
 
+LIMITS = ("multiple_of", "le", "ge", "lt", "gt")
+
+
 def decimal_schema(mode: str, cons: Constraints) -> Json:
     text: Json = {"type": "string"}
-    return text if mode == SERIALIZATION else {"anyOf": [number_schema("number", cons), text]}
+    if mode == SERIALIZATION:
+        return text
+    limits = {name: None if value is None else float(value) for name, value in vars(cons).items() if name in LIMITS}
+    return {"anyOf": [number_schema("number", replace(cons, **limits)), text]}
 
 
 def mapping(value: object) -> Json:

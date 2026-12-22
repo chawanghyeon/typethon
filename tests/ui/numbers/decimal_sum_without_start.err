@@ -1,0 +1,7 @@
+error[invalid-argument-type]: a Decimal sum needs a start, like `sum(xs, Decimal(0))`; CPython gives the int 0 for no items
+ --> decimal_sum_without_start.py:6:11
+  |
+6 |     print(sum(xs))
+  |           ^^^^^^^
+
+1 error

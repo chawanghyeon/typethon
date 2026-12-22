@@ -1,0 +1,8 @@
+error[unsupported-operator]: unsupported operand types Decimal and float
+ --> decimal_with_float.py:5:11
+  |
+5 |     print(Decimal("1.5") + 0.5)
+  |           ^^^^^^^^^^^^^^^^^^^^
+  = help: a Decimal combines with a Decimal or an int; `**` takes an int exponent
+
+1 error

@@ -1,6 +1,7 @@
 import ast
 
 from typethon.codes import Code
+from typethon.decimals import DECIMAL_IMPORTS
 from typethon.errors import Applicability, CompileError, Fix, deleted_lines, error_at, help_only, replaced
 
 ALLOWED_IMPORTS = {
@@ -35,6 +36,7 @@ ALLOWED_IMPORTS = {
     ("typing", "TypeAlias"),
     ("typing", "TypeVar"),
     ("typing", "Union"),
+    *DECIMAL_IMPORTS,
 }
 
 

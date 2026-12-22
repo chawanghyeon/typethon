@@ -1,0 +1,8 @@
+error[invalid-type-form]: `Price` is made from Decimal, and typethon makes a `NewType` only from int, float, bool or str
+ --> decimal_new_type.py:4:26
+  |
+4 | Price = NewType("Price", Decimal)
+  |                          ^^^^^^^
+  = help: make a `@dataclass` class with a field of that type
+
+1 error

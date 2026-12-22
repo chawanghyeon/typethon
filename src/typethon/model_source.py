@@ -4,9 +4,11 @@ from typing import TypeVar
 
 from typethon.astutil import empty_set, generic_name, is_docstring, subscripts, tree_text, union_parts
 from typethon.codes import Code
+from typethon.decimals import decimal_text
 from typethon.errors import error_at
 from typethon.model_fields import (
     DEFAULT,
+    DIGIT_KEYS,
     SIZED,
     FieldDecl,
     ModelDecl,
@@ -58,7 +60,7 @@ def immutable(annotation: ast.expr) -> bool:
     if isinstance(annotation, ast.Constant):
         return annotation.value is None or annotation.value is Ellipsis
     if isinstance(annotation, ast.Name):
-        return annotation.id in ("int", "float", "bool", "str")
+        return annotation.id in ("int", "float", "bool", "str", "Decimal", "UUID")
     parts = union_parts(annotation)
     if parts is not None:
         return all(immutable(p) for p in parts)
@@ -112,17 +114,46 @@ def sized_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     return checks
 
 
+def uneven(value: str, step: int | float, kind: str) -> str:
+    if kind == "float":
+        return f"_model_uneven({value}, {float(step)!r})"
+    if kind == "Decimal" and isinstance(step, float):
+        return f"{value} % Decimal({step!r}) != 0"
+    return f"{value} % {step!r} != 0"
+
+
+def limit_text(limit: int | float, kind: str) -> str:
+    return decimal_text(limit) if kind == "Decimal" else str(limit)
+
+
 def number_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     value, checks = f"self.{f.name}", []
     if "multiple_of" in f.limits:
         step = f.limits["multiple_of"]
-        test = f"_model_uneven({value}, {float(step)!r})" if kind == "float" else f"{value} % {step!r} != 0"
-        checks.append((test, "multiple_of", repr(f"Input should be a multiple of {step}")))
+        message = repr(f"Input should be a multiple of {limit_text(step, kind)}")
+        checks.append((uneven(value, step, kind), "multiple_of", message))
     for key, operator, error, words in NUMBER_ORDER:
         if key in f.limits:
             limit = f.limits[key]
             shown = float(limit) if kind == "float" else limit
-            checks.append((f"{value} {operator} {shown!r}", error, repr(f"{words} {limit}")))
+            checks.append((f"{value} {operator} {shown!r}", error, repr(f"{words} {limit_text(limit, kind)}")))
+    return checks
+
+
+def decimal_checks(f: FieldDecl) -> list[tuple[str, str, str]]:
+    value, checks = f"self.{f.name}", []
+    digits, places = f.limits.get("max_digits"), f.limits.get("decimal_places")
+    if digits is not None:
+        message = f"Decimal input should have no more than {digits} digit{plural(digits)} in total"
+        checks.append((f"_model_digits({value}) > {digits}", "decimal_max_digits", repr(message)))
+    if places is not None:
+        message = f"Decimal input should have no more than {places} decimal place{plural(places)}"
+        checks.append((f"_model_places({value}) > {places}", "decimal_max_places", repr(message)))
+    if places is not None and digits is not None:
+        room = max(digits - places, 0)
+        message = f"Decimal input should have no more than {room} digit{plural(room)} before the decimal point"
+        test = f"_model_digits({value}) - _model_places({value}) > {room}"
+        checks.append((test, "decimal_whole_digits", repr(message)))
     return checks
 
 
@@ -132,8 +163,13 @@ def constraint_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     if sized and kind not in ("str", *SIZED):
         message = f"`{sized[0]}` applies to `str`, `list`, `set`, `dict` and `tuple` fields"
         raise error_at(f.node, Code.INVALID_ARGUMENTS, message)
-    if numeric and kind not in ("int", "float"):
-        raise error_at(f.node, Code.INVALID_ARGUMENTS, f"`{numeric[0]}` applies to `int` and `float` fields")
+    if numeric and kind not in ("int", "float", "Decimal"):
+        raise error_at(f.node, Code.INVALID_ARGUMENTS, f"`{numeric[0]}` applies to `int`, `float` and `Decimal` fields")
+    digits = [k for k in numeric if k in DIGIT_KEYS]
+    if digits and kind != "Decimal":
+        raise error_at(f.node, Code.INVALID_ARGUMENTS, f"`{digits[0]}` applies to `Decimal` fields")
+    if kind == "Decimal":
+        return [*decimal_checks(f), *number_checks(f, kind)]
     return [*number_checks(f, kind), *sized_checks(f, kind)] if kind in ("int", "float") else sized_checks(f, kind)
 
 

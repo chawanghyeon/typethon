@@ -33,6 +33,7 @@ from typethon.program import (
 )
 from typethon.types import (
     INT,
+    UUID,
     ClassT,
     DictT,
     DynT,
@@ -86,6 +87,7 @@ class PlaceBuilder(AwaitBuilder):
     def is_place(self, e: ast.expr) -> bool:
         prog = self.prog
         made = e in prog.fresh_subscripts or e in prog.rewrites or e in prog.value_reads or self.type_named(e)
+        made = made or (isinstance(e, ast.Attribute) and self.prog.types.get(e.value) == UUID)
         return isinstance(e, MEMBER) and not made and not self.enum_read(e)
 
     def enum_read(self, e: ast.expr) -> bool:

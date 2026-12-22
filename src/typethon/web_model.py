@@ -41,6 +41,8 @@ class Constraints:
     min_length: int | None = None
     max_length: int | None = None
     pattern: str | None = None
+    max_digits: int | None = None
+    decimal_places: int | None = None
 
 
 @dataclass

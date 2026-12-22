@@ -230,7 +230,7 @@ static tt_str tt_fmt_int(int64_t v, char type, char sign, bool alt, char sep, in
     }
     int base = type == 'b' ? 2 : type == 'o' ? 8 : (type == 'x' || type == 'X') ? 16 : 10;
     const char *digits = type == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
-    uint64_t u = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    uint64_t u = tt_magnitude(v);
     do {
         buf[--at] = digits[u % (uint64_t)base];
         u /= (uint64_t)base;

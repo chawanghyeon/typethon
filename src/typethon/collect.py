@@ -49,6 +49,7 @@ from typethon.syntax import (
     validate_constant_shape,
 )
 from typethon.types import (
+    LIBRARY,
     NONE,
     PRIMS,
     ClassT,
@@ -379,7 +380,7 @@ class Collector(CheckContext):
 
     def new_type(self, name: str) -> NewT:
         base = self.resolve(self.new_types[name].args[1])
-        if not isinstance(base, Prim) or base.name not in PRIMS:
+        if not isinstance(base, Prim) or base.name not in PRIMS or base in LIBRARY:
             raise error_at(
                 self.new_types[name].args[1],
                 Code.INVALID_TYPE_FORM,

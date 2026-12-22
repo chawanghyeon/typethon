@@ -2,7 +2,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from typethon.types import EXCEPTION, FLOAT, STR, Type
+from typethon.types import DECIMAL, EXCEPTION, FLOAT, STR, UUID, Type
 
 SPEC = re.compile(
     r"(?:(?P<fill>.)?(?P<align>[<>=^]))?(?P<sign>[-+ ])?(?P<z>z)?(?P<alt>#)?(?P<zero>0)?(?P<width>\d+)?"
@@ -36,7 +36,11 @@ AS_IS = FormatField("str", None)
 
 
 def field(t: Type, converted: bool, text: str) -> FormatField:
-    kind = "str" if converted or t in (STR, EXCEPTION) else "float" if t == FLOAT else "int"
+    kind = (
+        "str" if converted or t in (STR, EXCEPTION) else "float" if t == FLOAT else "decimal" if t == DECIMAL else "int"
+    )
+    if t == UUID and text and not converted:
+        raise ValueError("unsupported format string passed to UUID.__format__")
     return FormatField(kind, parse(text, kind) if text else None)
 
 
@@ -47,6 +51,7 @@ def parse(text: str, kind: str) -> Spec:
     g = m.groupdict()
     ty = g["type"] or ""
     check_parts(g, kind, ty)
+    check_decimal(kind, ty)
     numeric = kind != "str"
     fill = g["fill"] or ("0" if g["zero"] else " ")
     align = g["align"] or ("=" if g["zero"] and numeric else ">" if numeric else "<")
@@ -54,6 +59,11 @@ def parse(text: str, kind: str) -> Spec:
         raise ValueError("zero padding together with `,` or `_` is not supported")
     prec = int(g["prec"]) if g["prec"] is not None else -1
     return Spec(fill, align, g["sign"] or "-", bool(g["alt"]), int(g["width"] or 0), g["group"] or "", prec, ty)
+
+
+def check_decimal(kind: str, ty: str) -> None:
+    if kind == "decimal" and (ty in INT_TYPES or ty == "s"):
+        raise ValueError(f"Unknown format code '{ty}' for object of type 'decimal.Decimal'")
 
 
 def check_parts(g: dict[str, str | None], kind: str, ty: str) -> None:

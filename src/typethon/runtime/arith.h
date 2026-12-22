@@ -139,3 +139,5 @@ static double tt_round_digits(double x, int64_t n, int line) {
     if (isinf(r)) tt_raise(TT_OVERFLOW_ERROR, "rounded value too large to represent", line);
     return r;
 }
+
+static uint64_t tt_magnitude(int64_t v) { return v < 0 ? 0 - (uint64_t)v : (uint64_t)v; }

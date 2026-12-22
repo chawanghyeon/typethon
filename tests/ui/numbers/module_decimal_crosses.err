@@ -1,0 +1,8 @@
+error[invalid-export]: `Decimal` is a type from the standard library, and a function or class Python reaches cannot take, return or hold one yet
+ --> module_decimal_crosses.py:5:1
+  |
+5 | def double(x: Decimal) -> Decimal:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: pass its text as a `str` across, and build the Decimal with `Decimal(text)` inside
+
+1 error

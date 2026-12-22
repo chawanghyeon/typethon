@@ -568,3 +568,20 @@ static bool tt_v_strip(tt_str *v) {
     *v = kept;
     return true;
 }
+
+static tt_str tt_json_text(const tt_json *node) { return tt_str_view(node->ptr, node->len); }
+
+static bool tt_nat_fail(
+    tt_errors *e, const char *type, const tt_loc *loc, tt_json *input, const char *msg, const char *ctx
+) {
+    tt_str text = tt_str_view(msg, (int64_t)strlen(msg));
+    tt_str extra = ctx ? tt_str_view(ctx, (int64_t)strlen(ctx)) : tt_no_str();
+    tt_errors_add(e, type, loc, text, input, extra);
+    return false;
+}
+
+static void tt_nat_quiet(void) {
+    tt_exception x = tt_take();
+    tt_drop_exception(&x);
+    tt_unwinding = false;
+}

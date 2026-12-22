@@ -229,6 +229,17 @@ static double tt_sum_$m($ct *l, double s, int line) {
     return tt_fsum_end(s, c);
 }
 
+//// sum dec
+static tt_Decimal tt_sum_$m($ct *l, tt_Decimal *s, int line) {
+    tt_Decimal r = tt_copy_Decimal(s);
+    for (int64_t i = 0; i < l->len && !tt_unwinding; i++) {
+        tt_Decimal t = tt_dec_add(&r, &l->data[i], line);
+        tt_drop_Decimal(&r);
+        r = t;
+    }
+    return r;
+}
+
 //// any all
 static bool tt_any_$m($ct *l) {
     for (int64_t i = 0; i < l->len; i++)
