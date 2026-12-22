@@ -53,6 +53,7 @@ from typethon.sqlite import collect_sqlite
 from typethon.stdlib import include_library
 from typethon.stores import Stores
 from typethon.stub import stub_source
+from typethon.sync import collect_sync
 from typethon.syntax import (
     validate,
 )
@@ -110,6 +111,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     expand_imports(tree)
     regexes = lower_re(tree, errors)
     lower_urls(tree, errors)
+    collect_sync(tree, errors)
     sqlite = collect_sqlite(tree, errors, executable)
     web = collect_web(tree, errors, modes.reshaped, joined.renames)
     CoroutineNodes().visit(tree)

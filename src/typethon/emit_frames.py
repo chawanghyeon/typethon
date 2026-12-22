@@ -151,6 +151,8 @@ class CoroutineEmitter(FrameEmitter):
         if t.func == "asyncio.join":
             assert term.unwind is not None
             return coroutines.taken_join(dest, fut, result, term.unwind)
+        if t.func == "asyncio.gather_list":
+            return coroutines.taken_gather_list(dest, fut, result)
         return coroutines.taken_gather(dest, fut, result, t.parts)
 
     def terminator(self, term: Terminator) -> None:

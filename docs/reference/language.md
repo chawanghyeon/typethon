@@ -524,8 +524,28 @@ Structures that would hold references, such as graphs, hold list indices instead
   the `await` where the task waits, so `with` blocks leave, `finally` runs and an `except asyncio.CancelledError` sees it,
   as in CPython; awaiting a cancelled task raises `CancelledError`. The result of a task of a list, string or object can be
   taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object.
-  `async with` calls `__aenter__` and `__aexit__`. `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
-  `gather(..., return_exceptions=True)` are rejected, and extension modules do not export coroutines yet.
+  `async with` calls `__aenter__` and `__aexit__` of a class, `aclosing(x)` or an `@asynccontextmanager` function, and of a
+  variable or field that holds such a class, as `async with lock:` and `async with self.lock:` do. Extension modules do not
+  export coroutines yet.
+- `asyncio.Lock`, `Event`, `Condition`, `Semaphore`, `BoundedSemaphore` and `Queue[T]` (with `maxsize`, `put`, `get`,
+  `put_nowait`, `get_nowait`, `task_done`, `join`, `qsize`, `empty` and `full`, and `asyncio.QueueFull` and
+  `asyncio.QueueEmpty`) are shared handles, as a `WebSocket` is: a copy is another name for the same lock, event or
+  queue, so a task takes one as a parameter, a class holds one in a field, a module value holds one and a nested
+  function reads one, and every holder waits on the same waiters. They are ported from CPython 3.11's `locks.py` and
+  `queues.py`, so tasks wake in the same order, and a task cancelled while it waits leaves the lock, semaphore or queue as
+  CPython's does. A queue owns its items: `put` moves an item in, `get` moves it out, and the items left in a queue are
+  dropped with its last handle. A `Queue[T]` is written with its item type, `q: asyncio.Queue[int] = asyncio.Queue()`,
+  and takes no `None` item. `async with asyncio.timeout(seconds):` cancels the block at its deadline and raises
+  `TimeoutError` from it, as CPython's does; `asyncio.timeout(None)` waits without a limit, and the seconds are an `int`
+  or `float`, never a variable that may be `None`. `Condition.wait_for`, `Barrier`, `PriorityQueue`,
+  `LifoQueue`, `asyncio.timeout_at`, `Timeout.reschedule` and `asyncio.TaskGroup` are not supported.
+- `await asyncio.gather(*[f(x) for x in xs])` and `await asyncio.gather(*tasks)` of a `list[asyncio.Task[T]]` give a
+  `list[T]` in the order of the tasks; `asyncio.gather(..., return_exceptions=True)` is rejected, because its list holds
+  results and exceptions of no one type. `task.cancelled()` tells whether a task ended by cancellation. A coroutine of a
+  method of a module value, `asyncio.create_task(manager.broadcast(x))`, may be passed to `create_task` and `gather`
+  when `broadcast` only reads `self`, as the module value outlives its tasks. `asyncio.to_thread` is rejected: the
+  thread pool of the runtime serves blocking system calls, and the allocator and the exception state that typethon code
+  uses belong to the event loop's thread.
 - A nested `async def` is lifted as a nested `def` is, its captured variables first. A coroutine that is awaited at once
   may read them by borrow. A nested async generator outlives the statement that made it, so it takes its captures owned:
   a `str` or other immutable value is copied, and one the function uses again is rejected with the fix to pass it as an

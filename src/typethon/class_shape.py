@@ -553,7 +553,8 @@ def attributes_of(node: ast.ClassDef) -> list[tuple[int, ast.stmt, str, Constant
 
 
 METHOD_DECORATORS = ("staticmethod", "classmethod", "property")
-CONTEXT_METHODS = ("__enter__", "__exit__", "__aenter__", "__aexit__")
+CANCELLED_EXIT = "__aexit_cancelled__"
+CONTEXT_METHODS = ("__enter__", "__exit__", "__aenter__", "__aexit__", CANCELLED_EXIT)
 
 
 def is_context_manager(node: ast.FunctionDef) -> bool:

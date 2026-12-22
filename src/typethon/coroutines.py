@@ -167,6 +167,18 @@ def taken_gather(dest: str, gathered: str, target: Type, parts: tuple[Type, ...]
     return [f"{s} {dest}.f{i} = v; }}" for i, s in enumerate(steps)]
 
 
+def taken_gather_list(dest: str, gathered: str, target: Type) -> list[str]:
+    assert isinstance(target, ListT)
+    item, m = target.elem, mangle(target)
+    jobs = f"{gathered}.jobs"
+    take = f"{claimed(f'{jobs}[i]', item)} {dest}.data[i] = {result_of(f'{jobs}[i]', item)};"
+    return [
+        f"{dest} = tt_new_{m}({gathered}.n);",
+        f"for (int64_t i = 0; i < {gathered}.n; i++) {{ {take} }}",
+        f"{dest}.len = {gathered}.n;",
+    ]
+
+
 def sleep_of(types: list[Type], args: list[str], line: int) -> str:
     return f"tt_sleep_new((double)({args[0]}))"
 
@@ -179,9 +191,11 @@ ASYNC_INTRINSICS: dict[Intrinsic, str | Callable[[list[Type], list[str], int], s
     Intrinsic.SLEEP_OF: sleep_of,
     Intrinsic.SPAWN: "tt_spawn_{m}({0})",
     Intrinsic.GATHER_OF: gather_of,
+    Intrinsic.GATHER_LIST: "tt_gather_copy(({0})->data, ({0})->len)",
     Intrinsic.JOIN_OF: "tt_join_new({0})",
     Intrinsic.TASK_CANCEL: "tt_task_cancel_call({0})",
     Intrinsic.TASK_DONE: "tt_task_done_call({0})",
+    Intrinsic.TASK_CANCELLED: "tt_task_cancelled_call({0})",
     Intrinsic.ANEXT: "tt_anext_{m}({0})",
     Intrinsic.ACLOSE: "tt_aclose_{m}({0})",
 }

@@ -1,8 +1,8 @@
-error[invalid-async]: `asyncio.create_task` runs `Store.get` as a task of its own, which cannot borrow `self`: the caller could change it while the task waits
-  --> lent_awaited_task.py:26:32
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> lent_awaited_task.py:16:16
    |
-26 |     task = asyncio.create_task(store.get(1))
-   |                                ^^^^^^^^^^^^
-   = help: pass `self` as an owned value, such as `own[...]`, or a copy
+16 |         return self.rows[key]
+   |                ^^^^^^^^^^^^^^
+   = help: copy it: `copy.deepcopy(self.rows[key])` (unsafe fix)
 
 1 error

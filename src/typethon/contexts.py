@@ -22,7 +22,7 @@ from typethon.astutil import (
     unquoted,
     yielding,
 )
-from typethon.class_shape import is_async_context_manager, is_context_manager
+from typethon.class_shape import CANCELLED_EXIT, is_async_context_manager, is_context_manager
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
 from typethon.syntax import Module, own_nodes, yields
@@ -46,6 +46,7 @@ ASYNC_MANAGERS = (
 @dataclass(frozen=True)
 class ClassManager:
     alias: bool
+    cancels: bool = False
 
 
 @dataclass(frozen=True)
@@ -188,7 +189,8 @@ def collect_classes(module: Module, managers: Managers) -> None:
                     Code.INVALID_CLASS_DEFINITION,
                     f"`{cls.name}` defines `{ENTERS[asynchronous]}` or `{EXITS[asynchronous]}` without the other",
                 )
-            managers.classes[asynchronous][cls.name] = ClassManager(lower_enter(enter, cls.name))
+            cancels = asynchronous and CANCELLED_EXIT in methods
+            managers.classes[asynchronous][cls.name] = ClassManager(lower_enter(enter, cls.name), cancels)
             lower_exit(leave)
 
 
@@ -406,6 +408,15 @@ class WithRewriter(ast.NodeTransformer):
         if target is not None and not isinstance(target, ast.Name):
             raise error_at(target, Code.UNSUPPORTED_SYNTAX, "`as` takes one plain name")
         name = called_name(call)
+        if asynchronous and isinstance(call, ast.Name | ast.Attribute):
+            if target is not None:
+                raise error_at(
+                    target,
+                    Code.UNSUPPORTED_SYNTAX,
+                    "an `async with` of a variable or field takes no `as`: the name stands for the object itself",
+                    help_only("write `async with name:` and use `name` in the block"),
+                )
+            return self.class_scope(node, call, target, body, True)
         if isinstance(call, ast.Call) and name is not None:
             if name in self.managers.classes[asynchronous]:
                 return self.class_scope(node, call, target, body, asynchronous)
@@ -436,17 +447,27 @@ class WithRewriter(ast.NodeTransformer):
         return placed(ast.ExceptHandler(type=loaded(CATCH_ALL, node), name=name, body=body), node)
 
     def scope(
-        self, node: ast.stmt, setup: list[ast.stmt], body: list[ast.stmt], handler: ast.ExceptHandler, leave: ast.stmt
+        self,
+        node: ast.stmt,
+        setup: list[ast.stmt],
+        body: list[ast.stmt],
+        handlers: list[ast.ExceptHandler],
+        leave: ast.stmt,
     ) -> list[ast.stmt]:
-        guarded = placed(ast.Try(body=body, handlers=[handler], orelse=[leave], finalbody=[]), node)
+        guarded = placed(ast.Try(body=body, handlers=handlers, orelse=[leave], finalbody=[]), node)
         self.scopes.add(guarded)
         return [*setup, guarded]
 
     def class_scope(
-        self, node: ast.stmt, call: ast.Call, target: ast.Name | None, body: list[ast.stmt], asynchronous: bool
+        self,
+        node: ast.stmt,
+        call: ast.expr,
+        target: ast.Name | None,
+        body: list[ast.stmt],
+        asynchronous: bool,
     ) -> list[ast.stmt]:
-        assert isinstance(call.func, ast.Name)
-        manager = self.managers.classes[asynchronous][call.func.id]
+        name = called_name(call) if isinstance(call, ast.Call) else None
+        manager = self.managers.classes[asynchronous].get(name or "", ClassManager(False))
         alias = manager.alias and target is not None
         held = target.id if alias and target is not None else self.hidden()
         if alias:
@@ -461,8 +482,14 @@ class WithRewriter(ast.NodeTransformer):
         def leave(failed: bool) -> ast.stmt:
             return self.statement(node, self.method_call(node, held, EXITS[asynchronous], [failed], asynchronous))
 
-        handler = self.caught(node, [leave(True), self.reraise(node)])
-        return self.scope(node, [assigned(held, call, node), entered], body, handler, leave(False))
+        handlers = [self.caught(node, [leave(True), self.reraise(node)])]
+        if manager.cancels:
+            stop = self.statement(node, self.method_call(node, held, CANCELLED_EXIT, [], True))
+            cancelled = placed(
+                ast.ExceptHandler(loaded("CancelledError", node), None, [stop, self.reraise(node)]), node
+            )
+            handlers.insert(0, cancelled)
+        return self.scope(node, [assigned(held, call, node), entered], body, handlers, leave(False))
 
     def closed_source(self, call: ast.Call) -> ast.expr:
         if len(call.args) != 1 or call.keywords:
@@ -544,7 +571,7 @@ class WithRewriter(ast.NodeTransformer):
             return self.statement(node, self.method_call(node, held, CLOSES[asynchronous], [], asynchronous))
 
         handler = self.caught(node, [close(), self.reraise(node)])
-        return self.scope(node, [assigned(held, source, node)], body, handler, close())
+        return self.scope(node, [assigned(held, source, node)], body, [handler], close())
 
     def generator_scope(
         self, node: ast.stmt, call: ast.Call, target: ast.Name | None, body: list[ast.stmt]
@@ -567,7 +594,7 @@ class WithRewriter(ast.NodeTransformer):
         after = [] if info.swallows else [self.reraise(node)]
         handler = self.caught(node, [self.statement(node, thrown), *after], error_name)
         setup = [*self.kept_arguments(call), assigned(held, call, call), entered]
-        return self.scope(node, setup, body, handler, done)
+        return self.scope(node, setup, body, [handler], done)
 
     def kept_arguments(self, call: ast.Call) -> list[ast.stmt]:
         kept: list[ast.stmt] = []

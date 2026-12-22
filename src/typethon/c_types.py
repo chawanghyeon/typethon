@@ -125,7 +125,8 @@ COMPOSED: dict[type, str] = {TupleT: "T", UnionT: "U", FnT: "F", BoxFnT: "H"}
 
 def mangle(t: Type) -> str:
     if isinstance(t, ListT | SetT | OptT):
-        return PREFIXES[type(t)] + mangle(components(t)[0])
+        inner = components(t)[0]
+        return PREFIXES[type(t)] + (f"Task_{mangle(inner.result)}" if isinstance(inner, TaskT) else mangle(inner))
     if isinstance(t, DictT):
         return f"D_{mangle(t.key)}_{mangle(t.value)}"
     if isinstance(t, ClassT | DynT | EnumT | NamedT):

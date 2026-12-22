@@ -38,6 +38,10 @@ def defined_names(tree: ast.Module) -> set[str]:
     return stored | {s.name for s in tree.body if defines(s)}
 
 
+def defining_statement(tree: ast.Module, name: str) -> ast.stmt:
+    return next(n for n in tree.body if name in defined_names(ast.Module([n], [])))
+
+
 def local_name(alias: ast.alias) -> str:
     return alias.asname or alias.name
 

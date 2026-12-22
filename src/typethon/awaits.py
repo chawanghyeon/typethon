@@ -23,6 +23,22 @@ from typethon.types import (
     show,
 )
 
+TASK_METHODS = {
+    "cancel": Intrinsic.TASK_CANCEL,
+    "done": Intrinsic.TASK_DONE,
+    "cancelled": Intrinsic.TASK_CANCELLED,
+}
+UNSUPPORTED = {
+    "to_thread": (
+        "typethon code does not run on the threads of the runtime's pool, whose allocator and exception state "
+        "belong to the event loop",
+        "call the function in the coroutine, or make it an `async def` and `await` it",
+    ),
+    "TaskGroup": (
+        "a group of tasks is not built yet",
+        "start the tasks with `asyncio.create_task` and `await` each, or `await asyncio.gather(...)`",
+    ),
+}
 SUPPORTED = ("sleep", "create_task", "gather", "wait_for", "run")
 FRAME = (
     "a coroutine's frame lives where it is first polled, so a coroutine is only awaited, or passed to "
@@ -62,6 +78,8 @@ class Awaits(CheckContext):
         made = self.made_by(operand)
         if made is not None and made.coroutine and made.viewing:
             self.borrowed.add(e)
+        if isinstance(t, CoroT) and t.func == "asyncio.gather_list":
+            return NONE if t.parts[0] == NONE else ListT(t.parts[0])
         return self.gather_type(e, t) if isinstance(t, CoroT) and t.func == "asyncio.gather" else t.result
 
     def made_by(self, operand: ast.expr) -> Func | None:
@@ -126,7 +144,10 @@ class Awaits(CheckContext):
                 self.import_fix("asyncio"),
             )
         if f.attr not in SUPPORTED:
-            raise error_at(f, Code.UNRESOLVED_IMPORT, f"`asyncio.{f.attr}` is not supported")
+            reason = UNSUPPORTED.get(f.attr)
+            fix = None if reason is None else help_only(reason[1])
+            said = f"`asyncio.{f.attr}` is not supported" + ("" if reason is None else f": {reason[0]}")
+            raise error_at(f, Code.UNRESOLVED_IMPORT, said, fix)
         return getattr(self, f"asyncio_{f.attr}")(e)
 
     def asyncio_run(self, e: ast.Call) -> Type:
@@ -155,12 +176,35 @@ class Awaits(CheckContext):
         return TaskT(t.result)
 
     def asyncio_gather(self, e: ast.Call) -> Type:
+        if any(k.arg == "return_exceptions" for k in e.keywords):
+            raise error_at(
+                e,
+                Code.INVALID_ASYNC,
+                "`asyncio.gather(..., return_exceptions=True)` gives a list that holds results and exceptions, "
+                "which has no one type",
+                help_only("await each task in a `try`, or let the first exception end the `gather`"),
+            )
         no_keywords(e)
+        if len(e.args) == 1 and isinstance(e.args[0], ast.Starred):
+            return self.gather_list(e, e.args[0])
         if not e.args or starred(e.args):
             raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`asyncio.gather` takes coroutine calls, written one by one")
         parts = self.spawned(e, "`asyncio.gather`")
         self.calls[e] = Intrinsic.GATHER_OF
         return CoroT("asyncio.gather", NONE, tuple(t.result for t in parts))
+
+    def gather_list(self, e: ast.Call, star: ast.Starred) -> Type:
+        t = self.expr(star.value, None, Mode.READ)
+        if not (isinstance(t, ListT) and isinstance(t.elem, TaskT)):
+            raise error_at(
+                star.value,
+                Code.INVALID_ASYNC,
+                f"`asyncio.gather(*xs)` takes a list of tasks, or a list comprehension of calls, not {show(t)}",
+                help_only("write `asyncio.gather(*[f(x) for x in xs])`, or `*tasks` of a `list[asyncio.Task[T]]`"),
+            )
+        self.arguments[e] = [star.value]
+        self.calls[e] = Intrinsic.GATHER_LIST
+        return CoroT("asyncio.gather_list", NONE, (t.elem.result,))
 
     def spawned(self, e: ast.Call, what: str) -> list[CoroT]:
         given = self.arguments.get(e, e.args)
@@ -179,7 +223,7 @@ class Awaits(CheckContext):
 
     def shares_nothing(self, call: ast.Call, what: str) -> None:
         callee = self.made_by(call)
-        shared = None if callee is None else shared_parameter(callee)
+        shared = None if callee is None else shared_parameter(callee, self.static_receiver(call))
         if shared is not None:
             raise error_at(
                 call,
@@ -188,6 +232,10 @@ class Awaits(CheckContext):
                 f"`{shared.name}`: the caller could change it while the task waits",
                 owned_advice(shared),
             )
+
+    def static_receiver(self, call: ast.Call) -> bool:
+        f = call.func
+        return isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in self.module.values
 
     def asyncio_wait_for(self, e: ast.Call) -> Type:
         self.bind(e, [("coro", None), ("timeout", None)], "`asyncio.wait_for`")
@@ -209,11 +257,11 @@ class Awaits(CheckContext):
 
     def task_call(self, e: ast.Call, f: ast.Attribute, t: TaskT) -> Type:
         no_keywords(e)
-        if f.attr not in ("cancel", "done"):
+        if f.attr not in TASK_METHODS:
             raise error_at(f, Code.UNSUPPORTED_SYNTAX, f"`asyncio.Task.{f.attr}` is not supported")
         self.args(e, [], f"`{f.attr}`")
         self.receive(f.value, t, Mode.READ)
-        self.calls[e] = Intrinsic.TASK_CANCEL if f.attr == "cancel" else Intrinsic.TASK_DONE
+        self.calls[e] = TASK_METHODS[f.attr]
         return BOOL
 
     def anext_call(self, e: ast.Call) -> Type:
@@ -272,8 +320,10 @@ class Awaits(CheckContext):
         raise error_at(e, Code.INVALID_ASYNC, f"`{source_text(e)}` makes a coroutine that nothing awaits", fix)
 
 
-def shared_parameter(callee: Func) -> Param | None:
-    for p in callee.params:
+def shared_parameter(callee: Func, static_receiver: bool = False) -> Param | None:
+    for i, p in enumerate(callee.params):
+        if static_receiver and i == 0 and p.mode is Mode.READ:
+            continue
         if p.mode is Mode.INOUT or (p.mode is Mode.READ and not is_copy(p.type)):
             return p
     return None

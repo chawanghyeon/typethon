@@ -20,6 +20,7 @@ RUNTIME = (
     "file.h",
 )
 ASYNC = ("tasks.h", "pool.h", "loop.h", "coroutines.h")
+SYNC = "sync.h"
 TEMPORAL_JSON = "datetime_json.h"
 SYSTEM = ("system.h", "random.h")
 EXTENSION = "extension.h"
@@ -53,6 +54,7 @@ HEADERS = (
     *SYSTEM,
     FS_HEADER,
     *ASYNC,
+    SYNC,
     TEMPORAL_JSON,
     EXTENSION,
     UNICODE,

@@ -69,6 +69,7 @@ from typethon.mir import (
 from typethon.program import Extern, FnDef, Intrinsic, Program, SystemFn
 from typethon.special import runs_user_code
 from typethon.sqlite_c import rows_call
+from typethon.sync_c import extern_name
 from typethon.system import render as system_render
 from typethon.types import (
     BOOL,
@@ -652,5 +653,5 @@ def call_value(callee: Intrinsic | FnDef | Extern, types: list[Type], args: list
     if isinstance(callee, FnDef):
         return f"{c_function(callee.name)}({', '.join(args)})"
     if isinstance(callee, Extern):
-        return f"{callee.name}({', '.join([*args, str(line)])})"
+        return f"{extern_name(callee.name, types)}({', '.join([*args, str(line)])})"
     return rendered(INTRINSICS[callee], types, args, line)

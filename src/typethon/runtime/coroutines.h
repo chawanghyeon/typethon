@@ -109,6 +109,8 @@ static bool tt_task_cancel_call(tt_Task *p) { return tt_task_cancel(&(*p)->task)
 
 static bool tt_task_done_call(tt_Task *p) { return tt_task_finished(&(*p)->task); }
 
+static bool tt_task_cancelled_call(tt_Task *p) { return (*p)->task.state == TT_TASK_CANCELLED; }
+
 static tt_Asleep tt_sleep_new(double seconds) {
     tt_Asleep s;
     tt_sleep_start(&s, seconds);
@@ -148,6 +150,12 @@ static tt_Agather tt_gather_new(tt_Task *handles, int64_t n) {
         a.jobs[i] = handles[i];
         a.tasks[i] = &handles[i]->task;
     }
+    return a;
+}
+
+static tt_Agather tt_gather_copy(tt_Task *items, int64_t n) {
+    tt_Agather a = tt_gather_new(items, n);
+    for (int64_t i = 0; i < n; i++) items[i]->refs++;
     return a;
 }
 

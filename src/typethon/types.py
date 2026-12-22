@@ -115,8 +115,10 @@ FUTURES = {
     "asyncio.sleep": "Asleep",
     "asyncio.join": "Ajoin",
     "asyncio.gather": "Agather",
+    "asyncio.gather_list": "Agather",
     "asyncio.ws": "Awebsocket",
     "asyncio.stream": "Astream",
+    "asyncio.sync": "Asyncwait",
     "asyncio.anext": "Aanext",
     "asyncio.aclose": "Aaclose",
 }
@@ -188,8 +190,14 @@ NONE = Prim("None")
 EXCEPTION = Prim("exception")
 FILE = Prim("file")
 SQLITE_HANDLE = Prim("sqlite")
+SYNC_HANDLE = Prim("sync")
+SYNC_NODE = Prim("syncnode")
+SYNC_PREFIX = "Asyncio"
+SYNC_CLASSES = frozenset(
+    f"{SYNC_PREFIX}{name}" for name in ("Lock", "Event", "Condition", "Semaphore", "Queue", "Timeout", "TaskGroup")
+)
 LENDING_CLASSES = ("SqliteCursor",)
-HIDDEN_TYPES = {"$sqlite_handle": SQLITE_HANDLE}
+HIDDEN_TYPES = {"$sqlite_handle": SQLITE_HANDLE, "$sync_handle": SYNC_HANDLE, "$sync_node": SYNC_NODE}
 CATCH_ALL = "$any"
 INFERRED = Prim("the type its body gives")
 DATE = NamedT((INT,) * 3, "date", ("year", "month", "day"))
@@ -277,9 +285,15 @@ def components(t: Type) -> list[Type]:
     return embedded(t)
 
 
+def shared_handle(t: Type) -> bool:
+    return isinstance(t, ClassT) and t.name.partition("[")[0] in SYNC_CLASSES
+
+
 def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> bool:
     if isinstance(t, through):
         return all(made_of(c, leaves, through) for c in components(t))
+    if leaves is HANDLES and shared_handle(t):
+        return True
     return any(isinstance(t, leaf) if isinstance(leaf, type) else t == leaf for leaf in leaves)
 
 

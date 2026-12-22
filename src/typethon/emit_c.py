@@ -29,7 +29,7 @@ from typethon.emit_frames import FrameEmitter, emitter, frame_structs
 from typethon.emit_func import FuncEmitter, Literals, value_name
 from typethon.enums import enum_functions
 from typethon.fs import FS_PREFIX
-from typethon.headers import ASYNC, FS_HEADER, RUNTIME, header, native_headers
+from typethon.headers import ASYNC, FS_HEADER, RUNTIME, SYNC, header, native_headers
 from typethon.mir import (
     Body,
     Call,
@@ -40,11 +40,13 @@ from typethon.re_c import regex_functions
 from typethon.sets import set_functions, shared_functions
 from typethon.special import method_of
 from typethon.sqlite_c import sqlite_functions, sqlite_runtime
+from typethon.sync_c import sync_functions
 from typethon.system import definitions as system_definitions
 from typethon.system import needed as system_headers
 from typethon.types import (
     BYTES,
     STR,
+    SYNC_PREFIX,
     ClassT,
     CoroT,
     EnumT,
@@ -137,8 +139,9 @@ def uses_fs(bodies: list[Body]) -> bool:
 
 
 def optional_headers(prog: Program, bodies: list[Body]) -> list[str]:
-    waits = any(f.asynchronous for f in prog.funcs.values())
-    return [*([FS_HEADER] if uses_fs(bodies) else []), *(ASYNC if waits else [])]
+    syncs = any(name.startswith(SYNC_PREFIX) for name in prog.classes)
+    waits = syncs or any(f.asynchronous for f in prog.funcs.values())
+    return [*([FS_HEADER] if uses_fs(bodies) else []), *(ASYNC if waits else []), *([SYNC] if syncs else [])]
 
 
 def user_equal(prog: Program) -> frozenset[str]:
@@ -192,7 +195,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
-    models = [*model_functions(prog, bodies), *sqlite_functions(prog, bodies)]
+    models = [*model_functions(prog, bodies), *sqlite_functions(prog, bodies), *sync_functions(prog, bodies)]
     digest = [*digest_definitions(functions, prog.web is not None), *gzip_definitions(functions)]
     matching = regex_functions(prog)
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))

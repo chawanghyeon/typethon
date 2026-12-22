@@ -2,7 +2,7 @@ import ast
 from collections.abc import Collection
 from dataclasses import replace
 
-from typethon.astutil import assigned_target, called_statement, is_none, method_call, placed, source_text
+from typethon.astutil import assigned_target, called_statement, is_none, method_call, placed, sole_argument, source_text
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only, restore
 from typethon.model_fields import text_keyed
@@ -492,7 +492,7 @@ class Scanner(Mounts):
     def serve_options(self, call: ast.Call) -> None:
         options = keywords(call)
         reject_unknown(options, SERVE_OPTIONS, "`uvicorn.run(...)`")
-        first = call.args[0] if len(call.args) == 1 else None
+        first = sole_argument(call, alone=False)
         if not isinstance(first, ast.Name) or first.id not in self.apps:
             raise error_at(call, Code.INVALID_ARGUMENTS, "`uvicorn.run` takes the `FastAPI` app of this program")
         self.serving = first.id

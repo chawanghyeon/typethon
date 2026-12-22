@@ -57,6 +57,7 @@ static bool tt_task_cancel(tt_task *task) {
     if (!task->cooperative) task->cancelling = true;
     if (task->joined && tt_task_cancel(task->joined)) return true;
     if (task->gathering && tt_gather_cancel(task->gathering)) return true;
+    tt_task_interrupt_wait(task);
     task->cancelling = true;
     if (task != tt_current) tt_task_wake(task);
     return true;
@@ -85,6 +86,7 @@ static bool tt_limit_reached(tt_sleep *limit, tt_task *task) {
 static void tt_limit_interrupt(tt_task *task) {
     if (task->joined && tt_task_cancel(task->joined)) return;
     if (task->gathering && tt_gather_cancel(task->gathering)) return;
+    tt_task_interrupt_wait(task);
     task->cancelling = true;
 }
 
@@ -92,7 +94,10 @@ static void tt_limit_raise(tt_sleep *limit, int line) {
     if (limit->expired && tt_ended_cancelled()) tt_raise(TT_TIMEOUT_ERROR, "", line);
 }
 
+static void (*tt_limits_hook)(tt_task *);
+
 static void tt_task_step(tt_task *task) {
+    if (task->limits) tt_limits_hook(task);
     if (task->cancelling && !(task->cooperative && task->started)) {
         tt_task_unjoin(task);
         tt_task_cancel_now(task);

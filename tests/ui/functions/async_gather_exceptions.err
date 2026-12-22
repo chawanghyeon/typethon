@@ -1,0 +1,8 @@
+error[invalid-async]: `asyncio.gather(..., return_exceptions=True)` gives a list that holds results and exceptions, which has no one type
+  --> async_gather_exceptions.py:10:21
+   |
+10 |     results = await asyncio.gather(work(1), work(2), return_exceptions=True)
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: await each task in a `try`, or let the first exception end the `gather`
+
+1 error

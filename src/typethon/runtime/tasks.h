@@ -19,6 +19,10 @@ enum { TT_TASK_READY, TT_TASK_WAITING, TT_TASK_DONE, TT_TASK_CANCELLED };
 enum { TT_JOB_NEW, TT_JOB_QUEUED, TT_JOB_RUNNING, TT_JOB_FINISHED, TT_JOB_REAPED };
 
 typedef struct tt_task tt_task;
+typedef struct tt_wnode tt_wnode;
+struct tt_syncobj;
+enum { TT_WAIT_PENDING, TT_WAIT_DONE, TT_WAIT_CANCELLED };
+
 struct tt_task {
     bool (*poll)(void *frame, tt_task *self);
     void (*drop)(void *frame);
@@ -33,10 +37,23 @@ struct tt_task {
     bool started;
     struct tt_gather *gathering;
     tt_task *joined;
+    tt_wnode *wait;
+    struct tt_syncobj *limits;
     tt_task *wait_next, *wait_prev;
     tt_task *live_next, *live_prev;
     tt_exception error;
 };
+
+struct tt_wnode {
+    tt_wnode *prev, *next;
+    struct tt_syncobj *owner;
+    tt_task *task;
+    int32_t list, state, refs;
+};
+
+static void tt_task_interrupt_wait(tt_task *task) {
+    if (task->wait && task->wait->state == TT_WAIT_PENDING) task->wait->state = TT_WAIT_CANCELLED;
+}
 
 typedef struct {
     int64_t due;

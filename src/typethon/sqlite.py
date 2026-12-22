@@ -3,7 +3,7 @@ import ast
 from typethon.astutil import after_imports, assigned_target, assigning, called, loaded, placed
 from typethon.codes import Code
 from typethon.errors import Diagnostics, Fix, error_at, help_only
-from typethon.import_forms import defined_names, imports_module, unfold_imports
+from typethon.import_forms import defined_names, defining_statement, imports_module, unfold_imports
 from typethon.natives import built
 from typethon.sqlite_prelude import CONNECT, CONNECTION, CURSOR, ERRORS, IMPORTS, NAMES, PRELUDE, SCOPE
 
@@ -124,7 +124,7 @@ def without_sqlite(tree: ast.Module) -> None:
 
 def check_names(tree: ast.Module, errors: Diagnostics) -> None:
     for name in sorted(defined_names(tree) & set(NAMES)):
-        node = next(n for n in tree.body if name in defined_names(ast.Module([n], [])))
+        node = defining_statement(tree, name)
         with errors.within():
             message = f"`{name}` is a name `sqlite3` gives this program"
             raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another name"))
