@@ -1,0 +1,8 @@
+error[missing-import]: `ClassVar` is used without an import
+ --> class_constant_missing_import.py:7:11
+  |
+7 |     NAME: ClassVar[str] = "a"
+  |           ^^^^^^^^
+  = help: add `from typing import ClassVar` (safe fix)
+
+1 error

@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `Mid` overrides `SIZE`, but `Base.__init__` also runs for the `Base` part of a `Mid`, where CPython reads the override
+ --> class_constant_init_override.py:5:18
+  |
+5 |         self.n = self.SIZE
+  |                  ^^^^^^^^^
+  = help: read `SIZE` in a method other than `__init__`
+
+1 error

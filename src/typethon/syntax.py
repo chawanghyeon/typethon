@@ -9,6 +9,7 @@ from typethon.astutil import (
     access_path,
     call_args,
     every_arg,
+    field_name,
     generic_params,
     named,
     named_base,
@@ -21,9 +22,11 @@ from typethon.astutil import (
 )
 from typethon.class_shape import (
     Constant,
+    attributes_of,
     base_name,
     constant,
     is_enum,
+    is_field,
     is_none,
     is_record,
     methods_of,
@@ -62,6 +65,7 @@ ALLOWED_IMPORTS = {
     ("enum", "auto"),
     ("typethon", "inout"),
     ("typethon", "own"),
+    ("typing", "ClassVar"),
     ("typing", "Final"),
     ("typing", "Generic"),
     ("typing", "NamedTuple"),
@@ -147,6 +151,7 @@ class Module:
     records: dict[str, ast.ClassDef] = field(default_factory=dict)
     type_vars: dict[str, ast.Assign] = field(default_factory=dict)
     generic_classes: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    attributes: set[str] = field(default_factory=set)
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
@@ -306,16 +311,20 @@ def top_class(node: ast.ClassDef, module: Module) -> None:
             module.records[node.name] = validate_record(node)
     elif any(generic_params(b) is not None for b in node.bases):
         validate_generic_class(node, module)
-        validate_class(node)
-        module.classes.append(node)
+        plain_class(node, module)
     elif node.bases and not subclass(node, module):
         validate_exception(node, module.bases())
         module.exceptions.append(node)
     else:
         if node.bases:
             validate_base(node, module)
-        validate_class(node)
-        module.classes.append(node)
+        plain_class(node, module)
+
+
+def plain_class(node: ast.ClassDef, module: Module) -> None:
+    validate_class(node)
+    validate_class_constants(node, module)
+    module.classes.append(node)
 
 
 def validate_base(node: ast.ClassDef, module: Module) -> None:
@@ -534,14 +543,33 @@ def validate_constant(node: ast.stmt, name: str, value: Constant, constants: dic
         raise error_at(
             node, Code.NAME_CONFLICT, f"`{name}` is already a module constant", help_only("bind each constant once")
         )
-    none = next((part for part in ast.walk(value.value) if is_none(part)), None)
-    if none is not None:
-        raise error_at(none, Code.INVALID_CONSTANT, "a module constant cannot be None")
-    validate_constant_shape(value.value, constants, "a module constant")
+    validate_constant_value(value, constants, "a module constant")
     constants[name] = value
 
 
-def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -> None:
+def validate_constant_value(
+    value: Constant, known: Container[str], what: str, earlier: str = "earlier module constants"
+) -> None:
+    none = next((part for part in ast.walk(value.value) if is_none(part)), None)
+    if none is not None:
+        raise error_at(none, Code.INVALID_CONSTANT, f"{what} cannot be None")
+    validate_constant_shape(value.value, known, what, earlier)
+
+
+def validate_class_constants(node: ast.ClassDef, module: Module) -> None:
+    known = set(module.constants)
+    taken = {f.name for f in methods_of([node])} | {field_name(i) for i in node.body if is_field(i)}
+    for _, item, name, value in attributes_of(node):
+        if name in taken:
+            raise error_at(item, Code.NAME_CONFLICT, f"`{node.name}` already has `{name}`")
+        validate_constant_value(value, known, "a class constant", "constants defined earlier")
+        known.add(name)
+        taken.add(name)
+
+
+def validate_constant_shape(
+    value: ast.expr, known: Container[str], what: str, earlier: str = "earlier module constants"
+) -> None:
     for part in ast.walk(value):
         unknown = isinstance(part, ast.Name) and part.id not in known
         operator = getattr(part, "op", None)
@@ -549,7 +577,7 @@ def validate_constant_shape(value: ast.expr, known: Container[str], what: str) -
             raise error_at(
                 part,
                 Code.INVALID_CONSTANT,
-                f"{what} is built from literals, operators, tuples and earlier module constants",
+                f"{what} is built from literals, operators, tuples and {earlier}",
             )
 
 
@@ -633,9 +661,10 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> C
             node, Code.DEPRECATED_ALIAS, f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585)", fix
         )
     found = f"{module}.{alias.name}" if module else alias.name
-    provided = [f"`import {m}`" for m in IMPORTED_MODULES]
-    provided += [f"`from {m} import {n}`" for m, n in sorted(ALLOWED_IMPORTS)]
-    return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; it provides {', '.join(provided)}")
+    names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS) if m == module]
+    modules = [f"`{m}`" for m in sorted({*IMPORTED_MODULES, *(m for m, _ in ALLOWED_IMPORTS)})]
+    provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
+    return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; {provides}")
 
 
 def imported(node: ast.stmt) -> str | None:

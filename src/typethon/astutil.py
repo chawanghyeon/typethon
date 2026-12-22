@@ -40,6 +40,10 @@ def placed(made: N, at: ast.AST) -> N:
     return ast.copy_location(made, at)
 
 
+def whole(parts: list[ast.expr], at: ast.AST) -> ast.expr:
+    return parts[0] if len(parts) == 1 else placed(ast.Tuple(parts, ast.Load()), at)
+
+
 def source_text(node: ast.AST) -> str:
     written = vars(node).get("written")
     return ast.unparse(written.node if isinstance(written, Written) else node)

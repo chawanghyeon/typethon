@@ -7,6 +7,7 @@ from typethon.astutil import (
     generic_params,
     named,
     named_base,
+    tree_text,
 )
 from typethon.codes import Code
 from typethon.errors import (
@@ -213,19 +214,43 @@ def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> Non
         if isinstance(item, ast.FunctionDef):
             validate_method(item)
             continue
-        if not is_field(item):
+        if class_attribute(item) is not None:
+            validate_attribute(node, item)
+            continue
+        if isinstance(item, ast.AnnAssign) and attribute_wrapper(item.annotation) is not None:
             raise error_at(
                 item,
                 Code.INVALID_CLASS_DEFINITION,
-                "a class body holds only field annotations like `x: int` and methods",
+                f"`{attribute_wrapper(item.annotation)}` declares a constant, so it needs a value",
             )
+        if not is_field(item):
+            raise error_at(item, Code.INVALID_CLASS_DEFINITION, BODY_SHAPE)
         if (init is not None or not node.decorator_list) and item.value is not None:
             raise error_at(
                 item,
                 Code.INVALID_CLASS_DEFINITION,
-                "a class attribute is shared by every object",
-                help_only(f"assign `self.{field_name(item)}` in `__init__`"),
+                "a value in the class body is shared by every object",
+                help_only(
+                    f"assign `self.{field_name(item)}` in `__init__`, or write "
+                    f"`{field_name(item)}: ClassVar[{tree_text(item.annotation)}] = ...` for a constant"
+                ),
             )
+
+
+BODY_SHAPE = (
+    "a class body holds field annotations like `x: int`, methods and constants like `LIMIT = 3` "
+    "or `LIMIT: ClassVar[int] = 3`"
+)
+
+
+def validate_attribute(node: ast.ClassDef, item: ast.stmt) -> None:
+    if isinstance(item, ast.AnnAssign) and node.decorator_list and attribute_wrapper(item.annotation) == "Final":
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            "in a `@dataclass`, a `Final` annotation makes a field with a default, as CPython does",
+            help_only(f"write `{field_name(item)}: ClassVar[...] = ...` for a class constant"),
+        )
 
 
 INIT_RETURNS = "`__init__` returns None, as CPython requires"
@@ -243,7 +268,34 @@ def validate_initializer(node: ast.FunctionDef) -> None:
 
 
 def is_field(item: ast.stmt) -> TypeGuard[ast.AnnAssign]:
-    return isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
+    return (
+        isinstance(item, ast.AnnAssign)
+        and isinstance(item.target, ast.Name)
+        and attribute_wrapper(item.annotation) is None
+    )
+
+
+ATTRIBUTE_WRAPPERS = ("ClassVar", "Final")
+
+
+def attribute_wrapper(annotation: ast.expr) -> str | None:
+    head = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    return head.id if isinstance(head, ast.Name) and head.id in ATTRIBUTE_WRAPPERS else None
+
+
+def class_attribute(item: ast.stmt) -> tuple[str, Constant] | None:
+    found = constant(item)
+    if found is None or not isinstance(item, ast.AnnAssign):
+        return found
+    if attribute_wrapper(item.annotation) is None:
+        return None
+    declared = item.annotation.slice if isinstance(item.annotation, ast.Subscript) else None
+    return found[0], Constant(found[1].value, declared)
+
+
+def attributes_of(node: ast.ClassDef) -> list[tuple[int, ast.stmt, str, Constant]]:
+    found = [(i, item, class_attribute(item)) for i, item in enumerate(node.body)]
+    return [(i, item, *named) for i, item, named in found if named is not None]
 
 
 METHOD_DECORATORS = ("staticmethod", "classmethod", "property")

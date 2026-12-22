@@ -11,7 +11,9 @@ from typethon.astutil import (
     named,
     placed,
     source_text,
+    whole,
 )
+from typethon.class_attributes import AttributeReads, lower_class_attributes
 from typethon.class_shape import INIT_RETURNS, initializer, is_field, method_decorator, methods_of
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
@@ -113,8 +115,7 @@ def bound_names(
 
 def items_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.ListComp:
     generator, loads = bound_names(source, width(source), fresh, taken, by)
-    elt = loads[0] if len(loads) == 1 else placed(ast.Tuple(loads, ast.Load()), source)
-    return placed(ast.ListComp(elt, [generator]), source)
+    return placed(ast.ListComp(whole(loads, source), [generator]), source)
 
 
 def entries_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.DictComp:
@@ -385,7 +386,7 @@ class YieldFromRewriter(ast.NodeTransformer):
         return placed(ast.For(generator.target, source, [body], []), node)
 
 
-def lower_methods(module: Module) -> None:
+def lower_methods(module: Module, errors: Diagnostics) -> None:
     for c in module.classes:
         fields = {field_name(item) for item in c.body if is_field(item)}
         for item in methods_of([c]):
@@ -398,6 +399,11 @@ def lower_methods(module: Module) -> None:
                     f"property `{item.name}` is also a field of `{c.name}`",
                     help_only("rename one"),
                 )
+    if module.attributes:
+        reads = AttributeReads(module, errors)
+        for node in [*module.classes, *module.funcs]:
+            reads.visit(node)
+        errors.abort_if_errors()
 
 
 def as_static(node: ast.FunctionDef, owner: str) -> None:
@@ -648,9 +654,10 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     lowered = Lowered()
     for cls in module.classes:
         cls.bases = [b for b in cls.bases if generic_params(b) is None]
+    lower_class_attributes(module, errors)
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
     with errors.within():
-        lower_methods(module)
+        lower_methods(module, errors)
     generic = [c for c in module.classes if c.name in module.generic_classes]
     lowered.class_templates = {c.name: duplicate(c, lowered.unpacked) for c in generic}
     lowered.templates = {f.name: copy.deepcopy(f) for f in module.funcs if is_generic(f, module.type_vars)}

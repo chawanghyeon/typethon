@@ -1,0 +1,13 @@
+error[invalid-return-type]: `A.NAME` must return str, got int
+ --> class_constant_type.py:8:27
+  |
+8 |     NAME: ClassVar[str] = 3
+  |                           ^
+
+error[invalid-return-type]: `B.SIZE` must return int, got str
+  --> class_constant_type.py:14:12
+   |
+14 |     SIZE = "big"
+   |            ^^^^^
+
+2 errors

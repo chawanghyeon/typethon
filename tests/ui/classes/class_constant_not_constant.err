@@ -1,0 +1,50 @@
+error[invalid-constant]: a class constant is built from literals, operators, tuples and constants defined earlier
+  --> class_constant_not_constant.py:12:11
+   |
+12 |     ONE = make()
+   |           ^^^^^^
+
+error[invalid-constant]: a class constant cannot be None
+  --> class_constant_not_constant.py:18:11
+   |
+18 |     TWO = None
+   |           ^^^^
+
+error[invalid-constant]: a class constant is built from literals, operators, tuples and constants defined earlier
+  --> class_constant_not_constant.py:24:13
+   |
+24 |     THREE = [1, 2]
+   |             ^^^^^^
+
+error[invalid-class-definition]: `ClassVar` declares a constant, so it needs a value
+  --> class_constant_not_constant.py:30:5
+   |
+30 |     FOUR: ClassVar[int]
+   |     ^^^^^^^^^^^^^^^^^^^
+
+error[invalid-constant]: a class constant is built from literals, operators, tuples and constants defined earlier
+  --> class_constant_not_constant.py:36:12
+   |
+36 |     FIVE = A.ONE
+   |            ^^^^^
+
+error[invalid-constant]: a class constant is built from literals, operators, tuples and constants defined earlier
+  --> class_constant_not_constant.py:42:13
+   |
+42 |     LATER = EARLIER + 1
+   |             ^^^^^^^
+
+error[invalid-class-definition]: in a `@dataclass`, a `Final` annotation makes a field with a default, as CPython does
+  --> class_constant_not_constant.py:51:5
+   |
+51 |     K: Final = 3
+   |     ^^^^^^^^^^^^
+   = help: write `K: ClassVar[...] = ...` for a class constant
+
+error[invalid-constant]: a class constant is built from literals, operators, tuples and constants defined earlier
+  --> class_constant_not_constant.py:57:13
+   |
+57 |     FIRST = SECOND
+   |             ^^^^^^
+
+8 errors

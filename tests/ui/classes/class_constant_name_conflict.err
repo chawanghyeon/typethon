@@ -1,0 +1,15 @@
+error[name-conflict]: `FieldOverConstant.LIMIT` is also a class constant of `Base`
+  --> class_constant_name_conflict.py:15:5
+   |
+15 |     LIMIT: int
+   |     ^^^^^^^^^^
+   = help: rename one
+
+error[name-conflict]: `ConstantOverMethod.area` is also a method of `Base`
+  --> class_constant_name_conflict.py:20:5
+   |
+20 |     area = 3
+   |     ^^^^^^^^
+   = help: rename one
+
+2 errors

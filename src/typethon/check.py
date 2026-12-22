@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from typethon.assignments import Assignments, partial_hint
 from typethon.astutil import int_literal, placed, source_text, takes_slice
 from typethon.callee import Callee
+from typethon.class_attributes import CONSTANT_ASSIGNED
 from typethon.class_shape import base_name, is_none
 from typethon.codes import Code
 from typethon.collect import (
@@ -567,7 +568,9 @@ class Checker(
             raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields")
         fields = self.classes[base.name].fields
         if self.getter(e, base) is not None:
-            raise error_at(e, Code.INVALID_ASSIGNMENT, f"property `{e.attr}` has no setter")
+            constant = e.attr in self.module.attributes
+            message = CONSTANT_ASSIGNED.format(name=e.attr) if constant else f"property `{e.attr}` has no setter"
+            raise error_at(e, Code.INVALID_ASSIGNMENT, message)
         if e.attr not in fields:
             first = isinstance(e.ctx, ast.Store) and base.name in self.constructed
             limit = self.bounds.get(base.name)

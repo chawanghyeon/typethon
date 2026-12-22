@@ -1,0 +1,13 @@
+error[unresolved-attribute]: `A` has no class constant `J`
+  --> class_constant_unknown.py:17:11
+   |
+17 |     print(A.J, B.K, A(1).J)
+   |           ^^^
+
+error[unresolved-attribute]: `B` has no class constant `K`
+  --> class_constant_unknown.py:17:16
+   |
+17 |     print(A.J, B.K, A(1).J)
+   |                ^^^
+
+2 errors

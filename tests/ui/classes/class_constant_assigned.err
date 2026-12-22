@@ -1,0 +1,13 @@
+error[invalid-assignment]: `CAP` is a class constant, and no code assigns it
+  --> class_constant_assigned.py:18:5
+   |
+18 |     Box.CAP = 6
+   |     ^^^^^^^
+
+error[invalid-assignment]: `CAP` is a class constant, and no code assigns it
+  --> class_constant_assigned.py:19:5
+   |
+19 |     Box.CAP += 1
+   |     ^^^^^^^
+
+2 errors

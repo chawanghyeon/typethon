@@ -1,0 +1,13 @@
+error[name-conflict]: `Point` already has `LIMIT`
+ --> class_constant_duplicate.py:8:5
+  |
+8 |     LIMIT = 4
+  |     ^^^^^^^^^
+
+error[name-conflict]: `Line` already has `REPEAT`
+  --> class_constant_duplicate.py:14:5
+   |
+14 |     REPEAT = 1
+   |     ^^^^^^^^^^
+
+2 errors

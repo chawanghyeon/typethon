@@ -91,11 +91,25 @@ references, such as graphs, hold list indices instead.
   for an unassigned variable, as Swift requires every stored property before `init` returns and TypeScript reports
   TS2564. Inside `__init__`, `self` is read only through its fields: passing it whole or calling its methods is
   rejected until it is complete, as Swift's first initialization phase forbids. A method cannot add a field, as
-  PyO3's classes take no new attribute. A class value in the body with `__init__` is rejected, because CPython
-  shares it among all objects. Without `@dataclass` an object prints as its address and compares by identity in
+  PyO3's classes take no new attribute. A value on an annotated name in the body, `count: int = 0`, with `__init__`
+  is rejected, because CPython shares it among all objects; a constant is written as below. Without `@dataclass` an object prints as its address and compares by identity in
   CPython, so `print`, `str`, f-strings and `==` reject it, as Rust prints or compares a struct only with
   `#[derive(Debug, PartialEq)]`; with both, `@dataclass` writes the repr and `==` from the annotated fields, every
   field needs a body annotation, and `__init__` builds the object, as CPython keeps a user's `__init__`.
+- A class body may hold constants: `LIMIT = 3`, `LIMIT: ClassVar[int] = 3` (`from typing import ClassVar`) and, in a plain
+  class, `LIMIT: Final = 3`. The value is what a module constant may be (literals, operators, tuples, module constants
+  defined above the class and constants defined earlier in the body; never `None`), its type is the annotation or
+  the type of its value, and a subclass may override it, with the type the base gave. `Cls.LIMIT`, `obj.LIMIT`,
+  `self.LIMIT` and `cls.LIMIT` in a `@classmethod` read it. The compiler writes each constant as a `@property` that
+  returns the value, so a read through an object calls the `LIMIT` of the object's own class, as CPython's lookup
+  does, and `Cls.LIMIT` is replaced by the value of the class it names, as module constants are. In a `@dataclass`,
+  `x = 3` is a constant and `x: int = 3` a field, as in CPython, and `Final` is rejected there because CPython makes
+  it a field. Nothing assigns a constant: `Cls.LIMIT = 4` and `obj.LIMIT = 4` are errors. A constant cannot share its
+  name with a field, a method or a property of its class or of a base, and an empty tuple needs a `ClassVar[tuple[int, ...]]` annotation. In
+  `__init__`, `self.LIMIT` is replaced by the value for the class that `__init__` is compiled for, so it is rejected
+  where a subclass overrides the constant and has an `__init__` of its own, whose `super().__init__()` would read
+  the base's value where CPython reads the override. An extension module gives Python callers a read-only attribute on
+  the object, as for a property, and none on the class.
 - A class may name one class defined above it as its base: `class Square(Shape):`. The subclass takes a copy of
   each base method it does not define and compiles it again with `self` as the subclass, as Rust compiles a trait's
   default methods for each implementing type, so `self.area()` in an inherited method calls the subclass's `area`, as

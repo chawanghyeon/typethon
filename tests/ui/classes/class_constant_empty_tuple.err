@@ -1,0 +1,8 @@
+error[missing-annotation]: an empty tuple has no type to infer
+ --> class_constant_empty_tuple.py:7:5
+  |
+7 |     EMPTY = ()
+  |     ^^^^^^^^^^
+  = help: write `NAME: ClassVar[tuple[int, ...]] = ()`
+
+1 error
