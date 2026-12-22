@@ -9,6 +9,7 @@ from typethon.astutil import (
     call_args,
     generic_name,
     generic_params,
+    int_literal,
     is_docstring,
     is_method,
     keyword_items,
@@ -16,6 +17,7 @@ from typethon.astutil import (
     named_base,
     placed,
     string_literal,
+    union_parts,
 )
 from typethon.class_shape import constant, is_field, methods_of
 from typethon.codes import Code
@@ -473,6 +475,17 @@ def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
             node.keywords.append(placed(ast.keyword(f.name, copy.deepcopy(f.filled)), node))
 
 
+def widened(e: ast.expr, f: FieldDecl) -> ast.expr:
+    parts = union_parts(f.annotation) or [f.annotation]
+    number = int_literal(e.operand if isinstance(e, ast.UnaryOp) else e)
+    if number is None or not any(named(part, ("float",)) for part in parts):
+        return e
+    if any(named(part, ("int",)) for part in parts):
+        return e
+    exact = placed(ast.Constant(float(number)), e)
+    return placed(ast.UnaryOp(e.op, exact), e) if isinstance(e, ast.UnaryOp) else exact
+
+
 def positional(node: ast.Call, decl: ModelDecl) -> CompileError:
     message = f"`{decl.name}` takes keyword arguments only, as pydantic's models do"
     return error_at(node.args[0], Code.INVALID_ARGUMENTS, message, positional_fix(node, decl))
@@ -486,7 +499,8 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
             raise error_at(
                 kw.value, Code.UNSUPPORTED_SYNTAX, "`**` cannot unpack into a model, whose fields have their own types"
             )
-        kw.arg = keyed_field(decl, kw).name
+        field = keyed_field(decl, kw)
+        kw.arg, kw.value = field.name, widened(kw.value, field)
     checked = [f.name for f in decl.fields if f.pattern is not None]
     if checked:
         message = f"`{checked[0]}` has a `pattern`, which typethon checks only when a model is read from JSON"

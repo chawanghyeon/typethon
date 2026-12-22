@@ -969,23 +969,32 @@ answers with: `tests/web` runs each program under both and compares status, head
 documentation pages included. Anything outside the lists below is rejected with an error that names it.
 
 - `FastAPI(...)` takes `title`, `summary`, `description`, `version`, `openapi_url`, `docs_url`, `redoc_url`,
-  `openapi_tags`, `servers`, `terms_of_service`, `contact`, `license_info`, `dependencies`, `responses` and `lifespan`, and
-  `APIRouter(...)` takes `prefix`, `tags`, `dependencies`, `responses`, `deprecated` and `include_in_schema`, all literals.
+  `openapi_tags`, `servers`, `terms_of_service`, `contact`, `license_info`, `dependencies`, `responses`, `lifespan`,
+  `default_response_class` and `generate_unique_id_function`, and `APIRouter(...)` takes `prefix`, `tags`, `dependencies`,
+  `responses`, `deprecated`, `include_in_schema`, `default_response_class` and `generate_unique_id_function`, all literals.
+  A tag may be a member of an `Enum`, a `responses` key a number or a string such as `"default"` and `"4XX"`, and a
+  dict display may spread another with `**`. A `generate_unique_id_function` is a function of the route whose one
+  `return` reads only `route.name`, `path`, `path_format`, `tags`, `summary`, `operation_id`, `methods` and `deprecated`
+  and string methods; it is worked out at compile time and wins in the order route, `include_router`, router, app.
   `app.include_router(router, ...)` copies the routes the router holds at
   that line, and the tags, dependencies and responses of the app, the `include_router` call, the router and the route
   are merged in that order, as FastAPI merges them.
 - `@app.get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `trace`, `api_route(methods=[...])` and
   `app.add_api_route(path, function, ...)` take `status_code` (a number or `status.HTTP_...`), `summary`,
   `description` (else the docstring), `response_description`, `operation_id`, `tags`, `dependencies`, `responses`,
-  `deprecated`, `include_in_schema`, `name`, `response_model` with its `_exclude_none`, `_exclude_unset`,
+  `deprecated`, `include_in_schema`, `name`, `callbacks`, `openapi_extra`, `response_model` with its `_exclude_none`, `_exclude_unset`,
   `_exclude_defaults`, `_by_alias`, `_include` and `_exclude` options, and `response_class` of `JSONResponse`,
   `HTMLResponse`, `PlainTextResponse`, `RedirectResponse` or `Response`.
+- `@app.webhooks.post("name")` (and the other methods) on a function with a model body adds an entry under `webhooks` of
+  the OpenAPI document, and `callbacks=router.routes` of a router that only holds such functions adds `callbacks` to the
+  operation; neither function runs. `openapi_extra` is merged into the operation last, as FastAPI does.
 - A route's `return` writes the answer, so it may give a parameter, a module value, part of either, a `Response` or any
   value of the return type without a copy, and each `return` of a route without a return type may give another type.
   When the return type or `response_model` names models, the value may be another model, a list, an optional or a
   `dict[str, ...]` of them, as FastAPI validates the value against the model: the answer is the value written as JSON
   and read as the model, so `UserInDB` returned for `UserOut` loses the fields `UserOut` lacks, and
-  `response_model_exclude_unset` sees the fields the value held.
+  `response_model_exclude_unset` sees the fields the value held. A route with `response_model=M` and no return type may
+  return a dict display or any value that fits `M`.
 - A parameter is classified as FastAPI classifies it: a name in the path is a path parameter, a scalar or a list of
   scalars a query parameter, a model, `dict`, `set` or a `list` of models a body, `UploadFile` a file, and
   `Annotated[T, Query(...)]`, `Path`, `Header` (underscores become hyphens), `Cookie`, `Body(embed=True)`, `Form`,
@@ -1000,7 +1009,7 @@ documentation pages included. Anything outside the lists below is rejected with 
   collected in FastAPI's order (dependencies, path, query, header, cookie, body) into the 422 body. An `int` is 64 bits
   wide, so a larger number in a request is an `int_overflow` error, and a `\\ud800` escape without its pair is invalid
   JSON, because a `str` holds only text UTF-8 can write.
-- `Depends(f)`, `Security(f, scopes=[...])`, `Annotated[C, Depends()]` for a class and `dependencies=[...]` run in
+- `Depends(f)`, `Depends(instance)` of a module constant whose class defines `__call__`, `Security(f, scopes=[...])`, `Annotated[C, Depends()]` for a class and `dependencies=[...]` run in
   FastAPI's order, each function once per request unless `use_cache=False`. A `def` or `async def` that yields once is
   written into the route around the rest of it, as `with` would hold it, so what follows the `yield` runs after the
   handler and an exception of the handler is raised at the `yield`.
@@ -1008,9 +1017,11 @@ documentation pages included. Anything outside the lists below is rejected with 
   `await request.body()` and `await request.json()`, which reads the type of the variable it is assigned to. A
   `response: Response` parameter takes `status_code`, `headers[...]`, `headers.append`, `set_cookie` and `delete_cookie`, and
   `Response`, `JSONResponse`, `PlainTextResponse`, `HTMLResponse` and `RedirectResponse` calls take their content,
-  `status_code`, `headers` and `media_type`. `HTTPException`, a class based on it, `RequestValidationError` and
-  `@app.exception_handler(E)` work as in FastAPI; the 404, 405 with `Allow`, slash redirect and 500 answers are
+  `status_code`, `headers` and `media_type`. `HTTPException`, a class based on it, `RequestValidationError` (with `exc.errors()` and `exc.body`), `@app.exception_handler(E)`
+  and `http_exception_handler` and `request_validation_exception_handler` of `fastapi.exception_handlers` work as in FastAPI; the 404, 405 with `Allow`, slash redirect and 500 answers are
   starlette's.
+- `jsonable_encoder(value)` gives a copy of the value, which `JSONResponse` writes; its options are rejected, because they
+  change what is written.
 - `BackgroundTasks.add_task(f, ...)` keeps the arguments and runs `f` on the event loop after the answer, `lifespan=` and
   `@app.on_event("startup")` and `("shutdown")` run around the server, and `uvicorn.run(app, host=, port=, log_level=,
   access_log=)` under the `__main__` guard gives the defaults of the program's command line.

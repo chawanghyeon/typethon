@@ -1,0 +1,13 @@
+[
+  {"method": "GET", "path": "/items/foo"},
+  {"method": "GET", "path": "/items/bar"},
+  {"method": "GET", "path": "/items/baz"},
+  {"method": "PUT", "path": "/items/foo", "json": {"name": "Foo again", "price": 1.5, "tags": ["x"]}},
+  {"method": "GET", "path": "/items/foo"},
+  {"method": "PUT", "path": "/items/foo", "json": {"name": 5}},
+  {"method": "PUT", "path": "/store/one", "json": {"name": "stored", "tax": 3.0}},
+  {"method": "GET", "path": "/store/one"},
+  {"method": "POST", "path": "/echo/", "json": {"name": "echo", "description": "d"}},
+  {"method": "POST", "path": "/echo-twice/", "json": {"name": "twice", "tags": ["t"]}},
+  {"method": "GET", "path": "/all/"}
+]

@@ -17,7 +17,7 @@ from typethon.openapi_schema import (
     mapping,
 )
 from typethon.types import NONE, ClassT, OptT, Type
-from typethon.web_model import Dependency, Model, ModelField, ParamKind, Route, RouteParam, WebApp
+from typethon.web_model import Dependency, Model, ModelField, ParamKind, Route, RouteParam, WebApp, path_format
 
 METHODS_WITH_BODY = {"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"}
 STATUS_RANGES = {
@@ -172,11 +172,9 @@ def security_of(dependency: Dependency | None) -> Security | None:
     return found if isinstance(found, Security) else None
 
 
-def path_format(path: str) -> str:
-    return re.sub(r"\{([a-zA-Z_][a-zA-Z0-9_]*)(?::[a-zA-Z_][a-zA-Z0-9_]*)?\}", r"{\1}", path)
-
-
 def unique_id(route: Route) -> str:
+    if route.unique_id is not None:
+        return route.unique_id
     text = re.sub(r"\W", "_", f"{route.name}{path_format(route.path)}")
     return f"{text}_{route.methods[0].lower()}"
 
@@ -479,15 +477,34 @@ class Builder:
         body = self.request_body(route, body_params) if method in METHODS_WITH_BODY else None
         if body:
             op["requestBody"] = body
+        if route.callbacks:
+            op["callbacks"] = self.callbacks(route)
         op["responses"] = self.responses(route, any(collected.fields.values()) or bool(body_params))
+        if route.openapi_extra:
+            deep_update(op, copy.deepcopy(route.openapi_extra))
         return op
 
-    def add_route(self, route: Route) -> None:
-        collected = collect(route)
-        body_params = flat_body(route.params, route_dependencies(route))
-        item = self.paths.setdefault(path_format(route.path), {})
-        for method in route.methods:
-            item[method.lower()] = self.operation(route, method, collected, body_params)
+    def path_item(self, route: Route) -> dict[str, Json]:
+        collected, body_params = collect(route), flat_body(route.params, route_dependencies(route))
+        return {method.lower(): self.operation(route, method, collected, body_params) for method in route.methods}
+
+    def callbacks(self, route: Route) -> Json:
+        found: Json = {}
+        for callback in route.callbacks:
+            path = self.path_item(callback) if callback.include_in_schema else {}
+            found[callback.name] = {callback.path: path}
+        return found
+
+    def add_route(self, route: Route, into: dict[str, dict[str, Json]] | None = None) -> None:
+        item = (self.paths if into is None else into).setdefault(path_format(route.path), {})
+        item.update(self.path_item(route))
+
+    def webhook_items(self) -> dict[str, dict[str, Json]]:
+        found: dict[str, dict[str, Json]] = {}
+        for route in self.app.webhooks:
+            if route.include_in_schema:
+                self.add_route(route, found)
+        return found
 
     def info(self) -> Json:
         info: Json = {"title": self.app.title, "version": self.app.version}
@@ -501,7 +518,10 @@ class Builder:
         for route in self.app.routes:
             if route.include_in_schema:
                 self.add_route(route)
+        webhooks = self.webhook_items()
         draft: Json = {"openapi": "3.1.0", "info": self.info(), "paths": self.paths}
+        if webhooks:
+            draft["webhooks"] = webhooks
         draft |= {k: v for k, v in self.app.extra.items() if k in OUTER}
         document, definitions = self.book.finish(draft)
         if self.validation_used:

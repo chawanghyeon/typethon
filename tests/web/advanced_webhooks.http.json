@@ -1,0 +1,8 @@
+[
+  {"method": "POST", "path": "/invoices/", "json": {"id": "i1", "customer": "bob"}},
+  {"method": "POST", "path": "/invoices/?callback_url=https://example.com", "json": {"id": "i2", "customer": "al"}},
+  {"method": "POST", "path": "/invoices/", "json": {"id": "i3"}},
+  {"method": "GET", "path": "/subscriptions/count"},
+  {"method": "POST", "path": "/new-subscription", "json": {"username": "u", "monthly_fee": 1.0, "start_date": "d"}},
+  {"method": "GET", "path": "/openapi.json"}
+]

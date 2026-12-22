@@ -36,6 +36,7 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "body": ([None, BOOL], BOOL),
     "count": ([None], INT),
     "errors": ([None], STR),
+    "body_json": ([None], STR),
     "invalid": ([None], NONE),
     "http_response": ([None, INT, STR, STR], NONE),
     "server_error": ([None, STR], NONE),

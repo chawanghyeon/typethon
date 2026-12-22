@@ -4,6 +4,7 @@ import json
 from collections.abc import Collection
 
 from typethon.astutil import (
+    blank,
     is_docstring,
     is_none,
     joined_text,
@@ -107,6 +108,10 @@ def composed(e: ast.expr) -> bool:
     return isinstance(e, ast.Dict | ast.List)
 
 
+def spec_model(spec: RouteSpec) -> ast.expr | None:
+    return None if spec.model is None or untyped(spec.model) else spec.model
+
+
 def untyped(ann: ast.expr | None) -> bool:
     return named(ann, UNTYPED)
 
@@ -120,10 +125,9 @@ class RouteReturns(ast.NodeTransformer):
         self.spec = spec
         self.k = k
         self.python = spec.unmodeled or (returns is None and spec.model is None)
-        shown = returns if returns is not None else spec.model
-        self.returns = None if untyped(shown) else shown
+        self.returns = None if untyped(returns) else returns
         self.model = "" if spec.model is None or untyped(spec.model) else tree_text(spec.model)
-        remodeled = self.returns is not None and self.model not in ("", tree_text(self.returns))
+        remodeled = self.model != "" and (self.returns is None or self.model != tree_text(self.returns))
         self.lenient = mentions(self.returns, models)
         self.model = self.model or (tree_text(self.returns) if self.lenient and self.returns is not None else "")
         self.plain = spec.response_class == "JSONResponse" and spec.flags.plain and not remodeled
@@ -148,7 +152,8 @@ class RouteReturns(ast.NodeTransformer):
         if self.plain and composed(value):
             text = JsonText(self.returns, self.python).text(value)
             return intrinsic_call("text", [request, text, *self.details(value)], value)
-        ann = literal_node(tree_text(self.returns) if self.returns is not None else "", value)
+        context = self.returns if self.returns is not None else spec_model(self.spec) if blank(value) else None
+        ann = literal_node(tree_text(context) if context is not None else "", value)
         return intrinsic_call("respond", [request, kept_items(value), ann, *self.details(value)], value)
 
     def empty(self, at: ast.AST) -> list[ast.stmt]:

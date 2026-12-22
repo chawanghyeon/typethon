@@ -26,6 +26,10 @@ class WebHeaders:
         i = self.place(key)
         return self.values[i] if i >= 0 else default
 
+    def get_or(self, key: str, default: str) -> str:
+        i = self.place(key)
+        return self.values[i] if i >= 0 else default
+
     def __contains__(self, key: str) -> bool:
         return self.place(key) >= 0
 
@@ -168,12 +172,17 @@ class HTTPException(Exception):
 
 
 class RequestValidationError(ValueError):
-    def __init__(self, errors_json: str) -> None:
+    def __init__(self, errors_json: str, body_json: str) -> None:
         super().__init__(errors_json)
         self.errors_json = errors_json
+        self.body_json = body_json
 
     def errors(self) -> JsonValue:
         return JsonValue(self.errors_json)
+
+    @property
+    def body(self) -> JsonValue:
+        return JsonValue(self.body_json)
 
 
 def ttw__http_answer(request: WebRequest, exc: HTTPException) -> None:
@@ -276,6 +285,18 @@ def ttw__made_response(
         charset = media_type.startswith("text/") and "charset=" not in media_type.lower()
         made.headers.append("content-type", media_type + "; charset=utf-8" if charset else media_type)
     return made
+
+
+async def ttw__http_exception_handler(request: WebRequest, exc: HTTPException) -> WebResponse:
+    if exc.status_code < 200 or exc.status_code == 204 or exc.status_code == 205 or exc.status_code == 304:
+        return ttw__made_response(b"", exc.status_code, None, exc.headers)
+    body = ttw__web_encoded('{"detail":' + exc.detail_json + "}")
+    return ttw__made_response(body, exc.status_code, "application/json", exc.headers)
+
+
+async def ttw__request_validation_exception_handler(request: WebRequest, exc: RequestValidationError) -> WebResponse:
+    body = ttw__web_encoded('{"detail":' + exc.errors_json + "}")
+    return ttw__made_response(body, 422, "application/json", None)
 
 
 def ttw__redirect_response(url: str, status_code: int, headers: dict[str, str] | None) -> WebResponse:

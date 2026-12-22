@@ -5,10 +5,12 @@ from dataclasses import dataclass, field
 from typethon.astutil import called_statement, is_none, placed, source_text
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
+from typethon.model_fields import text_keyed
 from typethon.syntax import validate_annotation_order
 from typethon.types import Type
+from typethon.web_ids import evaluated_id
 from typethon.web_lower import WebProgram, lower_program
-from typethon.web_model import ModelFlags, Route, RouteSpec, WebApp, WebServer
+from typethon.web_model import EnumTag, ModelFlags, Route, RouteSpec, WebApp, WebServer
 from typethon.web_params import (
     Classifier,
     Function,
@@ -28,7 +30,7 @@ from typethon.web_rewrite import DEFAULT_STATUS, MEDIA, rewrite_program
 from typethon.web_tasks import Scheduled
 
 ROUTE_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
-SETTINGS = ("tags", "dependencies", "responses", "deprecated", "include_in_schema")
+SETTINGS = ("tags", "dependencies", "responses", "deprecated", "include_in_schema", "generate_unique_id_function")
 ROUTE_OPTIONS = (
     *SETTINGS,
     "response_model",
@@ -46,8 +48,10 @@ ROUTE_OPTIONS = (
     "response_class",
     "name",
     "methods",
+    "callbacks",
+    "openapi_extra",
 )
-ROUTER_OPTIONS = ("prefix", *SETTINGS)
+ROUTER_OPTIONS = ("prefix", *SETTINGS, "default_response_class")
 APP_OPTIONS = ("title", "summary", "description", "version", "openapi_url", "docs_url", "redoc_url", "lifespan")
 INFO_OPTIONS = {
     "terms_of_service": "termsOfService",
@@ -56,7 +60,7 @@ INFO_OPTIONS = {
     "openapi_tags": "tags",
     "servers": "servers",
 }
-APP_SETTINGS = ("dependencies", "responses")
+APP_SETTINGS = ("dependencies", "responses", "generate_unique_id_function", "default_response_class")
 SERVE_OPTIONS = ("host", "port", "log_level", "access_log")
 QUIET_LEVELS = ("critical", "error", "warning")
 RESPONSE_CLASSES = ("Response", "JSONResponse", "HTMLResponse", "PlainTextResponse", "RedirectResponse")
@@ -69,9 +73,11 @@ WEB_MODULES = ("fastapi", "starlette", "uvicorn")
 class Settings:
     tags: tuple[str, ...] = ()
     dependencies: tuple[ast.expr, ...] = ()
-    responses: dict[int, dict[str, object]] = field(default_factory=dict)
+    responses: dict[int | str, dict[str, object]] = field(default_factory=dict)
     deprecated: bool = False
     include_in_schema: bool = True
+    unique_id: str | None = None
+    response_class: ast.expr | None = None
 
 
 @dataclass
@@ -116,6 +122,8 @@ def combine(outer: Settings, inner: Settings) -> Settings:
         responses={**outer.responses, **inner.responses},
         deprecated=outer.deprecated or inner.deprecated,
         include_in_schema=outer.include_in_schema and inner.include_in_schema,
+        unique_id=inner.unique_id or outer.unique_id,
+        response_class=outer.response_class if inner.response_class is None else inner.response_class,
     )
 
 
@@ -165,6 +173,7 @@ class Scanner:
         self.app: WebApp | None = None
         self.serve: dict[str, object] = {}
         self.dropped: set[str] = set()
+        self.webhooks: list[Pending] = []
 
     def run(self, tree: ast.Module) -> list[ast.stmt]:
         kept: list[ast.stmt] = []
@@ -174,7 +183,7 @@ class Scanner:
                 consumed = self.statement(node)
             if not consumed:
                 kept.append(node)
-        return [n for n in kept if not (isinstance(n, Function) and n.name in self.dropped)]
+        return kept
 
     def statement(self, node: ast.stmt) -> bool:
         if is_web_import(node):
@@ -208,20 +217,32 @@ class Scanner:
             )
         if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
             raise error_at(options["tags"], Code.INVALID_ARGUMENT_TYPE, "`tags` is a list of texts")
+        unique = options.get("generate_unique_id_function")
         return Settings(
-            tags=tuple(str(t) for t in tags),
+            tags=self.tag_names(options.get("tags"), tags),
             dependencies=tuple(deps.elts) if deps is not None else (),
             responses=self.responses_of(options.get("responses")),
             deprecated=flag(options, "deprecated", self.literals, False),
             include_in_schema=flag(options, "include_in_schema", self.literals, True),
+            unique_id=None if unique is None else self.unique_function(unique),
+            response_class=options.get("default_response_class"),
         )
 
-    def responses_of(self, e: ast.expr | None) -> dict[int, dict[str, object]]:
+    def tag_names(self, e: ast.expr | None, tags: list[object]) -> tuple[str, ...]:
+        marks = [isinstance(n, ast.Attribute) for n in e.elts] if isinstance(e, ast.List) else [False] * len(tags)
+        return tuple(EnumTag(str(t)) if mark else str(t) for t, mark in zip(tags, marks, strict=True))
+
+    def unique_function(self, e: ast.expr) -> str:
+        name = self.function_of(e).name
+        self.dropped.add(name)
+        return name
+
+    def responses_of(self, e: ast.expr | None) -> dict[int | str, dict[str, object]]:
         if e is None:
             return {}
         shape = '`responses` maps a status code to a dict, as `{404: {"description": "Missing"}}`'
-        found = table_of(e, self.literals, int, shape)
-        return {int(str(k)): {str(n): x for n, x in v.items()} for k, v in found}
+        found = table_of(e, self.literals, int | str, shape)
+        return {k if isinstance(k, int) else str(k): text_keyed(e, v, shape) for k, v in found}
 
     def declare_app(self, name: str, call: ast.Call) -> None:
         if self.app is not None:
@@ -357,7 +378,34 @@ class Scanner:
                     kept.append(decorator)
         node.decorator_list = kept
 
+    def is_webhook(self, d: ast.expr) -> bool:
+        if not isinstance(d, ast.Call) or not isinstance(d.func, ast.Attribute):
+            return False
+        owner = d.func.value
+        if not isinstance(owner, ast.Attribute) or owner.attr != "webhooks" or not isinstance(owner.value, ast.Name):
+            return False
+        return owner.value.id in self.routers
+
+    def add_webhook(self, node: Function, d: ast.Call) -> None:
+        assert isinstance(d.func, ast.Attribute) and isinstance(d.func.value, ast.Attribute)
+        assert isinstance(d.func.value.value, ast.Name)
+        self.require_app(self.routers[d.func.value.value.id], d)
+        if d.func.attr not in (*ROUTE_METHODS, "api_route"):
+            raise error_at(d, Code.UNSUPPORTED_SYNTAX, f"`webhooks.{d.func.attr}(...)` is not supported yet")
+        declared = self.declared(node, d, d.func.attr)
+        reject_unknown(declared.options, ROUTE_OPTIONS, "a webhook")
+        name = self.literals.value(declared.path)
+        if not isinstance(name, str) or not name:
+            raise error_at(declared.path, Code.INVALID_ARGUMENTS, "a webhook is named by a text")
+        settings = self.settings_of(declared.options)
+        self.webhooks.append(Pending(node, name, self.methods_of(declared), declared.options, settings, d))
+        self.dropped.add(node.name)
+
     def decorator(self, node: Function, d: ast.expr) -> bool:
+        if self.is_webhook(d):
+            assert isinstance(d, ast.Call)
+            self.add_webhook(node, d)
+            return True
         if (
             not isinstance(d, ast.Call)
             or not isinstance(d.func, ast.Attribute)
@@ -398,7 +446,7 @@ class Scanner:
     def add_route(self, router: Router, d: Declared) -> None:
         reject_unknown(d.options, ROUTE_OPTIONS, "a route")
         template = self.literals.value(d.path)
-        if not isinstance(template, str) or (template and not template.startswith("/")):
+        if not isinstance(template, str) or (template and not template.startswith(("/", "{$"))):
             raise error_at(d.path, Code.INVALID_ARGUMENTS, "the path of a route is a text that starts with `/`")
         attach(router, Pending(d.node, template, self.methods_of(d), d.options, self.settings_of(d.options), d.at))
 
@@ -479,7 +527,7 @@ class Scanner:
             raise error_at(e, Code.INVALID_ARGUMENT_TYPE, 'the fields are a set of names, as `{"name", "price"}`')
         return tuple(sorted(str(v) for v in value))
 
-    def responding(self, node: Function, options: dict[str, ast.expr]) -> Responding:
+    def responding(self, node: Function, options: dict[str, ast.expr], settings: Settings) -> Responding:
         given = options.get("response_model")
         passthrough = self.returned_response(node)
         disabled = given is not None and is_none(given)
@@ -501,15 +549,29 @@ class Scanner:
         return Responding(
             returns,
             passthrough,
-            self.response_class(options.get("response_class")),
+            self.response_class(options.get("response_class", settings.response_class)),
             None if plain else shown,
             flags,
             disabled,
         )
 
+    def literal_dict(self, e: ast.expr | None) -> dict[str, object]:
+        if e is None:
+            return {}
+        return text_keyed(e, self.literals.value(e), "`openapi_extra` is a dict with text keys")
+
+    def callbacks_of(self, e: ast.expr | None) -> list[Route]:
+        if e is None:
+            return []
+        if not isinstance(e, ast.Attribute) or e.attr != "routes":
+            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, "`callbacks` is `router.routes` of an `APIRouter`")
+        router = self.router_of(e.value)
+        self.dropped.update(p.node.name for p in router.pending)
+        return [self.materialize(p).route for p in router.pending]
+
     def materialize(self, p: Pending) -> RouteSpec:
         names = path_names_of(p.path)
-        out = self.responding(p.node, p.options)
+        out = self.responding(p.node, p.options, p.settings)
         route = Route(
             path=p.path,
             methods=p.methods,
@@ -531,10 +593,18 @@ class Scanner:
             dependencies=[route_dependency(e, self.unit, names) for e in p.settings.dependencies],
             responses=p.settings.responses,
             media_type=MEDIA[out.response_class],
+            openapi_extra=self.literal_dict(p.options.get("openapi_extra")),
+            callbacks=self.callbacks_of(p.options.get("callbacks")),
         )
+        route.unique_id = route.operation_id or self.generated_id(p, route)
         return RouteSpec(
             route, out.passthrough, out.response_class, out.model, out.flags, out.unmodeled, "status_code" in p.options
         )
+
+    def generated_id(self, p: Pending, route: Route) -> str | None:
+        if p.settings.unique_id is None:
+            return None
+        return evaluated_id(self.unit.function(p.settings.unique_id), route)
 
     def docstring(self, node: Function) -> str | None:
         text = ast.get_docstring(node)
@@ -547,6 +617,10 @@ class Scanner:
             with self.errors.within():
                 specs.append(self.materialize(p))
         self.app.routes = [s.route for s in specs]
+        for p in self.webhooks:
+            with self.errors.within():
+                self.app.webhooks.append(self.materialize(p).route)
+        kept = [n for n in kept if not (isinstance(n, Function) and n.name in self.dropped)]
         given = self.serve
         server = WebServer(
             self.app,

@@ -1,5 +1,6 @@
 import ast
 import importlib.metadata
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -9,12 +10,20 @@ DEFAULT_VERSION = "2.10"
 HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
 
 
+def path_format(path: str) -> str:
+    return re.sub(r"\{([a-zA-Z_][a-zA-Z0-9_]*)(?::[a-zA-Z_][a-zA-Z0-9_]*)?\}", r"{\1}", path)
+
+
 def pydantic_version() -> str:
     try:
         found = importlib.metadata.version("pydantic")
     except importlib.metadata.PackageNotFoundError:
         return DEFAULT_VERSION
     return ".".join(found.split(".")[:2])
+
+
+class EnumTag(str):
+    pass
 
 
 class ParamKind(Enum):
@@ -144,9 +153,12 @@ class Route:
     deprecated: bool = False
     include_in_schema: bool = True
     dependencies: list[Dependency] = field(default_factory=list)
-    responses: dict[int, dict[str, object]] = field(default_factory=dict)
+    responses: dict[int | str, dict[str, object]] = field(default_factory=dict)
     media_type: str | None = "application/json"
     response_model: ast.expr | None = None
+    unique_id: str | None = None
+    openapi_extra: dict[str, object] = field(default_factory=dict)
+    callbacks: list["Route"] = field(default_factory=list)
 
 
 @dataclass
@@ -160,6 +172,7 @@ class WebApp:
     docs_url: str | None = "/docs"
     redoc_url: str | None = "/redoc"
     routes: list[Route] = field(default_factory=list)
+    webhooks: list[Route] = field(default_factory=list)
     models: dict[str, Model] = field(default_factory=dict)
     handlers: dict[str, str] = field(default_factory=dict)
     middleware: list[ast.expr] = field(default_factory=list)

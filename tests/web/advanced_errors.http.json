@@ -1,0 +1,18 @@
+[
+  {"method": "GET", "path": "/items/foo"},
+  {"method": "GET", "path": "/items/baz"},
+  {"method": "GET", "path": "/unicorns/yolo"},
+  {"method": "GET", "path": "/unicorns/rainbow"},
+  {"method": "GET", "path": "/numbers/3"},
+  {"method": "GET", "path": "/numbers/five"},
+  {"method": "GET", "path": "/numbers/5"},
+  {"method": "POST", "path": "/items/", "json": {"title": "a", "size": 1}},
+  {"method": "POST", "path": "/items/", "json": {"title": "a"}},
+  {"method": "POST", "path": "/items/", "json": {"title": "a", "size": "big"}},
+  {"method": "POST", "path": "/items/", "body": "{bad", "headers": {"content-type": "application/json"}},
+  {"method": "POST", "path": "/items/", "body": "hello", "headers": {"content-type": "text/plain"}},
+  {"method": "POST", "path": "/items/"},
+  {"method": "GET", "path": "/nowhere"},
+  {"method": "DELETE", "path": "/items/"},
+  {"method": "GET", "path": "/seen"}
+]

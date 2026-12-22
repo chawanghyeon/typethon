@@ -5,6 +5,7 @@ import zlib
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 
+from typethon.astutil import blank, named
 from typethon.c_types import c_name, ctype, drop, live_entry, mangle, prototype, variants
 from typethon.codes import Code
 from typethon.datetimes import JSON_TEMPORALS, WRITTEN
@@ -227,13 +228,7 @@ def bound(value: float | int | None, real: bool) -> str:
 
 
 def empty_display(node: ast.expr) -> bool:
-    if isinstance(node, ast.List | ast.Set | ast.Tuple):
-        return not node.elts
-    if isinstance(node, ast.Dict):
-        return not node.keys
-    return (
-        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in EMPTY_CALLS and not node.args
-    )
+    return blank(node) or (isinstance(node, ast.Call) and named(node.func, EMPTY_CALLS) and not node.args)
 
 
 def member_choice(i: int, ct: str) -> str:

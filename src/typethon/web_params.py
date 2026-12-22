@@ -2,6 +2,7 @@ import ast
 import copy
 import re
 from dataclasses import dataclass, field
+from types import UnionType
 
 from typethon.astutil import (
     has_yield,
@@ -58,6 +59,7 @@ SPECIAL = {
     "BackgroundTasks": ParamKind.BACKGROUND,
 }
 UNSUPPORTED_SPECIAL = ("WebSocket", "HTTPConnection", "SecurityScopes")
+DEPENDS_OPTIONS = ("dependency", "use_cache", "scopes", "scope")
 SHARED_OPTIONS = (
     "default",
     "alias",
@@ -127,6 +129,11 @@ class Unit:
     constants: dict[str, ast.expr] = field(default_factory=dict)
     models: set[str] = field(default_factory=set)
     enums: set[str] = field(default_factory=set)
+
+    def function(self, name: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
+        found = self.defs[name]
+        assert isinstance(found, ast.FunctionDef | ast.AsyncFunctionDef)
+        return found
 
     def defined(self, e: ast.expr) -> Definition | None:
         return self.defs.get(e.id) if isinstance(e, ast.Name) else None
@@ -349,13 +356,33 @@ class Literals:
         return [self.value(x) for x in e.elts]
 
     def lit_Dict(self, e: ast.Dict) -> object:
-        if any(k is None for k in e.keys):
-            return self.lit_other(e)
-        return {self.value(k): self.value(v) for k, v in zip(e.keys, e.values, strict=True) if k is not None}
+        found: dict[object, object] = {}
+        for key, value in zip(e.keys, e.values, strict=True):
+            if key is not None:
+                found[self.value(key)] = self.value(value)
+                continue
+            spread = self.value(value)
+            if not isinstance(spread, dict):
+                return self.lit_other(e)
+            found.update(spread)
+        return found
 
     def lit_Attribute(self, e: ast.Attribute) -> object:
         status = self.unit.imports.status(e)
-        return status if status is not None else self.lit_other(e)
+        if status is not None:
+            return status
+        member = self.enum_member(e)
+        return self.lit_other(e) if member is None else self.value(member)
+
+    def enum_member(self, e: ast.Attribute) -> ast.expr | None:
+        owner = self.unit.defs.get(e.value.id) if isinstance(e.value, ast.Name) else None
+        if not isinstance(owner, ast.ClassDef) or owner.name not in self.unit.enums:
+            return None
+        for item in owner.body:
+            found = constant(item)
+            if found is not None and found[0] == e.attr:
+                return found[1].value
+        return None
 
     def lit_Name(self, e: ast.Name) -> object:
         if e.id in self.unit.constants:
@@ -528,6 +555,15 @@ def check_options(name: str, kind: ParamKind, options: dict[str, ast.expr]) -> N
             raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}({option}=...)` is not supported yet")
 
 
+def check_depends(chosen: Marker, literals: Literals) -> None:
+    for option, value in chosen.options.items():
+        if option not in DEPENDS_OPTIONS:
+            raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{chosen.name}({option}=...)` is not supported yet")
+    scope = given_value(chosen.options, "scope", literals)
+    if scope not in (None, "function", "request"):
+        raise wrong_kind(chosen.options, "scope", '`"function"` or `"request"`')
+
+
 def alias_of(arg: ast.arg, kind: ParamKind, options: dict[str, ast.expr], literals: Literals) -> str | None:
     given = text_option(options, "alias", literals)
     if given is not None or kind is not ParamKind.HEADER:
@@ -536,7 +572,9 @@ def alias_of(arg: ast.arg, kind: ParamKind, options: dict[str, ast.expr], litera
     return arg.arg.replace("_", "-") if kept and flag(options, "convert_underscores", literals, True) else kept
 
 
-def table_of(e: ast.expr, literals: Literals, key: type, shape: str) -> list[tuple[object, dict[object, object]]]:
+def table_of(
+    e: ast.expr, literals: Literals, key: type | UnionType, shape: str
+) -> list[tuple[object, dict[object, object]]]:
     value = literals.value(e)
     if not isinstance(value, dict) or not all(isinstance(k, key) and isinstance(v, dict) for k, v in value.items()):
         raise error_at(e, Code.INVALID_ARGUMENT_TYPE, shape)
@@ -685,6 +723,7 @@ class Classifier:
 
     def dependency(self, callee: ast.expr, chosen: Marker) -> ScopedDependency:
         literals = Literals(self.unit)
+        check_depends(chosen, literals)
         scopes = literals.value(chosen.options["scopes"]) if "scopes" in chosen.options else []
         target = self.unit.defined(callee)
         if target is None or not isinstance(scopes, list):

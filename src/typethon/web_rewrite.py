@@ -70,8 +70,8 @@ class Names(ast.NodeTransformer):
         leaf = self.web_leaf(node.func)
         if leaf in HTTP_ERRORS:
             return self.http_exception(node)
-        if leaf == "jsonable_encoder" and len(node.args) == 1:
-            return self.visit(node.args[0])
+        if leaf == "jsonable_encoder":
+            return self.encoded_value(node)
         if self.http_error and base_initializer(node):
             node.args, node.keywords = self.http_arguments(node), []
             return node
@@ -80,6 +80,19 @@ class Names(ast.NodeTransformer):
             return node
         assert leaf is not None
         return self.response_call(node, leaf)
+
+    def encoded_value(self, node: ast.Call) -> ast.expr:
+        given = dict(zip(("obj",), node.args, strict=False)) | keywords(node)
+        if "obj" not in given or len(node.args) > 1 or len(given) > 1:
+            raise error_at(
+                node,
+                Code.UNSUPPORTED_SYNTAX,
+                "`jsonable_encoder` takes the value alone here: its options change what is written",
+            )
+        value = self.visit(given["obj"])
+        if isinstance(value, ast.Name | ast.Attribute | ast.Subscript):
+            return intrinsic_call("copy", [value], value)
+        return value
 
     def http_exception(self, node: ast.Call) -> ast.expr:
         return placed(ast.Call(loaded("HTTPException", node), self.http_arguments(node), []), node)

@@ -349,11 +349,14 @@ def joined_text(parts: list[str | ast.expr], at: ast.AST) -> ast.expr:
 
 def after_imports(body: list[ast.stmt]) -> int:
     for i, node in enumerate(body):
-        is_text = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
-        if not (is_text or isinstance(node, ast.Import | ast.ImportFrom)):
+        if not (is_docstring(node) or isinstance(node, ast.Import | ast.ImportFrom)):
             return i
     return len(body)
 
 
 def anchor_of(body: list[ast.stmt]) -> ast.stmt:
     return body[0] if body else ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
+
+
+def blank(e: ast.expr) -> bool:
+    return not e.keys if isinstance(e, ast.Dict) else isinstance(e, DISPLAYS) and not e.elts

@@ -91,6 +91,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `json_value.py` | `typing.Any` and the `json` module: the class `JsonValue` that holds a JSON text, written in typethon and added once to a program that names `Any`, imports `json`, calls `model_dump`, `model_validate` or `Model(**x)`, or serves requests, and each `json.dumps` and `json.loads` call as a call of its functions; the checker converts a typed value to it and it to a typed value with `web_calls.py`'s `json_conversion`, `web_c.py` writes the C of each conversion | pydantic `JsonValue`, CPython `json` |
 | `web_inline.py` | a dependency that yields written into the route around the statements that follow it | `rustc_mir_transform::inline` |
 | `web_prelude.py` | `Request`, `Response`, `HTTPException`, `UploadFile` and the rest, written in typethon | Starlette `requests.py`, `responses.py` |
+| `web_ids.py` | a `generate_unique_id_function` evaluated at compile time for each route | FastAPI `generate_unique_id` |
 | `web_params.py` | what each parameter of a route or dependency is and the constraints on it | FastAPI `analyze_param` |
 | `web_names.py` | the names the web stages and their C agree on | |
 | `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use, and each `math.pi`, `math.e`, `math.tau`, `math.inf` and `math.nan` written as the float it is | CPython `Python/ast.c` |

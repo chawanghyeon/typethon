@@ -539,12 +539,10 @@ def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
             add(inner)
         seen[t] = None
 
-    for c in prog.classes.values():
-        for t in c.fields.values():
-            add(t)
-    for body in bodies:
-        for decl in body.locals:
-            add(decl.ty)
+    fields = [t for c in prog.classes.values() for t in c.fields.values()]
+    crossing = [t for site in prog.web_sites for t in (site.type, site.model) if t is not None]
+    for t in [*fields, *(decl.ty for body in bodies for decl in body.locals), *crossing]:
+        add(t)
     return Containers(
         [t for t in seen if isinstance(t, ListT)],
         [t for t in seen if isinstance(t, DictT)],

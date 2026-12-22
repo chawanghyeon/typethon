@@ -1,0 +1,14 @@
+[
+  {"method": "GET", "path": "/items/1"},
+  {"method": "GET", "path": "/items/3"},
+  {"method": "GET", "path": "/items/abc"},
+  {"method": "GET", "path": "/detail/dict"},
+  {"method": "GET", "path": "/detail/list"},
+  {"method": "GET", "path": "/detail/headers"},
+  {"method": "GET", "path": "/detail/other"},
+  {"method": "POST", "path": "/items/", "json": {"title": "a", "size": 1}},
+  {"method": "POST", "path": "/items/", "json": {"title": 5}},
+  {"method": "POST", "path": "/items/", "body": "{bad", "headers": {"content-type": "application/json"}},
+  {"method": "GET", "path": "/missing"},
+  {"method": "PUT", "path": "/items/"}
+]

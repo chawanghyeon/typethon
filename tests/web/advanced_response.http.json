@@ -1,0 +1,17 @@
+[
+  {"method": "GET", "path": "/items/foo"},
+  {"method": "GET", "path": "/items/bar"},
+  {"method": "GET", "path": "/image/foo"},
+  {"method": "GET", "path": "/image/foo?img=true"},
+  {"method": "GET", "path": "/combined/x"},
+  {"method": "GET", "path": "/default/x"},
+  {"method": "GET", "path": "/cookie/"},
+  {"method": "GET", "path": "/cookie-param/"},
+  {"method": "GET", "path": "/headers-direct/"},
+  {"method": "GET", "path": "/headers-param/"},
+  {"method": "POST", "path": "/status/foo"},
+  {"method": "POST", "path": "/status/zzz"},
+  {"method": "GET", "path": "/page/"},
+  {"method": "GET", "path": "/page-direct/"},
+  {"method": "GET", "path": "/plain-direct/"}
+]

@@ -1,0 +1,6 @@
+[
+  {"method": "PUT", "path": "/stock/foo", "json": {"name": "Updated", "size": 9}},
+  {"method": "PUT", "path": "/stock/new", "json": {"name": "Brand new"}},
+  {"method": "PUT", "path": "/stock/new", "json": {"name": "Again", "size": 2}},
+  {"method": "PUT", "path": "/stock/new", "json": {"size": 1}}
+]

@@ -136,6 +136,7 @@ layers = [
     "json_value",
     "web_inline",
     "web_prelude",
+    "web_ids",
     "web_params",
     "web_names",
     "syntax",

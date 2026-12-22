@@ -59,9 +59,7 @@ class WebProgram:
         return self.server.app
 
     def unit_function(self, name: str) -> Function:
-        found = self.unit.defs[name]
-        assert isinstance(found, ast.FunctionDef | ast.AsyncFunctionDef)
-        return found
+        return self.unit.function(name)
 
     @property
     def specs(self) -> list[RouteSpec]:
@@ -252,7 +250,7 @@ class RouteWriter:
 
     def failure(self, raises: bool) -> str:
         if raises or "RequestValidationError" in self.program.app.handlers:
-            return f"raise RequestValidationError({w('errors')}({REQUEST}))"
+            return f"raise RequestValidationError({w('errors')}({REQUEST}), {w('body_json')}({REQUEST}))"
         return f"{w('invalid')}({REQUEST})"
 
     def handler_values(self, values: dict[str, str]) -> dict[str, str]:

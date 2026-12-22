@@ -3,6 +3,7 @@ import copy
 
 from typethon.astutil import (
     generic_name,
+    is_none,
     loaded,
     placed,
     source_text,
@@ -472,13 +473,18 @@ class Callee(DecimalCalls, Temporals):
                 Fix("read it without `()`", Applicability.UNSAFE, (replaced(e, source_text(f)),)),
             )
         if callee is not None:
-            return self.user_method(e, f, callee, recv)
+            return self.user_method(e, f, self.with_default(e, callee, recv), recv)
         if f.attr not in KEYWORD_METHODS and not (isinstance(recv, DictT) and f.attr == "update"):
             no_keywords(e)
         t = self.method(e, f, recv)
         if e not in self.calls:
             self.calls[e] = Intrinsic(f.attr)
         return t
+
+    def with_default(self, e: ast.Call, callee: Func, recv: Type) -> Func:
+        given = len(e.args) == 2 and not is_none(e.args[1])
+        found = self.method_of(recv, "get_or") if given and callee.name.endswith(".get") else None
+        return found if found is not None and callee.name.startswith("WebHeaders.") else callee
 
     def deepcopy(self, e: ast.Call, f: ast.Attribute) -> Type:
         if not self.copy_module:

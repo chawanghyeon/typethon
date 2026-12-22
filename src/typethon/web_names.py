@@ -6,6 +6,7 @@ INTRINSICS = {
     "body": "(request, form) -> bool: parses the body once; an unreadable JSON body is a validation error",
     "count": "(request) -> int: how many validation errors the request has so far",
     "errors": "(request) -> str: those errors as JSON",
+    "body_json": "(request) -> str: the body as JSON, `null` when there is none and the text when it is not JSON",
     "given": "(request, k) -> bool: whether the request holds the value of parameter `k`",
     "read": "(request, k) -> T: parameter `k` as the type of the variable it is assigned to, an error when it is unfit",
     "unset": "() -> T: a value that is only dropped, never read",
@@ -59,6 +60,8 @@ CANONICAL = {
     "StarletteHTTPException": "HTTPException",
     "RequestValidationError": "RequestValidationError",
     "UploadFile": "UploadFile",
+    "http_exception_handler": "$http_exception_handler",
+    "request_validation_exception_handler": "$request_validation_exception_handler",
 }
 CHANGED = ("Response",)
 ENTRY = "web_entry"

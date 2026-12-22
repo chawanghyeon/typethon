@@ -255,6 +255,17 @@ static tt_str tt_web_errors(void *request, int line) {
     return tt_text_take(&out);
 }
 
+static tt_str tt_web_body_json(void *request, int line) {
+    (void)line;
+    tt_web_ctx *c = tt_web_of(request);
+    tt_text out = {0};
+    tt_str *text = &c->request->body;
+    if (c->body) tt_json_put_node(&out, c->body, true);
+    else if (text->len > 0 && c->errors.count > 0) tt_json_put_str(&out, text->ptr, text->len);
+    else tt_json_puts(&out, "null");
+    return tt_text_take(&out);
+}
+
 static void tt_web_invalid(void *request, int line) {
     (void)line;
     tt_web_ctx *c = tt_web_of(request);

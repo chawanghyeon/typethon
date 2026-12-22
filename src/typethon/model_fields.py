@@ -338,16 +338,18 @@ def config_items(value: ast.expr) -> dict[str, ast.expr]:
     raise error_at(value, Code.UNSUPPORTED_SYNTAX, "`model_config` is `ConfigDict(...)` with keyword arguments")
 
 
+def text_keyed(at: ast.expr, value: object, shape: str) -> dict[str, object]:
+    if not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
+        raise error_at(at, Code.INVALID_ARGUMENT_TYPE, shape)
+    return {str(k): v for k, v in value.items()}
+
+
 def schema_extra(value: ast.expr) -> dict[str, object]:
     try:
         found = ast.literal_eval(value)
     except ValueError:
         found = None
-    if not isinstance(found, dict) or not all(isinstance(k, str) for k in found):
-        raise error_at(
-            value, Code.INVALID_ARGUMENT_TYPE, "`json_schema_extra` is a dict of literals, known at compile time"
-        )
-    return found
+    return text_keyed(value, found, "`json_schema_extra` is a dict of literals, known at compile time")
 
 
 def set_config(config: Config, key: str, value: ast.expr) -> None:

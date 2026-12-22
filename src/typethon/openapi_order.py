@@ -1,5 +1,7 @@
 from collections.abc import Mapping
 
+from typethon.web_model import EnumTag
+
 SCHEMA = (
     ("$schema", None),
     ("$vocabulary", None),
@@ -138,7 +140,7 @@ MODELS: Mapping[str, tuple[tuple[str, str | None], ...]] = {
         ("parameters", "[Parameter]"),
         ("requestBody", "RequestBody"),
         ("responses", "{Response}"),
-        ("callbacks", None),
+        ("callbacks", "{{PathItem}}"),
         ("deprecated", None),
         ("security", None),
         ("servers", "[Server]"),
@@ -193,8 +195,25 @@ def in_model_order(value: Mapping[str, object], model: str) -> dict[str, object]
     return out
 
 
+def callback_operations(op: Mapping[str, object]) -> list[object]:
+    callbacks = op.get("callbacks")
+    if not isinstance(callbacks, dict):
+        return []
+    paths = [path for item in callbacks.values() if isinstance(item, dict) for path in item.values()]
+    return [o for path in paths if isinstance(path, dict) for o in path.values()]
+
+
+def is_raw(op: object) -> bool:
+    if not isinstance(op, dict):
+        return False
+    tags = op.get("tags")
+    if "parameters" in op or (isinstance(tags, list) and any(isinstance(t, EnumTag) for t in tags)):
+        return True
+    return any(is_raw(inner) for inner in callback_operations(op))
+
+
 def keeps_order(value: Mapping[str, object], shape: str) -> bool:
-    return shape == "PathItem" and any(isinstance(op, dict) and "parameters" in op for op in value.values())
+    return shape == "PathItem" and any(is_raw(op) for op in value.values())
 
 
 def ordered(value: object, shape: str | None) -> object:

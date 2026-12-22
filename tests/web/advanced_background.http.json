@@ -1,0 +1,9 @@
+[
+  {"method": "POST", "path": "/send-notification/foo@example.com?q=hello"},
+  {"method": "POST", "path": "/send-notification/foo@example.com"},
+  {"method": "GET", "path": "/log"},
+  {"method": "GET", "path": "/request-info/bob?flag=on&x=1", "headers": {"user-agent": "probe", "cookie": "session=abc"}},
+  {"method": "GET", "path": "/request-info/bob"},
+  {"method": "POST", "path": "/request-body/", "body": "12345"},
+  {"method": "POST", "path": "/request-body/"}
+]
