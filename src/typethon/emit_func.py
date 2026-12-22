@@ -9,6 +9,7 @@ from typethon.c_types import (
     is_boxed,
     mangle,
     raised_test,
+    shallow_drop,
     str_item,
     zero,
 )
@@ -364,6 +365,8 @@ class FuncEmitter:
             self.emit(f"{dest} = {self.rvalue(rv)};")
 
     def freed(self, place: Place, text: str, ty: Type) -> str:
+        if self.body.locals[place.local].borrowing:
+            return shallow_drop(ty, "&" + text)
         if self.body.locals[place.local].shallow and not place.projection:
             held = f"{mangle(ty)}(&{text})"
             return f"tt_drop_lent_{held};" if isinstance(ty, DictT) else f"tt_free(tt_block_{held});"

@@ -306,6 +306,8 @@ class Callee(DecimalCalls, Temporals):
 
     def call_named(self, e: ast.Call, name: str) -> Type:
         callee = self.funcs.get(name) or (None if e in self.assembled else self.funcs.get(f"{name}.__init__"))
+        if e in self.only_read and (callee is None or callee.name == f"{name}.__init__"):
+            self.copy_borrowed(e, callee)
         if callee is not None:
             return self.invoke(e, callee, callee.params, f"`{name}`")
         return self.construct(e, name)
@@ -672,6 +674,8 @@ class Callee(DecimalCalls, Temporals):
         self.calls[e] = FnDef(callee.name)
         if callee.lends is not RefMode.NEVER and not callee.coroutine:
             self.lookups.add(e)
+        if callee.viewing and not callee.coroutine:
+            self.borrowed.add(e)
         return callee.ret
 
     def builtin(self, e: ast.Call, name: str) -> Type:

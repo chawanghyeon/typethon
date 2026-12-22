@@ -306,6 +306,7 @@ class Checker(
             web_sites=self.web_sites,
             scopes=self.lowered.scopes,
             lent_items=self.lent_items,
+            borrowed=self.borrowed,
         )
 
     def calls_in(self, func: Func) -> list[ast.Call]:
@@ -914,6 +915,8 @@ class Checker(
             return self.sqlite_pack(e)
         self.sqlite_hint(e, expected)
         self.require_concrete(e)
+        if use is Mode.READ:
+            self.only_read.add(e)
         template = self.generic_called(e)
         return self.call(e) if template is None else self.construct_generic(e, template, expected)
 

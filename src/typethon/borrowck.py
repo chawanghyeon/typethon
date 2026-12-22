@@ -78,6 +78,7 @@ from typethon.types import (
     Type,
     copy_call,
     holds_loans,
+    holds_views,
     immutable,
 )
 
@@ -125,6 +126,7 @@ def merged_unset(a: Unset, b: Unset) -> Unset:
     return Unset(a.unassigned | (b.unassigned & ~known), moved, {**b.parts, **a.parts})
 
 
+REORDERING = (Intrinsic.SORT, Intrinsic.SORT_BY, Intrinsic.REVERSE)
 TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW, Kind.VIEW, Kind.GATHER)
 DELETED_BY_EXCEPT = "is used after CPython deleted it on leaving the `except` block"
 
@@ -277,6 +279,7 @@ class Keeping:
     activated: dict[int, int]
     roots: dict[str, Roots]
     views: set[Local]
+    buffers: set[int]
 
 
 HELD_VALUE = Field("val")
@@ -295,6 +298,7 @@ class ReachingLoans:
     ) -> None:
         self.iterators, self.keepers = keeping.iterators, keeping.iterators | keeping.results
         self.activated, self.roots, self.views = keeping.activated, keeping.roots, keeping.views
+        self.buffers = keeping.buffers
         self.loans = loans
         self.live_after = live_after
         self.live_in = live_in
@@ -318,8 +322,19 @@ class ReachingLoans:
             or not isinstance(node, Call | Await | Assign)
         ):
             return set()
-        lent = {op.place.local for op in self.kept(node) if isinstance(op, Copy | Move) and not op.place.projection}
-        return {(self.activated.get(held, held), made.local) for held, keeper in state if keeper in lent}
+        lent = {
+            op.place.local
+            for op in self.kept(node)
+            if isinstance(op, Copy | Move) and (not op.place.projection or op.place.local in self.views)
+        }
+        return {
+            (self.activated.get(held, held), made.local)
+            for held, keeper in state
+            if keeper in lent and not self.copies(held, made.local)
+        }
+
+    def copies(self, held: int, holder: Local) -> bool:
+        return holder in self.views and held in self.buffers
 
     def bottom(self) -> Kept:
         return frozenset()
@@ -335,7 +350,11 @@ class ReachingLoans:
         inherited: set[tuple[int, Local]] = set()
         for loan in loans:
             if loan.place.projection[:1] == (Deref(),) or self.iterator(loan.place):
-                inherited |= {(held, loan.holder) for held, keeper in state if keeper == loan.place.local}
+                inherited |= {
+                    (held, loan.holder)
+                    for held, keeper in state
+                    if keeper == loan.place.local and not self.copies(held, loan.holder)
+                }
         inherited |= self.captured(state, node)
         local = defined(node)
         if local is not None:
@@ -358,6 +377,13 @@ class BorrowChecker:
         self.finished = False
         self.wanted = Wanted()
         self.returning = results(body)
+        self.receiver: Local | None = None
+        self.viewing = effects.prog.funcs[body.name].viewing if body.name in effects.prog.funcs else False
+        self.reordering = {
+            block.terminator.id
+            for block in body.blocks
+            if isinstance(block.terminator, Call) and block.terminator.callee in REORDERING
+        }
         calls = [block.terminator for block in body.blocks if isinstance(block.terminator, Call | Await)]
         self.lent_by = {call.destination.local: call for call in calls if call.destination and self.lending(call)}
         self.own_globals()
@@ -396,7 +422,14 @@ class BorrowChecker:
             by_stmt,
             self.live_after(),
             self.live,
-            Keeping(self.iterators, set(self.lent_by), activated, effects.roots | effects.lending, self.views),
+            Keeping(
+                self.iterators,
+                set(self.lent_by),
+                activated,
+                effects.roots | effects.lending,
+                self.views,
+                {loan.id for loan in self.loans if loan.place.local in self.views},
+            ),
         )
         self.reach = solve(body, self.loan_analysis)
 
@@ -425,7 +458,8 @@ class BorrowChecker:
 
     def lending(self, node: Statement | Terminator) -> RefMode | None:
         lender = self.lender_of(node)
-        lends = RefMode.NEVER if lender is None else self.effects.prog.funcs[lender].lends
+        func = None if lender is None else self.effects.prog.funcs[lender]
+        lends = RefMode.READ if func is not None and func.viewing else RefMode.NEVER if func is None else func.lends
         return None if lends is RefMode.NEVER else lends
 
     def site_of(self, node: Call | Await) -> Span:
@@ -561,6 +595,7 @@ class BorrowChecker:
         elif isinstance(stmt, Keep):
             self.check_keep(stmt, uninit, loans)
         elif isinstance(stmt, Drop | Delete):
+            self.check_ending(stmt, loans)
             self.write(stmt.place, uninit, loans, stmt.span)
         elif isinstance(stmt, MissingReturn):
             raise error_in(
@@ -571,6 +606,17 @@ class BorrowChecker:
         elif isinstance(stmt, SwitchInt | Assert | Yield):
             for op in node_operands(stmt):
                 self.operand(op, uninit, loans, stmt.span)
+
+    def check_ending(self, stmt: Drop | Delete, loans: list[Loan]) -> None:
+        func = self.effects.prog.funcs[self.body.name]
+        ends = isinstance(stmt, Drop) and func.viewing and any(n.place.local == stmt.place.local for n in loans)
+        if ends and self.body.locals[stmt.place.local].kind is not Kind.TEMP:
+            raise error_in(
+                stmt.span,
+                Code.BORROW_CONFLICT,
+                f"`{func.name}` returns items of `{self.name(stmt.place.local)}`, which ends with the function",
+                fix=help_only("return a list of `copy.deepcopy` of each item, or the whole list"),
+            )
 
     def check_keep(self, stmt: Keep, uninit: Unset, loans: list[Loan]) -> None:
         item = self.body.locals[stmt.place.local]
@@ -625,10 +671,12 @@ class BorrowChecker:
 
     def check_assign(self, stmt: Assign, uninit: Unset, loans: list[Loan]) -> None:
         rv = stmt.rvalue
+        self.receiver = None if stmt.place.projection else stmt.place.local
         for op in rvalue_operands(rv):
             if stmt.place.local in self.returning and isinstance(op, Move) and passes_on(rv):
                 self.want_lending(op.place)
             self.operand(op, uninit, loans, stmt.span)
+        self.receiver = None
         if isinstance(rv, Ref | Lookup):
             mutable = Access.RESERVE if rv.call is not None else Access.MUT
             kind = Access.SHARED if rv.kind is RefKind.SHARED else mutable
@@ -647,7 +695,21 @@ class BorrowChecker:
             self.require_init(place, uninit, span, True)
         self.access(place, Access.WRITE, loans, span)
 
+    def check_view(self, term: Call | Await) -> None:
+        lender = self.lender_of(term)
+        dest = term.destination
+        if lender is None or dest is None or not self.effects.prog.funcs[lender].viewing:
+            return
+        if dest.projection or not self.body.locals[dest.local].shallow:
+            raise error_in(
+                term.span,
+                Code.MOVE_OUT_OF_BORROW,
+                f"`{lender}` returns items it borrows, so its result is only read here or kept in a variable",
+                fix=help_only("assign the result to a variable first, or collect `copy.deepcopy` of each item"),
+            )
+
     def check_call(self, term: Call | Await, uninit: Unset, loans: list[Loan]) -> None:
+        self.check_view(term)
         if self.lending(term) is not None and term.destination is not None:
             if self.body.locals[term.destination.local].ref is RefKind.MUT:
                 self.want_changeable(term, term.span)
@@ -701,13 +763,23 @@ class BorrowChecker:
         if root.kind is Kind.GLOBAL:
             fix = self.copy_hint(op) or readonly_fix(root.text)
             raise error_in(where, Code.READONLY_GLOBAL, readonly_value(root.text, "moved out"), fix=fix)
-        if root.kind is Kind.VIEW and root.name and not place.projection:
+        into = None if self.receiver is None else self.body.locals[self.receiver]
+        into_view = into is not None and into.borrowing
+        if root.kind is Kind.VIEW and root.name and not place.projection and not into_view:
             raise error_in(
                 where,
                 Code.MOVE_OUT_OF_BORROW,
                 f"cannot move out of `{root.text}`; {BORROWED_ITEMS}",
                 fix=help_only("keep it in this function, or collect `copy.deepcopy` of each item"),
             )
+        if root.borrowing and root.kind is not Kind.RETURN and not (into is not None and into.shallow):
+            if holds_views(place_type(self.body, place, self.fields)):
+                raise error_in(
+                    where,
+                    Code.MOVE_OUT_OF_BORROW,
+                    f"cannot move out of `{root.text}`; {BORROWED_ITEMS}",
+                    fix=help_only("unpack the items into variables, or collect `copy.deepcopy` of each item"),
+                )
         if movable(self.body, place) or moves_part(self.body, place, self.fields):
             return
         inside = any(isinstance(p, Field | Index | Downcast) for p in place.projection)
@@ -805,7 +877,8 @@ class BorrowChecker:
     ) -> None:
         if kind in CHANGES:
             self.check_mutable(place, span, kind is Access.WRITE and len(place.projection) == 1)
-            self.check_borrowed_items(place, kind, span)
+            if call not in self.reordering or place.projection:
+                self.check_borrowed_items(place, kind, span)
         blocking = [
             loan
             for loan in loans
@@ -815,7 +888,7 @@ class BorrowChecker:
         ]
         if blocking:
             iterating = [loan for loan in blocking if self.body.locals[loan.holder].kind is Kind.ITER]
-            if any(loan.holder == 0 for loan in blocking):
+            if any(loan.holder == 0 for loan in blocking) and not self.viewing:
                 self.wanted.refused.add(self.body.name)
             raise error_in(span, Code.BORROW_CONFLICT, self.conflict(kind, [*iterating, *blocking][0], call))
 
@@ -840,7 +913,7 @@ class BorrowChecker:
             return self.held_by_future(verb, root, holder, unnamed)
         if holder.kind is Kind.BORROW and unnamed:
             return f"`{holder.name}` borrows from `{root}`, which has no name and is gone after this statement"
-        if holder.kind in HELD:
+        if holder.kind in HELD and (holder.borrowing or holder.kind not in HELD_BORROWING):
             return HELD[holder.kind].format(verb=verb, root=root, name=holder.name, text=holder.text)
         if loan.call is not None and loan.call == call:
             return f"`{root}` is passed as inout and also passed again in this call"
@@ -864,7 +937,10 @@ HELD = {
     Kind.BORROW: "cannot {verb} `{root}` while `{name}` borrows it",
     Kind.VIEW: "cannot {verb} `{root}` while the list `{name}` still holds items borrowed from it",
     Kind.GATHER: "cannot {verb} `{root}` while the list `{name}` gathers items borrowed from it",
+    Kind.RETURN: "cannot {verb} `{root}` while `{text}` still holds items borrowed from it",
+    Kind.TEMP: "cannot {verb} `{root}` while `{text}` still holds items borrowed from it",
 }
+HELD_BORROWING = (Kind.RETURN, Kind.TEMP)
 
 
 def loop_conflict(kind: Access, root: str) -> str:

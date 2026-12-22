@@ -5,6 +5,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 
 from typethon.astutil import (
+    assigned_target,
     blank,
     falls_through,
     is_docstring,
@@ -12,6 +13,7 @@ from typethon.astutil import (
     joined_text,
     loaded,
     named,
+    names_of,
     placed,
     plain_items,
     replaced_in,
@@ -215,6 +217,15 @@ def opened(node: Function, spec: RouteSpec) -> tuple[Function, list[ast.arg], li
     return made_node, handler_arguments(made_node, spec), body
 
 
+def returned_at_once(body: list[ast.stmt]) -> list[ast.stmt]:
+    made, last = body[-2:] if len(body) > 1 else (None, None)
+    if not isinstance(made, ast.Assign) or not isinstance(made.value, ast.Call) or not isinstance(last, ast.Return):
+        return body
+    target = assigned_target(made)
+    once = isinstance(target, ast.Name) and named(last.value, (target.id,)) and len(names_of(body, target.id)) == 2
+    return [*body[:-2], placed(ast.Return(made.value), last)] if once else body
+
+
 def handler_of(node: Function, spec: RouteSpec, index: int, handling: Handling) -> Function:
     made_node, given, body = opened(node, spec)
     request = placed(ast.arg(REQUEST, loaded("WebRequest", node)), node)
@@ -223,6 +234,7 @@ def handler_of(node: Function, spec: RouteSpec, index: int, handling: Handling) 
     if own is not None:
         request = own
         given = [a for a in given if a is not own]
+    body = returned_at_once(body)
     placing = placement_of(body, handling.live)
     returns = RouteReturns(spec, index - 1, made_node.returns, handling.models)
     returns.placing = placing

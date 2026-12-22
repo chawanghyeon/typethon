@@ -71,7 +71,9 @@ if __name__ == "__main__":
   leaves the items where they are, and for the dict `{u.name: u for u in users}`, whose values are borrowed and
   which a later key replaces without freeing the item. Each holds the loans of the places its items come from, so the
   source cannot change until the last use of the name. An item that is an owned local or a field of one still moves
-  into the list, and a list of borrows is not returned from a function.
+  into the list. `sort`, `sort(key=...)` and `reverse` of a list of borrows reorder only its buffer, so they are
+  allowed; `append`, `insert`, `extend`, `pop`, `remove`, `clear`, `del xs[i]` and assignment to an item are not. A
+  list of borrows is returned only by a function whose result type is that list, as the next paragraph describes.
 - `best = None` with no annotation, given a value later in the function, is an optional of that value's type, so
   `best = None` followed by `if best is None or u.age > best.age: best = u` in a loop reads as `best: User | None`.
   A value that holds a borrow keeps the rule of the previous item, and a second type is a type mismatch.
@@ -120,6 +122,27 @@ values while it waits, so the result is read before the next `await` or copied w
 is a `borrow-conflict`. Such a coroutine is awaited directly: `create_task`, `gather` and `wait_for` of it make it return
 owned values. Generators, methods a subclass
 overrides, special methods and the functions of an extension module return owned values only.
+
+A function can also return a list or a dict of borrows, as `fn list(&self) -> Vec<&Item>` does in Rust:
+`def list(self, q: str | None, limit: int, offset: int) -> tuple[list[Item], int]` that ends with
+`return found[offset : offset + limit], len(found)`, where `found` is a list of borrows, and
+`def adults(users: list[User]) -> list[User]: return [u for u in users if u.age >= 18]`. The compiler learns this from the
+`return`, as it learns that a function lends, when the result type is `list[T]` or `dict[K, T]` of objects, alone or
+inside a tuple that also holds owned or copied parts such as `int`, and the returned list is a slice, a `sorted`, a
+comprehension of borrowed items, a list of borrows or the result of another such call. Every `return` of the function
+then gives a list of borrows or `[]`; a list that owns its items in another branch is a `shared-reference` error. The
+caller owns the list's buffer and frees only that, so `items, total = await repo.list(q, limit, offset)` binds `items` as
+a list of borrows that holds a loan on `repo` (and on the other arguments the function read, and on the module values it
+reads) until its last use, and the same rules as for a list of borrows apply: it cannot be moved, returned by a function
+that does not itself return borrows, stored in a field, passed as `own`, or held across an `await`. A tuple result is
+unpacked into names at once, or read as an argument or loop source; `pair = repo.list(...)` of such a tuple is rejected.
+The function cannot return a view of a local list or of an owned parameter, which is dropped while the view lives (a
+`borrow-conflict`), cannot be passed as a function value, and cannot be given to `create_task`, `gather` or `wait_for`.
+A new object that is only read where it is made, as in `print(Page(items=items, total=total))` or a route's
+`return Page(items=items, total=total)`, takes a copy of a borrowed list or object, because nothing can tell the copy from
+the shared object CPython stores: the object is gone after the statement. The arguments after it hold no `await` and
+no call but `len`, `str`, `int` and `sum`. An object that is kept, as `page = Page(items=items, total=total)` in a
+function that goes on to use `page`, needs `copy.deepcopy` of each item, because a change to one would show in the other.
 Structures that would hold references, such as graphs, hold list indices instead.
 
 ## Types and syntax

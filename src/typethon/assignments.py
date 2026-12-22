@@ -4,10 +4,12 @@ from typing import NoReturn
 from typethon.astutil import (
     access_path,
     awaited_call,
+    called,
     empty_set,
     is_none,
     leaves,
     method_call,
+    named,
     only_name,
     source_text,
     takes_slice,
@@ -44,6 +46,7 @@ from typethon.types import (
     VarTupleT,
     copied_items,
     holds_loans,
+    holds_views,
     immutable,
     is_copy,
     lendable_type,
@@ -61,6 +64,17 @@ PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
     ast.Dict: (DictT, "set a key", "dict[str, int] = {}"),
     ast.Call: (SetT, "add to it", "set[int] = set()"),
 }
+
+
+BORROWED_PARTS = "a tuple that holds items the call borrows"
+UNPACK_FIX = help_only("unpack the tuple into variables, as `items, total = ...`")
+NO_VIEW = help_only("return a list of `copy.deepcopy` of each item")
+MIXED = help_only("return only lists of borrowed items, or `[]`, or collect `copy.deepcopy` of each item everywhere")
+OWNED = "a list that owns its items"
+
+
+def empty_display(e: ast.expr) -> bool:
+    return (isinstance(e, ast.List) and not e.elts) or (isinstance(e, ast.Dict) and not e.keys)
 
 
 def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
@@ -81,6 +95,14 @@ def needs_optional(literal: ast.expr) -> CompileError:
 
 
 STORED = "a field or a list element"
+
+
+def quiet(e: ast.expr) -> bool:
+    nodes = list(ast.walk(e))
+    calls = [n.func for n in nodes if isinstance(n, ast.Call)]
+    return not any(isinstance(n, ast.Await) for n in nodes) and all(
+        named(f, ("len", "str", "int", "sum")) for f in calls
+    )
 
 
 class Assignments(CheckContext):
@@ -199,8 +221,45 @@ class Assignments(CheckContext):
     def gathers_lent(self, value: ast.expr) -> bool:
         return value in self.comprehensions and self.comprehensions[value][0] in self.lent_gathers
 
+    def view_parts(self, value: ast.expr, ret: Type) -> list[ast.expr]:
+        if isinstance(value, ast.IfExp):
+            return [*self.view_parts(value.body, ret), *self.view_parts(value.orelse, ret)]
+        if type(ret) is TupleT:
+            if not isinstance(value, ast.Tuple) or len(value.elts) != len(ret.elems):
+                return [value]
+            pairs = zip(value.elts, ret.elems, strict=True)
+            return [p for part, t in pairs if holds_views(t) for p in self.view_parts(part, t)]
+        return [value] if holds_views(ret) else []
+
+    def lent_value(self, value: ast.expr) -> bool:
+        return value in self.lent_items or self.gathers_lent(value) or value in self.borrowed
+
+    def is_view(self, value: ast.expr) -> bool:
+        var = self.named_variable(value)
+        return var is not None and var.kind is Kind.VIEW
+
+    def lent_form(self, part: ast.expr) -> bool:
+        return self.is_view(part) if isinstance(part, ast.Name) else self.lent_value(part)
+
+    def view_return(self, func: Func, value: ast.expr, ret: Type) -> Type:
+        parts = self.view_parts(value, ret)
+        for part in parts:
+            self.lendable(part)
+        t = self.expr(value, ret, Mode.OWN)
+        lent = [part for part in parts if self.lent_form(part)]
+        owned = [part for part in parts if part not in lent and not empty_display(part)]
+        if lent and not func.viewing and not self.module.modes.view(func):
+            raise error_at(lent[0], Code.MOVE_OUT_OF_BORROW, f"`{func.name}` cannot return items it borrows", NO_VIEW)
+        if lent and not func.viewing:
+            raise CompileError()
+        if func.viewing and owned:
+            raise error_at(owned[0], Code.SHARED_REFERENCE, f"`{func.name}` returns borrowed items, not {OWNED}", MIXED)
+        return t
+
     def list_kind(self, target: ast.Name, var: Var | None, value: ast.expr) -> Kind:
-        lent = value in self.lent_items or self.gathers_lent(value)
+        lent = self.lent_value(value)
+        if value in self.borrowed and type(self.types[value]) is TupleT:
+            raise error_at(target, Code.MOVE_OUT_OF_BORROW, f"`{target.id}` would hold {BORROWED_PARTS}", UNPACK_FIX)
         if var is not None and (var.kind is Kind.VIEW) != lent:
             raise self.item_ownership(target, lent)
         return Kind.VIEW if lent else Kind.LOCAL
@@ -213,6 +272,23 @@ class Assignments(CheckContext):
             return self.is_member(value) and self.immovable(value) and lendable_type(self.place_type(value))
         callee = self.called_function(value) if isinstance(value, ast.Call) else self.awaited_lender(value)
         return callee is not None and callee.lends is not RefMode.NEVER and lendable_type(callee.returned)
+
+    def borrowed_part(self, value: ast.expr) -> bool:
+        callee = None if isinstance(value, ast.Name) else self.called_function(value) or self.awaited_lender(value)
+        return self.is_view(value) or self.lendable_part(value) or (callee is not None and callee.viewing)
+
+    def copy_borrowed(self, e: ast.Call, init: Func | None) -> None:
+        owned = None if init is None else [p.name for p in init.params if p.mode is Mode.OWN]
+        names = [None] * len(e.args) if init is None else [p.name for p in init.params]
+        held = [*zip(names, e.args, strict=False), *((kw.arg, kw.value) for kw in e.keywords)]
+        copied: dict[ast.expr, ast.expr] = {}
+        for i, (name, value) in enumerate(held):
+            stored = owned is None or name in owned
+            if stored and all(quiet(later) for _, later in held[i + 1 :]) and self.borrowed_part(value):
+                copied[value] = called("$web_copy", [value], value)
+        e.args = [copied.get(a, a) for a in e.args]
+        for kw in e.keywords:
+            kw.value = copied.get(kw.value, kw.value)
 
     def immovable(self, value: ast.expr) -> bool:
         path = access_path(value)

@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `users` while the list `matching` still holds items borrowed from it
+  --> view_result_source_changed.py:18:5
+   |
+18 |     users.append(User("c", True))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

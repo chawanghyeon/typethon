@@ -75,6 +75,8 @@ class CheckContext(ABC):
     lending: set[ast.expr]
     looking: set[str]
     lent_items: set[ast.expr]
+    borrowed: set[ast.expr]
+    only_read: set[ast.Call]
     lent_gathers: set[str]
     collected: dict[str, Type | None]
     generators: dict[ast.GeneratorExp, Gather]
@@ -259,6 +261,9 @@ class CheckContext(ABC):
     def read_as(self, value: ast.expr, t: Type) -> Type: ...
 
     @abstractmethod
+    def copy_borrowed(self, e: ast.Call, init: Func | None) -> None: ...
+
+    @abstractmethod
     def narrow(self, names: Narrowed) -> None: ...
 
     @abstractmethod
@@ -272,6 +277,12 @@ class CheckContext(ABC):
 
     @abstractmethod
     def gathers_lent(self, value: ast.expr) -> bool: ...
+
+    @abstractmethod
+    def view_return(self, func: Func, value: ast.expr, ret: Type) -> Type: ...
+
+    @abstractmethod
+    def lendable(self, value: ast.expr) -> ast.expr: ...
 
     @abstractmethod
     def lendable_part(self, value: ast.expr) -> bool: ...

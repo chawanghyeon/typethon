@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: a list of borrowed items cannot be stored in a field or an element
+  --> view_result_in_field.py:21:9
+   |
+21 |         self.items, self.count = split(users)
+   |         ^^^^^^^^^^
+   = help: unpack it into a variable of its own, or store `copy.deepcopy` of each item
+
+1 error

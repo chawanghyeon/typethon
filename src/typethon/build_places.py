@@ -8,6 +8,7 @@ from typethon.astutil import (
     source_text,
 )
 from typethon.build_await import AwaitBuilder
+from typethon.build_loops import moved
 from typethon.errors import Span, span_of
 from typethon.mir import (
     Aggregate,
@@ -21,6 +22,7 @@ from typethon.mir import (
     Local,
     LocalDecl,
     Lookup,
+    Operand,
     Place,
     Ref,
     RefKind,
@@ -45,6 +47,7 @@ from typethon.types import (
     TupleT,
     Type,
     UnionT,
+    holds_views,
     is_copy,
     lent_empty,
 )
@@ -189,6 +192,25 @@ class PlaceBuilder(AwaitBuilder):
     def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
         cond = self.test(e.test)
         self.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
+
+    def returned_view(self, e: ast.expr) -> None:
+        if isinstance(e, ast.IfExp):
+            self.branches(e, self.returned_view)
+        elif isinstance(e, ast.Tuple):
+            ops = [
+                self.view_operand(part) if holds_views(self.prog.types[part]) else self.value(part) for part in e.elts
+            ]
+            self.aggregate(e, ops, Place(0))
+        else:
+            self.into(e, Place(0))
+
+    def view_operand(self, e: ast.expr) -> Operand:
+        t = self.prog.types[e]
+        held = Place(self.temp(t, e))
+        decl = self.locals[held.local]
+        decl.borrowing, decl.kind = True, Kind.VIEW if isinstance(t, ListT | DictT) else decl.kind
+        self.into(e, held)
+        return moved(held, decl.ty)
 
     def read_type(self, e: ast.expr) -> Type:
         return self.prog.value_reads.get(e) or self.prog.types[e]

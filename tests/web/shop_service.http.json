@@ -1,0 +1,12 @@
+[
+ {"method": "GET", "path": "/items"},
+ {"method": "GET", "path": "/items?limit=0"},
+ {"method": "GET", "path": "/items?q=x&limit=2&offset=1"},
+ {"method": "GET", "path": "/items/6f1c1c1e-8d5e-4b57-9d0e-000000000000"},
+ {"method": "GET", "path": "/items/nope"},
+ {"method": "POST", "path": "/items", "json": {"name": "", "price": 0}},
+ {"method": "POST", "path": "/items", "json": {"name": "x", "price": 1, "color": "red"}},
+ {"method": "DELETE", "path": "/items/6f1c1c1e-8d5e-4b57-9d0e-000000000000"},
+ {"method": "GET", "path": "/stream"},
+ {"method": "GET", "path": "/health"}
+]

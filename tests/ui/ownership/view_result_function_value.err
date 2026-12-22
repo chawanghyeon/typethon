@@ -1,0 +1,8 @@
+error[lent-function]: `active` returns items it borrows, which a function value cannot hand on
+  --> view_result_function_value.py:22:17
+   |
+22 |     print(apply(active, [User("a", True)]))
+   |                 ^^^^^^
+   = help: call it where its items are read, or return a list of `copy.deepcopy` of each item
+
+1 error

@@ -37,7 +37,7 @@ def maybe(flag: bool) -> Order:
 
 
 def of_a_parameter(order: Order) -> list[list[str]]:
-    return [order.tags.copy()]
+    return [order.tags]
 
 
 def main() -> None:

@@ -1,8 +1,8 @@
-error[move-out-of-borrow]: cannot move out of `matching`; its items belong to the lists it borrows from
-  --> view_returned_local_source.py:13:12
+error[borrow-conflict]: `active` returns items of `users`, which ends with the function
+  --> view_returned_local_source.py:10:1
    |
-13 |     return matching
-   |            ^^^^^^^^
-   = help: keep it in this function, or collect `copy.deepcopy` of each item
+10 | def active() -> list[User]:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return a list of `copy.deepcopy` of each item, or the whole list
 
 1 error

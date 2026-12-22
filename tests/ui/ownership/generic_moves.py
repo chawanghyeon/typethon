@@ -9,8 +9,8 @@ class Point:
     x: int
 
 
-def first(xs: list[T]) -> list[T]:
-    return [xs[0]]
+def first(xs: list[T]) -> tuple[T, int]:
+    return xs[0], len(xs)
 
 
 def main() -> None:

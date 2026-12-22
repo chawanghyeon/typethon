@@ -280,7 +280,10 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    A generator's body is MIR like any other, with a `yield` terminator that moves its value out and, like a call,
    has an unwind edge. A call of a generator gives an iterator that keeps every loan its arguments hold, and a
    reference to the iterator keeps them too, as `impl Iterator + 'a` carries the lifetimes of its arguments in Rust,
-   so the caller cannot change what a live iterator reads. A function value is an aggregate of the variables its
+   so the caller cannot change what a live iterator reads. A function whose result type is a list or dict of objects,
+   alone or in a tuple with owned parts, and whose `return` gives a list of borrows is marked `viewing` by the same
+   learning loop that marks a lender: its return local is shallow, so the caller frees only the buffer, and the result
+   keeps the loans of the arguments and module values the function read, as a lent value does. A function value is an aggregate of the variables its
    function reads and keeps their loans in the same way, so the call it is lent to cannot change them through
    another argument.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an

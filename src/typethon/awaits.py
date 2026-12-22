@@ -59,6 +59,9 @@ class Awaits(CheckContext):
         t = self.awaitable(operand)
         if self.lending_coroutine(operand) is not None:
             self.lookups.add(e)
+        made = self.made_by(operand)
+        if made is not None and made.coroutine and made.viewing:
+            self.borrowed.add(e)
         return self.gather_type(e, t) if isinstance(t, CoroT) and t.func == "asyncio.gather" else t.result
 
     def made_by(self, operand: ast.expr) -> Func | None:
@@ -70,6 +73,14 @@ class Awaits(CheckContext):
         return callee if callee is not None and callee.coroutine and callee.lends is not RefMode.NEVER else None
 
     def lent_apart(self, call: ast.expr) -> None:
+        made = self.made_by(call)
+        if made is not None and made.coroutine and made.viewing:
+            raise error_at(
+                call,
+                Code.INVALID_ASYNC,
+                f"`{made.name}` returns items it borrows, and a task runs apart from the function that lent them",
+                help_only("`await` it where the borrowed items are read"),
+            )
         callee = self.lending_coroutine(call)
         if callee is not None:
             self.module.modes.refuse(callee.name)

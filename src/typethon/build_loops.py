@@ -62,7 +62,20 @@ from typethon.program import (
     SystemFn,
     Var,
 )
-from typethon.types import BOOL, INT, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy, lent_empty
+from typethon.types import (
+    BOOL,
+    INT,
+    DictT,
+    IterT,
+    Kind,
+    ListT,
+    SetT,
+    Type,
+    dict_fields,
+    holds_views,
+    is_copy,
+    lent_empty,
+)
 
 ZERO_DIVISION = (
     dict.fromkeys(("FloorDiv", "Mod", "Div"), "division by zero")
@@ -156,7 +169,7 @@ class LoopBuilder(BuildContext):
     def __init__(self, prog: Program, func: Func) -> None:
         self.prog = prog
         self.func = func
-        self.locals = [LocalDecl(func.returned, Kind.RETURN, f"the value {func.name} returns")]
+        self.locals = [LocalDecl(func.returned, Kind.RETURN, f"the value {func.name} returns", borrowing=func.viewing)]
         if func.lends is not RefMode.NEVER:
             self.locals[0].ref = self.lent_kind(func.name)
             self.locals[0].nullable = lent_empty(func.returned)
@@ -271,7 +284,11 @@ class LoopBuilder(BuildContext):
         return self.calls
 
     def temp(self, ty: Type, origin: ast.AST | str, ref: RefKind | None = None, kind: Kind = Kind.TEMP) -> Local:
-        self.locals.append(LocalDecl(ty, kind, origin if isinstance(origin, str) else source_text(origin), None, ref))
+        text = origin if isinstance(origin, str) else source_text(origin)
+        held = kind is Kind.TEMP and ref is None and isinstance(origin, ast.expr) and origin in self.prog.borrowed
+        held = held and holds_views(ty)
+        kind = Kind.VIEW if held and isinstance(ty, ListT | DictT) else kind
+        self.locals.append(LocalDecl(ty, kind, text, None, ref, borrowing=held))
         return len(self.locals) - 1
 
     def typed_temp(self, e: ast.expr) -> Local:

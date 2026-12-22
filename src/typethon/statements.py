@@ -61,12 +61,14 @@ from typethon.types import (
     VarTupleT,
     ancestors,
     hashable,
+    holds_views,
     immutable,
     present,
     shared_items,
     show,
 )
 
+UNPACK = help_only("unpack it into a variable of its own, or store `copy.deepcopy` of each item")
 DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)
 
 
@@ -199,14 +201,23 @@ class Statements(CheckContext):
         if len(elems) != len(target.elts):
             raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)} into {len(target.elts)} targets")
         for part, elem in zip(target.elts, elems, strict=True):
+            lent = s.value in self.borrowed and holds_views(elem)
+            if not isinstance(part, ast.Name) and lent:
+                raise error_at(
+                    part,
+                    Code.MOVE_OUT_OF_BORROW,
+                    "a list of borrowed items cannot be stored in a field or an element",
+                    UNPACK,
+                )
             if not isinstance(part, ast.Name):
                 self.store_part(part, elem)
                 continue
             self.note_change(part)
             var = self.variable(part)[1]
-            if var is not None and (var.kind is not Kind.LOCAL or var.type != elem):
+            kind = Kind.VIEW if lent else Kind.LOCAL
+            if var is not None and (var.kind is not kind or var.type != elem):
                 raise mismatch(part, elem, part.id, var.type)
-            self.bind_local(func, part, var, elem)
+            self.bind_local(func, part, var, elem, kind)
         self.destructures[s] = Destructure.UNPACK
 
     def unpacked_fields(self, s: ast.Assign, t: Type) -> tuple[Type, ...]:
@@ -448,6 +459,8 @@ class Statements(CheckContext):
     def owned_return(self, func: Func, value: ast.expr, ret: Type | None) -> Type:
         if self.gives_lent(value) and self.can_lend(func.node) and self.module.modes.request(func):
             raise CompileError()
+        if ret is not None and holds_views(ret) and self.can_lend(func.node):
+            return self.view_return(func, value, ret)
         return self.expr(value, ret, Mode.OWN)
 
     def gives_lent(self, value: ast.expr) -> bool:

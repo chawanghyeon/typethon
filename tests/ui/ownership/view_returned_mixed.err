@@ -1,0 +1,8 @@
+error[shared-reference]: `pick` returns borrowed items, not a list that owns its items
+  --> view_returned_mixed.py:14:12
+   |
+14 |     return [User("none", False)]
+   |            ^^^^^^^^^^^^^^^^^^^^^
+   = help: return only lists of borrowed items, or `[]`, or collect `copy.deepcopy` of each item everywhere
+
+1 error

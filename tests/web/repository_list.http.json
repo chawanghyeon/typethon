@@ -1,0 +1,94 @@
+[
+ {
+  "method": "GET",
+  "path": "/items"
+ },
+ {
+  "method": "GET",
+  "path": "/newest"
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "pen",
+   "price": 1.5
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "Pencil",
+   "price": 2
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "cup",
+   "price": 3
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "penguin",
+   "price": 20
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "",
+   "price": -1
+  }
+ },
+ {
+  "method": "GET",
+  "path": "/items"
+ },
+ {
+  "method": "GET",
+  "path": "/items?q=PEN"
+ },
+ {
+  "method": "GET",
+  "path": "/items?q=pen&limit=1&offset=1"
+ },
+ {
+  "method": "GET",
+  "path": "/items?limit=2&offset=2"
+ },
+ {
+  "method": "GET",
+  "path": "/items?limit=2&offset=9"
+ },
+ {
+  "method": "GET",
+  "path": "/items?q=zzz"
+ },
+ {
+  "method": "GET",
+  "path": "/items?limit=0"
+ },
+ {
+  "method": "GET",
+  "path": "/items?limit=x"
+ },
+ {
+  "method": "GET",
+  "path": "/newest"
+ },
+ {
+  "method": "GET",
+  "path": "/page"
+ },
+ {
+  "method": "GET",
+  "path": "/page?limit=9"
+ }
+]

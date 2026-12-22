@@ -135,4 +135,5 @@ def settle_classes(tree: ast.Module, errors: Diagnostics) -> Shared:
         hoist_nested_classes(tree)
     with errors.within():
         shared = share_assigned_attributes(tree)
+    errors.shown |= {name: f"{owner}.{attr}" for (owner, attr), name in shared.items()}
     return shared

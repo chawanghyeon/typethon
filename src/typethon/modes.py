@@ -36,6 +36,7 @@ class Wanted:
 class Modes:
     inferred: dict[tuple[str, str], Mode] = field(default_factory=dict)
     lending: set[str] = field(default_factory=set)
+    viewing: set[str] = field(default_factory=set)
     refused: set[str] = field(default_factory=set)
     kept: set[tuple[str, str]] = field(default_factory=set)
     changing: dict[Site, str] = field(default_factory=dict)
@@ -96,6 +97,8 @@ class Modes:
             self.refuse(func)
         self.lending |= {func for func in wanted.lending if self.may_lend(func, prog)}
         self.changing |= {site: func for site, func in wanted.changing.items() if written_name(func) not in self.fixed}
+        for func in [name for name in self.viewing if not self.may_lend(name, prog)]:
+            self.refuse(func)
         hooks = {name for m in prog.models.values() for name in hook_names(m)}
         for func in [name for name in self.lending if name in hooks or not self.may_lend(name, prog)]:
             self.refuse(func)
@@ -149,6 +152,17 @@ class Modes:
         if func.name in self.refused or func.name in self.lending or func.generator:
             return False
         self.lending.add(func.name)
+        return True
+
+    def views(self, func: str) -> bool:
+        return func in self.viewing and func.replace(CHANGING_COPY, "") not in self.refused
+
+    def view(self, func: Func) -> bool:
+        method = func.name.rpartition(".")[2]
+        special = method in SPECIAL or func.decorator == "property"
+        if func.name in self.viewing | self.refused or func.generator or func.name == INIT or special:
+            return False
+        self.viewing.add(func.name)
         return True
 
     @property

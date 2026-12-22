@@ -315,6 +315,14 @@ def lendable_type(item: Type) -> bool:
     return shares(item) and not isinstance(item, OptT)
 
 
+def holds_views(t: Type) -> bool:
+    if type(t) is ListT:
+        return lendable_type(t.elem)
+    if isinstance(t, DictT):
+        return lendable_type(t.value)
+    return type(t) is TupleT and any(map(holds_views, t.elems))
+
+
 def shared_items(t: Type) -> list[Type]:
     return [item for item in components(t) if shares(item)]
 

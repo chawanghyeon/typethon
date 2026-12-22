@@ -7,13 +7,16 @@ class User:
     active: bool
 
 
+
 def active(users: list[User]) -> list[User]:
-    matching = [u for u in users if u.active]
-    return matching
+    return [u for u in users if u.active]
 
 
 def main() -> None:
-    print(active([User("a", True)]))
+    users = [User("a", True), User("b", False)]
+    matching = active(users)
+    users.append(User("c", True))
+    print(len(matching))
 
 
 if __name__ == "__main__":

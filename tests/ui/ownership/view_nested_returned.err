@@ -1,8 +1,0 @@
-error[move-out-of-borrow]: cannot move out of `out`; its items belong to the lists it borrows from
-  --> view_nested_returned.py:17:12
-   |
-17 |     return out
-   |            ^^^
-   = help: keep it in this function, or collect `copy.deepcopy` of each item
-
-1 error

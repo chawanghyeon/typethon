@@ -638,6 +638,7 @@ class Func:
     lent: set[str] = field(default_factory=set)
     changed: set[str] = field(default_factory=set)
     lends: RefMode = RefMode.NEVER
+    viewing: bool = False
     owner: str | None = None
     decorator: str | None = None
     type_args: dict[str, Type] = field(default_factory=dict)
@@ -796,6 +797,7 @@ class Program:
     json_calls: dict[ast.expr, Extern] = field(default_factory=dict)
     scopes: set[ast.Try] = field(default_factory=set)
     lent_items: set[ast.expr] = field(default_factory=set)
+    borrowed: set[ast.expr] = field(default_factory=set)
 
     def coroutine_cycles(self) -> set[str]:
         graph = {

@@ -1,7 +1,0 @@
-error[shared-reference]: `xs[a:b]` puts the same User objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
-  --> view_slice_returned_directly.py:11:12
-   |
-11 |     return users[1:]
-   |            ^^^^^^^^^
-
-1 error

@@ -425,6 +425,8 @@ class Builder(PlaceBuilder):
             pass
         elif s.value is not None and self.func.lends is not RefMode.NEVER:
             self.borrow(s.value, Place(0), span_of(s.value))
+        elif s.value is not None and self.func.viewing:
+            self.returned_view(s.value)
         elif s.value is not None:
             self.push(Assign(Place(0), Use(self.value(s.value)), span_of(s)))
         self.end_statement(s)
