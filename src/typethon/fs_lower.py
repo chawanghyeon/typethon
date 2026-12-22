@@ -1,15 +1,12 @@
 import ast
 import copy
 from dataclasses import dataclass
-from typing import TypeGuard
 
 from typethon.astutil import (
     assigned_target,
-    bound_in,
     called,
     called_method,
     called_name,
-    defines,
     loaded,
     method_call,
     part_of,
@@ -20,6 +17,7 @@ from typethon.astutil import (
 )
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
+from typethon.import_forms import imports_module, unfold_imports
 
 CSV = "csv"
 STREAMS = ("stdin", "stdout", "stderr")
@@ -42,11 +40,6 @@ NONNUMERIC = "QUOTE_NONNUMERIC"
 class CsvFile:
     file: ast.expr
     keyed: bool
-
-
-def imports_module(tree: ast.Module, module: str) -> bool:
-    plain = {a.name for s in tree.body if isinstance(s, ast.Import) for a in s.names}
-    return module in plain | {s.module for s in tree.body if isinstance(s, ast.ImportFrom)}
 
 
 def defines_open(tree: ast.Module) -> bool:
@@ -76,38 +69,10 @@ def csv_function(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
     return called_method(part_of(loaded(CSV, at), "writer", at), name, args, at)
 
 
-def bound_names(tree: ast.Module) -> set[str]:
-    made = {n.name for n in ast.walk(tree) if defines(n)}
-    return made.union(*bound_in(tree))
-
-
-def converts(stmt: ast.stmt) -> TypeGuard[ast.ImportFrom]:
-    if not isinstance(stmt, ast.ImportFrom) or stmt.module != CSV or stmt.level != 0:
-        return False
-    return all(a.asname is None and a.name in CSV_NAMES for a in stmt.names)
-
-
-def from_csv(tree: ast.Module) -> set[str]:
-    names: set[str] = set()
-    has_import = any(isinstance(s, ast.Import) and any(a.name == CSV for a in s.names) for s in tree.body)
-    body: list[ast.stmt] = []
-    for stmt in tree.body:
-        if not converts(stmt):
-            body.append(stmt)
-            continue
-        names |= {a.name for a in stmt.names}
-        if not has_import:
-            body.append(placed(ast.Import([ast.alias(CSV)]), stmt))
-            has_import = True
-    tree.body = body
-    return names - bound_names(tree)
-
-
 class FileLowering(ast.NodeTransformer):
-    def __init__(self, errors: Diagnostics, paths: bool, imported: set[str]) -> None:
+    def __init__(self, errors: Diagnostics, paths: bool) -> None:
         self.errors = errors
         self.paths = paths
-        self.imported = imported
         self.files: set[str] = set()
         self.writers: dict[str, CsvFile] = {}
 
@@ -130,11 +95,6 @@ class FileLowering(ast.NodeTransformer):
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
         return self.scoped(node)
-
-    def visit_Name(self, node: ast.Name) -> ast.AST:
-        if isinstance(node.ctx, ast.Load) and node.id in self.imported:
-            return part_of(loaded(CSV, node), node.id, node)
-        return node
 
     def visit_With(self, node: ast.With) -> ast.AST:
         node.items = [self.visit(item) for item in node.items]
@@ -238,6 +198,6 @@ class FileLowering(ast.NodeTransformer):
 
 def lower_files(tree: ast.Module, errors: Diagnostics) -> None:
     paths = imports_module(tree, "pathlib") and not defines_open(tree)
-    imported = from_csv(tree)
+    unfold_imports(tree, CSV, CSV_NAMES)
     if paths or imports_module(tree, CSV):
-        FileLowering(errors, paths, imported).visit(tree)
+        FileLowering(errors, paths).visit(tree)

@@ -1,0 +1,7 @@
+error[invalid-constant]: the pattern '(?<=a+)b' is not a regular expression: look-behind requires fixed-width pattern
+ --> re_variable_look_behind.py:5:21
+  |
+5 |     print(re.search(r"(?<=a+)b", "aab") is not None)
+  |                     ^^^^^^^^^^^
+
+1 error

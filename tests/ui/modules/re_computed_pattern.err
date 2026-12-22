@@ -1,0 +1,8 @@
+error[unsupported-syntax]: the pattern `pattern` is known only when the program runs
+ --> re_computed_pattern.py:5:22
+  |
+5 |     return re.search(pattern, text) is not None
+  |                      ^^^^^^^
+  = help: typethon compiles a pattern before the program runs: write it as a string literal or a module constant
+
+1 error

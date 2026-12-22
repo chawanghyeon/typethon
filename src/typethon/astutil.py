@@ -403,6 +403,14 @@ def attributes_in(node: ast.AST) -> set[str]:
     return {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
 
 
+def global_names(nodes: Iterable[ast.AST]) -> set[str]:
+    return {name for n in nodes if isinstance(n, ast.Global) for name in n.names}
+
+
+def constant_list(values: Iterable[int | str], at: ast.AST) -> ast.List:
+    return placed(ast.List([placed(ast.Constant(v), at) for v in values], ast.Load()), at)
+
+
 def defines(node: ast.AST) -> TypeGuard[ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef]:
     return isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
 
@@ -447,3 +455,12 @@ class NameMap(ast.NodeTransformer):
     def visit_Name(self, node: ast.Name) -> ast.Name:
         node.id = self.names.get(node.id, node.id)
         return node
+
+
+def own_nodes(node: ast.AST) -> list[ast.AST]:
+    found: list[ast.AST] = []
+    for child in ast.iter_child_nodes(node):
+        found.append(child)
+        if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            found += own_nodes(child)
+    return found

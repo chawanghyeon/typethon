@@ -3,11 +3,11 @@ import copy
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from typethon.astutil import NameMap, is_store, placed, replaced_in
+from typethon.astutil import NameMap, is_store, own_nodes, placed, replaced_in
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.natives import built, made_name
-from typethon.web_params import Function, own_nodes, signature
+from typethon.web_params import Function, signature
 
 THROUGH = ast.Try | ast.With | ast.AsyncWith
 

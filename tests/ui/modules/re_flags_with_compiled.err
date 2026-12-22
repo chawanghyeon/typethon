@@ -1,0 +1,7 @@
+error[invalid-arguments]: flags cannot be given with a compiled pattern
+ --> re_flags_with_compiled.py:7:35
+  |
+7 |     print(re.findall(WORD, "a b", re.I))
+  |                                   ^^^^
+
+1 error

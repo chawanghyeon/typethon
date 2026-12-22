@@ -94,6 +94,7 @@ from typethon.mir import (
 )
 from typethon.model_c import model_functions
 from typethon.program import INIT, Extern, FnDef, Intrinsic, Program, SystemFn
+from typethon.re_c import regex_functions
 from typethon.sets import set_functions, shared_functions
 from typethon.special import method_of, runs_user_code
 from typethon.system import definitions as system_definitions
@@ -949,6 +950,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
     models = model_functions(prog, bodies)
     digest = digest_definitions(functions, prog.web is not None)
+    matching = regex_functions(prog)
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     out[RUNTIME_END:RUNTIME_END], system_helpers = system_support(emitters)
     helpers.append(system_helpers)
@@ -958,10 +960,10 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     instances = vtable_instances(prog)
     defs = used_definitions(
         [d for type_defs in helpers for d in type_defs],
-        [*out, "\n".join(instances), *unicode, *statics, *models, *functions, *tail],
+        [*out, "\n".join(instances), *unicode, *statics, *models, *matching, *functions, *tail],
     )
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
     out += thunks(prog, bodies)
-    out += [*instances, *defs, *unicode, *statics, *models, *digest]
+    out += [*instances, *defs, *unicode, *statics, *models, *digest, *matching]
     return assembled([literals.definition(), *out], [*functions, *tail])

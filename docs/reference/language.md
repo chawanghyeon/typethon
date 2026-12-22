@@ -1109,6 +1109,39 @@ Structures that would hold references, such as graphs, hold list indices instead
   a subnormal float tries each length from one digit up with `snprintf` and `strtod`, because JDK states Schubfach
   with at least two digits, and CPython prints the smallest subnormal as `5e-324`.
 
+## Regular expressions
+
+`import re`, `import re as regex` and `from re import compile` give the functions below. A pattern is compiled before the
+program runs, with CPython's own parser, so it is a string literal, a module constant (`PATTERN = re.compile(r"...")`,
+`TEXT = r"..." + r"..."`) or a local variable assigned once from either, written in the call or named by a constant, and
+`flags` is `re.I`, `re.M`, `re.S`, `re.X`, `re.A`, `re.U` or `|` of them. A pattern CPython rejects is a compile error that
+carries CPython's message, and one computed at run time is rejected as `unsupported-syntax`, because the types of
+`findall`, `split` and `sub` depend on its groups; a pattern passed in as `re.Pattern[str]` takes `match`, `fullmatch`,
+`search` and `finditer`, and its `pattern`, `groups` and `flags`. `re.L`, `re.T` and `re.DEBUG` are rejected.
+
+- `re.compile`, `re.match`, `re.fullmatch`, `re.search`, `re.finditer`, `re.findall`, `re.split`, `re.sub`, `re.subn`
+  and `re.escape` work as in CPython on the text's code points, so `start`, `end` and `span` count characters. A
+  `Pattern` takes `match`, `fullmatch`, `search`, `finditer` and `findall` with `pos` and `endpos`, `split`, `sub` and
+  `subn`; `findall`, `split`, `sub` and `subn` need the pattern the compiler can see, a name or a call of `re.compile`
+  that it can read.
+- `findall` gives `list[str]` for a pattern of at most one group and `list[tuple[str, ...]]` for more, with `""` for a
+  group that did not take part. `split` gives `list[str]` for a pattern without groups and `list[str | None]` with them.
+  `sub` and `subn` take a template, a literal or constant with `\1` and `\g<name>` checked at compile time, or a function
+  or lambda of the `Match`, and `subn` gives `tuple[str, int]`.
+- An empty match is found as CPython 3.7 and later find it: `re.sub("x*", "-", "abxd")` is `-a-b--d-`, an empty match
+  next to a non-empty one counts, and `split`, `findall` and `finditer` agree.
+- A `Match` has `group`, `groups`, `groupdict`, `start`, `end`, `span`, `m[k]`, `lastindex` and `lastgroup`. A group
+  gives `str | None` because it may not take part, but `group()` and `group(0)` give `str`; `"name"` is allowed in `group`, `start`, `end` and
+  `span` only as a literal or a constant, and `m["name"]` is rejected. `expand`, `string`, `re`, `pos`, `endpos`,
+  `regs`, `Pattern.scanner`, `groupindex` and `re.purge` are not available.
+- The matcher supports groups, named groups, non-capturing and scoped flags, alternation, greedy, lazy and possessive
+  repeats, atomic groups, `^ $ \A \Z \b \B`, back references without `IGNORECASE`, look-ahead, look-behind of a fixed width,
+  and conditional groups `(?(1)a|b)`. A repeat has the empty-iteration rule of `sre`. The search keeps its state in
+  two arrays on the heap, never in recursion, and stops with a `MemoryError` after four million pending choices.
+- `\B` on an empty string follows the CPython that builds the program (a match from 3.14, none before).
+- `re.error` is the class a compile error stands for: the program catches nothing with it, because no pattern fails
+  while it runs.
+
 ## Web programs
 
 A module with `app = FastAPI(...)` is a server: the names of `fastapi`, `starlette` and `uvicorn` are known to the compiler

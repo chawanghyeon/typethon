@@ -26,6 +26,8 @@ EXTENSION = "extension.h"
 UNICODE = "unicode.h"
 FS_HEADER = "fs.h"
 JSON = "json.h"
+REGEX = "regex.h"
+RE_MODULE = "re_module.h"
 VALIDATE = "validate.h"
 MODELS = "models.h"
 TEMPORAL = ("tt_N_date", "tt_N_time", "tt_N_IsoCalendarDate")
@@ -52,8 +54,10 @@ HEADERS = (
     EXTENSION,
     UNICODE,
     JSON,
+    REGEX,
     VALIDATE,
     MODELS,
+    RE_MODULE,
     *NATIVE,
     DECIMAL_JSON,
     UUID_JSON,

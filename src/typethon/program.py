@@ -6,6 +6,7 @@ from enum import Enum
 from typethon.astutil import placed, source_text, write_as
 from typethon.errors import Note
 from typethon.format_spec import FormatField
+from typethon.regex_compile import Regex
 from typethon.types import (
     FLOAT,
     INT,
@@ -791,6 +792,7 @@ class Program:
     models: dict[str, Model] = field(default_factory=dict)
     web_sites: list[WebSite] = field(default_factory=list)
     web: WebServer | None = None
+    regexes: list[Regex] | None = None
     drops_defaults: bool = False
 
     def notes(self) -> dict[str, Note]:

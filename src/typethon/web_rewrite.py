@@ -7,13 +7,13 @@ from typethon.astutil import (
     method_call,
     placed,
     source_text,
-    starred,
     string_literal,
     subscripted,
 )
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
 from typethon.exception_classes import base_initializer
+from typethon.import_forms import given_arguments
 from typethon.natives import made_name
 from typethon.web_handlers import JsonText, intrinsic_call
 from typethon.web_lower import WebProgram
@@ -258,14 +258,7 @@ class Names(ast.NodeTransformer):
         return placed(ast.While(placed(ast.Constant(True), node), [guard, *node.body], []), node)
 
     def arguments(self, node: ast.Call, name: str) -> dict[str, ast.expr]:
-        names = RESPONSE_PARAMS[name]
-        found = dict(zip(names, node.args, strict=False))
-        if len(node.args) > len(names) or starred(node.args):
-            raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` takes at most {len(names)} arguments")
-        for key, value in keywords(node).items():
-            if key not in names or key in found:
-                raise error_at(value, Code.INVALID_ARGUMENTS, f"`{name}` has no parameter `{key}` to give here")
-            found[key] = value
+        found = given_arguments(node, RESPONSE_PARAMS[name], name)
         if "background" in found:
             raise error_at(found["background"], Code.UNSUPPORTED_SYNTAX, "background tasks are not supported yet")
         if "stat_result" in found:

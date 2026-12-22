@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `upper` needs a str, got str | None
+ --> re_optional_group.py:7:15
+  |
+7 |         print(m.group(1).upper())
+  |               ^^^^^^^^^^^^^^^^
+
+1 error

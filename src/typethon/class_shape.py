@@ -41,7 +41,7 @@ def members(cls: ast.ClassDef | ast.Module) -> dict[str, ast.FunctionDef]:
     return {item.name: item for item in cls.body if isinstance(item, ast.FunctionDef)}
 
 
-def constant(node: ast.stmt) -> tuple[str, Constant] | None:
+def constant(node: ast.AST) -> tuple[str, Constant] | None:
     if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
         return node.targets[0].id, Constant(node.value, None)
     if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:

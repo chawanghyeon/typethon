@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `re.L` is not supported; the flags are I, M, S, X, A and U
+ --> re_locale_flag.py:3:27
+  |
+3 | PATTERN = re.compile("a", re.L)
+  |                           ^^^^
+
+1 error

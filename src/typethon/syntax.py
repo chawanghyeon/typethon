@@ -13,6 +13,7 @@ from typethon.astutil import (
     every_arg,
     field_name,
     generic_params,
+    global_names,
     has_yield,
     is_coroutine,
     is_docstring,
@@ -383,7 +384,7 @@ SETUP_STATEMENTS = (
 
 
 def declared_globals(tree: ast.Module) -> set[str]:
-    named = {name for n in ast.walk(tree) if isinstance(n, ast.Global) for name in n.names}
+    named = global_names(ast.walk(tree))
     loading = [n for n in tree.body if isinstance(n, SETUP_STATEMENTS)]
     steps = [n for top in loading for n in ast.walk(top) if isinstance(n, ast.AugAssign)]
     return named | {n.target.id for n in steps if isinstance(n.target, ast.Name)}

@@ -3,10 +3,13 @@ import ast
 from typethon.astutil import calls_hidden
 from typethon.context import CheckContext
 from typethon.errors import Code, InternalError, error_at
-from typethon.hashing import NATIVES
+from typethon.hashing import NATIVES as DIGESTS
 from typethon.natives import PREFIX, lookup
 from typethon.program import CallTarget, Extern
+from typethon.re_prelude import NATIVES as MATCHING
 from typethon.types import Mode, ParamT, Type, show
+
+NATIVES = {**DIGESTS, **MATCHING}
 
 
 class NativeCalls(CheckContext):

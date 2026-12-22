@@ -42,6 +42,7 @@ from typethon.model_web import finish_models
 from typethon.models import lower_models
 from typethon.modes import Modes
 from typethon.program import Fresh, Program
+from typethon.re_module import lower_re
 from typethon.resolve import resolve_module
 from typethon.stdlib import include_library
 from typethon.stores import Stores
@@ -107,6 +108,7 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     lower_files(tree, errors)
     include_library(tree, errors, executable)
     expand_imports(tree)
+    regexes = lower_re(tree, errors)
     modes = modes or Modes()
     web = collect_web(tree, errors, modes.reshaped)
     CoroutineNodes().visit(tree)
@@ -126,6 +128,7 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     prog = check_types(module, lowered, resolved, fresh, errors)
     finish_models(prog, models, errors)
     prog.web = web
+    prog.regexes = regexes
     prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
     return prog
 

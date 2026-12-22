@@ -1,0 +1,13 @@
+error[invalid-constant]: the replacement '\\2' does not fit the pattern '(a)': invalid group reference 2 at position 1
+ --> re_bad_template.py:5:26
+  |
+5 |     print(re.sub(r"(a)", r"\2", "a"))
+  |                          ^^^^^
+
+error[invalid-constant]: the replacement '\\g<y>' does not fit the pattern '(?P<x>a)': unknown group name 'y'
+ --> re_bad_template.py:6:31
+  |
+6 |     print(re.sub(r"(?P<x>a)", r"\g<y>", "a"))
+  |                               ^^^^^^^^
+
+2 errors

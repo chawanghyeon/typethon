@@ -1,0 +1,7 @@
+error[invalid-constant]: the pattern '(a' is not a regular expression: missing ), unterminated subpattern at position 0
+ --> re_invalid_pattern.py:5:21
+  |
+5 |     print(re.search(r"(a", "a") is not None)
+  |                     ^^^^^
+
+1 error

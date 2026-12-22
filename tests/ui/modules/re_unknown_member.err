@@ -1,0 +1,13 @@
+error[unsupported-syntax]: `re.purge` is not available in typethon
+ --> re_unknown_member.py:5:5
+  |
+5 |     re.purge()
+  |     ^^^^^^^^
+
+error[unsupported-syntax]: `re.Scanner` is not available, or is not called here
+ --> re_unknown_member.py:6:11
+  |
+6 |     print(re.Scanner)
+  |           ^^^^^^^^^^
+
+2 errors

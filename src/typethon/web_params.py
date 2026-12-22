@@ -10,6 +10,7 @@ from typethon.astutil import (
     has_yield,
     is_ellipsis,
     is_number,
+    own_nodes,
     placed,
     source_text,
     starred,
@@ -507,15 +508,6 @@ def expand_aliases(tree: ast.Module, unit: Unit) -> None:
         if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation is not None:
             node.annotation = expander.visit(node.annotation)
     tree.body = [n for n in tree.body if not any(value is getattr(n, "value", None) for value in marked.values())]
-
-
-def own_nodes(node: ast.AST) -> list[ast.AST]:
-    found: list[ast.AST] = []
-    for child in ast.iter_child_nodes(node):
-        found.append(child)
-        if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
-            found += own_nodes(child)
-    return found
 
 
 def is_generator(node: Definition) -> bool:

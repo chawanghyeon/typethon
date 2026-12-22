@@ -12,10 +12,11 @@ from typethon.datetimes import JSON_TEMPORALS, WRITTEN
 from typethon.decimals import decimal_bound
 from typethon.enums import int_table, value_table
 from typethon.errors import CompileError, error_at
-from typethon.headers import DECIMAL_JSON, JSON, TEMPORAL_JSON, UUID_JSON, VALIDATE, header
+from typethon.headers import DECIMAL_JSON, JSON, REGEX, TEMPORAL_JSON, UUID_JSON, VALIDATE, header
 from typethon.intrinsics import c_string, constant, number_constant
 from typethon.program import Enumeration
-from typethon.regex_c import UNICODE_TABLES, code_table, compile_regex, unicode_definition
+from typethon.regex_c import UNICODE_TABLES, code_table, unicode_definition
+from typethon.regex_compile import compile_regex
 from typethon.types import (
     BOOL,
     DECIMAL,
@@ -799,7 +800,7 @@ def json_prelude() -> list[str]:
         f"#define TT_JSON_PY313 {int(sys.version_info >= (3, 13))}",
         f'#define TT_PYDANTIC "{pydantic_version()}"',
     ]
-    return ["\n".join(defines), header(JSON), header(VALIDATE)]
+    return ["\n".join(defines), header(JSON), header(REGEX), header(VALIDATE)]
 
 
 def json_functions(types: Iterable[Type], models: Mapping[str, Model], options: Options | None = None) -> list[str]:

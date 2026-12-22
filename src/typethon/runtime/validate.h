@@ -355,8 +355,6 @@ typedef struct {
     double f;
 } tt_bound;
 
-typedef bool (*tt_re_unicode)(int category, uint32_t c);
-
 typedef struct {
     tt_bound gt, ge, lt, le, multiple;
     int64_t min_len, max_len;
@@ -453,123 +451,6 @@ static bool tt_v_check_items(const tt_cons *c, int64_t n, const char *what, tt_j
     snprintf(ctx, sizeof ctx, "{\"field_type\":\"%s\",\"%s_length\":%lld,\"actual_length\":%s}", what, few ? "min" : "max", (long long)limit, actual);
     tt_errors_addf(e, few ? "too_short" : "too_long", loc, in, ctx, "%s should have at %s %lld item%s after validation, not %s", what, few ? "least" : "most", (long long)limit, limit == 1 ? "" : "s", stopped ? "more" : count);
     return false;
-}
-
-enum { TT_RE_MATCH, TT_RE_CHAR, TT_RE_ANY, TT_RE_SET, TT_RE_SPLIT, TT_RE_JMP, TT_RE_AT };
-enum { TT_RE_DIGIT, TT_RE_NOT_DIGIT, TT_RE_SPACE, TT_RE_NOT_SPACE, TT_RE_WORD, TT_RE_NOT_WORD };
-
-static bool tt_re_category(int cat, uint32_t c, tt_re_unicode more) {
-    int base = cat & ~1;
-    bool in;
-    if (c >= 0x80) in = more && more(base, c);
-    else if (base == TT_RE_DIGIT) in = c >= '0' && c <= '9';
-    else if (base == TT_RE_SPACE) in = c == ' ' || (c >= 9 && c <= 13);
-    else in = isalnum((int)c) || c == '_';
-    return (cat & 1) ? !in : in;
-}
-
-static bool tt_re_in_set(const int32_t *s, uint32_t c, tt_re_unicode more) {
-    bool hit = false;
-    for (int32_t k = 0; k < s[1] && !hit; k++) {
-        const int32_t *item = s + 2 + 3 * k;
-        hit = item[0] == 0 ? c >= (uint32_t)item[1] && c <= (uint32_t)item[2] : tt_re_category(item[1], c, more);
-    }
-    return hit != (s[0] != 0);
-}
-
-static bool tt_re_word_before(const char *s, int64_t i, tt_re_unicode more) {
-    if (i <= 0) return false;
-    int64_t k = i - 1;
-    while (k > 0 && tt_is_continuation((unsigned char)s[k])) k--;
-    return tt_re_category(TT_RE_WORD, tt_utf8_decode(s + k, i - k), more);
-}
-
-static bool tt_re_word_after(const char *s, int64_t n, int64_t i, tt_re_unicode more) {
-    if (i >= n) return false;
-    return tt_re_category(TT_RE_WORD, tt_utf8_decode(s + i, tt_utf8_width((unsigned char)s[i])), more);
-}
-
-static bool tt_re_at(int kind, const char *s, int64_t n, int64_t i, tt_re_unicode more) {
-    if (kind == 0) return i == 0;
-    if (kind == 1) return i == n;
-    bool edge = tt_re_word_before(s, i, more) != tt_re_word_after(s, n, i, more);
-    return kind == 4 ? edge : !edge;
-}
-
-typedef struct {
-    int64_t *data;
-    int64_t len, cap;
-} tt_re_stack;
-
-static void tt_re_push(tt_re_stack *st, int64_t pc, int64_t pos) {
-    if (st->len + 2 > st->cap) {
-        st->cap = tt_grown(st->cap, st->len + 2, 64);
-        st->data = tt_realloc(st->data, (size_t)tt_size(0, st->cap, (int64_t)sizeof(int64_t)));
-    }
-    st->data[st->len++] = pc;
-    st->data[st->len++] = pos;
-}
-
-static bool tt_re_step(const int32_t *code, tt_re_unicode more, const char *s, int64_t n, int64_t *pc, int64_t *pos) {
-    int op = code[*pc];
-    if (op == TT_RE_JMP) {
-        *pc = code[*pc + 1];
-        return true;
-    }
-    if (op == TT_RE_AT) {
-        *pc += 2;
-        return tt_re_at(code[*pc - 1], s, n, *pos, more);
-    }
-    if (*pos >= n) return false;
-    int64_t w = tt_utf8_width((unsigned char)s[*pos]);
-    uint32_t c = tt_utf8_decode(s + *pos, w);
-    if (op == TT_RE_CHAR) {
-        if (c != (uint32_t)code[*pc + 1]) return false;
-        *pc += 2;
-    } else if (op == TT_RE_ANY) {
-        if (c == '\n') return false;
-        *pc += 1;
-    } else {
-        if (!tt_re_in_set(code + *pc + 1, c, more)) return false;
-        *pc += 3 + 3 * code[*pc + 2];
-    }
-    *pos += w;
-    return true;
-}
-
-static bool tt_re_run(const int32_t *code, tt_re_unicode more, const char *s, int64_t n, tt_re_stack *st, uint8_t *seen) {
-    while (st->len) {
-        int64_t pos = st->data[--st->len], pc = st->data[--st->len];
-        for (;;) {
-            size_t bit = (size_t)pc * (size_t)(n + 1) + (size_t)pos;
-            if (seen[bit >> 3] & (1u << (bit & 7))) break;
-            seen[bit >> 3] |= (uint8_t)(1u << (bit & 7));
-            int op = code[pc];
-            if (op == TT_RE_MATCH) return true;
-            if (op == TT_RE_SPLIT) {
-                tt_re_push(st, code[pc + 2], pos);
-                pc = code[pc + 1];
-            } else if (!tt_re_step(code, more, s, n, &pc, &pos)) {
-                break;
-            }
-        }
-    }
-    return false;
-}
-
-static bool tt_regex_search(const int32_t *code, tt_re_unicode more, const char *s, int64_t n) {
-    int64_t bits = tt_size(0, code[0] + 1, n + 1);
-    uint8_t *seen = tt_alloc((size_t)tt_size(1, bits / 8, 1));
-    memset(seen, 0, (size_t)(bits / 8 + 1));
-    tt_re_stack st = {0};
-    bool found = false;
-    for (int64_t start = 0; start <= n && !found; start += start < n ? tt_utf8_width((unsigned char)s[start]) : 1) {
-        tt_re_push(&st, 1, start);
-        found = tt_re_run(code, more, s, n, &st, seen);
-    }
-    tt_free(seen);
-    tt_free(st.data);
-    return found;
 }
 
 static bool tt_v_check_pattern(const tt_cons *c, const tt_str *s, tt_json *in, tt_errors *e, const tt_loc *loc) {
