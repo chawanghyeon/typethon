@@ -373,6 +373,14 @@ def type_arguments(node: ast.Subscript, params: tuple[str, ...]) -> list[ast.exp
     return parts
 
 
+def bare_constant(node: ast.AST) -> bool:
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+
+
+def only_positional(a: ast.arguments) -> bool:
+    return not (a.vararg or a.kwarg or a.kwonlyargs)
+
+
 def is_docstring(node: ast.stmt) -> bool:
     return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
 

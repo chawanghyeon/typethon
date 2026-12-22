@@ -96,7 +96,8 @@ class FunctionValues(Collector):
         func = Func(e.func, [], expected.ret, node)
         captured = [self.captured_type(n, e.func) for n in e.captures]
         for i, (arg, t) in enumerate(zip(a.args, [*captured, *expected.params], strict=True)):
-            self.add_param(func, arg, Param(arg.arg, t, Mode.READ, captured=i < len(captured)))
+            mode = self.captured_mode(func, arg.arg) if i < len(captured) else Mode.READ
+            self.add_param(func, arg, Param(arg.arg, t, mode, captured=i < len(captured)))
         self.funcs[e.func] = func
         return func
 
@@ -137,12 +138,23 @@ class FunctionValues(Collector):
 
     def owned_capture(self, e: FunctionValue, name: ast.expr, p: Param) -> None:
         assert isinstance(name, ast.Name)
-        if name.id in e.unstable:
+        if name.id in e.shared and p.mode is Mode.INOUT:
             raise error_at(
                 name,
                 Code.SHARED_REFERENCE,
-                f"`{name.id}` is assigned again or in a loop, and CPython's function would read its latest value, "
-                f"while `{e.text}` keeps the value `{name.id}` has when it is made",
+                f"`{e.text}` changes `{name.id}`, and CPython's function would share that variable with the code "
+                f"around it, while `{e.text}` keeps a value of its own",
+                help_only(
+                    f"use `{name.id}` only before `{e.text}` is made, and make `{e.text}` once outside any loop, "
+                    f"or call `{e.text}` only where it is written"
+                ),
+            )
+        if name.id in e.unstable and name.id in e.shared:
+            raise error_at(
+                name,
+                Code.SHARED_REFERENCE,
+                f"`{name.id}` is assigned again, in a loop or by another function, and CPython's function would read "
+                f"its latest value, while `{e.text}` keeps the value `{name.id}` has when it is made",
                 help_only("make the function in a helper that takes the value as a parameter"),
             )
         if isinstance(p.type, FnT):

@@ -23,11 +23,4 @@ error[invalid-argument-type]: this lambda must take 1 parameter(s)
 35 |     print(apply(lambda a, b: a + b, 1))
    |                 ^^^^^^^^^^^^^^^^^^
 
-error[lent-function]: the builtin `len` is not a function value
-  --> function_value_signature.py:39:17
-   |
-39 |     print(apply(len, 1))
-   |                 ^^^
-   = help: pass a lambda that calls it, like `lambda x: len(x)`
-
-5 errors
+4 errors

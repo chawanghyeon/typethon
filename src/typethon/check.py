@@ -24,11 +24,11 @@ from typethon.errors import Applicability, CompileError, Diagnostics, Fix, alrea
 from typethon.files import FILE_ONLY
 from typethon.format_spec import FormatField, field
 from typethon.fs_calls import FsCalls
-from typethon.function_values import FunctionValues
 from typethon.generics import Generics
 from typethon.library_objects import LibraryObjects, delegates
 from typethon.loops import Loops
 from typethon.lower import Lowered
+from typethon.method_values import MethodValues
 from typethon.narrow import Narrowing
 from typethon.native_calls import NativeCalls
 from typethon.operators import Operators
@@ -160,7 +160,7 @@ class Checker(
     LibraryObjects,
     Loops,
     Generics,
-    FunctionValues,
+    MethodValues,
     Callee,
     Operators,
     Displays,
@@ -201,7 +201,7 @@ class Checker(
         self.fresh = fresh
         self.bindings, self.free = resolved.bindings, resolved.free
         self.keyed, self.entered, self.json_calls = lowered.keyed, lowered.entered, {}
-        self.taken, self.lifted, self.hinted = lowered.taken, lowered.lifted, set()
+        self.taken, self.lifted, self.hinted, self.bound_values = lowered.taken, lowered.lifted, set(), {}
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
         self.constructed, self.assembled, self.unpacked = lowered.fields, lowered.assembled, lowered.unpacked
@@ -312,6 +312,7 @@ class Checker(
             scopes=self.lowered.scopes,
             lent_items=self.lent_items,
             borrowed=self.borrowed,
+            bound_values=self.bound_values,
         )
 
     def calls_in(self, func: Func) -> list[ast.Call]:
@@ -767,6 +768,9 @@ class Checker(
         return NONE if e.value is None and expected == JSONV else self.constant(e)
 
     def infer_Name(self, e: ast.Name, expected: Type | None, use: Mode) -> Type:
+        made = self.function_from(e, expected, use)
+        if made is not None:
+            return made
         t = self.name_type(e)
         self.unlent(e, t, expected, use)
         if t == EXCEPTION and e not in self.exception_reads:

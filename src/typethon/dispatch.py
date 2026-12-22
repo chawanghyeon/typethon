@@ -13,7 +13,9 @@ from typethon.types import (
     BUILTIN_CLASSES,
     NONE,
     STR,
+    BoxFnT,
     ClassT,
+    ClosureT,
     DynT,
     FnT,
     Mode,
@@ -138,6 +140,31 @@ class Dispatch(CheckContext):
             if isinstance(narrowed, DynT) and base is not None:
                 self.downcasts.setdefault((base, cls), e)
         self.calls[e] = InstanceOf(cls, always, inner != t)
+        return BOOL
+
+    def names_function(self, value: ast.expr) -> bool:
+        if not isinstance(value, ast.Name) or value.id not in self.funcs:
+            return False
+        return self.bindings.key(value) not in self.current().vars
+
+    def callable_call(self, e: ast.Call) -> Type:
+        if len(e.args) != 1 or e.keywords:
+            raise error_at(e, Code.INVALID_CALL, "`callable` takes one value")
+        value = e.args[0]
+        var = self.visible(value) if isinstance(value, ast.Name) else None
+        if self.names_function(value) or (var is not None and isinstance(var.type, FnT | BoxFnT)):
+            self.calls[e] = InstanceOf("callable", always=True)
+            return BOOL
+        t = self.expr(value, None, Mode.READ)
+        if isinstance(t, OptT):
+            raise error_at(
+                e,
+                Code.INVALID_CALL,
+                f"`callable` is decided when compiling, and {show(t)} may or may not hold a function",
+                help_only("test `is None` first"),
+            )
+        held = isinstance(t, FnT | ClosureT | BoxFnT) or self.method_of(t, "__call__") is not None
+        self.calls[e] = InstanceOf("callable", always=held, never=not held)
         return BOOL
 
     def lineage_of(self, t: Type) -> list[str]:

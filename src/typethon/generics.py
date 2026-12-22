@@ -30,7 +30,7 @@ from typethon.inherit import Copies, duplicate
 from typethon.lower import Lowered, lower_class, lower_function, method_templates
 from typethon.markers import PROTOCOL_BUILT, abstract_message
 from typethon.program import LOCALS, CallTarget, Func, FunctionValue, Param, field_params
-from typethon.resolve import defined_before, inline_class_body, resolve_scopes
+from typethon.resolve import defined_before, inline_class_body
 from typethon.syntax import (
     ABSTRACT,
     Module,
@@ -421,7 +421,7 @@ class Generics(Collector):
 
     def resolve_copies(self, made: list[ast.FunctionDef], before: set[str], note: Note) -> None:
         for node in [*made, *(self.lowered.lifted[n].node for n in set(self.lowered.lifted) - before)]:
-            self.free[node] = resolve_scopes(node, self.fresh, self.bindings)
+            self.settle_names(node)
             self.copies[node] = note
 
     def grows(self, generic: Func, types: dict[str, Type]) -> bool:

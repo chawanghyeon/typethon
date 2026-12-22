@@ -815,6 +815,7 @@ class BorrowChecker:
                 span, Code.READONLY_PARAMETER, f"cannot change read-only parameter `{name}`", fix=inout_fix(decl)
             )
         if decl.kind is Kind.CAPTURE:
+            self.want(decl, Mode.INOUT)
             raise error_in(
                 span,
                 Code.READONLY_PARAMETER,

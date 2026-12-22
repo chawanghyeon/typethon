@@ -84,6 +84,7 @@ class CheckContext(ABC):
     pinned: set[ast.expr]
     prechecked: set[ast.expr]
     lifted: dict[str, Lifted]
+    bound_values: dict[ast.expr, FunctionValue]
     type_vars: dict[str, ast.Assign]
     type_aliases: dict[str, ast.expr]
     new_types: dict[str, ast.Call]
@@ -229,6 +230,9 @@ class CheckContext(ABC):
     def lambda_return(self, e: FunctionValue, params: tuple[Type, ...]) -> Type: ...
 
     @abstractmethod
+    def function_from(self, e: ast.expr, expected: Type | None, use: Mode) -> Type | None: ...
+
+    @abstractmethod
     def called(self, e: ast.Call, callee: Func) -> Type: ...
 
     @abstractmethod
@@ -331,6 +335,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def builtin(self, e: ast.Call, name: str) -> Type: ...
+
+    @abstractmethod
+    def settle_names(self, node: ast.FunctionDef) -> None: ...
 
     @abstractmethod
     def extern(self, e: ast.Call, found: Native) -> Type: ...
@@ -603,6 +610,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def instance_call(self, e: ast.Call) -> Type: ...
+
+    @abstractmethod
+    def callable_call(self, e: ast.Call) -> Type: ...
 
     @abstractmethod
     def list_literal(self, e: ast.List | ast.Tuple, expected: Type | None) -> Type: ...

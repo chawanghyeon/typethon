@@ -6,8 +6,10 @@ from typethon.astutil import (
     annotated_parts,
     assigned_target,
     attributes_in,
+    bare_constant,
     bound_names,
     called_name,
+    called_on,
     declaring,
     definition_names,
     fixed_parameters,
@@ -16,6 +18,7 @@ from typethon.astutil import (
     is_literal,
     keyword_defaults,
     named,
+    only_positional,
     parameter_names,
     placed,
     plain_names,
@@ -37,6 +40,7 @@ SHAPE = "a decorator is a function whose last statement returns the function it 
 ONLY_CALLED = (
     "the decorated function is only called in the wrapper, as `func(*args, **kwargs)`, or named with `__name__`"
 )
+REGISTERS = "a decorator that returns `func` runs calls and `NAME[key] = func` stores where the function is defined"
 PASSED_ON = "`{name}` is used only to call `{func}` as `{func}(*{name}, ...)`"
 
 
@@ -73,6 +77,11 @@ def flat_arguments(args: ast.arguments) -> ast.arguments:
     return flat
 
 
+def makes_wrapper(func: Function) -> bool:
+    inner = [n for n in ast.walk(func) if n is not func and isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
+    return any(called_name(d) == "wraps" or called_on(d, "wraps") is not None for n in inner for d in n.decorator_list)
+
+
 def is_wraps(deco: ast.expr, func: str) -> bool:
     if not isinstance(deco, ast.Call) or len(deco.args) != 1 or deco.keywords or not named(deco.args[0], (func,)):
         return False
@@ -90,6 +99,18 @@ def returned_def(func: Function) -> Function | None:
     if not isinstance(last, ast.Return) or not isinstance(last.value, ast.Name):
         return None
     return functions_by_name(func.body).get(last.value.id)
+
+
+def returns_parameter(func: Function) -> bool:
+    last = func.body[-1] if func.body else None
+    only = len(func.args.args) == 1 and only_positional(func.args)
+    return only and isinstance(last, ast.Return) and named(last.value, (func.args.args[0].arg,))
+
+
+def runs_at_start(s: ast.stmt) -> bool:
+    if isinstance(s, ast.Expr):
+        return True
+    return isinstance(s, ast.Assign) and all(isinstance(t, ast.Subscript | ast.Attribute) for t in s.targets)
 
 
 def nonlocal_names(func: Function) -> set[str]:
@@ -117,12 +138,26 @@ class Substitute(ast.NodeTransformer):
         return placed(made, node)
 
 
+class Registered(Substitute):
+    def __init__(self, env: dict[str, ast.expr], func: str, shown: str) -> None:
+        super().__init__(env)
+        self.func = func
+        self.shown = shown
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if named(node.value, (self.func,)) and node.attr in ("__name__", "__qualname__"):
+            return placed(ast.Constant(self.shown), node)
+        self.generic_visit(node)
+        return node
+
+
 @dataclass
 class Plan:
     callee: str
     shown: str
     doc: str | None
     method: bool
+    owner: str = ""
     varargs: str = ""
     kwargs: str = ""
     positional: list[str] = field(default_factory=list)
@@ -169,6 +204,9 @@ class Rewrite(ast.NodeTransformer):
             self.refuse(node, "a method of a class is called with its receiver first")
             return node
         callee: ast.expr = placed(ast.Name(self.plan.callee, ast.Load()), node.func)
+        if self.plan.owner:
+            owner = placed(ast.Name(self.plan.owner, ast.Load()), node.func)
+            callee = placed(ast.Attribute(owner, self.plan.callee, ast.Load()), node.func)
         if self.plan.method:
             callee = placed(ast.Attribute(args[0], self.plan.callee, ast.Load()), node.func)
             args = args[1:]
@@ -239,6 +277,9 @@ class Expander:
         target = deco.func if isinstance(deco, ast.Call) else deco
         return next((name for name in plain_names([target]) if name in self.defs), None)
 
+    def expandable(self, stmt: Function) -> bool:
+        return any(self.decorator_name(d) is not None for d in stmt.decorator_list)
+
     def split(self, stmt: Function) -> int:
         count = 0
         for deco in reversed(stmt.decorator_list):
@@ -261,20 +302,91 @@ class Expander:
         return [made for stmt in cls.body for made in self.statement(stmt, cls)]
 
     def statement(self, stmt: ast.stmt, owner: ast.ClassDef | None) -> list[ast.stmt]:
-        if not isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef) or not self.split(stmt):
+        if not isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef):
             return [stmt]
-        return self.apply(stmt, owner)
+        if owner is not None and not self.above_builtin(stmt):
+            return [stmt]
+        return self.apply(stmt, owner) if self.split(stmt) else [stmt]
+
+    def above_builtin(self, stmt: Function) -> bool:
+        bottom = stmt.decorator_list[-1] if stmt.decorator_list else None
+        if bottom is None or not named(bottom, ("staticmethod", "classmethod", "property")):
+            return True
+        above = [d for d in stmt.decorator_list[:-1] if self.decorator_name(d) is not None]
+        if not above:
+            return True
+        if bottom.id != "staticmethod":
+            what = "a method object that CPython cannot call" if bottom.id == "classmethod" else "a property object"
+            self.refuse(above[0], f"`@{bottom.id}` gives {what}, so a decorator above it fails in CPython", SIGNATURE)
+            return False
+        stmt.decorator_list = [bottom, *stmt.decorator_list[:-1]]
+        return True
 
     def apply(self, stmt: Function, owner: ast.ClassDef | None) -> list[ast.stmt]:
         count = self.split(stmt)
         ours = stmt.decorator_list[len(stmt.decorator_list) - count :]
         kept = stmt.decorator_list[: len(stmt.decorator_list) - count]
-        if owner is not None and kept:
-            self.refuse(kept[-1], "a method with a decorator of its own takes no other decorator", SIGNATURE)
+        lead = next((i for i, d in enumerate(ours) if self.registration(d) is None), len(ours))
+        registering, ours = ours[:lead], ours[lead:]
+        if registering and owner is not None:
+            self.refuse(registering[0], "a method is registered by a statement that runs at start, not by a decorator")
             return [stmt]
+        after = self.registered(registering, stmt)
+        if after is None:
+            return [stmt]
+        if not ours:
+            stmt.decorator_list = kept
+            return [stmt, *after]
+        out = self.wrapped(stmt, ours, kept, owner)
+        return [*out, *after] if out else [stmt]
+
+    def registration(self, deco: ast.expr) -> Function | None:
+        name = self.decorator_name(deco)
+        if name is None:
+            return None
+        found = returned_def(self.defs[name]) if isinstance(deco, ast.Call) else self.defs[name]
+        return found if found is not None and returns_parameter(found) else None
+
+    def registered(self, decorators: list[ast.expr], stmt: Function) -> list[ast.stmt] | None:
+        out: list[ast.stmt] = []
+        for deco in reversed(decorators):
+            made = self.register(deco, stmt)
+            if made is None:
+                return None
+            out += made
+        return out
+
+    def register(self, deco: ast.expr, stmt: Function) -> list[ast.stmt] | None:
+        found = self.registration(deco)
+        name = self.decorator_name(deco)
+        assert found is not None and name is not None
+        self.used.add(name)
+        env: dict[str, ast.expr] = {}
+        if isinstance(deco, ast.Call):
+            self.settings(self.defs[name], deco, env, set())
+            self.states(self.defs[name], found, env, set())
+        env[found.args.args[0].arg] = placed(ast.Name(stmt.name, ast.Load()), stmt)
+        done = Registered(env, found.args.args[0].arg, stmt.name)
+        out: list[ast.stmt] = []
+        for s in found.body[:-1]:
+            if bare_constant(s):
+                continue
+            if not runs_at_start(s):
+                self.refuse(s, f"`{found.name}` registers the function, so it only calls and stores", REGISTERS)
+                return None
+            out.append(placed(done.visit(copy.deepcopy(s)), stmt))
+        return out
+
+    def wrapped(
+        self, stmt: Function, ours: list[ast.expr], kept: list[ast.expr], owner: ast.ClassDef | None
+    ) -> list[ast.stmt]:
+        static = owner is not None and len(kept) == 1 and named(kept[0], ("staticmethod",))
+        if owner is not None and kept and not static:
+            self.refuse(kept[-1], "a method with a decorator of its own takes no other decorator", SIGNATURE)
+            return []
         hidden = self.fresh(stmt.name)
         inner = copy.deepcopy(stmt)
-        inner.name, inner.decorator_list, inner.args = hidden, [], flat_arguments(stmt.args)
+        inner.name, inner.decorator_list, inner.args = hidden, kept if static else [], flat_arguments(stmt.args)
         out: list[ast.stmt] = [inner]
         shape = Shape(
             copy.deepcopy(stmt.args),
@@ -284,24 +396,25 @@ class Expander:
             ast.get_docstring(stmt, clean=False),
         )
         callee = hidden
+        target = owner.name if owner is not None and static else ""
         for i, deco in enumerate(reversed(ours)):
             last = i == len(ours) - 1
             name = stmt.name if last else self.fresh(stmt.name)
-            result = self.layer(deco, stmt, shape, (callee, owner is not None))
+            result = self.layer(deco, stmt, shape, (callee, owner is not None and not static, target))
             if result is None:
-                return [stmt]
+                return []
             made, wrapped = result
             shown, doc = (shape.shown, shape.doc) if wrapped else (made.name, ast.get_docstring(made, clean=False))
             shape = Shape(copy.deepcopy(made.args), made.returns, shape.coroutine, shown, doc)
             made.name = name
-            made.decorator_list = kept if last else []
+            made.decorator_list = kept if last or static else []
             made.args = made.args if last else flat_arguments(made.args)
             out.append(placed(made, stmt))
             callee = name
         return out
 
     def layer(
-        self, deco: ast.expr, stmt: Function, shape: Shape, target: tuple[str, bool]
+        self, deco: ast.expr, stmt: Function, shape: Shape, target: tuple[str, bool, str]
     ) -> tuple[Function, bool] | None:
         level = self.level(deco, stmt)
         if level is None:
@@ -330,11 +443,11 @@ class Expander:
         self.problems += rewrite.problems
         return made, wrapped
 
-    def plan(self, level: Level, shape: Shape, target: tuple[str, bool]) -> Plan:
+    def plan(self, level: Level, shape: Shape, target: tuple[str, bool, str]) -> Plan:
         wrapper = level.wrapper
         kept = nonlocal_names(wrapper)
         a = wrapper.args
-        plan = Plan(target[0], shape.shown, shape.doc, target[1])
+        plan = Plan(target[0], shape.shown, shape.doc, target[1], target[2])
         plan.varargs = a.vararg.arg if a.vararg else ""
         plan.kwargs = a.kwarg.arg if a.kwarg else ""
         plan.types = self.bound_types(level, shape)
@@ -433,7 +546,7 @@ class Expander:
 
     def states(self, owner: Function, inner: Function, env: dict[str, ast.expr], kept: set[str]) -> None:
         for stmt in owner.body[:-1]:
-            if stmt is inner or (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant)):
+            if stmt is inner or bare_constant(stmt):
                 continue
             assigns = isinstance(stmt, ast.Assign | ast.AnnAssign)
             target = assigned_target(stmt) if assigns else None
@@ -457,7 +570,7 @@ class Expander:
 
     def finish(self) -> None:
         defs = functions_by_name(self.tree.body)
-        removed = [s for name, s in defs.items() if name in self.used and not self.referenced(name, s)]
+        removed = [s for n, s in defs.items() if (n in self.used or makes_wrapper(s)) and not self.referenced(n, s)]
         gone = {name for s in removed for name in read_names(s)}
         self.tree.body = [s for s in self.tree.body if all(s is not r for r in removed)]
         self.tree.body = [s for s in self.tree.body if not self.unused_type(s, gone)]
@@ -503,7 +616,7 @@ def concatenated(given: ast.expr | None) -> int:
 
 def expand_decorators(tree: ast.Module, errors: Diagnostics) -> None:
     expander = Expander(tree, errors)
-    if any(isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef) and expander.split(s) for s in walk_defs(tree)):
+    if any(isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef) and expander.expandable(s) for s in walk_defs(tree)):
         expander.module()
     expander.finish()
     if expander.problems:

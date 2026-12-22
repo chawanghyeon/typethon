@@ -8,6 +8,7 @@ from typethon.astutil import (
     comprehension_targets,
     every_arg,
     loaded,
+    order_of,
     placed,
     source_text,
 )
@@ -32,9 +33,16 @@ class Scope:
     children: list["Scope"] = field(default_factory=list)
     uses: list[tuple[ast.Name, tuple["Binder", ...]]] = field(default_factory=list)
     needs: set[tuple[str, "Scope | Binder"]] = field(default_factory=set)
+    nonlocals: dict[str, ast.Nonlocal] = field(default_factory=dict)
+    writes: list[tuple[ast.Name, tuple["Binder", ...]]] = field(default_factory=list)
+    touched: dict[str, list[ast.Name]] = field(default_factory=dict)
+    changes: set[tuple[str, "Scope | Binder"]] = field(default_factory=set)
 
     def binds(self, name: str) -> bool:
         return name in self.params or name in self.stored
+
+    def changed_names(self) -> frozenset[str]:
+        return frozenset(name for name, _ in self.changes)
 
     def captures(self) -> list[str]:
         return sorted(name for name, _ in self.needs)
@@ -63,6 +71,22 @@ class Lifted:
     node: ast.FunctionDef
     captures: int
     lam: bool
+    changes: frozenset[str] = frozenset()
+
+
+@dataclass
+class Made:
+    value: FunctionValue
+    inner: Scope
+    creator: Scope
+    repeated: bool
+
+
+@dataclass
+class Called:
+    inner: Scope
+    creator: Scope
+    site: ast.AST
 
 
 @dataclass
@@ -70,6 +94,8 @@ class Nest:
     fresh: Callable[[], str]
     scopes: dict[ast.AST, Scope] = field(default_factory=dict)
     binders: dict[ast.AST, Binder] = field(default_factory=dict)
+    made: list[Made] = field(default_factory=list)
+    called: list[Called] = field(default_factory=list)
 
 
 def owner(b: Bound) -> Scope:
@@ -106,6 +132,9 @@ class Collector:
             self.comprehension(node)
         elif isinstance(node, ast.Name):
             self.name(node)
+        elif isinstance(node, ast.Nonlocal):
+            for name in node.names:
+                self.scope.nonlocals.setdefault(name, node)
         else:
             if isinstance(node, ast.ExceptHandler) and node.name is not None:
                 self.scope.stored.add(node.name)
@@ -122,9 +151,14 @@ class Collector:
             self.scope.looped.add(name)
 
     def name(self, node: ast.Name) -> None:
-        if isinstance(node.ctx, ast.Load):
+        shadowed = any(node.id in b.names for b in self.context)
+        if not shadowed:
+            self.scope.touched.setdefault(node.id, []).append(node)
+        read = isinstance(node.ctx, ast.Load)
+        if read or (not shadowed and node.id in self.scope.nonlocals):
             self.scope.uses.append((node, tuple(self.context)))
-        elif not any(node.id in b.names for b in self.context):
+            self.scope.writes += [] if read else [self.scope.uses[-1]]
+        elif not shadowed:
             self.scope.stored.add(node.id)
             self.store(node.id)
 
@@ -175,34 +209,53 @@ def collect(scope: Scope, nest: Nest) -> None:
             )
 
 
+def check_nonlocals(scope: Scope) -> None:
+    for name, node in scope.nonlocals.items():
+        found = None if scope.parent is None else lookup(scope.parent, name, scope.context)
+        if name in scope.params:
+            problem = f"`{name}` is a parameter of `{shown_name(scope.name)}` and also `nonlocal`"
+        elif found is None or found.function or isinstance(found.target, Binder):
+            problem = f"`nonlocal {name}` needs a variable `{name}` of a function around `{shown_name(scope.name)}`"
+        else:
+            continue
+        raise error_at(node, Code.UNBOUND_VARIABLE, problem, help_only(f"assign `{name}` in the function around it"))
+
+
 def scopes_of(root: Scope) -> list[Scope]:
     return [root, *(s for child in root.children for s in scopes_of(child))]
 
 
-def needed(scope: Scope) -> set[tuple[str, Bound]]:
-    out: set[tuple[str, Bound]] = set()
-    for node, context in scope.uses:
-        found = lookup(scope, node.id, context)
-        if found is not None and found.function:
-            assert isinstance(found.target, Scope)
-            out |= found.target.needs
-        elif found is not None:
-            out.add((node.id, found.target))
-    for child in scope.children:
-        out |= child.needs
-    return {(n, b) for n, b in out if owner(b) is not scope}
+Free = set[tuple[str, Bound]]
+
+
+def bound_uses(scope: Scope, uses: list[tuple[ast.Name, tuple[Binder, ...]]]) -> tuple[Free, list[Scope]]:
+    found = [(node.id, lookup(scope, node.id, context)) for node, context in uses]
+    variables = {(name, f.target) for name, f in found if f is not None and not f.function}
+    return variables, [f.target for _, f in found if f is not None and f.function and isinstance(f.target, Scope)]
+
+
+def outer_only(scope: Scope, found: Free) -> Free:
+    return {(name, target) for name, target in found if owner(target) is not scope}
+
+
+def solve_scope(scope: Scope) -> bool:
+    variables, called = bound_uses(scope, scope.uses)
+    written, _ = bound_uses(scope, scope.writes)
+    within = [*called, *scope.children]
+    needs = outer_only(scope, variables.union(*(s.needs for s in within)))
+    changes = outer_only(scope, written.union(*(s.changes for s in within)))
+    grown = not (needs <= scope.needs and changes <= scope.changes)
+    scope.needs |= needs
+    scope.changes |= changes
+    return grown
 
 
 def solve(root: Scope) -> None:
     inner = scopes_of(root)[1:]
-    changed = True
-    while changed:
-        changed = False
-        for scope in inner:
-            needs = needed(scope)
-            if not needs <= scope.needs:
-                scope.needs |= needs
-                changed = True
+    for scope in [root, *inner]:
+        check_nonlocals(scope)
+    while any([solve_scope(scope) for scope in inner]):
+        pass
 
 
 class Rewriter(ComprehensionScopes):
@@ -211,6 +264,7 @@ class Rewriter(ComprehensionScopes):
         self.nest = nest
         self.functions = functions
         self.context: list[Binder] = []
+        self.loops = 0
 
     def captured(self, inner: Scope, site: ast.AST) -> list[ast.expr]:
         for name, binder in inner.needs:
@@ -226,7 +280,19 @@ class Rewriter(ComprehensionScopes):
         return [loaded(name, site) for name in inner.captures()]
 
     def unstable(self, inner: Scope) -> frozenset[str]:
-        return frozenset(n for n, b in inner.needs if isinstance(b, Binder) or n in b.unstable())
+        return frozenset(
+            n for n, b in inner.needs if isinstance(b, Binder) or n in b.unstable() or changed_by_child(n, b)
+        )
+
+    def made(self, inner: Scope, node: ast.AST, text: str) -> FunctionValue:
+        value = FunctionValue(inner.name, self.captured(inner, node), node, text, self.unstable(inner))
+        value.changed = inner.changed_names()
+        return value
+
+    def value(self, inner: Scope, node: ast.AST, text: str) -> FunctionValue:
+        value = self.made(inner, node, text)
+        self.nest.made.append(Made(value, inner, self.scope, bool(self.loops or self.context)))
+        return value
 
     def function(self, node: ast.Name) -> Scope | None:
         found = lookup(self.scope, node.id, tuple(self.context))
@@ -240,7 +306,7 @@ class Rewriter(ComprehensionScopes):
             return node
         inner = self.function(node)
         if inner is not None:
-            return FunctionValue(inner.name, self.captured(inner, node), node, node.id, self.unstable(inner))
+            return self.value(inner, node, node.id)
         if lookup(self.scope, node.id, tuple(self.context)) is None and node.id in self.functions:
             return FunctionValue(node.id, [], node, node.id)
         return node
@@ -250,6 +316,7 @@ class Rewriter(ComprehensionScopes):
         captures: list[ast.expr] = []
         if inner is not None:
             captures = self.captured(inner, node.func)
+            self.nest.called.append(Called(inner, self.scope, node.func))
             node.func = loaded(inner.name, node.func)
         elif not isinstance(node.func, ast.Name):
             node.func = self.visit(node.func)
@@ -258,18 +325,59 @@ class Rewriter(ComprehensionScopes):
         return node
 
     def visit_Lambda(self, node: ast.Lambda) -> ast.expr:
-        inner = self.nest.scopes[node]
-        return FunctionValue(inner.name, self.captured(inner, node), node, source_text(node), self.unstable(inner))
+        return self.value(self.nest.scopes[node], node, source_text(node))
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
-        inner = self.nest.scopes[node]
-        return NestedDef(FunctionValue(inner.name, self.captured(inner, node), node, node.name, self.unstable(inner)))
+        return NestedDef(self.made(self.nest.scopes[node], node, node.name))
+
+    def visit_Nonlocal(self, node: ast.Nonlocal) -> ast.stmt:
+        return placed(ast.Pass(), node)
+
+    def repeating(self, node: ast.stmt) -> ast.stmt:
+        self.loops += 1
+        self.generic_visit(node)
+        self.loops -= 1
+        return node
+
+    visit_For = repeating
+    visit_AsyncFor = repeating
+    visit_While = repeating
 
     def enter(self, node: Comprehension) -> None:
         self.context.append(self.nest.binders[node])
 
     def leave(self) -> None:
         self.context.pop()
+
+
+def changed_by_child(name: str, scope: Scope) -> bool:
+    return any((name, scope) in child.changes for child in scope.children)
+
+
+def before(a: ast.AST, b: ast.AST) -> bool:
+    return (*order_of(a), getattr(a, "col_offset", 0)) < (*order_of(b), getattr(b, "col_offset", 0))
+
+
+def alone(made: Made, nest: Nest, name: str, bound: Bound) -> bool:
+    if not isinstance(bound, Scope):
+        return False
+    inner, site = made.inner, made.value
+    others = any(name in {n for n, _ in c.needs} for c in bound.children if c is not inner)
+    calls = [c for c in nest.called if c.inner is inner]
+    return (
+        made.creator is bound
+        and inner.parent is bound
+        and not made.repeated
+        and not others
+        and sum(m.inner is inner for m in nest.made) == 1
+        and all(before(a, site) for a in bound.touched.get(name, []))
+        and all(c.creator is bound and before(c.site, site) for c in calls)
+    )
+
+
+def settle_sharing(nest: Nest) -> None:
+    for made in nest.made:
+        made.value.shared = frozenset(n for n, b in made.inner.needs if not alone(made, nest, n, b))
 
 
 def template() -> ast.FunctionDef:
@@ -313,11 +421,12 @@ def lift_closures(
     nest = Nest(fresh)
     root = Scope(func, name, None)
     collect(root, nest)
-    if not root.children and not any(n.id in functions for n, _ in root.uses):
+    if not root.children and not root.nonlocals and not any(n.id in functions for n, _ in root.uses):
         return
     solve(root)
     bodies = {s.name: rewritten(s, nest, functions) for s in scopes_of(root)}
     func.body = bodies.pop(name)
+    settle_sharing(nest)
     for scope in scopes_of(root)[1:]:
         node = lifted_node(scope, bodies[scope.name])
-        lifted[scope.name] = Lifted(node, len(scope.needs), isinstance(scope.node, ast.Lambda))
+        lifted[scope.name] = Lifted(node, len(scope.needs), isinstance(scope.node, ast.Lambda), scope.changed_names())

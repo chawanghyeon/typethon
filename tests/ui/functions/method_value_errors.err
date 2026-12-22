@@ -1,0 +1,26 @@
+error[lent-function]: `self.on_a` would keep `self` for later, but `Bot.install` only borrows it, and CPython shares the object
+  --> method_value_errors.py:12:30
+   |
+12 |         self.handlers["a"] = self.on_a
+   |                              ^^^^^^^^^
+   = help: pass `self.on_a` where a `Callable[...]` parameter takes it, or keep `Class.method` and give it `self` when you call it
+
+error[invalid-argument-type]: `str.upper` takes the object as its first argument, so its `Callable[...]` needs a parameter for it
+  --> method_value_errors.py:16:28
+   |
+16 |     f: Callable[[], str] = str.upper
+   |                            ^^^^^^^^^
+
+error[invalid-argument-type]: `len` does not take int
+  --> method_value_errors.py:21:34
+   |
+21 |     size: Callable[[int], int] = len
+   |                                  ^^^
+
+error[unresolved-attribute]: `Bot` has no field `on_a`
+  --> method_value_errors.py:26:9
+   |
+26 |     f = bot.on_a
+   |         ^^^^^^^^
+
+4 errors

@@ -64,7 +64,7 @@ def test_every_intrinsic_has_one_rendering() -> None:
 def test_every_name_the_checker_accepts_names_an_intrinsic() -> None:
     owned = [names for owner, names in METHOD_OWNERS.items() if owner not in ("int", "float")]
     accepted = set().union(*owned, BUILTINS - LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING)
-    rewritten = {"items", "keys", "values", "remove", "isinstance", "open", "format", "ascii"}
+    rewritten = {"items", "keys", "values", "remove", "isinstance", "open", "format", "ascii", "callable"}
     assert accepted - {i.value for i in Intrinsic} == rewritten
 
 

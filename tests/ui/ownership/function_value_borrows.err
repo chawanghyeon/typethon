@@ -16,11 +16,4 @@ error[borrow-conflict]: `xs` is borrowed by another argument of this call
 35 |     print(apply(lambda n: n + len(xs), xs))
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[readonly-parameter]: a nested function reads `xs` of the function around it and cannot change it
-  --> function_value_borrows.py:42:9
-   |
-42 |         xs.append(n)
-   |         ^^
-   = help: pass `xs` to it as an `inout[...]` parameter
-
-4 errors
+3 errors

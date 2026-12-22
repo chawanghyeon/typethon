@@ -1,0 +1,127 @@
+import ast
+import copy
+from collections.abc import Callable, Container
+
+from typethon.astutil import indexed, is_literal, loaded, named, placed, same_expression, sole_argument, store_name
+from typethon.codes import Code
+from typethon.errors import error_at, help_only
+from typethon.program import Keyed
+from typethon.unpacking import simple_root
+
+KEYED = ("sorted", "min", "max")
+
+
+NOT_A_KEY = "`key` takes a lambda, the name of a function or a method"
+
+
+METHOD_OWNERS = ("str", "bytes", "int", "float", "list", "dict", "set", "tuple")
+
+
+def keyed_name(node: ast.Call, callables: Container[str]) -> str | None:
+    f = node.func
+    if isinstance(f, ast.Name) and f.id in KEYED:
+        return f.id
+    if not isinstance(f, ast.Attribute) or f.attr != "sort":
+        return None
+    key = next((kw.value for kw in node.keywords if kw.arg == "key"), None)
+    function = isinstance(key, ast.Lambda | ast.Attribute) or named(key, callables)
+    return "sort" if function else None
+
+
+def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr]:
+    if isinstance(key, ast.Lambda):
+        a = key.args
+        if len(a.args) != 1 or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults:
+            raise error_at(key, Code.INVALID_ARGUMENTS, "a key lambda takes exactly one parameter")
+        return a.args[0].arg, key.body
+    if not isinstance(key, ast.Name | ast.Attribute):
+        raise error_at(key, Code.INVALID_ARGUMENT_TYPE, NOT_A_KEY)
+    param = f"$k{fresh()}"
+    if isinstance(key, ast.Attribute) and named(key.value, METHOD_OWNERS):
+        method = placed(ast.Attribute(loaded(param, key), key.attr, ast.Load()), key)
+        return param, placed(ast.Call(func=method, args=[], keywords=[]), key)
+    call = ast.Call(func=key, args=[loaded(param, key)], keywords=[])
+    return param, placed(call, key)
+
+
+def default_of(node: ast.Call, name: str, getters: Container[str]) -> ast.expr | None:
+    kw = next((k for k in node.keywords if k.arg == "default"), None)
+    if kw is None or name not in ("min", "max"):
+        return None
+    value = kw.value
+    pure = isinstance(value, ast.Name) or is_literal(value)
+    if len(node.args) != 1 or simple_root(node.args[0], getters) is None or not pure:
+        raise error_at(
+            value,
+            Code.INVALID_ARGUMENTS,
+            f"`{name}` with a key and a default takes a variable, a field or a list element, and a constant or a name "
+            "as the default, because the default is only read for an empty list",
+        )
+    node.keywords.remove(kw)
+    return value
+
+
+def sorted_root(receiver: ast.expr, param: str, body: ast.expr, getters: Container[str]) -> None:
+    root = simple_root(receiver, getters)
+    if root is None:
+        raise error_at(receiver, Code.INVALID_CALL, "`sort` with a key sorts a variable, a field or a list element")
+    for n in ast.walk(body):
+        if isinstance(n, ast.Name) and n.id == root.id != param:
+            raise error_at(
+                n,
+                Code.BORROW_CONFLICT,
+                f"the key reads `{n.id}`, which CPython empties while `sort` runs",
+                help_only("use `sorted`"),
+            )
+
+
+class KeyRewriter(ast.NodeTransformer):
+    def __init__(
+        self, fresh: Callable[[], str], keyed: dict[ast.Call, Keyed], callables: Container[str], getters: set[str]
+    ) -> None:
+        self.fresh = fresh
+        self.getters = getters
+        self.keyed = keyed
+        self.callables = callables
+
+    def entry_key(self, node: ast.Call, key: ast.expr) -> tuple[str, ast.expr] | None:
+        entries = sole_argument(node, alone=False)
+        if entries is None or not isinstance(key, ast.Attribute) or key.attr != "get":
+            return None
+        if not same_expression(key.value, entries):
+            return None
+        param = f"$k{self.fresh()}"
+        return param, indexed(entries, loaded(param, key), key)
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        name = keyed_name(node, self.callables)
+        key = next((kw for kw in node.keywords if kw.arg == "key"), None)
+        if name is None or key is None:
+            return node
+        default = default_of(node, name, self.getters)
+        param, body = self.entry_key(node, key.value) or key_function(key.value, self.fresh)
+        hidden = None
+        if isinstance(node.func, ast.Attribute):
+            sorted_root(node.func.value, param, body, self.getters)
+            items = copy.deepcopy(node.func.value)
+        elif len(node.args) != 1:
+            raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` with a key takes one list")
+        elif name != "sorted" and simple_root(node.args[0], self.getters) is not None:
+            items = copy.deepcopy(node.args[0])
+        else:
+            hidden = (f"$s{self.fresh()}", node.args[0])
+            items = loaded(hidden[0], node.args[0])
+        target = store_name(param, key.value)
+        keys = ast.ListComp(elt=body, generators=[ast.comprehension(target, items, [], 0)])
+        key.value = placed(keys, key.value)
+        self.keyed[node] = Keyed(keys, hidden)
+        if name == "sort" or hidden is not None:
+            return node
+        source, node.args = node.args[0], []
+        picked = placed(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
+        if default is None:
+            return picked
+        count = placed(ast.Call(func=loaded("len", node), args=[copy.deepcopy(source)], keywords=[]), node)
+        empty = placed(ast.Compare(left=count, ops=[ast.Eq()], comparators=[placed(ast.Constant(0), node)]), node)
+        return placed(ast.IfExp(test=empty, body=default, orelse=picked), node)

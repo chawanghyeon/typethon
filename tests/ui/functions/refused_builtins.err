@@ -19,13 +19,6 @@ error[unsupported-syntax]: `slice` is not supported: a slice is written inside `
   |           ^^^^^
   = help: write `xs[a:b:c]`
 
-error[unsupported-syntax]: `callable` is not supported: every call is checked when it compiles, so a value is a function or it is not
- --> refused_builtins.py:9:11
-  |
-9 |     print(callable(main))
-  |           ^^^^^^^^
-  = help: annotate the parameter `Callable[...]`
-
 error[unsupported-syntax]: `vars` is not supported: objects hold no dict of attributes
   --> refused_builtins.py:10:11
    |
@@ -46,4 +39,4 @@ error[unresolved-import]: `math.gamma` is not supported: CPython computes it wit
 12 |     print(math.gamma(1.0), math.lgamma(2.0))
    |           ^^^^^^^^^^
 
-7 errors
+6 errors

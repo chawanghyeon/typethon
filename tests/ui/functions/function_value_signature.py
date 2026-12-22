@@ -35,16 +35,11 @@ def two_parameters() -> None:
     print(apply(lambda a, b: a + b, 1))
 
 
-def builtin() -> None:
-    print(apply(len, 1))
-
-
 def main() -> None:
     wrong_type()
     changes()
     generator()
     two_parameters()
-    builtin()
 
 
 if __name__ == "__main__":

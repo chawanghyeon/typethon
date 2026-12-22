@@ -474,6 +474,7 @@ class InstanceOf:
     always: bool = False
     optional: bool = False
     variant: int | None = None
+    never: bool = False
 
 
 @dataclass(frozen=True)
@@ -538,13 +539,20 @@ class FunctionValue(ast.expr):
     captures: list[ast.expr]
 
     def __init__(
-        self, func: str, captures: list[ast.expr], node: ast.AST, text: str, unstable: frozenset[str] = frozenset()
+        self,
+        func: str,
+        captures: list[ast.expr],
+        node: ast.AST,
+        text: str,
+        unstable: frozenset[str] = frozenset(),
     ) -> None:
         super().__init__()
         self.func = func
         self.captures = captures
         self.text = text
         self.unstable = unstable
+        self.changed: frozenset[str] = frozenset()
+        self.shared: frozenset[str] = frozenset()
         write_as(placed(self, node), ast.Name(text))
 
 
@@ -831,6 +839,7 @@ class Program:
     scopes: set[ast.Try] = field(default_factory=set)
     lent_items: set[ast.expr] = field(default_factory=set)
     borrowed: set[ast.expr] = field(default_factory=set)
+    bound_values: dict[ast.expr, FunctionValue] = field(default_factory=dict)
 
     def coroutine_cycles(self) -> set[str]:
         graph = {

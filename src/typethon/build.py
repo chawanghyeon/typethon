@@ -597,6 +597,9 @@ class Builder(PlaceBuilder):
         if not steps and e in self.prog.rewrites:
             self.rewritten(self.prog.rewrites[e], dest)
             return
+        if not steps and e in self.prog.bound_values:
+            self.into_FunctionValue(self.prog.bound_values[e], dest)
+            return
         if not steps:
             getattr(self, f"into_{type(e).__name__}")(e, dest)
             return
@@ -934,6 +937,9 @@ class Builder(PlaceBuilder):
 
     def instance_test(self, e: ast.Call, target: InstanceOf, dest: Place) -> None:
         where = span_of(e)
+        if target.never:
+            self.push(Assign(dest, Use(Constant(False, BOOL)), where))
+            return
         if target.always and not target.optional:
             self.push(Assign(dest, Use(Constant(True, BOOL)), where))
             return

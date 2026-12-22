@@ -605,8 +605,13 @@ Structures that would hold references, such as graphs, hold list indices instead
 - A `def` inside a function is a nested function: it reads the variables of the functions around it when it is
   called, as CPython's closures do, and calls itself and the nested functions beside it. It compiles as a function
   of its own that takes those variables as extra read-only arguments, so a direct call costs what any call costs.
-  A nested function cannot change a variable it reads from outside, as Rust's `Fn` closure cannot; pass that
-  variable as an `inout` parameter. A variable it reads must be assigned before the nested function is first
+  A nested function that changes a variable of the function around it, with `nonlocal count; count += 1` or in place
+  as `items.append(x)`, takes it as an `inout` argument, so each call changes the variable itself, through any number
+  of levels; the variable must belong to an enclosing function and cannot be one of its parameters. A nested function
+  that is stored, returned or passed on keeps the variable it changes inside its own value, which then owns it:
+  the maker must not read or change the variable after the function value is made, and no other function may
+  change it, or the program is rejected with `shared-reference`, because CPython's function would share the
+  variable. A variable it reads must be assigned before the nested function is first
   called or passed, and a nested function whose name is also a variable, defined twice, or reading a variable
   that another one shadows where it is called is rejected.
 - A local variable or parameter may have the name of a function of the module, a builtin or a library name, as
@@ -618,7 +623,15 @@ Structures that would hold references, such as graphs, hold list indices instead
   pointer to a struct on the caller's stack that holds the call and the variables the function reads, so passing one
   allocates nothing, and it borrows those variables for the call, so the call cannot also change them through an
   `inout` argument. A function value takes each parameter by position and read-only, and cannot be a generator, a
-  coroutine, a method or a builtin such as `len`; pass a lambda that calls it.
+  coroutine, or `async def` (an `Awaitable` function value is not supported yet). A bound method `obj.method`,
+  `self.method`, a method of the class `Cls.method` (its object first), a static method, a class or enum
+  (`{"circle": Circle}`), a builtin such as `len`, `int` or `str`, and a method of a builtin type such as `str.upper`
+  are function values where a `Callable[...]` is expected, and in `key=` and `map(...)`: typethon writes the call
+  they stand for as a lambda. A bound method on a local object lends it, as a method call does, and a bound
+  method that is kept (a field, a list, a return value) owns the object it is bound to, which is moved into the
+  function value; `self.method` of a borrowed `self` cannot be kept, as Rust's `&self` cannot outlive the method.
+  `callable(x)` is decided when compiling: a function value or an object whose class has `__call__` is true, anything
+  else false. `import inspect` and `__annotations__` are not supported.
 - A `Callable[...]` anywhere else, as the type of a variable, a field, an item of a list or dict, a return value, an
   optional (`Callable[[int], int] | None`) or a module value, is an owned function value, as Rust's `Box<dyn Fn>`
   is. `OPS: dict[str, Callable[[int, int], int]] = {"+": add, "-": sub}`, `def adder(n: int) -> Callable[[int], int]`
@@ -629,9 +642,10 @@ Structures that would hold references, such as graphs, hold list indices instead
   variables its function reads, each copied when its type is immutable (`int`, `str`, a tuple, another function
   value) or moved out of the variable when it is not (a list or an object, which then cannot be used again, as
   after any move), so a closure never shares a variable with its maker. A variable it reads must therefore never
-  change after the function value is made: a variable assigned twice, or in a loop (the `[lambda: i for i in ...]`
-  trap, where CPython's functions all see the last `i`), is rejected, and so is a function value that reads a
-  variable it cannot own. An owned function value is a counted block on the heap, so copying one (`g = f`, reading
+  change after the function value is made, by the maker or by another function: a variable that is assigned again
+  and read through the function value, in a loop (the `[lambda: i for i in ...]` trap, where CPython's functions all
+  see the last `i`) or by a sibling `nonlocal`, is rejected, and so is a function value that reads a variable it
+  cannot own. An owned function value is a counted block on the heap, so copying one (`g = f`, reading
   it from a dict or list) adds one to its count and no code runs twice; a function of the module that reads no
   variable needs no block at all. An owned function value lends itself to a `Callable[...]` parameter. It cannot be
   printed (CPython prints an address), is compared by identity, and cannot be a dict key or cross to Python in an
@@ -655,8 +669,12 @@ Structures that would hold references, such as graphs, hold list indices instead
   assigns before the wrapper, which a wrapper may rebind with `nonlocal` (one module variable for each decorated
   function, changed with `global`); stacked decorators, applied bottom first; methods (`self` is a parameter like any
   other); and `async def` wrappers that `await func(...)`. A wrapper may use `args` and `kwargs` only in `func(*args,
-  **kwargs)`, may call `func` and read `func.__name__`, but cannot use `func` as a value, and a decorator that
-  registers the function and returns it, `return func`, is rejected: register in a function that runs at start.
+  **kwargs)`, may call `func` and read `func.__name__`, but cannot use `func` as a value. A decorator whose last
+  statement is `return func`, written alone or with arguments (`@command("echo")`), registers the function: its
+  calls and `NAME[key] = func` stores are written after the `def` and run once when the module loads, and `func`
+  stands for the decorated function, so `HANDLERS.append(func)` and `COMMANDS[func.__name__] = func` work. It must
+  be the outermost decorator, and a method cannot use one. A decorator above `@staticmethod` is the same as below
+  it; one above `@property` or `@classmethod` is rejected, because CPython's wrapper cannot call those objects.
   A decorator that no function uses is not compiled, so its `ParamSpec` annotations cost nothing.
 - `T = TypeVar("T")` at the top level is a type variable, and a top-level function whose parameters use one, or
   take a `Sequence[X]` or `Iterable[X]`, is generic: `def first(xs: list[T]) -> T`. typethon checks its body once

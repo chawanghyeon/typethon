@@ -1,6 +1,6 @@
 # unsupported-syntax
 
-The construct is valid Python that typethon does not compile, such as `nonlocal`, `**kwargs` or a `return` inside `finally`. Write it with the constructs typethon supports.
+The construct is valid Python that typethon does not compile, such as a `return` inside `finally`. Write it with the constructs typethon supports.
 
 ## Rejected
 

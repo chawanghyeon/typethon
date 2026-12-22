@@ -12,6 +12,7 @@ from typethon.astutil import (
     int_literal,
     is_literal,
     named,
+    only_positional,
     placed,
     string_literal,
     subscripts,
@@ -136,7 +137,7 @@ def plain_parameters(node: ast.FunctionDef) -> bool:
 def cache_problem(node: ast.FunctionDef, executable: bool) -> str | None:
     if not executable:
         return "keeps its results only in a program, as the values of an extension module are read-only"
-    if node.args.args == [] and not (node.args.vararg or node.args.kwarg or node.args.kwonlyargs):
+    if node.args.args == [] and only_positional(node.args):
         return None if node.returns is not None else "needs its return type"
     if not plain_parameters(node):
         return "takes positional parameters without defaults"

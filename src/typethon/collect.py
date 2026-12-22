@@ -640,8 +640,7 @@ class Collector(CheckContext):
         defaults: list[ast.expr | None] = [None] * (len(a.args) - len(a.defaults))
         for i, (arg, default) in enumerate(zip(a.args, [*defaults, *a.defaults], strict=True)):
             if i < len(captured):
-                taken = Mode.OWN if isinstance(func.ret, AsyncIterT) else Mode.READ
-                self.add_param(func, arg, Param(arg.arg, captured[i], taken, captured=True))
+                self.add_param(func, arg, Param(arg.arg, captured[i], self.captured_mode(func, arg.arg), captured=True))
             else:
                 self.parameter(func, arg, default, ParamKind.POSITIONAL)
         if a.vararg is not None:
@@ -652,6 +651,13 @@ class Collector(CheckContext):
             self.parameter(func, a.kwarg, None, ParamKind.KWARGS)
         self.funcs[func.name] = func
         return func
+
+    def captured_mode(self, func: Func, name: str) -> Mode:
+        if isinstance(func.ret, AsyncIterT):
+            return Mode.OWN
+        lifted = self.lifted.get(func.name)
+        written = lifted is not None and name in lifted.changes
+        return Mode.INOUT if written or self.module.modes.of(func.name, name, Mode.READ) is Mode.INOUT else Mode.READ
 
     def parameter(self, func: Func, arg: ast.arg, default: ast.expr | None, kind: ParamKind) -> None:
         mode, ann = moded(arg.annotation) if arg.annotation is not None else (Mode.READ, None)

@@ -4,6 +4,7 @@ import copy
 from typethon.astutil import (
     generic_name,
     is_none,
+    is_place,
     loaded,
     part_of,
     placed,
@@ -19,8 +20,8 @@ from typethon.decimals import NATIVE_CALLS
 from typethon.errors import CHANGING_COPY, Applicability, Fix, error_at, help_only, inserted, replaced, span_of
 from typethon.files import SPECIAL_CALLS
 from typethon.fs import is_path_name
+from typethon.key_arguments import NOT_A_KEY
 from typethon.keywords import Hidden, given_twice, keyword_binding, spread_arguments, takes_keywords
-from typethon.lower import NOT_A_KEY
 from typethon.math_calls import MathCalls
 from typethon.methods import (
     KEYWORD_METHODS,
@@ -89,7 +90,13 @@ from typethon.types import (
     temporal,
 )
 
-SPECIAL_BUILTINS = {"isinstance": "instance_call", "next": "next_item", "anext": "anext_call", "pow": "pow_mod"}
+SPECIAL_BUILTINS = {
+    "isinstance": "instance_call",
+    "callable": "callable_call",
+    "next": "next_item",
+    "anext": "anext_call",
+    "pow": "pow_mod",
+}
 ASYNC_ITERATOR_METHODS = ("aclose", "asend", "athrow")
 MODULE_CALLS = {
     "math": "math_call",
@@ -392,9 +399,10 @@ class Callee(MathCalls, DecimalCalls, Temporals):
         if owner is not None:
             return self.temporal_static(e, f, owner)
         static = self.static_method(f)
-        if static is None:
-            return None
-        return self.invoke(e, static, static.params, f"`{f.attr}`")
+        return None if static is None else self.invoke_static(e, f, static)
+
+    def invoke_static(self, e: ast.Call, f: ast.Attribute, callee: Func) -> Type:
+        return self.invoke(e, callee, callee.params, f"`{f.attr}`")
 
     def special_receiver(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None:
         if temporal(recv):
@@ -495,9 +503,14 @@ class Callee(MathCalls, DecimalCalls, Temporals):
         return found if found is not None and found.decorator == "property" else None
 
     def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
+        if not callee.receiver and is_place(f.value):
+            return self.invoke_static(e, f, callee)
         if not callee.receiver:
             raise error_at(
-                f, Code.INVALID_CALL, f"`{callee.name}` is a static method", help_only("call it on the class")
+                f,
+                Code.INVALID_CALL,
+                f"`{callee.name}` is a static method",
+                help_only("call it on the class or on a variable"),
             )
         callee = self.changing_call(e, callee)
         receiver, *params = callee.params

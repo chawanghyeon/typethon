@@ -93,6 +93,7 @@ class PlaceBuilder(AwaitBuilder):
     def is_place(self, e: ast.expr) -> bool:
         prog = self.prog
         made = e in prog.fresh_subscripts or e in prog.rewrites or e in prog.value_reads or self.type_named(e)
+        made = made or e in prog.bound_values
         made = made or (isinstance(e, ast.Attribute) and self.prog.types.get(e.value) == UUID)
         return isinstance(e, MEMBER) and not made and not self.enum_read(e)
 

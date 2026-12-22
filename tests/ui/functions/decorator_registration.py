@@ -4,8 +4,16 @@ HANDLERS: list[Callable[[int], int]] = []
 
 
 def register(func: Callable[[int], int]) -> Callable[[int], int]:
+    count = len(HANDLERS)
     HANDLERS.append(func)
+    print(count)
     return func
+
+
+class Router:
+    @register
+    def route(self, x: int) -> int:
+        return x
 
 
 @register

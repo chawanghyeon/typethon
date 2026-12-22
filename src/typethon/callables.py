@@ -1,7 +1,7 @@
 from typethon.c_types import c_function, ctype, drop, mangle
 from typethon.mir import Aggregate, Assign, Body
-from typethon.program import Program
-from typethon.types import NONE, BoxFnT, ClosureT, FnT, Type, is_copy
+from typethon.program import Param, Program
+from typethon.types import NONE, BoxFnT, ClosureT, FnT, Mode, Type, is_copy
 
 STATIC_REFS = "INT64_C(1) << 60"
 
@@ -18,9 +18,21 @@ def thunk_name(t: ClosureT, held: bool = False) -> str:
     return ("tt_kthunk_" if held else "tt_thunk_") + mangle(t)
 
 
-def captured_types(prog: Program, t: ClosureT) -> list[Type]:
+def captured_params(prog: Program, t: ClosureT) -> list[Param]:
     params = prog.funcs[t.func].params
-    return [p.type for p in params[: len(params) - len(t.sig.params)]]
+    return params[: len(params) - len(t.sig.params)]
+
+
+def captured_types(prog: Program, t: ClosureT) -> list[Type]:
+    return [p.type for p in captured_params(prog, t)]
+
+
+def by_pointer(p: Param) -> bool:
+    return p.mode is Mode.INOUT or not is_copy(p.type)
+
+
+def field_type(p: Param) -> str:
+    return ctype(p.type) + " *" if by_pointer(p) else ctype(p.type)
 
 
 def header_def(t: FnT) -> str:
@@ -29,14 +41,14 @@ def header_def(t: FnT) -> str:
 
 
 def closure_def(prog: Program, t: ClosureT) -> str:
-    fields = "".join(f" {argument_type(c)} c{i};" for i, c in enumerate(captured_types(prog, t)))
+    fields = "".join(f" {field_type(p)} c{i};" for i, p in enumerate(captured_params(prog, t)))
     return f"struct {ctype(t)} {{ {ctype(t.sig)} head;{fields} }};"
 
 
 def thunk(prog: Program, t: ClosureT, held: bool = False) -> str:
-    captured = captured_types(prog, t)
+    captured = captured_params(prog, t)
     params = ", ".join([f"{ctype(t.sig)} *self", *(f"{argument_type(p)} a{i}" for i, p in enumerate(t.sig.params))])
-    fields = [f"&c->c{i}" if held and not is_copy(c) else f"c->c{i}" for i, c in enumerate(captured)]
+    fields = [f"&c->c{i}" if held and by_pointer(p) else f"c->c{i}" for i, p in enumerate(captured)]
     args = ", ".join([*fields, *(f"a{i}" for i in range(len(t.sig.params)))])
     call = f"{c_function(t.func)}({args})"
     owner = block_name(t) if held else ctype(t)

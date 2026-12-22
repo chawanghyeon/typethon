@@ -122,6 +122,7 @@ BUILTINS = {
     "any",
     "all",
     "isinstance",
+    "callable",
     "next",
     "anext",
     "open",

@@ -18,6 +18,7 @@ REJECTED = {
     "`asyncio.run` already stops tasks with `CancelledError` on SIGINT and SIGTERM",
     "pickle": "it writes any object of the program and reads back whatever type the file holds; "
     "write `json` (`import json`) or a model's `model_dump_json`",
+    "inspect": "a function's signature is fixed when compiling, and no typed signature describes what it reads",
     "socket": "typethon has no sockets yet; a server program is served by the web runtime",
     "sse_starlette": (
         'return `StreamingResponse(events(), media_type="text/event-stream")` of a generator that yields "data: ..."'

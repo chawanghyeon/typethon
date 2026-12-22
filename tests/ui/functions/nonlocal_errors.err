@@ -1,0 +1,50 @@
+error[unbound-variable]: `nonlocal total` needs a variable `total` of a function around `at_top`
+ --> nonlocal_errors.py:7:5
+  |
+7 |     nonlocal total
+  |     ^^^^^^^^^^^^^^
+  = help: assign `total` in the function around it
+
+error[unbound-variable]: `nonlocal total` needs a variable `total` of a function around `inner`
+  --> nonlocal_errors.py:13:9
+   |
+13 |         nonlocal total
+   |         ^^^^^^^^^^^^^^
+   = help: assign `total` in the function around it
+
+error[unbound-variable]: `x` is a parameter of `inner` and also `nonlocal`
+  --> nonlocal_errors.py:21:9
+   |
+21 |         nonlocal x
+   |         ^^^^^^^^^^
+   = help: assign `x` in the function around it
+
+error[shared-reference]: `inc` changes `n`, and CPython's function would share that variable with the code around it, while `inc` keeps a value of its own
+  --> nonlocal_errors.py:38:13
+   |
+38 |     return [inc, get]
+   |             ^^^
+   = help: use `n` only before `inc` is made, and make `inc` once outside any loop, or call `inc` only where it is written
+
+error[shared-reference]: `inc` changes `n`, and CPython's function would share that variable with the code around it, while `inc` keeps a value of its own
+  --> nonlocal_errors.py:49:13
+   |
+49 |     return [inc, inc]
+   |             ^^^
+   = help: use `n` only before `inc` is made, and make `inc` once outside any loop, or call `inc` only where it is written
+
+error[shared-reference]: `inc` changes `n`, and CPython's function would share that variable with the code around it, while `inc` keeps a value of its own
+  --> nonlocal_errors.py:60:9
+   |
+60 |     f = inc
+   |         ^^^
+   = help: use `n` only before `inc` is made, and make `inc` once outside any loop, or call `inc` only where it is written
+
+error[shared-reference]: `inc` changes `n`, and CPython's function would share that variable with the code around it, while `inc` keeps a value of its own
+  --> nonlocal_errors.py:75:20
+   |
+75 |         out.append(inc)
+   |                    ^^^
+   = help: use `n` only before `inc` is made, and make `inc` once outside any loop, or call `inc` only where it is written
+
+7 errors

@@ -1,15 +1,8 @@
-error[shared-reference]: `i` is assigned again or in a loop, and CPython's function would read its latest value, while `lambda: i` keeps the value `i` has when it is made
+error[shared-reference]: `i` is assigned again, in a loop or by another function, and CPython's function would read its latest value, while `lambda: i` keeps the value `i` has when it is made
  --> function_value_late_binding.py:7:20
   |
 7 |         out.append(lambda: i)
   |                    ^^^^^^^^^
   = help: make the function in a helper that takes the value as a parameter
 
-error[shared-reference]: `step` is assigned again or in a loop, and CPython's function would read its latest value, while `lambda: step` keeps the value `step` has when it is made
-  --> function_value_late_binding.py:14:12
-   |
-14 |     return lambda: step
-   |            ^^^^^^^^^^^^
-   = help: make the function in a helper that takes the value as a parameter
-
-2 errors
+1 error

@@ -276,6 +276,8 @@ class Places(CheckContext):
 
     def infer_Attribute(self, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
         named = self.named_attribute(e)
+        if named is None:
+            named = self.function_from(e, expected, use)
         if named is not None:
             return named
         if isinstance(e, ast.Subscript):

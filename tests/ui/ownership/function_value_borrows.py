@@ -35,20 +35,9 @@ def lambda_with_its_capture() -> None:
     print(apply(lambda n: n + len(xs), xs))
 
 
-def changes_its_capture() -> None:
-    xs = [1, 2]
-
-    def grow(n: int) -> int:
-        xs.append(n)
-        return n
-
-    print(grow(3))
-
-
 def main() -> None:
     passed_with_its_capture()
     lambda_with_its_capture()
-    changes_its_capture()
     changed_while_an_iterator_keeps_it()
 
 
