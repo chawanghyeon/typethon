@@ -1,7 +1,8 @@
 import ast
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import TypeGuard
 
 from typethon.astutil import placed, source_text, write_as
 from typethon.errors import Note
@@ -496,6 +497,10 @@ class SystemFn:
 
 
 CallTarget = Intrinsic | FnDef | Extern | SystemFn | InstanceOf | ClassT | SetT | EnumT | NamedT
+
+
+def defaulted_get(e: ast.expr, calls: Mapping[ast.Call, CallTarget]) -> TypeGuard[ast.Call]:
+    return isinstance(e, ast.Call) and len(e.args) == 2 and calls.get(e) is Intrinsic.DICT_GET
 
 
 @dataclass(frozen=True)

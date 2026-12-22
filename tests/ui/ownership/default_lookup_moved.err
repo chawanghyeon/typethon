@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: `groups.get` with a default gives the stored value or a default made here, so it cannot be moved
+ --> default_lookup_moved.py:7:17
+  |
+7 |     rows.append(groups.get("a", []))
+  |                 ^^^^^^^^^^^^^^^^^^^
+  = help: bind it to a name and read it, copy it with `copy.deepcopy(...)`, or use `setdefault`
+
+1 error

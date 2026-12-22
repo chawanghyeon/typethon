@@ -44,7 +44,7 @@ The programs are `tests/run/habits_*.py`, each with the workarounds it still nee
 | habit | decision |
 |---|---|
 | `graph[a] = []` guarded by `if a not in graph` | keep the annotation on `graph`; mypy also asks for one when the first use is `in` |
-| `graph.get(best, [])` for list values | keep rejected; write `if best in graph:`. `get` returns a value, and a default list would be a hidden copy |
+| `graph.get(best, [])` for list values | accepted for reading and for a name that borrows it: the stored list, or a default list held in a hidden variable; a change through it is rejected, and `setdefault` stores the default |
 
 ## Ownership rules that stay
 

@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Sequence
 from typing import NoReturn
 
 from typethon.astutil import (
@@ -18,7 +19,7 @@ from typethon.codes import Code
 from typethon.collect import (
     mismatch,
 )
-from typethon.context import CheckContext
+from typethon.context import CheckContext, Narrowed
 from typethon.errors import CompileError, error_at, help_only, readonly_fix, readonly_value
 from typethon.program import (
     FIELD_LOCAL,
@@ -103,6 +104,10 @@ def quiet(e: ast.expr) -> bool:
     return not any(isinstance(n, ast.Await) for n in nodes) and all(
         named(f, ("len", "str", "int", "sum")) for f in calls
     )
+
+
+def held_among(found: Sequence[Type | None]) -> Type | None:
+    return next((present(t) for t in found if t != NONE), None)
 
 
 class Assignments(CheckContext):
@@ -490,7 +495,7 @@ class Assignments(CheckContext):
             return False
         if var is not None:
             return var.kind is Kind.BORROW and (annot is None or not self.lends(value))
-        return annot is None and (self.lends(value) or self.is_reference(value) or self.is_stored(value))
+        return annot is None and (self.borrowable(value, False) or self.is_reference(value) or self.is_stored(value))
 
     def is_stored(self, value: ast.expr) -> bool:
         return self.is_member(value) and not is_copy(self.place_type(value))
@@ -500,13 +505,23 @@ class Assignments(CheckContext):
 
     def learn_borrow(self, target: ast.Name, value: ast.expr) -> None:
         modes, slot = self.module.modes, (self.current().name, self.bindings.key(target))
-        if slot[0] != INIT and slot not in modes.owning and any(map(self.lends, leaves(value))):
+        if slot[0] != INIT and slot not in modes.owning and self.lent_leaf(value):
             modes.borrowing.add(slot)
             raise CompileError()
 
+    def lent_leaf(self, value: ast.expr) -> bool:
+        parts = leaves(value)
+        if any(self.borrowable(leaf, False) for leaf in parts):
+            return True
+        return len(parts) > 1 and any(map(self.shared_reference, parts)) and any(map(self.made_here, parts))
+
+    def shared_reference(self, value: ast.expr) -> bool:
+        var = self.named_variable(value)
+        return var is not None and self.is_reference(value) and lendable_type(present(var.type) or var.type)
+
     def borrow_slot(self, target: ast.Name, value: ast.expr, declared: Type | None) -> None:
-        found = self.borrowed_types(target, value)
-        inner = next((present(t) for t in found if t != NONE), None)
+        found = self.borrowed_types(target, value, declared)
+        inner = held_among(found)
         t = declared if declared is not None or inner is None else inner if set(found) == {inner} else OptT(inner)
         if t is None or immutable(t) or any(got not in (t, present(t), NONE) for got in found):
             self.own_slot(target)
@@ -520,16 +535,52 @@ class Assignments(CheckContext):
         self.module.modes.owning.add((self.current().name, self.bindings.key(target)))
         raise CompileError()
 
-    def borrowed_types(self, target: ast.Name, value: ast.expr) -> list[Type]:
+    def borrowed_types(self, target: ast.Name, value: ast.expr, declared: Type | None) -> list[Type]:
         if isinstance(value, ast.IfExp):
-            return [t for part in self.each_branch(value, lambda b: self.borrowed_types(target, b)) for t in part]
+            return self.branch_types(target, value, declared)
         if is_none(value):
             return [self.read_as(value, NONE)]
-        if self.unknown(value) or not (self.lends(value) or self.is_variable_place(value)):
+        if self.unknown(value) or not self.borrowable(value, True):
             self.own_slot(target)
         if isinstance(value, ast.Name):
             self.alias(target, value)
         return [self.expr(value, None, Mode.READ)]
+
+    def borrowable(self, value: ast.expr, places: bool) -> bool:
+        return self.lends(value) or self.lends_default(value) or (places and self.is_variable_place(value))
+
+    def lends_default(self, value: ast.expr) -> bool:
+        call = method_call(value)
+        if call is None or call[1].attr != "get" or len(call[0].args) != 2:
+            return False
+        if self.unknown(access_path(call[1].value)[0]):
+            return False
+        table = self.variable_place(call[1].value)
+        return isinstance(table, DictT) and lendable_type(table.value)
+
+    def branch_types(self, target: ast.Name, value: ast.IfExp, declared: Type | None) -> list[Type]:
+        made: list[tuple[ast.expr, Narrowed]] = []
+
+        def visit(branch: ast.expr) -> list[Type]:
+            if self.made_here(branch):
+                made.append((branch, dict(self.narrowed)))
+                return []
+            return self.borrowed_types(target, branch, declared)
+
+        found = [t for part in self.each_branch(value, visit) for t in part]
+        if made and all(t == NONE for t in found):
+            self.own_slot(target)
+        expected = present(declared) or held_among(found)
+        for branch, names in made:
+            saved, self.narrowed = self.narrowed, names
+            found.append(self.stored_value(branch, expected))
+            self.narrowed = saved
+        return found
+
+    def made_here(self, branch: ast.expr) -> bool:
+        if isinstance(branch, ast.IfExp) or is_none(branch) or self.unknown(branch):
+            return False
+        return not self.borrowable(branch, True)
 
     def alias(self, target: ast.Name, source: ast.Name) -> None:
         self.aliases.append((self.bindings.key(target), self.bindings.key(source)))
@@ -560,7 +611,7 @@ class Assignments(CheckContext):
             lent_names |= {key} if self.lends_optional(value) else set()
         elif isinstance(value, ast.Name) and self.is_reference(value):
             self.alias(target, value)
-        elif not self.is_member(value):
+        elif not (self.is_member(value) or self.lends_default(value)):
             raise self.rebinds_borrow(target, var, STORED)
 
     def takes_copy(self, target: ast.Name, var: Var | None) -> bool:

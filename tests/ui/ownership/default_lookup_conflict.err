@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `groups` while `found` borrows it
+ --> default_lookup_conflict.py:7:5
+  |
+7 |     groups["b"] = [2]
+  |     ^^^^^^^^^^^
+
+1 error

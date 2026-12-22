@@ -41,6 +41,7 @@ from typethon.types import (
     hashable,
     immutable,
     item_type,
+    lendable_type,
     set_type,
     shared_items,
     show,
@@ -334,13 +335,7 @@ class Methods(Files):
         if name == "pop":
             return self.dict_pop(e, f, recv)
         if not immutable(recv.value) and len(e.args) != 1:
-            raise error_at(
-                f,
-                Code.INVALID_CALL,
-                "`get` with a default returns the stored object or the default, so it needs int, float, bool or str "
-                "values",
-                help_only("use `k in d` and `d[k]`"),
-            )
+            return self.get_with_default(e, f, recv)
         if not immutable(recv.value):
             self.lookups.add(e)
         if len(e.args) == 1:
@@ -348,6 +343,20 @@ class Methods(Files):
             self.calls[e] = Intrinsic.DICT_GET
             return OptT(recv.value)
         self.dict_args(e, recv, 2, "`get`")
+        return recv.value
+
+    def get_with_default(self, e: ast.Call, f: ast.Attribute, recv: DictT) -> Type:
+        if not lendable_type(recv.value):
+            raise error_at(
+                f,
+                Code.INVALID_CALL,
+                f"`get` with a default of {show(recv)} cannot tell a stored `None` from the default",
+                help_only("use `k in d` and `d[k]`"),
+            )
+        held = len(e.args) == 2 and (self.is_variable_place(e.args[1]) or self.lends(e.args[1]))
+        self.args(e, [(recv.key, Mode.READ), (recv.value, Mode.READ if held else Mode.OWN)], "`get`")
+        self.lookups.add(e)
+        self.calls[e] = Intrinsic.DICT_GET
         return recv.value
 
     def dict_pop(self, e: ast.Call, f: ast.Attribute, recv: DictT) -> Type:

@@ -47,6 +47,7 @@ from typethon.program import (
     Program,
     Rewrite,
     Var,
+    defaulted_get,
     field_local,
     public,
     shown_name,
@@ -119,10 +120,15 @@ def displayed(e: ast.expr, expected: Type | None) -> Type | None:
     return member_for(DISPLAYS.get(type(e), called_name(e) or "set"), expected)
 
 
-def lent_moved(e: ast.expr) -> CompileError:
+def lent_moved(e: ast.expr, defaulted: bool = False) -> CompileError:
     text = source_text(e.func if isinstance(e, ast.Call) else e)
-    message = f"`{text}` lends a value stored elsewhere, as CPython returns the stored object, so it cannot be moved"
-    help_text = "bind it to a new name, or copy it with `copy.deepcopy(...)`"
+    if defaulted:
+        message = f"`{text}` with a default gives the stored value or a default made here, so it cannot be moved"
+        help_text = "bind it to a name and read it, copy it with `copy.deepcopy(...)`, or use `setdefault`"
+    else:
+        message = f"`{text}` lends a value stored elsewhere, as CPython returns the stored object, "
+        message += "so it cannot be moved"
+        help_text = "bind it to a new name, or copy it with `copy.deepcopy(...)`"
     return error_at(e, Code.MOVE_OUT_OF_BORROW, message, help_only(help_text))
 
 
@@ -722,7 +728,7 @@ class Checker(
         if isinstance(t, CoroT):
             self.unconsumed(e)
         if e in self.lookups and use is Mode.OWN and e not in self.discarded:
-            raise lent_moved(e)
+            raise lent_moved(e, defaulted_get(e, self.calls))
         self.types[e] = t
         self.uses[e] = use
         t = self.stand_in(e, t, self.member_target(t, expected), use)
@@ -744,6 +750,13 @@ class Checker(
             else:
                 self.wraps[e] = expected
             return expected
+        if use is Mode.INOUT and defaulted_get(e, self.calls):
+            raise error_at(
+                e,
+                Code.INVALID_INOUT,
+                "a change through `get` with a default reaches the stored value only when the key exists",
+                help_only("use `setdefault(k, default)`, which stores the default, or bind the result to a name first"),
+            )
         if use is Mode.INOUT and not self.is_variable_place(e) and e not in self.lookups:
             if e in self.temporaries:
                 return t

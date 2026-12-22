@@ -1,0 +1,8 @@
+error[missing-annotation]: cannot infer the type of `[]`
+ --> place_or_new_returned.py:5:44
+  |
+5 |     return names[key] if key in names else []
+  |                                            ^^
+  = help: annotate it like `xs: list[int] = []`
+
+1 error

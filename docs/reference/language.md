@@ -54,8 +54,19 @@ if __name__ == "__main__":
 - `x = xs[i]` or `x = obj.field` borrows the element or field until `x`'s last use, and `xs` or `obj` cannot change
   until then. Changes through `x`, such as `x.balance += 1`, `x.append(0)` or passing `x` as `inout`, change the
   element in place, and then `xs` or `obj` cannot be read either until `x`'s last use, as with Rust's
-  `let x = &mut xs[i]`. A name that borrows can borrow another place later, or hold `None`, but not a new value:
+  `let x = &mut xs[i]`. A name that borrows can borrow another place later, or hold `None`:
   `best: Item | None = None` followed by `best = row` in a loop, and `x = xs[0] if xs else None`, borrow.
+  A conditional that gives a place on one path and a new value on the other, such as
+  `found = names[key] if key in names else []`, `row = cache.get(k) or load(k)`,
+  `config = given if given is not None else Config()` or `best = items[0] if items else Item("none", 0)`, keeps the
+  new value in a hidden variable of the function, which lives as long as the function or until the same line makes
+  another one, and the name borrows either place, as Rust borrows a `Cow` or a `let` temporary that outlives its
+  use. The new value is made only when its path runs, so `load(k)` is not called when the cache has `k`. A change
+  through the name, `found.append(1)`, reaches the stored list when the key exists and the new list otherwise, as in
+  CPython, and `names` cannot change while `found` is used. A name whose conditional also gives a `str`, a tuple or
+  another value that never changes holds a copy instead, as before. Such a name cannot be moved, stored or returned,
+  because the hidden value dies with the function; a function that returns either a stored value or a new one
+  returns owned values only, so copy the stored one.
   `x = a`, where `a` is a loop variable, another borrowing name or a parameter, borrows what `a` borrows, so
   `richest = a` inside a loop keeps the list borrowed until `richest`'s last use, as Rust's reborrow `&*a` does.
 - `matching = [u for u in users if u.active]` and `values = list(d.values())`, when the new list is assigned to a name
@@ -1189,7 +1200,15 @@ Structures that would hold references, such as graphs, hold list indices instead
   the stored value, because CPython returns the stored object itself: `x = d.get(k)` borrows it as `d[k]` would, a
   change through `x` changes the dict, and `d` cannot change while `x` is used, as Rust's `HashMap::get` returns
   `Option<&V>` and `get_mut` `Option<&mut V>`. The borrow is a pointer that is null when the key is missing. Such a
-  `get` cannot be moved, given a default or bound to an annotated name, because each would need its own copy.
+  `get` cannot be moved or bound to an annotated name, because each would need its own copy.
+  `d.get(k, default)` of a list, dict, set or object value, whose type is not optional, gives the stored value when
+  `k` is there and the default otherwise, as CPython does: `for other in edges.get(node, [])`,
+  `xs = d.get(k, [])`, `len(d.get(k, {}))` and `d.get(a, {}).get(b, 0)` read it, and a name bound to it borrows
+  either the stored value or a hidden variable that holds the default, so `d` cannot change while the name is used.
+  A default that is a variable or a field is borrowed as it is, any other default is made when the call runs if it
+  calls something, as CPython evaluates the arguments, and only when `k` is missing otherwise. The result cannot be
+  moved, returned or stored, and a change through it, `d.get(k, []).append(x)`, is rejected because it would reach
+  the stored list only when `k` exists; `d.setdefault(k, []).append(x)` stores the default.
   `d.setdefault(k, v)` adds `v` when `k` is missing and is then the place `d[k]`: `groups.setdefault(k, []).append(x)`
   changes the stored list, `x = d.setdefault(k, [])` borrows it, and `v` is evaluated and moved in either case, as
   CPython evaluates it; Rust's is `entry(k).or_insert(v)`. `d.update(other)` takes a dict of the same type, replaces

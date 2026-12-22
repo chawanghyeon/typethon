@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: `self.rows.get` with a default gives the stored value or a default made here, so it cannot be moved
+ --> default_lookup_returned.py:9:16
+  |
+9 |         return self.rows.get(key, [])
+  |                ^^^^^^^^^^^^^^^^^^^^^^
+  = help: bind it to a name and read it, copy it with `copy.deepcopy(...)`, or use `setdefault`
+
+1 error

@@ -1,0 +1,8 @@
+error[invalid-inout]: a change through `get` with a default reaches the stored value only when the key exists
+ --> default_lookup_changed.py:6:5
+  |
+6 |     groups.get("a", []).append(1)
+  |     ^^^^^^^^^^^^^^^^^^^
+  = help: use `setdefault(k, default)`, which stores the default, or bind the result to a name first
+
+1 error

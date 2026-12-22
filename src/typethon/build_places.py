@@ -32,6 +32,7 @@ from typethon.program import (
     FnDef,
     Intrinsic,
     RefMode,
+    defaulted_get,
 )
 from typethon.types import (
     INT,
@@ -42,6 +43,7 @@ from typethon.types import (
     EnumT,
     Kind,
     ListT,
+    Mode,
     OptT,
     SetT,
     TupleT,
@@ -63,6 +65,8 @@ class PlaceBuilder(AwaitBuilder):
             self.branches(value, lambda branch: self.borrow(branch, held, where))
         elif is_none(value):
             self.push(Assign(held, Aggregate(decl.ty, ()), where))
+        elif self.prog.uses.get(value) is Mode.OWN:
+            self.push(Assign(held, Ref(Place(self.hold_new(value, where)), kind), where))
         elif decl.nullable and isinstance(self.prog.types[value], OptT) and value not in self.prog.lookups:
             place = self.place(value)
             has, inner = Copy(place.project(Field("has"))), Ref(place.project(Field("val")), kind)
@@ -76,10 +80,38 @@ class PlaceBuilder(AwaitBuilder):
             self.push(Assign(held, Ref(self.place(value), kind), where))
         elif isinstance(value, ast.Await):
             self.awaiting(value, held)
+        elif defaulted_get(value, self.prog.calls):
+            self.lookup_default(value, held, kind, where)
         elif isinstance(self.prog.calls[self.lender(value)], FnDef):
             self.call_expr(self.lender(value), held)
         else:
             self.push(Assign(held, self.lookup(value, kind), where))
+
+    def hold_new(self, value: ast.expr, where: Span) -> Local:
+        hidden = self.temp(self.ty(value), value)
+        self.drop_owned(hidden, where)
+        self.into(value, Place(hidden))
+        return hidden
+
+    def lookup_default(self, e: ast.Call, held: Place, kind: RefKind, where: Span) -> None:
+        default, t = e.args[1], self.prog.types[e]
+        found = len(self.locals)
+        self.locals.append(LocalDecl(OptT(t), Kind.TEMP, source_text(e), None, kind, None, True))
+        lookup = self.lookup(e, kind)
+        early = self.hold_new(default, where) if self.prog.uses[default] is Mode.OWN and impure(default) else None
+        self.push(Assign(Place(found), lookup, where))
+        stored = Place(found, (Deref(),))
+
+        def stored_arm() -> None:
+            self.push(Assign(held, Ref(stored.project(Field("val")), kind), where))
+
+        def default_arm() -> None:
+            if early is None:
+                self.borrow(default, held, where)
+            else:
+                self.push(Assign(held, Ref(Place(early), kind), where))
+
+        self.diamond(Copy(stored.project(Field("has"))), stored_arm, default_arm, where)
 
     def lender(self, e: ast.expr) -> ast.Call:
         e = e.value if isinstance(e, ast.Await) else e
