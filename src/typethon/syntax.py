@@ -34,6 +34,7 @@ from typethon.class_shape import (
     is_type_form,
     methods_of,
     new_type_call,
+    type_annotations,
     validate_class,
     validate_enum,
     validate_exception,
@@ -57,6 +58,7 @@ from typethon.errors import (
     inserted,
     replaced,
 )
+from typethon.module_values import builds_at_start, declare_value, module_value_function, validate_order
 from typethon.program import Enumeration
 from typethon.types import PRIMS
 
@@ -160,6 +162,7 @@ class Module:
     math: bool
     copy: bool
     constants: dict[str, Constant]
+    values: dict[str, ast.stmt] = field(default_factory=dict)
     guard: bool = False
     exports: list[str] | None = None
     exceptions: list[ast.ClassDef] = field(default_factory=list)
@@ -262,7 +265,11 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
     if not module.postponed:
         with errors.within():
             validate_annotation_order(tree)
+    with errors.within():
+        validate_order(tree, module.values)
     errors.abort_if_errors()
+    if module.values:
+        module.funcs.append(module_value_function(module.values))
     return module
 
 
@@ -307,6 +314,8 @@ def top_level(node: ast.stmt, module: Module) -> None:
         validate_type_var(node, named[0], module)
     elif declares_exports(node) and named is not None:
         module.exports = export_names(node, named[1].value, module.exports)
+    elif named is not None and builds_value(named[1].value, module):
+        declare_value(node, named[0], named[1], module.constants, module.values)
     elif named is not None:
         validate_constant(node, named[0], named[1], module)
     elif isinstance(node, ast.ClassDef):
@@ -542,12 +551,8 @@ def validate_guards(tree: ast.Module, required: bool) -> bool:
 
 
 def annotations(tree: ast.AST) -> list[ast.expr]:
-    found: list[ast.expr] = []
+    found = type_annotations(tree)
     for node in ast.walk(tree):
-        if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation is not None:
-            found.append(node.annotation)
-        if isinstance(node, ast.FunctionDef) and node.returns is not None:
-            found.append(node.returns)
         if isinstance(node, ast.AnnAssign) and is_field_call(node.value):
             found.append(node.value)
         if isinstance(node, ast.FunctionDef | ast.ClassDef):
@@ -654,7 +659,7 @@ def utf8(text: str) -> bool:
 
 def validate_constant(node: ast.stmt, name: str, value: Constant, module: Module) -> None:
     constants = module.constants
-    if name in constants:
+    if name in constants or name in module.values:
         raise error_at(
             node, Code.NAME_CONFLICT, f"`{name}` is already a module constant", help_only("bind each constant once")
         )
@@ -686,14 +691,28 @@ def is_frozen_call(e: ast.expr) -> TypeGuard[ast.Call]:
     return calls_builtin(e, "frozenset") and not e.keywords and len(e.args) <= 1
 
 
+def held_constants(value: ast.expr, wrappers: Container[str]) -> list[ast.expr] | None:
+    wraps = isinstance(value, ast.Call) and named(value.func, wrappers) and len(value.args) == 1 and not value.keywords
+    if wraps or is_frozen_call(value):
+        assert isinstance(value, ast.Call)
+        return [item for arg in value.args for item in display_items(arg) or [arg]]
+    return None
+
+
+def builds_value(value: ast.expr, module: Module) -> bool:
+    items = held_constants(value, module.new_types)
+    if items is not None:
+        return any(builds_value(item, module) for item in items)
+    return builds_at_start(value, CONSTANT_PARTS, module.values)
+
+
 def validate_constant_shape(
     value: ast.expr, known: Container[str], what: str, earlier: str = "earlier module constants"
 ) -> None:
-    wraps = isinstance(value, ast.Call) and named(value.func, known) and len(value.args) == 1 and not value.keywords
-    if wraps or is_frozen_call(value):
-        for arg in value.args:
-            for item in display_items(arg) or [arg]:
-                validate_constant_shape(item, known, what, earlier)
+    items = held_constants(value, known)
+    if items is not None:
+        for item in items:
+            validate_constant_shape(item, known, what, earlier)
         return
     for part in ast.walk(value):
         unknown = isinstance(part, ast.Name) and part.id not in known
@@ -734,7 +753,7 @@ def caught(handler: ast.ExceptHandler) -> list[str]:
 
 
 def validate_exception_names(module: Module) -> None:
-    taken = module.definitions() | set(module.constants)
+    taken = module.definitions() | set(module.constants) | set(module.values)
     for node in module.exceptions:
         if node.name in taken:
             raise already_named(node, node.name, "exception")

@@ -24,6 +24,7 @@ from typethon.program import (
     Taken,
     Var,
 )
+from typethon.syntax import Module
 from typethon.types import ClassT, DictT, DynT, Kind, ListT, Mode, NamedT, Type
 
 Narrowed = dict[str, Type]
@@ -37,6 +38,8 @@ class ClassInstance:
 
 
 class CheckContext(ABC):
+    module: Module
+    defaulted: set[ast.Name]
     classes: dict[str, Class]
     enums: dict[str, Enumeration]
     members: dict[ast.Attribute, int]

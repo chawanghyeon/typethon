@@ -1,7 +1,8 @@
-error[invalid-constant]: a module constant is built from literals, operators, tuples and earlier module constants
- --> constant_list.py:1:9
+error[readonly-global]: `ITEMS` is a module-level value built once before `main()` runs and is read-only, so it cannot be changed
+ --> constant_list.py:5:5
   |
-1 | ITEMS = [1, 2]
-  |         ^^^^^^
+5 |     ITEMS.append(3)
+  |     ^^^^^
+  = help: pass `ITEMS` to the function as an `inout[...]` parameter, or keep it in an object
 
 1 error

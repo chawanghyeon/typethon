@@ -1,0 +1,8 @@
+error[forward-reference]: `LATER` is defined below `FIRST`, but CPython builds `FIRST` when the module loads
+ --> global_read_before_definition.py:1:9
+  |
+1 | FIRST = [LATER[0]]
+  |         ^^^^^^^^^^
+  = help: define `LATER` above `FIRST`
+
+1 error

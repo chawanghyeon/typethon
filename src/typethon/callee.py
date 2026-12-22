@@ -154,9 +154,14 @@ class Callee(Methods):
         if missing:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} is missing argument `{missing[0]}`")
         self.arguments[e] = [
-            given[name] if default is None else given.get(name) or placed(copy.deepcopy(default), e)
+            given[name] if default is None else given.get(name) or self.default_value(default, e)
             for name, default in params
         ]
+
+    def default_value(self, default: ast.expr, at: ast.Call) -> ast.expr:
+        made = placed(copy.deepcopy(default), at)
+        self.defaulted |= {n for n in ast.walk(made) if isinstance(n, ast.Name)}
+        return made
 
     def keyword_values(
         self, e: ast.Call, names: list[str], what: str, positional: int | None = None

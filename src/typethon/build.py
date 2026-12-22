@@ -159,7 +159,8 @@ class Builder(DisplayBuilder):
         drops = [
             Drop(Place(local), span_of(node)) for local, decl in enumerate(self.locals) if local and decl.owns_heap
         ]
-        self.blocks[self.current].statements += drops
+        kept = [d for d in drops if self.locals[d.place.local].kind is not Kind.GLOBAL]
+        self.blocks[self.current].statements += kept
         self.terminate(Return())
         self.check_all_bounds()
         if self.unwind is not None:

@@ -100,6 +100,7 @@ layers = [
     "resolve",
     "consteval",
     "syntax",
+    "module_values",
     "class_shape",
     "dataclass_shape",
     "conversions",
@@ -165,5 +166,6 @@ forbidden_modules = [
     "typethon.resolve",
     "typethon.consteval",
     "typethon.syntax",
+    "typethon.module_values",
     "typethon.class_shape",
 ]

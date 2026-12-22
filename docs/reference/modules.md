@@ -7,7 +7,7 @@ name needs the multi-phase initialization of PEP 489 and other names cannot be i
 name does not start with `_` is visible from Python, unless the module sets `__all__`, as PEP 8 declares a public API;
 then exactly the functions and classes it lists are visible, so helpers taking types Python cannot pass yet stay inside;
 a generic function listed there is rejected, as it has a copy only for the types the module calls it with. The
-file needs no `main` or guard; a guard that is there does not run on import, as in CPython. Every program in
+file needs no `main` or guard; a guard that is there does not run on import, as in CPython. A module-level list, dict, set or object is built when the module is imported, in the module's order, and an initializer that raises makes the `import` raise that exception; the module's functions read it and never change it, and it lives until the interpreter exits. Every program in
 `tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
 prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, classes, and lists, dicts,
 sets, tuples and optionals of them, and may return `None`; an `inout` parameter of another type than a class is a compile error for

@@ -6,9 +6,10 @@ from typethon.collect import (
     mismatch,
 )
 from typethon.context import CheckContext
-from typethon.errors import error_at, help_only
+from typethon.errors import error_at, help_only, readonly_fix, readonly_value
 from typethon.program import (
     FIELD_LOCAL,
+    INIT,
     Func,
     Var,
 )
@@ -175,7 +176,16 @@ class Assignments(CheckContext):
         var = self.named_variable(value)
         if var is None or is_copy(var.type):
             return False
-        return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ, Kind.CAPTURE)
+        return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ, Kind.CAPTURE, Kind.GLOBAL)
+
+    def changes_module_value(self, e: ast.expr, root: ast.Name, var: Var | None) -> bool:
+        if var is not None and var.kind is Kind.GLOBAL:
+            return True
+        built = self.current().name == INIT and root.id in self.module.values and self.bindings.key(root) == root.id
+        return built and not self.rebinds(e)
+
+    def rebinds(self, e: ast.expr) -> bool:
+        return isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT
 
     def lends(self, value: ast.expr) -> bool:
         call = method_call(value)
@@ -185,6 +195,8 @@ class Assignments(CheckContext):
         return isinstance(table, DictT) and not immutable(table.value)
 
     def borrows(self, var: Var | None, value: ast.expr, annot: Type | None) -> bool:
+        if self.current().name == INIT:
+            return False
         if self.lends(value):
             return annot is None and (var is None or var.kind is Kind.BORROW)
         if var is not None:
@@ -248,13 +260,15 @@ class Assignments(CheckContext):
         self.require_unfrozen(e)
         name = self.bindings.key(root)
         var = self.current().vars.get(name)
+        if self.changes_module_value(e, root, var):
+            raise error_at(e, Code.READONLY_GLOBAL, readonly_value(root.id, "changed"), readonly_fix(root.id))
         if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):
             return
-        if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT and var.kind is Kind.LOOP:
+        if self.rebinds(e) and var.kind is Kind.LOOP:
             raise error_at(
                 e, Code.BORROWED_MUTATION, f"cannot change loop variable `{var.name}`; it borrows a list element"
             )
-        if isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT:
+        if self.rebinds(e):
             raise error_at(
                 e, Code.BORROWED_MUTATION, f"cannot change `{var.name}`; it borrows a field or a list element"
             )

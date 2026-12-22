@@ -3,7 +3,19 @@ from enum import Enum
 
 from typethon.codes import Code
 from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
-from typethon.errors import Applicability, Diagnostics, Edit, Fix, Note, Span, error_in, help_only, inserted
+from typethon.errors import (
+    Applicability,
+    Diagnostics,
+    Edit,
+    Fix,
+    Note,
+    Span,
+    error_in,
+    help_only,
+    inserted,
+    readonly_fix,
+    readonly_value,
+)
 from typethon.mir import (
     Assert,
     Assign,
@@ -396,15 +408,23 @@ class BorrowChecker:
                 text = f"field `{name}` is not assigned on every path of `__init__`"
             raise error_in(span, reason.code, text, notes, reason.fix)
 
+    def copy_hint(self, op: Move) -> Fix | None:
+        place = op.place
+        hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
+        return copy_fix(hint, op.span, "copy it")
+
     def check_move(self, op: Move, span: Span) -> None:
         place, where = op.place, op.span or span
+        root = self.body.locals[place.local]
+        if root.kind is Kind.GLOBAL:
+            fix = self.copy_hint(op) or readonly_fix(root.text)
+            raise error_in(where, Code.READONLY_GLOBAL, readonly_value(root.text, "moved out"), fix=fix)
         if movable(self.body, place):
             return
         if any(isinstance(p, Field | Index | Downcast) for p in place.projection) and not narrowed_whole(
             self.body, place
         ):
-            hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
-            fix = copy_fix(hint, op.span, "copy it")
+            fix = self.copy_hint(op)
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)
         decl = self.body.locals[place.local]
         name = self.name(place.local)
@@ -422,6 +442,8 @@ class BorrowChecker:
         if decl.ref is not RefKind.SHARED:
             return
         name = self.name(place.local)
+        if decl.kind is Kind.GLOBAL:
+            raise error_in(span, Code.READONLY_GLOBAL, readonly_value(name, "changed"), fix=readonly_fix(name))
         if decl.kind is Kind.READ:
             raise error_in(
                 span, Code.READONLY_PARAMETER, f"cannot change read-only parameter `{name}`", fix=inout_fix(decl)

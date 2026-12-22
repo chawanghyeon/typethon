@@ -46,7 +46,7 @@ from typethon.mir import (
     indexed,
     node_places,
 )
-from typethon.program import DictView, FnDef, Func, Intrinsic, LoopKind, Program, Var
+from typethon.program import INIT, DictView, FnDef, Func, Intrinsic, LoopKind, Program, Var
 from typethon.types import BOOL, INT, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy
 
 ZERO_DIVISION = (
@@ -150,10 +150,13 @@ class LoopBuilder(BuildContext):
         ref = None
         if var.kind is Kind.INOUT or (var.kind in (Kind.LOOP, Kind.BORROW) and name in self.func.mutable_borrows):
             ref = RefKind.MUT
-        elif var.kind in (Kind.LOOP, Kind.BORROW) or (var.kind in (Kind.READ, Kind.CAPTURE) and not is_copy(var.type)):
+        elif var.kind in (Kind.LOOP, Kind.BORROW) or (self.reads_only(var.kind) and not is_copy(var.type)):
             ref = RefKind.SHARED
         annotation = self.annotation(name) if kind is Kind.READ else None
         return LocalDecl(var.type, kind, var.name, var.name, ref, annotation, name in self.func.lent)
+
+    def reads_only(self, kind: Kind) -> bool:
+        return kind in (Kind.READ, Kind.CAPTURE) or (kind is Kind.GLOBAL and self.func.name != INIT)
 
     def annotation(self, name: str) -> Span | None:
         args = [a for a in self.func.node.args.args if a.arg == name and a.annotation is not None]

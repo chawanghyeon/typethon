@@ -75,7 +75,7 @@ from typethon.mir import (
     is_reference,
     project_type,
 )
-from typethon.program import FnDef, Intrinsic, Program
+from typethon.program import INIT, FnDef, Intrinsic, Program
 from typethon.sets import set_functions, shared_functions
 from typethon.special import method_of, runs_user_code
 from typethon.types import (
@@ -95,6 +95,7 @@ from typethon.types import (
     FnT,
     FrozenSetT,
     IterT,
+    Kind,
     ListT,
     OptT,
     Prim,
@@ -141,12 +142,31 @@ SHOWN_BY = ("__repr__", "__str__")
 MAIN = """int main(void) {
     char top;
     tt_runtime_init(&top);
-    tt_fn_main();
+    RUN
     tt_out_flush();
     tt_check_allocs();
     if (tt_unwinding) tt_report();
     return 0;
 }"""
+
+
+def value_name(name: str | None) -> str:
+    return f"tt_mv_{name}"
+
+
+def run_main(values: bool) -> str:
+    if not values:
+        return "tt_fn_main();"
+    return f"{c_function(INIT)}(); if (!tt_unwinding) {{ tt_fn_main(); tt_drop_values(); }}"
+
+
+def module_values(init: Body | None) -> list[str]:
+    if init is None:
+        return []
+    held = [d for d in init.locals if d.kind is Kind.GLOBAL]
+    statics = [f"static {ctype(d.ty)} {value_name(d.name)};" for d in held]
+    released = " ".join(drop(d.ty, "&" + value_name(d.name)) for d in reversed(held) if d.owns_heap)
+    return [*statics, f"static void tt_drop_values(void) {{ {released} }}"]
 
 
 def error_code(name: str) -> str:
@@ -275,7 +295,7 @@ class FuncEmitter:
     def run(self) -> str:
         head = [self.prototype() + " {"]
         for i, decl in enumerate(self.body.locals):
-            if (i == 0 and decl.ty == NONE) or 1 <= i <= self.body.arg_count:
+            if (i == 0 and decl.ty == NONE) or 1 <= i <= self.body.arg_count or decl.kind is Kind.GLOBAL:
                 continue
             head.append(f"    {self.local_type(i)} _{i};")
         return "\n".join(head + self.blocks() + ["}"])
@@ -284,6 +304,12 @@ class FuncEmitter:
         self.lines.append("    " + line)
 
     def var(self, local: int) -> str:
+        decl = self.body.locals[local]
+        if decl.kind is not Kind.GLOBAL:
+            return self.slot(local)
+        return f"(&{value_name(decl.name)})" if decl.ref else value_name(decl.name)
+
+    def slot(self, local: int) -> str:
         return f"_{local}"
 
     def declarations(self) -> list[str]:
@@ -581,7 +607,7 @@ class GeneratorEmitter(FuncEmitter):
         assert isinstance(t, IterT)
         self.iterator = t
 
-    def var(self, local: int) -> str:
+    def slot(self, local: int) -> str:
         return f"g->_{local}"
 
     def creation_prototype(self) -> str:
@@ -596,7 +622,8 @@ class GeneratorEmitter(FuncEmitter):
         ]
 
     def struct(self) -> str:
-        fields = [f"{self.local_type(i)} _{i}" for i, d in enumerate(self.body.locals) if i and d.ty != NONE]
+        held = [(i, d) for i, d in enumerate(self.body.locals) if i and d.ty != NONE and d.kind is not Kind.GLOBAL]
+        fields = [f"{self.local_type(i)} _{i}" for i, _ in held]
         return generators.struct_def(self.iterator, fields)
 
     def run(self) -> str:
@@ -747,14 +774,17 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
     unicode = definitions(set().union(reprs, *(e.unicode for e in emitters)))
-    tail = [MAIN] if glue is None else glue
+    init = named.get(INIT)
+    tail = [MAIN.replace("RUN", run_main(init is not None))] if glue is None else glue
+    statics = module_values(init)
     instances = vtable_instances(prog)
     defs = used_definitions(
-        [d for type_defs in helpers for d in type_defs], [*out, "\n".join(instances), *unicode, *functions, *tail]
+        [d for type_defs in helpers for d in type_defs],
+        [*out, "\n".join(instances), *unicode, *statics, *functions, *tail],
     )
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
     out += thunks(prog, bodies)
-    out += [*instances, *defs, *unicode]
+    out += [*instances, *defs, *unicode, *statics]
     out.insert(0, literals.definition())
     return "\n".join([*out, *functions, *tail]) + "\n"

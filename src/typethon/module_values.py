@@ -1,0 +1,105 @@
+import ast
+from collections.abc import Container
+
+from typethon.astutil import named, placed
+from typethon.class_shape import Constant, constant, methods_of, type_annotations
+from typethon.codes import Code
+from typethon.errors import CompileError, error_at, help_only
+from typethon.program import INIT
+
+
+def builds_at_start(value: ast.expr, plain: tuple[type, ...], values: Container[str]) -> bool:
+    return any(not isinstance(part, plain) or named(part, values) for part in ast.walk(value))
+
+
+def declare_value(
+    node: ast.stmt, name: str, value: Constant, constants: Container[str], values: dict[str, ast.stmt]
+) -> None:
+    if name in constants or name in values:
+        raise error_at(
+            node,
+            Code.NAME_CONFLICT,
+            f"`{name}` is already a module-level name",
+            help_only("bind each module-level name once"),
+        )
+    if isinstance(node, ast.AnnAssign) and value.annotation is None:
+        node = placed(ast.Assign(targets=[node.target], value=value.value, type_comment=None), node)
+    elif isinstance(node, ast.AnnAssign) and value.annotation is not None:
+        node.annotation = value.annotation
+    values[name] = node
+
+
+def module_value_function(values: dict[str, ast.stmt]) -> ast.FunctionDef:
+    node = ast.parse(f"def {INIT}() -> None:\n    pass").body[0]
+    assert isinstance(node, ast.FunctionDef) and node.returns is not None
+    first = next(iter(values.values()))
+    node.body = list(values.values())
+    placed(node.returns, first)
+    return placed(node, first)
+
+
+def top_positions(tree: ast.Module) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for position, node in enumerate(tree.body):
+        named = constant(node)
+        if isinstance(node, ast.FunctionDef | ast.ClassDef):
+            found[node.name] = position
+        elif named is not None:
+            found[named[0]] = position
+    return found
+
+
+def free_reads(node: ast.AST) -> set[str]:
+    if isinstance(node, ast.ClassDef):
+        return set().union(*map(free_reads, [*node.bases, *node.body]))
+    parts = list(ast.walk(node))
+    names = [n for n in parts if isinstance(n, ast.Name)]
+    bound = {n.id for n in names if isinstance(n.ctx, ast.Store)} | {a.arg for a in parts if isinstance(a, ast.arg)}
+    notes = {id(n) for note in type_annotations(node) for n in ast.walk(note)}
+    return {n.id for n in names if isinstance(n.ctx, ast.Load) and id(n) not in notes} - bound
+
+
+def callees(node: ast.AST, tree: ast.Module) -> list[ast.AST]:
+    attributes = {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
+    defined = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.ClassDef)}
+    methods = methods_of([n for n in defined.values() if isinstance(n, ast.ClassDef)])
+    return [*(defined[name] for name in free_reads(node) & set(defined)), *(m for m in methods if m.name in attributes)]
+
+
+def reached_names(start: ast.AST, tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    pending, walked = [start], set()
+    while pending:
+        node = pending.pop()
+        if id(node) not in walked:
+            walked.add(id(node))
+            names |= free_reads(node)
+            pending += callees(node, tree)
+    return names
+
+
+def built_early(at: ast.AST, name: str, later: str) -> CompileError:
+    message = f"`{later}` is defined below `{name}`, but CPython builds `{name}` when the module loads"
+    return error_at(at, Code.FORWARD_REFERENCE, message, help_only(f"define `{later}` above `{name}`"))
+
+
+def late_default(func: ast.FunctionDef, values: dict[str, int], position: int) -> ast.Name | None:
+    defaults = [*func.args.defaults, *(d for d in func.args.kw_defaults if d is not None)]
+    names = [n for d in defaults for n in ast.walk(d) if isinstance(n, ast.Name)]
+    return next((n for n in names if values.get(n.id, -1) >= position), None)
+
+
+def validate_order(tree: ast.Module, values: dict[str, ast.stmt]) -> None:
+    defined = top_positions(tree)
+    for name, node in values.items():
+        built = constant(node)
+        assert built is not None
+        later = sorted(n for n in reached_names(built[1].value, tree) if defined.get(n, -1) >= defined[name])
+        if later:
+            raise built_early(built[1].value, name, later[0])
+    positions = {name: defined[name] for name in values}
+    for position, node in enumerate(tree.body):
+        funcs = [n for n in ast.walk(node) if isinstance(n, ast.FunctionDef)]
+        late = next(((f, n) for f in funcs for n in [late_default(f, positions, position)] if n is not None), None)
+        if late is not None:
+            raise built_early(late[1], late[0].name, late[1].id)

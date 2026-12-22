@@ -1,0 +1,8 @@
+error[readonly-global]: `GRID` is a module-level value built once before `main()` runs and is read-only, so it cannot be moved out
+ --> global_borrows_element.py:2:7
+  |
+2 | ROW = GRID[0]
+  |       ^^^^^^^
+  = help: copy it: `GRID[0].copy()` (unsafe fix)
+
+1 error

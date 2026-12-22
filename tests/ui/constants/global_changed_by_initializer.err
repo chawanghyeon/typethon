@@ -1,0 +1,8 @@
+error[readonly-global]: `PRIMES` is a module-level value built once before `main()` runs and is read-only, so it cannot be changed
+  --> global_changed_by_initializer.py:11:14
+   |
+11 | COUNT = grow(PRIMES)
+   |              ^^^^^^
+   = help: pass `PRIMES` to the function as an `inout[...]` parameter, or keep it in an object
+
+1 error

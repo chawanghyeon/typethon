@@ -153,6 +153,14 @@ def already_named(node: ast.AST, name: str, kind: str) -> CompileError:
     return error_at(node, Code.NAME_CONFLICT, f"`{name}` is already a name", help_only(f"choose another {kind} name"))
 
 
+def readonly_value(name: str, verb: str) -> str:
+    return f"`{name}` is a module-level value built once before `main()` runs and is read-only, so it cannot be {verb}"
+
+
+def readonly_fix(name: str) -> Fix:
+    return help_only(f"pass `{name}` to the function as an `inout[...]` parameter, or keep it in an object")
+
+
 def syntax_span(source: str, e: SyntaxError) -> Span:
     lines = source_lines(source)
     line = e.lineno or 1

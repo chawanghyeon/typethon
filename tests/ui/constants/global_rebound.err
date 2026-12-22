@@ -1,0 +1,8 @@
+error[name-conflict]: `ITEMS` is already a module-level name
+ --> global_rebound.py:2:1
+  |
+2 | ITEMS = [2]
+  | ^^^^^^^^^^^
+  = help: bind each module-level name once
+
+1 error

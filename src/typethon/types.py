@@ -163,6 +163,7 @@ class Kind(Enum):
     BORROW = "borrowing variable"
     UPDATE = "augmented assignment target"
     INDEXED = "indexed item"
+    GLOBAL = "module value"
 
 
 def embedded(t: Type) -> list[Type]:

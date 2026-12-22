@@ -2,7 +2,7 @@ ITEMS = [1, 2]
 
 
 def main() -> None:
-    print(1)
+    ITEMS.append(3)
 
 
 if __name__ == "__main__":

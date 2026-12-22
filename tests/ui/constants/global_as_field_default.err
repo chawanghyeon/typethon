@@ -1,0 +1,8 @@
+error[invalid-constant]: every `Item` would share the one `TAGS`, and CPython rejects a list, dict or set here
+ --> global_as_field_default.py:8:23
+  |
+8 |     tags: list[str] = TAGS
+  |                       ^^^^
+  = help: write `field(default_factory=lambda: TAGS.copy())`
+
+1 error

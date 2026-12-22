@@ -1,0 +1,8 @@
+error[forward-reference]: `PRIMES` is defined below `total`, but CPython builds `total` when the module loads
+ --> global_default_defined_later.py:1:27
+  |
+1 | def total(xs: list[int] = PRIMES) -> int:
+  |                           ^^^^^^
+  = help: define `PRIMES` above `total`
+
+1 error

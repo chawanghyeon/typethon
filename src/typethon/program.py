@@ -447,6 +447,7 @@ class NestedDef(ast.stmt):
         placed(self, value)
 
 
+INIT = "__module_values__"
 LOCALS = ".<locals>."
 LAMBDA = "<lambda>"
 

@@ -26,6 +26,7 @@ from typethon.operators import Operators
 from typethon.patterns import Patterns
 from typethon.places import Places
 from typethon.program import (
+    INIT,
     CallTarget,
     Class,
     Destructure,
@@ -66,6 +67,7 @@ from typethon.types import (
     FnT,
     FrozenSetT,
     IterT,
+    Kind,
     Mode,
     OptT,
     ParamT,
@@ -168,7 +170,7 @@ class Checker(
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers: set[ast.Call] = set()
         self.frozen: set[ast.Set] = set()
-        self.constant_values, self.constant_types, self.declared = {}, {}, {}
+        self.constant_values, self.constant_types, self.declared, self.defaulted = {}, {}, {}, set()
         self.record_nodes, self.records, self.record_defaults, self.resolving = module.records, {}, {}, set()
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
@@ -185,7 +187,9 @@ class Checker(
 
     def run(self) -> Program:
         self.collect_items()
-        self.check_all([f for f in self.funcs.values() if f.node not in self.copies])
+        plain = [f for f in self.funcs.values() if f.node not in self.copies]
+        self.check_all([*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
+        self.publish_values()
         if not self.module.executable:
             for func in [f for f in self.funcs.values() if f.node in self.copies and public(f.name)]:
                 self.trial(func)
@@ -245,6 +249,13 @@ class Checker(
         nodes = list(ast.walk(func.node))
         made = [r[n].call for n in nodes if isinstance(n, ast.expr) for r in (self.rewrites, self.truths) if n in r]
         return [*(n for n in nodes if isinstance(n, ast.Call)), *made]
+
+    def publish_values(self) -> None:
+        init = self.funcs.get(INIT)
+        if init is not None:
+            for name in self.module.values:
+                if name in init.vars:
+                    init.vars[name].kind = Kind.GLOBAL
 
     def made_iterators(self, func: Func) -> list[tuple[ast.Call, str]]:
         targets = [(n, self.calls.get(n)) for n in self.calls_in(func)]

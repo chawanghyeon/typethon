@@ -10,7 +10,7 @@ from typethon.errors import error_at, help_only
 from typethon.headers import EXTENSION, header
 from typethon.intrinsics import c_string, constant
 from typethon.mir import Body
-from typethon.program import Class, Func, Param, ParamKind, Program, field_params, public, shown_params
+from typethon.program import INIT, Class, Func, Param, ParamKind, Program, field_params, public, shown_params
 from typethon.special import SPECIAL
 from typethon.types import (
     BOOL,
@@ -668,6 +668,12 @@ def described(prog: Program, classes: list[ClassT]) -> str:
     return f" || !tt_py_describe(m, {c_string(chr(10).join(lines))[0]}, (PyTypeObject *[]){{{types}}}, {len(classes)})"
 
 
+def module_values_built(prog: Program) -> list[str]:
+    if INIT not in prog.funcs:
+        return []
+    return [f"{c_function(INIT)}();", "if (tt_unwinding) { Py_DECREF(m); return tt_py_raise(); }"]
+
+
 def module_init(name: str, prog: Program, funcs: list[Func], classes: list[ClassT]) -> str:
     rows = [method_row(f) for f in funcs]
     public = exported_names(prog, prog.class_order)
@@ -692,6 +698,7 @@ def module_init(name: str, prog: Program, funcs: list[Func], classes: list[Class
             "tt_py_user_errors = tt_py_exceptions;",
             "PyObject *m = PyModule_Create(&tt_py_module);",
             f"if (!m{types}{exception_types(name, prog)}) {{ Py_XDECREF(m); return NULL; }}",
+            *module_values_built(prog),
             "return m; }",
         ]
     )

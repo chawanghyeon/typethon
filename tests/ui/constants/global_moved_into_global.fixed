@@ -1,8 +1,9 @@
-BIG = 2 ** 3
+PRIMES = [2, 3, 5]
+SAME = PRIMES.copy()
 
 
 def main() -> None:
-    print(BIG)
+    print(SAME)
 
 
 if __name__ == "__main__":

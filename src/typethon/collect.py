@@ -30,7 +30,7 @@ from typethon.errors import (
     help_only,
     replaced,
 )
-from typethon.program import Func, Param, ParamKind, Var, boxed_classes, held_classes
+from typethon.program import Func, Param, ParamKind, Var, boxed_classes, held_classes, public
 from typethon.resolve import inline_value
 from typethon.special import SPECIAL
 from typethon.syntax import (
@@ -195,7 +195,7 @@ class Collector(CheckContext):
             info = field_info(item)
             cls.fields[name] = self.resolve(item.annotation)
             if info.default is not None:
-                cls.defaults[name] = self.constant_value(info.default, cls.fields[name], name)
+                cls.defaults[name] = self.default_of(node.name, info.default, cls.fields[name], name)
             if info.factory is not None:
                 cls.factories[name] = factory_expr(info.factory)
             if info.kw_only:
@@ -633,11 +633,31 @@ class Collector(CheckContext):
                 default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
             )
         t = VarTupleT(t) if kind is ParamKind.PACKED else t
-        if isinstance(default, Factory):
-            value: ast.expr | None = default.value
-        else:
-            value = None if default is None else self.constant_value(default, t, arg.arg)
+        value = None if default is None else self.default_of(func.name, default, t, arg.arg)
         self.add_param(func, arg, Param(arg.arg, t, mode, value, kind))
+
+    def default_of(self, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
+        if isinstance(default, Factory):
+            return default.value
+        if not named(default, self.module.values):
+            return self.constant_value(default, t, name)
+        if owner in self.classes and not immutable(t):
+            raise error_at(
+                default,
+                Code.INVALID_CONSTANT,
+                f"every `{owner}` would share the one `{default.id}`, and CPython rejects a list, dict or set here",
+                help_only(f"write `field(default_factory=lambda: {default.id}.copy())`"),
+            )
+        exports = self.module.exports
+        if not self.module.executable and public(owner) and (exports is None or owner in exports):
+            raise error_at(
+                default,
+                Code.INVALID_CONSTANT,
+                f"`{owner}` is exported and cannot default to the module-level value `{default.id}`, which Python "
+                "callers cannot pass",
+                help_only(f"list in `__all__` only what Python calls, without `{owner}`"),
+            )
+        return default
 
     def add_param(self, func: Func, arg: ast.arg, param: Param) -> None:
         if func.generator and param.mode is Mode.READ and immutable(param.type) and not is_copy(param.type):

@@ -1,0 +1,8 @@
+error[readonly-global]: `PRIMES` is a module-level value built once before `main()` runs and is read-only, so it cannot be changed
+  --> global_passed_inout.py:11:10
+   |
+11 |     grow(PRIMES)
+   |          ^^^^^^
+   = help: pass `PRIMES` to the function as an `inout[...]` parameter, or keep it in an object
+
+1 error

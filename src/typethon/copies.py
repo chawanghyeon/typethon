@@ -18,7 +18,7 @@ from typethon.mir import (
     moves_whole,
     place_type,
 )
-from typethon.types import Fields, immutable, is_copy
+from typethon.types import Fields, Kind, immutable, is_copy
 
 
 class ImplicitCopies:
@@ -52,7 +52,8 @@ class ImplicitCopies:
             return op
         local = op.place.local
         reused = moves_whole(self.body, op.place) and (local in live or self.lent(local, live))
-        return Copy(op.place) if reused or not movable(self.body, op.place) else op
+        shared = self.body.locals[local].kind is Kind.GLOBAL
+        return Copy(op.place) if reused or shared or not movable(self.body, op.place) else op
 
     def statement(self, stmt: Statement, live: frozenset[Local]) -> Statement:
         rv = stmt.rvalue if isinstance(stmt, Assign) else None

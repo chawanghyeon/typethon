@@ -5,9 +5,9 @@ from typethon.astutil import int_literal, source_text, takes_slice
 from typethon.class_attributes import CONSTANT_ASSIGNED
 from typethon.codes import Code
 from typethon.context import CheckContext
-from typethon.errors import error_at, help_only
+from typethon.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.operators import require_value
-from typethon.program import Enumeration, Rewrite
+from typethon.program import INIT, Enumeration, Rewrite, Var
 from typethon.syntax import BUILTINS, Module
 from typethon.types import (
     INT,
@@ -16,6 +16,7 @@ from typethon.types import (
     DictT,
     DynT,
     EnumT,
+    Kind,
     ListT,
     Mode,
     NamedT,
@@ -30,6 +31,8 @@ from typethon.types import (
 
 class Places(CheckContext):
     module: Module
+    errors: Diagnostics
+    free: dict[ast.FunctionDef, list[ast.Name]]
     constructed: dict[str, list[str]]
     fresh_subscripts: set[ast.Subscript]
     partial: dict[str, tuple[ast.Name, ast.expr]]
@@ -77,7 +80,7 @@ class Places(CheckContext):
                 Code.MISSING_ANNOTATION,
                 f"`{e.id}` is used before its item type is known; {partial_hint(*self.partial[name], True)}",
             )
-        var = self.current().vars.get(name)
+        var = self.current().vars.get(name) or self.module_value(e)
         if var is not None:
             return self.narrowed_type(e, var.type)
         self.not_type_var(e)
@@ -91,6 +94,19 @@ class Places(CheckContext):
                 help_only(f"pass a lambda that calls it, like `lambda x: {e.id}(x)`"),
             )
         raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
+
+    def module_value(self, e: ast.Name) -> Var | None:
+        func, init = self.current(), self.funcs.get(INIT)
+        if init is None or func is init or e.id not in self.module.values or self.bindings.key(e) != e.id:
+            return None
+        if e not in self.defaulted and not any(n.id == e.id for n in self.free[func.node]):
+            return None
+        built = init.vars.get(e.id)
+        if built is None:
+            assert init.node in self.errors.broken
+            raise CompileError()
+        func.vars[e.id] = Var(Kind.GLOBAL, built.type, e.id)
+        return func.vars[e.id]
 
     def field_type(self, e: ast.Attribute, base: Type) -> Type:
         if isinstance(base, NamedT):

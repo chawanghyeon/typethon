@@ -58,6 +58,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
 | `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use, and each `math.pi`, `math.e`, `math.tau`, `math.inf` and `math.nan` written as the float it is | CPython `Python/ast.c` |
+| `module_values.py` | module-level lists, dicts, sets and objects: which top-level assignments build a value when the module loads, the order they and what they call must be defined in, and the function that builds them all once before `main()`, whose locals become the static values every other function borrows read-only | CPython module execution; Rust `static` with a `LazyLock` |
 | `class_shape.py` | class, enum, named tuple and exception shape: the fields, methods and decorators a class body may hold | CPython `Python/ast.c` |
 | `dataclass_shape.py` | the options of `@dataclass(...)`, each `field(...)` and the expression a `default_factory` makes | CPython `Lib/dataclasses.py` |
 | `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions (their arities, argument kinds and C) and `str` methods by name, read by the checker and the emitter | |
@@ -96,7 +97,10 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    replaces each module constant with its value. `consteval.py`
    evaluates module constants and default values once, at compile time, as CPython does when it loads the module
    or runs the `def`: a division by zero, a result outside 64 bits or a text or tuple of more than 2**20 items is
-   a compile error.
+   a compile error. A module-level assignment that `consteval.py` cannot fold, such as a list, dict, set, comprehension
+   or call, is a module value: `module_values.py` rejects one that CPython would build before a name it reads or calls
+   exists, and gathers all of them, in the module's order, into the body of one function, `__module_values__`, that
+   `main()` follows, as CPython runs a module before its entry point.
 3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
    class fields and signatures before any body, `assignments.py` records what each assignment binds, moves or borrows, `narrow.py` narrows an optional after an `is None` test and a union after an `isinstance` test, `loops.py`
    types `for` loops, `generics.py` binds each type variable of a generic function from a call's argument types and
@@ -141,7 +145,9 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    function reads and keeps their loans in the same way, so the call it is lent to cannot change them through
    another argument.
 5. `emit_c.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
-   owner lets go; `intrinsics.py` gives the C of each builtin operation it calls. `generators.py` turns each
+   owner lets go; the locals of `__module_values__` become `static` variables that it fills before `main()` and drops
+   after it, while every other function reads them through a shared borrow, so a change to one is a `readonly-global`
+   error; `intrinsics.py` gives the C of each builtin operation it calls. `generators.py` turns each
    generator into a struct of its locals and a function that jumps to the `yield` it stopped at, as rustc's coroutine
    transform does; closing it jumps to that `yield`'s unwind edge with `GeneratorExit` raised, which no handler
    catches, so the drop tree drops what is initialized there, as CPython's `gen_close` does. `callables.py` writes

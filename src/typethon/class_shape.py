@@ -42,6 +42,13 @@ def constant(node: ast.stmt) -> tuple[str, Constant] | None:
     return None
 
 
+def type_annotations(tree: ast.AST) -> list[ast.expr]:
+    nodes = list(ast.walk(tree))
+    notes = [n.annotation for n in nodes if isinstance(n, ast.arg | ast.AnnAssign)]
+    notes += [n.returns for n in nodes if isinstance(n, ast.FunctionDef)]
+    return [note for note in notes if note is not None]
+
+
 TYPE_FORMS = (
     "list",
     "dict",

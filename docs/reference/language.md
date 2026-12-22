@@ -360,8 +360,19 @@ references, such as graphs, hold list indices instead.
   repeat count or width too large to allocate, as in `[0] * 2**62`, raises `MemoryError` before allocating, as in
   CPython.
 - A module-level `NAME = value` or `NAME: T = value` built from literals, operators, tuples, `frozenset` of them and
-  earlier constants is a constant; every use reads that value, as Rust's `const` does. A list or dict at module level
-  is rejected, because CPython would share one mutable object between all calls.
+  earlier constants is a constant; every use reads that value, as Rust's `const` does. Any other module-level assignment, such as a list,
+  dict or set, a comprehension, an object (`CONFIG = Config("x")`) or a call (`BY_ID = {p.id: p for p in ITEMS}`), is a
+  module value: it is built once, before `main()` runs, in the order the module lists it, as CPython builds it on
+  import, and it is dropped when the program ends. Every function, method, generator, nested function and lambda reads
+  it through a shared borrow, so a value that CPython would share between all calls is shared only for reading: an
+  assignment to one of its items, a method that changes it (`PRIMES.append(7)`), passing it as an `inout` argument and
+  moving it into another value are `readonly-global` errors, and a function that needs to change it takes it as an
+  `inout[...]` parameter or keeps it in an object. A module value used where CPython would share it, such as `B = A`
+  for a list `A`, is a move out of `A` and is rejected the same way; `str`, `int`, `float`, `bool`, enums and tuples of
+  them are copied instead. An initializer sees only what CPython has defined above it, including what the functions and
+  classes it calls read, and an initializer that raises ends the program as an uncaught exception does. A default value
+  may name a module value as a whole (`def f(xs: list[int] = PRIMES)`); the call that omits the argument reads the value.
+  A default of an exported function, a field default and an annotation that names a module value are not supported yet.
 - `+ - * / // % **` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
   two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
 - `int ** int` is an `int`, as mypy types it for a non-negative literal exponent, and a negative exponent stops the

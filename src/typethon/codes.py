@@ -47,6 +47,7 @@ class Code(StrEnum):
     UNBOUND_VARIABLE = "unbound-variable"
     MOVE_OUT_OF_BORROW = "move-out-of-borrow"
     READONLY_PARAMETER = "readonly-parameter"
+    READONLY_GLOBAL = "readonly-global"
     BORROWED_MUTATION = "borrowed-mutation"
     BORROW_CONFLICT = "borrow-conflict"
     INVALID_INOUT = "invalid-inout"

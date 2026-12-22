@@ -1,0 +1,8 @@
+error[readonly-global]: `PRIMES` is a module-level value built once before `main()` runs and is read-only, so it cannot be moved out
+ --> global_alias_changed.py:5:12
+  |
+5 |     more = PRIMES
+  |            ^^^^^^
+  = help: copy it: `PRIMES.copy()` (unsafe fix)
+
+1 error

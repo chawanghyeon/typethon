@@ -939,3 +939,30 @@ print([f.name for f in dataclasses.fields(mod.Rect)], mod.Rect.__match_args__)
 def test_a_frozen_and_a_keyword_only_dataclass_behave_to_python_as_they_do_in_cpython(tmp_path: Path) -> None:
     got, want = both(tmp_path, OPTIONS, OPTION_CALLS)
     assert got == want
+
+
+MODULE_VALUES = """import math
+
+RATES: dict[str, float] = {"a": 1.5, "b": math.sqrt(4)}
+NAMES = [n.upper() for n in RATES]
+
+
+def rate(name: str) -> float:
+    return RATES[name]
+
+
+def names() -> list[str]:
+    return NAMES.copy()
+"""
+
+
+def test_a_module_level_value_is_built_when_python_imports_the_module(tmp_path: Path) -> None:
+    calls = "import mod\nprint(mod.rate('b'), mod.names(), mod.names() is mod.names())\nmod.names().append('x')\n"
+    got, want = both(tmp_path, MODULE_VALUES, calls + "print(mod.names())\n")
+    assert got == want
+
+
+def test_an_initializer_that_raises_stops_the_import(tmp_path: Path) -> None:
+    calls = "try:\n    import mod\nexcept KeyError as e:\n    print(type(e).__name__, e)\n"
+    got, want = both(tmp_path, 'RATES = {"a": 1}\nFIRST = RATES["b"]\n\n\ndef f() -> int:\n    return FIRST\n', calls)
+    assert got == want
