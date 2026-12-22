@@ -1,6 +1,7 @@
 import re
+from dataclasses import replace
 
-from typethon import generators
+from typethon import coroutines, generators
 from typethon.c_types import (
     FOLD_DEFS,
     c_function,
@@ -34,7 +35,7 @@ from typethon.dicts import dict_functions
 from typethon.enums import enum_functions
 from typethon.format_spec import FormatField
 from typethon.generators import DONE, drop_function, resume_prototype
-from typethon.headers import RUNTIME, header
+from typethon.headers import ASYNC, RUNTIME, header
 from typethon.intrinsics import (
     INTRINSICS,
     c_string,
@@ -48,6 +49,7 @@ from typethon.intrinsics import (
 from typethon.mir import (
     Aggregate,
     Assert,
+    Await,
     BinaryOp,
     Body,
     Call,
@@ -101,6 +103,7 @@ from typethon.types import (
     TEXTS,
     ClassT,
     ClosureT,
+    CoroT,
     DictT,
     DynT,
     EnumT,
@@ -166,10 +169,12 @@ def value_name(name: str | None) -> str:
     return f"tt_mv_{name}"
 
 
-def run_main(values: bool) -> str:
-    if not values:
-        return "tt_fn_main();"
-    return f"{c_function(INIT)}(); if (!tt_unwinding) {{ tt_fn_main(); tt_drop_values(); }}"
+def run_main(prog: Program) -> str:
+    main = prog.funcs.get("main")
+    call = "tt_fn_main();"
+    if main is not None and isinstance(main.ret, CoroT):
+        call = f"tt_run_{mangle(main.ret)}(tt_fn_main());"
+    return f"{c_function(INIT)}(); if (!tt_unwinding) {{ {call} tt_drop_values(); }}" if INIT in prog.funcs else call
 
 
 def module_values(init: Body | None) -> list[str]:
@@ -596,7 +601,10 @@ class FuncEmitter:
         if term.destination is None:
             self.emit(f"{value};")
             return
-        self.emit(f"{self.place(term.destination)[0]} = {value};")
+        text, ty = self.place(term.destination)
+        if isinstance(ty, CoroT) and ty.boxed:
+            value = f"tt_box_{mangle(coroutines.unboxed(ty))}({value})"
+        self.emit(f"{text} = {value};")
 
     def shown_by_user(self, t: Type) -> bool:
         return runs_user_code(self.prog.funcs, self.prog.classes, t, SHOWN_BY)
@@ -618,18 +626,37 @@ class FuncEmitter:
         self.emit(f"{{ {ct} tt_s = *{args[0]}; *{args[0]} = *{args[1]}; *{args[1]} = tt_s; }}")
 
 
-class GeneratorEmitter(FuncEmitter):
+class FrameEmitter(FuncEmitter):
     def __init__(self, prog: Program, body: Body, literals: Literals) -> None:
         super().__init__(prog, body, literals)
         t = prog.funcs[body.name].ret
-        assert isinstance(t, IterT)
-        self.iterator = t
+        assert isinstance(t, IterT | CoroT)
+        self.frame = t
 
     def slot(self, local: int) -> str:
         return f"g->_{local}"
 
     def creation_prototype(self) -> str:
-        return f"static {ctype(self.iterator)} {c_function(self.body.name)}({self.params()})"
+        return f"static {ctype(self.frame)} {c_function(self.body.name)}({self.params()})"
+
+    def creation(self) -> str:
+        return coroutines.creation(self.frame, self.creation_prototype(), self.body.arg_count)
+
+    def owned(self) -> list[tuple[int, Type]]:
+        return [(i, d.ty) for i, d in enumerate(self.body.locals[1 : self.body.arg_count + 1], 1) if d.owns_heap]
+
+    def struct(self) -> str:
+        first = int(isinstance(self.frame, IterT))
+        held = [(i, d) for i, d in enumerate(self.body.locals) if i >= first]
+        fields = [f"{self.local_type(i)} _{i}" for i, d in held if d.ty != NONE and d.kind is not Kind.GLOBAL]
+        return coroutines.struct_def(self.frame, fields)
+
+
+class GeneratorEmitter(FrameEmitter):
+    @property
+    def iterator(self) -> IterT:
+        assert isinstance(self.frame, IterT)
+        return self.frame
 
     def declarations(self) -> list[str]:
         t = self.iterator
@@ -639,18 +666,10 @@ class GeneratorEmitter(FuncEmitter):
             f"static void tt_drop_{mangle(t)}({ctype(t)} *g);",
         ]
 
-    def struct(self) -> str:
-        held = [(i, d) for i, d in enumerate(self.body.locals) if i and d.ty != NONE and d.kind is not Kind.GLOBAL]
-        fields = [f"{self.local_type(i)} _{i}" for i, _ in held]
-        return generators.struct_def(self.iterator, fields)
-
     def run(self) -> str:
         t = self.iterator
-        lines = self.blocks()
-        owned = [(i, d.ty) for i, d in enumerate(self.body.locals[1 : self.body.arg_count + 1], 1) if d.owns_heap]
-        resume = "\n".join([f"{resume_prototype(t)} {{", *generators.dispatch(self.body, t.item), *lines, "}"])
-        creation = generators.creation(t, self.creation_prototype(), self.body.arg_count)
-        return "\n".join([creation, resume, drop_function(t, owned)])
+        body = [*generators.dispatch(self.body, t.item), *self.blocks()]
+        return "\n".join([self.creation(), f"{resume_prototype(t)} {{", *body, "}", drop_function(t, self.owned())])
 
     def finished(self) -> str:
         return f"g->state = {DONE}; return {zero(self.iterator.item)};"
@@ -664,6 +683,66 @@ class GeneratorEmitter(FuncEmitter):
         elif isinstance(term, Resume):
             stop = " || ".join(f"tt_raised.error == {self.exception_code(n)}" for n in self.caught(("StopIteration",)))
             self.emit(f"if ({stop}) {{ tt_generator_raised(); }} {self.finished()}")
+        else:
+            super().terminator(term)
+
+
+class CoroutineEmitter(FrameEmitter):
+    @property
+    def coroutine(self) -> CoroT:
+        assert isinstance(self.frame, CoroT)
+        return self.frame
+
+    def declarations(self) -> list[str]:
+        return [f"{self.creation_prototype()};", *coroutines.declarations(self.coroutine, self.body.ret)]
+
+    def run(self) -> str:
+        t, result = self.coroutine, self.body.ret
+        waits = coroutines.suspensions(self.body)
+        leaves = {b for b, a in waits if isinstance(f := self.place(a.future)[1], CoroT) and f.builtin}
+        dispatch = coroutines.dispatch(self.body, leaves)
+        step = [f"{coroutines.step_prototype(t)} {{", *dispatch, *self.blocks(), "}"]
+        drops = coroutines.drop_function(t, self.owned(), result)
+        return "\n".join([self.creation(), *step, coroutines.poll_function(t), drops, *coroutines.glue(t, result)])
+
+    def awaiting(self, term: Await) -> None:
+        k = [a for _, a in coroutines.suspensions(self.body)].index(term) + 1
+        fut, t = self.place(term.future)
+        assert isinstance(t, CoroT)
+        pointer = fut if t.boxed else f"&{fut}"
+        limit = None if term.timeout is None else f"&{self.place(term.timeout)[0]}"
+        waiting = f"g->state = {k}; return false;"
+        if limit is not None:
+            stopped = f'{drop(t, "&" + fut)} tt_raise(TT_TIMEOUT_ERROR, "", {term.span.line}); goto bb{term.unwind};'
+            interrupted = f"{{ {stopped} }}" if t.builtin else "tt_limit_interrupt(task);"
+            self.emit(f"if (({limit})->due == 0) {{ {stopped} }}")
+            self.emit(f"if (tt_limit_reached({limit}, task)) {interrupted}")
+        self.emit(f"if (!tt_poll_{mangle(coroutines.unboxed(t))}({pointer}, task)) {{ {waiting} }}")
+        if limit is not None:
+            self.emit(f"tt_limit_raise({limit}, {term.span.line});")
+        self.emit(f"if (tt_unwinding) goto bb{term.unwind};")
+        for line in self.awaited(term, t, fut, pointer):
+            self.emit(line)
+        self.emit(f"goto bb{term.target};")
+
+    def awaited(self, term: Await, t: CoroT, fut: str, pointer: str) -> list[str]:
+        if term.destination is None:
+            return [] if t.builtin else [f"({pointer})->state = {coroutines.TAKEN};"]
+        dest, result = self.place(term.destination)
+        if not t.builtin:
+            return [f"{dest} = ({pointer})->_0;", f"({pointer})->state = {coroutines.TAKEN};"]
+        if t.func == "asyncio.join":
+            assert term.unwind is not None
+            return coroutines.taken_join(dest, fut, result, term.unwind)
+        return coroutines.taken_gather(dest, fut, result, t.parts)
+
+    def terminator(self, term: Terminator) -> None:
+        if isinstance(term, Await):
+            self.awaiting(term)
+        elif isinstance(term, Return):
+            self.emit(f"g->state = {coroutines.DONE}; return true;")
+        elif isinstance(term, Resume):
+            self.emit(f"g->state = {coroutines.FAILED}; return true;")
         else:
             super().terminator(term)
 
@@ -713,26 +792,31 @@ def call_value(callee: Intrinsic | FnDef, types: list[Type], args: list[str], li
 
 def emitter(prog: Program, body: Body, literals: Literals) -> FuncEmitter:
     func = prog.funcs.get(body.name)
+    if func is not None and func.coroutine:
+        return CoroutineEmitter(prog, body, literals)
     generator = func is not None and func.generator
     return (GeneratorEmitter if generator else FuncEmitter)(prog, body, literals)
 
 
-def generator_structs(emitters: list[GeneratorEmitter]) -> list[str]:
-    by_type = {e.iterator: e for e in emitters}
-    order: list[GeneratorEmitter] = []
+def frame_structs(emitters: list[FrameEmitter]) -> list[str]:
+    by_type: dict[Type, FrameEmitter] = {e.frame: e for e in emitters}
+    order: list[FrameEmitter] = []
 
-    def visit(e: GeneratorEmitter) -> None:
+    def visit(e: FrameEmitter) -> None:
         if e in order:
             return
         for decl in e.body.locals:
-            if isinstance(decl.ty, IterT) and decl.ref is None and decl.ty in by_type:
+            if decl.ref is None and decl.ty in by_type:
                 visit(by_type[decl.ty])
         order.append(e)
 
     for e in emitters:
         visit(e)
-    typedefs = [f"typedef struct {ctype(e.iterator)} {ctype(e.iterator)};" for e in order]
-    return typedefs + [e.struct() for e in order]
+    typedefs = [f"typedef struct {ctype(e.frame)} {ctype(e.frame)};" for e in order]
+    boxes = [
+        f"typedef {ctype(e.frame)} *{ctype(replace(e.frame, boxed=True))};" for e in order if isinstance(e.frame, CoroT)
+    ]
+    return typedefs + boxes + [e.struct() for e in order]
 
 
 def pow10_table() -> str:
@@ -748,6 +832,8 @@ def pow10_table() -> str:
 def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
     out = [header(name) for name in RUNTIME]
     out.insert(RUNTIME.index("format.h"), pow10_table())
+    if any(f.coroutine for f in prog.funcs.values()):
+        out += [header(name) for name in ASYNC]
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
     frozens = [t for t in sets if isinstance(t, FrozenSetT)]
@@ -784,13 +870,13 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     helpers += [equality_functions(t, fields, wrapped) for t in [*values, *lists, *frozens]]
     literals = Literals()
     emitters = [emitter(prog, body, literals) for body in bodies]
-    out += generator_structs([e for e in emitters if isinstance(e, GeneratorEmitter)])
+    out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
     unicode = definitions(set().union(reprs, *(e.unicode for e in emitters)))
     init = named.get(INIT)
-    tail = [MAIN.replace("RUN", run_main(init is not None))] if glue is None else glue
+    tail = [MAIN.replace("RUN", run_main(prog))] if glue is None else glue
     statics = module_values(init)
     instances = vtable_instances(prog)
     defs = used_definitions(

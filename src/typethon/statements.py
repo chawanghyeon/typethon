@@ -106,6 +106,7 @@ class Statements(CheckContext):
         expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
         if s in self.unpacked:
             self.base_calls.add(s.value)
+        self.unpackable.add(s.value)
         t = self.expr(s.value, None if s in self.unpacked else expected, Mode.OWN)
         elems = self.unpacked_fields(s, t)
         if isinstance(t, VarTupleT):
@@ -199,7 +200,8 @@ class Statements(CheckContext):
         if s.value in self.entered:
             self.expr(s.value, None, Mode.READ)
             return
-        if not isinstance(s.value, ast.Call):
+        self.discarded.add(s.value)
+        if not isinstance(s.value, ast.Call | ast.Await):
             raise error_at(s, Code.UNSUPPORTED_SYNTAX, "an expression statement must be a call")
         self.expr(s.value, None, Mode.OWN)
 

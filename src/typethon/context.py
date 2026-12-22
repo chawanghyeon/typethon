@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from typethon.closures import Lifted
 from typethon.codes import Code
-from typethon.errors import Note
+from typethon.errors import Fix, Note
 from typethon.lower import Matched
 from typethon.program import (
     Bindings,
@@ -25,7 +25,7 @@ from typethon.program import (
     Var,
 )
 from typethon.syntax import Module
-from typethon.types import ClassT, DictT, DynT, Kind, ListT, Mode, NamedT, Type
+from typethon.types import ClassT, DictT, DynT, Kind, ListT, Mode, NamedT, TaskT, Type
 
 Narrowed = dict[str, Type]
 
@@ -95,6 +95,11 @@ class CheckContext(ABC):
     rewrites: dict[ast.expr, Rewrite]
     truths: dict[ast.expr, Rewrite]
     reflected: set[ast.Call]
+    consumed: set[ast.expr]
+    unpackable: set[ast.expr]
+    discarded: set[ast.expr]
+    asyncio: bool
+    async_entry: bool
 
     @abstractmethod
     def method_of(self, t: Type, name: str) -> Func | None: ...
@@ -112,6 +117,21 @@ class CheckContext(ABC):
 
     @abstractmethod
     def named_type(self, name: str) -> Type | None: ...
+
+    @abstractmethod
+    def asyncio_call(self, e: ast.Call, f: ast.Attribute) -> Type: ...
+
+    @abstractmethod
+    def task_call(self, e: ast.Call, f: ast.Attribute, t: TaskT) -> Type: ...
+
+    @abstractmethod
+    def unconsumed(self, e: ast.expr) -> None: ...
+
+    @abstractmethod
+    def bind(self, e: ast.Call, params: list[tuple[str, ast.expr | None]], what: str) -> None: ...
+
+    @abstractmethod
+    def import_fix(self, module: str) -> Fix: ...
 
     @abstractmethod
     def next_item(self, e: ast.Call) -> Type: ...

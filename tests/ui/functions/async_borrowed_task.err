@@ -1,0 +1,8 @@
+error[invalid-async]: `asyncio.create_task` runs `total` as a task of its own, which cannot borrow `xs`: the caller could change it while the task waits
+  --> async_borrowed_task.py:11:32
+   |
+11 |     task = asyncio.create_task(total(nums))
+   |                                ^^^^^^^^^^^
+   = help: pass `xs` as an owned value, such as `own[...]`, or a copy
+
+1 error

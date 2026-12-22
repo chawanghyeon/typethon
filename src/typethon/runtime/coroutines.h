@@ -1,0 +1,177 @@
+enum { TT_FRAME_DONE = -1, TT_FRAME_TAKEN = -2, TT_FRAME_FAILED = -3 };
+
+typedef struct tt_handle tt_handle;
+struct tt_handle {
+    tt_task task;
+    int32_t refs;
+    bool claimed;
+    void *result;
+    void (*drop)(void *);
+    tt_handle *prev, *next;
+    _Alignas(max_align_t) char frame[];
+};
+
+typedef tt_handle *tt_Task;
+typedef tt_sleep tt_Asleep;
+typedef struct {
+    tt_handle *job;
+} tt_Ajoin;
+typedef struct {
+    tt_gather g;
+    tt_handle **jobs;
+    tt_task **tasks;
+    int64_t n;
+    int state;
+} tt_Agather;
+
+static tt_handle *tt_handles;
+static int64_t tt_handle_count, tt_handle_limit = 64;
+
+static void tt_handle_free(tt_handle *h) {
+    if (h->prev) h->prev->next = h->next;
+    else tt_handles = h->next;
+    if (h->next) h->next->prev = h->prev;
+    tt_handle_count--;
+    if (h->task.failed) tt_task_release(&h->task);
+    h->drop(h->frame);
+    tt_free(h);
+}
+
+static void tt_handle_settle(tt_handle *h) {
+    if (h->refs == 0 && tt_task_finished(&h->task) && &h->task != tt_current) tt_handle_free(h);
+}
+
+static void tt_handles_sweep(void) {
+    tt_handle *h = tt_handles;
+    while (h) {
+        tt_handle *after = h->next;
+        tt_handle_settle(h);
+        h = after;
+    }
+    tt_handle_limit = 2 * tt_handle_count + 64;
+}
+
+static void tt_handles_free_all(void) {
+    while (tt_handles) tt_handle_free(tt_handles);
+    tt_handle_limit = 64;
+}
+
+static tt_handle *tt_handle_new(size_t size, bool (*poll)(void *, tt_task *), void (*drop)(void *)) {
+    if (tt_handle_count >= tt_handle_limit) tt_handles_sweep();
+    tt_handle *h = tt_alloc((size_t)tt_size(sizeof(tt_handle), 1, (int64_t)size));
+    h->refs = 1;
+    h->claimed = false;
+    h->result = NULL;
+    h->drop = drop;
+    h->prev = NULL;
+    h->next = tt_handles;
+    if (tt_handles) tt_handles->prev = h;
+    tt_handles = h;
+    tt_handle_count++;
+    h->task = (tt_task){.poll = poll, .drop = drop, .frame = h->frame, .cooperative = true};
+    return h;
+}
+
+static tt_Task tt_copy_Task(tt_Task *p) {
+    (*p)->refs++;
+    return *p;
+}
+
+static void tt_drop_Task(tt_Task *p) {
+    tt_handle *h = *p;
+    if (!h) return;
+    *p = NULL;
+    h->refs--;
+    tt_handle_settle(h);
+}
+
+static bool tt_job_claim(tt_handle *h) {
+    if (h->claimed) {
+        tt_raise(TT_RUNTIME_ERROR, "the result of this task was already taken by another await", 0);
+        return false;
+    }
+    h->claimed = true;
+    *(int32_t *)h->frame = TT_FRAME_TAKEN;
+    return true;
+}
+
+static bool tt_task_cancel_call(tt_Task *p) { return tt_task_cancel(&(*p)->task); }
+
+static bool tt_task_done_call(tt_Task *p) { return tt_task_finished(&(*p)->task); }
+
+static tt_Asleep tt_sleep_new(double seconds) {
+    tt_Asleep s;
+    tt_sleep_start(&s, seconds);
+    return s;
+}
+
+static bool tt_poll_Asleep(tt_Asleep *s, tt_task *task) { return tt_sleep_poll(s, task); }
+
+static void tt_drop_Asleep(tt_Asleep *s) { tt_sleep_cancel(s); }
+
+static tt_Ajoin tt_join_new(tt_Task *t) {
+    (*t)->refs++;
+    return (tt_Ajoin){*t};
+}
+
+static bool tt_poll_Ajoin(tt_Ajoin *j, tt_task *task) {
+    tt_task *target = &j->job->task;
+    if (!tt_task_join(target, task)) return false;
+    if (tt_unwinding) return true;
+    if (target->state == TT_TASK_CANCELLED) tt_raise(TT_CANCELLED_ERROR, "", 0);
+    else tt_task_raise(target);
+    return true;
+}
+
+static void tt_drop_Ajoin(tt_Ajoin *j) {
+    if (!j->job) return;
+    tt_task_cancel(&j->job->task);
+    tt_drop_Task(&j->job);
+}
+
+static tt_Agather tt_gather_new(tt_Task *handles, int64_t n) {
+    tt_Agather a = {0};
+    a.jobs = tt_alloc((size_t)tt_size(0, n, sizeof(tt_handle *)));
+    a.tasks = tt_alloc((size_t)tt_size(0, n, sizeof(tt_task *)));
+    a.n = n;
+    for (int64_t i = 0; i < n; i++) {
+        a.jobs[i] = handles[i];
+        a.tasks[i] = &handles[i]->task;
+    }
+    return a;
+}
+
+static bool tt_poll_Agather(tt_Agather *a, tt_task *task) {
+    if (a->state == 0) {
+        tt_gather_start(&a->g, a->tasks, a->n, task, false, false);
+        a->state = 1;
+    }
+    task->gathering = tt_gather_poll(&a->g) ? NULL : &a->g;
+    if (task->gathering) return false;
+    tt_gather_release(&a->g, false);
+    a->state = 2;
+    tt_task *bad = a->g.failed;
+    if (bad && bad->state == TT_TASK_CANCELLED) tt_raise(TT_CANCELLED_ERROR, "", 0);
+    else if (bad) tt_task_raise(bad);
+    return true;
+}
+
+static void tt_drop_Agather(tt_Agather *a) {
+    if (!a->jobs) return;
+    if (a->state == 1) {
+        a->g.waiter->gathering = NULL;
+        tt_gather_release(&a->g, true);
+    }
+    for (int64_t i = 0; i < a->n && a->state == 0; i++) tt_task_cancel(a->tasks[i]);
+    for (int64_t i = 0; i < a->n; i++) tt_drop_Task(&a->jobs[i]);
+    tt_free(a->jobs);
+    tt_free(a->tasks);
+    a->jobs = NULL;
+    a->tasks = NULL;
+    a->state = 2;
+}
+
+static void tt_run_end(tt_handle *h) {
+    tt_loop_run(&h->task);
+    if (!tt_unwinding && h->task.state == TT_TASK_CANCELLED) tt_raise(TT_CANCELLED_ERROR, "", 0);
+}

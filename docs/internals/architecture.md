@@ -14,6 +14,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `extension.py` | an extension module: argument binding and conversions at the Python boundary, with `extension.h` | mypyc, PyO3 |
 | `emit_c.py` | MIR → C, one label per basic block | |
 | `generators.py` | each generator's state: a struct of its locals, the function that makes it, one that resumes it at the `yield` it stopped at, and one that closes it by unwinding from that `yield` | `rustc_mir_transform::coroutine`, CPython `gen_close` |
+| `coroutines.py` | each coroutine's frame: a struct of its locals that embeds the frames it awaits, the function that polls it and resumes at the `await` it stopped at, the one that cancels it by unwinding from that `await`, and the glue that spawns, boxes and runs it, as the C of `asyncio.sleep`, `gather` and `create_task` | `rustc_mir_transform::coroutine`, Rust `Future::poll`, `Box::pin` |
 | `callables.py` | each function value's C: a struct per `Callable[...]` type that holds the call, a struct per function passed as a value that adds the variables it reads, and a thunk that calls the function with them | `rustc_codegen_ssa::meth` closure vtables, C++ lambda closure types |
 | `enums.py` | each enum's tables of names, texts and values, and the functions that print, look up, compare and hash its members; a `StrEnum` or `IntEnum` prints its value, and `build.py` reads a member of an enum that is also a `str` or `int` through its value where one is expected | CPython `Lib/enum.py` |
 | `intrinsics.py` | the C each intrinsic call becomes, as a template or a function of its argument types, and C literals | `rustc_codegen_ssa::mir::intrinsic` |
@@ -28,6 +29,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `copies.py` | a move of an immutable value that is borrowed, a field or element, or used again becomes a copy | Mojo implicit copies, moved on last use |
 | `dataflow.py` | forward and backward worklist solver, and liveness | `rustc_mir_dataflow` |
 | `build.py` | typed AST → MIR | `rustc_mir_build` |
+| `build_await.py` | `await` as a terminator that polls a future in its own block, the future of `sleep`, `gather`, a task and `wait_for`, and the boxed frame of a recursive coroutine | `rustc_mir_build` `Await` lowering |
 | `build_displays.py` | list, set, dict and tuple displays, comprehensions and f-strings into MIR | `rustc_mir_build::builder::expr::into` |
 | `build_cursors.py` | `zip` and `enumerate` loops: one cursor per source that reports whether it has another item and binds it, tried in order as CPython's `zip` calls `next`, with the `strict=True` length check when the loop ends | CPython `zip_next`, `rustc_mir_build::builder` |
 | `build_loops.py` | the builder's blocks, locals and temporaries, and `for` and `while` as counted loops | `rustc_mir_build::builder` |
@@ -46,6 +48,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
 | `callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
+| `awaits.py` | `await`, `asyncio.sleep`, `create_task`, `gather`, `wait_for` and the methods of a task: a coroutine is only awaited or handed to a task, and a task takes owned or copied parameters only, mixed into the checker | `rustc_hir_typeck` `check_expr_await` |
 | `methods.py` | the methods of `list`, `str`, `dict` and `set`: the arguments each takes, the type it gives and the change it makes to its receiver, mixed into the checker | `rustc_hir_typeck::method` |
 | `byte_methods.py` | the `bytes` type's methods, `bytes.fromhex`, and `str.encode` and `bytes.decode` with the codec and error handler as literals the checker turns into constants, mixed into the checker | `rustc_hir_typeck::method` |
 | `files.py` | `open`, `input` and the methods of a file: the modes, the types each method takes and gives, and a file kept in its variable, mixed into the checker | `rustc_hir_typeck::method`, Rust's `std::fs::File` |
@@ -62,6 +65,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
 | `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use, and each `math.pi`, `math.e`, `math.tau`, `math.inf` and `math.nan` written as the float it is | CPython `Python/ast.c` |
+| `imports.py` | the modules and names a program may import, and what to write for one typethon lacks | |
 | `module_values.py` | module-level lists, dicts, sets and objects: which top-level assignments build a value when the module loads, the order they and what they call must be defined in, and the function that builds them all once before `main()`, whose locals become the static values every other function borrows read-only | CPython module execution; Rust `static` with a `LazyLock` |
 | `markers.py` | the markers a class and its methods carry that only the checker of the source reads: `ABC`, `Protocol`, `@abstractmethod`, `@override` and `@name.setter` are erased, the abstract methods each class leaves are counted for the error at a call that builds it, a protocol becomes a type variable bound to it on each parameter that names it, and a setter becomes a method of its own | `abc`, `typing.Protocol`, mypy's protocol check |
 | `class_shape.py` | class, enum, named tuple and exception shape: the fields, methods and decorators a class body may hold | CPython `Python/ast.c` |
@@ -155,7 +159,17 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    error; `intrinsics.py` gives the C of each builtin operation it calls. `generators.py` turns each
    generator into a struct of its locals and a function that jumps to the `yield` it stopped at, as rustc's coroutine
    transform does; closing it jumps to that `yield`'s unwind edge with `GeneratorExit` raised, which no handler
-   catches, so the drop tree drops what is initialized there, as CPython's `gen_close` does. `callables.py` writes
+   catches, so the drop tree drops what is initialized there, as CPython's `gen_close` does.
+   `coroutines.py` does the same for each `async def`, with an `Await` terminator in place of `yield`: it polls the
+   future in a local of the frame and, if that is pending, stores the state and returns false; when it is
+   done, its result is moved out, and a failure unwinds through the terminator's unwind edge as a call's does. A
+   frame moves only while its state is 0, when `create_task` copies it into the heap handle that `loop.h` runs, or
+   a recursive call boxes it; after its first poll nothing holds it by value, because the checker lets a coroutine
+   be only the operand of `await` or an argument of `create_task`, `gather` or `wait_for`, never a variable, a field
+   or a result. The borrows a frame holds are loans of the future's local, so a list it reads cannot change until
+   the `await` ends, and a task takes only owned or copied parameters, so no two tasks reach one value.
+   `runtime/coroutines.h` holds the handle that owns a task and its frame, and the futures of `sleep`, a task and
+   `gather` over `loop.h`. `callables.py` writes
    each function value as a struct that starts with the call and holds the variables its function reads, passed as
    a pointer to that first member, as Rust passes `&dyn Fn`. `c_types.py` writes a struct and helper functions per class, list, tuple and optional type,
    `dicts.py` writes each dict type's entries in insertion order with an open-addressing index over them; a
@@ -168,7 +182,10 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    the hand-written C of the `runtime/` folder in the order it is emitted, one header per concern as CPython
    keeps one file per object type: output and panics, exceptions, memory, `str`, hashing, indexing, `str`
    methods, arithmetic, builtins, substring search, float formatting, `bytes` and files, then `extension.h` for extension modules
-   and `unicode.h` for the Unicode tables. `list.h` and `set.h` hold the per-type list and set functions as C
+   and `unicode.h` for the Unicode tables. `tasks.h`, `pool.h` and `loop.h`, the single-threaded event loop, and
+   `coroutines.h`, the coroutines that run on it, are emitted only for a program with an `async def`: tasks, a first-in first-out ready queue, timers in a binary heap, `kqueue` or `epoll`
+   readiness, SIGINT and SIGTERM through a self-pipe and a small thread pool for blocking calls, as asyncio's
+   `_run_once` orders them. `list.h` and `set.h` hold the per-type list and set functions as C
    templates, as Cython keeps its utility code in `Cython/Utility/`: each `//// name` section is filled in for one
    element type, so the C reads as C and only the parts that differ by type stay in Python.
 6. `extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one

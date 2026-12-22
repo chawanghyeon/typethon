@@ -3,6 +3,6 @@ error[invalid-export]: `countdown` is a generator, and Python cannot call one in
   |
 4 | def countdown(n: int) -> Iterator[int]:
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: return a list to Python, or leave the function out of `__all__`
+  = help: give Python a plain function that returns the result, or leave this one out of `__all__`
 
 1 error

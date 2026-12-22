@@ -3,6 +3,7 @@ import dataclasses
 from typethon.dataflow import join_reached, solve, states_before
 from typethon.mir import (
     Assign,
+    Await,
     BasicBlock,
     BlockId,
     Body,
@@ -205,7 +206,7 @@ class DropElaborator:
         out += self.updates(moves(self.body, block.terminator), [])
         block.statements = out
         born = self.updates([], assigns(block.terminator))
-        if born and isinstance(block.terminator, Call):
+        if born and isinstance(block.terminator, Call | Await):
             self.body.blocks.append(BasicBlock(born, Goto(block.terminator.target)))
             block.terminator = dataclasses.replace(block.terminator, target=len(self.body.blocks) - 1)
 

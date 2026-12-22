@@ -1,0 +1,8 @@
+error[invalid-async]: `asyncio.gather` of int, str gives a list of mixed types in CPython
+  --> async_gather_mixed.py:15:11
+   |
+15 |     print(await asyncio.gather(number(), text()))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: unpack the results, as in `a, b = await asyncio.gather(f(), g())`
+
+1 error

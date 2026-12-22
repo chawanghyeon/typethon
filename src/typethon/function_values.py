@@ -106,8 +106,8 @@ class FunctionValues(Collector):
                     f"`{e.text}` cannot be passed as a function value: its parameter `{p.name}` is {shape}",
                     help_only("a `Callable[...]` passes each argument by position and lends it read-only"),
                 )
-        if func.generator or func.receiver:
-            what = "a generator" if func.generator else "a method"
+        if func.generator or func.coroutine or func.receiver:
+            what = "a generator" if func.generator else "a coroutine" if func.coroutine else "a method"
             raise error_at(e, Code.LENT_FUNCTION, f"`{e.text}` is {what}, which cannot be passed as a function value")
         return FnT(tuple(p.type for p in params), func.ret)
 

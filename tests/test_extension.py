@@ -694,7 +694,10 @@ def test_all_lists_the_functions_python_can_call(tmp_path: Path) -> None:
     assert got.stdout == "AttributeError module 'mod' has no attribute 'total'\n8\n"
 
 
-@pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
+CALLABLE = [path for path in PROGRAMS if "asyncio.run(" not in path.read_text()]
+
+
+@pytest.mark.parametrize("path", CALLABLE, ids=lambda p: p.stem)
 def test_a_program_imported_as_a_module_prints_what_it_prints_as_a_program(path: Path, tmp_path: Path) -> None:
     got = run_as_module(path, tmp_path)
     assert (got.returncode, got.stderr) == (0, "")

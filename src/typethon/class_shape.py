@@ -7,6 +7,7 @@ from typethon.astutil import (
     field_name,
     generic_name,
     generic_params,
+    is_coroutine,
     loaded,
     named,
     named_base,
@@ -481,6 +482,7 @@ def validate_method(node: ast.FunctionDef) -> None:
     elif node.name[:2] == node.name[-2:] == "__" and node.name not in (*CONTEXT_METHODS, "__post_init__"):
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"special method `{node.name}` is not supported")
     kind = method_decorator(node)
+    validate_async_method(node, kind)
     args = node.args.args
     first = FIRST_PARAMETERS.get(kind)
     if first is not None and (not args or args[0].arg != first):
@@ -530,6 +532,18 @@ def validate_special(node: ast.FunctionDef) -> None:
     if params is not None and (given != params or args.defaults or args.vararg or args.kwonlyargs):
         what = "only `self`" if params == 0 else "`self` and one other parameter"
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, f"`{node.name}` takes {what}, as CPython calls it")
+
+
+ASYNC_METHODS = {
+    "__init__": "it builds its object before anything can wait",
+    "property": "a property is read, not awaited",
+}
+
+
+def validate_async_method(node: ast.FunctionDef, kind: str | None) -> None:
+    reason = ASYNC_METHODS.get("property" if kind == "property" else node.name)
+    if is_coroutine(node) and reason is not None:
+        raise error_at(node, Code.INVALID_ASYNC, f"`{node.name}` cannot be `async`: {reason}")
 
 
 def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:

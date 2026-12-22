@@ -1,0 +1,7 @@
+error[invalid-async]: `__init__` cannot be `async`: it builds its object before anything can wait
+ --> async_init.py:5:5
+  |
+5 |     async def __init__(self, n: int) -> None:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

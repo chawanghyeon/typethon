@@ -12,6 +12,7 @@ from typethon.types import (
     NONE,
     STR,
     ClassT,
+    CoroT,
     DynT,
     EnumT,
     Fields,
@@ -349,6 +350,12 @@ class Intrinsic(Enum):
     FILE_WRITE = "file_write"
     FILE_CLOSE = "file_close"
     FILE_FLUSH = "file_flush"
+    SLEEP_OF = "sleep_of"
+    SPAWN = "spawn"
+    GATHER_OF = "gather_of"
+    JOIN_OF = "join_of"
+    TASK_CANCEL = "task_cancel"
+    TASK_DONE = "task_done"
 
 
 GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
@@ -558,7 +565,13 @@ class Func:
         return isinstance(self.ret, IterT)
 
     @property
+    def coroutine(self) -> bool:
+        return isinstance(self.ret, CoroT)
+
+    @property
     def returned(self) -> Type:
+        if isinstance(self.ret, CoroT):
+            return self.ret.result
         return NONE if self.generator else self.ret
 
     @property
@@ -576,7 +589,13 @@ class Func:
     @property
     def dispatchable(self) -> bool:
         method = self.name.rpartition(".")[2]
-        plain = SUPER not in method and method != "__init__" and not self.generator and self.template is None
+        plain = (
+            SUPER not in method
+            and method != "__init__"
+            and not self.generator
+            and not self.coroutine
+            and self.template is None
+        )
         return self.receiver and self.params[0].mode is not Mode.OWN and plain
 
 
@@ -676,6 +695,30 @@ class Program:
     reflected: set[ast.Call] = field(default_factory=set)
     value_reads: dict[ast.expr, Type] = field(default_factory=dict)
     scopes: set[ast.Try] = field(default_factory=set)
+
+    def coroutine_cycles(self) -> set[str]:
+        graph = {
+            f.name: {
+                t.name
+                for n in ast.walk(f.node)
+                if isinstance(n, ast.Call) and isinstance(t := self.calls.get(n), FnDef) and t.name in self.funcs
+                if self.funcs[t.name].coroutine
+            }
+            for f in self.funcs.values()
+            if f.coroutine
+        }
+        cyclic: set[str] = set()
+        for name in graph:
+            seen: set[str] = set()
+            todo = list(graph[name])
+            while todo:
+                at = todo.pop()
+                if at not in seen:
+                    seen.add(at)
+                    todo += graph.get(at, ())
+            if name in seen:
+                cyclic.add(name)
+        return cyclic
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

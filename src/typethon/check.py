@@ -4,6 +4,7 @@ from contextlib import contextmanager
 
 from typethon.assignments import Assignments
 from typethon.astutil import called_name, placed, source_text
+from typethon.awaits import Awaits
 from typethon.callee import Callee
 from typethon.class_shape import base_name, is_none
 from typethon.codes import Code
@@ -65,6 +66,7 @@ from typethon.types import (
     STR,
     ClassT,
     ClosureT,
+    CoroT,
     DynT,
     EnumT,
     FnT,
@@ -119,6 +121,7 @@ ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
 
 class Checker(
     Places,
+    Awaits,
     Assignments,
     Narrowing,
     Loops,
@@ -157,8 +160,7 @@ class Checker(
         self.collected: dict[str, Type | None] = {}
         self.generators, self.pinned = {}, set()
         self.fresh = fresh
-        self.bindings = resolved.bindings
-        self.free = resolved.free
+        self.bindings, self.free = resolved.bindings, resolved.free
         self.keyed, self.entered = lowered.keyed, lowered.entered
         self.taken, self.lifted = lowered.taken, lowered.lifted
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
@@ -178,8 +180,9 @@ class Checker(
         self.aliases: list[tuple[str, str]] = []
         self.narrowed: dict[str, Type] = {}
         self.killed: list[set[str]] = []
-        self.math, self.enums, self.members = module.math, module.enums, {}
-        self.copy_module, self.import_line = module.copy, module.import_line
+        self.enums, self.members, self.import_line = module.enums, {}, module.import_line
+        self.math, self.copy_module = module.math, module.copy
+        self.start_awaits(module)
         self.func: Func | None = None
         self.self_type: ClassT | None = None
         self.loops, self.handling = 0, 0
@@ -588,6 +591,8 @@ class Checker(
                 FILE_ONLY,
                 help_only("read or write it where it is open, and pass the text to other functions"),
             )
+        if isinstance(t, CoroT):
+            self.unconsumed(e)
         self.types[e] = t
         self.uses[e] = use
         t = self.stand_in(e, t, self.member_target(t, expected), use)

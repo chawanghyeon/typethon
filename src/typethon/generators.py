@@ -1,4 +1,5 @@
-from typethon.c_types import ctype, drop, mangle, zero
+from typethon.c_types import ctype, mangle, zero
+from typethon.coroutines import closed, unstarted
 from typethon.mir import Body, Yield
 from typethon.types import IterT, Type
 
@@ -13,15 +14,6 @@ def resume_function(t: IterT) -> str:
     return f"tt_resume_{mangle(t)}"
 
 
-def struct_def(t: IterT, fields: list[str]) -> str:
-    return f"struct {ctype(t)} {{ int32_t state; {' '.join(f'{f};' for f in fields)} }};"
-
-
-def creation(t: IterT, prototype: str, arg_count: int) -> str:
-    stored = "".join(f", ._{i} = _{i}" for i in range(1, arg_count + 1))
-    return f"{prototype} {{ return ({ctype(t)}){{.state = 0{stored}}}; }}"
-
-
 def resume_prototype(t: IterT) -> str:
     return f"static {ctype(t.item)} {resume_function(t)}({ctype(t)} *g, bool closing)"
 
@@ -34,9 +26,8 @@ def dispatch(body: Body, item: Type) -> list[str]:
 
 
 def drop_function(t: IterT, owned: list[tuple[int, Type]]) -> str:
-    unstarted = " ".join(drop(ty, f"&g->_{i}") for i, ty in owned)
-    closed = f"tt_suspended kept = tt_close_begin(); (void){resume_function(t)}(g, true); tt_close_end(kept);"
+    close = closed(f"{resume_function(t)}(g, true)")
     return (
-        f"static void tt_drop_{mangle(t)}({ctype(t)} *g) {{ if (g->state > 0) {{ {closed} }} "
-        f"else if (g->state == 0) {{ {unstarted} }} g->state = {DONE}; }}"
+        f"static void tt_drop_{mangle(t)}({ctype(t)} *g) {{ if (g->state > 0) {{ {close} }} "
+        f"else if (g->state == 0) {{ {unstarted(owned)} }} g->state = {DONE}; }}"
     )

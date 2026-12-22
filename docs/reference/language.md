@@ -271,6 +271,29 @@ references, such as graphs, hold list indices instead.
   CPython's `close()` raises `GeneratorExit` there. A generator that makes its own iterator, directly or through
   another generator, is rejected, because its struct would hold itself, and extension modules do not export
   generators yet.
+- `async def` makes a coroutine, as a generator is made by `yield`: `async def fetch(id: int) -> str` and `await fetch(1)`
+  inside another `async def`, for functions, methods, `@staticmethod` and `@classmethod`; the result may be any type,
+  `None` included, and an exception passes through `await` to a `try` around it. It compiles as Rust compiles an
+  `async fn`: one struct of the locals, and a function that polls the future it awaits and resumes at the `await` it
+  stopped at, so a chain of awaits is one allocation per task. A coroutine is made only to be awaited, as
+  `await f(x)`, or to be passed to `asyncio.create_task`, `asyncio.gather` or `asyncio.wait_for`; it is not stored in
+  a variable, a list or a field, returned, or passed on, because the frame it makes must stay where its first poll
+  found it, as Rust's `Pin` keeps it. A forgotten `await` is an `invalid-async` error with a fix. A coroutine that
+  awaits itself, directly or through others, keeps the frame of that call on the heap, as Rust asks for `Box::pin`.
+  `main` may be `async def main() -> None` when the guard reads `asyncio.run(main())`; `asyncio.run` is not called
+  anywhere else. With `import asyncio`: `await asyncio.sleep(s)` (`sleep(0)` yields once), `asyncio.create_task(f(x))`
+  gives an `asyncio.Task[T]` that is `await`ed, asked `.done()` or `.cancel()`led, and runs from the end of the queue as
+  in CPython; `await asyncio.gather(f(), g())` gives a `list[T]` when every result has one type and is unpacked as
+  `a, b = await asyncio.gather(f(), g())` when they differ; `await asyncio.wait_for(f(), timeout)` stops `f` and
+  raises `TimeoutError` when the time is out; `asyncio.CancelledError` and `asyncio.TimeoutError` are caught as in
+  CPython. A task runs apart from the code that made it, so `create_task` and `gather` take coroutine calls whose
+  parameters are owned or copied, as `own[...]`, `str`, tuples and numbers are, never an `inout` parameter, a borrowed
+  list or object or a borrowed `self`: two tasks never reach the same value. A task cancelled with `.cancel()` or by
+  the end of `asyncio.run` stops at its `await` and drops its locals without running its `except` blocks, as a
+  generator closes; awaiting it raises `CancelledError`. The result of a task of a list, string or object can be
+  taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object.
+  `async for`, `async with`, async generators, `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
+  `gather(..., return_exceptions=True)` are rejected, and extension modules do not export coroutines yet.
 - A `def` inside a function is a nested function: it reads the variables of the functions around it when it is
   called, as CPython's closures do, and calls itself and the nested functions beside it. It compiles as a function
   of its own that takes those variables as extra read-only arguments, so a direct call costs what any call costs.
@@ -404,6 +427,18 @@ references, such as graphs, hold list indices instead.
   classes it calls read, and an initializer that raises ends the program as an uncaught exception does. A default value
   may name a module value as a whole (`def f(xs: list[int] = PRIMES)`); the call that omits the argument reads the value.
   A default of an exported function, a field default and an annotation that names a module value are not supported yet.
+- `async def` makes a coroutine, and `await` runs one inside another `async def`. A coroutine is a frame in the frame of
+  the coroutine that awaits it, as a Rust future is, so a chain of calls is one allocation per task. A call of a
+  coroutine function is awaited where it is written or passed to `asyncio.create_task`, `asyncio.gather` or
+  `asyncio.wait_for`; a call that nothing awaits is an error. The program starts with `asyncio.run(main())` in the
+  `__main__` guard. The event loop is one thread and runs tasks in asyncio's order: `create_task` puts a task at the end
+  of the queue, `asyncio.sleep(0)` lets the others run once, and `gather` starts its coroutines from left to right.
+  `task.cancel()`, a timeout of `wait_for` and the end of `asyncio.run` raise `asyncio.CancelledError` at the `await`
+  where the task waits, so `with` blocks leave and an `except asyncio.CancelledError` runs, as in CPython. `gather`
+  gives a list when its results have one type, and a tuple where they are unpacked. A task runs while its maker goes on,
+  so it cannot borrow: a coroutine passed to `create_task` or `gather` takes `own[...]` parameters, numbers and strings.
+  `async with` calls `__aenter__` and `__aexit__`. A nested `async def`, `async for`, an async generator and
+  `asyncio.Queue`, `Lock` or `Event` are rejected.
 - `with` takes a manager and runs the body between its entry and its exit, as Rust runs `Drop` on every way out of a
   scope: the exit runs when the body ends, and on `return`, `break`, `continue` and an exception, which keeps
   unwinding after the exit has run. The manager is a class of the program with `__enter__` and `__exit__`, a call of

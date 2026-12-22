@@ -16,6 +16,7 @@ from typethon.conversions import (
     STR_PREDICATES,
     shown,
 )
+from typethon.coroutines import ASYNC_INTRINSICS
 from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.program import SET_CHAINS, SET_METHODS, Intrinsic
 from typethon.types import (
@@ -395,6 +396,7 @@ Render = str | Callable[[list[Type], list[str], int], str]
 INTRINSICS: dict[Intrinsic, Render] = {
     **TEMPLATES,
     **{i: partial(by_receiver, TEMPLATES[i]) for i in TEXT_OR_BYTES},
+    **ASYNC_INTRINSICS,
     **{intrinsic: partial(convert, intrinsic) for intrinsic, *_ in CONVERSIONS},
     **{Intrinsic(name): partial(math_render, name) for name in MATH_ARITIES},
     Intrinsic.HYPOT: hypot_render,

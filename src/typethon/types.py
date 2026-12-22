@@ -104,6 +104,26 @@ class IterT:
     item: "Type"
 
 
+FUTURES = {"asyncio.sleep": "Asleep", "asyncio.join": "Ajoin", "asyncio.gather": "Agather"}
+
+
+@dataclass(frozen=True)
+class CoroT:
+    func: str
+    result: "Type"
+    parts: tuple["Type", ...] = ()
+    boxed: bool = False
+
+    @property
+    def builtin(self) -> bool:
+        return self.func in FUTURES
+
+
+@dataclass(frozen=True)
+class TaskT:
+    result: "Type"
+
+
 @dataclass(frozen=True)
 class FnT:
     params: tuple["Type", ...]
@@ -116,7 +136,23 @@ class ClosureT:
     sig: FnT
 
 
-Type = Prim | ListT | DictT | SetT | ClassT | DynT | EnumT | OptT | TupleT | UnionT | IterT | FnT | ClosureT
+Type = (
+    Prim
+    | ListT
+    | DictT
+    | SetT
+    | ClassT
+    | DynT
+    | EnumT
+    | OptT
+    | TupleT
+    | UnionT
+    | IterT
+    | CoroT
+    | TaskT
+    | FnT
+    | ClosureT
+)
 Leaf = Type | type[EnumT] | type[ClosureT] | type[ParamT]
 
 INT = Prim("int")
@@ -300,7 +336,7 @@ def is_copy(t: Type) -> bool:
 
 
 def holds_loans(t: Type) -> bool:
-    return isinstance(t, IterT | ClosureT)
+    return isinstance(t, IterT | ClosureT | CoroT)
 
 
 def present(t: Type | None) -> Type | None:
@@ -371,7 +407,7 @@ def show(t: Type) -> str:
         return f"tuple[{show(t.elem)}, ...]" if isinstance(t, VarTupleT) else f"list[{show(t.elem)}]"
     if isinstance(t, DictT):
         return f"dict[{show(t.key)}, {show(t.value)}]"
-    if isinstance(t, SetT | IterT | FnT | ClosureT):
+    if isinstance(t, SetT | IterT | FnT | ClosureT | CoroT | TaskT):
         return shown_generic(t)
     if isinstance(t, OptT | UnionT):
         return " | ".join([*map(show, embedded(t)), *(["None"] if isinstance(t, OptT) else [])])
@@ -380,13 +416,16 @@ def show(t: Type) -> str:
     return shown_name(t)
 
 
-def shown_generic(t: SetT | IterT | FnT | ClosureT) -> str:
+def shown_generic(t: SetT | IterT | FnT | ClosureT | CoroT | TaskT) -> str:
     if isinstance(t, ClosureT):
         t = t.sig
     if isinstance(t, FnT):
         return f"Callable[[{', '.join(map(show, t.params))}], {show(t.ret)}]"
     if isinstance(t, SetT):
         return f"{'frozenset' if isinstance(t, FrozenSetT) else 'set'}[{show(t.elem)}]"
+    if isinstance(t, CoroT | TaskT):
+        head = "Coroutine[None, None, " if isinstance(t, CoroT) else "asyncio.Task["
+        return f"{head}{show(t.result)}]"
     return f"Iterator[{show(t.item)}]"
 
 
@@ -519,6 +558,8 @@ EXCEPTIONS = {
     "PermissionError": "OSError",
     "IsADirectoryError": "OSError",
     "NotADirectoryError": "OSError",
+    "CancelledError": "BaseException",
+    "TimeoutError": "Exception",
 }
 
 

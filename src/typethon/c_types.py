@@ -15,11 +15,13 @@ from typethon.types import (
     COMPOUND,
     EXCEPTION,
     FLOAT,
+    FUTURES,
     INT,
     STR,
     TEXTS,
     ClassT,
     ClosureT,
+    CoroT,
     DictT,
     DynT,
     EnumT,
@@ -32,6 +34,7 @@ from typethon.types import (
     OptT,
     Prim,
     SetT,
+    TaskT,
     TupleT,
     Type,
     UnionT,
@@ -124,7 +127,13 @@ def mangle(t: Type) -> str:
         return COMPOSED[type(t)] + "".join(f"{len(m)}{m}" for m in map(mangle, parts))
     if isinstance(t, IterT | ClosureT):
         return ("G" if isinstance(t, IterT) else "C") + c_function(t.func)[2:]
-    return t.name
+    return future_name(t) if isinstance(t, CoroT | TaskT) else t.name
+
+
+def future_name(t: CoroT | TaskT) -> str:
+    if isinstance(t, TaskT):
+        return "Task"
+    return FUTURES[t.func] if t.builtin else ("B" if t.boxed else "A") + c_function(t.func)[2:]
 
 
 def spelled(text: str) -> str:

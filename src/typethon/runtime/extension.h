@@ -268,10 +268,13 @@ static size_t tt_py_write(const char *p, size_t n) {
     return (size_t)used;
 }
 
+#define PyExc_CancelledError PyExc_BaseException
+
 static PyObject **const tt_py_errors[] = {
     [TT_ARITHMETIC_ERROR] = &PyExc_ArithmeticError,
     [TT_ASSERTION_ERROR] = &PyExc_AssertionError,
     [TT_E_O_F_ERROR] = &PyExc_EOFError,
+    [TT_CANCELLED_ERROR] = &PyExc_CancelledError,
     [TT_EXCEPTION] = &PyExc_Exception,
     [TT_FILE_EXISTS_ERROR] = &PyExc_FileExistsError,
     [TT_FILE_NOT_FOUND_ERROR] = &PyExc_FileNotFoundError,
@@ -289,6 +292,7 @@ static PyObject **const tt_py_errors[] = {
     [TT_RECURSION_ERROR] = &PyExc_RecursionError,
     [TT_RUNTIME_ERROR] = &PyExc_RuntimeError,
     [TT_STOP_ITERATION] = &PyExc_StopIteration,
+    [TT_TIMEOUT_ERROR] = &PyExc_TimeoutError,
     [TT_TYPE_ERROR] = &PyExc_TypeError,
     [TT_UNICODE_ERROR] = &PyExc_UnicodeError,
     [TT_UNICODE_DECODE_ERROR] = &PyExc_UnicodeDecodeError,

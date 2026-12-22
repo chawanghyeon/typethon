@@ -1,0 +1,8 @@
+error[invalid-async]: `async def inner` cannot be nested: a coroutine is a top-level function or a method
+ --> async_nested.py:5:5
+  |
+5 |     async def inner() -> int:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: move it out of the function and pass what it reads as parameters
+
+1 error

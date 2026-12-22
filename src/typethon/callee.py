@@ -55,6 +55,7 @@ from typethon.types import (
     NewT,
     Prim,
     SetT,
+    TaskT,
     TupleT,
     Type,
     VarTupleT,
@@ -210,7 +211,7 @@ class Callee(Methods):
             t = self.local_call(e, e.func.id)
             return self.call_name(e, e.func.id) if t is None else t
         if isinstance(e.func, ast.Attribute):
-            return self.call_attribute(e, e.func)
+            return self.asyncio_call(e, e.func) if self.is_asyncio(e.func) else self.call_attribute(e, e.func)
         if isinstance(e.func, ast.Subscript) and generic_name(e.func) in self.generic_classes:
             return self.call_named(e, self.class_instance(e.func).name)
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "unsupported call")
@@ -307,6 +308,9 @@ class Callee(Methods):
         self.args(e, [(INT, Mode.READ)] * 3, "`pow`")
         self.calls[e] = Intrinsic.POW_MOD
         return INT
+
+    def is_asyncio(self, f: ast.Attribute) -> bool:
+        return isinstance(f.value, ast.Name) and f.value.id == "asyncio" and "asyncio" not in self.current().vars
 
     def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
         if isinstance(f.value, ast.Name) and f.value.id in MODULE_CALLS and f.value.id not in self.current().vars:
@@ -421,6 +425,8 @@ class Callee(Methods):
             self.expr(f.value, None, Mode.INOUT)
             return NONE
         recv = self.base_type(f.value)
+        if isinstance(recv, TaskT):
+            return self.task_call(e, f, recv)
         callee = self.method_of(recv, f.attr)
         if callee is not None and callee.decorator == "property":
             raise error_at(
@@ -479,10 +485,12 @@ class Callee(Methods):
                 f, Code.INVALID_CALL, f"`{callee.name}` is a static method", help_only("call it on the class")
             )
         receiver, *params = callee.params
-        if isinstance(recv, DynT) and (callee.generator or callee.patterns):
+        if isinstance(recv, DynT) and (callee.generator or callee.coroutine or callee.patterns):
             code, why = (
                 (Code.INVALID_GENERATOR, "is a generator, and each subclass's override makes its own iterator")
                 if callee.generator
+                else (Code.INVALID_ASYNC, "is a coroutine, and each subclass's override makes its own frame")
+                if callee.coroutine
                 else (Code.INVALID_GENERIC, "is generic, and each subclass compiles its own copy for each type")
             )
             raise error_at(

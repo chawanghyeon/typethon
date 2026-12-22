@@ -13,7 +13,7 @@ from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 from typing import TypeVar
 
-from typethon.astutil import keep_written
+from typethon.astutil import CoroutineNodes, keep_written
 from typethon.borrowck import check_borrows
 from typethon.build import build as build_mir
 from typethon.check import check_types
@@ -80,6 +80,7 @@ def parse(source: str) -> ast.Module:
     try:
         module = ast.parse(source)
         keep_written(module, ast.parse(source))
+        CoroutineNodes().visit(module)
         return module
     except SyntaxError as e:
         raise error_in(syntax_span(source, e), Code.INVALID_SYNTAX, e.msg) from None

@@ -1,0 +1,8 @@
+error[missing-import]: `asyncio.run` is used without `import asyncio`
+ --> async_import.py:5:1
+  |
+5 | if __name__ == "__main__":
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: add `import asyncio` (safe fix)
+
+1 error

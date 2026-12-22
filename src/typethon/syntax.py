@@ -13,6 +13,7 @@ from typethon.astutil import (
     every_arg,
     field_name,
     generic_params,
+    is_coroutine,
     named,
     named_base,
     placed,
@@ -61,52 +62,23 @@ from typethon.errors import (
     inserted,
     replaced,
 )
+from typethon.imports import (
+    ALLOWED_IMPORTS,
+    IMPORTED_MODULES,
+    IMPORTED_NAMES,
+    end_line,
+    imported,
+    is_allowed_import,
+    unavailable_import,
+)
 from typethon.markers import Markers, erase_markers, protocol_misuse, protocol_parameters
 from typethon.module_values import builds_at_start, declare_value, module_value_function, validate_order
 from typethon.program import Enumeration
 from typethon.types import PRIMS
 
-ALLOWED_IMPORTS = {
-    ("__future__", "annotations"),
-    ("abc", "ABC"),
-    ("abc", "abstractmethod"),
-    ("collections.abc", "Callable"),
-    ("collections.abc", "Iterable"),
-    ("collections.abc", "Generator"),
-    ("collections.abc", "Iterator"),
-    ("collections.abc", "Mapping"),
-    ("collections.abc", "Sequence"),
-    ("contextlib", "contextmanager"),
-    ("dataclasses", "dataclass"),
-    ("dataclasses", "field"),
-    ("enum", "Enum"),
-    ("enum", "IntEnum"),
-    ("enum", "StrEnum"),
-    ("enum", "auto"),
-    ("typethon", "inout"),
-    ("typethon", "own"),
-    ("typing", "ClassVar"),
-    ("typing", "Annotated"),
-    ("typing", "Final"),
-    ("typing", "Generic"),
-    ("typing", "Literal"),
-    ("typing", "NamedTuple"),
-    ("typing", "NewType"),
-    ("typing", "Optional"),
-    ("typing", "Protocol"),
-    ("typing", "Self"),
-    ("typing", "TypeAlias"),
-    ("typing", "TypeVar"),
-    ("typing", "Union"),
-}
 if sys.version_info >= (3, 12):
     ALLOWED_IMPORTS.add(("typing", "override"))
-UNSUPPORTED_IMPORTS = {
-    ("functools", "cached_property"): "`cached_property` keeps its result in a field, and a method cannot add a field"
-}
 ABSTRACT = ("Sequence", "Iterable")
-IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
-IMPORTED_MODULES = ("copy", "math", "sys")
 BUILTINS = {
     "len",
     "bool",
@@ -141,11 +113,6 @@ BUILTINS = {
     "input",
 }
 BYTEARRAY = "`bytearray` is not supported: a buffer that changes in place would share its storage with every view of it"
-DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
-UNTYPED = ("Any", "object")
-UNTYPED_ADVICE = (
-    "write the type the value has: a union such as `int | str`, a class, or a type variable of a generic function"
-)
 GUARD = '`if __name__ == "__main__"` guard'
 FUTURE_IMPORT = "from __future__ import annotations"
 FUTURE_HELP = f"add `{FUTURE_IMPORT}`, so CPython does not evaluate annotations"
@@ -196,6 +163,8 @@ class Module:
     aliases: dict[str, ast.expr] = field(default_factory=dict)
     new_types: dict[str, ast.Call] = field(default_factory=dict)
     markers: Markers = field(default_factory=Markers)
+    asyncio: bool = False
+    async_entry: bool = False
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions}
@@ -291,6 +260,8 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
     with errors.within():
         validate_exception_names(module)
     with errors.within():
+        validate_async_entry(tree, module)
+    with errors.within():
         validate_exports(tree, module)
     with errors.within():
         validate_imported_names(tree, names, module)
@@ -307,7 +278,7 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
     for func in [*module.funcs, *methods_of(module.classes)]:
         for node in nested_functions(func):
             with errors.within():
-                validate_plain_function(node)
+                validate_nested_function(node)
     module.postponed = "annotations" in names
     if not module.postponed:
         with errors.within():
@@ -338,10 +309,6 @@ def is_future_import(node: ast.stmt) -> bool:
 
 def import_line(tree: ast.Module) -> int:
     return first_statement(tree, lambda node: is_docstring(node) or is_future_import(node))
-
-
-def end_line(tree: ast.Module) -> int:
-    return (tree.body[-1].end_lineno or 0) + 1 if tree.body else 1
 
 
 def top_level_item(node: ast.stmt, module: Module, tree: ast.Module) -> set[str]:
@@ -678,6 +645,8 @@ def yields(node: ast.FunctionDef) -> bool:
 
 def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> None:
     returns = node.returns
+    if is_coroutine(node) and yields(node):
+        raise error_at(node, Code.INVALID_ASYNC, f"`{node.name}` is an async generator, which is not supported yet")
     if returns is None:
         return
     item = iterated_type(unquoted(returns))
@@ -854,47 +823,6 @@ def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
     return name.id, args[0] if args else None
 
 
-def without_alias(node: ast.ImportFrom, alias: ast.alias, tree: ast.Module, builtin: str) -> Fix:
-    kept = [a.name for a in node.names if a is not alias]
-    statement = replaced(node, f"from typing import {', '.join(kept)}") if kept else deleted_lines(node)
-    uses = [replaced(n, builtin) for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == alias.name]
-    return Fix(f"write `{builtin}[...]`", Applicability.SAFE, (statement, *uses))
-
-
-def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> CompileError:
-    module_name = node.module if isinstance(node, ast.ImportFrom) else None
-    names = [(module_name, a) for a in node.names]
-    module, alias = next((m, a) for m, a in names if (m, a.name) not in ALLOWED_IMPORTS or a.asname is not None)
-    if alias.asname is not None:
-        return error_at(node, Code.INVALID_IMPORT, f"`{alias.name}` is imported under its own name, without `as`")
-    if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name in DEPRECATED_ALIASES:
-        fix = without_alias(node, alias, tree, DEPRECATED_ALIASES[alias.name])
-        return error_at(
-            node, Code.DEPRECATED_ALIAS, f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585)", fix
-        )
-    if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name == "Any":
-        return untyped_error(node, "typing.Any", Code.UNRESOLVED_IMPORT)
-    found = f"{module}.{alias.name}" if module else alias.name
-    if module is not None and (module, alias.name) in UNSUPPORTED_IMPORTS:
-        reason = UNSUPPORTED_IMPORTS[module, alias.name]
-        return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
-    names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS) if m == module]
-    modules = [f"`{m}`" for m in sorted({*IMPORTED_MODULES, *(m for m, _ in ALLOWED_IMPORTS)})]
-    provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
-    return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; {provides}")
-
-
-def untyped_error(node: ast.AST, name: str, code: Code) -> CompileError:
-    message = f"`{name}` stands for every type, and typethon types each value strictly"
-    return error_at(node, code, message, help_only(UNTYPED_ADVICE))
-
-
-def imported(node: ast.stmt) -> str | None:
-    if isinstance(node, ast.Import) and len(node.names) == 1 and node.names[0].asname is None:
-        return node.names[0].name
-    return None
-
-
 def is_store(n: ast.AST) -> TypeGuard[ast.Name]:
     return isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
 
@@ -925,12 +853,6 @@ def store_name(name: str, node: ast.AST) -> ast.Name:
     return placed(ast.Name(name, ast.Store()), node)
 
 
-def is_allowed_import(node: ast.stmt) -> bool:
-    return isinstance(node, ast.ImportFrom) and all(
-        (node.module, a.name) in ALLOWED_IMPORTS and a.asname is None for a in node.names
-    )
-
-
 def is_main_guard(node: ast.stmt) -> TypeGuard[ast.If]:
     if not isinstance(node, ast.If) or node.orelse:
         return False
@@ -946,8 +868,28 @@ def is_main_guard(node: ast.stmt) -> TypeGuard[ast.If]:
     )
 
 
+def run_target(e: ast.expr) -> ast.expr | None:
+    if isinstance(e, ast.Call) and len(e.args) == 1 and not e.keywords:
+        f = e.func
+        return e.args[0] if isinstance(f, ast.Attribute) and f.attr == "run" and named(f.value, ("asyncio",)) else None
+    return None
+
+
 def calls_main(s: ast.stmt) -> bool:
-    return isinstance(s, ast.Expr) and calls_builtin(s.value, "main") and not call_args(s.value)
+    if not isinstance(s, ast.Expr):
+        return False
+    inner = run_target(s.value) or s.value
+    return calls_builtin(inner, "main") and not call_args(inner)
+
+
+def validate_async_entry(tree: ast.Module, module: Module) -> None:
+    guard = next((n for n in tree.body if is_main_guard(n)), None)
+    module.async_entry = guard is not None and any(
+        isinstance(s, ast.Expr) and run_target(s.value) is not None for s in guard.body
+    )
+    if module.async_entry and not module.asyncio:
+        fix = Fix("add `import asyncio`", Applicability.SAFE, (inserted(module.import_line, "import asyncio\n"),))
+        raise error_at(guard or tree, Code.MISSING_IMPORT, "`asyncio.run` is used without `import asyncio`", fix)
 
 
 def validate_guard(node: ast.If) -> None:
@@ -958,6 +900,17 @@ def validate_guard(node: ast.If) -> None:
 
 def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:
     return [n for n in ast.walk(func) if isinstance(n, ast.FunctionDef) and n is not func]
+
+
+def validate_nested_function(node: ast.FunctionDef) -> None:
+    if is_coroutine(node):
+        raise error_at(
+            node,
+            Code.INVALID_ASYNC,
+            f"`async def {node.name}` cannot be nested: a coroutine is a top-level function or a method",
+            help_only("move it out of the function and pass what it reads as parameters"),
+        )
+    validate_plain_function(node)
 
 
 def validate_plain_function(node: ast.FunctionDef) -> None:

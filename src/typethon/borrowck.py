@@ -19,6 +19,7 @@ from typethon.errors import (
 from typethon.mir import (
     Assert,
     Assign,
+    Await,
     BlockId,
     Body,
     Call,
@@ -56,7 +57,7 @@ from typethon.mir import (
     written,
 )
 from typethon.program import FIELD_LOCAL
-from typethon.types import ClassT, DynT, Fields, IterT, Kind, TupleT, copy_call, holds_loans
+from typethon.types import ClassT, CoroT, DynT, Fields, IterT, Kind, TupleT, copy_call, holds_loans
 
 
 def copy_fix(hint: str, where: Span | None, verb: str) -> Fix | None:
@@ -205,7 +206,7 @@ class MaybeUninit:
                 (Note(node.span, "deleted here"),),
             )
             return Unset(state.unassigned, {**state.moved, node.place.local: reason})
-        if state is None or not isinstance(node, Assign | Call):
+        if state is None or not isinstance(node, Assign | Call | Await):
             return state
         moved = self.moved(node_operands(node), node.span)
         cleared = sum(1 << m for m in moved) | (0 if local is None else 1 << local)
@@ -318,7 +319,7 @@ class BorrowChecker:
 
     def blamed(self, loan: Loan, keepers: list[Local]) -> Local:
         named = [k for k in keepers if self.body.locals[k].name]
-        iterating = [k for k in keepers if isinstance(self.body.locals[k].ty, IterT)]
+        iterating = [k for k in keepers if isinstance(self.body.locals[k].ty, IterT | CoroT)]
         if loan.holder in keepers or not named + iterating:
             return loan.holder
         return (named or iterating)[0]
@@ -348,7 +349,7 @@ class BorrowChecker:
             raise error_in(
                 stmt.span, Code.INVALID_RETURN_TYPE, f"`{self.body.name}` can reach its end without returning a value"
             )
-        elif isinstance(stmt, Call):
+        elif isinstance(stmt, Call | Await):
             self.check_call(stmt, uninit, loans)
         elif isinstance(stmt, SwitchInt | Assert | Yield):
             for op in node_operands(stmt):
@@ -376,7 +377,7 @@ class BorrowChecker:
             self.require_init(place, uninit, span)
         self.access(place, Access.WRITE, loans, span)
 
-    def check_call(self, term: Call, uninit: Unset, loans: list[Loan]) -> None:
+    def check_call(self, term: Call | Await, uninit: Unset, loans: list[Loan]) -> None:
         for op in term.args:
             self.operand(op, uninit, loans, term.span)
         for op in term.args:
@@ -482,16 +483,23 @@ class BorrowChecker:
             iterating = [loan for loan in blocking if self.body.locals[loan.holder].kind is Kind.ITER]
             raise error_in(span, Code.BORROW_CONFLICT, self.conflict(kind, [*iterating, *blocking][0], call))
 
+    def held_by_future(self, verb: str, root: str, holder: LocalDecl, temporary: bool) -> str:
+        if isinstance(holder.ty, CoroT):
+            return (
+                f"cannot {verb} `{root}` while the coroutine `{holder.text}` borrows it, as it may wait at an `await`"
+            )
+        if temporary:
+            return f"`{root}` is dropped at the end of its statement while iterator `{holder.text}` still borrows it"
+        return f"cannot {verb} `{root}` while iterator `{holder.text}` borrows it"
+
     def conflict(self, kind: Access, loan: Loan, call: int | None) -> str:
         root = self.name(loan.place.local)
         holder = self.body.locals[loan.holder]
         verb = "move" if kind is Access.MOVE else "use" if kind in READS else "change"
         if holder.kind is Kind.ITER:
             return loop_conflict(kind, root)
-        if isinstance(holder.ty, IterT) and self.body.locals[loan.place.local].kind is Kind.TEMP:
-            return f"`{root}` is dropped at the end of its statement while iterator `{holder.text}` still borrows it"
-        if isinstance(holder.ty, IterT):
-            return f"cannot {verb} `{root}` while iterator `{holder.text}` borrows it"
+        if isinstance(holder.ty, IterT | CoroT):
+            return self.held_by_future(verb, root, holder, self.body.locals[loan.place.local].kind is Kind.TEMP)
         if holder.kind in HELD:
             return HELD[holder.kind].format(verb=verb, root=root, name=holder.name, text=holder.text)
         if loan.call is not None and loan.call == call:

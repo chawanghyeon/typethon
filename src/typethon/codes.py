@@ -54,6 +54,7 @@ class Code(StrEnum):
     INVALID_EXPORT = "invalid-export"
     INVALID_GENERATOR = "invalid-generator"
     PINNED_ITERATOR = "pinned-iterator"
+    INVALID_ASYNC = "invalid-async"
     LENT_FUNCTION = "lent-function"
     INVALID_GENERIC = "invalid-generic"
 

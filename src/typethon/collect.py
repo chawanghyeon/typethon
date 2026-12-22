@@ -6,6 +6,7 @@ from typethon.astutil import (
     display_items,
     field_name,
     generic_name,
+    is_coroutine,
     named,
     source_text,
     subscripts,
@@ -30,27 +31,25 @@ from typethon.errors import (
     help_only,
     replaced,
 )
+from typethon.imports import IMPORTED_MODULES, IMPORTED_NAMES, UNTYPED, untyped_error
 from typethon.program import Func, Param, ParamKind, Var, boxed_classes, held_classes, public
 from typethon.resolve import inline_value
 from typethon.special import SPECIAL
 from typethon.syntax import (
     ABSTRACT,
     BUILTINS,
-    IMPORTED_MODULES,
-    IMPORTED_NAMES,
-    UNTYPED,
     is_callable,
     is_frozen_call,
     is_generic,
     iterated_type,
     undefined,
-    untyped_error,
     validate_constant_shape,
 )
 from typethon.types import (
     NONE,
     PRIMS,
     ClassT,
+    CoroT,
     DynT,
     EnumT,
     FnT,
@@ -65,6 +64,7 @@ from typethon.types import (
     OptT,
     ParamT,
     Prim,
+    TaskT,
     TupleT,
     Type,
     UnionT,
@@ -93,6 +93,7 @@ GENERICS = (
     "Literal",
     *ABSTRACT,
     "Mapping",
+    "asyncio_Task",
 )
 LENT = "a function value is lent to the call it is passed to, as Rust lends a closure as `&dyn Fn`"
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
@@ -186,8 +187,11 @@ class Collector(CheckContext):
         main = self.funcs.get("main")
         if main is None:
             raise error_in(FILE_START, Code.INVALID_ENTRY_POINT, "missing `def main() -> None`")
-        if main.params or main.ret != NONE:
+        if main.params or main.returned != NONE:
             raise error_at(main.node, Code.INVALID_ENTRY_POINT, "`main` takes no parameters and returns None")
+        if main.coroutine != self.async_entry:
+            how = "runs `asyncio.run(main())`" if main.coroutine else "calls `main()`"
+            raise error_at(main.node, Code.INVALID_ENTRY_POINT, f"`main` is `async def`, so the guard {how}")
 
     def class_fields(self, node: ast.ClassDef) -> None:
         cls = self.classes[node.name]
@@ -468,8 +472,13 @@ class Collector(CheckContext):
             )
         return FnT(tuple(self.resolve(p) for p in parts[0].elts), self.resolve(parts[1], allow_none=True))
 
+    def generic_asyncio_Task(self, node: ast.Subscript) -> Type:
+        return TaskT(self.resolve(node.slice, allow_none=True))
+
     def return_type(self, node: ast.FunctionDef, name: str) -> Type:
         assert node.returns is not None
+        if is_coroutine(node):
+            return CoroT(name, self.resolve(node.returns, allow_none=True))
         item = iterated_type(unquoted(node.returns))
         if item is None:
             return self.resolve(node.returns, allow_none=True)
@@ -662,7 +671,12 @@ class Collector(CheckContext):
         return default
 
     def add_param(self, func: Func, arg: ast.arg, param: Param) -> None:
-        if func.generator and param.mode is Mode.READ and immutable(param.type) and not is_copy(param.type):
+        if (
+            (func.generator or func.coroutine)
+            and param.mode is Mode.READ
+            and immutable(param.type)
+            and not is_copy(param.type)
+        ):
             param.mode = Mode.OWN
         func.params.append(param)
         self.declare(func, arg, Kind.CAPTURE if param.captured else MODE_KIND[param.mode], param.type)

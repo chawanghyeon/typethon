@@ -10,6 +10,7 @@ from typethon.format_spec import FormatField
 from typethon.mir import (
     Assert,
     Assign,
+    Await,
     BasicBlock,
     BinaryOp,
     BlockId,
@@ -81,6 +82,9 @@ class Loop:
 
 
 class BuildContext(ABC):
+    @abstractmethod
+    def temp_place(self, e: ast.expr) -> Place: ...
+
     @abstractmethod
     def value(self, e: ast.expr) -> Operand: ...
 
@@ -186,7 +190,9 @@ class LoopBuilder(BuildContext):
             if entered >= depth:
                 self.delete(local, where)
 
-    def terminate(self, term: Goto | SwitchInt | Call | Assert | Yield | Return | MissingReturn | Unreachable) -> None:
+    def terminate(
+        self, term: Goto | SwitchInt | Call | Assert | Yield | Await | Return | MissingReturn | Unreachable
+    ) -> None:
         self.blocks[self.current].terminator = term
 
     def new_block(self) -> BlockId:
@@ -198,6 +204,10 @@ class LoopBuilder(BuildContext):
     def jump(self, sources: list[BlockId], target: BlockId) -> None:
         for b in sources:
             self.blocks[b].terminator = Goto(target)
+
+    def enter_new_block(self) -> BlockId:
+        self.current = self.jump_to_new([self.current])
+        return self.current
 
     def jump_to_new(self, sources: list[BlockId]) -> BlockId:
         target = self.new_block()
@@ -232,8 +242,7 @@ class LoopBuilder(BuildContext):
             getattr(self, f"stmt_{type(s).__name__}")(s)
 
     def stmt_While(self, s: ast.While) -> None:
-        header = self.jump_to_new([self.current])
-        self.current = header
+        header = self.enter_new_block()
         cond = self.condition(s)
         self.loop_body(s, cond, header, lambda: None)
 

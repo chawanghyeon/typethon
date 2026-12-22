@@ -12,7 +12,7 @@ from typethon.astutil import (
     source_text,
     takes_slice,
 )
-from typethon.build_displays import DisplayBuilder
+from typethon.build_await import AwaitBuilder
 from typethon.build_loops import moved
 from typethon.conversions import CONVERSIONS
 from typethon.errors import Span, span_of
@@ -146,7 +146,7 @@ def op_name(op: ast.AST) -> str:
     return type(op).__name__
 
 
-class Builder(DisplayBuilder):
+class Builder(AwaitBuilder):
     def run(self) -> Body:
         node = self.func.node
         self.assert_holds(
@@ -327,8 +327,7 @@ class Builder(DisplayBuilder):
         t = self.prog.types[s.value]
         if s.value in self.prog.entered:
             self.place(s.value)
-        elif t == NONE:
-            assert isinstance(s.value, ast.Call)
+        elif t == NONE and isinstance(s.value, ast.Call):
             self.call_expr(s.value, None)
         else:
             self.temp_place(s.value)
@@ -883,6 +882,8 @@ class Builder(DisplayBuilder):
                 self.instance_test(e, target, dest)
         elif target is Intrinsic.NEXT:
             self.next_into(e, dest)
+        elif target is Intrinsic.GATHER_OF:
+            self.gather_into(e, dest)
         else:
             return False
         return True

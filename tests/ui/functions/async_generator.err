@@ -1,0 +1,7 @@
+error[invalid-async]: `count` is an async generator, which is not supported yet
+ --> async_generator.py:4:1
+  |
+4 | async def count(n: int) -> int:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

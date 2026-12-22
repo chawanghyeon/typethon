@@ -1,0 +1,111 @@
+import ast
+
+from typethon.codes import Code
+from typethon.errors import Applicability, CompileError, Fix, deleted_lines, error_at, help_only, replaced
+
+ALLOWED_IMPORTS = {
+    ("__future__", "annotations"),
+    ("abc", "ABC"),
+    ("abc", "abstractmethod"),
+    ("collections.abc", "Callable"),
+    ("collections.abc", "Iterable"),
+    ("collections.abc", "Generator"),
+    ("collections.abc", "Iterator"),
+    ("collections.abc", "Mapping"),
+    ("collections.abc", "Sequence"),
+    ("contextlib", "contextmanager"),
+    ("dataclasses", "dataclass"),
+    ("dataclasses", "field"),
+    ("enum", "Enum"),
+    ("enum", "IntEnum"),
+    ("enum", "StrEnum"),
+    ("enum", "auto"),
+    ("typethon", "inout"),
+    ("typethon", "own"),
+    ("typing", "ClassVar"),
+    ("typing", "Annotated"),
+    ("typing", "Final"),
+    ("typing", "Generic"),
+    ("typing", "Literal"),
+    ("typing", "NamedTuple"),
+    ("typing", "NewType"),
+    ("typing", "Optional"),
+    ("typing", "Protocol"),
+    ("typing", "Self"),
+    ("typing", "TypeAlias"),
+    ("typing", "TypeVar"),
+    ("typing", "Union"),
+}
+
+
+UNSUPPORTED_IMPORTS = {
+    ("functools", "cached_property"): "`cached_property` keeps its result in a field, and a method cannot add a field"
+}
+
+
+IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
+
+
+IMPORTED_MODULES = ("asyncio", "copy", "math", "sys")
+
+
+DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
+
+
+UNTYPED = ("Any", "object")
+
+
+UNTYPED_ADVICE = (
+    "write the type the value has: a union such as `int | str`, a class, or a type variable of a generic function"
+)
+
+
+def end_line(tree: ast.Module) -> int:
+    return (tree.body[-1].end_lineno or 0) + 1 if tree.body else 1
+
+
+def without_alias(node: ast.ImportFrom, alias: ast.alias, tree: ast.Module, builtin: str) -> Fix:
+    kept = [a.name for a in node.names if a is not alias]
+    statement = replaced(node, f"from typing import {', '.join(kept)}") if kept else deleted_lines(node)
+    uses = [replaced(n, builtin) for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == alias.name]
+    return Fix(f"write `{builtin}[...]`", Applicability.SAFE, (statement, *uses))
+
+
+def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> CompileError:
+    module_name = node.module if isinstance(node, ast.ImportFrom) else None
+    names = [(module_name, a) for a in node.names]
+    module, alias = next((m, a) for m, a in names if (m, a.name) not in ALLOWED_IMPORTS or a.asname is not None)
+    if alias.asname is not None:
+        return error_at(node, Code.INVALID_IMPORT, f"`{alias.name}` is imported under its own name, without `as`")
+    if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name in DEPRECATED_ALIASES:
+        fix = without_alias(node, alias, tree, DEPRECATED_ALIASES[alias.name])
+        return error_at(
+            node, Code.DEPRECATED_ALIAS, f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585)", fix
+        )
+    if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name == "Any":
+        return untyped_error(node, "typing.Any", Code.UNRESOLVED_IMPORT)
+    found = f"{module}.{alias.name}" if module else alias.name
+    if module is not None and (module, alias.name) in UNSUPPORTED_IMPORTS:
+        reason = UNSUPPORTED_IMPORTS[module, alias.name]
+        return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
+    names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS) if m == module]
+    modules = [f"`{m}`" for m in sorted({*IMPORTED_MODULES, *(m for m, _ in ALLOWED_IMPORTS)})]
+    provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
+    return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; {provides}")
+
+
+def untyped_error(node: ast.AST, name: str, code: Code) -> CompileError:
+    message = f"`{name}` stands for every type, and typethon types each value strictly"
+    return error_at(node, code, message, help_only(UNTYPED_ADVICE))
+
+
+def imported(node: ast.stmt) -> str | None:
+    if isinstance(node, ast.Import) and len(node.names) == 1 and node.names[0].asname is None:
+        return node.names[0].name
+    return None
+
+
+def is_allowed_import(node: ast.stmt) -> bool:
+    return isinstance(node, ast.ImportFrom) and all(
+        (node.module, a.name) in ALLOWED_IMPORTS and a.asname is None for a in node.names
+    )

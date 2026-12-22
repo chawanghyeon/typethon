@@ -1,0 +1,7 @@
+error[invalid-entry-point]: `main` is `async def`, so the guard runs `asyncio.run(main())`
+ --> async_main_guard.py:4:1
+  |
+4 | async def main() -> None:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

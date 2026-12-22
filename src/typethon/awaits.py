@@ -1,0 +1,197 @@
+import ast
+
+from typethon.astutil import source_text, starred
+from typethon.codes import Code
+from typethon.context import CheckContext
+from typethon.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.methods import no_keywords
+from typethon.program import CallTarget, FnDef, Func, Intrinsic
+from typethon.syntax import Module
+from typethon.types import (
+    BOOL,
+    FLOAT,
+    INT,
+    NONE,
+    CoroT,
+    ListT,
+    Mode,
+    TaskT,
+    TupleT,
+    Type,
+    is_copy,
+    show,
+)
+
+SUPPORTED = ("sleep", "create_task", "gather", "wait_for", "run")
+FRAME = (
+    "a coroutine's frame lives where it is first polled, so a coroutine is only awaited, or passed to "
+    "`asyncio.create_task`, `asyncio.gather` or `asyncio.wait_for`"
+)
+
+
+class Awaits(CheckContext):
+    calls: dict[ast.Call, CallTarget]
+    consumed: set[ast.expr]
+    unpackable: set[ast.expr]
+
+    def start_awaits(self, module: Module) -> None:
+        self.asyncio, self.async_entry = module.asyncio, module.async_entry
+        self.consumed, self.unpackable, self.discarded = set(), set(), set()
+
+    def infer_Await(self, e: ast.Await, expected: Type | None, use: Mode) -> Type:
+        func = self.current()
+        if not func.coroutine:
+            raise error_at(
+                e,
+                Code.INVALID_ASYNC,
+                "`await` is used outside an `async def`",
+                help_only("make the function `async def`, or call a plain function"),
+            )
+        operand = e.value
+        self.consumed.add(operand)
+        t = self.awaitable(operand)
+        return self.gather_type(e, t) if isinstance(t, CoroT) and t.func == "asyncio.gather" else t.result
+
+    def awaitable(self, operand: ast.expr) -> CoroT | TaskT:
+        if isinstance(operand, ast.Name):
+            t = self.expr(operand, None, Mode.READ)
+        elif isinstance(operand, ast.Call):
+            t = self.expr(operand, None, Mode.OWN)
+        else:
+            raise error_at(
+                operand,
+                Code.INVALID_ASYNC,
+                "`await` takes a call of a coroutine function, an `asyncio` call or a task variable",
+            )
+        if not isinstance(t, CoroT | TaskT) or (isinstance(operand, ast.Name) and not isinstance(t, TaskT)):
+            raise error_at(operand, Code.INVALID_ASYNC, f"cannot await {show(t)}", help_only(FRAME))
+        return t
+
+    def gather_type(self, e: ast.Await, t: CoroT) -> Type:
+        if e in self.discarded:
+            return NONE
+        if e in self.unpackable and NONE not in t.parts:
+            return TupleT(t.parts)
+        if len(set(t.parts)) == 1 and t.parts[0] != NONE:
+            return ListT(t.parts[0])
+        if set(t.parts) == {NONE}:
+            return NONE
+        raise error_at(
+            e,
+            Code.INVALID_ASYNC,
+            f"`asyncio.gather` of {', '.join(show(p) for p in t.parts)} gives a list of mixed types in CPython",
+            help_only("unpack the results, as in `a, b = await asyncio.gather(f(), g())`"),
+        )
+
+    def asyncio_call(self, e: ast.Call, f: ast.Attribute) -> Type:
+        if not self.asyncio:
+            raise error_at(
+                f,
+                Code.MISSING_IMPORT,
+                f"`asyncio.{f.attr}` is used without `import asyncio`",
+                self.import_fix("asyncio"),
+            )
+        if f.attr not in SUPPORTED:
+            raise error_at(f, Code.UNRESOLVED_IMPORT, f"`asyncio.{f.attr}` is not supported")
+        return getattr(self, f"asyncio_{f.attr}")(e)
+
+    def asyncio_run(self, e: ast.Call) -> Type:
+        raise error_at(
+            e,
+            Code.INVALID_ASYNC,
+            '`asyncio.run` starts the event loop, so only the `if __name__ == "__main__":` guard calls it',
+            help_only("write `asyncio.run(main())` in the guard, and make `main` an `async def`"),
+        )
+
+    def asyncio_sleep(self, e: ast.Call) -> Type:
+        no_keywords(e)
+        (t,) = self.args(e, [(None, Mode.READ)], "`asyncio.sleep`")
+        if t not in (INT, FLOAT):
+            raise error_at(
+                e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`asyncio.sleep` waits int or float seconds, not {show(t)}"
+            )
+        self.calls[e] = Intrinsic.SLEEP_OF
+        return CoroT("asyncio.sleep", NONE)
+
+    def asyncio_create_task(self, e: ast.Call) -> Type:
+        no_keywords(e)
+        self.arity(e, self.arguments.get(e, e.args), 1, "`asyncio.create_task`")
+        (t,) = self.spawned(e, "`asyncio.create_task`")
+        self.calls[e] = Intrinsic.SPAWN
+        return TaskT(t.result)
+
+    def asyncio_gather(self, e: ast.Call) -> Type:
+        no_keywords(e)
+        if not e.args or starred(e.args):
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`asyncio.gather` takes coroutine calls, written one by one")
+        parts = self.spawned(e, "`asyncio.gather`")
+        self.calls[e] = Intrinsic.GATHER_OF
+        return CoroT("asyncio.gather", NONE, tuple(t.result for t in parts))
+
+    def spawned(self, e: ast.Call, what: str) -> list[CoroT]:
+        given = self.arguments.get(e, e.args)
+        found: list[CoroT] = []
+        for i, a in enumerate(given):
+            if not isinstance(a, ast.Call):
+                raise error_at(a, Code.INVALID_ASYNC, f"{what} takes a call of a coroutine function", help_only(FRAME))
+            self.consumed.add(a)
+            t = self.typed_argument(a, None, Mode.OWN, i, what)
+            if not isinstance(t, CoroT) or t.builtin:
+                raise error_at(a, Code.INVALID_ASYNC, f"{what} takes a call of a coroutine function, not {show(t)}")
+            self.shares_nothing(a, what)
+            found.append(t)
+        return found
+
+    def shares_nothing(self, call: ast.Call, what: str) -> None:
+        target = self.calls.get(call)
+        callee = self.funcs.get(target.name) if isinstance(target, FnDef) else None
+        shared = None if callee is None else shared_parameter(callee)
+        if shared is not None:
+            raise error_at(
+                call,
+                Code.INVALID_ASYNC,
+                f"{what} runs `{callee.name if callee else ''}` as a task of its own, which cannot borrow "
+                f"`{shared}`: the caller could change it while the task waits",
+                help_only(f"pass `{shared}` as an owned value, such as `own[...]`, or a copy"),
+            )
+
+    def asyncio_wait_for(self, e: ast.Call) -> Type:
+        self.bind(e, [("coro", None), ("timeout", None)], "`asyncio.wait_for`")
+        given = self.arguments.get(e, e.args)
+        coro, limit = given
+        if not isinstance(coro, ast.Call):
+            raise error_at(coro, Code.INVALID_ASYNC, "`asyncio.wait_for` takes a call of a coroutine function")
+        self.consumed.add(coro)
+        t = self.typed_argument(coro, None, Mode.OWN, 0, "`asyncio.wait_for`")
+        if not isinstance(t, CoroT):
+            raise error_at(coro, Code.INVALID_ASYNC, f"`asyncio.wait_for` takes a coroutine, not {show(t)}")
+        seconds = self.typed_argument(limit, None, Mode.READ, 1, "`asyncio.wait_for`")
+        if seconds not in (INT, FLOAT):
+            raise error_at(
+                limit, Code.INVALID_ARGUMENT_TYPE, f"the timeout is int or float seconds, not {show(seconds)}"
+            )
+        return CoroT("asyncio.wait_for", t.result)
+
+    def task_call(self, e: ast.Call, f: ast.Attribute, t: TaskT) -> Type:
+        no_keywords(e)
+        if f.attr not in ("cancel", "done"):
+            raise error_at(f, Code.UNSUPPORTED_SYNTAX, f"`asyncio.Task.{f.attr}` is not supported")
+        self.args(e, [], f"`{f.attr}`")
+        self.receive(f.value, t, Mode.READ)
+        self.calls[e] = Intrinsic.TASK_CANCEL if f.attr == "cancel" else Intrinsic.TASK_DONE
+        return BOOL
+
+    def unconsumed(self, e: ast.expr) -> None:
+        if e in self.consumed:
+            return
+        fix = help_only(FRAME)
+        if self.current().coroutine:
+            fix = Fix("await it", Applicability.UNSAFE, (replaced(e, f"await {source_text(e)}"),))
+        raise error_at(e, Code.INVALID_ASYNC, f"`{source_text(e)}` makes a coroutine that nothing awaits", fix)
+
+
+def shared_parameter(callee: Func) -> str | None:
+    for p in callee.params:
+        if p.mode is Mode.INOUT or (p.mode is Mode.READ and not is_copy(p.type)):
+            return p.name
+    return None

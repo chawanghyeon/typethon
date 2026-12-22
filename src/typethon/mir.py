@@ -253,6 +253,21 @@ class Yield:
 
 
 @dataclass(frozen=True)
+class Await:
+    future: Place
+    timeout: Place | None
+    destination: Place | None
+    target: BlockId
+    span: Span
+    unwind: BlockId | None = None
+    id: int = 0
+
+    @property
+    def args(self) -> tuple[Operand, ...]:
+        return tuple(Copy(p) for p in (self.future, self.timeout) if p is not None)
+
+
+@dataclass(frozen=True)
 class Resume:
     pass
 
@@ -272,7 +287,8 @@ class Unreachable:
     pass
 
 
-Terminator = Goto | SwitchInt | Call | Assert | Yield | Resume | Return | MissingReturn | Unreachable
+Unwinding = Call | Assert | Yield | Await
+Terminator = Goto | SwitchInt | Unwinding | Resume | Return | MissingReturn | Unreachable
 
 
 @dataclass
@@ -328,13 +344,13 @@ def successors(term: Terminator) -> list[BlockId]:
         return [term.target]
     if isinstance(term, SwitchInt):
         return [term.then, term.orelse]
-    if isinstance(term, Call | Assert | Yield):
+    if isinstance(term, Unwinding):
         return [term.target, *[u for u in [term.unwind] if u is not None]]
     return []
 
 
 def unwind_of(term: Terminator) -> BlockId | None:
-    return term.unwind if isinstance(term, Call | Assert | Yield) else None
+    return term.unwind if isinstance(term, Unwinding) else None
 
 
 def operand_places(op: Operand) -> list[Place]:
@@ -358,7 +374,7 @@ def node_operands(node: Statement | Terminator) -> list[Operand]:
         return rvalue_operands(node.rvalue)
     if isinstance(node, SwitchInt):
         return [node.discr]
-    if isinstance(node, Call):
+    if isinstance(node, Call | Await):
         return list(node.args)
     if isinstance(node, Assert):
         return [node.cond]
@@ -368,7 +384,7 @@ def node_operands(node: Statement | Terminator) -> list[Operand]:
 def written(node: Statement | Terminator) -> Place | None:
     if isinstance(node, Assign):
         return node.place
-    return node.destination if isinstance(node, Call) else None
+    return node.destination if isinstance(node, Call | Await) else None
 
 
 def node_places(node: Statement | Terminator) -> tuple[list[Place], Place | None]:
@@ -426,10 +442,18 @@ def show_rvalue(rv: Rvalue) -> str:
     return show_operand(rv.operand)
 
 
-def edges(normal: str, term: Call | Assert | Yield) -> str:
+def edges(normal: str, term: Unwinding) -> str:
     if term.unwind is None:
         return f"bb{term.target}"
     return f"[{normal}: bb{term.target}, unwind: bb{term.unwind}]"
+
+
+def show_suspension(term: Yield | Await) -> str:
+    if isinstance(term, Yield):
+        return f"yield({show_operand(term.value)}) -> {edges('resume', term)}"
+    dest = f"{show_place(term.destination)} = " if term.destination else ""
+    limit = f" within {show_place(term.timeout)}" if term.timeout else ""
+    return f"{dest}await {show_place(term.future)}{limit} -> {edges('ready', term)}"
 
 
 def show_terminator(term: Terminator) -> str:
@@ -453,8 +477,8 @@ def show_terminator(term: Terminator) -> str:
         return f"switchInt({show_operand(term.discr)}) -> [true: bb{term.then}, false: bb{term.orelse}]"
     if isinstance(term, Assert):
         return f"assert({show_operand(term.cond)}) -> {edges('success', term)}"
-    if isinstance(term, Yield):
-        return f"yield({show_operand(term.value)}) -> {edges('resume', term)}"
+    if isinstance(term, Yield | Await):
+        return show_suspension(term)
     if isinstance(term, Goto):
         return f"goto -> bb{term.target}"
     return type(term).__name__.lower()

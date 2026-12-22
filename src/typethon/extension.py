@@ -398,12 +398,13 @@ def signature_types(funcs: list[Func]) -> list[Type]:
                 f"`{f.name}` builds the default of `{built}` at each call, and Python cannot call one that does yet",
                 help_only("give it a constant default, or leave it out of `__all__`"),
             )
-        if f.generator:
+        if f.generator or f.coroutine:
+            kind = "a generator" if f.generator else "a coroutine"
             raise error_at(
                 f.node,
                 Code.INVALID_EXPORT,
-                f"`{f.name}` is a generator, and Python cannot call one in an extension module yet",
-                help_only("return a list to Python, or leave the function out of `__all__`"),
+                f"`{f.name}` is {kind}, and Python cannot call one in an extension module yet",
+                help_only("give Python a plain function that returns the result, or leave this one out of `__all__`"),
             )
     return [*(p.type for f in funcs for p in f.params), *(f.ret for f in funcs if f.ret != NONE)]
 

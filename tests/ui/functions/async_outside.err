@@ -1,0 +1,8 @@
+error[invalid-async]: `await` is used outside an `async def`
+  --> async_outside.py:10:11
+   |
+10 |     print(await fetch(1))
+   |           ^^^^^^^^^^^^^^
+   = help: make the function `async def`, or call a plain function
+
+1 error

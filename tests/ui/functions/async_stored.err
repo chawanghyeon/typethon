@@ -1,0 +1,8 @@
+error[invalid-async]: `fetch(1)` makes a coroutine that nothing awaits
+  --> async_stored.py:10:11
+   |
+10 |     job = fetch(1)
+   |           ^^^^^^^^
+   = help: await it (unsafe fix)
+
+1 error

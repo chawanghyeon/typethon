@@ -19,10 +19,11 @@ RUNTIME = (
     "bytes.h",
     "file.h",
 )
+ASYNC = ("tasks.h", "pool.h", "loop.h", "coroutines.h")
 EXTENSION = "extension.h"
 UNICODE = "unicode.h"
 TEMPLATES = ("list.h", "set.h")
-HEADERS = (*RUNTIME, EXTENSION, UNICODE, *TEMPLATES)
+HEADERS = (*RUNTIME, *ASYNC, EXTENSION, UNICODE, *TEMPLATES)
 SECTION = "//// "
 
 

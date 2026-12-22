@@ -37,6 +37,32 @@ def keep_written(tree: ast.AST, source: ast.AST) -> None:
             write_as(node, written)
 
 
+COROUTINE = "coroutine"
+
+
+def is_coroutine(node: ast.AST) -> bool:
+    return bool(vars(node).get(COROUTINE))
+
+
+ASYNCIO_ERRORS = ("CancelledError", "TimeoutError")
+
+
+class CoroutineNodes(ast.NodeTransformer):
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if node.attr in ASYNCIO_ERRORS and isinstance(node.value, ast.Name) and node.value.id == "asyncio":
+            name = ast.copy_location(ast.Name(node.attr, node.ctx), node)
+            vars(name).update({k: v for k, v in vars(node).items() if k == "written"})
+            return name
+        self.generic_visit(node)
+        return node
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.FunctionDef:
+        self.generic_visit(node)
+        plain = ast.FunctionDef(**{name: getattr(node, name) for name in node._fields})
+        vars(plain)[COROUTINE] = True
+        return ast.copy_location(plain, node)
+
+
 def placed(made: N, at: ast.AST) -> N:
     if "written" in vars(at):
         vars(made)["written"] = vars(at)["written"]
@@ -161,7 +187,16 @@ def generic_params(base: ast.expr) -> list[ast.expr] | None:
 
 
 def generic_name(node: ast.expr) -> str | None:
-    return node.value.id if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) else None
+    if not isinstance(node, ast.Subscript):
+        return None
+    value = node.value
+    if isinstance(value, ast.Name):
+        return value.id
+    return (
+        "asyncio_Task"
+        if isinstance(value, ast.Attribute) and value.attr == "Task" and named(value.value, ("asyncio",))
+        else None
+    )
 
 
 def union_parts(node: ast.expr) -> list[ast.expr] | None:

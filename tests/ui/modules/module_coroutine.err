@@ -1,0 +1,8 @@
+error[invalid-export]: `later` is a coroutine, and Python cannot call one in an extension module yet
+ --> module_coroutine.py:4:1
+  |
+4 | async def later(n: int) -> int:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give Python a plain function that returns the result, or leave this one out of `__all__`
+
+1 error
