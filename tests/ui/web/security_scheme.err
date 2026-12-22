@@ -1,7 +1,7 @@
-error[unsupported-syntax]: `OpenIdConnect` is not supported here: it marks a route parameter, or is not available yet
+error[unsupported-syntax]: `OAuth2` is not supported here: it marks a route parameter, or is not available yet
  --> security_scheme.py:6:10
   |
-6 | scheme = OpenIdConnect(openIdConnectUrl="https://example.com/.well-known/openid-configuration")
-  |          ^^^^^^^^^^^^^
+6 | scheme = OAuth2(flows={"password": {"tokenUrl": "token"}})
+  |          ^^^^^^
 
 1 error

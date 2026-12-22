@@ -1,9 +1,10 @@
 import ast
+from collections.abc import Mapping
 from functools import cache
 
-from typethon.astutil import after_imports, loads_from, placed, string_literal
+from typethon.astutil import after_imports, loaded, loads_from, placed, string_literal
 from typethon.codes import Code
-from typethon.errors import error_at
+from typethon.errors import CompileError, error_at
 from typethon.natives import Native, Natives, built
 from typethon.types import BOOL, BYTES, INT, STR
 
@@ -202,7 +203,7 @@ def exports(module: str) -> frozenset[str]:
     return frozenset(name[len(prefix) :] for name in defined if name.startswith(prefix) and name != f"{prefix}HASH")
 
 
-def unsupported(node: ast.AST, module: str, name: str) -> Exception:
+def unsupported(node: ast.AST, module: str, name: str) -> CompileError:
     return error_at(node, Code.UNRESOLVED_IMPORT, f"`{module}.{name}` is not supported")
 
 
@@ -257,32 +258,38 @@ DIGEST_ARGUMENTS = {"_hmac_new": "digestmod", "_hmac_digest": "digest"}
 DIGEST_POSITION = 2
 
 
-class Rewriter(ast.NodeTransformer):
-    def __init__(self, imports: Imports) -> None:
-        self.imports = imports
+class ImportedNames(ast.NodeTransformer):
+    def __init__(self, names: Mapping[str, str], modules: Mapping[str, str]) -> None:
+        self.names = names
+        self.modules = modules
 
-    def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
-        value = node.value
-        if not (isinstance(value, ast.Name) and value.id in self.imports.modules):
-            return self.generic_visit(node)
-        module = self.imports.modules[value.id]
-        if node.attr not in exports(module):
+    def member(self, node: ast.Attribute, module: str, provided: str | None) -> ast.expr:
+        if provided is None:
             raise unsupported(node, module, node.attr)
         if not isinstance(node.ctx, ast.Load):
             raise error_at(node, Code.UNRESOLVED_ATTRIBUTE, f"`{module}.{node.attr}` cannot be assigned")
-        return placed(ast.Name(internal(module, node.attr), ast.Load()), node)
+        return loaded(provided, node)
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
-        if node.id not in self.imports.names:
+        if node.id not in self.names:
             return node
         if not isinstance(node.ctx, ast.Load):
             raise error_at(node, Code.NAME_CONFLICT, f"`{node.id}` is imported, so it cannot be assigned")
-        return placed(ast.Name(self.imports.names[node.id], ast.Load()), node)
+        return loaded(self.names[node.id], node)
 
     def visit_arg(self, node: ast.arg) -> ast.AST:
-        if node.arg in self.imports.names or node.arg in self.imports.modules:
+        if node.arg in self.names or node.arg in self.modules:
             raise error_at(node, Code.NAME_CONFLICT, f"`{node.arg}` is an imported name")
         return self.generic_visit(node)
+
+
+class Rewriter(ImportedNames):
+    def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
+        value = node.value
+        if not (isinstance(value, ast.Name) and value.id in self.modules):
+            return self.generic_visit(node)
+        module = self.modules[value.id]
+        return self.member(node, module, internal(module, node.attr) if node.attr in exports(module) else None)
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
         self.generic_visit(node)
@@ -314,7 +321,7 @@ def expand_imports(tree: ast.Module) -> None:
     anchor = imports.first
     if anchor is None:
         return
-    rewriter = Rewriter(imports)
+    rewriter = Rewriter(imports.names, imports.modules)
     kept = [
         rewriter.visit(stmt)
         for stmt in tree.body

@@ -1538,8 +1538,10 @@ documentation pages included. Anything outside the lists below is rejected with 
   and `OAuth2PasswordRequestFormStrict` read the form of the token route with `scopes` split as FastAPI splits it. A
   `SecurityScopes` parameter of a dependency holds the scopes of every `Security` on the way down to it, a dependency
   that uses scopes runs once for each set of scopes, and `/openapi.json` lists the schemes under `securitySchemes` and
-  the scopes of each operation. A scope has no space in it. A scheme that is not in this list, such as `OpenIdConnect`,
-  is rejected.
+  the scopes of each operation. A scope has no space in it. `OpenIdConnect(openIdConnectUrl=...)` gives the whole
+  `Authorization` header as a `str` and lists an `openIdConnect` scheme; `HTTPBase(scheme=...)` gives
+  `HTTPAuthorizationCredentials` of any scheme word, answers a 401 with the scheme word in title case, and lists an `http`
+  scheme. A scheme that is not in this list is rejected.
 - `StreamingResponse(content, status_code=, headers=, media_type=)` takes a call of a generator or async generator of
   the program (a function of the module, one nested in the route function, a method, or a variable assigned from such a
   call or annotated `AsyncIterator`), a list or any iterable of `str` or `bytes`. Written as `return
@@ -1674,6 +1676,44 @@ name not listed here is rejected with the list of what exists.
   `cur.fetchall()` follows is a `borrow-conflict`. A cursor cannot outlive the connection it was made from.
 - A FastAPI dependency may open and close the connection as `def get_db(): conn = sqlite3.connect("app.db"); try: yield
   conn; finally: conn.close()`, and a route takes `db: sqlite3.Connection = Depends(get_db)`.
+
+## Tokens and password hashes
+
+- `import jwt` (PyJWT), `from jwt.exceptions import InvalidTokenError` and python-jose's `from jose import JWTError, jwt`
+  give `encode` and `decode` for HS256, HS384 and HS512, written in typethon over the natives of `digest.h`.
+  `jwt.encode(payload, key, algorithm="HS256", headers=None)` writes PyJWT's bytes: the header
+  `{"alg":...,"typ":"JWT"}` with sorted keys and the payload with the separators `,` and `:`, both as base64url without
+  padding, signed with HMAC. The payload is a `dict[str, Any]`, and `exp`, `iat` and `nbf` written as a dict display key or as
+  `claims["exp"] = value` may be a `datetime`, which becomes whole UTC seconds as `calendar.timegm(utctimetuple())` does
+  (a naive `datetime` is taken as UTC), or an `int`.
+  `jwt.decode(token, key, algorithms=[...], options=None, audience=None, issuer=None, subject=None, leeway=0)` returns
+  the payload as a `dict[str, Any]` and checks the parts in PyJWT's order: the three segments and their base64, the header
+  JSON, the `alg` against `algorithms` and the signature, the payload JSON, `options["require"]`, then `iat`, `nbf`, `exp`,
+  `iss`, `aud`, `sub` and `jti`, with PyJWT's messages and classes (`DecodeError`, `InvalidSignatureError`,
+  `ExpiredSignatureError`, `ImmatureSignatureError`, `InvalidAudienceError`, `InvalidIssuerError`, `InvalidIssuedAtError`,
+  `InvalidAlgorithmError`, `MissingRequiredClaimError`, `InvalidSubjectError`, `InvalidJTIError`, `InvalidTokenError` and
+  `PyJWTError`); `verify_signature`, `verify_exp`, `verify_nbf`, `verify_iat`, `verify_aud`, `verify_iss`, `verify_sub`
+  and `verify_jti` in `options` are read. A python-jose call raises `JWTError`, `ExpiredSignatureError` and `JWTClaimsError`
+  with its messages, and `decode` without `algorithms` allows the three HMAC algorithms. A key is a `str`.
+- A literal `algorithm` or `algorithms` (or a module constant of one) other than HS256, HS384 and HS512 is rejected when the
+  program is compiled; a computed one raises `NotImplementedError` at the call for RS, ES, PS and EdDSA names, as
+  typethon has no public-key signatures yet. After four positional arguments the rest are keywords. A
+  dict display with an `exp`, `iat` or `nbf` key in a program that imports `jwt` or `jose` is written through the seconds
+  conversion, so `{"exp": 5.5}` of a `float` is not accepted. Not supported: bytes keys, a `timedelta` or `float` `leeway`,
+  `detached_payload`, `json_encoder` and `PyJWKClient`.
+- `import bcrypt` gives `hashpw`, `gensalt(rounds=12, prefix=b"2b")` and `checkpw` of the OpenBSD algorithm:
+  `$2b$12$` followed by the 22 characters of the salt and the 31 of the hash, `$2a$`, `$2b$` and `$2y$` read, a password of
+  more than 72 bytes refused as bcrypt 5 refuses it, and a NUL byte or a bad setting a `ValueError`. The Blowfish tables are
+  the hexadecimal digits of pi, computed by the compiler. `from passlib.context import CryptContext` takes
+  `schemes=["bcrypt"]` (another scheme is rejected), `deprecated="auto"` and `bcrypt__rounds=`, and has `hash`, `verify`,
+  `verify_and_update`, `identify` and `needs_update`; `from pwdlib import PasswordHash` takes
+  `PasswordHash.recommended()` or `PasswordHash((Argon2Hasher(), BcryptHasher()))` written so, with `hash`, `verify` and
+  `verify_and_update`. Argon2id of RFC 9106 (`$argon2id$v=19$m=65536,t=3,p=4$salt$hash`, 16 byte salt, 32 byte hash) is
+  written in C with BLAKE2b from the same tables of primes; its lanes run one after the other, and `verify` reads Argon2d,
+  Argon2i and Argon2id strings of version 16 or 19. Comparisons take the same time whatever the bytes. The defaults use
+  64 MiB while they hash, freed afterwards.
+- The C of these is emitted only for a program that uses it, and `jwt`, `jose`, `pwdlib`, `passlib` and `bcrypt` are not
+  imported at run time, so an extension module may use them.
 
 ## Hashing, encoding and random bytes
 

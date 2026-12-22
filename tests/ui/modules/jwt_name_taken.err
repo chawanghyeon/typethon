@@ -1,0 +1,7 @@
+error[name-conflict]: `DecodeError` is a name of the `jwt` library the program imports; rename it
+ --> jwt_name_taken.py:4:1
+  |
+4 | class DecodeError(Exception):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

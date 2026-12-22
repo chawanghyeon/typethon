@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from typethon.astutil import CoroutineNodes
+from typethon.auth_imports import lower_auth
 from typethon.borrowck import check_borrows
 from typethon.build import build as build_mir
 from typethon.check import check_types
@@ -111,6 +112,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     include_library(tree, errors, executable)
     expand_imports(tree)
     lower_origins(tree, errors)
+    tokens = lower_auth(tree, errors)
     regexes = lower_re(tree, errors)
     lower_urls(tree, errors)
     collect_sync(tree, errors)
@@ -119,7 +121,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     CoroutineNodes().visit(tree)
     models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
     uses_asdict = lower_asdict(tree, errors)
-    lower_json(tree, errors, web is not None or models.uses_json or uses_asdict)
+    lower_json(tree, errors, web is not None or models.uses_json or uses_asdict or tokens)
     lower_keywords(tree)
     modes.add_copies(tree)
     module = validate(tree, errors, executable, web is not None, joined.top)

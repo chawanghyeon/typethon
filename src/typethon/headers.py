@@ -49,6 +49,9 @@ WEB = ("form.h", "web.h", "websocket.h", "webstream.h")
 SEND = "send.h"
 DIGEST = "digest.h"
 GZIP = "gzip.h"
+BCRYPT = "bcrypt.h"
+ARGON2 = "argon2.h"
+JWT_TIME = "jwt_time.h"
 HEADERS = (
     *RUNTIME,
     *SYSTEM,
@@ -73,6 +76,9 @@ HEADERS = (
     DIGEST,
     SQLITE,
     GZIP,
+    BCRYPT,
+    ARGON2,
+    JWT_TIME,
     *TEMPLATES,
 )
 SECTION = "//// "

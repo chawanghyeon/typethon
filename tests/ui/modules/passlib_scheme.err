@@ -1,0 +1,7 @@
+error[invalid-arguments]: typethon hashes with the bcrypt scheme only
+ --> passlib_scheme.py:3:32
+  |
+3 | context = CryptContext(schemes=["md5_crypt", "bcrypt"], deprecated="auto")
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

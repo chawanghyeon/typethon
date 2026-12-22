@@ -44,3 +44,10 @@ def built(source: str, at: ast.AST) -> list[ast.stmt]:
     for node in ast.walk(tree):
         placed(node, at)
     return tree.body
+
+
+@dataclass(frozen=True)
+class Library:
+    exports: Mapping[str, str]
+    modules: Mapping[str, str]
+    needs: tuple[str, ...]

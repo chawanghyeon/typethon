@@ -4,7 +4,9 @@ from typethon.astutil import calls_hidden
 from typethon.context import CheckContext
 from typethon.errors import Code, InternalError, error_at
 from typethon.hashing import NATIVES as DIGESTS
+from typethon.jwt_prelude import NATIVES as TOKENS
 from typethon.natives import PREFIX, lookup
+from typethon.password_prelude import NATIVES as PASSWORDS
 from typethon.program import CallTarget, Extern
 from typethon.re_prelude import NATIVES as MATCHING
 from typethon.sqlite_prelude import NATIVES as DATABASE
@@ -13,7 +15,7 @@ from typethon.sync_prelude import POP, PUSH
 from typethon.types import NONE, SYNC_HANDLE, ListT, Mode, ParamT, Type, show
 from typethon.url_prelude import NATIVES as ADDRESSES
 
-NATIVES = {**DIGESTS, **MATCHING, **ADDRESSES, **DATABASE, **WAITING}
+NATIVES = {**DIGESTS, **MATCHING, **ADDRESSES, **DATABASE, **WAITING, **TOKENS, **PASSWORDS}
 QUEUED = {PUSH: (Mode.OWN, "tt_sync_push"), POP: (Mode.READ, "tt_sync_pop")}
 
 

@@ -488,11 +488,11 @@ static void tt_jv_dump(tt_text *o, const tt_json *n, int64_t indent, int64_t dep
     tt_json_puts(o, list ? "[" : "{");
     for (int64_t k = 0; k < n->len; k++) {
         int64_t i = order ? order[k] : k;
-        if (k) tt_json_puts(o, indent < 0 ? ", " : ",");
+        if (k) tt_json_puts(o, indent == -1 ? ", " : ",");
         if (indent >= 0) tt_jv_newline(o, indent, depth + 1);
         if (!list && ascii) tt_jv_ascii(o, n->names[i].ptr, n->names[i].len);
         else if (!list) tt_json_put_str(o, n->names[i].ptr, n->names[i].len);
-        if (!list) tt_json_puts(o, ": ");
+        if (!list) tt_json_puts(o, indent == -2 ? ":" : ": ");
         tt_jv_dump(o, &n->items[i], indent, depth + 1, ascii, sort);
     }
     if (indent >= 0) tt_jv_newline(o, indent, depth);

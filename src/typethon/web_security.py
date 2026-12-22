@@ -31,6 +31,10 @@ SIGNATURES = {
     "OAuth2AuthorizationCodeBearer": Signature(
         ("authorizationUrl", "tokenUrl", "refreshUrl", *OAUTH2), 7, ("authorizationUrl", "tokenUrl")
     ),
+    "HTTPBase": Signature(("scheme", "scheme_name", "description", "auto_error"), 0, ("scheme",)),
+    "OpenIdConnect": Signature(
+        ("openIdConnectUrl", "scheme_name", "description", "auto_error"), 0, ("openIdConnectUrl",)
+    ),
     "HTTPBasic": Signature(("scheme_name", "realm", "description", "auto_error"), 0, ()),
     "HTTPBearer": Signature(("bearerFormat", "scheme_name", "description", "auto_error"), 0, ()),
     "HTTPDigest": Signature(("scheme_name", "description", "auto_error"), 0, ()),
@@ -40,7 +44,7 @@ SIGNATURES = {
     },
 }
 PLACES = {"APIKeyHeader": "header", "APIKeyQuery": "query", "APIKeyCookie": "cookie"}
-REQUIRED_TEXT = ("tokenUrl", "authorizationUrl", "name")
+REQUIRED_TEXT = ("tokenUrl", "authorizationUrl", "name", "scheme", "openIdConnectUrl")
 
 CLASSES = {
     "HTTPBasicCredentials": """
@@ -100,6 +104,7 @@ class OAuth2PasswordRequestFormStrict:
 """,
 }
 RESULTS = {
+    "HTTPBase": "HTTPAuthorizationCredentials",
     "HTTPBasic": "HTTPBasicCredentials",
     "HTTPBearer": "HTTPAuthorizationCredentials",
     "HTTPDigest": "HTTPAuthorizationCredentials",
@@ -186,8 +191,13 @@ def oauth2_definition(scheme: Scheme) -> dict[str, object]:
 
 
 def http_definition(scheme: Scheme) -> dict[str, object]:
-    word = {"HTTPBasic": "basic", "HTTPBearer": "bearer", "HTTPDigest": "digest"}[scheme.kind]
+    word = {"HTTPBasic": "basic", "HTTPBearer": "bearer", "HTTPDigest": "digest"}.get(scheme.kind)
+    word = word or str(scheme.options["scheme"])
     return {"type": "http", "scheme": word, "bearerFormat": scheme.options.get("bearerFormat")}
+
+
+def connect_definition(scheme: Scheme) -> dict[str, object]:
+    return {"type": "openIdConnect", "openIdConnectUrl": scheme.options["openIdConnectUrl"]}
 
 
 def key_definition(scheme: Scheme) -> dict[str, object]:
@@ -197,9 +207,11 @@ def key_definition(scheme: Scheme) -> dict[str, object]:
 DEFINITIONS: dict[str, Callable[[Scheme], dict[str, object]]] = {
     "OAuth2PasswordBearer": oauth2_definition,
     "OAuth2AuthorizationCodeBearer": oauth2_definition,
+    "HTTPBase": http_definition,
     "HTTPBasic": http_definition,
     "HTTPBearer": http_definition,
     "HTTPDigest": http_definition,
+    "OpenIdConnect": connect_definition,
     **dict.fromkeys(PLACES, key_definition),
 }
 
@@ -213,6 +225,8 @@ def challenge(scheme: Scheme) -> str:
     realm = scheme.options.get("realm")
     if scheme.kind == "HTTPBasic":
         return f'Basic realm="{realm}"' if realm else "Basic"
+    if scheme.kind == "HTTPBase":
+        return str(scheme.options["scheme"]).title()
     return {"HTTPDigest": "Digest", **dict.fromkeys(PLACES, "APIKey")}.get(scheme.kind, "Bearer")
 
 
@@ -232,7 +246,8 @@ def bearer_body(scheme: Scheme) -> str:
 
 def credentials_body(scheme: Scheme) -> str:
     word = "digest" if scheme.kind == "HTTPDigest" else "bearer"
-    test = f'authorization == "" or parts[0] == "" or credentials == "" or parts[0].lower() != {word!r}'
+    test = 'authorization == "" or parts[0] == "" or credentials == ""'
+    test += "" if scheme.kind == "HTTPBase" else f" or parts[0].lower() != {word!r}"
     return (
         f"    credentials = parts[2].strip()\n    if {test}:\n        {refusal(scheme)}\n"
         "    return HTTPAuthorizationCredentials(parts[0], credentials)\n"
@@ -251,6 +266,10 @@ def basic_body(scheme: Scheme) -> str:
     )
 
 
+def connect_body(scheme: Scheme) -> str:
+    return f'    if authorization == "":\n        {refusal(scheme)}\n    return authorization\n'
+
+
 def key_body(scheme: Scheme) -> str:
     name = str(scheme.options["name"])
     read = {
@@ -264,7 +283,9 @@ def key_body(scheme: Scheme) -> str:
 BODIES = {
     "OAuth2PasswordBearer": bearer_body,
     "OAuth2AuthorizationCodeBearer": bearer_body,
+    "HTTPBase": credentials_body,
     "HTTPBasic": basic_body,
+    "OpenIdConnect": connect_body,
     "HTTPBearer": credentials_body,
     "HTTPDigest": credentials_body,
     **dict.fromkeys(PLACES, key_body),

@@ -1,0 +1,13 @@
+[
+  {"method": "GET", "path": "/connect", "headers": {}},
+  {"method": "GET", "path": "/connect", "headers": {"authorization": "Bearer abc"}},
+  {"method": "GET", "path": "/connect", "headers": {"authorization": "anything at all"}},
+  {"method": "GET", "path": "/optional", "headers": {}},
+  {"method": "GET", "path": "/optional", "headers": {"authorization": "Token o"}},
+  {"method": "GET", "path": "/custom", "headers": {}},
+  {"method": "GET", "path": "/custom", "headers": {"authorization": "Hoba abc"}},
+  {"method": "GET", "path": "/custom", "headers": {"authorization": "Hoba"}},
+  {"method": "GET", "path": "/quiet", "headers": {}},
+  {"method": "GET", "path": "/quiet", "headers": {"authorization": "Negotiate xyz"}},
+  {"method": "GET", "path": "/openapi.json", "headers": {}}
+]

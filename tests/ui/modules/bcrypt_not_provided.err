@@ -1,0 +1,7 @@
+error[unresolved-import]: `bcrypt.kdf` is not supported
+ --> bcrypt_not_provided.py:5:11
+  |
+5 |     print(bcrypt.kdf(b"pw", b"salt", 32, 10))
+  |           ^^^^^^^^^^
+
+1 error

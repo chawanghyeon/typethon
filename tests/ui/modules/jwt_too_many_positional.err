@@ -1,0 +1,7 @@
+error[invalid-arguments]: pass everything after the first four arguments by keyword
+ --> jwt_too_many_positional.py:5:11
+  |
+5 |     print(jwt.decode("a.b.c", "key", ["HS256"], None, "web"))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

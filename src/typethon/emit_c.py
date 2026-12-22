@@ -35,6 +35,7 @@ from typethon.mir import (
     Call,
 )
 from typethon.model_c import model_functions
+from typethon.password_c import password_definitions
 from typethon.program import INIT, Extern, Program
 from typethon.re_c import regex_functions
 from typethon.sets import set_functions, shared_functions
@@ -196,7 +197,11 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
     models = [*model_functions(prog, bodies), *sqlite_functions(prog, bodies), *sync_functions(prog, bodies)]
-    digest = [*digest_definitions(functions, prog.web is not None), *gzip_definitions(functions)]
+    digest = [
+        *digest_definitions(functions, prog.web is not None),
+        *gzip_definitions(functions),
+        *password_definitions(functions),
+    ]
     matching = regex_functions(prog)
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     out[RUNTIME_END:RUNTIME_END], system_helpers = system_support(emitters)
