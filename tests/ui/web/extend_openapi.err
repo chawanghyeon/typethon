@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `get_openapi` builds the OpenAPI document when the program runs, which is not supported
+  --> extend_openapi.py:13:12
+   |
+13 |     return get_openapi(title="Custom title", version="2.5.0", routes=app.routes)
+   |            ^^^^^^^^^^^
+   = help: give `title`, `version`, `description`, `openapi_tags` and `servers` to `FastAPI(...)`
+
+error[unsupported-syntax]: `app.openapi` is not available: a web program is compiled with its routes
+  --> extend_openapi.py:16:1
+   |
+16 | app.openapi = custom_openapi
+   | ^^^^^^^^^^^
+   = help: the OpenAPI document is made when the program is compiled, from `FastAPI(...)` and the routes
+
+2 errors

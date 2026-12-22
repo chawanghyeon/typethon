@@ -57,6 +57,7 @@ from typethon.modes import Modes
 from typethon.module_names import expand_module_names
 from typethon.program import Fresh, Program
 from typethon.project import Joined, Origin, join, module_origin, parse, restored_c
+from typethon.pydantic_imports import unalias_pydantic
 from typethon.random_objects import lower_random
 from typethon.ranges import remove_proved_checks
 from typethon.re_module import lower_re
@@ -78,6 +79,7 @@ from typethon.walks import walk_parameters
 from typethon.web import collect_web, finds_app
 from typethon.web_origin import lower_origins
 from typethon.web_params import unit_of
+from typethon.web_tests import drop_tests
 
 STACK_BYTES = 1 << 30
 RECURSION_LIMIT = 200_000
@@ -121,6 +123,9 @@ def serves(source: str, origin: Origin | None = None) -> bool:
 
 
 def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
+    if finds_app(tree, unit_of(tree)):
+        drop_tests(tree)
+    unalias_pydantic(tree, errors)
     expand_module_names(tree, errors)
     expand_decorators(tree, errors)
     lower_context_forms(tree)

@@ -3,7 +3,7 @@ import copy
 import http.client
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from typethon.openapi_order import ordered
 from typethon.openapi_schema import (
@@ -52,7 +52,6 @@ SWAGGER_JS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.j
 SWAGGER_CSS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"
 REDOC_JS = "https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js"
 FONTS = "https://fonts.googleapis.com/css?family=Montserrat:300,400,700|Roboto:300,400,700"
-OAUTH2_REDIRECT = "/docs/oauth2-redirect"
 ROOT_RAW = "\x01"
 ROOT_JSON = "\x02"
 RUNTIME_QUOTED = re.compile(r'"\\u0003([0-9a-z])"')
@@ -144,7 +143,7 @@ REDIRECT_SCRIPT = """<!doctype html>
 </html>
 """  # noqa: E501
 
-OUTER = ("servers", "tags")
+OUTER = ("servers", "tags", "externalDocs")
 
 
 def unique_id(route: Route) -> str:
@@ -322,7 +321,7 @@ class Builder:
     book: SchemaBook = field(init=False)
 
     def __post_init__(self) -> None:
-        self.book = SchemaBook(dict(self.app.models))
+        self.book = SchemaBook(dict(self.app.models), separate=self.app.separate_schemas)
 
     def is_model(self, t: Type) -> bool:
         return isinstance(t, ClassT) and is_model_ref(t) and t.name in self.book.models
@@ -542,27 +541,40 @@ def indented(lines: list[str]) -> str:
     return "".join(f"    {line}\n" for line in lines)
 
 
-def docs_page(app: WebApp, root: str = "") -> str:
+@dataclass
+class SwaggerPage:
+    openapi_url: str
+    title: str
+    css: str = SWAGGER_CSS
+    js: str = SWAGGER_JS
+    favicon: str = FAVICON
+    oauth2_redirect: str | None = None
+    init_oauth: dict[str, object] | None = None
+    parameters: dict[str, object] = field(default_factory=dict)
+
+
+def swagger_page(page: SwaggerPage) -> str:
     head = [
         "<!DOCTYPE html>",
         "<html>",
         "<head>",
         '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
-        f'<link type="text/css" rel="stylesheet" href="{SWAGGER_CSS}">',
-        f'<link rel="shortcut icon" href="{FAVICON}">',
-        f"<title>{app.title} - Swagger UI</title>",
+        f'<link type="text/css" rel="stylesheet" href="{page.css}">',
+        f'<link rel="shortcut icon" href="{page.favicon}">',
+        f"<title>{page.title}</title>",
         "</head>",
         "<body>",
         '<div id="swagger-ui">',
         "</div>",
-        f'<script src="{SWAGGER_JS}"></script>',
+        f'<script src="{page.js}"></script>',
         "<!-- `SwaggerUIBundle` is now available on the page -->",
         "<script>",
         "const ui = SwaggerUIBundle({",
-        f"    url: '{root}{app.openapi_url}',",
+        f"    url: '{page.openapi_url}',",
     ]
-    options = "".join(f"{html_safe_json(k)}: {html_safe_json(v)},\n" for k, v in SWAGGER_PARAMETERS.items())
-    redirect = f"oauth2RedirectUrl: window.location.origin + '{root}{OAUTH2_REDIRECT}',"
+    shown = {**SWAGGER_PARAMETERS, **page.parameters}
+    options = "".join(f"{html_safe_json(k)}: {html_safe_json(v)},\n" for k, v in shown.items())
+    redirect = f"oauth2RedirectUrl: window.location.origin + '{page.oauth2_redirect}'," if page.oauth2_redirect else ""
     tail = [
         "presets: [",
         "    SwaggerUIBundle.presets.apis,",
@@ -572,22 +584,40 @@ def docs_page(app: WebApp, root: str = "") -> str:
     ]
     closing = ["</script>", "</body>", "</html>"]
     middle = "\n    ".join(["", *tail])
-    return "\n" + indented(head) + "    " + options + redirect + middle + "\n" + indented(closing) + "    "
+    oauth = f"\n        ui.initOAuth({html_safe_json(page.init_oauth)})\n        " if page.init_oauth else ""
+    return "\n" + indented(head) + "    " + options + redirect + middle + oauth + "\n" + indented(closing) + "    "
 
 
-def redoc_page(app: WebApp, root: str = "") -> str:
+def docs_page(app: WebApp, root: str = "") -> str:
+    redirect = f"{root}{app.oauth2_redirect}" if app.oauth2_redirect else None
+    page = SwaggerPage(
+        f"{root}{app.openapi_url}", f"{app.title} - Swagger UI", oauth2_redirect=redirect, init_oauth=app.swagger_oauth
+    )
+    return swagger_page(replace(page, parameters=app.swagger_parameters))
+
+
+@dataclass
+class RedocPage:
+    openapi_url: str
+    title: str
+    js: str = REDOC_JS
+    favicon: str = FAVICON
+    fonts: bool = True
+
+
+def redoc_html(page: RedocPage) -> str:
     head = [
         "<!DOCTYPE html>",
         "<html>",
         "<head>",
-        f"<title>{app.title} - ReDoc</title>",
+        f"<title>{page.title}</title>",
         "<!-- needed for adaptive design -->",
         '<meta charset="utf-8"/>',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
     ]
-    fonts = f'\n    <link href="{FONTS}" rel="stylesheet">\n    '
+    fonts = f'\n    <link href="{FONTS}" rel="stylesheet">\n    ' if page.fonts else ""
     body = [
-        f'<link rel="shortcut icon" href="{FAVICON}">',
+        f'<link rel="shortcut icon" href="{page.favicon}">',
         "<!--",
         "ReDoc doesn't change outer page styles",
         "-->",
@@ -602,12 +632,16 @@ def redoc_page(app: WebApp, root: str = "") -> str:
         "<noscript>",
         "    ReDoc requires Javascript to function. Please enable it to browse the documentation.",
         "</noscript>",
-        f'<redoc spec-url="{root}{app.openapi_url}"></redoc>',
-        f'<script src="{REDOC_JS}"> </script>',
+        f'<redoc spec-url="{page.openapi_url}"></redoc>',
+        f'<script src="{page.js}"> </script>',
         "</body>",
         "</html>",
     ]
     return "\n" + indented(head) + "    " + fonts + "\n" + indented(body) + "    "
+
+
+def redoc_page(app: WebApp, root: str = "") -> str:
+    return redoc_html(RedocPage(f"{root}{app.openapi_url}", f"{app.title} - ReDoc"))
 
 
 def oauth2_redirect_page() -> str:

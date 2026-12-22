@@ -112,6 +112,8 @@ SNAKE_STEPS = (
     (r"([a-z])([0-9])", r"\1_\2"),
 )
 
+DATACLASS_MODEL = "pydantic_dataclass"
+
 
 @dataclass
 class FieldDecl:

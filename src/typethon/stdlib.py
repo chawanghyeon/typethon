@@ -11,6 +11,7 @@ from importlib.resources import files
 
 from typethon.astutil import (
     NameMap,
+    assigned_call,
     assigned_name,
     attributes_in,
     call_args,
@@ -485,11 +486,8 @@ class Rewriter(FactoryRewriter):
     def parser_names(self, tree: ast.Module) -> set[str]:
         found: set[str] = set()
         for node in ast.walk(tree):
-            made = (
-                node.value.func
-                if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Call)
-                else None
-            )
+            call = assigned_call(node) if isinstance(node, ast.stmt) else None
+            made = None if call is None else call.func
             name = assigned_name(node)
             if made is not None and name is not None and self.target(made) in PARSERS:
                 found.add(name)

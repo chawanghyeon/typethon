@@ -1,0 +1,8 @@
+error[invalid-arguments]: FastAPI takes `strict_content_type` in `FastAPI(...)`, `APIRouter(...)` or `add_api_route`, not in a route
+ --> strict_content_type_route.py:6:42
+  |
+6 | @app.post("/items/", strict_content_type=False)
+  |                                          ^^^^^
+  = help: pass `strict_content_type=...` to the router that holds the route
+
+1 error

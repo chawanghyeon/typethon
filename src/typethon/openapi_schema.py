@@ -27,6 +27,7 @@ from typethon.types import (
     TupleT,
     Type,
     UnionT,
+    components,
     show,
     temporal,
     without_none,
@@ -359,6 +360,7 @@ class SchemaBook:
     models: dict[str, Model]
     defs: dict[tuple[str, str], Json] = field(default_factory=dict)
     at: ast.AST = field(default_factory=ast.Pass)
+    separate: bool = True
 
     def unsupported(self, message: str) -> CompileError:
         return error_at(self.at, Code.UNSUPPORTED_SYNTAX, message)
@@ -484,8 +486,18 @@ class SchemaBook:
             schema["title"] = title_of(computed.shown_key)
         return {**schema, "readOnly": True}
 
+    def computed_in(self, t: Type, seen: set[str]) -> bool:
+        if isinstance(t, ClassT | DynT) and t.name in self.models and t.name not in seen:
+            seen.add(t.name)
+            model = self.models[t.name]
+            return bool(model.computed) or any(self.computed_in(f.type, seen) for f in model.fields)
+        return any(self.computed_in(part, seen) for part in components(t))
+
+    def shown_mode(self, t: Type, mode: str) -> str:
+        return mode if self.separate or self.computed_in(t, set()) else VALIDATION
+
     def field_schema(self, info: ModelField, mode: str, alias: str) -> Json:
-        schema = self.typed(info, mode)
+        schema = self.typed(info, self.shown_mode(info.type, mode))
         if "$ref" not in schema:
             schema["title"] = info.title or alias.title().replace("_", " ")
         return schema

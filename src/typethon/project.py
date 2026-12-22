@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from typethon.astutil import bound_in, keep_written, placed, plain_names
+from typethon.astutil import assigned_names, bound_in, keep_written, placed
 from typethon.class_shape import constant, members
 from typethon.codes import Code
 from typethon.errors import (
@@ -118,11 +118,6 @@ def is_type_checking(test: ast.expr) -> bool:
 def ancestors(key: str) -> list[str]:
     parts = key.split(".")
     return [".".join(parts[:k]) for k in range(1, len(parts))]
-
-
-def assigned(node: ast.Assign | ast.AnnAssign) -> list[str]:
-    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-    return plain_names(targets)
 
 
 def attached(unit: Unit, name: str, existing: Binding) -> bool:
@@ -364,7 +359,7 @@ class Loader:
         if declares_exports(node):
             self.record_exports(unit, node)
             return
-        for name in assigned(node):
+        for name in assigned_names(node):
             self.define(unit, name, node, False)
         self.emit(unit, node)
 

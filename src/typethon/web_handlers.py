@@ -146,7 +146,8 @@ class RouteReturns(OwnStatements):
         self.pour: list[ast.stmt] = []
         self.request = REQUEST
         self.python = spec.unmodeled or (returns is None and spec.model is None)
-        self.returns = None if untyped(returns) else returns
+        either = spec.unmodeled and mentions(returns, {"WebResponse"})
+        self.returns = None if untyped(returns) or either else returns
         self.model = "" if spec.model is None or untyped(spec.model) else tree_text(spec.model)
         remodeled = self.model != "" and (self.returns is None or self.model != tree_text(self.returns))
         self.lenient = mentions(self.returns, models)

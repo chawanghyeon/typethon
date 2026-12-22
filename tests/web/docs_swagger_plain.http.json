@@ -1,0 +1,5 @@
+[
+  {"method": "GET", "path": "/docs"},
+  {"method": "GET", "path": "/docs/oauth2-redirect"},
+  {"method": "GET", "path": "/users/morty"}
+]

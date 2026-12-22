@@ -1,0 +1,140 @@
+[
+ {
+  "method": "GET",
+  "path": "/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "HEAD",
+  "path": "/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "POST",
+  "path": "/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/index.html",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/docs",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/docs?x=1",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/docs/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/docs/index.html",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "POST",
+  "path": "/missing",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "HEAD",
+  "path": "/missing",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "POST",
+  "path": "/api",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/../data/notes.txt",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/%2e%2e/notes.txt",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/index.html",
+  "headers": {
+   "if-none-match": "*"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing",
+  "headers": {
+   "if-none-match": "*"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/",
+  "headers": {
+   "range": "bytes=0-3"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/openapi.json",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "DELETE",
+  "path": "/docs",
+  "headers": {},
+  "body": ""
+ }
+]

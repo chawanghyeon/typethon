@@ -1,0 +1,81 @@
+import ast
+
+from typethon.astutil import named, placed, read_names, tree_text
+from typethon.codes import Code
+from typethon.errors import Diagnostics, error_at, help_only
+from typethon.model_fields import DATACLASS_MODEL
+from typethon.models import SETTINGS_MODULE
+
+DATACLASSES = "pydantic.dataclasses"
+MODEL_IMPORT = "from pydantic import BaseModel, Field"
+
+
+class Unaliased(ast.NodeTransformer):
+    def __init__(self, names: dict[str, str]) -> None:
+        self.names = names
+
+    def visit_Name(self, node: ast.Name) -> ast.Name:
+        if node.id in self.names:
+            return placed(ast.Name(self.names[node.id], node.ctx), node)
+        return node
+
+
+def is_maker(e: ast.expr, name: str) -> bool:
+    return named(e, (name,)) or (isinstance(e, ast.Call) and is_maker(e.func, name))
+
+
+def as_model(node: ast.ClassDef, name: str) -> None:
+    for d in node.decorator_list:
+        if isinstance(d, ast.Call) and is_maker(d, name) and (d.args or d.keywords):
+            raise error_at(
+                d,
+                Code.UNSUPPORTED_SYNTAX,
+                f"typethon reads a pydantic dataclass as a model, and `{tree_text(d)}` has options a model sets in "
+                "`model_config`",
+                help_only("write `@dataclass` alone, or the class as a `BaseModel` with `model_config`"),
+            )
+    node.decorator_list = [d for d in node.decorator_list if not is_maker(d, name)]
+    vars(node)[DATACLASS_MODEL] = True
+    node.bases.insert(0, placed(ast.Name("BaseModel", ast.Load()), node))
+    for stmt in node.body:
+        value = stmt.value if isinstance(stmt, ast.AnnAssign) else None
+        if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "field":
+            value.func = placed(ast.Name("Field", ast.Load()), value.func)
+
+
+def dataclass_models(tree: ast.Module, at: ast.ImportFrom, errors: Diagnostics) -> None:
+    name = at.names[0].asname or at.names[0].name
+    [models] = ast.parse(MODEL_IMPORT).body
+    tree.body[tree.body.index(at)] = placed(models, at)
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and any(is_maker(d, name) for d in node.decorator_list):
+            with errors.within():
+                as_model(node, name)
+
+
+def pydantic_dataclasses(tree: ast.Module, errors: Diagnostics) -> None:
+    for node in list(tree.body):
+        if not isinstance(node, ast.ImportFrom) or node.level or node.module != DATACLASSES:
+            continue
+        if [a.name for a in node.names] != ["dataclass"]:
+            message = "typethon takes `from pydantic.dataclasses import dataclass`, and nothing else from there"
+            with errors.within():
+                raise error_at(node, Code.UNRESOLVED_IMPORT, message)
+            continue
+        dataclass_models(tree, node, errors)
+
+
+def unalias_pydantic(tree: ast.Module, errors: Diagnostics) -> None:
+    pydantic_dataclasses(tree, errors)
+    taken = read_names(tree)
+    names: dict[str, str] = {}
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom) or node.level or node.module not in ("pydantic", SETTINGS_MODULE):
+            continue
+        for alias in node.names:
+            free = alias.name not in taken and alias.name not in names.values()
+            if alias.asname not in (None, alias.name) and free:
+                names[str(alias.asname)] = alias.name
+                alias.asname = None
+    if names:
+        Unaliased(names).visit(tree)

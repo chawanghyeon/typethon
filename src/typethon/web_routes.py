@@ -2,7 +2,7 @@ import ast
 from dataclasses import dataclass, field
 
 from typethon.codes import Code
-from typethon.errors import error_at
+from typethon.errors import error_at, help_only
 from typethon.types import Type
 from typethon.web_model import ModelFlags, ParamKind, Route, RouteParam, WebApp
 from typethon.web_params import Function
@@ -16,6 +16,8 @@ SOCKET_KINDS = (
     ParamKind.DEPENDS,
 )
 
+ROUTER_ONLY = ("strict_content_type",)
+
 
 @dataclass
 class Settings:
@@ -26,6 +28,7 @@ class Settings:
     include_in_schema: bool = True
     unique_id: str | None = None
     response_class: ast.expr | None = None
+    strict_content: bool | None = None
 
 
 @dataclass
@@ -56,6 +59,7 @@ class Declared:
     options: dict[str, ast.expr]
     at: ast.AST
     websocket: bool = False
+    allowed: tuple[str, ...] = ()
 
 
 @dataclass
@@ -77,6 +81,7 @@ def combine(outer: Settings, inner: Settings) -> Settings:
         include_in_schema=outer.include_in_schema and inner.include_in_schema,
         unique_id=inner.unique_id or outer.unique_id,
         response_class=outer.response_class if inner.response_class is None else inner.response_class,
+        strict_content=outer.strict_content if inner.strict_content is None else inner.strict_content,
     )
 
 
@@ -115,5 +120,12 @@ def check_kinds(route: Route) -> None:
 
 def reject_unknown(options: dict[str, ast.expr], allowed: tuple[str, ...], what: str) -> None:
     for name, value in options.items():
+        if name in ROUTER_ONLY and name not in allowed:
+            raise error_at(
+                value,
+                Code.INVALID_ARGUMENTS,
+                f"FastAPI takes `{name}` in `FastAPI(...)`, `APIRouter(...)` or `add_api_route`, not in {what}",
+                help_only(f"pass `{name}=...` to the router that holds the route"),
+            )
         if name not in allowed:
             raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}=...` is not supported in {what} yet")

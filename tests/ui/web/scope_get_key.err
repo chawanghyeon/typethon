@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `request.scope.get(...)` has the keys `root_path`, `path`, `method`, `type`, `scheme` here
+ --> scope_get_key.py:8:27
+  |
+8 |     return {"server": str(request.scope.get("server"))}
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

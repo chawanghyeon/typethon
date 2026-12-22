@@ -29,16 +29,17 @@ from typethon.astutil import (
 )
 from typethon.class_shape import constant, is_field, members, methods_of
 from typethon.codes import Code
-from typethon.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, inserted
+from typethon.errors import Diagnostics, error_at, help_only
 from typethon.imports import renamed_import
 from typethon.model_aliases import refuse_elsewhere, substitute_aliases, take_aliases
 from typethon.model_annotated import annotated_hooks, changed_text_settings
-from typethon.model_calls import RAW, FieldKeys, raw_construct, schema_call
+from typethon.model_calls import RAW, FieldKeys, named_positionals, positional, raw_construct, schema_call
 from typethon.model_classes import check_arbitrary, keyed_field, plain_classes
 from typethon.model_computed import computed_decl
 from typethon.model_extra import EXTRA_ATTRIBUTE, EXTRA_FIELD, allows, check_extra, extra_declaration, split_extras
 from typethon.model_fields import (
     ALIAS_GENERATORS,
+    DATACLASS_MODEL,
     ComputedDecl,
     Config,
     FieldDecl,
@@ -232,6 +233,12 @@ def pydantic_import(node: ast.stmt) -> bool:
 
 
 def checked_import(node: ast.ImportFrom, alias: ast.alias) -> None:
+    if (node.module or "").startswith("pydantic.v1"):
+        message = (
+            f"typethon has no `{node.module}`: it is the pydantic 1 API, which checks and writes models differently "
+            "from pydantic 2, and typethon follows pydantic 2"
+        )
+        raise error_at(node, Code.UNRESOLVED_IMPORT, message, help_only(f"write `from pydantic import {alias.name}`"))
     modules = {"pydantic": SUPPORTED, "pydantic.alias_generators": ALIAS_GENERATORS, SETTINGS_MODULE: SETTINGS_NAMES}
     allowed = modules.get(node.module or "", ())
     if alias.asname is not None:
@@ -694,13 +701,6 @@ def declare(
     return decl
 
 
-def positional_fix(node: ast.Call, decl: ModelDecl) -> Fix | None:
-    if len(node.args) > len(decl.fields):
-        return None
-    edits = tuple(inserted(a.lineno, f"{f.name}=", a.col_offset) for a, f in zip(node.args, decl.fields, strict=False))
-    return Fix("name each argument; pydantic takes keywords only", Applicability.UNSAFE, edits)
-
-
 def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
     given = {kw.arg for kw in node.keywords}
     if decl.model_validators or decl.tracked:
@@ -732,14 +732,11 @@ def fitted(value: ast.expr, f: FieldDecl) -> ast.expr:
     return widened(value, f)
 
 
-def positional(node: ast.Call, decl: ModelDecl) -> CompileError:
-    message = f"`{decl.name}` takes keyword arguments only, as pydantic's models do"
-    return error_at(node.args[0], Code.INVALID_ARGUMENTS, message, positional_fix(node, decl))
-
-
 def construct(node: ast.Call, decl: ModelDecl) -> None:
     if decl.root and len(node.args) == 1 and not node.keywords:
         node.keywords.append(placed(ast.keyword("root", node.args.pop()), node))
+    if node.args and vars(decl.node).get(DATACLASS_MODEL):
+        named_positionals(node, decl)
     if node.args:
         raise positional(node, decl)
     if any(kw.arg is None for kw in node.keywords):

@@ -10,6 +10,7 @@ from typethon.errors import error_at
 from typethon.types import BOOL, BYTES, FLOAT, INT, NONE, STR, ListT, Mode, OptT, TupleT, Type
 
 SYSTEM_MODULES = ("logging", "os", "random", "sys", "time")
+OWN_JSON = "typethon writes JSON itself, as `JSONResponse` does"
 REJECTED = {
     "threading": "typethon runs one thread, as its borrow checker assumes; "
     "use `asyncio.create_task` for work that overlaps",
@@ -25,6 +26,12 @@ REJECTED = {
     ),
     "traceback": "typethon keeps no stack frames, so there is no traceback to format or print; "
     'write `f"{type(e).__name__}: {e}"` or read `e.__cause__`',
+    "flask": "it answers requests through WSGI, which the web runtime of typethon does not run",
+    "a2wsgi": "it runs a WSGI app inside another, and typethon serves one program",
+    "strawberry": "it builds a GraphQL schema when the program runs",
+    "opentelemetry": "it sends spans and metrics to a collector when the program runs",
+    "orjson": OWN_JSON,
+    "ujson": OWN_JSON,
 }
 ERA = 0 if sys.version_info < (3, 12) else 1 if sys.version_info < (3, 14) else 2
 LOG_FORMAT = "%(levelname)s:%(name)s:%(message)s"

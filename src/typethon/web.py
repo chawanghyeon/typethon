@@ -19,6 +19,7 @@ from typethon.errors import Diagnostics, error_at, help_only, restore
 from typethon.model_fields import text_keyed
 from typethon.syntax import validate_annotation_order
 from typethon.web_classify import Classifier, path_names_of, route_dependency
+from typethon.web_frontend import Frontends
 from typethon.web_ids import evaluated_id
 from typethon.web_lower import WebProgram, lower_program
 from typethon.web_model import (
@@ -32,8 +33,8 @@ from typethon.web_model import (
     WebServer,
     runtime_marker,
 )
-from typethon.web_mounts import Mounts
 from typethon.web_names import SHOWN
+from typethon.web_options import DOCS_OPTIONS, docs_options, file_returns, refuse_options
 from typethon.web_params import (
     Function,
     Literals,
@@ -65,7 +66,14 @@ from typethon.web_state import lower_state
 from typethon.web_tasks import Scheduled
 
 ROUTE_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
-SETTINGS = ("tags", "dependencies", "responses", "deprecated", "include_in_schema", "generate_unique_id_function")
+SETTINGS = (
+    "tags",
+    "dependencies",
+    "responses",
+    "deprecated",
+    "include_in_schema",
+    "generate_unique_id_function",
+)
 ROUTE_OPTIONS = (
     *SETTINGS,
     "response_model",
@@ -86,7 +94,8 @@ ROUTE_OPTIONS = (
     "callbacks",
     "openapi_extra",
 )
-ROUTER_OPTIONS = ("prefix", *SETTINGS, "default_response_class")
+INCLUDE_OPTIONS = ("prefix", *SETTINGS, "default_response_class")
+ROUTER_OPTIONS = (*INCLUDE_OPTIONS, "strict_content_type")
 APP_OPTIONS = (
     "title",
     "summary",
@@ -100,6 +109,7 @@ APP_OPTIONS = (
     "root_path_in_servers",
     "middleware",
     "exception_handlers",
+    *DOCS_OPTIONS,
 )
 SOCKET_OPTIONS = ("name", "dependencies")
 SOCKET_ERRORS = ("WebSocketException", "WebSocketRequestValidationError", "WebSocketDisconnect")
@@ -109,8 +119,15 @@ INFO_OPTIONS = {
     "license_info": "license",
     "openapi_tags": "tags",
     "servers": "servers",
+    "openapi_external_docs": "externalDocs",
 }
-APP_SETTINGS = ("dependencies", "responses", "generate_unique_id_function", "default_response_class")
+APP_SETTINGS = (
+    "dependencies",
+    "responses",
+    "generate_unique_id_function",
+    "default_response_class",
+    "strict_content_type",
+)
 SERVE_OPTIONS = ("host", "port", "log_level", "access_log")
 QUIET_LEVELS = ("critical", "error", "warning")
 RESPONSE_CLASSES = (
@@ -123,7 +140,7 @@ RESPONSE_CLASSES = (
     "FileResponse",
 )
 BODY_CLASSES = ("JSONResponse", "HTMLResponse", "PlainTextResponse", "RedirectResponse", "Response")
-UNSUPPORTED_RESPONSES = ("ORJSONResponse", "UJSONResponse")
+UNSUPPORTED_RESPONSES = ("UJSONResponse",)
 WEB_MODULES = ("fastapi", "starlette", "uvicorn")
 
 
@@ -145,7 +162,7 @@ def is_main_guard(node: ast.If) -> bool:
     )
 
 
-class Scanner(Mounts):
+class Scanner(Frontends):
     def __init__(self, unit: Unit, errors: Diagnostics, renames: dict[str, str]) -> None:
         self.unit = unit
         self.errors = errors
@@ -159,6 +176,7 @@ class Scanner(Mounts):
         self.dropped: set[str] = set()
         self.module_state: list[ast.stmt] = []
         self.mounted: list[ast.stmt] = []
+        self.frontends: set[str] = set()
         self.needs: set[str] = set()
 
     def run(self, tree: ast.Module) -> list[ast.stmt]:
@@ -251,6 +269,9 @@ class Scanner(Mounts):
             include_in_schema=flag(options, "include_in_schema", self.literals, True),
             unique_id=None if unique is None else self.unique_function(unique),
             response_class=options.get("default_response_class"),
+            strict_content=flag(options, "strict_content_type", self.literals, True)
+            if "strict_content_type" in options
+            else None,
         )
 
     def tag_names(self, e: ast.expr | None, tags: list[str]) -> tuple[str, ...]:
@@ -273,6 +294,7 @@ class Scanner(Mounts):
         if name in self.apps:
             raise error_at(call, Code.NAME_CONFLICT, f"`{name}` is declared twice")
         options = self.call_options(call)
+        refuse_options(options, "`FastAPI(...)`")
         reject_unknown(options, (*APP_OPTIONS, *APP_SETTINGS, *INFO_OPTIONS), "`FastAPI(...)`")
         app = WebApp(variable=name)
         for key in RUNTIME_KEYS:
@@ -283,6 +305,7 @@ class Scanner(Mounts):
             if key in options:
                 setattr(app, key, self.url_option(options[key]))
         app.extra = {INFO_OPTIONS[k]: self.literals.value(v) for k, v in options.items() if k in INFO_OPTIONS}
+        docs_options(app, options, self.literals)
         app.root_path = text_option(options, "root_path", self.literals) or ""
         app.root_path_in_servers = flag(options, "root_path_in_servers", self.literals, True)
         if app.root_path and (not app.root_path.startswith("/") or app.root_path.endswith("/")):
@@ -345,7 +368,9 @@ class Scanner(Mounts):
         return given
 
     def declare_router(self, name: str, call: ast.Call) -> None:
+        self.routers[name] = Router()
         options = self.call_options(call)
+        refuse_options(options, "`APIRouter(...)`")
         reject_unknown(options, ROUTER_OPTIONS, "`APIRouter(...)`")
         prefix = text_option(options, "prefix", self.literals) or ""
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
@@ -406,7 +431,8 @@ class Scanner(Mounts):
             raise error_at(call, Code.INVALID_ARGUMENTS, "`include_router` takes the router, then options by name")
         source = self.router_of(call.args[0])
         options = keywords(call)
-        reject_unknown(options, ROUTER_OPTIONS, "`include_router(...)`")
+        refuse_options(options, "`include_router(...)`")
+        reject_unknown(options, INCLUDE_OPTIONS, "`include_router(...)`")
         prefix = text_option(options, "prefix", self.literals) or ""
         included = self.settings_of(options)
         for p in list(source.pending):
@@ -416,7 +442,9 @@ class Scanner(Mounts):
     def method_add_api_route(self, target: Router, call: ast.Call) -> None:
         if len(call.args) != 2:
             raise error_at(call, Code.INVALID_ARGUMENTS, "`add_api_route` takes the path and the function by position")
-        self.add_route(target, Declared(self.function_of(call.args[1]), call.args[0], keywords(call), call))
+        declared = Declared(self.function_of(call.args[1]), call.args[0], keywords(call), call)
+        declared.allowed = ("strict_content_type",)
+        self.add_route(target, declared)
 
     def method_add_api_websocket_route(self, target: Router, call: ast.Call) -> None:
         if len(call.args) != 2:
@@ -548,7 +576,8 @@ class Scanner(Mounts):
         return tuple(str(m).upper() for m in methods)
 
     def add_route(self, router: Router, d: Declared) -> None:
-        reject_unknown(d.options, SOCKET_OPTIONS if d.websocket else ROUTE_OPTIONS, "a route")
+        refuse_options(d.options, "a route")
+        reject_unknown(d.options, SOCKET_OPTIONS if d.websocket else (*ROUTE_OPTIONS, *d.allowed), "a route")
         template = self.literals.value(d.path)
         if not isinstance(template, str) or (template and not template.startswith(("/", "{$"))):
             raise error_at(d.path, Code.INVALID_ARGUMENTS, "the path of a route is a text that starts with `/`")
@@ -602,6 +631,15 @@ class Scanner(Mounts):
         if e is None:
             return "JSONResponse"
         name = self.unit.imports.web_name(e)
+        if name in UNSUPPORTED_RESPONSES:
+            raise error_at(
+                e,
+                Code.UNSUPPORTED_SYNTAX,
+                f"`{name}` writes each `/` of its text as an escaped slash, which `JSONResponse` does not",
+                help_only("use `JSONResponse`"),
+            )
+        if name == "FileResponse":
+            return "Response"
         if name not in BODY_CLASSES:
             raise error_at(
                 e,
@@ -611,7 +649,7 @@ class Scanner(Mounts):
         assert name is not None
         return name
 
-    def returned_response(self, node: Function) -> bool:
+    def returned_response(self, node: Function, disabled: bool) -> bool:
         returns = node.returns
         if returns is None:
             return False
@@ -620,8 +658,14 @@ class Scanner(Mounts):
             raise error_at(returns, Code.UNSUPPORTED_SYNTAX, f"`{source_text(returns)}` is not supported yet")
         found = names & {*RESPONSE_CLASSES}
         if found and self.unit.imports.web_name(returns) is None:
+            if disabled:
+                return False
             raise error_at(
-                returns, Code.UNSUPPORTED_SYNTAX, "a route returns a `Response` alone or a value, not either"
+                returns,
+                Code.UNSUPPORTED_SYNTAX,
+                "a route returns a `Response` alone or a value, not either: FastAPI cannot make a response model "
+                "of this annotation",
+                help_only("add `response_model=None` to the decorator to let the route return either"),
             )
         return bool(found)
 
@@ -635,8 +679,11 @@ class Scanner(Mounts):
 
     def responding(self, node: Function, options: dict[str, ast.expr], settings: Settings) -> Responding:
         given = options.get("response_model")
-        passthrough = self.returned_response(node)
         disabled = given is not None and is_none(given)
+        chosen = options.get("response_class", settings.response_class)
+        if chosen is not None and self.unit.imports.web_name(chosen) == "FileResponse":
+            file_returns(node, chosen)
+        passthrough = self.returned_response(node, disabled)
         if passthrough and given is not None and not disabled:
             raise error_at(
                 given, Code.UNSUPPORTED_SYNTAX, "a route that returns a `Response` takes no `response_model`"
@@ -720,6 +767,8 @@ class Scanner(Mounts):
             media_type=MEDIA[out.response_class],
             openapi_extra=self.literal_dict(p.options.get("openapi_extra")),
             callbacks=self.callbacks_of(p.options.get("callbacks"), app),
+            strict_content=p.settings.strict_content is not False,
+            low=self.low_priority(p),
         )
         route.unique_id = route.operation_id or self.generated_id(p, route)
         check_kinds(route)
@@ -752,6 +801,8 @@ class Scanner(Mounts):
                 setattr(app, key, runtime_marker(index, key))
             router = self.routers[app.variable]
             for p in router.pending:
+                if not p.path:
+                    continue
                 with self.errors.within():
                     specs.append(self.materialize(p, app))
             app.routes = [s.route for s in specs[app.first :]]
@@ -772,7 +823,7 @@ class Scanner(Mounts):
         lowered = WebProgram(server, self.unit, kept, Scheduled(self.unit), module_state=self.module_state)
         lowered.needs = self.needs
         lowered.urls = {
-            variable: [UrlRoute(self.route_name(p), p.path, p.websocket) for p in router.pending]
+            variable: [UrlRoute(self.route_name(p), p.path, p.websocket) for p in router.pending if p.path]
             for variable, router in self.routers.items()
         }
         return lowered

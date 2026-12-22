@@ -115,6 +115,9 @@ class WebScope:
             return "http"
         raise KeyError(key)
 
+    def get(self, key: str, default: str | None = None) -> str:
+        return self[key]
+
 
 class WebRequest:
     def __init__(self, handle: int) -> None:
@@ -692,13 +695,17 @@ def ttw__not_modified(head: WebHeaders, given: WebHeaders) -> bool:
     return asked >= 0 and changed >= 0 and asked >= changed
 
 
-def ttw__static_file(request: WebRequest, path: str, size: int) -> WebResponse:
+def ttw__static_status(request: WebRequest, path: str, size: int, status: int) -> WebResponse:
     head = ttw__file_head(path, None, None, "attachment", None, size)
     if ttw__not_modified(head, request.headers):
         made = ttw__made_response(b"", 304, None, None)
         made.headers.append("etag", head["etag"])
         return made
-    return ttw__file_answer(request, head, path, 200, size)
+    return ttw__file_answer(request, head, path, status, size)
+
+
+def ttw__static_file(request: WebRequest, path: str, size: int) -> WebResponse:
+    return ttw__static_status(request, path, size, 200)
 
 
 def ttw__static_size(path: str) -> int:
@@ -744,6 +751,82 @@ def ttw__static_response(
     if html:
         return ttw__static_page(request, directory, static_path, follow, size)
     raise HTTPException(404, "null", None)
+
+
+def ttw__frontend_file(directory: str, name: str) -> str:
+    found = ttw__web_static_lookup(directory, name, False)
+    if ttw__static_size(found) < 0:
+        raise RuntimeError(f"Frontend fallback file '{name}' does not exist in directory '{directory}'.")
+    return found
+
+
+def ttw__frontend_check(directory: str, fallback: str) -> None:
+    if ttw__web_file_size(directory) != -2:
+        raise RuntimeError(f"Frontend directory '{directory}' does not exist.")
+    if fallback == "index.html" or fallback == "404.html":
+        ttw__frontend_file(directory, fallback)
+
+
+def ttw__zero_quality(value: str) -> bool:
+    text = value.strip()
+    return text != "" and text.count(".") < 2 and text.replace(".", "").replace("0", "") == "" and "0" in text
+
+
+def ttw__accepted(item: str) -> bool:
+    pieces = item.split(";")
+    media = pieces[0].strip().lower()
+    if media != "text/html" and media != "application/xhtml+xml":
+        return False
+    for piece in pieces[1:]:
+        name, equals, value = piece.partition("=")
+        if equals != "" and name.strip().lower() == "q" and ttw__zero_quality(value):
+            return False
+    return True
+
+
+def ttw__navigation(request: WebRequest) -> bool:
+    given = request.headers.get("accept")
+    text = given if given is not None else ""
+    for item in text.split(","):
+        if ttw__accepted(item):
+            return True
+    return False
+
+
+def ttw__frontend_missing(request: WebRequest, directory: str, fallback: str) -> WebResponse:
+    page = ttw__static_size(ttw__web_static_lookup(directory, "404.html", False))
+    if fallback == "404.html" or (fallback == "auto" and page >= 0):
+        return ttw__static_status(request, ttw__frontend_file(directory, "404.html"), page, 404)
+    start = ttw__static_size(ttw__web_static_lookup(directory, "index.html", False))
+    wanted = fallback == "index.html" or (fallback == "auto" and start >= 0)
+    if wanted and ttw__navigation(request):
+        return ttw__static_status(request, ttw__frontend_file(directory, "index.html"), start, 200)
+    raise HTTPException(404, "null", None)
+
+
+def ttw__frontend_response(request: WebRequest, directory: str, static_path: str, fallback: str) -> WebResponse:
+    kind = ttw__web_file_size(directory)
+    if kind == -1:
+        raise RuntimeError(f"StaticFiles directory '{directory}' does not exist.")
+    if kind != -2:
+        raise RuntimeError(f"StaticFiles path '{directory}' is not a directory.")
+    found = ttw__web_static_lookup(directory, static_path, False)
+    size = ttw__static_size(found)
+    index = ""
+    shown = -1
+    if size == -2:
+        index = ttw__web_static_lookup(directory, static_path + "/index.html", False)
+        shown = ttw__static_size(index)
+    present = size >= 0 or shown >= 0
+    if request.method != "GET" and request.method != "HEAD":
+        raise HTTPException(405 if present else 404, "null", None)
+    if size >= 0:
+        return ttw__static_file(request, found, size)
+    if shown >= 0:
+        if not request.url.path.endswith("/"):
+            return ttw__redirect_slash(request)
+        return ttw__static_file(request, index, shown)
+    return ttw__frontend_missing(request, directory, fallback)
 """
 
 SOCKET_PRELUDE = """

@@ -12,7 +12,7 @@ from typethon.astutil import (
     tree_text,
 )
 from typethon.codes import Code
-from typethon.errors import Diagnostics, error_at, help_only
+from typethon.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, inserted
 from typethon.model_fields import ModelDecl
 
 RAW = "model_raw"
@@ -106,3 +106,24 @@ class FieldKeys(ast.NodeTransformer):
             return node
         keys = [placed(ast.Constant(f.name), node) for f in decl.fields]
         return placed(ast.Dict([*keys], [placed(ast.Constant(True), node) for _ in keys]), node)
+
+
+def positional_fix(node: ast.Call, decl: ModelDecl) -> Fix | None:
+    if len(node.args) > len(decl.fields):
+        return None
+    edits = tuple(inserted(a.lineno, f"{f.name}=", a.col_offset) for a, f in zip(node.args, decl.fields, strict=False))
+    return Fix("name each argument; pydantic takes keywords only", Applicability.UNSAFE, edits)
+
+
+def positional(node: ast.Call, decl: ModelDecl) -> CompileError:
+    message = f"`{decl.name}` takes keyword arguments only, as pydantic's models do"
+    return error_at(node.args[0], Code.INVALID_ARGUMENTS, message, positional_fix(node, decl))
+
+
+def named_positionals(node: ast.Call, decl: ModelDecl) -> None:
+    if len(node.args) > len(decl.fields):
+        message = f"`{decl.name}` takes at most {len(decl.fields)} positional arguments, got {len(node.args)}"
+        raise error_at(node.args[len(decl.fields)], Code.INVALID_ARGUMENTS, message)
+    given = [placed(ast.keyword(f.name, a), a) for f, a in zip(decl.fields, node.args, strict=False)]
+    node.keywords[:0] = given
+    node.args = []

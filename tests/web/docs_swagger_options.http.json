@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/openapi.json"},
+  {"method": "GET", "path": "/docs"},
+  {"method": "GET", "path": "/docs/redirect"},
+  {"method": "GET", "path": "/docs/oauth2-redirect"},
+  {"method": "GET", "path": "/redoc"},
+  {"method": "GET", "path": "/users/rick"}
+]

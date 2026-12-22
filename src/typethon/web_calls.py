@@ -37,7 +37,7 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "match": ([None], INT),
     "scope": ([None], INT),
     "allowed": ([None, INT], STR),
-    "body": ([None, BOOL], BOOL),
+    "body": ([None, INT], BOOL),
     "count": ([None], INT),
     "errors": ([None], STR),
     "body_json": ([None], STR),

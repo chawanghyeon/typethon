@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `telemetry=...` is not supported in `FastAPI(...)`: OpenTelemetry spans and metrics need the `opentelemetry` packages, which typethon does not have
+ --> app_telemetry.py:3:25
+  |
+3 | app = FastAPI(telemetry=True)
+  |                         ^^^^
+  = help: leave `telemetry=` out
+
+1 error

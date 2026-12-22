@@ -1,0 +1,104 @@
+[
+ {
+  "method": "POST",
+  "path": "/items/",
+  "headers": {},
+  "body": "{\"name\": \"Foo\", \"price\": 5.5}"
+ },
+ {
+  "method": "POST",
+  "path": "/items/",
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": "{\"name\": \"Foo\", \"price\": 5.5}"
+ },
+ {
+  "method": "POST",
+  "path": "/items/",
+  "headers": {
+   "content-type": "text/plain"
+  },
+  "body": "{\"name\": \"Foo\", \"price\": 5.5}"
+ },
+ {
+  "method": "POST",
+  "path": "/items/",
+  "headers": {},
+  "body": "{\"name\": "
+ },
+ {
+  "method": "POST",
+  "path": "/items/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "POST",
+  "path": "/strict/items/",
+  "headers": {},
+  "body": "{\"name\": \"Foo\", \"price\": 5.5}"
+ },
+ {
+  "method": "POST",
+  "path": "/strict/items/",
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": "{\"name\": \"Foo\", \"price\": 5.5}"
+ },
+ {
+  "method": "POST",
+  "path": "/strict/items/",
+  "headers": {
+   "content-type": "text/plain"
+  },
+  "body": "{\"name\": \"Foo\", \"price\": 5.5}"
+ },
+ {
+  "method": "POST",
+  "path": "/strict/items/",
+  "headers": {},
+  "body": "{\"name\": "
+ },
+ {
+  "method": "POST",
+  "path": "/strict/items/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "POST",
+  "path": "/lenient/",
+  "headers": {},
+  "body": "{\"name\": \"Foo\", \"price\": 5.5}"
+ },
+ {
+  "method": "POST",
+  "path": "/lenient/",
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": "{\"name\": \"Foo\", \"price\": 5.5}"
+ },
+ {
+  "method": "POST",
+  "path": "/lenient/",
+  "headers": {
+   "content-type": "text/plain"
+  },
+  "body": "{\"name\": \"Foo\", \"price\": 5.5}"
+ },
+ {
+  "method": "POST",
+  "path": "/lenient/",
+  "headers": {},
+  "body": "{\"name\": "
+ },
+ {
+  "method": "POST",
+  "path": "/lenient/",
+  "headers": {},
+  "body": ""
+ }
+]

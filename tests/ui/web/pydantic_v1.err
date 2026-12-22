@@ -1,0 +1,8 @@
+error[unresolved-import]: typethon has no `pydantic.v1`: it is the pydantic 1 API, which checks and writes models differently from pydantic 2, and typethon follows pydantic 2
+ --> pydantic_v1.py:2:1
+  |
+2 | from pydantic.v1 import BaseModel
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `from pydantic import BaseModel`
+
+1 error

@@ -233,6 +233,8 @@ class Route:
     openapi_extra: dict[str, object] = field(default_factory=dict)
     callbacks: list["Route"] = field(default_factory=list)
     websocket: bool = False
+    strict_content: bool = True
+    low: int = 0
 
 
 @dataclass(eq=False)
@@ -261,6 +263,10 @@ class WebApp:
     first: int = 0
     mounts: list["Mount"] = field(default_factory=list)
     runtime: dict[str, ast.expr] = field(default_factory=dict)
+    swagger_parameters: dict[str, object] = field(default_factory=dict)
+    swagger_oauth: dict[str, object] | None = None
+    oauth2_redirect: str | None = "/docs/oauth2-redirect"
+    separate_schemas: bool = True
 
 
 @dataclass(eq=False)

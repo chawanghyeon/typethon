@@ -1,0 +1,108 @@
+[
+ {
+  "method": "GET",
+  "path": "/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/app",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/app/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/app/missing",
+  "headers": {
+   "accept": "text/html"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/app/assets/app.js",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/app/assets",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/plain",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/plain/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/plain/docs",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/plain/docs/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/plain/x",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/gone",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/gone/x",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/apple",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/appx",
+  "headers": {
+   "accept": "text/html"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/docs/",
+  "headers": {},
+  "body": ""
+ }
+]

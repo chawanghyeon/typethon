@@ -1971,6 +1971,35 @@ documentation pages included. Anything outside the lists below is rejected with 
   `html=True` a folder's `index.html` (redirecting to the path with a slash), and `404.html`. It is a route of the app,
   not a sub-application, so it is matched in the order of `get`, `post` and `mount` calls. `packages=` is rejected and
   `check_dir` is not checked, since a missing folder gives 404.
+- `FastAPI(swagger_ui_parameters={...}, swagger_ui_init_oauth={...}, swagger_ui_oauth2_redirect_url=...,
+  openapi_external_docs={...}, separate_input_output_schemas=False, strict_content_type=False)` take literals. The
+  parameters are merged into Swagger UI's defaults and `initOAuth` is called as `get_swagger_ui_html` writes it; a
+  `swagger_ui_oauth2_redirect_url` of `None` leaves the redirect page and its option out. `separate_input_output_schemas=False`
+  gives every model one schema, except a model with a computed field. `strict_content_type=False` (also on `APIRouter(...)`
+  and on a route) reads a JSON body that comes without a `Content-Type`. `max_body_size`, `form_limits`, `telemetry` and
+  `route_class` are rejected with their reason, as are `get_openapi`, `get_swagger_ui_html`, `get_redoc_html`,
+  `app.openapi = f`, `app.openapi_schema`, a subclass of `Request`, `APIRoute` or a response class, and `UJSONResponse`
+  (which writes `/` escaped). `ORJSONResponse` is written as `JSONResponse`.
+- `response_class=FileResponse` on a route that returns a path sends that file as `FileResponse(path)` does. A route
+  with `response_model=None` may return a `Response` or a value (`-> JSONResponse | dict`); without it, FastAPI itself
+  rejects the annotation, and so does typethon.
+- `app.frontend("/", directory="dist", fallback="auto", check_dir=True)` (also on an `APIRouter`, served at the prefix of
+  `include_router`) serves a built frontend as FastAPI does: the routes, their slash redirects and 405 answers come
+  first; then the folder, with a folder's `index.html` (redirecting to the path with a slash), 405 for another method
+  when the file exists and 404 when it does not, and the fallback: `404.html` answers 404 for any missing path, and
+  `index.html` answers 200 to a request whose `Accept` names `text/html` or `application/xhtml+xml` with a quality
+  other than 0; `"auto"` uses `404.html` and then `index.html` if the folder has them, and `None` answers 404. Of several
+  frontends the longest path wins. `check_dir` checks the folder and a named fallback file when the app starts, and
+  `FASTAPI_ENV=development` does not turn the check off; with `check_dir=False` a missing folder is a 500 on each request,
+  as starlette checks it at the first request. `dependencies` of the app or router that holds a frontend are
+  rejected, as FastAPI runs them only for GET and HEAD.
+- `request.scope.get("root_path")` reads the same keys as `request.scope[...]`; another key is rejected.
+- In a served program, a function that uses `TestClient`, `pytest` or `httpx.ASGITransport`, and that nothing else
+  calls, is left out, with `client = TestClient(app)` and the imports only they used, so a file with its tests beside the
+  app compiles; `app.dependency_overrides[f] = g` at the top of the module stays.
+- `from pydantic.dataclasses import dataclass` is the standard `dataclass`: the web boundary checks it as it checks a
+  model, and a call that gives a wrong type is a compile error. `from pydantic import BaseModel as Base` is read as
+  `BaseModel` when the program uses `BaseModel` under no other meaning; `pydantic.v1` is rejected.
 - Middleware wraps the routes in starlette's order: the last one added is the outermost, and an exception a middleware
   raises is not handled by an exception handler but by the `Exception` one, as starlette's is. `@app.middleware("http")`
   and the `dispatch` of a class based on `BaseHTTPMiddleware` are `async def (request, call_next)` that call

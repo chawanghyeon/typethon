@@ -1,0 +1,15 @@
+error[unsupported-syntax]: a subclass of `Request` changes how each request is read when the program runs, and typethon reads requests as it compiles
+ --> request_subclass.py:7:19
+  |
+7 | class GzipRequest(Request):
+  |                   ^^^^^^^
+  = help: write the change as `@app.middleware("http")`
+
+error[unsupported-syntax]: a subclass of `APIRoute` builds the handler of each route when the program runs, and typethon works the routes out when it compiles
+  --> request_subclass.py:11:17
+   |
+11 | class GzipRoute(APIRoute):
+   |                 ^^^^^^^^
+   = help: write what `get_route_handler` wraps around the handler as `@app.middleware("http")`
+
+2 errors

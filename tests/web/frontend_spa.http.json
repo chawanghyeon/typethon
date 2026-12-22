@@ -1,0 +1,118 @@
+[
+ {
+  "method": "GET",
+  "path": "/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing",
+  "headers": {
+   "accept": "text/html"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing",
+  "headers": {
+   "accept": "text/html;q=0"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing",
+  "headers": {
+   "accept": "application/json, text/html;q=0.5"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing",
+  "headers": {
+   "accept": "application/xhtml+xml"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/missing",
+  "headers": {
+   "accept": "*/*"
+  },
+  "body": ""
+ },
+ {
+  "method": "POST",
+  "path": "/missing",
+  "headers": {
+   "accept": "text/html"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets/app.js",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets/missing.js",
+  "headers": {
+   "accept": "text/html"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets/",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/items",
+  "headers": {},
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/other",
+  "headers": {
+   "accept": "text/html"
+  },
+  "body": ""
+ },
+ {
+  "method": "HEAD",
+  "path": "/missing",
+  "headers": {
+   "accept": "text/html"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/deep/path/here",
+  "headers": {
+   "accept": "TEXT/HTML ; q=1"
+  },
+  "body": ""
+ }
+]

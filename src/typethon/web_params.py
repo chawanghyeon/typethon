@@ -55,6 +55,7 @@ from typethon.url_types import is_url
 from typethon.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam, SecurityScheme
 
 WEB_ROOTS = ("fastapi", "starlette")
+SAME_AS = {"ORJSONResponse": "JSONResponse"}
 ANNOTATED = ("typing.Annotated", "typing_extensions.Annotated")
 STATUS = re.compile(r"^(?:fastapi|starlette)\.status\.HTTP_(\d{3})_\w+$")
 MARKERS = {
@@ -132,7 +133,8 @@ class Imports:
 
     def web_name(self, e: ast.expr) -> str | None:
         q = self.qualified(e)
-        return q.rsplit(".", 1)[-1] if q is not None and q.split(".")[0] in WEB_ROOTS else None
+        found = q.rsplit(".", 1)[-1] if q is not None and q.split(".")[0] in WEB_ROOTS else None
+        return SAME_AS.get(found, found) if found is not None else None
 
     def status(self, e: ast.expr) -> int | None:
         q = self.qualified(e)

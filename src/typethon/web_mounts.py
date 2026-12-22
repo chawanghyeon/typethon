@@ -105,18 +105,21 @@ class Mounts:
         directory, html, follow = given
         body = f"return ttw__static_response(request, {directory!r}, static_path, {html}, {follow})"
         head = f"async def {name}(static_path: str, request: ttw_Request) -> ttw_Response:"
-        [node] = built(f"{head}\n    {body}\n", at)
+        self.needs.add("files")
+        self.served_route(router, f"{head}\n    {body}\n", f"{prefix}/{{static_path:path}}", at)
+
+    def served_route(self, router: Router, source: str, path: str, at: ast.Call) -> ast.AsyncFunctionDef:
+        [node] = built(source, at)
         assert isinstance(node, ast.AsyncFunctionDef)
         self.unit.imports.names.update(STATIC_ALIASES)
-        self.unit.defs[name] = node
+        self.unit.defs[node.name] = node
         self.mounted.append(node)
-        self.needs.add("files")
         options = {
             "methods": ast.parse(STATIC_METHODS, mode="eval").body,
             "include_in_schema": ast.parse("False", mode="eval").body,
         }
-        path = placed(ast.Constant(f"{prefix}/{{static_path:path}}"), at)
-        self.add_route(router, Declared(node, path, options, at))
+        self.add_route(router, Declared(node, placed(ast.Constant(path), at), options, at))
+        return node
 
     def root_app(self) -> WebApp:
         assert self.apps

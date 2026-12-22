@@ -1,0 +1,14 @@
+error[unsupported-syntax]: a subclass of `Response` renders its content when the program runs, and typethon writes each answer as it compiles
+ --> response_subclass.py:6:19
+  |
+6 | class PNGResponse(Response):
+  |                   ^^^^^^^^
+  = help: answer with `Response(content=..., media_type=...)`, or `JSONResponse`
+
+error[unsupported-syntax]: `response_class` is `JSONResponse`, `HTMLResponse`, `PlainTextResponse`, `RedirectResponse`, `Response` for now
+  --> response_subclass.py:10:30
+   |
+10 | @app.get("/", response_class=PNGResponse)
+   |                              ^^^^^^^^^^^
+
+2 errors

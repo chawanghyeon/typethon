@@ -13,7 +13,7 @@ from typethon.astutil import (
     visit_arguments,
 )
 from typethon.codes import Code
-from typethon.errors import Diagnostics, error_at, help_only
+from typethon.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.exception_classes import base_initializer
 from typethon.import_forms import given_arguments
 from typethon.natives import made_name
@@ -21,6 +21,7 @@ from typethon.web_classify import rewrite_signature
 from typethon.web_handlers import JsonText
 from typethon.web_lower import WebProgram
 from typethon.web_names import CANONICAL, CHANGED, V, intrinsic_call
+from typethon.web_options import ROUTE_HANDLER_FIX
 from typethon.web_params import Function, Unit, keywords, leaf, signature
 from typethon.web_stream import collected, makes_async
 from typethon.web_tasks import Scheduled
@@ -48,17 +49,47 @@ HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
 SOCKET_JSON = ("receive_json", "send_json")
 SOCKET_ITERS = {"iter_text": "receive_text", "iter_bytes": "receive_bytes"}
 DEFAULT_STATUS = {"RedirectResponse": 307}
+DOCS_PAGE = (
+    "writes a documentation page when the program runs",
+    "give `swagger_ui_parameters`, `swagger_ui_init_oauth`, `docs_url` and `redoc_url` to `FastAPI(...)`",
+)
 REFUSED = {
     "run_in_threadpool": ("runs a function on a thread", "call the function, or make it an `async def`"),
     "EventSourceResponse": ("answers server-sent events", "return a `StreamingResponse` with `text/event-stream`"),
     "ServerSentEvent": ("answers server-sent events", "write the `data:` lines into a `StreamingResponse`"),
     "Jinja2Templates": ("renders a template at run time", "answer with `HTMLResponse` and an f-string"),
+    "get_openapi": (
+        "builds the OpenAPI document when the program runs",
+        "give `title`, `version`, `description`, `openapi_tags` and `servers` to `FastAPI(...)`",
+    ),
+    "get_swagger_ui_html": DOCS_PAGE,
+    "get_redoc_html": DOCS_PAGE,
+    "get_swagger_ui_oauth2_redirect_html": DOCS_PAGE,
+    "UJSONResponse": ("writes each `/` of its text as an escaped slash", "use `JSONResponse`"),
 }
+CUSTOM_RESPONSE = (
+    "renders its content when the program runs, and typethon writes each answer as it compiles",
+    "answer with `Response(content=..., media_type=...)`, or `JSONResponse`",
+)
+REFUSED_BASES = {
+    "Request": (
+        "changes how each request is read when the program runs, and typethon reads requests as it compiles",
+        'write the change as `@app.middleware("http")`',
+    ),
+    "APIRoute": (
+        "builds the handler of each route when the program runs, and typethon works the routes out when it compiles",
+        ROUTE_HANDLER_FIX,
+    ),
+    **{name: CUSTOM_RESPONSE for name in RESPONSE_PARAMS},
+}
+OPENAPI_FIXED = "the OpenAPI document is made when the program is compiled, from `FastAPI(...)` and the routes"
 APP_INTERNALS = {
     "routes": "the routes are fixed when the program is compiled",
     "router": "the router is fixed when the program is compiled",
     "lifespan_context": "write `lifespan=` in `FastAPI(...)`",
     "dependency_overrides": "write `app.dependency_overrides[f] = g` at the top of the module",
+    "openapi": OPENAPI_FIXED,
+    "openapi_schema": OPENAPI_FIXED,
 }
 SCOPE_KEYS = ("root_path", "path", "method", "type", "scheme")
 MEDIA = {
@@ -92,6 +123,20 @@ def socket_mode(call: ast.Call, taken: int) -> str:
     if len(call.args) < taken or stray or len(modes) > 1 or (modes and text not in ("text", "binary")):
         raise error_at(call, Code.INVALID_ARGUMENTS, '`mode` is the text "text" or "binary"')
     return text or "text"
+
+
+def scope_keys(node: ast.expr, what: str) -> CompileError:
+    keys = ", ".join(f"`{key}`" for key in SCOPE_KEYS)
+    return error_at(node, Code.UNSUPPORTED_SYNTAX, f"`{what}` has the keys {keys} here")
+
+
+def scope_read(node: ast.Call) -> None:
+    func = node.func
+    if not (isinstance(func, ast.Attribute) and func.attr == "get" and isinstance(func.value, ast.Attribute)):
+        return
+    key = string_literal(node.args[0]) if node.args else None
+    if func.value.attr == "scope" and key not in SCOPE_KEYS:
+        raise scope_keys(node, "request.scope.get(...)")
 
 
 def named_methods(body: list[ast.stmt]) -> set[str]:
@@ -173,12 +218,12 @@ class Names(ast.NodeTransformer):
     def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
         value = node.value
         if isinstance(value, ast.Attribute) and value.attr == "scope" and string_literal(node.slice) not in SCOPE_KEYS:
-            keys = ", ".join(f"`{key}`" for key in SCOPE_KEYS)
-            raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"`request.scope[...]` has the keys {keys} here")
+            raise scope_keys(node, "request.scope[...]")
         self.generic_visit(node)
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
+        scope_read(node)
         leaf = self.web_leaf(node.func)
         if leaf in HTTP_ERRORS:
             return self.http_exception(node)
@@ -244,6 +289,12 @@ class Names(ast.NodeTransformer):
         return [self.visit(given["status_code"]), detail, self.visit(given.get("headers", none))]
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        for base in node.bases:
+            if self.web_leaf(base) in REFUSED_BASES:
+                what, fix = REFUSED_BASES[str(self.web_leaf(base))]
+                raise error_at(
+                    base, Code.UNSUPPORTED_SYNTAX, f"a subclass of `{source_text(base)}` {what}", help_only(fix)
+                )
         outer = self.http_error
         based = {leaf(base) for base in node.bases}
         self.http_error = any(self.web_leaf(base) in HTTP_ERRORS for base in node.bases) or bool(

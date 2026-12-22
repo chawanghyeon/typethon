@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `route_class=...` is not supported in `APIRouter(...)`: a route class builds the handler of each route when the program runs, and typethon works the routes out when it compiles
+ --> route_class_option.py:5:32
+  |
+5 | router = APIRouter(route_class=APIRoute)
+  |                                ^^^^^^^^
+  = help: write what `get_route_handler` wraps around the handler as `@app.middleware("http")`
+
+1 error

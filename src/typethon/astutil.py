@@ -480,6 +480,16 @@ def annotated_assign(node: ast.Assign, annotation: ast.expr) -> ast.AnnAssign:
     return placed(ast.AnnAssign(only_name(node), annotation, node.value, 1), node)
 
 
+def assigned_call(node: ast.stmt) -> ast.Call | None:
+    if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Call):
+        return node.value
+    return None
+
+
+def assigned_names(node: ast.Assign | ast.AnnAssign) -> list[str]:
+    return plain_names(node.targets if isinstance(node, ast.Assign) else [node.target])
+
+
 def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:
     if isinstance(node, ast.AnnAssign):
         return node.target

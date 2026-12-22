@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a route returns a `Response` alone or a value, not either: FastAPI cannot make a response model of this annotation
+ --> response_either.py:8:49
+  |
+8 | async def get_portal(teleport: bool = False) -> JSONResponse | dict:
+  |                                                 ^^^^^^^^^^^^^^^^^^^
+  = help: add `response_model=None` to the decorator to let the route return either
+
+1 error

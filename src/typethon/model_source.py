@@ -23,6 +23,7 @@ from typethon.errors import error_at
 from typethon.model_extra import allows, extra_parameter, extra_store
 from typethon.model_fields import (
     ASSIGN_SETTER,
+    DATACLASS_MODEL,
     DEFAULT,
     DIGIT_KEYS,
     SERIALIZE,
@@ -419,8 +420,9 @@ def shown_functions(decl: ModelDecl) -> list[str]:
         return " + ".join(parts) or "''"
 
     title = "type(self).__name__" if decl.type_vars else repr(decl.name)
+    shown = "repr(self)" if vars(decl.node).get(DATACLASS_MODEL) else joined(" ")
     return [
-        f"def __str__(self) -> str:\n    return {joined(' ')}",
+        f"def __str__(self) -> str:\n    return {shown}",
         f"def __repr__(self) -> str:\n    return {title} + '(' + {joined(', ')} + ')'",
     ]
 

@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from typethon.astutil import after_imports, assigned_target, starred
+from typethon.astutil import after_imports, assigned_call, assigned_target, starred
 from typethon.codes import Code
 from typethon.errors import error_at
 from typethon.natives import built
@@ -166,14 +166,16 @@ def checked(key: str, expr: ast.expr, value: object) -> object:
 
 
 def scheme_in(node: ast.stmt, unit: Unit) -> Scheme | None:
-    if not isinstance(node, ast.Assign | ast.AnnAssign) or not isinstance(node.value, ast.Call):
+    call = assigned_call(node)
+    if call is None:
         return None
+    assert isinstance(node, ast.Assign | ast.AnnAssign)
     target = assigned_target(node)
-    kind = unit.imports.web_name(node.value.func)
+    kind = unit.imports.web_name(call.func)
     if kind is None or not isinstance(target, ast.Name) or kind not in SIGNATURES:
         return None
     literals = Literals(unit)
-    given = bound(node.value, SIGNATURES[kind], kind)
+    given = bound(call, SIGNATURES[kind], kind)
     return Scheme(kind, target.id, {k: checked(k, e, literals.value(e)) for k, e in given.items()})
 
 

@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/"},
+  {"method": "GET", "path": "/json-or-dict"},
+  {"method": "GET", "path": "/json-or-dict?kind=response"},
+  {"method": "GET", "path": "/openapi.json"}
+]

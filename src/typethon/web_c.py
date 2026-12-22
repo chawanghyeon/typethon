@@ -35,7 +35,7 @@ from typethon.web_readers import (
 RESPONSE = ClassT("WebResponse")
 HTML = "text/html; charset=utf-8"
 JSON_TYPE = "application/json"
-NO_ROW = "{NULL, NULL, NULL, NULL, 0, 0, NULL, false}"
+NO_ROW = "{NULL, NULL, NULL, NULL, 0, 0, NULL, false, 0}"
 MOUNT_REST = "/{path:path}"
 TEXT_CLASSES = {"HTMLResponse": HTML, "PlainTextResponse": "text/plain; charset=utf-8", "Response": None}
 MAIN = """int main(int argc, char **argv) {
@@ -298,7 +298,8 @@ def pages(app: WebApp, root: str) -> list[Page]:
     found = [Page(app.openapi_url, JSON_TYPE, openapi_bytes(app, root).decode())]
     if app.docs_url is not None:
         found.append(Page(app.docs_url, HTML, docs_page(app, root)))
-        found.append(Page("/docs/oauth2-redirect", HTML, oauth2_redirect_page()))
+        if app.oauth2_redirect:
+            found.append(Page(app.oauth2_redirect, HTML, oauth2_redirect_page()))
     if app.redoc_url is not None:
         found.append(Page(app.redoc_url, HTML, redoc_page(app, root)))
     return found
@@ -310,17 +311,18 @@ def methods_array(name: str, methods: tuple[str, ...]) -> str:
 
 def page_row(page: Page) -> str:
     body, n = c_string(page.body)
-    return f"{{{quoted(page.path)}, tt_web_page_methods, {quoted(page.media)}, {body}, {n}, 0, NULL, false}}"
+    return f"{{{quoted(page.path)}, tt_web_page_methods, {quoted(page.media)}, {body}, {n}, 0, NULL, false, 0}}"
 
 
 def route_row(index: int, spec: RouteSpec) -> str:
     socket = str(spec.route.websocket).lower()
-    return f"{{{quoted(spec.route.path)}, tt_web_methods_{index}, NULL, NULL, 0, {index + 1}, NULL, {socket}}}"
+    head = f"{{{quoted(spec.route.path)}, tt_web_methods_{index}, NULL, NULL, 0, {index + 1}, NULL"
+    return f"{head}, {socket}, {spec.route.low}}}"
 
 
 def mount_row(mount: Mount, child: str) -> str:
     pattern = mount.path + MOUNT_REST
-    return f"{{{quoted(pattern)}, NULL, NULL, NULL, 0, 0, &{child}, false}}"
+    return f"{{{quoted(pattern)}, NULL, NULL, NULL, 0, 0, &{child}, false, 0}}"
 
 
 def mounted_root(parent: str, path: str) -> str:

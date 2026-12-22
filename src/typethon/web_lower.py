@@ -210,7 +210,7 @@ class RouteWriter:
             self.put(f"{TASKS}: WebTasks = WebTasks()")
         if flat:
             unread = f"raise HTTPException(400, {w('refused')}({REQUEST}), None)"
-            self.put(f"if not {w('body')}({REQUEST}, {self.body_kind(flat) == 'form'}):\n    {unread}")
+            self.put(f"if not {w('body')}({REQUEST}, {self.body_mode(flat)}):\n    {unread}")
             self.put(f"if {w('count')}({REQUEST}) > 0:\n    {self.failure(False)}\n    return")
         values = self.solve(params)
         handler = self.handler()
@@ -272,6 +272,11 @@ class RouteWriter:
         if returns:
             return f"{var}: {returns} = {w('unset')}()"
         return f"{var} = {w('unset')}({dep.func!r})"
+
+    def body_mode(self, flat: list[RouteParam]) -> int:
+        if self.body_kind(flat) == "form":
+            return 1
+        return 0 if self.route.strict_content else 2
 
     def body_kind(self, flat: list[RouteParam]) -> str:
         forms = [p for p in flat if p.kind in FORM_KINDS]
