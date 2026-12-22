@@ -61,8 +61,9 @@ SPECIAL = {
     "Response": ParamKind.RESPONSE,
     "BackgroundTasks": ParamKind.BACKGROUND,
     "SecurityScopes": ParamKind.SCOPES,
+    "WebSocket": ParamKind.WEBSOCKET,
 }
-UNSUPPORTED_SPECIAL = ("WebSocket", "HTTPConnection")
+UNSUPPORTED_SPECIAL = ("HTTPConnection",)
 DEPENDS_OPTIONS = ("dependency", "use_cache", "scopes", "scope")
 SHARED_OPTIONS = (
     "default",

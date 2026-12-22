@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from typethon.astutil import (
     call_args,
+    called_method,
     field_name,
     generic_name,
     generic_params,
@@ -589,10 +590,6 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
     fill_defaults(node, decl)
 
 
-def method_call(base: ast.expr, name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
-    return placed(ast.Call(placed(ast.Attribute(base, name, ast.Load()), at), args, []), at)
-
-
 def copied(node: ast.Call, method: ast.Attribute) -> ast.expr:
     if node.args or any(kw.arg not in ("update", "deep") for kw in node.keywords):
         raise error_at(node, Code.INVALID_ARGUMENTS, "`model_copy` takes the keywords `update` and `deep`")
@@ -600,9 +597,9 @@ def copied(node: ast.Call, method: ast.Attribute) -> ast.expr:
     chain: ast.expr = placed(ast.Call(method, [], kept), node)
     pairs, update = update_pairs(node), updated_with(node)
     if pairs is None and update is not None:
-        return method_call(chain, "model_updated", [update], node)
+        return called_method(chain, "model_updated", [update], node)
     for key, value in pairs or []:
-        chain = method_call(chain, f"model_with_{key}", [value], node)
+        chain = called_method(chain, f"model_with_{key}", [value], node)
     return chain
 
 
@@ -629,7 +626,7 @@ def spread(node: ast.Call, decl: ModelDecl) -> ast.expr:
     for part in parts[1:]:
         merge = placed(ast.Name("$json_merge", ast.Load()), node)
         merged = placed(ast.Call(merge, [merged, part, placed(ast.Constant(decl.name), node)], []), node)
-    return method_call(node.func, "model_validate", [merged], node)
+    return called_method(node.func, "model_validate", [merged], node)
 
 
 class Sites(ast.NodeTransformer):

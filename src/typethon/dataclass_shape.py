@@ -3,7 +3,7 @@ import copy
 from dataclasses import dataclass
 from typing import TypeGuard
 
-from typethon.astutil import named, placed
+from typethon.astutil import loaded, named, placed
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 
@@ -121,7 +121,7 @@ def named_factory(factory: ast.Name) -> ast.expr:
         return ast.Dict([], [])
     if factory.id in FACTORY_CONSTANTS:
         return ast.Constant(FACTORY_CONSTANTS[factory.id])
-    return ast.Call(placed(ast.Name(factory.id, ast.Load()), factory), [], [])
+    return ast.Call(loaded(factory.id, factory), [], [])
 
 
 def keyword_only_field(item: ast.AnnAssign) -> None:

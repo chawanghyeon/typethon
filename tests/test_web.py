@@ -3,49 +3,123 @@ import signal
 import socket
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 import pytest
 from web_client import (
+    CLOSE,
     HOST,
+    TEXT,
     Request,
+    Server,
+    available,
     build_native,
     differences,
     failures,
     fastapi_command,
     free_port,
     load_requests,
+    load_sessions,
+    masked_frame,
     missing_modules,
+    parse_head,
+    read_frame,
+    read_head,
     replies,
     send,
+    socket_differences,
+    socket_replies,
+    socket_request,
+    socket_session,
     start,
     start_fastapi,
     start_native,
 )
 
 WEB = Path(__file__).parent / "web"
-PROGRAMS = sorted(WEB.glob("*.py"))
+PROGRAMS = sorted(p for p in WEB.glob("*.py") if p.with_suffix(".http.json").exists())
+SOCKETS = sorted(p for p in WEB.glob("*.py") if p.with_suffix(".ws.json").exists())
 SKIPPED = "{} not installed: add fastapi, uvicorn and python-multipart to the dev dependencies to compare with CPython"
 
 
-@pytest.mark.parametrize("program", PROGRAMS, ids=lambda p: p.stem)
-def test_server_answers_as_fastapi_does(program: Path, tmp_path: Path) -> None:
-    missing = missing_modules(program.read_text())
-    if missing:
-        pytest.skip(SKIPPED.format(", ".join(missing)))
-    requests = load_requests(program)
+T = TypeVar("T")
+
+
+def answers(program: Path, tmp_path: Path, ask: Callable[[Server], T]) -> tuple[T, T]:
     native = start_native(build_native(program, tmp_path), tmp_path / "native.log")
     try:
-        got = replies(native, requests)
+        got = ask(native)
     finally:
         code, log = native.stop()
     reference = start_fastapi(program, tmp_path / "fastapi.log")
     try:
-        want = replies(reference, requests)
+        want = ask(reference)
     finally:
         reference.stop()
-    problems = [d for r, g, w in zip(requests, got, want, strict=True) for d in differences(r, g, w)]
-    assert problems == []
+    assert (code, failures(log)) == (0, [])
+    return got, want
+
+
+def needs(missing: list[str]) -> None:
+    if missing:
+        pytest.skip(SKIPPED.format(", ".join(missing)))
+
+
+@pytest.mark.parametrize("program", PROGRAMS, ids=lambda p: p.stem)
+def test_server_answers_as_fastapi_does(program: Path, tmp_path: Path) -> None:
+    needs(missing_modules(program.read_text()))
+    requests = load_requests(program)
+    got, want = answers(program, tmp_path, lambda server: replies(server, requests))
+    assert [d for r, g, w in zip(requests, got, want, strict=True) for d in differences(r, g, w)] == []
+
+
+@pytest.mark.parametrize("program", SOCKETS, ids=lambda p: p.stem)
+def test_sockets_answer_as_fastapi_does(program: Path, tmp_path: Path) -> None:
+    needs([*missing_modules(program.read_text()), *([] if available("websockets") else ["websockets"])])
+    got, want = answers(program, tmp_path, lambda server: socket_replies(server, program))
+    paths = [str(item["path"]) for item in load_sessions(program)]
+    assert [d for p, g, w in zip(paths, got, want, strict=True) for d in socket_differences(p, g, w)] == []
+
+
+def test_a_socket_echoes_text_and_closes_with_the_code_it_was_given(tmp_path: Path) -> None:
+    program = WEB / "sockets_echo.py"
+    native = start_native(build_native(program, tmp_path), tmp_path / "native.log")
+    steps = [["text", "hi"], ["ping", "p"], ["close", 1000, "bye"]]
+    try:
+        seen = socket_session(native.port, {"path": "/echo", "send": steps})
+    finally:
+        code, log = native.stop()
+    payloads = [(frame.opcode, frame.payload) for frame in seen.frames]
+    assert (seen.status, payloads[:2]) == (101, [(1, b"echo: hi"), (10, b"p")])
+    assert payloads[2][0] == 8 and payloads[2][1].startswith(b"\x03\xe8")
+    assert (code, failures(log)) == (0, [])
+
+
+def joined(port: int, client: int, clients: list[socket.socket]) -> None:
+    connection = socket.create_connection((HOST, port), timeout=5)
+    connection.sendall(socket_request(f"/ws/{client}", {}))
+    assert parse_head(read_head(connection))[0] == 101
+    clients.append(connection)
+
+
+def test_a_module_object_keeps_the_sockets_of_several_clients(tmp_path: Path) -> None:
+    native = start_native(build_native(WEB / "sockets_manager.py", tmp_path), tmp_path / "native.log")
+    clients: list[socket.socket] = []
+    try:
+        for client in (1, 2):
+            joined(native.port, client, clients)
+        one, two = clients
+        one.sendall(masked_frame(TEXT, b"hi"))
+        seen = [read_frame(one).payload, read_frame(one).payload, read_frame(two).payload]
+        two.sendall(masked_frame(CLOSE, b"\x03\xe8"))
+        seen.append(read_frame(one).payload)
+    finally:
+        for connection in clients:
+            connection.close()
+        code, log = native.stop()
+    assert seen == [b"You wrote: hi", b"Client #1 says: hi", b"Client #1 says: hi", b"Client #2 left the chat"]
     assert (code, failures(log)) == (0, [])
 
 

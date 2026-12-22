@@ -1,0 +1,8 @@
+error[borrow-conflict]: `outer` is borrowed across this `await`, where another task can change it
+  --> shared_replaced_across_await.py:26:11
+   |
+26 |     print(await outer.inner.show())
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `outer` into a local first
+
+1 error

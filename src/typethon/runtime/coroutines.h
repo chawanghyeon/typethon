@@ -1,5 +1,9 @@
 enum { TT_FRAME_DONE = -1, TT_FRAME_TAKEN = -2, TT_FRAME_FAILED = -3 };
 
+typedef struct {
+    int64_t handle;
+} tt_Awebsocket;
+
 typedef struct tt_handle tt_handle;
 struct tt_handle {
     tt_task task;

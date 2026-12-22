@@ -23,6 +23,7 @@ class Wanted:
     borrowing: set[tuple[str, str]] = field(default_factory=set)
     owning: set[tuple[str, str]] = field(default_factory=set)
     reread: set[Span] = field(default_factory=set)
+    shared: set[tuple[str, str]] = field(default_factory=set)
     broken: set[str] = field(default_factory=set)
 
     def add(self, other: "Wanted") -> None:
@@ -48,6 +49,7 @@ class Modes:
     strict: set[Span] = field(default_factory=set)
     taking: set[tuple[str, str]] = field(default_factory=set)
     lent: set[tuple[str, str]] = field(default_factory=set)
+    shared: set[tuple[str, str]] = field(default_factory=set)
 
     def takes(self, func: str, name: str) -> bool:
         return (func, name) in self.taking - self.lent
@@ -94,6 +96,7 @@ class Modes:
         for func in [name for name in self.lending if name in hooks or not self.may_lend(name, prog)]:
             self.refuse(func)
         self.reread |= wanted.reread
+        self.shared |= wanted.shared
         for func, name in wanted.borrowing:
             self.borrowing |= slots(prog.funcs[func], name)
         for func, name in wanted.owning:

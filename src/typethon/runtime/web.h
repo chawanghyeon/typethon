@@ -9,6 +9,7 @@ typedef struct {
     const char *page_type, *page;
     int64_t page_len, number;
     tt_web_table *mount;
+    bool websocket;
 } tt_web_route;
 
 struct tt_web_table {
@@ -47,6 +48,7 @@ typedef struct {
     tt_span spans[TT_WEB_SPANS];
 } tt_web_ctx;
 
+static void tt_ws_deny(tt_ws *ws);
 static tt_web_table *tt_web_table_used;
 static const char *tt_web_host;
 
@@ -68,6 +70,7 @@ static void tt_web_compile(tt_web_table *table) {
     memset(table->patterns, 0, bytes);
     for (int64_t i = 0; i < n; i++) {
         tt_route_compile(table->routes[i].path, &table->patterns[i]);
+        table->patterns[i].hidden = table->routes[i].websocket;
         if (table->routes[i].mount) tt_web_compile(table->routes[i].mount);
     }
 }
@@ -198,12 +201,17 @@ static int64_t tt_web_scan(tt_web_ctx *c, const tt_web_table *table) {
     for (int64_t i = 0; i < table->route_count; i++) {
         const tt_web_route *route = &table->routes[i];
         tt_span *spans = route->mount ? c->mounts[c->depth].spans : c->spans;
+        if (!route->mount && route->websocket != (c->request->ws != NULL)) continue;
         if (!tt_route_match(&table->patterns[i], path, size, spans)) continue;
         if (route->mount) return tt_web_enter(c, table, i, size);
-        if (tt_web_accepts(route, &c->request->method)) return tt_web_answers(c, table, i);
+        if (route->websocket || tt_web_accepts(route, &c->request->method)) return tt_web_answers(c, table, i);
         if (partial < 0) partial = i;
     }
     c->scope = table;
+    if (c->request->ws != NULL) {
+        tt_ws_deny(c->request->ws);
+        return 0;
+    }
     if (partial >= 0) {
         c->route = &table->patterns[partial];
         return -1 - partial;
@@ -718,7 +726,7 @@ static void tt_web_http_response(void *request, int64_t status, tt_str *detail, 
 static void tt_web_server_error(void *request, tt_str *text, int line) {
     (void)line;
     tt_text out = {0};
-    tt_http_log("ERROR", "Exception in ASGI application: %.*s", (int)text->len, text->ptr);
+    tt_http_report(text);
     tt_json_puts(&out, "Internal Server Error");
     tt_web_reply(tt_web_of(request), 500, "text/plain; charset=utf-8", &out);
 }

@@ -1,0 +1,7 @@
+error[invalid-arguments]: `item` is a body parameter, which a websocket route does not have
+  --> websocket_body.py:12:40
+   |
+12 | async def socket(websocket: WebSocket, item: Item) -> None:
+   |                                        ^^^^^^^^^^
+
+1 error

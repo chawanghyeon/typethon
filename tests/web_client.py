@@ -1,10 +1,12 @@
 import base64
+import contextlib
 import http.client
 import importlib.util
 import json
 import re
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -194,3 +196,153 @@ def replies(server: Server, requests: list[Request]) -> list[Reply]:
 
 def failures(log: str) -> list[str]:
     return [line for line in log.splitlines() if any(word in line for word in FAILURES)]
+
+
+SOCKET_KEY = base64.b64encode(b"typethon-socket!").decode()
+SOCKET_MASK = b"\x12\x34\x56\x78"
+SOCKET_IGNORED = frozenset({"date", "server", "connection", "upgrade", "content-length"})
+TEXT, BINARY, CLOSE, PING, PONG = 1, 2, 8, 9, 10
+
+
+@dataclass(frozen=True)
+class Frame:
+    opcode: int
+    payload: bytes
+    final: bool = True
+
+
+@dataclass(frozen=True)
+class Transcript:
+    status: int
+    headers: list[tuple[str, str]]
+    frames: list[Frame]
+    body: bytes = b""
+
+
+def masked_frame(opcode: int, payload: bytes, final: bool = True) -> bytes:
+    n = len(payload)
+    size = bytes([0x80 | n]) if n < 126 else b"\xfe" + struct.pack(">H", n)
+    body = bytes(b ^ SOCKET_MASK[i % 4] for i, b in enumerate(payload))
+    return bytes([(0x80 if final else 0) | opcode]) + size + SOCKET_MASK + body
+
+
+def close_payload(code: int | None, reason: str) -> bytes:
+    return b"" if code is None else struct.pack(">H", code) + reason.encode()
+
+
+def fragments(step: list[object]) -> bytes:
+    first = masked_frame(TEXT if step[1] == "text" else BINARY, str(step[2]).encode(), final=False)
+    return first + masked_frame(0, str(step[3]).encode())
+
+
+def closing(step: list[object]) -> bytes:
+    code = int(str(step[1])) if len(step) > 1 else None
+    return masked_frame(CLOSE, close_payload(code, str(step[2]) if len(step) > 2 else ""))
+
+
+def step_bytes(step: list[object]) -> bytes:
+    text = str(step[1]) if len(step) > 1 else ""
+    made = {
+        "text": lambda: masked_frame(TEXT, text.encode()),
+        "bytes": lambda: masked_frame(BINARY, base64.b64decode(text)),
+        "ping": lambda: masked_frame(PING, text.encode()),
+        "frag": lambda: fragments(step),
+        "raw_hex": lambda: bytes.fromhex(text),
+        "close": lambda: closing(step),
+    }
+    return made[str(step[0])]()
+
+
+def read_exactly(connection: socket.socket, count: int) -> bytes:
+    data = b""
+    while len(data) < count:
+        chunk = connection.recv(count - len(data))
+        if not chunk:
+            raise EOFError
+        data += chunk
+    return data
+
+
+def read_frame(connection: socket.socket) -> Frame:
+    first, second = read_exactly(connection, 2)
+    size = second & 0x7F
+    if size == 126:
+        (size,) = struct.unpack(">H", read_exactly(connection, 2))
+    elif size == 127:
+        (size,) = struct.unpack(">Q", read_exactly(connection, 8))
+    return Frame(first & 0x0F, read_exactly(connection, size), bool(first & 0x80))
+
+
+def read_head(connection: socket.socket) -> bytes:
+    data = b""
+    while not data.endswith(b"\r\n\r\n"):
+        data += read_exactly(connection, 1)
+    return data
+
+
+def parse_head(head: bytes) -> tuple[int, list[tuple[str, str]]]:
+    lines = head.decode("latin-1").split("\r\n")
+    pairs = [line.split(":", 1) for line in lines[1:] if ":" in line]
+    return int(lines[0].split()[1]), [(n.strip().lower(), v.strip()) for n, v in pairs]
+
+
+def read_frames(connection: socket.socket, answered: bool) -> list[Frame]:
+    frames: list[Frame] = []
+    try:
+        while True:
+            frames.append(read_frame(connection))
+            if frames[-1].opcode == CLOSE:
+                if not answered:
+                    connection.sendall(masked_frame(CLOSE, frames[-1].payload[:2]))
+                return frames
+    except (EOFError, OSError):
+        return frames
+
+
+def socket_request(path: str, headers: dict[str, str]) -> bytes:
+    lines = [f"GET {path} HTTP/1.1", "Host: localhost", "Upgrade: websocket", "Connection: Upgrade"]
+    lines += [f"Sec-WebSocket-Key: {SOCKET_KEY}", "Sec-WebSocket-Version: 13"]
+    lines += [f"{name}: {value}" for name, value in headers.items()]
+    return ("\r\n".join(lines) + "\r\n\r\n").encode()
+
+
+def socket_session(port: int, item: dict[str, object]) -> Transcript:
+    steps = cast(list[list[object]], item["send"])
+    headers = cast(dict[str, str], item.get("headers", {}))
+    with socket.create_connection((HOST, port), timeout=TIMEOUT) as connection:
+        connection.sendall(socket_request(str(item["path"]), headers))
+        status, seen = parse_head(read_head(connection))
+        if status != 101:
+            return Transcript(status, seen, [], read_remaining(connection))
+        for step in steps:
+            connection.sendall(step_bytes(step))
+        return Transcript(status, seen, read_frames(connection, any(s[0] == "close" for s in steps)))
+
+
+def read_remaining(connection: socket.socket) -> bytes:
+    data = b""
+    with contextlib.suppress(OSError):
+        while chunk := connection.recv(4096):
+            data += chunk
+    return data
+
+
+def load_sessions(program: Path) -> list[dict[str, object]]:
+    return cast(list[dict[str, object]], json.loads(program.with_suffix(".ws.json").read_text()))
+
+
+def socket_replies(server: Server, program: Path) -> list[Transcript]:
+    return [socket_session(server.port, item) for item in load_sessions(program)]
+
+
+def socket_headers(transcript: Transcript) -> list[tuple[str, str]]:
+    return sorted(pair for pair in transcript.headers if pair[0] not in SOCKET_IGNORED)
+
+
+def socket_differences(path: str, got: Transcript, want: Transcript) -> list[str]:
+    found = [f"{path}: status {got.status}, FastAPI gives {want.status}"] if got.status != want.status else []
+    if socket_headers(got) != socket_headers(want):
+        found.append(f"{path}: headers {socket_headers(got)}, FastAPI gives {socket_headers(want)}")
+    if got.frames != want.frames or got.body != want.body:
+        found.append(f"{path}: frames {got.frames}, FastAPI gives {want.frames}")
+    return found

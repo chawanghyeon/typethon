@@ -106,7 +106,7 @@ class IterT:
     item: "Type"
 
 
-FUTURES = {"asyncio.sleep": "Asleep", "asyncio.join": "Ajoin", "asyncio.gather": "Agather"}
+FUTURES = {"asyncio.sleep": "Asleep", "asyncio.join": "Ajoin", "asyncio.gather": "Agather", "asyncio.ws": "Awebsocket"}
 
 
 @dataclass(frozen=True)
@@ -191,6 +191,8 @@ NUMBERS = (INT, FLOAT)
 ZERO_IS_FALSE = (*NUMBERS, DECIMAL, TIMEDELTA)
 KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, *LIBRARY, EnumT, ParamT)
 VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY, EnumT)
+WEBSOCKET = ClassT("WebSocket")
+HANDLES: tuple[Leaf, ...] = (*VALUES, WEBSOCKET)
 ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY)
 KEY_KINDS = "int, str, bool, an enum, or a tuple or union of them"
 
@@ -261,7 +263,7 @@ def undecided(t: Type) -> bool:
 
 
 def immutable(t: Type) -> bool:
-    return made_of(t, VALUES, OptT | TupleT | VarTupleT | UnionT | FrozenSetT)
+    return made_of(t, HANDLES, OptT | TupleT | VarTupleT | UnionT | FrozenSetT)
 
 
 def hashable(t: Type) -> bool:

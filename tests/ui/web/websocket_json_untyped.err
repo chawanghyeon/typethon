@@ -1,0 +1,8 @@
+error[missing-annotation]: the JSON of a websocket message is read as the type of the variable that receives it
+ --> websocket_json_untyped.py:9:11
+  |
+9 |     print(await websocket.receive_json())
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `data: dict[str, str] = await websocket.receive_json()`
+
+1 error

@@ -1,0 +1,119 @@
+import ast
+from dataclasses import dataclass, field
+
+from typethon.codes import Code
+from typethon.errors import error_at
+from typethon.types import Type
+from typethon.web_model import ModelFlags, ParamKind, Route, RouteParam, WebApp
+from typethon.web_params import Function
+
+SOCKET_KINDS = (
+    ParamKind.PATH,
+    ParamKind.QUERY,
+    ParamKind.HEADER,
+    ParamKind.COOKIE,
+    ParamKind.WEBSOCKET,
+    ParamKind.DEPENDS,
+)
+
+
+@dataclass
+class Settings:
+    tags: tuple[str, ...] = ()
+    dependencies: tuple[ast.expr, ...] = ()
+    responses: dict[int | str, dict[str, object]] = field(default_factory=dict)
+    deprecated: bool = False
+    include_in_schema: bool = True
+    unique_id: str | None = None
+    response_class: ast.expr | None = None
+
+
+@dataclass
+class Pending:
+    node: Function
+    path: str
+    methods: tuple[str, ...]
+    options: dict[str, ast.expr]
+    settings: Settings
+    at: ast.AST
+    websocket: bool = False
+
+
+@dataclass
+class Router:
+    prefix: str = ""
+    settings: Settings = field(default_factory=Settings)
+    pending: list[Pending] = field(default_factory=list)
+    app: WebApp | None = None
+    webhooks: list[Pending] = field(default_factory=list)
+    overrides: dict[str, ast.expr] = field(default_factory=dict)
+
+
+@dataclass
+class Declared:
+    node: Function
+    path: ast.expr
+    options: dict[str, ast.expr]
+    at: ast.AST
+    websocket: bool = False
+
+
+@dataclass
+class Responding:
+    returns: Type | None
+    passthrough: bool
+    response_class: str
+    model: ast.expr | None
+    flags: ModelFlags
+    unmodeled: bool
+
+
+def combine(outer: Settings, inner: Settings) -> Settings:
+    return Settings(
+        tags=(*outer.tags, *inner.tags),
+        dependencies=(*outer.dependencies, *inner.dependencies),
+        responses={**outer.responses, **inner.responses},
+        deprecated=outer.deprecated or inner.deprecated,
+        include_in_schema=outer.include_in_schema and inner.include_in_schema,
+        unique_id=inner.unique_id or outer.unique_id,
+        response_class=outer.response_class if inner.response_class is None else inner.response_class,
+    )
+
+
+def attach(router: Router, route: Pending) -> None:
+    settings = combine(router.settings, route.settings)
+    router.pending.append(
+        Pending(
+            route.node, router.prefix + route.path, route.methods, route.options, settings, route.at, route.websocket
+        )
+    )
+
+
+def fits(kind: ParamKind, websocket: bool) -> bool:
+    return kind in SOCKET_KINDS if websocket else kind is not ParamKind.WEBSOCKET
+
+
+def misplaced(params: list[RouteParam], websocket: bool) -> RouteParam | None:
+    for p in params:
+        nested = misplaced(p.depends.params, websocket) if p.depends is not None else None
+        found = p if not fits(p.kind, websocket) else nested
+        if found is not None:
+            return found
+    return None
+
+
+def check_kinds(route: Route) -> None:
+    found = misplaced([*(q for d in route.dependencies for q in d.params), *route.params], route.websocket)
+    if found is None:
+        return
+    where = (
+        f"a {found.kind.value} parameter, which a websocket route does not have" if route.websocket else "a `WebSocket`"
+    )
+    tail = "" if route.websocket else ", which only a websocket route takes"
+    raise error_at(found.info.node, Code.INVALID_ARGUMENTS, f"`{found.name}` is {where}{tail}")
+
+
+def reject_unknown(options: dict[str, ast.expr], allowed: tuple[str, ...], what: str) -> None:
+    for name, value in options.items():
+        if name not in allowed:
+            raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}=...` is not supported in {what} yet")

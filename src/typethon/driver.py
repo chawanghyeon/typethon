@@ -134,7 +134,7 @@ def checked_bodies(source: str, executable: bool, modes: Modes) -> tuple[Program
         return checked_bodies(source, executable, modes)
     bodies = build_mir(prog, errors.broken)
     implicit_copies(bodies, prog.fields())
-    wanted = check_borrows(bodies, prog, errors)
+    wanted = check_borrows(bodies, prog, errors, modes.shared)
     wanted.failed |= {func.name for func in prog.funcs.values() if func.node in errors.broken}
     if modes.learn(wanted, prog) or modes.size != known:
         return checked_bodies(source, executable, modes)

@@ -1,0 +1,7 @@
+error[invalid-arguments]: `websocket` is a `WebSocket`, which only a websocket route takes
+ --> websocket_on_get.py:7:17
+  |
+7 | async def items(websocket: WebSocket) -> dict[str, str]:
+  |                 ^^^^^^^^^^^^^^^^^^^^
+
+1 error

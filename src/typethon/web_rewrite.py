@@ -1,8 +1,17 @@
 import ast
 
-from typethon.astutil import loaded, placed, source_text, starred, string_literal, subscripted
+from typethon.astutil import (
+    called_method,
+    loaded,
+    method_call,
+    placed,
+    source_text,
+    starred,
+    string_literal,
+    subscripted,
+)
 from typethon.codes import Code
-from typethon.errors import Diagnostics, error_at
+from typethon.errors import Diagnostics, error_at, help_only
 from typethon.exception_classes import base_initializer
 from typethon.natives import made_name
 from typethon.web_handlers import JsonText, intrinsic_call
@@ -29,6 +38,8 @@ RESPONSE_PARAMS = {
     ),
 }
 HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
+SOCKET_JSON = ("receive_json", "send_json")
+SOCKET_ITERS = {"iter_text": "receive_text", "iter_bytes": "receive_bytes"}
 DEFAULT_STATUS = {"RedirectResponse": 307}
 SCOPE_KEYS = ("root_path", "path", "method", "type", "scheme")
 MEDIA = {
@@ -52,14 +63,36 @@ def json_read(e: ast.expr) -> ast.Attribute | None:
     return call.func if call.func.attr == "json" else None
 
 
+def method_name(e: ast.expr) -> str:
+    found = method_call(e)
+    return "" if found is None else found[1].attr
+
+
+def socket_mode(call: ast.Call, taken: int) -> str:
+    modes = [*call.args[taken:], *(k.value for k in call.keywords if k.arg == "mode")]
+    text = string_literal(modes[0]) if len(modes) == 1 else None
+    stray = [k for k in call.keywords if k.arg != "mode"]
+    if len(call.args) < taken or stray or len(modes) > 1 or (modes and text not in ("text", "binary")):
+        raise error_at(call, Code.INVALID_ARGUMENTS, '`mode` is the text "text" or "binary"')
+    return text or "text"
+
+
+def named_methods(body: list[ast.stmt]) -> set[str]:
+    found: set[str] = set()
+    for stmt in body:
+        found |= {n.name for n in ast.walk(stmt) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
+    return found
+
+
 class Names(ast.NodeTransformer):
-    def __init__(self, unit: Unit, routes: set[str], needs: set[str]) -> None:
+    def __init__(self, unit: Unit, routes: set[str], needs: set[str], own: set[str]) -> None:
         self.unit = unit
         self.routes = routes
         self.needs = needs
         self.current: str | None = None
         self.http_error = False
         self.http_errors: set[str] = set()
+        self.own = own
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
         return self.within(node)
@@ -167,8 +200,61 @@ class Names(ast.NodeTransformer):
         reader = json_read(node)
         if reader is not None:
             return intrinsic_call("request_json", [self.visit(reader.value)], node)
+        name = method_name(node.value)
+        if isinstance(node.value, ast.Call) and name in SOCKET_JSON and name not in self.own:
+            return self.socket_json(node, node.value)
         self.generic_visit(node)
         return node
+
+    def awaited_call(self, socket: ast.expr, method: str, args: list[ast.expr], at: ast.AST) -> ast.Await:
+        return placed(ast.Await(called_method(socket, method, args, at)), at)
+
+    def socket_json(self, node: ast.Await, call: ast.Call) -> ast.expr:
+        assert isinstance(call.func, ast.Attribute)
+        socket = self.visit(call.func.value)
+        if call.func.attr == "send_json":
+            return self.send_json(node, call, socket)
+        binary = socket_mode(call, 0) == "binary"
+        received = self.awaited_call(socket, "receive_bytes" if binary else "receive_text", [], node)
+        text: ast.expr = received
+        if binary:
+            text = called_method(received, "decode", [], node)
+        return intrinsic_call("ws_json", [text], node)
+
+    def send_json(self, node: ast.Await, call: ast.Call, socket: ast.expr) -> ast.expr:
+        if not call.args:
+            raise error_at(call, Code.INVALID_ARGUMENTS, "`send_json` takes the value to send")
+        binary = socket_mode(call, 1) == "binary"
+        data = self.json_text(self.visit(call.args[0]))
+        if binary:
+            data = encoded(data)
+        return self.awaited_call(socket, "send_bytes" if binary else "send_text", [data], node)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> ast.stmt:
+        name = method_name(node.iter)
+        if name == "iter_json":
+            raise error_at(
+                node,
+                Code.UNSUPPORTED_SYNTAX,
+                "`iter_json` is not supported yet",
+                help_only("loop with `while True:` and `data: T = await websocket.receive_json()`"),
+            )
+        self.generic_visit(node)
+        call = node.iter
+        if name not in SOCKET_ITERS or not isinstance(call, ast.Call) or call.args or call.keywords or node.orelse:
+            return node
+        socket = call.func.value if isinstance(call.func, ast.Attribute) else None
+        if not isinstance(node.target, ast.Name) or not isinstance(socket, ast.Name):
+            return node
+        return self.receiving(node, socket, SOCKET_ITERS[name])
+
+    def receiving(self, node: ast.AsyncFor, socket: ast.Name, method: str) -> ast.stmt:
+        assert isinstance(node.target, ast.Name)
+        target = placed(ast.Name(node.target.id, ast.Store()), node.target)
+        received = self.awaited_call(loaded(socket.id, socket), method, [], node)
+        leave = placed(ast.ExceptHandler(loaded("WebSocketDisconnect", node), None, [placed(ast.Break(), node)]), node)
+        guard = placed(ast.Try([placed(ast.Assign([target], received), node)], [leave], [], []), node)
+        return placed(ast.While(placed(ast.Constant(True), node), [guard, *node.body], []), node)
 
     def arguments(self, node: ast.Call, name: str) -> dict[str, ast.expr]:
         names = RESPONSE_PARAMS[name]
@@ -254,7 +340,8 @@ def rewrite_changed(function: Function, unit: Unit) -> None:
 
 
 def rewrite_program(program: WebProgram, errors: Diagnostics) -> None:
-    names = Names(program.unit, {r.func for app in program.apps for r in app.routes}, program.needs)
+    routes = {r.func for app in program.apps for r in app.routes}
+    names = Names(program.unit, routes, program.needs, named_methods(program.body))
     for node in program.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == program.app.lifespan:
             node.args.args = []

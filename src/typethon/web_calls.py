@@ -3,7 +3,7 @@ from collections.abc import Callable
 
 from typethon.astutil import parsed_at, string_literal
 from typethon.context import CheckContext
-from typethon.errors import Code, CompileError, InternalError, error_at, span_of
+from typethon.errors import Code, CompileError, InternalError, error_at, help_only, span_of
 from typethon.program import CallTarget, Extern, Intrinsic, WebSite
 from typethon.types import (
     BOOL,
@@ -14,6 +14,7 @@ from typethon.types import (
     NONE,
     STR,
     ClassT,
+    CoroT,
     DictT,
     ListT,
     Mode,
@@ -77,6 +78,23 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "reply_status": ([None], INT),
     "reply_body": ([None], BYTES),
     "reply_clear": ([None], NONE),
+    "ws_open": ([None], INT),
+    "ws_state": ([INT], INT),
+    "ws_ended": ([INT], BOOL),
+    "ws_take": ([INT], INT),
+    "ws_text": ([INT], STR),
+    "ws_bytes": ([INT], BYTES),
+    "ws_code": ([INT], INT),
+    "ws_reason": ([INT], STR),
+    "ws_header": ([INT, BYTES, BYTES], NONE),
+    "ws_accept": ([INT, STR], INT),
+    "ws_send_text": ([INT, STR], INT),
+    "ws_send_bytes": ([INT, BYTES], INT),
+    "ws_close": ([INT, INT, STR], INT),
+    "ws_abort": ([None, INT, STR], NONE),
+    "ws_ctx": ([INT], INT),
+    "ws_is": ([None], BOOL),
+    "ws_fail": ([None, STR], NONE),
 }
 
 
@@ -232,6 +250,23 @@ class WebCalls(CheckContext):
             raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"the content is str or bytes, got {show(t)}")
         self.site(e, WebSite("encoded", 0, t), e.args)
         return BYTES
+
+    def web_ws_wait(self, e: ast.Call, expected: Type | None) -> Type:
+        self.args(e, [(INT, Mode.READ)], "ws_wait")
+        self.calls[e] = Extern("tt_web_ws_wait")
+        return CoroT("asyncio.ws", NONE)
+
+    def web_ws_json(self, e: ast.Call, expected: Type | None) -> Type:
+        if expected is None:
+            raise error_at(
+                e,
+                Code.MISSING_ANNOTATION,
+                "the JSON of a websocket message is read as the type of the variable that receives it",
+                help_only("write `data: dict[str, str] = await websocket.receive_json()`"),
+            )
+        self.expr(e.args[0], STR, Mode.READ)
+        self.site(e, WebSite("ws_json", 0, expected), [e.args[0]])
+        return expected
 
     def web_copy(self, e: ast.Call, expected: Type | None) -> Type:
         [t] = self.args(e, [(None, Mode.READ)], "copy")

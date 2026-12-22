@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
 from typethon.mir import (
@@ -8,7 +8,9 @@ from typethon.mir import (
     Body,
     Call,
     Copy,
+    Deref,
     Drop,
+    Field,
     Lookup,
     Move,
     Place,
@@ -20,15 +22,17 @@ from typethon.mir import (
     Use,
     node_operands,
     place_type,
+    project_type,
     rvalue_operands,
     written,
 )
-from typethon.program import INIT, Extern, FnDef, Intrinsic, Program, RefMode
+from typethon.program import INIT, Extern, FnDef, Func, Intrinsic, Program, RefMode
 from typethon.special import SPECIAL, family
 from typethon.types import ClassT, ClosureT, CoroT, DynT, FnT, IterT, Kind, OptT, Type, components
 from typethon.web_model import hook_names
 
 Node = Statement | Terminator
+STARTING = (INIT, "$lifespan")
 
 
 @dataclass
@@ -106,8 +110,9 @@ def changes(body: Body, local: int) -> bool:
 
 
 class Effects:
-    def __init__(self, prog: Program, bodies: list[Body]) -> None:
+    def __init__(self, prog: Program, bodies: list[Body], awaited: Collection[tuple[str, str]] = ()) -> None:
         self.prog = prog
+        self.awaited = awaited
         self.types = {d.text: d.ty for b in bodies for d in b.locals if d.kind is Kind.GLOBAL}
         self.fields = prog.fields()
         self.special = [name for name in prog.funcs if name.rpartition(".")[2] in SPECIAL]
@@ -123,6 +128,33 @@ class Effects:
             self.of[body.name].writes |= self.changed_through(body)
         self.settle({body.name: self.called(body) for body in bodies})
         self.changed = {written for name, e in self.of.items() if name != INIT for written in e.writes}
+        self.replaced = {
+            found
+            for body in bodies
+            if body.name not in STARTING
+            for s in assigns(body)
+            for found in self.stored(body, s)
+        }
+
+    def stored(self, body: Body, s: Assign) -> list[tuple[str, str]]:
+        steps, decl = s.place.projection, body.locals[s.place.local]
+        if not steps or not isinstance(steps[-1], Field):
+            whole = decl.kind is Kind.GLOBAL and set(steps) <= {Deref()}
+            return [("", decl.text)] if whole else []
+        owner = place_type(body, Place(s.place.local, steps[:-1]), self.fields)
+        return [(owner.name, steps[-1].name)] if isinstance(owner, ClassT | DynT) else []
+
+    def steady(self, body: Body, place: Place) -> bool:
+        ty = body.locals[place.local].ty
+        for step in place.projection:
+            if isinstance(step, Deref):
+                continue
+            if not isinstance(step, Field) or not isinstance(ty, ClassT | DynT):
+                return False
+            if (ty.name, step.name) in self.replaced:
+                return False
+            ty = project_type(ty, step, self.fields)
+        return True
 
     def lent_from(self, body: Body) -> Roots:
         found, pending, seen = Roots(), [0], set()
@@ -139,6 +171,10 @@ class Effects:
                 if written(node) == Place(local):
                     pending += self.sources(node, found)
         return found
+
+    def made_coroutine(self, node: Node) -> Func | None:
+        func = self.prog.funcs[node.callee.name] if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
+        return func if func is not None and func.coroutine else None
 
     def rooted(self, node: Node) -> Roots | None:
         lender = node.callee if isinstance(node, Call) else None

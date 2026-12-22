@@ -84,7 +84,7 @@ def names_of(node: Function, unit: Unit, outer: Names) -> Names:
         kind = None if arg.annotation is None else unit.imports.web_name(unquoted(arg.annotation))
         if kind == "FastAPI":
             apps.add(arg.arg)
-        elif kind == "Request":
+        elif kind in ("Request", "WebSocket"):
             requests.add(arg.arg)
     return Names(frozenset(apps), frozenset(requests))
 

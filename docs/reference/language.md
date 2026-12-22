@@ -384,6 +384,14 @@ Structures that would hold references, such as graphs, hold list indices instead
   taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object.
   `async with` calls `__aenter__` and `__aexit__`. A nested `async def`, `async for`, async generators, `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
   `gather(..., return_exceptions=True)` are rejected, and extension modules do not export coroutines yet.
+- An object a module holds, such as `manager = ConnectionManager()`, may be used across an `await`: `await
+  manager.broadcast(x)` lends the whole object to the coroutine, whose `self` other tasks may change while it waits, as in
+  CPython. What it holds is read again after each `await`, so an item, a slice or a view of one of its lists or dicts is
+  not kept across one: `row = self.rows[0]` followed by an `await` and a use of `row` is a `borrow-conflict`, and so is a
+  loop with an `await` over a list of objects or lists. A loop with an `await` over a list of numbers, strings,
+  `WebSocket`s and the like reads each item when its turn comes, as CPython's list iterator does. A field that the
+  program assigns again after its object was built is not lent across an `await`, because CPython's coroutine would go
+  on with the old value.
 - A `def` inside a function is a nested function: it reads the variables of the functions around it when it is
   called, as CPython's closures do, and calls itself and the nested functions beside it. It compiles as a function
   of its own that takes those variables as extra read-only arguments, so a direct call costs what any call costs.
@@ -1113,8 +1121,21 @@ documentation pages included. Anything outside the lists below is rejected with 
   `allow_origin_regex`), `TrustedHostMiddleware` (a Host header in square brackets, which is an IPv6 address, is read as
   invalid) and `HTTPSRedirectMiddleware` are written from their options. `GZipMiddleware` needs a deflate encoder and
   `SessionMiddleware` a signed cookie, so both are rejected, as is `FastAPI(middleware=[...])`.
-- Not supported yet: `WebSocket`, middleware of a mounted app and `app.mount` of anything but a `FastAPI` app or
-  `StaticFiles`.
+- `@app.websocket(path)`, `@router.websocket(path)` and `app.add_api_websocket_route` make a WebSocket route, an `async def`
+  whose parameters are read as a route's are: path, query, header and cookie parameters and dependencies, with
+  a failure closing the socket with 1008, or answering 403 before `accept`. `WebSocket` has `accept(subprotocol=,
+  headers=)`, `receive_text`, `receive_bytes`, `receive_json`, `send_text`, `send_bytes`, `send_json`, `close(code,
+  reason)`, `async for x in websocket.iter_text()` and `iter_bytes()`, `url`, `headers`, `query_params`, `cookies`,
+  `path_params` and `client`; `WebSocketDisconnect(code, reason)` and `WebSocketException(code, reason)` work as in
+  Starlette. The protocol is RFC 6455 as uvicorn answers it: handshake, ping and pong, fragments, masking, UTF-8
+  and close-code checks, a 16 MiB message limit and a keepalive ping every 20 seconds. `receive_json` reads the type of
+  the variable it is assigned to, as `request.json()` does. A `WebSocket` is a copyable handle, so the usual
+  `ConnectionManager` may keep it in a list while its route still uses it, and a handle whose connection has ended behaves
+  as a disconnected socket. A send never waits: it queues the frame, and a connection that falls 64 MiB behind is dropped.
+  Not supported: `permessage-deflate` (an extension offered by the client is not accepted), `iter_json`, `HTTPException` and
+  exception handlers on a WebSocket route, `HTTPConnection`, and a route with a request body, `Request`, `Response`
+  or `BackgroundTasks` parameter, which is an error.
+- Not supported yet: middleware of a mounted app and `app.mount` of anything but a `FastAPI` app or `StaticFiles`.
 
 ## Hashing, encoding and random bytes
 

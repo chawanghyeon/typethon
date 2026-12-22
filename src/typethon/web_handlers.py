@@ -25,7 +25,7 @@ from typethon.web_params import Function, is_mutable
 
 HANDLER = "$handler"
 REQUEST = "$request"
-GIVEN = (ParamKind.REQUEST, ParamKind.RESPONSE, ParamKind.BACKGROUND, ParamKind.SCOPES)
+GIVEN = (ParamKind.REQUEST, ParamKind.RESPONSE, ParamKind.BACKGROUND, ParamKind.SCOPES, ParamKind.WEBSOCKET)
 UNTYPED = ("dict", "list", "Any", "object", "tuple", "set")
 LITERALS = {"str": str, "int": int, "bool": bool}
 Part = ast.expr | str
@@ -175,8 +175,7 @@ class Handling:
     shares_request: bool
 
 
-def handler_of(node: Function, spec: RouteSpec, index: int, handling: Handling) -> Function:
-    made_node = copy.deepcopy(node)
+def handler_arguments(made_node: Function, spec: RouteSpec) -> list[ast.arg]:
     kinds = {p.name: p for p in spec.route.params}
     given = [*made_node.args.posonlyargs, *made_node.args.args, *made_node.args.kwonlyargs]
     for arg in given:
@@ -184,20 +183,43 @@ def handler_of(node: Function, spec: RouteSpec, index: int, handling: Handling) 
         p = kinds[arg.arg]
         if p.kind not in GIVEN and is_mutable(p.info.type):
             arg.annotation = handler_annotation(arg.annotation, p)
+    return given
+
+
+def handler_signature(made_node: Function, given: list[ast.arg], leading: list[ast.arg], index: int) -> None:
+    made_node.args = ast.arguments([], leading, None, given, [None] * len(given), None, [])
+    made_node.name = f"{HANDLER}{index}"
+    made_node.returns = literal_node(None, made_node)
+    made_node.decorator_list = []
+
+
+def opened(node: Function, spec: RouteSpec) -> tuple[Function, list[ast.arg], list[ast.stmt]]:
+    made_node = copy.deepcopy(node)
+    body = made_node.body[is_docstring(made_node.body[0]) :]
+    return made_node, handler_arguments(made_node, spec), body
+
+
+def handler_of(node: Function, spec: RouteSpec, index: int, handling: Handling) -> Function:
+    made_node, given, body = opened(node, spec)
     request = placed(ast.arg(REQUEST, loaded("WebRequest", node)), node)
-    own = next((a for a in given if handling.shares_request and kinds[a.arg].kind is ParamKind.REQUEST), None)
+    takers = {p.name for p in spec.route.params if handling.shares_request and p.kind is ParamKind.REQUEST}
+    own = next((a for a in given if a.arg in takers), None)
     if own is not None:
         request = own
         given = [a for a in given if a is not own]
-    made_node.args = ast.arguments([], [request], None, given, [None] * len(given), None, [])
-    made_node.name = f"{HANDLER}{index}"
     returns = RouteReturns(spec, index - 1, made_node.returns, handling.models)
-    returns.plain = returns.plain and made_node.name not in handling.reshaped
+    returns.plain = returns.plain and f"{HANDLER}{index}" not in handling.reshaped
     returns.request = request.arg
-    body = replaced_in(made_node.body[is_docstring(made_node.body[0]) :], returns)
-    if not isinstance(body[-1], ast.Return | ast.Raise):
+    body = replaced_in(body, returns)
+    if not body or not isinstance(body[-1], ast.Return | ast.Raise):
         body += returns.empty(node)
+    handler_signature(made_node, given, [request], index)
     made_node.body = body
-    made_node.returns = literal_node(None, node)
-    made_node.decorator_list = []
+    return made_node
+
+
+def socket_handler_of(node: Function, spec: RouteSpec, index: int) -> Function:
+    made_node, given, body = opened(node, spec)
+    handler_signature(made_node, given, [], index)
+    made_node.body = body or [placed(ast.Pass(), node)]
     return made_node

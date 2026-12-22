@@ -38,6 +38,7 @@ class ParamKind(Enum):
     RESPONSE = "response"
     BACKGROUND = "background"
     SCOPES = "scopes"
+    WEBSOCKET = "websocket"
     DEPENDS = "depends"
 
 
@@ -191,6 +192,7 @@ class Route:
     unique_id: str | None = None
     openapi_extra: dict[str, object] = field(default_factory=dict)
     callbacks: list["Route"] = field(default_factory=list)
+    websocket: bool = False
 
 
 @dataclass(eq=False)

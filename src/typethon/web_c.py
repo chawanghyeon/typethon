@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from typethon.c_types import c_function, ctype, drop, mangle, zero
@@ -11,6 +12,7 @@ from typethon.web_model import Answer, Constraints, Model, ModelFlags, Mount, Pa
 from typethon.web_readers import (
     file_reader,
     holds_files,
+    message_reader,
     model_names,
     model_reader,
     quoted,
@@ -21,7 +23,7 @@ from typethon.web_readers import (
 RESPONSE = ClassT("WebResponse")
 HTML = "text/html; charset=utf-8"
 JSON_TYPE = "application/json"
-NO_ROW = "{NULL, NULL, NULL, NULL, 0, 0, NULL}"
+NO_ROW = "{NULL, NULL, NULL, NULL, 0, 0, NULL, false}"
 MOUNT_REST = "/{path:path}"
 TEXT_CLASSES = {"HTMLResponse": HTML, "PlainTextResponse": "text/plain; charset=utf-8", "Response": None}
 MAIN = """int main(int argc, char **argv) {
@@ -189,17 +191,20 @@ def from_json(name: str, t: Type) -> str:
     return f"static {ctype(t)} tt_web_{name}({ctype(JSONV)} *v, int line) {{ return {call}; }}"
 
 
+TYPED: dict[str, Callable[[str, Type], str]] = {
+    "from_json": from_json,
+    "request": request_reader,
+    "ws_json": message_reader,
+    "unset": unset,
+    "encoded": encoded,
+}
+
+
 def typed_function(name: str, site: WebSite) -> str:
     if site.kind == "to_json":
         return to_json(name, site)
-    if site.kind == "from_json":
-        return from_json(name, site.type)
-    if site.kind == "request":
-        return request_reader(name, site.type)
-    if site.kind == "unset":
-        return unset(name, site.type)
-    if site.kind == "encoded":
-        return encoded(name, site.type)
+    if site.kind in TYPED:
+        return TYPED[site.kind](name, site.type)
     return sent_response(name, False) if site.kind == "send" else dumped(name, site.type, site.kind == "json")
 
 
@@ -225,7 +230,7 @@ def served_function(prog: Program, server: WebServer, name: str, site: WebSite) 
 
 
 def cross(prog: Program, server: WebServer | None, out: Crossing, name: str, site: WebSite) -> None:
-    if site.kind in ("request", "from_json"):
+    if site.kind in ("request", "from_json", "ws_json"):
         out.read.append(site.type)
         out.loaded += [site.type] if site.kind == "from_json" else []
     elif site.kind == "read" and not holds_files(site.type):
@@ -287,21 +292,22 @@ def pages(app: WebApp, root: str) -> list[Page]:
 
 
 def methods_array(name: str, methods: tuple[str, ...]) -> str:
-    return f"static const char *const {name}[] = {{{', '.join(map(quoted, methods))}, NULL}};"
+    return f"static const char *const {name}[] = {{{', '.join([*map(quoted, methods), 'NULL'])}}};"
 
 
 def page_row(page: Page) -> str:
     body, n = c_string(page.body)
-    return f"{{{quoted(page.path)}, tt_web_page_methods, {quoted(page.media)}, {body}, {n}, 0, NULL}}"
+    return f"{{{quoted(page.path)}, tt_web_page_methods, {quoted(page.media)}, {body}, {n}, 0, NULL, false}}"
 
 
 def route_row(index: int, spec: RouteSpec) -> str:
-    return f"{{{quoted(spec.route.path)}, tt_web_methods_{index}, NULL, NULL, 0, {index + 1}, NULL}}"
+    socket = str(spec.route.websocket).lower()
+    return f"{{{quoted(spec.route.path)}, tt_web_methods_{index}, NULL, NULL, 0, {index + 1}, NULL, {socket}}}"
 
 
 def mount_row(mount: Mount, child: str) -> str:
     pattern = mount.path + MOUNT_REST
-    return f"{{{quoted(pattern)}, NULL, NULL, NULL, 0, 0, &{child}}}"
+    return f"{{{quoted(pattern)}, NULL, NULL, NULL, 0, 0, &{child}, false}}"
 
 
 def mounted_root(parent: str, path: str) -> str:
@@ -370,9 +376,9 @@ def web_main(prog: Program) -> list[str]:
     entry = prog.funcs["$web_entry"].ret
     m, frame = mangle(entry), ctype(entry)
     lines, given = table(prog, prog.web)
-    before, after = "", ""
+    before, after = "tt_http_sockets = &tt_ws_upgrades;", ""
     if INIT in prog.funcs:
-        before = f"{c_function(INIT)}(); if (tt_unwinding) tt_report();"
+        before += f" {c_function(INIT)}(); if (tt_unwinding) tt_report();"
         after = "tt_drop_values();"
     life = lifespan_job(prog)
     before += " tt_http_lifespan = tt_web_life;" if life else ""

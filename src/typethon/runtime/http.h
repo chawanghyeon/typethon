@@ -6,6 +6,8 @@
 #include <sys/socket.h>
 #include <time.h>
 
+typedef struct tt_ws tt_ws;
+
 typedef struct {
     tt_str name, value;
 } tt_header;
@@ -16,6 +18,7 @@ typedef struct {
     tt_header *headers;
     int64_t header_count;
     tt_str body;
+    tt_ws *ws;
 } tt_request;
 
 typedef struct {
@@ -42,7 +45,7 @@ enum {
 #define TT_HTTP_LINGER_NS 2000000000LL
 
 typedef enum { TT_HP_HEAD, TT_HP_LENGTH, TT_HP_SIZE, TT_HP_DATA, TT_HP_CRLF, TT_HP_TRAILER, TT_HP_READY } tt_hp;
-enum { TT_PH_READ, TT_PH_APP, TT_PH_WRITE, TT_PH_LINGER };
+enum { TT_PH_READ, TT_PH_APP, TT_PH_WRITE, TT_PH_LINGER, TT_PH_SOCKET };
 enum { TT_CONN_STEP, TT_CONN_WAIT, TT_CONN_END };
 enum { TT_SP_START, TT_SP_RUN, TT_SP_DRAIN, TT_SP_STOP, TT_SP_END };
 
@@ -62,7 +65,17 @@ typedef struct tt_hconn {
     tt_str peer;
     tt_sleep timer;
     bool timer_on;
+    tt_ws *ws;
 } tt_hconn;
+
+typedef struct {
+    bool (*upgrade)(tt_hconn *c);
+    int (*poll)(tt_hconn *c, tt_task *self);
+    void (*release)(tt_hconn *c);
+    void (*end)(void);
+} tt_http_upgrades;
+
+static const tt_http_upgrades *tt_http_sockets;
 
 static struct {
     tt_app app;
@@ -123,9 +136,14 @@ __attribute__((format(printf, 2, 3))) static void tt_http_log(const char *level,
     tt_free(line.ptr);
 }
 
+static void tt_http_report(const tt_str *text) {
+    tt_http_log("ERROR", "Exception in ASGI application: %.*s", (int)text->len, text->ptr);
+}
+
 static void tt_http_report_raised(void) {
+    if (!tt_unwinding) return;
     tt_exception e = tt_take();
-    tt_http_log("ERROR", "Exception in ASGI application: %.*s", (int)e.text.len, e.text.ptr);
+    tt_http_report(&e.text);
     tt_drop_exception(&e);
     tt_unwinding = false;
 }
@@ -613,6 +631,7 @@ static int tt_conn_dispatch(tt_hconn *c) {
     r->client_host = c->peer;
     r->client_port = c->client_port;
     c->keep = !c->close_req && !c->http10 && !tt_loop_stopping();
+    if (tt_http_sockets && tt_http_sockets->upgrade(c)) return TT_CONN_STEP;
     c->phase = TT_PH_APP;
     c->app_live = false;
     return TT_CONN_STEP;
@@ -636,16 +655,18 @@ static int tt_conn_read(tt_hconn *c, tt_task *self) {
     }
 }
 
+static void tt_conn_begin(tt_hconn *c) {
+    c->resp = (tt_response){.status = 200, .body = tt_no_str()};
+    c->app = tt_srv.app(&c->req, &c->resp);
+    c->app_live = true;
+}
+
 static int tt_conn_app(tt_hconn *c, tt_task *self) {
-    if (!c->app_live) {
-        c->resp = (tt_response){.status = 200, .body = tt_no_str()};
-        c->app = tt_srv.app(&c->req, &c->resp);
-        c->app_live = true;
-    }
+    if (!c->app_live) tt_conn_begin(c);
     tt_task *t = c->app;
     if (t && !t->poll(t->frame, self)) return TT_CONN_WAIT;
     bool raised = tt_unwinding;
-    if (raised) tt_http_report_raised();
+    tt_http_report_raised();
     if (t && t->drop) t->drop(t->frame);
     c->app = NULL;
     tt_http_answer(c, raised);
@@ -681,16 +702,24 @@ static int tt_conn_next(tt_hconn *c) {
     return TT_CONN_STEP;
 }
 
+static bool tt_http_full(ssize_t n) { return n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK); }
+
+static int tt_conn_push(tt_hconn *c) {
+    ssize_t n;
+    do n = write(c->fd, c->out.ptr + c->out_pos, c->out.len - (size_t)c->out_pos);
+    while (n < 0 && errno == EINTR);
+    if (n > 0) c->out_pos += n;
+    return n > 0 ? 1 : tt_http_full(n) ? 0 : -1;
+}
+
 static int tt_conn_write(tt_hconn *c, tt_task *self) {
     while (c->out_pos < (int64_t)c->out.len) {
-        ssize_t n = write(c->fd, c->out.ptr + c->out_pos, c->out.len - (size_t)c->out_pos);
-        if (n > 0) {
-            c->out_pos += n;
+        int pushed = tt_conn_push(c);
+        if (pushed > 0) {
             tt_conn_stall(c);
             continue;
         }
-        if (n < 0 && errno == EINTR) continue;
-        if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) return TT_CONN_END;
+        if (pushed < 0) return TT_CONN_END;
         int w = tt_conn_wait(c, self, true);
         if (w != TT_CONN_STEP) return w;
     }
@@ -719,6 +748,7 @@ static void tt_conn_release(tt_hconn *c) {
     c->fd = -1;
     tt_http_req_drop(c);
     tt_http_resp_drop(c);
+    if (tt_http_sockets) tt_http_sockets->release(c);
     tt_free(c->in);
     tt_free(c->body.ptr);
     tt_free(c->out.ptr);
@@ -741,6 +771,7 @@ static bool tt_conn_poll(void *frame, tt_task *self) {
         int r = c->phase == TT_PH_READ    ? tt_conn_read(c, self)
                 : c->phase == TT_PH_APP   ? tt_conn_app(c, self)
                 : c->phase == TT_PH_WRITE ? tt_conn_write(c, self)
+                : c->phase == TT_PH_SOCKET ? tt_http_sockets->poll(c, self)
                                           : tt_conn_linger(c, self);
         if (r == TT_CONN_STEP) continue;
         if (r == TT_CONN_WAIT) return false;
@@ -927,8 +958,8 @@ static bool tt_srv_stop(tt_task *self) {
     if (!tt_srv.shutdown_logged) tt_http_info("Waiting for application shutdown.");
     tt_srv.shutdown_logged = true;
     if (!tt_http_ended(self)) return false;
-    if (tt_unwinding) tt_http_report_raised();
-    else tt_http_info("Application shutdown complete.");
+    if (!tt_unwinding) tt_http_info("Application shutdown complete.");
+    tt_http_report_raised();
     tt_http_info("Finished server process [%d]", (int)getpid());
     tt_srv.phase = TT_SP_END;
     return true;
@@ -963,5 +994,6 @@ static int tt_http_serve(const char *host, int port, tt_app app) {
         tt_free(tt_srv.pool);
         tt_srv.pool = next;
     }
+    if (tt_http_sockets) tt_http_sockets->end();
     return tt_srv.status;
 }

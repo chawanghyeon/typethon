@@ -61,6 +61,25 @@ INTRINSICS = {
     "dumps": "(json, indent, ascii, sort) -> str: a JSON value as `json.dumps` writes it, indent -1 for none",
     "native": "(value) -> JsonValue: a dict, list, str, int, float or bool as the JSON value `json.dumps` writes",
     "loads": "(text) -> str: the JSON that `json.loads` reads from text, with its error",
+    "ws_open": "(request) -> int: the handle of the websocket connection of the request",
+    "ws_state": "(handle) -> int: 0 before accept, 1 while the application may send, 2 once it closed or the peer left",
+    "ws_ended": "(handle) -> bool: whether the disconnect of the peer was already received",
+    "ws_wait": "(handle) -> future: waits until a message or the disconnect of the peer is there",
+    "ws_take": "(handle) -> int: takes the event that is there: 1 a text, 2 bytes, 3 the disconnect",
+    "ws_text": "(handle) -> str: the text that ws_take took",
+    "ws_bytes": "(handle) -> bytes: the bytes that ws_take took",
+    "ws_code": "(handle) -> int: the close code of the disconnect that ws_take took",
+    "ws_reason": "(handle) -> str: the close reason of the disconnect that ws_take took",
+    "ws_header": "(handle, name, value): a header for the answer that accepts the connection",
+    "ws_accept": "(handle, subprotocol) -> int: accepts the connection, 0 when done and 1 when the peer left",
+    "ws_send_text": "(handle, text) -> int: 0 when sent, 1 when the peer left, 2 when the connection is closing",
+    "ws_send_bytes": "(handle, data) -> int: 0 when sent, 1 when the peer left, 2 when the connection is closing",
+    "ws_close": "(handle, code, reason) -> int: 0 when done, 1 when the peer left, 3 for a code that is not allowed",
+    "ws_abort": "(request, code, reason): closes the connection the way starlette answers a WebSocketException",
+    "ws_ctx": "(handle) -> int: the request of the connection, which fails once the application is over",
+    "ws_is": "(request) -> bool: whether the request opens a websocket",
+    "ws_fail": "(request, text): reports the exception that ended a websocket handler",
+    "ws_json": "(text) -> T: the text read as the type of the variable it is assigned to",
 }
 CANONICAL = {
     "Request": "WebRequest",
@@ -85,6 +104,10 @@ CANONICAL = {
     "BaseHTTPMiddleware": "BaseHTTPMiddleware",
     "ASGIApp": "int",
     "RequestResponseEndpoint": "int",
+    "WebSocket": "WebSocket",
+    "WebSocketDisconnect": "WebSocketDisconnect",
+    "WebSocketException": "WebSocketException",
+    "WebSocketRequestValidationError": "WebSocketRequestValidationError",
 }
 CHANGED = ("Response",)
 ENTRY = "web_entry"

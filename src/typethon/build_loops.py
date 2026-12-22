@@ -319,6 +319,8 @@ class LoopBuilder(BuildContext):
             self.iterator_loop(s)
         elif how is LoopKind.CONSUME:
             self.consume_loop(s)
+        elif how is LoopKind.WAITING:
+            self.waiting_loop(s)
         else:
             self.list_loop(s)
 
@@ -459,6 +461,15 @@ class LoopBuilder(BuildContext):
             self.element_ref(elem, self.item_at(s, items[0], counter), span_of(s.target))
 
         self.sequence_loop(s, [(iterable, view, kind)], enter, True)
+
+    def waiting_loop(self, s: ast.For) -> None:
+        assert isinstance(s.target, ast.Name)
+        elem, where, var = self.prog.types[s.target], span_of(s.target), self.var_place(s.target)
+
+        def enter(items: list[Local], counter: Local) -> None:
+            self.overwrite(var, moved(self.item_at(s, items[0], counter), elem, where), elem, where)
+
+        self.sequence_loop(s, [(self.loop_source(s), None, RefKind.SHARED)], enter, True)
 
     def str_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)

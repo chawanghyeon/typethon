@@ -88,6 +88,8 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `natives.py` | typed C functions the compiler's own typethon source calls by name, with the types each takes and gives, and the parsing of that source into nodes placed at the code it stands for | `rustc_codegen_ssa::mir::intrinsic` |
 | `native_calls.py` | the types of the `$native_...` calls: the C function whose argument types fit, mixed into the checker | `rustc_hir_typeck::callee` |
 | `digest_c.py` | the tables `digest.h` reads, the SHA and MD5 constants computed from the first primes and from sines, emitted before the header and only for a program that calls it | CPython `Modules/_hashopenssl.c` |
+| `web_mounts.py` | `app.mount` and `StaticFiles`: which app serves, which it mounts and at which path, and the route a served folder is, mixed into the scanner of `web.py` | starlette `routing.py` `Mount` |
+| `web_routes.py` | the routers of a program while `web.py` reads it: the settings each merges into its routes and the routes that wait to be made, and which parameters a websocket route may have | FastAPI `routing.py` |
 | `web_security.py` | `OAuth2PasswordBearer`, `HTTPBearer`, `HTTPBasic`, `APIKey*` and the classes of `fastapi.security`: the dependency function each scheme assigned at module level means, its 401 answer and the security scheme `openapi.py` lists | FastAPI `fastapi/security/` |
 | `web.py` | the routes, routers, handlers and options of a FastAPI app, read from the module and taken out of it | FastAPI `applications.py`, `routing.py` |
 | `web_rewrite.py` | each name of FastAPI in the program into the class or function of the prelude it stands for | |

@@ -132,6 +132,8 @@ layers = [
     "resolve",
     "consteval",
     "web",
+    "web_mounts",
+    "web_routes",
     "web_security",
     "web_rewrite",
     "web_state",

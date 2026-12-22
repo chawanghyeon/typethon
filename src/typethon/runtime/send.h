@@ -51,8 +51,6 @@ static void tt_send_hex(const unsigned char *bytes, int64_t n, char *out) {
     out[n * 2] = 0;
 }
 
-static tt_bytes tt_digest_hash(tt_str *name, tt_bytes *data, int line);
-
 static tt_str tt_send_header(tt_str *path, bool etag) {
     struct stat st;
     int64_t sec = 0, nsec = 0;

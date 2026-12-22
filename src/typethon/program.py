@@ -93,6 +93,7 @@ class LoopKind(Enum):
     MEMBERS = "members"
     ITERATOR = "iterator"
     CONSUME = "consume"
+    WAITING = "waiting"
 
 
 class Destructure(Enum):

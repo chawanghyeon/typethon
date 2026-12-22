@@ -381,3 +381,7 @@ def hide_locals(tree: ast.AST) -> None:
         for n in ast.walk(node):
             if isinstance(n, ast.Name) and n.id in names - given and not n.id.startswith("$"):
                 n.id = f"$_{n.id}"
+
+
+def called_method(base: ast.expr, name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
+    return placed(ast.Call(placed(ast.Attribute(base, name, ast.Load()), at), args, []), at)

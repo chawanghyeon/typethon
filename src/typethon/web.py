@@ -1,18 +1,16 @@
 import ast
-import re
 from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import replace
 
 from typethon.astutil import assigned_target, called_statement, is_none, method_call, placed, source_text
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
 from typethon.model_fields import text_keyed
-from typethon.natives import built
 from typethon.syntax import validate_annotation_order
-from typethon.types import Type
 from typethon.web_ids import evaluated_id
 from typethon.web_lower import WebProgram, lower_program
-from typethon.web_model import EnumTag, ModelFlags, Mount, Route, RouteSpec, WebApp, WebServer
+from typethon.web_model import EnumTag, ModelFlags, Route, RouteSpec, WebApp, WebServer
+from typethon.web_mounts import Mounts
 from typethon.web_params import (
     Classifier,
     Function,
@@ -31,6 +29,17 @@ from typethon.web_params import (
     unit_of,
 )
 from typethon.web_rewrite import DEFAULT_STATUS, MEDIA, rewrite_program
+from typethon.web_routes import (
+    Declared,
+    Pending,
+    Responding,
+    Router,
+    Settings,
+    attach,
+    check_kinds,
+    combine,
+    reject_unknown,
+)
 from typethon.web_security import declare_security
 from typethon.web_state import lower_state
 from typethon.web_tasks import Scheduled
@@ -70,6 +79,8 @@ APP_OPTIONS = (
     "root_path",
     "root_path_in_servers",
 )
+SOCKET_OPTIONS = ("name", "dependencies")
+SOCKET_ERRORS = ("WebSocketException", "WebSocketRequestValidationError", "WebSocketDisconnect")
 INFO_OPTIONS = {
     "terms_of_service": "termsOfService",
     "contact": "contact",
@@ -92,90 +103,6 @@ RESPONSE_CLASSES = (
 BODY_CLASSES = ("JSONResponse", "HTMLResponse", "PlainTextResponse", "RedirectResponse", "Response")
 UNSUPPORTED_RESPONSES = ("ORJSONResponse", "UJSONResponse")
 WEB_MODULES = ("fastapi", "starlette", "uvicorn")
-MOUNT_PATH = re.compile(r"(?:[^{}]|\{[A-Za-z_][A-Za-z0-9_]*(?::(?:str|path|int|float|uuid))?\})*")
-MOUNT_DEPTH = 4
-MOUNT_PARAMS = 7
-NESTING = f"mounts nest at most {MOUNT_DEPTH} deep, and an app is never mounted in itself or in an app it mounts"
-STATIC_OPTIONS = ("directory", "html", "check_dir", "follow_symlink")
-STATIC_METHODS = '["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"]'
-STATIC_ALIASES = {
-    "ttw_Request": "starlette.requests.Request",
-    "ttw_Response": "starlette.responses.Response",
-}
-
-
-@dataclass
-class Settings:
-    tags: tuple[str, ...] = ()
-    dependencies: tuple[ast.expr, ...] = ()
-    responses: dict[int | str, dict[str, object]] = field(default_factory=dict)
-    deprecated: bool = False
-    include_in_schema: bool = True
-    unique_id: str | None = None
-    response_class: ast.expr | None = None
-
-
-@dataclass
-class Pending:
-    node: Function
-    path: str
-    methods: tuple[str, ...]
-    options: dict[str, ast.expr]
-    settings: Settings
-    at: ast.AST
-
-
-@dataclass
-class Router:
-    prefix: str = ""
-    settings: Settings = field(default_factory=Settings)
-    pending: list[Pending] = field(default_factory=list)
-    app: WebApp | None = None
-    webhooks: list[Pending] = field(default_factory=list)
-    overrides: dict[str, ast.expr] = field(default_factory=dict)
-
-
-@dataclass
-class Declared:
-    node: Function
-    path: ast.expr
-    options: dict[str, ast.expr]
-    at: ast.AST
-
-
-@dataclass
-class Responding:
-    returns: Type | None
-    passthrough: bool
-    response_class: str
-    model: ast.expr | None
-    flags: ModelFlags
-    unmodeled: bool
-
-
-def combine(outer: Settings, inner: Settings) -> Settings:
-    return Settings(
-        tags=(*outer.tags, *inner.tags),
-        dependencies=(*outer.dependencies, *inner.dependencies),
-        responses={**outer.responses, **inner.responses},
-        deprecated=outer.deprecated or inner.deprecated,
-        include_in_schema=outer.include_in_schema and inner.include_in_schema,
-        unique_id=inner.unique_id or outer.unique_id,
-        response_class=outer.response_class if inner.response_class is None else inner.response_class,
-    )
-
-
-def attach(router: Router, route: Pending) -> None:
-    settings = combine(router.settings, route.settings)
-    router.pending.append(
-        Pending(route.node, router.prefix + route.path, route.methods, route.options, settings, route.at)
-    )
-
-
-def reject_unknown(options: dict[str, ast.expr], allowed: tuple[str, ...], what: str) -> None:
-    for name, value in options.items():
-        if name not in allowed:
-            raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}=...` is not supported in {what} yet")
 
 
 def is_web_import(node: ast.stmt) -> bool:
@@ -196,7 +123,7 @@ def is_main_guard(node: ast.If) -> bool:
     )
 
 
-class Scanner:
+class Scanner(Mounts):
     def __init__(self, unit: Unit, errors: Diagnostics) -> None:
         self.unit = unit
         self.errors = errors
@@ -405,86 +332,18 @@ class Scanner:
         prefix = text_option(options, "prefix", self.literals) or ""
         included = self.settings_of(options)
         for p in list(source.pending):
-            attach(target, Pending(p.node, prefix + p.path, p.methods, p.options, combine(included, p.settings), p.at))
-
-    def method_mount(self, target: Router, call: ast.Call) -> None:
-        owner = self.require_app(target, call)
-        names, options = ("path", "app"), keywords(call)
-        reject_unknown(options, (*names, "name"), "`mount(...)`")
-        found = dict(zip(names, call.args, strict=False))
-        if len(call.args) > len(names) or {*found} & {*options} or not {*names} <= {*found, *options}:
-            raise error_at(call, Code.INVALID_ARGUMENTS, "`mount` takes the path and the app, then `name=` by name")
-        given = found | options
-        text_option(options, "name", self.literals)
-        path, mounted = self.mount_path(given["path"]), given["app"]
-        if isinstance(mounted, ast.Call) and self.unit.imports.web_name(mounted.func) == "StaticFiles":
-            self.mount_files(target, path, mounted, call)
-        else:
-            owner.mounts.append(Mount(path, self.mounted_app(mounted), len(target.pending), call))
-
-    def mount_path(self, e: ast.expr) -> str:
-        path = self.literals.value(e)
-        if not isinstance(path, str) or (path and not path.startswith("/")) or not MOUNT_PATH.fullmatch(path):
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENTS,
-                "the path of a mount is empty or starts with `/`, and may hold parameters as `{name}` or `{name:int}`",
-            )
-        names = re.findall(r"\{([^}:]+)", path)
-        if len(names) != len({*names}) or "path" in names or len(names) > MOUNT_PARAMS:
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENTS,
-                f"a mount path has at most {MOUNT_PARAMS} parameters, each named once, none `path`",
-            )
-        return path.rstrip("/")
-
-    def mounted_app(self, e: ast.expr) -> WebApp:
-        router = self.known_router(e)
-        if router is None or router.app is None:
-            raise error_at(
-                e,
-                Code.UNRESOLVED_REFERENCE,
-                f"`{source_text(e)}` is not a `FastAPI` app of this program",
-                help_only("`mount` takes an app declared before it"),
-            )
-        return router.app
+            merged = combine(included, p.settings)
+            attach(target, Pending(p.node, prefix + p.path, p.methods, p.options, merged, p.at, p.websocket))
 
     def method_add_api_route(self, target: Router, call: ast.Call) -> None:
         if len(call.args) != 2:
             raise error_at(call, Code.INVALID_ARGUMENTS, "`add_api_route` takes the path and the function by position")
         self.add_route(target, Declared(self.function_of(call.args[1]), call.args[0], keywords(call), call))
 
-    def mount_files(self, router: Router, prefix: str, files: ast.Call, at: ast.Call) -> None:
-        options = self.call_options(files)
-        reject_unknown(options, STATIC_OPTIONS, "`StaticFiles(...)`")
-        directory = text_option(options, "directory", self.literals)
-        if directory is None:
-            raise error_at(
-                files, Code.INVALID_ARGUMENTS, '`StaticFiles` takes `directory` as a text, as `directory="static"`'
-            )
-        html = flag(options, "html", self.literals, False)
-        follow = flag(options, "follow_symlink", self.literals, False)
-        flag(options, "check_dir", self.literals, True)
-        self.static_route(router, prefix, (directory, html, follow), at)
-
-    def static_route(self, router: Router, prefix: str, given: tuple[str, bool, bool], at: ast.Call) -> None:
-        name = f"ttw_static_{len(self.mounted)}"
-        directory, html, follow = given
-        body = f"return ttw__static_response(request, {directory!r}, static_path, {html}, {follow})"
-        head = f"async def {name}(static_path: str, request: ttw_Request) -> ttw_Response:"
-        [node] = built(f"{head}\n    {body}\n", at)
-        assert isinstance(node, ast.AsyncFunctionDef)
-        self.unit.imports.names.update(STATIC_ALIASES)
-        self.unit.defs[name] = node
-        self.mounted.append(node)
-        self.needs.add("files")
-        options = {
-            "methods": ast.parse(STATIC_METHODS, mode="eval").body,
-            "include_in_schema": ast.parse("False", mode="eval").body,
-        }
-        path = placed(ast.Constant(f"{prefix}/{{static_path:path}}"), at)
-        self.add_route(router, Declared(node, path, options, at))
+    def method_add_api_websocket_route(self, target: Router, call: ast.Call) -> None:
+        if len(call.args) != 2:
+            raise error_at(call, Code.INVALID_ARGUMENTS, "`add_api_websocket_route` takes the path and the function")
+        self.add_route(target, Declared(self.function_of(call.args[1]), call.args[0], keywords(call), call, True))
 
     def method_add_middleware(self, target: Router, call: ast.Call) -> None:
         self.require_app(target, call).middleware.append(call)
@@ -511,6 +370,8 @@ class Scanner:
         name = self.unit.imports.web_name(exception) or (exception.id if isinstance(exception, ast.Name) else None)
         if name is None:
             raise error_at(exception, Code.INVALID_EXCEPT, "an exception handler is registered for an exception class")
+        if name in SOCKET_ERRORS:
+            raise error_at(exception, Code.UNSUPPORTED_SYNTAX, f"a handler for `{name}` is not supported yet")
         self.require_app(target, exception).handlers["HTTPException" if name == "StarletteHTTPException" else name] = (
             function
         )
@@ -552,7 +413,7 @@ class Scanner:
         return self.routers.get(e.id) if isinstance(e, ast.Name) else None
 
     def router_decorator(self, router: Router, node: Function, d: ast.Call, attr: str) -> bool:
-        if attr in ROUTE_METHODS or attr == "api_route":
+        if attr in ROUTE_METHODS or attr in ("api_route", "websocket"):
             self.add_route(router, self.declared(node, d, attr))
         elif attr == "exception_handler" and len(d.args) == 1:
             self.handle(router, d.args[0], node.name)
@@ -575,6 +436,8 @@ class Scanner:
         path = d.args[0] if d.args else options.pop("path", None)
         if path is None:
             raise error_at(d, Code.INVALID_ARGUMENTS, f"`{attr}` takes the path of the route")
+        if attr == "websocket":
+            return Declared(node, path, options, d, True)
         if attr != "api_route":
             options["methods"] = placed(ast.List([placed(ast.Constant(attr.upper()), d)], ast.Load()), d)
         return Declared(node, path, options, d)
@@ -586,11 +449,12 @@ class Scanner:
         return tuple(str(m).upper() for m in methods)
 
     def add_route(self, router: Router, d: Declared) -> None:
-        reject_unknown(d.options, ROUTE_OPTIONS, "a route")
+        reject_unknown(d.options, SOCKET_OPTIONS if d.websocket else ROUTE_OPTIONS, "a route")
         template = self.literals.value(d.path)
         if not isinstance(template, str) or (template and not template.startswith(("/", "{$"))):
             raise error_at(d.path, Code.INVALID_ARGUMENTS, "the path of a route is a text that starts with `/`")
-        attach(router, Pending(d.node, template, self.methods_of(d), d.options, self.settings_of(d.options), d.at))
+        methods = () if d.websocket else self.methods_of(d)
+        attach(router, Pending(d.node, template, methods, d.options, self.settings_of(d.options), d.at, d.websocket))
 
     def main_guard(self, node: ast.If) -> bool:
         body = node.body
@@ -712,19 +576,36 @@ class Scanner:
         self.dropped.update(p.node.name for p in router.pending)
         return [self.materialize(p, app).route for p in router.pending]
 
-    def materialize(self, p: Pending, app: WebApp) -> RouteSpec:
-        names = path_names_of(p.path)
-        out = self.responding(p.node, p.options, p.settings)
-        route = Route(
+    def bare_route(self, p: Pending, app: WebApp) -> Route:
+        names, overrides = path_names_of(p.path), self.routers[app.variable].overrides
+        return Route(
             path=p.path,
             methods=p.methods,
             func=p.node.name,
             name=text_option(p.options, "name", self.literals) or p.node.name,
-            params=Classifier(self.unit, names, self.routers[app.variable].overrides).params(p.node),
-            returns=out.returns,
+            params=Classifier(self.unit, names, overrides).params(p.node),
+            returns=None,
             node=p.node,
-            response_model=p.options.get("response_model"),
             is_async=isinstance(p.node, ast.AsyncFunctionDef),
+            dependencies=[route_dependency(e, self.unit, names, overrides) for e in p.settings.dependencies],
+            websocket=p.websocket,
+        )
+
+    def materialize_socket(self, p: Pending, app: WebApp) -> RouteSpec:
+        if not isinstance(p.node, ast.AsyncFunctionDef):
+            raise error_at(p.node, Code.INVALID_ASYNC, "a websocket route is an `async def`, as FastAPI awaits it")
+        route = replace(self.bare_route(p, app), include_in_schema=False, media_type=None)
+        check_kinds(route)
+        return RouteSpec(route, False, "", None, ModelFlags(), app=app.index)
+
+    def materialize(self, p: Pending, app: WebApp) -> RouteSpec:
+        if p.websocket:
+            return self.materialize_socket(p, app)
+        out = self.responding(p.node, p.options, p.settings)
+        route = replace(
+            self.bare_route(p, app),
+            returns=out.returns,
+            response_model=p.options.get("response_model"),
             status_code=self.status_of(p.options.get("status_code"), out.response_class),
             tags=p.settings.tags,
             summary=text_option(p.options, "summary", self.literals),
@@ -733,16 +614,13 @@ class Scanner:
             operation_id=text_option(p.options, "operation_id", self.literals),
             deprecated=p.settings.deprecated,
             include_in_schema=p.settings.include_in_schema,
-            dependencies=[
-                route_dependency(e, self.unit, names, self.routers[app.variable].overrides)
-                for e in p.settings.dependencies
-            ],
             responses=p.settings.responses,
             media_type=MEDIA[out.response_class],
             openapi_extra=self.literal_dict(p.options.get("openapi_extra")),
             callbacks=self.callbacks_of(p.options.get("callbacks"), app),
         )
         route.unique_id = route.operation_id or self.generated_id(p, route)
+        check_kinds(route)
         return RouteSpec(
             route,
             out.passthrough,
@@ -762,77 +640,6 @@ class Scanner:
     def docstring(self, node: Function) -> str | None:
         text = ast.get_docstring(node)
         return text.split("\f")[0] if text else None
-
-    def root_app(self) -> WebApp:
-        assert self.apps
-        mounted = {id(m.app) for a in self.apps.values() for m in a.mounts}
-        free = [a for a in self.apps.values() if id(a) not in mounted]
-        served = self.apps.get(self.serving) if self.serving is not None else None
-        named = [a for a in free if a.variable == "app"]
-        if served is None:
-            served = free[0] if len(free) == 1 else named[0] if named else None
-        if served is None and not free:
-            raise error_at(next(m.at for a in self.apps.values() for m in a.mounts), Code.INVALID_ARGUMENTS, NESTING)
-        if served is None:
-            first, other = free[:2]
-            raise error_at(
-                self.sites[other.variable],
-                Code.NAME_CONFLICT,
-                f"`{first.variable}` and `{other.variable}` are both served, as neither is mounted in the other",
-                help_only(f"mount one with `{first.variable}.mount(path, {other.variable})`"),
-            )
-        return served
-
-    def walk(self, app: WebApp, above: tuple[WebApp, ...], dynamic: bool, found: list[WebApp]) -> None:
-        here = (*above, app)
-        if all(app is not seen for seen in found):
-            found.append(app)
-        for mount in app.mounts:
-            inside = dynamic or "{" in mount.path
-            if any(mount.app is a for a in here) or len(here) > MOUNT_DEPTH:
-                raise error_at(mount.at, Code.INVALID_ARGUMENTS, NESTING)
-            if inside and mount.app.root_path_in_servers and "servers" in mount.app.extra:
-                raise error_at(
-                    mount.at,
-                    Code.INVALID_ARGUMENTS,
-                    "an app mounted at a path with parameters cannot give `servers`, as its document names that path",
-                    help_only("give `root_path_in_servers=False` to the mounted app, or drop `servers`"),
-                )
-            self.walk(mount.app, here, inside, found)
-
-    def mounted_apps(self) -> list[WebApp]:
-        root = self.root_app()
-        found: list[WebApp] = []
-        self.walk(root, (), False, found)
-        for app in self.apps.values():
-            if all(app is not seen for seen in found):
-                raise error_at(
-                    self.sites[app.variable],
-                    Code.NAME_CONFLICT,
-                    f"`{app.variable}` is not mounted in the served app `{root.variable}`",
-                    help_only(f"mount it with `{root.variable}.mount(path, {app.variable})`"),
-                )
-            if app is not root and app.root_path:
-                raise error_at(
-                    self.sites[app.variable],
-                    Code.UNSUPPORTED_SYNTAX,
-                    "a mounted app takes no `root_path`, as the path it is mounted at is its root",
-                )
-            if app is not root and app.middleware:
-                raise error_at(
-                    app.middleware[0],
-                    Code.UNSUPPORTED_SYNTAX,
-                    "middleware of a mounted app is not supported yet",
-                    help_only("add it to the served app"),
-                )
-            if app is not root and (app.lifespan is not None or app.startup or app.shutdown):
-                raise error_at(
-                    self.sites[app.variable],
-                    Code.UNSUPPORTED_SYNTAX,
-                    "a mounted app starts no `lifespan` or event handler of its own, as starlette's `Mount` runs none",
-                    help_only("give them to the served app"),
-                )
-        return found
 
     def program(self, kept: list[ast.stmt]) -> WebProgram:
         apps = self.mounted_apps()

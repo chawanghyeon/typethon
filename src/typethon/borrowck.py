@@ -1,9 +1,10 @@
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from typethon.codes import Code
 from typethon.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
-from typethon.effects import Effects, Roots, assigns, nodes, passes_on, results
+from typethon.effects import Effect, Effects, Roots, assigns, nodes, passes_on, results
 from typethon.errors import (
     Applicability,
     CompileError,
@@ -50,6 +51,7 @@ from typethon.mir import (
     Terminator,
     Yield,
     defined,
+    is_reference,
     movable,
     moves_part,
     moves_whole,
@@ -145,6 +147,7 @@ class Loan:
     kind: RefKind
     holder: Local
     call: int | None
+    keepers: tuple[Local, ...] = ()
 
     @property
     def two_phase(self) -> bool:
@@ -359,6 +362,10 @@ class BorrowChecker:
         self.shared = {
             i: d.text for i, d in enumerate(body.locals) if d.kind is Kind.GLOBAL and d.text in effects.changed
         }
+        params = effects.prog.funcs[body.name].params
+        self.shared |= {
+            i: body.locals[i].text for i, p in enumerate(params, 1) if (body.name, p.name) in effects.awaited
+        }
         self.loans: list[Loan] = []
         by_stmt: dict[int, list[Loan]] = {}
         for block in body.blocks:
@@ -372,6 +379,7 @@ class BorrowChecker:
                 elif isinstance(stmt, Keep):
                     self.loans.append(Loan(len(self.loans), stmt.place, RefKind.SHARED, stmt.holder, None))
                     by_stmt[id(stmt)] = [self.loans[-1]]
+        self.share_borrows()
         activated: dict[int, int] = {}
         for loan in [loan for loan in self.loans if loan.two_phase]:
             activated[loan.id] = len(self.loans)
@@ -389,6 +397,22 @@ class BorrowChecker:
             Keeping(self.iterators, set(self.lent_by), activated, effects.roots, self.views),
         )
         self.reach = solve(body, self.loan_analysis)
+
+    def share_borrows(self) -> None:
+        held = 0
+        while held < len(self.shared):
+            held = len(self.shared)
+            for loan in self.loans:
+                if loan.place.local in self.shared and self.body.locals[loan.holder].ref is not None:
+                    self.shared.setdefault(loan.holder, self.shared[loan.place.local])
+        for node in nodes(self.body) if self.shared else []:
+            func = self.effects.made_coroutine(node)
+            for op, p in zip(node_operands(node), [] if func is None else func.params, strict=False):
+                if func is not None and isinstance(op, Copy) and self.lends_shared(op.place):
+                    self.wanted.shared.add((func.name, p.name))
+
+    def lends_shared(self, place: Place) -> bool:
+        return place.local in self.shared and is_reference(self.body, place)
 
     def lending(self, node: Statement | Terminator) -> RefMode | None:
         if not isinstance(node, Call) or not isinstance(node.callee, FnDef) or node.destination is None:
@@ -435,7 +459,10 @@ class BorrowChecker:
         for loan_id, keeper in sorted(kept):
             if keeper in live:
                 keepers.setdefault(loan_id, []).append(keeper)
-        return [replace(self.loans[i], holder=self.blamed(self.loans[i], k)) for i, k in sorted(keepers.items())]
+        return [
+            replace(self.loans[i], holder=self.blamed(self.loans[i], k), keepers=tuple(k))
+            for i, k in sorted(keepers.items())
+        ]
 
     def blamed(self, loan: Loan, keepers: list[Local]) -> Local:
         named = [k for k in keepers if self.body.locals[k].name]
@@ -561,8 +588,24 @@ class BorrowChecker:
             effect.writes |= self.reached(stmt)
         for loan in loans:
             name = self.shared[loan.place.local]
-            if waits or name in effect.writes or (loan.kind is RefKind.MUT and name in effect.reads):
+            if (waits and not self.outlives(stmt, loan)) or self.reaches(effect, loan, name):
                 raise error_in(stmt.span, Code.BORROW_CONFLICT, *effect_conflict(name, stmt, name in effect.writes))
+
+    def reaches(self, effect: Effect, loan: Loan, name: str) -> bool:
+        return name in effect.writes or (loan.kind is RefKind.MUT and name in effect.reads)
+
+    def outlives(self, stmt: Statement | Terminator, loan: Loan) -> bool:
+        whole = ("", self.shared[loan.place.local]) not in self.effects.replaced
+        return (
+            isinstance(stmt, Await)
+            and whole
+            and self.effects.steady(self.body, loan.place)
+            and all(self.points_at_whole(keeper) for keeper in loan.keepers)
+        )
+
+    def points_at_whole(self, keeper: Local) -> bool:
+        waiting = isinstance(self.body.locals[keeper].ty, CoroT)
+        return waiting or (keeper in self.shared and keeper not in self.lent_by)
 
     def check_assign(self, stmt: Assign, uninit: Unset, loans: list[Loan]) -> None:
         rv = stmt.rvalue
@@ -815,8 +858,10 @@ def loop_conflict(kind: Access, root: str) -> str:
     return f"cannot change `{root}` while looping over it"
 
 
-def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wanted:
-    fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, bodies)
+def check_borrows(
+    bodies: list[Body], prog: Program, errors: Diagnostics, awaited: Collection[tuple[str, str]] = ()
+) -> Wanted:
+    fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, bodies, awaited)
     wanted = Wanted()
     for body in bodies:
         checker = BorrowChecker(body, fields, effects)

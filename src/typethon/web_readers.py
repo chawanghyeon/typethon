@@ -159,15 +159,21 @@ def read_function(name: str, read: Read, site: WebSite) -> str:
     )
 
 
-def request_reader(name: str, t: Type) -> str:
+def json_reader(name: str, t: Type, params: str, text: str) -> str:
     ct = ctype(t)
-    return request_function(
-        ct,
-        name,
-        f"{ct} r = {zero(t)}; tt_json_doc doc = {{0}}; "
-        "tt_errors e = {0}; if (!tt_json_parse_python(&tt_web_of(request)->request->body, &doc)) "
+    return (
+        f"static {ct} tt_web_{name}({params}int line) {{ (void)line; {ct} r = {zero(t)}; tt_json_doc doc = {{0}}; "
+        f"tt_errors e = {{0}}; if (!tt_json_parse_python({text}, &doc)) "
         "tt_errors_json_invalid(&e, &doc, NULL); "
         f"else if (!{reader(t)}(doc.root, &r, &e, NULL)) r = {zero(t)}; if (!tt_unwinding && e.count) "
         "tt_raise_str(TT_VALUE_ERROR, tt_str_view(e.data.ptr, (int64_t)e.data.len), line); "
-        "tt_errors_drop(&e); tt_json_free(&doc); return r;",
+        "tt_errors_drop(&e); tt_json_free(&doc); return r; }"
     )
+
+
+def request_reader(name: str, t: Type) -> str:
+    return json_reader(name, t, "void *request, ", "&tt_web_of(request)->request->body")
+
+
+def message_reader(name: str, t: Type) -> str:
+    return json_reader(name, t, "tt_str *text, ", "text")

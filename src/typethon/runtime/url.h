@@ -22,6 +22,7 @@ typedef struct {
 typedef struct {
     const tt_seg *segs;
     int64_t count, params;
+    bool hidden;
 } tt_route;
 
 typedef struct {
@@ -317,7 +318,7 @@ static bool tt_route_compile(const char *pattern, tt_route *out) {
         }
         segs[count++] = seg;
     }
-    *out = (tt_route){segs, count, params};
+    *out = (tt_route){.segs = segs, .count = count, .params = params};
     return true;
 }
 
@@ -392,6 +393,6 @@ static bool tt_url_redirect_slashes(const tt_route *routes, int64_t count, const
         tt_text_put(to, "/", 1);
     }
     for (int64_t i = 0; i < count; i++)
-        if (tt_route_match(&routes[i], to->ptr, (int64_t)to->len, NULL)) return true;
+        if (!routes[i].hidden && tt_route_match(&routes[i], to->ptr, (int64_t)to->len, NULL)) return true;
     return false;
 }

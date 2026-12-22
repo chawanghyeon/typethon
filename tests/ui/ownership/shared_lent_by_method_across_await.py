@@ -1,0 +1,39 @@
+import asyncio
+from collections.abc import Iterator
+
+
+class Row:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+class Room:
+    def __init__(self) -> None:
+        self.rows = [Row("a"), Row("b")]
+
+    def add(self, name: str) -> None:
+        self.rows.append(Row(name))
+
+    def first(self) -> Row:
+        return self.rows[0]
+
+    def names(self) -> Iterator[str]:
+        for row in self.rows:
+            yield row.name
+
+    async def show(self) -> str:
+        row = self.first()
+        await asyncio.sleep(0)
+        return row.name
+
+
+room = Room()
+
+
+async def main() -> None:
+    room.add("c")
+    print(await room.show())
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

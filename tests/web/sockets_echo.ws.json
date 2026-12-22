@@ -1,0 +1,109 @@
+[
+ {
+  "path": "/echo",
+  "send": [
+   [
+    "text",
+    "hi"
+   ],
+   [
+    "text",
+    "h\u00e9llo"
+   ],
+   [
+    "close",
+    1000,
+    "bye"
+   ]
+  ]
+ },
+ {
+  "path": "/echo",
+  "send": [
+   [
+    "ping",
+    "abc"
+   ],
+   [
+    "text",
+    "x"
+   ],
+   [
+    "close"
+   ]
+  ]
+ },
+ {
+  "path": "/echo",
+  "send": [
+   [
+    "frag",
+    "text",
+    "he",
+    "llo"
+   ],
+   [
+    "close",
+    1001,
+    ""
+   ]
+  ]
+ },
+ {
+  "path": "/echo",
+  "send": [
+   [
+    "raw_hex",
+    "8180000000ff"
+   ]
+  ]
+ },
+ {
+  "path": "/bytes",
+  "send": [
+   [
+    "bytes",
+    "AQI="
+   ],
+   [
+    "close"
+   ]
+  ]
+ },
+ {
+  "path": "/items/7/lobby?q=3",
+  "headers": {
+   "User-Agent": "probe",
+   "Cookie": "session=abc"
+  },
+  "send": []
+ },
+ {
+  "path": "/items/x/lobby",
+  "send": []
+ },
+ {
+  "path": "/guarded?token=secret",
+  "send": []
+ },
+ {
+  "path": "/guarded?token=nope",
+  "send": []
+ },
+ {
+  "path": "/guarded",
+  "send": []
+ },
+ {
+  "path": "/refuse",
+  "send": []
+ },
+ {
+  "path": "/after",
+  "send": []
+ },
+ {
+  "path": "/nowhere",
+  "send": []
+ }
+]
