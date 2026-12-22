@@ -3,7 +3,18 @@ import copy
 from collections.abc import Container
 from typing import TypeVar
 
-from typethon.astutil import empty_set, generic_name, hide_locals, is_docstring, subscripts, tree_text, union_parts
+from typethon.astutil import (
+    called,
+    called_method,
+    empty_set,
+    generic_name,
+    hide_locals,
+    is_docstring,
+    placed,
+    subscripts,
+    tree_text,
+    union_parts,
+)
 from typethon.codes import Code
 from typethon.decimals import decimal_text
 from typethon.errors import error_at
@@ -54,11 +65,21 @@ SET_FIELD = "model_set"
 S = TypeVar("S", bound=ast.stmt)
 
 
-def helper_functions(at: ast.AST) -> list[ast.stmt]:
-    text = (HELPER_ERROR + HELPER_FAILED + HELPER_UNEVEN).replace("VERSION", pydantic_version())
+def support(text: str, at: ast.AST) -> list[ast.stmt]:
     tree = ast.parse(text)
     hide_locals(tree)
     return [located(node, at) for node in tree.body]
+
+
+def helper_functions(at: ast.AST) -> list[ast.stmt]:
+    return support((HELPER_ERROR + HELPER_FAILED + HELPER_UNEVEN).replace("VERSION", pydantic_version()), at)
+
+
+def validated(node: ast.Call, name: str, parts: list[ast.expr]) -> ast.expr:
+    merged = parts[0]
+    for part in parts[1:]:
+        merged = called("$json_merge", [merged, part, placed(ast.Constant(name), node)], node)
+    return called_method(node.func, "model_validate", [merged], node)
 
 
 def immutable(annotation: ast.expr) -> bool:
@@ -293,7 +314,7 @@ def init_function(decl: ModelDecl) -> ast.FunctionDef:
 
 
 def shown_functions(decl: ModelDecl) -> list[str]:
-    names = [*(f.name for f in decl.fields), *decl.computed]
+    names = [*(f.name for f in decl.fields if f.shown), *decl.computed]
 
     def joined(separator: str) -> str:
         parts = [f"{f'{separator if i else str()}{name}='!r} + repr(self.{name})" for i, name in enumerate(names)]

@@ -1,0 +1,28 @@
+app_name='Dot Env App' debug=True workers=4 ratio=0.25 tags=['x', 'y'] secret=SecretStr('**********') empty='' missing='kept'
+True
+app_name='init' debug=True workers=9 ratio=0.25 tags=['x', 'y'] secret=SecretStr('**********') empty='' missing='kept'
+1 validation error for Strict
+unknown_key
+  Extra inputs are not permitted [type=extra_forbidden, input_value='1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden
+3 validation errors for Bad
+workers
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='many', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/int_parsing
+ratio
+  Input should be a valid number, unable to parse string as a number [type=float_parsing, input_value='fast', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/float_parsing
+debug
+  Input should be a valid boolean, unable to interpret input [type=bool_parsing, input_value='maybe', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/bool_parsing
+error parsing value for field "tags" from source "DotEnvSettingsSource"
+True 7
+given
+host='localhost' port=8000
+host='localhost' port=1
+True none
+1 validation error for Needed
+api_key
+  Field required [type=missing, input_value={}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+api_key='k' retries=3

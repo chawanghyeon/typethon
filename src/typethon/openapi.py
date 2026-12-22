@@ -18,6 +18,7 @@ from typethon.openapi_schema import (
 )
 from typethon.types import NONE, ClassT, OptT, Type
 from typethon.web_model import (
+    JSON_MARK,
     Dependency,
     Model,
     ModelField,
@@ -54,6 +55,7 @@ FONTS = "https://fonts.googleapis.com/css?family=Montserrat:300,400,700|Roboto:3
 OAUTH2_REDIRECT = "/docs/oauth2-redirect"
 ROOT_RAW = "\x01"
 ROOT_JSON = "\x02"
+RUNTIME_QUOTED = re.compile(r'"\\u0003([0-9a-z])"')
 SWAGGER_PARAMETERS: Json = {
     "dom_id": "#swagger-ui",
     "layout": "BaseLayout",
@@ -526,6 +528,7 @@ def served_at(document: dict[str, object], root: str, app: WebApp) -> dict[str, 
 def openapi_bytes(app: WebApp, root: str = "") -> bytes:
     document = served_at(openapi_document(app), root, app)
     text = json.dumps(document, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":"))
+    text = RUNTIME_QUOTED.sub(lambda found: JSON_MARK + found.group(1), text)
     return (text.replace('"\\u0001"', ROOT_JSON) if root == ROOT_RAW else text).encode("utf-8")
 
 

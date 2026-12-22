@@ -8,6 +8,18 @@ from typethon.types import LitT, Type
 
 DEFAULT_VERSION = "2.10"
 HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
+RUNTIME_KEYS = ("title", "summary", "description", "version")
+RUNTIME_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
+RAW_MARK = "\x03"
+JSON_MARK = "\x04"
+
+
+def runtime_slot(app_index: int, key: str) -> int:
+    return app_index * len(RUNTIME_KEYS) + RUNTIME_KEYS.index(key)
+
+
+def runtime_marker(app_index: int, key: str) -> str:
+    return RAW_MARK + RUNTIME_DIGITS[runtime_slot(app_index, key)]
 
 
 def path_format(path: str) -> str:
@@ -229,6 +241,7 @@ class WebApp:
     index: int = 0
     first: int = 0
     mounts: list["Mount"] = field(default_factory=list)
+    runtime: dict[str, ast.expr] = field(default_factory=dict)
 
 
 @dataclass(eq=False)

@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/info"},
+  {"method": "GET", "path": "/limits"},
+  {"method": "GET", "path": "/settings"},
+  {"method": "GET", "path": "/openapi.json"},
+  {"method": "GET", "path": "/docs"},
+  {"method": "GET", "path": "/redoc"}
+]

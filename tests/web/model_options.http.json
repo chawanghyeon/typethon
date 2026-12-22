@@ -1,0 +1,7 @@
+[
+  {"method": "POST", "path": "/items", "json": {"itemName": "Hammer", "price": 9.5}},
+  {"method": "POST", "path": "/items", "json": {"item_name": "Saw"}},
+  {"method": "POST", "path": "/items", "json": {"price": 2}},
+  {"method": "GET", "path": "/shown"},
+  {"method": "GET", "path": "/openapi.json"}
+]

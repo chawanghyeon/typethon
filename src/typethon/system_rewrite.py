@@ -95,6 +95,8 @@ class SystemRewriter(ast.NodeTransformer):
         self.generic_visit(node)
         if self.active(node.func, "logging.basicConfig"):
             return self.basic_config(node)
+        if isinstance(node.func, ast.Attribute) and self.active(node.func, "os.environ.get"):
+            node.func.attr = "$get"
         if not (self.active(node.func, "os.path.join") and len(node.args) > 2 and not node.keywords):
             return node
         joined = node.args[0]

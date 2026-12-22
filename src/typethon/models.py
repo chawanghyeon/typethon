@@ -4,6 +4,7 @@ import inspect
 import re
 from collections.abc import Container
 from dataclasses import dataclass, field
+from functools import partial
 
 from typethon.astutil import (
     call_args,
@@ -24,10 +25,11 @@ from typethon.astutil import (
     subscripts,
     union_parts,
 )
-from typethon.class_shape import constant, is_field, methods_of
+from typethon.class_shape import constant, is_field, members, methods_of
 from typethon.codes import Code
 from typethon.errors import Applicability, CompileError, Diagnostics, Edit, Fix, Span, error_at, help_only, inserted
 from typethon.imports import renamed_import
+from typethon.model_annotated import annotated_hooks
 from typethon.model_fields import (
     ALIAS_GENERATORS,
     Config,
@@ -44,7 +46,17 @@ from typethon.model_fields import (
     served_by,
     with_aliases,
 )
-from typethon.model_source import GIVEN, SET_FIELD, field_lines, helper_functions, init_function, method_functions
+from typethon.model_settings import SETTINGS_SUPPORT, settings_call, settings_functions
+from typethon.model_source import (
+    GIVEN,
+    SET_FIELD,
+    field_lines,
+    helper_functions,
+    init_function,
+    method_functions,
+    support,
+    validated,
+)
 from typethon.model_types import CONSTRAINED, Unconstrained
 from typethon.type_adapters import Adapter, replace_adapters, rewrite_calls, take_adapters
 
@@ -57,6 +69,9 @@ SUPPORTED = (
     "RootModel",
     "SecretStr",
     "TypeAdapter",
+    "AfterValidator",
+    "BeforeValidator",
+    "PlainSerializer",
     "ValidationError",
     "computed_field",
     "field_serializer",
@@ -65,9 +80,12 @@ SUPPORTED = (
     "model_validator",
     *CONSTRAINED,
 )
-ROOTS = ("BaseModel", "RootModel")
+ROOTS = ("BaseModel", "RootModel", "BaseSettings")
+SETTINGS_NAMES = ("BaseSettings", "SettingsConfigDict", "SettingsError")
+SETTINGS_MODULE = "pydantic_settings"
 DECORATORS = ("field_validator", "model_validator", "computed_field", "field_serializer", "model_serializer")
 WHEN_USED = ("always", "json")
+SETTINGS_IMPORTS = ("os", "json")
 SUPPORT_IMPORTS = (
     ("dataclasses", "dataclass"),
     ("typethon", "inout"),
@@ -149,6 +167,7 @@ REASONS = {
     "ValidationInfo": "gives a validator the fields read before it, which a typed validator does not take",
     "SerializationInfo": "gives a serializer the dump options, which a typed serializer does not take",
 }
+MOVED = {"BaseSettings": "moved to `pydantic_settings`, as `from pydantic_settings import BaseSettings`"}
 REJECTED = {
     "model_construct": "builds an object from a `dict[str, Any]` unchecked; call the model with typed arguments",
     "model_json_schema": "gives a `dict[str, Any]`; the schema of the app is served at `/openapi.json`",
@@ -179,16 +198,20 @@ VALIDATION_ERROR = "class ValidationError(ValueError):\n    pass"
 
 
 def pydantic_import(node: ast.stmt) -> bool:
+    roots = ("pydantic", SETTINGS_MODULE)
     if isinstance(node, ast.ImportFrom):
-        return (node.module or "").split(".")[0] == "pydantic"
-    return isinstance(node, ast.Import) and any(a.name.split(".")[0] == "pydantic" for a in node.names)
+        return (node.module or "").split(".")[0] in roots
+    return isinstance(node, ast.Import) and any(a.name.split(".")[0] in roots for a in node.names)
 
 
 def checked_import(node: ast.ImportFrom, alias: ast.alias) -> None:
-    allowed = {"pydantic": SUPPORTED, "pydantic.alias_generators": ALIAS_GENERATORS}.get(node.module or "", ())
+    modules = {"pydantic": SUPPORTED, "pydantic.alias_generators": ALIAS_GENERATORS, SETTINGS_MODULE: SETTINGS_NAMES}
+    allowed = modules.get(node.module or "", ())
     if alias.asname is not None:
         raise renamed_import(node, alias)
     if alias.name not in allowed:
+        if alias.name in MOVED and node.module == "pydantic":
+            raise error_at(node, Code.UNRESOLVED_IMPORT, f"`pydantic.{alias.name}` {MOVED[alias.name]}")
         if alias.name in REASONS and node.module == "pydantic":
             message = f"typethon has no `pydantic.{alias.name}`, which {REASONS[alias.name]}"
             raise error_at(node, Code.UNRESOLVED_IMPORT, message, help_only("write the field as `str` and check it"))
@@ -589,7 +612,7 @@ def serializers_of(
     return found, whole
 
 
-def declare(node: ast.ClassDef, decls: dict[str, ModelDecl]) -> ModelDecl:
+def declare(node: ast.ClassDef, decls: dict[str, ModelDecl], functions: dict[str, ast.FunctionDef]) -> ModelDecl:
     base = model_base(node, decls)
     assert base is not None
     extra = [b for b in node.bases if b is not base and generic_params(b) is None]
@@ -597,7 +620,8 @@ def declare(node: ast.ClassDef, decls: dict[str, ModelDecl]) -> ModelDecl:
         raise error_at(extra[0], Code.INVALID_CLASS_DEFINITION, "a model has one model base and `Generic[...]`")
     parent = decls.get(named_base(base) or "")
     body = read_body(node)
-    base_config = parent.config if parent is not None else Config()
+    fresh = Config(extra="forbid", settings=True) if named_base(base) == "BaseSettings" else Config()
+    base_config = parent.config if parent is not None else fresh
     config = apply_config(base_config, {**class_settings(node), **body.settings})
     rooted = named_base(base) == "RootModel"
     root = rooted or (parent is not None and parent.root)
@@ -605,6 +629,10 @@ def declare(node: ast.ClassDef, decls: dict[str, ModelDecl]) -> ModelDecl:
     if root and "root" in fields:
         fields["root"].root = True
     methods = classify(body.methods, fields)
+    hooks = annotated_hooks([f for f in fields.values() if any(f.node is item for item in body.fields)], functions)
+    methods.validators = [*hooks.validators, *methods.validators]
+    methods.serializers += hooks.serializers
+    node.body += hooks.methods
     own = {m.name for m in body.methods}
     if root and (methods.serializers or methods.whole):
         message = "a `RootModel` writes its `root` as it is; a serializer needs a model with fields"
@@ -736,11 +764,7 @@ def spread(node: ast.Call, decl: ModelDecl) -> ast.expr:
         parts += [*keyword_display(pending, node), kw.value]
         pending = []
     parts += keyword_display(pending, node)
-    merged = parts[0]
-    for part in parts[1:]:
-        merge = placed(ast.Name("$json_merge", ast.Load()), node)
-        merged = placed(ast.Call(merge, [merged, part, placed(ast.Constant(decl.name), node)], []), node)
-    return called_method(node.func, "model_validate", [merged], node)
+    return validated(node, decl.name, parts)
 
 
 class Sites(ast.NodeTransformer):
@@ -771,6 +795,8 @@ class Sites(ast.NodeTransformer):
     def rewritten(self, node: ast.Call) -> ast.expr:
         name = node.func.id if isinstance(node.func, ast.Name) else generic_name(node.func)
         decl = self.current if name == "cls" and self.current is not None else self.decls.get(name or "")
+        if decl is not None and decl.config.settings:
+            return settings_call(node, decl, partial(keyed_field, decl), widened)
         if decl is not None and any(kw.arg is None for kw in node.keywords):
             return spread(node, decl)
         if decl is not None:
@@ -785,7 +811,7 @@ def plain_field(f: FieldDecl) -> ast.AnnAssign:
     return placed(ast.AnnAssign(target, f.annotation, None, 1), f.node)
 
 
-def lower_class(decl: ModelDecl, scan: "Scan", diverges: bool) -> None:
+def lower_class(decl: ModelDecl, scan: "Scan", diverges: bool, names: Container[str]) -> None:
     node = decl.node
     own = [f for f in [*decl.fields, *decl.privates] if any(f.node is item for item in node.body)]
     body: list[ast.stmt] = [plain_field(f) for f in own]
@@ -793,7 +819,9 @@ def lower_class(decl: ModelDecl, scan: "Scan", diverges: bool) -> None:
         [marked] = ast.parse(f"{SET_FIELD}: int").body
         body.append(located(marked, node))
     body += methods_of([node])
-    body += [init_function(decl), *method_functions(decl, scan.used, scan.updates, diverges, scan.mutated)]
+    used = scan.used | {"model_validate"} if decl.config.settings else scan.used
+    body += [init_function(decl), *method_functions(decl, used, scan.updates, diverges, scan.mutated)]
+    body += settings_functions(decl, names)
     node.body = body
     node.bases = [b for b in node.bases if generic_params(b) is not None or named_base(b) not in ROOTS]
     node.keywords = []
@@ -814,13 +842,16 @@ def support_anchor(tree: ast.Module, decls: dict[str, ModelDecl], adapters: dict
     return models[0] if models else next((a.node for a in adapters.values()), None)
 
 
-def add_support(tree: ast.Module, first: ast.stmt, used: set[str]) -> None:
+def add_support(tree: ast.Module, first: ast.stmt, used: set[str], settings: bool) -> None:
     at = tree.body.index(first)
     made = ast.parse(VALIDATION_ERROR).body
     tree.body[at:at] = [located(n, first) for n in [*made, *helper_functions(first)]]
     imports: list[ast.stmt] = [ast.ImportFrom(module, [ast.alias(name)], 0) for module, name in SUPPORT_IMPORTS]
     if "model_copy" in used:
         imports.append(ast.Import([ast.alias("copy")]))
+    if settings:
+        tree.body[at:at] = support(SETTINGS_SUPPORT, first)
+        imports += [ast.Import([ast.alias(name)]) for name in SETTINGS_IMPORTS]
     start = insert_at(tree)
     anchor = tree.body[start] if start < len(tree.body) else first
     tree.body[start:start] = [located(n, anchor) for n in imports]
@@ -876,14 +907,16 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
     scan.visit(tree)
     adapters = take_adapters(tree, errors)
     decls: dict[str, ModelDecl] = {}
+    functions = members(tree)
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and model_base(node, decls) is not None:
             with errors.within():
-                decls[node.name] = declare(node, decls)
+                decls[node.name] = declare(node, decls, functions)
                 decls[node.name].tracked = (
                     tracked or "exclude_unset" in scan.keywords or "model_fields_set" in scan.used
                 )
     scan.mutated = scan.mutating(decls)
+    settings = any(d.config.settings for d in decls.values())
     Sites(decls, errors).visit(tree)
     rewrite_calls(tree, adapters, errors)
     enums = {
@@ -892,7 +925,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
     unlike = diverging(decls, enums)
     for decl in decls.values():
         with errors.within():
-            lower_class(decl, scan, decl.name in unlike)
+            lower_class(decl, scan, decl.name in unlike, decls)
     errors.abort_if_errors()
     if imported & set(CONSTRAINED):
         Unconstrained().visit(tree)
@@ -900,8 +933,8 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
         add_secret(tree)
     first = support_anchor(tree, decls, adapters)
     if first is not None:
-        add_support(tree, first, scan.used)
+        add_support(tree, first, scan.used, settings)
     replace_adapters(tree, adapters, lambda a: mentions(a, (*DIVERGES, *enums, *unlike)))
     drop_annotated(tree)
-    uses_json = bool(adapters) or (bool(decls) and bool(scan.used & set(JSON_METHODS)))
+    uses_json = bool(adapters) or settings or (bool(decls) and bool(scan.used & set(JSON_METHODS)))
     return Models(decls, "exclude_defaults" in scan.keywords, uses_json, "model_fields_set" in scan.used)

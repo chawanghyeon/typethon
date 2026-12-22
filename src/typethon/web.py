@@ -9,7 +9,7 @@ from typethon.model_fields import text_keyed
 from typethon.syntax import validate_annotation_order
 from typethon.web_ids import evaluated_id
 from typethon.web_lower import WebProgram, lower_program
-from typethon.web_model import EnumTag, ModelFlags, Route, RouteSpec, WebApp, WebServer
+from typethon.web_model import RUNTIME_KEYS, EnumTag, ModelFlags, Route, RouteSpec, WebApp, WebServer, runtime_marker
 from typethon.web_mounts import Mounts
 from typethon.web_names import SHOWN
 from typethon.web_params import (
@@ -247,8 +247,8 @@ class Scanner(Mounts):
         options = self.call_options(call)
         reject_unknown(options, (*APP_OPTIONS, *APP_SETTINGS, *INFO_OPTIONS), "`FastAPI(...)`")
         app = WebApp(variable=name)
-        for key in ("title", "summary", "description", "version"):
-            given = text_option(options, key, self.literals)
+        for key in RUNTIME_KEYS:
+            given = self.info_text(app, options, key)
             if given is not None:
                 setattr(app, key, given)
         for key in ("openapi_url", "docs_url", "redoc_url"):
@@ -267,6 +267,19 @@ class Scanner(Mounts):
         self.sites[name] = call
         settings = self.settings_of({k: v for k, v in options.items() if k in APP_SETTINGS})
         self.routers[name] = Router(settings=settings, app=app)
+
+    def info_text(self, app: WebApp, options: dict[str, ast.expr], key: str) -> str | None:
+        self.literals.runtime = []
+        try:
+            given = text_option(options, key, self.literals)
+        finally:
+            found, self.literals.runtime = self.literals.runtime, None
+        if found and (len(found) != 1 or found[0] is not options[key]):
+            message = f"`{key}` is one field of a `BaseSettings` object, which the program reads when it runs"
+            raise error_at(options[key], Code.INVALID_ARGUMENT_TYPE, message)
+        if found:
+            app.runtime[key] = found[0]
+        return given
 
     def declare_router(self, name: str, call: ast.Call) -> None:
         options = self.call_options(call)
@@ -648,6 +661,8 @@ class Scanner(Mounts):
         specs: list[RouteSpec] = []
         for index, app in enumerate(apps):
             app.index, app.first = index, len(specs)
+            for key in app.runtime:
+                setattr(app, key, runtime_marker(index, key))
             router = self.routers[app.variable]
             for p in router.pending:
                 with self.errors.within():

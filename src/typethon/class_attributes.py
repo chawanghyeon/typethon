@@ -2,7 +2,7 @@ import ast
 import copy
 from dataclasses import dataclass, field
 
-from typethon.astutil import field_name, named, placed, whole
+from typethon.astutil import field_name, named, placed, whole, with_return
 from typethon.class_shape import attributes_of, base_name, initializer, is_field, methods_of
 from typethon.codes import Code
 from typethon.consteval import fold
@@ -32,11 +32,11 @@ def annotation_of(value: ast.expr, at: ast.AST) -> ast.expr:
 
 
 def getter(name: str, value: ast.expr, annotation: ast.expr, item: ast.stmt) -> ast.FunctionDef:
-    node = ast.parse(GETTER).body[0]
-    assert isinstance(node, ast.FunctionDef) and isinstance(node.body[0], ast.Return)
-    for part in ast.walk(node):
+    parsed = ast.parse(GETTER).body[0]
+    for part in ast.walk(parsed):
         placed(part, item)
-    node.name, node.returns, node.body[0].value = name, annotation, value
+    node = with_return(parsed, value)
+    node.name, node.returns = name, annotation
     placed(node.body[0], value)
     return node
 

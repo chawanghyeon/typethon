@@ -165,7 +165,7 @@ class Unit:
     def note_class(self, node: ast.ClassDef) -> None:
         bases = {leaf(b) for b in node.bases}
         if (
-            bases & {"BaseModel", "RootModel"}
+            bases & {"BaseModel", "RootModel", "BaseSettings"}
             or bases & self.models
             or any(leaf(d) == "dataclass" for d in node.decorator_list)
         ):
@@ -381,9 +381,18 @@ def is_scalar(t: Type) -> bool:
     return bool(parts_of(t)) and all(is_scalar(p) for p in parts_of(t))
 
 
+def settings_class(cls: ast.ClassDef, unit: Unit) -> bool:
+    for base in cls.bases:
+        parent = unit.defined(base)
+        if leaf(base) == "BaseSettings" or (isinstance(parent, ast.ClassDef) and settings_class(parent, unit)):
+            return True
+    return False
+
+
 class Literals:
     def __init__(self, unit: Unit) -> None:
         self.unit = unit
+        self.runtime: list[ast.expr] | None = None
 
     def value(self, e: ast.expr) -> object:
         return getattr(self, f"lit_{type(e).__name__}", self.lit_other)(e)
@@ -437,7 +446,28 @@ class Literals:
         member = self.enum_member(e) or self.object_field(e)
         return self.lit_other(e) if member is None else self.value(member)
 
+    def settings_value(self, e: ast.Attribute) -> bool:
+        holder = self.unit.constants.get(e.value.id) if isinstance(e.value, ast.Name) else e.value
+        made = self.unit.defs.get(called_name(holder) or "") if isinstance(holder, ast.Call) else None
+        returns = made.returns if isinstance(made, ast.FunctionDef) else None
+        cls = self.unit.defs.get(leaf(returns) or "") if returns is not None else made
+        return isinstance(cls, ast.ClassDef) and settings_class(cls, self.unit)
+
+    def read_when_running(self, e: ast.Attribute) -> ast.expr:
+        if self.runtime is None:
+            message = f"`{source_text(e)}` is read when the program runs, as a field of `BaseSettings` is"
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                message,
+                help_only("only `title`, `summary`, `description` and `version` of `FastAPI(...)` may hold one"),
+            )
+        self.runtime.append(e)
+        return placed(ast.Constant(""), e)
+
     def object_field(self, e: ast.Attribute) -> ast.expr | None:
+        if self.settings_value(e):
+            return self.read_when_running(e)
         made = self.unit.constants.get(e.value.id) if isinstance(e.value, ast.Name) else None
         cls = self.unit.defs.get(called_name(made) or "") if made is not None else None
         if not isinstance(made, ast.Call) or not isinstance(cls, ast.ClassDef) or any(map(defines, cls.body)):

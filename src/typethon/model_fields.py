@@ -36,6 +36,8 @@ FIELD_KEYS = {
     "frozen",
     "pattern",
     "discriminator",
+    "repr",
+    "json_schema_extra",
     *LIMITS,
 }
 CONFIG_KEYS = (
@@ -50,6 +52,17 @@ CONFIG_KEYS = (
     "json_schema_extra",
 )
 BOOLEAN_CONFIG = ("frozen", "populate_by_name", "from_attributes", "str_strip_whitespace")
+RENAMED_CONFIG = {"validate_by_name": "populate_by_name"}
+HOOK_NAMES = ("AfterValidator", "BeforeValidator", "PlainSerializer")
+SETTINGS_KEYS = ("env_prefix", "env_file", "env_file_encoding", "case_sensitive", "env_ignore_empty")
+SETTINGS_REJECTED = {
+    "env_nested_delimiter": "splits one variable into the fields of a nested model; give the value as JSON",
+    "secrets_dir": "reads files of a folder as values, which typethon does not do",
+    "env_parse_none_str": "turns a text into `None`, which typethon does not do",
+    "env_parse_enums": "parses enum names, which typethon does not do",
+    "nested_model_default_partial_update": "merges a nested default, which typethon does not do",
+    "settings_customise_sources": "chooses the sources of a field, which typethon does not do",
+}
 ALIAS_GENERATORS = ("to_camel", "to_pascal", "to_snake")
 SCALARS = ("int", "float", "bool", "str", "Decimal")
 SIZED = {"list": "List", "set": "Set", "dict": "Dictionary", "tuple": "Tuple"}
@@ -86,6 +99,9 @@ class FieldDecl:
     discriminator: str | None = None
     root: bool = False
     choices: tuple[str, ...] = ()
+    schema_extra: dict[str, object] = field(default_factory=dict)
+    shown: bool = True
+    hooks: list[ast.Call] = field(default_factory=list)
 
     @property
     def required(self) -> bool:
@@ -106,6 +122,11 @@ class Config:
     alias_generator: str | None = None
     title: str | None = None
     json_schema_extra: dict[str, object] = field(default_factory=dict)
+    settings: bool = False
+    env_prefix: str = ""
+    env_files: tuple[str, ...] = ()
+    case_sensitive: bool = False
+    env_ignore_empty: bool = False
 
 
 @dataclass
@@ -300,6 +321,8 @@ def build_field(name: str, annotation: ast.expr, node: ast.AnnAssign, values: di
     decl.frozen = flag_setting(values, "frozen")
     decl.limits, decl.pattern = limit_settings(values), text_setting(values, "pattern")
     decl.strip, decl.discriminator = flag_setting(values, "strip_whitespace"), text_setting(values, "discriminator")
+    decl.shown = flag_setting(values, "repr") if "repr" in values else True
+    decl.schema_extra = schema_extra(values["json_schema_extra"]) if "json_schema_extra" in values else {}
     return decl
 
 
@@ -308,17 +331,25 @@ def parse_field(item: ast.AnnAssign) -> FieldDecl:
     annotation, metadata = annotated_parts(item.annotation)
     annotation, limits = expand(annotation)
     values: dict[str, ast.expr] = {}
+    hooks: list[ast.Call] = []
     for meta in metadata:
         call = field_call(meta)
-        if call is None:
-            raise error_at(meta, Code.UNSUPPORTED_SYNTAX, "`Annotated[...]` of a model field holds only `Field(...)`")
-        values |= field_settings(call)
+        if isinstance(meta, ast.Call) and named(meta.func, HOOK_NAMES):
+            hooks.append(meta)
+        elif call is None:
+            held = "`Field(...)`, `AfterValidator`, `BeforeValidator` and `PlainSerializer`"
+            message = f"`Annotated[...]` of a model field holds {held}"
+            raise error_at(meta, Code.UNSUPPORTED_SYNTAX, message)
+        else:
+            values |= field_settings(call)
     call = field_call(item.value)
     if call is not None:
         values |= field_settings(call)
     elif item.value is not None:
         values["default"] = item.value
-    return build_field(item.target.id, annotation, item, joined(limits, values))
+    decl = build_field(item.target.id, annotation, item, joined(limits, values))
+    decl.hooks = hooks
+    return decl
 
 
 def private_call(e: ast.expr | None) -> ast.Call | None:
@@ -378,7 +409,7 @@ GENERATORS = {"to_camel": to_camel, "to_pascal": to_pascal, "to_snake": to_snake
 
 
 def config_items(value: ast.expr) -> dict[str, ast.expr]:
-    if isinstance(value, ast.Call) and named(value.func, ("ConfigDict",)) and not value.args:
+    if isinstance(value, ast.Call) and named(value.func, ("ConfigDict", "SettingsConfigDict")) and not value.args:
         items = keyword_items(value.keywords)
         if items is not None:
             return items
@@ -403,7 +434,50 @@ def schema_extra(value: ast.expr) -> dict[str, object]:
     return text_keyed(value, found, "`json_schema_extra` is a dict of literals, known at compile time")
 
 
+def env_files(value: ast.expr) -> tuple[str, ...]:
+    text = string_literal(value)
+    if text is not None:
+        return (text,)
+    if isinstance(value, ast.Constant) and value.value is None:
+        return ()
+    names = [string_literal(e) for e in value.elts] if isinstance(value, ast.Tuple | ast.List) else [None]
+    if None in names:
+        message = "`env_file` is a text or a tuple of texts, known when the program is compiled"
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message)
+    return tuple(n for n in names if n is not None)
+
+
+def set_settings(config: Config, key: str, value: ast.expr) -> None:
+    if key == "env_prefix":
+        text = string_literal(value)
+        if text is None:
+            raise error_at(
+                value, Code.INVALID_ARGUMENT_TYPE, "`env_prefix` is a text, known when the program is compiled"
+            )
+        config.env_prefix = text
+    elif key == "env_file":
+        config.env_files = env_files(value)
+    elif key == "env_file_encoding":
+        if string_literal(value) not in ("utf-8", "utf8", "UTF-8"):
+            raise error_at(value, Code.UNSUPPORTED_SYNTAX, "`env_file_encoding` is `utf-8`, the text typethon reads")
+    else:
+        setattr(config, key, flag_value(value, key))
+
+
+def set_settings_key(config: Config, key: str, value: ast.expr) -> bool:
+    if not config.settings:
+        return False
+    if key in SETTINGS_REJECTED:
+        raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{key}` {SETTINGS_REJECTED[key]}")
+    if key in SETTINGS_KEYS:
+        set_settings(config, key, value)
+    return key in SETTINGS_KEYS
+
+
 def set_config(config: Config, key: str, value: ast.expr) -> None:
+    key = RENAMED_CONFIG.get(key, key)
+    if set_settings_key(config, key, value):
+        return
     if key not in CONFIG_KEYS:
         known = ", ".join(CONFIG_KEYS)
         raise error_at(

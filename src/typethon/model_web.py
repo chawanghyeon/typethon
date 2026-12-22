@@ -54,6 +54,7 @@ def field_info(f: FieldDecl, t: Type) -> ModelField:
         f.serialization_alias,
         strip=f.strip,
         choices=f.choices,
+        schema_extra=f.schema_extra,
     )
 
 

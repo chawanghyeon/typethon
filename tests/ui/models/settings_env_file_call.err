@@ -1,0 +1,7 @@
+error[invalid-arguments]: `Settings` takes its fields by name; `_env_file` belongs in `model_config`, not in the call
+ --> settings_env_file_call.py:9:30
+  |
+9 |     print(Settings(_env_file="other.env").host)
+  |                              ^^^^^^^^^^^
+
+1 error

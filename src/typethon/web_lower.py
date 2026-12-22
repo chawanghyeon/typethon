@@ -5,7 +5,16 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 
-from typethon.astutil import after_imports, anchor_of, placed, source_text, string_literal, subscripts, tree_text
+from typethon.astutil import (
+    after_imports,
+    anchor_of,
+    placed,
+    source_text,
+    string_literal,
+    subscripts,
+    tree_text,
+    with_return,
+)
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.function_rules import GENERATOR
@@ -561,6 +570,14 @@ def noted_middleware(program: WebProgram) -> None:
         check_session_calls(program.body)
 
 
+def runtime_functions(app: WebApp, anchor: ast.stmt) -> list[ast.stmt]:
+    found: list[ast.stmt] = []
+    for key, expression in app.runtime.items():
+        [made] = built(f"def {V}text_{app.index}_{key}() -> str:\n    return ''\n", anchor)
+        found.append(with_return(made, copy.deepcopy(expression)))
+    return found
+
+
 def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
     anchor = anchor_of(program.body)
     with errors.within():
@@ -571,6 +588,8 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
             generated += RouteWriter(program, spec, i).function()
     with errors.within():
         generated += lifespan_function(program, anchor)
+    for app in program.apps:
+        generated += runtime_functions(app, anchor)
     for app in program.apps[1:]:
         generated += built(app_source(program, app), anchor)
     layers: list[ast.stmt] = []

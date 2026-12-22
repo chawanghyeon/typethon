@@ -45,7 +45,7 @@ from typethon.web_params import unit_of as program_unit
 WORDS = re.compile(r"\w+")
 C_LITERAL = re.compile(r"'(?:\\.|[^'\\])'|\"(?:\\.|[^\"\\])*\"")
 ESCAPED_WORD = re.compile(r"\\.|\w+")
-KNOWN = sys.stdlib_module_names | {"fastapi", "starlette", "uvicorn", "pydantic", "typethon"}
+KNOWN = sys.stdlib_module_names | {"fastapi", "starlette", "uvicorn", "pydantic", "pydantic_settings", "typethon"}
 BUILTINS = set(dir(builtins))
 SCRIPT = "__main__"
 ENTRY = "the entry file"

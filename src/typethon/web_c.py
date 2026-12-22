@@ -8,7 +8,19 @@ from typethon.json_c import dropped, reader, writer
 from typethon.openapi import ROOT_RAW, docs_page, oauth2_redirect_page, openapi_bytes, redoc_page
 from typethon.program import INIT, Program, WebSite
 from typethon.types import JSONV, NONE, STR, ClassT, Type, is_copy, show
-from typethon.web_model import Answer, Constraints, Model, ModelFlags, Mount, ParamKind, RouteSpec, WebApp, WebServer
+from typethon.web_model import (
+    RUNTIME_KEYS,
+    Answer,
+    Constraints,
+    Model,
+    ModelFlags,
+    Mount,
+    ParamKind,
+    RouteSpec,
+    WebApp,
+    WebServer,
+    runtime_slot,
+)
 from typethon.web_readers import (
     file_reader,
     holds_files,
@@ -371,6 +383,19 @@ def lifespan_job(prog: Program) -> list[str]:
     ]
 
 
+def runtime_texts(server: WebServer) -> tuple[list[str], str, str]:
+    slots = [(app.index, key) for app in server.apps for key in RUNTIME_KEYS if key in app.runtime]
+    if not slots:
+        return [], "", ""
+    lines = [f"static tt_str tt_web_info_store[{len(server.apps) * len(RUNTIME_KEYS)}];"]
+    before, after = " tt_web_info = tt_web_info_store;", ""
+    for index, key in slots:
+        slot = runtime_slot(index, key)
+        before += f" tt_web_info[{slot}] = {c_function(f'$text_{index}_{key}')}(); if (tt_unwinding) tt_report();"
+        after += f" tt_drop_str(&tt_web_info[{slot}]);"
+    return lines, before, after
+
+
 def web_main(prog: Program) -> list[str]:
     assert prog.web is not None
     entry = prog.funcs["$web_entry"].ret
@@ -380,6 +405,8 @@ def web_main(prog: Program) -> list[str]:
     if INIT in prog.funcs:
         before += f" {c_function(INIT)}(); if (tt_unwinding) tt_report();"
         after = "tt_drop_values();"
+    texts, filled, freed = runtime_texts(prog.web)
+    lines, before, after = [*texts, *lines], before + filled, after + freed
     life = lifespan_job(prog)
     before += " tt_http_lifespan = tt_web_life;" if life else ""
     made = f"job->request = {c_function('$make_request')}((int64_t)(intptr_t)&job->ctx); "

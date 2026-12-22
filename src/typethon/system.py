@@ -120,8 +120,8 @@ FORMAT = arg("format", STR, default=repr(LOG_FORMAT), literal=True, valid=format
 TABLE: dict[str, Entry] = {
     "os.getenv": entry(OptT(STR), "tt_os_getenv({0})", KEY),
     "os.getenv/2": entry(STR, "tt_os_getenv_or({0}, {1})", KEY, arg("default", STR)),
-    "os.environ.get": entry(OptT(STR), "tt_os_getenv({0})", KEY),
-    "os.environ.get/2": entry(STR, "tt_os_getenv_or({0}, {1})", KEY, arg("default", STR)),
+    "os.environ.$get": entry(OptT(STR), "tt_os_getenv({0})", KEY),
+    "os.environ.$get/2": entry(STR, "tt_os_getenv_or({0}, {1})", KEY, arg("default", STR)),
     "os.environ.$item": entry(STR, "tt_os_environ_item({0}, {line})", KEY),
     "os.environ.$has": entry(BOOL, "(tt_env_lookup({0}) != NULL)", KEY),
     "os.getpid": entry(INT, "(int64_t)getpid()"),
@@ -200,6 +200,8 @@ TABLE: dict[str, Entry] = {
 
 LABELS = {
     "os.environ.$item": "`os.environ[...]`",
+    "os.environ.$get": "`os.environ.get`",
+    "os.environ.$get/2": "`os.environ.get`",
     "os.environ.$has": "`in os.environ`",
     "sys.$argv": "`sys.argv`",
     "logging.$log": "a log call",

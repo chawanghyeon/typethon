@@ -1,0 +1,7 @@
+error[unresolved-import]: `pydantic.BaseSettings` moved to `pydantic_settings`, as `from pydantic_settings import BaseSettings`
+ --> settings_v1_import.py:1:1
+  |
+1 | from pydantic import BaseSettings
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

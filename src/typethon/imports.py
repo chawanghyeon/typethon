@@ -16,7 +16,7 @@ from typethon.errors import (
 from typethon.hashing import MODULES
 from typethon.system import REJECTED, SYSTEM_MODULES
 
-REWRITTEN_MODULES = ("fastapi", "json", "pydantic")
+REWRITTEN_MODULES = ("fastapi", "json", "pydantic", "pydantic_settings")
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
     ("abc", "ABC"),

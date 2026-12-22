@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `env_nested_delimiter` splits one variable into the fields of a nested model; give the value as JSON
+ --> settings_nested.py:5:60
+  |
+5 |     model_config = SettingsConfigDict(env_nested_delimiter="__")
+  |                                                            ^^^^
+
+1 error

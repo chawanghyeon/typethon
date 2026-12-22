@@ -161,14 +161,27 @@ static void tt_web_redirect(tt_web_ctx *c, const tt_text *path) {
     tt_response_header(c->response, "location", tt_text_take(&url));
 }
 
+static tt_str *tt_web_info;
+
+static void tt_web_put_text(tt_text *page, char kind, char slot) {
+    const tt_str *text = &tt_web_info[slot <= '9' ? slot - '0' : slot - 'a' + 10];
+    if (kind == 3) tt_text_put(page, text->ptr, (size_t)text->len);
+    else tt_json_put_str(page, text->ptr, text->len);
+}
+
 static void tt_web_put_page(tt_web_ctx *c, const tt_web_route *route, tt_text *page) {
     const char *p = route->page;
     int64_t from = 0;
     for (int64_t i = 0; i < route->page_len; i++) {
-        if (p[i] != 1 && p[i] != 2) continue;
+        if (p[i] < 1 || p[i] > 4) continue;
         tt_text_put(page, p + from, (size_t)(i - from));
         if (p[i] == 1) tt_text_put(page, c->request->path.ptr, (size_t)c->skip);
-        else tt_json_put_str(page, c->request->path.ptr, c->skip);
+        else if (p[i] == 2) tt_json_put_str(page, c->request->path.ptr, c->skip);
+        else {
+            char slot = p[i + 1];
+            tt_web_put_text(page, p[i], slot);
+            i++;
+        }
         from = i + 1;
     }
     tt_text_put(page, p + from, (size_t)(route->page_len - from));

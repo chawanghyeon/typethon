@@ -1151,6 +1151,36 @@ Structures that would hold references, such as graphs, hold list indices instead
   `repr(x)` writes `Item(name='a', price=1.0)`, with computed fields last, as pydantic does; a
   frozen model's field cannot be assigned. A model's fields, limits, aliases and validators are what the OpenAPI and
   JSON stages read.
+- `Annotated[T, AfterValidator(f), BeforeValidator(g), PlainSerializer(h, return_type=U, when_used="json")]` on a
+  model field takes the name of a function of the program, called as a `@field_validator("name")` of the mode `after`
+  or `before` is, in the order written; `PlainSerializer` writes the field as `h` returns it, as a
+  `@field_serializer` does, and its schema in `/openapi.json` has the type `return_type` or the return type of `h`; a
+  lambda, a method or a function from another module is rejected. `Field(repr=False)` leaves the field out of
+  `repr(model)` and `str(model)`, `Field(json_schema_extra={...})` merges its literal keys into the field's schema, and
+  `validate_by_name=True` is `populate_by_name=True`.
+- `class Settings(BaseSettings):` with `from pydantic_settings import BaseSettings, SettingsConfigDict` is a model whose
+  call reads its fields when the program runs, as pydantic-settings does: `Settings(a=1)` takes the keywords first,
+  then the environment variables, then the `.env` files of `env_file` (a text or a tuple of texts, the later file
+  winning, relative to the working directory), then the defaults, and the result is read as `model_validate` reads JSON,
+  so a value has pydantic's lax conversions from text (`"8000"` to `8000`, `"yes"` to `True`) and a wrong one raises
+  `ValidationError` with its text and `input_type=str`. The variable of a field is `env_prefix` and the field name,
+  and for a field with `alias=`, `validation_alias=` or `AliasChoices(...)` the alias alone, with no prefix; names are
+  compared without case unless `case_sensitive=True`, but a variable is found only when it is written in the case of
+  the name, in upper case or in lower case, where pydantic-settings also finds `Path_Info`; `env_ignore_empty` skips an
+  empty value. A `list`, `set`, `tuple`, `dict` or model field is read as JSON, and a text that is not JSON raises
+  `SettingsError` (`from pydantic_settings import SettingsError`) with `error parsing value for field "tags" from source
+  "EnvSettingsSource"` (`"DotEnvSettingsSource"` for the file); a field whose type is a union with such a type keeps the
+  text instead. The default `extra` is `"forbid"`, so a key of a `.env` file that no field reads raises
+  `extra_forbidden` as pydantic-settings does, and `extra="ignore"` skips it. A `.env` line is `KEY=value`,
+  `export KEY=value`, `KEY='text'` or `KEY="text\n"` (with the escapes of python-dotenv), a value may hold `${NAME}`
+  and `${NAME:-default}`, `#` starts a comment, and a key without `=` has no value. `_env_file=` and the other
+  underscore arguments of the call, `env_nested_delimiter`, `secrets_dir`, `env_parse_none_str`, `env_parse_enums`,
+  `settings_customise_sources`, `~` in a path, an `env_file_encoding` other than UTF-8 and a call with `**` are rejected.
+  A function `@lru_cache def get_settings() -> Settings: return Settings()` works as a dependency, and `FastAPI(title=,
+  summary=, description=, version=)` takes `settings.app_name`, or `get_settings().app_name`, as the whole value: the
+  documents hold the value when the server starts (a description that is empty then is written as `""`, where FastAPI
+  leaves it out), while any other option that reads a field of a `BaseSettings` object is rejected, because its value is
+  not known when the program is compiled.
 - `import json` gives `json.dumps(x, indent=, ensure_ascii=, sort_keys=)` and `json.loads(text)`. `x` is a `dict`
   with `str` keys, a `list`, a `str`, an `int`, a `float`, a `bool` or an `Any`; `indent` is an `int` or `None`, and
   the three keywords are literals; the text is `json.dumps`' own, with its separators, key order and `\uXXXX`
