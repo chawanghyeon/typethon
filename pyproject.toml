@@ -74,6 +74,7 @@ layers = [
     "build_loops",
     "mir",
     "check",
+    "places",
     "assignments",
     "statements",
     "dispatch",
@@ -89,6 +90,7 @@ layers = [
     "methods",
     "context",
     "lower",
+    "unpacking",
     "templates",
     "closures",
     "class_attributes",
@@ -134,6 +136,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "typethon.check",
+    "typethon.places",
     "typethon.assignments",
     "typethon.statements",
     "typethon.dispatch",

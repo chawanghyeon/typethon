@@ -22,7 +22,7 @@ from typethon.program import (
     Taken,
     Var,
 )
-from typethon.types import ClassT, DynT, Kind, ListT, Mode, NamedT, Type
+from typethon.types import ClassT, DictT, DynT, Kind, ListT, Mode, NamedT, Type
 
 Narrowed = dict[str, Type]
 
@@ -302,3 +302,12 @@ class CheckContext(ABC):
 
     def define_local(self, name: str, t: Type, spelling: str) -> None:
         self.current().vars[name] = Var(Kind.LOCAL, t, spelling)
+
+    @abstractmethod
+    def entry_type(self, e: ast.Subscript, base: Type) -> Type: ...
+
+    @abstractmethod
+    def key_of(self, t: DictT, key: ast.expr) -> None: ...
+
+    @abstractmethod
+    def type_name(self, e: ast.Attribute) -> Type: ...
