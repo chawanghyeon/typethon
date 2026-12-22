@@ -1,0 +1,7 @@
+error[invalid-argument-type]: argument 1 of `pow` must be int, got float
+ --> pow_float_modulus.py:2:15
+  |
+2 |     print(pow(2.0, 3, 5))
+  |               ^^^
+
+1 error

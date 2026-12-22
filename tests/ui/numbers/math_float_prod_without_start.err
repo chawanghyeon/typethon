@@ -1,0 +1,7 @@
+error[invalid-argument-type]: a float product needs a start, like `math.prod(xs, start=1.0)`; CPython gives the int 1 for no items
+ --> math_float_prod_without_start.py:5:11
+  |
+5 |     print(math.prod([0.5, 2.0]))
+  |           ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

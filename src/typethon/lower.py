@@ -593,6 +593,15 @@ def as_static(node: ast.FunctionDef, owner: str) -> None:
     node.decorator_list = [placed(ast.Name("staticmethod", ast.Load()), node.decorator_list[0])]
 
 
+class PowCalls(ast.NodeTransformer):
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        plain = not node.keywords and not any(isinstance(a, ast.Starred) for a in node.args)
+        if named(node.func, ("pow",)) and plain and len(node.args) == 2:
+            return placed(ast.BinOp(node.args[0], ast.Pow(), node.args[1]), node)
+        return node
+
+
 class KeyRewriter(ast.NodeTransformer):
     def __init__(
         self, fresh: Callable[[], str], keyed: dict[ast.Call, Keyed], callables: Container[str], getters: set[str]
@@ -674,6 +683,7 @@ class Lowered:
 
 
 def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
+    PowCalls().visit(func)
     MatchRewriter(fresh, lowered.matches, scope.classes, scope.getters).visit(func)
     YieldFromRewriter(fresh, lowered.taken).visit(func)
     TemplateRewriter(lowered.lone).visit(func)

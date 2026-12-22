@@ -7,7 +7,7 @@ from typethon.astutil import (
     source_text,
 )
 from typethon.codes import Code
-from typethon.conversions import CONVERSIONS, MATH_FUNCS, MATH_ROUNDING, REDUCIBLE, shown
+from typethon.conversions import CONVERSIONS, MATH_ARITIES, MATH_CALLS, MATH_ROUNDING, REDUCIBLE, shown
 from typethon.errors import Applicability, Fix, error_at, help_only, inserted, replaced
 from typethon.lower import NOT_A_KEY
 from typethon.methods import (
@@ -45,7 +45,9 @@ from typethon.types import (
     EnumT,
     ListT,
     Mode,
+    NamedT,
     SetT,
+    TupleT,
     Type,
     VarTupleT,
     copied_items,
@@ -74,6 +76,14 @@ KEYED_TARGETS = {
 KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
 ORDERABLE = "int, float, str or bool"
 PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
+MATH_LISTS = ("prod", "fsum", "dist")
+MATH_NAMES = {*MATH_ARITIES, "hypot", *MATH_LISTS}
+
+
+def point_items(t: Type) -> tuple[Type, ...]:
+    if isinstance(t, TupleT) and not isinstance(t, NamedT):
+        return t.elems
+    return (t.elem,) if isinstance(t, ListT) else ()
 
 
 def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
@@ -111,9 +121,11 @@ class Callee(Methods):
             )
         return got
 
-    def arity(self, e: ast.Call, given: list[ast.expr], count: int, what: str) -> None:
-        if len(given) != count:
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes {count} argument(s), got {len(given)}")
+    def arity(self, e: ast.Call, given: list[ast.expr], count: int | tuple[int, ...], what: str) -> None:
+        counts = (count,) if isinstance(count, int) else count
+        if len(given) not in counts:
+            takes = " or ".join(map(str, counts))
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes {takes} argument(s), got {len(given)}")
 
     def bind(self, e: ast.Call, params: list[tuple[str, ast.expr | None]], what: str) -> None:
         names = [name for name, _ in params]
@@ -235,6 +247,8 @@ class Callee(Methods):
             return self.instance_call(e)
         if name == "next":
             return self.next_item(e)
+        if name == "pow":
+            return self.pow_mod(e)
         self.calls[e] = Intrinsic(name)
         if name in DEFAULTED and len(e.args) == 1:
             return self.extreme(e, name)
@@ -244,21 +258,17 @@ class Callee(Methods):
             return self.reduce_call(e, name)
         return self.builtin(e, name)
 
+    def pow_mod(self, e: ast.Call) -> Type:
+        no_keywords(e)
+        if len(e.args) != 3:
+            raise error_at(e, Code.INVALID_ARGUMENTS, "`pow` takes two arguments, or three ints with a modulus")
+        self.args(e, [(INT, Mode.READ)] * 3, "`pow`")
+        self.calls[e] = Intrinsic.POW_MOD
+        return INT
+
     def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
         if isinstance(f.value, ast.Name) and f.value.id == "math" and "math" not in self.current().vars:
-            no_keywords(e)
-            if not self.math:
-                raise error_at(
-                    f, Code.MISSING_IMPORT, f"`math.{f.attr}` is used without `import math`", self.import_fix("math")
-                )
-            if f.attr in MATH_ROUNDING:
-                self.calls[e] = Intrinsic(f.attr)
-                return self.builtin(e, f.attr)
-            if f.attr not in MATH_FUNCS:
-                raise error_at(f, Code.UNRESOLVED_IMPORT, f"`math.{f.attr}` is not supported")
-            self.args(e, [(FLOAT, Mode.READ)], f"`math.{f.attr}`")
-            self.calls[e] = Intrinsic(f.attr)
-            return FLOAT
+            return self.math_call(e, f)
         if isinstance(f.value, ast.Name) and f.value.id == "copy" and "copy" not in self.current().vars:
             no_keywords(e)
             return self.deepcopy(e, f)
@@ -270,6 +280,92 @@ class Callee(Methods):
         t = self.bound_call(e, f)
         self.receivers.add(e)
         return t
+
+    def math_call(self, e: ast.Call, f: ast.Attribute) -> Type:
+        name, what = f.attr, f"`math.{f.attr}`"
+        if not self.math:
+            raise error_at(
+                f, Code.MISSING_IMPORT, f"`math.{name}` is used without `import math`", self.import_fix("math")
+            )
+        if name not in ("isclose", "prod"):
+            no_keywords(e)
+        if name in MATH_ROUNDING:
+            self.calls[e] = Intrinsic(name)
+            return self.builtin(e, name)
+        if name not in MATH_NAMES:
+            raise error_at(f, Code.UNRESOLVED_IMPORT, f"`math.{name}` is not supported")
+        self.calls[e] = Intrinsic(name)
+        if name in MATH_LISTS:
+            return getattr(self, f"math_{name}")(e, what)
+        return self.math_numeric(e, name, what)
+
+    def math_numeric(self, e: ast.Call, name: str, what: str) -> Type:
+        if name == "isclose":
+            self.bind_isclose(e, what)
+        given = self.arguments.get(e, e.args)
+        if name != "hypot":
+            self.arity(e, given, MATH_ARITIES[name], what)
+        call = None if name == "hypot" else MATH_CALLS[(name, len(given))]
+        for i, a in enumerate(given):
+            self.math_number(a, call is None or call.floats, i, what)
+        return FLOAT if call is None else call.result
+
+    def math_number(self, a: ast.expr, floats: bool, i: int, what: str) -> None:
+        if not floats:
+            self.typed_argument(a, INT, Mode.READ, i, what)
+            return
+        got = self.expr(a, None, Mode.READ)
+        if got not in (INT, FLOAT):
+            message = f"argument {i + 1} of {what} must be int or float, got {show(got)}"
+            raise error_at(a, Code.INVALID_ARGUMENT_TYPE, message)
+
+    def bind_isclose(self, e: ast.Call, what: str) -> None:
+        if len(e.args) > 2:
+            message = f"{what} takes two positional arguments; pass the tolerances by keyword"
+            raise error_at(e, Code.INVALID_ARGUMENTS, message)
+        params: list[tuple[str, ast.expr | None]] = [("a", None), ("b", None)]
+        params += [("rel_tol", placed(ast.Constant(1e-09), e)), ("abs_tol", placed(ast.Constant(0.0), e))]
+        self.bind(e, params, what)
+
+    def math_list(self, arg: ast.expr, what: str) -> ListT:
+        t = self.expr(arg, None, Mode.READ)
+        if not isinstance(t, ListT) or t.elem not in (INT, FLOAT):
+            raise error_at(arg, Code.INVALID_ARGUMENT_TYPE, f"{what} takes a list of int or float, got {show(t)}")
+        return t
+
+    def math_fsum(self, e: ast.Call, what: str) -> Type:
+        self.arity(e, e.args, 1, what)
+        self.math_list(e.args[0], what)
+        return FLOAT
+
+    def math_prod(self, e: ast.Call, what: str) -> Type:
+        if len(e.args) != 1 or [kw.arg for kw in e.keywords] not in ([], ["start"]):
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes one list and the `start` keyword")
+        elem = self.math_list(e.args[0], what).elem
+        if not e.keywords and elem == FLOAT:
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                "a float product needs a start, like `math.prod(xs, start=1.0)`; CPython gives the int 1 for no items",
+            )
+        for kw in e.keywords:
+            if self.expr(kw.value, elem, Mode.READ) != elem:
+                raise error_at(kw.value, Code.INVALID_ARGUMENT_TYPE, f"the start of this product must be {show(elem)}")
+            self.arguments[e] = [*e.args, kw.value]
+        return elem
+
+    def math_dist(self, e: ast.Call, what: str) -> Type:
+        self.arity(e, e.args, 2, what)
+        points = [self.expr(a, None, Mode.READ) for a in e.args]
+        for a, t in zip(e.args, points, strict=True):
+            items = point_items(t)
+            if not items or any(x not in (INT, FLOAT) for x in items):
+                message = f"{what} takes tuples or lists of int or float, got {show(t)}"
+                raise error_at(a, Code.INVALID_ARGUMENT_TYPE, message)
+        first, second = points
+        if isinstance(first, TupleT) and isinstance(second, TupleT) and len(first.elems) != len(second.elems):
+            raise error_at(e, Code.INVALID_ARGUMENTS, "both points must have the same number of dimensions")
+        return FLOAT
 
     def bound_call(self, e: ast.Call, f: ast.Attribute) -> Type:
         partial = self.partial_kind(f.value, ast.List)

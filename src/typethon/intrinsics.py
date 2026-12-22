@@ -7,10 +7,19 @@ from typethon.c_types import (
     live_entry,
     mangle,
 )
-from typethon.conversions import CONVERSIONS, MATH_FUNCS, STR_CASES, STR_PREDICATES, shown
+from typethon.conversions import (
+    CONVERSIONS,
+    MATH_ALGORITHM,
+    MATH_ARITIES,
+    MATH_CALLS,
+    STR_CASES,
+    STR_PREDICATES,
+    shown,
+)
 from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.program import SET_CHAINS, SET_METHODS, Intrinsic
 from typethon.types import (
+    FLOAT,
     INT,
     INT_MIN,
     STR,
@@ -105,7 +114,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.REVERSE: "tt_reverse_{m}({0})",
     Intrinsic.SORT: "tt_sort_{m}({0}, {1}, {line})",
     **{Intrinsic(name): f"tt_str_{name}({{0}})" for name in STR_PREDICATES},
-    **{Intrinsic(name): f"{name}({{0}})" for name in MATH_FUNCS},
+    Intrinsic.POW_MOD: "tt_pow_mod({0}, {1}, {2}, {line})",
     Intrinsic.LSTRIP_CHARS: "tt_str_strip({0}, {1}, TT_LEFT)",
     Intrinsic.RSTRIP_CHARS: "tt_str_strip({0}, {1}, TT_RIGHT)",
     Intrinsic.CONCAT: "tt_concat_{m}({0}, {1})",
@@ -175,6 +184,47 @@ def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
 
 def str_build(types: list[Type], args: list[str], line: int) -> str:
     return f"tt_str_build((tt_str *[]){{{', '.join(args)}}}, {len(args)})"
+
+
+def math_render(name: str, types: list[Type], args: list[str], line: int) -> str:
+    call = MATH_CALLS[(name, len(args))]
+    values = [f"((double)({a}))" for a in args] if call.floats else args
+    return call.c.format(*values, line=line)
+
+
+def hypot_render(types: list[Type], args: list[str], line: int) -> str:
+    if not args:
+        return "0.0"
+    items = ", ".join(f"(double)({a})" for a in args)
+    return f"tt_hypot_{MATH_ALGORITHM}((double[]){{{items}}}, {len(args)})"
+
+
+def points(t: Type, arg: str) -> tuple[str, str, str]:
+    if isinstance(t, TupleT):
+        fields = [f"(double)({x})" for _, x in tuple_fields(t, arg)]
+        return (f"(double[]){{{', '.join(fields)}}}" if fields else "NULL"), str(len(fields)), "f"
+    assert isinstance(t, ListT)
+    return f"({arg})->data", f"({arg})->len", "f" if t.elem == FLOAT else "i"
+
+
+def dist_render(types: list[Type], args: list[str], line: int) -> str:
+    (p, n, pk), (q, m, qk) = (points(t, a) for t, a in zip(types, args, strict=True))
+    return f"tt_dist_{pk}{qk}_{MATH_ALGORITHM}({p}, {n}, {q}, {m}, {line})"
+
+
+def prod_render(types: list[Type], args: list[str], line: int) -> str:
+    t = types[0]
+    assert isinstance(t, ListT)
+    items = f"({args[0]})->data, ({args[0]})->len"
+    if t.elem == INT:
+        return f"tt_prod_int({items}, {args[1] if len(args) > 1 else 1}, {line})"
+    return f"tt_prod_float({items}, {args[1]})"
+
+
+def fsum_render(types: list[Type], args: list[str], line: int) -> str:
+    t = types[0]
+    assert isinstance(t, ListT)
+    return f"tt_fsum_{'floats' if t.elem == FLOAT else 'ints'}(({args[0]})->data, ({args[0]})->len)"
 
 
 def sum_of(types: list[Type], args: list[str], line: int) -> str:
@@ -306,6 +356,11 @@ Render = str | Callable[[list[Type], list[str], int], str]
 INTRINSICS: dict[Intrinsic, Render] = {
     **TEMPLATES,
     **{intrinsic: partial(convert, intrinsic) for intrinsic, *_ in CONVERSIONS},
+    **{Intrinsic(name): partial(math_render, name) for name in MATH_ARITIES},
+    Intrinsic.HYPOT: hypot_render,
+    Intrinsic.DIST: dist_render,
+    Intrinsic.PROD: prod_render,
+    Intrinsic.FSUM: fsum_render,
     Intrinsic.LEN: length,
     Intrinsic.NONEMPTY: nonempty,
     Intrinsic.TUPLE_CONCAT: tuple_concat,

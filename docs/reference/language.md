@@ -374,8 +374,8 @@ references, such as graphs, hold list indices instead.
 - `print` writes any value as CPython does, an object as its `@dataclass` repr: `Point(x=1, y=2.5)`, and takes
   `sep=` and `end=` strings.
 - `len`, `print`, `str`, `repr`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,
-  `divmod`, `round` (half to even, and with digits), `hex`, `bin`, `oct`, `math.floor`, `math.ceil`, `math.sqrt`,
-  `math.sin`, `math.cos`, `math.exp`, `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,
+  `divmod`, `round` (half to even, and with digits), `hex`, `bin`, `oct`, `pow`, `math.floor`, `math.ceil`, the
+  `math` functions and constants listed below, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,
   `count` and `remove` for the item types `in` takes. `del xs[i]` removes an item, `del xs[a:b]`, `del xs[:]` and
   `del xs[a:b:step]` remove the items a slice picks, and one `del` takes several targets in order. `xs[a:b] = ys`
   and `xs[:] = ys` replace the items a slice picks with any number of items, as CPython does with negative, missing,
@@ -388,6 +388,20 @@ references, such as graphs, hold list indices instead.
   and `sorted` order `int`, `float`, `str` and `bool` items, and lists and tuples of them, and take a bool
   `reverse`; the sort is stable, as CPython's is, and a `nan` stops the program with `ValueError`, because
   CPython's order with `nan` depends on its merge steps.
+- `pow(a, b)` is `a ** b`, with its rules for ints and floats. `pow(a, b, m)` takes three ints and gives CPython's
+  result, in the range of `m` and with its sign, including a negative `b` as the modular inverse; `m == 0` and a
+  base that has no inverse stop with `ValueError` and CPython's messages.
+- `math` has the constants `pi`, `e`, `tau`, `inf` and `nan`, which are floats a module constant or a default value
+  may use (`TAU: float = 2 * math.pi`). Its float functions `sqrt`, `exp`, `log`, `log2`, `log10`, `log1p`, `expm1`,
+  `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `fabs`, `degrees` and `radians` take an `int`
+  or a `float`; so do `atan2`, `copysign`, `fmod`, `pow`, `log(x, base)`, `isnan`, `isinf`, `isfinite`, `hypot` with
+  any number of arguments and `isclose(a, b, rel_tol=..., abs_tol=...)`, whose tolerances are keywords as in CPython.
+  `hypot`, `dist` and `fsum` run CPython's algorithms for the running version, so they give the same digits;
+  `dist` takes two tuples or two lists of numbers, and `fsum` a list. The other functions call the C library, as
+  CPython does. `gcd`, `lcm`, `factorial`, `comb`, `perm` and `isqrt` take `int` and give `int`, `prod` a list of
+  `int` or `float`; a result outside 64 bits stops the program with `OverflowError`, and a negative argument raises
+  `ValueError` with CPython's message (`factorial() not defined for negative values`). `gcd` and `lcm` take two
+  arguments. A float `prod` needs `start=`, as a float `sum` needs its start.
 - `sum`, `min`, `max`, `any`, `all`, `sorted`, `set` and `join` take a list, a `tuple[T, ...]`, a set, a dict (its
   keys) or a `str` (its characters), with or without `key=`: `sorted(d)`, `min(s)`, `"-".join(s)`,
   `max(words, key=len)` for a dict `words`. A set, a dict, a `str` or a generator expression is looped over where it
@@ -602,7 +616,11 @@ references, such as graphs, hold list indices instead.
   panics; CPython raises `BrokenPipeError`. A write interrupted by a signal is retried and a full non-blocking pipe
   is waited on, so the output is never cut short.
 - `float` arithmetic and `math` functions follow IEEE 754 and never stop the program: `1.0 / 0.0` is `inf`,
-  `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases. `1e300 ** 2` is `inf`
+  `0.0 / 0.0` and `math.sqrt(-1.0)` are `nan`. CPython raises an exception in these cases. The same holds for the
+  other float functions of `math`: `math.log(0.0)` is `-inf`, `math.asin(2.0)` and `math.fmod(1.0, 0.0)` are `nan`,
+  `math.exp(1000.0)` and an overflowing `math.pow` are `inf`, `math.log(8.0, 1.0)` is `inf`, `math.fsum` of an
+  `inf` and a `-inf` is `nan` and of values whose sum overflows is `inf`. A negative tolerance of `math.isclose`
+  is an argument error, not a float result, so it raises `ValueError` as in CPython. `1e300 ** 2` is `inf`
   where CPython raises `OverflowError`, and `(-8.0) ** 0.5` is `nan` where CPython gives a complex number.
 - `print` and `str` of a `float` give CPython's `repr`, the shortest digits that read back as the same float and,
   among those, the closest. A normal float takes its digits from Raffaello Giulietti's Schubfach algorithm, which

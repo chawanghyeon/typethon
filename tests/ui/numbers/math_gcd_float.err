@@ -1,0 +1,7 @@
+error[invalid-argument-type]: argument 1 of `math.gcd` must be int, got float
+ --> math_gcd_float.py:5:20
+  |
+5 |     print(math.gcd(1.5, 3))
+  |                    ^^^
+
+1 error

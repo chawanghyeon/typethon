@@ -12,6 +12,7 @@ RUNTIME = (
     "index.h",
     "str_methods.h",
     "arith.h",
+    "math_funcs.h",
     "builtins.h",
     "search.h",
     "format.h",

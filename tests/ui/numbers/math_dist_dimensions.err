@@ -1,0 +1,7 @@
+error[invalid-arguments]: both points must have the same number of dimensions
+ --> math_dist_dimensions.py:5:11
+  |
+5 |     print(math.dist((1.0, 2.0), (1.0, 2.0, 3.0)))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

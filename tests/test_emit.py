@@ -7,7 +7,7 @@ import pytest
 from native import GUARD, PROGRAMS
 
 from typethon import driver, emit_c
-from typethon.callee import BUILTINS, LOOP_BUILTINS, MATH_FUNCS, MATH_ROUNDING, METHOD_OWNERS
+from typethon.callee import BUILTINS, LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING, METHOD_OWNERS
 from typethon.headers import EXTENSION, header
 from typethon.program import Intrinsic
 from typethon.types import EXCEPTIONS
@@ -58,7 +58,7 @@ def test_every_intrinsic_has_one_rendering() -> None:
 
 
 def test_every_name_the_checker_accepts_names_an_intrinsic() -> None:
-    accepted = set().union(*METHOD_OWNERS.values(), BUILTINS - LOOP_BUILTINS, MATH_FUNCS, MATH_ROUNDING)
+    accepted = set().union(*METHOD_OWNERS.values(), BUILTINS - LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING)
     assert accepted - {i.value for i in Intrinsic} == {"items", "keys", "values", "remove", "isinstance"}
 
 

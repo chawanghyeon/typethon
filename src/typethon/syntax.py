@@ -38,6 +38,7 @@ from typethon.class_shape import (
     validate_record,
 )
 from typethon.codes import Code
+from typethon.conversions import MATH_CONSTANTS
 from typethon.errors import (
     FILE_START,
     Applicability,
@@ -84,6 +85,7 @@ BUILTINS = {
     "chr",
     "ord",
     "divmod",
+    "pow",
     "round",
     "hex",
     "bin",
@@ -172,7 +174,30 @@ class NegativeLiterals(ast.NodeTransformer):
         return node
 
 
+def shadows_math(func: ast.FunctionDef) -> bool:
+    return any((isinstance(n, ast.arg) and n.arg == "math") or (is_store(n) and n.id == "math") for n in ast.walk(func))
+
+
+class MathConstants(ast.NodeTransformer):
+    def __init__(self) -> None:
+        self.used: list[ast.Attribute] = []
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        if not shadows_math(node):
+            self.generic_visit(node)
+        return node
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if named(node.value, ("math",)) and node.attr in MATH_CONSTANTS and isinstance(node.ctx, ast.Load):
+            self.used.append(node)
+            return placed(ast.Constant(MATH_CONSTANTS[node.attr]), node)
+        self.generic_visit(node)
+        return node
+
+
 def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> Module:
+    constants = MathConstants()
+    constants.visit(tree)
     NegativeLiterals().visit(tree)
     with errors.within():
         validate_text(tree)
@@ -181,6 +206,15 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> 
     for node in tree.body:
         with errors.within():
             names |= top_level_item(node, module, tree)
+    if constants.used and not module.math:
+        fix = Fix("add `import math`", Applicability.SAFE, (inserted(module.import_line, "import math\n"),))
+        with errors.within():
+            raise error_at(
+                constants.used[0],
+                Code.MISSING_IMPORT,
+                f"`math.{constants.used[0].attr}` is used without `import math`",
+                fix,
+            )
     errors.abort_if_errors()
     with errors.within():
         module.guard = validate_guards(tree, executable)

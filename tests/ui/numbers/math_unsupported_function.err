@@ -1,0 +1,7 @@
+error[unresolved-import]: `math.erf` is not supported
+ --> math_unsupported_function.py:5:11
+  |
+5 |     print(math.erf(1.0))
+  |           ^^^^^^^^
+
+1 error

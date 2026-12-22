@@ -1,3 +1,4 @@
+import math
 import sys
 from dataclasses import dataclass
 
@@ -14,8 +15,13 @@ REDUCIBLE: dict[str, tuple[Prim, ...]] = {
 }
 
 C_INT_CHR = sys.version_info < (3, 13)
-MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
 MATH_ROUNDING = {"floor", "ceil"}
+MATH_CONSTANTS = {"pi": math.pi, "e": math.e, "tau": math.tau, "inf": math.inf, "nan": math.nan}
+MATH_ALGORITHM = "v311" if sys.version_info < (3, 12) else "v312"
+FLOAT_UNARY = ("sqrt", "sin", "cos", "exp", "log", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh")
+FLOAT_UNARY += ("log2", "log10", "log1p", "expm1", "fabs")
+FLOAT_BINARY = ("atan2", "copysign", "fmod", "pow")
+PREDICATES = ("isnan", "isinf", "isfinite")
 STR_PREDICATES = (
     "isalpha",
     "isdigit",
@@ -36,6 +42,31 @@ UNICODE_METHODS = (*(p for p in STR_PREDICATES if p != "isascii"), *STR_CASES)
 
 def shown(intrinsic: Intrinsic, t: Type) -> bool:
     return intrinsic in (Intrinsic.STR, Intrinsic.REPR) and printable(t) and (intrinsic, t) not in CONVERSIONS
+
+
+@dataclass(frozen=True)
+class MathCall:
+    c: str
+    result: Type
+    floats: bool
+
+
+MATH_CALLS: dict[tuple[str, int], MathCall] = {
+    **{(name, 1): MathCall(f"{name}({{0}})", FLOAT, True) for name in FLOAT_UNARY},
+    **{(name, 1): MathCall(f"tt_{name}({{0}})", FLOAT, True) for name in ("degrees", "radians")},
+    **{(name, 2): MathCall(f"{name}({{0}}, {{1}})", FLOAT, True) for name in FLOAT_BINARY},
+    ("log", 2): MathCall("(log({0}) / log({1}))", FLOAT, True),
+    **{(name, 1): MathCall(f"({name}({{0}}) != 0)", BOOL, True) for name in PREDICATES},
+    ("isclose", 4): MathCall("tt_isclose({0}, {1}, {2}, {3}, {line})", BOOL, True),
+    ("gcd", 2): MathCall("tt_gcd({0}, {1}, {line})", INT, False),
+    ("lcm", 2): MathCall("tt_lcm({0}, {1}, {line})", INT, False),
+    ("isqrt", 1): MathCall("tt_isqrt({0}, {line})", INT, False),
+    ("factorial", 1): MathCall("tt_factorial({0}, {line})", INT, False),
+    ("perm", 1): MathCall("tt_factorial({0}, {line})", INT, False),
+    ("perm", 2): MathCall("tt_perm({0}, {1}, {line})", INT, False),
+    ("comb", 2): MathCall("tt_comb({0}, {1}, {line})", INT, False),
+}
+MATH_ARITIES = {name: tuple(n for key, n in MATH_CALLS if key == name) for name, _ in MATH_CALLS}
 
 
 @dataclass(frozen=True)

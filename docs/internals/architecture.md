@@ -53,9 +53,9 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `inherit.py` | each subclass given copies of its base's fields and methods, with the type arguments of a generic base in place of its type variables, each method compiled again for the subclass, `super().m()` turned into a hidden copy of the base's `m` and `super().__init__(...)` into the base's object unpacked into the subclass's fields | Rust's default trait methods, compiled for each implementing type; C++ class templates, whose member functions are instantiated only when used |
 | `resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler and loop scopes | `rustc_resolve` |
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
-| `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use | CPython `Python/ast.c` |
+| `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use, and each `math.pi`, `math.e`, `math.tau`, `math.inf` and `math.nan` written as the float it is | CPython `Python/ast.c` |
 | `class_shape.py` | class, enum, named tuple and exception shape: the fields, methods and decorators a class body may hold | CPython `Python/ast.c` |
-| `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions and `str` methods by name, read by the checker and the emitter | |
+| `conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions (their arities, argument kinds and C) and `str` methods by name, read by the checker and the emitter | |
 | `program.py` | the typed program: functions, classes and side tables, with the bindings `resolve.py` and the keys `lower.py` fill | `rustc_middle::ty` |
 | `format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
 | `types.py` | type model and the exception hierarchy | |
@@ -148,7 +148,7 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    CPython's order, and `unicode.py` writes the Unicode tables read from the running CPython. `headers.py` lists
    the hand-written C of the `runtime/` folder in the order it is emitted, one header per concern as CPython
    keeps one file per object type: output and panics, exceptions, memory, `str`, hashing, indexing, `str`
-   methods, arithmetic, builtins, substring search and float formatting, then `extension.h` for extension modules
+   methods, arithmetic, `math` functions, builtins, substring search and float formatting, then `extension.h` for extension modules
    and `unicode.h` for the Unicode tables. `list.h` and `set.h` hold the per-type list and set functions as C
    templates, as Cython keeps its utility code in `Cython/Utility/`: each `//// name` section is filled in for one
    element type, so the C reads as C and only the parts that differ by type stay in Python.

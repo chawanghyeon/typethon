@@ -1,0 +1,8 @@
+error[missing-import]: `math.pi` is used without `import math`
+ --> math_constant_without_import.py:2:11
+  |
+2 |     print(math.pi)
+  |           ^^^^^^^
+  = help: add `import math` (safe fix)
+
+1 error
