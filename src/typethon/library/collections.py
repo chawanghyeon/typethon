@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Final, Generic, Self, TypeVar
 
 from typethon import inout, own
@@ -9,6 +9,8 @@ K = TypeVar("K")
 T = TypeVar("T")
 V = TypeVar("V")
 W = TypeVar("W")
+X = TypeVar("X")
+Y = TypeVar("Y")
 
 ORDERED_DICT_REPR: Final = 1
 
@@ -143,19 +145,32 @@ def deque__of(items: list[T], maxlen: int | None = None) -> deque[T]:
 
 
 class Counter(Generic[T]):
-    def __init__(self, items: list[T] | None = None) -> None:
+    def __init__(self) -> None:
         self.counts: dict[T, int] = {}
-        if items is not None:
-            for x in items:
-                self.counts[x] = self.counts.get(x, 0) + 1
 
-    def update(self: inout[Self], items: list[T]) -> None:
+    def update(self: inout[Self], items: Iterable[T]) -> None:
         for x in items:
             self.counts[x] = self.counts.get(x, 0) + 1
 
-    def subtract(self: inout[Self], items: list[T]) -> None:
+    def update__mapping(self: inout[Self], items: Mapping[T, int]) -> None:
+        for key, count in items.items():
+            self.counts[key] = self.counts.get(key, 0) + count
+
+    def update__same(self: inout[Self], items: Self) -> None:
+        for key, count in items.counts.items():
+            self.counts[key] = self.counts.get(key, 0) + count
+
+    def subtract(self: inout[Self], items: Iterable[T]) -> None:
         for x in items:
             self.counts[x] = self.counts.get(x, 0) - 1
+
+    def subtract__mapping(self: inout[Self], items: Mapping[T, int]) -> None:
+        for key, count in items.items():
+            self.counts[key] = self.counts.get(key, 0) - count
+
+    def subtract__same(self: inout[Self], items: Self) -> None:
+        for key, count in items.counts.items():
+            self.counts[key] = self.counts.get(key, 0) - count
 
     def total(self) -> int:
         n = 0
@@ -244,6 +259,41 @@ class Counter(Generic[T]):
                 result.counts[key] = -count
         return result
 
+    def __or__(self, other: Self) -> Self:
+        result: Counter[T] = Counter()
+        for key, count in self.counts.items():
+            theirs = other.counts.get(key, 0)
+            best = max(count, theirs)
+            if best > 0:
+                result.counts[key] = best
+        for key, count in other.counts.items():
+            if key not in self.counts and count > 0:
+                result.counts[key] = count
+        return result
+
+    def __and__(self, other: Self) -> Self:
+        result: Counter[T] = Counter()
+        for key, count in self.counts.items():
+            theirs = other.counts.get(key, 0)
+            least = min(theirs, count)
+            if least > 0:
+                result.counts[key] = least
+        return result
+
+    def __pos__(self) -> Self:
+        result: Counter[T] = Counter()
+        for key, count in self.counts.items():
+            if count > 0:
+                result.counts[key] = count
+        return result
+
+    def __neg__(self) -> Self:
+        result: Counter[T] = Counter()
+        for key, count in self.counts.items():
+            if count < 0:
+                result.counts[key] = -count
+        return result
+
     def __eq__(self, other: Self) -> bool:
         for key, count in self.counts.items():
             if count != other.counts.get(key, 0):
@@ -256,6 +306,27 @@ class Counter(Generic[T]):
     def __repr__(self) -> str:
         pairs = ", ".join(f"{key!r}: {count!r}" for key, count in self.most_common())
         return f"Counter({{{pairs}}})" if pairs else "Counter()"
+
+
+def Counter__of(items: Iterable[T]) -> Counter[T]:
+    held: Counter[T] = Counter()
+    for x in items:
+        held.counts[x] = held.counts.get(x, 0) + 1
+    return held
+
+
+def Counter__of__same(items: Counter[T]) -> Counter[T]:
+    held: Counter[T] = Counter()
+    for key, count in items.counts.items():
+        held.counts[key] = count
+    return held
+
+
+def Counter__of__mapping(items: Mapping[T, int]) -> Counter[T]:
+    held: Counter[T] = Counter()
+    for key, count in items.items():
+        held.counts[key] = held.counts.get(key, 0) + count
+    return held
 
 
 class OrderedDict(Generic[K, V]):
@@ -362,6 +433,116 @@ def OrderedDict__of(items: list[tuple[K, V]]) -> OrderedDict[K, V]:
     return held
 
 
+class ChainMap(Generic[K, V]):
+    def __init__(self) -> None:
+        self.maps: list[dict[K, V]] = [{}]
+
+    def __len__(self) -> int:
+        return len(self.order())
+
+    def order(self) -> list[K]:
+        seen: dict[K, bool] = {}
+        for i in range(len(self.maps) - 1, -1, -1):
+            for key in self.maps[i]:
+                seen[key] = True
+        return [key for key in seen]
+
+    def read(self, key: K) -> V:
+        for i in range(len(self.maps)):
+            if key in self.maps[i]:
+                return self.maps[i][key]
+        raise KeyError(key)
+
+    def __getitem__(self, key: K) -> V:
+        return self.read(key)
+
+    def __setitem__(self: inout[Self], key: K, value: own[V]) -> None:
+        self.maps[0][key] = value
+
+    def __delitem__(self: inout[Self], key: K) -> None:
+        if key not in self.maps[0]:
+            raise KeyError(f"Key not found in the first mapping: {key!r}")
+        del self.maps[0][key]
+
+    def __contains__(self, key: K) -> bool:
+        for i in range(len(self.maps)):
+            if key in self.maps[i]:
+                return True
+        return False
+
+    def __iter__(self) -> Iterator[K]:
+        for key in self.order():
+            yield key
+
+    def keys(self) -> Iterator[K]:
+        for key in self.order():
+            yield key
+
+    def values(self) -> Iterator[V]:
+        for key in self.order():
+            yield self.read(key)
+
+    def items(self) -> Iterator[tuple[K, V]]:
+        for key in self.order():
+            yield key, self.read(key)
+
+    def get(self, key: K, default: V | None = None) -> V | None:
+        if key in self:
+            return self.read(key)
+        return default
+
+    def pop(self: inout[Self], key: K) -> V:
+        if key not in self.maps[0]:
+            raise KeyError(f"Key not found in the first mapping: {key!r}")
+        return self.maps[0].pop(key)
+
+    def popitem(self: inout[Self]) -> tuple[K, V]:
+        if len(self.maps[0]) == 0:
+            raise KeyError("No keys found in the first mapping.")
+        return self.maps[0].popitem()
+
+    def setdefault(self: inout[Self], key: K, default: own[V]) -> V:
+        if key not in self.maps[0]:
+            self.maps[0][key] = default
+        return self.maps[0][key]
+
+    def clear(self: inout[Self]) -> None:
+        self.maps[0].clear()
+
+    def new_child(self: own[Self]) -> Self:
+        self.maps.insert(0, {})
+        return self
+
+    @property
+    def parents(self) -> Self:
+        rest: ChainMap[K, V] = ChainMap()
+        rest.maps = []
+        for i in range(1, len(self.maps)):
+            copied: dict[K, V] = {key: value for key, value in self.maps[i].items()}
+            rest.maps.append(copied)
+        if len(rest.maps) == 0:
+            rest.maps.append({})
+        return rest
+
+    def __eq__(self, other: Self) -> bool:
+        if len(self) != len(other):
+            return False
+        for key in self.order():
+            if key not in other or self.read(key) != other.read(key):
+                return False
+        return True
+
+    def __repr__(self) -> str:
+        return "ChainMap(" + ", ".join(f"{found!r}" for found in self.maps) + ")"
+
+
+def ChainMap__of(maps: own[list[dict[K, V]]]) -> ChainMap[K, V]:
+    held: ChainMap[K, V] = ChainMap()
+    if len(maps) > 0:
+        held.maps = maps
+    return held
+
+
 FACTORY: Final = ""
 
 
@@ -431,4 +612,4 @@ class defaultdict(Generic[K, V]):
         return f"defaultdict({FACTORY}, {self.data})"
 
 
-__all__ = ["Counter", "OrderedDict", "OrderedDict__of", "deque", "deque__of"]
+__all__ = ["ChainMap", "Counter", "OrderedDict", "OrderedDict__of", "deque", "deque__of"]

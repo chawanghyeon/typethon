@@ -64,7 +64,6 @@ from typethon.types import (
     hashable,
     holds_views,
     immutable,
-    item_type,
     present,
     shared_items,
     show,
@@ -279,12 +278,17 @@ class Statements(CheckContext):
 
     def item_augmented(self, s: ast.AugAssign) -> bool:
         target = s.target
-        if not isinstance(target, ast.Subscript) or not isinstance(target.value, ast.Name):
+        keys = [target.slice] if isinstance(target, ast.Subscript) else []
+        root = target.value if isinstance(target, ast.Subscript) else None
+        while isinstance(root, ast.Subscript):
+            keys.append(root.slice)
+            root = root.value
+        if not isinstance(target, ast.Subscript) or not isinstance(root, ast.Name):
             return False
         base = self.owner_type(target)
         if base is None or self.method_of(base, "__getitem__") is None or self.method_of(base, "__setitem__") is None:
             return False
-        if not isinstance(target.slice, ast.Constant | ast.Name):
+        if not all(isinstance(key, ast.Constant | ast.Name) for key in keys):
             raise error_at(
                 target,
                 Code.INVALID_INDEX,
@@ -317,7 +321,7 @@ class Statements(CheckContext):
         taken = poured and not self.is_variable_place(s.value)
         value = self.held_value(s.value, self.expr(s.value, target, Mode.OWN if taken else Mode.READ))
         listed = joined and type(target) is ListT and type(value) is not ListT
-        if listed and item_type(value) is not None:
+        if listed and self.loopable(value):
             s.value = self.listed_over(s.value, value, "+=")
             value = self.expr(s.value, target, Mode.READ)
         result = target if taken and value == target else self.binop_type(s.op, target, value, s)

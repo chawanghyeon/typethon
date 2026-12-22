@@ -135,8 +135,11 @@ class Methods(Files):
         self.generators[generator] = mode
         return generator
 
+    def loopable(self, t: Type) -> bool:
+        return item_type(t) is not None or self.method_of(t, "__iter__") is not None
+
     def over(self, source: ast.expr, t: Type, what: str, by: Taken) -> tuple[ast.Name, ast.comprehension]:
-        if item_type(t) is None:
+        if not self.loopable(t):
             raise error_at(
                 source,
                 Code.INVALID_ARGUMENT_TYPE,
@@ -225,7 +228,7 @@ class Methods(Files):
         if not self.is_variable_place(arg):
             return
         held = self.variable_place(arg)
-        if held is not None and type(held) is not ListT and item_type(held) is not None:
+        if held is not None and type(held) is not ListT and self.loopable(held):
             e.args[0] = self.listed_over(arg, held, name)
 
     def pairs_argument(self, e: ast.Call, recv: DictT, name: str, mode: Mode) -> bool:

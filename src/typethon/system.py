@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typethon.astutil import string_literal
 from typethon.codes import Code
 from typethon.errors import error_at
-from typethon.types import BOOL, FLOAT, INT, NONE, STR, ListT, Mode, OptT, TupleT, Type
+from typethon.types import BOOL, BYTES, FLOAT, INT, NONE, STR, ListT, Mode, OptT, TupleT, Type
 
 SYSTEM_MODULES = ("logging", "os", "random", "sys", "time")
 REJECTED = {
@@ -107,6 +107,11 @@ def entry(
 
 
 NUMBER = (INT, FLOAT)
+MU = arg("mu", *NUMBER, default="0.0")
+SIGMA = arg("sigma", *NUMBER, default="1.0")
+LOW = arg("low", *NUMBER)
+HIGH = arg("high", *NUMBER)
+MODE = arg("mode", *NUMBER)
 KEY = arg("key", STR)
 PATH = arg("path", STR)
 RANGE = "tt_rng_randrange(tt_rng_global(), {0}, {1}, {2}, {era}, {line})"
@@ -170,7 +175,29 @@ TABLE: dict[str, Entry] = {
         INT, "tt_rng_randint(tt_rng_global(), {0}, {1}, {era}, {line})", arg("a", INT), arg("b", INT)
     ),
     "random.uniform": entry(FLOAT, "tt_rng_uniform(tt_rng_global(), {0}, {1})", arg("a", *NUMBER), arg("b", *NUMBER)),
-    "random.gauss": entry(FLOAT, "tt_rng_gauss(tt_rng_global(), {0}, {1})", arg("mu", *NUMBER), arg("sigma", *NUMBER)),
+    "random.gauss": entry(FLOAT, "tt_rng_gauss(tt_rng_global(), {0}, {1})", MU, SIGMA),
+    "random.normalvariate": entry(FLOAT, "tt_rng_normalvariate(tt_rng_global(), {0}, {1})", MU, SIGMA),
+    "random.expovariate": entry(
+        FLOAT, "tt_rng_expovariate(tt_rng_global(), {0}, {era}, {line})", arg("lambd", *NUMBER, default="1.0")
+    ),
+    "random.gammavariate": entry(
+        FLOAT, "tt_rng_gammavariate(tt_rng_global(), {0}, {1}, {line})", arg("alpha", *NUMBER), arg("beta", *NUMBER)
+    ),
+    "random.betavariate": entry(
+        FLOAT, "tt_rng_betavariate(tt_rng_global(), {0}, {1}, {line})", arg("alpha", *NUMBER), arg("beta", *NUMBER)
+    ),
+    "random.randbytes": entry(BYTES, "tt_rng_randbytes(tt_rng_global(), {0}, {line})", arg("n", INT)),
+    "random.triangular/0": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), 0.0, 1.0, NAN)"),
+    "random.triangular/1": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, 1.0, NAN)", LOW),
+    "random.triangular/2": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, {1}, NAN)", LOW, HIGH),
+    "random.triangular/3": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, {1}, {2})", LOW, HIGH, MODE),
+    "random.$choose": entry(INT, "tt_rng_choose(tt_rng_global(), {0}, {line})", arg("n", INT)),
+    "random.$weighted": entry(
+        INT,
+        "tt_weighted_{m}(tt_rng_global(), {0}, {1}, {line})",
+        arg("weights", ListT(INT), ListT(FLOAT)),
+        arg("n", INT),
+    ),
     "random.choice": entry("item", "tt_choice_{m}(tt_rng_global(), {0}, {line})", arg("seq", "list"), unshared=True),
     "random.shuffle": entry(NONE, "tt_shuffle_{m}(tt_rng_global(), {0})", arg("x", "list", mode=Mode.INOUT)),
     "random.sample": entry(

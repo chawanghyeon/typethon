@@ -1,0 +1,10 @@
+error[moved-value]: `first` is used after it was moved
+ --> library_chainmap_shared_map.py:9:15
+  |
+7 |     cm: ChainMap[str, int] = ChainMap(first, second)
+  |                                       ----- moved here
+9 |     print(cm, first)
+  |               ^^^^^
+  = help: keep a copy: `first.copy()` (unsafe fix)
+
+1 error

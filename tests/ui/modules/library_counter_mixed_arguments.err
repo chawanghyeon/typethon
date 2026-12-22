@@ -1,0 +1,13 @@
+error[unsupported-syntax]: `Counter` takes one iterable or mapping, or keywords, and not both
+ --> library_counter_mixed_arguments.py:5:11
+  |
+5 |     print(Counter("ab", a=1))
+  |           ^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: `Counter` takes one iterable or mapping, or keywords, and not both
+ --> library_counter_mixed_arguments.py:6:11
+  |
+6 |     print(Counter(**{"a": 1}))
+  |           ^^^^^^^^^^^^^^^^^^^
+
+2 errors

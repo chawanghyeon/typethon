@@ -383,10 +383,10 @@ Structures that would hold references, such as graphs, hold list indices instead
   parameters that returns anything, such as `get_settings()`, whose one object every caller shares; a cached
   function needs a program, not an extension module,
   `functools.partial(f, 1)`
-  of a function of the module with literal arguments, `heapq` and `bisect` on a list of any items that `<` orders: ints,
+  of a function of the module with literals or variables for its first parameters, which the lambda it becomes reads as it reads any variable, `heapq` and `bisect` on a list of any items that `<` orders: ints,
   floats, strings, tuples and objects of a class with `__lt__`, where `heappush` and `heapreplace` move the item in and
   `heappop` moves it out and the heap array is CPython's, element for element (`nsmallest` and `nlargest`, also with `key=`, `bisect` and `insort` with `key=`, and `merge` of two lists), `statistics` (`mean`,
-  `fmean`, `median`, `median_low`, `median_high`, `mode`, `pvariance`, `variance`, `pstdev`, `stdev` and
+  `fmean`, `median`, `median_low`, `median_high`, `mode`, `multimode`, `quantiles` (with `n=` and `method=`), `pvariance`, `variance`, `pstdev`, `stdev` and
   `StatisticsError`) on `float` data, whose sums are exact as `math.fsum` is but whose last digit can differ from
   CPython's exact fractions, `operator` on `int` (`add`, `sub`, `lt` and the like) with `itemgetter(1)` and
   `attrgetter("a.b")` in a call such as `key=itemgetter(1)` as the lambda they mean, `string`'s constants,
@@ -395,12 +395,21 @@ Structures that would hold references, such as graphs, hold list indices instead
   missing), `string.Template` with `substitute` and `safe_substitute` of a `dict[str, str]` and keywords of text,
   `calendar` (`isleap`, `leapdays`, `weekday`, `monthrange`, `monthcalendar`, `day_name`, `day_abbr`, `month_name`,
   `month_abbr` and `MONDAY` to `SUNDAY`), and `collections`: `deque[T]` (a list inside, which takes
-  constant time on average at both ends, as every list does for `xs.pop(0)` and `xs.insert(0, x)`), `Counter[T]` made from a list, `OrderedDict[K, V]` (printed as the running Python prints it), and
-  `defaultdict` as `defaultdict(int)`, `defaultdict(list)` and the like with an annotation `defaultdict[str, list[int]]`,
-  where the value is an `int`, `float`, `str`, `bool`, or a `list`, `set`, `dict`, `deque`, `Counter` or `OrderedDict`
-  of types. `len(d)`, `d[k]`, `d[k] += 1`, `k in d`, `for k in d` and `print(d)` work on them as in CPython, `d[k] += v`
+  constant time on average at both ends, as every list does for `xs.pop(0)` and `xs.insert(0, x)`), `Counter[T]` made from `Counter("text")`, a list, tuple, set, generator expression, dict, another `Counter` or keywords
+  (`Counter(a=1)`), with `update` and `subtract` taking an iterable, a mapping or a `Counter`, `total`, `elements`,
+  `most_common` in CPython's order, `+`, `-`, `&`, `|`, unary `+` and `-`, `==`, a missing key read as 0 without adding
+  it and `del`, `OrderedDict[K, V]` (printed as the running Python prints it, with `move_to_end` and
+  `popitem(last=)`), `ChainMap(a, b)`, which takes its dicts (so they cannot be used after it, as CPython would share
+  them), reads the first map that holds a key, writes to `maps[0]`, `new_child()` (which consumes the chain) and
+  `parents` (a chain of copies), and `defaultdict(F)` where `F` is `int`, `float`, `str`, `bool`, `list`, `set`,
+  `dict`, `deque`, `Counter`, `OrderedDict`, a class of the program, a function of the program without parameters that
+  names its return type, or a lambda without parameters that makes a literal (`lambda: [0]`, `lambda: 5`), calls a
+  class (`lambda: Pile()`) or is `lambda: defaultdict(int)`, with an annotation `defaultdict[str, list[int]]` whose
+  value type one factory makes (two factories for one value type are rejected, because the annotation could not say
+  which is meant); `print(d)` works for a builtin or class factory, as CPython prints the class, and not for a function
+  or lambda, which CPython prints with an address. `d[a][b] += 1` works on a `defaultdict` of `defaultdict`. `len(d)`, `d[k]`, `d[k] += 1`, `k in d`, `for k in d` and `print(d)` work on them as in CPython, `d[k] += v`
   on an object with `__getitem__` and `__setitem__` is `d[k] = d[k] + v` with the key a literal or a variable, and
-  `namedtuple` is refused in favour of `typing.NamedTuple`. A name of the program may not be one it imports.
+  `namedtuple` is refused, with an unsafe fix that writes the `NamedTuple` class with `int` fields to correct. A name of the program may not be one it imports.
 - `Literal["a", "b"]`, `Literal[1, 2]` and `Literal["a", None]` hold a `str` or `int` that is one of the values, as
   TypeScript's string literal types do, and are the plain `str` or `int` when the program runs. A literal or another
   `Literal` whose values are among them is accepted where one is expected, in an argument, assignment, return, default
@@ -731,10 +740,13 @@ Structures that would hold references, such as graphs, hold list indices instead
   extension module. `sys.maxsize` and `sys.platform` are constants. `time.time`, `time.perf_counter`,
   `time.monotonic` and their `_ns` forms read the clock, `time.sleep(seconds)` blocks the thread, and
   `time.strftime(format)` formats the local time now. `random` is CPython's Mersenne Twister: `seed`, `random`,
-  `getrandbits`, `randrange`, `randint`, `uniform`, `gauss`, `shuffle`, `choice` and `sample` give the numbers CPython
-  gives after the same `seed(int)`, with its `ValueError` and `IndexError` messages of the Python it was built with.
-  `choice` and `sample` hand out items of a list in CPython, so a list of items that are shared, such as objects of a
-  class, is rejected; `random.Random` objects are not supported. `logging` supports
+  `getrandbits`, `randbytes`, `randrange`, `randint`, `uniform`, `gauss`, `normalvariate`, `expovariate`, `triangular`,
+  `gammavariate`, `betavariate`, `shuffle`, `choice`, `choices` (with `weights` and `k`) and `sample` give the numbers
+  CPython gives after the same `seed(int)`, with its `ValueError` and `IndexError` messages of the Python it was built
+  with. `choice(xs)`, `sample(xs, k)` and `choices(xs, ...)` of a variable or attribute path are the items `xs[i]` at
+  the positions CPython picks, so an object of a class is lent or copied by the rules of an index, and `choice` also
+  takes a `str`; of any other expression they take a list of items that are not shared. `choices` with `cum_weights`
+  and `random.Random` objects are not supported. `logging` supports
   `logger = logging.getLogger("name")` at module level or in a call, and `__name__` in a program that is run, where it
   is `"__main__"`; `logging.basicConfig(level=..., format=..., stream=sys.stdout)` with a `format` written out from
   `%(asctime)s`, `%(levelname)s`, `%(levelno)d`, `%(name)s`, `%(message)s`, `%(process)d`, `%(processName)s` and
@@ -1201,7 +1213,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   `index`, `count` and `remove` of a list of the class, by `==` of containers that hold it and by `list.sort()`;
   `__enter__` and `__exit__`, which a `with` calls, `__contains__` (`x in obj`), `__getitem__` (`obj[key]`, one key, which may change `self` as `defaultdict` does and may lend the item it returns), `__setitem__` (`obj[key] = value`) and `__delitem__` (`del obj[key]`), which may change `self`, and `__call__` (`obj(...)`, whose parameters
   may be `inout` or `own`); `__iter__` (`-> Iterator[T]`, usually a generator), which `for x in obj` and the loops of a comprehension
-  call, and not `list(obj)`, `sum(obj)`, `next(obj)` or `*obj`; and `__add__`, `__sub__`, `__mul__` and `__neg__`, whose result is whatever they return. An
+  call, and not `list(obj)`, `sum(obj)`, `next(obj)` or `*obj`; and `__add__`, `__sub__`, `__mul__`, `__and__`, `__or__`, `__neg__` and `__pos__` (`+obj`), whose result is whatever they return. An
   operator on two objects calls the method as an ordinary method call, so a class with subclasses calls the method of
   the object's own class. `<=`, `>=`, `sorted`, `min` and `max` of such a class, a chained comparison, an augmented
   assignment to the object itself, a reflected operator such as `3 * v` and a class with `__eq__` as a dict key or set item are rejected, and so

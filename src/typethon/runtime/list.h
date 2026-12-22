@@ -353,11 +353,8 @@ static void tt_shuffle_$m(int64_t *st, $ct *l) {
     }
 }
 static $e tt_choice_$m(int64_t *st, $ct *l, int line) {
-    if (l->len == 0) {
-        tt_raise(TT_INDEX_ERROR, "Cannot choose from an empty sequence", line);
-        return $zero;
-    }
-    int64_t i = tt_rng_below(st, l->len);
+    int64_t i = tt_rng_choose(st, l->len, line);
+    if (l->len == 0) return $zero;
     return $item_copy;
 }
 static $ct tt_sample_$m(int64_t *st, $ct *l, int64_t k, int line) {
@@ -374,6 +371,39 @@ static $ct tt_sample_$m(int64_t *st, $ct *l, int64_t k, int line) {
     }
     tt_free(picked);
     return r;
+}
+
+//// weights
+static int64_t tt_weighted_$m(int64_t *st, $ct *w, int64_t n, int line) {
+    if (w->len != n) {
+        tt_raise(TT_VALUE_ERROR, "The number of weights does not match the population", line);
+        return 0;
+    }
+    if (n == 0) {
+        tt_raise(TT_INDEX_ERROR, "list index out of range", line);
+        return 0;
+    }
+    double *cum = tt_alloc((size_t)tt_size(0, n, sizeof(double)));
+    double sum = 0.0;
+    for (int64_t i = 0; i < n; i++) {
+        sum += (double)w->data[i];
+        cum[i] = sum;
+    }
+    double total = cum[n - 1] + 0.0;
+    if (total <= 0.0 || !isfinite(total)) {
+        tt_free(cum);
+        tt_raise(TT_VALUE_ERROR, total <= 0.0 ? "Total of weights must be greater than zero" : "Total of weights must be finite", line);
+        return 0;
+    }
+    double x = tt_rng_random(st) * total;
+    int64_t lo = 0, hi = n - 1;
+    while (lo < hi) {
+        int64_t mid = (lo + hi) / 2;
+        if (x < cum[mid]) hi = mid;
+        else lo = mid + 1;
+    }
+    tt_free(cum);
+    return lo;
 }
 
 //// repr

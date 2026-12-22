@@ -100,11 +100,13 @@ static uint64_t tt_rng_bits(int64_t *st, int k) {
     return low | (high << 32);
 }
 
+static bool tt_rng_takes(int64_t bits, int line) {
+    if (bits < 0) tt_raise(TT_VALUE_ERROR, "number of bits must be non-negative", line);
+    return bits >= 0;
+}
+
 static int64_t tt_rng_getrandbits(int64_t *st, int64_t k, int line) {
-    if (k < 0) {
-        tt_raise(TT_VALUE_ERROR, "number of bits must be non-negative", line);
-        return 0;
-    }
+    if (!tt_rng_takes(k, line)) return 0;
     if (k > 63) {
         tt_too_big(line);
         return 0;
@@ -237,4 +239,100 @@ static void tt_rng_sample(int64_t *st, int64_t n, int64_t k, int64_t *out) {
     if (k > 5) setsize += (int64_t)ldexp(1.0, 2 * (int)ceil(log((double)k * 3.0) / log(4.0)));
     if (n <= setsize) tt_rng_sample_pool(st, n, k, out);
     else tt_rng_sample_set(st, n, k, out);
+}
+
+static int64_t tt_rng_choose(int64_t *st, int64_t n, int line) {
+    if (n > 0) return tt_rng_below(st, n);
+    tt_raise(TT_INDEX_ERROR, "Cannot choose from an empty sequence", line);
+    return 0;
+}
+
+static double tt_rng_normalvariate(int64_t *st, double mu, double sigma) {
+    double magic = 4.0 * exp(-0.5) / sqrt(2.0), z;
+    for (;;) {
+        double u1 = tt_rng_random(st);
+        double u2 = 1.0 - tt_rng_random(st);
+        z = magic * (u1 - 0.5) / u2;
+        if (z * z / 4.0 <= -log(u2)) break;
+    }
+    return mu + z * sigma;
+}
+
+static double tt_rng_expovariate(int64_t *st, double lambd, int era, int line) {
+    double u = tt_rng_random(st);
+    if (lambd == 0.0) {
+        tt_raise(TT_ZERO_DIVISION_ERROR, era > 1 ? "division by zero" : "float division by zero", line);
+        return 0.0;
+    }
+    return -log(1.0 - u) / lambd;
+}
+
+static double tt_rng_triangular(int64_t *st, double low, double high, double mode) {
+    double u = tt_rng_random(st), c = 0.5, spare;
+    if (!isnan(mode)) {
+        if (high == low) return low;
+        c = (mode - low) / (high - low);
+    }
+    if (u > c) {
+        u = 1.0 - u;
+        c = 1.0 - c;
+        spare = low;
+        low = high;
+        high = spare;
+    }
+    return low + (high - low) * sqrt(u * c);
+}
+
+static double tt_rng_gamma_small(int64_t *st, double alpha) {
+    double e = 2.718281828459045, b = (e + alpha) / e;
+    for (;;) {
+        double u = tt_rng_random(st), p = b * u, x;
+        x = p <= 1.0 ? pow(p, 1.0 / alpha) : -log((b - p) / alpha);
+        double u1 = tt_rng_random(st);
+        if (p > 1.0 ? u1 <= pow(x, alpha - 1.0) : u1 <= exp(-x)) return x;
+    }
+}
+
+static double tt_rng_gamma_large(int64_t *st, double alpha) {
+    double ainv = sqrt(2.0 * alpha - 1.0), bbb = alpha - log(4.0), ccc = alpha + ainv;
+    for (;;) {
+        double u1 = tt_rng_random(st);
+        if (!(1e-7 < u1 && u1 < 0.9999999)) continue;
+        double u2 = 1.0 - tt_rng_random(st);
+        double v = log(u1 / (1.0 - u1)) / ainv;
+        double x = alpha * exp(v);
+        double z = u1 * u1 * u2;
+        double r = bbb + ccc * v - x;
+        if (r + (1.0 + log(4.5)) - 4.5 * z >= 0.0 || r >= log(z)) return x;
+    }
+}
+
+static double tt_rng_gammavariate(int64_t *st, double alpha, double beta, int line) {
+    if (alpha <= 0.0 || beta <= 0.0) {
+        tt_raise(TT_VALUE_ERROR, "gammavariate: alpha and beta must be > 0.0", line);
+        return 0.0;
+    }
+    if (alpha > 1.0) return tt_rng_gamma_large(st, alpha) * beta;
+    if (alpha == 1.0) return -log(1.0 - tt_rng_random(st)) * beta;
+    return tt_rng_gamma_small(st, alpha) * beta;
+}
+
+static double tt_rng_betavariate(int64_t *st, double alpha, double beta, int line) {
+    if (alpha <= 0.0) return tt_rng_gammavariate(st, alpha, 1.0, line);
+    double y = tt_rng_gammavariate(st, alpha, 1.0, line);
+    if (y == 0.0) return 0.0;
+    double other = tt_rng_gammavariate(st, beta, 1.0, line);
+    return y / (y + other);
+}
+
+static tt_bytes tt_rng_randbytes(int64_t *st, int64_t n, int line) {
+    if (!tt_rng_takes(n, line)) return tt_no_str();
+    tt_bytes r = tt_str_alloc(n, n);
+    for (int64_t i = 0; i < n; i += 4) {
+        int64_t left = n - i;
+        uint32_t word = tt_mt_next(st);
+        if (left < 4) word >>= 32 - 8 * (int)left;
+        for (int64_t j = 0; j < (left < 4 ? left : 4); j++) r.ptr[i + j] = (char)((word >> (8 * j)) & 0xff);
+    }
+    return r;
 }

@@ -60,6 +60,8 @@ from typethon.types import (
 )
 
 DEPTH = 32
+MAPPING = "__mapping"
+SAME_CLASS = "__same"
 CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all", "enumerate", "zip")
 CONTAINERS = {"list": ListT, "set": SetT, "frozenset": FrozenSetT}
 
@@ -120,6 +122,9 @@ class Generics(Collector):
         bound = dict(self.class_args.get(generic.owner or "", {}))
         got: dict[str, Type] = {}
         later: list[tuple[ast.expr, Param]] = []
+        generic, done = self.sibling_chosen(e, generic, params, given, got)
+        if done is not None:
+            return done
         for a, p in zip(given, params, strict=True):
             pattern = generic.patterns.get(p.name)
             if pattern is None:
@@ -127,7 +132,7 @@ class Generics(Collector):
             elif isinstance(a, FunctionValue):
                 later.append((a, p))
             else:
-                got[p.name] = self.pattern_argument(a, pattern, p)
+                got[p.name] = got[p.name] if p.name in got else self.pattern_argument(a, pattern, p)
                 self.unify(pattern, got[p.name], bound, a)
         for a, p in sorted(later, key=lambda item: self.is_lambda(item[0])):
             got[p.name] = self.function_argument(a, p, generic.patterns[p.name], bound)
@@ -143,6 +148,30 @@ class Generics(Collector):
             if p.mode is Mode.OWN and self.uses.get(a) is Mode.READ and immutable(p.type):
                 self.uses[a] = Mode.OWN
         return self.called(e, func)
+
+    def sibling_chosen(
+        self, e: ast.Call, generic: Func, params: list[Param], given: list[ast.expr], got: dict[str, Type]
+    ) -> tuple[Func, Type | None]:
+        siblings = {t: self.funcs.get(f"{generic.name}{t}") for t in (MAPPING, SAME_CLASS)}
+        pattern = generic.patterns.get(params[0].name) if params else None
+        if not any(siblings.values()) or pattern is None or isinstance(given[0], FunctionValue):
+            return generic, None
+        got[params[0].name] = first = self.pattern_argument(given[0], pattern, params[0])
+        variant = siblings[MAPPING] if isinstance(first, DictT) else None
+        if self.of_same_class(generic, first):
+            variant = siblings[SAME_CLASS]
+        if variant is None or variant.patterns:
+            return variant or generic, None
+        wanted = variant.params[len(variant.params) - len(params)].type
+        if len(params) != 1 or first != wanted:
+            raise self.mismatch(wanted, first, given[0])
+        return variant, self.called(e, variant)
+
+    def of_same_class(self, generic: Func, got: Type) -> bool:
+        if not isinstance(got, ClassT | DynT):
+            return False
+        made = self.template_of(generic.ret)
+        return got.name == generic.owner or (made is not None and self.template_of(got) == made)
 
     def pattern_argument(self, a: ast.expr, pattern: ast.expr, p: Param) -> Type:
         if self.given_none(a):
@@ -344,7 +373,7 @@ class Generics(Collector):
         pattern = generic.patterns.get(p.name)
         if pattern is None:
             return p.type
-        return got if abstract_name(pattern) in ABSTRACT else self.substituted(pattern, bound, at)
+        return got if abstract_name(pattern) is not None else self.substituted(pattern, bound, at)
 
     def substituted(self, pattern: ast.expr, bound: dict[str, Type], at: ast.expr) -> Type:
         missing = self.unbound(pattern, bound)

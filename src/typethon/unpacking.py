@@ -2,7 +2,7 @@ import ast
 import copy
 from collections.abc import Callable, Container
 
-from typethon.astutil import Comprehension, impure, loaded, placed, read_names, store_name
+from typethon.astutil import Comprehension, impure, indexed, loaded, placed, read_names, store_name
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.program import Taken, Taking, taken_from
@@ -95,7 +95,7 @@ class StarRewriter(ast.NodeTransformer):
         position = number(index, node)
         if index < 0:
             position = placed(ast.UnaryOp(ast.USub(), number(-index, node)), node)
-        return placed(ast.Subscript(copy.deepcopy(sequence), position, ast.Load()), node)
+        return indexed(sequence, position, node)
 
     def rest(self, sequence: ast.expr, at: int, after: int, star: ast.Starred) -> ast.expr:
         index, item = f"$i{self.fresh()}", f"$v{self.fresh()}"

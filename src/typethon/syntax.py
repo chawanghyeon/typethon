@@ -805,8 +805,9 @@ def eager_annotations(node: ast.stmt) -> list[ast.expr]:
 def validate_annotation_order(tree: ast.Module) -> None:
     later = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
     for node in tree.body:
+        library = node.lineno < 1
         for part in (n for e in eager_annotations(node) for n in ast.walk(e)):
-            if named(part, later):
+            if named(part, later) and not library:
                 line = first_statement(tree, is_docstring)
                 fix = future_fix(line)
                 raise error_at(

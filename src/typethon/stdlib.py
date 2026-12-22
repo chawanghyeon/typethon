@@ -10,7 +10,6 @@ from typethon.astutil import (
     NameMap,
     assigned_name,
     attributes_in,
-    called,
     hide_locals,
     is_literal,
     is_store,
@@ -18,32 +17,35 @@ from typethon.astutil import (
     loads_from,
     placed,
     read_names,
-    subscripts,
     untaken,
 )
 from typethon.class_shape import members
 from typethon.codes import Code
-from typethon.errors import LIBRARY_LINE, CompileError, Diagnostics, error_at, help_only, span_of
+from typethon.errors import LIBRARY_LINE, CompileError, Diagnostics, Fix, error_at, help_only, span_of
 from typethon.fs import PATH_HIDDEN
 from typethon.imports import UNSUPPORTED_IMPORTS, renamed_import
 from typethon.natives import MADE
+from typethon.stdlib_factories import FactoryRewriter
 from typethon.stdlib_forms import (
     CLONE,
-    CONTAINERS,
-    HEADS,
+    DEFAULTDICT,
+    EXTRA_VARS,
     LIBRARY_HEADS,
     LOCATED,
+    Factory,
+    Key,
     cache_problem,
     cached_function,
+    chain_arguments,
+    counter_arguments,
     getter_lambda,
     has_keyword,
+    namedtuple_fix,
     partial_lambda,
     plain_parameters,
     repeated_inputs,
     specialized,
 )
-
-Key = tuple[str, str]
 
 
 def gives_items(call: ast.Call) -> bool:
@@ -77,28 +79,29 @@ VIRTUAL = {
 }
 SINCE = {("itertools", "batched"): (3, 12)}
 QUALIFIER = "__"
-BUILTIN_HEADS = ("int", "float", "str", "bool", "list", "set", "dict")
-SCALARS = ("int", "float", "str", "bool")
+SIBLINGS = ("__mapping", "__same")
 TEMPLATE = {"defaultdict", "made", "FACTORY"}
 GETTER_ITEM = ("operator", "item")
 CACHE = ("functools", "cache")
 LRU_CACHE = ("functools", "lru_cache")
 PARTIAL = ("functools", "partial")
-DEFAULTDICT = ("collections", "defaultdict")
 CHAIN = ("itertools", "chain")
 MOST_CHAINED = 4
 CHAINED = "`chain` takes up to four inputs; give more as one list to `chain.from_iterable([...])`"
 PRODUCT = ("itertools", "product")
+COUNTER = ("collections", "Counter")
+NAMEDTUPLE = ("collections", "namedtuple")
+CHAIN_MAP = ("collections", "ChainMap")
 FORMS: dict[Key, str] = {
     ("operator", "itemgetter"): "as a call such as `key=itemgetter(1)`, which becomes a lambda",
     ("operator", "attrgetter"): "as a call such as `key=attrgetter('x')`, which becomes a lambda",
     CACHE: "as the decorator `@cache` of a function at the top of the module",
     LRU_CACHE: "as the decorator `@lru_cache` of a function at the top of the module",
     PARTIAL: "as a call such as `partial(f, 1)` of a function of this module, which becomes a lambda",
-    DEFAULTDICT: "as `defaultdict(list)` and in an annotation such as `defaultdict[str, list[int]]`",
+    DEFAULTDICT: "as `defaultdict(list)` with a factory and in an annotation such as `defaultdict[str, list[int]]`",
 }
 MISSING: dict[Key, str] = {
-    ("collections", "namedtuple"): "a function that makes a class from field names, and typethon needs the type of "
+    NAMEDTUPLE: "a function that makes a class from field names, and typethon needs the type of "
     "each field; write `class Point(NamedTuple)` with `from typing import NamedTuple`",
 }
 SEARCHES = ("bisect", "bisect_left", "bisect_right", "insort", "insort_left", "insort_right")
@@ -129,13 +132,15 @@ OVERLOADS: dict[Key, Variants] = {
     ("itertools", "product"): (("product_three", lambda c: len(c.args) == 3),),
     ("collections", "deque"): (("deque__of", gives_items),),
     ("collections", "OrderedDict"): (("OrderedDict__of", gives_items),),
+    COUNTER: (("Counter__of", lambda c: bool(c.args)),),
+    CHAIN_MAP: (("ChainMap__of", lambda c: bool(c.args)),),
     ("functools", "reduce"): (("reduce_with_initial", lambda c: len(c.args) + len(c.keywords) == 3),),
     ("heapq", "nsmallest"): (("nsmallest_key", keyed),),
     ("heapq", "nlargest"): (("nlargest_key", keyed),),
     **{("bisect", name): ((f"{name}_key", keyed_search),) for name in SEARCHES},
 }
 VARIANTS = {variant: key[1] for key, variants in OVERLOADS.items() for variant, _ in variants}
-FACTORIES = "int, float, str, bool, list[T], set[T], dict[K, V], deque[T], Counter[T] or OrderedDict[K, V]"
+PREPARED: dict[Key, Callable[[ast.Call], str | None]] = {COUNTER: counter_arguments, CHAIN_MAP: chain_arguments}
 LRU_SIZE = 128
 UNFIT = 0
 CACHE_ADVICE = {
@@ -206,28 +211,34 @@ def qualified(module: str) -> tuple[str, ...]:
     return tuple(name for name in read(module).exports if QUALIFIER in name)
 
 
+def sibling_of(name: str) -> tuple[str, str]:
+    suffix = next((s for s in SIBLINGS if name.endswith(s)), "")
+    return name.removesuffix(suffix), suffix
+
+
 def display(name: str) -> str:
-    base = VARIANTS.get(name, name)
+    base = VARIANTS.get(sibling_of(name)[0], sibling_of(name)[0])
     return "defaultdict" if base.startswith(CLONE) else base.replace(QUALIFIER, ".")
 
 
-def not_provided(node: ast.AST, key: Key) -> CompileError:
+def not_provided(node: ast.AST, key: Key, fix: Fix | None = None) -> CompileError:
     module, name = key
     if key in UNSUPPORTED_IMPORTS:
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{module}.{name}`: {UNSUPPORTED_IMPORTS[key]}")
     if key in MISSING:
-        return error_at(node, Code.UNRESOLVED_IMPORT, f"`{module}.{name}` is {MISSING[key]}")
+        return error_at(node, Code.UNRESOLVED_IMPORT, f"`{module}.{name}` is {MISSING[key]}", fix)
     names = ", ".join(f"`{n}`" for n in sorted(provided(module)))
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon's `{module}` has no `{name}`; it provides {names}")
 
 
-def from_import(stmt: ast.ImportFrom, module: str, found: Imports) -> list[CompileError]:
+def from_import(stmt: ast.ImportFrom, module: str, found: Imports, tree: ast.Module) -> list[CompileError]:
     problems: list[CompileError] = []
     for alias in stmt.names:
         if alias.asname is not None:
             problems.append(renamed_import(stmt, alias))
         elif alias.name not in provided(module):
-            problems.append(not_provided(stmt, (module, alias.name)))
+            fix = namedtuple_fix(tree, stmt) if (module, alias.name) == NAMEDTUPLE else None
+            problems.append(not_provided(stmt, (module, alias.name), fix))
         else:
             found.names[alias.name] = (module, alias.name)
     return problems
@@ -248,7 +259,7 @@ def collect_imports(tree: ast.Module, problems: list[CompileError]) -> Imports:
     for stmt in tree.body:
         if loads_from(stmt, MODULES):
             found.statements.append((stmt, str(stmt.module)))
-            problems += from_import(stmt, str(stmt.module), found)
+            problems += from_import(stmt, str(stmt.module), found, tree)
         elif isinstance(stmt, ast.Import) and any(a.name in MODULES for a in stmt.names):
             found.statements.append((stmt, stmt.names[0].name))
             problems += plain_import(stmt, found)
@@ -295,8 +306,13 @@ class Names:
         self.parts = attributes_in(tree) | set(PATH_HIDDEN)
         self.internal: dict[Key, str] = {}
         self.written: dict[str, str] = {}
+        self.factories: dict[str, Factory] = {}
 
     def __call__(self, key: Key, shown: str | None = None) -> str:
+        base, suffix = sibling_of(key[1])
+        if key not in self.internal and suffix:
+            self.internal[key] = self((key[0], base)) + suffix
+            self.written[self.internal[key]] = shown or display(key[1])
         if key not in self.internal:
             name = untaken(f"_{key[0]}_{key[1]}", self.taken)
             self.internal[key] = name
@@ -347,6 +363,7 @@ def closure(source: Source, names: Iterable[str], parts: Collection[str] = ()) -
             keep.add(name)
             work += [n for n in read_names(source.defs[name]) if n in source.defs]
             work += [f"{name}{QUALIFIER}{part}" for part in parts if f"{name}{QUALIFIER}{part}" in source.defs]
+            work += [f"{name}{part}" for part in SIBLINGS if f"{name}{part}" in source.defs]
     return keep
 
 
@@ -358,37 +375,40 @@ def moved_into_library(node: ast.AST) -> None:
                 part.end_lineno -= LIBRARY_LINE
 
 
-def cloned_heads(used: set[str]) -> set[str]:
+def cloned_keys(used: set[str]) -> set[str]:
     return {name[len(CLONE) :] for name in used if name.startswith(CLONE)}
 
 
-def kept_definitions(source: Source, used: set[str], parts: Collection[str]) -> set[str]:
-    heads = cloned_heads(used)
+def kept_definitions(source: Source, used: set[str], parts: Collection[str], factories: dict[str, Factory]) -> set[str]:
+    keys = cloned_keys(used)
     keep = closure(source, [name for name in used if not name.startswith(CLONE)], parts)
-    if not heads:
+    if not keys:
         return keep
-    needed = ["defaultdict", *(h for h in heads if h in LIBRARY_HEADS)]
-    needed += ["W"] if any(HEADS[h][0] == 2 for h in heads) else []
+    made = [factories[key] for key in keys]
+    heads = [f.head for f in made if f.builtin and f.head in LIBRARY_HEADS]
+    needed = ["defaultdict", *heads, *EXTRA_VARS[1 : max(len(f.free) for f in made)]]
     return keep | (closure(source, needed) - TEMPLATE)
 
 
-def chosen_definitions(source: Source, keep: set[str], heads: set[str]) -> list[ast.stmt]:
+def chosen_definitions(source: Source, keep: set[str], keys: set[str], factories: dict[str, Factory]) -> list[ast.stmt]:
     chosen: list[ast.stmt] = []
     for name, stmt in source.defs.items():
         if name in keep:
             chosen.append(stmt)
         if name == "defaultdict" and isinstance(stmt, ast.ClassDef):
-            chosen += [specialized(stmt, head, CLONE + head) for head in sorted(heads)]
+            ordered = sorted(keys, key=lambda k: (not factories[k].builtin, k))
+            chosen += [specialized(stmt, factories[key], CLONE + key) for key in ordered]
     return chosen
 
 
 def library_statements(module: str, used: set[str], names: Names) -> list[ast.stmt]:
     source = read(module)
-    keep, heads = kept_definitions(source, used, names.parts), cloned_heads(used)
+    keep, keys = kept_definitions(source, used, names.parts, names.factories), cloned_keys(used)
     renames = {name: names((module, name)) for name in keep}
-    renames |= {CLONE + head: names((module, CLONE + head)) for head in heads}
+    renames |= {CLONE + key: names((module, CLONE + key)) for key in keys}
     renamer = Renamer(renames)
-    out = [renamer.visit(copy.deepcopy(stmt)) for stmt in [*source.imports, *chosen_definitions(source, keep, heads)]]
+    chosen = chosen_definitions(source, keep, keys, names.factories)
+    out = [renamer.visit(copy.deepcopy(stmt)) for stmt in [*source.imports, *chosen]]
     for stmt in out:
         hide_locals(stmt)
         moved_into_library(stmt)
@@ -408,7 +428,7 @@ def kept_results(key: Key, call: ast.Call | None) -> int | None:
     return size
 
 
-class Rewriter(ast.NodeTransformer):
+class Rewriter(FactoryRewriter):
     def __init__(self, imports: Imports, names: Names, tree: ast.Module, executable: bool) -> None:
         self.executable = executable
         self.imports = imports
@@ -416,13 +436,7 @@ class Rewriter(ast.NodeTransformer):
         self.functions = members(tree)
         self.problems: list[CompileError] = []
         self.used: dict[str, set[str]] = {}
-
-    def target(self, e: ast.expr) -> Key | None:
-        if isinstance(e, ast.Name):
-            return self.imports.names.get(e.id)
-        if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id in self.imports.modules:
-            return (self.imports.modules[e.value.id], e.attr)
-        return None
+        self.start_factories(tree)
 
     def module(self, body: list[ast.stmt]) -> list[ast.stmt]:
         out: list[ast.stmt] = []
@@ -500,21 +514,27 @@ class Rewriter(ast.NodeTransformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         key = self.target(node.func)
-        if key is not None and key[0] == "operator" and key in FORMS:
-            return self.getter(node, key[1])
-        if key == PARTIAL:
-            return self.partial(node)
-        if key == DEFAULTDICT:
-            return self.defaulted(node)
-        expanded = self.expanded(node, key) if key in (CHAIN, PRODUCT) else None
-        if expanded is not None:
-            return expanded
+        made = None if key is None else self.formed(node, key)
+        if made is not None:
+            return made
         if key in OVERLOADS:
             return self.overloaded(node, key)
         self.generic_visit(node)
         return node
 
-    def expanded(self, node: ast.Call, key: Key | None) -> ast.expr | None:
+    def formed(self, node: ast.Call, key: Key) -> ast.expr | None:
+        if key[0] == "operator" and key in FORMS:
+            return self.getter(node, key[1])
+        if key == PARTIAL:
+            return self.partial(node)
+        if key == DEFAULTDICT:
+            return self.defaulted(node)
+        if key in (CHAIN, PRODUCT):
+            return self.expanded(node, key)
+        problem = PREPARED[key](node) if key in PREPARED else None
+        return None if problem is None else self.refused(node, problem)
+
+    def expanded(self, node: ast.Call, key: Key) -> ast.expr | None:
         if key == CHAIN and len(node.args) > MOST_CHAINED:
             return self.refused(node, CHAINED)
         found = repeated_inputs(node) if key == PRODUCT else None
@@ -524,10 +544,6 @@ class Rewriter(ast.NodeTransformer):
             return None
         node.args, node.keywords = found, []
         return self.overloaded(node, PRODUCT)
-
-    def refused(self, node: ast.expr, text: str) -> ast.expr:
-        self.problems.append(error_at(node, Code.UNSUPPORTED_SYNTAX, text))
-        return node
 
     def replacement(self, node: ast.expr, key: Key) -> ast.expr:
         module, name = key
@@ -548,51 +564,18 @@ class Rewriter(ast.NodeTransformer):
         target = self.functions.get(function.id) if isinstance(function, ast.Name) else None
         bound = node.args[1:]
         fits = target is not None and plain_parameters(target) and len(bound) <= len(target.args.args)
-        if function is None or target is None or node.keywords or not fits or not all(map(is_literal, bound)):
-            text = "`partial` takes a function of this module, and literal values for its first parameters"
+        if (
+            function is None
+            or target is None
+            or node.keywords
+            or not fits
+            or not all(is_literal(b) or isinstance(b, ast.Name) for b in bound)
+        ):
+            text = "`partial` takes a function of this module, and literals or variables for its first parameters"
             return self.refused(node, text)
         left = len(target.args.args) - len(bound)
         params = [self.names(("functools", f"partial{i}"), "partial") for i in range(left)]
         return partial_lambda(node, function, bound, params)
-
-    def clone(self, head: str) -> str:
-        self.used.setdefault("collections", set()).add(CLONE + head)
-        return self.names(("collections", CLONE + head))
-
-    def head_of(self, e: ast.expr) -> str | None:
-        if isinstance(e, ast.Name) and e.id in BUILTIN_HEADS and e.id not in self.imports.names:
-            return e.id
-        key = self.target(e)
-        return key[1] if key is not None and key[0] == "collections" and key[1] in LIBRARY_HEADS else None
-
-    def defaulted(self, node: ast.Call) -> ast.expr:
-        head = self.head_of(node.args[0]) if len(node.args) == 1 and not node.keywords else None
-        if head is None:
-            text = "`defaultdict` takes one factory: " + FACTORIES
-            return self.refused(node, text)
-        return called(self.clone(head), [], node)
-
-    def value_head(self, value: ast.expr | None) -> tuple[str | None, list[ast.expr]]:
-        if isinstance(value, ast.Name):
-            head = self.head_of(value)
-            return (head, []) if head in SCALARS else (None, [])
-        if isinstance(value, ast.Subscript):
-            head = self.head_of(value.value)
-            args = subscripts(value)
-            if head in CONTAINERS and len(args) == HEADS[head][0]:
-                return head, args
-        return None, []
-
-    def defaulted_type(self, node: ast.Subscript) -> ast.expr:
-        parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else []
-        head, args = self.value_head(parts[1] if len(parts) == 2 else None)
-        if head is None:
-            text = "`defaultdict[K, V]` takes a value type `V` that is one of " + FACTORIES
-            return self.refused(node, text)
-        inner = [self.visit(p) for p in [parts[0], *args]]
-        elts = [e for e in inner if isinstance(e, ast.expr)]
-        made = placed(ast.Tuple(elts, ast.Load()), node)
-        return placed(ast.Subscript(loaded(self.clone(head), node), made, ast.Load()), node)
 
     def overloaded(self, node: ast.Call, key: Key) -> ast.expr:
         variant = next((name for name, wanted in OVERLOADS[key] if wanted(node)), key[1])
@@ -610,6 +593,7 @@ def include_library(tree: ast.Module, errors: Diagnostics, executable: bool = Tr
     problems += redefined(tree, imports)
     names = Names(tree)
     rewriter = Rewriter(imports, names, tree, executable)
+    rewriter.collect_factories(tree)
     body = rewriter.module(tree.body)
     problems += rewriter.problems
     if problems:

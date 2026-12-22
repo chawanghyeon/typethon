@@ -3,7 +3,7 @@ import ast
 from typethon.astutil import is_place, method_call, named, part_of, yielded
 from typethon.context import CheckContext
 from typethon.errors import Diagnostics, inside_library
-from typethon.program import DictView, ForLoop, Func
+from typethon.program import DictView, ForLoop, Func, Keyed
 from typethon.types import ClassT
 
 CONTAINED = {"deque": "items", "Counter": "counts", "OrderedDict": "data", "defaultdict": "data"}
@@ -29,6 +29,7 @@ class LibraryObjects(CheckContext):
     tried: set[str]
     trying: bool
     for_loops: dict[ast.For, ForLoop]
+    keyed: dict[ast.Call, Keyed]
 
     def start_library(self) -> None:
         self.key_loops, self.tried, self.trying = [], set(), False
@@ -73,6 +74,8 @@ class LibraryObjects(CheckContext):
         return None if path is None or not isinstance(target, ast.Name) else (self.bindings.key(target), path)
 
     def keyed_by_loop(self, e: ast.Subscript) -> ast.expr:
+        if e.slice in self.keyed:
+            return self.held_by_library(e.value)
         if not self.key_loops or not isinstance(e.slice, ast.Name) or not isinstance(e.ctx, ast.Load):
             return e.value
         held = self.held_by_library(e.value)

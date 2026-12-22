@@ -3,5 +3,6 @@ error[unresolved-import]: `collections.namedtuple` is a function that makes a cl
   |
 1 | from collections import namedtuple
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write each as a `NamedTuple` class; its fields are `int` and need their real types (unsafe fix)
 
 1 error

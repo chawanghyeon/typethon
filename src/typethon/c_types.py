@@ -308,7 +308,12 @@ def list_values(t: ListT) -> dict[str, str]:
 
 
 def reduce_sections(t: ListT) -> list[str]:
-    sections = {INT: ["sum int"], FLOAT: ["sum float"], BOOL: ["any all"], DECIMAL: ["sum dec"]}.get(t.elem, [])
+    sections = {
+        INT: ["sum int", "weights"],
+        FLOAT: ["sum float", "weights"],
+        BOOL: ["any all"],
+        DECIMAL: ["sum dec"],
+    }.get(t.elem, [])
     return sections + (["extremes"] if t.elem in (INT, FLOAT, STR, DECIMAL) else [])
 
 

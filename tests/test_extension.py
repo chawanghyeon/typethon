@@ -695,6 +695,7 @@ def test_all_lists_the_functions_python_can_call(tmp_path: Path) -> None:
 
 
 PROGRAM_ONLY = (
+    "random_of_objects",
     "borrowed_into_constructor",
     "changed_globals",
     "class_attributes_assigned",

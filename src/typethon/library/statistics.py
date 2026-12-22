@@ -66,6 +66,43 @@ def mode(data: Sequence[T]) -> T:
     raise StatisticsError("no mode for empty data")
 
 
+def multimode(data: Sequence[T]) -> list[T]:
+    counts: dict[T, int] = {}
+    for x in data:
+        counts[x] = counts.get(x, 0) + 1
+    best = 0
+    for key in counts:
+        best = max(best, counts[key])
+    found: list[T] = []
+    for key in counts:
+        if counts[key] == best:
+            found.append(key)
+    return found
+
+
+def quantiles(data: Sequence[float], *, n: int = 4, method: str = "exclusive") -> list[float]:
+    if n < 1:
+        raise StatisticsError("n must be at least 1")
+    ordered = sorted(data)
+    size = len(ordered)
+    if size < 2:
+        raise StatisticsError("must have at least two data points")
+    result: list[float] = []
+    if method == "inclusive":
+        for i in range(1, n):
+            j, delta = divmod(i * (size - 1), n)
+            result.append((ordered[j] * (n - delta) + ordered[j + 1] * delta) / n)
+        return result
+    if method == "exclusive":
+        for i in range(1, n):
+            j = i * (size + 1) // n
+            j = 1 if j < 1 else min(j, size - 1)
+            delta = i * (size + 1) - j * n
+            result.append((ordered[j - 1] * (n - delta) + ordered[j] * delta) / n)
+        return result
+    raise ValueError(f"Unknown method: {method!r}")
+
+
 def squared_deviations(data: Sequence[float]) -> float:
     center = exact_sum(data) / len(data)
     return exact_sum([(x - center) ** 2 for x in data])
@@ -103,8 +140,10 @@ __all__ = [
     "median_high",
     "median_low",
     "mode",
+    "multimode",
     "pstdev",
     "pvariance",
+    "quantiles",
     "stdev",
     "variance",
 ]

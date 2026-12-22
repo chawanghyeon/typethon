@@ -26,7 +26,7 @@ import pytest
 from typethon import driver
 from typethon.errors import CompileError, Diagnostics
 from typethon.stdlib import MODULES, include_library, provided, read
-from typethon.stdlib_forms import specialized
+from typethon.stdlib_forms import builtin_factory, specialized
 
 ROOT = Path(__file__).parent.parent
 LIBRARY = ROOT / "src" / "typethon" / "library"
@@ -303,7 +303,7 @@ def test_a_bounded_deque_gives_what_cpython_gives() -> None:
 
 def counters(words: list[str]) -> tuple[Any, Any, Any]:
     lib = load("collections")
-    return lib, lib.Counter(words), collections.Counter(words)
+    return lib, lib.Counter__of(words), collections.Counter(words)
 
 
 def test_counter_gives_what_cpython_gives() -> None:
@@ -469,11 +469,11 @@ def test_a_partial_of_literals_is_a_lambda() -> None:
         ),
         ("from functools import cache\n\n@cache\ndef f(x: float) -> float:\n    return x\n", "a cached function takes"),
         (
-            "from functools import partial\n\ndef f(a: int) -> int:\n    return a\n\ng = partial(f, n)\n",
+            "from functools import partial\n\ndef f(a: int) -> int:\n    return a\n\ng = partial(f, n + 1)\n",
             "takes a function of this module",
         ),
         ("from collections import namedtuple\n", "`collections.namedtuple` is a function that makes a class"),
-        ("from collections import defaultdict\nd = defaultdict(lambda: 1)\n", "`defaultdict` takes one factory"),
+        ("from collections import defaultdict\nd = defaultdict(lambda x: 1)\n", "`defaultdict` takes one factory"),
         ("from collections import defaultdict\nd: defaultdict[str, float | None] = {}\n", "takes a value type"),
         ("from collections import defaultdict\nx = defaultdict\n", "`defaultdict` works only as"),
         ("from functools import cached_property\n", "typethon has no `functools.cached_property`"),
@@ -545,10 +545,10 @@ def test_the_special_methods_of_a_deque_give_what_cpython_gives() -> None:
 def test_the_special_methods_of_a_counter_give_what_cpython_gives() -> None:
     words = ["b", "a", "b", "c", "b", "a"]
     lib, ours, real = counters(words)
-    other_ours, other_real = lib.Counter(["a", "x", "x"]), collections.Counter(["a", "x", "x"])
+    other_ours, other_real = lib.Counter__of(["a", "x", "x"]), collections.Counter(["a", "x", "x"])
     assert repr(ours + other_ours) == repr(real + other_real)
     assert repr(ours - other_ours) == repr(real - other_real)
-    assert (ours == other_ours) == (real == other_real) and (ours == lib.Counter(words)) is True
+    assert (ours == other_ours) == (real == other_real) and (ours == lib.Counter__of(words)) is True
     for c in (ours, real):
         c["q"] += 2
         c["a"] = 10
@@ -588,7 +588,7 @@ def clone(head: str) -> type:
     namespace = dict(vars(load("collections")))
     template = read("collections").defs["defaultdict"]
     assert isinstance(template, ast.ClassDef)
-    node = specialized(template, head, "Clone")
+    node = specialized(template, builtin_factory(head), "Clone")
     module = ast.fix_missing_locations(ast.Module([node], []))
     exec(compile(module, "<clone>", "exec", flags=__future__.annotations.compiler_flag), namespace)
     return namespace["Clone"]

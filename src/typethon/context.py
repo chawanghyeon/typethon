@@ -333,6 +333,9 @@ class CheckContext(ABC):
     def read_all(self, e: ast.Call, params: Iterable[Type], what: str) -> None: ...
 
     @abstractmethod
+    def loopable(self, t: Type) -> bool: ...
+
+    @abstractmethod
     def listed_over(self, source: ast.expr, t: Type, name: str) -> ast.ListComp: ...
 
     @abstractmethod

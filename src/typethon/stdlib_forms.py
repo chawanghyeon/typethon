@@ -1,14 +1,31 @@
 import ast
 import copy
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from itertools import repeat
 
-from typethon.astutil import N, int_literal, is_literal, named, placed, string_literal, tree_text
+from typethon.astutil import (
+    N,
+    NameMap,
+    assigned_name,
+    called_name,
+    int_literal,
+    is_literal,
+    named,
+    placed,
+    string_literal,
+    subscripts,
+    tree_text,
+)
+from typethon.errors import Applicability, Edit, Fix, replaced, span_of
 from typethon.natives import built
 
 LOCATED = (ast.expr, ast.stmt, ast.arg, ast.keyword, ast.alias, ast.excepthandler, ast.pattern)
 KEY_TYPES = ("int", "str", "bool")
 VALUE_TYPES = ("int", "float", "str", "bool")
 CLONE = "defaultdict_of_"
-EXTRA_VARS = ("V", "W")
+EXTRA_VARS = ("V", "W", "X", "Y")
+CUSTOM = "custom_"
 HEADS: dict[str, tuple[int, str, str]] = {
     "int": (0, "0", "int"),
     "float": (0, "0.0", "float"),
@@ -21,8 +38,10 @@ HEADS: dict[str, tuple[int, str, str]] = {
     "Counter": (1, "Counter()", "collections.Counter"),
     "OrderedDict": (2, "OrderedDict()", "collections.OrderedDict"),
 }
-CONTAINERS = ("list", "set", "dict", "deque", "Counter", "OrderedDict")
 LIBRARY_HEADS = ("deque", "Counter", "OrderedDict")
+BUILTIN_HEADS = ("int", "float", "str", "bool", "list", "set", "dict")
+DEFAULTDICT = ("collections", "defaultdict")
+Key = tuple[str, str]
 
 
 REPEATS = (2, 3)
@@ -84,6 +103,30 @@ def partial_lambda(node: ast.Call, function: ast.expr, bound: list[ast.expr], pa
     return lambda_of(node, params, call)
 
 
+def counter_arguments(call: ast.Call) -> str | None:
+    if len(call.args) + (1 if call.keywords else 0) > 1 or any(k.arg is None for k in call.keywords):
+        return "`Counter` takes one iterable or mapping, or keywords, and not both"
+    if call.keywords:
+        given = ast.Dict([], [])
+        for k in call.keywords:
+            given.keys.append(placed(ast.Constant(k.arg), k))
+            given.values.append(k.value)
+        call.args = [placed(given, call)]
+        call.keywords = []
+    elif call.args and isinstance(call.args[0], ast.GeneratorExp):
+        made = call.args[0]
+        call.args = [placed(ast.ListComp(made.elt, made.generators), made)]
+    return None
+
+
+def chain_arguments(call: ast.Call) -> str | None:
+    if call.keywords:
+        return "`ChainMap` takes mappings, as `ChainMap(first, second)`; it has no keywords"
+    if call.args:
+        call.args = [placed(ast.List(call.args, ast.Load()), call)]
+    return None
+
+
 def plain_parameters(node: ast.FunctionDef) -> bool:
     a = node.args
     return not (a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or a.defaults) and bool(a.args)
@@ -141,42 +184,158 @@ def keyed_steps(node: ast.FunctionDef, names: tuple[str, str, str], limit: int |
     return f"{memo}: dict[{key_type}, {ret}] = {{}}", steps
 
 
-def value_type(head: str) -> ast.expr:
+@dataclass(frozen=True)
+class Factory:
+    head: str
+    view: ast.expr
+    value: ast.expr
+    free: tuple[str, ...]
+    made: ast.expr
+    shown: str | None
+    builtin: bool
+    index: int = 0
+
+    @property
+    def key(self) -> str:
+        suffix = f"_{self.index}" if self.index else ""
+        return self.head if self.builtin else f"{CUSTOM}{self.head}{suffix}"
+
+    @property
+    def sign(self) -> str:
+        return ast.dump(self.view) + ast.dump(self.made)
+
+
+def builtin_factory(head: str) -> Factory:
     count = HEADS[head][0]
-    text = head if count == 0 else f"{head}[{', '.join(EXTRA_VARS[:count])}]"
-    return ast.parse(text, mode="eval").body
+    free = EXTRA_VARS[:count]
+    text = head if count == 0 else f"{head}[{', '.join(free)}]"
+    view = ast.parse(text, mode="eval").body
+    made = ast.parse(HEADS[head][1], mode="eval").body
+    return Factory(head, view, copy.deepcopy(view), free, made, f"<class '{HEADS[head][2]}'>", True)
 
 
-def clone_bases(head: str) -> ast.expr:
-    params = ["K", *EXTRA_VARS[: HEADS[head][0]]]
-    return ast.parse(f"Generic[{', '.join(params)}]", mode="eval").body
+SCALAR_NAMES = {bool: "bool", int: "int", float: "float", str: "str"}
+
+
+def constant_type(e: ast.expr | None) -> str | None:
+    if isinstance(e, ast.JoinedStr):
+        return "str"
+    return SCALAR_NAMES.get(type(e.value)) if isinstance(e, ast.Constant) else None
+
+
+def uniform_type(items: Sequence[ast.expr | None]) -> str | None:
+    kinds = {constant_type(item) for item in items}
+    return kinds.pop() if len(kinds) == 1 and None not in kinds else None
+
+
+def display_type(e: ast.expr) -> tuple[str, tuple[str, ...]] | None:
+    if (scalar := constant_type(e)) is not None:
+        return scalar, ()
+    if isinstance(e, ast.List | ast.Set):
+        head = "list" if isinstance(e, ast.List) else "set"
+        item = uniform_type(e.elts)
+        return (f"{head}[V]", ("V",)) if not e.elts else (f"{head}[{item}]", ()) if item else None
+    if isinstance(e, ast.Dict):
+        key, value = uniform_type(e.keys), uniform_type(e.values)
+        return ("dict[V, W]", ("V", "W")) if not e.keys else (f"dict[{key}, {value}]", ()) if key and value else None
+    if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Mult) and isinstance(e.left, ast.List):
+        found = display_type(e.left)
+        counted = isinstance(e.right, ast.Constant) and type(e.right.value) is int
+        return found if found is not None and not found[1] and counted else None
+    return None
+
+
+def bind_pattern(pattern: ast.expr, given: ast.expr, free: Collection[str], found: dict[str, ast.expr]) -> bool:
+    if named(pattern, free):
+        known = found.setdefault(pattern.id, given)
+        return ast.dump(known) == ast.dump(given)
+    if type(pattern) is not type(given) or not isinstance(pattern, ast.Subscript):
+        return ast.dump(pattern) == ast.dump(given)
+    assert isinstance(given, ast.Subscript)
+    parts, others = [pattern.value, *subscripts(pattern)], [given.value, *subscripts(given)]
+    return len(parts) == len(others) and all(map(bind_pattern, parts, others, repeat(free), repeat(found)))
+
+
+def shifted(view: ast.expr, free: tuple[str, ...]) -> tuple[ast.expr, tuple[str, ...]] | None:
+    moved = {v: EXTRA_VARS[EXTRA_VARS.index(v) + 1] for v in free if v != EXTRA_VARS[-1]}
+    if len(moved) != len(free):
+        return None
+    return NameMap(moved).visit(copy.deepcopy(view)), tuple(moved.values())
+
+
+def clone_bases(factory: Factory) -> ast.expr:
+    return ast.parse(f"Generic[{', '.join(['K', *factory.free])}]", mode="eval").body
 
 
 class Specialize(ast.NodeTransformer):
-    def __init__(self, head: str, name: str) -> None:
-        self.head = head
+    def __init__(self, factory: Factory, name: str) -> None:
+        self.factory = factory
         self.name = name
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if node.id == "V":
-            return relocated(value_type(self.head), node)
+            return relocated(copy.deepcopy(self.factory.value), node)
         if node.id == "FACTORY":
-            return relocated(ast.Constant(f"<class '{HEADS[self.head][2]}'>"), node)
+            return relocated(ast.Constant(self.factory.shown), node)
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
         if isinstance(node.func, ast.Name) and node.func.id == "made":
-            return relocated(ast.parse(HEADS[self.head][1], mode="eval").body, node)
+            return relocated(copy.deepcopy(self.factory.made), node)
         return node
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         self.generic_visit(node)
         node.name = self.name
-        node.bases = [relocated(clone_bases(self.head), node)]
+        node.bases = [relocated(clone_bases(self.factory), node)]
+        if self.factory.shown is None:
+            node.body = [m for m in node.body if not (isinstance(m, ast.FunctionDef) and m.name == "__repr__")]
         return node
 
 
-def specialized(template: ast.ClassDef, head: str, name: str) -> ast.ClassDef:
-    node = Specialize(head, name).visit(copy.deepcopy(template))
+def specialized(template: ast.ClassDef, factory: Factory, name: str) -> ast.ClassDef:
+    node = Specialize(factory, name).visit(copy.deepcopy(template))
     return ast.fix_missing_locations(node)
+
+
+def field_names(fields: ast.expr) -> list[str] | None:
+    text = string_literal(fields)
+    if text is not None:
+        return text.replace(",", " ").split()
+    if not isinstance(fields, ast.List | ast.Tuple):
+        return None
+    found = [string_literal(e) for e in fields.elts]
+    return [f for f in found if f is not None] if None not in found else None
+
+
+def namedtuple_class(node: ast.stmt) -> str | None:
+    target, call = assigned_name(node), node.value if isinstance(node, ast.Assign) else None
+    if target is None or not isinstance(call, ast.Call) or called_name(call) != "namedtuple":
+        return None
+    names = field_names(call.args[1]) if len(call.args) == 2 and not call.keywords else None
+    if not names or string_literal(call.args[0]) != target:
+        return None
+    return "\n".join([f"class {target}(NamedTuple):", *(f"    {n}: int" for n in names)])
+
+
+def imports_named_tuple(tree: ast.Module) -> bool:
+    return any(
+        isinstance(s, ast.ImportFrom) and s.module == "typing" and any(a.name == "NamedTuple" for a in s.names)
+        for s in tree.body
+    )
+
+
+def namedtuple_fix(tree: ast.Module, stmt: ast.ImportFrom) -> Fix | None:
+    classes = [
+        (s, namedtuple_class(s)) for s in tree.body if "namedtuple" in ast.dump(s) and not isinstance(s, ast.ImportFrom)
+    ]
+    if not classes or any(text is None for _, text in classes):
+        return None
+    kept = [a.name for a in stmt.names if a.name != "namedtuple"]
+    lines = [f"from {stmt.module} import {', '.join(kept)}"] if kept else []
+    lines += [] if imports_named_tuple(tree) else ["from typing import NamedTuple"]
+    edits = [replaced(stmt, "\n".join(lines))] if lines else [Edit(span_of(stmt), "")]
+    edits += [replaced(s, text) for s, text in classes if text is not None]
+    message = "write each as a `NamedTuple` class; its fields are `int` and need their real types"
+    return Fix(message, Applicability.UNSAFE, tuple(edits))

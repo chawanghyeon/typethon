@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `defaultdict` takes one factory: the lambda reads `start`, which it is called with long after the function that set it returned; read only names defined at the top of the module
+ --> library_defaultdict_lambda_reads_a_local.py:6:32
+  |
+6 |     d: defaultdict[str, int] = defaultdict(lambda: start)
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

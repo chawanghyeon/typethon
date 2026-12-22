@@ -215,6 +215,10 @@ def int_literal(e: ast.expr) -> int | None:
     return e.value if isinstance(e, ast.Constant) and type(e.value) is int else None
 
 
+def indexed(seq: ast.expr, index: ast.expr, node: ast.AST) -> ast.Subscript:
+    return placed(ast.Subscript(copy.deepcopy(seq), index, ast.Load()), node)
+
+
 def called_on(e: ast.AST, method: str) -> ast.expr | None:
     if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == method:
         return e.func.value

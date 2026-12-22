@@ -1,0 +1,13 @@
+error[invalid-argument-type]: `T` is str from an earlier argument, but this argument is int
+ --> library_counter_wrong_key_type.py:6:18
+  |
+6 |     words.update([1, 2])
+  |                  ^^^^^^
+
+error[invalid-argument-type]: this argument is dict[int, int], which does not fit `dict[str, int]`
+ --> library_counter_wrong_key_type.py:7:18
+  |
+7 |     words.update({1: 2})
+  |                  ^^^^^^
+
+2 errors

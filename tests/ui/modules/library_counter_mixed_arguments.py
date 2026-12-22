@@ -2,7 +2,8 @@ from collections import Counter
 
 
 def main() -> None:
-    print(Counter("hello").most_common(1))
+    print(Counter("ab", a=1))
+    print(Counter(**{"a": 1}))
 
 
 if __name__ == "__main__":

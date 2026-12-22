@@ -1,7 +1,0 @@
-error[invalid-argument-type]: this argument is str, which does not fit `list[T]`
- --> library_counter_of_a_str.py:5:19
-  |
-5 |     print(Counter("hello").most_common(1))
-  |                   ^^^^^^^
-
-1 error

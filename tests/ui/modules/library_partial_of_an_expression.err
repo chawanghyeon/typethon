@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `partial` takes a function of this module, and literals or variables for its first parameters
+  --> library_partial_of_an_expression.py:10:33
+   |
+10 |     print(sorted([3, 1, 2], key=partial(add, n + 1)))
+   |                                 ^^^^^^^^^^^^^^^^^^^
+
+1 error

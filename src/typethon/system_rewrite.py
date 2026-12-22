@@ -3,7 +3,7 @@ import copy
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from typethon.astutil import assigned_target, loaded, placed, starred, string_literal
+from typethon.astutil import assigned_target, indexed, loaded, placed, starred, string_literal
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.system import CONSTANTS, LOG_CALLS, LOG_LEVELS, dotted, logger_name
@@ -16,6 +16,86 @@ ARGV_HELP = "copy it into a list of your own first: `args = list(sys.argv)`"
 ENVIRON_READ_ONLY = "`os.environ` is read only in typethon, as a program gives its children no environment to change"
 TRACEBACK = "a traceback is written to stderr only, and this program logs to stdout, where CPython would print it too"
 STREAM = "`stream` is `sys.stdout` or `sys.stderr`"
+
+
+def pure_path(e: ast.expr) -> bool:
+    if isinstance(e, ast.Name) or string_literal(e) is not None:
+        return True
+    if isinstance(e, ast.Attribute):
+        return pure_path(e.value)
+    return isinstance(e, ast.Subscript) and isinstance(e.slice, ast.Constant) and pure_path(e.value)
+
+
+def repeatable(e: ast.expr) -> bool:
+    return pure_path(e) or (isinstance(e, ast.List) and all(isinstance(item, ast.Constant) for item in e.elts))
+
+
+def bound_arguments(node: ast.Call, names: tuple[str, ...], limit: int) -> dict[str, ast.expr] | None:
+    if len(node.args) > limit or any(isinstance(a, ast.Starred) for a in node.args):
+        return None
+    found = dict(zip(names, node.args, strict=False))
+    for kw in node.keywords:
+        if kw.arg not in names or kw.arg in found:
+            return None
+        found[kw.arg] = kw.value
+    return found
+
+
+def store_of(name: str, at: ast.AST) -> ast.Name:
+    return placed(ast.Name(name, ast.Store()), at)
+
+
+def random_call(name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
+    return call_of(loaded("random", node), name, args, node)
+
+
+def length_of(seq: ast.expr, node: ast.AST) -> ast.Call:
+    return placed(ast.Call(loaded("len", node), [copy.deepcopy(seq)], []), node)
+
+
+def each_of(source: ast.expr, name: str, node: ast.AST) -> ast.comprehension:
+    return ast.comprehension(store_of(name, node), source, [], 0)
+
+
+def pick_choice(node: ast.Call) -> ast.expr | None:
+    found = bound_arguments(node, ("seq",), 1)
+    if found is None or "seq" not in found or not pure_path(found["seq"]):
+        return None
+    seq = found["seq"]
+    return indexed(seq, random_call("$choose", [length_of(seq, node)], node), node)
+
+
+def pick_sample(node: ast.Call) -> ast.expr | None:
+    found = bound_arguments(node, ("population", "k"), 2)
+    if found is None or len(found) != 2 or not pure_path(found["population"]):
+        return None
+    seq = found["population"]
+    span = placed(ast.Call(loaded("range", node), [length_of(seq, node)], []), node)
+    positions = placed(ast.ListComp(loaded("$position", node), [each_of(span, "$position", node)]), node)
+    drawn = random_call("sample", [positions, found["k"]], node)
+    return placed(ast.ListComp(indexed(seq, loaded("$pick", node), node), [each_of(drawn, "$pick", node)]), node)
+
+
+def pick_choices(node: ast.Call) -> ast.expr | None:
+    found = bound_arguments(node, ("population", "weights", "k"), 2)
+    if found is None or "population" not in found or not pure_path(found["population"]):
+        return None
+    seq, weights = found["population"], found.get("weights")
+    if isinstance(weights, ast.Constant) and weights.value is None:
+        weights = None
+    if weights is not None and not repeatable(weights):
+        return None
+    if weights is None:
+        scaled = ast.BinOp(random_call("random", [], node), ast.Mult(), length_of(seq, node))
+        index: ast.expr = placed(ast.Call(loaded("int", node), [placed(scaled, node)], []), node)
+    else:
+        index = random_call("$weighted", [copy.deepcopy(weights), length_of(seq, node)], node)
+    count = found.get("k", placed(ast.Constant(1), node))
+    span = placed(ast.Call(loaded("range", node), [count], []), node)
+    return placed(ast.ListComp(indexed(seq, index, node), [each_of(span, "$draw", node)]), node)
+
+
+PICKS = {"random.choice": pick_choice, "random.sample": pick_sample, "random.choices": pick_choices}
 
 
 @dataclass(frozen=True)
@@ -93,6 +173,10 @@ class SystemRewriter(ast.NodeTransformer):
             assert isinstance(f, ast.Attribute)
             return self.logger_call(node, f.attr, *found)
         self.generic_visit(node)
+        pick = PICKS.get(dotted(node.func) or "")
+        picked = pick(node) if pick is not None and "random" in self.scope.imported else None
+        if picked is not None:
+            return picked
         if self.active(node.func, "logging.basicConfig"):
             return self.basic_config(node)
         if isinstance(node.func, ast.Attribute) and self.active(node.func, "os.environ.get"):

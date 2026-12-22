@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `defaultdict[K, V]`: the program makes values of type `list` in two ways, and only an assignment such as `d: defaultdict[K, list] = defaultdict(...)` tells which one an annotation means; make them in one way
+ --> library_defaultdict_two_factories_of_one_type.py:4:13
+  |
+4 | def show(d: defaultdict[str, list[int]]) -> None:
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

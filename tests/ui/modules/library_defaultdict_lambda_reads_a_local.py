@@ -2,7 +2,8 @@ from collections import defaultdict
 
 
 def main() -> None:
-    d: defaultdict[str, int] = defaultdict(lambda: 5)
+    start = 5
+    d: defaultdict[str, int] = defaultdict(lambda: start)
     print(d["a"])
 
 

@@ -7,7 +7,7 @@ from typethon.datetimes import binary, unary
 from typethon.decimals import decimal_comparable, decimal_type
 from typethon.errors import error_at, help_only
 from typethon.program import SET_OPERATORS, Intrinsic, Rewrite
-from typethon.special import BINARY
+from typethon.special import BINARY, UNARY
 from typethon.types import (
     BOOL,
     BYTES,
@@ -141,9 +141,9 @@ class Operators(CheckContext):
         if isinstance(e.op, ast.Div) and self.is_path(left):
             return self.path_join(e, left)
         method = BINARY.get(type(e.op))
-        if method is not None and self.method_of(left, method) is not None:
-            call, _ = self.operator_call(e, method, e.left, [e.right], left)
-            return self.rewrite_as(e, Rewrite(call))
+        called = self.by_method(e, method, e.left, [e.right], left)
+        if called is not None:
+            return called
         right = self.expr(e.right, left if isinstance(left, ListT | SetT | DictT) else None, Mode.READ)
         left, right = self.held_value(e.left, left), self.held_value(e.right, right)
         return plain(self.binop_type(e.op, left, right, e))
@@ -161,14 +161,20 @@ class Operators(CheckContext):
         self.rewrites[e] = rewrite
         return self.types[rewrite.call]
 
+    def by_method(self, e: ast.expr, method: str | None, base: ast.expr, given: list[ast.expr], t: Type) -> Type | None:
+        if method is None or self.method_of(t, method) is None:
+            return None
+        return self.rewrite_as(e, Rewrite(self.operator_call(e, method, base, given, t)[0]))
+
     def infer_UnaryOp(self, e: ast.UnaryOp, expected: Type | None, use: Mode) -> Type:
         if isinstance(e.op, ast.Not):
             self.condition(e.operand)
             return BOOL
         t = self.expr(e.operand, None, Mode.READ)
-        if isinstance(e.op, ast.USub) and self.method_of(t, "__neg__") is not None:
-            call, _ = self.operator_call(e, "__neg__", e.operand, [], t)
-            return self.rewrite_as(e, Rewrite(call))
+        method = UNARY.get(type(e.op))
+        called = self.by_method(e, method, e.operand, [], t)
+        if called is not None:
+            return called
         require_value(t, e)
         if temporal(t) and unary(e.op, t) is not None:
             return t
@@ -329,7 +335,7 @@ class Operators(CheckContext):
                 "CPython raises TypeError here",
                 help_only("write `not (b < a)` for `a <= b`, or compare with `<` and `==`"),
             )
-        if name is None or self.method_of(t, name) is None:
+        if name is None or not self.method_of(t, name):
             return None
         if len(e.ops) != 1:
             raise error_at(

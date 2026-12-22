@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `defaultdict` takes one factory: `make` makes the values, so it takes no arguments and names its return type
+ --> library_defaultdict_function_with_parameters.py:9:38
+  |
+9 |     d: defaultdict[str, list[int]] = defaultdict(make)
+  |                                      ^^^^^^^^^^^^^^^^^
+
+1 error

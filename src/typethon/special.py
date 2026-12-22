@@ -29,11 +29,21 @@ SPECIAL: dict[str, Special] = {
     "__sub__": Special(1, None),
     "__mul__": Special(1, None),
     "__neg__": Special(0, None),
+    "__pos__": Special(0, None),
+    "__and__": Special(1, None),
+    "__or__": Special(1, None),
 }
 
 CHANGING = ("__call__", "__getitem__", "__setitem__", "__delitem__")
 GENERATED = ("__repr__", "__eq__")
-BINARY: dict[type[ast.operator], str] = {ast.Add: "__add__", ast.Sub: "__sub__", ast.Mult: "__mul__"}
+BINARY: dict[type[ast.operator], str] = {
+    ast.Add: "__add__",
+    ast.Sub: "__sub__",
+    ast.Mult: "__mul__",
+    ast.BitAnd: "__and__",
+    ast.BitOr: "__or__",
+}
+UNARY: dict[type[ast.unaryop], str] = {ast.USub: "__neg__", ast.UAdd: "__pos__"}
 
 
 def method_of(funcs: dict[str, Func], cls: str, name: str) -> Func | None:

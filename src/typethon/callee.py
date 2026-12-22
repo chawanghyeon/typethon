@@ -78,7 +78,6 @@ from typethon.types import (
     copied_items,
     copy_call,
     is_copy,
-    item_type,
     lendable_type,
     listed_item,
     member_help,
@@ -938,7 +937,7 @@ class Callee(DecimalCalls, Temporals):
 
     def keyed_index(self, e: ast.Call, name: str, keys: ast.ListComp) -> Type:
         source = keys.generators[0].iter
-        if item_type(self.types[source]) is None:
+        if not self.loopable(self.types[source]):
             self.listed(source, name, self.types[source])
         self.calls[e] = KEYED_INDEXES[name]
         self.arguments[e] = [keys]
