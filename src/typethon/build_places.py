@@ -71,12 +71,15 @@ class PlaceBuilder(AwaitBuilder):
     def borrow_stored(self, value: ast.expr, held: Place, kind: RefKind, where: Span) -> None:
         if value not in self.prog.lookups:
             self.push(Assign(held, Ref(self.place(value), kind), where))
+        elif isinstance(value, ast.Await):
+            self.awaiting(value, held)
         elif isinstance(self.prog.calls[self.lender(value)], FnDef):
             self.call_expr(self.lender(value), held)
         else:
             self.push(Assign(held, self.lookup(value, kind), where))
 
     def lender(self, e: ast.expr) -> ast.Call:
+        e = e.value if isinstance(e, ast.Await) else e
         call = self.prog.rewrites[e].call if e in self.prog.rewrites else e
         assert isinstance(call, ast.Call)
         return call

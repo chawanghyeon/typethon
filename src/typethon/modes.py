@@ -145,7 +145,7 @@ class Modes:
             del self.inferred[func.name, param.name]
 
     def request(self, func: Func) -> bool:
-        if func.name in self.refused or func.name in self.lending or func.generator or func.coroutine:
+        if func.name in self.refused or func.name in self.lending or func.generator:
             return False
         self.lending.add(func.name)
         return True
@@ -158,7 +158,7 @@ class Modes:
         func = prog.funcs.get(name)
         if func is None:
             return True
-        plain = not (func.generator or func.coroutine or (func.receiver and len(relatives(name, prog)) > 1))
+        plain = not (func.generator or (func.receiver and len(relatives(name, prog)) > 1))
         method = name.rpartition(".")[2]
         return plain and name != INIT and method not in KEPT
 

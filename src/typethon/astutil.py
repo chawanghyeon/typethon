@@ -488,6 +488,10 @@ def called_method(base: ast.expr, name: str, args: list[ast.expr], at: ast.AST) 
     return placed(ast.Call(part_of(base, name, at), args, []), at)
 
 
+def awaited_call(e: ast.expr) -> ast.Call | None:
+    return e.value if isinstance(e, ast.Await) and isinstance(e.value, ast.Call) else None
+
+
 def called(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
     return placed(ast.Call(loaded(name, at), args, []), at)
 

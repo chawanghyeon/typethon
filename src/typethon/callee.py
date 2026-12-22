@@ -661,7 +661,7 @@ class Callee(DecimalCalls, Temporals):
     def called(self, e: ast.Call, callee: Func) -> Type:
         self.settled(callee, e)
         self.calls[e] = FnDef(callee.name)
-        if callee.lends is not RefMode.NEVER:
+        if callee.lends is not RefMode.NEVER and not callee.coroutine:
             self.lookups.add(e)
         return callee.ret
 

@@ -456,16 +456,17 @@ class Statements(CheckContext):
         return self.lends(value)
 
     def lent_return(self, func: Func, value: ast.expr) -> None:
+        ret = func.returned
         if isinstance(value, ast.IfExp):
             self.each_branch(value, lambda branch: self.lent_return(func, branch))
-            self.types[value] = func.ret
+            self.types[value] = ret
             return
-        if is_none(value) and isinstance(func.ret, OptT):
-            self.types[value], self.uses[value] = func.ret, Mode.READ
+        if is_none(value) and isinstance(ret, OptT):
+            self.read_as(value, ret)
             return
         lent = self.is_variable_place(value) or self.lends(value)
         t = self.expr(value, None, Mode.INOUT if lent and func.lends is RefMode.CHANGE else Mode.READ)
-        if not lent or t not in (func.ret, present(func.ret)):
+        if not lent or t not in (ret, present(ret)):
             self.module.modes.refuse(func.name)
             raise CompileError()
         stored = method_call(value)

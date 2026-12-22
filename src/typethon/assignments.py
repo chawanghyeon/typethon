@@ -1,7 +1,17 @@
 import ast
 from typing import NoReturn
 
-from typethon.astutil import access_path, empty_set, is_none, leaves, method_call, only_name, source_text, takes_slice
+from typethon.astutil import (
+    access_path,
+    awaited_call,
+    empty_set,
+    is_none,
+    leaves,
+    method_call,
+    only_name,
+    source_text,
+    takes_slice,
+)
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
@@ -135,7 +145,7 @@ class Assignments(CheckContext):
         if self.borrows_slot(target):
             return False
         self.nones.setdefault(self.bindings.key(target), value)
-        self.bind_local(func, target, var, self.none_read(value))
+        self.bind_local(func, target, var, self.read_as(value, NONE))
         return True
 
     def learned_optional(self, func: Func, target: ast.Name, var: Var | None) -> Type | None:
@@ -201,8 +211,8 @@ class Assignments(CheckContext):
             return var is not None and var.kind in (Kind.LOOP, Kind.BORROW) and lendable_type(var.type)
         if isinstance(value, ast.Attribute | ast.Subscript):
             return self.is_member(value) and self.immovable(value) and lendable_type(self.place_type(value))
-        callee = self.called_function(value) if isinstance(value, ast.Call) else None
-        return callee is not None and callee.lends is not RefMode.NEVER and lendable_type(callee.ret)
+        callee = self.called_function(value) if isinstance(value, ast.Call) else self.awaited_lender(value)
+        return callee is not None and callee.lends is not RefMode.NEVER and lendable_type(callee.returned)
 
     def immovable(self, value: ast.expr) -> bool:
         path = access_path(value)
@@ -342,7 +352,15 @@ class Assignments(CheckContext):
     def rebinds(self, e: ast.expr) -> bool:
         return isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT
 
+    def awaited_lender(self, value: ast.expr) -> Func | None:
+        call = awaited_call(value)
+        callee = None if call is None else self.callee_named(call.func)
+        lent = callee is not None and callee.coroutine and callee.lends is not RefMode.NEVER and not callee.patterns
+        return callee if lent else None
+
     def lends(self, value: ast.expr) -> bool:
+        if isinstance(value, ast.Await):
+            return self.awaited_lender(value) is not None
         if isinstance(value, ast.Subscript) and value in self.rewrites:
             value = self.rewrites[value].call
         callee = self.called_function(value)
@@ -419,7 +437,7 @@ class Assignments(CheckContext):
         if lent_empty(t):
             self.current().lent.add(self.bindings.key(target))
         if isinstance(value, ast.IfExp):
-            self.types[value], self.uses[value] = t, Mode.READ
+            self.read_as(value, t)
         self.bind_borrow(target, value, t)
 
     def own_slot(self, target: ast.Name) -> NoReturn:
@@ -430,7 +448,7 @@ class Assignments(CheckContext):
         if isinstance(value, ast.IfExp):
             return [t for part in self.each_branch(value, lambda b: self.borrowed_types(target, b)) for t in part]
         if is_none(value):
-            return [self.none_read(value)]
+            return [self.read_as(value, NONE)]
         if self.unknown(value) or not (self.lends(value) or self.is_variable_place(value)):
             self.own_slot(target)
         if isinstance(value, ast.Name):
@@ -441,8 +459,8 @@ class Assignments(CheckContext):
         self.aliases.append((self.bindings.key(target), self.bindings.key(source)))
 
     def lends_optional(self, value: ast.expr) -> bool:
-        callee = self.called_function(value)
-        return callee is None or callee.lends is RefMode.NEVER or lent_empty(callee.ret)
+        callee = self.awaited_lender(value) or self.called_function(value)
+        return callee is None or callee.lends is RefMode.NEVER or lent_empty(callee.returned)
 
     def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
         self.check_borrowed(target, value, var)

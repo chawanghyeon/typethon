@@ -6,7 +6,7 @@ from typethon.c_types import c_function, ctype, drop, mangle, raised_test, zero
 from typethon.emit_func import FuncEmitter, Literals
 from typethon.generators import DONE, drop_function, resume_prototype
 from typethon.mir import Await, Body, Resume, Return, Terminator, Yield
-from typethon.program import Program
+from typethon.program import Program, RefMode
 from typethon.types import FRAME_FUTURES, NONE, AsyncIterT, CoroT, IterT, Kind, Type
 
 
@@ -89,8 +89,12 @@ class CoroutineEmitter(FrameEmitter):
         assert isinstance(self.frame, CoroT)
         return self.frame
 
+    @property
+    def result(self) -> Type:
+        return NONE if self.prog.funcs[self.body.name].lends is not RefMode.NEVER else self.body.ret
+
     def declarations(self) -> list[str]:
-        return [f"{self.creation_prototype()};", *coroutines.declarations(self.coroutine, self.body.ret)]
+        return [f"{self.creation_prototype()};", *coroutines.declarations(self.coroutine, self.result)]
 
     def leaf(self, a: Await) -> bool:
         f = self.place(a.future)[1]
@@ -103,7 +107,7 @@ class CoroutineEmitter(FrameEmitter):
         return [a for _, a in coroutines.suspensions(self.body)].index(term) + 1
 
     def run(self) -> str:
-        t, result = self.coroutine, self.body.ret
+        t, result = self.coroutine, self.result
         dispatch = coroutines.dispatch(self.body, self.leaves())
         step = [f"{coroutines.step_prototype(t)} {{", *dispatch, *self.blocks(), "}"]
         drops = coroutines.drop_function(t, self.owned(), result)

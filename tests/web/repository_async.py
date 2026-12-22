@@ -1,0 +1,62 @@
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+app = FastAPI()
+
+
+class ItemBase(BaseModel):
+    name: str = Field(min_length=1, max_length=20)
+    price: float = Field(ge=0)
+
+
+class Item(ItemBase):
+    id: int
+
+
+class Repo:
+    def __init__(self) -> None:
+        self._items: dict[int, Item] = {}
+        self._next = 1
+
+    async def add(self, data: ItemBase) -> Item:
+        item = Item(id=self._next, name=data.name, price=data.price)
+        self._next += 1
+        self._items[item.id] = item
+        return item
+
+    async def get(self, item_id: int) -> Item | None:
+        return self._items.get(item_id)
+
+    async def delete(self, item_id: int) -> bool:
+        return self._items.pop(item_id, None) is not None
+
+
+repo = Repo()
+
+
+def get_repo() -> Repo:
+    return repo
+
+
+RepoDep = Annotated[Repo, Depends(get_repo)]
+
+
+@app.post("/items", status_code=201)
+async def create(data: ItemBase, repo: RepoDep) -> Item:
+    item = await repo.add(data)
+    return item
+
+
+@app.get("/items/{item_id}")
+async def show(item_id: int, repo: RepoDep) -> Item:
+    item = await repo.get(item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="not found")
+    return item
+
+
+@app.delete("/items/{item_id}")
+async def remove(item_id: int, repo: RepoDep) -> dict[str, bool]:
+    return {"deleted": await repo.delete(item_id)}

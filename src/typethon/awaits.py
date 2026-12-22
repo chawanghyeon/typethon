@@ -3,9 +3,9 @@ import ast
 from typethon.astutil import cleans_up, placed, source_text, starred
 from typethon.codes import Code
 from typethon.context import CheckContext
-from typethon.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.methods import no_keywords
-from typethon.program import CallTarget, FnDef, Func, Intrinsic, Param
+from typethon.program import CallTarget, FnDef, Func, Intrinsic, Param, RefMode
 from typethon.syntax import Module
 from typethon.types import (
     BOOL,
@@ -57,7 +57,23 @@ class Awaits(CheckContext):
         operand = e.value
         self.consumed.add(operand)
         t = self.awaitable(operand)
+        if self.lending_coroutine(operand) is not None:
+            self.lookups.add(e)
         return self.gather_type(e, t) if isinstance(t, CoroT) and t.func == "asyncio.gather" else t.result
+
+    def made_by(self, operand: ast.expr) -> Func | None:
+        target = self.calls.get(operand) if isinstance(operand, ast.Call) else None
+        return self.funcs.get(target.name) if isinstance(target, FnDef) else None
+
+    def lending_coroutine(self, operand: ast.expr) -> Func | None:
+        callee = self.made_by(operand)
+        return callee if callee is not None and callee.coroutine and callee.lends is not RefMode.NEVER else None
+
+    def lent_apart(self, call: ast.expr) -> None:
+        callee = self.lending_coroutine(call)
+        if callee is not None:
+            self.module.modes.refuse(callee.name)
+            raise CompileError()
 
     def awaitable(self, operand: ast.expr) -> CoroT | TaskT:
         if isinstance(operand, ast.Name):
@@ -146,12 +162,12 @@ class Awaits(CheckContext):
             if not isinstance(t, CoroT) or t.builtin:
                 raise error_at(a, Code.INVALID_ASYNC, f"{what} takes a call of a coroutine function, not {show(t)}")
             self.shares_nothing(a, what)
+            self.lent_apart(a)
             found.append(t)
         return found
 
     def shares_nothing(self, call: ast.Call, what: str) -> None:
-        target = self.calls.get(call)
-        callee = self.funcs.get(target.name) if isinstance(target, FnDef) else None
+        callee = self.made_by(call)
         shared = None if callee is None else shared_parameter(callee)
         if shared is not None:
             raise error_at(
@@ -172,6 +188,7 @@ class Awaits(CheckContext):
         t = self.typed_argument(coro, None, Mode.OWN, 0, "`asyncio.wait_for`")
         if not isinstance(t, CoroT):
             raise error_at(coro, Code.INVALID_ASYNC, f"`asyncio.wait_for` takes a coroutine, not {show(t)}")
+        self.lent_apart(coro)
         seconds = self.typed_argument(limit, None, Mode.READ, 1, "`asyncio.wait_for`")
         if seconds not in (INT, FLOAT):
             raise error_at(

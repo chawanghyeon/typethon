@@ -199,7 +199,16 @@ class Effects:
         lender = node.callee if isinstance(node, Call) else None
         return self.roots.get(lender.name) if isinstance(lender, FnDef) else None
 
+    def awaited_lender(self, body: Body, node: Node) -> str | None:
+        if not isinstance(node, Await) or node.destination is None:
+            return None
+        t = body.locals[node.future.local].ty
+        func = self.prog.funcs.get(t.func) if isinstance(t, CoroT) else None
+        return func.name if func is not None and func.lends is not RefMode.NEVER else None
+
     def sources(self, node: Node, found: Roots) -> list[int]:
+        if isinstance(node, Await):
+            return [node.future.local]
         roots = self.rooted(node)
         if roots is not None:
             found.names |= roots.names
@@ -215,7 +224,8 @@ class Effects:
     def changed_through(self, body: Body) -> set[str]:
         names: set[str] = set()
         for node in nodes(body):
-            roots, dest = self.rooted(node), written(node)
+            lender, dest = self.awaited_lender(body, node), written(node)
+            roots = self.rooted(node) if lender is None else self.roots.get(lender)
             if roots is not None and dest is not None and changes(body, dest.local):
                 names |= roots.names
         return names

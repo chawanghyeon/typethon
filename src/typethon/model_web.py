@@ -157,7 +157,7 @@ def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
         decl = models.decls.get(name.partition("[")[0])
         if decl is not None:
             prog.models[name] = model_info(prog, name, decl)
-    prog.boxings |= {(target, target) for _, target in prog.boxings if target in prog.models}
+    prog.boxings |= {(name, name) for name in prog.open_classes() if name in prog.models}
 
 
 def check_schema_names(prog: Program, errors: Diagnostics) -> None:

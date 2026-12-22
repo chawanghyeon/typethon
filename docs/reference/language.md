@@ -113,7 +113,12 @@ object, and `T | None` is a pointer that is null for `None`. While the result is
 read from nor the module values the function reads can change, and it cannot be moved into another object, a list or an
 annotated name: copy it with `copy.deepcopy(...)`. A caller that changes the result borrows mutably, as with a `get_mut`
 beside `get`, so two such results do not live at once. Every `return` of the function must give a stored value or
-`None`; one that also returns a new object returns owned values only. A property and `__getitem__` lend in the same way. Generators, coroutines, methods a subclass
+`None`; one that also returns a new object returns owned values only. A property and `__getitem__` lend in the same way. An `async def` lends too: `item = await repo.get(item_id)` borrows
+what the coroutine read, as the sync call does, and `await repo.add(data)` of a coroutine that stores `item` and returns
+it gives the stored object. Another `await` ends what the result points into, because other tasks may change the module
+values while it waits, so the result is read before the next `await` or copied with `copy.deepcopy(...)`; a use after it
+is a `borrow-conflict`. Such a coroutine is awaited directly: `create_task`, `gather` and `wait_for` of it make it return
+owned values. Generators, methods a subclass
 overrides, special methods and the functions of an extension module return owned values only.
 Structures that would hold references, such as graphs, hold list indices instead.
 

@@ -1,0 +1,8 @@
+error[invalid-async]: `asyncio.gather` runs `Store.get` as a task of its own, which cannot borrow `self`: the caller could change it while the task waits
+  --> lent_awaited_gather.py:26:33
+   |
+26 |     a, b = await asyncio.gather(store.get(1), store.get(2))
+   |                                 ^^^^^^^^^^^^
+   = help: pass `self` as an owned value, such as `own[...]`, or a copy
+
+1 error

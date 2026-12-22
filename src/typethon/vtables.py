@@ -127,7 +127,7 @@ def box_equal(prog: Program, name: str) -> str:
 def box_functions(prog: Program, name: str) -> list[str]:
     v, h = f"tt_V_{c_name(name)}", "const tt_vt *h = (const tt_vt *)p->vt;"
     return [
-        f"static void tt_drop_{v[3:]}({v} *p) {{ {h} h->drop(p->data); tt_free(p->data); }}",
+        f"static void tt_drop_{v[3:]}({v} *p) {{ {h} if (h) h->drop(p->data); tt_free(p->data); }}",
         f"static {v} tt_copy_{v[3:]}({v} *p) {{ {h} {v} r = {{p->vt, tt_alloc(h->size)}}; h->copy(r.data, p->data); "
         "return r; }",
         f"static void tt_repr_{v[3:]}({v} *p) {{ {h} h->repr(p->data); }}",

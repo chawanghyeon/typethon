@@ -358,7 +358,7 @@ class BorrowChecker:
         self.finished = False
         self.wanted = Wanted()
         self.returning = results(body)
-        calls = [block.terminator for block in body.blocks if isinstance(block.terminator, Call)]
+        calls = [block.terminator for block in body.blocks if isinstance(block.terminator, Call | Await)]
         self.lent_by = {call.destination.local: call for call in calls if call.destination and self.lending(call)}
         self.own_globals()
         self.shared = {
@@ -416,11 +416,22 @@ class BorrowChecker:
     def lends_shared(self, place: Place) -> bool:
         return place.local in self.shared and is_reference(self.body, place)
 
-    def lending(self, node: Statement | Terminator) -> RefMode | None:
+    def lender_of(self, node: Statement | Terminator) -> str | None:
+        if isinstance(node, Await):
+            return self.effects.awaited_lender(self.body, node)
         if not isinstance(node, Call) or not isinstance(node.callee, FnDef) or node.destination is None:
             return None
-        lends = self.effects.prog.funcs[node.callee.name].lends
+        return None if self.effects.prog.funcs[node.callee.name].coroutine else node.callee.name
+
+    def lending(self, node: Statement | Terminator) -> RefMode | None:
+        lender = self.lender_of(node)
+        lends = RefMode.NEVER if lender is None else self.effects.prog.funcs[lender].lends
         return None if lends is RefMode.NEVER else lends
+
+    def site_of(self, node: Call | Await) -> Span:
+        if isinstance(node, Call):
+            return node.span
+        return next((call.span for call in self.made_calls() if call.destination == node.future), node.span)
 
     def own_globals(self) -> None:
         held = {d.text for d in self.body.locals if d.kind is Kind.GLOBAL}
@@ -432,12 +443,13 @@ class BorrowChecker:
                 self.body.locals.append(LocalDecl(self.effects.types[name], Kind.GLOBAL, name, name, RefKind.SHARED))
 
     def reached(self, node: Statement | Terminator) -> set[str]:
-        assert isinstance(node, Call) and isinstance(node.callee, FnDef)
-        return self.effects.roots.get(node.callee.name, Roots()).names & self.effects.changed
+        lender = self.lender_of(node)
+        assert lender is not None
+        return self.effects.roots.get(lender, Roots()).names & self.effects.changed
 
     def lent_globals(self, node: Statement | Terminator) -> list[Loan]:
         lends = self.lending(node)
-        if lends is None or not isinstance(node, Call) or node.destination is None:
+        if lends is None or not isinstance(node, Call | Await) or node.destination is None:
             return []
         reached = self.reached(node)
         kind = RefKind.MUT if lends is RefMode.CHANGE else RefKind.SHARED
@@ -491,11 +503,13 @@ class BorrowChecker:
                     self.want_named(stmt)
                     raise
 
+    def made_calls(self) -> list[Call]:
+        return [block.terminator for block in self.body.blocks if isinstance(block.terminator, Call)]
+
     def given_to(self, node: Statement | Terminator) -> set[tuple[str, int]]:
-        calls = [block.terminator for block in self.body.blocks if isinstance(block.terminator, Call)]
         return {
             (call.callee.name, i)
-            for call in calls
+            for call in self.made_calls()
             for i, op in enumerate(call.args)
             if isinstance(call.callee, FnDef) and isinstance(op, Move) and (call is node or op.place == written(node))
         }
@@ -634,7 +648,7 @@ class BorrowChecker:
         self.access(place, Access.WRITE, loans, span)
 
     def check_call(self, term: Call | Await, uninit: Unset, loans: list[Loan]) -> None:
-        if self.lending(term) is not None and isinstance(term, Call) and term.destination is not None:
+        if self.lending(term) is not None and term.destination is not None:
             if self.body.locals[term.destination.local].ref is RefKind.MUT:
                 self.want_changeable(term, term.span)
         for op in term.args:
@@ -757,9 +771,9 @@ class BorrowChecker:
         elif immutable(decl.ty):
             self.want(decl, Mode.OWN)
 
-    def want_changeable(self, call: Call, span: Span) -> None:
-        assert isinstance(call.callee, FnDef)
-        func = call.callee.name
+    def want_changeable(self, call: Call | Await, span: Span) -> None:
+        func = self.lender_of(call)
+        assert func is not None
         lends = self.effects.prog.funcs[func].lends
         if lends is RefMode.FIXED:
             raise error_in(
@@ -769,7 +783,7 @@ class BorrowChecker:
                 fix=help_only(f"return its key or index from `{func}`, and change the value where it is stored"),
             )
         if lends is RefMode.READ:
-            self.wanted.changing[self.body.name, call.span] = func
+            self.wanted.changing[self.body.name, self.site_of(call)] = func
 
     def want_lending(self, place: Place) -> None:
         root = self.body.locals[place.local]

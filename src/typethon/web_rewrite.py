@@ -1,6 +1,7 @@
 import ast
 
 from typethon.astutil import (
+    awaited_call,
     called_method,
     called_name,
     has_yield,
@@ -59,10 +60,8 @@ REQUEST = "$request"
 
 
 def json_read(e: ast.expr) -> ast.Attribute | None:
-    if not isinstance(e, ast.Await) or not isinstance(e.value, ast.Call):
-        return None
-    call = e.value
-    if call.args or call.keywords or not isinstance(call.func, ast.Attribute):
+    call = awaited_call(e)
+    if call is None or call.args or call.keywords or not isinstance(call.func, ast.Attribute):
         return None
     return call.func if call.func.attr == "json" else None
 
