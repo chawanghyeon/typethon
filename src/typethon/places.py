@@ -102,7 +102,7 @@ class Places(CheckContext):
                 Code.MISSING_ANNOTATION,
                 f"`{e.id}` is used before its item type is known; {partial_hint(*self.partial[name], True)}",
             )
-        var = self.current().vars.get(name) or self.module_value(e)
+        var = self.visible(e)
         if var is not None:
             return self.narrowed_type(e, var.type)
         self.not_type_var(e)
@@ -116,6 +116,9 @@ class Places(CheckContext):
                 help_only(f"pass a lambda that calls it, like `lambda x: {e.id}(x)`"),
             )
         raise undefined(e, e.id, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
+
+    def visible(self, e: ast.Name) -> Var | None:
+        return self.current().vars.get(self.bindings.key(e)) or self.module_value(e)
 
     def module_value(self, e: ast.Name) -> Var | None:
         func, init = self.current(), self.funcs.get(INIT)

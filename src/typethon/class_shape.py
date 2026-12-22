@@ -544,10 +544,6 @@ def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
     args = node.args
     if args.kwarg:
         raise error_at(args.kwarg, Code.UNSUPPORTED_SYNTAX, "`**kwargs` is not supported")
-    if node.returns is None:
-        raise error_at(
-            node, Code.MISSING_ANNOTATION, f"function `{node.name}` needs a return annotation like `-> None`"
-        )
     seen: set[str] = set()
     for i, arg in enumerate([*args.args, *([args.vararg] if args.vararg else []), *args.kwonlyargs]):
         if arg.arg in seen:

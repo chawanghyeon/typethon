@@ -23,6 +23,7 @@ from typethon.astutil import (
     named_base,
     placed,
     source_text,
+    stores_part,
     string_literal,
     subscripts,
     type_arguments,
@@ -124,6 +125,10 @@ BYTEARRAY = "`bytearray` is not supported: a buffer that changes in place would 
 GUARD = '`if __name__ == "__main__"` guard'
 FUTURE_IMPORT = "from __future__ import annotations"
 FUTURE_HELP = f"add `{FUTURE_IMPORT}`, so CPython does not evaluate annotations"
+TOP_LEVEL_SHAPE = (
+    "the top level holds def, class, imports, `NAME = value`, statements that run when the module loads"
+    f" and the {GUARD}; a tuple or chained assignment names no module value"
+)
 GUARD_TEXT = '\n\nif __name__ == "__main__":\n    main()\n'
 
 
@@ -156,6 +161,8 @@ class Module:
     copy: bool
     constants: dict[str, Constant]
     values: dict[str, ast.stmt] = field(default_factory=dict)
+    setup: list[tuple[int, ast.stmt]] = field(default_factory=list)
+    rebound: set[str] = field(default_factory=set)
     guard: bool = False
     sys: bool = False
     datetime: bool = False
@@ -259,13 +266,14 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True, ser
     with errors.within():
         validate_text(tree)
     module = Module([], [], False, False, {}, import_line=import_line(tree), executable=executable)
+    module.rebound = declared_globals(tree)
     names: set[str] = set()
     drop_docstrings(tree)
     with errors.within():
         module.thrown = lower_exception_classes(tree)
-    for node in tree.body:
+    for position, node in enumerate(tree.body):
         with errors.within():
-            names |= top_level_item(node, module, tree)
+            names |= top_level_item(node, module, tree, position)
     if constants.used and not module.math:
         fix = Fix("add `import math`", Applicability.SAFE, (inserted(module.import_line, "import math\n"),))
         with errors.within():
@@ -278,7 +286,7 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True, ser
     errors.abort_if_errors()
     settle_datetimes(tree, module, names, errors)
     with errors.within():
-        module.guard = validate_guards(tree, executable and not serves)
+        module.guard = validate_guards(tree, executable and not serves and any(f.name == "main" for f in module.funcs))
     with errors.within():
         validate_exception_names(module)
     with errors.within():
@@ -306,11 +314,11 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True, ser
         with errors.within():
             validate_annotation_order(tree)
     with errors.within():
-        validate_order(tree, module.values)
+        validate_order(tree, module.values, module.setup)
     bind_protocols(tree, module, errors)
     errors.abort_if_errors()
-    if module.values:
-        module.funcs.append(module_value_function(module.values))
+    if module.setup:
+        module.funcs.append(module_value_function([node for _, node in module.setup]))
     return module
 
 
@@ -349,17 +357,44 @@ def import_line(tree: ast.Module) -> int:
     return first_statement(tree, lambda node: is_docstring(node) or is_future_import(node))
 
 
-def top_level_item(node: ast.stmt, module: Module, tree: ast.Module) -> set[str]:
+def top_level_item(node: ast.stmt, module: Module, tree: ast.Module, position: int) -> set[str]:
     if isinstance(node, ast.ImportFrom) and is_allowed_import(node):
         return {a.name for a in node.names}
     if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in IMPORTED_MODULES:
         raise unavailable_import(node, tree)
     if not is_main_guard(node):
-        top_level(node, module)
+        top_level(node, module, position)
     return set()
 
 
-def top_level(node: ast.stmt, module: Module) -> None:
+SETUP_STATEMENTS = (
+    ast.If,
+    ast.For,
+    ast.While,
+    ast.With,
+    ast.Try,
+    ast.Match,
+    ast.Expr,
+    ast.AugAssign,
+    ast.Assert,
+    ast.Delete,
+    ast.Raise,
+    ast.Pass,
+)
+
+
+def declared_globals(tree: ast.Module) -> set[str]:
+    named = {name for n in ast.walk(tree) if isinstance(n, ast.Global) for name in n.names}
+    loading = [n for n in tree.body if isinstance(n, SETUP_STATEMENTS)]
+    steps = [n for top in loading for n in ast.walk(top) if isinstance(n, ast.AugAssign)]
+    return named | {n.target.id for n in steps if isinstance(n.target, ast.Name)}
+
+
+def is_setup(node: ast.stmt) -> bool:
+    return stores_part(node) if isinstance(node, ast.Assign) else isinstance(node, SETUP_STATEMENTS)
+
+
+def top_level(node: ast.stmt, module: Module, position: int) -> None:
     named = constant(node)
     if declares_type(node, module):
         return
@@ -367,8 +402,9 @@ def top_level(node: ast.stmt, module: Module) -> None:
         validate_type_var(node, named[0], module)
     elif declares_exports(node) and named is not None:
         module.exports = export_names(node, named[1].value, module.exports)
-    elif named is not None and builds_value(named[1].value, module):
+    elif named is not None and (builds_value(named[1].value, module) or named[0] in module.rebound):
         declare_value(node, named[0], named[1], module.constants, module.values)
+        module.setup.append((position, module.values[named[0]]))
     elif named is not None:
         validate_constant(node, named[0], named[1], module)
     elif isinstance(node, ast.ClassDef):
@@ -379,9 +415,14 @@ def top_level(node: ast.stmt, module: Module) -> None:
     elif imported(node) in IMPORTED_MODULES:
         setattr(module, str(imported(node)), True)
     else:
-        raise error_at(
-            node, Code.INVALID_TOP_LEVEL, f"only def, class, imports and the {GUARD} may appear at the top level"
-        )
+        top_level_statement(node, module, position)
+
+
+def top_level_statement(node: ast.stmt, module: Module, position: int) -> None:
+    if not is_setup(node):
+        raise error_at(node, Code.INVALID_TOP_LEVEL, TOP_LEVEL_SHAPE)
+    if not is_docstring(node):
+        module.setup.append((position, node))
 
 
 def declares_type(node: ast.stmt, module: Module) -> bool:

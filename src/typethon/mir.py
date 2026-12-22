@@ -199,6 +199,7 @@ class Drop:
 class Delete:
     place: Place
     span: Span
+    explicit: bool = False
 
 
 @dataclass(frozen=True)

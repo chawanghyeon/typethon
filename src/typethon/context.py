@@ -115,6 +115,8 @@ class CheckContext(ABC):
     discarded: set[ast.expr]
     asyncio: bool
     async_entry: bool
+    initializing: bool
+    bare_returns: dict[str, ast.Return]
 
     @abstractmethod
     def method_of(self, t: Type, name: str) -> Func | None: ...
@@ -168,6 +170,15 @@ class CheckContext(ABC):
 
     @abstractmethod
     def check_aside(self, func: Func) -> None: ...
+
+    @abstractmethod
+    def settled(self, func: Func, at: ast.AST) -> None: ...
+
+    @abstractmethod
+    def visible(self, e: ast.Name) -> Var | None: ...
+
+    @abstractmethod
+    def module_value(self, e: ast.Name) -> Var | None: ...
 
     @abstractmethod
     def lambda_return(self, e: FunctionValue, params: tuple[Type, ...]) -> Type: ...

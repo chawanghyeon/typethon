@@ -2,7 +2,7 @@ import ast
 import copy
 from collections.abc import Callable, Collection
 
-from typethon.astutil import READ_BACK, is_method, names_of, placed
+from typethon.astutil import READ_BACK, is_method, names_of, placed, stores_part
 from typethon.errors import Span, span_of
 from typethon.program import KEY_LOCAL
 
@@ -33,7 +33,7 @@ def appended(s: ast.stmt) -> ast.Call | None:
 
 def stored_name(s: ast.stmt) -> ast.Name | None:
     call = appended(s)
-    if isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.targets[0], ast.Attribute | ast.Subscript):
+    if isinstance(s, ast.Assign) and stores_part(s):
         value = s.value
     else:
         value = None if call is None else call.args[0]

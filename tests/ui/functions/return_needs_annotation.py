@@ -1,4 +1,8 @@
-def main():
+def numbers():
+    yield 1
+
+
+def main() -> None:
     pass
 
 

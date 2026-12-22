@@ -1,0 +1,7 @@
+error[unresolved-reference]: `ITEMS` is not a variable of this function, so `del` finds nothing
+ --> del_module_value.py:5:9
+  |
+5 |     del ITEMS
+  |         ^^^^^
+
+1 error

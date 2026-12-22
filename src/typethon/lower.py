@@ -8,6 +8,7 @@ from typing import TypeGuard
 from typethon.astutil import (
     Comprehension,
     as_list,
+    called,
     field_name,
     generic_params,
     impure,
@@ -38,7 +39,7 @@ from typethon.resolve import Substitute, local_names
 from typethon.syntax import BUILTINS, Module, is_callable, is_generic, store_name, yields
 from typethon.templates import TemplateRewriter
 from typethon.types import BUILTIN_CLASSES
-from typethon.unpacking import StarRewriter, assigned, compared, read_names, simple_root
+from typethon.unpacking import NestedTargets, StarRewriter, assigned, compared, read_names, simple_root
 
 KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"
@@ -528,7 +529,7 @@ class IterableRewriter(ast.NodeTransformer):
         if not isinstance(node.ctx, ast.Load) or not starred(node.elts):
             return node
         items = as_list(node)
-        call = placed(ast.Call(loaded("tuple", node), [items], []), node)
+        call = called("tuple", [items], node)
         write_as(call, node)
         return call
 
@@ -743,6 +744,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     ChoiceRewriter(fresh, scope.getters).visit(func)
     TemplateRewriter(lowered.lone).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
+    NestedTargets(fresh).visit(func)
     StarRewriter(fresh, lowered.taken, scope.getters).visit(func)
     MapRewriter(fresh, scope.defined | local_names(func)).visit(func)
     IterableRewriter(fresh, lowered.taken, scope.yielding).visit(func)

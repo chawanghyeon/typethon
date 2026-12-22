@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typethon.astutil import after_imports, anchor_of, placed, source_text, string_literal, subscripts, tree_text
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
+from typethon.function_rules import GENERATOR
 from typethon.natives import built
 from typethon.types import NONE
 from typethon.web_handlers import Handling, handler_of, socket_handler_of
@@ -127,9 +128,7 @@ def dependency_type(dep: Dependency, unit: Unit) -> str:
     if not dep.yields:
         return source_text(returns)
     if not isinstance(returns, ast.Subscript):
-        raise error_at(
-            returns, Code.INVALID_RETURN_TYPE, "a generator is annotated `Iterator[T]`, with the type it yields"
-        )
+        raise error_at(returns, Code.INVALID_RETURN_TYPE, GENERATOR)
     return source_text(subscripts(returns)[0])
 
 

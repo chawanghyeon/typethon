@@ -113,3 +113,46 @@ class StarRewriter(ast.NodeTransformer):
             compared(loaded(index, star), ast.Lt(), end, star),
         ]
         return placed(ast.ListComp(loaded(item, star), [ast.comprehension(pair, counted, inside, 0)]), star)
+
+
+def has_nested(target: ast.Tuple) -> bool:
+    return any(isinstance(part, ast.Tuple) for part in target.elts)
+
+
+class NestedTargets(ast.NodeTransformer):
+    def __init__(self, fresh: Callable[[], str]) -> None:
+        self.fresh = fresh
+
+    def flat(self, target: ast.Tuple) -> tuple[ast.Tuple, list[tuple[str, ast.Tuple]]]:
+        parts: list[ast.expr] = []
+        inner: list[tuple[str, ast.Tuple]] = []
+        for part in target.elts:
+            if isinstance(part, ast.Tuple):
+                name = f"$n{self.fresh()}"
+                parts.append(store_name(name, part))
+                inner.append((name, part))
+            else:
+                parts.append(part)
+        return placed(ast.Tuple(parts, ast.Store()), target), inner
+
+    def steps(self, target: ast.Tuple, value: ast.expr, node: ast.AST) -> list[ast.stmt]:
+        flat, inner = self.flat(target)
+        out: list[ast.stmt] = [placed(ast.Assign([flat], value), node)]
+        for name, part in inner:
+            out += self.steps(part, loaded(name, part), node)
+        return out
+
+    def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
+        target = node.targets[0]
+        if len(node.targets) != 1 or not isinstance(target, ast.Tuple) or not has_nested(target):
+            return node
+        return self.steps(target, node.value, node)
+
+    def visit_For(self, node: ast.For) -> ast.stmt:
+        self.generic_visit(node)
+        if not isinstance(node.target, ast.Tuple) or not has_nested(node.target):
+            return node
+        flat, inner = self.flat(node.target)
+        unpacked = [step for name, part in inner for step in self.steps(part, loaded(name, part), node)]
+        node.target, node.body = flat, [*unpacked, *node.body]
+        return node

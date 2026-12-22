@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `MISSING` is not a module value: assign it at the top level, as `MISSING = ...`
+ --> global_of_a_non_value.py:2:5
+  |
+2 |     global MISSING
+  |     ^^^^^^^^^^^^^^
+
+1 error

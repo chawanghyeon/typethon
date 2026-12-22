@@ -29,11 +29,11 @@ def declare_value(
     values[name] = node
 
 
-def module_value_function(values: dict[str, ast.stmt]) -> ast.FunctionDef:
+def module_value_function(statements: list[ast.stmt]) -> ast.FunctionDef:
     node = ast.parse(f"def {INIT}() -> None:\n    pass").body[0]
     assert isinstance(node, ast.FunctionDef) and node.returns is not None
-    first = next(iter(values.values()))
-    node.body = list(values.values())
+    first = statements[0]
+    node.body = list(statements)
     placed(node.returns, first)
     return placed(node, first)
 
@@ -88,14 +88,20 @@ def late_default(func: ast.FunctionDef, values: dict[str, int], position: int) -
     return next((n for n in names if values.get(n.id, -1) >= position), None)
 
 
-def validate_order(tree: ast.Module, values: dict[str, ast.stmt]) -> None:
+def validate_order(tree: ast.Module, values: dict[str, ast.stmt], setup: list[tuple[int, ast.stmt]]) -> None:
     defined = top_positions(tree)
-    for name, node in values.items():
+    for position, node in setup:
+        later = sorted(n for n in reached_names(node, tree) if defined.get(n, -1) >= position)
         built = constant(node)
-        assert built is not None
-        later = sorted(n for n in reached_names(built[1].value, tree) if defined.get(n, -1) >= defined[name])
-        if later:
-            raise built_early(built[1].value, name, later[0])
+        if later and built is None:
+            raise error_at(
+                node,
+                Code.FORWARD_REFERENCE,
+                f"`{later[0]}` is defined below this statement, but CPython runs it when the module loads",
+                help_only(f"define `{later[0]}` above it"),
+            )
+        if later and built is not None:
+            raise built_early(built[1].value, built[0], later[0])
     positions = {name: defined[name] for name in values}
     for position, node in enumerate(tree.body):
         funcs = [n for n in ast.walk(node) if isinstance(n, ast.FunctionDef)]

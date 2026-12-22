@@ -35,6 +35,9 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 [tool.ruff.lint.per-file-ignores]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
 "tests/run/functions/any_*.py" = ["ANN401"]
+"tests/run/constants/global_rebound.py" = ["PLW0603"]
+"tests/web/sockets_manager.py" = ["ANN201", "ANN204"]
+"tests/run/functions/return_inferred*.py" = ["ANN201", "ANN204", "PLR1711", "RET"]
 "tests/web/*.py" = ["B006", "B008", "PLR0913"]
 "tests/web/tutorial_*.py" = ["ANN201", "UP007", "UP045"]
 
@@ -147,6 +150,7 @@ layers = [
     "web_ids",
     "web_params",
     "web_names",
+    "function_rules",
     "syntax",
     "module_values",
     "markers",

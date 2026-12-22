@@ -1,6 +1,6 @@
 # missing-annotation
 
-Every parameter and return value is annotated, and an empty `[]`, `{}` or `set()` needs an annotation or a first item, so that each value has one type before the body is compiled.
+Every parameter is annotated, and an empty `[]`, `{}` or `set()` needs an annotation or a first item, so that each value has one type before the body is compiled. A return annotation may be left out of a function or method, whose type is then the type of its first `return value`, except in an extension module, on a generator, on a decorated function, on `__enter__` and `__exit__`, on a protocol or abstract method, on a generic function or a method of a generic class, and where a call is used before a `return` of its own gives its type, as in a recursive call above the first `return value`.
 
 ## Rejected
 

@@ -1,11 +1,11 @@
 # invalid-top-level
 
-Only definitions, imports, module constants, `__all__` and the main guard may appear at the top level, because CPython would run any other statement on import, before `main`, while the compiled program runs only `main`.
+The top level holds definitions, imports, module constants and module values, `__all__`, the main guard and statements that CPython runs when it loads the module (`if`, `for`, `while`, `with`, `try`, `match`, a call, `assert`, `raise`, `del`, an augmented assignment, and `xs[k] = v` or `obj.f = v`). A tuple or chained assignment names no module value, so it is rejected.
 
 ## Rejected
 
 ```python
-print(1)
+a, b = 1, 2
 
 
 def main() -> None:
@@ -19,8 +19,12 @@ if __name__ == "__main__":
 ## Accepted
 
 ```python
+A = 1
+B = 2
+
+
 def main() -> None:
-    print(1)
+    print(A + B)
 
 
 if __name__ == "__main__":

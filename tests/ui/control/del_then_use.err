@@ -1,0 +1,9 @@
+error[unbound-variable]: `words` is used after `del` removed it
+ --> del_then_use.py:4:11
+  |
+3 |     del words
+  |     --------- deleted here
+4 |     print(words)
+  |           ^^^^^
+
+1 error

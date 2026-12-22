@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import READ_BACK, is_none, method_call, same_expression, source_text
+from typethon.astutil import READ_BACK, assigned_target, is_none, method_call, same_expression, source_text
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
@@ -10,6 +10,7 @@ from typethon.errors import Applicability, CompileError, Fix, error_at, help_onl
 from typethon.markers import SETTER
 from typethon.narrow import common
 from typethon.program import (
+    INIT,
     Destructure,
     Func,
     RefMode,
@@ -19,6 +20,7 @@ from typethon.program import (
 from typethon.syntax import (
     caught,
     index_names,
+    own_nodes,
     raised,
     stored_roots,
 )
@@ -31,6 +33,7 @@ from typethon.types import (
     NONE,
     STR,
     ClassT,
+    CoroT,
     DictT,
     IterT,
     Kind,
@@ -48,10 +51,16 @@ from typethon.types import (
     show,
 )
 
+DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)
+
 
 def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
     if t != place:
         raise error_at(node, Code.INVALID_ASSIGNMENT, f"cannot assign {show(t)} to a place of type {show(place)}")
+
+
+def returns_nothing(func: Func, s: ast.Return) -> CompileError:
+    return error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` returns None and cannot return a value")
 
 
 class Statements(CheckContext):
@@ -59,11 +68,20 @@ class Statements(CheckContext):
         handler = getattr(self, f"stmt_{type(s).__name__}", None)
         if handler is None:
             raise error_at(s, Code.UNSUPPORTED_SYNTAX, f"unsupported statement `{type(s).__name__}`")
+        outer, self.initializing = self.initializing, self.builds_value(s)
         handler(s)
+        self.initializing = outer
         if isinstance(s, ast.Assign | ast.AnnAssign):
             self.kill_assigned([s])
         if isinstance(s, ast.Assign):
             self.narrow_stored(s, READ_BACK in vars(s))
+
+    def builds_value(self, s: ast.stmt) -> bool:
+        func = self.current()
+        if func.name != INIT or not isinstance(s, ast.Assign | ast.AnnAssign):
+            return False
+        target = assigned_target(s)
+        return isinstance(target, ast.Name) and target.id in self.module.values and s in func.node.body
 
     def stmt_Assign(self, s: ast.Assign) -> None:
         if isinstance(s.targets[0], ast.Tuple) and self.is_swap(s):
@@ -272,33 +290,81 @@ class Statements(CheckContext):
                 y.value, Code.INVALID_RETURN_TYPE, f"`{func.name}` yields {show(func.ret.item)}, got {show(t)}"
             )
 
+    def is_lambda_func(self, func: Func) -> bool:
+        lifted = self.lifted.get(func.name)
+        return lifted is not None and lifted.lam
+
+    def infer_return(self, func: Func, s: ast.Return) -> None:
+        if s.value is None or is_none(s.value):
+            self.bare_returns.setdefault(func.name, s)
+            return
+        t = self.first_return(func, s.value)
+        if t == NONE:
+            raise returns_nothing(func, s)
+        if self.bare_returns.pop(func.name, None) is not None:
+            self.widen_return(func, t)
+        func.ret = CoroT(func.ret.func, t) if isinstance(func.ret, CoroT) else t
+
+    def widen_return(self, func: Func, t: Type) -> None:
+        if func.node.returns is None and t != NONE and not isinstance(t, OptT):
+            self.module.modes.returns[func.name] = OptT(t)
+            raise CompileError()
+
+    def first_return(self, func: Func, value: ast.expr) -> Type:
+        if func.lends is RefMode.NEVER:
+            return self.owned_return(func, value, None)
+        lent = not isinstance(value, ast.IfExp) and (self.is_variable_place(value) or self.lends(value))
+        if not lent:
+            self.module.modes.refuse(func.name)
+            raise CompileError()
+        return self.expr(value, None, Mode.INOUT if func.lends is RefMode.CHANGE else Mode.READ)
+
+    def close_return(self, func: Func) -> None:
+        if func.returned != INFERRED or self.is_lambda_func(func):
+            return
+        for value in [s.value for s in own_nodes(func.node) if isinstance(s, ast.Return) and s.value is not None]:
+            self.types[value] = NONE
+        func.ret = CoroT(func.ret.func, NONE) if isinstance(func.ret, CoroT) else NONE
+
     def stmt_Return(self, s: ast.Return) -> None:
         func = self.current()
-        if func.ret == INFERRED and s.value is not None:
+        if func.returned == INFERRED and not self.is_lambda_func(func):
+            self.infer_return(func, s)
+        elif func.ret == INFERRED and s.value is not None:
             func.ret = self.expr(s.value, None, Mode.OWN)
-            return
+        elif s.value is None:
+            if func.returned != NONE:
+                raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(func.returned)}")
+        else:
+            self.returned_value(func, s, s.value)
+
+    def returned_value(self, func: Func, s: ast.Return, value: ast.expr) -> None:
         ret = func.returned
-        if s.value is None:
-            if ret != NONE:
-                raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(ret)}")
-            return
         if func.generator:
             raise error_at(
-                s.value,
+                value,
                 Code.INVALID_GENERATOR,
                 f"generator `{func.name}` cannot return a value; a `for` loop never sees it",
                 Fix("end it with a bare `return`", Applicability.SAFE, (replaced(s, "return"),)),
             )
-        if ret == NONE:
-            raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` returns None and cannot return a value")
-        if func.lends is not RefMode.NEVER:
-            self.lent_return(func, s.value)
+        if ret == NONE and is_none(value):
+            self.types[value] = NONE
             return
-        if self.gives_lent(s.value) and self.module.executable and self.module.modes.request(func):
-            raise CompileError()
-        t = self.expr(s.value, ret, Mode.OWN)
+        if ret == NONE:
+            raise returns_nothing(func, s)
+        if func.lends is not RefMode.NEVER:
+            self.lent_return(func, value)
+            return
+        if is_none(value):
+            self.widen_return(func, ret)
+        t = self.owned_return(func, value, ret)
         if t != ret:
             raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(ret)}, got {show(t)}")
+
+    def owned_return(self, func: Func, value: ast.expr, ret: Type | None) -> Type:
+        if self.gives_lent(value) and self.module.executable and self.module.modes.request(func):
+            raise CompileError()
+        return self.expr(value, ret, Mode.OWN)
 
     def gives_lent(self, value: ast.expr) -> bool:
         if isinstance(value, ast.IfExp):
@@ -362,9 +428,24 @@ class Statements(CheckContext):
 
     def stmt_Delete(self, s: ast.Delete) -> None:
         for target in s.targets:
-            if not isinstance(target, ast.Subscript):
-                raise error_at(s, Code.INVALID_INDEX, "`del` removes a dict key, a list item or a list slice")
-            self.deleted(target)
+            if isinstance(target, ast.Name):
+                self.deleted_name(target)
+            elif isinstance(target, ast.Subscript):
+                self.deleted(target)
+            else:
+                raise error_at(s, Code.INVALID_INDEX, "`del` removes a variable, a dict key, a list item or a slice")
+
+    def deleted_name(self, target: ast.Name) -> None:
+        var = self.variable(target)[1]
+        if var is None:
+            message = f"`{target.id}` is not a variable of this function, so `del` finds nothing"
+            raise error_at(target, Code.UNRESOLVED_REFERENCE, message)
+        if var.kind not in DELETABLE:
+            what = f"{var.kind.value} `{target.id}`"
+            message = f"`del` removes a local variable or a parameter, not {what}"
+            raise error_at(target, Code.INVALID_ASSIGNMENT, message)
+        self.kill_paths(set(), {self.path_key(target)})
+        self.types[target] = var.type
 
     def deleted(self, target: ast.Subscript) -> None:
         base = self.owner_type(target)

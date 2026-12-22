@@ -180,7 +180,7 @@ def value_name(name: str | None) -> str:
 
 def run_main(prog: Program) -> str:
     main = prog.funcs.get("main")
-    call = "tt_fn_main();"
+    call = "tt_fn_main();" if main is not None else ""
     if main is not None and isinstance(main.ret, CoroT):
         call = f"tt_run_{mangle(main.ret)}(tt_fn_main());"
     return f"{c_function(INIT)}(); if (!tt_unwinding) {{ {call} tt_drop_values(); }}" if INIT in prog.funcs else call

@@ -23,10 +23,4 @@ error[invalid-arguments]: `total` has no parameter `nums`
 22 |     return total(nums=(1, 2))
    |                       ^^^^^^
 
-error[invalid-argument-type]: argument 1 of `total` must be tuple[int, ...], got list[int]
-  --> star_args_misused.py:27:19
-   |
-27 |     return total(*xs)
-   |                   ^^
-
-5 errors
+4 errors

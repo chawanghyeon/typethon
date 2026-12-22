@@ -170,8 +170,12 @@ def named(e: ast.AST | None, names: Container[str]) -> TypeGuard[ast.Name]:
 READ_BACK = "read_back"
 
 
+def read_as(nodes: Iterable[ast.AST], name: str) -> list[ast.Name]:
+    return [n for n in nodes if isinstance(n, ast.Name) and n.id == name]
+
+
 def names_of(nodes: Iterable[ast.AST], name: str) -> list[ast.Name]:
-    return [n for node in nodes for n in ast.walk(node) if isinstance(n, ast.Name) and n.id == name]
+    return [n for node in nodes for n in read_as(ast.walk(node), name)]
 
 
 def is_method(e: ast.Call, name: str) -> bool:
@@ -385,3 +389,11 @@ def hide_locals(tree: ast.AST) -> None:
 
 def called_method(base: ast.expr, name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
     return placed(ast.Call(placed(ast.Attribute(base, name, ast.Load()), at), args, []), at)
+
+
+def called(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
+    return placed(ast.Call(loaded(name, at), args, []), at)
+
+
+def stores_part(s: ast.Assign) -> bool:
+    return isinstance(assigned_target(s), ast.Attribute | ast.Subscript)

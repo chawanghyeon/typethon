@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typethon.errors import CHANGING_COPY, Span, span_of
 from typethon.program import INIT, Func, Param, Program, RefMode
 from typethon.special import CHANGING, SPECIAL, family
-from typethon.types import DynT, Mode, present
+from typethon.types import DynT, Mode, Type, present
 from typethon.web_model import hook_names
 
 KEPT = SPECIAL.keys() - {"__getitem__", "__call__"}
@@ -50,6 +50,7 @@ class Modes:
     taking: set[tuple[str, str]] = field(default_factory=set)
     lent: set[tuple[str, str]] = field(default_factory=set)
     shared: set[tuple[str, str]] = field(default_factory=set)
+    returns: dict[str, Type] = field(default_factory=dict)
 
     def takes(self, func: str, name: str) -> bool:
         return (func, name) in self.taking - self.lent

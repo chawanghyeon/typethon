@@ -2,6 +2,8 @@ import ast
 import copy
 
 from typethon.astutil import (
+    called,
+    called_method,
     generic_name,
     is_none,
     loaded,
@@ -215,8 +217,24 @@ class Callee(DecimalCalls, Temporals):
             )
         given = self.keyword_values(e, [p.name for p in params if p.name != packed], what, len(positional))
         if packed is not None:
-            given[packed] = packed_tuple(e, extra)
+            given[packed] = self.packed_arguments(e, extra)
         self.bound(e, [(p.name, p.default) for p in params], given, what)
+
+    def packed_arguments(self, e: ast.Call, extra: list[ast.expr]) -> ast.expr:
+        only = extra[0] if len(extra) == 1 else None
+        if not isinstance(only, ast.Starred) or not isinstance(only.value, ast.Name):
+            return packed_tuple(e, extra)
+        var, item = self.named_variable(only.value), only.value
+        if var is not None and isinstance(var.type, TupleT):
+            size = len(var.type.elems)
+            parts: list[ast.expr] = [
+                placed(ast.Subscript(loaded(item.id, item), placed(ast.Constant(i), item), ast.Load()), item)
+                for i in range(size)
+            ]
+            return packed_tuple(e, parts)
+        if var is None or type(var.type) is not ListT:
+            return packed_tuple(e, extra)
+        return called("tuple", [called_method(item, "copy", [], item)], item)
 
     def call(self, e: ast.Call) -> Type:
         if isinstance(e.func, ast.Name):
@@ -508,7 +526,7 @@ class Callee(DecimalCalls, Temporals):
             return self.class_instance(base).name, None
         if not isinstance(base, ast.Name):
             return None, None
-        var = self.current().vars.get(self.bindings.key(base))
+        var = self.visible(base)
         if var is not None:
             return (var.type.name if isinstance(var.type, ClassT) else None), var
         return (base.id if base.id in self.classes else None), None
@@ -617,6 +635,7 @@ class Callee(DecimalCalls, Temporals):
         return self.called(e, callee)
 
     def called(self, e: ast.Call, callee: Func) -> Type:
+        self.settled(callee, e)
         self.calls[e] = FnDef(callee.name)
         if callee.lends is not RefMode.NEVER:
             self.lookups.add(e)

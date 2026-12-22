@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import after_imports, anchor_of, loaded, placed
+from typethon.astutil import after_imports, anchor_of, called, placed
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.natives import built
@@ -103,10 +103,6 @@ def option_value(options: dict[str, ast.expr], name: str) -> int | bool | None:
     raise error_at(value, Code.INVALID_ARGUMENTS, f"`{name}` of `json.dumps` is a literal; {DUMPS_ADVICE}")
 
 
-def call_to(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
-    return placed(ast.Call(loaded(name, at), args, []), at)
-
-
 def dumps_call(node: ast.Call) -> ast.Call:
     if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
         raise error_at(node, Code.INVALID_ARGUMENTS, DUMPS_ADVICE)
@@ -118,14 +114,14 @@ def dumps_call(node: ast.Call) -> ast.Call:
     indent = option_value(options, "indent")
     settings: list[int | bool | None] = [-1 if indent is None else max(int(indent), 0)]
     settings += [option_value(options, "ensure_ascii"), option_value(options, "sort_keys")]
-    native = call_to(made("native"), node.args, node)
-    return call_to("$json_dumps", [native, *(placed(ast.Constant(v), node) for v in settings)], node)
+    native = called(made("native"), node.args, node)
+    return called("$json_dumps", [native, *(placed(ast.Constant(v), node) for v in settings)], node)
 
 
 def loads_call(node: ast.Call) -> ast.Call:
     if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
         raise error_at(node, Code.INVALID_ARGUMENTS, "`json.loads` takes the text to read")
-    return call_to("$json_loads", node.args, node)
+    return called("$json_loads", node.args, node)
 
 
 class JsonCalls(ast.NodeTransformer):

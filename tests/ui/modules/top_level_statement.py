@@ -1,4 +1,4 @@
-print(1)
+a, b = 1, 2
 
 
 def main() -> None:

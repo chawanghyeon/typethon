@@ -103,6 +103,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `web_ids.py` | a `generate_unique_id_function` evaluated at compile time for each route | FastAPI `generate_unique_id` |
 | `web_params.py` | what each parameter of a route or dependency is and the constraints on it | FastAPI `analyze_param` |
 | `web_names.py` | the names the web stages and their C agree on | |
+| `function_rules.py` | after `syntax.validate`: which functions may leave out the return annotation (`main` and `__init__` are given `-> None`, an extension module, a generator, a decorated, abstract or generic function keep the demand), and the `global NAME` statements of a function: checked, taken out and recorded for `resolve.py` | TypeScript return type inference, CPython `symtable` |
 | `syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use, and each `math.pi`, `math.e`, `math.tau`, `math.inf` and `math.nan` written as the float it is | CPython `Python/ast.c` |
 | `imports.py` | the modules and names a program may import, and what to write for one typethon lacks | |
 | `module_values.py` | module-level lists, dicts, sets and objects: which top-level assignments build a value when the module loads, the order they and what they call must be defined in, and the function that builds them all once before `main()`, whose locals become the static values every other function borrows read-only | CPython module execution; Rust `static` with a `LazyLock` |

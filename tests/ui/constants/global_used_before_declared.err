@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `COUNT` is used before its `global` statement
+ --> global_used_before_declared.py:6:5
+  |
+6 |     global COUNT
+  |     ^^^^^^^^^^^^
+
+1 error

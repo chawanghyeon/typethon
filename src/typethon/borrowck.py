@@ -124,6 +124,7 @@ def merged_unset(a: Unset, b: Unset) -> Unset:
 
 
 TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW, Kind.VIEW, Kind.GATHER)
+DELETED_BY_EXCEPT = "is used after CPython deleted it on leaving the `except` block"
 
 
 class Access(Enum):
@@ -249,11 +250,8 @@ class MaybeUninit:
 
     def effect(self, state: Uninit, node: Statement | Terminator, local: Local | None) -> Uninit:
         if state is not None and isinstance(node, Delete):
-            reason = Reason(
-                Code.UNBOUND_VARIABLE,
-                "is used after CPython deleted it on leaving the `except` block",
-                (Note(node.span, "deleted here"),),
-            )
+            how = "is used after `del` removed it" if node.explicit else DELETED_BY_EXCEPT
+            reason = Reason(Code.UNBOUND_VARIABLE, how, (Note(node.span, "deleted here"),))
             return Unset(state.unassigned, {**state.moved, node.place.local: reason}, state.parts)
         if state is None or not isinstance(node, Assign | Call | Await):
             return state

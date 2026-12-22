@@ -1,7 +1,7 @@
-error[invalid-top-level]: only def, class, imports and the `if __name__ == "__main__"` guard may appear at the top level
+error[invalid-top-level]: the top level holds def, class, imports, `NAME = value`, statements that run when the module loads and the `if __name__ == "__main__"` guard; a tuple or chained assignment names no module value
  --> top_level_statement.py:1:1
   |
-1 | print(1)
-  | ^^^^^^^^
+1 | a, b = 1, 2
+  | ^^^^^^^^^^^
 
 1 error

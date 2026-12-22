@@ -199,9 +199,9 @@ class LoopBuilder(BuildContext):
         if self.locals[local].owns_heap:
             self.push(Drop(Place(local), where))
 
-    def delete(self, local: Local, where: Span) -> None:
+    def delete(self, local: Local, where: Span, explicit: bool = False) -> None:
         self.drop_owned(local, where)
-        self.push(Delete(Place(local), where))
+        self.push(Delete(Place(local), where, explicit))
 
     def leave_scopes(self, depth: int) -> None:
         for leave, loops, landed in reversed(self.exits):

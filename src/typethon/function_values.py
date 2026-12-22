@@ -101,6 +101,7 @@ class FunctionValues(Collector):
         return ClosureT(func.name, self.function_type(e, func, func.params[len(e.captures) :]))
 
     def function_type(self, e: FunctionValue, func: Func, params: list[Param]) -> FnT:
+        self.settled(func, e)
         for p in params:
             if p.kind is not ParamKind.POSITIONAL or p.mode is not Mode.READ:
                 shape = f"`{p.mode.value}`" if p.mode is not Mode.READ else "keyword-only"

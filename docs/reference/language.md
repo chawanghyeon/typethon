@@ -2,8 +2,9 @@
 
 A typethon file is a valid Python file. Programs that do not rely on the rules below print the same output under
 CPython, and the test suite checks that for every program in `tests/run/` that has no `.out` file. The compiled
-program runs `main()`; CPython runs it from the `if __name__ == "__main__":` guard, so every program ends with exactly
-one guard that holds only `main()`, and nothing else runs in one and not the other. A name CPython would look up
+program runs `main()`; CPython runs it from the `if __name__ == "__main__":` guard, so a program that has a `main()`
+ends with exactly one guard that holds only `main()`, and nothing else runs in one and not the other. A program
+without `main()` has no guard: what stands at the top level runs when the module loads, in CPython and compiled. A name CPython would look up
 must exist when CPython looks it up: `dataclass`, `inout`, `own` and `Self` need their imports, and a signature or
 field annotation may name a later class, or its own class, only under `from __future__ import annotations`, because
 CPython 3.11 evaluates those annotations when it runs the `def` or `class`.
@@ -316,7 +317,15 @@ Structures that would hold references, such as graphs, hold list indices instead
   other than CPython does, and arithmetic, iteration with `for`, `isinstance`, `int(x)`, `<=` and `>=` on an `Any`
   are rejected: assign it to a typed variable first. `x.keys()` is a `list`, not a view. `Any` parameters in a
   function a Python module exports are rejected, as `JsonValue` has special methods Python would not call.
-- Parameters and return values need annotations; locals take the type of their first assignment. An empty `[]` or
+- Parameters need annotations; locals take the type of their first assignment. A return annotation may be left out of
+  a function or method: its type is the type of its first `return value`, and `None` when it has no such `return`,
+  as TypeScript infers it, and a method may be called above the place it is defined. A bare `return` or
+  `return None` beside `return value` is an error that suggests `-> T | None`; a recursive call needs a `return`
+  above it that settles the type, or the error asks for the annotation. `main` and `__init__` return `None`. The
+  annotation stays required in an extension module, on a generator, a decorated function (`@property`,
+  `@contextmanager`), `__enter__` and `__exit__`, a protocol or abstract method, a generic function and a method of
+  a generic class, and a function whose result a module value needs before it is built.
+  Locals take the type of their first assignment. An empty `[]` or
   `{}` takes its item type from the first `xs.append(x)`, `d[k] = v` or assignment of a filled literal to the same
   name, as mypy's partial types do, and an empty `set()` takes it from the first `s.add(x)`; using the name before
   that, or never filling it, asks for an annotation like `xs: list[int] = []`.
@@ -327,7 +336,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   here (`sep`, `end`, `reverse`, `start`, `maxsplit`, `strict`).
 - `def f(first: str, *rest: str, sep: str = ", ")` gathers the extra positional arguments into `rest`, a
   `tuple[str, ...]` built at the call and lent to the function, and the parameters after `*rest` or a bare `*` are
-  keyword-only, as in CPython. `f(*t)` passes a `tuple[str, ...]` as `rest` itself, without a copy; any other `*`
+  keyword-only, as in CPython. `f(*t)` passes a `tuple[str, ...]` as `rest` itself, without a copy, and `f(*xs)`
+  with a `list[str]` variable passes a tuple of a copy of the list; any other `*`
   in a call and `**kwargs` are rejected. Extension modules bind them as CPython does,
   with its messages, and the stub writes `*rest: str` and `*`. Parameters before a `/` are positional-only, as in
   `def clamp(value: int, low: int, high: int, /)`: a call that names one by keyword is rejected, because CPython would
@@ -533,6 +543,14 @@ Structures that would hold references, such as graphs, hold list indices instead
   classes it calls read, and an initializer that raises ends the program as an uncaught exception does. A default value
   may name a module value as a whole (`def f(xs: list[int] = PRIMES)`); the call that omits the argument reads the value.
   A default of an exported function, a field default and an annotation that names a module value are not supported yet.
+  Other statements at the top level, `if`, `for`, `while`, `with`, `try`, `match`, a call, `assert`, `raise`, `del`,
+  an augmented assignment and `xs[k] = v` or `obj.f = v`, run when the module loads, in the order of the file and
+  together with the module values, so `for p in PRIMES: SEEN[p] = True` fills a value built above it. A name assigned
+  only inside one is a local of that code, not a module value. `global NAME` in a function or method rebinds a module
+  value: `NAME = v` and `NAME += v` drop the old value and take the new one, and `NAME` is then never a constant.
+  The name must be assigned at the top level and may be changed only by `NAME = v` or `NAME += v` in a function that
+  declares it; a nested function or lambda cannot read it, and an extension module rejects the write as
+  `readonly-global`. A tuple or chained assignment at the top level names no module value and is rejected.
 - `with` takes a manager and runs the body between its entry and its exit, as Rust runs `Drop` on every way out of a
   scope: the exit runs when the body ends, and on `return`, `break`, `continue` and an exception, which keeps
   unwinding after the exit has run. The manager is a class of the program with `__enter__` and `__exit__`, a call of
@@ -636,7 +654,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   `divmod`, `round` (half to even, and with digits), `hex`, `bin`, `oct`, `pow`, `math.floor`, `math.ceil`, the
   `math` functions and constants listed below, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,
   `count` and `remove` for the item types `in` takes. `del xs[i]` removes an item, `del xs[a:b]`, `del xs[:]` and
-  `del xs[a:b:step]` remove the items a slice picks, and one `del` takes several targets in order. `xs[a:b] = ys`
+  `del xs[a:b:step]` remove the items a slice picks, and one `del` takes several targets in order. `del name` drops
+  the value of a local variable or parameter, and the name cannot be used until it is assigned again. `xs[a:b] = ys`
   and `xs[:] = ys` replace the items a slice picks with any number of items, as CPython does with negative, missing,
   reversed and out-of-range bounds, and `xs[a:b:step] = ys` with a step other than 1 needs as many items as the slice
   picks, or stops with `ValueError` as CPython does. The items replaced are dropped once; `ys` is moved when nothing
@@ -698,6 +717,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   whatever a `for` loop takes, `**` a dict; a later key replaces the value and keeps the first position. A list or
   dict of lists, dicts or objects is rejected as `list(xs)` is, because CPython puts the same inner objects in both,
   except a value nothing else holds, as in `[*made(), x]` or `{**table(), k: v}`, whose items move into the new one.
+- A tuple target may hold another, in an assignment and in a `for` statement: `a, (b, c) = 1, (2, 3)` and
+  `for i, (k, v) in enumerate(pairs)` unpack the inner tuple from a temporary, left to right. A comprehension's
+  `for` takes plain names only.
 - `a, *rest = xs`, `*init, last = xs` and `a, *mid, b = xs` take a list, a `tuple[T, ...]` or a `str` and make
   `rest` a list; too few values raise `ValueError` with CPython's message, as `not enough values to unpack
   (expected at least 1, got 0)`. A list of lists, dicts or objects is rejected for `rest`, as `list(xs)` is, and a

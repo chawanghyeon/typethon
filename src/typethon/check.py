@@ -44,6 +44,7 @@ from typethon.program import (
     Var,
     field_local,
     public,
+    shown_name,
 )
 from typethon.resolve import (
     Resolved,
@@ -63,6 +64,7 @@ from typethon.types import (
     EXCEPTION,
     FILE,
     FLOAT,
+    INFERRED,
     INT,
     JSONV,
     LIBRARY,
@@ -129,6 +131,10 @@ def condition_error(test: ast.expr, t: Type) -> CompileError:
 
 
 ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
+UNSETTLED = "`{name}` is used before a `return` of its own gives its type, so its return type is not known here"
+UNSETTLED_FIX = "write its return type after the parameters, or give it a `return` that does not use it first"
+UNBUILT = "the return type of `{name}` is needed before the module values are built, so it must be written"
+UNBUILT_FIX = help_only("write its return type after the parameters")
 
 
 class Checker(
@@ -206,16 +212,16 @@ class Checker(
         self.math, self.copy_module, self.web_sites = module.math, module.copy, []
         self.only_read, self.temporaries = set(), set()
         self.start_awaits(module)
-        self.func, self.self_type, self.loops, self.handling = None, None, 0, 0
+        self.func, self.self_type, self.loops, self.handling, self.initializing = None, None, 0, 0, False
+        self.bare_returns: dict[str, ast.Return] = {}
         self.exception_reads: set[ast.Name] = set()
-        self.raises: dict[ast.Raise, tuple[str, ast.expr | None]] = {}
-        self.catches, self.rewrites, self.truths, self.reflected = {}, {}, {}, set()
+        self.raises, self.catches, self.rewrites, self.truths, self.reflected = {}, {}, {}, {}, set()
 
     def run(self) -> Program:
         self.collect_items()
-        self.check_implements()
         plain = [f for f in self.funcs.values() if f.node not in self.copies]
         self.check_all([*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
+        self.check_implements()
         self.publish_values()
         if not self.module.executable:
             for func in [f for f in self.funcs.values() if f.node in self.copies and public(f.name)]:
@@ -317,6 +323,24 @@ class Checker(
                             help_only("build the items in a function that returns a list, and loop over that list"),
                         )
                     break
+
+    def settled(self, func: Func, at: ast.AST) -> None:
+        if func.returned != INFERRED or self.is_lambda_func(func):
+            return
+        if self.reads_unbuilt(func):
+            raise error_at(at, Code.MISSING_ANNOTATION, UNBUILT.format(name=shown_name(func.name)), UNBUILT_FIX)
+        self.check_aside(func)
+        if func.returned != INFERRED:
+            return
+        if func.node in self.errors.broken:
+            raise CompileError()
+        message = UNSETTLED.format(name=shown_name(func.name))
+        raise error_at(at, Code.MISSING_ANNOTATION, message, help_only(UNSETTLED_FIX))
+
+    def reads_unbuilt(self, func: Func) -> bool:
+        if INIT not in self.funcs or INIT in self.checked:
+            return False
+        return any(n.id in self.module.values for n in self.free.get(func.node, []))
 
     def check_once(self, func: Func) -> None:
         if func.node in self.errors.broken or func.name in self.checked:
@@ -537,6 +561,7 @@ class Checker(
         self.declared = {e: self.constant_types[name] for e, name in inlined.items() if name in self.constant_types}
         self.frozen |= frozen_displays(func.node)
         self.block(func.node.body)
+        self.close_return(func)
         self.unfilled()
         self.share_mutability(func)
 

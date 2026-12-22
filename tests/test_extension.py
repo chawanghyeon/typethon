@@ -694,7 +694,7 @@ def test_all_lists_the_functions_python_can_call(tmp_path: Path) -> None:
     assert got.stdout == "AttributeError module 'mod' has no attribute 'total'\n8\n"
 
 
-PROGRAM_ONLY = ("changed_globals", "lending_")
+PROGRAM_ONLY = ("changed_globals", "lending_", "global_rebound", "program_without_main", "return_inferred")
 CALLABLE = [p for p in PROGRAMS if "asyncio.run(" not in p.read_text() and not p.stem.startswith(PROGRAM_ONLY)]
 
 

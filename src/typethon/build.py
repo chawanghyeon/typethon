@@ -246,6 +246,9 @@ class Builder(PlaceBuilder):
 
     def stmt_Delete(self, s: ast.Delete) -> None:
         for target in s.targets:
+            if isinstance(target, ast.Name):
+                self.delete(self.variable(target), span_of(s), True)
+                continue
             assert isinstance(target, ast.Subscript)
             if target in self.prog.rewrites:
                 self.call_expr(self.prog.rewrites[target].call, None)
@@ -406,7 +409,9 @@ class Builder(PlaceBuilder):
         self.current = self.jump_to_new([then_end, self.current])
 
     def stmt_Return(self, s: ast.Return) -> None:
-        if s.value is not None and self.func.lends is not RefMode.NEVER:
+        if self.func.returned == NONE:
+            pass
+        elif s.value is not None and self.func.lends is not RefMode.NEVER:
             self.borrow(s.value, Place(0), span_of(s.value))
         elif s.value is not None:
             self.push(Assign(Place(0), Use(self.value(s.value)), span_of(s)))

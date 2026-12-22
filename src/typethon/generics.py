@@ -173,6 +173,7 @@ class Generics(Collector):
             if isinstance(params, ast.List) and len(params.elts) == len(own):
                 for part, q in zip(params.elts, own, strict=True):
                     self.unify(part, q.type, bound, a)
+            self.settled(func, a)
             self.unify(ret, func.ret, bound, a)
         expected = self.substituted(ann, bound, a)
         got = self.lent(a, expected, p)
@@ -239,6 +240,7 @@ class Generics(Collector):
         got = self.funcs.get(f"{cls}.{name}")
         if got is None:
             return f"`{cls}` has no method `{name}`"
+        self.settled(got, got.node)
         if got.decorator != want.decorator or got.signature != want.signature:
             return f"`{cls}.{name}` does not take and return what `{proto}.{name}` does"
         return None

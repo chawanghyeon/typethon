@@ -32,6 +32,7 @@ from typethon.errors import (
     written_names_only,
 )
 from typethon.extension import extension_source
+from typethon.function_rules import check_function_rules
 from typethon.hashing import expand_imports
 from typethon.json_value import lower_json
 from typethon.lower import functions, lower_module
@@ -109,6 +110,7 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     lower_json(tree, errors, web is not None or models.uses_json)
     modes.add_copies(tree)
     module = validate(tree, errors, executable, web is not None)
+    check_function_rules(module, errors)
     module.modes = modes
     fresh = Fresh()
     stores = Stores(fresh, modes.reread - modes.moved)

@@ -7,6 +7,7 @@ from typethon.astutil import Comprehension, placed
 from typethon.class_shape import Constant, constant
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
+from typethon.function_rules import declared_global
 from typethon.program import Bindings
 from typethon.syntax import collected, is_store
 
@@ -20,6 +21,7 @@ class Resolver:
         self.bound: set[str] = set()
         self.caught: set[str] = set()
         self.reads: list[ast.Name] = []
+        self.globals: frozenset[str] = frozenset()
 
     def visit(self, node: ast.AST) -> None:
         getattr(self, f"scope_{type(node).__name__}", self.generic)(node)
@@ -35,7 +37,7 @@ class Resolver:
         key = vars(n).get("slot") or next((rib[n.id] for rib in reversed(self.ribs) if n.id in rib), None)
         if key is not None:
             self.bindings.keys[n] = key
-        elif is_store(n):
+        elif is_store(n) and n.id not in self.globals:
             self.bound.add(n.id)
         else:
             self.reads.append(n)
@@ -105,9 +107,12 @@ def parameters(func: ast.FunctionDef) -> set[str]:
 
 
 def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> list[ast.Name]:
+    shared = declared_global(func)
     probe = Resolver(fresh, Bindings(), {})
+    probe.globals = shared
     probe.visit_all(func.body)
     resolver = Resolver(fresh, bindings, loop_splits(func, probe.bindings))
+    resolver.globals = shared
     resolver.visit_all(func.body)
     outside = parameters(func) | resolver.bound
     for n in resolver.reads:

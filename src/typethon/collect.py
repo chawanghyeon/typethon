@@ -50,6 +50,7 @@ from typethon.syntax import (
     validate_constant_shape,
 )
 from typethon.types import (
+    INFERRED,
     JSON_VALUE,
     JSONV,
     LIBRARY,
@@ -496,7 +497,9 @@ class Collector(CheckContext):
         return TaskT(self.resolve(node.slice, allow_none=True))
 
     def return_type(self, node: ast.FunctionDef, name: str) -> Type:
-        assert node.returns is not None
+        if node.returns is None:
+            found = self.module.modes.returns.get(name, INFERRED)
+            return CoroT(name, found) if is_coroutine(node) else found
         if is_coroutine(node):
             return CoroT(name, self.resolve(node.returns, allow_none=True))
         item = iterated_type(unquoted(node.returns))
@@ -577,6 +580,8 @@ class Collector(CheckContext):
             self.type_args, self.given = self.type_parameters(node, free) if generic else dict(outer), {}
         try:
             func = Func(name, [], self.return_type(node, name), node, owner=owner, decorator=method_decorator(node))
+            if func.ret == INFERRED and owner is not None and node.name in SPECIAL:
+                func.ret = SPECIAL[node.name].result or INFERRED
             func.type_args = self.type_args
             func.lends = self.module.modes.lent_by(name) if self.module.executable else RefMode.NEVER
             if generic:

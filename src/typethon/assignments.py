@@ -77,6 +77,7 @@ class Assignments(CheckContext):
 
     def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
         func, var = self.variable(target)
+        var = var or self.module_value(target)
         if self.starts_partial(target, value, var, annot):
             return
         if var is None and annot is None and self.bindings.key(target) in self.partial:
@@ -246,7 +247,7 @@ class Assignments(CheckContext):
         if var is not None and var.kind is Kind.GLOBAL:
             return True
         built = self.current().name == INIT and root.id in self.module.values and self.bindings.key(root) == root.id
-        return built and not self.rebinds(e)
+        return built and self.initializing and not self.rebinds(e)
 
     def rebinds(self, e: ast.expr) -> bool:
         return isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT
@@ -407,7 +408,7 @@ class Assignments(CheckContext):
         self.require_unfrozen(e)
         name = self.bindings.key(root)
         self.current().changed.add(name)
-        var = self.current().vars.get(name)
+        var = self.visible(root)
         if var is not None and var.kind is Kind.GLOBAL and self.module.executable:
             if not is_copy(var.type):
                 self.current().mutable_borrows.add(name)
