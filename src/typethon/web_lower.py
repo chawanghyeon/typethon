@@ -9,6 +9,7 @@ from typethon.astutil import (
     after_imports,
     anchor_of,
     called_name,
+    loaded_names,
     placed,
     source_text,
     string_literal,
@@ -608,7 +609,7 @@ def event_calls(program: WebProgram, names: list[str], at: ast.AST) -> list[ast.
 def referenced(body: list[ast.stmt]) -> set[str]:
     names: set[str] = set()
     for stmt in body:
-        found = {n.id for n in ast.walk(stmt) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+        found = loaded_names(stmt)
         names |= found - ({stmt.name, *bound_names(stmt)} if isinstance(stmt, Function) else set())
     return names
 

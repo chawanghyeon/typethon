@@ -577,6 +577,14 @@ Structures that would hold references, such as graphs, hold list indices instead
   the `await` where the task waits, so `with` blocks leave, `finally` runs and an `except asyncio.CancelledError` sees it,
   as in CPython; awaiting a cancelled task raises `CancelledError`. The result of a task of a list, string or object can be
   taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object.
+  A list, dict, set or object that a function made and a task also reads, as in `results: list[int] = []`, `await
+  asyncio.gather(work(results, 1), work(results, 2))` followed by `print(results)`, or in a nested `async def` that
+  `create_task` runs, is shared as Rust shares an `Rc<RefCell<T>>`: the variable becomes a slot of a hidden module table
+  that counts its holders, the owner and each task hold it, and the last one to end frees it, so a task may outlive
+  the function that made the object. What the object holds is read again after each `await`, so an item, a slice or a
+  view of it is not kept across one, as for a module value; a variable that only one task takes, with no later use, is
+  still moved and a borrowed parameter is still rejected. A task cancelled before its first step keeps its slot until
+  the program ends.
   `async with` calls `__aenter__` and `__aexit__` of a class, `aclosing(x)` or an `@asynccontextmanager` function, and of a
   variable or field that holds such a class, as `async with lock:` and `async with self.lock:` do. Extension modules do not
   export coroutines yet.
@@ -602,7 +610,7 @@ Structures that would hold references, such as graphs, hold list indices instead
 - A nested `async def` is lifted as a nested `def` is, its captured variables first. A coroutine that is awaited at once
   may read them by borrow. A nested async generator outlives the statement that made it, so it takes its captures owned:
   a `str` or other immutable value is copied, and one the function uses again is rejected with the fix to pass it as an
-  `own[...]` parameter. A task takes no borrowed capture, as a task takes no borrowed argument.
+  `own[...]` parameter. A task takes no borrowed capture, as a task takes no borrowed argument, unless the variable is one the function shares with its tasks as above.
 - A generator or async generator may leave out its return annotation: `Iterator[T]` or `AsyncIterator[T]` is taken
   from the first `yield`. A `yield None` or a bare `yield` is rejected, as such a generator yields nothing.
 - An object a module holds, such as `manager = ConnectionManager()`, may be used across an `await`: `await

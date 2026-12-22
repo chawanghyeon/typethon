@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/stats"},
+  {"method": "POST", "path": "/jobs/a"},
+  {"method": "POST", "path": "/jobs/b"},
+  {"method": "GET", "path": "/results"},
+  {"method": "POST", "path": "/jobs/c"},
+  {"method": "GET", "path": "/results"},
+  {"method": "GET", "path": "/stats"},
+  {"method": "GET", "path": "/jobs/a"}
+]

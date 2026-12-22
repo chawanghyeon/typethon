@@ -61,6 +61,7 @@ from typethon.random_objects import lower_random
 from typethon.ranges import remove_proved_checks
 from typethon.re_module import lower_re
 from typethon.resolve import resolve_module
+from typethon.shared_locals import share_locals
 from typethon.sqlite import collect_sqlite
 from typethon.stdlib import include_library
 from typethon.stores import Stores
@@ -147,6 +148,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     collect_sync(tree, errors)
     decls = lower_typed_dicts(tree, errors, modes.keyed)
     emails = lower_emails(tree)
+    share_locals(tree, errors)
     sqlite = collect_sqlite(tree, errors, executable)
     web = collect_web(tree, errors, modes.reshaped, joined.renames)
     CoroutineNodes().visit(tree)

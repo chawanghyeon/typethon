@@ -4,6 +4,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from typethon.astutil import is_block
 from typethon.headers import HEADERS, header
 from typethon.program import Bindings
 from typethon.resolve import local_names
@@ -45,7 +46,7 @@ def fragments(func: ast.FunctionDef) -> list[list[ast.stmt]]:
         if isinstance(node, ast.expr):
             out.append([ast.copy_location(ast.Expr(node), node)])
         for body in (getattr(node, "body", None), getattr(node, "orelse", None)):
-            if isinstance(body, list) and body and isinstance(body[0], ast.stmt):
+            if is_block(body):
                 out += [body[i : i + k] for k in WINDOWS for i in range(len(body) - k + 1)]
     return out
 

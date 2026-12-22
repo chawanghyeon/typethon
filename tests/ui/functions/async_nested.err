@@ -1,8 +1,8 @@
-error[invalid-async]: `asyncio.create_task` runs `main.<locals>.show` as a task of its own, which cannot borrow `words`: the caller could change it while the task waits
-  --> async_nested.py:11:32
-   |
-11 |     task = asyncio.create_task(show())
-   |                                ^^^^^^
-   = help: `words` is read from the function around it: take it as an `own[...]` parameter
+error[invalid-async]: `asyncio.create_task` runs `show_all.<locals>.show` as a task of its own, which cannot borrow `words`: the caller could change it while the task waits
+ --> async_nested.py:9:32
+  |
+9 |     task = asyncio.create_task(show())
+  |                                ^^^^^^
+  = help: `words` is read from the function around it: take it as an `own[...]` parameter
 
 1 error

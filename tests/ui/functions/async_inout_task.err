@@ -1,7 +1,7 @@
 error[invalid-async]: `asyncio.gather` runs `grow` as a task of its own, which cannot borrow `xs`: the caller could change it while the task waits
-  --> async_inout_task.py:13:26
+  --> async_inout_task.py:12:26
    |
-13 |     await asyncio.gather(grow(nums), grow(nums))
+12 |     await asyncio.gather(grow(nums), grow(nums))
    |                          ^^^^^^^^^^
    = help: pass `xs` as an owned value, such as `own[...]`, or a copy
 

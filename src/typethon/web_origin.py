@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import after_imports, placed, string_literal
+from typethon.astutil import after_imports, calls_within, placed, string_literal
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.natives import built
@@ -32,7 +32,7 @@ def origin_function(index: int, pattern: ast.expr) -> ast.stmt:
 
 def lower_origins(tree: ast.Module, errors: Diagnostics) -> None:
     unit = unit_of(tree)
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    calls = calls_within(tree)
     keys = [key for call in calls if (key := regex_keyword(call, unit)) is not None]
     functions: list[ast.stmt] = []
     for key in keys:

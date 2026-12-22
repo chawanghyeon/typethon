@@ -211,6 +211,7 @@ layers = [
     "argparse_run",
     "random_objects",
     "re_module",
+    "shared_locals",
     "sync",
     "auth_imports",
     "sqlite",

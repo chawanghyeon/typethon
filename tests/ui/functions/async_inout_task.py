@@ -8,10 +8,13 @@ async def grow(xs: inout[list[int]]) -> None:
     xs.append(1)
 
 
-async def main() -> None:
-    nums = [1, 2, 3]
+async def run(nums: list[int]) -> None:
     await asyncio.gather(grow(nums), grow(nums))
     print(nums)
+
+
+async def main() -> None:
+    await run([1, 2, 3])
 
 
 if __name__ == "__main__":
