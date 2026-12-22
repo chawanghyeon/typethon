@@ -1,0 +1,31 @@
+error[invalid-argument-type]: argument 1 of `extend` must be list[int], got tuple[int, str]
+ --> extend_unsupported.py:4:15
+  |
+4 |     xs.extend(pair)
+  |               ^^^^
+
+error[invalid-argument-type]: argument 1 of `extend` must be list[int], got int
+ --> extend_unsupported.py:5:15
+  |
+5 |     xs.extend(5)
+  |               ^
+
+error[invalid-argument-type]: argument 1 of `extend` must be list[int], got dict[str, int]
+ --> extend_unsupported.py:6:15
+  |
+6 |     xs.extend({"a": 1})
+  |               ^^^^^^^^
+
+error[mismatched-types]: items must share one type, got int and str
+ --> extend_unsupported.py:7:11
+  |
+7 |     xs += {"a": 1}
+  |           ^^^^^^^^
+
+error[invalid-call]: range(...) can only be used in a for loop
+  --> extend_unsupported.py:13:15
+   |
+13 |         ys += range(i)
+   |               ^^^^^^^^
+
+5 errors

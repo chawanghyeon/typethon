@@ -202,7 +202,7 @@ class FunctionValues(Collector):
         what = f"`{source_text(e.func)}`"
         if e.keywords:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes its arguments by position")
-        self.args(e, [(p, Mode.READ) for p in sig.params], what)
+        self.read_all(e, sig.params, what)
         if not typed:
             self.expr(e.func, t, Mode.READ)
         self.arguments[e] = [e.func, *e.args]

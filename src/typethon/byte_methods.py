@@ -3,9 +3,9 @@ import codecs
 
 from typethon.astutil import placed, string_literal
 from typethon.codes import Code
-from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
-from typethon.program import CallTarget, Intrinsic
+from typethon.number_methods import NumberMethods
+from typethon.program import CallTarget, Extern, Intrinsic
 from typethon.types import BOOL, BYTES, INT, STR, Mode, Type
 
 CODEC_ARGUMENTS = ("encoding", "errors")
@@ -21,9 +21,20 @@ BYTES_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     "replace": ([BYTES, BYTES], BYTES),
     "hex": ([], STR),
 }
+BYTES_EXTERNS: dict[str, tuple[list[Type], Type, str]] = {
+    "rfind": ([BYTES], INT, "tt_bytes_rfind_at"),
+    "index": ([BYTES], INT, "tt_bytes_index_at"),
+    "rindex": ([BYTES], INT, "tt_bytes_rindex_at"),
+    "removeprefix": ([BYTES], BYTES, "tt_bytes_without_prefix"),
+    "removesuffix": ([BYTES], BYTES, "tt_bytes_without_suffix"),
+    **{
+        name: ([], BOOL, f"tt_bytes_is_{name.removeprefix('is')}")
+        for name in ("isalpha", "isdigit", "isalnum", "isspace", "islower", "isupper", "isascii")
+    },
+}
 BYTES_STRIPS = ("strip", "lstrip", "rstrip")
 BYTES_SPLITS = ("split", "rsplit")
-BYTES_METHODS = {*BYTES_SIGNATURES, *BYTES_STRIPS, *BYTES_SPLITS, "join", "decode"}
+BYTES_METHODS = {*BYTES_SIGNATURES, *BYTES_EXTERNS, *BYTES_STRIPS, *BYTES_SPLITS, "join", "decode"}
 BYTES_INTRINSICS = {"hex": Intrinsic.BYTES_HEX}
 CODEC_INTRINSICS = {"encode": Intrinsic.ENCODE, "decode": Intrinsic.DECODE}
 
@@ -69,7 +80,7 @@ def handler_number(node: ast.expr | None) -> int:
     return HANDLERS[text]
 
 
-class ByteMethods(CheckContext):
+class ByteMethods(NumberMethods):
     calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]
 
@@ -96,6 +107,10 @@ class ByteMethods(CheckContext):
                 help_only(f"it has {', '.join(sorted(BYTES_METHODS))}"),
             )
         self.receive(f.value, BYTES, Mode.READ)
+        if name in BYTES_EXTERNS:
+            params, result, c = BYTES_EXTERNS[name]
+            self.calls[e] = Extern(c)
+            return self.read_args(e, name, (params, result))
         if name in BYTES_SPLITS:
             return self.split(e, name, BYTES)
         if name == "decode":

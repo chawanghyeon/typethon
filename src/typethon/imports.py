@@ -146,3 +146,29 @@ def is_allowed_import(node: ast.stmt) -> bool:
     return isinstance(node, ast.ImportFrom) and all(
         importable(node.module, a.name) and a.asname is None for a in node.names
     )
+
+
+REFUSED_BUILTINS = {
+    "memoryview": (
+        "`memoryview` is not supported: a view of a buffer would share its storage with the buffer",
+        "slice the `bytes`, which copies the part",
+    ),
+    "id": (
+        "`id` is not supported: a value has no address a program may read, as the compiler moves and copies values",
+        "compare values with `==`, or keep an index or a key to tell objects apart",
+    ),
+    "slice": (
+        "`slice` is not supported: a slice is written inside `[...]`, where the compiler checks its bounds",
+        "write `xs[a:b:c]`",
+    ),
+    "callable": (
+        "`callable` is not supported: every call is checked when it compiles, so a value is a function or it is not",
+        "annotate the parameter `Callable[...]`",
+    ),
+    "vars": ("`vars` is not supported: objects hold no dict of attributes", "read the fields by name"),
+    "globals": ("`globals` is not supported: names are resolved when the program compiles", "use the name itself"),
+    "locals": ("`locals` is not supported: names are resolved when the program compiles", "use the name itself"),
+    "eval": ("`eval` is not supported: the program is compiled before it runs", "write the expression in the program"),
+    "exec": ("`exec` is not supported: the program is compiled before it runs", "write the code in the program"),
+    "compile": ("`compile` is not supported: the program is compiled before it runs", "write the code in the program"),
+}

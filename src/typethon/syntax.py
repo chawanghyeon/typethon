@@ -76,6 +76,7 @@ from typethon.imports import (
     ALLOWED_IMPORTS,
     IMPORTED_MODULES,
     IMPORTED_NAMES,
+    REFUSED_BUILTINS,
     end_line,
     imported,
     is_allowed_import,
@@ -125,6 +126,9 @@ BUILTINS = {
     "anext",
     "open",
     "input",
+    "hash",
+    "format",
+    "ascii",
 }
 BYTEARRAY = "`bytearray` is not supported: a buffer that changes in place would share its storage with every view of it"
 FUTURE_IMPORT = "from __future__ import annotations"
@@ -242,6 +246,9 @@ def undefined(node: ast.AST, name: str, code: Code, message: str) -> CompileErro
     if name == "bytearray":
         advice = "change a `list[int]` and call `bytes(items)`, or build a new `bytes`"
         return error_at(node, Code.UNSUPPORTED_SYNTAX, BYTEARRAY, help_only(advice))
+    if name in REFUSED_BUILTINS:
+        reason, advice = REFUSED_BUILTINS[name]
+        return error_at(node, Code.UNSUPPORTED_SYNTAX, reason, help_only(advice))
     return error_at(node, code, message)
 
 

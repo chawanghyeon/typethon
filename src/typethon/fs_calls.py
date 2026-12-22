@@ -1,12 +1,12 @@
 import ast
 
-from typethon.astutil import called, calls_hidden, hidden_name, loaded, write_as
+from typethon.astutil import called, calls_hidden, hidden_name, loaded
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
 from typethon.fs import FS_CALLS, HIDDEN, PATH_HIDDEN, PATH_PROPERTIES, QUALIFIER, c_name, is_path_name
-from typethon.program import Extern, Func, Rewrite
-from typethon.types import NONE, STR, Mode, NewT, Type, components
+from typethon.program import Extern, Func
+from typethon.types import NONE, STR, NewT, Type, components
 
 SHOWN_PATH = "CPython shows a `Path` as `PosixPath('...')`, which typethon does not print"
 OPEN_PATH = "`open` of a Path is written `with p.open(...) as f:` or `f = p.open(...)`, where a file is made"
@@ -37,11 +37,7 @@ class FsCalls(CheckContext):
         return self.funcs.get(f"{t.label}{QUALIFIER}{name}")
 
     def path_call(self, e: ast.expr, callee: Func, args: list[ast.expr]) -> Type:
-        call = called(callee.name, args, e)
-        write_as(call, e)
-        t = self.expr(call, None, Mode.OWN)
-        self.rewrites[e] = Rewrite(call)
-        return t
+        return self.rewritten_call(e, called(callee.name, args, e))
 
     def path_attribute(self, e: ast.Attribute, base: Type) -> Type | None:
         if not self.is_path(base) or not isinstance(e.ctx, ast.Load):

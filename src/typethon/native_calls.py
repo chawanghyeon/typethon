@@ -1,6 +1,7 @@
 import ast
 
 from typethon.astutil import calls_hidden
+from typethon.builtin_lowering import NATIVES as CORE
 from typethon.context import CheckContext
 from typethon.errors import Code, InternalError, error_at
 from typethon.hashing import NATIVES as DIGESTS
@@ -15,7 +16,7 @@ from typethon.sync_prelude import POP, PUSH
 from typethon.types import NONE, SYNC_HANDLE, ListT, Mode, ParamT, Type, show
 from typethon.url_prelude import NATIVES as ADDRESSES
 
-NATIVES = {**DIGESTS, **MATCHING, **ADDRESSES, **DATABASE, **WAITING, **TOKENS, **PASSWORDS}
+NATIVES = {**DIGESTS, **MATCHING, **ADDRESSES, **DATABASE, **WAITING, **TOKENS, **PASSWORDS, **CORE}
 QUEUED = {PUSH: (Mode.OWN, "tt_sync_push"), POP: (Mode.READ, "tt_sync_pop")}
 
 
@@ -42,8 +43,7 @@ class NativeCalls(CheckContext):
             raise error_at(
                 e, Code.INVALID_ARGUMENT_TYPE, f"this function of the standard library does not take ({shown})"
             )
-        self.calls[e] = Extern(found.c)
-        return found.result
+        return self.extern(e, found)
 
     def queued_call(self, e: ast.Call, name: str) -> Type:
         mode, c = QUEUED[name]

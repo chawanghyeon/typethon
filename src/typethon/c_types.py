@@ -83,10 +83,11 @@ STR_LIST_DEFS = [
     "tt_push_L_str(&r, tt_str_new(s->ptr + n - k, k - i)); "
     "tt_push_L_str(&r, tt_str_new(s->ptr, n - i)); tt_free(rs.ptr); tt_free(rp.ptr); } "
     "tt_reverse_L_str(&r); return r; }",
-    "static tt_L_str tt_str_splitlines(tt_str *s) { tt_L_str r = tt_new_L_str(0); int64_t start = 0, b = 0, w; "
+    "static tt_L_str tt_str_splitlines(tt_str *s, bool keep) { "
+    "tt_L_str r = tt_new_L_str(0); int64_t start = 0, b = 0, w; "
     "while (b < s->len) { uint32_t c = tt_char_at(s, b, &w); b += w; if (!tt_line_break(c)) continue; "
-    "tt_push_L_str(&r, tt_str_new(s->ptr + start, b - w - start)); "
-    "if (c == '\\r' && b < s->len && s->ptr[b] == '\\n') b++; start = b; } "
+    "int64_t end = b - w; if (c == '\\r' && b < s->len && s->ptr[b] == '\\n') b++; "
+    "tt_push_L_str(&r, tt_str_new(s->ptr + start, (keep ? b : end) - start)); start = b; } "
     "if (start < s->len) tt_push_L_str(&r, tt_str_new(s->ptr + start, s->len - start)); return r; }",
 ]
 BYTES_LIST_DEFS = [

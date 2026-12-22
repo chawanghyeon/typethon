@@ -215,6 +215,12 @@ def int_literal(e: ast.expr) -> int | None:
     return e.value if isinstance(e, ast.Constant) and type(e.value) is int else None
 
 
+def called_on(e: ast.AST, method: str) -> ast.expr | None:
+    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == method:
+        return e.func.value
+    return None
+
+
 def string_literal(e: ast.expr) -> str | None:
     return e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) else None
 
@@ -701,3 +707,12 @@ def names_within(node: ast.AST) -> list[ast.Name]:
 
 def read_names(e: ast.AST) -> set[str]:
     return {n.id for n in ast.walk(e) if isinstance(n, ast.Name)}
+
+
+class Renamed(ast.NodeTransformer):
+    def __init__(self, old: str, new: str) -> None:
+        self.old = old
+        self.new = new
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        return placed(ast.Name(self.new, node.ctx), node) if node.id == self.old else node

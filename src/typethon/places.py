@@ -328,9 +328,9 @@ class Places(CheckContext):
             return None
         if getter is not None:
             return self.rewrite_lent(e, self.operator_call(e, e.attr, e.value, [], base)[0])
-        if base == UUID:
-            return self.uuid_attribute(e)
-        return self.enum_attribute(e, base) if isinstance(base, EnumT) else None
+        if isinstance(base, EnumT):
+            return self.enum_attribute(e, base)
+        return self.uuid_attribute(e) if base == UUID else self.number_attribute(e, base)
 
     def item_call(self, e: ast.Subscript, base: Type) -> Type:
         if isinstance(e.slice, ast.Slice) or not isinstance(e.ctx, ast.Load):

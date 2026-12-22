@@ -2,7 +2,7 @@ import ast
 import re
 import string
 
-from typethon.astutil import keyword_values, placed, starred
+from typethon.astutil import keyword_values, placed, sole_argument, starred
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 
@@ -52,6 +52,18 @@ def field_path(value: ast.expr, path: str, node: ast.AST) -> ast.expr:
     return value
 
 
+def parsed_fields(node: ast.Call, text: str) -> list[tuple[str, str | None, str | None, str | None]]:
+    try:
+        return list(string.Formatter().parse(text))
+    except ValueError as err:
+        raise error_at(node, Code.INVALID_FORMAT, str(err)) from None
+
+
+def field_head(name: str) -> tuple[str, bool]:
+    first = re.split(r"[.\[]", name, maxsplit=1)[0]
+    return first, first == "" or first.isdigit()
+
+
 class FormatCall:
     def __init__(self, node: ast.Call) -> None:
         if starred(node.args) or any(k.arg is None for k in node.keywords):
@@ -63,9 +75,8 @@ class FormatCall:
         self.read: list[ast.expr] = []
 
     def argument(self, name: str) -> ast.expr:
-        head = re.match(r"[^.\[]*", name)
-        first = head.group(0) if head else ""
-        if first == "" or first.isdigit():
+        first, positional = field_head(name)
+        if positional:
             auto = first == ""
             if self.auto is not None and self.auto != auto:
                 raise error_at(
@@ -110,16 +121,41 @@ class FormatCall:
 def format_call(node: ast.Call, text: str) -> ast.JoinedStr:
     call = FormatCall(node)
     parts: list[ast.expr] = []
-    try:
-        fields = list(string.Formatter().parse(text))
-    except ValueError as err:
-        raise error_at(node, Code.INVALID_FORMAT, str(err)) from None
+    fields = parsed_fields(node, text)
     for literal, name, spec, conversion in fields:
         parts.append(piece(literal, node))
         if name is not None:
             parts.append(call.field(name, spec or "", conversion))
     call.ordered()
     return joined(parts, node)
+
+
+def format_map_call(node: ast.Call, text: str) -> ast.JoinedStr:
+    mapping = sole_argument(node)
+    if not isinstance(mapping, ast.Name):
+        raise error_at(
+            node,
+            Code.INVALID_FORMAT,
+            "`format_map` takes one dict held in a variable",
+            help_only("bind the dict to a name first"),
+        )
+    fields = parsed_fields(node, text)
+    parts: list[ast.expr] = []
+    for literal, name, spec, conversion in fields:
+        parts.append(piece(literal, node))
+        if name is not None:
+            parts.append(mapped_field(node, mapping, name, spec or "", conversion))
+    return joined(parts, node)
+
+
+def mapped_field(node: ast.Call, mapping: ast.Name, name: str, spec: str, conversion: str | None) -> ast.FormattedValue:
+    first, positional = field_head(name)
+    if positional:
+        raise error_at(node, Code.INVALID_FORMAT, "Format string contains positional fields")
+    if "{" in spec or conversion not in (None, "r", "s"):
+        raise error_at(node, Code.INVALID_FORMAT, "a nested field or the `!a` conversion is not supported")
+    key = placed(ast.Subscript(placed(ast.Name(mapping.id, ast.Load()), node), piece(first, node), ast.Load()), node)
+    return shown(field_path(key, name[len(first) :], node), ord(conversion) if conversion else -1, spec, node)
 
 
 def printf_spec(m: re.Match[str], node: ast.AST) -> tuple[int, str]:
@@ -194,6 +230,9 @@ class TemplateRewriter(ast.NodeTransformer):
         if isinstance(f, ast.Attribute) and f.attr == "format" and isinstance(f.value, ast.Constant):
             if isinstance(f.value.value, str):
                 return format_call(node, f.value.value)
+        if isinstance(f, ast.Attribute) and f.attr == "format_map" and isinstance(f.value, ast.Constant):
+            if isinstance(f.value.value, str):
+                return format_map_call(node, f.value.value)
         return node
 
     def visit_BinOp(self, node: ast.BinOp) -> ast.expr:

@@ -1,0 +1,40 @@
+error[unsupported-syntax]: `str.maketrans` is written inside the call of `translate`, as `s.translate(str.maketrans(a, b))`, because CPython's table is a dict of numbers that typethon does not build
+ --> translate_table.py:2:13
+  |
+2 |     table = str.maketrans("ab", "xy")
+  |             ^^^^^^^^^^^^^
+  = help: write `s.translate(str.maketrans(a, b))`
+
+error[invalid-arguments]: `translate` takes `str.maketrans(a, b)` or `str.maketrans(a, b, deleted)` written inside the call
+ --> translate_table.py:3:11
+  |
+3 |     print("abc".translate(table))
+  |           ^^^^^^^^^^^^^^^^^^^^^^
+  = help: typethon does not build the table of numbers that CPython's `str.maketrans` returns
+
+error[invalid-arguments]: `translate` takes `str.maketrans(a, b)` or `str.maketrans(a, b, deleted)` written inside the call
+ --> translate_table.py:4:11
+  |
+4 |     print("abc".translate({97: "x"}))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: typethon does not build the table of numbers that CPython's `str.maketrans` returns
+
+error[invalid-arguments]: `str.maketrans` takes two strings, and a third with the characters to delete
+ --> translate_table.py:5:27
+  |
+5 |     print("abc".translate(str.maketrans({"a": "x"})))
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `str.maketrans` takes two strings, and a third with the characters to delete
+ --> translate_table.py:6:27
+  |
+6 |     print("abc".translate(str.maketrans("a")))
+  |                           ^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `upper` takes 0 argument(s), got 1
+ --> translate_table.py:7:11
+  |
+7 |     print("abc".upper(str.maketrans("a", "b")))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+6 errors

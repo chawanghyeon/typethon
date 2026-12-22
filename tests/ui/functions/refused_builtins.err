@@ -1,0 +1,49 @@
+error[unsupported-syntax]: `memoryview` is not supported: a view of a buffer would share its storage with the buffer
+ --> refused_builtins.py:6:11
+  |
+6 |     print(memoryview(data))
+  |           ^^^^^^^^^^
+  = help: slice the `bytes`, which copies the part
+
+error[unsupported-syntax]: `id` is not supported: a value has no address a program may read, as the compiler moves and copies values
+ --> refused_builtins.py:7:11
+  |
+7 |     print(id(data))
+  |           ^^
+  = help: compare values with `==`, or keep an index or a key to tell objects apart
+
+error[unsupported-syntax]: `slice` is not supported: a slice is written inside `[...]`, where the compiler checks its bounds
+ --> refused_builtins.py:8:11
+  |
+8 |     print(slice(1, 2))
+  |           ^^^^^
+  = help: write `xs[a:b:c]`
+
+error[unsupported-syntax]: `callable` is not supported: every call is checked when it compiles, so a value is a function or it is not
+ --> refused_builtins.py:9:11
+  |
+9 |     print(callable(main))
+  |           ^^^^^^^^
+  = help: annotate the parameter `Callable[...]`
+
+error[unsupported-syntax]: `vars` is not supported: objects hold no dict of attributes
+  --> refused_builtins.py:10:11
+   |
+10 |     print(vars(data))
+   |           ^^^^
+   = help: read the fields by name
+
+error[unsupported-syntax]: `eval` is not supported: the program is compiled before it runs
+  --> refused_builtins.py:11:11
+   |
+11 |     print(eval("1 + 1"))
+   |           ^^^^
+   = help: write the expression in the program
+
+error[unresolved-import]: `math.gamma` is not supported: CPython computes it with its own Lanczos approximation, whose digits the C library does not give
+  --> refused_builtins.py:12:11
+   |
+12 |     print(math.gamma(1.0), math.lgamma(2.0))
+   |           ^^^^^^^^^^
+
+7 errors

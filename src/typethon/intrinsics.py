@@ -85,6 +85,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.SPLICE_MOVE: "tt_splice_move_{m}({0}, {1}, {2}, {3}, {4}, {5}, {line})",
     Intrinsic.LIST_DEL_SLICE: "tt_delete_{m}({0}, {1}, {2}, {3}, {4}, {line})",
     Intrinsic.LIST_INDEX: "tt_index_{m}({0}, {1}, {line})",
+    Intrinsic.LIST_INDEX_IN: "tt_index_in_{m}({0}, {1}, {2}, {3}, {line})",
     Intrinsic.LIST_COUNT: "tt_count_{m}({0}, {1})",
     Intrinsic.LIST_HAS: "tt_in_{m}({0}, {1})",
     Intrinsic.LIST_REMOVE: "tt_remove_{m}({0}, {1}, {line})",
@@ -110,7 +111,6 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.MAX_END: "tt_max_end_{m}({0}, {line})",
     Intrinsic.FOLD_OR: "tt_or_{m}({0}, {1})",
     Intrinsic.SUM_END: "tt_fsum_end({0}.f0, {0}.f1)",
-    Intrinsic.SPLITLINES: "tt_str_splitlines({0})",
     Intrinsic.PARTITION: "tt_str_partition({0}, {1}, {line})",
     Intrinsic.RPARTITION: "tt_str_rpartition({0}, {1}, {line})",
     Intrinsic.JOIN: "tt_str_join({0}, ({1})->data, ({1})->len)",
@@ -213,7 +213,11 @@ def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int)
     conversion = CONVERSIONS[(intrinsic, *types)]
     if isinstance(conversion.c, FormatField):
         return format_value(conversion.c, types[0], args[0], line)
-    return conversion.c.format(*args, line=line, result=ctype(conversion.result))
+    return filled(conversion.c, conversion.result, args, line)
+
+
+def filled(c: str, result: Type, args: list[str], line: int) -> str:
+    return c.format(*args, line=line, result=ctype(result))
 
 
 ORDER = {"Lt": "TT_LT", "LtE": "TT_LE", "Gt": "TT_GT", "GtE": "TT_GE"}
@@ -246,8 +250,8 @@ def str_build(types: list[Type], args: list[str], line: int) -> str:
 
 def math_render(name: str, types: list[Type], args: list[str], line: int) -> str:
     call = MATH_CALLS[(name, len(args))]
-    values = [f"((double)({a}))" for a in args] if call.floats else args
-    return call.c.format(*values, line=line)
+    values = [f"((double)({a}))" if call.floats and i not in call.ints else a for i, a in enumerate(args)]
+    return filled(call.c, call.result, values, line)
 
 
 def hypot_render(types: list[Type], args: list[str], line: int) -> str:
@@ -332,6 +336,14 @@ def ranged_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: in
 
 def expandtabs_of(types: list[Type], args: list[str], line: int) -> str:
     return f"tt_str_expandtabs({args[0]}, {args[1] if len(args) > 1 else 8})"
+
+
+def splitlines_of(types: list[Type], args: list[str], line: int) -> str:
+    return f"tt_str_splitlines({args[0]}, {args[1] if len(args) > 1 else 'false'})"
+
+
+def translate_of(types: list[Type], args: list[str], line: int) -> str:
+    return f"tt_str_translate({args[0]}, {args[1]}, {args[2]}, {args[3] if len(args) > 3 else 'NULL'}, {line})"
 
 
 def split_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
@@ -469,6 +481,8 @@ INTRINSICS: dict[Intrinsic, Render] = {
     **{i: partial(split_of, i) for i in (Intrinsic.SPLIT, Intrinsic.RSPLIT)},
     **{i: partial(ranged_of, i) for i in RANGED},
     Intrinsic.EXPANDTABS: expandtabs_of,
+    Intrinsic.SPLITLINES: splitlines_of,
+    Intrinsic.TRANSLATE: translate_of,
     **{i: partial(set_operation, i) for i in SET_METHODS.values()},
     **{i: partial(keyed_of, i) for i in (Intrinsic.SORT_BY, Intrinsic.SORTED_BY, Intrinsic.MIN_BY, Intrinsic.MAX_BY)},
     **NATIVE_RENDERS,

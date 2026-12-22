@@ -1,0 +1,80 @@
+error[invalid-arguments]: `byteorder` must be the string literal "little" or "big", as typethon picks the order when it compiles
+ --> int_methods_unsupported.py:4:25
+  |
+4 |     print(n.to_bytes(2, order))
+  |                         ^^^^^
+
+error[invalid-arguments]: `byteorder` must be the string literal "little" or "big", as typethon picks the order when it compiles
+ --> int_methods_unsupported.py:5:25
+  |
+5 |     print(n.to_bytes(2, "middle"))
+  |                         ^^^^^^^^
+
+error[invalid-argument-type]: argument 3 of `to_bytes` must be bool, got int
+ --> int_methods_unsupported.py:6:56
+  |
+6 |     print(n.to_bytes(length=2, byteorder="big", signed=1))
+  |                                                        ^
+
+error[invalid-arguments]: `bit_length` takes 0 argument(s), got 1
+ --> int_methods_unsupported.py:7:11
+  |
+7 |     print(n.bit_length(1))
+  |           ^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `byteorder` must be the string literal "little" or "big", as typethon picks the order when it compiles
+ --> int_methods_unsupported.py:8:35
+  |
+8 |     print(int.from_bytes(b"\x01", order))
+  |                                   ^^^^^
+
+error[invalid-argument-type]: argument 1 of `int.from_bytes` must be bytes, got str
+ --> int_methods_unsupported.py:9:26
+  |
+9 |     print(int.from_bytes("1", "big"))
+  |                          ^^^
+
+error[unresolved-attribute]: `int.nothing` is not supported; typethon has `int.from_bytes`
+  --> int_methods_unsupported.py:10:11
+   |
+10 |     print(int.nothing(1))
+   |           ^^^^^^^^^^^
+
+error[invalid-arguments]: `hex` takes 0 argument(s), got 1
+  --> int_methods_unsupported.py:11:11
+   |
+11 |     print((1.5).hex(2))
+   |           ^^^^^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `float.fromhex` must be str, got int
+  --> int_methods_unsupported.py:12:25
+   |
+12 |     print(float.fromhex(1))
+   |                         ^
+
+error[unresolved-attribute]: `float.maker` is not supported; typethon has `float.fromhex`
+  --> int_methods_unsupported.py:13:11
+   |
+13 |     print(float.maker("1"))
+   |           ^^^^^^^^^^^
+
+error[unresolved-attribute]: unknown method `no_such`
+  --> int_methods_unsupported.py:14:11
+   |
+14 |     print(n.no_such())
+   |           ^^^^^^^^^
+
+error[unresolved-attribute]: `str.upper` is not supported; call the method on a string
+  --> int_methods_unsupported.py:15:11
+   |
+15 |     print(str.upper("a"))
+   |           ^^^^^^^^^
+   = help: write `text.upper(...)`
+
+error[invalid-argument-type]: `hash` does not take str
+  --> int_methods_unsupported.py:16:11
+   |
+16 |     print(hash("text"), hash([1]))
+   |           ^^^^^^^^^^^^
+
+13 errors

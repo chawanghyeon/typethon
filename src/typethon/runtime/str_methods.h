@@ -82,6 +82,54 @@ static tt_str tt_str_expandtabs(tt_str *s, int64_t tabsize) {
     return r;
 }
 
+static bool tt_translate_pick(tt_str *from, tt_str *to, uint32_t c, int64_t *at, int64_t *size) {
+    bool found = false;
+    int64_t fw, tb = 0;
+    for (int64_t fb = 0; fb < from->len; fb += fw) {
+        uint32_t f = tt_char_at(from, fb, &fw);
+        int64_t tw = tt_char_width(to, tb);
+        if (f == c) {
+            *at = tb;
+            *size = tw;
+            found = true;
+        }
+        tb += tw;
+    }
+    return found;
+}
+
+static tt_str tt_str_translate(tt_str *s, tt_str *from, tt_str *to, tt_str *drop, int line) {
+    if (from->chars != to->chars) {
+        tt_raise(TT_VALUE_ERROR, "the first two maketrans arguments must have equal length", line);
+        return tt_no_str();
+    }
+    tt_text out = {0};
+    for (int64_t b = 0, w; b < s->len; b += w) {
+        uint32_t c = tt_char_at(s, b, &w);
+        int64_t at, size;
+        if (drop && tt_strip_hit(drop, c)) continue;
+        if (tt_translate_pick(from, to, c, &at, &size)) tt_text_put(&out, to->ptr + at, (size_t)size);
+        else tt_text_put(&out, s->ptr + b, (size_t)w);
+    }
+    return tt_text_str(&out);
+}
+
+static tt_str tt_str_ascii(tt_str *s, int line) {
+    tt_text out = {0};
+    for (int64_t at = 0, w; at < s->len; at += w) {
+        uint32_t c = tt_char_at(s, at, &w);
+        char buf[16];
+        if (c < 0x80) tt_text_put(&out, s->ptr + at, (size_t)w);
+        else {
+            int n = c < 0x100 ? snprintf(buf, sizeof buf, "\\x%02x", c)
+                  : c < 0x10000 ? snprintf(buf, sizeof buf, "\\u%04x", c)
+                                : snprintf(buf, sizeof buf, "\\U%08x", c);
+            tt_text_put(&out, buf, (size_t)n);
+        }
+    }
+    return tt_text_str(&out);
+}
+
 static void tt_trim(const char **start, const char **end) {
     while (*start < *end && isspace((unsigned char)**start)) ++*start;
     while (*end > *start && isspace((unsigned char)(*end)[-1])) --*end;

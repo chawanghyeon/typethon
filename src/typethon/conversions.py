@@ -35,11 +35,11 @@ REDUCIBLE: dict[str, tuple[Prim, ...]] = {
 
 ORDERED_TEMPORALS = (DATE, TIME, DATETIME, TIMEDELTA)
 C_INT_CHR = sys.version_info < (3, 13)
-MATH_ROUNDING = {"floor", "ceil"}
+MATH_ROUNDING = {"floor", "ceil", "trunc"}
 MATH_CONSTANTS = {"pi": math.pi, "e": math.e, "tau": math.tau, "inf": math.inf, "nan": math.nan}
 MATH_ALGORITHM = "v311" if sys.version_info < (3, 12) else "v312"
 FLOAT_UNARY = ("sqrt", "sin", "cos", "exp", "log", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh")
-FLOAT_UNARY += ("log2", "log10", "log1p", "expm1", "fabs")
+FLOAT_UNARY += ("log2", "log10", "log1p", "expm1", "fabs", "cbrt", "exp2", "erf", "erfc")
 FLOAT_BINARY = ("atan2", "copysign", "fmod", "pow")
 PREDICATES = ("isnan", "isinf", "isfinite")
 STR_PREDICATES = (
@@ -69,6 +69,7 @@ class MathCall:
     c: str
     result: Type
     floats: bool
+    ints: tuple[int, ...] = ()
 
 
 MATH_CALLS: dict[tuple[str, int], MathCall] = {
@@ -77,6 +78,16 @@ MATH_CALLS: dict[tuple[str, int], MathCall] = {
     **{(name, 2): MathCall(f"{name}({{0}}, {{1}})", FLOAT, True) for name in FLOAT_BINARY},
     ("log", 2): MathCall("(log({0}) / log({1}))", FLOAT, True),
     **{(name, 1): MathCall(f"({name}({{0}}) != 0)", BOOL, True) for name in PREDICATES},
+    ("ulp", 1): MathCall("tt_ulp({0})", FLOAT, True),
+    ("nextafter", 2): MathCall("nextafter({0}, {1})", FLOAT, True),
+    ("remainder", 2): MathCall("remainder({0}, {1})", FLOAT, True),
+    ("ldexp", 2): MathCall("tt_ldexp({0}, {1})", FLOAT, True, (1,)),
+    ("modf", 1): MathCall("(({result}){{tt_modf_frac({0}), trunc({0})}})", TupleT((FLOAT, FLOAT)), True),
+    ("frexp", 1): MathCall("(({result}){{tt_frexp_mant({0}), tt_frexp_exp({0})}})", TupleT((FLOAT, INT)), True),
+    ("gcd", 0): MathCall("INT64_C(0)", INT, False),
+    ("lcm", 0): MathCall("INT64_C(1)", INT, False),
+    ("gcd", 1): MathCall("tt_gcd({0}, 0, {line})", INT, False),
+    ("lcm", 1): MathCall("tt_lcm({0}, 1, {line})", INT, False),
     ("isclose", 4): MathCall("tt_isclose({0}, {1}, {2}, {3}, {line})", BOOL, True),
     ("gcd", 2): MathCall("tt_gcd({0}, {1}, {line})", INT, False),
     ("lcm", 2): MathCall("tt_lcm({0}, {1}, {line})", INT, False),
@@ -122,15 +133,22 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     (Intrinsic.ROUND, INT): Conversion(INT, "{0}"),
     (Intrinsic.ROUND, FLOAT): Conversion(INT, "tt_float_to_int(rint({0}), {line})"),
     (Intrinsic.ROUND, FLOAT, INT): Conversion(FLOAT, "tt_round_digits({0}, {1}, {line})"),
-    **{(Intrinsic(name), INT): Conversion(INT, "{0}") for name in ("floor", "ceil")},
+    **{(Intrinsic(name), INT): Conversion(INT, "{0}") for name in ("floor", "ceil", "trunc")},
     **{
         (Intrinsic(name), FLOAT): Conversion(INT, f"tt_float_to_int({name}({{0}}), {{line}})")
-        for name in ("floor", "ceil")
+        for name in ("floor", "ceil", "trunc")
     },
     **{
         (Intrinsic(name), INT): Conversion(STR, field(INT, False, f"#{code}"))
         for name, code in (("hex", "x"), ("bin", "b"), ("oct", "o"))
     },
+    (Intrinsic.HASH, INT): Conversion(INT, "tt_pyhash_int({0})"),
+    (Intrinsic.HASH, BOOL): Conversion(INT, "((int64_t)({0}))"),
+    (Intrinsic.HASH, FLOAT): Conversion(INT, "tt_pyhash_float({0})"),
+    (Intrinsic.AS_INTEGER_RATIO, INT): Conversion(TupleT((INT, INT)), "(({result}){{{0}, 1}})"),
+    (Intrinsic.AS_INTEGER_RATIO, FLOAT): Conversion(
+        TupleT((INT, INT)), "(({result}){{tt_ratio_num({0}, {line}), tt_ratio_den({0})}})"
+    ),
     **{(Intrinsic.BOOL, t): Conversion(BOOL, "(({0}) != 0)") for t in NUMBERS},
     (Intrinsic.BOOL, BOOL): Conversion(BOOL, "{0}"),
     **{

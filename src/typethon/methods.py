@@ -1,11 +1,12 @@
 import ast
 from collections.abc import Sequence
 
-from typethon.astutil import as_list, is_method, is_none, loaded, named, placed, source_text, store_name
+from typethon.astutil import as_list, is_method, is_none, loaded, named, placed, sole_argument, source_text, store_name
 from typethon.codes import Code
 from typethon.conversions import STR_CASES, STR_PREDICATES
 from typethon.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.files import Files
+from typethon.number_methods import FLOAT_NAMES, INT_NAMES
 from typethon.program import (
     SET_CHANGES,
     SET_MANY,
@@ -22,6 +23,7 @@ from typethon.program import (
 from typethon.types import (
     BOOL,
     INT,
+    INT_MAX,
     KEY_KINDS,
     NONE,
     STR,
@@ -47,7 +49,7 @@ from typethon.types import (
 
 SPLITS = ("split", "rsplit")
 SPLIT_PARAMS = (("sep", STR), ("maxsplit", INT))
-KEYWORD_METHODS = ("sort", *SPLITS, "encode", "decode", "quantize")
+KEYWORD_METHODS = ("sort", *SPLITS, "encode", "decode", "quantize", "splitlines", "to_bytes")
 STR_OPTIONAL: dict[str, tuple[list[Type], Type, Intrinsic, Intrinsic]] = {
     **{name: ([], STR, Intrinsic(f"{name}_chars"), Intrinsic(name)) for name in ("strip", "lstrip", "rstrip")},
     **{name: ([INT], STR, Intrinsic(name), Intrinsic(f"{name}_space")) for name in ("ljust", "rjust", "center")},
@@ -61,8 +63,8 @@ STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     "replace": ([STR, STR], STR),
     "partition": ([STR], TupleT((STR, STR, STR))),
     "rpartition": ([STR], TupleT((STR, STR, STR))),
-    "splitlines": ([], ListT(STR)),
 }
+STR_HANDLERS = {"encode": "str_encode", "splitlines": "splitlines", "translate": "translate"}
 AFFIXES = ("startswith", "endswith")
 STR_RANGED: dict[str, tuple[int, int, Type]] = {
     **{name: (1, 2, INT) for name in ("find", "rfind", "index", "rindex", "count")},
@@ -79,7 +81,9 @@ DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
 TUPLE_METHODS = ("count", "index")
 METHOD_OWNERS = {
     "list": LIST_METHODS,
-    "str": {*STR_OPTIONAL, *STR_SIGNATURES, *STR_RANGED, *SPLITS, "join", "encode"},
+    "str": {*STR_OPTIONAL, *STR_SIGNATURES, *STR_RANGED, *SPLITS, "join", "encode", "splitlines", "translate"},
+    "int": INT_NAMES,
+    "float": FLOAT_NAMES,
     "dict": {"get", "pop", "popitem", "clear", "update", "setdefault", "items", *DICT_VIEWS},
     "set": {"add", "discard", "remove", "pop", "clear", *SET_METHODS},
 }
@@ -106,6 +110,10 @@ def iterator_update(arg: ast.expr, name: str) -> CompileError:
         return error_at(arg, Code.INVALID_ARGUMENT_TYPE, message, help_only("write `dict(...)` around it"))
     fix = Fix(f"write `{written}`", Applicability.UNSAFE, (replaced(arg, written),))
     return error_at(arg, Code.INVALID_ARGUMENT_TYPE, message, fix)
+
+
+def is_maketrans(e: ast.Call) -> bool:
+    return isinstance(e.func, ast.Attribute) and e.func.attr == "maketrans" and named(e.func.value, ("str",))
 
 
 def no_keywords(e: ast.Call) -> None:
@@ -198,6 +206,8 @@ class Methods(Files):
 
     def poured(self, e: ast.Call, recv: ListT | DictT, name: str) -> Type:
         self.arity(e, e.args, 1, f"`{name}`")
+        if isinstance(recv, ListT):
+            self.extension_source(e, name)
         lent = not shared_items(recv) or self.is_variable_place(e.args[0])
         mode = Mode.READ if lent else Mode.OWN
         paired = False
@@ -209,6 +219,14 @@ class Methods(Files):
             copied_items(recv, e, f"`{name}`")
         self.calls[e] = POURS[paired, lent]
         return NONE
+
+    def extension_source(self, e: ast.Call, name: str) -> None:
+        arg = e.args[0]
+        if not self.is_variable_place(arg):
+            return
+        held = self.variable_place(arg)
+        if held is not None and type(held) is not ListT and item_type(held) is not None:
+            e.args[0] = self.listed_over(arg, held, name)
 
     def pairs_argument(self, e: ast.Call, recv: DictT, name: str, mode: Mode) -> bool:
         arg = e.args[0]
@@ -267,9 +285,20 @@ class Methods(Files):
                 f"`{name}` looks for items that are {KEY_KINDS}, as `in` does; got {show(recv)}",
                 help_only("an object is found by `==` only when its class defines `__eq__`"),
             )
+        if name == "index" and len(e.args) > 1:
+            return self.ranged_index(e, recv)
         self.args(e, [(recv.elem, Mode.READ)], f"`{name}`")
         self.calls[e], ret = LIST_SEARCHES[name]
         return ret
+
+    def ranged_index(self, e: ast.Call, recv: ListT) -> Type:
+        if len(e.args) > 3:
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"`index` takes 1 to 3 arguments, got {len(e.args)}")
+        stop = e.args[2] if len(e.args) == 3 else placed(ast.Constant(INT_MAX), e)
+        self.arguments[e] = [e.args[0], e.args[1], stop]
+        self.args(e, [(recv.elem, Mode.READ), (INT, Mode.READ), (INT, Mode.READ)], "`index`")
+        self.calls[e] = Intrinsic.LIST_INDEX_IN
+        return INT
 
     def updated(self, e: ast.Call, f: ast.Attribute, recv: DictT) -> Type:
         try:
@@ -342,8 +371,8 @@ class Methods(Files):
 
     def str_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
         self.receive(f.value, recv, Mode.READ)
-        if name == "encode":
-            return self.str_encode(e)
+        if name in STR_HANDLERS:
+            return getattr(self, STR_HANDLERS[name])(e)
         if name == "join":
             return self.joined(e, STR)
         if name in SPLITS:
@@ -357,6 +386,32 @@ class Methods(Files):
         self.args(e, [(p, Mode.READ) for p in [*required, STR][: len(required) + given]], f"`{name}`")
         self.calls[e] = full if given else short
         return ret
+
+    def splitlines(self, e: ast.Call) -> Type:
+        if len(e.args) > 1:
+            raise error_at(e, Code.INVALID_ARGUMENTS, f"`splitlines` takes at most 1 argument, got {len(e.args)}")
+        given = self.keyword_values(e, ["keepends"], "`splitlines`", 1)
+        self.arguments[e] = list(given.values())
+        self.args(e, [(BOOL, Mode.READ)] * len(given), "`splitlines`")
+        self.calls[e] = Intrinsic.SPLITLINES
+        return ListT(STR)
+
+    def translate(self, e: ast.Call) -> Type:
+        table = sole_argument(e)
+        if not isinstance(table, ast.Call) or not is_maketrans(table):
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENTS,
+                "`translate` takes `str.maketrans(a, b)` or `str.maketrans(a, b, deleted)` written inside the call",
+                help_only("typethon does not build the table of numbers that CPython's `str.maketrans` returns"),
+            )
+        if not 2 <= len(table.args) <= 3 or table.keywords:
+            message = "`str.maketrans` takes two strings, and a third with the characters to delete"
+            raise error_at(table, Code.INVALID_ARGUMENTS, message)
+        self.arguments[e] = list(table.args)
+        self.args(e, [(STR, Mode.READ)] * len(table.args), "`str.maketrans`")
+        self.calls[e] = Intrinsic.TRANSLATE
+        return STR
 
     def read_args(self, e: ast.Call, name: str, signature: tuple[Sequence[Type | None], Type]) -> Type:
         params, ret = signature

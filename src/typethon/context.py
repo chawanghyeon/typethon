@@ -1,6 +1,6 @@
 import ast
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import TypeVar
@@ -9,6 +9,7 @@ from typethon.closures import Lifted
 from typethon.codes import Code
 from typethon.errors import CompileError, Diagnostics, Fix, Note
 from typethon.lower import Matched
+from typethon.natives import Native
 from typethon.program import (
     Bindings,
     CallTarget,
@@ -318,6 +319,21 @@ class CheckContext(ABC):
 
     @abstractmethod
     def uuid_attribute(self, e: ast.Attribute) -> Type: ...
+
+    @abstractmethod
+    def number_attribute(self, e: ast.Attribute, base: Type) -> Type | None: ...
+
+    @abstractmethod
+    def extern(self, e: ast.Call, found: Native) -> Type: ...
+
+    @abstractmethod
+    def rewritten_call(self, e: ast.expr, call: ast.Call) -> Type: ...
+
+    @abstractmethod
+    def read_all(self, e: ast.Call, params: Iterable[Type], what: str) -> None: ...
+
+    @abstractmethod
+    def listed_over(self, source: ast.expr, t: Type, name: str) -> ast.ListComp: ...
 
     @abstractmethod
     def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None: ...

@@ -340,3 +340,167 @@ static int64_t tt_pow_mod(int64_t base, int64_t exp, int64_t mod, int line) {
         if (e & 1) r = tt_mulmod(r, b, m);
     return mod < 0 && r != 0 ? (int64_t)(r - m) : (int64_t)r;
 }
+
+static double tt_ulp(double x) {
+    if (isnan(x)) return x;
+    x = fabs(x);
+    if (isinf(x)) return x;
+    double next = nextafter(x, INFINITY);
+    return isinf(next) ? x - nextafter(x, -INFINITY) : next - x;
+}
+
+static double tt_modf_frac(double x) {
+    double whole;
+    return modf(x, &whole);
+}
+
+static double tt_frexp_mant(double x) {
+    int e;
+    return isfinite(x) ? frexp(x, &e) : x;
+}
+
+static int64_t tt_frexp_exp(double x) {
+    int e = 0;
+    if (isfinite(x)) frexp(x, &e);
+    return e;
+}
+
+static double tt_ldexp(double x, int64_t e) { return ldexp(x, e > 100000 ? 100000 : e < -100000 ? -100000 : (int)e); }
+
+static int64_t tt_int_bit_length(int64_t x, int line) {
+    uint64_t u = tt_uabs(x);
+    return u ? 64 - __builtin_clzll(u) : 0;
+}
+
+static int64_t tt_int_bit_count(int64_t x, int line) { return __builtin_popcountll(tt_uabs(x)); }
+static int64_t tt_int_same(int64_t x, int line) { return x; }
+static int64_t tt_int_zero(int64_t x, int line) { return 0; }
+static int64_t tt_int_one(int64_t x, int line) { return 1; }
+static bool tt_int_true(int64_t x, int line) { return true; }
+static double tt_float_same(double x, int line) { return x; }
+static double tt_float_zero(double x, int line) { return 0.0; }
+static bool tt_float_is_integer(double x, int line) { return isfinite(x) && x == floor(x); }
+
+static int tt_ratio(double x, int64_t *num, int64_t *den) {
+    if (isnan(x)) return 1;
+    if (isinf(x)) return 2;
+    int e;
+    int64_t n = (int64_t)ldexp(frexp(x, &e), 53);
+    e -= 53;
+    for (; n != 0 && (n & 1) == 0 && e < 0; e++) n /= 2;
+    *num = n;
+    *den = 1;
+    if (n == 0) return 0;
+    if (e >= 0) {
+        for (int i = 0; i < e; i++)
+            if (__builtin_mul_overflow(n, 2, &n)) return 3;
+        *num = n;
+        return 0;
+    }
+    if (e < -62) return 3;
+    *den = (int64_t)1 << -e;
+    return 0;
+}
+
+static int64_t tt_ratio_num(double x, int line) {
+    int64_t num, den;
+    int status = tt_ratio(x, &num, &den);
+    if (status == 1) tt_raise(TT_VALUE_ERROR, "cannot convert NaN to integer ratio", line);
+    else if (status == 2) tt_raise(TT_OVERFLOW_ERROR, "cannot convert Infinity to integer ratio", line);
+    else if (status == 3) tt_too_big(line);
+    return status ? 0 : num;
+}
+
+static int64_t tt_ratio_den(double x) {
+    int64_t num, den;
+    return tt_ratio(x, &num, &den) ? 1 : den;
+}
+
+static int64_t tt_pyhash_float(double v) {
+    const uint64_t modulus = 2305843009213693951ULL;
+    if (isinf(v)) return v > 0 ? 314159 : -314159;
+    if (isnan(v)) return 0;
+    int e;
+    double m = frexp(v, &e);
+    int64_t sign = 1;
+    if (m < 0) {
+        sign = -1;
+        m = -m;
+    }
+    uint64_t x = 0;
+    while (m != 0.0) {
+        x = ((x << 28) & modulus) | x >> 33;
+        m *= 268435456.0;
+        e -= 28;
+        uint64_t y = (uint64_t)m;
+        m -= (double)y;
+        x += y;
+        if (x >= modulus) x -= modulus;
+    }
+    e = e >= 0 ? e % 61 : 60 - ((-1 - e) % 61);
+    x = ((x << e) & modulus) | x >> (61 - e);
+    int64_t h = (int64_t)x * sign;
+    return h == -1 ? -2 : h;
+}
+
+static tt_str tt_float_hex(double x, int line) {
+    if (isnan(x)) return tt_str_new("nan", 3);
+    if (isinf(x)) return x < 0 ? tt_str_new("-inf", 4) : tt_str_new("inf", 3);
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof bits);
+    int exp = (int)((bits >> 52) & 0x7ff);
+    uint64_t frac = bits & 0xfffffffffffffULL;
+    if (exp == 0 && frac == 0) return (bits >> 63) ? tt_str_new("-0x0.0p+0", 9) : tt_str_new("0x0.0p+0", 8);
+    int e = exp != 0 ? exp - 1023 : -1022;
+    char buf[48];
+    int n = snprintf(buf, sizeof buf, "%s0x%d.%013llxp%+d", (bits >> 63) ? "-" : "", exp != 0, (unsigned long long)frac, e);
+    return tt_str_new(buf, n);
+}
+
+static bool tt_word_is(const char *q, size_t n, const char *word) {
+    if (n != strlen(word)) return false;
+    for (size_t i = 0; i < n; i++)
+        if (tolower((unsigned char)q[i]) != word[i]) return false;
+    return true;
+}
+
+static double tt_float_fromhex(tt_str *s, int line) {
+    const char *end = s->ptr + s->len, *p = s->ptr;
+    tt_trim(&p, &end);
+    bool negative = p < end && *p == '-';
+    if (p < end && (*p == '+' || *p == '-')) p++;
+    size_t rest = (size_t)(end - p);
+    if (tt_word_is(p, rest, "inf") || tt_word_is(p, rest, "infinity")) return negative ? -INFINITY : INFINITY;
+    if (tt_word_is(p, rest, "nan")) return NAN;
+    if (rest >= 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
+    const char *m = p;
+    int digits = 0;
+    for (; m < end && isxdigit((unsigned char)*m); m++) digits++;
+    if (m < end && *m == '.') {
+        for (m++; m < end && isxdigit((unsigned char)*m); m++) digits++;
+    }
+    bool ok = digits > 0;
+    if (ok && m < end && (*m == 'p' || *m == 'P')) {
+        m++;
+        if (m < end && (*m == '+' || *m == '-')) m++;
+        const char *first = m;
+        while (m < end && isdigit((unsigned char)*m)) m++;
+        ok = m > first;
+    }
+    if (!ok || m != end) {
+        tt_raise(TT_VALUE_ERROR, "invalid hexadecimal floating-point string", line);
+        return 0.0;
+    }
+    size_t n = (size_t)(end - p);
+    char *text = tt_alloc((size_t)tt_size(3, (int64_t)n, 1));
+    memcpy(text, "0x", 2);
+    memcpy(text + 2, p, n);
+    text[n + 2] = 0;
+    double r = strtod(text, NULL);
+    tt_free(text);
+    if (isinf(r)) {
+        tt_raise(TT_OVERFLOW_ERROR, "hexadecimal value too large to represent as a float", line);
+        return 0.0;
+    }
+    return negative ? -r : r;
+}

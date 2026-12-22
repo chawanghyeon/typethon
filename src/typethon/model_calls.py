@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Mapping
 
-from typethon.astutil import called, head_name, placed, string_literal, subscripts, tree_text
+from typethon.astutil import called, called_on, head_name, placed, string_literal, subscripts, tree_text
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
 from typethon.model_fields import ModelDecl
@@ -70,8 +70,8 @@ def key_contexts(tree: ast.AST) -> set[int]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in KEY_CALLS:
             allowed.update(id(a) for a in node.args[:1])
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "keys":
-            allowed.add(id(node.func.value))
+        elif (held := called_on(node, "keys")) is not None:
+            allowed.add(id(held))
         elif isinstance(node, ast.For | ast.comprehension):
             allowed.add(id(node.iter))
         elif isinstance(node, ast.Compare) and all(isinstance(op, ast.In | ast.NotIn) for op in node.ops):

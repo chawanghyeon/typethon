@@ -9,6 +9,7 @@ from native import GUARD, PROGRAMS, generated_c
 from typethon import driver, emit_func
 from typethon.callee import BUILTINS, LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING, METHOD_OWNERS
 from typethon.headers import EXTENSION, header
+from typethon.number_methods import FLOAT_METHODS, INT_METHODS
 from typethon.program import Intrinsic
 from typethon.types import EXCEPTIONS
 
@@ -59,8 +60,16 @@ def test_every_intrinsic_has_one_rendering() -> None:
 
 
 def test_every_name_the_checker_accepts_names_an_intrinsic() -> None:
-    accepted = set().union(*METHOD_OWNERS.values(), BUILTINS - LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING)
-    assert accepted - {i.value for i in Intrinsic} == {"items", "keys", "values", "remove", "isinstance", "open"}
+    owned = [names for owner, names in METHOD_OWNERS.items() if owner not in ("int", "float")]
+    accepted = set().union(*owned, BUILTINS - LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING)
+    rewritten = {"items", "keys", "values", "remove", "isinstance", "open", "format", "ascii"}
+    assert accepted - {i.value for i in Intrinsic} == rewritten
+
+
+def test_every_number_method_names_a_runtime_function() -> None:
+    runtime = header("math_funcs.h")
+    for native in (*INT_METHODS.values(), *FLOAT_METHODS.values()):
+        assert f" {native.c}(" in runtime
 
 
 def test_each_exception_typethon_knows_has_a_c_code_and_a_python_type() -> None:

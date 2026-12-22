@@ -935,7 +935,10 @@ Structures that would hold references, such as graphs, hold list indices instead
 - `len`, `print`, `str`, `repr`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,
   `divmod`, `round` (half to even, and with digits), `hex`, `bin`, `oct`, `pow`, `math.floor`, `math.ceil`, the
   `math` functions and constants listed below, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,
-  `count` and `remove` for the item types `in` takes. `del xs[i]` removes an item, `del xs[a:b]`, `del xs[:]` and
+  `count` and `remove` for the item types `in` takes. `index(x, start, stop)` clamps and counts negative positions as a
+  slice does, and `xs.extend(it)` and `xs += it` take what a loop takes: a `range`, a generator expression, a
+  `tuple[T, ...]`, a set, a dict (its keys), a `str` (its characters), `zip`, `enumerate` and `reversed`, each item moved
+  or copied as a loop would give it, so the rules of `extend` for lists, dicts and objects hold for them too. `del xs[i]` removes an item, `del xs[a:b]`, `del xs[:]` and
   `del xs[a:b:step]` remove the items a slice picks, and one `del` takes several targets in order. `del name` drops
   the value of a local variable or parameter, and the name cannot be used until it is assigned again. `xs[a:b] = ys`
   and `xs[:] = ys` replace the items a slice picks with any number of items, as CPython does with negative, missing,
@@ -958,10 +961,13 @@ Structures that would hold references, such as graphs, hold list indices instead
   any number of arguments and `isclose(a, b, rel_tol=..., abs_tol=...)`, whose tolerances are keywords as in CPython.
   `hypot`, `dist` and `fsum` run CPython's algorithms for the running version, so they give the same digits;
   `dist` takes two tuples or two lists of numbers, and `fsum` a list. The other functions call the C library, as
-  CPython does. `gcd`, `lcm`, `factorial`, `comb`, `perm` and `isqrt` take `int` and give `int`, `prod` a list of
+  CPython does. So do `cbrt`, `exp2`, `erf`, `erfc`, `ulp`, `nextafter`, `remainder` and `ldexp(x, i)`, whose exponent
+  is an `int`; `modf(x)` gives `(fraction, integer part)` and `frexp(x)` `(mantissa, exponent)` as tuples, and
+  `trunc` rounds toward zero as `floor` and `ceil` do. `math.gamma` and `math.lgamma` are rejected, because CPython
+  computes them with its own approximation whose digits the C library does not give. `gcd`, `lcm`, `factorial`, `comb`, `perm` and `isqrt` take `int` and give `int`, `prod` a list of
   `int` or `float`; a result outside 64 bits stops the program with `OverflowError`, and a negative argument raises
-  `ValueError` with CPython's message (`factorial() not defined for negative values`). `gcd` and `lcm` take two
-  arguments. A float `prod` needs `start=`, as a float `sum` needs its start.
+  `ValueError` with CPython's message (`factorial() not defined for negative values`). `gcd` and `lcm` take any
+  number of arguments, and none give `0` and `1`. A float `prod` needs `start=`, as a float `sum` needs its start.
 - `sum`, `min`, `max`, `any`, `all`, `sorted`, `set` and `join` take a list, a `tuple[T, ...]`, a set, a dict (its
   keys) or a `str` (its characters), with or without `key=`: `sorted(d)`, `min(s)`, `"-".join(s)`,
   `max(words, key=len)` for a dict `words`. A set, a dict, a `str` or a generator expression is looped over where it
@@ -1025,7 +1031,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   time; `s + t` builds a new string.
 - `s[i]`, `s[a:b]`, `s[a:b:step]` and `for c in s` give new strings of whole characters, as CPython does, and
   `xs[a:b:step]` a new list; a string cannot be changed in place. `split` and `rsplit` with `sep` and `maxsplit`,
-  positional or by keyword, `splitlines()` with CPython's line boundaries, `partition`, `rpartition`, `sep.join(parts)`, `upper`, `lower`,
+  positional or by keyword, `splitlines()` and `splitlines(keepends=True)` with CPython's line boundaries, `partition`, `rpartition`, `sep.join(parts)`, `upper`, `lower`,
   `title`, `capitalize`, `swapcase` and `casefold` with
   CPython's full Unicode case mapping, read from the running CPython (`"straße".upper()` is `"STRASSE"`, `"ŉ".title()`
   is `"ʼN"`, a final `Σ` lowers to `ς`, and `title` starts a word after any character that is not cased, as CPython does),
@@ -1035,7 +1041,11 @@ Structures that would hold references, such as graphs, hold list indices instead
   `find`, `rfind`, `index`, `rindex` and `count` take the optional `start` and `end` positions CPython does, counted in
   characters and cut as a slice cuts them, and `startswith` and `endswith` also take a `tuple[str, ...]` of
   prefixes or suffixes; `rindex` and `index` raise `ValueError: substring not found`. `removeprefix`, `removesuffix`
-  and `replace` follow CPython. These, `split(sep)`,
+  and `replace` follow CPython. `s.translate(str.maketrans(a, b))` and `str.maketrans(a, b, deleted)` are written
+  together, as CPython's table is a dict of code points that typethon does not build: the characters of `a` become
+  those of `b` (the last mapping of a repeated character wins), the characters of `deleted` are removed, and
+  `a` and `b` of different lengths raise `ValueError`; a table in a variable, a dict argument and a lone
+  `str.maketrans` are rejected. These, `split(sep)`,
   `partition` and `in` search with the two-way algorithm, as Rust's `str::find` does and CPython's `fastsearch.h`
   does for long substrings, so a search takes time linear in the lengths of both strings; `rsplit(sep)`, `rfind`, `rindex` and
   `rpartition` run the same search over byte-reversed copies, which UTF-8 allows because a valid needle matches only
@@ -1052,7 +1062,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   slices with or without a step, `for x in b`, `+`, `*`, `==`, `<`, `in` with an `int` or a `bytes`, a dict key, a set item,
   `print`, `repr` and f-strings (`b'a\x00'`) work as in CPython; `300 in b` raises `ValueError`, and `bytes([300])`
   raises `ValueError`. `startswith`, `endswith`, `find`, `count`, `replace`, `split`, `rsplit`, `strip`, `lstrip`,
-  `rstrip`, `upper`, `lower` (ASCII only, as CPython's), `bytes.join(list[bytes])` and `hex()` follow CPython. `s.encode()`
+  `rstrip`, `upper`, `lower` (ASCII only, as CPython's), `bytes.join(list[bytes])` and `hex()` follow CPython, and so
+  do `rfind`, `index` and `rindex` (`ValueError: subsection not found`), `removeprefix`, `removesuffix` and the
+  ASCII tests `isalpha`, `isdigit`, `isalnum`, `isspace`, `islower`, `isupper` and `isascii`. `s.encode()`
   and `b.decode()` take the encoding (`"utf-8"`, `"ascii"` or `"latin-1"`, and the aliases CPython knows) and `errors`
   (`"strict"`, `"ignore"` or `"replace"`) as string literals, as the compiler picks the codec, and raise
   `UnicodeDecodeError` or `UnicodeEncodeError` with CPython's message. `bytearray` is rejected, as a buffer
@@ -1064,6 +1076,19 @@ Structures that would hold references, such as graphs, hold list indices instead
   and the `z` option, the `n` type, and zero padding together with grouping are rejected. A list, dict, set, tuple,
   optional or object field shows what `print` shows, and takes a spec only after `!s`, as CPython's `object.__format__`
   rejects one.
+- `int` has `bit_length()`, `bit_count()`, `conjugate()`, `as_integer_ratio()`, the attributes `real`, `imag`,
+  `numerator` and `denominator`, `n.to_bytes(length, "big" | "little", signed=...)` and
+  `int.from_bytes(b, "big" | "little", signed=...)`; the byte order is a string literal, as the codec of `encode` is,
+  and `"big"` when left out, and an `int` that does not fit 64 bits stops with `OverflowError`, so `from_bytes` of more than eight significant
+  bytes does. `is_integer()` of an `int` exists from CPython 3.12. `float` has `is_integer()`, `hex()`,
+  `float.fromhex(s)`, `as_integer_ratio()` (an `int` ratio that fits 64 bits, `OverflowError` for infinity and
+  `ValueError` for `nan`, as CPython raises), `conjugate()`, `real` and `imag`. `hash(x)` of an `int`, `bool` or
+  `float` is CPython's hash; of a `str` it is rejected, because CPython's changes in every run.
+  `format(x, "spec")` and `format(x)` are the f-string `f"{x:spec}"` with a literal spec, and `ascii(x)` is
+  `repr(x)` with each character above 127 escaped as `\xNN`, `\uNNNN` or `\UNNNNNNNN`. `memoryview`, `id`, `slice`,
+  `callable`, `vars`, `globals`, `locals`, `eval`, `exec` and `compile` are rejected with their reason.
+- `"...".format_map(d)` with a literal template and a dict held in a variable is the f-string with each field read
+  as `d["name"]`, so a missing key raises `KeyError`; a positional field is rejected, as CPython does.
 - `"...".format(...)` and `"..." % values` with a literal template become the f-string they mean before type
   checking, so they cost nothing at run time and their fields are checked as f-string fields are:
   `"{} of {:>6}".format(n, name)`, `"{0.x} {1[k]}".format(p, d)`, `"%d left" % n`, `"%-5s|%05.1f" % (name, r)`.
@@ -1106,7 +1131,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   CPython; a list, dict or set display is rejected, because CPython stores one object under every key, and so is a
   call. Without a value it makes a dict of `None`, which a dict cannot hold, so only `list(dict.fromkeys(xs))`,
   `tuple`, `sorted` and `set` of it work, which keep the keys of `xs` once each in their order.
-  `keys()` and `values()` can only be looped over. Removing a key takes constant time and keeps the order of the
+  `keys()` and `values()` can only be looped over, except that `a.keys() & b.keys()`, `|`, `-`, `^` and the
+  comparisons of two key views, or of a key view and a set, give a set of the keys as `set(a) & set(b)` does.
+  Removing a key takes constant time and keeps the order of the
   rest, as in CPython.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
   a loop adds a key.

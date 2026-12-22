@@ -422,3 +422,103 @@ static tt_bytes tt_str_encode(tt_str *s, int64_t codec, int64_t errors, int line
     tt_free(out.ptr);
     return r;
 }
+
+static int64_t tt_bytes_rfind_at(tt_bytes *s, tt_bytes *sub, int line) { return tt_str_rfind(s, sub); }
+
+static int64_t tt_bytes_found(int64_t k, int line) {
+    if (k < 0) tt_raise(TT_VALUE_ERROR, "subsection not found", line);
+    return k;
+}
+
+static int64_t tt_bytes_index_at(tt_bytes *s, tt_bytes *sub, int line) {
+    return tt_bytes_found(tt_str_find_from(s, sub, 0), line);
+}
+
+static int64_t tt_bytes_rindex_at(tt_bytes *s, tt_bytes *sub, int line) {
+    return tt_bytes_found(tt_str_rfind(s, sub), line);
+}
+
+static tt_bytes tt_bytes_without_prefix(tt_bytes *s, tt_bytes *p, int line) {
+    bool has = p->len <= s->len && memcmp(s->ptr, p->ptr, (size_t)p->len) == 0;
+    return has ? tt_bytes_new(s->ptr + p->len, s->len - p->len) : tt_bytes_new(s->ptr, s->len);
+}
+
+static tt_bytes tt_bytes_without_suffix(tt_bytes *s, tt_bytes *p, int line) {
+    bool has = p->len <= s->len && memcmp(s->ptr + s->len - p->len, p->ptr, (size_t)p->len) == 0;
+    return has ? tt_bytes_new(s->ptr, s->len - p->len) : tt_bytes_new(s->ptr, s->len);
+}
+
+static bool tt_bytes_is_class(tt_bytes *s, int (*test)(int)) {
+    for (int64_t i = 0; i < s->len; i++)
+        if (!test((unsigned char)s->ptr[i])) return false;
+    return s->len > 0;
+}
+
+static bool tt_bytes_is_alpha(tt_bytes *s, int line) { return tt_bytes_is_class(s, isalpha); }
+static bool tt_bytes_is_digit(tt_bytes *s, int line) { return tt_bytes_is_class(s, isdigit); }
+static bool tt_bytes_is_alnum(tt_bytes *s, int line) { return tt_bytes_is_class(s, isalnum); }
+static bool tt_bytes_is_space(tt_bytes *s, int line) { return tt_bytes_is_class(s, isspace); }
+
+static bool tt_bytes_is_ascii(tt_bytes *s, int line) {
+    for (int64_t i = 0; i < s->len; i++)
+        if ((unsigned char)s->ptr[i] >= 0x80) return false;
+    return true;
+}
+
+static bool tt_bytes_is_cased(tt_bytes *s, bool lower) {
+    bool cased = false;
+    for (int64_t i = 0; i < s->len; i++) {
+        int c = (unsigned char)s->ptr[i];
+        if (lower ? isupper(c) : islower(c)) return false;
+        cased = cased || (lower ? islower(c) : isupper(c));
+    }
+    return cased;
+}
+
+static bool tt_bytes_is_lower(tt_bytes *s, int line) { return tt_bytes_is_cased(s, true); }
+static bool tt_bytes_is_upper(tt_bytes *s, int line) { return tt_bytes_is_cased(s, false); }
+
+static int64_t tt_int_from_bytes(tt_bytes *b, int64_t little, bool is_signed, int line) {
+    int64_t n = b->len;
+    bool negative = is_signed && n > 0 && ((unsigned char)b->ptr[little ? n - 1 : 0] & 0x80);
+    uint64_t acc = 0;
+    for (int64_t k = 0; k < n; k++) {
+        unsigned char c = (unsigned char)b->ptr[little ? n - 1 - k : k];
+        if (negative) c = (unsigned char)~c;
+        if (acc >> 56) {
+            tt_too_big(line);
+            return 0;
+        }
+        acc = (acc << 8) | c;
+    }
+    uint64_t magnitude = negative ? acc + 1 : acc;
+    if (negative ? (magnitude == 0 || magnitude > 0x8000000000000000ULL) : magnitude > (uint64_t)INT64_MAX) {
+        tt_too_big(line);
+        return 0;
+    }
+    return negative ? (int64_t)(0 - magnitude) : (int64_t)magnitude;
+}
+
+static tt_bytes tt_int_to_bytes(int64_t x, int64_t length, int64_t little, bool is_signed, int line) {
+    if (length < 0) {
+        tt_raise(TT_VALUE_ERROR, "length argument must be non-negative", line);
+        return tt_no_str();
+    }
+    if (x < 0 && !is_signed) {
+        tt_raise(TT_OVERFLOW_ERROR, "can't convert negative int to unsigned", line);
+        return tt_no_str();
+    }
+    uint64_t rest = x < 0 ? ~(uint64_t)x : (uint64_t)x;
+    int64_t bits = rest ? 64 - __builtin_clzll(rest) : 0;
+    if (x != 0 && length < 8 && bits + (is_signed ? 1 : 0) > 8 * length) {
+        tt_raise(TT_OVERFLOW_ERROR, "int too big to convert", line);
+        return tt_no_str();
+    }
+    if (length == 0) return tt_bytes_new("", 0);
+    tt_bytes r = tt_str_alloc(length, length);
+    for (int64_t i = 0; i < length; i++) {
+        unsigned char c = i < 8 ? (unsigned char)((uint64_t)x >> (8 * i)) : (x < 0 ? 0xff : 0);
+        r.ptr[little ? i : length - 1 - i] = (char)c;
+    }
+    return r;
+}

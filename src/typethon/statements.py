@@ -64,6 +64,7 @@ from typethon.types import (
     hashable,
     holds_views,
     immutable,
+    item_type,
     present,
     shared_items,
     show,
@@ -315,6 +316,10 @@ class Statements(CheckContext):
         poured = joined and shared_items(target)
         taken = poured and not self.is_variable_place(s.value)
         value = self.held_value(s.value, self.expr(s.value, target, Mode.OWN if taken else Mode.READ))
+        listed = joined and type(target) is ListT and type(value) is not ListT
+        if listed and item_type(value) is not None:
+            s.value = self.listed_over(s.value, value, "+=")
+            value = self.expr(s.value, target, Mode.READ)
         result = target if taken and value == target else self.binop_type(s.op, target, value, s)
         if result != target:
             raise error_at(

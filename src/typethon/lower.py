@@ -7,6 +7,7 @@ from typing import TypeGuard
 
 from typethon.astutil import (
     Comprehension,
+    Renamed,
     annotated_assign,
     as_list,
     called,
@@ -30,6 +31,7 @@ from typethon.astutil import (
     write_as,
 )
 from typethon.async_loops import lower_async_loops
+from typethon.builtin_lowering import BuiltinRewriter
 from typethon.choices import ChoiceRewriter
 from typethon.class_attributes import AttributeReads, lower_class_attributes
 from typethon.class_shape import INIT_RETURNS, field_names, initializer, is_field, method_decorator, methods_of
@@ -404,15 +406,6 @@ def text_of(value: ast.expr, node: ast.AST) -> ast.expr:
     return placed(ast.Call(loaded("str", node), [value], []), node)
 
 
-class Renamed(ast.NodeTransformer):
-    def __init__(self, old: str, new: str) -> None:
-        self.old = old
-        self.new = new
-
-    def visit_Name(self, node: ast.Name) -> ast.expr:
-        return placed(ast.Name(self.new, node.ctx), node) if node.id == self.old else node
-
-
 class MapRewriter(ast.NodeTransformer):
     def __init__(self, fresh: Callable[[], str], shadowed: Container[str]) -> None:
         self.fresh = fresh
@@ -580,10 +573,20 @@ class IterableRewriter(ast.NodeTransformer):
         if named(node.func, ("dict",)) and len(node.args) == 1 and not node.keywords:
             by = taken_from(node, node.args[0], Taking.DICTS)
             return placed(entries_of(node.args[0], self.fresh, self.taken, by), node)
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "extend" and len(node.args) == 1:
+            node.args[0] = self.extended(node)
         if named(node.func, CONSUMERS) and node.args and self.iterated(node.args[0]):
             by = taken_from(node, node.args[0], consumed(node))
             node.args[0] = items_of(node.args[0], self.fresh, self.taken, by)
         return node
+
+    def extended(self, node: ast.Call) -> ast.expr:
+        arg = node.args[0]
+        if isinstance(arg, ast.GeneratorExp):
+            return placed(ast.ListComp(arg.elt, arg.generators), arg)
+        if self.iterated(arg):
+            return placed(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.HANDS_OUT)), arg)
+        return arg
 
     def listed_items(self, node: ast.Call) -> ast.ListComp:
         arg = node.args[0]
@@ -765,6 +768,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     MatchRewriter(fresh, lowered.matches, scope.classes, scope.getters).visit(func)
     YieldFromRewriter(fresh, lowered.taken).visit(func)
     ChoiceRewriter(fresh, scope.getters).visit(func)
+    BuiltinRewriter(scope.defined | local_names(func)).visit(func)
     TemplateRewriter(lowered.lone).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
     StarRewriter(fresh, lowered.taken, scope.getters).visit(func)

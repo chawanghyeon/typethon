@@ -27,6 +27,7 @@ from typethon.methods import (
     TUPLE_METHODS,
     no_keywords,
 )
+from typethon.number_methods import demand
 from typethon.program import (
     FnDef,
     Func,
@@ -92,7 +93,14 @@ from typethon.types import (
 
 SPECIAL_BUILTINS = {"isinstance": "instance_call", "next": "next_item", "anext": "anext_call", "pow": "pow_mod"}
 ASYNC_ITERATOR_METHODS = ("aclose", "asend", "athrow")
-MODULE_CALLS = {"math": "math_call", "copy": "deepcopy", "bytes": "bytes_static"}
+MODULE_CALLS = {
+    "math": "math_call",
+    "copy": "deepcopy",
+    "bytes": "bytes_static",
+    "int": "int_static",
+    "float": "float_static",
+    "str": "str_static",
+}
 LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
 SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}
 REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
@@ -107,6 +115,8 @@ KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
 ORDERABLE = "int, float, str or bool"
 PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
 MATH_LISTS = ("prod", "fsum", "dist")
+GAMMA_REASON = "CPython computes it with its own Lanczos approximation, whose digits the C library does not give"
+MATH_REASONS = {"gamma": GAMMA_REASON, "lgamma": GAMMA_REASON}
 MATH_NAMES = {*MATH_ARITIES, "hypot", *MATH_LISTS}
 
 
@@ -188,9 +198,7 @@ class Callee(DecimalCalls, Temporals):
     def bound(
         self, e: ast.Call, params: list[tuple[str, ast.expr | None]], given: dict[str, ast.expr], what: str
     ) -> None:
-        missing = [name for name, default in params if name not in given and default is None]
-        if missing:
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} is missing argument `{missing[0]}`")
+        demand(e, given, (name for name, default in params if default is None), what)
         self.arguments[e] = [
             given[name] if default is None else given.get(name) or self.default_value(default, e)
             for name, default in params
@@ -405,7 +413,8 @@ class Callee(DecimalCalls, Temporals):
             self.calls[e] = Intrinsic(name)
             return self.builtin(e, name)
         if name not in MATH_NAMES:
-            raise error_at(f, Code.UNRESOLVED_IMPORT, f"`math.{name}` is not supported")
+            why = MATH_REASONS.get(name)
+            raise error_at(f, Code.UNRESOLVED_IMPORT, f"`math.{name}` is not supported" + (f": {why}" if why else ""))
         self.calls[e] = Intrinsic(name)
         if name in MATH_LISTS:
             return getattr(self, f"math_{name}")(e, what)
@@ -415,11 +424,15 @@ class Callee(DecimalCalls, Temporals):
         if name == "isclose":
             self.bind_isclose(e, what)
         given = self.arguments.get(e, e.args)
+        if name in ("gcd", "lcm") and len(given) > 2:
+            first = placed(ast.Call(copy.deepcopy(e.func), given[:2], []), e)
+            e.args = [first, *given[2:]]
+            return self.math_numeric(e, name, what)
         if name != "hypot":
             self.arity(e, given, MATH_ARITIES[name], what)
         call = None if name == "hypot" else MATH_CALLS[(name, len(given))]
         for i, a in enumerate(given):
-            self.math_number(a, call is None or call.floats, i, what)
+            self.math_number(a, call is None or (call.floats and i not in call.ints), i, what)
         return FLOAT if call is None else call.result
 
     def math_number(self, a: ast.expr, floats: bool, i: int, what: str) -> None:
@@ -752,12 +765,12 @@ class Callee(DecimalCalls, Temporals):
             self.args(e, [], "`copy`")
             return recv
         owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]
-        if name == "format" and recv == STR:
+        if name in ("format", "format_map") and recv == STR:
             raise error_at(
                 f,
                 Code.INVALID_FORMAT,
-                "`format` takes a literal template, which typethon checks when it compiles",
-                help_only("write the template where `format` is called, or write an f-string"),
+                f"`{name}` takes a literal template, which typethon checks when it compiles",
+                help_only(f"write the template where `{name}` is called, or write an f-string"),
             )
         if not owners:
             raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
