@@ -199,7 +199,7 @@ def fastapi_command(program: Path, port: int) -> list[str]:
     origin = script(program)
     app = f"{program.stem if origin.name == SCRIPT else origin.name}:app"
     command = [sys.executable, "-m", "uvicorn", app, "--app-dir", str(origin.root), "--host", HOST]
-    return [*command, "--port", str(port), "--log-level", "warning"]
+    return [*command, "--port", str(port), "--log-level", "warning", "--http", "h11", "--loop", "asyncio"]
 
 
 def start_fastapi(program: Path, log: Path) -> Server:

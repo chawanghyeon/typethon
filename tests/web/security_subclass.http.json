@@ -1,0 +1,9 @@
+[
+  {"method": "GET", "path": "/key"},
+  {"method": "GET", "path": "/key", "headers": {"x-key": "k1"}},
+  {"method": "GET", "path": "/basic"},
+  {"method": "GET", "path": "/basic", "headers": {"Authorization": "Basic dXNlcjpwdw=="}},
+  {"method": "GET", "path": "/basic", "headers": {"Authorization": "Bearer dXNlcjpwdw=="}},
+  {"method": "GET", "path": "/bearer"},
+  {"method": "GET", "path": "/bearer", "headers": {"Authorization": "Bearer t0k"}}
+]

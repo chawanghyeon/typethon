@@ -1,0 +1,7 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> param_never_called.py:1:12
+  |
+1 | def helper(value, other: int):
+  |            ^^^^^
+
+1 error

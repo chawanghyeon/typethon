@@ -1,10 +1,20 @@
 import ast
 from collections.abc import Callable
 
-from typethon.astutil import calls_hidden, hidden_name, int_literal, parsed_at, string_literal
+from typethon.astutil import calls_hidden, fixed_parameters, hidden_name, int_literal, parsed_at, string_literal
 from typethon.context import CheckContext
-from typethon.errors import Code, CompileError, InternalError, error_at, help_only, span_of
-from typethon.program import CallTarget, Extern, Intrinsic, WebSite
+from typethon.errors import (
+    Applicability,
+    Code,
+    CompileError,
+    Fix,
+    InternalError,
+    error_at,
+    help_only,
+    replaced,
+    span_of,
+)
+from typethon.program import CallTarget, Extern, Func, Intrinsic, WebSite
 from typethon.types import (
     BOOL,
     BYTES,
@@ -27,6 +37,7 @@ from typethon.types import (
     present,
     show,
 )
+from typethon.web_handlers import HANDLER
 
 HIDDEN = "$web_"
 MIXED = (Code.MISMATCHED_TYPES, Code.OPTIONAL_VALUE, Code.MISSING_ANNOTATION)
@@ -38,6 +49,8 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "scope": ([None], INT),
     "allowed": ([None, INT], STR),
     "body": ([None, INT], BOOL),
+    "limits": ([None, INT, INT, INT, INT, BOOL], BOOL),
+    "refusal": ([None], INT),
     "count": ([None], INT),
     "errors": ([None], STR),
     "body_json": ([None], STR),
@@ -146,6 +159,25 @@ def number_of(e: ast.expr) -> int:
 class WebCalls(CheckContext):
     calls: dict[ast.Call, CallTarget]
     web_sites: list[WebSite]
+
+    def typed_argument(self, a: ast.expr, t: Type | None, mode: Mode, i: int, what: str) -> Type:
+        route = self.funcs.get(what.strip("`"))
+        if route is None or not route.name.startswith(HANDLER):
+            return super().typed_argument(a, t, mode, i, what)
+        got = self.expr(a, t, mode)
+        if t is not None and got != t:
+            raise self.undelivered(route, route.params[i].name, t, got)
+        return got
+
+    def undelivered(self, route: Func, name: str, wanted: Type, got: Type) -> CompileError:
+        arg = next(n for n in fixed_parameters(route.node.args) if n.arg == name)
+        at = arg if arg.annotation is None else arg.annotation
+        fix = None if arg.annotation is None else self.declare_fix(arg.annotation, got)
+        message = f"`{name}` is declared {show(wanted)}, but FastAPI gives it {show(got)}"
+        return error_at(at, Code.INVALID_ARGUMENT_TYPE, message, fix)
+
+    def declare_fix(self, annotation: ast.expr, got: Type) -> Fix:
+        return Fix(f"declare it `{show(got)}`", Applicability.UNSAFE, (replaced(annotation, show(got)),))
 
     def is_web_call(self, e: ast.Call) -> bool:
         return calls_hidden(e, HIDDEN)

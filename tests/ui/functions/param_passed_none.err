@@ -1,0 +1,7 @@
+error[optional-value]: `None` needs a `T | None` type here
+ --> param_passed_none.py:6:10
+  |
+6 |     show(None)
+  |          ^^^^
+
+1 error

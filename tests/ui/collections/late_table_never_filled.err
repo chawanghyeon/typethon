@@ -1,0 +1,7 @@
+error[missing-annotation]: cannot infer the type of `items`; set a key or annotate it like `items: dict[str, int] = {}`
+ --> late_table_never_filled.py:1:1
+  |
+1 | items = {}
+  | ^^^^^
+
+1 error

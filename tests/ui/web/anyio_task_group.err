@@ -1,0 +1,8 @@
+error[unresolved-import]: typethon has no `anyio.create_task_group`: typethon runs on asyncio, and only `anyio.sleep` has the same meaning there
+ --> anyio_task_group.py:9:16
+  |
+9 |     async with anyio.create_task_group() as group:
+  |                ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `asyncio.sleep(...)` for `anyio.sleep(...)`
+
+1 error

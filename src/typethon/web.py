@@ -23,6 +23,7 @@ from typethon.web_classify import Classifier, path_names_of, route_dependency
 from typethon.web_frontend import Frontends
 from typethon.web_generators import streaming_of
 from typethon.web_ids import evaluated_id
+from typethon.web_lifespan import lifespan_dependencies
 from typethon.web_lower import WebProgram, lower_program
 from typethon.web_model import (
     RUNTIME_KEYS,
@@ -37,7 +38,7 @@ from typethon.web_model import (
     runtime_marker,
 )
 from typethon.web_names import SHOWN
-from typethon.web_options import DOCS_OPTIONS, docs_options, file_returns, refuse_options
+from typethon.web_options import DOCS_OPTIONS, body_limit, docs_options, file_returns, form_limits, refuse_options
 from typethon.web_params import (
     Function,
     Literals,
@@ -76,6 +77,8 @@ SETTINGS = (
     "deprecated",
     "include_in_schema",
     "generate_unique_id_function",
+    "max_body_size",
+    "form_limits",
 )
 ROUTE_OPTIONS = (
     *SETTINGS,
@@ -130,6 +133,8 @@ APP_SETTINGS = (
     "generate_unique_id_function",
     "default_response_class",
     "strict_content_type",
+    "max_body_size",
+    "form_limits",
 )
 SERVE_OPTIONS = ("host", "port", "log_level", "access_log")
 QUIET_LEVELS = ("critical", "error", "warning")
@@ -175,6 +180,7 @@ class Scanner(Frontends):
         self.literals = Literals(unit)
         self.routers: dict[str, Router] = {}
         self.apps: dict[str, WebApp] = {}
+        self.literals.apps = self.apps
         self.sites: dict[str, ast.Call] = {}
         self.serving: str | None = None
         self.serve: dict[str, object] = {}
@@ -289,6 +295,8 @@ class Scanner(Frontends):
             strict_content=flag(options, "strict_content_type", self.literals, True)
             if "strict_content_type" in options
             else None,
+            max_body=body_limit(options, self.literals),
+            form_limits=form_limits(options, self.literals),
         )
 
     def tag_names(self, e: ast.expr | None, tags: list[str]) -> tuple[str, ...]:
@@ -803,6 +811,8 @@ class Scanner(Frontends):
             openapi_extra=self.literal_dict(p.options.get("openapi_extra")),
             callbacks=self.callbacks_of(p.options.get("callbacks"), app),
             strict_content=p.settings.strict_content is not False,
+            max_body=p.settings.max_body,
+            form_limits=tuple(p.settings.form_limits.items()),
             low=self.low_priority(p),
         )
         route.unique_id = route.operation_id or self.generated_id(p, route)
@@ -864,6 +874,8 @@ class Scanner(Frontends):
         )
         lowered = WebProgram(server, self.unit, kept, Scheduled(self.unit), module_state=self.module_state)
         lowered.needs = self.needs
+        with self.errors.within():
+            lowered.life = lifespan_dependencies(specs)
         lowered.urls = {
             variable: [UrlRoute(self.route_name(p), p.path, p.websocket) for p in router.pending if p.path]
             for variable, router in self.routers.items()

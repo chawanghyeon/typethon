@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/log"},
+  {"method": "POST", "path": "/send-notification/test@example.com"},
+  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "POST", "path": "/send-notification/b@c.d"},
+  {"method": "GET", "path": "/log", "delay": 0.3}
+]

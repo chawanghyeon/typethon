@@ -610,6 +610,22 @@ static tt_json *tt_json_get(const tt_json *obj, const char *key, int64_t n) {
     return NULL;
 }
 
+static void tt_json_front(tt_json *obj, const char *const *keys, int64_t count) {
+    int64_t n = 0;
+    for (int64_t k = 0; k < count; k++) {
+        int64_t len = (int64_t)strlen(keys[k]);
+        for (int64_t i = n; i < obj->len; i++) {
+            if (obj->names[i].len != len || memcmp(obj->names[i].ptr, keys[k], (size_t)len) != 0) continue;
+            tt_json name = obj->names[i], item = obj->items[i];
+            memmove(&obj->names[n + 1], &obj->names[n], (size_t)(i - n) * sizeof(tt_json));
+            memmove(&obj->items[n + 1], &obj->items[n], (size_t)(i - n) * sizeof(tt_json));
+            obj->names[n] = name;
+            obj->items[n++] = item;
+            break;
+        }
+    }
+}
+
 static void tt_json_puts(tt_text *o, const char *s) { tt_text_put(o, s, strlen(s)); }
 
 static void tt_json_put_int(tt_text *o, int64_t v) {
@@ -728,7 +744,7 @@ static tt_loc tt_loc_key(const tt_loc *up, const tt_json *key) {
 struct tt_errors {
     tt_text data;
     int64_t count;
-    bool json_mode;
+    bool json_mode, fronted;
     int degree;
     int64_t fields;
 };

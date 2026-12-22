@@ -1,0 +1,7 @@
+[
+  {"method": "PUT", "path": "/items/foo", "json": {"name": "Gladiators", "size": 7}},
+  {"method": "PUT", "path": "/items/foo", "json": {"name": "Only a name"}},
+  {"method": "PUT", "path": "/items/new", "json": {"name": "Brand new", "size": 1}},
+  {"method": "PUT", "path": "/items/new", "json": {"name": "Again", "size": 2}},
+  {"method": "PUT", "path": "/items/bar", "json": {}}
+]

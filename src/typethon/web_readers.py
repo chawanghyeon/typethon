@@ -4,7 +4,7 @@ from typethon.c_types import ctype, mangle, zero
 from typethon.intrinsics import c_string
 from typethon.json_c import reader
 from typethon.program import Program, WebSite
-from typethon.types import BYTES, STR, ClassT, ListT, OptT, SetT, Type, VarTupleT, present
+from typethon.types import BYTES, STR, ClassT, ListT, OptT, SetT, Type, UnionT, VarTupleT, present
 from typethon.web_model import ModelField, ParamKind, Read
 
 PLACES = {
@@ -58,7 +58,30 @@ def source_of(read: Read, t: Type) -> Source:
 
 def model_names(prog: Program, t: Type) -> list[ModelField] | None:
     inner = present(t)
+    if isinstance(inner, UnionT):
+        members = [prog.models.get(m.name) if isinstance(m, ClassT) else None for m in inner.members]
+        if any(m is None for m in members):
+            return None
+        merged: dict[str, ModelField] = {}
+        for m in members:
+            assert m is not None
+            for f in m.fields:
+                merged.setdefault(f.key, f)
+        return list(merged.values())
     return prog.models[inner.name].fields if isinstance(inner, ClassT) and inner.name in prog.models else None
+
+
+def supplied_test(fields: list[ModelField]) -> str:
+    return " || ".join(f"tt_web_next(c, {quoted(f.key)}, 0) < c->form.count" for f in fields)
+
+
+def supplied(fields: list[ModelField]) -> str:
+    return f"if (!({supplied_test(fields)})) return r; "
+
+
+def model_given(name: str, fields: list[ModelField]) -> str:
+    parsed = 'tt_web_ctx *c = tt_web_of(request); tt_web_texts(c, TT_IN_FORM, "", NULL, false);'
+    return request_function("bool", name, f"{parsed} return {supplied_test(fields)};")
 
 
 def model_reader(name: str, read: Read, t: Type, fields: list[ModelField]) -> str:
@@ -75,13 +98,18 @@ def model_reader(name: str, read: Read, t: Type, fields: list[ModelField]) -> st
         if wire_key(read, f) != f.key
     )
     ct = ctype(t)
+    absent = supplied(fields) if isinstance(t, OptT) and read.param.kind is ParamKind.FORM and fields else ""
+    cons = read.param.info.constraints
+    parse = reader(t, cons if cons.discriminator else None)
+    named = 0 if cons.discriminator else len(fields)
     return request_function(
         ct,
         name,
         f"{names} {ct} r = {zero(t)}; {body}"
         f"tt_web_ctx *c = tt_web_of(request); size_t before = c->errors.data.len; (void)before; "
-        f"tt_web_object(c, {place}, names, {len(fields)}, &n); "
-        f"if (!{reader(t)}(&n, &r, &c->errors, &at)) r = {zero(t)}; {relabels} return r;",
+        f"tt_web_object(c, {place}, names, {named}, &n); {absent}"
+        f"c->errors.fronted = {str(named == 0).lower()}; bool ok = {parse}(&n, &r, &c->errors, &at); "
+        f"c->errors.fronted = false; if (!ok) r = {zero(t)}; {relabels} return r;",
     )
 
 

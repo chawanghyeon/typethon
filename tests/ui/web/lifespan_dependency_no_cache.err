@@ -1,0 +1,7 @@
+error[invalid-arguments]: `Depends(scope="lifespan")` runs once at startup, so it needs `use_cache=True`
+ --> lifespan_dependency_no_cache.py:8:74
+  |
+8 | app = FastAPI(dependencies=[Depends(prepare, scope="lifespan", use_cache=False)])
+  |                                                                          ^^^^^
+
+1 error

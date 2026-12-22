@@ -371,11 +371,17 @@ class Intrinsic(Enum):
     OPEN_WRITE = "open_write"
     OPEN_APPEND = "open_append"
     OPEN_CREATE = "open_create"
+    OPEN_READ_BYTES = "open_read_bytes"
+    OPEN_WRITE_BYTES = "open_write_bytes"
+    OPEN_APPEND_BYTES = "open_append_bytes"
+    OPEN_CREATE_BYTES = "open_create_bytes"
     INPUT = "input"
     STD_STREAM = "std_stream"
     FILE_READ = "file_read"
     FILE_READLINE = "file_readline"
     FILE_READLINES = "file_readlines"
+    FILE_READLINES_BYTES = "file_readlines_bytes"
+    FILE_READ_SOME = "file_read_some"
     FILE_WRITE = "file_write"
     FILE_CLOSE = "file_close"
     FILE_FLUSH = "file_flush"
@@ -696,6 +702,7 @@ class Func:
     patterns: dict[str, ast.expr] = field(default_factory=dict)
     template: str | None = None
     recursive: bool = False
+    waiting: dict[str, tuple[ast.Name, ast.expr]] = field(default_factory=dict)
 
     @property
     def receiver(self) -> bool:

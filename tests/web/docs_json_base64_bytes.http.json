@@ -1,0 +1,20 @@
+[
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": "SGVsbG8sIFdvcmxkIQ=="}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": "Pz8-"}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": "Pz8+"}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": ""}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": "SGVsbG8"}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": "SGVs!G8="}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": "SGVsbG9="}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": "SGVsb"}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": "SG=="}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": "SG=V"}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": "SGVsbG8=\n"}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file", "data": 123}},
+  {"method": "POST", "path": "/data", "json": {"description": "A file"}},
+  {"method": "GET", "path": "/data"},
+  {"method": "POST", "path": "/data-in-out", "json": {"description": "A plumbus", "data": "SGVsbG8sIFdvcmxkIQ=="}},
+  {"method": "POST", "path": "/data-in-out", "json": {"description": "A plumbus", "data": ""}},
+  {"method": "POST", "path": "/data-in-out", "json": {"description": "A plumbus", "data": "Pz8-"}},
+  {"method": "POST", "path": "/data-in-out", "json": {"description": "A plumbus", "data": "!!!!"}}
+]

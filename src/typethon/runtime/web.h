@@ -52,7 +52,7 @@ typedef struct {
     tt_pairs query, cookies, decoded;
     tt_form form;
     const char *refused;
-    bool query_read, cookies_read, direct, answered, touched, matched;
+    bool query_read, cookies_read, direct, answered, touched, matched, too_large;
     int64_t found;
     const tt_route *route;
     const char *allow;
@@ -351,11 +351,37 @@ static bool tt_web_is_json(const tt_str *type) {
     return tt_http_ieq(sub, m, "json") || (m >= 5 && tt_http_ieq(sub + m - 5, 5, "+json"));
 }
 
+static bool tt_web_limits(void *request, int64_t body, int64_t fields, int64_t files, int64_t part, bool reads, int line) {
+    (void)line;
+    tt_web_ctx *c = tt_web_of(request);
+    tt_str length = tt_no_str();
+    c->form.custom = fields >= 0 || files >= 0 || part >= 0;
+    c->form.cap[TT_CAP_FIELDS] = fields >= 0 ? fields : TT_FORM_LIMIT;
+    c->form.cap[TT_CAP_FILES] = files >= 0 ? files : TT_FORM_LIMIT;
+    c->form.cap[TT_CAP_PART] = part >= 0 ? part : TT_PART_LIMIT;
+    if (body < 0) return true;
+    int64_t declared = tt_request_header(c->request, "content-length", &length) ? tt_http_digits(length.ptr, length.len) : -1;
+    if (declared <= body) {
+        c->too_large = reads && c->request->body.len > body;
+        return true;
+    }
+    tt_text out = {0};
+    tt_json_puts(&out, "Content Too Large");
+    tt_web_reply(c, 413, "text/plain; charset=utf-8", &out);
+    return false;
+}
+
+static int64_t tt_web_refusal(void *request, int line) {
+    (void)line;
+    return tt_web_of(request)->too_large ? 413 : 400;
+}
+
 static bool tt_web_body(void *request, int64_t mode, int line) {
     (void)line;
     tt_web_ctx *c = tt_web_of(request);
     tt_str *text = &c->request->body, type = tt_no_str();
-    c->refused = "There was an error parsing the body";
+    c->refused = c->too_large ? "Content Too Large" : "There was an error parsing the body";
+    if (c->too_large) return false;
     if (mode == 1) {
         const char *error = tt_request_header(c->request, "content-type", &type) ? tt_form_parse(&c->form, &type, text) : NULL;
         if (error) c->refused = error;

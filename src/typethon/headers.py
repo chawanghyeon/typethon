@@ -45,6 +45,7 @@ NATIVE = {
 }
 DECIMAL_JSON = "decimal_json.h"
 UUID_JSON = "uuid_json.h"
+BYTES_JSON = "bytes_json.h"
 TEMPLATES = ("list.h", "set.h")
 HTTP = ("url.h", "http_request.h", "http.h", "stream.h")
 SQLITE = "sqlite.h"
@@ -78,6 +79,7 @@ HEADERS = (
     *NATIVE,
     DECIMAL_JSON,
     UUID_JSON,
+    BYTES_JSON,
     *HTTP,
     *WEB,
     SEND,

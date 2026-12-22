@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Sequence
+from typing import NoReturn
 
 from typethon.astutil import as_list, is_method, is_none, loaded, named, placed, sole_argument, source_text, store_name
 from typethon.codes import Code
@@ -8,6 +9,7 @@ from typethon.errors import Applicability, CompileError, Fix, error_at, help_onl
 from typethon.files import Files
 from typethon.number_methods import FLOAT_NAMES, INT_NAMES
 from typethon.program import (
+    INIT,
     SET_CHANGES,
     SET_MANY,
     SET_METHODS,
@@ -128,6 +130,7 @@ class Methods(Files):
     generators: dict[ast.GeneratorExp, Gather]
     arguments: dict[ast.Call, list[ast.expr]]
     partial: dict[str, tuple[ast.Name, ast.expr]]
+    free: dict[ast.FunctionDef, list[ast.Name]]
 
     def looped(self, e: ast.Call, t: Type, mode: Gather) -> ast.GeneratorExp:
         name, loop = self.over(e.args[0], t, f"`{source_text(e.func)}`", taken_from(e, e.args[0], Taking.READS))
@@ -152,7 +155,19 @@ class Methods(Files):
         self.taken[name] = by
         return loaded(name, source), ast.comprehension(store_name(name, source), source, [], 0)
 
+    def learn_table(self, name: str, t: Type) -> NoReturn:
+        self.module.modes.tables.setdefault(name, t)
+        raise CompileError()
+
+    def awaiting(self, e: ast.Name, name: str) -> tuple[ast.Name, ast.expr] | None:
+        init, func = self.funcs.get(INIT), self.current()
+        if init is None or func is init or not any(n.id == name for n in self.free.get(func.node, [])):
+            return None
+        return init.waiting.get(name)
+
     def fill(self, name: str, t: Type) -> None:
+        if name not in self.partial:
+            self.learn_table(name, t)
         target, literal = self.partial.pop(name)
         self.define_local(name, t, target.id)
         self.types[target] = t
@@ -183,7 +198,7 @@ class Methods(Files):
         if not isinstance(e, ast.Name):
             return None
         name = self.bindings.key(e)
-        pending = self.partial.get(name)
+        pending = self.partial.get(name) or self.awaiting(e, name)
         return name if pending is not None and isinstance(pending[1], kind) else None
 
     def list_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: ListT) -> Type:

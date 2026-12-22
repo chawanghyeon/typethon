@@ -315,7 +315,11 @@ class Builder(PlaceBuilder):
         names = list(self.prog.classes[source.name].fields) if isinstance(source, ClassT) else None
         for j, target in enumerate(targets):
             t = self.prog.types[target]
-            self.store(target, moved(Place(whole, (Field(names[j] if names else str(j)),)), t), t)
+            part = moved(Place(whole, (Field(names[j] if names else str(j)),)), t)
+            wrap = self.prog.wraps.get(target)
+            if wrap is not None:
+                part, t = self.wrapped_part(target, part, t, wrap), wrap
+            self.store(target, part, t)
         self.end_statement(s)
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:

@@ -243,6 +243,9 @@ class CheckContext(ABC):
     def called(self, e: ast.Call, callee: Func) -> Type: ...
 
     @abstractmethod
+    def report_pending(self) -> None: ...
+
+    @abstractmethod
     def reduced_item(self, node: ast.AST, name: str, t: Type) -> None: ...
 
     @abstractmethod
@@ -686,6 +689,10 @@ class CheckContext(ABC):
 
     def define_local(self, name: str, t: Type, spelling: str, kind: Kind = Kind.LOCAL) -> None:
         self.current().vars[name] = Var(kind, t, spelling)
+
+    def changed_in_place(self, base: ast.expr, t: Type) -> None:
+        self.pinned.add(base)
+        self.receive(base, t, Mode.INOUT)
 
     @abstractmethod
     def entry_type(self, e: ast.Subscript, base: Type) -> Type: ...

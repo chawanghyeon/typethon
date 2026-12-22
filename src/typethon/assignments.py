@@ -79,6 +79,10 @@ def empty_display(e: ast.expr) -> bool:
     return (isinstance(e, ast.List) and not e.elts) or (isinstance(e, ast.Dict) and not e.keys)
 
 
+def empty_table(e: ast.expr) -> bool:
+    return empty_display(e) or empty_set(e, ("set",))
+
+
 def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
     _, how, example = PARTIALS[type(literal)]
     return f"{how}{' first' if first else ''} or annotate it like `{target.id}: {example}`"
@@ -126,7 +130,7 @@ class Assignments(CheckContext):
     def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
         func, var = self.variable(target)
         var = var or self.module_value(target)
-        annot = annot or self.learned_optional(func, target, var)
+        annot = annot or self.learned_optional(func, target, var) or self.learned_table(func, target, var, value)
         if self.starts_none(target, value, var, annot) or self.starts_partial(target, value, var, annot):
             return
         if var is None and annot is None and self.bindings.key(target) in self.partial:
@@ -314,12 +318,7 @@ class Assignments(CheckContext):
         self.types[target] = t
 
     def starts_partial(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
-        empty = (
-            (isinstance(value, ast.List) and not value.elts)
-            or (isinstance(value, ast.Dict) and not value.keys)
-            or empty_set(value, ("set",))
-        )
-        if var is not None or annot is not None or not empty or self.bindings.key(target) in self.partial:
+        if var is not None or annot is not None or not empty_table(value) or self.bindings.key(target) in self.partial:
             return False
         if isinstance(value, ast.List | ast.Dict) and self.loosened(value):
             return False
@@ -343,12 +342,26 @@ class Assignments(CheckContext):
     def unfilled(self) -> None:
         for literal in self.nones.values():
             raise needs_optional(literal)
-        for target, literal in self.partial.values():
-            raise error_at(
-                target,
-                Code.MISSING_ANNOTATION,
-                f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}",
-            )
+        for name, (target, literal) in self.partial.items():
+            if self.current().name != INIT or name not in self.module.values:
+                raise self.uninferred(target, literal)
+            self.current().waiting[name] = (target, literal)
+
+    def uninferred(self, target: ast.Name, literal: ast.expr) -> CompileError:
+        message = f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}"
+        return error_at(target, Code.MISSING_ANNOTATION, message)
+
+    def learned_table(self, func: Func, target: ast.Name, var: Var | None, value: ast.expr) -> Type | None:
+        found = self.module.modes.tables.get(self.bindings.key(target))
+        return found if func.name == INIT and var is None and empty_table(value) else None
+
+    def report_unsettled(self) -> None:
+        init = self.funcs.get(INIT)
+        if self.module.modes.size == self.known_modes and init is not None:
+            for target, literal in init.waiting.values():
+                with self.errors.within(init.node):
+                    raise self.uninferred(target, literal)
+        self.report_pending()
 
     def assign_place(self, target: ast.expr, value: ast.expr) -> None:
         if isinstance(target, ast.Subscript) and (name := self.partial_kind(target.value, ast.Dict)) is not None:

@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a subclass of a security scheme does not read `self` in the `HTTPException` it returns
+ --> security_subclass_self.py:6:5
+  |
+6 |     def make_not_authenticated_error(self) -> HTTPException:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write only `def make_not_authenticated_error(self) -> HTTPException: return HTTPException(...)`
+
+1 error

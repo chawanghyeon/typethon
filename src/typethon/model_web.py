@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import stored_attributes
+from typethon.astutil import stored_attributes, written_members
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only, restore
 from typethon.model_fields import (
@@ -44,6 +44,7 @@ def constraints_of(f: FieldDecl) -> Constraints:
         length_limit(f, "max_digits"),
         length_limit(f, "decimal_places"),
         f.discriminator,
+        written_members(f.annotation) if f.discriminator else (),
     )
 
 
@@ -119,6 +120,8 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         root=decl.root,
         serializer=None if decl.whole is None else serialization(prog, f"{name}.{SERIALIZE}", decl.whole),
         validate_default=config.validate_default,
+        val_json_bytes=config.val_json_bytes,
+        ser_json_bytes=config.ser_json_bytes,
     )
 
 

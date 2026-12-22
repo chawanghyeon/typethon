@@ -4,9 +4,9 @@ import copy
 from typethon.astutil import own_nodes, placed
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
-from typethon.model_fields import text_keyed
-from typethon.web_model import WebApp
-from typethon.web_params import Literals, flag, text_option
+from typethon.model_fields import WRITTEN_TABLE, text_keyed
+from typethon.web_model import FORM_LIMIT_KEYS, WebApp
+from typethon.web_params import Literals, flag, length, text_option
 
 ROUTE_HANDLER_FIX = 'write what `get_route_handler` wraps around the handler as `@app.middleware("http")`'
 DOCS_OPTIONS = (
@@ -19,14 +19,6 @@ REFUSED = {
     "telemetry": (
         "OpenTelemetry spans and metrics need the `opentelemetry` packages, which typethon does not have",
         "leave `telemetry=` out",
-    ),
-    "max_body_size": (
-        "typethon reads a whole body before it checks its size, so it cannot answer 413 as FastAPI does",
-        "check `len(await request.body())` in the route",
-    ),
-    "form_limits": (
-        "typethon reads forms with fixed limits of 1000 fields and 1 MB for a text field",
-        "leave `form_limits=` out to keep these limits",
     ),
     "route_class": (
         "a route class builds the handler of each route when the program runs, and typethon works the routes out "
@@ -51,7 +43,29 @@ def text_dict(options: dict[str, ast.expr], name: str, literals: Literals) -> di
     value = literals.value(options[name])
     if value is None:
         return None
-    return text_keyed(options[name], value, f"`{name}` is a dict with text keys, written out")
+    return text_keyed(options[name], value, WRITTEN_TABLE.format(name=name))
+
+
+def body_limit(options: dict[str, ast.expr], literals: Literals) -> int | None:
+    found = length(options, "max_body_size", literals)
+    if found is not None and found < 0:
+        raise error_at(options["max_body_size"], Code.INVALID_ARGUMENTS, "`max_body_size` is 0 or more, or `None`")
+    return found
+
+
+def form_limits(options: dict[str, ast.expr], literals: Literals) -> dict[str, int]:
+    shape = f"`form_limits` is a dict written out with the keys {', '.join(f'`{k}`' for k in FORM_LIMIT_KEYS)}"
+    if "form_limits" not in options:
+        return {}
+    given = literals.value(options["form_limits"])
+    if given is None:
+        return {}
+    found: dict[str, int] = {}
+    for key, value in text_keyed(options["form_limits"], given, shape).items():
+        if key not in FORM_LIMIT_KEYS or not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise error_at(options["form_limits"], Code.INVALID_ARGUMENTS, f"{shape}, each a whole number of 0 or more")
+        found[key] = value
+    return found
 
 
 def docs_options(app: WebApp, options: dict[str, ast.expr], literals: Literals) -> None:

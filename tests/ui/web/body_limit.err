@@ -1,8 +1,0 @@
-error[unsupported-syntax]: `max_body_size=...` is not supported in `FastAPI(...)`: typethon reads a whole body before it checks its size, so it cannot answer 413 as FastAPI does
- --> body_limit.py:3:29
-  |
-3 | app = FastAPI(max_body_size=1024 * 1024)
-  |                             ^^^^^^^^^^^
-  = help: check `len(await request.body())` in the route
-
-1 error

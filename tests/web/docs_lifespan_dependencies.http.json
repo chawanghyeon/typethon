@@ -1,0 +1,9 @@
+[
+  {"method": "GET", "path": "/config"},
+  {"method": "GET", "path": "/banner"},
+  {"method": "GET", "path": "/once"},
+  {"method": "GET", "path": "/once"},
+  {"method": "GET", "path": "/numbers"},
+  {"method": "GET", "path": "/doubled"},
+  {"method": "GET", "path": "/doubled"}
+]

@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/me"},
+  {"method": "GET", "path": "/me", "headers": {"Authorization": "Bearer abc"}},
+  {"method": "GET", "path": "/me", "headers": {"Authorization": "Basic abc"}},
+  {"method": "GET", "path": "/me", "headers": {"Authorization": "Bearer"}}
+]

@@ -34,7 +34,6 @@ EVENT_CLASS = "ServerSentEvent"
 EVENT = "$sse_event"
 GEN = "$gen"
 PART = "$part"
-BYTE_METHODS = ("encode", "to_bytes", "read")
 ENDING = "a route that yields takes `response_class` `StreamingResponse`, a subclass of it or `EventSourceResponse`"
 
 
@@ -95,21 +94,10 @@ def streaming_of(node: Function, explicit: ast.expr | None, modeled: bool, unit:
     return Streaming(kind, media, item, typed)
 
 
-def looks_bytes(e: ast.expr) -> bool:
-    if isinstance(e, ast.Constant):
-        return isinstance(e.value, bytes)
-    return isinstance(e, ast.Call) and (
-        called_name(e) == "bytes" or (isinstance(e.func, ast.Attribute) and e.func.attr in BYTE_METHODS)
-    )
-
-
-def chunk_text(stream: Streaming, node: Function) -> str:
+def chunk_text(stream: Streaming) -> str | None:
     if stream.kind != "raw":
         return "str"
-    if stream.item is not None:
-        return tree_text(stream.item)
-    yields = [n.value for n in own_nodes(node) if isinstance(n, ast.Yield) and n.value is not None]
-    return "bytes" if yields and all(looks_bytes(y) for y in yields) else "str"
+    return None if stream.item is None else tree_text(stream.item)
 
 
 class Framing(ast.NodeTransformer):
@@ -183,7 +171,8 @@ def generator_copy(node: Function, spec: RouteSpec, index: int) -> Function:
     if stream.kind != "raw":
         gen.body = replaced_in(gen.body, Framing(stream, spec.flags.bits))
     kind = "AsyncIterator" if isinstance(node, ast.AsyncFunctionDef) else "Iterator"
-    gen.returns = parsed_at(f"{kind}[{chunk_text(stream, node)}]", node)
+    chunk = chunk_text(stream)
+    gen.returns = None if chunk is None else parsed_at(f"{kind}[{chunk}]", node)
     return gen
 
 

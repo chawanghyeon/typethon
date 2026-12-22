@@ -7,6 +7,7 @@ from typethon.astutil import (
     called_name,
     fixed_parameters,
     loaded,
+    parsed_at,
     placed,
     replaced_in,
     string_literal,
@@ -16,11 +17,11 @@ from typethon.astutil import (
 )
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
-from typethon.web_lower import WebProgram
+from typethon.web_lifespan import STATE, field_of
+from typethon.web_lower import WebProgram, dependency_type
 from typethon.web_names import V, w
 from typethon.web_params import Function, Unit, leaf
 
-STATE = "WEB_STATE"
 CLASS = "WebState"
 REQUEST_CLASS = "WebRequestState"
 LITERAL_TYPES = {bool: "bool", int: "int", float: "float", str: "str", bytes: "bytes"}
@@ -460,9 +461,18 @@ def generated(program: WebProgram, facts: Facts) -> None:
         program.server.request_state = True
 
 
+def noted_lifespan(program: WebProgram, facts: Facts) -> None:
+    for index, dep in enumerate(program.life):
+        node = program.unit.defs[dep.func]
+        returns = dependency_type(dep, program.unit)
+        if returns != "None":
+            facts.life[field_of(index)] = Field(field_of(index), node, parsed_at(returns, node), stored=True)
+
+
 def lower_state(program: WebProgram) -> None:
     facts = Facts()
     Walker(program, facts, False).survey(copy.deepcopy(program.body), copy.deepcopy(program.module_state))
+    noted_lifespan(program, facts)
     if not (facts.app or facts.request or facts.life or program.module_state):
         return
     checked(facts)

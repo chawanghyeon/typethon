@@ -1,12 +1,11 @@
 import ast
-from typing import NoReturn
 
 from typethon.astutil import placed
 from typethon.byte_methods import ByteMethods
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.program import Intrinsic
-from typethon.types import FILE, INT, NONE, STR, ListT, Mode, Type
+from typethon.types import BFILE, BYTES, FILE, INT, NONE, STR, ListT, Mode, Type
 
 OPENS = {
     "r": Intrinsic.OPEN_READ,
@@ -14,12 +13,19 @@ OPENS = {
     "a": Intrinsic.OPEN_APPEND,
     "x": Intrinsic.OPEN_CREATE,
 }
+BYTES_OPENS = {
+    "r": Intrinsic.OPEN_READ_BYTES,
+    "w": Intrinsic.OPEN_WRITE_BYTES,
+    "a": Intrinsic.OPEN_APPEND_BYTES,
+    "x": Intrinsic.OPEN_CREATE_BYTES,
+}
 OPEN_PARAMS = ["file", "mode", "buffering", "encoding", "errors", "newline"]
 UNSUPPORTED_PARAMS = ("buffering", "errors")
 RAW_NEWLINES = ("", "\n")
 UTF8 = ("utf-8", "utf8", "u8", "utf", "utf_8")
 SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw")
-FILE_METHODS: dict[str, tuple[list[Type], Type, Intrinsic]] = {
+Methods = dict[str, tuple[list[Type], Type, Intrinsic]]
+FILE_METHODS: Methods = {
     "read": ([], STR, Intrinsic.FILE_READ),
     "readline": ([], STR, Intrinsic.FILE_READLINE),
     "readlines": ([], ListT(STR), Intrinsic.FILE_READLINES),
@@ -27,18 +33,31 @@ FILE_METHODS: dict[str, tuple[list[Type], Type, Intrinsic]] = {
     "close": ([], NONE, Intrinsic.FILE_CLOSE),
     "flush": ([], NONE, Intrinsic.FILE_FLUSH),
 }
+BYTES_FILE_METHODS: Methods = {
+    "read": ([], BYTES, Intrinsic.FILE_READ),
+    "readline": ([], BYTES, Intrinsic.FILE_READLINE),
+    "readlines": ([], ListT(BYTES), Intrinsic.FILE_READLINES_BYTES),
+    "write": ([BYTES], INT, Intrinsic.FILE_WRITE),
+    "close": ([], NONE, Intrinsic.FILE_CLOSE),
+    "flush": ([], NONE, Intrinsic.FILE_FLUSH),
+}
+BYTES_FILE_WITH_ARGUMENT: Methods = {"read": ([INT], BYTES, Intrinsic.FILE_READ_SOME)}
+TEXT_FILE = (FILE, FILE_METHODS, {})
+BYTES_FILE = (BFILE, BYTES_FILE_METHODS, BYTES_FILE_WITH_ARGUMENT)
 FILE_ONLY = "a file stays in the variable `open(...)` or `with` stored it in, where its methods are called"
 OWNED_BY_PYTHON = "an extension module does not own the stdin and stderr of the process, Python does"
 
 
 class Files(ByteMethods):
-    def binary_open(self, mode: ast.expr) -> NoReturn:
-        raise error_at(
-            mode,
-            Code.UNSUPPORTED_SYNTAX,
-            "a binary file is not supported yet",
-            help_only("open it as text"),
-        )
+    def binary_arguments(self, given: dict[str, ast.expr]) -> None:
+        for name in ("encoding", "newline"):
+            if name in given:
+                raise error_at(
+                    given[name],
+                    Code.INVALID_ARGUMENTS,
+                    f"a binary file takes no `{name}`, as CPython's `open` raises `ValueError` for it",
+                    help_only(f"leave `{name}` out, or open the file as text"),
+                )
 
     def special_call(self, e: ast.Call, name: str) -> Type:
         if name == "open":
@@ -58,11 +77,17 @@ class Files(ByteMethods):
         for name in UNSUPPORTED_PARAMS:
             if name in given:
                 raise error_at(given[name], Code.INVALID_ARGUMENTS, f"`open` does not take `{name}`")
-        self.utf8_encoding(given.get("encoding"))
-        mode = self.open_mode(given.get("mode"), e)
-        raw = self.raw_newlines(given.get("newline"))
+        mode, binary = self.open_mode(given.get("mode"), e)
+        if binary:
+            self.binary_arguments(given)
+        else:
+            self.utf8_encoding(given.get("encoding"))
+        raw = not binary and self.raw_newlines(given.get("newline"))
         self.arguments[e] = [given["file"]]
         self.args(e, [(STR, Mode.READ)], "`open`")
+        if binary:
+            self.calls[e] = BYTES_OPENS[mode]
+            return BFILE
         self.calls[e] = Intrinsic.OPEN_READ_RAW if raw and mode == "r" else OPENS[mode]
         return FILE
 
@@ -91,19 +116,20 @@ class Files(ByteMethods):
                 help_only('write `encoding="utf-8"` or leave it out'),
             )
 
-    def open_mode(self, mode: ast.expr | None, e: ast.Call) -> str:
+    def open_mode(self, mode: ast.expr | None, e: ast.Call) -> tuple[str, bool]:
         if mode is None:
-            return "r"
+            return "r", False
         text = mode.value if isinstance(mode, ast.Constant) else None
         if not isinstance(text, str):
             raise error_at(mode, Code.INVALID_ARGUMENT_TYPE, "the mode of `open` is a string literal")
-        if "b" in text:
-            self.binary_open(mode)
-        plain = text.removesuffix("t")
+        binary = text.count("b") == 1
+        plain = text.replace("b", "") if binary else text.removesuffix("t")
         if plain not in OPENS:
             reason = "`+` modes read and write one file, which a file here does not" if "+" in text else "unknown mode"
+            if binary and "t" in text:
+                reason = "a file is text or binary, not both"
             raise error_at(mode, Code.INVALID_ARGUMENT_TYPE, f"`{text}` is not a mode of `open`: {reason}")
-        return plain
+        return plain, binary
 
     def input_line(self, e: ast.Call) -> Type:
         if e.keywords or len(e.args) > 1:
@@ -125,12 +151,18 @@ class Files(ByteMethods):
         return FILE
 
     def file_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
-        if name not in FILE_METHODS:
-            names = ", ".join(FILE_METHODS)
+        return self.file_call(e, f, name, TEXT_FILE)
+
+    def bfile_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
+        return self.file_call(e, f, name, BYTES_FILE)
+
+    def file_call(self, e: ast.Call, f: ast.Attribute, name: str, kind: tuple[Type, Methods, Methods]) -> Type:
+        file, methods, with_argument = kind
+        if name not in methods:
+            names = ", ".join(methods)
             raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"a file has no method `{name}`", help_only(f"use {names}"))
         if e.keywords:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes no keyword arguments")
-        self.pinned.add(f.value)
-        self.receive(f.value, FILE, Mode.INOUT)
-        params, ret, self.calls[e] = FILE_METHODS[name]
+        self.changed_in_place(f.value, file)
+        params, ret, self.calls[e] = with_argument[name] if e.args and name in with_argument else methods[name]
         return self.read_args(e, name, (params, ret))

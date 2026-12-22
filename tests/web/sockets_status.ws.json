@@ -1,0 +1,5 @@
+[
+  {"path": "/ws?token=abc", "send": []},
+  {"path": "/ws", "send": []},
+  {"path": "/after", "send": []}
+]

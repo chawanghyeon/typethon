@@ -9,6 +9,8 @@ INTRINSICS = {
     "scope": "(request) -> int: the number of the app, served or mounted, whose routes decided the request",
     "allowed": "(request, matched) -> str: the methods the matched path takes, empty when no path matched",
     "body": "(request, mode) -> bool: parses the body once as JSON (0), a form (1) or JSON even with no type (2)",
+    "limits": "(request, body, fields, files, part, reads) -> bool: route limits (-1: default); false after a 413",
+    "refusal": "(request) -> int: the status of the body's refusal, 413 when over the limit, else 400",
     "count": "(request) -> int: how many validation errors the request has so far",
     "errors": "(request) -> str: those errors as JSON",
     "body_json": "(request) -> str: the body as JSON, `null` when there is none and the text when it is not JSON",

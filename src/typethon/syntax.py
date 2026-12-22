@@ -455,7 +455,7 @@ def top_level(node: ast.stmt, module: Module, position: int) -> None:
     elif isinstance(node, ast.ClassDef):
         top_class(node, module)
     elif isinstance(node, ast.FunctionDef):
-        validate_plain_function(node)
+        validate_plain_function(node, module.executable)
         module.funcs.append(node)
     elif imported(node) in (*IMPORTED_MODULES, *SYSTEM_MODULES):
         import_module(str(imported(node)), module)
@@ -983,10 +983,10 @@ def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:
     return [n for n in ast.walk(func) if isinstance(n, ast.FunctionDef) and n is not func]
 
 
-def validate_plain_function(node: ast.FunctionDef) -> None:
+def validate_plain_function(node: ast.FunctionDef, inferring: bool = False) -> None:
     if node.decorator_list and not (is_context_manager(node) or is_async_context_manager(node)):
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
-    validate_function(node)
+    validate_function(node, inferring=inferring and not node.decorator_list)
 
 
 def stored_roots(targets: list[ast.expr]) -> set[str]:

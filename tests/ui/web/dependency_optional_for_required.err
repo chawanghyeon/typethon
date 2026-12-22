@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `q` is declared str, but FastAPI gives it str | None
+  --> dependency_optional_for_required.py:13:35
+   |
+13 | async def read_items(q: Annotated[str, Depends(get_query)]):
+   |                                   ^^^
+   = help: declare it `str | None` (unsafe fix)
+
+1 error

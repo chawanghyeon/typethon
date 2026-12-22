@@ -68,6 +68,7 @@ from typethon.system_calls import SystemCalls
 from typethon.temporals import literal_spec
 from typethon.typed_dict_calls import TypedCalls
 from typethon.types import (
+    BFILE,
     BOOL,
     BYTES,
     EXCEPTION,
@@ -255,6 +256,7 @@ class Checker(
         tried = self.tried | {f.name for f in self.special_methods() if self.from_library(f)}
         plain = [f for f in self.funcs.values() if f.node not in self.copies and f.name not in tried]
         self.check_all([*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
+        self.report_unsettled()
         self.check_implements()
         self.publish_values()
         if not self.module.executable:
@@ -370,7 +372,7 @@ class Checker(
         return any(n.id in self.module.values for n in self.free.get(func.node, []))
 
     def check_once(self, func: Func) -> None:
-        if func.node in self.errors.broken or func.name in self.checked:
+        if func.node in self.errors.broken or func.name in self.checked or self.unresolved(func):
             return
         self.checked.add(func.name)
         with self.errors.within(func.node, self.copies.get(func.node)):
@@ -729,7 +731,7 @@ class Checker(
                 "an iterator can only be stored in a variable, looped over with `for` or passed to `next`",
                 help_only(PINNED),
             )
-        if t == FILE and e not in self.pinned:
+        if t in (FILE, BFILE) and e not in self.pinned:
             raise error_at(
                 e,
                 Code.INVALID_ARGUMENT_TYPE,

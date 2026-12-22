@@ -1,0 +1,9 @@
+[
+  {"method": "POST", "path": "/plain", "json": {"data": "hello"}},
+  {"method": "POST", "path": "/plain", "json": {"data": "h\u00e9llo"}},
+  {"method": "POST", "path": "/plain", "json": {"data": 5}},
+  {"method": "POST", "path": "/holder", "json": {"plain": {"data": "hello"}, "chunks": ["aGVsbG8=", "d29ybGQ="], "first": "aGk="}},
+  {"method": "POST", "path": "/holder", "json": {"plain": {"data": "hello"}, "chunks": []}},
+  {"method": "POST", "path": "/holder", "json": {"plain": {"data": "hello"}, "chunks": ["aGVsbG8=", "$$$$"], "first": "a"}},
+  {"method": "POST", "path": "/sizes", "json": {"plain": {"data": "hello"}, "chunks": ["aGVsbG8=", "d29ybGQhIQ=="]}}
+]

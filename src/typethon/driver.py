@@ -13,6 +13,7 @@ from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 from typing import TypeVar
 
+from typethon.anyio_forms import lower_anyio
 from typethon.argparse_lower import lower_argparse
 from typethon.astutil import CoroutineNodes
 from typethon.auth_imports import lower_auth
@@ -130,6 +131,7 @@ def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> b
     expand_module_names(tree, errors)
     expand_decorators(tree, errors)
     lower_context_forms(tree)
+    lower_anyio(tree)
     lower_struct(tree, errors)
     lower_files(tree, errors)
     lower_total_ordering(tree)

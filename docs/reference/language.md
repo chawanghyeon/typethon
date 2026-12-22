@@ -519,7 +519,20 @@ Structures that would hold references, such as graphs, hold list indices instead
   without an assignment are rejected as an unassigned variable. An empty `[]` or
   `{}` takes its item type from the first `xs.append(x)`, `d[k] = v` or assignment of a filled literal to the same
   name, as mypy's partial types do, and an empty `set()` takes it from the first `s.add(x)`; using the name before
-  that, or never filling it, asks for an annotation like `xs: list[int] = []`.
+  that, or never filling it, asks for an annotation like `xs: list[int] = []`. A module value that starts empty, as
+  `items = {}`, takes its type from the first such change anywhere in the program, in a function or a handler, so
+  `items["foo"] = {"name": "Fighters"}` in a startup handler gives `items` its type; a later change of another type is
+  an error, and a name that nothing fills asks for the annotation.
+- A parameter of a top-level function in a program may be left without an annotation when no default is given and every
+  call passes the same type, as TypeScript infers a parameter from its contextual type: `def total(prices, count)` called
+  as `total([1, 2], 3)` takes `list[int]` and `int`, and a literal type is widened to its base. A second call that passes
+  another type is an `invalid-argument-type` error that names both types. A function that nothing calls, one whose call
+  passes `None` or a function value, and every function of an extension module (Python calls it with any type) keep the
+  `missing-annotation` error. A function used as a value and never called directly counts as not called.
+- Two branches of one `if` may give the same name different types or different ownership when the name is used nowhere
+  else in the function, and each branch assigns it before reading it, as in
+  `if item_id in items: item = items[item_id]` (a borrow of the stored dict) `else: item = {...}` (a new dict); each
+  branch has a variable of its own, as Rust's `let` in each arm does.
 - A parameter or a `@dataclass` field may have a default built from literals, operators, tuples, `None` and module
   constants, so evaluating it at each call gives what CPython's single evaluation gives. Calls to functions, methods
   and constructors take keyword arguments (`greet("ann", times=3)`, `Box(height=4, width=2)`); arguments run left to
@@ -594,7 +607,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   gives an `asyncio.Task[T]` that is `await`ed, asked `.done()` or `.cancel()`led, and runs from the end of the queue as
   in CPython; `await asyncio.gather(f(), g())` gives a `list[T]` when every result has one type and is unpacked as
   `a, b = await asyncio.gather(f(), g())` when they differ; `await asyncio.wait_for(f(), timeout)` stops `f` and
-  raises `TimeoutError` when the time is out; `asyncio.CancelledError` and `asyncio.TimeoutError` are caught as in
+  raises `TimeoutError` when the time is out; `import anyio` with `anyio.sleep(s)` is written as `asyncio.sleep(s)`, and every
+  other `anyio` name is refused; `asyncio.CancelledError` and `asyncio.TimeoutError` are caught as in
   CPython. A task runs apart from the code that made it, so `create_task` and `gather` take coroutine calls whose
   parameters are owned or copied, as `own[...]`, `str`, tuples and numbers are, never an `inout` parameter, a borrowed
   list or object or a borrowed `self`: two tasks never reach the same value. The event loop is one thread and runs tasks
@@ -947,15 +961,18 @@ Structures that would hold references, such as graphs, hold list indices instead
   the caller, and the name after `as` is the local it yields. `async with aclosing(gen()) as g:` closes `g` with
   `aclose`. A name stored by `with ... as f` is not assigned inside the body.
 - `open(path, mode="r", encoding="utf-8")` gives a text file: `mode` is a string literal `r`, `w`, `a` or `x` (with
-  an optional `t`), and a mode with `b` or `+`, or an `errors` or `buffering` argument, is rejected, as is a
+  an optional `t`), and a mode with `+`, or an `errors` or `buffering` argument, is rejected, as is a
   `newline` other than `""` and `"\n"`, which read the text as it is, without turning `\r\n` and `\r` into `\n`
-  (writing is the same either way on POSIX); binary files wait for `bytes`. A file is a value that stays in the variable `open` or `with ... as` stored it in, as
+  (writing is the same either way on POSIX). A file is a value that stays in the variable `open` or `with ... as` stored it in, as
   Rust's `File` does: it cannot be passed, returned, stored in a field or a list, or copied, and its methods are
   called on that variable. It closes where the variable's owner drops, as a `File` does, and `f.close()` closes it
   at once; any later `read` or `write` raises `ValueError: I/O operation on closed file.`. The methods are `read()`,
   `readline()`, `readlines()`, `write(s)` (which gives the number of characters), `close()` and `flush()`, and `for line in f`
   gives each line with its newline. `print(..., file=f)` takes literal `sep` and `end`, and `f.writelines(xs)` is a
-  statement. Text is UTF-8, read with universal newlines (`\r\n` and `\r` become `\n`), and bytes that are not UTF-8
+  statement. A mode with `b` (`rb`, `wb`, `ab`, `xb`) gives a binary file, which holds `bytes` and takes no `encoding`
+  or `newline`: `read()`, `read(n)`, `readline()` (up to `b"\n"`), `readlines()`, `write(b)` (which gives the number of
+  bytes), `close()`, `flush()` and `for line in f` or `yield from f` give the bytes as they are on disk, and a closed
+  file raises CPython's `read of closed file`, `readline of closed file` and `write to closed file`. Text is UTF-8, read with universal newlines (`\r\n` and `\r` become `\n`), and bytes that are not UTF-8
   raise `UnicodeDecodeError` with CPython's message at the first `read`, `readline` or `readlines`; CPython decodes
   in blocks of 8192 bytes, so for a file larger than that its position counts from the block, and the lines before
   the block can be read first, which this does not do. A path that cannot be opened raises `FileNotFoundError`,
@@ -1033,7 +1050,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   date-time has no `Any` form, so it is held as the text `str()` of the CPython object gives (`1979-05-27 07:32:00+00:00`),
   where CPython gives a `datetime`. An integer must fit in 64 bits, and a float that is `inf` or `nan` raises
   `TOMLDecodeError`, because `Any` holds neither. `parse_float=` is not supported, and `tomllib.load` is rejected,
-  because it takes a binary file, which typethon does not hold yet: read the text and call `loads`.
+  because it takes a binary file: read the text and call `loads`.
 - `import configparser` gives `ConfigParser`, `RawConfigParser`, `DEFAULTSECT`, the exception classes and `SectionProxy`.
   A parser takes `defaults`, `strict`, `empty_lines_in_values`, `default_section` and `inline_comment_prefixes`; reads
   with `read(filenames)` (a name or a list; a file that cannot be opened is skipped as in CPython, and the result lists
@@ -1131,6 +1148,8 @@ Structures that would hold references, such as graphs, hold list indices instead
 - `a, b = b, a` swaps two variables, fields, list elements or dict values in place, so owned values swap without a
   copy, when no index in the targets reads a swapped name. Any other tuple assignment builds the tuple and stores
   into each target left to right, as CPython does: `q, r = divide(a, b)`, `a, b = b, a + b`, `i, xs[i] = xs[i], i`.
+  A target that is a parameter or a variable declared `str | None` takes a `str` part, as `x = value` does:
+  `if id: ... else: id, item = random.choice(list(data.items()))` stores the `str` into `id`.
 - A tuple is a value like a class without names: `return lo, hi`, `t[0]` with an int literal, and printing as CPython
   does. A tuple cannot be changed in place. A tuple of `int`, `float` and `bool` is copied like an `int`.
   `t[a:b]` and `t[a:b:step]` with int literals, or none, give the tuple of the items they pick, as CPython does, at
@@ -1579,6 +1598,10 @@ Structures that would hold references, such as graphs, hold list indices instead
   `kind`, reads the member its tag names and reports `union_tag_not_found` and `union_tag_invalid` with pydantic's
   text, and the errors of a member carry its tag in the location, as `pet.dog.bark`; the schema is `oneOf` with the
   `discriminator` mapping. A union without a discriminator is read as before, by pydantic's smart mode.
+  `model_config = ConfigDict(val_json_bytes="base64", ser_json_bytes="base64")` reads a `bytes` field of JSON, in this model
+  and in the lists and optionals it holds, from base64 (the URL-safe alphabet first, then the standard one) with
+  `bytes_invalid_encoding` and the crate's message for bad input, and writes it as URL-safe base64 with padding; the schema
+  adds `contentEncoding: "base64"`. `"hex"` is rejected, and a `bytes` field has `format: "binary"` only as a `File()`.
   `validation_alias=AliasChoices("a", "b")` reads the first of the keys a JSON object holds, reports an error at the
   key it read, writes the first one with `by_alias`, and in a call `Model(b=...)` is accepted only for a field that
   holds no check, as pydantic names the key it was given in an error.
@@ -1839,7 +1862,7 @@ documentation pages included. Anything outside the lists below is rejected with 
   a `root_path` on a mounted app, `request.app.state` in a program of several apps, a `servers` list on an app mounted at a path with parameters, and any `request.scope[...]` key other than `root_path`,
   `path`, `method`, `type` and `scheme`.
 - `@app.get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `trace`, `api_route(methods=[...])` and
-  `app.add_api_route(path, function, ...)` take `status_code` (a number or `status.HTTP_...`), `summary`,
+  `app.add_api_route(path, function, ...)` take `status_code` (a number or `status.HTTP_...`; `status.WS_...` is the close code it names), `summary`,
   `description` (else the docstring), `response_description`, `operation_id`, `tags`, `dependencies`, `responses`,
   `deprecated`, `include_in_schema`, `name`, `callbacks`, `openapi_extra`, `response_model` with its `_exclude_none`, `_exclude_unset`,
   `_exclude_defaults`, `_by_alias`, `_include` and `_exclude` options, and `response_class` of `JSONResponse`,
@@ -1864,12 +1887,24 @@ documentation pages included. Anything outside the lists below is rejected with 
   which the document shows as the examples of the parameter or of the body. A `list` cookie is one value, as in FastAPI,
   where a `list` query parameter, header or form field takes every occurrence. A `Header` model reads each field from
   the header of its name with hyphens, reports a violation under that name, and a model with `extra="forbid"`
-  rejects every other header. Errors are
+  rejects every other header. `Form(discriminator="kind")` on `Person | Company` or `Person | Company | None` reads the
+  form fields into the member its tag names (a nullable one is `None` when no field of any member is sent), reports
+  `union_tag_not_found` and `union_tag_invalid`, and lists the body in `/openapi.json` as FastAPI does, with `oneOf` and the
+  `discriminator` mapping. `FastAPI(max_body_size=N)` (also on `APIRouter(...)`, `include_router(...)` and a route, the
+  innermost wins) answers a body over `N` bytes with 413 `{"detail": "Content Too Large"}` where the route reads a body,
+  and with a plain 413 where it does not and the `Content-Length` is over `N`; `form_limits={"max_fields": 1000,
+  "max_files": 1000, "max_part_size": 1048576}` merges per key and ends a form over a limit with 400 and starlette's text.
+  A mounted app does not inherit the limit. Errors are
   collected in FastAPI's order (dependencies, path, query, header, cookie, body) into the 422 body. An `int` is 64 bits
   wide, so a larger number in a request is an `int_overflow` error, and a `\\ud800` escape without its pair is invalid
   JSON, because a `str` holds only text UTF-8 can write.
 - `Depends(f)`, `Depends(instance)` of a module constant whose class defines `__call__`, `Security(f, scopes=[...])`, `Annotated[C, Depends()]` for a class and `dependencies=[...]` run in
-  FastAPI's order, each function once per request unless `use_cache=False`. A `def` or `async def` that yields once is
+  FastAPI's order, each function once per request unless `use_cache=False`. `Depends(f, scope="lifespan")` (on the app, a
+  router, a route or a parameter) runs once at startup, before the app's own `lifespan`, in the order FastAPI solves it
+  (the dependencies of the app, then of each route, a dependency's own lifespan dependencies first), and each request
+  reads the value it gave; a `yield` runs its end at shutdown. Its parameters are lifespan dependencies too, it takes
+  no `use_cache=False`, no override, and a mounted app cannot have one, because Starlette never runs that app's
+  lifespan. A `def` or `async def` that yields once is
   written into the route around the rest of it, as `with` would hold it, so what follows the `yield` runs after the
   handler and an exception of the handler is raised at the `yield`. A dependency may leave out its return type, as
   any function may: the route takes the type its `return` gives, or `yield` for a generator, and `None` when it gives
@@ -1918,7 +1953,10 @@ documentation pages included. Anything outside the lists below is rejected with 
   `auto_error` and the options of its class as literals. A missing or wrong credential is the 401 answer `Not
   authenticated` with FastAPI's `WWW-Authenticate` (`Bearer`, `Digest`, `Basic` or `Basic realm="..."`, `APIKey`), or
   `None` with `auto_error=False`; a `HTTPBasic` header that is not base64 of `user:password` is a 401 either way. `HTTPBearer`,
-  `HTTPDigest` and `HTTPBasic` give `HTTPAuthorizationCredentials` or `HTTPBasicCredentials`, and `OAuth2PasswordRequestForm`
+  `HTTPDigest` and `HTTPBasic` give `HTTPAuthorizationCredentials` or `HTTPBasicCredentials`, a scheme may be written
+  inside `Depends(...)`, and a class of the program may extend one of these classes and define only
+  `make_not_authenticated_error(self)` as `return HTTPException(...)` that does not read `self` (its name is then the
+  scheme's name in `/openapi.json`, as FastAPI uses the name of the class), and `OAuth2PasswordRequestForm`
   and `OAuth2PasswordRequestFormStrict` read the form of the token route with `scopes` split as FastAPI splits it. A
   `SecurityScopes` parameter of a dependency holds the scopes of every `Security` on the way down to it, a dependency
   that uses scopes runs once for each set of scopes, and `/openapi.json` lists the schemes under `securitySchemes` and
@@ -2004,10 +2042,15 @@ documentation pages included. Anything outside the lists below is rejected with 
   parameters are merged into Swagger UI's defaults and `initOAuth` is called as `get_swagger_ui_html` writes it; a
   `swagger_ui_oauth2_redirect_url` of `None` leaves the redirect page and its option out. `separate_input_output_schemas=False`
   gives every model one schema, except a model with a computed field. `strict_content_type=False` (also on `APIRouter(...)`
-  and on a route) reads a JSON body that comes without a `Content-Type`. `max_body_size`, `form_limits`, `telemetry` and
-  `route_class` are rejected with their reason, as are `get_openapi`, `get_swagger_ui_html`, `get_redoc_html`,
-  `app.openapi = f`, `app.openapi_schema`, a subclass of `Request`, `APIRoute` or a response class, and `UJSONResponse`
-  (which writes `/` escaped). `ORJSONResponse` is written as `JSONResponse`.
+  and on a route) reads a JSON body that comes without a `Content-Type`. `telemetry` and
+  `route_class` are rejected with their reason, as are `get_openapi`, `app.openapi = f`, `app.openapi_schema`, a subclass of `Request`, `APIRoute` or a response class, and `UJSONResponse`
+  (which writes `/` escaped, and whose float and escape rules typethon cannot check without `ujson`). `ORJSONResponse` is
+  written as `JSONResponse`. `get_swagger_ui_html(...)`, `get_redoc_html(...)` and `get_swagger_ui_oauth2_redirect_html()`
+  called in a route are worked out when the program is compiled, as the pages of `/docs` and `/redoc` are, and answer
+  the same bytes as `HTMLResponse` of FastAPI's page: their arguments are literals, module constants, `app.title`,
+  `app.openapi_url`, `app.swagger_ui_oauth2_redirect_url`, `app.swagger_ui_parameters`, `app.swagger_ui_init_oauth` and
+  the like read from the options of `FastAPI(...)`, joined with `+`; an argument that is known only when the program runs
+  is rejected. `app.swagger_ui_oauth2_redirect_url` may also be the path of a route.
 - `response_class=FileResponse` on a route that returns a path sends that file as `FileResponse(path)` does. A route
   with `response_model=None` may return a `Response` or a value (`-> JSONResponse | dict`); without it, FastAPI itself
   rejects the annotation, and so does typethon.

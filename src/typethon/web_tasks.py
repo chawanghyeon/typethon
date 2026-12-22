@@ -2,7 +2,7 @@ import ast
 import copy
 from dataclasses import dataclass, field
 
-from typethon.astutil import assigned_name, loaded, placed, subscripted, tree_text
+from typethon.astutil import assigned_name, literal_type_name, loaded, placed, subscripted, tree_text
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.web_names import V, w
@@ -26,6 +26,7 @@ class Scheduled:
         found = self.unit.defined(e)
         if not isinstance(found, ast.FunctionDef | ast.AsyncFunctionDef):
             raise error_at(e, Code.INVALID_ARGUMENTS, "`add_task` takes a function of this program, then its arguments")
+        typed(found)
         self.targets.setdefault(found.name, found)
         return list(self.targets).index(found.name) + 1
 
@@ -84,6 +85,21 @@ class Scheduled:
         given = ", ".join(f"{arg.arg}={w('copy')}({call}.{arg.arg})" for arg, _ in signature(node))
         run = f"{'await ' if isinstance(node, ast.AsyncFunctionDef) else ''}{node.name}({given})"
         return f"        if kind == {i}:\n            at{i} += 1\n            {run}"
+
+
+def typed(function: Function) -> None:
+    for arg, default in signature(function):
+        if arg.annotation is not None:
+            continue
+        kind = literal_type_name(default)
+        if kind is None:
+            raise error_at(
+                arg,
+                Code.MISSING_ANNOTATION,
+                f"`{arg.arg}` needs a type: `add_task` keeps its value in a class made from `{function.name}`",
+                help_only(f"write the type of `{arg.arg}`"),
+            )
+        arg.annotation = loaded(kind, arg)
 
 
 def call_class(i: int, node: Function, unit: Unit) -> str:

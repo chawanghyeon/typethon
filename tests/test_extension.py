@@ -696,6 +696,9 @@ def test_all_lists_the_functions_python_can_call(tmp_path: Path) -> None:
 
 PROGRAM_ONLY = (
     "argparse_",
+    "branch_borrow_or_own",
+    "module_table_filled_later",
+    "params_from_calls",
     "random_of_objects",
     "borrowed_into_constructor",
     "changed_globals",

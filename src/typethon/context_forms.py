@@ -14,7 +14,7 @@ from typethon.astutil import (
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.fs import HIDDEN
-from typethon.import_forms import imports_module, module_reads, plain_import, unfold_imports
+from typethon.import_forms import dropped_imports, imports_module, module_reads, unfold_imports
 
 MODULE = "contextlib"
 FORMS = ("suppress", "nullcontext", "closing", "redirect_stdout", "redirect_stderr")
@@ -142,10 +142,9 @@ def lower_contextlib(tree: ast.Module) -> None:
         if node.attr in FORMS:
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"`{found}` {ONLY_WITH}")
         raise error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`")
-    start = next((i for i, s in enumerate(tree.body) if plain_import(s, MODULE)), 0)
-    anchor = tree.body[start] if tree.body else None
-    tree.body = [s for s in tree.body if not plain_import(s, MODULE)]
-    if forms.kept and anchor is not None:
+    dropped = dropped_imports(tree, MODULE)
+    if forms.kept and dropped is not None:
+        start, anchor = dropped
         names = [placed(ast.alias(n), anchor) for n in sorted(forms.kept)]
         tree.body.insert(start, placed(ast.ImportFrom(MODULE, names, 0), anchor))
 

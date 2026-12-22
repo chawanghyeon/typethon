@@ -37,6 +37,7 @@ from typethon.errors import (
     replaced,
 )
 from typethon.imports import IMPORTED_MODULES, IMPORTED_NAMES, UNTYPED, untyped_error
+from typethon.inferred_params import argument_type
 from typethon.program import INIT, Func, Param, ParamKind, RefMode, Var, boxed_classes, held_classes, public
 from typethon.resolve import inline_value
 from typethon.special import CHANGING, SPECIAL
@@ -698,7 +699,7 @@ class Collector(CheckContext):
                 if is_callable(ann)
                 else self.resolve(ann)
                 if ann is not None
-                else self.self_type
+                else self.unwritten(func, arg)
             )
         assert t is not None
         if func.receiver and not func.params and t != self.self_type:
@@ -721,6 +722,11 @@ class Collector(CheckContext):
         only = bool(vars(arg).get("positional_only"))
         param = Param(arg.arg, t, taken, value, kind, only=only, inferred=taken is not mode and not keywords)
         self.add_param(func, arg, param)
+
+    def unwritten(self, func: Func, arg: ast.arg) -> Type | None:
+        if func.receiver and not func.params:
+            return self.self_type
+        return argument_type(self.module.modes, func.name, arg.arg)
 
     def parameter_function(self, func: Func, arg: ast.arg, ann: ast.Subscript, mode: Mode) -> FnT | BoxFnT:
         sig = self.callable_type(ann)

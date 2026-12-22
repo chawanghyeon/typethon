@@ -1,0 +1,7 @@
+error[missing-annotation]: parameter `x` needs a type annotation
+ --> module_param_needs_annotation.py:4:11
+  |
+4 | def twice(x) -> int:
+  |           ^
+
+1 error

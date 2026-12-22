@@ -94,6 +94,11 @@ BYTES_LIST_DEFS = [
     f"static tt_L_bytes tt_bytes_{name}(tt_bytes *s, tt_bytes *sep, int64_t limit, int line) {{ "
     f"tt_bytes_parts p = tt_bytes_{name}_parts(s, sep, limit, line); return (tt_L_bytes){{p.data, p.len, p.cap}}; }}"
     for name in ("split", "rsplit")
+] + [
+    "static tt_L_bytes tt_file_readlines_bytes(tt_file *f, int line) { tt_L_bytes r = tt_new_L_bytes(0); "
+    "for (;;) { tt_bytes b = tt_file_readline(f, line); "
+    "if (tt_unwinding) { tt_drop_L_bytes(&r); return (tt_L_bytes){0}; } "
+    "if (b.len == 0) { tt_drop_bytes(&b); return r; } tt_push_L_bytes(&r, b); } }",
 ]
 FILE_LIST_DEFS = [
     "static tt_L_str tt_file_readlines(tt_file *f, int line) { tt_L_str r = tt_new_L_str(0); "

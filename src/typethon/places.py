@@ -148,6 +148,8 @@ class Places(CheckContext):
         if self.bindings.key(e) not in init.vars:
             self.check_aside(init)
         built = init.vars.get(e.id)
+        if built is None and e.id in init.waiting:
+            raise CompileError()
         if built is None:
             assert init.node in self.errors.broken
             raise CompileError()

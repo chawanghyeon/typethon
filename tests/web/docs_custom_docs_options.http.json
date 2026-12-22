@@ -1,0 +1,9 @@
+[
+  {"method": "GET", "path": "/docs"},
+  {"method": "GET", "path": "/plain-docs"},
+  {"method": "GET", "path": "/auth/redirect"},
+  {"method": "GET", "path": "/redoc"},
+  {"method": "GET", "path": "/redoc-fonts"},
+  {"method": "GET", "path": "/api/schema.json"},
+  {"method": "GET", "path": "/items/4"}
+]

@@ -1,0 +1,7 @@
+error[invalid-arguments]: the lifespan dependency `count` needs `limit` to be a dependency with `scope="lifespan"`
+ --> lifespan_dependency_param.py:4:11
+  |
+4 | def count(limit: int = 1) -> int:
+  |           ^^^^^^^^^^
+
+1 error

@@ -5,8 +5,11 @@ from dataclasses import dataclass, field
 
 from typethon.astutil import (
     Comprehension,
+    assigned_targets,
+    assigned_value,
     bound_in,
     bound_names,
+    names_within,
     order_of,
     parents_in,
     placed,
@@ -21,10 +24,17 @@ from typethon.syntax import collected, is_store
 
 
 class Resolver:
-    def __init__(self, fresh: Callable[[], str], bindings: Bindings, split: dict[ast.For, set[str]]) -> None:
+    def __init__(
+        self,
+        fresh: Callable[[], str],
+        bindings: Bindings,
+        split: dict[ast.For, set[str]],
+        branches: dict[int, set[str]] | None = None,
+    ) -> None:
         self.fresh = fresh
         self.bindings = bindings
         self.split = split
+        self.branches = branches or {}
         self.ribs: list[dict[str, str]] = []
         self.bound: set[str] = set()
         self.caught: set[str] = set()
@@ -87,6 +97,13 @@ class Resolver:
         self.ribs.pop()
         self.visit_all(s.orelse)
 
+    def scope_If(self, s: ast.If) -> None:
+        self.visit(s.test)
+        for block in (s.body, s.orelse):
+            self.ribs.append({name: name + self.fresh() for name in sorted(self.branches.get(id(block), ()))})
+            self.visit_all(block)
+            self.ribs.pop()
+
     def scope_ExceptHandler(self, h: ast.ExceptHandler) -> None:
         self.visit_all([] if h.type is None else [h.type])
         rib = {}
@@ -148,7 +165,7 @@ def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bi
     probe = Resolver(fresh, Bindings(), {})
     probe.globals = shared
     probe.visit_all(func.body)
-    resolver = Resolver(fresh, bindings, loop_splits(func, probe.bindings))
+    resolver = Resolver(fresh, bindings, loop_splits(func, probe.bindings), branch_splits(func, probe.bindings, shared))
     resolver.globals = shared
     resolver.visit_all(func.body)
     outside = parameters(func) | resolver.bound
@@ -169,6 +186,55 @@ def loop_splits(func: ast.FunctionDef, bindings: Bindings) -> dict[ast.For, set[
         for loop in loops:
             if name in bindings.targets(loop.target) and separable(loop, name, every, parents, bindings):
                 split.setdefault(loop, set()).add(name)
+    return split
+
+
+def mentions(nodes: Iterable[ast.AST], name: str, bindings: Bindings) -> bool:
+    return bool(bindings.names_in(nodes, {name}))
+
+
+def starts_fresh(block: list[ast.stmt], name: str, bindings: Bindings) -> bool:
+    first = next((s for s in block if mentions([s], name, bindings)), None)
+    if not isinstance(first, ast.Assign | ast.AnnAssign):
+        return False
+    value = assigned_value(first)
+    if value is None:
+        return False
+    targets = assigned_targets(first)
+    direct = [t for t in targets if isinstance(t, ast.Name) and bindings.key(t) == name]
+    return len(bindings.names_in(targets, {name})) == len(direct) > 0 and not mentions([value], name, bindings)
+
+
+def leaf_blocks(s: ast.If, name: str, bindings: Bindings) -> list[list[ast.stmt]] | None:
+    if mentions([s.test], name, bindings):
+        return None
+    leaves: list[list[ast.stmt]] = []
+    for block in (s.body, s.orelse):
+        if not mentions(block, name, bindings):
+            continue
+        nested = block[0] if len(block) == 1 and isinstance(block[0], ast.If) else None
+        inner = leaf_blocks(nested, name, bindings) if nested is not None else None
+        if nested is None and starts_fresh(block, name, bindings):
+            inner = [block]
+        if inner is None:
+            return None
+        leaves += inner
+    return leaves
+
+
+def branch_splits(func: ast.FunctionDef, bindings: Bindings, shared: frozenset[str]) -> dict[int, set[str]]:
+    ifs = [n for n in ast.walk(func) if isinstance(n, ast.If)]
+    names = names_within(func) if ifs else []
+    sites: dict[str, set[int]] = {}
+    for n in names:
+        sites.setdefault(bindings.key(n), set()).add(id(n))
+    held = [(sum(1 for _ in ast.walk(s)), s, {id(n) for n in ast.walk(s)}) for s in ifs]
+    split: dict[int, set[str]] = {}
+    for name in sorted({bindings.key(n) for n in names if is_store(n)} - parameters(func) - shared):
+        inside = [(size, s) for size, s, ids in held if sites[name] <= ids]
+        leaves = leaf_blocks(min(inside, key=lambda pair: pair[0])[1], name, bindings) if inside else None
+        for block in leaves if leaves is not None and len(leaves) > 1 else []:
+            split.setdefault(id(block), set()).add(name)
     return split
 
 

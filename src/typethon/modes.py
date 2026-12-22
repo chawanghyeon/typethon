@@ -57,6 +57,8 @@ class Modes:
     optional: dict[tuple[str, str], Type] = field(default_factory=dict)
     functions: set[tuple[str, str]] = field(default_factory=set)
     keyed: dict[Span, str] = field(default_factory=dict)
+    tables: dict[str, Type] = field(default_factory=dict)
+    arguments: dict[tuple[str, str], Type] = field(default_factory=dict)
 
     def widen(self, func: str, t: Type) -> None:
         self.returns[func] = t

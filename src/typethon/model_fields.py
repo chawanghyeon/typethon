@@ -62,6 +62,8 @@ CONFIG_KEYS = (
     "validate_default",
     "validate_assignment",
     "arbitrary_types_allowed",
+    "val_json_bytes",
+    "ser_json_bytes",
 )
 BOOLEAN_CONFIG = (
     "frozen",
@@ -75,6 +77,7 @@ BOOLEAN_CONFIG = (
     "arbitrary_types_allowed",
 )
 STRING_LENGTHS = ("str_min_length", "str_max_length")
+BYTES_CONFIG = ("val_json_bytes", "ser_json_bytes")
 EXTRAS = ("ignore", "forbid", "allow")
 EXTRA = "model_extra"
 REFUSED_CONFIG = {
@@ -170,6 +173,8 @@ class Config:
     validate_default: bool = False
     validate_assignment: bool = False
     arbitrary_types_allowed: bool = False
+    val_json_bytes: str = "utf8"
+    ser_json_bytes: str = "utf8"
     settings: bool = False
     env_prefix: str = ""
     env_files: tuple[str, ...] = ()
@@ -498,6 +503,9 @@ def config_items(value: ast.expr) -> dict[str, ast.expr]:
     raise error_at(value, Code.UNSUPPORTED_SYNTAX, "`model_config` is `ConfigDict(...)` with keyword arguments")
 
 
+WRITTEN_TABLE = "`{name}` is a dict with text keys, written out"
+
+
 def text_keyed(at: ast.expr, value: object, shape: str) -> dict[str, object]:
     if not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
         raise error_at(at, Code.INVALID_ARGUMENT_TYPE, shape)
@@ -589,11 +597,22 @@ def extra_mode(value: ast.expr) -> str:
     return extra
 
 
+def bytes_encoding(value: ast.expr, key: str) -> str:
+    found = string_literal(value)
+    if found == "hex":
+        raise error_at(value, Code.UNSUPPORTED_SYNTAX, f'`{key}` is "utf8" or "base64"; typethon does not read "hex"')
+    if found not in ("utf8", "base64"):
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f'`{key}` is "utf8" or "base64", written out')
+    return found
+
+
 def set_named_config(config: Config, key: str, value: ast.expr) -> None:
     if key == "alias_generator":
         if not isinstance(value, ast.Name) or value.id not in ALIAS_GENERATORS:
             raise error_at(value, Code.UNSUPPORTED_SYNTAX, "`alias_generator` is `to_camel`, `to_pascal` or `to_snake`")
         config.alias_generator = value.id
+    elif key in BYTES_CONFIG:
+        setattr(config, key, bytes_encoding(value, key))
     elif key == "title":
         config.title = string_literal(value)
     elif key == "json_schema_extra":

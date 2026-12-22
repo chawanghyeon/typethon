@@ -66,6 +66,7 @@ from typethon.types import (
     OptT,
     TupleT,
     Type,
+    UnionT,
     VarTupleT,
     ancestors,
     hashable,
@@ -75,6 +76,7 @@ from typethon.types import (
     present,
     shared_items,
     show,
+    wrapped_by,
 )
 
 UNPACK = help_only("unpack it into a variable of its own, or store `copy.deepcopy` of each item")
@@ -95,6 +97,8 @@ def is_field_path(e: ast.expr) -> bool:
 
 
 class Statements(CheckContext):
+    wraps: dict[ast.expr, OptT | UnionT]
+
     def stmt(self, s: ast.stmt) -> None:
         handler = getattr(self, f"stmt_{type(s).__name__}", None)
         if handler is None:
@@ -230,11 +234,21 @@ class Statements(CheckContext):
                 continue
             self.note_change(part)
             var = self.variable(part)[1]
-            kind = Kind.VIEW if lent else Kind.LOCAL
-            if var is not None and (var.kind is not kind or var.type != elem):
-                raise mismatch(part, elem, part.id, var.type)
-            self.bind_local(func, part, var, elem, kind)
+            if var is not None:
+                self.unpack_over(part, var, elem, lent)
+            self.bind_local(func, part, var, elem, Kind.VIEW if lent else Kind.LOCAL)
         self.destructures[s] = Destructure.UNPACK
+
+    def unpack_over(self, part: ast.Name, var: Var, elem: Type, lent: bool) -> None:
+        kind = Kind.VIEW if lent else Kind.LOCAL
+        if var.kind is not kind and not (var.kind in (Kind.READ, Kind.OWN) and not lent):
+            raise mismatch(part, elem, part.id, var.type)
+        if var.type == elem:
+            return
+        if not wrapped_by(elem, var.type):
+            raise mismatch(part, elem, part.id, var.type)
+        assert isinstance(var.type, OptT | UnionT)
+        self.wraps[part] = var.type
 
     def unpacked_fields(self, s: ast.Assign, t: Type) -> tuple[Type, ...]:
         if isinstance(t, ClassT) and s in self.unpacked:

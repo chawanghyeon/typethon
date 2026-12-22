@@ -1,0 +1,14 @@
+[
+  {"method": "POST", "path": "/contacts/", "form": {"contact_type": "person", "name": "Rick", "token": "secret"}},
+  {"method": "POST", "path": "/contacts/", "form": {"contact_type": "person", "name": "Rick", "notification_type": "email", "email": "rick@example.com", "token": "secret"}},
+  {"method": "POST", "path": "/contacts/", "form": {"contact_type": "person", "name": "Rick", "notification_type": "sms", "phone": "+123456789", "token": "secret"}},
+  {"method": "POST", "path": "/contacts/", "form": {"contact_type": "company", "company_name": "Acme", "token": "secret"}},
+  {"method": "POST", "path": "/contacts/", "form": {"contact_type": "company", "company_name": "Acme", "notification_type": "email", "email": "rick@example.com", "token": "secret"}},
+  {"method": "POST", "path": "/contacts/", "form": {"contact_type": "company", "company_name": "Acme", "notification_type": "sms", "phone": "+123456789", "token": "secret"}},
+  {"method": "POST", "path": "/contacts/", "form": {"token": "secret"}},
+  {"method": "POST", "path": "/contacts/", "form": {"token": "secret", "contact_type": "person"}},
+  {"method": "POST", "path": "/contacts/", "form": {"token": "secret", "contact_type": "person", "name": "Rick", "notification_type": "sms"}},
+  {"method": "POST", "path": "/contacts/", "form": {"contact_type": "person", "name": "Rick"}},
+  {"method": "POST", "path": "/contacts/", "form": {"token": "secret", "contact_type": "nope", "name": "Rick"}},
+  {"method": "POST", "path": "/contacts/", "form": {"token": "secret", "contact_type": "person", "name": "Rick", "notification_type": "fax"}}
+]

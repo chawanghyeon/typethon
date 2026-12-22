@@ -21,11 +21,12 @@ from typethon.exception_classes import base_initializer
 from typethon.import_forms import given_arguments
 from typethon.natives import made_name
 from typethon.web_classify import rewrite_signature
+from typethon.web_docs import DOCS_PARAMS, docs_html
 from typethon.web_handlers import JsonText
 from typethon.web_lower import WebProgram
 from typethon.web_names import CANONICAL, CHANGED, V, intrinsic_call
 from typethon.web_options import ROUTE_HANDLER_FIX
-from typethon.web_params import Function, Unit, keywords, leaf, signature
+from typethon.web_params import Function, Literals, Unit, keywords, leaf, signature
 from typethon.web_stream import collected, makes_async
 from typethon.web_tasks import Scheduled
 from typethon.web_urls import Urls, lower_url_call
@@ -53,8 +54,8 @@ SOCKET_JSON = ("receive_json", "send_json")
 SOCKET_ITERS = {"iter_text": "receive_text", "iter_bytes": "receive_bytes"}
 DEFAULT_STATUS = {"RedirectResponse": 307}
 DOCS_PAGE = (
-    "writes a documentation page when the program runs",
-    "give `swagger_ui_parameters`, `swagger_ui_init_oauth`, `docs_url` and `redoc_url` to `FastAPI(...)`",
+    "writes a documentation page where it is called, so it is only supported as a call",
+    "call it in a route with arguments known when the program is compiled",
 )
 EVENT_FIELDS = ("data", "raw_data", "event", "id", "retry", "comment")
 REFUSED = {
@@ -169,6 +170,7 @@ class Names(ast.NodeTransformer):
         self.urls = Urls({}, "", own, needs)
         self.scheduled = Scheduled(unit)
         self.returned: set[int] = set()
+        self.literals = Literals(unit)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
         return self.within(node)
@@ -276,7 +278,17 @@ class Names(ast.NodeTransformer):
     def lowered_call(self, node: ast.Call, leaf: str | None) -> ast.expr | None:
         if leaf in ("BackgroundTask", "BackgroundTasks"):
             return self.task_value(node, leaf)
+        if leaf in DOCS_PARAMS:
+            return self.docs_response(node, leaf)
         return lower_url_call(node, self.urls, self.visit)
+
+    def docs_response(self, node: ast.Call, leaf: str) -> ast.expr:
+        page = placed(ast.Constant(docs_html(node, leaf, self.literals)), node)
+        status = placed(ast.Constant(200), node)
+        media = placed(ast.Constant(MEDIA["HTMLResponse"]), node)
+        return self.made_response(
+            [encoded(page), status, media, placed(ast.Constant(None), node)], "made_response", node
+        )
 
     def task_value(self, node: ast.Call, leaf: str) -> ast.expr:
         self.scheduled.used = True
@@ -488,6 +500,7 @@ def rewrite_program(program: WebProgram, errors: Diagnostics) -> None:
     names = Names(program.unit, routes, program.needs, named_methods(program.body))
     names.urls = Urls(program.urls, program.app.variable, names.own, program.needs)
     names.scheduled = program.scheduled
+    names.literals.apps = {app.variable: app for app in program.apps}
     for node in program.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == program.app.lifespan:
             node.args.args = []

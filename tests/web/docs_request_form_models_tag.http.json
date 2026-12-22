@@ -1,0 +1,10 @@
+[
+  {"method": "POST", "path": "/contacts/", "form": {}},
+  {"method": "POST", "path": "/contacts/", "form": {"kind": "person", "name": "Rick"}},
+  {"method": "POST", "path": "/contacts/", "form": {"kind": "company", "company_name": "Acme"}},
+  {"method": "POST", "path": "/contacts/", "form": {"kind": "person"}},
+  {"method": "POST", "path": "/contacts/", "form": {"kind": "company"}},
+  {"method": "POST", "path": "/contacts/", "form": {"name": "Rick"}},
+  {"method": "POST", "path": "/contacts/", "form": {"kind": "unknown"}},
+  {"method": "POST", "path": "/contacts/", "form": {"kind": "person", "name": "Rick", "company_name": "Acme"}}
+]

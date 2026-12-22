@@ -1,8 +1,7 @@
-error[unsupported-syntax]: `get_swagger_ui_html` writes a documentation page when the program runs, which is not supported
- --> custom_docs_page.py:9:12
+error[invalid-argument-type]: `title` must be a literal, known at compile time
+ --> custom_docs_page.py:9:67
   |
-9 |     return get_swagger_ui_html(openapi_url="/openapi.json", title="Docs")
-  |            ^^^^^^^^^^^^^^^^^^^
-  = help: give `swagger_ui_parameters`, `swagger_ui_init_oauth`, `docs_url` and `redoc_url` to `FastAPI(...)`
+9 |     return get_swagger_ui_html(openapi_url="/openapi.json", title=title)
+  |                                                                   ^^^^^
 
 1 error

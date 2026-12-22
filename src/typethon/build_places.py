@@ -54,12 +54,20 @@ from typethon.types import (
     holds_views,
     is_copy,
     lent_empty,
+    wrapping,
 )
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript, ast.NamedExpr)
 
 
 class PlaceBuilder(RaiseBuilder):
+    def wrapped_part(self, at: ast.expr, part: Operand, t: Type, wrap: OptT | UnionT) -> Operand:
+        for outer in reversed([wrap, *wrapping(wrap, t)]):
+            inner = self.temp(outer, at)
+            self.push(Assign(Place(inner), Aggregate(outer, (part,)), span_of(at)))
+            part = moved(Place(inner), outer)
+        return part
+
     def borrow(self, value: ast.expr, held: Place, where: Span) -> None:
         decl = self.locals[held.local]
         kind = decl.ref or RefKind.SHARED

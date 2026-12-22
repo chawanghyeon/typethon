@@ -14,10 +14,31 @@ typedef struct {
     int64_t header_count;
 } tt_form_item;
 
+enum { TT_CAP_FIELDS, TT_CAP_FILES, TT_CAP_PART };
+
 typedef struct {
     tt_form_item *items;
-    int64_t count, fields, files;
+    int64_t count, fields, files, cap[3];
+    bool custom;
+    char message[96];
 } tt_form;
+
+static int64_t tt_form_cap(const tt_form *f, int which) {
+    if (f->custom) return f->cap[which];
+    return which == TT_CAP_PART ? TT_PART_LIMIT : TT_FORM_LIMIT;
+}
+
+static const char *tt_form_too_many(tt_form *f, bool files) {
+    int64_t most = tt_form_cap(f, files ? TT_CAP_FILES : TT_CAP_FIELDS);
+    if (files) snprintf(f->message, sizeof f->message, "Too many files. Maximum number of files is %lld.", (long long)most);
+    else snprintf(f->message, sizeof f->message, "Too many fields. Maximum number of fields is %lld.", (long long)most);
+    return f->message;
+}
+
+static const char *tt_form_too_big(tt_form *f, const char *what) {
+    snprintf(f->message, sizeof f->message, "%s exceeded maximum size of %lldKB.", what, (long long)(tt_form_cap(f, TT_CAP_PART) / 1024));
+    return f->message;
+}
 
 
 static tt_str tt_safe_decode(const char *p, int64_t n, int mode) {
@@ -203,8 +224,8 @@ static const char *tt_part_identity(tt_form_item *it, tt_str *disposition, int m
 
 static const char *tt_part_count(tt_form *f, tt_form_item *it) {
     int64_t *counter = it->is_file ? &f->files : &f->fields;
-    if (++*counter <= TT_FORM_LIMIT) return NULL;
-    return it->is_file ? "Too many files. Maximum number of files is 1000." : "Too many fields. Maximum number of fields is 1000.";
+    if (++*counter <= tt_form_cap(f, it->is_file ? TT_CAP_FILES : TT_CAP_FIELDS)) return NULL;
+    return tt_form_too_many(f, it->is_file);
 }
 
 static const char *tt_part(tt_form *f, tt_str *body, int64_t *at, tt_text *delim, int mode) {
@@ -214,7 +235,7 @@ static const char *tt_part(tt_form *f, tt_str *body, int64_t *at, tt_text *delim
     if (!error) error = tt_part_identity(&it, &disposition, mode);
     if (!error) error = tt_part_count(f, &it);
     int64_t end = error ? -1 : tt_find_bytes(body->ptr, body->len, *at, delim->ptr, (int64_t)delim->len);
-    if (!error && end >= 0 && !it.is_file && end - *at > TT_PART_LIMIT) error = "Part exceeded maximum size of 1024KB.";
+    if (!error && end >= 0 && !it.is_file && end - *at > tt_form_cap(f, TT_CAP_PART)) error = tt_form_too_big(f, "Part");
     if (!error && end >= 0) {
         if (it.is_file) it.data = tt_str_new(body->ptr + *at, end - *at);
         else it.text = tt_safe_decode(body->ptr + *at, end - *at, mode);
@@ -254,8 +275,8 @@ static const char *tt_urlencoded(tt_form *f, tt_str *body) {
         int64_t eq = at;
         while (eq < end && p[eq] != '=') eq++;
         int64_t vstart = eq < end ? eq + 1 : end;
-        if (eq - at > TT_PART_LIMIT || end - vstart > TT_PART_LIMIT) return "Field exceeded maximum size of 1024KB.";
-        if (++f->fields > TT_FORM_LIMIT) return "Too many fields. Maximum number of fields is 1000.";
+        if ((eq - at) + (end - vstart) > tt_form_cap(f, TT_CAP_PART)) return tt_form_too_big(f, "Field");
+        if (++f->fields > tt_form_cap(f, TT_CAP_FIELDS)) return tt_form_too_many(f, false);
         tt_form_item it = tt_item_new();
         it.name = tt_unquote_plus(p + at, eq - at);
         it.text = tt_unquote_plus(p + vstart, end - vstart);

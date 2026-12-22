@@ -688,14 +688,20 @@ def validate_async_method(node: ast.FunctionDef, kind: str | None) -> None:
         raise error_at(node, Code.INVALID_ASYNC, f"`{node.name}` cannot be `async`: {reason}")
 
 
-def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:
+def inferrable(node: ast.FunctionDef) -> set[str]:
+    plain = node.args.args
+    return {a.arg for a in plain[: len(plain) - len(node.args.defaults)]}
+
+
+def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: bool = False) -> None:
     merge_positional_only(node)
     seen: set[str] = set()
+    open_names = inferrable(node) if inferring else set()
     for i, arg in enumerate(every_arg(node)):
         if arg.arg in seen:
             raise error_at(arg, Code.INVALID_SYNTAX, f"duplicate argument '{arg.arg}' in function definition")
         seen.add(arg.arg)
-        if arg.annotation is None and not (receiver and i == 0):
+        if arg.annotation is None and not (receiver and i == 0) and arg.arg not in open_names:
             raise error_at(arg, Code.MISSING_ANNOTATION, f"parameter `{arg.arg}` needs a type annotation")
     for bound in [n for f in ast.walk(node) if isinstance(f, ast.Lambda) for n in ast.walk(f.body)]:
         if isinstance(bound, ast.NamedExpr):

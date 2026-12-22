@@ -29,6 +29,8 @@ class Settings:
     unique_id: str | None = None
     response_class: ast.expr | None = None
     strict_content: bool | None = None
+    max_body: int | None = None
+    form_limits: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -83,6 +85,8 @@ def combine(outer: Settings, inner: Settings) -> Settings:
         unique_id=inner.unique_id or outer.unique_id,
         response_class=outer.response_class if inner.response_class is None else inner.response_class,
         strict_content=outer.strict_content if inner.strict_content is None else inner.strict_content,
+        max_body=outer.max_body if inner.max_body is None else inner.max_body,
+        form_limits={**outer.form_limits, **inner.form_limits},
     )
 
 

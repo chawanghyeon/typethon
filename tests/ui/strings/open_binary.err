@@ -1,8 +1,8 @@
-error[unsupported-syntax]: a binary file is not supported yet
- --> open_binary.py:2:27
+error[invalid-arguments]: a binary file takes no `encoding`, as CPython's `open` raises `ValueError` for it
+ --> open_binary.py:2:42
   |
-2 |     with open("data.bin", "rb") as f:
-  |                           ^^^^
-  = help: open it as text
+2 |     with open("data.bin", "rb", encoding="utf-8") as f:
+  |                                          ^^^^^^^
+  = help: leave `encoding` out, or open the file as text
 
 1 error

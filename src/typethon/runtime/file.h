@@ -7,8 +7,10 @@ typedef struct {
     char *data;
     int64_t len, pos;
     int kind;
-    bool readable, writable, closed, loaded, raw;
+    bool readable, writable, closed, loaded, raw, binary;
 } tt_file;
+typedef tt_file tt_bfile;
+#define tt_drop_bfile tt_drop_file
 
 static tt_file tt_std_stream(int64_t which) {
     tt_file f = {0};
@@ -110,14 +112,20 @@ static tt_file tt_file_open(tt_str *path, char mode, int line) {
     return f;
 }
 
-static bool tt_file_usable(tt_file *f, int line) {
+static tt_file tt_bfile_open(tt_str *path, char mode, int line) {
+    tt_file f = tt_file_open(path, mode, line);
+    f.binary = true;
+    return f;
+}
+
+static bool tt_file_usable(tt_file *f, const char *binary_text, int line) {
     if (!f->closed && f->kind != TT_FILE_NONE) return true;
-    tt_raise(TT_VALUE_ERROR, "I/O operation on closed file.", line);
+    tt_raise(TT_VALUE_ERROR, f->binary ? binary_text : "I/O operation on closed file.", line);
     return false;
 }
 
-static bool tt_file_reading(tt_file *f, int line) {
-    if (!tt_file_usable(f, line)) return false;
+static bool tt_file_reading(tt_file *f, const char *binary_text, int line) {
+    if (!tt_file_usable(f, binary_text, line)) return false;
     if (f->readable) return true;
     tt_raise(TT_O_S_ERROR, "not readable", line);
     return false;
@@ -163,11 +171,11 @@ static bool tt_file_load(tt_file *f, int line) {
     }
     int err = ferror(f->fp) ? errno : 0;
     if (err) tt_raise_os(err, NULL, line);
-    if (err || !tt_decodes(buf, len, line)) {
+    if (err || (!f->binary && !tt_decodes(buf, len, line))) {
         tt_free(buf);
         return false;
     }
-    f->len = f->raw ? len : tt_universal_newlines(buf, len);
+    f->len = f->raw || f->binary ? len : tt_universal_newlines(buf, len);
     f->data = buf;
     f->loaded = true;
     return true;
@@ -193,25 +201,33 @@ static tt_str tt_stdin_text(bool whole, int line) {
     return tt_no_str();
 }
 
-static bool tt_file_ready(tt_file *f, int line) {
-    return tt_file_reading(f, line) && (f->kind == TT_FILE_STDIN || tt_file_load(f, line));
+static bool tt_file_ready(tt_file *f, const char *binary_text, int line) {
+    return tt_file_reading(f, binary_text, line) && (f->kind == TT_FILE_STDIN || tt_file_load(f, line));
 }
 
 static tt_str tt_file_take(tt_file *f, bool whole, int line) {
-    if (!tt_file_ready(f, line)) return tt_no_str();
+    if (!tt_file_ready(f, whole ? "read of closed file" : "readline of closed file", line)) return tt_no_str();
     if (f->kind == TT_FILE_STDIN) return tt_stdin_text(whole, line);
     char *at = f->data + f->pos, *end = whole ? NULL : memchr(at, '\n', (size_t)(f->len - f->pos));
     int64_t n = end ? end - at + 1 : f->len - f->pos;
     f->pos += n;
-    return tt_str_new(at, n);
+    return f->binary ? tt_bytes_new(at, n) : tt_str_new(at, n);
 }
 
 static tt_str tt_file_read(tt_file *f, int line) { return tt_file_take(f, true, line); }
 
 static tt_str tt_file_readline(tt_file *f, int line) { return tt_file_take(f, false, line); }
 
+static tt_bytes tt_file_read_some(tt_file *f, int64_t n, int line) {
+    if (!tt_file_ready(f, "read of closed file", line)) return tt_no_str();
+    int64_t left = f->len - f->pos, k = n < 0 || n > left ? left : n;
+    tt_bytes r = tt_bytes_new(f->data + f->pos, k);
+    f->pos += k;
+    return r;
+}
+
 static int64_t tt_file_write(tt_file *f, tt_str *s, int line) {
-    if (!tt_file_usable(f, line)) return 0;
+    if (!tt_file_usable(f, "write to closed file", line)) return 0;
     if (!f->writable) {
         tt_raise(TT_O_S_ERROR, "not writable", line);
         return 0;
@@ -225,7 +241,7 @@ static int64_t tt_file_write(tt_file *f, tt_str *s, int line) {
         tt_raise_os(errno, NULL, line);
         return 0;
     }
-    return s->chars;
+    return f->binary ? s->len : s->chars;
 }
 
 static void tt_file_close(tt_file *f, int line) {
@@ -239,7 +255,7 @@ static void tt_file_close(tt_file *f, int line) {
 }
 
 static void tt_file_flush(tt_file *f, int line) {
-    if (!tt_file_usable(f, line)) return;
+    if (!tt_file_usable(f, "flush of closed file", line)) return;
     if (f->kind == TT_FILE_STDOUT) tt_out_flush();
     else if (f->kind == TT_FILE_DISK && f->writable && fflush(f->fp) != 0) tt_raise_os(errno, NULL, line);
 }

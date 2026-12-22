@@ -1,5 +1,5 @@
 def main() -> None:
-    with open("data.bin", "rb") as f:
+    with open("data.bin", "rb", encoding="utf-8") as f:
         print(f.read())
 
 

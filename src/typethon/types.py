@@ -195,6 +195,7 @@ UUID = Prim("UUID")
 NONE = Prim("None")
 EXCEPTION = Prim("exception")
 FILE = Prim("file")
+BFILE = Prim("bfile")
 SQLITE_HANDLE = Prim("sqlite")
 SYNC_HANDLE = Prim("sync")
 SYNC_NODE = Prim("syncnode")
@@ -459,6 +460,10 @@ def listed_item(t: Type, listed: bool = True) -> Type:
 
 
 def present(t: Type | None) -> Type | None:
+    return t.inner if isinstance(t, OptT) else t
+
+
+def required_type(t: Type) -> Type:
     return t.inner if isinstance(t, OptT) else t
 
 

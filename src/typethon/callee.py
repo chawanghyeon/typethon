@@ -20,6 +20,7 @@ from typethon.errors import CHANGING_COPY, Applicability, Edit, Fix, error_at, h
 from typethon.exception_values import ExceptionValues
 from typethon.files import SPECIAL_CALLS
 from typethon.fs import is_path_name
+from typethon.inferred_params import ParamInference
 from typethon.key_arguments import NOT_A_KEY
 from typethon.keywords import Hidden, given_twice, keyword_binding, spread_arguments, takes_keywords
 from typethon.math_calls import MathCalls
@@ -145,7 +146,7 @@ def method_owner(t: Type) -> str:
     return next((kind for kind, held in kinds.items() if isinstance(t, held)), t.name if isinstance(t, Prim) else "")
 
 
-class Callee(MathCalls, ExceptionValues, Temporals):
+class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
     math: bool
     copy_module: bool
     import_line: int
@@ -504,7 +505,7 @@ class Callee(MathCalls, ExceptionValues, Temporals):
     def static_owner(self, base: ast.expr) -> tuple[str | None, Var | None]:
         if isinstance(base, ast.Subscript) and generic_name(base) in self.generic_classes:
             return self.class_instance(base).name, None
-        if not isinstance(base, ast.Name):
+        if not isinstance(base, ast.Name) or self.partial_kind(base, ast.expr) is not None:
             return None, None
         var = self.visible(base)
         if var is not None:
@@ -630,9 +631,10 @@ class Callee(MathCalls, ExceptionValues, Temporals):
             return self.call_generic(e, callee, params)
         self.bind_call(e, params, what, qualified_name(callee))
         given = self.arguments.get(e, e.args)
+        self.learn_arguments(callee, params, given)
         for a, p in zip(given, params, strict=False):
             self.passed(a, p)
-        self.args(e, [(p.type, p.mode) for p in params], what)
+        self.args(e, [(p.type, p.mode) for p in params], self.from_calls(callee, params, what))
         return self.called(e, callee)
 
     def called(self, e: ast.Call, callee: Func) -> Type:
@@ -719,7 +721,7 @@ class Callee(MathCalls, ExceptionValues, Temporals):
                 help_only(f"annotate list[{show(recv.elem)}] to change it in place, or build a new tuple"),
             )
         owner = method_owner(recv)
-        if owner in ("file", "bytes") or name in METHOD_OWNERS.get(owner, ()):
+        if owner in ("file", "bfile", "bytes") or name in METHOD_OWNERS.get(owner, ()):
             return getattr(self, f"{owner}_method")(e, f, name, recv)
         if name == "copy":
             self.receive(f.value, recv, Mode.READ)

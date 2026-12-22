@@ -1,0 +1,8 @@
+error[unsupported-syntax]: the lifespan of a mounted app never runs, so its lifespan dependencies are never started
+  --> lifespan_dependency_mounted.py:13:1
+   |
+13 | def read() -> dict[str, str]:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: start it in the served app
+
+1 error

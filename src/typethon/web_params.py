@@ -2,7 +2,7 @@ import ast
 import copy
 import operator
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import UnionType
 
 from typethon.astutil import (
@@ -25,11 +25,12 @@ from typethon.astutil import (
     subscripts,
     union_parts,
     unquoted,
+    written_members,
 )
 from typethon.class_shape import constant, initializer
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
-from typethon.model_fields import text_keyed
+from typethon.model_fields import WRITTEN_TABLE, text_keyed
 from typethon.types import (
     BOOL,
     BYTES,
@@ -54,12 +55,12 @@ from typethon.types import (
     show,
 )
 from typethon.url_types import is_url
-from typethon.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam, SecurityScheme
+from typethon.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam, SecurityScheme, WebApp
 
 WEB_ROOTS = ("fastapi", "starlette")
 SAME_AS = {"ORJSONResponse": "JSONResponse"}
 ANNOTATED = ("typing.Annotated", "typing_extensions.Annotated")
-STATUS = re.compile(r"^(?:fastapi|starlette)\.status\.HTTP_(\d{3})_\w+$")
+STATUS = re.compile(r"^(?:fastapi|starlette)\.status\.(?:HTTP_(?=\d{3}_)|WS_(?=\d{4}_))(\d+)_\w+$")
 MARKERS = {
     "Path": ParamKind.PATH,
     "Query": ParamKind.QUERY,
@@ -92,7 +93,11 @@ SHARED_OPTIONS = (
 )
 CONSTRAINT_OPTIONS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", "pattern")
 DIGIT_OPTIONS = ("max_digits", "decimal_places")
-EXTRA_OPTIONS = {ParamKind.HEADER: ("convert_underscores",), ParamKind.BODY: ("embed",)}
+EXTRA_OPTIONS = {
+    ParamKind.HEADER: ("convert_underscores",),
+    ParamKind.BODY: ("embed",),
+    ParamKind.FORM: ("discriminator",),
+}
 SCALARS = (INT, FLOAT, BOOL, STR, BYTES)
 ENUM_BASES = ("Enum", "IntEnum", "StrEnum", "Flag", "IntFlag")
 BODY_KINDS = (ParamKind.BODY, ParamKind.FORM, ParamKind.FILE)
@@ -289,6 +294,19 @@ def literal_type(e: ast.Subscript, unit: Unit) -> Type:
     return union_of([*dict.fromkeys(kinds), *([NONE] if None in values else [])])
 
 
+APP_FIELDS = {
+    "openapi_url": "openapi_url",
+    "title": "title",
+    "version": "version",
+    "summary": "summary",
+    "description": "description",
+    "docs_url": "docs_url",
+    "redoc_url": "redoc_url",
+    "root_path": "root_path",
+    "swagger_ui_oauth2_redirect_url": "oauth2_redirect",
+    "swagger_ui_parameters": "swagger_parameters",
+    "swagger_ui_init_oauth": "swagger_oauth",
+}
 WHOLE_OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul}
 ANY = Prim("Any")
 LOOSE = {"EmailStr": EMAIL, "Any": ANY, "object": ANY, "dict": DictT(STR, ANY), "list": ListT(ANY)}
@@ -426,6 +444,7 @@ class Literals:
     def __init__(self, unit: Unit) -> None:
         self.unit = unit
         self.runtime: list[ast.expr] | None = None
+        self.apps: dict[str, WebApp] = {}
 
     def value(self, e: ast.expr) -> object:
         return getattr(self, f"lit_{type(e).__name__}", self.lit_other)(e)
@@ -444,6 +463,8 @@ class Literals:
 
     def lit_BinOp(self, e: ast.BinOp) -> object:
         left, right = map(self.value, (e.left, e.right))
+        if isinstance(e.op, ast.Add) and isinstance(left, str) and isinstance(right, str):
+            return left + right
         whole = all(isinstance(v, int) and not isinstance(v, bool) for v in (left, right))
         step = WHOLE_OPERATORS.get(type(e.op))
         if not whole or step is None:
@@ -476,6 +497,9 @@ class Literals:
         status = self.unit.imports.status(e)
         if status is not None:
             return status
+        app = self.apps.get(e.value.id) if isinstance(e.value, ast.Name) else None
+        if app is not None and e.attr in APP_FIELDS:
+            return self.lit_other(e) if e.attr in app.runtime else getattr(app, APP_FIELDS[e.attr])
         member = self.enum_member(e) or self.object_field(e)
         return self.lit_other(e) if member is None else self.value(member)
 
@@ -675,6 +699,10 @@ def length(options: dict[str, ast.expr], name: str, literals: Literals) -> int |
     return value
 
 
+def tag_order(c: Constraints, annotation: ast.expr | None) -> Constraints:
+    return c if c.discriminator is None else replace(c, order=written_members(annotation))
+
+
 def constraints_of(options: dict[str, ast.expr], literals: Literals) -> Constraints:
     return Constraints(
         gt=number(options, "gt", literals),
@@ -687,6 +715,7 @@ def constraints_of(options: dict[str, ast.expr], literals: Literals) -> Constrai
         pattern=text_option(options, "pattern", literals),
         max_digits=length(options, "max_digits", literals),
         decimal_places=length(options, "decimal_places", literals),
+        discriminator=text_option(options, "discriminator", literals),
     )
 
 
@@ -702,8 +731,14 @@ def check_depends(chosen: Marker, literals: Literals) -> None:
         if option not in DEPENDS_OPTIONS:
             raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{chosen.name}({option}=...)` is not supported yet")
     scope = given_value(chosen.options, "scope", literals)
-    if scope not in (None, "function", "request"):
-        raise wrong_kind(chosen.options, "scope", '`"function"` or `"request"`')
+    if scope not in (None, "function", "request", "lifespan"):
+        raise wrong_kind(chosen.options, "scope", '`"function"`, `"request"` or `"lifespan"`')
+    if scope == "lifespan" and not flag(chosen.options, "use_cache", literals, True):
+        raise error_at(
+            chosen.options["use_cache"],
+            Code.INVALID_ARGUMENTS,
+            '`Depends(scope="lifespan")` runs once at startup, so it needs `use_cache=True`',
+        )
 
 
 def alias_of(arg: ast.arg, kind: ParamKind, options: dict[str, ast.expr], literals: Literals) -> str | None:
@@ -738,7 +773,7 @@ def model_field(arg: ast.arg, t: Type, kind: ParamKind, options: dict[str, ast.e
         type=t,
         node=arg,
         alias=alias_of(arg, kind, options, literals),
-        constraints=constraints_of(options, literals),
+        constraints=tag_order(constraints_of(options, literals), arg.annotation),
         title=text_option(options, "title", literals),
         description=text_option(options, "description", literals),
         examples=examples if isinstance(examples, list) else [examples],
@@ -754,7 +789,7 @@ def schema_extra(options: dict[str, ast.expr], literals: Literals) -> dict[str, 
     if "json_schema_extra" not in options:
         return {}
     given = options["json_schema_extra"]
-    return text_keyed(given, literals.value(given), "`json_schema_extra` is a dict with text keys, written out")
+    return text_keyed(given, literals.value(given), WRITTEN_TABLE.format(name="json_schema_extra"))
 
 
 def own_scopes(options: dict[str, ast.expr], literals: Literals) -> tuple[str, ...]:

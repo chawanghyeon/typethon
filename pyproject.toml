@@ -17,6 +17,7 @@ build-backend = "hatchling.build"
 dev = [
     "email-validator>=2.4.0",
     "fastapi>=0.168.4",
+    "httptools>=0.9.0",
     "httpx>=0.29.0",
     "import-linter>=2.17",
     "itsdangerous>=2.2.0",
@@ -32,6 +33,7 @@ dev = [
     "sqlmodel>=0.0.51",
     "ty",
     "uvicorn>=0.58.0",
+    "uvloop>=0.24.0",
     "websockets>=17.4",
 ]
 
@@ -51,9 +53,10 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "tests/run/constants/global_rebound.py" = ["PLW0603"]
 "tests/web/sockets_manager.py" = ["ANN201", "ANN204"]
 "tests/run/functions/return_inferred*.py" = ["ANN201", "ANN204", "PLR1711", "RET"]
+"tests/run/functions/params_from_calls*.py" = ["ANN001", "ANN201"]
 "tests/web/**/*.py" = ["B006", "B008", "PLR0913"]
 "tests/web/tutorial_*.py" = ["ANN201", "UP007", "UP045"]
-"tests/web/docs_*.py" = ["ANN001", "ANN201", "ANN202", "ANN204", "E501", "RET", "UP028"]
+"tests/web/docs_*.py" = ["ANN001", "ANN201", "ANN202", "ANN204", "E501", "RET", "UP012", "UP028"]
 "tests/web/shop_service.py" = ["ANN201", "ANN202"]
 
 [tool.ruff.lint.mccabe]
@@ -146,6 +149,7 @@ layers = [
     "collect",
     "operators",
     "callee",
+    "inferred_params",
     "math_calls",
     "keywords",
     "awaits",
@@ -192,7 +196,9 @@ layers = [
     "web_routes",
     "web_security",
     "web_rewrite",
+    "web_docs",
     "web_options",
+    "docs_pages",
     "web_tests",
     "web_urls",
     "web_state",
@@ -207,6 +213,7 @@ layers = [
     "web_stream",
     "json_value",
     "web_inline",
+    "web_lifespan",
     "web_prelude",
     "web_socket_prelude",
     "web_ids",
@@ -236,6 +243,7 @@ layers = [
     "decorators",
     "module_names",
     "context_forms",
+    "anyio_forms",
     "struct_forms",
     "enum_lower",
     "flag_lower",
@@ -364,6 +372,7 @@ forbidden_modules = [
     "typethon.collect",
     "typethon.operators",
     "typethon.callee",
+    "typethon.inferred_params",
     "typethon.temporals",
     "typethon.awaits",
     "typethon.exception_values",

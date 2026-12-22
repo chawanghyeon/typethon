@@ -5,6 +5,7 @@ import json
 import re
 from dataclasses import dataclass, field, replace
 
+from typethon.docs_pages import RedocPage, SwaggerPage, redoc_html, swagger_page
 from typethon.openapi_order import ordered
 from typethon.openapi_schema import (
     REF_PREFIX,
@@ -16,7 +17,7 @@ from typethon.openapi_schema import (
     jsonable,
     mapping,
 )
-from typethon.types import NONE, ClassT, OptT, Type
+from typethon.types import NONE, ClassT, OptT, Type, members_of, required_type
 from typethon.web_model import (
     JSON_MARK,
     Dependency,
@@ -58,101 +59,9 @@ SSE_ITEM: Json = {
         "retry": {"type": "integer", "minimum": 0},
     },
 }
-FAVICON = "https://fastapi.tiangolo.com/img/favicon.png"
-SWAGGER_JS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"
-SWAGGER_CSS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"
-REDOC_JS = "https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js"
-FONTS = "https://fonts.googleapis.com/css?family=Montserrat:300,400,700|Roboto:300,400,700"
 ROOT_RAW = "\x01"
 ROOT_JSON = "\x02"
 RUNTIME_QUOTED = re.compile(r'"\\u0003([0-9a-z])"')
-SWAGGER_PARAMETERS: Json = {
-    "dom_id": "#swagger-ui",
-    "layout": "BaseLayout",
-    "deepLinking": True,
-    "showExtensions": True,
-    "showCommonExtensions": True,
-}
-REDIRECT_SCRIPT = """<!doctype html>
-<html lang="en-US">
-<head>
-    <title>Swagger UI: OAuth2 Redirect</title>
-</head>
-<body>
-<script>
-    'use strict';
-    function run () {
-        var oauth2 = window.opener.swaggerUIRedirectOauth2;
-        var sentState = oauth2.state;
-        var redirectUrl = oauth2.redirectUrl;
-        var isValid, qp, arr;
-
-        if (/code|token|error/.test(window.location.hash)) {
-            qp = window.location.hash.substring(1).replace('?', '&');
-        } else {
-            qp = location.search.substring(1);
-        }
-
-        arr = qp.split("&");
-        arr.forEach(function (v,i,_arr) { _arr[i] = '"' + v.replace('=', '":"') + '"';});
-        qp = qp ? JSON.parse('{' + arr.join() + '}',
-                function (key, value) {
-                    return key === "" ? value : decodeURIComponent(value);
-                }
-        ) : {};
-
-        isValid = qp.state === sentState;
-
-        if ((
-          oauth2.auth.schema.get("flow") === "accessCode" ||
-          oauth2.auth.schema.get("flow") === "authorizationCode" ||
-          oauth2.auth.schema.get("flow") === "authorization_code"
-        ) && !oauth2.auth.code) {
-            if (!isValid) {
-                oauth2.errCb({
-                    authId: oauth2.auth.name,
-                    source: "auth",
-                    level: "warning",
-                    message: "Authorization may be unsafe, passed state was changed in server. The passed state wasn't returned from auth server."
-                });
-            }
-
-            if (qp.code) {
-                delete oauth2.state;
-                oauth2.auth.code = qp.code;
-                oauth2.callback({auth: oauth2.auth, redirectUrl: redirectUrl});
-            } else {
-                let oauthErrorMsg;
-                if (qp.error) {
-                    oauthErrorMsg = "["+qp.error+"]: " +
-                        (qp.error_description ? qp.error_description+ ". " : "no accessCode received from the server. ") +
-                        (qp.error_uri ? "More info: "+qp.error_uri : "");
-                }
-
-                oauth2.errCb({
-                    authId: oauth2.auth.name,
-                    source: "auth",
-                    level: "error",
-                    message: oauthErrorMsg || "[Authorization failed]: no accessCode received from the server."
-                });
-            }
-        } else {
-            oauth2.callback({auth: oauth2.auth, token: qp, isValid: isValid, redirectUrl: redirectUrl});
-        }
-        window.close();
-    }
-
-    if (document.readyState !== 'loading') {
-        run();
-    } else {
-        document.addEventListener('DOMContentLoaded', function () {
-            run();
-        });
-    }
-</script>
-</body>
-</html>
-"""  # noqa: E501
 
 OUTER = ("servers", "tags", "externalDocs")
 
@@ -227,6 +136,10 @@ def flat_body(params: list[RouteParam], dependencies: list[Dependency]) -> list[
 
 def merged_scopes(parent: list[str], own: tuple[str, ...]) -> list[str]:
     return list(dict.fromkeys([*parent, *own]))
+
+
+def filed(p: RouteParam) -> ModelField:
+    return replace(p.info, file=True) if p.kind is ParamKind.FILE else p.info
 
 
 @dataclass
@@ -338,7 +251,7 @@ class Builder:
         return isinstance(t, ClassT) and is_model_ref(t) and t.name in self.book.models
 
     def model_param(self, p: RouteParam) -> Model | None:
-        t = p.info.type.inner if isinstance(p.info.type, OptT) else p.info.type
+        t = required_type(p.info.type)
         if p.kind is ParamKind.PATH or not self.is_model(t):
             return None
         assert isinstance(t, ClassT)
@@ -376,15 +289,73 @@ class Builder:
                 found += self.parameters_of(group, p) if p.info.include_in_schema else []
         return merged_parameters(found)
 
+    def form_models(self, p: RouteParam) -> list[Model]:
+        if p.kind is not ParamKind.FORM or p.embed:
+            return []
+        t = required_type(p.info.type)
+        members = members_of(t)
+        if not all(self.is_model(m) for m in members):
+            return []
+        return [self.book.models[m.name] for m in members if isinstance(m, ClassT)]
+
     def embeds(self, params: list[RouteParam]) -> bool:
         first = params[0]
         if len({p.name for p in params}) > 1 or first.embed:
             return True
+        if self.form_models(first):
+            return False
         return first.kind in (ParamKind.FORM, ParamKind.FILE) and not self.is_model(first.info.type)
+
+    def absent_form(self, models: list[Model]) -> Json:
+        if any(m.extra in ("allow", "forbid") for m in models):
+            return {"maxProperties": 0}
+        names = sorted({f.key for m in models for f in m.fields})
+        return {"not": {"anyOf": [{"required": [n]} for n in names]}} if names else {}
+
+    def form_conditions(self, p: RouteParam, models: list[Model]) -> list[Json]:
+        schema = self.book.field_schema(p.info, VALIDATION, p.name)
+        schema.pop("default", None)
+        if not isinstance(p.info.type, OptT):
+            return [schema]
+        options = schema.get("anyOf", [])
+        assert isinstance(options, list)
+        schema["anyOf"] = [c for c in options if not (isinstance(c, dict) and c.get("type") == "null")]
+        absent = self.absent_form(models)
+        return [{"not": absent}, schema] if p.info.required else [{"anyOf": [absent, schema]}]
+
+    def grouped_body(self, route: Route, params: list[RouteParam]) -> Json:
+        name = f"Body_{unique_id(route)}"
+        properties: Json = {}
+        required: list[str] = []
+        conditions: list[Json] = []
+        for p in params:
+            models = self.form_models(p)
+            if models:
+                conditions += self.form_conditions(p, models)
+                continue
+            schema = self.book.field_schema(filed(p), VALIDATION, p.name)
+            if p.info.key in properties:
+                conditions.append({"properties": {p.info.key: schema}})
+            else:
+                properties[p.info.key] = schema
+            if p.info.required and p.info.key not in required:
+                required.append(p.info.key)
+        built: Json = {"type": "object", "title": name}
+        if properties:
+            built["properties"] = properties
+        if required:
+            built["required"] = required
+        built["allOf"] = conditions
+        self.book.defs[(name, VALIDATION)] = built
+        return self.book.refer(name, VALIDATION, False)
+
+    def groups_form(self, params: list[RouteParam]) -> bool:
+        found = [p for p in params if self.form_models(p)]
+        return bool(found) and (self.embeds(params) or any(isinstance(p.info.type, OptT) for p in found))
 
     def embedded_body(self, route: Route, params: list[RouteParam]) -> Json:
         name = f"Body_{unique_id(route)}"
-        fields = {p.name: p.info for p in params}
+        fields = {p.name: filed(p) for p in params}
         self.book.models[name] = Model(name, list(fields.values()), blank_class(name))
         return self.book.refer(name, VALIDATION, False)
 
@@ -393,13 +364,15 @@ class Builder:
             return None
         embedded = self.embeds(params)
         info = params[0].info
-        if embedded:
+        if self.groups_form(params):
+            schema, required = self.grouped_body(route, params), any(p.info.required for p in params)
+        elif embedded:
             schema, required = self.embedded_body(route, params), any(p.info.required for p in params)
         else:
             schema, required = self.book.field_schema(info, VALIDATION, info.key), info.required
         body: Json = {"required": True} if required else {}
         content: Json = {"schema": schema}
-        if not embedded and info.openapi_examples:
+        if not embedded and not self.groups_form(params) and info.openapi_examples:
             content["examples"] = jsonable(info.openapi_examples)
         body["content"] = {media_type(params): content}
         return body
@@ -560,61 +533,6 @@ def openapi_bytes(app: WebApp, root: str = "") -> bytes:
     return (text.replace('"\\u0001"', ROOT_JSON) if root == ROOT_RAW else text).encode("utf-8")
 
 
-def html_safe_json(value: object) -> str:
-    return json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-
-
-def indented(lines: list[str]) -> str:
-    return "".join(f"    {line}\n" for line in lines)
-
-
-@dataclass
-class SwaggerPage:
-    openapi_url: str
-    title: str
-    css: str = SWAGGER_CSS
-    js: str = SWAGGER_JS
-    favicon: str = FAVICON
-    oauth2_redirect: str | None = None
-    init_oauth: dict[str, object] | None = None
-    parameters: dict[str, object] = field(default_factory=dict)
-
-
-def swagger_page(page: SwaggerPage) -> str:
-    head = [
-        "<!DOCTYPE html>",
-        "<html>",
-        "<head>",
-        '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
-        f'<link type="text/css" rel="stylesheet" href="{page.css}">',
-        f'<link rel="shortcut icon" href="{page.favicon}">',
-        f"<title>{page.title}</title>",
-        "</head>",
-        "<body>",
-        '<div id="swagger-ui">',
-        "</div>",
-        f'<script src="{page.js}"></script>',
-        "<!-- `SwaggerUIBundle` is now available on the page -->",
-        "<script>",
-        "const ui = SwaggerUIBundle({",
-        f"    url: '{page.openapi_url}',",
-    ]
-    shown = {**SWAGGER_PARAMETERS, **page.parameters}
-    options = "".join(f"{html_safe_json(k)}: {html_safe_json(v)},\n" for k, v in shown.items())
-    redirect = f"oauth2RedirectUrl: window.location.origin + '{page.oauth2_redirect}'," if page.oauth2_redirect else ""
-    tail = [
-        "presets: [",
-        "    SwaggerUIBundle.presets.apis,",
-        "    SwaggerUIBundle.SwaggerUIStandalonePreset",
-        "    ],",
-        "})",
-    ]
-    closing = ["</script>", "</body>", "</html>"]
-    middle = "\n    ".join(["", *tail])
-    oauth = f"\n        ui.initOAuth({html_safe_json(page.init_oauth)})\n        " if page.init_oauth else ""
-    return "\n" + indented(head) + "    " + options + redirect + middle + oauth + "\n" + indented(closing) + "    "
-
-
 def docs_page(app: WebApp, root: str = "") -> str:
     redirect = f"{root}{app.oauth2_redirect}" if app.oauth2_redirect else None
     page = SwaggerPage(
@@ -623,54 +541,5 @@ def docs_page(app: WebApp, root: str = "") -> str:
     return swagger_page(replace(page, parameters=app.swagger_parameters))
 
 
-@dataclass
-class RedocPage:
-    openapi_url: str
-    title: str
-    js: str = REDOC_JS
-    favicon: str = FAVICON
-    fonts: bool = True
-
-
-def redoc_html(page: RedocPage) -> str:
-    head = [
-        "<!DOCTYPE html>",
-        "<html>",
-        "<head>",
-        f"<title>{page.title}</title>",
-        "<!-- needed for adaptive design -->",
-        '<meta charset="utf-8"/>',
-        '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    ]
-    fonts = f'\n    <link href="{FONTS}" rel="stylesheet">\n    ' if page.fonts else ""
-    body = [
-        f'<link rel="shortcut icon" href="{page.favicon}">',
-        "<!--",
-        "ReDoc doesn't change outer page styles",
-        "-->",
-        "<style>",
-        "  body {",
-        "    margin: 0;",
-        "    padding: 0;",
-        "  }",
-        "</style>",
-        "</head>",
-        "<body>",
-        "<noscript>",
-        "    ReDoc requires Javascript to function. Please enable it to browse the documentation.",
-        "</noscript>",
-        f'<redoc spec-url="{page.openapi_url}"></redoc>',
-        f'<script src="{page.js}"> </script>',
-        "</body>",
-        "</html>",
-    ]
-    return "\n" + indented(head) + "    " + fonts + "\n" + indented(body) + "    "
-
-
 def redoc_page(app: WebApp, root: str = "") -> str:
     return redoc_html(RedocPage(f"{root}{app.openapi_url}", f"{app.title} - ReDoc"))
-
-
-def oauth2_redirect_page() -> str:
-    lines = REDIRECT_SCRIPT.splitlines()
-    return "\n" + "".join(f"    {line}\n" if line else "\n" for line in lines) + "        "

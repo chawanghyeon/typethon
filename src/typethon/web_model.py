@@ -4,13 +4,14 @@ import re
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from typethon.types import LitT, Type
+from typethon.types import LitT, Type, show
 
 DEFAULT_VERSION = "2.10"
 HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
 INFO_FIELD = "model_field_name"
 INFO_HELD = "model_data_"
 INFO_KNOWN = "model_has_"
+FORM_LIMIT_KEYS = ("max_fields", "max_files", "max_part_size")
 RUNTIME_KEYS = ("title", "summary", "description", "version")
 RUNTIME_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 RAW_MARK = "\x03"
@@ -70,10 +71,15 @@ class Constraints:
     max_digits: int | None = None
     decimal_places: int | None = None
     discriminator: str | None = None
+    order: tuple[str, ...] = ()
 
     @property
     def limited(self) -> bool:
-        return replace(self, discriminator=None) != Constraints()
+        return replace(self, discriminator=None, order=()) != Constraints()
+
+    def rank(self, member: Type) -> int:
+        text = show(member)
+        return self.order.index(text) if text in self.order else len(self.order)
 
 
 @dataclass(frozen=True)
@@ -109,6 +115,7 @@ class ModelField:
     untyped: bool = False
     serializer: Serialization | None = None
     enforced: Constraints | None = None
+    file: bool = False
 
     @property
     def checks(self) -> Constraints:
@@ -166,6 +173,8 @@ class Model:
     root: bool = False
     serializer: Serialization | None = None
     validate_default: bool = False
+    val_json_bytes: str = "utf8"
+    ser_json_bytes: str = "utf8"
 
     def tag_values(self, key: str) -> list[str] | None:
         tag = next((f.type for f in self.fields if f.key == key), None)
@@ -195,6 +204,7 @@ class Dependency:
     returns: str | None = None
     override: "Dependency | None" = None
     security: Security | None = None
+    lifespan: bool = False
 
 
 @dataclass
@@ -234,6 +244,8 @@ class Route:
     callbacks: list["Route"] = field(default_factory=list)
     websocket: bool = False
     strict_content: bool = True
+    max_body: int | None = None
+    form_limits: tuple[tuple[str, int], ...] = ()
     low: int = 0
     stream: str | None = None
     stream_item: Type | None = None

@@ -5,5 +5,5 @@ app = FastAPI(docs_url=None)
 
 
 @app.get("/docs", include_in_schema=False)
-async def custom_swagger_ui_html() -> str:
-    return get_swagger_ui_html(openapi_url="/openapi.json", title="Docs")
+async def custom_swagger_ui_html(title: str) -> str:
+    return get_swagger_ui_html(openapi_url="/openapi.json", title=title)

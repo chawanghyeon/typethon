@@ -294,8 +294,7 @@ class Awaits(CheckContext):
                 f"`{f.attr}` of an async generator is not supported; `async for` and `aclose()` on its variable are",
             )
         self.args(e, [], "`aclose`")
-        self.pinned.add(f.value)
-        self.receive(f.value, t, Mode.INOUT)
+        self.changed_in_place(f.value, t)
         self.uses[f.value] = Mode.INOUT
         self.calls[e] = Intrinsic.ACLOSE
         return CoroT("asyncio.aclose", NONE, (t,))

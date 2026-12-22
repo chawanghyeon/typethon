@@ -2,10 +2,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from typethon.c_types import c_function, ctype, drop, mangle, zero
+from typethon.docs_pages import oauth2_redirect_page
 from typethon.errors import UsageError
 from typethon.intrinsics import c_string
 from typethon.json_c import dropped, reader, writer
-from typethon.openapi import ROOT_RAW, docs_page, oauth2_redirect_page, openapi_bytes, redoc_page
+from typethon.openapi import ROOT_RAW, docs_page, openapi_bytes, redoc_page
 from typethon.openapi_schema import named_models
 from typethon.program import INIT, Func, Program, WebSite
 from typethon.types import JSONV, NONE, STR, ClassT, Type, is_copy, show
@@ -16,6 +17,7 @@ from typethon.web_model import (
     ModelFlags,
     Mount,
     ParamKind,
+    Read,
     RouteSpec,
     WebApp,
     WebServer,
@@ -25,6 +27,7 @@ from typethon.web_readers import (
     file_reader,
     holds_files,
     message_reader,
+    model_given,
     model_names,
     model_reader,
     quoted,
@@ -236,15 +239,22 @@ def site_function(prog: Program, server: WebServer | None, name: str, site: WebS
     return typed_function(name, site) if found is None else found
 
 
+def param_function(prog: Program, read: Read, name: str, site: WebSite) -> str:
+    grouped = read.param.kind is ParamKind.FORM and not read.param.embed
+    given = model_names(prog, read.param.info.type) if grouped and site.kind == "given" else None
+    if given is not None:
+        return model_given(name, given)
+    fields = model_names(prog, site.type)
+    if fields is not None and read.param.kind is not ParamKind.BODY and (grouped or not read.embed):
+        return model_reader(name, read, site.type, fields)
+    if site.kind == "read" and holds_files(site.type):
+        return file_reader(name, read, site.type)
+    return read_function(name, read, site)
+
+
 def served_function(prog: Program, server: WebServer, name: str, site: WebSite) -> str | None:
     if site.kind in ("given", "read"):
-        read = server.reads[site.k]
-        fields = model_names(prog, site.type)
-        if fields is not None and read.param.kind is not ParamKind.BODY and not read.embed:
-            return model_reader(name, read, site.type, fields)
-        if site.kind == "read" and holds_files(site.type):
-            return file_reader(name, read, site.type)
-        return read_function(name, read, site)
+        return param_function(prog, server.reads[site.k], name, site)
     if site.kind == "merge":
         return sent_response(name, True, server.answers[site.k].spec.settles_status)
     if site.kind in ("respond", "text", "empty"):

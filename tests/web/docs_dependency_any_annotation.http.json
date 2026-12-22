@@ -1,0 +1,5 @@
+[
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/items/?q=foo&skip=1&limit=1"},
+  {"method": "GET", "path": "/items/?skip=x"}
+]

@@ -1,0 +1,7 @@
+error[missing-annotation]: parameter `times` needs a type annotation
+ --> param_with_default_needs_annotation.py:1:17
+  |
+1 | def greet(name, times=2) -> None:
+  |                 ^^^^^
+
+1 error

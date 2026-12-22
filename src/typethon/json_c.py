@@ -12,13 +12,14 @@ from typethon.datetimes import JSON_TEMPORALS, WRITTEN
 from typethon.decimals import decimal_bound
 from typethon.enums import int_table, value_table
 from typethon.errors import CompileError, error_at
-from typethon.headers import DECIMAL_JSON, JSON, REGEX, TEMPORAL_JSON, UUID_JSON, VALIDATE, header
+from typethon.headers import BYTES_JSON, DECIMAL_JSON, JSON, REGEX, TEMPORAL_JSON, UUID_JSON, VALIDATE, header
 from typethon.intrinsics import c_string, constant, number_constant
 from typethon.program import Enumeration
 from typethon.regex_c import UNICODE_TABLES, code_table, unicode_definition
 from typethon.regex_compile import compile_regex
 from typethon.types import (
     BOOL,
+    BYTES,
     DECIMAL,
     FLOAT,
     INT,
@@ -66,7 +67,7 @@ KINDS: dict[type, str] = {
     EnumT: "enum",
 }
 EXTERNAL: dict[Type, Callable[[Type], list[str]]] = {}
-PRELUDES: dict[Type, str] = {DECIMAL: DECIMAL_JSON, UUID: UUID_JSON}
+PRELUDES: dict[Type, str] = {DECIMAL: DECIMAL_JSON, UUID: UUID_JSON, BYTES: BYTES_JSON}
 RAW = JSONV
 EXTRAS = DictT(STR, RAW)
 EXTRA_FIELD = "model_extra"
@@ -138,6 +139,16 @@ def write_def(t: Type, body: str) -> str:
 
 def limits(c: Constraints) -> list[tuple[str, int | float | None]]:
     return [("gt", c.gt), ("ge", c.ge), ("lt", c.lt), ("le", c.le), ("multiple", c.multiple_of)]
+
+
+def holds_bytes(t: Type) -> bool:
+    return t == BYTES or (not isinstance(t, ClassT | DynT) and any(holds_bytes(part) for part in components(t)))
+
+
+def moded(t: Type, var: str, encoding: str, call: str) -> str:
+    if not holds_bytes(t):
+        return call
+    return f"{{ int64_t was = {var}; {var} = {int(encoding == 'base64')}; {call} {var} = was; }}"
 
 
 def define(head: str, body: str) -> str:
@@ -585,6 +596,7 @@ class Codec:
         target = self.prepared(f)
         read_with = reader(f.type, f.constraints if f.constraints.discriminator else None)
         steps = self.checks(model, f, target, f"got[{i}]")
+        call = moded(f.type, "tt_bytes_val", model.val_json_bytes, f"got[{i}] = {read_with}(v, &{target}, e, &at);")
         default = self.default_value(model, f)
         seen = f"r.f_{SET_FIELD} |= INT64_C(1) << {i}; " if model.tracked else ""
         absent = f"{target} = {default}; got[{i}] = true;" if default else "tt_fail(e, &at, node, TT_ET_MISSING);"
@@ -592,7 +604,7 @@ class Codec:
             absent += " " + self.checked_default(f, target, steps)
         return (
             f"{{ tt_json *v = tt_json_get(node, {key}, {n}); tt_loc at = {{loc, {key}, 0}}; {later}"
-            f"if (v) {{ got[{i}] = {read_with}(v, &{target}, e, &at); {steps} set++; {seen}"
+            f"if (v) {{ {call} {steps} set++; {seen}"
             f"}} else {{ {absent} }} "
             f"if (!got[{i}]) ok = false; }}"
         )
@@ -625,12 +637,15 @@ class Codec:
         held = self.prepared(f)
         cleanup = " ".join(dropped(x.type, f"&r.f_{x.name}") for x in [f, *model.privates])
         steps = self.checks(model, f, held, "ok", "loc")
+        taken = moded(f.type, "tt_bytes_val", model.val_json_bytes, f"ok = {reader(f.type)}(node, &{held}, e, loc);")
         read = (
-            f"{ctype(t)} r = {{0}}; tt_json *v = node; bool ok = {reader(f.type)}(node, &{held}, e, loc); "
+            f"{ctype(t)} r = {{0}}; tt_json *v = node; bool ok = false; "
+            f"{taken} "
             f"{steps} if (!ok) return false; {self.private_steps(model)}{self.after_hook(model, cleanup)}"
             "e->fields = tt_v_fields(e, 1); *out = r; return true;"
         )
-        return [define(read_head(t), read), write_def(t, f"{writer(f.type)}(out, &v->f_{f.name});")]
+        written = moded(f.type, "tt_bytes_ser", model.ser_json_bytes, f"{writer(f.type)}(out, &v->f_{f.name});")
+        return codec(t, read, written)
 
     def private_steps(self, model: Model) -> str:
         steps: list[str] = []
@@ -693,7 +708,7 @@ class Codec:
             value = f"{ctype(f.type)} got = {self.computed[model.name, f.name]}(v); if (tt_unwinding) return;"
             text = f"{{ {comma} {key} {value} {writer(f.type)}(out, &got); {dropped(f.type, '&got')} }}"
         else:
-            text = f"{comma} {key} {self.field_value(f)}"
+            text = f"{comma} {key} {self.field_value(model, f)}"
         tests = self.left_out(model, f)
         return f"if (!({' || '.join(tests)})) {{ {text} }}" if tests else text
 
@@ -710,9 +725,9 @@ class Codec:
             else self.serialized(s)
         )
 
-    def field_value(self, f: ModelField) -> str:
+    def field_value(self, model: Model, f: ModelField) -> str:
         plain = f"{writer(f.type)}(out, &v->f_{f.name});"
-        return self.written(f.serializer, plain)
+        return self.written(f.serializer, moded(f.type, "tt_bytes_ser", model.ser_json_bytes, plain))
 
     def left_out(self, model: Model, f: ModelField | ComputedField) -> list[str]:
         if isinstance(f, ComputedField):
@@ -823,19 +838,27 @@ class Codec:
             raise self.fail(f"two members of the union have the same `{key}` value")
         return found
 
+    def fronted(self, member: Type) -> str:
+        keys = [c_string(f.key)[0] for f in self.model(member).fields] if isinstance(member, ClassT) else []
+        listed = ", ".join(keys)
+        front = f"static const char *const keys[] = {{{listed}}}; tt_json_front(node, keys, {len(keys)});"
+        return f"if (e->fronted) {{ {front} }} " if keys else ""
+
     def tagged_branch(self, t: UnionT, i: int, name: str) -> str:
         lit, n = c_string(name)
         return (
             f"if (tag->len == {n} && memcmp(tag->ptr, {lit}, {n}) == 0) {{ tt_loc at = {{loc, {lit}, 0}}; "
+            f"{self.fronted(t.members[i])}"
             f"{ctype(t.members[i])} v; if (!{reader(t.members[i])}(node, &v, e, &at)) return false; "
             f"*out = {member_choice(i, ctype(t))}; return true; }}"
         )
 
-    def tagged_body(self, t: UnionT, key: str) -> str:
-        tags = self.tag_names(t, key)
+    def tagged_body(self, t: UnionT, c: Constraints) -> str:
+        key = c.discriminator or ""
+        tags = sorted(enumerate(self.tag_names(t, key)), key=lambda pair: c.rank(t.members[pair[0]]))
         quoted, n = c_string(key)
-        expected = c_string(", ".join(f"'{name}'" for names in tags for name in names))[0]
-        branches = " ".join(self.tagged_branch(t, i, name) for i, names in enumerate(tags) for name in names)
+        expected = c_string(", ".join(f"'{name}'" for _, names in tags for name in names))[0]
+        branches = " ".join(self.tagged_branch(t, i, name) for i, names in tags for name in names)
         return (
             "if (node->kind != TT_JSON_OBJECT) "
             "return tt_fail(e, loc, node, e->json_mode ? TT_ET_DICT : TT_ET_MODEL_ATTRIBUTES); "
@@ -851,7 +874,7 @@ class Codec:
             return define(read_head(t, c), self.opt_body(t, reader(t.inner, c)))
         if not isinstance(t, UnionT):
             raise self.fail(f"`discriminator` tells the members of a union apart, and {show(t)} is not a union")
-        return define(read_head(t, c), self.tagged_body(t, c.discriminator or ""))
+        return define(read_head(t, c), self.tagged_body(t, c))
 
     def decimal_code(self, c: Constraints) -> str:
         parts = [f".{k} = {decimal_bound(v)}" for k, v in limits(c)]

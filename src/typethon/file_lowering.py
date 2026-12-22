@@ -94,6 +94,8 @@ class FileLowering(ast.NodeTransformer):
     def visit_Expr(self, node: ast.Expr) -> ast.stmt:
         self.generic_visit(node)
         call = node.value
+        if isinstance(call, ast.YieldFrom) and self.is_file(call.value):
+            return self.yielded_lines(node, call)
         if not isinstance(call, ast.Call):
             return node
         if named(call.func, ("print",)) and any(kw.arg == "file" for kw in call.keywords):
@@ -125,6 +127,12 @@ class FileLowering(ast.NodeTransformer):
         line = f"$l{self.fresh()}"
         body = [write_call(receiver, loaded(line, node), node)]
         return placed(ast.For(target=store_name(line, node), iter=source, body=body, orelse=[]), node)
+
+    def yielded_lines(self, node: ast.Expr, call: ast.YieldFrom) -> ast.stmt:
+        line = f"$l{self.fresh()}"
+        body: list[ast.stmt] = [placed(ast.Expr(placed(ast.Yield(loaded(line, node)), node)), node)]
+        loop = placed(ast.For(target=store_name(line, node), iter=call.value, body=body, orelse=[]), node)
+        return self.visit_For(loop)
 
     def visit_For(self, node: ast.For) -> ast.stmt:
         self.generic_visit(node)

@@ -1,17 +1,19 @@
 import ast
 import inspect
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from typethon.astutil import call_args, is_none, tree_text, union_parts
+from typethon.astutil import call_args, name_of, present_members, subscript_args, tree_text, unannotated
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at
 from typethon.program import Program
 from typethon.types import (
+    BYTES,
     JSONV,
     ClassT,
     DictT,
@@ -48,7 +50,6 @@ FORMATS = {
     "time": "time",
     "timedelta": "duration",
     "UUID": "uuid",
-    "bytes": "binary",
     "UploadFile": "binary",
 }
 FIXED: dict[str, Json] = {
@@ -139,23 +140,6 @@ def jsonable(value: object) -> object:
     return value
 
 
-def name_of(node: ast.expr) -> str:
-    if isinstance(node, ast.Name):
-        return node.id
-    return node.attr if isinstance(node, ast.Attribute) else ""
-
-
-def subscript_args(node: ast.Subscript) -> list[ast.expr]:
-    inner = node.slice
-    return list(inner.elts) if isinstance(inner, ast.Tuple) else [inner]
-
-
-def unannotated(ann: ast.expr | None) -> ast.expr | None:
-    while isinstance(ann, ast.Subscript) and name_of(ann.value) == "Annotated":
-        ann = subscript_args(ann)[0]
-    return ann
-
-
 def args_of(ann: ast.expr | None) -> list[ast.expr]:
     ann = unannotated(ann)
     return subscript_args(ann) if isinstance(ann, ast.Subscript) else []
@@ -164,20 +148,6 @@ def args_of(ann: ast.expr | None) -> list[ast.expr]:
 def arg_at(ann: ast.expr | None, index: int) -> ast.expr | None:
     found = args_of(ann)
     return found[index] if index < len(found) else None
-
-
-def annotation_members(ann: ast.expr | None) -> list[ast.expr]:
-    ann = unannotated(ann)
-    parts = union_parts(ann) if isinstance(ann, ast.BinOp) else None
-    if parts is not None:
-        return [member for part in parts for member in annotation_members(part)]
-    if isinstance(ann, ast.Subscript) and name_of(ann.value) in ("Optional", "Union"):
-        return [member for arg in subscript_args(ann) for member in annotation_members(arg)]
-    return [] if ann is None else [ann]
-
-
-def present_members(ann: ast.expr | None) -> list[ast.expr]:
-    return [m for m in annotation_members(ann) if not is_none(m)]
 
 
 def optional_inner(ann: ast.expr | None) -> ast.expr | None:
@@ -361,6 +331,32 @@ class SchemaBook:
     defs: dict[tuple[str, str], Json] = field(default_factory=dict)
     at: ast.AST = field(default_factory=ast.Pass)
     separate: bool = True
+    encoding: str = "utf8"
+    file: bool = False
+
+    @contextmanager
+    def encoded(self, model: Model, mode: str) -> Generator[None]:
+        kept, self.encoding = self.encoding, model.ser_json_bytes if mode == SERIALIZATION else model.val_json_bytes
+        try:
+            yield
+        finally:
+            self.encoding = kept
+
+    @contextmanager
+    def filed(self, info: ModelField) -> Generator[None]:
+        kept, self.file = self.file, info.file
+        try:
+            yield
+        finally:
+            self.file = kept
+
+    def bytes_schema(self, cons: Constraints) -> Json:
+        schema: Json = {**string_schema(cons), "contentMediaType": "application/octet-stream"}
+        if self.encoding == "base64":
+            schema["contentEncoding"] = "base64"
+        elif self.file:
+            schema["format"] = "binary"
+        return schema
 
     def unsupported(self, message: str) -> CompileError:
         return error_at(self.at, Code.UNSUPPORTED_SYNTAX, message)
@@ -378,7 +374,8 @@ class SchemaBook:
         return model
 
     def root_def(self, model: Model, mode: str) -> Json:
-        schema = self.typed(model.fields[0], mode)
+        with self.encoded(model, mode):
+            schema = self.typed(model.fields[0], mode)
         return described(schema, model)
 
     def serialized_def(self, model: Model, mode: str) -> Json:
@@ -386,6 +383,10 @@ class SchemaBook:
         return self.value_schema(model.serializer.type, model.serializer.returns, mode, Constraints())
 
     def model_properties(self, model: Model, mode: str) -> tuple[Json, list[str]]:
+        with self.encoded(model, mode):
+            return self.properties_of(model, mode)
+
+    def properties_of(self, model: Model, mode: str) -> tuple[Json, list[str]]:
         properties: Json = {}
         required: list[str] = []
         for info in model.fields:
@@ -466,6 +467,10 @@ class SchemaBook:
         return schema
 
     def typed(self, info: ModelField, mode: str) -> Json:
+        with self.filed(info):
+            return self.typed_in(info, mode)
+
+    def typed_in(self, info: ModelField, mode: str) -> Json:
         self.at = info.node
         written = info.serializer if mode == SERIALIZATION else None
         if written is not None:
@@ -509,10 +514,11 @@ class SchemaBook:
         if isinstance(t, OptT):
             return union_of([self.value_schema(t.inner, optional_inner(ann), mode, cons), null()])
         if isinstance(t, UnionT):
-            members = [self.value_schema(m, a, mode, cons) for m, a in union_pairs(t, ann)]
-            return (
-                union_of(members) if cons.discriminator is None else self.tagged_schema(t, members, cons.discriminator)
-            )
+            pairs = sorted(union_pairs(t, ann), key=lambda pair: cons.rank(pair[0]))
+            members = [self.value_schema(m, a, mode, cons) for m, a in pairs]
+            if cons.discriminator is None:
+                return union_of(members)
+            return self.tagged_schema([m for m, _ in pairs], members, cons.discriminator)
         return self.plain_schema(t, ann, mode, cons)
 
     def tag_values(self, member: Type, key: str) -> list[str]:
@@ -521,9 +527,9 @@ class SchemaBook:
             raise self.unsupported(f"`{show(member)}` has no `Literal` field `{key}` to tell it from the other members")
         return found
 
-    def tagged_schema(self, t: UnionT, members: list[Json], key: str) -> Json:
+    def tagged_schema(self, types: list[Type], members: list[Json], key: str) -> Json:
         mapping: Json = {}
-        for member, schema in zip(t.members, members, strict=True):
+        for member, schema in zip(types, members, strict=True):
             for tag in self.tag_values(member, key):
                 mapping[tag] = schema.get("$ref")
         return {"oneOf": members, "discriminator": {"propertyName": key, "mapping": mapping}}
@@ -570,7 +576,7 @@ class SchemaBook:
         name = leaf_name(t)
         if isinstance(t, EnumT):
             return self.refer(t.name, mode, True)
-        found = scalar_schema(t, cons) if isinstance(t, Prim) else None
+        found = self.bytes_schema(cons) if t == BYTES else scalar_schema(t, cons) if isinstance(t, Prim) else None
         if found is not None:
             return found
         if name in FIXED or name == "Decimal":

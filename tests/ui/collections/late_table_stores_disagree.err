@@ -1,0 +1,7 @@
+error[invalid-assignment]: cannot assign str to a place of type int
+ --> late_table_stores_disagree.py:9:18
+  |
+9 |     items["b"] = "two"
+  |                  ^^^^^
+
+1 error

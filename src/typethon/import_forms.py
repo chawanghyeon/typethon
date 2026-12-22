@@ -22,6 +22,15 @@ def plain_import(stmt: ast.stmt, module: str) -> bool:
     return isinstance(stmt, ast.Import) and all(a.name == module and a.asname in (None, module) for a in stmt.names)
 
 
+def dropped_imports(tree: ast.Module, module: str) -> tuple[int, ast.stmt] | None:
+    start = next((i for i, s in enumerate(tree.body) if plain_import(s, module)), None)
+    if start is None:
+        return None
+    anchor = tree.body[start]
+    tree.body = [s for s in tree.body if not plain_import(s, module)]
+    return start, anchor
+
+
 def module_reads(tree: ast.AST, module: str) -> list[ast.Attribute]:
     return [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and named(n.value, (module,))]
 

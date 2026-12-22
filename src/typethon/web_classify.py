@@ -28,6 +28,7 @@ from typethon.web_params import (
     class_signature,
     field_type,
     flag,
+    given_value,
     is_complex,
     is_file,
     is_generator,
@@ -191,6 +192,9 @@ class Classifier:
         self.stack.pop()
         chain, self.chain = self.chain, outer
         scheme = self.unit.schemes.get(target.name)
+        lifespan = given_value(chosen.options, "scope", literals) == "lifespan"
+        if lifespan:
+            check_lifespan(target, params, found, callee)
         return ScopedDependency(
             func=target.name,
             params=params,
@@ -203,6 +207,7 @@ class Classifier:
             security=Security(scheme, own) if scheme is not None or chosen.name == "Security" else None,
             scopes=chain,
             uses_scopes=bool(own) or scheme is not None or uses_scopes(params),
+            lifespan=lifespan,
         )
 
     def returned(self, target: Callee) -> str | None:
@@ -217,6 +222,20 @@ class Classifier:
         if flat_body(found.params, []):
             raise error_at(given, Code.UNSUPPORTED_SYNTAX, "a function that overrides a dependency reads no body")
         return found
+
+
+def check_lifespan(target: Callee, params: list[RouteParam], override: Dependency | None, at: ast.expr) -> None:
+    if override is not None:
+        raise error_at(
+            at, Code.UNSUPPORTED_SYNTAX, f"`{target.name}` runs at startup, before an override of it could be set"
+        )
+    for p in params:
+        if p.depends is None or not p.depends.lifespan:
+            raise error_at(
+                p.info.node,
+                Code.INVALID_ARGUMENTS,
+                f'the lifespan dependency `{target.name}` needs `{p.name}` to be a dependency with `scope="lifespan"`',
+            )
 
 
 def route_dependency(

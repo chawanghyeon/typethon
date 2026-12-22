@@ -1,10 +1,20 @@
 import ast
+import copy
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from typethon.astutil import after_imports, assigned_call, assigned_target, starred
+from typethon.astutil import (
+    after_imports,
+    assigned_call,
+    assigned_target,
+    bare_constant,
+    named,
+    placed,
+    replaced_in,
+    starred,
+)
 from typethon.codes import Code
-from typethon.errors import error_at
+from typethon.errors import CompileError, error_at, help_only
 from typethon.natives import built
 from typethon.web_model import SecurityScheme
 from typethon.web_params import Literals, Unit, keywords
@@ -16,6 +26,10 @@ ALIASES = {
     "ttsec_Annotated": "typing.Annotated",
 }
 WEB_ROOTS = ("fastapi", "starlette")
+OVERRIDE = "ttsec_override"
+OVERRIDDEN = "make_not_authenticated_error"
+SCHEME_VARIABLE = "ttsec_scheme{}"
+EXCEPTIONS = ("HTTPException", "StarletteHTTPException")
 
 
 @dataclass(frozen=True)
@@ -115,14 +129,23 @@ AUTHORIZATION = (
 
 
 @dataclass(frozen=True)
+class Subclass:
+    kind: str
+    name: str
+    override: ast.expr | None
+
+
+@dataclass(frozen=True)
 class Scheme:
     kind: str
     variable: str
     options: dict[str, object]
+    named: str | None = None
+    override: ast.expr | None = None
 
     @property
     def title(self) -> str:
-        return str(self.options.get("scheme_name") or self.kind)
+        return str(self.options.get("scheme_name") or self.named or self.kind)
 
     @property
     def refuses(self) -> bool:
@@ -165,18 +188,26 @@ def checked(key: str, expr: ast.expr, value: object) -> object:
     return value
 
 
-def scheme_in(node: ast.stmt, unit: Unit) -> Scheme | None:
+def scheme_named(e: ast.expr, unit: Unit, subs: dict[str, Subclass]) -> Subclass | None:
+    if named(e, subs):
+        return subs[e.id]
+    kind = unit.imports.web_name(e)
+    return Subclass(kind, kind, None) if kind is not None and kind in SIGNATURES else None
+
+
+def scheme_in(node: ast.stmt, unit: Unit, subs: dict[str, Subclass]) -> Scheme | None:
     call = assigned_call(node)
     if call is None:
         return None
     assert isinstance(node, ast.Assign | ast.AnnAssign)
     target = assigned_target(node)
-    kind = unit.imports.web_name(call.func)
-    if kind is None or not isinstance(target, ast.Name) or kind not in SIGNATURES:
+    found = scheme_named(call.func, unit, subs)
+    if found is None or not isinstance(target, ast.Name):
         return None
     literals = Literals(unit)
-    given = bound(call, SIGNATURES[kind], kind)
-    return Scheme(kind, target.id, {k: checked(k, e, literals.value(e)) for k, e in given.items()})
+    given = bound(call, SIGNATURES[found.kind], found.name)
+    options = {k: checked(k, e, literals.value(e)) for k, e in given.items()}
+    return Scheme(found.kind, target.id, options, found.name, found.override)
 
 
 def oauth2_flow(scheme: Scheme) -> dict[str, object]:
@@ -233,6 +264,8 @@ def challenge(scheme: Scheme) -> str:
 
 
 def failure(scheme: Scheme) -> str:
+    if scheme.override is not None:
+        return f"{OVERRIDE}()"
     headers = f'{{"WWW-Authenticate": {challenge(scheme)!r}}}'
     return f'ttsec_HTTPException(status_code=401, detail="Not authenticated", headers={headers})'
 
@@ -319,20 +352,112 @@ def declare_classes(body: list[ast.stmt], unit: Unit) -> None:
         body.insert(start, node)
 
 
+class Hoisting(ast.NodeTransformer):
+    def __init__(self, unit: Unit, subs: dict[str, Subclass], own: ast.Call | None) -> None:
+        self.unit = unit
+        self.subs = subs
+        self.own = own
+        self.made: list[ast.stmt] = []
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        if node is self.own or scheme_named(node.func, self.unit, self.subs) is None:
+            self.generic_visit(node)
+            return node
+        variable = SCHEME_VARIABLE.format(len(self.subs) + len(self.unit.schemes) + len(self.made))
+        target = placed(ast.Name(variable, ast.Store()), node)
+        self.made.append(placed(ast.Assign(targets=[target], value=node, type_comment=None), node))
+        return placed(ast.Name(variable, ast.Load()), node)
+
+
+def hoisted(node: ast.stmt, unit: Unit, subs: dict[str, Subclass]) -> list[ast.stmt]:
+    hoisting = Hoisting(unit, subs, assigned_call(node))
+    if isinstance(node, ast.Assign):
+        node.value = hoisting.visit(node.value)
+    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        node.value = hoisting.visit(node.value)
+    else:
+        hoisting.generic_visit(node)
+    return hoisting.made
+
+
+class Overriding(ast.NodeTransformer):
+    def __init__(self, written: ast.expr) -> None:
+        self.written = written
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        if isinstance(node.func, ast.Name) and node.func.id == OVERRIDE:
+            return copy.deepcopy(self.written)
+        self.generic_visit(node)
+        return node
+
+
+def refused_subclass(at: ast.AST, why: str) -> CompileError:
+    return error_at(
+        at,
+        Code.UNSUPPORTED_SYNTAX,
+        f"a subclass of a security scheme {why}",
+        help_only(f"write only `def {OVERRIDDEN}(self) -> HTTPException: return HTTPException(...)`"),
+    )
+
+
+def written_override(node: ast.ClassDef, unit: Unit) -> ast.expr | None:
+    found: ast.expr | None = None
+    for item in node.body:
+        if bare_constant(item) or isinstance(item, ast.Pass):
+            continue
+        if not isinstance(item, ast.FunctionDef) or item.name != OVERRIDDEN or found is not None:
+            raise refused_subclass(item, f"may only define `{OVERRIDDEN}`")
+        found = override_value(item, unit)
+    return found
+
+
+def override_value(node: ast.FunctionDef, unit: Unit) -> ast.expr:
+    steps = [n for n in node.body if not bare_constant(n)]
+    names = [a.arg for a in node.args.args]
+    plain = len(names) == 1 and not (node.decorator_list or node.args.kwonlyargs or node.args.vararg)
+    value = steps[0].value if len(steps) == 1 and isinstance(steps[0], ast.Return) else None
+    if not plain or not isinstance(value, ast.Call) or unit.imports.web_name(value.func) not in EXCEPTIONS:
+        raise refused_subclass(node, f"returns, from `{OVERRIDDEN}(self)`, one `HTTPException(...)` it writes out")
+    if any(isinstance(n, ast.Name) and n.id == names[0] for n in ast.walk(value)):
+        raise refused_subclass(node, f"does not read `{names[0]}` in the `HTTPException` it returns")
+    return value
+
+
+def declares_subclass(node: ast.stmt, unit: Unit, subs: dict[str, Subclass]) -> bool:
+    if not isinstance(node, ast.ClassDef):
+        return False
+    parents = [p for b in node.bases if (p := scheme_named(b, unit, subs)) is not None]
+    if not parents:
+        return False
+    if len(node.bases) != 1 or node.keywords or node.decorator_list:
+        raise refused_subclass(node, "takes no other base, keyword or decorator")
+    subs[node.name] = Subclass(parents[0].kind, node.name, written_override(node, unit) or parents[0].override)
+    unit.defs.pop(node.name, None)
+    return True
+
+
+def declared(node: ast.stmt, unit: Unit, subs: dict[str, Subclass]) -> ast.stmt:
+    scheme = scheme_in(node, unit, subs)
+    if scheme is None:
+        return node
+    [function] = built(source(scheme), node)
+    assert isinstance(function, ast.FunctionDef)
+    if scheme.override is not None:
+        function.body = replaced_in(function.body, Overriding(scheme.override))
+    unit.schemes[scheme.variable] = security_scheme(scheme)
+    unit.defs[scheme.variable] = function
+    if scheme.kind in RESULTS:
+        unit.imports.names.setdefault(scheme.result, f"fastapi.security.{scheme.result}")
+    return function
+
+
 def declare_security(tree: ast.Module, unit: Unit) -> None:
     unit.imports.names.update(ALIASES)
+    subs: dict[str, Subclass] = {}
     body: list[ast.stmt] = []
     for node in tree.body:
-        scheme = scheme_in(node, unit)
-        if scheme is None:
-            body.append(node)
+        if declares_subclass(node, unit, subs):
             continue
-        [function] = built(source(scheme), node)
-        assert isinstance(function, ast.FunctionDef)
-        unit.schemes[scheme.variable] = security_scheme(scheme)
-        unit.defs[scheme.variable] = function
-        if scheme.kind in RESULTS:
-            unit.imports.names.setdefault(scheme.result, f"fastapi.security.{scheme.result}")
-        body.append(function)
+        body += [declared(made, unit, subs) for made in [*hoisted(node, unit, subs), node]]
     declare_classes(body, unit)
     tree.body = body

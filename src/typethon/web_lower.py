@@ -2,7 +2,7 @@ import ast
 import copy
 import math
 import re
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
 from typethon.astutil import (
@@ -27,8 +27,10 @@ from typethon.web_generators import streamed_route
 from typethon.web_gzip import GZIP_PRELUDE
 from typethon.web_handlers import Handling, handler_of, socket_handler_of
 from typethon.web_inline import Expansion, bound_names, expanded, typed, yield_of, yielded_name
+from typethon.web_lifespan import reading
 from typethon.web_middleware import CALL, call_name, installs, layer_name, stacked_layers, streams_live
 from typethon.web_model import (
+    FORM_LIMIT_KEYS,
     Answer,
     Dependency,
     ModelField,
@@ -42,7 +44,7 @@ from typethon.web_model import (
     WebServer,
 )
 from typethon.web_names import ENTRY, V, w
-from typethon.web_params import BODY_KINDS, FORM_KINDS, Function, Unit, cache_key, is_mutable, leaf, written_return
+from typethon.web_params import ANY, BODY_KINDS, FORM_KINDS, Function, Unit, cache_key, is_mutable, leaf, written_return
 from typethon.web_prelude import (
     BASE_PATH,
     EVENTS_PRELUDE,
@@ -113,6 +115,7 @@ class WebProgram:
     needs: set[str] = field(default_factory=set)
     urls: dict[str, list[UrlRoute]] = field(default_factory=dict)
     inlined: set[str] = field(default_factory=set)
+    life: list[Dependency] = field(default_factory=list)
 
     @property
     def app(self) -> WebApp:
@@ -128,6 +131,11 @@ class WebProgram:
     @property
     def specs(self) -> list[RouteSpec]:
         return self.server.specs
+
+    def life_value(self, dep: Dependency) -> str:
+        keys = [cache_key(d) for d in self.life]
+        returns = dependency_type(running(dep), self.unit)
+        return "None" if returns == "None" else reading(keys.index(cache_key(dep)))
 
 
 @dataclass
@@ -213,8 +221,10 @@ class RouteWriter:
         if ParamKind.BACKGROUND in kinds_of(params):
             self.refuse_response_tasks()
             self.put(f"{TASKS}: WebTasks = WebTasks()")
+        if self.limited():
+            self.put(self.limits_text(bool(flat)))
         if flat:
-            unread = f"raise HTTPException(400, {w('refused')}({REQUEST}), None)"
+            unread = f"raise HTTPException({w('refusal')}({REQUEST}), {w('refused')}({REQUEST}), None)"
             self.put(f"if not {w('body')}({REQUEST}, {self.body_mode(flat)}):\n    {unread}")
             self.put(f"if {w('count')}({REQUEST}) > 0:\n    {self.failure(False)}\n    return")
         values = self.solve(params)
@@ -225,6 +235,15 @@ class RouteWriter:
         assert isinstance(func, ast.AsyncFunctionDef)
         func.body = self.body(self.steps)
         return [*self.generated, handler, func]
+
+    def limited(self) -> bool:
+        return not self.route.websocket and (self.route.max_body is not None or bool(self.route.form_limits))
+
+    def limits_text(self, reads: bool) -> str:
+        given = dict(self.route.form_limits)
+        sizes = [self.route.max_body, *(given.get(k) for k in FORM_LIMIT_KEYS)]
+        shown = ", ".join(str(-1 if size is None else size) for size in sizes)
+        return f"if not {w('limits')}({REQUEST}, {shown}, {reads}):\n    return"
 
     def refuse_response_tasks(self) -> None:
         nodes = ast.walk(self.program.unit_function(self.route.func))
@@ -247,11 +266,20 @@ class RouteWriter:
         state, app = program.server.request_state, program.apps[self.spec.app]
         live = streams_live(program.app, program.unit, state) and (app is program.app or not app.middleware)
         handling = Handling(program.unit.models, program.reshaped, state, live, program.unit.defs)
+        handling.typed = self.untyped_dependencies()
         made = handler_of(node, self.spec, self.index, handling)
         if handling.streams and program.app.middleware:
             program.needs.add(LIVE)
         program.inlined |= handling.inlined
         return made
+
+    def untyped_dependencies(self) -> dict[str, str]:
+        found = {
+            p.name: dependency_type(p.depends, self.program.unit)
+            for p in self.route.params
+            if p.kind is ParamKind.DEPENDS and p.depends is not None and p.info.type == ANY
+        }
+        return {name: text for name, text in found.items() if text not in ("", "None")}
 
     def streamed(self, node: Function, stream: Streaming) -> Function:
         server = self.program.server
@@ -344,6 +372,8 @@ class RouteWriter:
     def dependency(self, p: RouteParam) -> str:
         dep = p.depends
         assert dep is not None
+        if dep.lifespan:
+            return self.program.life_value(dep)
         used = running(dep)
         ok = self.name("ok") if can_fail(used.params) else None
         before = self.name("n")
@@ -365,7 +395,7 @@ class RouteWriter:
             scope = self.name("d")
             self.steps.append(Enter(dep, ok, var, scope, values))
             return yielded_name(self.program.unit_function(dep.func), scope) or var
-        call = awaited(f"{dep.call or dep.func}({keyword_arguments(dep.params, values)})", dep.is_async)
+        call = dependency_call(dep, values)
         if returns == "None":
             self.put(f"if {ok}:\n    {call}" if ok else call)
             return "None"
@@ -586,24 +616,61 @@ def entry_source(program: WebProgram) -> str:
 
 def lifespan_function(program: WebProgram, anchor: ast.AST) -> list[ast.stmt]:
     app = program.app
-    if app.lifespan is None and not app.startup and not app.shutdown and not program.starting:
+    if app.lifespan is None and not app.startup and not app.shutdown and not program.starting and not program.life:
         return []
     [func] = built(f"async def {V}lifespan() -> None: pass", anchor)
     assert isinstance(func, ast.AsyncFunctionDef)
     if app.lifespan is None:
-        func.body = [
-            *program.starting,
-            *event_calls(program, app.startup, anchor),
-            *paused(anchor),
-            *event_calls(program, app.shutdown, anchor),
-        ]
+
+        def inner() -> list[ast.stmt]:
+            return [
+                *event_calls(program, app.startup, anchor),
+                *paused(anchor),
+                *event_calls(program, app.shutdown, anchor),
+            ]
+
+        func.body = [*program.starting, *started_dependencies(program, 0, anchor, inner)]
         return [func]
     node = copy.deepcopy(program.unit_function(app.lifespan))
     node.args = ast.arguments([], [], None, [], [], None, [])
     if yield_of(node) is not None:
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, "a lifespan that yields state is not supported yet")
-    func.body = [*program.starting, *expanded(node, Expansion(f"{V}life", {}, "", "None"), lambda: paused(anchor))]
+
+    def wrapped() -> list[ast.stmt]:
+        return expanded(node, Expansion(f"{V}life", {}, "", "None"), lambda: paused(anchor))
+
+    func.body = [*program.starting, *started_dependencies(program, 0, anchor, wrapped)]
     return [func]
+
+
+def dependency_call(dep: Dependency, values: dict[str, str]) -> str:
+    return awaited(f"{dep.call or dep.func}({keyword_arguments(dep.params, values)})", dep.is_async)
+
+
+def started_dependencies(
+    program: WebProgram, index: int, anchor: ast.AST, inner: Callable[[], list[ast.stmt]]
+) -> list[ast.stmt]:
+    if index == len(program.life):
+        return inner()
+    dep, stored = program.life[index], reading(index)
+    values = {p.name: program.life_value(p.depends) for p in dep.params if p.depends is not None}
+    returns = dependency_type(dep, program.unit)
+
+    def following() -> list[ast.stmt]:
+        return started_dependencies(program, index + 1, anchor, inner)
+
+    if not dep.yields:
+        call = dependency_call(dep, values)
+        return [*built(call if returns == "None" else f"{stored} = {call}", anchor), *following()]
+    node = program.unit_function(dep.func)
+    scope, var = f"{V}ld{index}", f"{V}lv{index}"
+    held = yielded_name(node, scope) or var
+
+    def later() -> list[ast.stmt]:
+        save = [] if returns == "None" else built(f"{stored} = {held}", anchor)
+        return [*save, *following()]
+
+    return expanded(node, Expansion(scope, values, var, returns), later)
 
 
 def paused(at: ast.AST) -> list[ast.stmt]:
