@@ -161,51 +161,165 @@ static double tt_str_to_float(tt_str *s, int line) {
 #endif
 
 #ifdef TT_UNICODE_CASE
+typedef struct {
+    const uint32_t *keys, *spans;
+    const char *pool, *ascii;
+    int64_t n;
+    bool sigma;
+} tt_case_map;
+
+typedef enum { TT_CASE_ALL, TT_CASE_CAPITALIZE, TT_CASE_TITLE } tt_case_kind;
+
+#define TT_CASE_MAP(name, sigma) \
+    static const tt_case_map tt_##name##_map = {tt_##name##_keys, tt_##name##_spans, tt_##name##_pool, \
+                                                tt_##name##_ascii, TT_LEN(tt_##name##_keys), sigma}
+
+#ifdef TT_UNICODE_MAP_UPPER
+TT_CASE_MAP(upper, false);
+#endif
+#ifdef TT_UNICODE_MAP_LOWER
+TT_CASE_MAP(lower, true);
+#endif
+#ifdef TT_UNICODE_MAP_SWAPCASE
+TT_CASE_MAP(swapcase, true);
+#endif
+#ifdef TT_UNICODE_MAP_CASEFOLD
+TT_CASE_MAP(casefold, false);
+#endif
+#ifdef TT_UNICODE_MAP_TITLE
+TT_CASE_MAP(title, false);
+#endif
+
+static bool tt_is_cased(uint32_t c) { return tt_in_ranges(c, tt_cased_ranges, TT_LEN(tt_cased_ranges) / 2); }
+
 static bool tt_cased_near(tt_str *s, int64_t b, int step) {
     int64_t w;
     while (step < 0 ? b > 0 : b < s->len) {
         if (step < 0) b = tt_char_before(s, b, 0);
         uint32_t c = tt_char_at(s, b, &w);
         if (step > 0) b += w;
-        if (!tt_in_ranges(c, tt_case_ignorable_ranges, TT_LEN(tt_case_ignorable_ranges) / 2)) return tt_in_ranges(c, tt_cased_ranges, TT_LEN(tt_cased_ranges) / 2);
+        if (!tt_in_ranges(c, tt_case_ignorable_ranges, TT_LEN(tt_case_ignorable_ranges) / 2)) return tt_is_cased(c);
     }
     return false;
 }
 
-static const char *tt_mapped(uint32_t c, tt_str *s, int64_t b, int64_t w, const uint32_t *keys, const uint32_t *spans,
-                             const char *pool, int64_t n, bool lower, int64_t *len) {
-    if (lower && c == 0x3a3) {
+static const char *tt_mapped(uint32_t c, tt_str *s, int64_t b, int64_t w, const tt_case_map *m, int64_t *len) {
+    if (m->sigma && c == 0x3a3) {
         *len = 2;
         return tt_cased_near(s, b, -1) && !tt_cased_near(s, b + w, 1) ? "\xcf\x82" : "\xcf\x83";
     }
-    int64_t lo = tt_lower_bound(keys, n, 1, c);
-    if (lo < n && keys[lo] == c) { *len = spans[lo] & 0xff; return pool + (spans[lo] >> 8); }
+    int64_t lo = tt_lower_bound(m->keys, m->n, 1, c);
+    if (lo < m->n && m->keys[lo] == c) { *len = m->spans[lo] & 0xff; return m->pool + (m->spans[lo] >> 8); }
     *len = w;
     return s->ptr + b;
 }
 
-static tt_str tt_recase(tt_str *s, const uint32_t *keys, const uint32_t *spans, const char *pool, int64_t n,
-                        bool lower) {
-    tt_str r = tt_str_known("", 0, 0);
-    int64_t w, len;
-    for (int64_t b = 0; b < s->len; b += w) {
+static const tt_case_map *tt_case_pick(tt_case_kind kind, int64_t i, bool after_cased, const tt_case_map *first,
+                                       const tt_case_map *rest) {
+    if (kind == TT_CASE_CAPITALIZE) return i == 0 ? first : rest;
+    return kind == TT_CASE_TITLE && after_cased ? rest : first;
+}
+
+static tt_str tt_recase(tt_str *s, tt_case_kind kind, const tt_case_map *first, const tt_case_map *rest) {
+    bool narrow = s->len == s->chars, after_cased = false;
+    tt_str r = narrow ? tt_str_alloc(s->len, s->len) : tt_str_known("", 0, 0);
+    int64_t w;
+    for (int64_t b = 0, i = 0; b < s->len; b += w, i++) {
+        int64_t len = 1;
         uint32_t c = tt_char_at(s, b, &w);
-        const char *src = tt_mapped(c, s, b, w, keys, spans, pool, n, lower, &len);
-        tt_str piece = tt_str_view(src, len);
-        tt_str_push(&r, &piece);
+        const tt_case_map *m = tt_case_pick(kind, i, after_cased, first, rest);
+        after_cased = kind == TT_CASE_TITLE && (c < 0x80 ? isalpha((int)c) != 0 : tt_is_cased(c));
+        char ascii = c < 0x80 ? m->ascii[c] : 0;
+        const char *src = c < 0x80 ? &ascii : tt_mapped(c, s, b, w, m, &len);
+        if (narrow) r.ptr[b] = ascii;
+        else {
+            tt_str piece = tt_str_view(src, len);
+            tt_str_push(&r, &piece);
+        }
     }
     return r;
 }
 #endif
 
 #ifdef TT_UNICODE_UPPER
-static tt_str tt_str_upper(tt_str *s) {
-    return tt_recase(s, tt_upper_keys, tt_upper_spans, tt_upper_pool, TT_LEN(tt_upper_keys), false);
-}
+static tt_str tt_str_upper(tt_str *s) { return tt_recase(s, TT_CASE_ALL, &tt_upper_map, NULL); }
 #endif
 
 #ifdef TT_UNICODE_LOWER
-static tt_str tt_str_lower(tt_str *s) {
-    return tt_recase(s, tt_lower_keys, tt_lower_spans, tt_lower_pool, TT_LEN(tt_lower_keys), true);
+static tt_str tt_str_lower(tt_str *s) { return tt_recase(s, TT_CASE_ALL, &tt_lower_map, NULL); }
+#endif
+
+#ifdef TT_UNICODE_SWAPCASE
+static tt_str tt_str_swapcase(tt_str *s) { return tt_recase(s, TT_CASE_ALL, &tt_swapcase_map, NULL); }
+#endif
+
+#ifdef TT_UNICODE_CASEFOLD
+static tt_str tt_str_casefold(tt_str *s) { return tt_recase(s, TT_CASE_ALL, &tt_casefold_map, NULL); }
+#endif
+
+#ifdef TT_UNICODE_TITLE
+static tt_str tt_str_title(tt_str *s) { return tt_recase(s, TT_CASE_TITLE, &tt_title_map, &tt_lower_map); }
+#endif
+
+#ifdef TT_UNICODE_CAPITALIZE
+static tt_str tt_str_capitalize(tt_str *s) { return tt_recase(s, TT_CASE_CAPITALIZE, &tt_title_map, &tt_lower_map); }
+#endif
+
+#ifdef TT_UNICODE_CASED
+typedef enum { TT_ALL_LOWER, TT_ALL_UPPER, TT_ALL_TITLE } tt_cased_kind;
+
+static bool tt_str_cased(tt_str *s, tt_cased_kind kind) {
+    bool cased = false, after_cased = false;
+    int64_t b = 0, w;
+    while (b < s->len) {
+        uint32_t c = tt_char_at(s, b, &w);
+        b += w;
+        bool upper = tt_char_isupper(c), lower = tt_char_islower(c), title = tt_char_title(c);
+        if (kind != TT_ALL_TITLE) {
+            if (kind == TT_ALL_LOWER ? upper || title : lower || title) return false;
+            cased |= kind == TT_ALL_LOWER ? lower : upper;
+        } else if (upper || title || lower) {
+            if ((upper || title) == after_cased) return false;
+            after_cased = cased = true;
+        } else after_cased = false;
+    }
+    return cased;
+}
+#endif
+
+#ifdef TT_UNICODE_ISLOWER
+static bool tt_str_islower(tt_str *s) { return tt_str_cased(s, TT_ALL_LOWER); }
+#endif
+
+#ifdef TT_UNICODE_ISUPPER
+static bool tt_str_isupper(tt_str *s) { return tt_str_cased(s, TT_ALL_UPPER); }
+#endif
+
+#ifdef TT_UNICODE_ISTITLE
+static bool tt_str_istitle(tt_str *s) { return tt_str_cased(s, TT_ALL_TITLE); }
+#endif
+
+#ifdef TT_UNICODE_ISIDENTIFIER
+static bool tt_str_isidentifier(tt_str *s) {
+    int64_t b = 0, w;
+    for (bool start = true; b < s->len; start = false) {
+        uint32_t c = tt_char_at(s, b, &w);
+        b += w;
+        if (!(start ? tt_char_xid_start(c) : tt_char_xid_continue(c))) return false;
+    }
+    return s->len > 0;
+}
+#endif
+
+#ifdef TT_UNICODE_ISPRINTABLE
+static bool tt_str_isprintable(tt_str *s) {
+    int64_t b = 0, w;
+    while (b < s->len) {
+        uint32_t c = tt_char_at(s, b, &w);
+        b += w;
+        bool printable = c < 0x80 ? c >= 0x20 && c != 0x7f : tt_in_ranges(c, tt_isprintable_ranges, TT_LEN(tt_isprintable_ranges) / 2);
+        if (!printable) return false;
+    }
+    return true;
 }
 #endif

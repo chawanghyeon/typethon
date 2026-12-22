@@ -256,6 +256,15 @@ class Intrinsic(Enum):
     ZFILL = "zfill"
     UPPER = "upper"
     LOWER = "lower"
+    TITLE = "title"
+    CAPITALIZE = "capitalize"
+    SWAPCASE = "swapcase"
+    CASEFOLD = "casefold"
+    EXPANDTABS = "expandtabs"
+    RFIND = "rfind"
+    RINDEX = "rindex"
+    REMOVEPREFIX = "removeprefix"
+    REMOVESUFFIX = "removesuffix"
     LJUST = "ljust"
     LJUST_SPACE = "ljust_space"
     RJUST = "rjust"
@@ -269,6 +278,12 @@ class Intrinsic(Enum):
     ISALNUM = "isalnum"
     ISNUMERIC = "isnumeric"
     ISSPACE = "isspace"
+    ISLOWER = "islower"
+    ISUPPER = "isupper"
+    ISTITLE = "istitle"
+    ISASCII = "isascii"
+    ISIDENTIFIER = "isidentifier"
+    ISPRINTABLE = "isprintable"
 
 
 GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}

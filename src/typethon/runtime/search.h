@@ -79,21 +79,48 @@ static int64_t tt_str_rfind(tt_str *s, tt_str *sub) {
     return k < 0 ? -1 : s->len - k - sub->len;
 }
 
-static bool tt_str_startswith(tt_str *s, tt_str *p) {
-    return p->len <= s->len && memcmp(s->ptr, p->ptr, (size_t)p->len) == 0;
+static bool tt_str_window(tt_str *s, int64_t start, int64_t end, tt_str *view, int64_t *first) {
+    int64_t n = tt_str_len(s);
+    if (end > n) end = n;
+    else if (end < 0) end = end + n < 0 ? 0 : end + n;
+    if (start < 0) start = start + n < 0 ? 0 : start + n;
+    if (end < start) return false;
+    int64_t a = tt_str_offset(s, n, start), b = tt_str_offset(s, n, end);
+    *view = (tt_str){s->ptr + a, b - a, end - start};
+    *first = start;
+    return true;
 }
 
-static bool tt_str_endswith(tt_str *s, tt_str *p) {
-    return p->len <= s->len && memcmp(s->ptr + s->len - p->len, p->ptr, (size_t)p->len) == 0;
+static bool tt_str_affixed(tt_str *s, tt_str *affixes, int64_t n, int64_t start, int64_t end, bool tail) {
+    tt_str w;
+    int64_t first;
+    if (!tt_str_window(s, start, end, &w, &first)) return false;
+    for (int64_t k = 0; k < n; k++) {
+        tt_str *p = &affixes[k];
+        if (p->len <= w.len && memcmp(w.ptr + (tail ? w.len - p->len : 0), p->ptr, (size_t)p->len) == 0) return true;
+    }
+    return false;
 }
 
-static int64_t tt_str_find(tt_str *s, tt_str *sub) {
-    int64_t k = tt_str_find_from(s, sub, 0);
-    return k < 0 || s->chars == s->len ? k : tt_count_chars(s->ptr, k);
+static tt_str tt_str_removeprefix(tt_str *s, tt_str *p) {
+    if (!tt_str_affixed(s, p, 1, 0, INT64_MAX, false)) return tt_copy_str(s);
+    return tt_str_known(s->ptr + p->len, s->len - p->len, s->chars - p->chars);
 }
 
-static int64_t tt_str_index_of(tt_str *s, tt_str *sub, int line) {
-    int64_t k = tt_str_find(s, sub);
+static tt_str tt_str_removesuffix(tt_str *s, tt_str *p) {
+    if (!tt_str_affixed(s, p, 1, 0, INT64_MAX, true)) return tt_copy_str(s);
+    return tt_str_known(s->ptr, s->len - p->len, s->chars - p->chars);
+}
+
+static int64_t tt_str_locate(tt_str *s, tt_str *sub, int64_t start, int64_t end, bool last) {
+    tt_str w;
+    int64_t first;
+    if (!tt_str_window(s, start, end, &w, &first)) return -1;
+    int64_t k = last ? tt_str_rfind(&w, sub) : tt_str_find_from(&w, sub, 0);
+    return k < 0 ? -1 : first + (w.chars == w.len ? k : tt_count_chars(w.ptr, k));
+}
+
+static int64_t tt_str_found(int64_t k, int line) {
     if (k < 0) tt_raise(TT_VALUE_ERROR, "substring not found", line);
     return k;
 }
@@ -107,6 +134,12 @@ static int64_t tt_str_count(tt_str *s, tt_str *sub) {
         k += sub->len;
     }
     return n;
+}
+
+static int64_t tt_str_count_in(tt_str *s, tt_str *sub, int64_t start, int64_t end) {
+    tt_str w;
+    int64_t first;
+    return tt_str_window(s, start, end, &w, &first) ? tt_str_count(&w, sub) : 0;
 }
 
 static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {

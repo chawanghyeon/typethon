@@ -4,7 +4,7 @@ from typethon.astutil import placed, source_text
 from typethon.class_shape import is_none
 from typethon.codes import Code
 from typethon.context import CheckContext
-from typethon.conversions import STR_PREDICATES
+from typethon.conversions import STR_CASES, STR_PREDICATES
 from typethon.errors import error_at, help_only
 from typethon.program import (
     SET_CHANGES,
@@ -54,18 +54,20 @@ STR_OPTIONAL: dict[str, tuple[list[Type], Type, Intrinsic, Intrinsic]] = {
 }
 STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     **{name: ([], BOOL) for name in STR_PREDICATES},
-    "startswith": ([STR], BOOL),
-    "endswith": ([STR], BOOL),
-    "find": ([STR], INT),
-    "count": ([STR], INT),
-    "index": ([STR], INT),
+    "removeprefix": ([STR], STR),
+    "removesuffix": ([STR], STR),
     "zfill": ([INT], STR),
-    "upper": ([], STR),
-    "lower": ([], STR),
+    **{name: ([], STR) for name in STR_CASES},
     "replace": ([STR, STR], STR),
     "partition": ([STR], TupleT((STR, STR, STR))),
     "rpartition": ([STR], TupleT((STR, STR, STR))),
     "splitlines": ([], ListT(STR)),
+}
+AFFIXES = ("startswith", "endswith")
+STR_RANGED: dict[str, tuple[int, int, Type]] = {
+    **{name: (1, 2, INT) for name in ("find", "rfind", "index", "rindex", "count")},
+    **{name: (1, 2, BOOL) for name in AFFIXES},
+    "expandtabs": (0, 1, STR),
 }
 LIST_METHODS = {"append", "pop", "insert", "reverse", "sort", "clear", "extend", "index", "count", "remove"}
 LIST_SEARCHES = {
@@ -77,7 +79,7 @@ DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
 TUPLE_METHODS = ("count", "index")
 METHOD_OWNERS = {
     "list": LIST_METHODS,
-    "str": {*STR_OPTIONAL, *STR_SIGNATURES, *SPLITS, "join"},
+    "str": {*STR_OPTIONAL, *STR_SIGNATURES, *STR_RANGED, *SPLITS, "join"},
     "dict": {"get", "pop", "update", "setdefault", "items", *DICT_VIEWS},
     "set": {"add", "discard", "remove", "pop", "clear", *SET_METHODS},
 }
@@ -242,20 +244,11 @@ class Methods(CheckContext):
     def str_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
         self.receive(f.value, recv, Mode.READ)
         if name == "join":
-            if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp):
-                self.generators[e.args[0]] = Gather.JOIN
-                self.expr(e.args[0], None, Mode.OWN)
-                return STR
-            if len(e.args) != 1:
-                self.args(e, [(ListT(STR), Mode.READ)], "`join`")
-            items = self.expr(e.args[0], ListT(STR), Mode.READ)
-            if not isinstance(items, ListT):
-                return self.expr(self.looped(e, items, Gather.JOIN), None, Mode.OWN)
-            if items.elem != STR:
-                raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`join` takes str items, got {show(items)}")
-            return STR
+            return self.joined(e)
         if name in SPLITS:
             return self.split(e, name)
+        if name in STR_RANGED:
+            return self.str_ranged(e, name)
         if name in STR_SIGNATURES:
             params, ret = STR_SIGNATURES[name]
             self.args(e, [(p, Mode.READ) for p in params], f"`{name}`")
@@ -265,6 +258,40 @@ class Methods(CheckContext):
         self.args(e, [(p, Mode.READ) for p in [*required, STR][: len(required) + given]], f"`{name}`")
         self.calls[e] = full if given else short
         return ret
+
+    def joined(self, e: ast.Call) -> Type:
+        if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp):
+            self.generators[e.args[0]] = Gather.JOIN
+            self.expr(e.args[0], None, Mode.OWN)
+            return STR
+        if len(e.args) != 1:
+            self.args(e, [(ListT(STR), Mode.READ)], "`join`")
+        items = self.expr(e.args[0], ListT(STR), Mode.READ)
+        if not isinstance(items, ListT):
+            return self.expr(self.looped(e, items, Gather.JOIN), None, Mode.OWN)
+        if items.elem != STR:
+            raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`join` takes str items, got {show(items)}")
+        return STR
+
+    def str_ranged(self, e: ast.Call, name: str) -> Type:
+        texts, ints, ret = STR_RANGED[name]
+        what = f"`{name}`"
+        if not texts <= len(e.args) <= texts + ints:
+            raise error_at(
+                e, Code.INVALID_ARGUMENTS, f"{what} takes {texts} to {texts + ints} arguments, got {len(e.args)}"
+            )
+        if texts:
+            self.affix(e.args[0], name in AFFIXES, what)
+        for i, a in enumerate(e.args[texts:], texts):
+            self.typed_argument(a, INT, Mode.READ, i, what)
+        return ret
+
+    def affix(self, a: ast.expr, several: bool, what: str) -> None:
+        tuples = VarTupleT(STR)
+        t = self.expr(a, tuples if several and isinstance(a, ast.Tuple) else STR, Mode.READ)
+        if t != STR and not (several and t == tuples):
+            options = "a str or a `tuple[str, ...]`" if several else "a str"
+            raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"argument 1 of {what} must be {options}, got {show(t)}")
 
     def split(self, e: ast.Call, name: str) -> Type:
         if len(e.args) > len(SPLIT_PARAMS):

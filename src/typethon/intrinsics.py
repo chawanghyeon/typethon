@@ -7,7 +7,7 @@ from typethon.c_types import (
     live_entry,
     mangle,
 )
-from typethon.conversions import CONVERSIONS, MATH_FUNCS, STR_PREDICATES, shown
+from typethon.conversions import CONVERSIONS, MATH_FUNCS, STR_CASES, STR_PREDICATES, shown
 from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.program import SET_CHAINS, SET_METHODS, Intrinsic
 from typethon.types import (
@@ -19,6 +19,7 @@ from typethon.types import (
     SetT,
     TupleT,
     Type,
+    VarTupleT,
     is_copy,
 )
 
@@ -84,14 +85,10 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.LSTRIP: "tt_str_strip({0}, NULL, TT_LEFT)",
     Intrinsic.RSTRIP: "tt_str_strip({0}, NULL, TT_RIGHT)",
     Intrinsic.STRIP_CHARS: "tt_str_strip({0}, {1}, TT_BOTH)",
-    Intrinsic.STARTSWITH: "tt_str_startswith({0}, {1})",
-    Intrinsic.ENDSWITH: "tt_str_endswith({0}, {1})",
-    Intrinsic.FIND: "tt_str_find({0}, {1})",
-    Intrinsic.COUNT: "tt_str_count({0}, {1})",
-    Intrinsic.INDEX: "tt_str_index_of({0}, {1}, {line})",
+    Intrinsic.REMOVEPREFIX: "tt_str_removeprefix({0}, {1})",
+    Intrinsic.REMOVESUFFIX: "tt_str_removesuffix({0}, {1})",
     Intrinsic.ZFILL: "tt_str_zfill({0}, {1}, {line})",
-    Intrinsic.UPPER: "tt_str_upper({0})",
-    Intrinsic.LOWER: "tt_str_lower({0})",
+    **{Intrinsic(name): f"tt_str_{name}({{0}})" for name in STR_CASES},
     **{
         Intrinsic(f"{name}{suffix}"): f"tt_str_justify({{0}}, {{1}}, {fill}, '{how}', {{line}})"
         for name, how in (("ljust", "<"), ("rjust", ">"), ("center", "^"))
@@ -196,6 +193,28 @@ def keyed_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int
     return f"tt_permute{'d' if intrinsic is Intrinsic.SORTED_BY else ''}_{items}({args[1]}, {rank})"
 
 
+RANGED: dict[Intrinsic, str] = {
+    Intrinsic.FIND: "tt_str_locate({0}, {1}, {start}, {end}, false)",
+    Intrinsic.RFIND: "tt_str_locate({0}, {1}, {start}, {end}, true)",
+    Intrinsic.INDEX: "tt_str_found(tt_str_locate({0}, {1}, {start}, {end}, false), {line})",
+    Intrinsic.RINDEX: "tt_str_found(tt_str_locate({0}, {1}, {start}, {end}, true), {line})",
+    Intrinsic.COUNT: "tt_str_count_in({0}, {1}, {start}, {end})",
+    Intrinsic.STARTSWITH: "tt_str_affixed({0}, {items}, {start}, {end}, false)",
+    Intrinsic.ENDSWITH: "tt_str_affixed({0}, {items}, {start}, {end}, true)",
+}
+
+
+def ranged_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
+    start = args[2] if len(args) > 2 else "0"
+    end = args[3] if len(args) > 3 else "INT64_MAX"
+    items = f"({args[1]})->data, ({args[1]})->len" if isinstance(types[1], VarTupleT) else f"{args[1]}, 1"
+    return RANGED[intrinsic].format(*args, items=items, start=start, end=end, line=line)
+
+
+def expandtabs_of(types: list[Type], args: list[str], line: int) -> str:
+    return f"tt_str_expandtabs({args[0]}, {args[1] if len(args) > 1 else 8})"
+
+
 def split_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
     sep = args[1] if len(types) > 1 and types[1] == STR else "NULL"
     limit = args[-1] if types[-1] == INT and len(types) > 1 else "-1"
@@ -291,6 +310,8 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.TUPLE_OF: lambda types, args, line: f"tt_fit_{mangle(types[0])}({args[0]})",
     Intrinsic.CALL: lambda types, args, line: f"{args[0]}->call({', '.join(args)})",
     **{i: partial(split_of, i) for i in (Intrinsic.SPLIT, Intrinsic.RSPLIT)},
+    **{i: partial(ranged_of, i) for i in RANGED},
+    Intrinsic.EXPANDTABS: expandtabs_of,
     **{i: partial(set_operation, i) for i in SET_METHODS.values()},
     **{i: partial(keyed_of, i) for i in (Intrinsic.SORT_BY, Intrinsic.SORTED_BY, Intrinsic.MIN_BY, Intrinsic.MAX_BY)},
 }

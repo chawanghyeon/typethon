@@ -16,8 +16,22 @@ REDUCIBLE: dict[str, tuple[Prim, ...]] = {
 C_INT_CHR = sys.version_info < (3, 13)
 MATH_FUNCS = {"sqrt", "sin", "cos", "exp", "log"}
 MATH_ROUNDING = {"floor", "ceil"}
-STR_PREDICATES = ("isalpha", "isdigit", "isdecimal", "isalnum", "isnumeric", "isspace")
-UNICODE_METHODS = (*STR_PREDICATES, "upper", "lower")
+STR_PREDICATES = (
+    "isalpha",
+    "isdigit",
+    "isdecimal",
+    "isalnum",
+    "isnumeric",
+    "isspace",
+    "islower",
+    "isupper",
+    "istitle",
+    "isidentifier",
+    "isprintable",
+    "isascii",
+)
+STR_CASES = ("upper", "lower", "title", "capitalize", "swapcase", "casefold")
+UNICODE_METHODS = (*(p for p in STR_PREDICATES if p != "isascii"), *STR_CASES)
 
 
 def shown(intrinsic: Intrinsic, t: Type) -> bool:

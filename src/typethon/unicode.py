@@ -1,9 +1,9 @@
 import re
 import sys
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import cache
-from operator import gt
+from operator import gt, or_
 
 from typethon.headers import UNICODE, header
 
@@ -19,9 +19,29 @@ def runs(flags: bytes) -> tuple[tuple[int, int], ...]:
     return tuple((m.start(), m.end() - 1) for m in re.finditer(rb"\x01+", flags))
 
 
+def scan(test: Callable[[str], bool]) -> bytes:
+    return bytes(map(test, map(chr, range(sys.maxunicode + 1))))
+
+
+def continues() -> bytes:
+    return bytes(map(str.isidentifier, map("a".__add__, map(chr, range(sys.maxunicode + 1)))))
+
+
+DERIVED: dict[str, Callable[[], bytes]] = {
+    "title": lambda: bytes(map(gt, flags("istitle"), flags("isupper"))),
+    "cased": lambda: bytes(map(or_, map(or_, flags("islower"), flags("isupper")), flags("title"))),
+    "xid_start": lambda: flags("isidentifier"),
+    "xid_continue": continues,
+}
+
+
+def flags(prop: str) -> bytes:
+    return DERIVED[prop]() if prop in DERIVED else scan(getattr(str, prop))
+
+
 @cache
 def ranges(prop: str) -> tuple[tuple[int, int], ...]:
-    return runs(bytes(map(getattr(str, prop), map(chr, range(sys.maxunicode + 1)))))
+    return runs(flags(prop))
 
 
 def final_sigmas(prefix: str, chars: str) -> bytes:
@@ -35,9 +55,8 @@ def lowers_final_sigma(prefix: str) -> bytes:
 
 
 @cache
-def case_ranges() -> tuple[tuple[tuple[int, int], ...], tuple[tuple[int, int], ...]]:
-    cased = lowers_final_sigma("")
-    return runs(cased), runs(bytes(map(gt, lowers_final_sigma("A"), cased)))
+def ignorable_ranges() -> tuple[tuple[int, int], ...]:
+    return runs(bytes(map(gt, lowers_final_sigma("A"), lowers_final_sigma(""))))
 
 
 @cache
@@ -51,17 +70,24 @@ def table(name: str, values: list[int]) -> str:
     return f"static const uint32_t {name}[{len(values)}] = {{{body}}};"
 
 
-def predicate(prop: str) -> str:
+def char_test(prop: str) -> list[str]:
     flat = [v for pair in ranges(prop) for v in pair]
-    ascii_bits = sum(1 << c for c in range(128) if getattr(chr(c), prop)())
+    ascii_bits = sum(1 << c for lo, hi in ranges(prop) for c in range(lo, min(hi, 127) + 1))
     low, high = ascii_bits & (2**64 - 1), ascii_bits >> 64
+    test = CHAR_TESTS.get(prop, f"tt_char_{prop}")
+    return [
+        table(f"tt_{prop}_ranges", flat),
+        f"static bool {test}(uint32_t c) {{ if (c < 64) return (UINT64_C({low}) >> c) & 1; "
+        f"if (c < 128) return (UINT64_C({high}) >> (c - 64)) & 1; "
+        f"return tt_in_ranges(c, tt_{prop}_ranges, {len(flat) // 2}); }}",
+    ]
+
+
+def predicate(prop: str) -> str:
     test = CHAR_TESTS.get(prop, f"tt_char_{prop}")
     return "\n".join(
         [
-            table(f"tt_{prop}_ranges", flat),
-            f"static bool {test}(uint32_t c) {{ if (c < 64) return (UINT64_C({low}) >> c) & 1; "
-            f"if (c < 128) return (UINT64_C({high}) >> (c - 64)) & 1; "
-            f"return tt_in_ranges(c, tt_{prop}_ranges, {len(flat) // 2}); }}",
+            *char_test(prop),
             f"static bool tt_str_{prop}(tt_str *s) {{ if (s->len == 0) return false; int64_t b = 0, w; "
             f"while (b < s->len) {{ if (!{test}(tt_char_at(s, b, &w))) return false; b += w; }} return true; }}",
         ]
@@ -79,8 +105,9 @@ def repr_str() -> str:
 
 @cache
 def case_changes(kind: str) -> tuple[tuple[int, str], ...]:
-    changed = (c for chars in blocks(64) if getattr(chars, kind)() != chars for c in chars)
-    return tuple((ord(c), getattr(c, kind)()) for c in changed if getattr(c, kind)() != c)
+    one = getattr(str, kind)
+    changed = (c for chars in blocks(64) if "".join(map(one, chars)) != chars for c in chars)
+    return tuple((ord(c), one(c)) for c in changed if one(c) != c)
 
 
 def c_bytes(text: str) -> str:
@@ -94,34 +121,62 @@ def case_table(kind: str) -> str:
     for _, mapped in changes:
         spans.append(len(pool.encode()) << 8 | len(mapped.encode()))
         pool += mapped
+    single = dict(changes)
+    ascii_map = [ord(single.get(c, chr(c))) for c in range(128)]
     return "\n".join(
         [
             table(f"tt_{kind}_keys", [c for c, _ in changes]),
             table(f"tt_{kind}_spans", spans),
             f'static const char tt_{kind}_pool[] = "{c_bytes(pool)}";',
+            f"static const char tt_{kind}_ascii[128] = {{{', '.join(map(str, ascii_map))}}};",
         ]
     )
 
 
 def recase() -> str:
-    cased_ranges, ignorable_ranges = case_ranges()
-    cased = [v for pair in cased_ranges for v in pair]
-    ignorable = [v for pair in ignorable_ranges for v in pair]
+    cased = [v for pair in ranges("cased") for v in pair]
+    ignorable = [v for pair in ignorable_ranges() for v in pair]
     return "\n".join([table("tt_cased_ranges", cased), table("tt_case_ignorable_ranges", ignorable)])
 
 
-CASES = {"upper", "lower"}
+CASE_MAPS = {
+    "upper": ("upper",),
+    "lower": ("lower",),
+    "swapcase": ("swapcase",),
+    "casefold": ("casefold",),
+    "title": ("title", "lower"),
+    "capitalize": ("title", "lower"),
+}
+CASED_TESTS = {"islower", "isupper", "istitle"}
+RANGE_PROPS = {"isalpha", "isdigit", "isdecimal", "isalnum", "isnumeric"}
+IDENTIFIER_TESTS = ("xid_start", "xid_continue")
+METHOD_GROUPS = {*CASED_TESTS, "isidentifier", "isprintable"}
 CHAR_TESTS = {"isspace": "tt_is_space"}
 
 
+def case_definitions(cases: list[str]) -> tuple[list[str], list[str]]:
+    maps = sorted({m for c in cases for m in CASE_MAPS[c]})
+    return [recase(), *map(case_table, maps)], ["CASE", *(f"MAP_{m.upper()}" for m in maps)]
+
+
+def char_tests(props: tuple[str, ...]) -> list[str]:
+    return [line for prop in props for line in char_test(prop)]
+
+
 def definitions(uses: set[str]) -> list[str]:
-    cases = sorted(uses & CASES)
-    out = [predicate("isspace"), *(predicate(prop) for prop in sorted(uses - {"int", "repr", "isspace", *CASES}))]
-    groups = [kind.upper() for kind in cases]
+    cases = sorted(uses & CASE_MAPS.keys())
+    out = [predicate("isspace"), *map(predicate, sorted(uses & RANGE_PROPS))]
+    groups = [method.upper() for method in sorted(uses & (CASE_MAPS.keys() | METHOD_GROUPS))]
     if cases:
-        out += [recase(), *map(case_table, cases)]
-        groups.append("CASE")
-    if uses & {"int", "repr"}:
+        defs, more = case_definitions(cases)
+        out += defs
+        groups += more
+    if uses & CASED_TESTS:
+        out += char_tests(("isupper", "islower", "title"))
+        groups.append("CASED")
+    if "isidentifier" in uses:
+        out += char_tests(IDENTIFIER_TESTS)
+    if uses & {"int", "repr", "isprintable"}:
         out.append(repr_str())
         groups.append("REPR")
     if "int" in uses:

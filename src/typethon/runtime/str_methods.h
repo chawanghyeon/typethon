@@ -50,3 +50,34 @@ static tt_str tt_str_strip(tt_str *s, tt_str *chars, tt_sides sides) {
     if (sides & TT_RIGHT) e = tt_strip_end(s, chars, b, e);
     return tt_str_new(s->ptr + b, e - b);
 }
+
+static bool tt_str_isascii(tt_str *s) { return s->len == s->chars; }
+
+static int64_t tt_str_tabs(tt_str *s, int64_t tabsize, char *out, int64_t *chars) {
+    int64_t at = 0, col = 0, n = 0;
+    for (int64_t b = 0; b < s->len; b++) {
+        unsigned char c = (unsigned char)s->ptr[b];
+        if (c == '\t') {
+            int64_t pad = tabsize > 0 ? tabsize - col % tabsize : 0;
+            if (out) memset(out + at, ' ', (size_t)pad);
+            at = tt_size(at, 1, pad);
+            col += pad;
+            n += pad;
+            continue;
+        }
+        if (out) out[at] = (char)c;
+        at++;
+        if (tt_is_continuation(c)) continue;
+        n++;
+        col = c == '\n' || c == '\r' ? 0 : col + 1;
+    }
+    *chars = n;
+    return at;
+}
+
+static tt_str tt_str_expandtabs(tt_str *s, int64_t tabsize) {
+    int64_t chars, size = tt_str_tabs(s, tabsize, NULL, &chars);
+    tt_str r = tt_str_alloc(size, chars);
+    tt_str_tabs(s, tabsize, r.ptr, &chars);
+    return r;
+}

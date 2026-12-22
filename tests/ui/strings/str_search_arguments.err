@@ -1,0 +1,49 @@
+error[invalid-argument-type]: argument 2 of `find` must be int, got str
+ --> str_search_arguments.py:2:24
+  |
+2 |     return s.find("a", "b")
+  |                        ^^^
+
+error[invalid-argument-type]: argument 1 of `startswith` must be a str or a `tuple[str, ...]`, got int
+ --> str_search_arguments.py:6:25
+  |
+6 |     return s.startswith(1)
+  |                         ^
+
+error[invalid-argument-type]: argument 1 of `find` must be a str, got tuple[str, str]
+  --> str_search_arguments.py:10:19
+   |
+10 |     return s.find(("a", "b"))
+   |                   ^^^^^^^^^^
+
+error[invalid-arguments]: `count` takes 1 to 3 arguments, got 0
+  --> str_search_arguments.py:14:12
+   |
+14 |     return s.count()
+   |            ^^^^^^^^^
+
+error[invalid-arguments]: `rfind` takes 1 to 3 arguments, got 4
+  --> str_search_arguments.py:18:12
+   |
+18 |     return s.rfind("a", 1, 2, 3)
+   |            ^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `expandtabs` must be int, got str
+  --> str_search_arguments.py:22:25
+   |
+22 |     return s.expandtabs("x")
+   |                         ^^^
+
+error[invalid-argument-type]: argument 1 of `removeprefix` must be str, got tuple[str, str]
+  --> str_search_arguments.py:26:27
+   |
+26 |     return s.removeprefix(("a", "b"))
+   |                           ^^^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `endswith` must be a str or a `tuple[str, ...]`, got tuple[int, ...]
+  --> str_search_arguments.py:30:23
+   |
+30 |     return s.endswith((1, 2))
+   |                       ^^^^^^
+
+8 errors

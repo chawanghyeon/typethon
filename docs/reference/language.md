@@ -432,18 +432,23 @@ references, such as graphs, hold list indices instead.
   time; `s + t` builds a new string.
 - `s[i]`, `s[a:b]`, `s[a:b:step]` and `for c in s` give new strings of whole characters, as CPython does, and
   `xs[a:b:step]` a new list; a string cannot be changed in place. `split` and `rsplit` with `sep` and `maxsplit`,
-  positional or by keyword, `splitlines()` with CPython's line boundaries, `partition`, `rpartition`, `sep.join(parts)`, `upper` and `lower` with
-  CPython's full Unicode case mapping, read from the running CPython (`"straße".upper()` is `"STRASSE"`, a final
-  `Σ` lowers to `ς`), `ljust`, `rjust`, `center`, `zfill`, `index`, `strip`,
+  positional or by keyword, `splitlines()` with CPython's line boundaries, `partition`, `rpartition`, `sep.join(parts)`, `upper`, `lower`,
+  `title`, `capitalize`, `swapcase` and `casefold` with
+  CPython's full Unicode case mapping, read from the running CPython (`"straße".upper()` is `"STRASSE"`, `"ŉ".title()`
+  is `"ʼN"`, a final `Σ` lowers to `ς`, and `title` starts a word after any character that is not cased, as CPython does),
+  `ljust`, `rjust`, `center`, `zfill`, `expandtabs`, `strip`,
   `lstrip` and `rstrip`,
   with or without the characters to remove, follow CPython, Unicode whitespace included. `startswith`, `endswith`,
-  `find`, `count` and `replace` follow CPython, with `find` counting characters. These, `index`, `split(sep)`,
+  `find`, `rfind`, `index`, `rindex` and `count` take the optional `start` and `end` positions CPython does, counted in
+  characters and cut as a slice cuts them, and `startswith` and `endswith` also take a `tuple[str, ...]` of
+  prefixes or suffixes; `rindex` and `index` raise `ValueError: substring not found`. `removeprefix`, `removesuffix`
+  and `replace` follow CPython. These, `split(sep)`,
   `partition` and `in` search with the two-way algorithm, as Rust's `str::find` does and CPython's `fastsearch.h`
-  does for long substrings, so a search takes time linear in the lengths of both strings; `rsplit(sep)` and
+  does for long substrings, so a search takes time linear in the lengths of both strings; `rsplit(sep)`, `rfind`, `rindex` and
   `rpartition` run the same search over byte-reversed copies, which UTF-8 allows because a valid needle matches only
   at character starts. `isalpha`, `isdigit`, `isdecimal`,
-  `isalnum`, `isnumeric` and `isspace` use tables the compiler reads from the CPython that runs it, so they agree
-  with that CPython's Unicode version. `int(s)` and `int(s, base)` accept what CPython's accept: surrounding
+  `isalnum`, `isnumeric`, `isspace`, `islower`, `isupper`, `istitle`, `isidentifier` and `isprintable` use tables the compiler reads from the CPython that runs it, so they agree
+  with that CPython's Unicode version, and `isascii` tests the length in bytes against the length in characters. `int(s)` and `int(s, base)` accept what CPython's accept: surrounding
   whitespace, a sign, `_` between digits, decimal digits of any script and ASCII letters below the base, a `0x`,
   `0o` or `0b` prefix matching the base, and base `0`, which reads the base from the prefix and rejects leading zeros. `float(s)` accepts what CPython's
   `float(s)` accepts: the same whitespace, signs, underscores and digits, a fraction and an exponent, and `inf`,
