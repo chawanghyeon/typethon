@@ -155,23 +155,19 @@ static double tt_jv_real(const tt_json *n) {
     return n->big ? tt_json_strtod(n->ptr, n->len) : (double)n->i;
 }
 
-static bool tt_jv_same_text(const tt_json *a, const tt_json *b) {
-    return a->len == b->len && (a->len == 0 || memcmp(a->ptr, b->ptr, (size_t)a->len) == 0);
-}
-
 static bool tt_jv_numbers(const tt_json *a, const tt_json *b) { return tt_jv_numeric(a) && tt_jv_numeric(b); }
 
 static int64_t tt_jv_shorter(const tt_json *a, const tt_json *b) { return a->len < b->len ? a->len : b->len; }
 
 static bool tt_jv_same(const tt_json *a, const tt_json *b) {
     if (tt_jv_numbers(a, b)) {
-        if (a->big || b->big) return a->big && b->big && tt_jv_same_text(a, b);
+        if (a->big || b->big) return a->big && b->big && tt_json_same_text(a, b);
         if (tt_jv_whole(a) && tt_jv_whole(b)) return tt_jv_int(a) == tt_jv_int(b);
         return tt_jv_real(a) == tt_jv_real(b);
     }
     if (a->kind != b->kind) return false;
     if (a->kind == TT_JSON_NULL) return true;
-    if (a->kind == TT_JSON_STR) return tt_jv_same_text(a, b);
+    if (a->kind == TT_JSON_STR) return tt_json_same_text(a, b);
     if (a->len != b->len) return false;
     for (int64_t i = 0; i < a->len; i++) {
         const tt_json *other = a->kind == TT_JSON_LIST ? &b->items[i] : tt_json_get(b, a->names[i].ptr, a->names[i].len);

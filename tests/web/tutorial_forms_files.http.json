@@ -1,0 +1,11 @@
+[
+  {"method": "POST", "path": "/files/", "body": "--XBOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.bin\"\r\n\r\n12345\r\n--XBOUNDARY\r\nContent-Disposition: form-data; name=\"fileb\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--XBOUNDARY\r\nContent-Disposition: form-data; name=\"token\"\r\n\r\nsecret\r\n--XBOUNDARY--\r\n", "headers": {"content-type": "multipart/form-data; boundary=XBOUNDARY"}},
+  {"method": "POST", "path": "/files/", "body": "--XBOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.bin\"\r\n\r\n12345\r\n--XBOUNDARY\r\nContent-Disposition: form-data; name=\"token\"\r\n\r\nsecret\r\n--XBOUNDARY--\r\n", "headers": {"content-type": "multipart/form-data; boundary=XBOUNDARY"}},
+  {"method": "POST", "path": "/files/", "body": "--XBOUNDARY\r\nContent-Disposition: form-data; name=\"token\"\r\n\r\nsecret\r\n--XBOUNDARY--\r\n", "headers": {"content-type": "multipart/form-data; boundary=XBOUNDARY"}},
+  {"method": "POST", "path": "/files/", "form": {"token": "secret"}},
+  {"method": "POST", "path": "/files/"},
+  {"method": "POST", "path": "/old-files/", "body": "--XBOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.bin\"\r\n\r\n123\r\n--XBOUNDARY\r\nContent-Disposition: form-data; name=\"fileb\"; filename=\"b.txt\"\r\nContent-Type: application/json\r\n\r\n{}\r\n--XBOUNDARY\r\nContent-Disposition: form-data; name=\"token\"\r\n\r\nt\r\n--XBOUNDARY--\r\n", "headers": {"content-type": "multipart/form-data; boundary=XBOUNDARY"}},
+  {"method": "POST", "path": "/optional/", "body": "--XBOUNDARY\r\nContent-Disposition: form-data; name=\"token\"\r\n\r\nt\r\n--XBOUNDARY--\r\n", "headers": {"content-type": "multipart/form-data; boundary=XBOUNDARY"}},
+  {"method": "POST", "path": "/optional/", "body": "--XBOUNDARY\r\nContent-Disposition: form-data; name=\"token\"\r\n\r\nt\r\n--XBOUNDARY\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nn\r\n--XBOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.txt\"\r\n\r\nx\r\n--XBOUNDARY--\r\n", "headers": {"content-type": "multipart/form-data; boundary=XBOUNDARY"}},
+  {"method": "POST", "path": "/optional/", "form": {"token": "t", "note": "n"}}
+]

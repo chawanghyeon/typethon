@@ -1,0 +1,10 @@
+[
+  {"method": "POST", "path": "/user/", "json": {"username": "john", "password": "secret", "email": "john.doe@example.com"}},
+  {"method": "POST", "path": "/user/", "json": {"username": "john", "password": "secret", "email": "john.doe@example.com", "full_name": "John Doe"}},
+  {"method": "POST", "path": "/user/", "json": {"username": "john"}},
+  {"method": "POST", "path": "/user-typed/", "json": {"username": "jane", "password": "pw", "email": "jane@example.com"}},
+  {"method": "GET", "path": "/cars/item1"},
+  {"method": "GET", "path": "/planes/item2"},
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/arbitrary"}
+]

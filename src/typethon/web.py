@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from typethon.astutil import called_statement, is_none, placed, source_text
@@ -19,6 +20,7 @@ from typethon.web_params import (
     keywords,
     path_names_of,
     route_dependency,
+    table_of,
     text_option,
     unit_of,
 )
@@ -217,14 +219,9 @@ class Scanner:
     def responses_of(self, e: ast.expr | None) -> dict[int, dict[str, object]]:
         if e is None:
             return {}
-        value = self.literals.value(e)
-        if not isinstance(value, dict) or not all(isinstance(k, int) and isinstance(v, dict) for k, v in value.items()):
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENT_TYPE,
-                '`responses` maps a status code to a dict, as `{404: {"description": "Missing"}}`',
-            )
-        return {int(k): {str(n): x for n, x in v.items()} for k, v in value.items()}
+        shape = '`responses` maps a status code to a dict, as `{404: {"description": "Missing"}}`'
+        found = table_of(e, self.literals, int, shape)
+        return {int(str(k)): {str(n): x for n, x in v.items()} for k, v in found}
 
     def declare_app(self, name: str, call: ast.Call) -> None:
         if self.app is not None:
@@ -521,6 +518,7 @@ class Scanner:
             params=Classifier(self.unit, names).params(p.node),
             returns=out.returns,
             node=p.node,
+            response_model=p.options.get("response_model"),
             is_async=isinstance(p.node, ast.AsyncFunctionDef),
             status_code=self.status_of(p.options.get("status_code"), out.response_class),
             tags=p.settings.tags,
@@ -565,7 +563,7 @@ def finds_app(tree: ast.Module, unit: Unit) -> bool:
     return any(isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI" for n in ast.walk(tree))
 
 
-def collect_web(tree: ast.Module, errors: Diagnostics) -> WebServer | None:
+def collect_web(tree: ast.Module, errors: Diagnostics, reshaped: Collection[str] = ()) -> WebServer | None:
     unit = unit_of(tree)
     if not finds_app(tree, unit):
         return None
@@ -577,6 +575,7 @@ def collect_web(tree: ast.Module, errors: Diagnostics) -> WebServer | None:
     kept = scanner.run(tree)
     errors.abort_if_errors()
     program = scanner.program(kept)
+    program.reshaped = reshaped
     errors.abort_if_errors()
     rewrite_program(program, errors)
     tree.body = lower_program(program, errors)

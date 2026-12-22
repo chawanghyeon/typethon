@@ -16,6 +16,7 @@ PLACES = {
     ParamKind.FORM: ("TT_IN_FORM", "body"),
     ParamKind.FILE: ("TT_IN_FORM", "body"),
 }
+MULTIPLE = (ParamKind.QUERY, ParamKind.HEADER, ParamKind.FORM)
 
 
 def request_function(kind: str, name: str, body: str) -> str:
@@ -51,7 +52,7 @@ def source_of(read: Read, t: Type) -> Source:
     kind = read.param.kind
     place, group = PLACES[kind]
     whole = kind is ParamKind.BODY and not read.embed
-    many = kind not in (ParamKind.BODY, ParamKind.PATH) and is_sequence(t)
+    many = kind in MULTIPLE and is_sequence(t)
     return Source("TT_IN_BODY" if whole else place, group, read.param.info.key, many)
 
 
@@ -62,21 +63,31 @@ def model_names(prog: Program, t: Type) -> list[ModelField] | None:
 
 def model_reader(name: str, read: Read, t: Type, fields: list[ModelField]) -> str:
     place, group = PLACES[read.param.kind]
-    rows = ", ".join(f"{{{quoted(wire_key(read, f))}, {str(is_sequence(f.type)).lower()}}}" for f in fields)
+    many = read.param.kind in MULTIPLE
+    rows = ", ".join(
+        f"{{{quoted(wire_key(read, f))}, {str(many and is_sequence(f.type)).lower()}, {quoted(f.key)}}}" for f in fields
+    )
     names = f"static const tt_web_name names[] = {{{rows}}};"
     body = f"tt_loc at = {{NULL, {quoted(group)}, 0}}; tt_json n = {{0}}; "
+    relabels = " ".join(
+        f"tt_web_relabel(&c->errors, before, {quoted(group)}, {quoted(f.key)}, {quoted(wire_key(read, f))});"
+        for f in fields
+        if wire_key(read, f) != f.key
+    )
     ct = ctype(t)
     return request_function(
         ct,
         name,
         f"{names} {ct} r = {zero(t)}; {body}"
-        f"tt_web_ctx *c = tt_web_of(request); tt_web_object(c, {place}, names, {len(fields)}, &n); "
-        f"if (!{reader(t)}(&n, &r, &c->errors, &at)) r = {zero(t)}; return r;",
+        f"tt_web_ctx *c = tt_web_of(request); size_t before = c->errors.data.len; (void)before; "
+        f"tt_web_object(c, {place}, names, {len(fields)}, &n); "
+        f"if (!{reader(t)}(&n, &r, &c->errors, &at)) r = {zero(t)}; {relabels} return r;",
     )
 
 
 def wire_key(read: Read, f: ModelField) -> str:
-    return f.key.replace("_", "-") if read.param.kind is ParamKind.HEADER and f.alias is None else f.key
+    converts = read.param.kind is ParamKind.HEADER and f.alias is None and read.param.info.convert_underscores
+    return f.key.replace("_", "-") if converts else f.key
 
 
 def file_value(t: Type, item: str, into: str) -> str:

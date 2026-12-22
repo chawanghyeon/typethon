@@ -1,0 +1,17 @@
+[
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/items/?limit=10&offset=5&order_by=updated_at&tags=a&tags=b"},
+  {"method": "GET", "path": "/items/?limit=0"},
+  {"method": "GET", "path": "/items/?limit=101&offset=-1"},
+  {"method": "GET", "path": "/items/?order_by=name"},
+  {"method": "GET", "path": "/items/?limit=x&offset=y"},
+  {"method": "GET", "path": "/items/?tags="},
+  {"method": "GET", "path": "/items/?unknown=1"},
+  {"method": "GET", "path": "/strict/"},
+  {"method": "GET", "path": "/strict/?limit=5&tool=hammer"},
+  {"method": "GET", "path": "/strict/?tool=hammer&bar=1&tool=saw"},
+  {"method": "GET", "path": "/strict/?limit=0&tool=hammer"},
+  {"method": "GET", "path": "/mixed/me?limit=3&q=x"},
+  {"method": "GET", "path": "/mixed/me?limit=300"},
+  {"method": "GET", "path": "/mixed/me?q=x&tags=1&tags=2"}
+]

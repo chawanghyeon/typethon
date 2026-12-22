@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from typethon.astutil import is_none, tree_text, union_parts
+from typethon.astutil import call_args, is_none, tree_text, union_parts
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at
 from typethon.types import (
@@ -100,6 +100,8 @@ def library_text(value: date | time | timedelta | Decimal | UUID) -> str:
 
 def library_value(e: ast.expr) -> object:
     made = MADE.get(name_of(e.func)) if isinstance(e, ast.Call) else None
+    if isinstance(e, ast.Call) and name_of(e.func) in EMPTY and not call_args(e):
+        return EMPTY[name_of(e.func)]()
     if made is None or not isinstance(e, ast.Call):
         return ast.literal_eval(e)
     named = {kw.arg: ast.literal_eval(kw.value) for kw in e.keywords if kw.arg is not None}
@@ -254,6 +256,7 @@ def scalar_schema(t: Prim, cons: Constraints) -> Json | None:
     return string_schema(cons) if kind == "string" else {"type": kind}
 
 
+EMPTY = {"list": list, "tuple": tuple, "dict": dict, "set": set, "frozenset": frozenset}
 MADE: dict[str, Callable[..., object]] = {
     made.__name__: made for made in (date, time, datetime, timedelta, Decimal, UUID)
 }
@@ -353,6 +356,7 @@ class SchemaBook:
         extras = {"allow": True, "forbid": False}
         if model.extra in extras:
             schema["additionalProperties"] = extras[model.extra]
+        schema.update(mapping(jsonable(model.json_schema_extra)))
         return schema
 
     def enum_members(self, name: str) -> dict[str, object]:

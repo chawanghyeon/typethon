@@ -58,6 +58,7 @@ class CheckContext(ABC):
     handling: int
     comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]]
     viewable: set[ast.expr]
+    displays: dict[str, ast.Dict]
     lenders: set[str]
     lent_items: set[ast.expr]
     lent_gathers: set[str]
@@ -206,6 +207,12 @@ class CheckContext(ABC):
 
     @abstractmethod
     def narrow(self, names: Narrowed) -> None: ...
+
+    @abstractmethod
+    def mixed_display(self, e: ast.expr, infer: Callable[[Type | None], Type]) -> Type: ...
+
+    @abstractmethod
+    def loosen(self, e: ast.expr) -> None: ...
 
     @abstractmethod
     def lends(self, value: ast.expr) -> bool: ...

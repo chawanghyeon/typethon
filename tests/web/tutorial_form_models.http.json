@@ -1,0 +1,12 @@
+[
+  {"method": "POST", "path": "/login/", "form": {"username": "johndoe", "password": "secret"}},
+  {"method": "POST", "path": "/login/", "form": {"username": "johndoe"}},
+  {"method": "POST", "path": "/login/", "form": {"username": "johndoe", "password": "secret", "extra": "ignored"}},
+  {"method": "POST", "path": "/login/"},
+  {"method": "POST", "path": "/login/", "json": {"username": "a", "password": "b"}},
+  {"method": "POST", "path": "/strict-login/", "form": {"username": "johndoe", "password": "secret"}},
+  {"method": "POST", "path": "/strict-login/", "form": {"username": "johndoe", "password": "secret", "extra": "x"}},
+  {"method": "POST", "path": "/strict-login/", "form": {"extra": "x", "other": "y"}},
+  {"method": "POST", "path": "/old-login/", "form": {"username": "u", "password": "p"}},
+  {"method": "POST", "path": "/old-login/", "form": {"username": "u"}}
+]

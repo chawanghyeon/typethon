@@ -45,6 +45,7 @@ CONFIG_KEYS = (
     "alias_generator",
     "title",
     "protected_namespaces",
+    "json_schema_extra",
 )
 BOOLEAN_CONFIG = ("frozen", "populate_by_name", "from_attributes", "str_strip_whitespace")
 ALIAS_GENERATORS = ("to_camel", "to_pascal", "to_snake")
@@ -97,6 +98,7 @@ class Config:
     str_strip_whitespace: bool = False
     alias_generator: str | None = None
     title: str | None = None
+    json_schema_extra: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass
@@ -336,6 +338,18 @@ def config_items(value: ast.expr) -> dict[str, ast.expr]:
     raise error_at(value, Code.UNSUPPORTED_SYNTAX, "`model_config` is `ConfigDict(...)` with keyword arguments")
 
 
+def schema_extra(value: ast.expr) -> dict[str, object]:
+    try:
+        found = ast.literal_eval(value)
+    except ValueError:
+        found = None
+    if not isinstance(found, dict) or not all(isinstance(k, str) for k in found):
+        raise error_at(
+            value, Code.INVALID_ARGUMENT_TYPE, "`json_schema_extra` is a dict of literals, known at compile time"
+        )
+    return found
+
+
 def set_config(config: Config, key: str, value: ast.expr) -> None:
     if key not in CONFIG_KEYS:
         known = ", ".join(CONFIG_KEYS)
@@ -360,6 +374,8 @@ def set_config(config: Config, key: str, value: ast.expr) -> None:
         config.alias_generator = value.id
     elif key == "title":
         config.title = string_literal(value)
+    elif key == "json_schema_extra":
+        config.json_schema_extra = schema_extra(value)
 
 
 def apply_config(base: Config, items: dict[str, ast.expr]) -> Config:

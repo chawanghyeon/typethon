@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `openapi_examples` maps a name to an example, as `{"normal": {"summary": "Normal", "value": 1}}`
+  --> openapi_examples_type.py:14:81
+   |
+14 | async def update_item(item_id: int, item: Annotated[Item, Body(openapi_examples=[{"name": "Foo"}])]) -> Item:
+   |                                                                                 ^^^^^^^^^^^^^^^^^
+
+1 error

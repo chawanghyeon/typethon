@@ -100,11 +100,11 @@ def serves(source: str) -> bool:
 
 def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: Modes | None = None) -> Program:
     tree = parse(source)
-    web = collect_web(tree, errors)
+    modes = modes or Modes()
+    web = collect_web(tree, errors, modes.reshaped)
     CoroutineNodes().visit(tree)
     models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
     lower_json(tree, errors, web is not None or models.uses_json)
-    modes = modes or Modes()
     modes.add_copies(tree)
     module = validate(tree, errors, executable, web is not None)
     module.modes = modes

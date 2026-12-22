@@ -1,9 +1,11 @@
 import ast
 import copy
 import math
+import re
+from collections.abc import Collection
 from dataclasses import dataclass
 
-from typethon.astutil import after_imports, anchor_of, placed, source_text, subscripts
+from typethon.astutil import after_imports, anchor_of, placed, source_text, string_literal, subscripts
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.types import NONE
@@ -50,6 +52,7 @@ class WebProgram:
     unit: Unit
     body: list[ast.stmt]
     scheduled: Scheduled
+    reshaped: Collection[str] = ()
 
     @property
     def app(self) -> WebApp:
@@ -156,7 +159,8 @@ class RouteWriter:
         [func] = built(head, self.route.node)
         assert isinstance(func, ast.AsyncFunctionDef)
         func.body = self.body(self.steps)
-        return [handler_of(self.program.unit_function(self.route.func), self.spec, self.index), func]
+        node = self.program.unit_function(self.route.func)
+        return [handler_of(node, self.spec, self.index, self.program.unit.models, self.program.reshaped), func]
 
     def body(self, steps: list[Step]) -> list[ast.stmt]:
         out: list[ast.stmt] = []
@@ -386,8 +390,15 @@ def kept_statements(program: WebProgram) -> list[ast.stmt]:
     return [n for n in program.body if not (isinstance(n, Function) and n.name in dropped)]
 
 
-def without_unused(body: list[ast.stmt]) -> list[ast.stmt]:
-    used = {n.id for s in body if not isinstance(s, ast.ImportFrom) for n in ast.walk(s) if isinstance(n, ast.Name)}
+def used_words(body: list[ast.stmt]) -> set[str]:
+    nodes = [n for s in body if not isinstance(s, ast.ImportFrom) for n in ast.walk(s)]
+    names = {n.id for n in nodes if isinstance(n, ast.Name)}
+    texts = [string_literal(n) for n in nodes if isinstance(n, ast.expr)]
+    return names | {word for text in texts if text for word in re.findall(r"[A-Za-z_]\w*", text)}
+
+
+def without_unused(body: list[ast.stmt], generated: list[ast.stmt]) -> list[ast.stmt]:
+    used = used_words([*body, *generated])
     kept: list[ast.stmt] = []
     for node in body:
         if isinstance(node, ast.ImportFrom) and node.module in SPELLING:
@@ -410,6 +421,6 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
     tasks = program.scheduled.source() if program.scheduled.used else ""
     prelude = built(IMPORTS + PRELUDE, anchor)
     generated += built(tasks, anchor)
-    kept = without_unused(kept_statements(program))
+    kept = without_unused(kept_statements(program), generated)
     index = after_imports(kept)
     return [*kept[:index], *prelude, *kept[index:], *generated]

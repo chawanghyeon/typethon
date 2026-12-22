@@ -13,6 +13,7 @@ from typethon.openapi_schema import (
     Json,
     SchemaBook,
     is_model_ref,
+    jsonable,
     mapping,
 )
 from typethon.types import NONE, ClassT, OptT, Type
@@ -334,6 +335,11 @@ def validation_definitions() -> Json:
     }
 
 
+def response_node(route: Route) -> ast.AST:
+    returns = route.node.returns if isinstance(route.node, ast.FunctionDef | ast.AsyncFunctionDef) else None
+    return route.response_model or returns or route.node
+
+
 @dataclass
 class Builder:
     app: WebApp
@@ -355,11 +361,13 @@ class Builder:
         assert isinstance(t, ClassT)
         return self.book.models[t.name]
 
-    def parameter(self, group: str, info: ModelField, name: str, required: bool) -> Json:
-        schema = self.book.field_schema(info, VALIDATION, name)
+    def parameter(self, group: str, info: ModelField, name: str, required: bool, titled: str | None = None) -> Json:
+        schema = self.book.field_schema(info, VALIDATION, titled or name)
         param: Json = {"name": name, "in": group, "required": required, "schema": schema}
         if info.description:
             param["description"] = info.description
+        if info.openapi_examples:
+            param["examples"] = jsonable(info.openapi_examples)
         if info.deprecated:
             param["deprecated"] = True
         return param
@@ -370,8 +378,9 @@ class Builder:
             name = wire_name(p.info.alias, p.name, group)
             return [self.parameter(group, p.info, name, group == "path" or p.info.required)]
         optional = isinstance(p.info.type, OptT) and not p.info.required
+        spelled = group if p.info.convert_underscores else ""
         return [
-            self.parameter(group, f, wire_name(f.alias, f.name, group), f.required and not optional)
+            self.parameter(group, f, wire_name(f.alias, f.name, spelled), f.required and not optional, f.key)
             for f in model.fields
         ]
 
@@ -379,7 +388,7 @@ class Builder:
         found: list[Json] = []
         for group in GROUPS.values():
             for p in collected.fields[group]:
-                found += self.parameters_of(group, p)
+                found += self.parameters_of(group, p) if p.info.include_in_schema else []
         return merged_parameters(found)
 
     def embeds(self, params: list[RouteParam]) -> bool:
@@ -397,22 +406,24 @@ class Builder:
     def request_body(self, route: Route, params: list[RouteParam]) -> Json | None:
         if not params:
             return None
-        if self.embeds(params):
+        embedded = self.embeds(params)
+        info = params[0].info
+        if embedded:
             schema, required = self.embedded_body(route, params), any(p.info.required for p in params)
         else:
-            info = params[0].info
             schema, required = self.book.field_schema(info, VALIDATION, info.key), info.required
         body: Json = {"required": True} if required else {}
-        body["content"] = {media_type(params): {"schema": schema}}
+        content: Json = {"schema": schema}
+        if not embedded and info.openapi_examples:
+            content["examples"] = jsonable(info.openapi_examples)
+        body["content"] = {media_type(params): content}
         return body
 
     def response_schema(self, route: Route) -> Json:
         if route.returns is None or route.returns == NONE:
             return {}
         name = f"Response_{route.operation_id or unique_id(route)}"
-        node = route.node
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.returns is not None:
-            node = node.returns
+        node = response_node(route)
         return self.book.field_schema(ModelField(name, route.returns, node), SERIALIZATION, name)
 
     def merge_schema(self, route: Route, code: object, entry: Json, model: Type) -> None:

@@ -43,6 +43,9 @@ class Modes:
     owning: set[tuple[str, str]] = field(default_factory=set)
     reread: set[Span] = field(default_factory=set)
     moved: set[Span] = field(default_factory=set)
+    loose: set[Span] = field(default_factory=set)
+    reshaped: set[str] = field(default_factory=set)
+    strict: set[Span] = field(default_factory=set)
     taking: set[tuple[str, str]] = field(default_factory=set)
     lent: set[tuple[str, str]] = field(default_factory=set)
 

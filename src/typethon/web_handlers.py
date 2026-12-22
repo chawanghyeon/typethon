@@ -1,6 +1,7 @@
 import ast
 import copy
 import json
+from collections.abc import Collection
 
 from typethon.astutil import (
     is_docstring,
@@ -110,8 +111,12 @@ def untyped(ann: ast.expr | None) -> bool:
     return named(ann, UNTYPED)
 
 
+def mentions(ann: ast.expr | None, names: set[str]) -> bool:
+    return ann is not None and any(named(n, names) for n in ast.walk(ann))
+
+
 class RouteReturns(ast.NodeTransformer):
-    def __init__(self, spec: RouteSpec, k: int, returns: ast.expr | None) -> None:
+    def __init__(self, spec: RouteSpec, k: int, returns: ast.expr | None, models: set[str]) -> None:
         self.spec = spec
         self.k = k
         self.python = spec.unmodeled or (returns is None and spec.model is None)
@@ -119,6 +124,8 @@ class RouteReturns(ast.NodeTransformer):
         self.returns = None if untyped(shown) else shown
         self.model = "" if spec.model is None or untyped(spec.model) else tree_text(spec.model)
         remodeled = self.returns is not None and self.model not in ("", tree_text(self.returns))
+        self.lenient = mentions(self.returns, models)
+        self.model = self.model or (tree_text(self.returns) if self.lenient and self.returns is not None else "")
         self.plain = spec.response_class == "JSONResponse" and spec.flags.plain and not remodeled
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
@@ -134,7 +141,7 @@ class RouteReturns(ast.NodeTransformer):
         return [placed(ast.Expr(self.answer(value)), node), placed(ast.Return(None), node)]
 
     def details(self, at: ast.AST) -> list[ast.expr]:
-        return [literal_node(self.k, at), literal_node(self.model, at)]
+        return [literal_node(self.k, at), literal_node(self.model, at), literal_node(int(self.lenient), at)]
 
     def answer(self, value: ast.expr) -> ast.Call:
         request = loaded(REQUEST, value)
@@ -153,7 +160,7 @@ def handler_annotation(ann: ast.expr, p: RouteParam) -> ast.expr:
     return subscripted("inout" if p.depends is not None and p.depends.yields else "own", ann)
 
 
-def handler_of(node: Function, spec: RouteSpec, index: int) -> Function:
+def handler_of(node: Function, spec: RouteSpec, index: int, models: set[str], reshaped: Collection[str]) -> Function:
     made_node = copy.deepcopy(node)
     kinds = {p.name: p for p in spec.route.params}
     given = [*made_node.args.posonlyargs, *made_node.args.args, *made_node.args.kwonlyargs]
@@ -165,7 +172,8 @@ def handler_of(node: Function, spec: RouteSpec, index: int) -> Function:
     request = placed(ast.arg(REQUEST, loaded("WebRequest", node)), node)
     made_node.args = ast.arguments([], [request], None, given, [None] * len(given), None, [])
     made_node.name = f"{HANDLER}{index}"
-    returns = RouteReturns(spec, index - 1, made_node.returns)
+    returns = RouteReturns(spec, index - 1, made_node.returns, models)
+    returns.plain = returns.plain and made_node.name not in reshaped
     body = replaced_in(made_node.body[is_docstring(made_node.body[0]) :], returns)
     if not isinstance(body[-1], ast.Return | ast.Raise):
         body += returns.empty(node)

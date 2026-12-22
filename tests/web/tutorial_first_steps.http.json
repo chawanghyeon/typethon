@@ -1,0 +1,16 @@
+[
+  {"method": "GET", "path": "/"},
+  {"method": "GET", "path": "/?x=1"},
+  {"method": "GET", "path": "/sync"},
+  {"method": "GET", "path": "/typed"},
+  {"method": "GET", "path": "/numbers"},
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/items"},
+  {"method": "GET", "path": "/plain-text"},
+  {"method": "GET", "path": "/nothing"},
+  {"method": "GET", "path": "/no-return"},
+  {"method": "GET", "path": "/missing"},
+  {"method": "POST", "path": "/"},
+  {"method": "HEAD", "path": "/"},
+  {"method": "OPTIONS", "path": "/"}
+]

@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `json_schema_extra` is a dict of literals, known at compile time
+ --> schema_extra_literal.py:7:42
+  |
+7 |     model_config = {"json_schema_extra": EXAMPLES}
+  |                                          ^^^^^^^^
+
+1 error

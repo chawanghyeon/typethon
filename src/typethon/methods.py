@@ -271,6 +271,16 @@ class Methods(Files):
         self.calls[e], ret = LIST_SEARCHES[name]
         return ret
 
+    def updated(self, e: ast.Call, f: ast.Attribute, recv: DictT) -> Type:
+        try:
+            self.keyword_entries(e, recv)
+            return self.poured(e, recv, "update")
+        except CompileError:
+            shown = self.displays.get(self.bindings.key(f.value)) if isinstance(f.value, ast.Name) else None
+            if shown is not None:
+                self.loosen(shown)
+            raise
+
     def dict_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: DictT) -> Type:
         if name in DICT_VIEWS or name == "items":
             raise error_at(f, Code.INVALID_CALL, "`keys()`, `values()` and `items()` can only be looped over")
@@ -284,8 +294,7 @@ class Methods(Files):
             )
         self.receive(f.value, recv, Mode.READ if name == "get" else Mode.INOUT)
         if name == "update":
-            self.keyword_entries(e, recv)
-            return self.poured(e, recv, name)
+            return self.updated(e, f, recv)
         if name == "clear" or name == "popitem":
             self.args(e, [], f"`{name}`")
             self.calls[e] = Intrinsic(name)

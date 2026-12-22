@@ -685,6 +685,14 @@ typedef struct tt_loc {
     int64_t index;
 } tt_loc;
 
+static bool tt_json_same_text(const tt_json *a, const tt_json *b) {
+    return a->len == b->len && (a->len == 0 || memcmp(a->ptr, b->ptr, (size_t)a->len) == 0);
+}
+
+static tt_loc tt_loc_key(const tt_loc *up, const tt_json *key) {
+    return (tt_loc){up, key->len ? key->ptr : "", key->len};
+}
+
 struct tt_errors {
     tt_text data;
     int64_t count;
@@ -698,7 +706,7 @@ static void tt_loc_put(tt_text *o, const tt_loc *l) {
     if (!l) return;
     tt_loc_put(o, l->up);
     if (l->up) tt_text_put(o, ",", 1);
-    if (l->name) tt_json_put_str(o, l->name, (int64_t)strlen(l->name));
+    if (l->name) tt_json_put_str(o, l->name, l->index > 0 ? l->index : (int64_t)strlen(l->name));
     else tt_json_put_int(o, l->index);
 }
 

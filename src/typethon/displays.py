@@ -55,6 +55,7 @@ def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
 class Displays(CheckContext):
     def start_displays(self) -> None:
         self.viewable, self.lenders, self.lent_items, self.lent_gathers = set(), set(), set(), set()
+        self.displays = {}
 
     def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
         return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)

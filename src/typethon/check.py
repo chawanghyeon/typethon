@@ -527,7 +527,7 @@ class Checker(
         self.self_type = ClassT(func.owner) if func.owner else None
         self.loops = 0
         self.handling = 0
-        self.partial = {}
+        self.partial, self.displays = {}, {}
         self.aliases = []
         self.narrowed = {}
         self.killed = []
@@ -671,6 +671,8 @@ class Checker(
             raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported expression `{source_text(e)}`")
         if isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e):
             expected = displayed(e, self.json_hint(e, expected))
+        if expected is None and isinstance(e, ast.List | ast.Dict):
+            return self.mixed_display(e, lambda hint: handler(e, hint, use))
         return handler(e, expected, use)
 
     def infer_Constant(self, e: ast.Constant, expected: Type | None, use: Mode) -> Type:

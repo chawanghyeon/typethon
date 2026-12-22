@@ -1,0 +1,19 @@
+[
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/items/", "headers": {"Cookie": "ads_id=abc"}},
+  {"method": "GET", "path": "/items/", "headers": {"Cookie": "ads_id=\"quoted value\"; other=1"}},
+  {"method": "GET", "path": "/items/", "headers": {"Cookie": "ads_id=a; ads_id=b"}},
+  {"method": "GET", "path": "/items/", "headers": {"Cookie": "ads_id="}},
+  {"method": "GET", "path": "/items/", "headers": {"Cookie": "ads-id=hyphen"}},
+  {"method": "GET", "path": "/old-items/", "headers": {"Cookie": "ads_id=old"}},
+  {"method": "GET", "path": "/old-items/"},
+  {"method": "GET", "path": "/required/"},
+  {"method": "GET", "path": "/required/", "headers": {"Cookie": "session_id=s1"}},
+  {"method": "GET", "path": "/required/", "headers": {"Cookie": "session_id=s1; count=4"}},
+  {"method": "GET", "path": "/required/", "headers": {"Cookie": "session_id=s1; count=four"}},
+  {"method": "GET", "path": "/validated/", "headers": {"Cookie": "token=abc"}},
+  {"method": "GET", "path": "/validated/", "headers": {"Cookie": "token=ab"}},
+  {"method": "GET", "path": "/validated/", "headers": {"Cookie": "token=abcdefghij"}},
+  {"method": "GET", "path": "/lists/", "headers": {"Cookie": "ids=3"}},
+  {"method": "GET", "path": "/lists/"}
+]

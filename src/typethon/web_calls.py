@@ -1,8 +1,9 @@
 import ast
+from collections.abc import Callable
 
 from typethon.astutil import parsed_at, string_literal
 from typethon.context import CheckContext
-from typethon.errors import Code, InternalError, error_at
+from typethon.errors import Code, CompileError, InternalError, error_at, span_of
 from typethon.program import CallTarget, Extern, Intrinsic, WebSite
 from typethon.types import (
     BOOL,
@@ -18,6 +19,7 @@ from typethon.types import (
     Mode,
     OptT,
     Type,
+    UnionT,
     json_native,
     json_shaped,
     present,
@@ -25,6 +27,7 @@ from typethon.types import (
 )
 
 HIDDEN = "$web_"
+MIXED = (Code.MISMATCHED_TYPES, Code.OPTIONAL_VALUE, Code.MISSING_ANNOTATION)
 RESPONSE = ClassT("WebResponse")
 JSON_DISPLAYS: dict[type, Type] = {ast.Dict: DictT(STR, JSONV), ast.List: ListT(JSONV)}
 SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
@@ -61,6 +64,26 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "dumps": ([STR, INT, BOOL, BOOL], STR),
     "loads": ([STR], STR),
 }
+
+
+def reshapable(got: Type, wanted: Type) -> bool:
+    if got == wanted:
+        return True
+    if isinstance(wanted, UnionT):
+        return any(reshapable(got, member) for member in wanted.members)
+    if isinstance(wanted, OptT):
+        return reshapable(got.inner if isinstance(got, OptT) else got, wanted.inner)
+    if isinstance(wanted, ClassT):
+        return isinstance(got, ClassT) or (isinstance(got, DictT) and got.key == STR)
+    return reshapable_items(got, wanted)
+
+
+def reshapable_items(got: Type, wanted: Type) -> bool:
+    if isinstance(wanted, ListT) and isinstance(got, ListT):
+        return reshapable(got.elem, wanted.elem)
+    if isinstance(wanted, DictT) and isinstance(got, DictT):
+        return got.key == wanted.key and reshapable(got.value, wanted.value)
+    return False
 
 
 def text_of(e: ast.expr) -> str:
@@ -128,22 +151,26 @@ class WebCalls(CheckContext):
             self.freeze(e.body)
             self.freeze(e.orelse)
 
-    def described(self, e: ast.expr, annotation: ast.expr) -> Type:
+    def described(self, e: ast.expr, annotation: ast.expr, lenient: bool = False) -> Type:
         wanted = self.web_type(annotation)
         self.freeze(e)
         got = self.expr(e, wanted, Mode.READ)
-        if wanted is not None and got not in (wanted, RESPONSE):
+        fits = got in (wanted, RESPONSE) or (lenient and wanted is not None and reshapable(got, wanted))
+        if wanted is not None and not fits:
+            if reshapable(got, wanted) and self.current().name not in self.module.modes.reshaped:
+                self.module.modes.reshaped.add(self.current().name)
+                raise CompileError()
             raise error_at(e, Code.INVALID_RETURN_TYPE, f"the route must return {show(wanted)}, got {show(got)}")
         return got
 
     def answered(self, e: ast.Call, kind: str, t: Type, given: list[ast.expr], details: list[ast.expr]) -> Type:
-        k, model = details
+        k, model, _ = details
         self.site(e, WebSite(kind, number_of(k), t, self.web_type(model)), given)
         return NONE
 
     def web_respond(self, e: ast.Call, expected: Type | None) -> Type:
         _, value, annotation, *details = e.args
-        request, t = self.web_request(e), self.described(value, annotation)
+        request, t = self.web_request(e), self.described(value, annotation, number_of(details[2]) == 1)
         return self.answered(e, "respond", t, [request, value], details)
 
     def web_text(self, e: ast.Call, expected: Type | None) -> Type:
@@ -206,6 +233,25 @@ class WebCalls(CheckContext):
             raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, message)
         self.site(e, WebSite("to_json", 0, t), e.args)
         return JSONV
+
+    def loosened(self, e: ast.expr) -> bool:
+        return span_of(e) in self.module.modes.loose - self.module.modes.strict
+
+    def loosen(self, e: ast.expr) -> None:
+        modes, span = self.module.modes, span_of(e)
+        if JSON_VALUE not in self.classes or span in modes.strict:
+            return
+        (modes.strict if span in modes.loose else modes.loose).add(span)
+        raise CompileError()
+
+    def mixed_display(self, e: ast.expr, infer: Callable[[Type | None], Type]) -> Type:
+        loose = self.loosened(e)
+        try:
+            return infer(JSON_DISPLAYS[type(e)] if loose else None)
+        except CompileError as error:
+            if loose or any(d.code in MIXED for d in error.diagnostics):
+                self.loosen(e)
+            raise
 
     def json_hint(self, e: ast.expr, expected: Type | None) -> Type | None:
         return JSON_DISPLAYS.get(type(e), expected) if present(expected) == JSONV else expected

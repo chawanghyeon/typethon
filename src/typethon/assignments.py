@@ -105,6 +105,8 @@ class Assignments(CheckContext):
         if expected is not None and t != expected:
             raise mismatch(value, t, target.id, expected)
         self.bind_local(func, target, var, expected or t, self.list_kind(target, var, value))
+        if isinstance(value, ast.Dict) and annot is None:
+            self.displays[self.bindings.key(target)] = value
 
     def lendable(self, value: ast.expr) -> ast.expr:
         if isinstance(value, ast.ListComp):

@@ -12,7 +12,7 @@ static void tt_v_floor(tt_errors *e, int degree) {
 static int64_t tt_v_fields(const tt_errors *e, int64_t more) { return (e->fields ? e->fields : 1) + more; }
 
 enum {
-    TT_ET_MISSING, TT_ET_EXTRA, TT_ET_MODEL_ATTRIBUTES, TT_ET_DICT, TT_ET_LIST, TT_ET_TUPLE, TT_ET_SET, TT_ET_FINITE,
+    TT_ET_MISSING, TT_ET_EXTRA, TT_ET_MODEL_ATTRIBUTES, TT_ET_DICT, TT_ET_LIST, TT_ET_TUPLE, TT_ET_SET, TT_ET_FROZEN, TT_ET_FINITE,
     TT_ET_STRING, TT_ET_INT, TT_ET_INT_PARSING, TT_ET_INT_SIZE, TT_ET_INT_FRACTION, TT_ET_INT_OVERFLOW, TT_ET_FLOAT,
     TT_ET_FLOAT_PARSING, TT_ET_BOOL, TT_ET_BOOL_PARSING
 };
@@ -27,6 +27,7 @@ static const struct {
     [TT_ET_LIST] = {"list_type", "Input should be a valid list", "Input should be a valid array"},
     [TT_ET_TUPLE] = {"tuple_type", "Input should be a valid tuple", "Input should be a valid array"},
     [TT_ET_SET] = {"set_type", "Input should be a valid set", "Input should be a valid array"},
+    [TT_ET_FROZEN] = {"frozen_set_type", "Input should be a valid frozenset", "Input should be a valid array"},
     [TT_ET_FINITE] = {"finite_number", "Input should be a finite number", NULL},
     [TT_ET_STRING] = {"string_type", "Input should be a valid string", NULL},
     [TT_ET_INT] = {"int_type", "Input should be a valid integer", NULL},

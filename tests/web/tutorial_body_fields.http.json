@@ -1,0 +1,18 @@
+[
+  {"method": "PUT", "path": "/items/1", "json": {"item": {"name": "Foo", "description": "The pretender", "price": 42.0, "tax": 3.2}}},
+  {"method": "PUT", "path": "/items/1", "json": {"item": {"name": "Foo", "price": 0}}},
+  {"method": "PUT", "path": "/items/1", "json": {"item": {"name": "Foo", "price": -1}}},
+  {"method": "PUT", "path": "/items/1", "json": {"item": {"name": "Foo", "price": 1, "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}},
+  {"method": "PUT", "path": "/items/1", "json": {"name": "Foo", "price": 1}},
+  {"method": "PUT", "path": "/old-items/1", "json": {"item": {"name": "Foo", "price": 1}}},
+  {"method": "PUT", "path": "/old-items/1", "json": {"item": {"name": "Foo", "price": "free"}}},
+  {"method": "POST", "path": "/products/", "json": {"name": "Hammer", "sku": "ABC-123"}},
+  {"method": "POST", "path": "/products/", "json": {"name": "Hammer", "sku": "ABC-123", "quantity": 99, "ratio": 2.5, "tags": ["a", "b", "c"], "remark": "short"}},
+  {"method": "POST", "path": "/products/", "json": {"name": "H", "sku": "abc-123"}},
+  {"method": "POST", "path": "/products/", "json": {"name": "Hammer", "sku": "ABC-123", "quantity": 100, "ratio": 0.3, "tags": ["a", "b", "c", "d"], "remark": "too long"}},
+  {"method": "POST", "path": "/products/", "json": {"name": "Hammer", "sku": "ABC-123", "ratio": 10}},
+  {"method": "POST", "path": "/products/", "json": {"name": "Hammer", "sku": "ABC-123", "note": "ignored by alias"}},
+  {"method": "POST", "path": "/products/", "json": {"name": "Hammer", "sku": "ABC-123", "quantity": -1}},
+  {"method": "POST", "path": "/products/plain", "json": {"name": "Hammer", "sku": "ABC-123", "remark": "ok"}},
+  {"method": "POST", "path": "/products/plain", "json": {"name": "Hammer"}}
+]

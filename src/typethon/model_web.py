@@ -81,6 +81,7 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         config.str_strip_whitespace,
         config.title,
         tracked=decl.tracked,
+        json_schema_extra=config.json_schema_extra,
     )
 
 

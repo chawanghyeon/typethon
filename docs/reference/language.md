@@ -280,7 +280,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   dict key and a set item hashed as CPython hashes the value held, so such a set prints in CPython's order. The
   types must differ to `isinstance`: the same type twice, two list types, a class with its subclass, `int` with
   `bool` (CPython counts `True` as `1`) and `int` with `float` (CPython takes `1 == 1.0`) are rejected. A display of
-  mixed items needs an annotation such as `list[int | str]`, as `[1, "a"]` alone has no item type. An extension
+  mixed items needs an annotation such as `list[int | str]`, as `[1, "a"]` alone has no item type. In a program that uses
+  `Any`, `json` or a FastAPI app, a dict or list display of mixed JSON values without an annotation is a `dict[str, Any]`
+  or `list[Any]`, and so is `results = {"id": id}` when a later `results.update({"q": q})` adds another type. An extension
   module passes a union to and from Python, testing the object's type as `isinstance` would.
 - `Optional[T]` means `T | None` and `Union[A, B]` means `A | B`, as in `typing`, and `NAME: Final = value` or
   `NAME: Final[T] = value` is a module constant. `typing.List`, `Dict`, `Set` and `Tuple` are rejected in favour of
@@ -889,7 +891,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   from JSON, so building such a model in the program is rejected; `multiple_of` takes an `int` field. `model_config =
   ConfigDict(...)` or a class keyword reads `extra` (`"ignore"` or `"forbid"`), `frozen`, `populate_by_name`,
   `from_attributes`, `str_strip_whitespace` for `str` and `str | None` fields, `alias_generator` (`to_camel`,
-  `to_pascal`, `to_snake`) and `title`; an argument that names no field is rejected where pydantic ignores it, and an
+  `to_pascal`, `to_snake`), `title` and `json_schema_extra`, a dict of literals that the OpenAPI schema of the model
+  holds (`{"examples": [...]}`); an argument that names no field is rejected where pydantic ignores it, and an
   aliased field is set by its alias unless `populate_by_name` is on. `@field_validator("a", "b")` in `after` or `before`
   mode takes `cls` and the value, which has the type of the field, and returns it; `before` runs before the limits and
   `after` after them, and a `ValueError` or `AssertionError` in either becomes the field's error. `@model_validator(mode=
@@ -979,12 +982,21 @@ documentation pages included. Anything outside the lists below is rejected with 
   `HTMLResponse`, `PlainTextResponse`, `RedirectResponse` or `Response`.
 - A route's `return` writes the answer, so it may give a parameter, a module value, part of either, a `Response` or any
   value of the return type without a copy, and each `return` of a route without a return type may give another type.
+  When the return type or `response_model` names models, the value may be another model, a list, an optional or a
+  `dict[str, ...]` of them, as FastAPI validates the value against the model: the answer is the value written as JSON
+  and read as the model, so `UserInDB` returned for `UserOut` loses the fields `UserOut` lacks, and
+  `response_model_exclude_unset` sees the fields the value held.
 - A parameter is classified as FastAPI classifies it: a name in the path is a path parameter, a scalar or a list of
   scalars a query parameter, a model, `dict`, `set` or a `list` of models a body, `UploadFile` a file, and
   `Annotated[T, Query(...)]`, `Path`, `Header` (underscores become hyphens), `Cookie`, `Body(embed=True)`, `Form`,
   `File`, or the same call as the default says otherwise; `Query`, `Header`, `Cookie` and `Form` also fill a model from its
   fields. An alias such as `UserDep = Annotated[User, Depends(current)]` stands for what it names. Several bodies are read
-  under their names. Errors are
+  under their names. `Query`, `Path`, `Header`, `Cookie` and the body markers also take `include_in_schema=False`,
+  which leaves a parameter out of `/openapi.json`, and `openapi_examples={"name": {"summary": ..., "value": ...}}`,
+  which the document shows as the examples of the parameter or of the body. A `list` cookie is one value, as in FastAPI,
+  where a `list` query parameter, header or form field takes every occurrence. A `Header` model reads each field from
+  the header of its name with hyphens, reports a violation under that name, and a model with `extra="forbid"`
+  rejects every other header. Errors are
   collected in FastAPI's order (dependencies, path, query, header, cookie, body) into the 422 body. An `int` is 64 bits
   wide, so a larger number in a request is an `int_overflow` error, and a `\\ud800` escape without its pair is invalid
   JSON, because a `str` holds only text UTF-8 can write.

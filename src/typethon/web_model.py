@@ -61,6 +61,9 @@ class ModelField:
     exclude: bool = False
     frozen: bool = False
     serialization_alias: str | None = None
+    include_in_schema: bool = True
+    openapi_examples: dict[str, object] | None = None
+    convert_underscores: bool = True
 
     @property
     def required(self) -> bool:
@@ -101,6 +104,7 @@ class Model:
     title: str | None = None
     dataclass: bool = False
     tracked: bool = False
+    json_schema_extra: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass
@@ -142,6 +146,7 @@ class Route:
     dependencies: list[Dependency] = field(default_factory=list)
     responses: dict[int, dict[str, object]] = field(default_factory=dict)
     media_type: str | None = "application/json"
+    response_model: ast.expr | None = None
 
 
 @dataclass

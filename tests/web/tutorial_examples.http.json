@@ -1,0 +1,15 @@
+[
+  {"method": "PUT", "path": "/model-config/1", "json": {"name": "Foo", "price": 1.5}},
+  {"method": "PUT", "path": "/model-config/1", "json": {"name": "Foo"}},
+  {"method": "PUT", "path": "/field-examples/1", "json": {"name": "Foo", "price": 1.5}},
+  {"method": "PUT", "path": "/field-examples/1", "json": {"price": "x"}},
+  {"method": "PUT", "path": "/body-examples/1", "json": {"name": "Foo", "price": 35.4, "tax": 3.2}},
+  {"method": "PUT", "path": "/body-examples/1", "json": {"name": "Foo", "price": "thirty five point four"}},
+  {"method": "PUT", "path": "/openapi-examples/1", "json": {"name": "Bar", "price": "35.4"}},
+  {"method": "PUT", "path": "/openapi-examples/1", "json": {"name": "Baz", "price": "thirty five point four"}},
+  {"method": "GET", "path": "/param-examples/abc"},
+  {"method": "GET", "path": "/param-examples/abc?q=ab&n=2"},
+  {"method": "GET", "path": "/param-examples/abc?n=x"},
+  {"method": "PUT", "path": "/old-examples/1", "json": {"name": "Foo", "price": 1.5}},
+  {"method": "PUT", "path": "/old-examples/1", "json": {}}
+]

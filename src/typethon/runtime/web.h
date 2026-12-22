@@ -286,11 +286,18 @@ static tt_json tt_web_header_node(tt_web_ctx *c, tt_str *value) {
     return tt_v_text_node(&text);
 }
 
+static bool tt_web_same_name(const char *a, int64_t an, const char *b, int64_t bn) {
+    if (an != bn) return false;
+    for (int64_t i = 0; i < an; i++)
+        if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) return false;
+    return true;
+}
+
 static int64_t tt_web_headers(tt_web_ctx *c, const char *key, tt_json *found, bool many) {
     int64_t n = 0;
     for (int64_t i = 0; i < c->request->header_count; i++) {
         tt_header *h = &c->request->headers[i];
-        if (!tt_http_ieq(h->name.ptr, h->name.len, key)) continue;
+        if (!tt_web_same_name(h->name.ptr, h->name.len, key, (int64_t)strlen(key))) continue;
         if (found && (many || n == 0)) found[n] = tt_web_header_node(c, &h->value);
         n++;
     }
@@ -366,22 +373,79 @@ static bool tt_web_not_file(tt_errors *e, const tt_loc *loc, tt_str *text) {
 typedef struct {
     const char *key;
     bool many;
+    const char *field;
 } tt_web_name;
 
-static bool tt_web_named(const tt_web_name *names, int64_t n, const tt_json *key) {
+static bool tt_web_named(const tt_web_name *names, int64_t n, const tt_json *key, bool fold) {
     for (int64_t i = 0; i < n; i++) {
         tt_str text = tt_str_view(key->ptr, key->len);
-        if (tt_web_same(&text, names[i].key)) return true;
+        bool wire = fold ? tt_web_same_name(key->ptr, key->len, names[i].key, (int64_t)strlen(names[i].key))
+                         : tt_web_same(&text, names[i].key);
+        if (wire || tt_web_same(&text, names[i].field)) return true;
     }
     return false;
 }
 
+static tt_json tt_web_lower_name(tt_web_ctx *c, tt_str *name) {
+    tt_str lower = tt_str_new(name->ptr, name->len);
+    for (int64_t i = 0; i < lower.len; i++) lower.ptr[i] = (char)tolower((unsigned char)lower.ptr[i]);
+    *tt_pairs_add(&c->decoded) = (tt_pair){tt_no_str(), lower};
+    return tt_v_text_node(&lower);
+}
+
+static void tt_web_relabel(tt_errors *e, size_t from, const char *group, const char *was, const char *now) {
+    char needle[256];
+    int n = snprintf(needle, sizeof needle, "\"loc\":[\"%s\",\"%s\"", group, was);
+    if (n <= 0 || n >= (int)sizeof needle) return;
+    size_t len = (size_t)n, name = strlen(was);
+    for (size_t i = from; i + len <= e->data.len; i++)
+        if (memcmp(e->data.ptr + i, needle, len) == 0) memcpy(e->data.ptr + i + len - 1 - name, now, name);
+}
+
 static int64_t tt_web_texts(tt_web_ctx *c, int in, const char *key, tt_json *found, bool many);
 
+static tt_pairs *tt_web_in(tt_web_ctx *c, int in) { return in == TT_IN_QUERY ? &c->query : &c->cookies; }
+
+static tt_json tt_web_extra_name(tt_web_ctx *c, int in, int64_t i) {
+    if (in == TT_IN_HEADER) return tt_web_lower_name(c, &c->request->headers[i].name);
+    tt_pairs *pairs = tt_web_in(c, in);
+    return tt_v_text_node(in == TT_IN_FORM ? &c->form.items[i].name : &pairs->items[i].name);
+}
+
+static tt_json tt_web_extra_value(tt_web_ctx *c, int in, int64_t i) {
+    if (in == TT_IN_HEADER) return tt_web_header_node(c, &c->request->headers[i].value);
+    tt_pairs *pairs = tt_web_in(c, in);
+    return tt_v_text_node(in == TT_IN_FORM ? &c->form.items[i].text : &pairs->items[i].value);
+}
+
+static int64_t tt_web_grouped(tt_web_ctx *c, int in, tt_json *found, int64_t from, int64_t to) {
+    int64_t kept = from;
+    for (int64_t i = from; i < to; i++) {
+        tt_json *name = &found->names[i], *value = &found->items[i];
+        int64_t same = 1, last = i;
+        bool seen = false;
+        for (int64_t j = from; j < kept; j++) seen = seen || tt_json_same_text(name, &found->names[j]);
+        if (seen) continue;
+        for (int64_t j = i + 1; j < to; j++)
+            if (tt_json_same_text(name, &found->names[j])) same++, last = j;
+        tt_json one = found->items[in == TT_IN_COOKIE ? last : i];
+        if (same > 1 && in != TT_IN_COOKIE) {
+            one = (tt_json){.kind = TT_JSON_LIST, .len = same};
+            one.items = tt_json_new(&c->doc, (size_t)tt_size(0, same, (int64_t)sizeof(tt_json)));
+            one.items[0] = *value;
+            for (int64_t j = i + 1, k = 1; j < to; j++)
+                if (tt_json_same_text(name, &found->names[j])) one.items[k++] = found->items[j];
+        }
+        found->names[kept] = *name;
+        found->items[kept++] = one;
+    }
+    return kept;
+}
+
 static bool tt_web_object(tt_web_ctx *c, int in, const tt_web_name *names, int64_t count, tt_json *found) {
-    tt_pairs *pairs = in == TT_IN_QUERY ? &c->query : &c->cookies;
+    tt_pairs *pairs = tt_web_in(c, in);
     tt_web_texts(c, in, "", NULL, false);
-    int64_t more = in == TT_IN_FORM ? c->form.count : in == TT_IN_HEADER ? 0 : pairs->len, n = 0;
+    int64_t more = in == TT_IN_FORM ? c->form.count : in == TT_IN_HEADER ? c->request->header_count : pairs->len, n = 0;
     size_t size = (size_t)tt_size(0, count + more + 1, (int64_t)sizeof(tt_json));
     *found = (tt_json){.kind = TT_JSON_OBJECT};
     found->names = tt_json_new(&c->doc, size);
@@ -395,15 +459,17 @@ static bool tt_web_object(tt_web_ctx *c, int in, const tt_web_name *names, int64
             value->items = tt_json_new(&c->doc, (size_t)tt_size(0, k, (int64_t)sizeof(tt_json)));
         }
         tt_web_texts(c, in, names[i].key, names[i].many ? value->items : value, names[i].many);
-        found->names[n++] = (tt_json){.kind = TT_JSON_STR, .ptr = names[i].key, .len = (int64_t)strlen(names[i].key)};
+        found->names[n++] = (tt_json){.kind = TT_JSON_STR, .ptr = names[i].field, .len = (int64_t)strlen(names[i].field)};
     }
+    int64_t first = n;
     for (int64_t i = 0; i < more; i++) {
-        tt_str *name = in == TT_IN_FORM ? &c->form.items[i].name : &pairs->items[i].name;
-        tt_json key = tt_v_text_node(name);
-        if (tt_web_named(names, count, &key) || (in == TT_IN_FORM && c->form.items[i].is_file)) continue;
-        found->items[n] = tt_v_text_node(in == TT_IN_FORM ? &c->form.items[i].text : &pairs->items[i].value);
+        tt_json key = tt_web_extra_name(c, in, i);
+        bool file = in == TT_IN_FORM && c->form.items[i].is_file;
+        if (file || tt_web_named(names, count, &key, in == TT_IN_HEADER)) continue;
+        found->items[n] = tt_web_extra_value(c, in, i);
         found->names[n++] = key;
     }
+    n = tt_web_grouped(c, in, found, first, n);
     found->len = n;
     return true;
 }

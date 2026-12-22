@@ -1,0 +1,20 @@
+[
+  {"method": "POST", "path": "/login/", "form": {"username": "johndoe", "password": "secret"}},
+  {"method": "POST", "path": "/login/", "form": {"username": "johndoe"}},
+  {"method": "POST", "path": "/login/", "form": {}},
+  {"method": "POST", "path": "/login/"},
+  {"method": "POST", "path": "/login/", "json": {"username": "a", "password": "b"}},
+  {"method": "POST", "path": "/login/", "form": {"username": "", "password": "b"}},
+  {"method": "POST", "path": "/login/", "body": "username=a&password=b", "headers": {"content-type": "application/x-www-form-urlencoded; charset=utf-8"}},
+  {"method": "POST", "path": "/old-login/", "form": {"username": "johndoe", "password": "secret"}},
+  {"method": "POST", "path": "/old-login/", "form": {"password": "secret"}},
+  {"method": "POST", "path": "/validated/", "form": {"username": "abc"}},
+  {"method": "POST", "path": "/validated/", "form": {"username": "abc", "age": "30", "note": "hi"}},
+  {"method": "POST", "path": "/validated/", "body": "username=abc&tags=a&tags=b", "headers": {"content-type": "application/x-www-form-urlencoded"}},
+  {"method": "POST", "path": "/validated/", "form": {"username": "AB"}},
+  {"method": "POST", "path": "/validated/", "form": {"username": "abc", "age": "200"}},
+  {"method": "POST", "path": "/validated/", "form": {"username": "abc", "age": "x", "note": ""}},
+  {"method": "POST", "path": "/old-validated/", "form": {"username": "abc"}},
+  {"method": "POST", "path": "/old-validated/", "form": {"username": "ab", "age": "-1"}},
+  {"method": "POST", "path": "/old-validated/", "form": {"username": "abc", "age": "5", "note": "n"}}
+]

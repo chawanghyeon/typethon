@@ -27,6 +27,7 @@ from typethon.types import (
     DictT,
     DynT,
     EnumT,
+    FrozenSetT,
     ListT,
     LitT,
     NamedT,
@@ -49,6 +50,7 @@ KINDS: dict[type, str] = {
     ListT: "seq",
     VarTupleT: "seq",
     SetT: "set",
+    FrozenSetT: "set",
     DictT: "dict",
     TupleT: "tuple",
     NamedT: "tuple",
@@ -367,8 +369,9 @@ class Codec:
     def defs_set(self, t: SetT) -> list[str]:
         read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem))
         each = f"TT_EACH_LIVE(v, j) {{ if (!first) {COMMA} first = false; {writer(t.elem)}(out, &v->keys.data[j]); }}"
+        guard = list_guard("TT_ET_FROZEN" if isinstance(t, FrozenSetT) else "TT_ET_SET")
         return [
-            define(read_head(t), f"{list_guard('TT_ET_SET')} tt_v_floor(e, TT_LAX); {read}"),
+            define(read_head(t), f"{guard} tt_v_floor(e, TT_LAX); {read}"),
             write_def(t, f"{LIST_OPEN} bool first = true; {each} {LIST_CLOSE}"),
         ]
 
@@ -388,7 +391,7 @@ class Codec:
         read = (
             f"if (node->kind != TT_JSON_OBJECT) return tt_fail(e, loc, node, TT_ET_DICT); {ct} r = "
             f"{{0}}; bool ok = true; "
-            f"for (int64_t i = 0; i < node->len; i++) {{ tt_loc at = {{loc, node->names[i].ptr, 0}}, "
+            f"for (int64_t i = 0; i < node->len; i++) {{ tt_loc at = tt_loc_key(loc, &node->names[i]), "
             f'shown = {{&at, "[key]", 0}}; '
             f"{ctype(key)} k; {ctype(value)} v; "
             f"bool kok = {reader(key)}(&node->names[i], &k, e, &shown), vok = "
@@ -552,7 +555,8 @@ class Codec:
         extra = (
             f"for (int64_t j = 0; j < node->len; j++) if (!tt_json_known_{mangle(t)}(node->names[j].ptr, "
             f"node->names[j].len)) "
-            "{ tt_loc at = {loc, node->names[j].ptr, 0}; tt_fail(e, &at, &node->items[j], TT_ET_EXTRA); ok = false; } "
+            "{ tt_loc at = tt_loc_key(loc, &node->names[j]); "
+            "tt_fail(e, &at, &node->items[j], TT_ET_EXTRA); ok = false; } "
             if model.extra == "forbid"
             else ""
         )

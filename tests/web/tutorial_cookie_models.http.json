@@ -1,0 +1,11 @@
+[
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/items/", "headers": {"Cookie": "session_id=123"}},
+  {"method": "GET", "path": "/items/", "headers": {"Cookie": "session_id=123; fatebook_tracker=ft; googall_tracker=gt; other=1"}},
+  {"method": "GET", "path": "/strict/", "headers": {"Cookie": "session_id=123"}},
+  {"method": "GET", "path": "/strict/", "headers": {"Cookie": "session_id=123; fatebook_tracker=ft; googall_tracker=gt; gps_tracker=gps"}},
+  {"method": "GET", "path": "/strict/", "headers": {"Cookie": "fatebook_tracker=ft; a=1; b=2"}},
+  {"method": "GET", "path": "/strict/"},
+  {"method": "GET", "path": "/old/", "headers": {"Cookie": "session_id=9"}},
+  {"method": "GET", "path": "/old/"}
+]

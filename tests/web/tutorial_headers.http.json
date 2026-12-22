@@ -1,0 +1,22 @@
+[
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/items/", "headers": {"User-Agent": "tester/1.0"}},
+  {"method": "GET", "path": "/items/", "headers": {"user-agent": "lower"}},
+  {"method": "GET", "path": "/items/", "headers": {"User-Agent": ""}},
+  {"method": "GET", "path": "/old-items/", "headers": {"User-Agent": "old"}},
+  {"method": "GET", "path": "/old-items/"},
+  {"method": "GET", "path": "/strange/", "headers": {"strange_header": "kept"}},
+  {"method": "GET", "path": "/strange/", "headers": {"strange-header": "dashed"}},
+  {"method": "GET", "path": "/strange/"},
+  {"method": "GET", "path": "/duplicates/"},
+  {"method": "GET", "path": "/duplicates/", "headers": {"X-Token": ["foo", "bar"]}},
+  {"method": "GET", "path": "/duplicates/", "headers": {"X-Token": "foo"}},
+  {"method": "GET", "path": "/old-duplicates/", "headers": {"X-Token": ["foo", "bar"]}},
+  {"method": "GET", "path": "/required/"},
+  {"method": "GET", "path": "/required/", "headers": {"X-Token": "t"}},
+  {"method": "GET", "path": "/required/", "headers": {"X-Token": "t", "X-Count": "0"}},
+  {"method": "GET", "path": "/required/", "headers": {"X-Token": "t", "X-Count": "3"}},
+  {"method": "GET", "path": "/required/", "headers": {"X_Token": "t"}},
+  {"method": "GET", "path": "/aliased/", "headers": {"X-Real-Token": "r"}},
+  {"method": "GET", "path": "/aliased/", "headers": {"token": "wrong"}}
+]

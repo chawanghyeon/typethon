@@ -73,7 +73,7 @@ PARAMETER_BASE = (
     ("allowReserved", None),
     ("schema", "Schema"),
     ("example", None),
-    ("examples", None),
+    ("examples", "{Example}"),
     ("content", "{MediaType}"),
 )
 
@@ -146,7 +146,8 @@ MODELS: Mapping[str, tuple[tuple[str, str | None], ...]] = {
     "Parameter": (*PARAMETER_BASE, ("name", None), ("in", None)),
     "Header": PARAMETER_BASE,
     "RequestBody": (("description", None), ("content", "{MediaType}"), ("required", None)),
-    "MediaType": (("schema", "Schema"), ("example", None), ("examples", None), ("encoding", None)),
+    "MediaType": (("schema", "Schema"), ("example", None), ("examples", "{Example}"), ("encoding", None)),
+    "Example": (("summary", None), ("description", None), ("value", None), ("externalValue", None)),
     "Response": (("description", None), ("headers", "{Header}"), ("content", "{MediaType}"), ("links", None)),
     "Security": (
         ("type", None),

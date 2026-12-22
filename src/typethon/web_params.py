@@ -58,7 +58,16 @@ SPECIAL = {
     "BackgroundTasks": ParamKind.BACKGROUND,
 }
 UNSUPPORTED_SPECIAL = ("WebSocket", "HTTPConnection", "SecurityScopes")
-SHARED_OPTIONS = ("default", "alias", "title", "description", "deprecated", "examples")
+SHARED_OPTIONS = (
+    "default",
+    "alias",
+    "title",
+    "description",
+    "deprecated",
+    "examples",
+    "include_in_schema",
+    "openapi_examples",
+)
 CONSTRAINT_OPTIONS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", "pattern")
 DIGIT_OPTIONS = ("max_digits", "decimal_places")
 EXTRA_OPTIONS = {ParamKind.HEADER: ("convert_underscores",), ParamKind.BODY: ("embed",)}
@@ -527,6 +536,20 @@ def alias_of(arg: ast.arg, kind: ParamKind, options: dict[str, ast.expr], litera
     return arg.arg.replace("_", "-") if kept and flag(options, "convert_underscores", literals, True) else kept
 
 
+def table_of(e: ast.expr, literals: Literals, key: type, shape: str) -> list[tuple[object, dict[object, object]]]:
+    value = literals.value(e)
+    if not isinstance(value, dict) or not all(isinstance(k, key) and isinstance(v, dict) for k, v in value.items()):
+        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, shape)
+    return list(value.items())
+
+
+def openapi_examples(options: dict[str, ast.expr], literals: Literals) -> dict[str, object] | None:
+    if "openapi_examples" not in options:
+        return None
+    shape = '`openapi_examples` maps a name to an example, as `{"normal": {"summary": "Normal", "value": 1}}`'
+    return {str(k): v for k, v in table_of(options["openapi_examples"], literals, str, shape)}
+
+
 def model_field(arg: ast.arg, t: Type, kind: ParamKind, options: dict[str, ast.expr], unit: Unit) -> ModelField:
     literals = Literals(unit)
     examples = literals.value(options["examples"]) if "examples" in options else []
@@ -540,6 +563,9 @@ def model_field(arg: ast.arg, t: Type, kind: ParamKind, options: dict[str, ast.e
         description=text_option(options, "description", literals),
         examples=examples if isinstance(examples, list) else [examples],
         deprecated=flag(options, "deprecated", literals, False),
+        include_in_schema=flag(options, "include_in_schema", literals, True),
+        openapi_examples=openapi_examples(options, literals),
+        convert_underscores=flag(options, "convert_underscores", literals, True),
     )
 
 

@@ -1,0 +1,14 @@
+[
+  {"method": "GET", "path": "/items/", "headers": {"Host": "example.com", "Save-Data": "true", "If-Modified-Since": "Wed, 21 Oct 2015 07:28:00 GMT", "Traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", "X-Tag": ["one", "two"]}},
+  {"method": "GET", "path": "/items/", "headers": {"Host": "example.com", "Save-Data": "yes"}},
+  {"method": "GET", "path": "/items/", "headers": {"Host": "example.com"}},
+  {"method": "GET", "path": "/items/", "headers": {"Host": "example.com", "Save-Data": "maybe", "X-Tag": "a, b"}},
+  {"method": "GET", "path": "/items/", "headers": {"Host": "example.com", "save_data": "true"}},
+  {"method": "GET", "path": "/strict/", "headers": {"Host": "example.com", "Save-Data": "true"}},
+  {"method": "GET", "path": "/strict/", "headers": {"Host": "example.com", "Save-Data": "true", "Tool": "plumbus", "X-Other": "1"}},
+  {"method": "GET", "path": "/strict/", "headers": {"Host": "example.com", "Save-Data": "true", "User-Agent": "tester"}},
+  {"method": "GET", "path": "/strict/", "headers": {"Host": "example.com", "save_data": "true"}},
+  {"method": "GET", "path": "/lenient/", "headers": {"Host": "example.com", "User-Agent": "tester"}},
+  {"method": "GET", "path": "/lenient/", "headers": {"Host": "example.com"}},
+  {"method": "GET", "path": "/old/", "headers": {"Host": "other.example"}}
+]

@@ -1,0 +1,12 @@
+[
+  {"method": "POST", "path": "/items/?name=Foo"},
+  {"method": "POST", "path": "/items/"},
+  {"method": "POST", "path": "/items-constant/?name=Bar"},
+  {"method": "DELETE", "path": "/items/3"},
+  {"method": "DELETE", "path": "/items/x"},
+  {"method": "DELETE", "path": "/items-constant/3"},
+  {"method": "GET", "path": "/accepted"},
+  {"method": "PUT", "path": "/teapot"},
+  {"method": "POST", "path": "/created-list/"},
+  {"method": "GET", "path": "/items/"}
+]
