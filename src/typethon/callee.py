@@ -174,7 +174,7 @@ class Callee(MathCalls, ExceptionValues, Temporals):
 
     def value_fix(self, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
         if not isinstance(got, EnumT) or self.enums[got.name].value_type() != wanted:
-            return None
+            return self.typed_hint(got, wanted)
         text = f"{source_text(a)}.value"
         return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
 
@@ -440,7 +440,7 @@ class Callee(MathCalls, ExceptionValues, Temporals):
         if f.attr in ASYNC_ITERATOR_METHODS:
             self.pinned.add(f.value)
         recv = self.base_type(f.value)
-        made = self.special_receiver(e, f, recv)
+        made = self.typed_method(e, f, recv) or self.special_receiver(e, f, recv)
         if made is not None:
             return made
         callee = self.method_of(recv, f.attr)

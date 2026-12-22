@@ -1046,6 +1046,24 @@ Structures that would hold references, such as graphs, hold list indices instead
   methods, `_replace` and `_asdict` are not supported yet, so a value with methods is a `@dataclass` class. A
   `NamedTuple` and a plain tuple of the same items cannot share a union, because `isinstance(p, tuple)` holds for
   both.
+- `class Movie(TypedDict):` with keys `name: str` and `year: int`, as `from typing import TypedDict` gives it, is a
+  struct with those keys and no hash table, written at the top of the module. `total=False`, `NotRequired[T]`,
+  `Required[T]`, `ReadOnly[T]` and a TypedDict that inherits from another are read as CPython's `typing` reads them; a
+  key that may be missing cannot hold `None`, because the two would look alike, and a TypedDict has 1 to 15 keys, none
+  starting with `ttd_`. A dict display where a `Movie` is expected (an annotation, an argument, a return value, a list
+  item) or `Movie(name="Alien", year=1979)` makes one. `m["name"]` reads a key, `m["name"] = v` and `m["year"] += 1`
+  change one, and each key is a string written in the code, so `m[key]`, an unknown key, a missing key and a value of
+  the wrong type are errors; a read borrows as a field of a class does. A key that may be missing is read after
+  `if "note" in m:` narrows it, or through `m.get("note")`, which gives `T | None`, and `m.get("note", d)` gives `T`,
+  for values that never change. `m["note"] = v` adds the key at the end, `del m["note"]` and `m.pop("note")` remove a
+  key that may be missing, and removing a required key is an error. `print(m)` and `len(m)` follow the keys present in
+  the order they were set, so a display written in another order than the class prints as written, `==` ignores
+  order, `for k in m`, `m.keys()`, and for a TypedDict whose values share one type `m.values()` and `m.items()` give
+  an iterator that a loop, `list` or `sorted` reads, and `m.copy()`, `m.update(other)` and `m.update({"year": 2})` are
+  there when every value never changes. `setdefault`, `clear`, `popitem`, `{**m}`, `m | other`, a TypedDict written
+  as `TypedDict("Movie", {...})`, one inside a function, a generic one, and one inside a pydantic model, a web route or
+  the signature of an extension module are rejected, the functional form with a fix that writes the class. A
+  `dict[str, int]` parameter does not take a TypedDict, because its keys are not a dict's: take the TypedDict.
 - `print` writes any value as CPython does, an object as its `@dataclass` repr: `Point(x=1, y=2.5)`, and takes
   `sep=` and `end=` strings.
 - `len`, `print`, `str`, `repr`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,

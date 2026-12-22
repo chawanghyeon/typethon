@@ -65,6 +65,7 @@ from typethon.syntax import (
     validate,
 )
 from typethon.total_ordering import lower_total_ordering
+from typethon.typed_dicts import lower_typed_dicts
 from typethon.url_prelude import lower_urls
 from typethon.walks import walk_parameters
 from typethon.web import collect_web, finds_app
@@ -129,6 +130,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     regexes = lower_re(tree, errors)
     lower_urls(tree, errors)
     collect_sync(tree, errors)
+    decls = lower_typed_dicts(tree, errors, modes.keyed)
     sqlite = collect_sqlite(tree, errors, executable)
     web = collect_web(tree, errors, modes.reshaped, joined.renames)
     CoroutineNodes().visit(tree)
@@ -140,6 +142,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     module = validate(tree, errors, executable, web is not None, joined.top)
     module.gone = gone
     module.model_names = set(models.decls)
+    module.typed_dicts = decls
     check_function_rules(module, errors)
     module.modes = modes
     fresh = Fresh()

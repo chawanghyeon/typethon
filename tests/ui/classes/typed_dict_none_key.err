@@ -1,0 +1,8 @@
+error[invalid-class-definition]: the key `note` may be missing and may hold None, which a missing key cannot tell from None
+ --> typed_dict_none_key.py:6:11
+  |
+6 |     note: NotRequired[str | None]
+  |           ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: make the key required, or leave None out of its type
+
+1 error

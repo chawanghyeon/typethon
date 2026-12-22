@@ -1,0 +1,8 @@
+error[invalid-arguments]: `Movie` needs the key `year`
+  --> typed_dict_missing_key.py:10:16
+   |
+10 |     m: Movie = {"name": "Alien"}
+   |                ^^^^^^^^^^^^^^^^^
+   = help: add `"year": ...` to the display
+
+1 error

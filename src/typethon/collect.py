@@ -609,8 +609,8 @@ class Collector(CheckContext):
             if func.ret == INFERRED and owner is not None and node.name in SPECIAL:
                 func.ret = SPECIAL[node.name].result or INFERRED
             func.type_args = self.type_args
-            func.lends = self.module.modes.lent_by(name) if self.can_lend(node) else RefMode.NEVER
-            func.viewing = self.can_lend(node) and self.module.modes.views(name)
+            func.lends = self.module.modes.lent_by(name) if self.can_lend(name, node) else RefMode.NEVER
+            func.viewing = self.can_lend(name, node) and self.module.modes.views(name)
             if generic:
                 func.patterns = {
                     arg.arg: moded(arg.annotation)[1]

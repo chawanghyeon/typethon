@@ -2,7 +2,7 @@ import ast
 import copy
 from collections.abc import Mapping, Sequence
 
-from typethon.astutil import called, loaded, named, placed, string_literal
+from typethon.astutil import called, loaded, membership, named, placed, string_literal, tests_membership
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.model_fields import FieldDecl
@@ -58,12 +58,10 @@ class InfoUses(ast.NodeTransformer):
         return self.value(name, node)
 
     def visit_Compare(self, node: ast.Compare) -> ast.expr:
-        member = len(node.ops) == 1 and isinstance(node.ops[0], ast.In | ast.NotIn)
-        if member and is_data(node.comparators[0], self.info):
+        if tests_membership(node) and is_data(node.comparators[0], self.info):
             name = self.field_of(node.left, node)
             self.tested.add(name)
-            known = self.value(name, node, INFO_KNOWN)
-            return known if isinstance(node.ops[0], ast.In) else placed(ast.UnaryOp(ast.Not(), known), node)
+            return membership(node.ops[0], self.value(name, node, INFO_KNOWN), node)
         self.generic_visit(node)
         return node
 

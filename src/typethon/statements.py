@@ -322,7 +322,8 @@ class Statements(CheckContext):
         if method is None or not isinstance(s.target, ast.Name | ast.Attribute):
             return False
         t = self.place_type(s.target)
-        if not isinstance(t, ClassT | DynT) or self.method_of(t, method) is None:
+        known = isinstance(t, OptT) and not isinstance(self.narrowed.get(self.path_key(s.target) or "", t), OptT)
+        if not known and (not isinstance(t, ClassT | DynT) or self.method_of(t, method) is None):
             return False
         self.augmented_assignment(s, s.target)
         return True
@@ -493,9 +494,9 @@ class Statements(CheckContext):
             raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(ret)}, got {show(t)}")
 
     def owned_return(self, func: Func, value: ast.expr, ret: Type | None) -> Type:
-        if self.gives_lent(value) and self.can_lend(func.node) and self.module.modes.request(func):
+        if self.gives_lent(value) and self.can_lend(func.name, func.node) and self.module.modes.request(func):
             raise CompileError()
-        if ret is not None and holds_views(ret) and self.can_lend(func.node):
+        if ret is not None and holds_views(ret) and self.can_lend(func.name, func.node):
             return self.view_return(func, value, ret)
         return self.expr(value, ret, Mode.OWN)
 
@@ -599,6 +600,10 @@ class Statements(CheckContext):
 
     def deleted(self, target: ast.Subscript) -> None:
         base = self.owner_type(target)
+        decl = self.typed_decl(base)
+        if decl is not None:
+            self.typed_delete(target, decl)
+            return
         if base is not None and self.item_change(target, base, "__delitem__", []):
             return
         if isinstance(target.slice, ast.Slice):

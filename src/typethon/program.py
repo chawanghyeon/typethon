@@ -764,6 +764,7 @@ class Class:
     eq: bool = True
     uncompared: set[str] = field(default_factory=set)
     unshown: set[str] = field(default_factory=set)
+    typed: bool = False
 
 
 def held_classes(t: Type) -> list[tuple[str, bool]]:

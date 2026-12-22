@@ -203,6 +203,9 @@ class Narrowing(CheckContext):
         return {key: LitT(t.name, held)}, {key: LitT(t.name, rest)} if rest else {}
 
     def none_narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]:
+        typed = self.typed_narrowing(test)
+        if typed is not None:
+            return typed
         if not compares_once(test, ast.Is | ast.IsNot) or not is_none(test.comparators[0]):
             return {}, {}
         found = self.present_path(test.left)

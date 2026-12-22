@@ -1,0 +1,8 @@
+error[invalid-index]: `Movie` has no key `genre`.
+  --> typed_dict_unknown_key_display.py:10:48
+   |
+10 |     m: Movie = {"name": "Alien", "year": 1979, "genre": "horror"}
+   |                                                ^^^^^^^
+   = help: the keys are `name`, `year`
+
+1 error

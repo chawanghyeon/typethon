@@ -1,0 +1,8 @@
+error[invalid-index]: the key `note` of `Movie` may be missing, so reading it can fail
+  --> typed_dict_unnarrowed_read.py:11:11
+   |
+11 |     print(m["note"])
+   |           ^^^^^^^^^
+   = help: test `"note" in` the value first, or read it with `.get("note")`
+
+1 error

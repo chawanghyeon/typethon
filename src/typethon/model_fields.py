@@ -1,6 +1,7 @@
 import ast
 import copy
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TypeVar
 
@@ -224,6 +225,10 @@ class ModelDecl:
 
     def by_name(self, name: str) -> FieldDecl | None:
         return next((f for f in self.fields if f.name == name), None)
+
+
+def insert_located(tree: ast.Module, start: int, made: Sequence[ast.stmt], at: ast.AST) -> None:
+    tree.body[start:start] = [located(n, at) for n in made]
 
 
 def located(made: N, at: ast.AST) -> N:

@@ -29,6 +29,7 @@ from typethon.program import (
     Var,
 )
 from typethon.syntax import Module
+from typethon.typed_keys import TypedDecl
 from typethon.types import AsyncIterT, ClassT, DictT, DynT, EnumT, Kind, ListT, Mode, NamedT, TaskT, Type
 
 Narrowed = dict[str, Type]
@@ -346,6 +347,9 @@ class CheckContext(ABC):
     def caught_object(self, e: ast.expr) -> bool: ...
 
     @abstractmethod
+    def stored_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type: ...
+
+    @abstractmethod
     def extern(self, e: ast.Call, found: Native) -> Type: ...
 
     @abstractmethod
@@ -423,6 +427,30 @@ class CheckContext(ABC):
     @abstractmethod
     def base_type(self, base: ast.expr) -> Type: ...
 
+    @abstractmethod
+    def typed_decl(self, t: Type | None) -> TypedDecl | None: ...
+
+    @abstractmethod
+    def typed_key(self, e: ast.Subscript, base: Type, decl: TypedDecl) -> Type: ...
+
+    @abstractmethod
+    def typed_read(self, e: ast.Attribute, base: Type, t: Type) -> Type: ...
+
+    @abstractmethod
+    def typed_delete(self, target: ast.Subscript, decl: TypedDecl) -> None: ...
+
+    @abstractmethod
+    def typed_display(self, e: ast.Dict, expected: Type | None, use: Mode) -> Type | None: ...
+
+    @abstractmethod
+    def typed_method(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None: ...
+
+    @abstractmethod
+    def typed_narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed] | None: ...
+
+    @abstractmethod
+    def typed_hint(self, got: Type, wanted: Type) -> Fix | None: ...
+
     key_loops: list[tuple[str, str]]
 
     @abstractmethod
@@ -435,7 +463,7 @@ class CheckContext(ABC):
     def held_by_library(self, e: ast.expr) -> ast.expr: ...
 
     @abstractmethod
-    def can_lend(self, node: ast.AST) -> bool: ...
+    def can_lend(self, name: str, node: ast.AST) -> bool: ...
 
     @abstractmethod
     def held_items(self, e: ast.expr) -> ast.expr: ...

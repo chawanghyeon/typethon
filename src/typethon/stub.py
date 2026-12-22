@@ -1,16 +1,5 @@
-from typethon.extension import (
-    crossing,
-    dataclass_import,
-    dataclass_source,
-    exported,
-    exported_names,
-    field_types,
-    initializer,
-    methods,
-    record_sources,
-    refined_header,
-    signature_types,
-)
+from typethon.exports import crossing, exported, exported_names, field_types, initializer, methods, signature_types
+from typethon.extension import dataclass_import, dataclass_source, record_sources, refined_header
 from typethon.program import Func, Param, ParamKind, Program, shown_params
 from typethon.types import NONE, ClassT, DictT, ListT, show
 

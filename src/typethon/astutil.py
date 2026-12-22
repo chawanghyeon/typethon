@@ -647,6 +647,14 @@ def written_call(name: str, args: list[ast.expr], at: ast.expr) -> ast.Call:
     return call
 
 
+def classes_in(nodes: Iterable[ast.AST], names: Container[str]) -> list[ast.ClassDef]:
+    return [n for n in nodes if is_class_in(n, names)]
+
+
+def tests_membership(e: ast.expr) -> TypeGuard[ast.Compare]:
+    return isinstance(e, ast.Compare) and len(e.ops) == 1 and isinstance(e.ops[0], ast.In | ast.NotIn)
+
+
 def membership(op: ast.cmpop, found: ast.expr, at: ast.AST) -> ast.expr:
     return found if isinstance(op, ast.In) else placed(ast.UnaryOp(ast.Not(), found), at)
 
@@ -657,6 +665,14 @@ def is_class_in(node: ast.AST, names: Container[str]) -> TypeGuard[ast.ClassDef]
 
 def decorated_by(item: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> bool:
     return any(named(d, (name,)) for d in item.decorator_list)
+
+
+def drop_empty_imports(tree: ast.Module) -> None:
+    tree.body = [n for n in tree.body if not (isinstance(n, ast.ImportFrom) and not n.names)]
+
+
+def takes_type_variables(node: ast.ClassDef) -> bool:
+    return any(generic_params(b) is not None for b in node.bases)
 
 
 def part_of(e: ast.expr, name: str, at: ast.AST) -> ast.Attribute:

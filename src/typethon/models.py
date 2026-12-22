@@ -9,11 +9,12 @@ from functools import partial
 from typethon.astutil import (
     call_args,
     called_method,
+    classes_in,
+    drop_empty_imports,
     field_name,
     generic_name,
     generic_params,
     int_literal,
-    is_class_in,
     is_docstring,
     is_method,
     is_none,
@@ -47,6 +48,7 @@ from typethon.model_fields import (
     apply_config,
     config_items,
     core_of,
+    insert_located,
     located,
     parse_field,
     parse_private,
@@ -856,7 +858,7 @@ def insert_at(tree: ast.Module) -> int:
 
 
 def support_anchor(tree: ast.Module, decls: dict[str, ModelDecl], adapters: dict[str, Adapter]) -> ast.stmt | None:
-    models = [n for n in tree.body if is_class_in(n, decls)]
+    models = classes_in(tree.body, decls)
     return models[0] if models else next((a.node for a in adapters.values()), None)
 
 
@@ -872,14 +874,13 @@ def add_support(tree: ast.Module, first: ast.stmt, used: set[str], settings: boo
         imports += [ast.Import([ast.alias(name)]) for name in SETTINGS_IMPORTS]
     start = insert_at(tree)
     anchor = tree.body[start] if start < len(tree.body) else first
-    tree.body[start:start] = [located(n, anchor) for n in imports]
+    insert_located(tree, start, imports, anchor)
 
 
 def add_secret(tree: ast.Module) -> None:
     start = insert_at(tree)
     if start < len(tree.body):
-        anchor = tree.body[start]
-        tree.body[start:start] = [located(n, anchor) for n in ast.parse(SECRET_STR).body]
+        insert_located(tree, start, ast.parse(SECRET_STR).body, tree.body[start])
 
 
 def drop_annotated(tree: ast.Module) -> None:
@@ -888,7 +889,7 @@ def drop_annotated(tree: ast.Module) -> None:
     for node in tree.body:
         if isinstance(node, ast.ImportFrom) and node.module == "typing":
             node.names = [a for a in node.names if a.name != "Annotated"]
-    tree.body = [n for n in tree.body if not (isinstance(n, ast.ImportFrom) and not n.names)]
+    drop_empty_imports(tree)
 
 
 def mentions(annotation: ast.expr, names: tuple[str, ...]) -> bool:

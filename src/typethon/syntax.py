@@ -27,6 +27,7 @@ from typethon.astutil import (
     stores_part,
     string_literal,
     subscripts,
+    takes_type_variables,
     type_arguments,
     type_names,
     unquoted,
@@ -88,6 +89,7 @@ from typethon.module_values import builds_at_start, declare_value, module_value_
 from typethon.program import Enumeration
 from typethon.shared_attributes import Shared, settle_classes
 from typethon.system import SYSTEM_MODULES, dotted, logger_name
+from typethon.typed_keys import TypedDecl
 from typethon.types import HIDDEN_TYPES, PRIMS
 
 if sys.version_info >= (3, 12):
@@ -197,6 +199,7 @@ class Module:
     gone: set[str] = field(default_factory=set)
     shared: Shared = field(default_factory=dict)
     model_names: set[str] = field(default_factory=set)
+    typed_dicts: dict[str, TypedDecl] = field(default_factory=dict)
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions} | self.thrown.bases
@@ -605,7 +608,7 @@ def top_class(node: ast.ClassDef, module: Module) -> None:
             module.records[node.name] = validate_record(node)
         return
     protocol = erase_markers(node, {c.name: c for c in module.classes}, module.markers)
-    if any(generic_params(b) is not None for b in node.bases):
+    if takes_type_variables(node):
         validate_generic_class(node, module)
         plain_class(node, module, protocol)
     elif node.bases and not subclass(node, module):

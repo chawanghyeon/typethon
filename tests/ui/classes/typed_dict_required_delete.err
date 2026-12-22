@@ -1,0 +1,8 @@
+error[invalid-index]: the key `year` of `Movie` is required and cannot be removed
+  --> typed_dict_required_delete.py:11:9
+   |
+11 |     del m["year"]
+   |         ^^^^^^^^^
+   = help: write `NotRequired[...]` for `year`
+
+1 error

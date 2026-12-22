@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `setdefault` needs a dict, got Movie
+  --> typed_dict_setdefault.py:11:5
+   |
+11 |     m.setdefault("year", 1)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

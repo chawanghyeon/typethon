@@ -55,6 +55,7 @@ class Modes:
     unstable: set[Span] = field(default_factory=set)
     optional: dict[tuple[str, str], Type] = field(default_factory=dict)
     functions: set[tuple[str, str]] = field(default_factory=set)
+    keyed: dict[Span, str] = field(default_factory=dict)
 
     def takes(self, func: str, name: str) -> bool:
         return (func, name) in self.taking - self.lent

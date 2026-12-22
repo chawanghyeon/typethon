@@ -66,6 +66,7 @@ from typethon.statements import Statements
 from typethon.syntax import Module, frozen_displays, type_var_bound
 from typethon.system_calls import SystemCalls
 from typethon.temporals import literal_spec
+from typethon.typed_dict_calls import TypedCalls
 from typethon.types import (
     BOOL,
     BYTES,
@@ -173,6 +174,7 @@ class Checker(
     Patterns,
     Statements,
     Dispatch,
+    TypedCalls,
 ):
     constant_values: dict[str, ast.expr]
     constant_types: dict[str, Type]
@@ -578,6 +580,7 @@ class Checker(
             frozen=frozen,
             abstract=left,
             thrown=node.name in self.module.thrown.bases,
+            typed=node.name in self.module.typed_dicts,
         )
 
     def check_exports(self) -> None:

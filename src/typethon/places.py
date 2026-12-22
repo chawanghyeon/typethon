@@ -69,7 +69,7 @@ class Places(CheckContext):
             return None
         if isinstance(e, ast.Subscript) and (base in TEXTS or isinstance(e.slice, ast.Slice)):
             return None
-        if isinstance(e, ast.Subscript) and isinstance(base, ClassT | DynT):
+        if isinstance(e, ast.Subscript) and isinstance(base, ClassT | DynT) and self.typed_decl(base) is None:
             return None
         return base
 
@@ -201,6 +201,9 @@ class Places(CheckContext):
         require_value(base, e)
         if isinstance(e, ast.Subscript) and e in self.entered:
             return self.entry_type(e, base)
+        decl = self.typed_decl(base)
+        if isinstance(e, ast.Subscript) and decl is not None:
+            return self.typed_key(e, base, decl)
         return self.stored_type(e, base)
 
     def stored_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
@@ -302,7 +305,8 @@ class Places(CheckContext):
             return base if e in self.only_read or self.lends_slice(e, base) else copied_items(base, e, "`xs[a:b]`")
         if takes_slice(e) and isinstance(base, TupleT):
             return self.tuple_slice(e, base)
-        return self.member_type(e, base)
+        found = self.member_type(e, base)
+        return self.typed_read(e, base, found) if isinstance(e, ast.Attribute) else found
 
     infer_Subscript = infer_Attribute
 

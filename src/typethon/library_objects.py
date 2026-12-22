@@ -3,7 +3,7 @@ import ast
 from typethon.astutil import is_place, method_call, named, part_of, yielded
 from typethon.context import CheckContext
 from typethon.errors import Diagnostics, inside_library
-from typethon.program import DictView, ForLoop, Func, Keyed
+from typethon.program import DictView, ForLoop, Func, Keyed, public
 from typethon.types import ClassT
 
 CONTAINED = {"deque": "items", "Counter": "counts", "OrderedDict": "data", "defaultdict": "data"}
@@ -41,8 +41,8 @@ class LibraryObjects(CheckContext):
                 if not delegates(func):
                     self.trial(func)
 
-    def can_lend(self, node: ast.AST) -> bool:
-        return self.module.executable or inside_library(node)
+    def can_lend(self, name: str, node: ast.AST) -> bool:
+        return self.module.executable or inside_library(node) or not public(name)
 
     def from_library(self, func: Func) -> bool:
         made = self.instances.get(func.owner or "")

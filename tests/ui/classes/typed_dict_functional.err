@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a TypedDict is written as a class, so its keys are known where the class is read
+ --> typed_dict_functional.py:3:9
+  |
+3 | Movie = TypedDict("Movie", {"name": str, "year": int})
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the TypedDict as a class (unsafe fix)
+
+1 error

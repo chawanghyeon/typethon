@@ -256,6 +256,9 @@ class Displays(CheckContext):
         return e in self.viewable and bool(e.elts) and all(map(self.lendable_part, all_leaves(e.elts)))
 
     def infer_Dict(self, e: ast.Dict, expected: Type | None, use: Mode) -> Type:
+        typed = self.typed_display(e, expected, use)
+        if typed is not None:
+            return typed
         if not e.keys:
             if not isinstance(expected, DictT):
                 raise error_at(

@@ -1,0 +1,8 @@
+error[invalid-index]: the keys of `Movie` are strings written in the code, as `m["name"]`, so each access names one field
+  --> typed_dict_non_literal_key.py:12:11
+   |
+12 |     print(m[key])
+   |           ^^^^^^
+   = help: to visit every key, loop over `m.items()` where all the values share a type, or read each key by name
+
+1 error

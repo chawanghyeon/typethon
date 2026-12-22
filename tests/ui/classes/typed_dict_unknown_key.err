@@ -1,0 +1,8 @@
+error[invalid-index]: `Movie` has no key `nme`. Did you mean `name`?
+  --> typed_dict_unknown_key.py:11:13
+   |
+11 |     print(m["nme"])
+   |             ^^^^^
+   = help: use the key `name` (unsafe fix)
+
+1 error

@@ -317,7 +317,7 @@ class WebCalls(CheckContext):
             return None
         if t == JSONV and present(expected) == JSONV:
             return None
-        records = {name for name, c in self.classes.items() if c.dataclass}
+        records = {name for name, c in self.classes.items() if c.dataclass and not c.typed}
         if present(expected) == JSONV:
             return self.json_written(e, t, expected)
         if t == JSONV and e not in self.hinted and json_shaped(expected, records):

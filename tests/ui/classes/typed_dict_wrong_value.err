@@ -1,0 +1,7 @@
+error[invalid-argument-type]: argument 2 of `Movie` must be int, got str
+  --> typed_dict_wrong_value.py:10:42
+   |
+10 |     m: Movie = {"name": "Alien", "year": "1979"}
+   |                                          ^^^^^^
+
+1 error
