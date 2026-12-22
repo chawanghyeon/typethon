@@ -1,5 +1,5 @@
 FROM ubuntu:26.04
-RUN apt-get update && apt-get install -y gcc clang git rsync ca-certificates libsqlite3-dev && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y gcc clang git rsync ca-certificates libsqlite3-dev zlib1g-dev && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.12.23 /uv /usr/local/bin/uv
 ENV CC=clang UV_PYTHON=3.14 UV_PYTHON_PREFERENCE=only-managed UV_PROJECT_ENVIRONMENT=/venv UV_PYTHON_INSTALL_DIR=/python UV_LINK_MODE=copy
 RUN git config --global --add safe.directory /work

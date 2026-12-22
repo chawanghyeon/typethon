@@ -24,7 +24,7 @@ from typethon.c_types import (
 )
 from typethon.callables import function_structs, thunks
 from typethon.dicts import dict_functions
-from typethon.digest_c import digest_definitions
+from typethon.digest_c import digest_definitions, gzip_definitions
 from typethon.emit_frames import FrameEmitter, emitter, frame_structs
 from typethon.emit_func import FuncEmitter, Literals, value_name
 from typethon.enums import enum_functions
@@ -188,7 +188,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
     models = [*model_functions(prog, bodies), *sqlite_functions(prog, bodies)]
-    digest = digest_definitions(functions, prog.web is not None)
+    digest = [*digest_definitions(functions, prog.web is not None), *gzip_definitions(functions)]
     matching = regex_functions(prog)
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     out[RUNTIME_END:RUNTIME_END], system_helpers = system_support(emitters)

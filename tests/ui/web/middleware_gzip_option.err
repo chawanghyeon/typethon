@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `window_bits=...` is not supported in `GZipMiddleware`
+ --> middleware_gzip_option.py:5:48
+  |
+5 | app.add_middleware(GZipMiddleware, window_bits=12)
+  |                                                ^^
+
+1 error

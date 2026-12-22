@@ -12,6 +12,7 @@ from web_client import (
     CLOSE,
     HOST,
     TEXT,
+    Reply,
     Request,
     Server,
     available,
@@ -75,7 +76,14 @@ def needs(missing: list[str]) -> None:
 def test_server_answers_as_fastapi_does(program: Path, tmp_path: Path) -> None:
     needs(missing_modules(program.read_text()))
     requests = load_requests(program)
-    got, want = answers(program, tmp_path, lambda server: replies(server, requests))
+    cookies: list[list[str]] = []
+
+    def ask(server: Server) -> list[Reply]:
+        found = replies(server, requests, cookies[0] if cookies else None)
+        cookies.append([reply.cookie for reply in found])
+        return found
+
+    got, want = answers(program, tmp_path, ask)
     assert [d for r, g, w in zip(requests, got, want, strict=True) for d in differences(r, g, w)] == []
 
 

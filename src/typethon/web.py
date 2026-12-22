@@ -11,6 +11,7 @@ from typethon.web_ids import evaluated_id
 from typethon.web_lower import WebProgram, lower_program
 from typethon.web_model import EnumTag, ModelFlags, Route, RouteSpec, WebApp, WebServer
 from typethon.web_mounts import Mounts
+from typethon.web_names import SHOWN
 from typethon.web_params import (
     Classifier,
     Function,
@@ -695,6 +696,7 @@ def collect_web(
     with errors.within():
         lower_state(program)
     errors.abort_if_errors()
+    errors.shown.update(SHOWN)
     rewrite_program(program, errors)
     tree.body = lower_program(program, errors)
     errors.abort_if_errors()

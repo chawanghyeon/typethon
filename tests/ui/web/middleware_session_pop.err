@@ -1,0 +1,8 @@
+error[invalid-arguments]: `session.pop(key)` raises `KeyError` for a missing key in CPython, so typethon asks for a default
+  --> middleware_session_pop.py:10:5
+   |
+10 |     request.session.pop("user")
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give the default, as `session.pop(key, None)`
+
+1 error

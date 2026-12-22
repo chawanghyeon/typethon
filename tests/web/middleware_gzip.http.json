@@ -1,0 +1,22 @@
+[
+  {"method": "GET", "path": "/big", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/big", "headers": {"accept-encoding": "br, gzip;q=0.5"}},
+  {"method": "GET", "path": "/big", "headers": {"accept-encoding": "deflate"}},
+  {"method": "GET", "path": "/big"},
+  {"method": "GET", "path": "/small", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/text", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/text"},
+  {"method": "GET", "path": "/stream/30", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/stream/1", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/stream/0", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/stream/30"},
+  {"method": "GET", "path": "/event", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/image", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/encoded", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/varied", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/varied"},
+  {"method": "GET", "path": "/missing", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/docs", "headers": {"accept-encoding": "gzip"}},
+  {"method": "HEAD", "path": "/docs", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/openapi.json", "headers": {"accept-encoding": "gzip"}}
+]

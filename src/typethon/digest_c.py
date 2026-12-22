@@ -2,9 +2,10 @@ import math
 from collections.abc import Iterable
 from functools import cache
 
-from typethon.headers import DIGEST, header
+from typethon.headers import DIGEST, GZIP, header
 
 PREFIX = "tt_digest_"
+GZIP_PREFIX = "tt_gzip_"
 ROUND_PRIMES = 80
 IV_PRIMES = 8
 SHA256_ROUNDS = 64
@@ -59,3 +60,7 @@ def digest_definitions(functions: list[str], tagged: bool) -> list[str]:
     if not tagged and not any(PREFIX in text for text in functions):
         return []
     return [*tables(), header(DIGEST)]
+
+
+def gzip_definitions(functions: list[str]) -> list[str]:
+    return [header(GZIP)] if any(GZIP_PREFIX in text for text in functions) else []

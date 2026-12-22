@@ -39,7 +39,7 @@ typedef struct {
     tt_pairs query, cookies, decoded;
     tt_form form;
     const char *refused;
-    bool query_read, cookies_read, direct, answered;
+    bool query_read, cookies_read, direct, answered, touched;
     const tt_route *route;
     const char *allow;
     const tt_web_table *scope;
@@ -239,6 +239,16 @@ static int64_t tt_web_match(void *request, int line) {
     if (root > 0 && size >= root && memcmp(path, table->root, (size_t)root) == 0 && (size == root || path[root] == '/'))
         c->skip = root;
     return tt_web_scan(c, table);
+}
+
+static void tt_web_touch(void *session, int line) {
+    (void)line;
+    tt_web_of(session)->touched = true;
+}
+
+static bool tt_web_touched(void *request, int line) {
+    (void)line;
+    return tt_web_of(request)->touched;
 }
 
 static int64_t tt_web_scope(void *request, int line) {

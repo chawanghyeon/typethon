@@ -363,6 +363,14 @@ class BaseHTTPMiddleware:
         self.app = app
 
 
+def ttw__vary(response: inout[WebResponse], name: str) -> None:
+    known = response.headers.getlist("vary")
+    if len(known) == 0:
+        response.headers["vary"] = name
+    else:
+        response.headers["vary"] = known[0] + ", " + name
+
+
 def ttw__taken(request: WebRequest) -> WebResponse:
     made = WebResponse(ttw__web_reply_body(request), ttw__web_reply_status(request), None)
     for i in range(ttw__web_pairs(request, 4)):

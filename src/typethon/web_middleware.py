@@ -4,19 +4,28 @@ from dataclasses import dataclass
 
 from typethon.astutil import placed, source_text
 from typethon.codes import Code
-from typethon.errors import error_at, help_only
+from typethon.errors import CompileError, error_at, help_only
 from typethon.natives import built, made_name
+from typethon.web_gzip import DEFAULT_EXCLUDED, gzip_lines
 from typethon.web_model import WebApp
 from typethon.web_names import V, w
 from typethon.web_params import Function, Literals, Unit, keywords, texts_in
+from typethon.web_session import DEFAULT_AGE, SessionPlan, cookie_flags, session_lines, session_plan
 
 CALL = f"{V}call"
 REQUEST = "request"
-BUILT_IN = ("CORSMiddleware", "TrustedHostMiddleware", "HTTPSRedirectMiddleware")
-REFUSED = {
-    "GZipMiddleware": "it needs a deflate encoder that writes the bytes zlib writes",
-    "SessionMiddleware": "the signed cookie that holds its session is not written yet",
-}
+BUILT_IN = ("CORSMiddleware", "TrustedHostMiddleware", "HTTPSRedirectMiddleware", "GZipMiddleware", "SessionMiddleware")
+SESSION_OPTIONS = (
+    "secret_key",
+    "session_cookie",
+    "max_age",
+    "path",
+    "same_site",
+    "https_only",
+    "domain",
+    "partitioned",
+)
+GZIP_OPTIONS = ("minimum_size", "compresslevel", "thread_minimum_size", "exclude_content_types")
 MUTATORS = (
     "append",
     "extend",
@@ -78,8 +87,6 @@ def entry_of(call: ast.Call, unit: Unit) -> Entry:
     kind = unit.imports.web_name(target)
     if kind == "BaseHTTPMiddleware":
         return dispatched(call, options)
-    if kind in REFUSED:
-        raise error_at(target, Code.UNSUPPORTED_SYNTAX, f"`{kind}` is not provided: {REFUSED[kind]}")
     if kind in BUILT_IN:
         assert kind is not None
         return Entry(kind, "", options, call)
@@ -115,6 +122,13 @@ def entries(app: WebApp, unit: Unit) -> list[Entry]:
             )
         seen.add(entry.target)
     return found
+
+
+def installs(app: WebApp, unit: Unit, kind: str) -> bool:
+    return any(
+        not isinstance(call.func, ast.Call) and len(call.args) == 1 and unit.imports.web_name(call.args[0]) == kind
+        for call in app.middleware
+    )
 
 
 def replaced_by_layers(app: WebApp, unit: Unit) -> set[str]:
@@ -454,12 +468,82 @@ def https_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: as
     return built("\n".join(lines) + "\n", anchor)
 
 
+def not_text(entry: Entry, name: str) -> CompileError:
+    return error_at(entry.options[name], Code.INVALID_ARGUMENT_TYPE, f"`{name}` is a text")
+
+
+def text_option(entry: Entry, name: str, literals: Literals, default: str | None) -> str | None:
+    value = literal_option(entry, name, literals, default)
+    if value is None or isinstance(value, str):
+        return value
+    raise not_text(entry, name)
+
+
+def whole_option(entry: Entry, name: str, literals: Literals, default: int | None) -> int | None:
+    value = literal_option(entry, name, literals, default)
+    if value is None or (isinstance(value, int) and not isinstance(value, bool)):
+        return value
+    raise error_at(entry.options[name], Code.INVALID_ARGUMENT_TYPE, f"`{name}` is a whole number")
+
+
+def known_options(entry: Entry, allowed: tuple[str, ...], kind: str) -> None:
+    for name, value in entry.options.items():
+        if name not in allowed:
+            raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}=...` is not supported in `{kind}`")
+
+
+def required_text(entry: Entry, name: str, literals: Literals, default: str) -> str:
+    value = text_option(entry, name, literals, default)
+    if value is None:
+        raise not_text(entry, name)
+    return value
+
+
+def session_options(entry: Entry, unit: Unit) -> SessionPlan:
+    known_options(entry, SESSION_OPTIONS, "SessionMiddleware")
+    secret = entry.options.get("secret_key")
+    if secret is None:
+        raise error_at(entry.at, Code.INVALID_ARGUMENTS, "`SessionMiddleware` needs `secret_key`")
+    literals = Literals(unit)
+    cookie = required_text(entry, "session_cookie", literals, "session")
+    path = required_text(entry, "path", literals, "/")
+    same_site = required_text(entry, "same_site", literals, "lax")
+    flags = cookie_flags(
+        same_site,
+        flag_option(entry, "https_only", literals, False),
+        text_option(entry, "domain", literals, None),
+        flag_option(entry, "partitioned", literals, False),
+    )
+    return session_plan(source_text(secret), cookie, whole_option(entry, "max_age", literals, DEFAULT_AGE), path, flags)
+
+
+def session_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
+    plan = session_options(entry, unit)
+    return built("\n".join(session_lines(layer_head(index), following, plan)) + "\n", anchor)
+
+
+def gzip_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
+    known_options(entry, GZIP_OPTIONS, "GZipMiddleware")
+    literals = Literals(unit)
+    minimum = whole_option(entry, "minimum_size", literals, 500)
+    level = whole_option(entry, "compresslevel", literals, 9)
+    whole_option(entry, "thread_minimum_size", literals, 131072)
+    if minimum is None or level is None or not -1 <= level <= 9:
+        message = "`minimum_size` is a whole number and `compresslevel` is a whole number from -1 to 9"
+        raise error_at(entry.at, Code.INVALID_ARGUMENTS, message)
+    given = text_list(entry, "exclude_content_types", literals, DEFAULT_EXCLUDED)
+    excluded = [text.partition(";")[0].strip().lower() for text in given]
+    return built("\n".join(gzip_lines(layer_head(index), following, minimum, level, excluded)) + "\n", anchor)
+
+
 LAYERS = {
     "function": function_layer,
     "class": class_layer,
     "CORSMiddleware": cors_layer,
     "TrustedHostMiddleware": trusted_layer,
     "HTTPSRedirectMiddleware": https_layer,
+    "GZipMiddleware": gzip_layer,
+    "SessionMiddleware": session_layer,
 }
 
 

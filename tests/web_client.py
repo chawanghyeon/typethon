@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -28,6 +28,7 @@ FAILURES = ("AddressSanitizer", "runtime error", "blocks still allocated", "pani
 MULTIPART = ("python_multipart", "multipart")
 PAGES = ("/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc")
 FORM = "application/x-www-form-urlencoded"
+SIGNED = re.compile(r"(=[A-Za-z0-9+/=]{4,})\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?=;)")
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class Request:
     headers: list[tuple[str, str]]
     body: bytes | None
     delay: float = 0.0
+    jar: bool = False
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,8 @@ class Reply:
     status: int
     headers: list[tuple[str, str]]
     body: bytes
+    cookie: str = ""
+    fresh: tuple[str, ...] = ()
 
 
 @dataclass
@@ -69,7 +73,9 @@ def available(module: str) -> bool:
 def missing_modules(source: str) -> list[str]:
     missing = [name for name in ("fastapi", "uvicorn") if not available(name)]
     needs_forms = "Form(" in source or "File(" in source or "UploadFile" in source
-    return missing + (["python-multipart"] if needs_forms and not any(map(available, MULTIPART)) else [])
+    forms = ["python-multipart"] if needs_forms and not any(map(available, MULTIPART)) else []
+    signed = ["itsdangerous"] if "SessionMiddleware" in source and not available("itsdangerous") else []
+    return missing + forms + signed
 
 
 def header_pairs(headers: dict[str, str | list[str]]) -> list[tuple[str, str]]:
@@ -91,7 +97,8 @@ def parse_request(item: dict[str, object]) -> Request:
     body, kind = encoded_body(item)
     if kind is not None and "content-type" not in {name.lower() for name, _ in headers}:
         headers.append(("content-type", kind))
-    return Request(str(item["method"]), str(item["path"]), headers, body, float(str(item.get("delay", 0))))
+    delay, jar = float(str(item.get("delay", 0))), bool(item.get("jar", False))
+    return Request(str(item["method"]), str(item["path"]), headers, body, delay, jar)
 
 
 def load_requests(program: Path) -> list[Request]:
@@ -116,7 +123,9 @@ def send(port: int, request: Request) -> Reply:
         where = f"{HOST}:{port}"
         seen = [(n.lower(), v.replace(where, "HOST")) for n, v in response.getheaders()]
         seen = [(n, re.sub(r"expires=[^;]*GMT", "expires=DATE", v)) for n, v in seen]
-        return Reply(response.status, seen, response.read().replace(where.encode(), b"HOST"))
+        fresh = tuple(v for n, v in response.getheaders() if n.lower() == "set-cookie")
+        seen = [(n, SIGNED.sub(r"\1.STAMP.SIGNATURE", v)) for n, v in seen]
+        return Reply(response.status, seen, response.read().replace(where.encode(), b"HOST"), "", fresh)
     except (OSError, http.client.HTTPException) as e:
         return Reply(0, [], type(e).__name__.encode())
     finally:
@@ -192,8 +201,26 @@ def start_fastapi(program: Path, log: Path) -> Server:
     return start(fastapi_command(program, port), port, log)
 
 
-def replies(server: Server, requests: list[Request]) -> list[Reply]:
-    return [send(server.port, request) for request in requests]
+def remember(jar: dict[str, str], fresh: tuple[str, ...]) -> None:
+    for text in fresh:
+        pair, _, rest = text.partition(";")
+        name, _, value = pair.partition("=")
+        if "1970" in rest or "max-age=0" in rest.lower():
+            jar.pop(name.strip(), None)
+        else:
+            jar[name.strip()] = value.strip()
+
+
+def replies(server: Server, requests: list[Request], given: list[str] | None = None) -> list[Reply]:
+    jar: dict[str, str] = {}
+    found: list[Reply] = []
+    for i, request in enumerate(requests):
+        cookie = "; ".join(f"{name}={value}" for name, value in jar.items()) if given is None else given[i]
+        asked = replace(request, headers=[*request.headers, ("cookie", cookie)]) if request.jar and cookie else request
+        reply = replace(send(server.port, asked), cookie=cookie if request.jar else "")
+        remember(jar, reply.fresh)
+        found.append(reply)
+    return found
 
 
 def failures(log: str) -> list[str]:

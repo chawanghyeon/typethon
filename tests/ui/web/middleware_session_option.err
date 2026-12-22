@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `max_age` is a whole number
+ --> middleware_session_option.py:5:68
+  |
+5 | app.add_middleware(SessionMiddleware, secret_key="secret", max_age="soon")
+  |                                                                    ^^^^^^
+
+1 error

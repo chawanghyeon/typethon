@@ -1388,8 +1388,24 @@ documentation pages included. Anything outside the lists below is rejected with 
   `await call_next(request)` with the request they took, and nothing else with `call_next`; a class is made again for
   each request, so it keeps nothing in `self`, and a module value keeps what lasts. `CORSMiddleware` (but not
   `allow_origin_regex`), `TrustedHostMiddleware` (a Host header in square brackets, which is an IPv6 address, is read as
-  invalid) and `HTTPSRedirectMiddleware` are written from their options. `GZipMiddleware` needs a deflate encoder and
-  `SessionMiddleware` a signed cookie, so both are rejected, as is `FastAPI(middleware=[...])`.
+  invalid) and `HTTPSRedirectMiddleware` are written from their options. `FastAPI(middleware=[...])` is rejected.
+  `GZipMiddleware(minimum_size=, compresslevel=, exclude_content_types=)` compresses with the system zlib as starlette
+  does: not an answer that has a `content-encoding`, is 206 or is of an excluded type, and a body of `minimum_size` or
+  more when the request's `accept-encoding` holds `gzip`; it adds `vary: Accept-Encoding` to every answer it considers
+  and `content-encoding` and the new `content-length` to the compressed one. An answer without `content-length`, such
+  as a `StreamingResponse`, is compressed as one chunk with a sync flush, which is what starlette writes for a stream
+  of one chunk, and a stream of several chunks gives the same content but not the same compressed bytes. The bytes
+  equal CPython's only when its zlib and the one linked (`-lz`) write the same deflate stream. `compresslevel` is from
+  -1 to 9, and `thread_minimum_size` is accepted and ignored.
+  `SessionMiddleware(secret_key=, session_cookie=, max_age=, path=, same_site=, https_only=, domain=, partitioned=)`
+  gives `request.session`, which holds JSON values as `dict[str, Any]` does: `session["k"] = v`, `session["k"]`,
+  `session.get(k, default)`, `session.pop(k, default)` (a pop without a default is rejected, as CPython's would raise
+  `KeyError`), `k in session`, `del session[k]`, `session.clear()`, `session.update({...})`, `setdefault`, `keys`,
+  `values`, `items` and `len`. The cookie is signed as itsdangerous's `TimestampSigner` signs it (the base64 of
+  `json.dumps(session)`, the time and an HMAC-SHA1), read back with the same checks, and set with starlette's flags
+  only when the session was changed; an answer has `vary: Cookie` when the session was read or changed. `secret_key` may be any expression of `str`; the other options are
+  literals. `request.session` is a field of `request`, so a `request` that a function changes through it is an `inout`
+  parameter, and without the middleware `request.session` is an unknown attribute.
 - `@app.websocket(path)`, `@router.websocket(path)` and `app.add_api_websocket_route` make a WebSocket route, an `async def`
   whose parameters are read as a route's are: path, query, header and cookie parameters and dependencies, with
   a failure closing the socket with 1008, or answering 403 before `accept`. `WebSocket` has `accept(subprotocol=,

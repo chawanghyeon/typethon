@@ -51,6 +51,8 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "size": ([STR], INT),
     "refused": ([None], STR),
     "answered": ([None], BOOL),
+    "touch": ([None], NONE),
+    "touched": ([None], BOOL),
     "started": ([], NONE),
     "date": ([INT], STR),
     "quote_text": ([STR], STR),

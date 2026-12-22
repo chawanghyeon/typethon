@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/app/get"},
+  {"method": "GET", "path": "/app/set/abc"},
+  {"method": "GET", "path": "/app/get", "jar": true},
+  {"method": "GET", "path": "/app/out", "jar": true},
+  {"method": "GET", "path": "/app/get", "jar": true}
+]

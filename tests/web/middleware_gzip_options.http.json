@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/text", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/text", "headers": {"accept-encoding": "identity"}},
+  {"method": "GET", "path": "/csv", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/csv-charset", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/audio", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/tiny", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/json", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/openapi.json", "headers": {"accept-encoding": "gzip"}}
+]

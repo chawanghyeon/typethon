@@ -47,6 +47,7 @@ SQLITE = "sqlite.h"
 WEB = ("form.h", "web.h", "websocket.h")
 SEND = "send.h"
 DIGEST = "digest.h"
+GZIP = "gzip.h"
 HEADERS = (
     *RUNTIME,
     *SYSTEM,
@@ -69,6 +70,7 @@ HEADERS = (
     SEND,
     DIGEST,
     SQLITE,
+    GZIP,
     *TEMPLATES,
 )
 SECTION = "//// "

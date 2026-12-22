@@ -1,5 +1,6 @@
 import ast
 import copy
+import operator
 import re
 from dataclasses import dataclass, field
 from types import UnionType
@@ -267,6 +268,7 @@ def literal_type(e: ast.Subscript, unit: Unit) -> Type:
     return union_of([*dict.fromkeys(kinds), *([NONE] if None in values else [])])
 
 
+WHOLE_OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul}
 ANY = Prim("Any")
 LOOSE = {"Any": ANY, "object": ANY, "dict": DictT(STR, ANY), "list": ListT(ANY)}
 STANDARD = (
@@ -397,6 +399,15 @@ class Literals:
         if isinstance(e.op, ast.USub) and isinstance(operand, int | float):
             return -operand
         return self.lit_other(e)
+
+    def lit_BinOp(self, e: ast.BinOp) -> object:
+        left, right = map(self.value, (e.left, e.right))
+        whole = all(isinstance(v, int) and not isinstance(v, bool) for v in (left, right))
+        step = WHOLE_OPERATORS.get(type(e.op))
+        if not whole or step is None:
+            return self.lit_other(e)
+        assert isinstance(left, int) and isinstance(right, int)
+        return step(left, right)
 
     def lit_List(self, e: ast.List) -> object:
         return [self.value(x) for x in e.elts]

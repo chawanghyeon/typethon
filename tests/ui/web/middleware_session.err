@@ -1,7 +1,7 @@
-error[unsupported-syntax]: `SessionMiddleware` is not provided: the signed cookie that holds its session is not written yet
- --> middleware_session.py:5:20
+error[invalid-arguments]: `SessionMiddleware` needs `secret_key`
+ --> middleware_session.py:5:1
   |
-5 | app.add_middleware(SessionMiddleware, secret_key="secret")
-  |                    ^^^^^^^^^^^^^^^^^
+5 | app.add_middleware(SessionMiddleware, session_cookie="sid")
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 1 error

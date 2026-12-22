@@ -160,6 +160,8 @@ layers = [
     "web_state",
     "web_lower",
     "web_middleware",
+    "web_session",
+    "web_gzip",
     "web_tasks",
     "web_handlers",
     "json_value",

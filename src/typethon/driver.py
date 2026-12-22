@@ -211,7 +211,8 @@ def compiler() -> list[str]:
 def compile_c(code: str, c_path: Path, flags: list[str], out: Path) -> Path:
     c_path.write_text(code)
     given = shlex.split(os.environ.get("CFLAGS", ""))
-    libraries = ["-lm", *(["-lsqlite3"] if "#include <sqlite3.h>" in code else [])]
+    needs = {"-lsqlite3": "#include <sqlite3.h>", "-lz": "#include <zlib.h>"}
+    libraries = ["-lm", *(flag for flag, include in needs.items() if include in code)]
     command = [*compiler(), *flags, *given, str(c_path), "-o", str(out), *libraries]
     result = subprocess.run(command, check=False, capture_output=True, text=True)
     if result.returncode != 0:

@@ -31,6 +31,8 @@ NATIVES: Natives = {
     ),
     "random_bytes": (Native((INT,), BYTES, "tt_digest_random_bytes"),),
     "random_below": (Native((INT,), INT, "tt_digest_random_below"),),
+    "now": (Native((), INT, "tt_digest_now"),),
+    "gzip": (Native((BYTES, INT, BOOL), BYTES, "tt_gzip_compress"),),
     "b64_encode": (Native((BYTES, BYTES), BYTES, "tt_digest_b64_encode"),),
     "b64_decode": (
         Native((STR, BYTES, BOOL), BYTES, "tt_digest_b64_decode_text"),

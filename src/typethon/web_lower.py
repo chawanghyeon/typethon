@@ -11,9 +11,10 @@ from typethon.errors import Diagnostics, error_at
 from typethon.function_rules import GENERATOR
 from typethon.natives import built
 from typethon.types import NONE
+from typethon.web_gzip import GZIP_PRELUDE
 from typethon.web_handlers import Handling, handler_of, socket_handler_of
 from typethon.web_inline import Expansion, bound_names, expanded, yield_of, yielded_name
-from typethon.web_middleware import CALL, layer_statements, replaced_by_layers
+from typethon.web_middleware import CALL, installs, layer_statements, replaced_by_layers
 from typethon.web_model import Answer, Dependency, ModelField, ParamKind, Read, RouteParam, RouteSpec, WebApp, WebServer
 from typethon.web_names import ENTRY, V, w
 from typethon.web_params import (
@@ -40,6 +41,7 @@ from typethon.web_prelude import (
     SOCKET_PRELUDE,
     STREAM_PRELUDE,
 )
+from typethon.web_session import REQUEST_SESSION, SESSION_CLASS, SESSION_PRELUDE, check_session_calls
 from typethon.web_tasks import Scheduled
 
 REQUEST = f"{V}request"
@@ -61,6 +63,7 @@ IMPORTS = "import asyncio\nfrom typing import Self\nfrom typethon import inout, 
 STARTED = f"{w('started')}()\nawait asyncio.sleep({V}paused)\n"
 BUILTIN_DEPTH = {"Exception": 0, "HTTPException": 1, "RequestValidationError": 1}
 SOCKET_ENTRY = f"{V}socket_entry"
+MIDDLEWARE_NEEDS = {"SessionMiddleware": "session", "GZipMiddleware": "gzip"}
 
 
 @dataclass
@@ -531,8 +534,11 @@ def prelude_text(program: WebProgram) -> str:
     root = program.app.root_path
     if root:
         text = text.replace(BASE_PATH, f'ttw__web_part(self, 3), {root + "/"!r}, "")')
-    if program.request_fields:
-        text = program.request_fields + text.replace(REQUEST_INIT, REQUEST_INIT + REQUEST_STATE) + MAKE_REQUEST
+    session = "session" in program.needs
+    if program.request_fields or session:
+        kept = (REQUEST_STATE if program.request_fields else "") + (REQUEST_SESSION if session else "")
+        classes = program.request_fields + (SESSION_CLASS if session else "")
+        text = classes + text.replace(REQUEST_INIT, REQUEST_INIT + kept) + MAKE_REQUEST
     return IMPORTS + text + (SECURITY if program.unit.schemes else "") + optional_prelude(program)
 
 
@@ -541,11 +547,24 @@ def optional_prelude(program: WebProgram) -> str:
     parts += [SOCKET_PRELUDE] if has_sockets(program) else []
     parts += [STREAM_PRELUDE] if "stream" in program.needs else []
     parts += [FILE_PRELUDE] if "files" in program.needs else []
+    parts += [SESSION_PRELUDE] if "session" in program.needs else []
+    parts += [GZIP_PRELUDE] if "gzip" in program.needs else []
     return "".join(parts)
+
+
+def noted_middleware(program: WebProgram) -> None:
+    for kind, need in MIDDLEWARE_NEEDS.items():
+        if installs(program.app, program.unit, kind):
+            program.needs.add(need)
+    if "session" in program.needs:
+        program.server.request_state = True
+        check_session_calls(program.body)
 
 
 def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
     anchor = anchor_of(program.body)
+    with errors.within():
+        noted_middleware(program)
     generated: list[ast.stmt] = []
     for i, spec in enumerate(program.specs, 1):
         with errors.within():

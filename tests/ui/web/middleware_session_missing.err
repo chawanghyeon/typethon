@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `Request` has no field `session`
+ --> middleware_session_missing.py:8:25
+  |
+8 |     return {"user": str(request.session.get("user", "nobody"))}
+  |                         ^^^^^^^^^^^^^^^
+
+1 error

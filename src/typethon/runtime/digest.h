@@ -1,4 +1,5 @@
 #include <fcntl.h>
+#include <time.h>
 
 typedef union {
     uint32_t w[8];
@@ -271,6 +272,11 @@ static void tt_md_random(unsigned char *p, size_t n, int line) {
     }
     if (fd >= 0) close(fd);
     if (got < n) tt_raise(TT_O_S_ERROR, "the system random source failed", line);
+}
+
+static int64_t tt_digest_now(int line) {
+    (void)line;
+    return (int64_t)time(NULL);
 }
 
 static tt_bytes tt_digest_random_bytes(int64_t n, int line) {
