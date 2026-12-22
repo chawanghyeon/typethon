@@ -5,6 +5,7 @@ from typethon.astutil import (
     generic_name,
     placed,
     source_text,
+    write_as,
 )
 from typethon.codes import Code
 from typethon.conversions import CONVERSIONS, MATH_ARITIES, MATH_CALLS, MATH_ROUNDING, REDUCIBLE, shown
@@ -25,9 +26,11 @@ from typethon.program import (
     Keyed,
     Param,
     ParamKind,
+    Rewrite,
     Taken,
     Taking,
 )
+from typethon.special import method_of
 from typethon.syntax import (
     BUILTINS,
     loaded,
@@ -191,6 +194,11 @@ class Callee(Methods):
         assert isinstance(e.func, ast.Name)
         self.not_type_var(e.func)
         if name in self.current().vars:
+            held = self.current().vars[name].type
+            if self.method_of(held, "__call__") is not None:
+                f = placed(ast.Attribute(e.func, "__call__", ast.Load()), e.func)
+                e.func = f
+                return self.call_attribute(e, f)
             raise error_at(e.func, Code.INVALID_CALL, f"`{name}` is not a function")
         if name in self.funcs or name in self.classes or name in self.record_nodes:
             return self.call_named(e, name)
@@ -430,20 +438,9 @@ class Callee(Methods):
             )
         return callee if callee is not None and not callee.receiver else None
 
-    def method_of(self, recv: Type, name: str) -> Func | None:
-        owner = self.bounds.get(recv.name, recv.name) if isinstance(recv, ClassT | DynT) else None
-        return self.funcs.get(f"{owner}.{name}")
-
     def getter(self, e: ast.expr, base: Type) -> Func | None:
         found = self.method_of(base, e.attr) if isinstance(e, ast.Attribute) else None
         return found if found is not None and found.decorator == "property" else None
-
-    def property_read(self, e: ast.Attribute, callee: Func, base: Type) -> Type:
-        f = placed(ast.Attribute(e.value, e.attr, ast.Load()), e)
-        call = self.getters[e] = placed(ast.Call(f, [], []), e)
-        self.receivers.add(call)
-        self.types[call] = self.user_method(call, f, callee, base)
-        return self.types[call]
 
     def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
         if not callee.receiver:
@@ -471,6 +468,34 @@ class Callee(Methods):
             self.calls[e] = FnDef(callee.name, virtual=True)
         return ret
 
+    def method_of(self, t: Type, name: str) -> Func | None:
+        if not isinstance(t, ClassT | DynT):
+            return None
+        return method_of(self.funcs, self.bounds.get(t.name, t.name), name)
+
+    def operator_call(
+        self, e: ast.expr, name: str, base: ast.expr, args: list[ast.expr], recv: Type
+    ) -> tuple[ast.Call, Type]:
+        callee = self.method_of(recv, name)
+        assert callee is not None and isinstance(recv, ClassT | DynT)
+        f = placed(ast.Attribute(base, name, ast.Load()), base)
+        call = placed(ast.Call(f, args, []), e)
+        write_as(call, e)
+        t = self.user_method(call, f, callee, recv)
+        self.types[call], self.uses[call] = t, Mode.OWN
+        self.receivers.add(call)
+        return call, t
+
+    def sized_object(self, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
+        wanted = [("__bool__", False), ("__len__", True)] if name == "bool" else [("__len__", True)]
+        for method, counted in wanted:
+            if self.method_of(t, method) is None:
+                continue
+            call, ret = self.operator_call(e, method, e.args[0], [], t)
+            self.rewrites[e] = Rewrite(call, nonzero=counted and name == "bool", length=counted)
+            return BOOL if name == "bool" else ret
+        return None
+
     def bind_call(self, e: ast.Call, params: list[Param], what: str) -> list[ast.expr]:
         if any(p.kind is not ParamKind.POSITIONAL for p in params):
             self.bind_packed(e, params, what)
@@ -491,14 +516,7 @@ class Callee(Methods):
 
     def builtin(self, e: ast.Call, name: str) -> Type:
         if name == "print":
-            for a in e.args:
-                self.reads_exception(a)
-                t = self.expr(a, None, Mode.READ)
-                if not printable(t) and t != EXCEPTION:
-                    raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"cannot print {show(t)}")
-                self.require_shown(t, a, Code.INVALID_ARGUMENT_TYPE)
-            self.print_keywords(e)
-            return NONE
+            return self.print_arguments(e)
         intrinsic = Intrinsic(name)
         if intrinsic is Intrinsic.STR and e.args:
             self.reads_exception(e.args[0])
@@ -508,6 +526,10 @@ class Callee(Methods):
                 raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(left)} and {show(right)}")
             return CONVERSIONS[(intrinsic, left, right)].result
         (t,) = self.args(e, [(None, Mode.READ)], f"`{name}`")
+        if name in SIZED_BUILTINS and isinstance(t, ClassT | DynT):
+            found = self.sized_object(e, name, t)
+            if found is not None:
+                return found
         if name in SIZED_BUILTINS and sized(t):
             intrinsic, result = SIZED_BUILTINS[name]
             self.calls[e] = intrinsic
@@ -515,9 +537,21 @@ class Callee(Methods):
         if (intrinsic, t) in CONVERSIONS:
             return CONVERSIONS[(intrinsic, t)].result
         if shown(intrinsic, t):
-            self.require_shown(t, e.args[0], Code.INVALID_ARGUMENT_TYPE)
+            self.require_shown(
+                t, e.args[0], Code.INVALID_ARGUMENT_TYPE, "repr" if intrinsic is Intrinsic.REPR else "str"
+            )
             return STR
         raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(t)}", member_help(t))
+
+    def print_arguments(self, e: ast.Call) -> Type:
+        for a in e.args:
+            self.reads_exception(a)
+            t = self.expr(a, None, Mode.READ)
+            if not printable(t) and t != EXCEPTION:
+                raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"cannot print {show(t)}")
+            self.require_shown(t, a, Code.INVALID_ARGUMENT_TYPE)
+        self.print_keywords(e)
+        return NONE
 
     def print_keywords(self, e: ast.Call) -> None:
         names = [kw.arg for kw in e.keywords]
@@ -631,13 +665,17 @@ class Callee(Methods):
             )
 
     def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
-        if not isinstance(items, ListT) or not ordered(items.elem):
+        by_user = isinstance(items, ListT) and self.orders_by_user(items.elem)
+        if not isinstance(items, ListT) or not (ordered(items.elem) or by_user):
             raise error_at(
                 e,
                 Code.INVALID_ARGUMENT_TYPE,
                 f"`{what}` orders {ORDERABLE} items, or lists and tuples of them; got {show(items)}",
             )
         self.arguments[e] = [*operands, self.sort_keywords(e, what)]
+
+    def orders_by_user(self, t: Type) -> bool:
+        return isinstance(t, ClassT) and self.method_of(t, "__lt__") is not None
 
     def sort_keywords(self, e: ast.Call, what: str) -> ast.expr:
         allowed = ("key", "reverse") if what in ("sort", "sorted") else ("key",)

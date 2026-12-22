@@ -28,6 +28,7 @@ from typethon.errors import (
 )
 from typethon.program import Func, Param, ParamKind, Var, boxed_classes, held_classes
 from typethon.resolve import inline_value
+from typethon.special import SPECIAL
 from typethon.syntax import (
     ABSTRACT,
     BUILTINS,
@@ -388,7 +389,32 @@ class Collector(CheckContext):
                 raise self.field_conflict(item, node.name)
             if f"{node.name}.{item.name}" in self.funcs:
                 raise error_at(item, Code.NAME_CONFLICT, f"`{node.name}` already has a method `{item.name}`")
-            self.signature(item, node.name)
+            func = self.signature(item, node.name)
+            if item.name in SPECIAL and node.name not in self.generic_classes:
+                self.special_signature(func, item)
+
+    def special_signature(self, func: Func, node: ast.FunctionDef) -> None:
+        name, special = node.name, SPECIAL[node.name]
+        for param in [] if name == "__call__" else func.params:
+            if param.mode is not Mode.READ:
+                raise error_at(node, Code.INVALID_CLASS_DEFINITION, f"`{name}` takes `{param.name}` as read only")
+        if special.result is not None and func.ret != special.result:
+            raise error_at(
+                node.returns or node,
+                Code.INVALID_RETURN_TYPE,
+                f"`{name}` returns {show(special.result)}, as CPython requires",
+            )
+        other = func.params[1].type if special.same_class else None
+        owners = self.lineage(func.owner) if func.owner is not None else []
+        if isinstance(other, DynT) and func.owner is not None:
+            self.boxings.add((func.owner, other.name))
+        if other is not None and not (isinstance(other, ClassT | DynT) and other.name in owners):
+            raise error_at(
+                node,
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{name}` takes another `{func.owner}`, as typethon compares and orders objects of one class",
+                help_only("annotate the parameter with the class itself, or `Self` in a class others inherit from"),
+            )
 
     def field_conflict(self, item: ast.FunctionDef, owner: str) -> CompileError:
         return error_at(

@@ -10,6 +10,7 @@ from typethon.errors import Note
 from typethon.lower import Matched
 from typethon.program import (
     Bindings,
+    CallTarget,
     Class,
     Destructure,
     Enumeration,
@@ -19,6 +20,7 @@ from typethon.program import (
     Gather,
     Keyed,
     Param,
+    Rewrite,
     Taken,
     Var,
 )
@@ -43,7 +45,7 @@ class CheckContext(ABC):
     bindings: Bindings
     keyed: dict[ast.Call, Keyed]
     entered: set[ast.Subscript]
-    getters: dict[ast.Attribute, ast.Call]
+    boxings: set[tuple[str, str]]
     exception_reads: set[ast.Name]
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     handling: int
@@ -80,6 +82,20 @@ class CheckContext(ABC):
     record_defaults: dict[str, list[ast.expr | None]]
     tuple_indexes: dict[ast.Attribute | ast.Subscript, int]
     tuple_slices: dict[ast.Subscript, tuple[int, ...]]
+    calls: dict[ast.Call, CallTarget]
+    arguments: dict[ast.Call, list[ast.expr]]
+    receivers: set[ast.Call]
+    rewrites: dict[ast.expr, Rewrite]
+    truths: dict[ast.expr, Rewrite]
+    reflected: set[ast.Call]
+
+    @abstractmethod
+    def method_of(self, t: Type, name: str) -> Func | None: ...
+
+    @abstractmethod
+    def operator_call(
+        self, e: ast.expr, name: str, base: ast.expr, args: list[ast.expr], recv: Type
+    ) -> tuple[ast.Call, Type]: ...
 
     @abstractmethod
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...
@@ -136,7 +152,7 @@ class CheckContext(ABC):
     def getter(self, e: ast.expr, base: Type) -> Func | None: ...
 
     @abstractmethod
-    def property_read(self, e: ast.Attribute, callee: Func, base: Type) -> Type: ...
+    def rewrite_as(self, e: ast.expr, rewrite: Rewrite) -> Type: ...
 
     @abstractmethod
     def keyword_values(self, e: ast.Call, names: list[str], what: str) -> dict[str, ast.expr]: ...
@@ -173,6 +189,12 @@ class CheckContext(ABC):
 
     @abstractmethod
     def named_variable(self, value: ast.expr) -> Var | None: ...
+
+    @abstractmethod
+    def one_equality(self, t: Type, node: ast.expr) -> None: ...
+
+    @abstractmethod
+    def lineage(self, name: str) -> list[str]: ...
 
     @abstractmethod
     def slice_target(self, target: ast.Subscript) -> ListT: ...
@@ -286,10 +308,10 @@ class CheckContext(ABC):
     def partial_kind(self, e: ast.expr, kind: type[ast.expr]) -> str | None: ...
 
     @abstractmethod
-    def plain_class(self, t: Type, node: ast.expr) -> str | None: ...
+    def plain_class(self, t: Type, node: ast.expr, kind: str = "repr") -> str | None: ...
 
     @abstractmethod
-    def require_shown(self, t: Type, node: ast.expr, code: Code) -> None: ...
+    def require_shown(self, t: Type, node: ast.expr, code: Code, kind: str = "str") -> None: ...
 
     @abstractmethod
     def virtual_call(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: DynT) -> None: ...

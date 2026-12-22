@@ -1,11 +1,12 @@
-from typethon.c_types import c_function, c_name, ctype, shown_functions
+from typethon.c_types import c_function, c_name, ctype, shown_functions, user_equality
 from typethon.mir import Body
 from typethon.program import Func, Program
+from typethon.special import method_of
 from typethon.types import NONE, DynT
 
 HEAD = (
     "struct tt_vt { int64_t cls; int64_t size; void (*drop)(void *); void (*copy)(void *, void *); "
-    "void (*repr)(void *); bool (*eq)(void *, void *); const char *name; int64_t name_len; };"
+    "void (*repr)(void *); void (*str)(void *); bool (*eq)(void *, void *); const char *name; int64_t name_len; };"
 )
 
 
@@ -53,11 +54,11 @@ def vtable_types(prog: Program, bodies: dict[str, Body]) -> tuple[list[str], lis
 
 def head(prog: Program, cls: str) -> str:
     c = c_name(cls)
-    eq = f"tt_ve_{c}" if prog.classes[cls].dataclass else "NULL"
+    eq = f"tt_ve_{c}" if prog.classes[cls].dataclass or cls in user_equality(prog) else "NULL"
     ident = prog.class_ranges()[cls][0]
     name = cls.partition("[")[0].encode()
     text = "".join(f"\\{b:03o}" for b in name)
-    return f'{{{ident}, sizeof(tt_C_{c}), tt_vd_{c}, tt_vc_{c}, tt_vr_{c}, {eq}, "{text}", {len(name)}}}'
+    return f'{{{ident}, sizeof(tt_C_{c}), tt_vd_{c}, tt_vc_{c}, tt_vr_{c}, tt_vs_{c}, {eq}, "{text}", {len(name)}}}'
 
 
 def fits(prog: Program, cls: str, slot: Func) -> bool:
@@ -106,25 +107,38 @@ def class_thunks(cls: str) -> list[str]:
         f"static void tt_vd_{c}(void *p) {{ tt_drop_C_{c}(p); }}",
         f"static void tt_vc_{c}(void *d, void *s) {{ *(tt_C_{c} *)d = tt_copy_C_{c}(s); }}",
         f"static void tt_vr_{c}(void *p) {{ tt_repr_C_{c}(p); }}",
+        f"static void tt_vs_{c}(void *p) {{ tt_print_C_{c}(p); }}",
         f"static bool tt_ve_{c}(void *a, void *b) {{ return tt_eq_C_{c}(a, b); }}",
     ]
 
 
-def box_functions(name: str) -> list[str]:
+def box_equal(prog: Program, name: str) -> str:
+    v = f"tt_V_{c_name(name)}"
+    head = f"static bool tt_eq_{v[3:]}({v} *a, {v} *b)"
+    if method_of(prog.funcs, name, "__eq__") is not None:
+        slot = f"((const tt_vt_{c_name(name)} *)a->vt)->m___eq__"
+        return f"{head} {{ if (tt_unwinding) return false; return {slot}(a->data, b); }}"
+    return (
+        f"{head} {{ const tt_vt *x = (const tt_vt *)a->vt, *y = (const tt_vt *)b->vt; "
+        "return x->cls == y->cls && x->eq(a->data, b->data); }"
+    )
+
+
+def box_functions(prog: Program, name: str) -> list[str]:
     v, h = f"tt_V_{c_name(name)}", "const tt_vt *h = (const tt_vt *)p->vt;"
     return [
         f"static void tt_drop_{v[3:]}({v} *p) {{ {h} h->drop(p->data); tt_free(p->data); }}",
         f"static {v} tt_copy_{v[3:]}({v} *p) {{ {h} {v} r = {{p->vt, tt_alloc(h->size)}}; h->copy(r.data, p->data); "
         "return r; }",
         f"static void tt_repr_{v[3:]}({v} *p) {{ {h} h->repr(p->data); }}",
-        f"static bool tt_eq_{v[3:]}({v} *a, {v} *b) {{ const tt_vt *x = (const tt_vt *)a->vt, "
-        "*y = (const tt_vt *)b->vt; return x->cls == y->cls && x->eq(a->data, b->data); }",
+        f"static void tt_print_{v[3:]}({v} *p) {{ {h} h->str(p->data); }}",
+        box_equal(prog, name),
         *shown_functions(DynT(name)),
     ]
 
 
 def vtable_functions(prog: Program, bodies: dict[str, Body]) -> list[str]:
-    defs = [d for n in open_order(prog) for d in box_functions(n)]
+    defs = [d for n in open_order(prog) for d in box_functions(prog, n)]
     if defs:
         defs.append(
             "static bool tt_isa(const tt_vt *vt, int64_t low, int64_t high) { "

@@ -67,7 +67,9 @@ from typethon.program import (
     Intrinsic,
     NestedDef,
     Program,
+    Rewrite,
 )
+from typethon.special import runs_user_code
 from typethon.types import (
     BOOL,
     EXCEPTION,
@@ -450,7 +452,7 @@ class Builder(DisplayBuilder):
         self.current = self.new_block()
 
     def is_place(self, e: ast.expr) -> bool:
-        made = e in self.prog.fresh_subscripts or e in self.prog.getters or self.type_named(e)
+        made = e in self.prog.fresh_subscripts or e in self.prog.rewrites or self.type_named(e)
         return isinstance(e, MEMBER) and not made and not self.enum_read(e)
 
     def enum_read(self, e: ast.expr) -> bool:
@@ -558,6 +560,10 @@ class Builder(DisplayBuilder):
         return moved(Place(tmp), t)
 
     def test(self, e: ast.expr) -> Operand:
+        if e in self.prog.truths:
+            flag = self.temp(BOOL, e)
+            self.rewritten(self.prog.truths[e], Place(flag))
+            return Copy(Place(flag))
         if e not in self.prog.truthy:
             return self.value(e)
         flag = self.temp(BOOL, e)
@@ -581,6 +587,9 @@ class Builder(DisplayBuilder):
         self.converted(e, dest, steps)
 
     def converted(self, e: ast.expr, dest: Place, steps: list[OptT | UnionT | DynT]) -> None:
+        if not steps and e in self.prog.rewrites:
+            self.rewritten(self.prog.rewrites[e], dest)
+            return
         if not steps:
             getattr(self, f"into_{type(e).__name__}")(e, dest)
             return
@@ -646,9 +655,7 @@ class Builder(DisplayBuilder):
         )
 
     def into_Attribute(self, e: ast.Attribute, dest: Place) -> None:
-        if e in self.prog.getters:
-            self.call_expr(self.prog.getters[e], dest)
-        elif self.type_named(e):
+        if self.type_named(e):
             self.into_type_name(e, dest)
         elif e in self.prog.members:
             self.push(Assign(dest, Use(Constant(self.prog.members[e], self.prog.types[e])), span_of(e)))
@@ -759,7 +766,13 @@ class Builder(DisplayBuilder):
         self, name: str, operands: tuple[Operand, Operand], right_type: Type, dest: Place, e: ast.Compare
     ) -> None:
         left, right = operands
-        self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), span_of(e)))
+        where = span_of(e)
+        if name in ("Eq", "NotEq") and runs_user_code(self.prog.funcs, self.prog.classes, right_type, ("__eq__",)):
+            equal = Place(self.temp(BOOL, e))
+            self.emit_call(Intrinsic.VALUE_EQ, [left, right], equal, None, where)
+            self.push(Assign(dest, Use(Copy(equal)) if name == "Eq" else UnaryOp("Not", Copy(equal), e.lineno), where))
+            return
+        self.push(Assign(dest, BinaryOp(name, left, right, e.lineno), where))
 
     def into_UnaryOp(self, e: ast.UnaryOp, dest: Place) -> None:
         operand = self.test(e.operand) if isinstance(e.op, ast.Not) else self.operand(e.operand)
@@ -768,7 +781,7 @@ class Builder(DisplayBuilder):
         self.push(Assign(dest, UnaryOp(op_name(e.op), operand, e.lineno), span_of(e)))
 
     def test_into(self, e: ast.expr, dest: Place) -> None:
-        if e in self.prog.truthy:
+        if e in self.prog.truthy or e in self.prog.truths:
             self.push(Assign(dest, Use(self.test(e)), span_of(e)))
         else:
             self.into(e, dest)
@@ -779,6 +792,20 @@ class Builder(DisplayBuilder):
 
     def into_IfExp(self, e: ast.IfExp, dest: Place) -> None:
         self.branches(e, lambda branch: self.into(branch, dest))
+
+    def rewritten(self, rewrite: Rewrite, dest: Place) -> None:
+        call, where = rewrite.call, span_of(rewrite.call)
+        result = dest
+        if rewrite.negate or rewrite.nonzero:
+            result = Place(self.temp(self.prog.types[call], call))
+        self.call_expr(call, result)
+        if rewrite.length:
+            counted = BinaryOp("GtE", Copy(result), Constant(0, INT), call.lineno)
+            self.assert_holds(counted, call, "__len__() should return >= 0", where, "ValueError")
+        if rewrite.nonzero:
+            self.push(Assign(dest, BinaryOp("NotEq", Copy(result), Constant(0, INT), call.lineno), where))
+        if rewrite.negate:
+            self.push(Assign(dest, UnaryOp("Not", Copy(result), call.lineno), where))
 
     def into_Call(self, e: ast.Call, dest: Place) -> None:
         self.call_expr(e, dest)
@@ -799,7 +826,8 @@ class Builder(DisplayBuilder):
         args = [*receiver, *self.prog.arguments.get(e, e.args)]
         evaluated = self.detached_from(receiver[0], args[1:]) if receiver and target in IN_PLACE else {}
         written = [a for a in [*receiver, *call_args(e)] if a in args]
-        for a in [*written, *(a for a in args if a not in written)]:
+        order = [*written, *(a for a in args if a not in written)]
+        for a in order[::-1] if e in self.prog.reflected else order:
             evaluated[a] = evaluated.get(a) or self.operand(a, call)
         ops = [evaluated[a] for a in args]
         if isinstance(target, ClassT | SetT | NamedT):

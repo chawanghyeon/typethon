@@ -14,6 +14,7 @@ from typethon.class_shape import base_name, initializer, is_field, method_decora
 from typethon.codes import Code
 from typethon.errors import Diagnostics, Note, error_at, help_only, span_of
 from typethon.program import inherited
+from typethon.special import GENERATED, SPECIAL
 from typethon.syntax import Module, loaded
 
 Copies = dict[ast.FunctionDef, Note]
@@ -139,7 +140,7 @@ class SuperCalls(ast.NodeTransformer):
         if node.attr == "__init__":
             raise error_at(node, Code.INVALID_CALL, "`super().__init__(...)` is a statement of its own")
         found = members(self.base).get(node.attr)
-        if found is None or node.attr.startswith("__"):
+        if found is None or (node.attr.startswith("__") and node.attr not in SPECIAL):
             raise error_at(node, Code.UNRESOLVED_ATTRIBUTE, f"`{self.base.name}` has no method `{node.attr}`")
         name = inherited(node.attr, self.base.name)
         self.needed[name] = found
@@ -190,7 +191,7 @@ def inherit_class(
         calls.visit(method)
         needed |= calls.needed
     own = members(cls)
-    skipped = {*own, *(["__init__"] if decorated else [])}
+    skipped = {*own, *(["__init__", *GENERATED] if decorated else [])}
     note = Note(span_of(cls.bases[0]), f"`{cls.name}` inherits this method from `{base.name}`")
     for name, method in {**members(base), **needed}.items():
         if name in skipped:

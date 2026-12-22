@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `__eq__` compares objects of `Shape`, so it starts by testing the class of `other`
+ --> special_eq_untested.py:8:5
+  |
+8 |     def __eq__(self, other: object) -> bool:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: start with `if not isinstance(other, Shape): return NotImplemented`
+
+1 error

@@ -1,0 +1,7 @@
+error[invalid-index]: only lists can be indexed, got Row
+  --> special_setitem.py:11:5
+   |
+11 |     row[0] = 1
+   |     ^^^^^^
+
+1 error

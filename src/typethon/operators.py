@@ -1,11 +1,12 @@
 import ast
 
-from typethon.astutil import source_text, stands_for
+from typethon.astutil import placed, source_text, stands_for, write_as
 from typethon.class_shape import is_none
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
-from typethon.program import SET_OPERATORS
+from typethon.program import SET_OPERATORS, Intrinsic, Rewrite
+from typethon.special import BINARY
 from typethon.syntax import empty_set
 from typethon.types import (
     BOOL,
@@ -44,6 +45,7 @@ OPERATORS: dict[Type, tuple[type[ast.operator], ...]] = {
 }
 
 
+COMPARING: dict[type[ast.cmpop], str] = {ast.Eq: "__eq__", ast.NotEq: "__eq__", ast.Lt: "__lt__", ast.Gt: "__lt__"}
 COMBINED = frozenset((INT, FLOAT))
 COMPARED = frozenset((INT, FLOAT, BOOL))
 
@@ -129,14 +131,25 @@ def gives_float(op: ast.operator, node: ast.AST) -> bool:
 class Operators(CheckContext):
     def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
         left = self.expr(e.left, None, Mode.READ)
+        method = BINARY.get(type(e.op))
+        if method is not None and self.method_of(left, method) is not None:
+            call, _ = self.operator_call(e, method, e.left, [e.right], left)
+            return self.rewrite_as(e, Rewrite(call))
         right = self.expr(e.right, left if isinstance(left, ListT | SetT | DictT) else None, Mode.READ)
         return self.binop_type(e.op, left, right, e)
+
+    def rewrite_as(self, e: ast.expr, rewrite: Rewrite) -> Type:
+        self.rewrites[e] = rewrite
+        return self.types[rewrite.call]
 
     def infer_UnaryOp(self, e: ast.UnaryOp, expected: Type | None, use: Mode) -> Type:
         if isinstance(e.op, ast.Not):
             self.condition(e.operand)
             return BOOL
         t = self.expr(e.operand, None, Mode.READ)
+        if isinstance(e.op, ast.USub) and self.method_of(t, "__neg__") is not None:
+            call, _ = self.operator_call(e, "__neg__", e.operand, [], t)
+            return self.rewrite_as(e, Rewrite(call))
         require_value(t, e)
         if (isinstance(e.op, ast.USub | ast.UAdd) and t in NUMBERS) or (isinstance(e.op, ast.Invert) and t == INT):
             return t
@@ -193,6 +206,10 @@ class Operators(CheckContext):
             return self.none_test(e)
         left, right = self.operand_pair(e.left, e.comparators[0], isinstance(op, ast.In | ast.NotIn))
         if isinstance(op, ast.In | ast.NotIn):
+            if self.method_of(right, "__contains__") is not None:
+                return self.contained(e, isinstance(op, ast.NotIn), right)
+            if isinstance(right, ListT) and right.elem == left and self.method_of(left, "__eq__") is not None:
+                return self.searched(e, isinstance(op, ast.NotIn))
             item = sought(right)
             if wrapped_by(left, item):
                 left = self.coerce(e.left, left, item, Mode.READ)
@@ -206,6 +223,24 @@ class Operators(CheckContext):
                 )
             return BOOL
         return self.order(op, left, right, e)
+
+    def contained(self, e: ast.Compare, negate: bool, container: Type) -> Type:
+        call, _ = self.operator_call(e, "__contains__", e.comparators[0], [e.left], container)
+        return self.found_by(e, call, negate)
+
+    def found_by(self, e: ast.Compare, call: ast.Call, negate: bool) -> Type:
+        self.reflected.add(call)
+        self.rewrites[e] = Rewrite(call, negate=negate)
+        return BOOL
+
+    def searched(self, e: ast.Compare, negate: bool) -> Type:
+        f = placed(ast.Attribute(e.comparators[0], "__contains__", ast.Load()), e)
+        call = placed(ast.Call(f, [e.left], []), e)
+        write_as(call, e)
+        self.calls[call], self.arguments[call] = Intrinsic.LIST_HAS, [e.left]
+        self.types[call], self.uses[call] = BOOL, Mode.OWN
+        self.receivers.add(call)
+        return self.found_by(e, call, negate)
 
     def operand_pair(self, left: ast.expr, right: ast.expr, searched: bool = False) -> tuple[Type, Type]:
         if (isinstance(left, ast.List) and not left.elts) or empty_set(left):
@@ -231,9 +266,39 @@ class Operators(CheckContext):
             self.order(op, left, right, e)
         return BOOL
 
+    def user_order(self, op: ast.cmpop, t: Type, e: ast.Compare) -> Type | None:
+        name = COMPARING.get(type(op))
+        if self.method_of(t, "__lt__") is not None and name is None and not isinstance(op, ast.Eq | ast.NotEq):
+            raise error_at(
+                e,
+                Code.UNSUPPORTED_OPERATOR,
+                "`<=` and `>=` would call `__le__` and `__ge__`, which typethon does not support; "
+                "CPython raises TypeError here",
+                help_only("write `not (b < a)` for `a <= b`, or compare with `<` and `==`"),
+            )
+        if name is None or self.method_of(t, name) is None:
+            return None
+        if len(e.ops) != 1:
+            raise error_at(
+                e,
+                Code.UNSUPPORTED_OPERATOR,
+                f"a chained comparison of `{show(t)}` objects calls `{name}`, which would run twice",
+            )
+        if name == "__eq__":
+            self.one_equality(t, e)
+        first, second = (e.comparators[0], e.left) if isinstance(op, ast.Gt) else (e.left, e.comparators[0])
+        call, _ = self.operator_call(e, name, first, [second], t)
+        if isinstance(op, ast.Gt):
+            self.reflected.add(call)
+        self.rewrites[e] = Rewrite(call, negate=isinstance(op, ast.NotEq))
+        return BOOL
+
     def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
         left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
-        plain = self.plain_class(left, e)
+        user = self.user_order(op, left, e)
+        if user is not None:
+            return user
+        plain = self.plain_class(left, e, "eq")
         if plain is not None:
             raise error_at(
                 e,

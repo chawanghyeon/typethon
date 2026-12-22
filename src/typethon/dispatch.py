@@ -4,8 +4,10 @@ from typethon.astutil import source_text
 from typethon.codes import Code
 from typethon.context import CheckContext, Narrowed
 from typethon.errors import Note, error_at, error_in, help_only, span_of
+from typethon.inherit import Copies
 from typethon.narrow import narrowed_to, possible
 from typethon.program import CallTarget, Func, InstanceOf
+from typethon.special import family, shown_by_class
 from typethon.types import (
     BOOL,
     BUILTIN_CLASSES,
@@ -38,9 +40,10 @@ class Dispatch(CheckContext):
     boxes: dict[ast.expr, DynT]
     views: dict[ast.expr, OptT | DynT | UnionT | FnT]
     boxings: set[tuple[str, str]]
+    copies: Copies
     upcasts: set[tuple[str, str]]
-    virtual: dict[tuple[str, str], ast.Call]
-    shown_dyn: dict[str, ast.expr]
+    virtual: dict[tuple[str, str], ast.expr]
+    shown_dyn: dict[tuple[str, str], ast.expr]
     open_names: set[str]
     checked: set[str]
     downcasts: dict[tuple[str, str], ast.expr]
@@ -67,6 +70,20 @@ class Dispatch(CheckContext):
 
     def lineage(self, name: str) -> list[str]:
         return [name, *self.ancestors(name)]
+
+    def one_equality(self, t: Type, node: ast.expr) -> None:
+        if not isinstance(t, DynT):
+            return
+        for name in family(self.classes, t):
+            own = self.funcs.get(f"{name}.__eq__")
+            if name != t.name and (own is None or own.node not in self.copies):
+                raise error_at(
+                    node,
+                    Code.SUBCLASS_AS_BASE,
+                    f"`{name}` compares its objects by another `__eq__` than `{t.name}`, and CPython picks one of "
+                    "the two by the classes of both objects",
+                    help_only(f"let `{name}` inherit `__eq__`, or compare the fields"),
+                )
 
     def is_type_call(self, e: ast.expr) -> bool:
         if not (isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "type"):
@@ -283,8 +300,8 @@ class Dispatch(CheckContext):
                         f"so a call on `{base}` cannot reach it"
                     )
                     raise error_in(span_of(call), Code.SUBCLASS_AS_BASE, message, (note,))
-        for base, node in self.shown_dyn.items():
-            plain = sorted(n for n in self.conforming(base) if not self.classes[n].dataclass)
+        for (base, kind), node in self.shown_dyn.items():
+            plain = sorted(n for n in self.conforming(base) if not shown_by_class(self.funcs, self.classes, n, kind))
             if plain:
                 raise error_at(
                     node,

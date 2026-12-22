@@ -7,7 +7,7 @@ from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
 from typethon.operators import require_value
-from typethon.program import Enumeration
+from typethon.program import Enumeration, Rewrite
 from typethon.syntax import BUILTINS, Module
 from typethon.types import (
     INT,
@@ -46,6 +46,8 @@ class Places(CheckContext):
         if base is None or isinstance(base, EnumT) or self.getter(e, base) is not None:
             return None
         if isinstance(e, ast.Subscript) and (base == STR or isinstance(e.slice, ast.Slice)):
+            return None
+        if isinstance(e, ast.Subscript) and isinstance(base, ClassT | DynT):
             return None
         return base
 
@@ -251,11 +253,22 @@ class Places(CheckContext):
 
     def made_attribute(self, e: ast.expr, base: Type) -> Type | None:
         getter = self.getter(e, base)
+        if isinstance(e, ast.Subscript) and self.method_of(base, "__getitem__") is not None:
+            return self.item_call(e, base)
         if not isinstance(e, ast.Attribute):
             return None
         if getter is not None:
-            return self.property_read(e, getter, base)
+            return self.rewrite_as(e, Rewrite(self.operator_call(e, e.attr, e.value, [], base)[0]))
         return self.enum_attribute(e, base) if isinstance(base, EnumT) else None
+
+    def item_call(self, e: ast.Subscript, base: Type) -> Type:
+        if isinstance(e.slice, ast.Slice) or not isinstance(e.ctx, ast.Load):
+            raise error_at(
+                e, Code.INVALID_INDEX, "`__getitem__` reads one key; slices and item assignment are not supported"
+            )
+        call, _ = self.operator_call(e, "__getitem__", e.value, [e.slice], base)
+        self.fresh_subscripts.add(e)
+        return self.rewrite_as(e, Rewrite(call))
 
     def enum_member(self, e: ast.Attribute, enum: Enumeration) -> Type:
         if e.attr not in enum.members:

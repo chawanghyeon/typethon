@@ -1,0 +1,8 @@
+error[subclass-as-base]: `Square` compares its objects by another `__eq__` than `Shape`, and CPython picks one of the two by the classes of both objects
+  --> special_eq_differs.py:20:12
+   |
+20 |     return a == b
+   |            ^^^^^^
+   = help: let `Square` inherit `__eq__`, or compare the fields
+
+1 error

@@ -24,6 +24,8 @@ from typethon.c_types import (
     tuple_functions,
     union_functions,
     used_definitions,
+    user_equality,
+    user_less,
     zero,
 )
 from typethon.callables import closure_value, function_structs, thunks
@@ -75,6 +77,7 @@ from typethon.mir import (
 )
 from typethon.program import FnDef, Intrinsic, Program
 from typethon.sets import set_functions, shared_functions
+from typethon.special import method_of, runs_user_code
 from typethon.types import (
     BOOL,
     COMPOUND,
@@ -132,6 +135,8 @@ MIXED_TESTS = {
     "Gt": "({0} == 1)",
     "GtE": "((unsigned)({0}) <= 1u)",
 }
+
+SHOWN_BY = ("__repr__", "__str__")
 
 MAIN = """int main(void) {
     char top;
@@ -549,13 +554,20 @@ class FuncEmitter:
             return
         self.emit(f"{self.place(term.destination)[0]} = {value};")
 
+    def shown_by_user(self, t: Type) -> bool:
+        return runs_user_code(self.prog.funcs, self.prog.classes, t, SHOWN_BY)
+
+    def print_value(self, t: Type, v: str) -> str:
+        if not self.shown_by_user(t):
+            return print_call(t, v)
+        return f"{{ tt_str s = tt_str_of_{mangle(t)}({v}); if (!tt_unwinding) tt_print_str(&s); tt_drop_str(&s); }}"
+
     def print_values(self, term: Call, types: list[Type], args: list[str]) -> None:
         *values, sep, end = zip(term.args, types, args, strict=True)
-        for i, (_, t, v) in enumerate(values):
-            if i:
-                self.emit(print_text(*sep) + " tt_out_printed();")
-            self.emit(print_call(t, v) + " tt_out_printed();")
-        self.emit(print_text(*end) + " tt_out_printed();")
+        guard = "if (!tt_unwinding) " if any(self.shown_by_user(t) for _, t, _ in values) else ""
+        shown = [text for _, t, v in values for text in (print_text(*sep), self.print_value(t, v))][1:]
+        for text in [*shown, print_text(*end)]:
+            self.emit(f"{guard}{{ {text} }} tt_out_printed();" if guard else f"{text} tt_out_printed();")
 
     def swap(self, term: Call, types: list[Type], args: list[str]) -> None:
         ct = ctype(types[0])
@@ -713,7 +725,9 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*plain, *values, *fn_types]] + vt_typedefs
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
     out += vt_structs + [struct_def(prog, t) for t in values] + fn_structs
-    helpers = [exception_functions(bodies), class_functions(prog), *map(list_functions, lists)]
+    lesser = user_less(prog)
+    equal = frozenset(name for name in prog.classes if method_of(prog.funcs, name, "__eq__") is not None)
+    helpers = [exception_functions(bodies), class_functions(prog), *(list_functions(t, equal, lesser) for t in lists)]
     helpers.append(vtable_functions(prog, named))
     helpers += [*map(dict_functions, dicts), *map(set_functions, sets), shared_functions() if sets else []]
     boxed = prog.boxed()
@@ -724,7 +738,8 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     helpers += [shown_functions(t) for t in [STR, *enums, *lists, *values, *frozens] if printable(t)]
     helpers += [enum_functions(e) for e in prog.enums.values()]
     fields = prog.fields()
-    helpers += [equality_functions(t, fields) for t in [*values, *lists, *frozens]]
+    wrapped = user_equality(prog)
+    helpers += [equality_functions(t, fields, wrapped) for t in [*values, *lists, *frozens]]
     literals = Literals()
     emitters = [emitter(prog, body, literals) for body in bodies]
     out += generator_structs([e for e in emitters if isinstance(e, GeneratorEmitter)])

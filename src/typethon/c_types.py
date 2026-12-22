@@ -8,6 +8,7 @@ from typethon.mir import (
     Body,
 )
 from typethon.program import LAMBDA, LOCALS, SUPER, Program
+from typethon.special import method_of
 from typethon.types import (
     BOOL,
     COMPOUND,
@@ -161,7 +162,7 @@ def drop(t: Type, ptr: str) -> str:
 def str_item(t: Type, ptr: str) -> str:
     if t == STR:
         return f"tt_print_str({ptr});"
-    if isinstance(t, OptT | UnionT):
+    if isinstance(t, OptT | UnionT | ClassT | DynT):
         return f"tt_print_{mangle(t)}({ptr});"
     if isinstance(t, EnumT):
         return f"tt_print_{mangle(t)}(*{ptr});"
@@ -258,13 +259,14 @@ def reduce_sections(t: ListT) -> list[str]:
     return sections + (["extremes"] if t.elem in (INT, FLOAT, STR) else [])
 
 
-def list_functions(t: ListT) -> list[str]:
+def list_functions(t: ListT, equal: frozenset[str] = frozenset(), lesser: frozenset[str] = frozenset()) -> list[str]:
     values = list_values(t)
-    sections = ["list"] + (["search"] if searchable(t.elem) else []) + reduce_sections(t)
+    found = searchable(t.elem) or (isinstance(t.elem, ClassT | DynT) and t.elem.name in equal)
+    sections = ["list"] + (["search"] if found else []) + reduce_sections(t)
     if t.elem in (INT, FLOAT):
         sections.append("mixed")
         values |= {"other": "double", "cmp": "tt_cmp_if"} if t.elem == INT else {"other": "int64_t", "cmp": "tt_cmp_fi"}
-    if searchable(t.elem):
+    if found:
         values["not_in_list"] = not_in_list(t.elem, values["item"])
     if printable(t):
         sections.append("repr")
@@ -272,7 +274,7 @@ def list_functions(t: ListT) -> list[str]:
         values |= TUPLE_ENDS if isinstance(t, VarTupleT) else LIST_ENDS
     defs = [d for section in sections for d in instantiate("list.h", section, values)]
     keys = key_functions(t) if isinstance(t, VarTupleT) and hashable(t) else []
-    return defs + keys + order_by_functions(t) + (STR_LIST_DEFS if t == ListT(STR) else [])
+    return defs + keys + order_by_functions(t, lesser) + (STR_LIST_DEFS if t == ListT(STR) else [])
 
 
 def prototype(definition: str) -> str:
@@ -333,9 +335,28 @@ def equality_body(t: Type, fields: Fields) -> str:
     return " ".join(unequal(e, f"a->{name}", f"b->{name}") for e, name in members(t, fields))
 
 
-def equality_functions(t: Type, fields: Fields) -> list[str]:
+def user_compare(prog: Program, name: str, method: str) -> str | None:
+    f = method_of(prog.funcs, name, method)
+    if f is None:
+        return None
+    other = f.params[1].type
+    if not isinstance(other, DynT):
+        return f"if (tt_unwinding) return false; return {c_function(f.name)}(a, b);"
+    v = c_name(other.name)
+    view = f"tt_V_{v} w = {{(const tt_vt_{v} *)&tt_vi_{c_name(name)}, b}};"
+    return f"if (tt_unwinding) return false; {view} return {c_function(f.name)}(a, &w);"
+
+
+def user_equality(prog: Program) -> dict[str, str]:
+    found = {name: user_compare(prog, name, "__eq__") for name in prog.classes}
+    return {name: body for name, body in found.items() if body is not None}
+
+
+def equality_functions(t: Type, fields: Fields, user: dict[str, str]) -> list[str]:
     m, ct = mangle(t), ctype(t)
     head = f"static bool tt_eq_{m}({ct} *a, {ct} *b)"
+    if isinstance(t, ClassT) and t.name in user:
+        return [f"{head} {{ {user[t.name]} }}"]
     return [f"{head} {{ (void)a; (void)b; {equality_body(t, fields)} return true; }}"]
 
 
@@ -361,11 +382,13 @@ def less_than(t: Type, a: str, b: str) -> str:
         return f"{a} < {b}"
     if t == STR:
         return f"tt_str_cmp(&{a}, &{b}) < 0"
+    if isinstance(t, ClassT):
+        return f"tt_lt_{mangle(t)}(&{a}, &{b})"
     return f"tt_cmp_{mangle(t)}(&{a}, &{b}, TT_LT)"
 
 
-def order_by_functions(t: ListT) -> list[str]:
-    if not ordered(t.elem):
+def order_by_functions(t: ListT, lesser: frozenset[str]) -> list[str]:
+    if not (ordered(t.elem) or (isinstance(t.elem, ClassT) and t.elem.name in lesser)):
         return []
     m, ct, e = list_names(t)
     nan = nan_test(t.elem, "&k->data[i]")
@@ -758,6 +781,36 @@ def exception_functions(bodies: list[Body]) -> list[str]:
     return EXCEPTION_FUNCTIONS if any(d.ty == EXCEPTION for body in bodies for d in body.locals) else []
 
 
+def user_text(func: str) -> str:
+    return (
+        f"if (tt_unwinding) return; tt_text *was = tt_capture(NULL); tt_str s = {c_function(func)}(p); "
+        "tt_capture(was); if (!tt_unwinding) tt_print_str(&s); tt_drop_str(&s);"
+    )
+
+
+def class_shown(prog: Program, name: str) -> list[str]:
+    c = prog.classes[name]
+    t, m, ct = ClassT(name), mangle(ClassT(name)), ctype(ClassT(name))
+    user_repr, user_str = method_of(prog.funcs, name, "__repr__"), method_of(prog.funcs, name, "__str__")
+    fields = [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items()]
+    shown = user_text(user_repr.name) if user_repr else shown_fields(name.partition("[")[0], fields)
+    text = user_text(user_str.name) if user_str else f"tt_repr_{mangle(t)}(p);"
+    return [
+        f"static void tt_repr_{m}({ct} *p) {{ (void)p; {shown} }}",
+        f"static void tt_print_{m}({ct} *p) {{ (void)p; {text} }}",
+    ]
+
+
+def class_less(prog: Program, name: str) -> list[str]:
+    body = user_compare(prog, name, "__lt__")
+    ct = ctype(ClassT(name))
+    return [] if body is None else [f"static bool tt_lt_{mangle(ClassT(name))}({ct} *a, {ct} *b) {{ {body} }}"]
+
+
+def user_less(prog: Program) -> frozenset[str]:
+    return frozenset(name for name in prog.classes if class_less(prog, name))
+
+
 def class_functions(prog: Program) -> list[str]:
     defs: list[str] = []
     for name in prog.class_order:
@@ -767,6 +820,6 @@ def class_functions(prog: Program) -> list[str]:
         drops = " ".join(drop(ft, f"&p->f_{fn}") for fn, ft in owned)
         copies = " ".join(f"r.f_{fn} = tt_copy_{mangle(ft)}(&p->f_{fn});" for fn, ft in owned)
         defs += owner_functions(t, f"(void)p; {drops}", copies)
-        shown = shown_fields(name.partition("[")[0], [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items()])
-        defs.append(f"static void tt_repr_{mangle(t)}({ctype(t)} *p) {{ (void)p; {shown} }}")
+        defs += class_shown(prog, name)
+        defs += class_less(prog, name)
     return defs

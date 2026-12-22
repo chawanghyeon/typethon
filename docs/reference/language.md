@@ -93,7 +93,7 @@ references, such as graphs, hold list indices instead.
   rejected until it is complete, as Swift's first initialization phase forbids. A method cannot add a field, as
   PyO3's classes take no new attribute. A value on an annotated name in the body, `count: int = 0`, with `__init__`
   is rejected, because CPython shares it among all objects; a constant is written as below. Without `@dataclass` an object prints as its address and compares by identity in
-  CPython, so `print`, `str`, f-strings and `==` reject it, as Rust prints or compares a struct only with
+  CPython, so `print`, `str`, f-strings and `==` reject it unless it defines `__repr__`, `__str__` or `__eq__`, as Rust prints or compares a struct only with
   `#[derive(Debug, PartialEq)]`; with both, `@dataclass` writes the repr and `==` from the annotated fields, every
   field needs a body annotation, and `__init__` builds the object, as CPython keeps a user's `__init__`.
 - A class body may hold constants: `LIMIT = 3`, `LIMIT: ClassVar[int] = 3` (`from typing import ClassVar`) and, in a plain
@@ -596,7 +596,23 @@ references, such as graphs, hold list indices instead.
   `inout` receiver, as Rust's two-phase borrows allow `v.push(v.len())`. An augmented assignment to a list item or dict
   value holds that place until its value is computed, so `d[k] += f(d)` is rejected when `f` changes `d`: CPython
   binds the target before the value runs, and holding it is how that binding stays valid without a reference count.
-  Special methods such as `__eq__` are rejected.
+  Of the special methods only those listed in the next item are supported; any other, such as `__hash__` or `__iter__`, is rejected.
+- A class may define these special methods, each called as CPython calls it, with `self` and every other parameter read
+  only and the types CPython requires: `__str__` and `__repr__` (`-> str`), used by `print`, `str`, `repr` and f-strings,
+  where `str` falls back to `__repr__`, containers, optionals and other dataclasses show an object by `__repr__`, and a
+  `__repr__` replaces the one `@dataclass` writes (a `@dataclass` subclass writes its own again, as CPython does);
+  `__len__` (`-> int`, a negative result is `ValueError`) and `__bool__` (`-> bool`), used by `len(x)`, `bool(x)` and a
+  condition, where `__bool__` comes first; `__eq__` and `__lt__` (`other` is the class itself, and `__eq__`
+  may take `other: object` when it starts with `if not isinstance(other, C): return NotImplemented`, which is always false here; `==` through a base is rejected when a subclass has an `__eq__` of its own), used by `==`, `!=`, `<` and `>` (`a > b` is `b.__lt__(a)`, as CPython reflects it), by `in`,
+  `index`, `count` and `remove` of a list of the class, by `==` of containers that hold it and by `list.sort()`;
+  `__contains__` (`x in obj`), `__getitem__` (`obj[key]`, one key, read only) and `__call__` (`obj(...)`, whose parameters
+  may be `inout` or `own`); and `__add__`, `__sub__`, `__mul__` and `__neg__`, whose result is whatever they return. An
+  operator on two objects calls the method as an ordinary method call, so a class with subclasses calls the method of
+  the object's own class. `<=`, `>=`, `sorted`, `min` and `max` of such a class, a chained comparison, an augmented
+  assignment, a reflected operator such as `3 * v` and a class with `__eq__` as a dict key or set item are rejected, and so
+  is a class with a special method in an extension module that Python imports, because Python would not call it. A method that raises inside
+  `print`, `str`, `list.sort()` or a container comparison raises there, as in CPython, and the text of an object is built
+  before anything of it is written, so `print([a, b])` writes nothing when `b.__repr__` raises.
 - A method may take one decorator. `@staticmethod` has no `self` and is called as `Cls.m()` or `obj.m()`.
   `@classmethod` takes `cls`, the class whose copy of the method runs, so `cls(...)` builds
   one of that class. `@property` takes only `self` and is read as `obj.name`; it has no setter, and a property cannot share its

@@ -7,6 +7,7 @@ from typethon.astutil import (
     generic_params,
     named,
     named_base,
+    placed,
     tree_text,
 )
 from typethon.codes import Code
@@ -15,6 +16,7 @@ from typethon.errors import (
     help_only,
 )
 from typethon.program import Enumeration
+from typethon.special import SPECIAL
 from typethon.types import EXCEPTIONS
 
 
@@ -212,6 +214,7 @@ def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> Non
         if isinstance(item, ast.Pass):
             continue
         if isinstance(item, ast.FunctionDef):
+            compare_own_class(node.name, item)
             validate_method(item)
             continue
         if class_attribute(item) is not None:
@@ -319,6 +322,8 @@ def method_decorator(node: ast.FunctionDef) -> str | None:
 def validate_method(node: ast.FunctionDef) -> None:
     if node.name == "__init__":
         validate_initializer(node)
+    elif node.name in SPECIAL:
+        validate_special(node)
     elif node.name.startswith("__") and node.name.endswith("__"):
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"special method `{node.name}` is not supported")
     kind = method_decorator(node)
@@ -331,6 +336,46 @@ def validate_method(node: ast.FunctionDef) -> None:
     if kind == "property" and len(args) > 1:
         raise error_at(args[1], Code.INVALID_CLASS_DEFINITION, f"property `{node.name}` takes only `self`")
     validate_function(node, receiver=first is not None)
+
+
+def tests_class(e: ast.AST, param: str, cls: str) -> bool:
+    if not (isinstance(e, ast.Call) and named(e.func, ("isinstance",)) and len(e.args) == 2):
+        return False
+    return named(e.args[0], (param,)) and named(e.args[1], (cls,))
+
+
+def compare_own_class(cls: str, node: ast.FunctionDef) -> None:
+    params = node.args.args
+    if node.name != "__eq__" or len(params) != 2 or not named(params[1].annotation, ("object",)):
+        return
+    first, param = node.body[0], params[1].arg
+    guards = isinstance(first, ast.If) and isinstance(first.test, ast.UnaryOp) and isinstance(first.test.op, ast.Not)
+    if guards and len(node.body) > 1 and tests_class(first.test.operand, param, cls) and not first.orelse:
+        node.body.pop(0)
+    elif isinstance(first, ast.Return) and isinstance(first.value, ast.BoolOp) and isinstance(first.value.op, ast.And):
+        if tests_class(first.value.values[0], param, cls):
+            rest = first.value.values[1:]
+            first.value = rest[0] if len(rest) == 1 else placed(ast.BoolOp(ast.And(), rest), first.value)
+            guards = True
+    if not guards:
+        raise error_at(
+            node,
+            Code.INVALID_CLASS_DEFINITION,
+            f"`__eq__` compares objects of `{cls}`, so it starts by testing the class of `{param}`",
+            help_only(f"start with `if not isinstance({param}, {cls}): return NotImplemented`"),
+        )
+    params[1].annotation = placed(ast.Constant(cls), node)
+
+
+def validate_special(node: ast.FunctionDef) -> None:
+    if node.decorator_list:
+        raise error_at(node.decorator_list[0], Code.INVALID_CLASS_DEFINITION, f"`{node.name}` takes no decorator")
+    params = SPECIAL[node.name].params
+    args = node.args
+    given = len(args.args) - 1
+    if params is not None and (given != params or args.defaults or args.vararg or args.kwonlyargs):
+        what = "only `self`" if params == 0 else "`self` and one other parameter"
+        raise error_at(node, Code.INVALID_CLASS_DEFINITION, f"`{node.name}` takes {what}, as CPython calls it")
 
 
 def validate_function(node: ast.FunctionDef, receiver: bool = False) -> None:

@@ -221,6 +221,8 @@ class Intrinsic(Enum):
     LIST_INDEX = "list_index"
     LIST_COUNT = "list_count"
     LIST_REMOVE = "list_remove"
+    LIST_HAS = "list_has"
+    VALUE_EQ = "value_eq"
     COPY = "copy"
     GET = "get"
     DICT_GET = "dict_get"
@@ -385,6 +387,14 @@ class InstanceOf:
 
 
 CallTarget = Intrinsic | FnDef | InstanceOf | ClassT | SetT | EnumT | NamedT
+
+
+@dataclass(frozen=True)
+class Rewrite:
+    call: ast.Call
+    negate: bool = False
+    nonzero: bool = False
+    length: bool = False
 
 
 class Collect(ast.stmt):
@@ -619,7 +629,6 @@ class Program:
     bindings: Bindings
     keyed: dict[ast.Call, Keyed]
     entered: set[ast.Subscript]
-    getters: dict[ast.Attribute, ast.Call]
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     exports: list[str] | None
@@ -633,6 +642,9 @@ class Program:
     members: dict[ast.Attribute, int] = field(default_factory=dict)
     records: dict[str, tuple[NamedT, list[ast.expr | None]]] = field(default_factory=dict)
     copies: dict[ast.FunctionDef, Note] = field(default_factory=dict)
+    rewrites: dict[ast.expr, Rewrite] = field(default_factory=dict)
+    truths: dict[ast.expr, Rewrite] = field(default_factory=dict)
+    reflected: set[ast.Call] = field(default_factory=set)
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

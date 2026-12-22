@@ -1,0 +1,7 @@
+error[invalid-class-definition]: a class needs `@dataclass` or an `__init__` method, either of which builds its objects
+ --> special_method_wrong_signature.py:1:1
+  |
+1 | class Bad:
+  | ^^^^^^^^^^
+
+1 error

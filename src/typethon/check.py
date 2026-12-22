@@ -34,6 +34,7 @@ from typethon.program import (
     Func,
     Gather,
     Program,
+    Rewrite,
     Var,
     field_local,
     public,
@@ -46,6 +47,7 @@ from typethon.resolve import (
     inline_defaults,
     resolve_constants,
 )
+from typethon.special import SPECIAL, generated_from_fields, shown_by_class
 from typethon.statements import Statements
 from typethon.syntax import Module, empty_set, frozen_displays, type_var_bound
 from typethon.types import (
@@ -151,7 +153,7 @@ class Checker(
         self.fresh = fresh
         self.bindings = resolved.bindings
         self.free = resolved.free
-        self.keyed, self.entered, self.getters = lowered.keyed, lowered.entered, {}
+        self.keyed, self.entered = lowered.keyed, lowered.entered
         self.taken, self.lifted = lowered.taken, lowered.lifted
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
@@ -177,7 +179,7 @@ class Checker(
         self.loops, self.handling = 0, 0
         self.exception_reads: set[ast.Name] = set()
         self.raises: dict[ast.Raise, tuple[str, ast.expr | None]] = {}
-        self.catches: dict[ast.ExceptHandler, tuple[str, ...]] = {}
+        self.catches, self.rewrites, self.truths, self.reflected = {}, {}, {}, set()
 
     def run(self) -> Program:
         self.collect_items()
@@ -220,7 +222,6 @@ class Checker(
             bindings=self.bindings,
             keyed=self.keyed,
             entered=self.entered,
-            getters=self.getters,
             raises=self.raises,
             catches=self.catches,
             exports=self.module.exports,
@@ -232,11 +233,15 @@ class Checker(
             boxings={(c, t) for c, t in self.boxings if c in self.classes and t in self.classes},
             records={name: (t, self.record_defaults[name]) for name, t in self.records.items()},
             copies=self.copies,
+            rewrites=self.rewrites,
+            truths=self.truths,
+            reflected=self.reflected,
         )
 
     def calls_in(self, func: Func) -> list[ast.Call]:
-        nodes = [self.getters.get(n, n) if isinstance(n, ast.Attribute) else n for n in ast.walk(func.node)]
-        return [n for n in nodes if isinstance(n, ast.Call)]
+        nodes = list(ast.walk(func.node))
+        made = [r[n].call for n in nodes if isinstance(n, ast.expr) for r in (self.rewrites, self.truths) if n in r]
+        return [*(n for n in nodes if isinstance(n, ast.Call)), *made]
 
     def made_iterators(self, func: Func) -> list[tuple[ast.Call, str]]:
         targets = [(n, self.calls.get(n)) for n in self.calls_in(func)]
@@ -289,8 +294,19 @@ class Checker(
             for func in pending:
                 self.check_once(func)
             lifted = [f for name, f in self.funcs.items() if name in self.lifted and name not in self.checked]
-            found = {f.name: f for f in [*self.called_copies(pending), *self.dispatched(), *lifted]}
+            specials = self.special_methods()
+            found = {f.name: f for f in [*self.called_copies(pending), *self.dispatched(), *lifted, *specials]}
             pending = list(found.values())
+
+    def special_methods(self) -> list[Func]:
+        return [
+            f
+            for f in self.funcs.values()
+            if f.owner is not None
+            and f.name.rpartition(".")[2] in SPECIAL
+            and f.name not in self.checked
+            and f.node not in self.errors.broken
+        ]
 
     def called_copies(self, funcs: list[Func]) -> list[Func]:
         targets = [self.calls.get(n) for f in funcs for n in self.calls_in(f)]
@@ -376,22 +392,27 @@ class Checker(
             self.classes[name].fields = self.classes[bound].fields
         return self.class_order()
 
-    def plain_class(self, t: Type, node: ast.expr) -> str | None:
-        work, seen = [t], set()
+    def plain_class(self, t: Type, node: ast.expr, kind: str = "repr") -> str | None:
+        work, seen = [(t, kind)], set()
         while work:
-            t = work.pop()
-            work += components(t)
+            t, kind = work.pop()
+            inner = "eq" if kind == "eq" else "repr"
+            work += [(c, kind if isinstance(t, OptT | UnionT) else inner) for c in components(t)]
             if isinstance(t, DynT):
-                self.shown_dyn.setdefault(t.name, node)
-            if isinstance(t, ClassT | DynT) and t.name not in seen:
-                seen.add(t.name)
-                if not self.classes[t.name].dataclass:
+                self.shown_dyn.setdefault((t.name, kind), node)
+                if kind == "eq" and self.method_of(t, "__eq__") is not None:
+                    self.one_equality(t, node)
+                    self.virtual.setdefault((t.name, "__eq__"), node)
+            if isinstance(t, ClassT | DynT) and (t.name, kind) not in seen:
+                seen.add((t.name, kind))
+                if not shown_by_class(self.funcs, self.classes, t.name, kind):
                     return t.name
-                work += self.classes[t.name].fields.values()
+                if generated_from_fields(self.funcs, t.name, kind):
+                    work += [(ft, inner) for ft in self.classes[t.name].fields.values()]
         return None
 
-    def require_shown(self, t: Type, node: ast.expr, code: Code) -> None:
-        name = self.plain_class(t, node)
+    def require_shown(self, t: Type, node: ast.expr, code: Code, kind: str = "str") -> None:
+        name = self.plain_class(t, node, kind)
         if name is not None:
             raise error_at(
                 node,
@@ -504,8 +525,17 @@ class Checker(
         t = self.expr(test, BOOL, Mode.READ)
         if sized(t):
             self.truthy.add(test)
-        elif t != BOOL:
+        elif not self.object_truth(test, t) and t != BOOL:
             raise condition_error(test, t)
+
+    def object_truth(self, test: ast.expr, t: Type) -> bool:
+        for name in ("__bool__", "__len__"):
+            if self.method_of(t, name) is not None:
+                call, _ = self.operator_call(test, name, test, [], t)
+                sized_object = name == "__len__"
+                self.truths[test] = Rewrite(call, nonzero=sized_object, length=sized_object)
+                return True
+        return False
 
     def variable(self, target: ast.Name) -> tuple[Func, Var | None]:
         func = self.current()

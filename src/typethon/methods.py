@@ -261,11 +261,12 @@ class Methods(CheckContext):
         return base.value
 
     def list_search(self, e: ast.Call, recv: ListT, name: str) -> Type:
-        if not hashable(recv.elem):
+        if not hashable(recv.elem) and self.method_of(recv.elem, "__eq__") is None:
             raise error_at(
                 e,
                 Code.INVALID_ARGUMENT_TYPE,
                 f"`{name}` looks for items that are {KEY_KINDS}, as `in` does; got {show(recv)}",
+                help_only("an object is found by `==` only when its class defines `__eq__`"),
             )
         self.args(e, [(recv.elem, Mode.READ)], f"`{name}`")
         self.calls[e], ret = LIST_SEARCHES[name]

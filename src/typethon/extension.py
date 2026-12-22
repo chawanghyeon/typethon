@@ -10,6 +10,7 @@ from typethon.headers import EXTENSION, header
 from typethon.intrinsics import c_string, constant
 from typethon.mir import Body
 from typethon.program import Func, Param, ParamKind, Program, field_params, public, shown_params
+from typethon.special import SPECIAL
 from typethon.types import (
     BOOL,
     FLOAT,
@@ -89,6 +90,17 @@ def check_signature(func: Func) -> None:
                 Code.INVALID_EXPORT,
                 f"`{func.name}` cannot be called from Python: `{p.name}` is {what}; {TAKEN}",
             )
+
+
+def check_special(prog: Program, t: ClassT) -> None:
+    found = [f for f in prog.funcs.values() if f.owner == t.name and f.name.rpartition(".")[2] in SPECIAL]
+    if found:
+        raise error_at(
+            found[0].node,
+            Code.INVALID_EXPORT,
+            f"`{t.name}` crosses into Python, and Python would not call its special method `{found[0].node.name}`",
+            help_only("keep the class inside the module, or write the method under a name Python calls"),
+        )
 
 
 def lends(p: Param, ref: bool) -> bool:
@@ -740,6 +752,8 @@ def extension_source(prog: Program, bodies: list[Body], name: str) -> str:
     callable_funcs = [*funcs, *(f for t in classes for f in methods(prog, t))]
     for func in callable_funcs:
         check_signature(func)
+    for t in classes:
+        check_special(prog, t)
     glue = [header(EXTENSION)]
     glue += [line for t in classes for line in object_struct(t)]
     glue += [f"static PyObject *tt_py_record_{mangle(t)};" for t, _ in prog.records.values()]
