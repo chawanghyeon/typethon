@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a function that overrides a dependency reads no body
+  --> override_with_body.py:20:37
+   |
+20 | app.dependency_overrides[current] = fake
+   |                                     ^^^^
+
+1 error

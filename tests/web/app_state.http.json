@@ -1,0 +1,15 @@
+[
+  {"method": "GET", "path": "/settings"},
+  {"method": "POST", "path": "/hit"},
+  {"method": "POST", "path": "/hit"},
+  {"method": "POST", "path": "/tags/c"},
+  {"method": "POST", "path": "/tags/d"},
+  {"method": "GET", "path": "/started"},
+  {"method": "POST", "path": "/queue/x"},
+  {"method": "POST", "path": "/queue/y"},
+  {"method": "GET", "path": "/late"},
+  {"method": "POST", "path": "/late/now"},
+  {"method": "GET", "path": "/late"},
+  {"method": "POST", "path": "/late/again"},
+  {"method": "GET", "path": "/late"}
+]

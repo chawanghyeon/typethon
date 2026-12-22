@@ -123,6 +123,9 @@ class Dependency:
     is_async: bool = False
     yields: bool = False
     use_cache: bool = True
+    call: str | None = None
+    returns: str | None = None
+    override: "Dependency | None" = None
 
 
 @dataclass
@@ -180,6 +183,8 @@ class WebApp:
     startup: list[str] = field(default_factory=list)
     shutdown: list[str] = field(default_factory=list)
     extra: dict[str, object] = field(default_factory=dict)
+    root_path: str = ""
+    root_path_in_servers: bool = True
 
 
 @dataclass
@@ -228,6 +233,7 @@ class WebServer:
     access: bool = True
     reads: list[Read] = field(default_factory=list)
     answers: list[Answer] = field(default_factory=list)
+    request_state: bool = False
 
 
 def hook_names(m: Model) -> list[str]:

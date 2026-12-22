@@ -360,3 +360,24 @@ def anchor_of(body: list[ast.stmt]) -> ast.stmt:
 
 def blank(e: ast.expr) -> bool:
     return not e.keys if isinstance(e, ast.Dict) else isinstance(e, DISPLAYS) and not e.elts
+
+
+def bound_in(node: ast.AST) -> tuple[set[str], set[str]]:
+    parts = list(ast.walk(node))
+    return {n.id for n in parts if is_store(n)}, {a.arg for a in parts if isinstance(a, ast.arg)}
+
+
+def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:
+    if isinstance(node, ast.AnnAssign):
+        return node.target
+    return node.targets[0] if len(node.targets) == 1 else None
+
+
+def hide_locals(tree: ast.AST) -> None:
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        names, given = bound_in(node)
+        for n in ast.walk(node):
+            if isinstance(n, ast.Name) and n.id in names - given and not n.id.startswith("$"):
+                n.id = f"${n.id}"

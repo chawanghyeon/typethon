@@ -3,7 +3,7 @@ import copy
 from collections.abc import Container
 from typing import TypeVar
 
-from typethon.astutil import empty_set, generic_name, is_docstring, subscripts, tree_text, union_parts
+from typethon.astutil import empty_set, generic_name, hide_locals, is_docstring, subscripts, tree_text, union_parts
 from typethon.codes import Code
 from typethon.decimals import decimal_text
 from typethon.errors import error_at
@@ -54,7 +54,9 @@ S = TypeVar("S", bound=ast.stmt)
 
 def helper_functions(at: ast.AST) -> list[ast.stmt]:
     text = (HELPER_ERROR + HELPER_FAILED + HELPER_UNEVEN).replace("VERSION", pydantic_version())
-    return [located(node, at) for node in ast.parse(text).body]
+    tree = ast.parse(text)
+    hide_locals(tree)
+    return [located(node, at) for node in tree.body]
 
 
 def immutable(annotation: ast.expr) -> bool:

@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/forms"},
+  {"method": "GET", "path": "/forms?page=3&value=4&text=hi"},
+  {"method": "GET", "path": "/forms?page=x"},
+  {"method": "GET", "path": "/r/order"}
+]

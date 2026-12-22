@@ -3,7 +3,7 @@ import copy
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from typethon.astutil import is_store, placed, replaced_in
+from typethon.astutil import hide_locals, is_store, placed, replaced_in
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.web_names import V
@@ -35,6 +35,8 @@ def built(source: str, at: ast.AST) -> list[ast.stmt]:
     tree = ast.parse(source)
     for node in ast.walk(tree):
         renamed(node)
+    hide_locals(tree)
+    for node in ast.walk(tree):
         placed(node, at)
     return tree.body
 

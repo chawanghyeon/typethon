@@ -14,6 +14,7 @@ typedef struct {
     const char *host;
     int port;
     bool info, access;
+    const char *root;
 } tt_web_table;
 
 typedef struct {
@@ -29,6 +30,7 @@ typedef struct {
     bool query_read, cookies_read, direct, answered;
     const tt_route *route;
     const char *allow;
+    int64_t skip;
     tt_span spans[TT_WEB_SPANS];
 } tt_web_ctx;
 
@@ -149,11 +151,18 @@ static int64_t tt_web_answers(tt_web_ctx *c, int64_t i) {
 static int64_t tt_web_match(void *request, int line) {
     (void)line;
     tt_web_ctx *c = tt_web_of(request);
-    const tt_str *path = &c->request->path;
     const tt_web_table *table = tt_web_table_used;
+    const char *path = c->request->path.ptr;
+    int64_t size = c->request->path.len, root = table->root ? (int64_t)strlen(table->root) : 0;
+    c->skip = 0;
+    if (root > 0 && size >= root && memcmp(path, table->root, (size_t)root) == 0 && (size == root || path[root] == '/')) {
+        c->skip = root;
+        path += root;
+        size -= root;
+    }
     int64_t partial = -1;
     for (int64_t i = 0; i < table->route_count; i++) {
-        if (!tt_route_match(&tt_web_patterns[i], path->ptr, path->len, c->spans)) continue;
+        if (!tt_route_match(&tt_web_patterns[i], path, size, c->spans)) continue;
         if (tt_web_accepts(&table->routes[i], &c->request->method)) return tt_web_answers(c, i);
         if (partial < 0) partial = i;
     }
@@ -161,10 +170,13 @@ static int64_t tt_web_match(void *request, int line) {
         c->route = &tt_web_patterns[partial];
         return -1 - partial;
     }
-    tt_text to = {0};
-    bool found = tt_url_redirect_slashes(tt_web_patterns, table->route_count, path->ptr, path->len, &to);
-    if (found) tt_web_redirect(c, &to);
+    tt_text to = {0}, full = {0};
+    bool found = tt_url_redirect_slashes(tt_web_patterns, table->route_count, path, size, &to);
+    tt_text_put(&full, table->root ? table->root : "", (size_t)root);
+    tt_text_put(&full, to.ptr, to.len);
+    if (found) tt_web_redirect(c, &full);
     tt_free(to.ptr);
+    tt_free(full.ptr);
     return found ? 0 : -1 - table->route_count;
 }
 
@@ -320,7 +332,7 @@ static int64_t tt_web_segment(tt_web_ctx *c, const char *key, tt_json *found) {
         const tt_seg *seg = &c->route->segs[i];
         if (!seg->param || seg->name_len != (int64_t)strlen(key) || memcmp(seg->name, key, (size_t)seg->name_len) != 0) continue;
         tt_span span = c->spans[seg->index];
-        tt_str text = tt_str_view(c->request->path.ptr + span.at, span.len);
+        tt_str text = tt_str_view(c->request->path.ptr + c->skip + span.at, span.len);
         if (found) *found = tt_v_text_node(&text);
         return 1;
     }
@@ -574,7 +586,7 @@ static tt_str tt_web_pair(void *request, int64_t kind, int64_t i, bool value, in
     const tt_seg *seg = c->route->segs;
     while (!seg->param || seg->index != i) seg++;
     if (!value) return tt_str_new(seg->name, seg->name_len);
-    return tt_str_new(c->request->path.ptr + c->spans[i].at, c->spans[i].len);
+    return tt_str_new(c->request->path.ptr + c->skip + c->spans[i].at, c->spans[i].len);
 }
 
 static void tt_web_http_response(void *request, int64_t status, tt_str *detail, tt_str *headers, int line) {

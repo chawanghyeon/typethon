@@ -1,0 +1,7 @@
+error[name-conflict]: `label` is state of the lifespan, which a request only reads
+  --> state_request_lifespan.py:17:5
+   |
+17 |     request.state.label = "changed"
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

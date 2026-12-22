@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/me", "headers": {"x-user": "ann"}},
+  {"method": "GET", "path": "/me", "headers": {"x-user": "bob"}},
+  {"method": "GET", "path": "/me"},
+  {"method": "GET", "path": "/anonymous"},
+  {"method": "GET", "path": "/me", "headers": {"x-user": "cy"}}
+]

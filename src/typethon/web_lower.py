@@ -3,13 +3,13 @@ import copy
 import math
 import re
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from typethon.astutil import after_imports, anchor_of, placed, source_text, string_literal, subscripts
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.types import NONE
-from typethon.web_handlers import handler_of
+from typethon.web_handlers import Handling, handler_of
 from typethon.web_inline import Expansion, bound_names, built, expanded, yield_of, yielded_name
 from typethon.web_model import Answer, Dependency, ModelField, ParamKind, Read, RouteParam, RouteSpec, WebApp, WebServer
 from typethon.web_names import ENTRY, V, w
@@ -23,8 +23,9 @@ from typethon.web_params import (
     flat_body,
     is_mutable,
     leaf,
+    returns_of,
 )
-from typethon.web_prelude import PRELUDE
+from typethon.web_prelude import BASE_PATH, MAKE_REQUEST, PRELUDE, REQUEST_INIT, REQUEST_STATE
 from typethon.web_tasks import Scheduled
 
 REQUEST = f"{V}request"
@@ -53,6 +54,10 @@ class WebProgram:
     body: list[ast.stmt]
     scheduled: Scheduled
     reshaped: Collection[str] = ()
+    module_state: list[ast.stmt] = field(default_factory=list)
+    state_source: str = ""
+    starting: list[ast.stmt] = field(default_factory=list)
+    request_fields: str = ""
 
     @property
     def app(self) -> WebApp:
@@ -93,16 +98,12 @@ def awaited(call: str, is_async: bool) -> str:
 
 
 def dependency_type(dep: Dependency, unit: Unit) -> str:
+    if dep.returns is not None:
+        return dep.returns
     target = unit.defs[dep.func]
     if isinstance(target, ast.ClassDef):
         return target.name
-    returns = target.returns
-    if returns is None:
-        raise error_at(
-            target,
-            Code.MISSING_ANNOTATION,
-            f"`{target.name}` needs a return type, as `-> Session`, for the routes that use it",
-        )
+    returns = returns_of(target)
     if not dep.yields:
         return source_text(returns)
     if not isinstance(returns, ast.Subscript):
@@ -112,12 +113,16 @@ def dependency_type(dep: Dependency, unit: Unit) -> str:
     return source_text(subscripts(returns)[0])
 
 
+def running(dep: Dependency) -> Dependency:
+    return dep.override or dep
+
+
 def can_fail(params: list[RouteParam]) -> bool:
-    return any(p.kind in READ_KINDS or (p.depends is not None and can_fail(p.depends.params)) for p in params)
+    return any(p.kind in READ_KINDS or (p.depends is not None and can_fail(running(p.depends).params)) for p in params)
 
 
 def kinds_of(params: list[RouteParam]) -> set[ParamKind]:
-    below = [q for p in params if p.depends is not None for q in kinds_of(p.depends.params)]
+    below = [q for p in params if p.depends is not None for q in kinds_of(running(p.depends).params)]
     return {p.kind for p in params} | set(below)
 
 
@@ -158,7 +163,9 @@ class RouteWriter:
         assert isinstance(func, ast.AsyncFunctionDef)
         func.body = self.body(self.steps)
         node = self.program.unit_function(self.route.func)
-        return [handler_of(node, self.spec, self.index, self.program.unit.models, self.program.reshaped), func]
+        program = self.program
+        handling = Handling(program.unit.models, program.reshaped, program.server.request_state)
+        return [handler_of(node, self.spec, self.index, handling), func]
 
     def body(self, steps: list[Step]) -> list[ast.stmt]:
         out: list[ast.stmt] = []
@@ -221,17 +228,18 @@ class RouteWriter:
     def dependency(self, p: RouteParam) -> str:
         dep = p.depends
         assert dep is not None
-        ok = self.name("ok") if can_fail(dep.params) else None
+        used = running(dep)
+        ok = self.name("ok") if can_fail(used.params) else None
         before = self.name("n")
         if ok is not None:
             self.put(f"{before}: int = {w('count')}({REQUEST})")
-        values = self.solve(dep.params)
+        values = self.solve(used.params)
         if ok is not None:
             self.put(f"{ok}: bool = {w('count')}({REQUEST}) == {before}")
         key = cache_key(dep)
         if dep.use_cache and key in self.cached:
             return self.cached[key]
-        var = self.enter(dep, ok, values)
+        var = self.enter(used, ok, values)
         self.cached.setdefault(key, var)
         return var
 
@@ -241,7 +249,7 @@ class RouteWriter:
             scope = self.name("d")
             self.steps.append(Enter(dep, ok, var, scope, values))
             return yielded_name(self.program.unit_function(dep.func), scope) or var
-        call = awaited(f"{dep.func}({keyword_arguments(dep.params, values)})", dep.is_async)
+        call = awaited(f"{dep.call or dep.func}({keyword_arguments(dep.params, values)})", dep.is_async)
         if returns == "None":
             self.put(f"if {ok}:\n    {call}" if ok else call)
             return "None"
@@ -264,7 +272,9 @@ class RouteWriter:
         return out
 
     def finish(self, params: list[RouteParam], values: dict[str, str]) -> None:
-        given = keyword_arguments(self.route.params, self.handler_values(values))
+        shared = self.program.server.request_state
+        passed = [p for p in self.route.params if not (shared and p.kind is ParamKind.REQUEST)]
+        given = keyword_arguments(passed, self.handler_values(values))
         call = awaited(f"{V}handler{self.index}({REQUEST}{', ' if given else ''}{given})", self.route.is_async)
         lines = [call]
         if ParamKind.RESPONSE in kinds_of(params):
@@ -324,12 +334,13 @@ def entry_source(program: WebProgram) -> str:
 
 def lifespan_function(program: WebProgram, anchor: ast.AST) -> list[ast.stmt]:
     app = program.app
-    if app.lifespan is None and not app.startup and not app.shutdown:
+    if app.lifespan is None and not app.startup and not app.shutdown and not program.starting:
         return []
     [func] = built(f"async def {V}lifespan() -> None: pass", anchor)
     assert isinstance(func, ast.AsyncFunctionDef)
     if app.lifespan is None:
         func.body = [
+            *program.starting,
             *event_calls(program, app.startup, anchor),
             *paused(anchor),
             *event_calls(program, app.shutdown, anchor),
@@ -339,7 +350,7 @@ def lifespan_function(program: WebProgram, anchor: ast.AST) -> list[ast.stmt]:
     node.args = ast.arguments([], [], None, [], [], None, [])
     if yield_of(node) is not None:
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, "a lifespan that yields state is not supported yet")
-    func.body = expanded(node, Expansion(f"{V}life", {}, "", "None"), lambda: paused(anchor))
+    func.body = [*program.starting, *expanded(node, Expansion(f"{V}life", {}, "", "None"), lambda: paused(anchor))]
     return [func]
 
 
@@ -373,6 +384,8 @@ def replaced_functions(program: WebProgram) -> set[str]:
         for p in dep.params:
             if p.depends is not None:
                 visit(p.depends)
+        if dep.override is not None:
+            visit(dep.override)
 
     found.update([program.app.lifespan] if program.app.lifespan is not None else [])
     for route in program.app.routes:
@@ -407,6 +420,16 @@ def without_unused(body: list[ast.stmt], generated: list[ast.stmt]) -> list[ast.
     return kept
 
 
+def prelude_text(program: WebProgram) -> str:
+    text = PRELUDE
+    root = program.app.root_path
+    if root:
+        text = text.replace(BASE_PATH, f'ttw__web_part(self, 3), {root + "/"!r}, "")')
+    if program.request_fields:
+        text = program.request_fields + text.replace(REQUEST_INIT, REQUEST_INIT + REQUEST_STATE) + MAKE_REQUEST
+    return IMPORTS + text
+
+
 def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
     anchor = anchor_of(program.body)
     generated: list[ast.stmt] = []
@@ -417,8 +440,8 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
         generated += lifespan_function(program, anchor)
     generated += built(dispatch_source(program), anchor) + built(entry_source(program), anchor)
     tasks = program.scheduled.source() if program.scheduled.used else ""
-    prelude = built(IMPORTS + PRELUDE, anchor)
-    generated += built(tasks, anchor)
+    prelude = built(prelude_text(program), anchor)
+    generated += built(tasks, anchor) + built(program.state_source, anchor)
     kept = without_unused(kept_statements(program), generated)
     index = after_imports(kept)
     return [*kept[:index], *prelude, *kept[index:], *generated]

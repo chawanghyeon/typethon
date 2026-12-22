@@ -120,10 +120,11 @@ class Modes:
             if mode is Mode.OWN and (func, name) in self.kept and func not in self.refused:
                 self.refuse(func)
                 continue
-            param = next((p for p in prog.funcs[func].params if p.name == name), None)
+            keys = {key for _, key in slots(prog.funcs[func], name)}
+            param = next((p for p in prog.funcs[func].params if p.name in keys), None)
             if param is not None and self.may_take(func, param, mode):
                 for related in relatives(func, prog):
-                    self.inferred[related, name] = mode
+                    self.inferred[related, param.name] = mode
 
     def state(self) -> list[object]:
         return [type(held)(held) for held in vars(self).values()]

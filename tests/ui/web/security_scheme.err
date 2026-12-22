@@ -1,4 +1,4 @@
-error[unsupported-syntax]: `scheme` is not a function or class of this program; a security scheme object is not supported yet
+error[unsupported-syntax]: `scheme` is not a function, class, callable object or method of this program; a security scheme object is not supported yet
   --> security_scheme.py:11:46
    |
 11 | async def read(token: Annotated[str, Depends(scheme)]) -> dict[str, str]:

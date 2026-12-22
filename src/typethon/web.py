@@ -2,7 +2,7 @@ import ast
 from collections.abc import Collection
 from dataclasses import dataclass, field
 
-from typethon.astutil import called_statement, is_none, placed, source_text
+from typethon.astutil import assigned_target, called_statement, is_none, placed, source_text
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
 from typethon.model_fields import text_keyed
@@ -16,6 +16,7 @@ from typethon.web_params import (
     Function,
     Literals,
     Unit,
+    callee_of,
     expand_aliases,
     field_type,
     flag,
@@ -27,6 +28,7 @@ from typethon.web_params import (
     unit_of,
 )
 from typethon.web_rewrite import DEFAULT_STATUS, MEDIA, rewrite_program
+from typethon.web_state import lower_state
 from typethon.web_tasks import Scheduled
 
 ROUTE_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
@@ -52,7 +54,18 @@ ROUTE_OPTIONS = (
     "openapi_extra",
 )
 ROUTER_OPTIONS = ("prefix", *SETTINGS, "default_response_class")
-APP_OPTIONS = ("title", "summary", "description", "version", "openapi_url", "docs_url", "redoc_url", "lifespan")
+APP_OPTIONS = (
+    "title",
+    "summary",
+    "description",
+    "version",
+    "openapi_url",
+    "docs_url",
+    "redoc_url",
+    "lifespan",
+    "root_path",
+    "root_path_in_servers",
+)
 INFO_OPTIONS = {
     "terms_of_service": "termsOfService",
     "contact": "contact",
@@ -158,12 +171,6 @@ def is_main_guard(node: ast.If) -> bool:
     )
 
 
-def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:
-    if isinstance(node, ast.AnnAssign):
-        return node.target
-    return node.targets[0] if len(node.targets) == 1 else None
-
-
 class Scanner:
     def __init__(self, unit: Unit, errors: Diagnostics) -> None:
         self.unit = unit
@@ -174,6 +181,8 @@ class Scanner:
         self.serve: dict[str, object] = {}
         self.dropped: set[str] = set()
         self.webhooks: list[Pending] = []
+        self.overrides: dict[str, ast.expr] = {}
+        self.module_state: list[ast.stmt] = []
 
     def run(self, tree: ast.Module) -> list[ast.stmt]:
         kept: list[ast.stmt] = []
@@ -197,8 +206,39 @@ class Scanner:
             self.decorated(node)
         return isinstance(node, ast.If) and is_main_guard(node) and self.main_guard(node)
 
+    def is_app(self, e: ast.expr) -> bool:
+        return isinstance(e, ast.Name) and self.app is not None and e.id == self.app.variable
+
+    def app_attribute(self, node: ast.Assign | ast.AnnAssign, target: ast.expr, value: ast.expr | None) -> bool:
+        if isinstance(target, ast.Subscript) and self.is_app_attribute(target.value, "dependency_overrides"):
+            self.override(node, target.slice, value)
+        elif self.is_app_attribute(target, "dependency_overrides") and isinstance(value, ast.Dict):
+            for key, given in zip(value.keys, value.values, strict=True):
+                self.override(node, key, given)
+        elif isinstance(target, ast.Attribute) and self.is_app_attribute(target.value, "state") and value is not None:
+            self.module_state.append(node)
+        else:
+            return False
+        return True
+
+    def is_app_attribute(self, e: ast.expr, name: str) -> bool:
+        return isinstance(e, ast.Attribute) and e.attr == name and self.is_app(e.value)
+
+    def override(self, at: ast.stmt, key: ast.expr | None, value: ast.expr | None) -> None:
+        original = None if key is None else callee_of(self.unit, key)
+        if original is None or value is None or callee_of(self.unit, value) is None:
+            raise error_at(
+                at,
+                Code.INVALID_ARGUMENTS,
+                "a dependency override maps a function, class or callable object of this program to another",
+                help_only("write `app.dependency_overrides[original] = replacement`"),
+            )
+        self.overrides[original.name] = value
+
     def declaration(self, node: ast.Assign | ast.AnnAssign) -> bool:
         target, value = assigned_target(node), node.value
+        if isinstance(target, ast.Attribute | ast.Subscript) and self.app_attribute(node, target, value):
+            return True
         if not isinstance(target, ast.Name) or not isinstance(value, ast.Call):
             return False
         kind = self.unit.imports.web_name(value.func)
@@ -263,6 +303,12 @@ class Scanner:
             if key in options:
                 setattr(app, key, self.url_option(options[key]))
         app.extra = {INFO_OPTIONS[k]: self.literals.value(v) for k, v in options.items() if k in INFO_OPTIONS}
+        app.root_path = text_option(options, "root_path", self.literals) or ""
+        app.root_path_in_servers = flag(options, "root_path_in_servers", self.literals, True)
+        if app.root_path and (not app.root_path.startswith("/") or app.root_path.endswith("/")):
+            raise error_at(
+                options["root_path"], Code.INVALID_ARGUMENTS, "a root path starts with `/` and does not end with it"
+            )
         if "lifespan" in options:
             app.lifespan = self.function_of(options["lifespan"]).name
         self.app = app
@@ -577,7 +623,7 @@ class Scanner:
             methods=p.methods,
             func=p.node.name,
             name=text_option(p.options, "name", self.literals) or p.node.name,
-            params=Classifier(self.unit, names).params(p.node),
+            params=Classifier(self.unit, names, self.overrides).params(p.node),
             returns=out.returns,
             node=p.node,
             response_model=p.options.get("response_model"),
@@ -590,7 +636,7 @@ class Scanner:
             operation_id=text_option(p.options, "operation_id", self.literals),
             deprecated=p.settings.deprecated,
             include_in_schema=p.settings.include_in_schema,
-            dependencies=[route_dependency(e, self.unit, names) for e in p.settings.dependencies],
+            dependencies=[route_dependency(e, self.unit, names, self.overrides) for e in p.settings.dependencies],
             responses=p.settings.responses,
             media_type=MEDIA[out.response_class],
             openapi_extra=self.literal_dict(p.options.get("openapi_extra")),
@@ -630,7 +676,7 @@ class Scanner:
             given.get("log_level", "info") not in QUIET_LEVELS,
             given.get("access_log", True) is True,
         )
-        return WebProgram(server, self.unit, kept, Scheduled(self.unit))
+        return WebProgram(server, self.unit, kept, Scheduled(self.unit), module_state=self.module_state)
 
 
 def finds_app(tree: ast.Module, unit: Unit) -> bool:
@@ -650,6 +696,9 @@ def collect_web(tree: ast.Module, errors: Diagnostics, reshaped: Collection[str]
     errors.abort_if_errors()
     program = scanner.program(kept)
     program.reshaped = reshaped
+    errors.abort_if_errors()
+    with errors.within():
+        lower_state(program)
     errors.abort_if_errors()
     rewrite_program(program, errors)
     tree.body = lower_program(program, errors)

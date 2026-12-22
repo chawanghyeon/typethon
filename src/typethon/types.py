@@ -623,6 +623,7 @@ EXCEPTIONS = {
     "InvalidOperation": "DecimalException",
     "DivisionByZero": "ZeroDivisionError",
     "Overflow": "DecimalException",
+    "AttributeError": "Exception",
 }
 
 

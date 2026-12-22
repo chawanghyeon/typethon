@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a state field cannot be deleted
+ --> state_deleted.py:9:5
+  |
+9 |     del request.app.state.name
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

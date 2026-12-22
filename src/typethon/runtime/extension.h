@@ -277,6 +277,7 @@ static size_t tt_py_write(const char *p, size_t n) {
 static PyObject **const tt_py_errors[] = {
     [TT_ARITHMETIC_ERROR] = &PyExc_ArithmeticError,
     [TT_ASSERTION_ERROR] = &PyExc_AssertionError,
+    [TT_ATTRIBUTE_ERROR] = &PyExc_AttributeError,
     [TT_E_O_F_ERROR] = &PyExc_EOFError,
     [TT_CANCELLED_ERROR] = &PyExc_CancelledError,
     [TT_EXCEPTION] = &PyExc_Exception,

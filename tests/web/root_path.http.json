@@ -1,0 +1,15 @@
+[
+  {"method": "GET", "path": "/"},
+  {"method": "GET", "path": "/api", "headers": {"host": "example.test"}},
+  {"method": "GET", "path": "/api/"},
+  {"method": "GET", "path": "/items/3"},
+  {"method": "GET", "path": "/api/items/3"},
+  {"method": "GET", "path": "/api/items/x"},
+  {"method": "GET", "path": "/apix/items/3"},
+  {"method": "GET", "path": "/api/items/3/", "headers": {"host": "example.test"}},
+  {"method": "GET", "path": "/api/missing"},
+  {"method": "GET", "path": "/api/openapi.json"},
+  {"method": "GET", "path": "/openapi.json"},
+  {"method": "GET", "path": "/api/docs"},
+  {"method": "GET", "path": "/docs"}
+]

@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a method used as a dependency does not yield yet
+ --> yield_method_dependency.py:8:5
+  |
+8 |     def connection(self) -> Iterator[str]:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

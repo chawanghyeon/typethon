@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from typethon.c_types import c_function, ctype, mangle, zero
+from typethon.c_types import c_function, ctype, drop, mangle, zero
 from typethon.errors import UsageError
 from typethon.intrinsics import c_string
 from typethon.json_c import dropped, reader, writer
@@ -302,7 +302,8 @@ def table(prog: Program, server: WebServer) -> tuple[list[str], str]:
     lines.append(f"static const tt_web_route tt_web_routes[] = {{{', '.join(rows)}}};")
     count = len(shown) + len(server.specs)
     logs = ", ".join(str(on).lower() for on in (server.info, server.access))
-    given = f"{{tt_web_routes, {count}, {len(shown)}, {quoted(server.host)}, {server.port}, {logs}}}"
+    root = quoted(server.app.root_path or None)
+    given = f"{{tt_web_routes, {count}, {len(shown)}, {quoted(server.host)}, {server.port}, {logs}, {root}}}"
     return lines, given
 
 
@@ -332,6 +333,9 @@ def web_main(prog: Program) -> list[str]:
         after = "tt_drop_values();"
     life = lifespan_job(prog)
     before += " tt_http_lifespan = tt_web_life;" if life else ""
+    made = f"job->request = {c_function('$make_request')}((int64_t)(intptr_t)&job->ctx); "
+    plain = "job->request.f_handle = (int64_t)(intptr_t)&job->ctx; "
+    kept = prog.web.request_state
     return [
         *lines,
         *life,
@@ -339,11 +343,12 @@ def web_main(prog: Program) -> list[str]:
         f"{frame} frame; }} tt_web_job;",
         f"static bool tt_web_poll(void *p, tt_task *task) {{ return tt_poll_{m}(&((tt_web_job *)p)->frame, task); }}",
         "static void tt_web_done(void *p) { tt_web_job *job = p; "
-        f"tt_drop_{m}(&job->frame); tt_web_ctx_drop(&job->ctx); tt_free(job); }}",
+        f"tt_drop_{m}(&job->frame); {drop(ClassT('WebRequest'), '&job->request') if kept else ''} "
+        "tt_web_ctx_drop(&job->ctx); tt_free(job); }",
         "static tt_task *tt_web_app(tt_request *request, tt_response *response) { "
         "tt_web_job *job = tt_alloc(sizeof *job); memset(job, 0, sizeof *job); "
         "job->ctx.request = request; job->ctx.response = response; "
-        "job->request.f_handle = (int64_t)(intptr_t)&job->ctx; "
+        f"{made if kept else plain}"
         f"job->frame = {c_function('$web_entry')}(&job->request); "
         "job->task.poll = tt_web_poll; job->task.drop = tt_web_done; job->task.frame = job; return &job->task; }",
         MAIN.replace("TABLE", given).replace("BEFORE", before).replace("AFTER", after),

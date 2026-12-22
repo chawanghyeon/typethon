@@ -1,0 +1,5 @@
+[
+  {"method": "GET", "path": "/who"},
+  {"method": "GET", "path": "/who?prefix=other&offset=5", "headers": {"x-user": "ann"}},
+  {"method": "GET", "path": "/who?offset=x"}
+]

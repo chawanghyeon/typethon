@@ -1,3 +1,10 @@
+REQUEST_INIT = "        self.handle = handle\n"
+REQUEST_STATE = "        self.state = WebRequestState()\n"
+BASE_PATH = 'ttw__web_part(self, 3), "/", "")'
+MAKE_REQUEST = """
+def ttw__make_request(handle: int) -> WebRequest:
+    return WebRequest(handle)
+"""
 PRELUDE = """
 def ttw__sendable(text: str) -> None:
     if not text.isascii():

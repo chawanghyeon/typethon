@@ -85,6 +85,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
 | `web.py` | the routes, routers, handlers and options of a FastAPI app, read from the module and taken out of it | FastAPI `applications.py`, `routing.py` |
 | `web_rewrite.py` | each name of FastAPI in the program into the class or function of the prelude it stands for | |
+| `web_state.py` | `app.state.NAME`, `request.app.state.NAME`, `request.state.NAME` and the state a lifespan yields, in the functions of the program and in the module's own statements: the type of each field from its assignments, one class `WebState` of the app and one `WebRequestState` in each request, a read that raises `AttributeError` where nothing has assigned the field yet, and the module's statements moved to the start of the lifespan | Starlette `State`, `Request.state` |
 | `web_lower.py` | one `async` function per route that reads its parameters, runs its dependencies in FastAPI's order and calls the handler, and the functions that pick a route and answer an exception | FastAPI `solve_dependencies`, `get_request_handler` |
 | `web_tasks.py` | each function a program passes to `BackgroundTasks.add_task` as a class of its arguments and a branch of the coroutine that runs them | Starlette `BackgroundTasks` |
 | `web_handlers.py` | a copy of each handler whose every `return` writes the answer, a dict or list display as JSON text in place | |

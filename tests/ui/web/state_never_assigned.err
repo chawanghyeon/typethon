@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `app.state.name` is read, but never assigned
+ --> state_never_assigned.py:8:21
+  |
+8 |     return {"name": request.app.state.name}
+  |                     ^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

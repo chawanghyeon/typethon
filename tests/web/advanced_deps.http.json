@@ -1,0 +1,21 @@
+[
+  {"method": "GET", "path": "/query-checker/"},
+  {"method": "GET", "path": "/query-checker/?q=foobar"},
+  {"method": "GET", "path": "/query-checker/?q=foo"},
+  {"method": "GET", "path": "/guarded/"},
+  {"method": "GET", "path": "/guarded/", "headers": {"x-token": "wrong"}},
+  {"method": "GET", "path": "/guarded/", "headers": {"x-token": "guard-secret"}},
+  {"method": "GET", "path": "/admin/who", "headers": {"x-token": "admin-secret"}},
+  {"method": "GET", "path": "/admin/who", "headers": {"x-token": "guard-secret"}},
+  {"method": "GET", "path": "/admin/who"},
+  {"method": "GET", "path": "/count/"},
+  {"method": "GET", "path": "/count/?step=5"},
+  {"method": "GET", "path": "/count/?step=0"},
+  {"method": "GET", "path": "/session/"},
+  {"method": "GET", "path": "/events/"},
+  {"method": "GET", "path": "/sub/?q=abc"},
+  {"method": "GET", "path": "/sub/", "headers": {"cookie": "last_query=old"}},
+  {"method": "GET", "path": "/sub/"},
+  {"method": "GET", "path": "/page/?skip=2&limit=5"},
+  {"method": "GET", "path": "/openapi.json"}
+]

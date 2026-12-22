@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Container
 
-from typethon.astutil import named, placed
+from typethon.astutil import bound_in, named, placed
 from typethon.class_shape import Constant, constant, methods_of, type_annotations
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
@@ -52,11 +52,10 @@ def top_positions(tree: ast.Module) -> dict[str, int]:
 def free_reads(node: ast.AST) -> set[str]:
     if isinstance(node, ast.ClassDef):
         return set().union(*map(free_reads, [*node.bases, *node.body]))
-    parts = list(ast.walk(node))
-    names = [n for n in parts if isinstance(n, ast.Name)]
-    bound = {n.id for n in names if isinstance(n.ctx, ast.Store)} | {a.arg for a in parts if isinstance(a, ast.arg)}
+    names = [n for n in ast.walk(node) if isinstance(n, ast.Name)]
+    stored, given = bound_in(node)
     notes = {id(n) for note in type_annotations(node) for n in ast.walk(note)}
-    return {n.id for n in names if isinstance(n.ctx, ast.Load) and id(n) not in notes} - bound
+    return {n.id for n in names if isinstance(n.ctx, ast.Load) and id(n) not in notes} - stored - given
 
 
 def callees(node: ast.AST, tree: ast.Module) -> list[ast.AST]:

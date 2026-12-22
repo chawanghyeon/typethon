@@ -533,7 +533,16 @@ class Builder:
             components["schemas"] = {name: definitions[name] for name in sorted(definitions)}
         if components:
             document["components"] = components
-        return mapping(ordered(document, "OpenAPI"))
+        return with_root(self.app, mapping(ordered(document, "OpenAPI")))
+
+
+def with_root(app: WebApp, document: Json) -> Json:
+    given = document.get("servers")
+    listed = given if isinstance(given, list) else []
+    urls = {item.get("url") for item in listed if isinstance(item, dict)}
+    if app.root_path and app.root_path_in_servers and app.root_path not in urls:
+        document["servers"] = [{"url": app.root_path}, *listed]
+    return document
 
 
 def openapi_document(app: WebApp) -> dict[str, object]:
@@ -570,10 +579,10 @@ def docs_page(app: WebApp) -> str:
         "<!-- `SwaggerUIBundle` is now available on the page -->",
         "<script>",
         "const ui = SwaggerUIBundle({",
-        f"    url: '{app.openapi_url}',",
+        f"    url: '{app.root_path}{app.openapi_url}',",
     ]
     options = "".join(f"{html_safe_json(k)}: {html_safe_json(v)},\n" for k, v in SWAGGER_PARAMETERS.items())
-    redirect = f"oauth2RedirectUrl: window.location.origin + '{OAUTH2_REDIRECT}',"
+    redirect = f"oauth2RedirectUrl: window.location.origin + '{app.root_path}{OAUTH2_REDIRECT}',"
     tail = [
         "presets: [",
         "    SwaggerUIBundle.presets.apis,",
@@ -613,7 +622,7 @@ def redoc_page(app: WebApp) -> str:
         "<noscript>",
         "    ReDoc requires Javascript to function. Please enable it to browse the documentation.",
         "</noscript>",
-        f'<redoc spec-url="{app.openapi_url}"></redoc>',
+        f'<redoc spec-url="{app.root_path}{app.openapi_url}"></redoc>',
         f'<script src="{REDOC_JS}"> </script>',
         "</body>",
         "</html>",

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from types import UnionType
 
 from typethon.astutil import (
+    called_name,
     has_yield,
     is_ellipsis,
     is_number,
@@ -138,12 +139,47 @@ class Unit:
     def defined(self, e: ast.expr) -> Definition | None:
         return self.defs.get(e.id) if isinstance(e, ast.Name) else None
 
+    def instance_of(self, name: str) -> ast.ClassDef | None:
+        value = self.constants.get(name)
+        found = None if value is None else self.defs.get(called_name(value) or "")
+        return found if isinstance(found, ast.ClassDef) else None
+
+    def method_named(self, cls: ast.ClassDef, name: str) -> Function | None:
+        for item in cls.body:
+            if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef) and item.name == name:
+                return item
+        parents = (self.defined(base) for base in cls.bases)
+        return next((m for p in parents if isinstance(p, ast.ClassDef) and (m := self.method_named(p, name))), None)
+
     def note_class(self, node: ast.ClassDef) -> None:
         bases = {leaf(b) for b in node.bases}
         if "BaseModel" in bases or bases & self.models or any(leaf(d) == "dataclass" for d in node.decorator_list):
             self.models.add(node.name)
         if bases & {*ENUM_BASES, *self.enums}:
             self.enums.add(node.name)
+
+
+@dataclass(frozen=True)
+class Callee:
+    name: str
+    call: str
+    node: Definition
+    receiver: bool
+
+
+def callee_of(unit: Unit, e: ast.expr) -> Callee | None:
+    found = unit.defined(e)
+    if found is not None:
+        return Callee(found.name, found.name, found, False)
+    holder, method = (e, "__call__") if isinstance(e, ast.Name) else (None, "")
+    if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name):
+        holder, method = e.value, e.attr
+    cls = unit.instance_of(holder.id) if holder is not None else None
+    node = unit.method_named(cls, method) if cls is not None else None
+    if holder is None or node is None:
+        return None
+    call = f"{holder.id}.{method}"
+    return Callee(holder.id if method == "__call__" else call, call, node, True)
 
 
 def leaf(e: ast.expr) -> str | None:
@@ -474,6 +510,16 @@ def is_generator(node: Definition) -> bool:
     return not isinstance(node, ast.ClassDef) and has_yield(own_nodes(node))
 
 
+def returns_of(node: Function) -> ast.expr:
+    if node.returns is None:
+        raise error_at(
+            node,
+            Code.MISSING_ANNOTATION,
+            f"`{node.name}` needs a return type, as `-> Session`, for the routes that use it",
+        )
+    return node.returns
+
+
 def signature(node: Function) -> list[tuple[ast.arg, ast.expr | None]]:
     a = node.args
     if a.vararg is not None or a.kwarg is not None:
@@ -613,13 +659,14 @@ def cache_key(dep: Dependency) -> str:
 
 
 class Classifier:
-    def __init__(self, unit: Unit, path_names: frozenset[str]) -> None:
+    def __init__(self, unit: Unit, path_names: frozenset[str], overrides: dict[str, ast.expr] | None = None) -> None:
         self.unit = unit
         self.path_names = path_names
+        self.overrides = overrides or {}
         self.stack: list[str] = []
 
-    def params(self, node: Definition) -> list[RouteParam]:
-        pairs = class_signature(node) if isinstance(node, ast.ClassDef) else signature(node)
+    def params(self, node: Definition, receiver: bool = False) -> list[RouteParam]:
+        pairs = class_signature(node) if isinstance(node, ast.ClassDef) else signature(node)[1 if receiver else 0 :]
         return [self.param(arg, default) for arg, default in pairs]
 
     def chosen(
@@ -721,34 +768,56 @@ class Classifier:
             arg.arg, ParamKind.DEPENDS, ModelField(arg.arg, field_type(base, self.unit), arg), depends=dep
         )
 
-    def dependency(self, callee: ast.expr, chosen: Marker) -> ScopedDependency:
+    def dependency(self, callee: ast.expr, chosen: Marker, overridable: bool = True) -> ScopedDependency:
         literals = Literals(self.unit)
         check_depends(chosen, literals)
         scopes = literals.value(chosen.options["scopes"]) if "scopes" in chosen.options else []
-        target = self.unit.defined(callee)
+        target = callee_of(self.unit, callee)
         if target is None or not isinstance(scopes, list):
             raise error_at(
                 callee,
                 Code.UNSUPPORTED_SYNTAX,
-                f"`{source_text(callee)}` is not a function or class of this program; "
+                f"`{source_text(callee)}` is not a function, class, callable object or method of this program; "
                 "a security scheme object is not supported yet",
             )
         if target.name in self.stack:
             raise error_at(callee, Code.INVALID_CALL, f"`{target.name}` depends on itself")
+        yields = is_generator(target.node)
+        if yields and target.receiver:
+            raise error_at(target.node, Code.UNSUPPORTED_SYNTAX, "a method used as a dependency does not yield yet")
         self.stack.append(target.name)
-        params = self.params(target)
+        params = self.params(target.node, target.receiver)
+        found = self.overridden(target, chosen) if overridable else None
         self.stack.pop()
         return ScopedDependency(
             func=target.name,
             params=params,
-            is_async=isinstance(target, ast.AsyncFunctionDef),
-            yields=is_generator(target),
+            is_async=isinstance(target.node, ast.AsyncFunctionDef),
+            yields=yields,
             use_cache=flag(chosen.options, "use_cache", literals, True),
+            call=target.call,
+            returns=self.returned(target),
+            override=found,
             scopes=tuple(str(s) for s in scopes),
         )
 
+    def returned(self, target: Callee) -> str | None:
+        node = target.node
+        return source_text(returns_of(node)) if target.receiver and not isinstance(node, ast.ClassDef) else None
 
-def route_dependency(e: ast.expr, unit: Unit, path_names: frozenset[str]) -> ScopedDependency:
+    def overridden(self, target: Callee, chosen: Marker) -> ScopedDependency | None:
+        given = self.overrides.get(target.name)
+        if given is None:
+            return None
+        found = self.dependency(given, Marker("Depends", chosen.call, {}, given), False)
+        if flat_body(found.params, []):
+            raise error_at(given, Code.UNSUPPORTED_SYNTAX, "a function that overrides a dependency reads no body")
+        return found
+
+
+def route_dependency(
+    e: ast.expr, unit: Unit, path_names: frozenset[str], overrides: dict[str, ast.expr] | None = None
+) -> ScopedDependency:
     found = marker(e, unit)
     if found is None or found.name not in DEPENDS or found.first is None:
         raise error_at(
@@ -757,7 +826,7 @@ def route_dependency(e: ast.expr, unit: Unit, path_names: frozenset[str]) -> Sco
             "`dependencies` holds `Depends(function)` calls",
             help_only("write `Depends(function)`"),
         )
-    return Classifier(unit, path_names).dependency(found.first, found)
+    return Classifier(unit, path_names, overrides).dependency(found.first, found)
 
 
 def flat_body(params: list[RouteParam], dependencies: list[Dependency]) -> list[RouteParam]:

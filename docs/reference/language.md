@@ -467,7 +467,7 @@ Structures that would hold references, such as graphs, hold list indices instead
 - `assert c` and `assert c, message` panic with the message, or with the failed condition as Rust's `assert!` does.
 - `raise E`, `raise E()` and `raise E(message)` raise the exception; uncaught, it panics with the message, or with
   the exception's name when there is none. `E` is `Exception`, `ArithmeticError` (`ZeroDivisionError`,
-  `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `AssertionError`,
+  `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `AssertionError`, `AttributeError`,
   `RuntimeError` (`NotImplementedError`, `RecursionError`), `MemoryError`, `UnicodeError` (`UnicodeDecodeError`,
   `UnicodeEncodeError`, under `ValueError`, raised by `encode` and `decode`), or a class of the module such as
   `class ParseError(ValueError): pass`, which names one base exception defined above it. An exception class may have an
@@ -970,15 +970,15 @@ documentation pages included. Anything outside the lists below is rejected with 
 
 - `FastAPI(...)` takes `title`, `summary`, `description`, `version`, `openapi_url`, `docs_url`, `redoc_url`,
   `openapi_tags`, `servers`, `terms_of_service`, `contact`, `license_info`, `dependencies`, `responses`, `lifespan`,
-  `default_response_class` and `generate_unique_id_function`, and `APIRouter(...)` takes `prefix`, `tags`, `dependencies`,
-  `responses`, `deprecated`, `include_in_schema`, `default_response_class` and `generate_unique_id_function`, all literals.
-  A tag may be a member of an `Enum`, a `responses` key a number or a string such as `"default"` and `"4XX"`, and a
-  dict display may spread another with `**`. A `generate_unique_id_function` is a function of the route whose one
-  `return` reads only `route.name`, `path`, `path_format`, `tags`, `summary`, `operation_id`, `methods` and `deprecated`
-  and string methods; it is worked out at compile time and wins in the order route, `include_router`, router, app.
-  `app.include_router(router, ...)` copies the routes the router holds at
-  that line, and the tags, dependencies and responses of the app, the `include_router` call, the router and the route
-  are merged in that order, as FastAPI merges them.
+  `default_response_class`, `generate_unique_id_function`, `root_path` and `root_path_in_servers`, and
+  `APIRouter(...)` takes `prefix`, `tags`, `dependencies`, `responses`, `deprecated`, `include_in_schema`,
+  `default_response_class` and `generate_unique_id_function`, all literals. A tag may be a member of an `Enum`, a
+  `responses` key a number or a string such as `"default"` and `"4XX"`, and a dict display may spread another with
+  `**`. A `generate_unique_id_function` is a function of the route whose one `return` reads only `route.name`, `path`,
+  `path_format`, `tags`, `summary`, `operation_id`, `methods` and `deprecated` and string methods; it is worked out at
+  compile time and wins in the order route, `include_router`, router, app. `app.include_router(router, ...)` copies
+  the routes the router holds at that line, and the tags, dependencies and responses of the app, the `include_router`
+  call, the router and the route are merged in that order, as FastAPI merges them.
 - `@app.get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `trace`, `api_route(methods=[...])` and
   `app.add_api_route(path, function, ...)` take `status_code` (a number or `status.HTTP_...`), `summary`,
   `description` (else the docstring), `response_description`, `operation_id`, `tags`, `dependencies`, `responses`,
@@ -1013,6 +1013,22 @@ documentation pages included. Anything outside the lists below is rejected with 
   FastAPI's order, each function once per request unless `use_cache=False`. A `def` or `async def` that yields once is
   written into the route around the rest of it, as `with` would hold it, so what follows the `yield` runs after the
   handler and an exception of the handler is raised at the `yield`.
+  The callee is a function, a class, an instance of a program class that has `__call__` (`Depends(pager)`) or a method of
+  such an instance (`Depends(scale.scaled)`); a method that yields is rejected. `app.dependency_overrides[f] = g` and
+  `app.dependency_overrides = {f: g}` at the top of the module replace `f` by `g`, a function, class or instance of the
+  program: `g` takes its own parameters from the request, `f` stays in `/openapi.json`, the cache key stays `f`'s, and `g`
+  may not read a body.
+- `app.state.x`, `request.app.state.x` and `request.state.x` are typed fields: the type is the one written in
+  `app.state.x: T = v` or the type of the first assigned value (a literal, an f-string, a program class, a call of a
+  function with a return type), and a value that gives none (`[]`) asks for the annotation. A field that is never assigned is
+  an error. `app.state.x` is assigned at the top of the module, before the `yield` of the lifespan, at the top of a startup
+  handler or in a handler; a read that no such assignment precedes in every run raises `AttributeError("'State' object has
+  no attribute 'x'")`, a 500 as in FastAPI. `request.state.x` is assigned in a dependency or handler and read later in the
+  same request. A lifespan yields its state as `yield {"db": db}`, read as `request.state.db`; a request only reads it.
+  Fields are not deleted, and the state object itself is not a value.
+- `FastAPI(root_path="/api")` serves each route at the path with or without the prefix, as FastAPI does, puts `/api` first in
+  `servers` of `/openapi.json` unless `root_path_in_servers=False` or the list names it, points the documentation pages
+  at `/api/openapi.json`, and `request.base_url` ends in `/api/`. The root starts with `/` and does not end with it.
 - `Request` has `method`, `url`, `base_url`, `headers`, `query_params`, `path_params`, `cookies`, `client`,
   `await request.body()` and `await request.json()`, which reads the type of the variable it is assigned to. A
   `response: Response` parameter takes `status_code`, `headers[...]`, `headers.append`, `set_cookie` and `delete_cookie`, and
@@ -1027,4 +1043,4 @@ documentation pages included. Anything outside the lists below is rejected with 
   access_log=)` under the `__main__` guard gives the defaults of the program's command line.
 - A handler runs on the event loop, whether `def` or `async def`; FastAPI runs a `def` in a thread, which shows only when it
   blocks.
-- Not supported yet: `WebSocket`, `StreamingResponse`, `FileResponse`, security schemes, middleware and `app.mount`.
+- Not supported yet: `WebSocket`, `StreamingResponse`, `FileResponse`, security schemes, middleware, `app.mount` and a second `FastAPI` app.

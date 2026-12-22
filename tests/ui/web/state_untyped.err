@@ -1,0 +1,8 @@
+error[missing-annotation]: the type of the state field `items` is not known from its value
+ --> state_untyped.py:4:1
+  |
+4 | app.state.items = []
+  | ^^^^^^^^^^^^^^^^^^^^
+  = help: write it where it is assigned, as `app.state.items: T = value`
+
+1 error
