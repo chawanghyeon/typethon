@@ -14,7 +14,7 @@ INTRINSICS = {
     "body_json": "(request) -> str: the body as JSON, `null` when there is none and the text when it is not JSON",
     "given": "(request, k) -> bool: whether the request holds the value of parameter `k`",
     "read": "(request, k) -> T: parameter `k` as the type of the variable it is assigned to, an error when it is unfit",
-    "unset": "() -> T: a value that is only dropped, never read",
+    "unset": "(function) -> T: a value only dropped, of the type of the variable or of what `function` gives",
     "copy": "(value) -> T: a deep copy",
     "respond": "(request, value, annotation, k, model, lenient): answers route `k`, reshaped to `model` if `lenient`",
     "text": "(request, text, k, model, lenient): answers route `k` with JSON text",

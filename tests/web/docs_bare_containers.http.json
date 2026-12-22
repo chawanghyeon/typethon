@@ -1,0 +1,5 @@
+[
+  {"method": "POST", "path": "/items/", "json": {"name": "a", "tags": ["x", 1, true]}},
+  {"method": "POST", "path": "/items/", "json": {"name": "a"}},
+  {"method": "POST", "path": "/raw/", "json": {"a": 1, "b": [1, "two"], "c": {"d": null}}}
+]

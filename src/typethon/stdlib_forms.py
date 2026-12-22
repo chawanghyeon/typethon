@@ -11,6 +11,7 @@ from typethon.astutil import (
     called_name,
     int_literal,
     is_literal,
+    literal_type_name,
     named,
     only_positional,
     placed,
@@ -132,6 +133,21 @@ def chain_arguments(call: ast.Call) -> str | None:
 def plain_parameters(node: ast.FunctionDef) -> bool:
     a = node.args
     return not (a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or a.defaults) and bool(a.args)
+
+
+def returned_kind(value: ast.expr | None) -> str | None:
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id[:1].isupper():
+        return value.func.id
+    return literal_type_name(value)
+
+
+def guessed_return(node: ast.FunctionDef) -> ast.expr | None:
+    returns = [n for n in ast.walk(node) if isinstance(n, ast.Return)]
+    kinds = {returned_kind(r.value) for r in returns}
+    kind = kinds.pop() if len(kinds) == 1 else None
+    if node.returns is not None or kind is None:
+        return None
+    return relocated(ast.Name(kind, ast.Load()), node)
 
 
 def cache_problem(node: ast.FunctionDef, executable: bool) -> str | None:

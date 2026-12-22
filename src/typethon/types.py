@@ -230,6 +230,7 @@ LIBRARY = (DECIMAL, UUID)
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES, "Decimal": DECIMAL, "UUID": UUID}
 JSON_VALUE = "JsonValue"
 JSONV = ClassT(JSON_VALUE)
+FALSE = LitT("bool", (False,))
 SCALARS = (INT, FLOAT, BOOL, STR)
 TEXTS = (STR, BYTES)
 NUMBERS = (INT, FLOAT)
@@ -520,6 +521,10 @@ def admitted(e: ast.expr, t: Type, want: RefinedT) -> Type:
             "write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it"
         ),
     )
+
+
+def is_false(t: Type) -> bool:
+    return isinstance(t, LitT) and t.name == "bool" and t.values == (False,)
 
 
 def json_native(t: Type) -> bool:

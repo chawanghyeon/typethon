@@ -336,6 +336,8 @@ class Builder:
 
     def parameter(self, group: str, info: ModelField, name: str, required: bool, titled: str | None = None) -> Json:
         schema = self.book.field_schema(info, VALIDATION, titled or name)
+        if info.untyped:
+            schema = {key: value for key, value in schema.items() if key not in ("type", "anyOf", "format")}
         param: Json = {"name": name, "in": group, "required": required, "schema": schema}
         if info.description:
             param["description"] = info.description

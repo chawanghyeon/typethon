@@ -16,7 +16,7 @@ GENERIC = "its copies for each type need the type written"
 
 
 def keeps_inferring(node: ast.FunctionDef) -> bool:
-    return len(node.decorator_list) == 1 and named(node.decorator_list[0], ("staticmethod", "classmethod"))
+    return len(node.decorator_list) == 1 and named(node.decorator_list[0], ("staticmethod", "classmethod", "property"))
 
 
 def leaves_open(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None) -> bool:

@@ -106,6 +106,7 @@ class ModelField:
     strip: bool = False
     choices: tuple[str, ...] = ()
     schema_extra: dict[str, object] = field(default_factory=dict)
+    untyped: bool = False
     serializer: Serialization | None = None
     enforced: Constraints | None = None
 

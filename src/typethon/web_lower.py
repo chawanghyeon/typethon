@@ -22,9 +22,10 @@ from typethon.errors import Diagnostics, error_at, help_only
 from typethon.function_rules import GENERATOR
 from typethon.natives import built
 from typethon.types import EXCEPTIONS, NONE, ancestors
+from typethon.web_classify import embeds_body, flat_body
 from typethon.web_gzip import GZIP_PRELUDE
 from typethon.web_handlers import Handling, handler_of, socket_handler_of
-from typethon.web_inline import Expansion, bound_names, expanded, yield_of, yielded_name
+from typethon.web_inline import Expansion, bound_names, expanded, typed, yield_of, yielded_name
 from typethon.web_middleware import CALL, call_name, installs, layer_name, stacked_layers, streams_live
 from typethon.web_model import (
     Answer,
@@ -39,18 +40,7 @@ from typethon.web_model import (
     WebServer,
 )
 from typethon.web_names import ENTRY, V, w
-from typethon.web_params import (
-    BODY_KINDS,
-    FORM_KINDS,
-    Function,
-    Unit,
-    cache_key,
-    embeds_body,
-    flat_body,
-    is_mutable,
-    leaf,
-    returns_of,
-)
+from typethon.web_params import BODY_KINDS, FORM_KINDS, Function, Unit, cache_key, is_mutable, leaf, written_return
 from typethon.web_prelude import (
     BASE_PATH,
     FILE_PRELUDE,
@@ -168,9 +158,9 @@ def dependency_type(dep: Dependency, unit: Unit) -> str:
     target = unit.defs[dep.func]
     if isinstance(target, ast.ClassDef):
         return target.name
-    returns = returns_of(target)
-    if not dep.yields:
-        return source_text(returns)
+    returns = target.returns
+    if returns is None or not dep.yields:
+        return written_return(target)
     if not isinstance(returns, ast.Subscript):
         raise error_at(returns, Code.INVALID_RETURN_TYPE, GENERATOR)
     return source_text(subscripts(returns)[0])
@@ -274,9 +264,14 @@ class RouteWriter:
         assert isinstance(test, ast.If)
         test.body = inside
         var = yielded_name(node, step.scope) or step.var
-        unset = [] if returns == "None" else built(f"{var}: {returns} = {w('unset')}()", self.route.node)
+        unset = [] if returns == "None" else built(self.unset_text(var, returns, step.dep), self.route.node)
         test.orelse = [*unset, *self.body(rest)]
         return [test]
+
+    def unset_text(self, var: str, returns: str, dep: Dependency) -> str:
+        if returns:
+            return f"{var}: {returns} = {w('unset')}()"
+        return f"{var} = {w('unset')}({dep.func!r})"
 
     def body_kind(self, flat: list[RouteParam]) -> str:
         forms = [p for p in flat if p.kind in FORM_KINDS]
@@ -355,7 +350,7 @@ class RouteWriter:
         if returns == "None":
             self.put(f"if {ok}:\n    {call}" if ok else call)
             return "None"
-        self.put(f"{var}: {returns} = {call} if {ok} else {w('unset')}()" if ok else f"{var} = {call}")
+        self.put(f"{var}{typed(returns)} = {call} if {ok} else {w('unset')}()" if ok else f"{var} = {call}")
         return var
 
     def failure(self, raises: bool) -> str:

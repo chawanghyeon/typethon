@@ -423,20 +423,36 @@ class Callee(MathCalls, ExceptionValues, Temporals):
             return self.enum_method(e, f, recv)
         return self.path_method(e, f, recv) if self.is_path(recv) else None
 
-    def bound_call(self, e: ast.Call, f: ast.Attribute) -> Type:
+    def fill_update(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+        given = self.first_owned(e)
+        if not isinstance(given, DictT):
+            raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`update` takes a dict, got {show(given)}")
+        self.fill(name, given)
+        return self.bound_call(e, f)
+
+    def fill_partial(self, e: ast.Call, f: ast.Attribute) -> Type | None:
         partial = self.partial_kind(f.value, ast.List)
         if partial is not None and f.attr == "append":
             no_keywords(e)
             self.calls[e] = Intrinsic.APPEND
             return self.fill_list(e, f, partial)
+        filling = self.partial_kind(f.value, ast.Dict)
+        if filling is not None and f.attr == "update" and len(e.args) == 1 and not e.keywords:
+            return self.fill_update(e, f, filling)
         started = self.partial_kind(f.value, ast.Call)
-        if started is not None and f.attr == "add":
-            no_keywords(e)
-            self.calls[e] = Intrinsic.SET_ADD
-            (item,) = self.args(e, [(None, Mode.OWN)], "`add`")
-            self.fill(started, set_type(item, e.args[0]))
-            self.expr(f.value, None, Mode.INOUT)
-            return NONE
+        if started is None or f.attr != "add":
+            return None
+        no_keywords(e)
+        self.calls[e] = Intrinsic.SET_ADD
+        (item,) = self.args(e, [(None, Mode.OWN)], "`add`")
+        self.fill(started, set_type(item, e.args[0]))
+        self.expr(f.value, None, Mode.INOUT)
+        return NONE
+
+    def bound_call(self, e: ast.Call, f: ast.Attribute) -> Type:
+        filled = self.fill_partial(e, f)
+        if filled is not None:
+            return filled
         if f.attr in ASYNC_ITERATOR_METHODS:
             self.pinned.add(f.value)
         recv = self.base_type(f.value)

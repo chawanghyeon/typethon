@@ -279,6 +279,16 @@ def starred(args: list[ast.expr]) -> bool:
     return any(isinstance(a, ast.Starred) for a in args)
 
 
+def literal_type_name(e: ast.AST | None) -> str | None:
+    if isinstance(e, ast.Constant) and type(e.value) in (bool, int, float, str):
+        return type(e.value).__name__
+    return None
+
+
+def subscripted_name(e: ast.expr) -> ast.Name | None:
+    return e.value if isinstance(e, ast.Subscript) and isinstance(e.value, ast.Name) else None
+
+
 def is_false(e: ast.AST) -> bool:
     return isinstance(e, ast.Constant) and e.value is False
 
@@ -540,6 +550,37 @@ def head_name(e: ast.expr) -> str | None:
 
 def classes_by_name(nodes: Iterable[ast.AST]) -> dict[str, ast.ClassDef]:
     return {n.name: n for n in nodes if isinstance(n, ast.ClassDef)}
+
+
+def endless(stmt: ast.While) -> bool:
+    return isinstance(stmt.test, ast.Constant) and bool(stmt.test.value)
+
+
+def stops_while(stmt: ast.While) -> bool:
+    return endless(stmt) and not any(isinstance(n, ast.Break) for n in ast.walk(stmt))
+
+
+def stops_try(stmt: ast.Try) -> bool:
+    if stmt.finalbody and not may_fall_off(stmt.finalbody):
+        return True
+    through = may_fall_off([*stmt.body, *stmt.orelse])
+    return not through and not any(may_fall_off(h.body) for h in stmt.handlers)
+
+
+def stops_here(stmt: ast.stmt) -> bool:
+    if isinstance(stmt, ast.Return | ast.Raise):
+        return True
+    if isinstance(stmt, ast.If):
+        return not may_fall_off(stmt.body) and not may_fall_off(stmt.orelse)
+    if isinstance(stmt, ast.With | ast.AsyncWith):
+        return not may_fall_off(stmt.body)
+    if isinstance(stmt, ast.While):
+        return stops_while(stmt)
+    return isinstance(stmt, ast.Try) and stops_try(stmt)
+
+
+def may_fall_off(body: list[ast.stmt]) -> bool:
+    return not any(stops_here(stmt) for stmt in body)
 
 
 def functions_by_name(body: Iterable[ast.AST]) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:

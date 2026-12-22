@@ -11,8 +11,10 @@ from typethon.astutil import (
     defines,
     has_yield,
     is_ellipsis,
+    is_none,
     is_number,
     keyword_defaults,
+    literal_type_name,
     own_nodes,
     placed,
     positional_defaults,
@@ -26,7 +28,6 @@ from typethon.class_shape import constant, initializer
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
 from typethon.model_fields import text_keyed
-from typethon.model_types import expand
 from typethon.types import (
     BOOL,
     BYTES,
@@ -51,7 +52,7 @@ from typethon.types import (
     show,
 )
 from typethon.url_types import is_url
-from typethon.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam, Security, SecurityScheme
+from typethon.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam, SecurityScheme
 
 WEB_ROOTS = ("fastapi", "starlette")
 ANNOTATED = ("typing.Annotated", "typing_extensions.Annotated")
@@ -189,6 +190,9 @@ class Callee:
     call: str
     node: Definition
     receiver: bool
+
+
+GUESSED = "guessed_type"
 
 
 def callee_of(unit: Unit, e: ast.expr) -> Callee | None:
@@ -593,14 +597,17 @@ def texts_in(value: object) -> list[str] | None:
     return [str(v) for v in value]
 
 
-def returns_of(node: Function) -> ast.expr:
-    if node.returns is None:
-        raise error_at(
-            node,
-            Code.MISSING_ANNOTATION,
-            f"`{node.name}` needs a return type, as `-> Session`, for the routes that use it",
-        )
-    return node.returns
+def inferred_return(node: Function) -> str:
+    nodes = own_nodes(node)
+    if has_yield(nodes):
+        valued = any(isinstance(n, ast.Yield) and n.value is not None for n in nodes)
+    else:
+        valued = any(isinstance(n, ast.Return) and n.value is not None and not is_none(n.value) for n in nodes)
+    return "" if valued else "None"
+
+
+def written_return(node: Function) -> str:
+    return inferred_return(node) if node.returns is None else source_text(node.returns)
 
 
 def signature(node: Function) -> list[tuple[ast.arg, ast.expr | None]]:
@@ -763,232 +770,5 @@ def cache_key(dep: Dependency) -> str:
     return f"{dep.func}|{','.join(sorted(set(dep.scopes))) if used else ''}"
 
 
-class Classifier:
-    def __init__(self, unit: Unit, path_names: frozenset[str], overrides: dict[str, ast.expr] | None = None) -> None:
-        self.unit = unit
-        self.path_names = path_names
-        self.overrides = overrides or {}
-        self.stack: list[str] = []
-        self.chain: tuple[str, ...] = ()
-
-    def params(self, node: Definition, receiver: bool = False) -> list[RouteParam]:
-        pairs = class_signature(node) if isinstance(node, ast.ClassDef) else signature(node)[1 if receiver else 0 :]
-        return [self.param(arg, default) for arg, default in pairs]
-
-    def chosen(
-        self, arg: ast.arg, metadata: list[ast.expr], default: ast.expr | None
-    ) -> tuple[Marker | None, ast.expr | None]:
-        found = [m for m in (marker(e, self.unit) for e in metadata) if m is not None]
-        written = None if default is None else marker(default, self.unit)
-        if found and written is not None:
-            raise error_at(
-                arg,
-                Code.INVALID_ARGUMENTS,
-                f"`{arg.arg}` names its FastAPI marker in `Annotated` and again as its default",
-            )
-        if written is not None:
-            return written, None
-        return (found[-1] if found else None), default
-
-    def param(self, arg: ast.arg, default: ast.expr | None) -> RouteParam:
-        if arg.annotation is None:
-            raise error_at(
-                arg,
-                Code.MISSING_ANNOTATION,
-                f"`{arg.arg}` needs a type: FastAPI reads where its value comes from in the annotation",
-            )
-        base, metadata = split_annotated(arg.annotation, self.unit)
-        chosen, plain = self.chosen(arg, metadata, default)
-        if chosen is not None and chosen.name in DEPENDS:
-            return self.dependency_param(arg, base, chosen, plain)
-        special = self.special(arg, base)
-        return special if special is not None else self.field_param(arg, base, chosen, plain)
-
-    def special(self, arg: ast.arg, base: ast.expr) -> RouteParam | None:
-        name = self.unit.imports.web_name(base)
-        if name in UNSUPPORTED_SPECIAL:
-            raise error_at(base, Code.UNSUPPORTED_SYNTAX, f"`{name}` parameters are not supported yet")
-        if name not in SPECIAL:
-            return None
-        return RouteParam(arg.arg, SPECIAL[name], ModelField(arg.arg, ClassT(name), arg), scopes=self.chain)
-
-    def is_model(self, t: Type) -> bool:
-        inner = t.inner if isinstance(t, OptT) else t
-        return isinstance(inner, ClassT) and self.unit.is_model_name(inner.name)
-
-    def kind(self, arg: ast.arg, t: Type, chosen: Marker | None) -> ParamKind:
-        in_path = arg.arg in self.path_names
-        if chosen is not None:
-            kind = MARKERS[chosen.name]
-            if in_path != (kind is ParamKind.PATH):
-                where = "is in the path, so it is a `Path` parameter" if in_path else "is not in the path of the route"
-                raise error_at(arg, Code.INVALID_ARGUMENTS, f"`{arg.arg}` {where}")
-            return kind
-        if in_path:
-            return ParamKind.PATH
-        if is_file(t):
-            return ParamKind.FILE
-        return ParamKind.BODY if is_complex(t) else ParamKind.QUERY
-
-    def default_of(
-        self, arg: ast.arg, kind: ParamKind, options: dict[str, ast.expr], plain: ast.expr | None
-    ) -> ast.expr | None:
-        if "default" in options and plain is not None:
-            raise error_at(
-                plain, Code.INVALID_ARGUMENTS, f"`{arg.arg}` gives its default in `Annotated` and again as its value"
-            )
-        given = options.get("default", plain)
-        required = given is None or is_ellipsis(given)
-        if kind is ParamKind.PATH and not required:
-            raise error_at(
-                arg, Code.INVALID_ARGUMENTS, f"the path parameter `{arg.arg}` is always given, so it takes no default"
-            )
-        return None if required else given
-
-    def field_param(self, arg: ast.arg, base: ast.expr, chosen: Marker | None, plain: ast.expr | None) -> RouteParam:
-        base, limits = expand(base)
-        t = field_type(base, self.unit)
-        kind = self.kind(arg, t, chosen)
-        options = {**limits, **({} if chosen is None else chosen.options)}
-        check_options(chosen.name if chosen else kind.value, kind, options)
-        if kind not in BODY_KINDS and not is_scalar(t) and not (chosen is not None and self.is_model(t)):
-            raise error_at(
-                base,
-                Code.INVALID_ARGUMENT_TYPE,
-                f"a {kind.value} parameter is a scalar or a list of scalars, so `{source_text(base)}` goes in the body",
-            )
-        info = model_field(arg, t, kind, options, self.unit)
-        info.default = self.default_of(arg, kind, options, plain)
-        embed = flag(options, "embed", Literals(self.unit), False)
-        return RouteParam(arg.arg, kind, info, embed)
-
-    def dependency_param(self, arg: ast.arg, base: ast.expr, chosen: Marker, plain: ast.expr | None) -> RouteParam:
-        if plain is not None:
-            raise error_at(
-                plain,
-                Code.INVALID_ARGUMENTS,
-                f"`{arg.arg}` has `{chosen.name}` in `Annotated`, so it takes no default value",
-            )
-        callee = chosen.first if chosen.first is not None else base
-        dep = self.dependency(callee, chosen)
-        return RouteParam(
-            arg.arg, ParamKind.DEPENDS, ModelField(arg.arg, field_type(base, self.unit), arg), depends=dep
-        )
-
-    def dependency(self, callee: ast.expr, chosen: Marker, overridable: bool = True) -> ScopedDependency:
-        literals = Literals(self.unit)
-        check_depends(chosen, literals)
-        own = own_scopes(chosen.options, literals)
-        target = callee_of(self.unit, callee)
-        if target is None:
-            raise error_at(
-                callee,
-                Code.UNSUPPORTED_SYNTAX,
-                f"`{source_text(callee)}` is not a function, class, callable object or method of this program; "
-                "a security scheme object is not supported yet",
-            )
-        if target.name in self.stack:
-            raise error_at(callee, Code.INVALID_CALL, f"`{target.name}` depends on itself")
-        yields = is_generator(target.node)
-        if yields and target.receiver:
-            raise error_at(target.node, Code.UNSUPPORTED_SYNTAX, "a method used as a dependency does not yield yet")
-        outer, self.chain = self.chain, tuple(dict.fromkeys([*self.chain, *own]))
-        self.stack.append(target.name)
-        params = self.params(target.node, target.receiver)
-        found = self.overridden(target, chosen) if overridable else None
-        self.stack.pop()
-        chain, self.chain = self.chain, outer
-        scheme = self.unit.schemes.get(target.name)
-        return ScopedDependency(
-            func=target.name,
-            params=params,
-            is_async=isinstance(target.node, ast.AsyncFunctionDef),
-            yields=yields,
-            use_cache=flag(chosen.options, "use_cache", literals, True),
-            call=target.call,
-            returns=self.returned(target),
-            override=found,
-            security=Security(scheme, own) if scheme is not None or chosen.name == "Security" else None,
-            scopes=chain,
-            uses_scopes=bool(own) or scheme is not None or uses_scopes(params),
-        )
-
-    def returned(self, target: Callee) -> str | None:
-        node = target.node
-        return source_text(returns_of(node)) if target.receiver and not isinstance(node, ast.ClassDef) else None
-
-    def overridden(self, target: Callee, chosen: Marker) -> ScopedDependency | None:
-        given = self.overrides.get(target.name)
-        if given is None:
-            return None
-        found = self.dependency(given, Marker("Depends", chosen.call, {}, given), False)
-        if flat_body(found.params, []):
-            raise error_at(given, Code.UNSUPPORTED_SYNTAX, "a function that overrides a dependency reads no body")
-        return found
-
-
-def route_dependency(
-    e: ast.expr, unit: Unit, path_names: frozenset[str], overrides: dict[str, ast.expr] | None = None
-) -> ScopedDependency:
-    found = marker(e, unit)
-    if found is None or found.name not in DEPENDS or found.first is None:
-        raise error_at(
-            e,
-            Code.INVALID_ARGUMENTS,
-            "`dependencies` holds `Depends(function)` calls",
-            help_only("write `Depends(function)`"),
-        )
-    return Classifier(unit, path_names, overrides).dependency(found.first, found)
-
-
-def flat_body(params: list[RouteParam], dependencies: list[Dependency]) -> list[RouteParam]:
-    own = [p for p in params if p.kind in BODY_KINDS]
-    nested = [q for d in dependencies for q in flat_body(d.params, [])]
-    below = [q for p in params if p.depends is not None for q in flat_body(p.depends.params, [])]
-    return [*own, *nested, *below]
-
-
-def embeds_body(fields: list[RouteParam], unit: Unit) -> bool:
-    if not fields:
-        return False
-    if len({f.name for f in fields}) > 1 or fields[0].embed:
-        return True
-    first = fields[0]
-    is_model = isinstance(first.info.type, ClassT) and unit.is_model_name(first.info.type.name)
-    return first.kind in FORM_KINDS and not is_model
-
-
-def path_names_of(template: str) -> frozenset[str]:
-    return frozenset(m.group(1) for m in re.finditer(r"\{([^}:]+)(?::[^}]*)?\}", template))
-
-
-def has_marker(e: ast.expr | None, unit: Unit) -> bool:
-    return e is not None and marker(e, unit) is not None
-
-
-def unmarked(ann: ast.expr, unit: Unit) -> ast.expr:
-    base, metadata = split_annotated(ann, unit)
-    return base if any(marker(m, unit) is not None for m in metadata) else ann
-
-
-def touched(arg: ast.arg, default: ast.expr | None, unit: Unit) -> bool:
-    if arg.annotation is not None and unmarked(arg.annotation, unit) is not arg.annotation:
-        return True
-    return has_marker(default, unit)
-
-
-def rewrite_signature(node: Function, unit: Unit, receiver: bool = False) -> None:
-    if node.args.vararg is not None or node.args.kwarg is not None:
-        return
-    pairs = signature(node)
-    kept, rest = (pairs[:1], pairs[1:]) if receiver else ([], pairs)
-    if not any(touched(arg, default, unit) for arg, default in rest):
-        return
-    for arg, _ in rest:
-        if arg.annotation is not None:
-            arg.annotation = unmarked(arg.annotation, unit)
-    node.args.posonlyargs = []
-    node.args.args = [arg for arg, _ in kept]
-    node.args.defaults = []
-    node.args.kwonlyargs = [arg for arg, _ in rest]
-    node.args.kw_defaults = [None if has_marker(d, unit) else d for _, d in rest]
+def literal_kind(default: ast.expr | None) -> str:
+    return literal_type_name(default) or "str"

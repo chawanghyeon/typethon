@@ -18,6 +18,7 @@ from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only, restore
 from typethon.model_fields import text_keyed
 from typethon.syntax import validate_annotation_order
+from typethon.web_classify import Classifier, path_names_of, route_dependency
 from typethon.web_ids import evaluated_id
 from typethon.web_lower import WebProgram, lower_program
 from typethon.web_model import (
@@ -34,7 +35,6 @@ from typethon.web_model import (
 from typethon.web_mounts import Mounts
 from typethon.web_names import SHOWN
 from typethon.web_params import (
-    Classifier,
     Function,
     Literals,
     Unit,
@@ -43,8 +43,6 @@ from typethon.web_params import (
     field_type,
     flag,
     keywords,
-    path_names_of,
-    route_dependency,
     table_of,
     text_option,
     texts_in,
@@ -450,6 +448,14 @@ class Scanner(Mounts):
         found = int_literal(e)
         return found if found is not None else self.unit.imports.status(e)
 
+    def typed_handler(self, function: str, exception: str) -> None:
+        node = self.unit.defs.get(function)
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            return
+        for arg, name in zip(node.args.args, ["WebRequest", exception], strict=False):
+            if arg.annotation is None and name != "Exception":
+                arg.annotation = loaded(name, arg)
+
     def handle(self, target: Router, exception: ast.expr, function: str) -> None:
         app = self.require_app(target, exception)
         code = self.status_key(exception)
@@ -458,13 +464,16 @@ class Scanner(Mounts):
                 app.handlers["Exception"] = function
             else:
                 app.statuses[code] = function
+                self.typed_handler(function, "HTTPException")
             return
         name = self.unit.imports.web_name(exception) or (exception.id if isinstance(exception, ast.Name) else None)
         if name is None:
             raise error_at(exception, Code.INVALID_EXCEPT, "an exception handler is registered for an exception class")
         if name in SOCKET_ERRORS:
             raise error_at(exception, Code.UNSUPPORTED_SYNTAX, f"a handler for `{name}` is not supported yet")
-        app.handlers["HTTPException" if name == "StarletteHTTPException" else name] = function
+        kept = "HTTPException" if name == "StarletteHTTPException" else name
+        app.handlers[kept] = function
+        self.typed_handler(function, kept)
 
     def decorated(self, node: Function) -> None:
         kept: list[ast.expr] = []

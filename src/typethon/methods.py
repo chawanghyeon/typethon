@@ -157,6 +157,8 @@ class Methods(Files):
         self.define_local(name, t, target.id)
         self.types[target] = t
         self.types[literal] = t
+        if isinstance(literal, ast.Dict):
+            self.displays[name] = literal
         if isinstance(t, SetT) and isinstance(literal, ast.Call):
             self.calls[literal] = t
 
@@ -530,11 +532,14 @@ class Methods(Files):
         assert isinstance(looped, SetT)
         return kind(looped.elem)
 
+    def first_owned(self, e: ast.Call) -> Type:
+        return self.expr(e.args[0], None, Mode.OWN)
+
     def tuple_of(self, e: ast.Call) -> Type:
         no_keywords(e)
         if len(e.args) != 1:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`tuple` takes one iterable, got {len(e.args)} arguments")
-        t = self.expr(e.args[0], None, Mode.OWN)
+        t = self.first_owned(e)
         assert isinstance(t, ListT)
         self.calls[e] = Intrinsic.TUPLE_OF
         return VarTupleT(t.elem)

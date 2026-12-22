@@ -9,6 +9,7 @@ from typethon.astutil import (
     assigned_target,
     is_none,
     is_place,
+    may_fall_off,
     method_call,
     placed,
     plain_names,
@@ -19,6 +20,7 @@ from typethon.astutil import (
 )
 from typethon.codes import Code
 from typethon.collect import (
+    merged_literals,
     mismatch,
 )
 from typethon.context import CheckContext
@@ -42,9 +44,11 @@ from typethon.syntax import (
     stored_roots,
 )
 from typethon.types import (
+    BOOL,
     CATCH_ALL,
     EXCEPTION,
     EXCEPTIONS,
+    FALSE,
     INFERRED,
     KEY_KINDS,
     NONE,
@@ -66,6 +70,7 @@ from typethon.types import (
     hashable,
     holds_views,
     immutable,
+    members_of,
     present,
     shared_items,
     show,
@@ -439,8 +444,43 @@ class Statements(CheckContext):
 
     def widen_return(self, func: Func, t: Type) -> None:
         if func.node.returns is None and t != NONE and not isinstance(t, OptT):
-            self.module.modes.returns[func.name] = OptT(t)
-            raise CompileError()
+            self.widened(func, OptT(t))
+
+    def widened(self, func: Func, t: Type) -> None:
+        self.module.modes.widen(func.name, t)
+        raise CompileError()
+
+    def join_return(self, func: Func, got: Type, value: ast.expr) -> None:
+        if func.node.returns is not None or got == NONE or func.lends is not RefMode.NEVER or func.generator:
+            return
+        have = func.returned
+        none = isinstance(have, OptT) or isinstance(got, OptT)
+        parts = [
+            part for t in (have, got) if t is not None for part in members_of(t.inner if isinstance(t, OptT) else t)
+        ]
+        if self.only_false(func):
+            parts = [FALSE if part == BOOL else part for part in parts]
+        self.widened(func, self.union_type(value, merged_literals(list(dict.fromkeys(parts))), none))
+
+    def only_false(self, func: Func) -> bool:
+        returns = [n.value for n in own_nodes(func.node) if isinstance(n, ast.Return)]
+        flags = [v.value for v in returns if isinstance(v, ast.Constant) and isinstance(v.value, bool)]
+        return bool(flags) and not any(flags)
+
+    def end_open(self, func: Func) -> None:
+        returned = func.returned
+        if func.node.returns is not None or func.generator or self.is_lambda_func(func) or returned in (NONE, INFERRED):
+            return
+        if isinstance(returned, OptT) or not may_fall_off(func.node.body):
+            return
+        self.widened(func, OptT(returned))
+
+    def close_end(self, func: Func) -> None:
+        if func.node.returns is not None or not isinstance(func.returned, OptT) or func.generator:
+            return
+        if not self.is_lambda_func(func) and may_fall_off(func.node.body):
+            end = func.node.body[-1] if func.node.body else func.node
+            func.node.body.append(placed(ast.Return(placed(ast.Constant(None), end)), end))
 
     def first_return(self, func: Func, value: ast.expr) -> Type:
         if func.lends is RefMode.NEVER:
@@ -491,6 +531,7 @@ class Statements(CheckContext):
             self.widen_return(func, ret)
         t = self.owned_return(func, value, ret)
         if t != ret:
+            self.join_return(func, t, value)
             raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(ret)}, got {show(t)}")
 
     def owned_return(self, func: Func, value: ast.expr, ret: Type | None) -> Type:

@@ -20,6 +20,10 @@ class Expansion:
     returns: str
 
 
+def typed(returns: str) -> str:
+    return f": {returns}" if returns else ""
+
+
 def yield_of(node: Function) -> ast.expr | None:
     points = [n for n in own_nodes(node) if isinstance(n, ast.Yield)]
     returns = first_return(node)
@@ -62,8 +66,8 @@ class Expanded(ScopeMap):
         value = node.value.value
         kept: list[ast.stmt] = []
         if value is not None and not (isinstance(value, ast.Name) and value.id.startswith("$")):
-            [stmt] = built(f"{self.ex.var}: {self.ex.returns} = 0", node) if self.ex.returns != "None" else [node]
-            if isinstance(stmt, ast.AnnAssign):
+            [stmt] = built(f"{self.ex.var}{typed(self.ex.returns)} = 0", node) if self.ex.returns != "None" else [node]
+            if isinstance(stmt, ast.AnnAssign | ast.Assign):
                 stmt.value = value
                 kept = [stmt]
         return [*kept, *self.rest()]

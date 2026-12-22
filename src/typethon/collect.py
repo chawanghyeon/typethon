@@ -114,6 +114,7 @@ GENERICS = (
     "Mapping",
     "asyncio_Task",
 )
+BARE_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(IMPORTED_MODULES)
 RESERVED |= {"None", "True", "False"}
@@ -381,6 +382,8 @@ class Collector(CheckContext):
     def declared_type(self, name: str) -> Type | None:
         if name == "Any" and JSON_VALUE in self.classes:
             return JSONV
+        if name in BARE_CONTAINERS and JSON_VALUE in self.classes:
+            return BARE_CONTAINERS[name]
         if name in self.type_aliases:
             return self.alias_type(name)
         if name in self.new_types:

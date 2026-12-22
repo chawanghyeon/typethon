@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/login/alice?password=secret"},
+  {"method": "GET", "path": "/login/alice?password=nope"},
+  {"method": "GET", "path": "/login/carol?password=x"},
+  {"method": "GET", "path": "/users/bob"},
+  {"method": "GET", "path": "/users/zed"}
+]

@@ -17,10 +17,11 @@ from typethon.errors import Diagnostics, error_at, help_only
 from typethon.exception_classes import base_initializer
 from typethon.import_forms import given_arguments
 from typethon.natives import made_name
+from typethon.web_classify import rewrite_signature
 from typethon.web_handlers import JsonText
 from typethon.web_lower import WebProgram
 from typethon.web_names import CANONICAL, CHANGED, V, intrinsic_call
-from typethon.web_params import Function, Unit, keywords, leaf, rewrite_signature, signature
+from typethon.web_params import Function, Unit, keywords, leaf, signature
 from typethon.web_stream import collected, makes_async
 from typethon.web_tasks import Scheduled
 from typethon.web_urls import Urls, lower_url_call

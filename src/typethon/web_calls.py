@@ -16,6 +16,7 @@ from typethon.types import (
     ClassT,
     CoroT,
     DictT,
+    IterT,
     ListT,
     Mode,
     OptT,
@@ -179,7 +180,18 @@ class WebCalls(CheckContext):
         self.site(e, WebSite("read", number_of(e.args[1]), expected), [self.web_request(e)])
         return expected
 
+    def result_of(self, e: ast.expr) -> Type:
+        func = self.funcs.get(text_of(e))
+        if func is None:
+            raise InternalError(f"a route names `{text_of(e)}`, which is no function")
+        self.settled(func, e)
+        if isinstance(func.ret, IterT):
+            return func.ret.item
+        return func.ret.result if isinstance(func.ret, CoroT) else func.ret
+
     def web_unset(self, e: ast.Call, expected: Type | None) -> Type:
+        if e.args:
+            expected = self.result_of(e.args[0])
         if expected is None:
             raise InternalError("a route leaves a variable without a type unset")
         self.site(e, WebSite("unset", 0, expected), [])

@@ -507,9 +507,12 @@ Structures that would hold references, such as graphs, hold list indices instead
   a function or method: its type is the type of its first `return value`, and `None` when it has no such `return`,
   as TypeScript infers it, and a method may be called above the place it is defined. A bare `return` or
   `return None` beside `return value` is an error that suggests `-> T | None`; a recursive call needs a `return`
-  above it that settles the type, or the error asks for the annotation. `main` and `__init__` return `None`. The
-  annotation stays required in an extension module, on a generator, a decorated function (`@property`,
-  `@contextmanager`), `__enter__` and `__exit__`, a protocol or abstract method, a generic function and a method of
+  above it that settles the type, or the error asks for the annotation. A function that returns a value on one path
+  and ends without a `return` on another returns `T | None`; a function whose `return`s give different types returns
+  their union, and `if not user:` on `Account | bool` narrows `user` to `Account` after it, as `False` is the only
+  `bool` such a function returns. `main` and `__init__` return `None`. The
+  annotation stays required in an extension module, on a generator, a decorated function (`@contextmanager`; a
+  `@property` infers it), `__enter__` and `__exit__`, a protocol or abstract method, a generic function and a method of
   a generic class, and a function whose result a module value needs before it is built.
   Locals take the type of their first assignment. `x: T` without a
   value gives `x` the type `T` at the first assignment of `x` that follows, and the paths that reach a use of `x`
@@ -1868,7 +1871,14 @@ documentation pages included. Anything outside the lists below is rejected with 
 - `Depends(f)`, `Depends(instance)` of a module constant whose class defines `__call__`, `Security(f, scopes=[...])`, `Annotated[C, Depends()]` for a class and `dependencies=[...]` run in
   FastAPI's order, each function once per request unless `use_cache=False`. A `def` or `async def` that yields once is
   written into the route around the rest of it, as `with` would hold it, so what follows the `yield` runs after the
-  handler and an exception of the handler is raised at the `yield`.
+  handler and an exception of the handler is raised at the `yield`. A dependency may leave out its return type, as
+  any function may: the route takes the type its `return` gives, or `yield` for a generator, and `None` when it gives
+  nothing. A route parameter without a type is a `str` (or the type of its default literal), `commons=Depends(C)` of a
+  class `C` is a `C`, and an exception handler's `request, exc` take `Request` and the exception class its decorator
+  names, `HTTPException` for a status. A bare `dict` or `list` in a model field, parameter or return type is
+  `dict[str, Any]` or `list[Any]`, as in FastAPI. An empty `{}` that `update` first fills takes the type of that
+  argument. A cached function (`@lru_cache`, `@cache`) leaves out its return type when every `return` is the same
+  class call or literal.
   The callee is a function, a class, an instance of a program class that has `__call__` (`Depends(pager)`) or a method of
   such an instance (`Depends(scale.scaled)`); a method that yields is rejected. `app.dependency_overrides[f] = g` and
   `app.dependency_overrides = {f: g}` at the top of the module replace `f` by `g`, a function, class or instance of the

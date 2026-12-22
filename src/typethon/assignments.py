@@ -13,6 +13,7 @@ from typethon.astutil import (
     named,
     only_name,
     source_text,
+    subscripted_name,
     takes_slice,
 )
 from typethon.codes import Code
@@ -320,6 +321,8 @@ class Assignments(CheckContext):
         )
         if var is not None or annot is not None or not empty or self.bindings.key(target) in self.partial:
             return False
+        if isinstance(value, ast.List | ast.Dict) and self.loosened(value):
+            return False
         self.check_name(target.id, target)
         self.partial[self.bindings.key(target)] = (target, value)
         return True
@@ -355,7 +358,14 @@ class Assignments(CheckContext):
             self.assign_slice(target, value)
             return
         place = self.writable_place(target)
-        require_assignable(value, self.expr(value, place, Mode.OWN), place)
+        try:
+            require_assignable(value, self.expr(value, place, Mode.OWN), place)
+        except CompileError:
+            root = subscripted_name(target)
+            shown = None if root is None else self.displays.get(self.bindings.key(root))
+            if shown is not None:
+                self.loosen(shown)
+            raise
 
     def changed(self, target: ast.Subscript) -> Type:
         t = self.expr(target.value, None, Mode.INOUT)

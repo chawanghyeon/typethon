@@ -620,8 +620,10 @@ class Checker(
         inlined = inline_constants(func.node, self.free[func.node], self.constant_values)
         self.declared = {e: self.constant_types[name] for e, name in inlined.items() if name in self.constant_types}
         self.frozen |= frozen_displays(func.node)
+        self.close_end(func)
         self.block(func.node.body)
         if func.node not in self.errors.broken:
+            self.end_open(func)
             self.close_return(func)
             self.unfilled()
         self.share_mutability(func)
@@ -686,15 +688,18 @@ class Checker(
         t = self.expr(test, BOOL, Mode.READ)
         if t in ZERO_IS_FALSE or sized(t) or (isinstance(t, OptT) and self.tests_presence(t.inner)):
             self.truthy.add(test)
-        elif not self.object_truth(test, t) and t != BOOL:
+        elif not self.object_truth(test, t) and not self.union_truth(test, t) and t != BOOL:
             raise condition_error(test, t)
+
+    def no_truth_method(self, t: Type) -> bool:
+        return all(self.method_of(t, name) is None for name in ("__bool__", "__len__"))
 
     def tests_presence(self, t: Type) -> bool:
         if isinstance(t, EnumT):
             enum = self.enums[t.name]
             return not enum.mixin or all(enum.values)
         if isinstance(t, ClassT | DynT):
-            return all(self.method_of(t, name) is None for name in ("__bool__", "__len__"))
+            return self.no_truth_method(t)
         return t in ZERO_IS_FALSE or t == BOOL or sized(t)
 
     def object_truth(self, test: ast.expr, t: Type) -> bool:

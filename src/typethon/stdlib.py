@@ -45,6 +45,7 @@ from typethon.stdlib_forms import (
     chain_arguments,
     counter_arguments,
     getter_lambda,
+    guessed_return,
     has_keyword,
     is_text_mode,
     namedtuple_fix,
@@ -536,6 +537,7 @@ class Rewriter(FactoryRewriter):
         found = [size for d in stmt.decorator_list if (size := self.cache_decorator(d)) is not None]
         if not found:
             return [stmt]
+        stmt.returns = stmt.returns or guessed_return(stmt)
         reason = "has no other decorator" if len(stmt.decorator_list) != 1 else cache_problem(stmt, self.executable)
         if reason is not None:
             self.problems.append(error_at(stmt, Code.UNSUPPORTED_SYNTAX, f"a cached function {reason}"))

@@ -6,7 +6,7 @@ from typethon.errors import Diagnostics, error_at
 from typethon.natives import built
 from typethon.web_names import made
 
-PRELUDE_IMPORTS = "from typing import Self\nfrom typethon import inout\n"
+PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout\n"
 JSON_VALUE_SOURCE = """
 class JsonValue:
     def __init__(self, text: str, objects: bool = False, shared: bool = False) -> None:
@@ -77,6 +77,16 @@ class JsonValue:
         if default is None:
             return ttw__json_child(ttw__web_get(self.text, key, "null"))
         return ttw__json_child(ttw__web_get(self.text, key, default.text))
+
+    def __iter__(self) -> "Iterator[JsonValue]":
+        if self.objects:
+            ttw__json_objects()
+        keyed = self.text.startswith("{")
+        for i in range(ttw__web_size(self.text)):
+            if keyed:
+                yield ttw__web_native(ttw__web_key(self.text, i))
+            else:
+                yield ttw__json_child(ttw__web_item(self.text, str(i)))
 
     def keys(self) -> list[str]:
         if self.objects:

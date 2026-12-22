@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/common/"},
+  {"method": "GET", "path": "/common/?q=a&skip=2"},
+  {"method": "GET", "path": "/token/"},
+  {"method": "GET", "path": "/token/", "headers": {"x-token": "abc"}},
+  {"method": "GET", "path": "/counter/"},
+  {"method": "GET", "path": "/session/"}
+]

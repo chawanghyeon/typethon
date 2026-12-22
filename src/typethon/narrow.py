@@ -3,10 +3,24 @@ from collections.abc import Callable
 from types import UnionType
 from typing import TypeGuard
 
-from typethon.astutil import is_none, is_not, is_store, names_within
+from typethon.astutil import called, endless, is_none, is_not, is_store, loaded, names_within
 from typethon.context import CheckContext, LoopExits, Narrowed, R
 from typethon.errors import CompileError, span_of
-from typethon.types import NONE, LitT, Mode, OptT, Type, UnionT, immutable, joined_literal
+from typethon.program import Rewrite
+from typethon.types import (
+    BOOL,
+    NONE,
+    ClassT,
+    DynT,
+    LitT,
+    Mode,
+    OptT,
+    Type,
+    UnionT,
+    immutable,
+    is_false,
+    joined_literal,
+)
 
 ASSIGNED = ".="
 
@@ -174,7 +188,27 @@ class Narrowing(CheckContext):
 
     def truth_narrowing(self, test: ast.Name | ast.Attribute | ast.NamedExpr) -> tuple[Narrowed, Narrowed]:
         found = self.optional_path(test)
-        return ({}, {}) if found is None else ({found[0]: found[1].inner}, {})
+        if found is not None:
+            return {found[0]: found[1].inner}, {}
+        rewrite = self.truths.get(test)
+        if rewrite is not None and rewrite.negate and rewrite.call in self.instance_tests:
+            is_false_member, otherwise = self.instance_tests[rewrite.call]
+            return otherwise, is_false_member
+        return {}, {}
+
+    def always_true(self, t: Type) -> bool:
+        return isinstance(t, ClassT | DynT) and self.no_truth_method(t)
+
+    def union_truth(self, test: ast.expr, t: Type) -> bool:
+        if not isinstance(test, ast.Name | ast.Attribute) or not isinstance(t, UnionT):
+            return False
+        falsy = [m for m in t.members if is_false(m)]
+        if len(falsy) != 1 or not all(self.always_true(m) for m in t.members if not is_false(m)):
+            return False
+        call = called("isinstance", [test, loaded("bool", test)], test)
+        self.expr(call, BOOL, Mode.READ)
+        self.truths[test] = Rewrite(call, negate=True)
+        return True
 
     def optional_path(self, e: ast.expr) -> tuple[str, OptT] | None:
         key, t = self.path_key(e), self.types.get(e)
@@ -265,8 +299,7 @@ class Narrowing(CheckContext):
             raise CompileError()
 
     def after_loop(self, s: ast.While, end: Narrowed | None, exits: LoopExits) -> None:
-        endless = isinstance(s.test, ast.Constant) and bool(s.test.value)
-        states = [*([] if end is None or endless else [end]), *exits.breaks]
+        states = [*([] if end is None or endless(s) else [end]), *exits.breaks]
         if states:
             self.narrow(common(states))
 

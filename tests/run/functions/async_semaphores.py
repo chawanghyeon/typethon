@@ -4,7 +4,7 @@ import asyncio
 async def job(sem: asyncio.Semaphore, name: str) -> None:
     async with sem:
         print(name, "starts")
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0)
         print(name, "ends")
 
 

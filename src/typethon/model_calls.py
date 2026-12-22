@@ -1,7 +1,16 @@
 import ast
 from collections.abc import Mapping
 
-from typethon.astutil import called, called_on, head_name, placed, string_literal, subscripts, tree_text
+from typethon.astutil import (
+    called,
+    called_on,
+    head_name,
+    placed,
+    string_literal,
+    subscripted_name,
+    subscripts,
+    tree_text,
+)
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
 from typethon.model_fields import ModelDecl
@@ -20,8 +29,9 @@ def class_of(e: ast.expr, decls: Mapping[str, ModelDecl]) -> ModelDecl | None:
 
 
 def instance_name(e: ast.expr) -> str:
-    if isinstance(e, ast.Subscript) and isinstance(e.value, ast.Name):
-        return f"{e.value.id}[{', '.join(tree_text(p) for p in subscripts(e))}]"
+    head = subscripted_name(e)
+    if head is not None and isinstance(e, ast.Subscript):
+        return f"{head.id}[{', '.join(tree_text(p) for p in subscripts(e))}]"
     return e.id if isinstance(e, ast.Name) else ""
 
 
