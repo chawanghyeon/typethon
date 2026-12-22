@@ -6,4 +6,4 @@ RUN git config --global --add safe.directory /work
 WORKDIR /work
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --locked --no-install-project
-ENTRYPOINT ["bash", "-euo", "pipefail", "-c", "rsync -a --exclude .venv --exclude build /src/ /work/ && uv sync -q --locked && exec scripts/check \"$@\"", "check-linux"]
+ENTRYPOINT ["bash", "-euo", "pipefail", "-c", "rsync -a --exclude .venv --exclude build --exclude .claude /src/ /work/ && uv sync -q --locked && exec scripts/check \"$@\"", "check-linux"]

@@ -78,6 +78,7 @@ class CheckContext(ABC):
     records: dict[str, NamedT]
     record_defaults: dict[str, list[ast.expr | None]]
     tuple_indexes: dict[ast.Attribute | ast.Subscript, int]
+    tuple_slices: dict[ast.Subscript, tuple[int, ...]]
 
     @abstractmethod
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...
@@ -159,6 +160,15 @@ class CheckContext(ABC):
 
     @abstractmethod
     def place_type(self, e: ast.expr) -> Type: ...
+
+    @abstractmethod
+    def changed(self, target: ast.Subscript) -> Type: ...
+
+    @abstractmethod
+    def slice_target(self, target: ast.Subscript) -> ListT: ...
+
+    @abstractmethod
+    def slice_bounds(self, part: ast.expr, kind: str) -> None: ...
 
     @abstractmethod
     def is_variable_place(self, e: ast.expr) -> bool: ...

@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `rows` while `first` borrows it
+ --> slice_assign_while_borrowed.py:4:5
+  |
+4 |     rows[0:2] = [[9]]
+  |     ^^^^^^^^^
+
+1 error

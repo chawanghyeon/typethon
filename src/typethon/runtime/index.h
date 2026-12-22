@@ -96,6 +96,12 @@ static int64_t tt_slice_bound(int64_t i, int64_t n, bool back) {
     return i >= n ? n - back : i;
 }
 
+static void tt_slice_size(int64_t got, int64_t want, int line) {
+    char msg[112];
+    snprintf(msg, sizeof msg, "attempt to assign sequence of size %lld to extended slice of size %lld", (long long)got, (long long)want);
+    tt_raise(TT_VALUE_ERROR, msg, line);
+}
+
 static int64_t tt_slice_count(int64_t *start, int64_t *step, int64_t stop, int64_t given, int64_t n, int line) {
     if (*step == 0) {
         tt_raise(TT_VALUE_ERROR, "slice step cannot be zero", line);

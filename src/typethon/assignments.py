@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import access_path, method_call, source_text
+from typethon.astutil import access_path, method_call, source_text, takes_slice
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
@@ -26,8 +26,10 @@ from typethon.types import (
     TupleT,
     Type,
     VarTupleT,
+    copied_items,
     immutable,
     is_copy,
+    shared_items,
     show,
 )
 
@@ -125,8 +127,32 @@ class Assignments(CheckContext):
         if isinstance(target, ast.Subscript) and (name := self.partial_kind(target.value, ast.Dict)) is not None:
             self.fill_dict(target, name, value)
             return
+        if takes_slice(target):
+            self.assign_slice(target, value)
+            return
         place = self.writable_place(target)
         require_assignable(value, self.expr(value, place, Mode.OWN), place)
+
+    def changed(self, target: ast.Subscript) -> Type:
+        t = self.expr(target.value, None, Mode.INOUT)
+        self.check_writable(target)
+        return t
+
+    def slice_target(self, target: ast.Subscript) -> ListT:
+        t = self.changed(target)
+        if not isinstance(t, ListT):
+            raise error_at(target, Code.INVALID_INDEX, f"only a list changes through a slice, got {show(t)}")
+        self.slice_bounds(target.slice, "list")
+        self.types[target] = t
+        return t
+
+    def assign_slice(self, target: ast.Subscript, value: ast.expr) -> None:
+        t = self.slice_target(target)
+        lent = not shared_items(t) or self.is_variable_place(value)
+        got = self.expr(value, t, Mode.READ if lent else Mode.OWN)
+        require_assignable(value, got, t)
+        if lent:
+            copied_items(t, value, f"`{source_text(target)} = {source_text(value)}`")
 
     def check_writable(self, target: ast.expr) -> None:
         if isinstance(target, ast.Subscript) and isinstance(self.types.get(target.value), TupleT | VarTupleT):

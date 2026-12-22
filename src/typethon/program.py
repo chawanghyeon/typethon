@@ -174,6 +174,9 @@ class Intrinsic(Enum):
     CLEAR = "clear"
     EXTEND = "extend"
     ABSORB = "absorb"
+    SPLICE = "splice"
+    SPLICE_MOVE = "splice_move"
+    LIST_DEL_SLICE = "list_del_slice"
     REVERSE = "reverse"
     SORT = "sort"
     LIST_INDEX = "list_index"
@@ -523,6 +526,7 @@ class Program:
     calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]
     tuple_indexes: dict[ast.Attribute | ast.Subscript, int]
+    tuple_slices: dict[ast.Subscript, tuple[int, ...]]
     destructures: dict[ast.Assign, Destructure]
     fresh_subscripts: set[ast.Subscript]
     wraps: dict[ast.expr, OptT | UnionT]

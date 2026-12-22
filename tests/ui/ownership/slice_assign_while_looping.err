@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `xs` while looping over it
+ --> slice_assign_while_looping.py:4:9
+  |
+4 |         xs[1:] = [x]
+  |         ^^^^^^
+
+1 error

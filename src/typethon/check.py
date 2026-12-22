@@ -3,7 +3,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from typethon.assignments import Assignments, partial_hint
-from typethon.astutil import placed, source_text
+from typethon.astutil import int_literal, placed, source_text, takes_slice
 from typethon.callee import Callee
 from typethon.class_shape import base_name, is_none
 from typethon.codes import Code
@@ -129,7 +129,7 @@ class Checker(
         self.uses: dict[ast.expr, Mode] = {}
         self.calls: dict[ast.Call, CallTarget] = {}
         self.arguments: dict[ast.Call, list[ast.expr]] = {}
-        self.tuple_indexes: dict[ast.Attribute | ast.Subscript, int] = {}
+        self.tuple_indexes, self.tuple_slices = {}, {}
         self.destructures: dict[ast.Assign, Destructure] = {}
         self.fresh_subscripts: set[ast.Subscript] = set()
         self.wraps: dict[ast.expr, OptT | UnionT] = {}
@@ -198,6 +198,7 @@ class Checker(
             calls=self.calls,
             arguments=self.arguments,
             tuple_indexes=self.tuple_indexes,
+            tuple_slices=self.tuple_slices,
             destructures=self.destructures,
             fresh_subscripts=self.fresh_subscripts,
             wraps=self.wraps,
@@ -625,8 +626,8 @@ class Checker(
             raise error_at(
                 e,
                 Code.UNSUPPORTED_SYNTAX,
-                "slices are not supported as assignment targets",
-                help_only("build a new list"),
+                "a slice can be assigned or deleted, and not changed with an operator",
+                help_only("write `xs[a:b] = xs[a:b] + ys`"),
             )
         return self.list_item(base, e.slice)
 
@@ -635,13 +636,44 @@ class Checker(
             raise error_at(index, Code.INVALID_INDEX, "a list index must be int")
         return t.elem
 
+    def tuple_slice(self, e: ast.Subscript, base: TupleT) -> Type:
+        assert isinstance(e.slice, ast.Slice)
+        values = [self.literal_bound(b) for b in (e.slice.lower, e.slice.upper, e.slice.step)]
+        if values[2] == 0:
+            raise error_at(e, Code.INVALID_INDEX, "slice step cannot be zero")
+        kept = tuple(range(len(base.elems))[slice(*values)])
+        if not kept:
+            raise error_at(
+                e,
+                Code.INVALID_INDEX,
+                f"this slice of {show(base)} has no items, and a tuple of fixed length is never empty",
+                help_only("use a `tuple[T, ...]`, which can be empty"),
+            )
+        picked = TupleT(tuple(base.elems[i] for i in kept))
+        self.tuple_slices[e] = kept
+        self.fresh_subscripts.add(e)
+        return copied_items(picked, e, "`t[a:b]`")
+
+    def literal_bound(self, b: ast.expr | None) -> int | None:
+        if b is None:
+            return None
+        value = int_literal(b)
+        if value is None:
+            raise error_at(
+                b,
+                Code.INVALID_INDEX,
+                "a slice of a tuple needs int literals, as its length is its type",
+                help_only("annotate it `tuple[T, ...]` to slice with any int"),
+            )
+        return value
+
     def tuple_index(self, e: ast.Subscript, base: TupleT) -> int:
-        part = e.slice
-        if not (isinstance(part, ast.Constant) and type(part.value) is int):
+        i = int_literal(e.slice)
+        if i is None:
             raise error_at(e, Code.INVALID_INDEX, "a tuple index must be an int literal")
-        if not -len(base.elems) <= part.value < len(base.elems):
-            raise error_at(e, Code.INVALID_INDEX, f"tuple index {part.value} is out of range for {show(base)}")
-        self.tuple_indexes[e] = part.value % len(base.elems)
+        if not -len(base.elems) <= i < len(base.elems):
+            raise error_at(e, Code.INVALID_INDEX, f"tuple index {i} is out of range for {show(base)}")
+        self.tuple_indexes[e] = i % len(base.elems)
         return self.tuple_indexes[e]
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
@@ -711,9 +743,11 @@ class Checker(
         if isinstance(e, ast.Subscript) and base == STR and e not in self.entered:
             self.index_bounds(e, "string")
             return STR
-        if isinstance(e, ast.Subscript) and isinstance(base, ListT) and isinstance(e.slice, ast.Slice):
+        if takes_slice(e) and isinstance(base, ListT):
             self.index_bounds(e, "list")
             return copied_items(base, e, "`xs[a:b]`")
+        if takes_slice(e) and isinstance(base, TupleT):
+            return self.tuple_slice(e, base)
         return self.member_type(e, base)
 
     infer_Subscript = infer_Attribute
@@ -733,14 +767,16 @@ class Checker(
         return STR if e.attr == "name" else self.enums[base.name].value_type()
 
     def index_bounds(self, e: ast.Subscript, kind: str) -> None:
-        part = e.slice
+        self.slice_bounds(e.slice, kind)
+        self.fresh_subscripts.add(e)
+
+    def slice_bounds(self, part: ast.expr, kind: str) -> None:
         bounds = [part]
         if isinstance(part, ast.Slice):
             bounds = [b for b in (part.lower, part.upper, part.step) if b is not None]
         for b in bounds:
             if self.expr(b, INT, Mode.READ) != INT:
                 raise error_at(b, Code.INVALID_INDEX, f"a {kind} index must be int")
-        self.fresh_subscripts.add(e)
 
     def infer_BoolOp(self, e: ast.BoolOp, expected: Type | None, use: Mode) -> Type:
         saved = dict(self.narrowed)

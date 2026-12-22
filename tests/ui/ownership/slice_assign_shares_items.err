@@ -1,0 +1,7 @@
+error[shared-reference]: `rows[1:] = more` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+ --> slice_assign_shares_items.py:4:16
+  |
+4 |     rows[1:] = more
+  |                ^^^^
+
+1 error

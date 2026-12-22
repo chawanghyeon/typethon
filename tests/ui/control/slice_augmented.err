@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a slice can be assigned or deleted, and not changed with an operator
+ --> slice_augmented.py:3:5
+  |
+3 |     xs[1:] += [4]
+  |     ^^^^^^
+  = help: write `xs[a:b] = xs[a:b] + ys`
+
+1 error

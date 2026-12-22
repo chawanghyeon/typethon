@@ -104,8 +104,16 @@ def unquoted(e: ast.expr) -> ast.expr:
     return inner
 
 
+def takes_slice(e: ast.AST) -> TypeGuard[ast.Subscript]:
+    return isinstance(e, ast.Subscript) and isinstance(e.slice, ast.Slice)
+
+
 def named(e: ast.AST | None, names: Container[str]) -> TypeGuard[ast.Name]:
     return isinstance(e, ast.Name) and e.id in names
+
+
+def int_literal(e: ast.expr) -> int | None:
+    return e.value if isinstance(e, ast.Constant) and type(e.value) is int else None
 
 
 def string_literal(e: ast.expr) -> str | None:

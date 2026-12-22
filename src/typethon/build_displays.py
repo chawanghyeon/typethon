@@ -154,8 +154,10 @@ class DisplayBuilder(LoopBuilder):
         self.aggregate_of(e, e.elts, dest)
 
     def aggregate_of(self, e: ast.expr, parts: list[ast.expr], dest: Place) -> None:
-        ops = tuple(self.operand(part) for part in parts)
-        self.push(Assign(dest, Aggregate(self.prog.types[e], ops), span_of(e)))
+        self.aggregate(e, [self.operand(part) for part in parts], dest)
+
+    def aggregate(self, e: ast.expr, ops: list[Operand], dest: Place) -> None:
+        self.push(Assign(dest, Aggregate(self.prog.types[e], tuple(ops)), span_of(e)))
 
     def into_Set(self, e: ast.Set, dest: Place) -> None:
         if e not in self.prog.frozen:
@@ -173,7 +175,7 @@ class DisplayBuilder(LoopBuilder):
         for k, v in zip(e.keys, e.values, strict=True):
             assert k is not None
             ops += [self.operand(k), self.operand(v)]
-        self.push(Assign(dest, Aggregate(self.prog.types[e], tuple(ops)), span_of(e)))
+        self.aggregate(e, ops, dest)
 
     into_GeneratorExp = into_ListComp
     into_SetComp = into_ListComp

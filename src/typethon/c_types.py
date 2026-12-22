@@ -240,6 +240,7 @@ def list_values(t: ListT) -> dict[str, str]:
         "item": item,
         "copy_items": copy_items,
         "drop_items": "" if copied else f"for (int64_t i = 0; i < l->len; i++) {drop(t.elem, '&l->data[i]')}",
+        "drop_at": "" if copied else drop(t.elem, "&l->data[p]"),
         "item_copy": duplicate(t.elem, "l->data[i]"),
         "copy_from": duplicate(t.elem, "r->data[i]"),
         "drop_x": "(void)x;" if copied else drop(t.elem, "&x"),

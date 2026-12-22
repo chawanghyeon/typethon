@@ -321,6 +321,9 @@ references, such as graphs, hold list indices instead.
   into each target left to right, as CPython does: `q, r = divide(a, b)`, `a, b = b, a + b`, `i, xs[i] = xs[i], i`.
 - A tuple is a value like a class without names: `return lo, hi`, `t[0]` with an int literal, and printing as CPython
   does. A tuple cannot be changed in place. A tuple of `int`, `float` and `bool` is copied like an `int`.
+  `t[a:b]` and `t[a:b:step]` with int literals, or none, give the tuple of the items they pick, as CPython does, at
+  compile time; a slice that picks nothing is rejected, as a tuple of fixed length is never empty, and a slice of a
+  tuple that holds lists, dicts or objects is rejected as `shared-reference`, as `+` is.
   `a + b` joins two tuples and `len(t)` gives the item count; tuples holding lists, dicts or objects do not join,
   because CPython puts the same inner objects in both.
 - `tuple[T, ...]` holds any number of `T`, as a list that cannot change: it is laid out as a list and shares its C
@@ -343,7 +346,15 @@ references, such as graphs, hold list indices instead.
 - `len`, `print`, `str`, `repr`, `int`, `float`, `bool`, `abs`, `min`, `max` (of two numbers or two strings), `chr`, `ord`,
   `divmod`, `round` (half to even, and with digits), `hex`, `bin`, `oct`, `math.floor`, `math.ceil`, `math.sqrt`,
   `math.sin`, `math.cos`, `math.exp`, `math.log`, `sorted`, and `append`, `insert`, `pop`, `pop(i)`, `extend`, `clear`, `reverse`, `sort` and `copy` on lists, and `index`,
-  `count` and `remove` for the item types `in` takes. `del xs[i]` removes an item. `sort`
+  `count` and `remove` for the item types `in` takes. `del xs[i]` removes an item, `del xs[a:b]`, `del xs[:]` and
+  `del xs[a:b:step]` remove the items a slice picks, and one `del` takes several targets in order. `xs[a:b] = ys`
+  and `xs[:] = ys` replace the items a slice picks with any number of items, as CPython does with negative, missing,
+  reversed and out-of-range bounds, and `xs[a:b:step] = ys` with a step other than 1 needs as many items as the slice
+  picks, or stops with `ValueError` as CPython does. The items replaced are dropped once; `ys` is moved when nothing
+  else holds it, copied when it is a variable of ints, floats, bools and strs, and `xs[a:b] = xs[c:d]` copies first.
+  A slice of items that hold lists, dicts or objects takes only a new value on its right, as `extend` does; a slice
+  changes the list as `extend` does, so it is rejected while a loop or a borrow holds the list, and an operator such as
+  `xs[a:b] += ys` is rejected. `sort`
   and `sorted` order `int`, `float`, `str` and `bool` items, and lists and tuples of them, and take a bool
   `reverse`; the sort is stable, as CPython's is, and a `nan` stops the program with `ValueError`, because
   CPython's order with `nan` depends on its merge steps.

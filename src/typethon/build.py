@@ -10,6 +10,7 @@ from typethon.astutil import (
     method_call,
     same_expression,
     source_text,
+    takes_slice,
 )
 from typethon.build_displays import DisplayBuilder
 from typethon.build_loops import moved
@@ -166,10 +167,23 @@ class Builder(DisplayBuilder):
             self.push(Assign(Place(self.variable(target)), lent, span_of(target)))
             self.end_statement(s)
             return
+        if takes_slice(target):
+            self.store_slice(s, target)
+            return
         self.store(target, self.value(s.value), t)
         self.end_statement(s)
 
     stmt_AnnAssign = stmt_Assign
+
+    def store_slice(self, s: ast.Assign | ast.AnnAssign, target: ast.Subscript) -> None:
+        assert s.value is not None and isinstance(target.slice, ast.Slice)
+        call = self.next_call()
+        apart = self.detached_from(target.value, [s.value])
+        source = apart.get(s.value) or self.operand(s.value, call)
+        items = self.operand(target.value, call)
+        change = Intrinsic.SPLICE_MOVE if self.prog.uses[s.value] is Mode.OWN else Intrinsic.SPLICE
+        self.emit_call(change, [items, *self.slice_operands(target.slice), source], None, call, span_of(target))
+        self.end_statement(s)
 
     def store(self, target: ast.expr, op: Operand, t: Type) -> None:
         if not (isinstance(target, ast.Subscript) and isinstance(self.prog.types[target.value], DictT)):
@@ -189,15 +203,22 @@ class Builder(DisplayBuilder):
         return call, [ref, *(self.operand(part, call) for part in parts)]
 
     def stmt_Delete(self, s: ast.Delete) -> None:
-        target = s.targets[0]
-        assert isinstance(target, ast.Subscript)
+        for target in s.targets:
+            assert isinstance(target, ast.Subscript)
+            self.delete_item(target, span_of(s))
+        self.end_statement(s)
+
+    def delete_item(self, target: ast.Subscript, where: Span) -> None:
         call = self.next_call()
+        if isinstance(target.slice, ast.Slice):
+            items = self.operand(target.value, call)
+            self.emit_call(Intrinsic.LIST_DEL_SLICE, [items, *self.slice_operands(target.slice)], None, call, where)
+            return
         ops = [self.operand(target.value, call), self.operand(target.slice, call)]
         removed = self.typed_temp(target)
         name = Intrinsic.LIST_DEL if isinstance(self.prog.types[target.value], ListT) else Intrinsic.DICT_POP
-        self.emit_call(name, ops, Place(removed), call, span_of(s))
-        self.drop_owned(removed, span_of(s))
-        self.end_statement(s)
+        self.emit_call(name, ops, Place(removed), call, where)
+        self.drop_owned(removed, where)
 
     def swap(self, s: ast.Assign | ast.AnnAssign) -> None:
         (left, right), _ = tuple_targets(s)
@@ -574,6 +595,9 @@ class Builder(DisplayBuilder):
             self.into_Name(e, dest)
 
     def into_Subscript(self, e: ast.Subscript, dest: Place) -> None:
+        if e in self.prog.tuple_slices:
+            self.tuple_slice_into(e, dest)
+            return
         if e not in self.prog.fresh_subscripts:
             self.into_Name(e, dest)
             return
@@ -583,10 +607,8 @@ class Builder(DisplayBuilder):
         self.borrow_into(e.value, seq, call)
         part = e.slice
         if isinstance(part, ast.Slice) and part.step is not None:
-            given = (part.lower is not None) + 2 * (part.upper is not None)
-            bounds = [Constant(0, INT) if b is None else self.value(b) for b in (part.lower, part.upper, part.step)]
             name = Intrinsic.STR_STEP if t == STR else Intrinsic.LIST_STEP
-            self.emit_call(name, [Copy(Place(seq)), *bounds, Constant(given, INT)], dest, call, span_of(e))
+            self.emit_call(name, [Copy(Place(seq)), *self.slice_operands(part)], dest, call, span_of(e))
         elif isinstance(part, ast.Slice):
             lower = Constant(0, INT) if part.lower is None else self.value(part.lower)
             upper = Constant(INT_MAX, INT) if part.upper is None else self.value(part.upper)
@@ -594,6 +616,20 @@ class Builder(DisplayBuilder):
             self.emit_call(name, [Copy(Place(seq)), lower, upper], dest, call, span_of(e))
         else:
             self.emit_call(Intrinsic.STR_INDEX, [Copy(Place(seq)), self.value(part)], dest, call, span_of(e))
+
+    def slice_operands(self, part: ast.Slice) -> list[Operand]:
+        given = (part.lower is not None) + 2 * (part.upper is not None)
+        bounds = (part.lower, part.upper, part.step)
+        defaults = (0, 0, 1)
+        parts = [Constant(d, INT) if b is None else self.value(b) for b, d in zip(bounds, defaults, strict=True)]
+        return [*parts, Constant(given, INT)]
+
+    def tuple_slice_into(self, e: ast.Subscript, dest: Place) -> None:
+        whole = self.address(e.value)
+        t = self.prog.types[e.value]
+        assert isinstance(t, TupleT)
+        kept = self.prog.tuple_slices[e]
+        self.aggregate(e, [moved(whole.project(Field(str(i))), t.elems[i], span_of(e)) for i in kept], dest)
 
     def into_BinOp(self, e: ast.BinOp, dest: Place) -> None:
         left = self.operand(e.left)

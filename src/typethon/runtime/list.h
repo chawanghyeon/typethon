@@ -6,11 +6,12 @@ static $ct tt_new_$m(int64_t cap) {
     l.data = cap ? tt_alloc((size_t)tt_size(0, cap, sizeof($e))) : NULL;
     return l;
 }
+static void tt_reserve_$m($ct *l, int64_t len) {
+    l->cap = tt_grown(l->cap, len, 4);
+    l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof($e)));
+}
 static void tt_push_$m($ct *l, $e v) {
-    if (l->len == l->cap) {
-        l->cap = tt_grown(l->cap, l->len + 1, 4);
-        l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof($e)));
-    }
+    if (l->len == l->cap) tt_reserve_$m(l, l->len + 1);
     l->data[l->len++] = v;
 }
 static $ct tt_fit_$m($ct l) {
@@ -122,6 +123,53 @@ static void tt_extend_$m($ct *l, $ct *r) {
 static void tt_absorb_$m($ct *l, $ct r) {
     for (int64_t i = 0; i < r.len; i++) tt_push_$m(l, r.data[i]);
     tt_free(r.data);
+}
+static void tt_drop_item_$m($ct *l, int64_t p) { $drop_at }
+static bool tt_splice_at_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, $ct *r, bool take, int line) {
+    int64_t tail, k = tt_slice_count(&a, &step, b, given, l->len, line);
+    if (step == 0) return false;
+    if (step != 1 && k != r->len) {
+        tt_slice_size(r->len, k, line);
+        return false;
+    }
+    if (step != 1) {
+        for (int64_t i = 0; i < k; i++) {
+            tt_drop_item_$m(l, a + i * step);
+            l->data[a + i * step] = take ? r->data[i] : $copy_from;
+        }
+        return true;
+    }
+    for (int64_t p = a; p < a + k; p++) tt_drop_item_$m(l, p);
+    int64_t len = tt_size(l->len - k, r->len, 1);
+    tail = l->len - a - k;
+    if (len > l->cap) tt_reserve_$m(l, len);
+    if (tail) memmove(&l->data[a + r->len], &l->data[a + k], sizeof($e) * (size_t)tail);
+    for (int64_t i = 0; i < r->len; i++) l->data[a + i] = take ? r->data[i] : $copy_from;
+    l->len = len;
+    return true;
+}
+static void tt_splice_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, $ct *r, int line) {
+    tt_splice_at_$m(l, a, b, step, given, r, false, line);
+}
+static void tt_splice_move_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, $ct r, int line) {
+    if (tt_splice_at_$m(l, a, b, step, given, &r, true, line)) tt_free(r.data);
+    else tt_drop_$m(&r);
+}
+static void tt_delete_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, int line) {
+    int64_t k = tt_slice_count(&a, &step, b, given, l->len, line), w;
+    if (k == 0) return;
+    if (step < 0) {
+        a += (k - 1) * step;
+        step = -step;
+    }
+    w = a;
+    for (int64_t c = 0; c < k; c++) {
+        int64_t p = a + c * step, to = c + 1 < k ? p + step : l->len;
+        tt_drop_item_$m(l, p);
+        if (to > p + 1) memmove(&l->data[w], &l->data[p + 1], sizeof($e) * (size_t)(to - p - 1));
+        w += to - p - 1;
+    }
+    l->len = w;
 }
 static $ct tt_concat_$m($ct *a, $ct *b) {
     $ct r = tt_new_$m(a->len + b->len);

@@ -278,11 +278,16 @@ class Statements(CheckContext):
         pass
 
     def stmt_Delete(self, s: ast.Delete) -> None:
-        target = s.targets[0]
-        if len(s.targets) != 1 or not isinstance(target, ast.Subscript):
-            raise error_at(s, Code.INVALID_INDEX, "`del` removes one dict key, like `del d[k]`")
-        t = self.expr(target.value, None, Mode.INOUT)
-        self.check_writable(target)
+        for target in s.targets:
+            if not isinstance(target, ast.Subscript):
+                raise error_at(s, Code.INVALID_INDEX, "`del` removes a dict key, a list item or a list slice")
+            self.deleted(target)
+
+    def deleted(self, target: ast.Subscript) -> None:
+        if isinstance(target.slice, ast.Slice):
+            self.slice_target(target)
+            return
+        t = self.changed(target)
         if isinstance(t, ListT):
             self.types[target] = self.list_item(t, target.slice)
             return

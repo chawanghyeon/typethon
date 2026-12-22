@@ -1,0 +1,108 @@
+error[invalid-assignment]: cannot assign str to a place of type list[int]
+ --> slice_target_shapes.py:3:14
+  |
+3 |     xs[1:] = "ab"
+  |              ^^^^
+
+error[invalid-assignment]: cannot assign list[float] to a place of type list[int]
+ --> slice_target_shapes.py:8:14
+  |
+8 |     xs[1:] = [1.5]
+  |              ^^^^^
+
+error[invalid-assignment]: cannot assign tuple[int, int] to a place of type list[int]
+  --> slice_target_shapes.py:13:14
+   |
+13 |     xs[1:] = (1, 2)
+   |              ^^^^^^
+
+error[invalid-index]: a list index must be int
+  --> slice_target_shapes.py:18:8
+   |
+18 |     xs["a":] = [1]
+   |        ^^^
+
+error[invalid-index]: a list index must be int
+  --> slice_target_shapes.py:23:10
+   |
+23 |     xs[::2.5] = [1]
+   |          ^^^
+
+error[invalid-index]: only a list changes through a slice, got str
+  --> slice_target_shapes.py:28:5
+   |
+28 |     s[1:] = "x"
+   |     ^^^^^
+
+error[invalid-assignment]: a tuple cannot be changed in place
+  --> slice_target_shapes.py:33:5
+   |
+33 |     t[1:] = (4,)
+   |     ^^^^^
+   = help: build a new tuple
+
+error[invalid-assignment]: a tuple cannot be changed in place
+  --> slice_target_shapes.py:38:9
+   |
+38 |     del t[1:]
+   |         ^^^^^
+   = help: build a new tuple
+
+error[invalid-index]: a slice of a tuple needs int literals, as its length is its type
+  --> slice_target_shapes.py:44:13
+   |
+44 |     print(t[n:])
+   |             ^
+   = help: annotate it `tuple[T, ...]` to slice with any int
+
+error[invalid-index]: slice step cannot be zero
+  --> slice_target_shapes.py:49:11
+   |
+49 |     print(t[::0])
+   |           ^^^^^^
+
+error[invalid-index]: this slice of tuple[int, int, int] has no items, and a tuple of fixed length is never empty
+  --> slice_target_shapes.py:54:11
+   |
+54 |     print(t[2:2])
+   |           ^^^^^^
+   = help: use a `tuple[T, ...]`, which can be empty
+
+error[invalid-index]: a slice of a tuple needs int literals, as its length is its type
+  --> slice_target_shapes.py:59:13
+   |
+59 |     print(u["a":])
+   |             ^^^
+   = help: annotate it `tuple[T, ...]` to slice with any int
+
+error[invalid-index]: only a list changes through a slice, got dict[int, int]
+  --> slice_target_shapes.py:64:5
+   |
+64 |     d[1:2] = 3
+   |     ^^^^^^
+
+error[invalid-index]: `del` removes a dict key, a list item or a list slice
+  --> slice_target_shapes.py:69:5
+   |
+69 |     del xs
+   |     ^^^^^^
+
+error[invalid-index]: only a list changes through a slice, got str
+  --> slice_target_shapes.py:74:9
+   |
+74 |     del s[0:1]
+   |         ^^^^^^
+
+error[invalid-assignment]: a tuple assigns variables, fields and list or dict items
+  --> slice_target_shapes.py:80:5
+   |
+80 |     xs[1:2], n = [1], 2
+   |     ^^^^^^^
+
+error[invalid-loop]: a for loop needs a loop variable or a tuple of them
+  --> slice_target_shapes.py:85:9
+   |
+85 |     for xs[1:] in [[1]]:
+   |         ^^^^^^
+
+17 errors
