@@ -350,7 +350,7 @@ def in_order(names: Iterable[E]) -> list[E]:
     return sorted(names, key=lambda n: (n.lineno, n.col_offset))
 
 
-def every_arg(node: ast.FunctionDef | ast.Lambda) -> list[ast.arg]:
+def every_arg(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> list[ast.arg]:
     a = node.args
     return [*a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else []), *([a.kwarg] if a.kwarg else [])]
 
@@ -652,6 +652,38 @@ def recalled(func: ast.expr, node: ast.Call) -> ast.Call:
 
 def keyword_values(node: ast.Call) -> dict[str, ast.expr]:
     return {k.arg: k.value for k in node.keywords if k.arg is not None}
+
+
+def assigned_value(node: ast.AST) -> ast.expr | None:
+    return node.value if isinstance(node, ast.Assign | ast.AnnAssign) else None
+
+
+def bool_literal(e: ast.expr) -> bool | None:
+    return e.value if isinstance(e, ast.Constant) and isinstance(e.value, bool) else None
+
+
+def minus_one(at: ast.AST) -> ast.expr:
+    return placed(ast.UnaryOp(ast.USub(), placed(ast.Constant(1), at)), at)
+
+
+def compared_pair(test: ast.Compare) -> tuple[ast.expr, ast.expr]:
+    return test.left, test.comparators[0]
+
+
+def name_attribute(e: ast.expr) -> ast.Attribute | None:
+    return e if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) else None
+
+
+def listed_items(e: ast.expr) -> list[ast.expr]:
+    return list(e.elts) if isinstance(e, ast.List | ast.Tuple) else [e]
+
+
+def imports_from(node: ast.AST, module: str) -> TypeGuard[ast.ImportFrom]:
+    return isinstance(node, ast.ImportFrom) and node.module == module
+
+
+def annotated_fields(node: ast.ClassDef) -> list[ast.AnnAssign]:
+    return [i for i in node.body if isinstance(i, ast.AnnAssign) and isinstance(i.target, ast.Name)]
 
 
 def assigned_name(node: ast.AST) -> str | None:

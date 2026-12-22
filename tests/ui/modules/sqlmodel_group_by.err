@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `group_by` is not supported on a query: use where, order_by, offset and limit
+  --> sqlmodel_group_by.py:13:30
+   |
+13 |         names = session.exec(select(Hero).group_by(Hero.name)).all()
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

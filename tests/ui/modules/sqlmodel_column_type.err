@@ -1,0 +1,7 @@
+error[invalid-type-form]: `tags` has a type that is not a column: use int, str, float, bool or bytes, or `| None`
+  --> sqlmodel_column_type.py:12:11
+   |
+12 |     tags: list[str]
+   |           ^^^^^^^^^
+
+1 error

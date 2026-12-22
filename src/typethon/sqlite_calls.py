@@ -48,7 +48,7 @@ COLUMNS = (INT, FLOAT, STR, BYTES)
 
 def bindable(t: Type) -> bool:
     if isinstance(t, OptT):
-        return t.inner in BOUND
+        return bindable(t.inner)
     if isinstance(t, UnionT):
         return all(m in BOUND for m in t.members)
     return t in BOUND

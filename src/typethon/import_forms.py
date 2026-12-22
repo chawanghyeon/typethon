@@ -5,6 +5,7 @@ from functools import partial
 from typethon.astutil import (
     bound_in,
     defines,
+    imports_from,
     is_store,
     loaded,
     module_import,
@@ -70,7 +71,7 @@ def imported_member(defined: Container[str], names: Container[str] | None, modul
 
 
 def imports_name(tree: ast.Module, module: str, name: str) -> bool:
-    froms = [s for s in tree.body if isinstance(s, ast.ImportFrom) and s.module == module]
+    froms = [s for s in tree.body if imports_from(s, module)]
     return any(local_name(a) == a.name == name for s in froms for a in s.names)
 
 

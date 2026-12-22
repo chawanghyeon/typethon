@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import after_imports, called, is_none, placed, visit_arguments
+from typethon.astutil import after_imports, called, is_none, placed, sole_argument, visit_arguments
 from typethon.codes import Code
 from typethon.errors import Diagnostics, Fix, error_at, help_only
 from typethon.import_forms import defined_names, defining_statement, unfold_imports
@@ -71,7 +71,7 @@ class Rewriter(ast.NodeTransformer):
         return node
 
     def timeout(self, node: ast.Call) -> ast.expr:
-        delay = node.args[0] if len(node.args) == 1 and not node.keywords else None
+        delay = sole_argument(node)
         if delay is None:
             self.refuse(node, "`asyncio.timeout` takes the seconds to wait, or None", TIMEOUT_FIX)
             return node

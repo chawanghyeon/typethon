@@ -7,6 +7,7 @@ from typethon.astutil import (
     access_path,
     all_leaves,
     assigned_target,
+    bool_literal,
     is_none,
     is_place,
     may_fall_off,
@@ -464,7 +465,7 @@ class Statements(CheckContext):
 
     def only_false(self, func: Func) -> bool:
         returns = [n.value for n in own_nodes(func.node) if isinstance(n, ast.Return)]
-        flags = [v.value for v in returns if isinstance(v, ast.Constant) and isinstance(v.value, bool)]
+        flags = [flag for v in returns if v is not None and (flag := bool_literal(v)) is not None]
         return bool(flags) and not any(flags)
 
     def end_open(self, func: Func) -> None:

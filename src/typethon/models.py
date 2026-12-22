@@ -110,7 +110,7 @@ SUPPORT_IMPORTS = (
 )
 ENUM_BASES = ("Enum", "IntEnum", "StrEnum")
 DIVERGES = ("set", "frozenset", "tuple", "Tuple", "bytes", "datetime", "date", "time", "timedelta", "Decimal", "UUID")
-JSON_METHODS = ("model_dump", "model_validate", "model_updated", "model_json_schema")
+JSON_METHODS = ("model_dump", "model_validate", "model_updated", "model_json_schema", "sqlmodel_update")
 MUTATORS = (
     "append",
     "extend",

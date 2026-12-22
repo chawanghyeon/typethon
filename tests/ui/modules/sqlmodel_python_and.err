@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `and` and `or` cannot join conditions: Python gives them no meaning on columns
+  --> sqlmodel_python_and.py:13:49
+   |
+13 |         found = session.exec(select(Hero).where(Hero.age > 1 and Hero.name == "x")).all()
+   |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `(a) & (b)`, `(a) | (b)`, `and_(a, b)` or `or_(a, b)`
+
+1 error

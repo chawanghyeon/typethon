@@ -19,6 +19,7 @@ from typethon.astutil import (
     is_docstring,
     is_none,
     is_store,
+    listed_items,
     named,
     named_base,
     own_nodes,
@@ -683,7 +684,7 @@ def export_names(node: ast.stmt, value: ast.expr, earlier: list[str] | None) -> 
         raise error_at(
             node, Code.INVALID_TOP_LEVEL, "`__all__` is already set", help_only("list every exported name once")
         )
-    items = value.elts if isinstance(value, ast.List | ast.Tuple) else [value]
+    items = listed_items(value)
     names = [name for e in items if (name := string_literal(e)) is not None]
     if len(names) != len(items):
         raise error_at(

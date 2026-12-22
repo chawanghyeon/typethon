@@ -1,0 +1,21 @@
+[
+  {"method": "GET", "path": "/heroes/"},
+  {"method": "POST", "path": "/heroes/", "json": {"name": "Deadpond", "secret_name": "Dive Wilson"}},
+  {"method": "POST", "path": "/heroes/", "json": {"name": "Spider-Boy", "secret_name": "Pedro Parqueador", "age": 18}},
+  {"method": "POST", "path": "/heroes/", "json": {"name": "Rusty-Man", "secret_name": "Tommy Sharp", "age": 48}},
+  {"method": "POST", "path": "/heroes/", "json": {"name": "No secret"}},
+  {"method": "GET", "path": "/heroes/"},
+  {"method": "GET", "path": "/heroes/?offset=1&limit=1"},
+  {"method": "GET", "path": "/heroes/?limit=500"},
+  {"method": "GET", "path": "/heroes/2"},
+  {"method": "GET", "path": "/heroes/99"},
+  {"method": "PATCH", "path": "/heroes/2", "json": {"name": "Spider-Man"}},
+  {"method": "PATCH", "path": "/heroes/2", "json": {"age": 19}},
+  {"method": "PATCH", "path": "/heroes/99", "json": {"age": 19}},
+  {"method": "GET", "path": "/heroes/2"},
+  {"method": "GET", "path": "/search?name=Rusty-Man"},
+  {"method": "GET", "path": "/search?name=Nobody"},
+  {"method": "DELETE", "path": "/heroes/1"},
+  {"method": "DELETE", "path": "/heroes/1"},
+  {"method": "GET", "path": "/heroes/"}
+]

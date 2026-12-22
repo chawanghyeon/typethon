@@ -3,7 +3,7 @@ from collections.abc import Callable
 from types import UnionType
 from typing import TypeGuard
 
-from typethon.astutil import called, endless, is_none, is_not, is_store, loaded, names_within
+from typethon.astutil import called, compared_pair, endless, is_none, is_not, is_store, loaded, names_within
 from typethon.context import CheckContext, LoopExits, Narrowed, R
 from typethon.errors import CompileError, span_of
 from typethon.program import Rewrite
@@ -217,7 +217,7 @@ class Narrowing(CheckContext):
     def equal_narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]:
         if not compares_once(test, ast.Eq | ast.NotEq):
             return {}, {}
-        left, right = test.left, test.comparators[0]
+        left, right = compared_pair(test)
         same, other = self.present_when_equal(left, right) or self.literal_narrowing(left, right)
         return (same, other) if isinstance(test.ops[0], ast.Eq) else (other, same)
 

@@ -8,6 +8,7 @@ from typethon.astutil import (
     N,
     NameMap,
     assigned_name,
+    bool_literal,
     called_name,
     int_literal,
     is_literal,
@@ -366,8 +367,9 @@ def is_text_mode(call: ast.Call) -> bool:
         if kw.arg in ("encoding", "errors"):
             raise error_at(kw.value, Code.INVALID_ARGUMENTS, "typethon reads text as UTF-8; write `text=True`")
         if kw.arg in ("text", "universal_newlines"):
-            if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, bool):
-                return kw.value.value
+            given = bool_literal(kw.value)
+            if given is not None:
+                return given
             message = f"`{kw.arg}` is `True` or `False` written out, so the type of the output is known"
             raise error_at(kw.value, Code.INVALID_ARGUMENTS, message)
     return False

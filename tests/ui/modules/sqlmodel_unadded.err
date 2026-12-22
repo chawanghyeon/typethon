@@ -1,0 +1,8 @@
+error[invalid-call]: `hero` is changed but never given to `session.add`
+  --> sqlmodel_unadded.py:13:9
+   |
+13 |         hero.name = "Spider-Man"
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: call `session.add(hero)` for each object you change: typethon writes only what is added
+
+1 error

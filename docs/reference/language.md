@@ -2138,6 +2138,78 @@ name not listed here is rejected with the list of what exists.
 - A FastAPI dependency may open and close the connection as `def get_db(): conn = sqlite3.connect("app.db"); try: yield
   conn; finally: conn.close()`, and a route takes `db: sqlite3.Connection = Depends(get_db)`.
 
+## SQLModel
+
+`from sqlmodel import Field, Session, SQLModel, create_engine, select` (and `col`, `and_`, `or_`, `desc`, `asc`) gives
+the typed subset of SQLModel that FastAPI's SQL tutorial uses, over SQLite files, worked out at compile time as the
+routes of a FastAPI app are. A program that imports it is linked with `-lsqlite3` as one that imports `sqlite3`. It
+reads as the tutorial does:
+
+```python
+class HeroBase(SQLModel):
+    name: str = Field(index=True)
+    age: int | None = Field(default=None, index=True)
+
+
+class Hero(HeroBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    secret_name: str
+
+
+engine = create_engine("sqlite:///database.db")
+SQLModel.metadata.create_all(engine)
+with Session(engine) as session:
+    hero = Hero(name="Deadpond", secret_name="Dive Wilson")
+    session.add(hero)
+    session.commit()
+    session.refresh(hero)
+    heroes = session.exec(select(Hero).where(Hero.age > 3).offset(0).limit(10)).all()
+```
+
+- A class of `SQLModel` is a pydantic model (see above) without the SQL keywords of its `Field`s: `primary_key`,
+  `index`, `unique` and `foreign_key="team.id"` stay for the table, and `Field(...)` keeps `default`,
+  `default_factory` and the pydantic keywords for a class that is not a table. A class with `table=True` is a table:
+  its name is the lowercase class name or `__tablename__`, its columns are its fields (the fields of its bases first,
+  in their order), their types are `int`, `str`, `float`, `bool` or `bytes` with `| None` for a nullable column, and
+  it has exactly one `primary_key` that is `int`, `int | None` or `str`. An `int | None` key that is `None` when the
+  row is added is assigned by SQLite. A table has no limits on its fields, as SQLModel's table models validate
+  nothing, and is not extended by another table. `create_all` writes `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF
+  NOT EXISTS` in the order the foreign keys need, and a table name or column that SQLAlchemy would quote is an error.
+- `create_engine(url)` takes a `sqlite:///FILE` url; `connect_args` is dropped and `echo=False` is the only `echo`,
+  because `echo=True` logs through `logging` with timestamps. Every `Session(engine)` opens its own connection to the
+  file, and `close()` or the end of its `with` closes it, which rolls back what was not committed, as SQLAlchemy does.
+  An in-memory database (`sqlite://`, `:memory:`) is an error: each connection would hold another database.
+- `session.get(Hero, key)` gives `Hero | None`. `session.exec(select(Hero)...)` is read through `.all()`,
+  `.first()`, `.one()` and `.one_or_none()` (`one` raises `NoResultFound` and `MultipleResultsFound` with
+  SQLAlchemy's messages), through `for hero in session.exec(...)`, or as `results = session.exec(...)` that is read
+  with `.all()` or a `for`. `select(Hero)` takes `where` (several arguments are joined by `AND`), `order_by`,
+  `offset` and `limit`, each once at most, and is kept in a variable that is assigned once, with the names it reads
+  assigned once too. A condition compares a column with a value or another column of the same table (`==`, `!=`,
+  `<`, `<=`, `>`, `>=`, with the column on either side), joined by `&`, `|`, `and_`, `or_` or `~` on a comparison; it
+  may also be `like`, `startswith`, `endswith`, `contains`, `in_` of a list written out, `not_in`, `is_` and `is_not`
+  with `None`, `between`, a `bool` column on its own, or `col(...)`. Every value is a bound `?`, as in SQLAlchemy.
+  Not supported, each with an error: a join or a second table, a column in `select`, `group_by`, `having`,
+  `distinct`, `and` and `or` between conditions (CPython raises `TypeError` on them), a name that may be `None`
+  compared with `==` (SQLAlchemy writes `IS NULL` for it), and a query built by steps in `if` and loops.
+- `session.add(hero)`, `session.delete(hero)` and `session.refresh(hero)` are statements. `add` writes at once: a
+  `None` key is inserted and set from SQLite's `lastrowid`, a key that is in the table updates the columns that differ
+  from the stored row, one `UPDATE` for each, and a key that is not in it is inserted. `refresh` reads the row into
+  the object, and `delete` deletes it. `add_all([a, b])` takes a list written out. `commit`, `rollback`, `close` and
+  `flush` are the connection's. Nothing else of a `Session` is supported, and each other method is an error.
+- An object read from the session is a copy: `session.get` twice gives two objects, and a change is written only by
+  `session.add` (SQLAlchemy writes it at `commit` through its identity map), so a function that changes an object that
+  `session.get`, `first`, `one` or a loop over `exec` gave it, and never hands it to `session.add`, is an error. These
+  differ from SQLAlchemy and are not detected: the key of an added object is set before `commit` where SQLAlchemy
+  sets it at the flush, an object read after `commit` is not expired or detached, two objects of one row that are both
+  changed and added leave the last one added, and `a is b` of two reads of one row is false.
+- `Hero.model_validate(hero_create)` of a model object, `hero.model_dump(exclude_unset=True)`,
+  `hero.sqlmodel_update(data)` with the `dict` of a `model_dump`, and a `Hero` or `list[Hero]` as the answer of a route
+  declared `HeroPublic` work as the models above do. A dependency `def get_session(): with Session(engine) as session:
+  yield session` may leave out its return type, which is `Iterator[Session]`.
+- Not supported: `Relationship`, `sa_column` and the other `sa_*` keywords, `nullable`, `datetime`, `Decimal`, `UUID`
+  and enum columns, `session.exec` of anything but `select`, `session.execute`, `scalars`, `merge`, `expunge`, `query`,
+  `begin`, async sessions and `echo=True`.
+
 ## Tokens and password hashes
 
 - `import jwt` (PyJWT), `from jwt.exceptions import InvalidTokenError` and python-jose's `from jose import JWTError, jwt`

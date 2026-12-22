@@ -41,7 +41,12 @@ def gnu_gcc() -> bool:
 
 
 GNU_GCC = gnu_gcc()
-PROGRAMS = [*sorted((ROOT / "tests" / "run").glob("*/*.py")), ROOT / "examples" / "hello.py", *BENCHES]
+HAS_SQLMODEL = importlib.util.find_spec("sqlmodel") is not None
+PROGRAMS = [
+    p
+    for p in [*sorted((ROOT / "tests" / "run").glob("*/*.py")), ROOT / "examples" / "hello.py", *BENCHES]
+    if HAS_SQLMODEL or not p.stem.startswith("sqlmodel_")
+]
 
 
 def long_function(steps: int) -> str:

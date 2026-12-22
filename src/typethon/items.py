@@ -2,7 +2,7 @@ import ast
 import re
 from dataclasses import dataclass
 
-from typethon.astutil import called_name, defines, method_call, plain_names, read_names, string_literal
+from typethon.astutil import assigned_value, called_name, defines, method_call, plain_names, read_names, string_literal
 from typethon.errors import FILE_START, Diagnostic
 from typethon.syntax import annotations, declares_exports, is_main_guard
 
@@ -48,7 +48,7 @@ def mentioned_by(node: ast.stmt) -> set[str]:
 
 
 def makes_web_object(node: ast.stmt) -> bool:
-    value = node.value if isinstance(node, ast.Assign | ast.AnnAssign) else None
+    value = assigned_value(node)
     called_on = None if value is None else method_call(value)
     name = called_on[1].attr if called_on is not None else called_name(value) if value is not None else None
     return name in WEB_OBJECTS

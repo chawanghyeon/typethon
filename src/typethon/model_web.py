@@ -180,7 +180,9 @@ def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
     if not models.decls:
         return
     for func in prog.funcs.values():
-        if func.name.rpartition(".")[2].startswith(("model_with_", "model_updated", ASSIGN_SETTER)):
+        if func.name.rpartition(".")[2].startswith(
+            ("model_with_", "model_updated", ASSIGN_SETTER, "sqlmodel_update", "sql_")
+        ):
             continue
         with errors.within():
             check_function(prog, func, models)

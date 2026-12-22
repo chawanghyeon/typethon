@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from types import UnionType
 
 from typethon.astutil import (
+    annotated_fields,
     bound_arguments,
     called_name,
     defines,
@@ -15,6 +16,7 @@ from typethon.astutil import (
     is_number,
     keyword_defaults,
     literal_type_name,
+    name_attribute,
     own_nodes,
     placed,
     positional_defaults,
@@ -205,8 +207,9 @@ def callee_of(unit: Unit, e: ast.expr) -> Callee | None:
     if found is not None:
         return Callee(found.name, found.name, found, False)
     holder, method = (e, "__call__") if isinstance(e, ast.Name) else (None, "")
-    if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name):
-        holder, method = e.value, e.attr
+    attribute = name_attribute(e)
+    if attribute is not None and isinstance(attribute.value, ast.Name):
+        holder, method = attribute.value, attribute.attr
     cls = unit.instance_of(holder.id) if holder is not None else None
     node = unit.method_named(cls, method) if cls is not None else None
     if holder is None or node is None:
@@ -628,7 +631,7 @@ def class_signature(node: ast.ClassDef) -> list[tuple[ast.arg, ast.expr | None]]
     init = initializer(node)
     if init is not None:
         return signature(init)[1:]
-    fields = [i for i in node.body if isinstance(i, ast.AnnAssign) and isinstance(i.target, ast.Name)]
+    fields = annotated_fields(node)
     return [
         (placed(ast.arg(arg=f.target.id, annotation=f.annotation), f), f.value)
         for f in fields

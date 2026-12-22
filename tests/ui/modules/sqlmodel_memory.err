@@ -1,0 +1,7 @@
+error[unsupported-syntax]: typethon opens `sqlite:///FILE` urls: a file path, not `sqlite://` or `sqlite:///:memory:`
+  --> sqlmodel_memory.py:10:24
+   |
+10 | engine = create_engine("sqlite://")
+   |                        ^^^^^^^^^^^
+
+1 error

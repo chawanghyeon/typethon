@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `echo=True` prints SQL through `logging` with timestamps, which typethon does not reproduce
+  --> sqlmodel_echo.py:10:52
+   |
+10 | engine = create_engine("sqlite:///heroes.db", echo=True)
+   |                                                    ^^^^
+
+1 error

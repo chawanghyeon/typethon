@@ -476,14 +476,24 @@ def fields_set_text(decl: ModelDecl) -> str:
     return "\n".join([*lines, "    return found"])
 
 
-def updated_text(decl: ModelDecl) -> str:
-    lines = ["def model_updated(self: own[Self], update: JsonValue) -> Self:"]
+def update_lines(decl: ModelDecl) -> list[str]:
+    lines: list[str] = []
     for i, f in enumerate(decl.fields):
         lines += [f"    if {f.name!r} in update:", f"        _value{i}: {tree_text(f.annotation)} = update[{f.name!r}]"]
         lines.append(f"        self.{f.name} = _value{i}")
         if decl.tracked:
             lines.append(f"        self.{SET_FIELD} |= {1 << i}")
-    return "\n".join([*lines, "    return self"])
+    return lines
+
+
+def updated_text(decl: ModelDecl) -> str:
+    head = "def model_updated(self: own[Self], update: JsonValue) -> Self:"
+    return "\n".join([head, *update_lines(decl), "    return self"])
+
+
+def sqlmodel_update_text(decl: ModelDecl) -> str:
+    head = "def sqlmodel_update(self, update: JsonValue) -> None:"
+    return "\n".join([head, *update_lines(decl), "    pass"])
 
 
 def dump_mode(json_only: bool) -> str:
@@ -499,6 +509,8 @@ def json_functions(decl: ModelDecl, used: set[str], diverges: bool) -> list[str]
         texts.append(VALIDATE_MODEL)
     if "model_updated" in used:
         texts.append(updated_text(decl))
+    if "sqlmodel_update" in used:
+        texts.append(sqlmodel_update_text(decl))
     return texts
 
 

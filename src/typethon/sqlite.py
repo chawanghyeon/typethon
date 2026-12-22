@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import after_imports, assigned_target, assigning, called, loaded, placed
+from typethon.astutil import after_imports, assigned_target, assigning, called, imports_from, loaded, placed
 from typethon.codes import Code
 from typethon.errors import Diagnostics, Fix, error_at, help_only
 from typethon.import_forms import defined_names, defining_statement, imports_module, unfold_imports
@@ -116,7 +116,7 @@ def without_sqlite(tree: ast.Module) -> None:
         if isinstance(node, ast.Import):
             node.names = [a for a in node.names if a.name != MODULE]
         emptied = isinstance(node, ast.Import) and not node.names
-        if not emptied and not (isinstance(node, ast.ImportFrom) and node.module == MODULE):
+        if not emptied and not imports_from(node, MODULE):
             kept.append(node)
     tree.body = kept
 

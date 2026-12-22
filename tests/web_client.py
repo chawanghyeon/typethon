@@ -80,7 +80,8 @@ def missing_modules(source: str) -> list[str]:
     settings = ["pydantic-settings"] if "pydantic_settings" in source and not available("pydantic_settings") else []
     mail = "EmailStr" in source or "NameEmail" in source
     addresses = ["email-validator"] if mail and not available("email_validator") else []
-    return missing + forms + signed + settings + addresses
+    database = ["sqlmodel"] if "sqlmodel" in source and not available("sqlmodel") else []
+    return missing + forms + signed + settings + addresses + database
 
 
 def header_pairs(headers: dict[str, str | list[str]]) -> list[tuple[str, str]]:

@@ -1,0 +1,8 @@
+error[unresolved-import]: `sqlmodel.Relationship` is not supported
+ --> sqlmodel_relationship.py:1:1
+  |
+1 | from sqlmodel import Field, Relationship, SQLModel
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: `from sqlmodel import` takes Field, Session, SQLModel, create_engine, select, col, and_, or_, desc, asc
+
+1 error

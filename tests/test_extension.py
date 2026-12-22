@@ -711,6 +711,7 @@ PROGRAM_ONLY = (
     "return_inferred",
     "returned_view",
     "sqlite_",
+    "sqlmodel_",
 )
 CALLABLE = [p for p in PROGRAMS if "asyncio.run(" not in p.read_text() and not p.stem.startswith(PROGRAM_ONLY)]
 

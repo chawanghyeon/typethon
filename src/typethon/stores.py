@@ -2,7 +2,7 @@ import ast
 import copy
 from collections.abc import Callable, Collection
 
-from typethon.astutil import READ_BACK, assigning, is_method, names_of, placed, stores_part
+from typethon.astutil import READ_BACK, assigning, is_method, minus_one, names_of, placed, stores_part
 from typethon.errors import Span, span_of
 from typethon.program import KEY_LOCAL
 
@@ -48,7 +48,7 @@ def stored_place(s: ast.stmt, at: ast.AST) -> ast.expr:
         return placed(place, at)
     call = appended(s)
     assert call is not None and isinstance(call.func, ast.Attribute)
-    last = placed(ast.UnaryOp(ast.USub(), placed(ast.Constant(1), at)), at)
+    last = minus_one(at)
     return placed(ast.Subscript(copy.deepcopy(call.func.value), last, ast.Load()), at)
 
 
