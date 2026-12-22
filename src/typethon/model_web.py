@@ -1,7 +1,7 @@
 import ast
 
 from typethon.codes import Code
-from typethon.errors import Diagnostics, error_at, help_only
+from typethon.errors import Diagnostics, error_at, help_only, restore
 from typethon.model_fields import DEFAULT, DIGIT_KEYS, FieldDecl, ModelDecl
 from typethon.models import Models
 from typethon.program import Func, Program
@@ -138,3 +138,17 @@ def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
         if decl is not None:
             prog.models[name] = model_info(prog, name, decl)
     prog.boxings |= {(target, target) for _, target in prog.boxings if target in prog.models}
+
+
+def check_schema_names(prog: Program, errors: Diagnostics) -> None:
+    seen: dict[str, str] = {}
+    for name, model in prog.models.items():
+        shown = restore(name, prog.renames)
+        if seen.setdefault(shown, name) != name:
+            with errors.within():
+                raise error_at(
+                    model.node,
+                    Code.NAME_CONFLICT,
+                    f"another model is also named `{shown}`, and the OpenAPI document names a schema by its class name",
+                    help_only("rename one of them"),
+                )

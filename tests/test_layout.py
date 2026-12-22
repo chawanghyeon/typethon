@@ -66,10 +66,17 @@ def test_library_holds_only_typethon_sources() -> None:
     assert [p.name for p in files_in(PACKAGE / "library") if p.suffix != ".py"] == []
 
 
+PROJECTS = "projects"
+
+
 def area_folders(kind: str) -> list[Path]:
     folder = ROOT / "tests" / kind
     assert [p.name for p in files_in(folder) if not p.is_dir()] == []
-    return files_in(folder)
+    return [p for p in files_in(folder) if p.name != PROJECTS]
+
+
+def project_folders(kind: str) -> list[Path]:
+    return files_in(ROOT / "tests" / kind / PROJECTS)
 
 
 @pytest.mark.parametrize("folder", area_folders("ui"), ids=lambda p: p.name)
@@ -87,6 +94,19 @@ def test_run_programs_hold_only_sources_and_expected_output(folder: Path) -> Non
     wrong = [p.name for p in files_in(folder) if p.suffix not in (".py", ".out")]
     wrong += [p.name for p in folder.glob("*.out") if not p.with_suffix(".py").exists()]
     assert wrong == []
+
+
+def outsiders(folder: Path, suffixes: tuple[str, ...]) -> list[str]:
+    files = [p for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    return [str(p.relative_to(folder)) for p in files if p.suffix not in suffixes]
+
+
+@pytest.mark.parametrize("kind", ["run", "ui"])
+def test_projects_hold_a_main_and_the_files_it_imports(kind: str) -> None:
+    wanted = {"run": ("main.py",), "ui": ("main.py", "main.err")}[kind]
+    for folder in project_folders(kind):
+        missing = [name for name in wanted if not (folder / name).is_file()]
+        assert (folder.name, missing, outsiders(folder, (".py", ".err"))) == (folder.name, [], [])
 
 
 def test_test_folder_holds_only_tests_and_helpers() -> None:

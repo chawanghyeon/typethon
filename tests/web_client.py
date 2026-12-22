@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from typethon import driver
+from typethon.project import SCRIPT, script
 
 HOST = "127.0.0.1"
 READY_SECONDS = 120
@@ -170,7 +171,7 @@ def start(command: list[str], port: int, log: Path, seconds: int = READY_SECONDS
 
 def build_native(program: Path, folder: Path) -> Path:
     exe = folder / program.stem
-    driver.build(program.read_text(), exe, sanitize=True, count_allocs=True)
+    driver.build(program.read_text(), exe, sanitize=True, count_allocs=True, origin=script(program))
     return exe
 
 
@@ -180,8 +181,9 @@ def start_native(exe: Path, log: Path) -> Server:
 
 
 def fastapi_command(program: Path, port: int) -> list[str]:
-    app = f"{program.stem}:app"
-    command = [sys.executable, "-m", "uvicorn", app, "--app-dir", str(program.parent), "--host", HOST]
+    origin = script(program)
+    app = f"{program.stem if origin.name == SCRIPT else origin.name}:app"
+    command = [sys.executable, "-m", "uvicorn", app, "--app-dir", str(origin.root), "--host", HOST]
     return [*command, "--port", str(port), "--log-level", "warning"]
 
 

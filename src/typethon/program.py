@@ -808,6 +808,7 @@ class Program:
     regexes: list[Regex] | None = None
     drops_defaults: bool = False
     sqlite: bool = False
+    renames: dict[str, str] = field(default_factory=dict)
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

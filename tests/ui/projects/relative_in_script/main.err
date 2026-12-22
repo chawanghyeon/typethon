@@ -1,0 +1,7 @@
+error[invalid-import]: attempted relative import with no known parent package, as CPython says
+ --> main.py:1:1
+  |
+1 | from .util import present
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

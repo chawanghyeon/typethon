@@ -1,4 +1,4 @@
-error[name-conflict]: `len` is already a name
+error[name-conflict]: `len` is assigned here, so CPython calls the variable where this function calls `len(...)`
  --> exception_variable_named_like_a_builtin.py:5:5
   |
 5 |     except IndexError as len:

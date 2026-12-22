@@ -10,6 +10,7 @@ from typethon import driver
 from typethon.emit_c import runtime
 from typethon.emit_func import Literals
 from typethon.headers import header
+from typethon.project import Origin
 from typethon.unicode import definitions
 
 ROOT = Path(__file__).parent.parent
@@ -51,15 +52,17 @@ def long_function(steps: int) -> str:
     return "\n".join(lines) + GUARD
 
 
-def run_as_module(path: Path, workdir: Path) -> subprocess.CompletedProcess[str]:
+def run_as_module(path: Path, workdir: Path, origin: Origin | None = None) -> subprocess.CompletedProcess[str]:
     guard = '\nif __name__ == "__main__":'
-    build_extension(path.read_text().replace(guard, f'\n__all__ = ["main"]\n{guard}'), workdir)
+    build_extension(path.read_text().replace(guard, f'\n__all__ = ["main"]\n{guard}'), workdir, origin=origin)
     return run_importing("import mod\n\nmod.main()\n", workdir)
 
 
-def run_native(code: str, workdir: Path, name: str = "prog", sanitize: bool = True) -> subprocess.CompletedProcess[str]:
+def run_native(
+    code: str, workdir: Path, name: str = "prog", sanitize: bool = True, origin: Origin | None = None
+) -> subprocess.CompletedProcess[str]:
     exe = workdir / (name if sanitize else f"{name}-release")
-    driver.build(code, exe, sanitize=sanitize, count_allocs=sanitize)
+    driver.build(code, exe, sanitize=sanitize, count_allocs=sanitize, origin=origin)
     return subprocess.run([str(exe)], check=False, capture_output=True, text=True, timeout=TIMEOUT)
 
 
@@ -69,9 +72,9 @@ def run_cpython(code: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def build_extension(code: str, workdir: Path, name: str = "mod") -> Path:
+def build_extension(code: str, workdir: Path, name: str = "mod", origin: Origin | None = None) -> Path:
     out = workdir / f"{name}{sysconfig.get_config_var('EXT_SUFFIX')}"
-    driver.build_extension(code, out)
+    driver.build_extension(code, out, origin=origin)
     return out
 
 

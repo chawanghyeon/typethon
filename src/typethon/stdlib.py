@@ -11,6 +11,7 @@ from typethon.astutil import (
     assigned_target,
     attributes_in,
     called,
+    hide_locals,
     is_literal,
     is_store,
     loaded,
@@ -360,6 +361,7 @@ def library_statements(module: str, used: set[str], names: Names) -> list[ast.st
     renamer = Renamer(renames)
     out = [renamer.visit(copy.deepcopy(stmt)) for stmt in [*source.imports, *chosen_definitions(source, keep, heads)]]
     for stmt in out:
+        hide_locals(stmt)
         moved_into_library(stmt)
     return out
 

@@ -28,7 +28,8 @@ rustc reports one, and so is an error that names a variable the compiler made ra
 A program with a module-level `app = FastAPI(...)` is a server, and needs no `main` and no guard. `serve FILE
 [--host H] [--port P] [--reload] [--no-access-log]` builds it into a temporary folder and runs it as `uvicorn FILE:app`
 does, on `127.0.0.1:8000` unless told otherwise; `--reload` builds again and restarts the server when a `.py` file in
-the program's folder changes, as uvicorn's `--reload` does, and reports a rejected program without stopping. `build`
+the folder the program's imports start from changes (the file's folder, or the folder above its package), as uvicorn's
+`--reload` does, and reports a rejected program without stopping. `build`
 and `run` make and run the same server executable, whose own command line takes `--host`, `--port` and
 `--no-access-log`, so `uvicorn.run(app, host=..., port=...)` under the `__main__` guard is accepted, and its `host`,
 `port`, `log_level` and `access_log` literals are the defaults of that command line; any other option of `uvicorn.run`,

@@ -1,0 +1,8 @@
+error[unresolved-reference]: `Thing` is imported only under `if TYPE_CHECKING:`, so CPython has no such name when this runs
+ --> main.py:8:11
+  |
+8 |     print(Thing(1))
+  |           ^^^^^
+  = help: import it outside `if TYPE_CHECKING:`
+
+1 error

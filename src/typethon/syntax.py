@@ -22,6 +22,7 @@ from typethon.astutil import (
     named,
     named_base,
     placed,
+    plain_names,
     source_text,
     stores_part,
     string_literal,
@@ -267,14 +268,16 @@ def drop_docstrings(tree: ast.Module) -> None:
             node.body = node.body[1:] or [placed(ast.Pass(), node.body[0])]
 
 
-def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True, serves: bool = False) -> Module:
+def validate(
+    tree: ast.Module, errors: Diagnostics, executable: bool = True, serves: bool = False, top: int | None = None
+) -> Module:
     constants = MathConstants()
     constants.visit(tree)
     NegativeLiterals().visit(tree)
     with errors.within():
         validate_text(tree)
-    module = Module([], [], False, False, {}, import_line=import_line(tree), executable=executable)
-    module.rebound = declared_globals(tree)
+    line = import_line(tree) if top is None else top
+    module = Module([], [], False, False, {}, import_line=line, executable=executable, rebound=declared_globals(tree))
     names: set[str] = set()
     drop_docstrings(tree)
     with errors.within():
@@ -359,6 +362,10 @@ def first_statement(tree: ast.Module, skipped: Callable[[ast.stmt], bool]) -> in
 
 def is_future_import(node: ast.stmt) -> bool:
     return isinstance(node, ast.ImportFrom) and node.module == "__future__"
+
+
+def future_fix(line: int) -> Fix:
+    return Fix(FUTURE_HELP, Applicability.SAFE, (inserted(line, FUTURE_IMPORT + "\n"),))
 
 
 def import_line(tree: ast.Module) -> int:
@@ -683,24 +690,33 @@ def annotations(tree: ast.AST) -> list[ast.expr]:
     return found
 
 
+def missing_import(node: ast.AST, module: str, name: str, line: int) -> CompileError:
+    statement = f"from {module} import {name}"
+    fix = Fix(f"add `{statement}`", Applicability.SAFE, (inserted(line, statement + "\n"),))
+    return error_at(node, Code.MISSING_IMPORT, f"`{name}` is used without an import", fix)
+
+
 def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -> None:
-    line = module.import_line
     used = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in DECIMAL_NAMES]
     spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values(), *module.markers.erased, *used]
+    check_imported_names(spelled, names, module.import_line)
+
+
+def check_imported_names(spelled: list[ast.expr], names: set[str], line: int) -> None:
     for part in (n for e in spelled for n in ast.walk(e)):
         if isinstance(part, ast.Name) and part.id in IMPORTED_NAMES and part.id not in names:
-            statement = f"from {IMPORTED_NAMES[part.id]} import {part.id}"
-            fix = Fix(f"add `{statement}`", Applicability.SAFE, (inserted(line, statement + "\n"),))
-            raise error_at(part, Code.MISSING_IMPORT, f"`{part.id}` is used without an import", fix)
+            raise missing_import(part, IMPORTED_NAMES[part.id], part.id, line)
 
 
 def validate_context_imports(module: Module, names: set[str]) -> None:
-    for func in module.funcs:
+    check_context_imports(module.funcs, names, module.import_line)
+
+
+def check_context_imports(funcs: list[ast.FunctionDef], names: set[str], line: int) -> None:
+    for func in funcs:
         for check, word in ((is_context_manager, "contextmanager"), (is_async_context_manager, "asynccontextmanager")):
             if check(func) and word not in names:
-                statement = f"from contextlib import {word}"
-                fix = Fix(f"add `{statement}`", Applicability.SAFE, (inserted(module.import_line, statement + "\n"),))
-                raise error_at(func.decorator_list[0], Code.MISSING_IMPORT, f"`{word}` is used without an import", fix)
+                raise missing_import(func.decorator_list[0], "contextlib", word, line)
 
 
 def is_callable(annotation: ast.expr | None) -> TypeGuard[ast.Subscript]:
@@ -769,7 +785,7 @@ def validate_annotation_order(tree: ast.Module) -> None:
         for part in (n for e in eager_annotations(node) for n in ast.walk(e)):
             if named(part, later):
                 line = first_statement(tree, is_docstring)
-                fix = Fix(FUTURE_HELP, Applicability.SAFE, (inserted(line, FUTURE_IMPORT + "\n"),))
+                fix = future_fix(line)
                 raise error_at(
                     part,
                     Code.FORWARD_REFERENCE,
@@ -886,7 +902,7 @@ def caught(handler: ast.ExceptHandler) -> list[str]:
                 Code.INVALID_EXCEPT,
                 "`except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`",
             )
-    return [n.id for n in names if isinstance(n, ast.Name)]
+    return plain_names(names)
 
 
 def validate_exception_names(module: Module) -> None:

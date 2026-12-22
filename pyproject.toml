@@ -40,7 +40,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "tests/run/constants/global_rebound.py" = ["PLW0603"]
 "tests/web/sockets_manager.py" = ["ANN201", "ANN204"]
 "tests/run/functions/return_inferred*.py" = ["ANN201", "ANN204", "PLR1711", "RET"]
-"tests/web/*.py" = ["B006", "B008", "PLR0913"]
+"tests/web/**/*.py" = ["B006", "B008", "PLR0913"]
 "tests/web/tutorial_*.py" = ["ANN201", "UP007", "UP045"]
 
 [tool.ruff.lint.mccabe]
@@ -50,7 +50,7 @@ max-complexity = 10
 testpaths = ["tests"]
 
 [tool.ty.src]
-exclude = ["tests/ui", "tests/web", "src/typethon/library"]
+exclude = ["tests/ui", "tests/web", "tests/run/projects", "src/typethon/library"]
 
 [tool.importlinter]
 root_package = "typethon"
@@ -147,6 +147,8 @@ layers = [
     "dataclass_init",
     "resolve",
     "consteval",
+    "project",
+    "project_rename",
     "web",
     "web_mounts",
     "web_routes",
@@ -282,6 +284,8 @@ forbidden_modules = [
     "typethon.consteval",
     "typethon.stdlib",
     "typethon.stdlib_forms",
+    "typethon.project",
+    "typethon.project_rename",
     "typethon.syntax",
     "typethon.imports",
     "typethon.hashing",

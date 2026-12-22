@@ -3,7 +3,7 @@ import copy
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from typethon.astutil import Comprehension, assigned_target, bound_in, named, placed
+from typethon.astutil import Comprehension, assigned_target, bound_in, named, order_of, placed
 from typethon.class_shape import Constant, constant
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
@@ -204,7 +204,7 @@ def inline_constants(
 
 
 def defined_before(values: dict[str, ast.expr], declared: dict[str, Constant], node: ast.stmt) -> dict[str, ast.expr]:
-    return {name: value for name, value in values.items() if declared[name].value.lineno < node.lineno}
+    return {name: value for name, value in values.items() if order_of(declared[name].value) < order_of(node)}
 
 
 def inline_defaults(func: ast.FunctionDef, scope: dict[str, ast.expr]) -> None:

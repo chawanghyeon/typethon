@@ -1,0 +1,7 @@
+error[unresolved-import]: `util.nothing` is not a module of this project: there is no `util/nothing.py` or `util/nothing/__init__.py` under `no_such_module`
+ --> main.py:1:1
+  |
+1 | import util.nothing
+  | ^^^^^^^^^^^^^^^^^^^
+
+1 error

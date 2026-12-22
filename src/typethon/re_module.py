@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 from typethon.astutil import (
     after_imports,
     anchor_of,
+    binder_name,
     called,
     constant_list,
-    defines,
     global_names,
     int_literal,
     own_nodes,
@@ -125,12 +125,9 @@ def fail(code: Code, node: ast.AST, message: str, advice: str | None = None) -> 
 def binds(n: ast.AST) -> list[str]:
     if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
         return [n.id]
-    if defines(n):
-        return [n.name]
-    if isinstance(n, ast.ExceptHandler | ast.MatchAs | ast.MatchStar):
-        return [n.name] if n.name else []
-    if isinstance(n, ast.MatchMapping):
-        return [n.rest] if n.rest else []
+    name = binder_name(n)
+    if name is not None:
+        return [name]
     if isinstance(n, ast.alias):
         return [(n.asname or n.name).partition(".")[0]]
     return []

@@ -1,0 +1,8 @@
+error[name-conflict]: `helper` is not defined or imported in this file, but another file defines one, and the compiler joins the files into one program, where CPython would raise NameError
+ --> util.py:2:12
+  |
+2 |     return helper()
+  |            ^^^^^^
+  = help: import `helper` from the file that defines it
+
+1 error

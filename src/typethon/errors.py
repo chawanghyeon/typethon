@@ -2,7 +2,7 @@ import ast
 import json
 import re
 import unicodedata
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -24,6 +24,13 @@ class Span:
     col: int
     end_line: int
     end_col: int
+    file: int | None = None
+
+
+@dataclass(frozen=True)
+class SourceFile:
+    path: str
+    text: str
 
 
 class Applicability(StrEnum):
@@ -61,9 +68,10 @@ class Diagnostic:
 
 
 class CompileError(Exception):
-    def __init__(self, *diagnostics: Diagnostic) -> None:
+    def __init__(self, *diagnostics: Diagnostic, files: Sequence[SourceFile] = ()) -> None:
         super().__init__(*diagnostics)
         self.diagnostics = list(diagnostics)
+        self.files = list(files)
 
     def __str__(self) -> str:
         return "\n".join(f"{d.span.line}:{d.span.col + 1}: error[{d.code}]: {d.message}" for d in self.diagnostics)
@@ -77,20 +85,60 @@ def inside_library(node: ast.AST) -> bool:
     return getattr(node, "lineno", 0) < 0
 
 
+WORD = re.compile(r"\w+")
+
+
+def reworded(words: re.Pattern[str], text: str, renames: dict[str, str]) -> str:
+    return words.sub(lambda m: renames.get(m.group(), m.group()), text)
+
+
+def restore(text: str, renames: dict[str, str]) -> str:
+    if not renames:
+        return text
+    return reworded(WORD, text, renames)
+
+
+def placed_in(span: Span, home: int | None) -> Span:
+    return span if span.file is not None or home is None else replace(span, file=home)
+
+
+def edit_in(edit: Edit, home: int | None, import_lines: dict[int, int], renames: dict[str, str]) -> Edit:
+    span = placed_in(edit.span, home)
+    if span.line == 0 and import_lines:
+        at = import_lines.get(-1 if span.file is None else span.file, 1)
+        span = replace(span, line=at, end_line=at)
+    return Edit(span, restore(edit.content, renames))
+
+
 class Diagnostics:
     def __init__(self) -> None:
         self.found: list[Diagnostic] = []
         self.broken: set[ast.AST] = set()
         self.shown: dict[str, str] = {}
         self.library_at = FILE_START
+        self.files: list[SourceFile] = []
+        self.renames: dict[str, str] = {}
+        self.import_lines: dict[int, int] = {}
+
+    def anchored(self, d: Diagnostic, file: int | None) -> Diagnostic:
+        home = d.span.file if d.span.file is not None else file
+        if home is None and not self.renames and not self.import_lines:
+            return d
+        notes = tuple(Note(placed_in(n.span, home), restore(n.message, self.renames)) for n in d.notes)
+        fix = d.fix
+        if fix is not None:
+            edits = tuple(edit_in(e, home, self.import_lines, self.renames) for e in fix.edits)
+            fix = Fix(restore(fix.message, self.renames), fix.applicability, edits)
+        return Diagnostic(d.code, restore(d.message, self.renames), placed_in(d.span, home), notes, fix)
 
     @contextmanager
-    def within(self, node: ast.AST | None = None, note: Note | None = None) -> Generator[None]:
+    def within(self, node: ast.AST | None = None, note: Note | None = None, file: int | None = None) -> Generator[None]:
         try:
             yield
         except CompileError as e:
             noted = [replace(d, notes=(*d.notes, note)) for d in e.diagnostics] if note else e.diagnostics
             noted = [replace(d, message=d.message.replace(CHANGING_COPY, "")) for d in noted]
+            noted = [self.anchored(d, file) for d in noted]
             seen = {(d.code, d.message, d.span) for d in self.found}
             self.found += [d for d in noted if (d.code, d.message, d.span) not in seen]
             if node is not None:
@@ -98,7 +146,8 @@ class Diagnostics:
 
     def abort_if_errors(self) -> None:
         if self.found:
-            raise CompileError(*sorted(self.localized(), key=lambda d: (d.span.line, d.span.col)))
+            order = sorted(self.localized(), key=lambda d: (-file_slot(d.span), d.span.line, d.span.col))
+            raise CompileError(*order, files=self.files)
 
     def localized(self) -> list[Diagnostic]:
         seen: set[tuple[Code, str, Span]] = set()
@@ -146,7 +195,8 @@ def written_names_only(source: str) -> Generator[None]:
     try:
         yield
     except CompileError as e:
-        made = [name for d in e.diagnostics for name in made_names(d, source)]
+        texts = source + "".join(f.text for f in e.files)
+        made = [name for d in e.diagnostics for name in made_names(d, texts)]
         if made:
             raise InternalError(f"an error names `{made[0]}`, which the compiler made, not the program:\n{e}") from e
         raise
@@ -157,7 +207,7 @@ def span_of(node: ast.AST) -> Span:
     col = max(getattr(node, "col_offset", 0), 0)
     end_line = getattr(node, "end_lineno", None) or line
     end_col = getattr(node, "end_col_offset", None)
-    return Span(line, col, end_line, col if end_col is None else end_col)
+    return Span(line, col, end_line, col if end_col is None else end_col, getattr(node, "file", None))
 
 
 def error_in(
@@ -184,7 +234,7 @@ def replaced(node: ast.AST, text: str) -> Edit:
 
 def deleted_lines(node: ast.AST) -> Edit:
     span = span_of(node)
-    return Edit(Span(span.line, 0, span.end_line + 1, 0), "")
+    return Edit(Span(span.line, 0, span.end_line + 1, 0, span.file), "")
 
 
 def already_named(node: ast.AST, name: str, kind: str) -> CompileError:
@@ -260,11 +310,35 @@ def snippet(labels: list[Label], lines: list[str], gutter: int) -> list[str]:
     return out if shown_lines else []
 
 
-def block(d: Diagnostic, lines: list[str], path: str) -> str:
+def file_slot(span: Span) -> int:
+    return -1 if span.file is None else span.file
+
+
+def sources_of(source: str, path: str, files: Sequence[SourceFile]) -> list[SourceFile]:
+    return list(files) or [SourceFile(path, source)]
+
+
+def elsewhere(labels: list[Label], home: Span, sources: list[SourceFile], gutter: int) -> list[str]:
+    out: list[str] = []
+    slots = dict.fromkeys(file_slot(label.span) for label in labels if file_slot(label.span) != file_slot(home))
+    for slot in slots:
+        group = [label for label in labels if file_slot(label.span) == slot]
+        lines = source_lines(sources[slot].text)
+        first = group[0].span
+        where = f"{sources[slot].path}:{first.line}:{char_column(lines, first.line, first.col)}"
+        out += [f"{' ' * gutter}::: {where}", *snippet(group, lines, gutter)]
+    return out
+
+
+def block(d: Diagnostic, sources: list[SourceFile]) -> str:
+    here = sources[file_slot(d.span)]
+    lines = source_lines(here.text)
     labels = [Label(d.span, "^", ""), *(Label(n.span, "-", n.message) for n in d.notes)]
     gutter = len(str(max(label.span.line for label in labels)))
-    where = f"{path}:{d.span.line}:{char_column(lines, d.span.line, d.span.col)}" if d.span.line else path
-    out = [f"error[{d.code}]: {d.message}", f"{' ' * gutter}--> {where}", *snippet(labels, lines, gutter)]
+    where = f"{here.path}:{d.span.line}:{char_column(lines, d.span.line, d.span.col)}" if d.span.line else here.path
+    own = [label for label in labels if file_slot(label.span) == file_slot(d.span)]
+    out = [f"error[{d.code}]: {d.message}", f"{' ' * gutter}--> {where}", *snippet(own, lines, gutter)]
+    out += elsewhere(labels, d.span, sources, gutter)
     if d.fix is not None:
         kind = f" ({d.fix.applicability} fix)" if d.fix.edits and d.fix.applicability != Applicability.DISPLAY else ""
         out.append(f"{' ' * gutter} = help: {d.fix.message}{kind}")
@@ -284,60 +358,73 @@ def overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
 
 
 def apply_fixes(source: str, diagnostics: list[Diagnostic], unsafe: bool) -> tuple[str, int]:
+    texts, count = apply_fixes_to([source], diagnostics, unsafe)
+    return texts[0], count
+
+
+def edit_range(texts: list[str], starts: list[list[int]], edit: Edit) -> tuple[int, int, int, str]:
+    slot, span = file_slot(edit.span), edit.span
+    begin = position(texts[slot], starts[slot], span.line, span.col)
+    return slot, begin, position(texts[slot], starts[slot], span.end_line, span.end_col), edit.content
+
+
+def apply_fixes_to(texts: list[str], diagnostics: list[Diagnostic], unsafe: bool) -> tuple[list[str], int]:
     allowed = {Applicability.SAFE, Applicability.UNSAFE} if unsafe else {Applicability.SAFE}
-    starts = [0, *(m.end() for m in re.finditer(r"\r\n|\r|\n", source))]
-    taken: list[tuple[int, int, str]] = []
+    starts = [[0, *(m.end() for m in re.finditer(r"\r\n|\r|\n", text))] for text in texts]
+    taken: list[tuple[int, int, int, str]] = []
     count = 0
     for d in diagnostics:
         if d.fix is None or d.fix.applicability not in allowed or not d.fix.edits:
             continue
-        ranges = [
-            (
-                position(source, starts, e.span.line, e.span.col),
-                position(source, starts, e.span.end_line, e.span.end_col),
-                e.content,
-            )
-            for e in d.fix.edits
-        ]
-        if any(overlaps(r[:2], t[:2]) for r in ranges for t in taken):
+        ranges = [edit_range(texts, starts, e) for e in d.fix.edits]
+        if any(r[0] == t[0] and overlaps(r[1:3], t[1:3]) for r in ranges for t in taken):
             continue
         taken += ranges
         count += 1
-    for _, (start, end, content) in sorted(enumerate(taken), key=lambda r: (r[1][0], r[0]), reverse=True):
-        source = source[:start] + content + source[end:]
-    return source, count
+    out = list(texts)
+    for _, (slot, start, end, content) in sorted(enumerate(taken), key=lambda r: (r[1][1], r[0]), reverse=True):
+        out[slot] = out[slot][:start] + content + out[slot][end:]
+    return out, count
 
 
-def render_text(diagnostics: list[Diagnostic], source: str, path: str) -> str:
-    lines = source_lines(source)
+def render_text(diagnostics: list[Diagnostic], source: str, path: str, files: Sequence[SourceFile] = ()) -> str:
+    sources = sources_of(source, path, files)
     count = len(diagnostics)
-    return "\n".join(block(d, lines, path) for d in diagnostics) + f"\n{count} error{'s' * (count != 1)}\n"
+    return "\n".join(block(d, sources) for d in diagnostics) + f"\n{count} error{'s' * (count != 1)}\n"
 
 
 def location(lines: list[str], line: int, col: int) -> dict[str, int]:
     return {"line": line, "column": char_column(lines, line, col)}
 
 
-def span_json(span: Span, lines: list[str]) -> dict[str, dict[str, int]]:
-    return {"start": location(lines, span.line, span.col), "end": location(lines, span.end_line, span.end_col)}
-
-
-def fix_json(fix: Fix, lines: list[str]) -> dict[str, object]:
-    edits = [{**span_json(e.span, lines), "content": e.content} for e in fix.edits]
-    return {"message": fix.message, "applicability": str(fix.applicability), "edits": edits}
-
-
-def diagnostic_json(d: Diagnostic, lines: list[str], path: str) -> dict[str, object]:
+def spanned(span: Span, sources: list[SourceFile], named: bool) -> dict[str, object]:
+    other = sources[file_slot(span)]
+    lines = source_lines(other.text)
+    owner = {"file": other.path} if named else {}
     return {
-        "code": str(d.code),
-        "message": d.message,
-        "file": path,
-        **span_json(d.span, lines),
-        "notes": [{"message": n.message, **span_json(n.span, lines)} for n in d.notes],
-        "fix": None if d.fix is None else fix_json(d.fix, lines),
+        **owner,
+        "start": location(lines, span.line, span.col),
+        "end": location(lines, span.end_line, span.end_col),
     }
 
 
-def render_json(diagnostics: list[Diagnostic], source: str, path: str) -> str:
-    lines = source_lines(source)
-    return json.dumps([diagnostic_json(d, lines, path) for d in diagnostics], indent=2, ensure_ascii=False) + "\n"
+def fix_json(fix: Fix, sources: list[SourceFile]) -> dict[str, object]:
+    edits = [{**spanned(e.span, sources, len(sources) > 1), "content": e.content} for e in fix.edits]
+    return {"message": fix.message, "applicability": str(fix.applicability), "edits": edits}
+
+
+def diagnostic_json(d: Diagnostic, sources: list[SourceFile]) -> dict[str, object]:
+    many = len(sources) > 1
+    return {
+        "code": str(d.code),
+        "message": d.message,
+        "file": sources[file_slot(d.span)].path,
+        **spanned(d.span, sources, False),
+        "notes": [{"message": n.message, **spanned(n.span, sources, many)} for n in d.notes],
+        "fix": None if d.fix is None else fix_json(d.fix, sources),
+    }
+
+
+def render_json(diagnostics: list[Diagnostic], source: str, path: str, files: Sequence[SourceFile] = ()) -> str:
+    sources = sources_of(source, path, files)
+    return json.dumps([diagnostic_json(d, sources) for d in diagnostics], indent=2, ensure_ascii=False) + "\n"

@@ -11,6 +11,7 @@ from typethon.codes import Code
 from typethon.collect import (
     PINNED,
     RESERVED,
+    SHADOWED,
     shadowable,
 )
 from typethon.context import Narrowed
@@ -605,16 +606,17 @@ class Checker(
         self.constant_values = values
 
     def check_name(self, name: str, node: ast.AST, func: Func | None = None) -> None:
-        if (
-            (name in RESERVED and not shadowable(name, func))
-            or name in self.classes
-            or name in self.enums
-            or name in self.record_nodes
-            or name in self.type_aliases
-            or name in self.new_types
-            or name in self.module.systems
-            or (name in self.funcs and self.func is not None)
-        ):
+        func = func or self.func
+        named_here = name in SHADOWED or (name in self.funcs and func is not None)
+        free = named_here and shadowable(name, func)
+        if named_here and not free and func is not None and func.name != INIT:
+            message = (
+                f"`{name}` is assigned here, so CPython calls the variable where this function calls `{name}(...)`"
+            )
+            raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another variable name"))
+        kinds = (self.classes, self.enums, self.record_nodes, self.type_aliases, self.new_types, self.module.systems)
+        taken = (name in RESERVED or named_here) and not free
+        if taken or any(name in kind for kind in kinds):
             raise already_named(node, name, "variable")
 
     def current(self) -> Func:

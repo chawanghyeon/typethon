@@ -1,0 +1,7 @@
+error[invalid-import]: cannot import name `one` from `first`, which is only partly loaded at this line: the import cycle reaches it before `one` is defined, so CPython raises ImportError
+ --> second.py:1:1
+  |
+1 | from first import one
+  | ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

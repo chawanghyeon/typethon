@@ -1,0 +1,19 @@
+[
+  {"method": "GET", "path": "/"},
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/items/1"},
+  {"method": "POST", "path": "/items/", "json": {"name": "pen", "price": 1.5}},
+  {"method": "POST", "path": "/items/", "json": {"name": "pen", "price": 1.5}, "headers": {"X-Token": "wrong"}},
+  {"method": "POST", "path": "/items/", "json": {"name": "pen", "price": 1.5}, "headers": {"X-Token": "secret"}},
+  {"method": "POST", "path": "/items/", "json": {"name": "ink", "price": "x"}, "headers": {"X-Token": "secret"}},
+  {"method": "POST", "path": "/items/", "json": {"name": "ink", "price": 2, "qty": 4}, "headers": {"X-Token": "secret"}},
+  {"method": "GET", "path": "/items/1"},
+  {"method": "GET", "path": "/items/2"},
+  {"method": "GET", "path": "/items/9"},
+  {"method": "GET", "path": "/items/x"},
+  {"method": "GET", "path": "/items/"},
+  {"method": "POST", "path": "/items/", "json": {"name": "cap", "price": 3}, "headers": {"X-Token": "secret"}},
+  {"method": "POST", "path": "/items/", "json": {"name": "cup", "price": 4}, "headers": {"X-Token": "secret"}},
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/nothing"}
+]

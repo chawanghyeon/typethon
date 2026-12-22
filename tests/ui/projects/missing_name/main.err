@@ -1,0 +1,7 @@
+error[unresolved-import]: `util` has no name `absent` to import
+ --> main.py:1:1
+  |
+1 | from util import absent
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

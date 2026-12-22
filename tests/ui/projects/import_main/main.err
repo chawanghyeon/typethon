@@ -1,0 +1,8 @@
+error[invalid-import]: `main` is the entry file itself: CPython runs it as `__main__` and would load it again under this name
+ --> util.py:1:1
+  |
+1 | import main
+  | ^^^^^^^^^^^
+  = help: move what both files need into a third file
+
+1 error

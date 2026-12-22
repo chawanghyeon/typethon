@@ -1,4 +1,5 @@
 import ast
+from abc import ABC, abstractmethod
 from collections.abc import Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from types import EllipsisType
@@ -43,6 +44,13 @@ def keep_written(tree: ast.AST, source: ast.AST) -> None:
 
 
 COROUTINE = "coroutine"
+KEPT = ("written", "file", "rank")
+
+
+def keep_place(made: ast.AST, at: ast.AST, keys: tuple[str, ...] = KEPT) -> None:
+    for key in keys:
+        if key in vars(at):
+            vars(made)[key] = vars(at)[key]
 
 
 def is_coroutine(node: ast.AST) -> bool:
@@ -56,7 +64,7 @@ class CoroutineNodes(ast.NodeTransformer):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         if node.attr in ASYNCIO_ERRORS and isinstance(node.value, ast.Name) and node.value.id == "asyncio":
             name = ast.copy_location(ast.Name(node.attr, node.ctx), node)
-            vars(name).update({k: v for k, v in vars(node).items() if k == "written"})
+            keep_place(name, node)
             return name
         self.generic_visit(node)
         return node
@@ -65,13 +73,17 @@ class CoroutineNodes(ast.NodeTransformer):
         self.generic_visit(node)
         plain = ast.FunctionDef(**{name: getattr(node, name) for name in node._fields})
         vars(plain)[COROUTINE] = True
+        keep_place(plain, node)
         return ast.copy_location(plain, node)
 
 
 def placed(made: N, at: ast.AST) -> N:
-    if "written" in vars(at):
-        vars(made)["written"] = vars(at)["written"]
+    keep_place(made, at)
     return ast.copy_location(made, at)
+
+
+def order_of(node: ast.AST) -> tuple[int, int]:
+    return getattr(node, "rank", 0), getattr(node, "lineno", 0)
 
 
 def whole(parts: list[ast.expr], at: ast.AST) -> ast.expr:
@@ -159,6 +171,7 @@ def unquoted(e: ast.expr) -> ast.expr:
 def parsed_at(text: str, at: ast.AST) -> ast.expr:
     made = ast.parse(text, mode="eval").body
     for node in ast.walk(made):
+        keep_place(node, at, ("file", "rank"))
         ast.copy_location(node, at)
     return made
 
@@ -428,6 +441,16 @@ def defines(node: ast.AST) -> TypeGuard[ast.FunctionDef | ast.AsyncFunctionDef |
     return isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
 
 
+def binder_name(node: ast.AST) -> str | None:
+    if defines(node) or isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar):
+        return node.name
+    return node.rest if isinstance(node, ast.MatchMapping) else None
+
+
+def plain_names(exprs: Iterable[ast.expr]) -> list[str]:
+    return [e.id for e in exprs if isinstance(e, ast.Name)]
+
+
 def plain_items(e: ast.expr | None) -> list[ast.expr] | None:
     items = e.elts if isinstance(e, ast.List | ast.Tuple) else None
     return None if items is None or any(isinstance(x, ast.Starred) for x in items) else items
@@ -472,6 +495,37 @@ class NameMap(ast.NodeTransformer):
     def visit_Name(self, node: ast.Name) -> ast.Name:
         node.id = self.names.get(node.id, node.id)
         return node
+
+
+def comprehension_targets(e: Comprehension) -> set[str]:
+    return {n.id for g in e.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
+
+
+class ComprehensionScopes(ast.NodeTransformer, ABC):
+    @abstractmethod
+    def enter(self, node: Comprehension) -> None: ...
+
+    @abstractmethod
+    def leave(self) -> None: ...
+
+    def comprehension(self, node: Comprehension) -> ast.expr:
+        first = node.generators[0]
+        first.iter = self.visit(first.iter)
+        self.enter(node)
+        for k, g in enumerate(node.generators):
+            g.iter = self.visit(g.iter) if k else g.iter
+            g.ifs = [self.visit(i) for i in g.ifs]
+        if isinstance(node, ast.DictComp):
+            node.key, node.value = self.visit(node.key), self.visit(node.value)
+        else:
+            node.elt = self.visit(node.elt)
+        self.leave()
+        return node
+
+    visit_ListComp = comprehension
+    visit_SetComp = comprehension
+    visit_GeneratorExp = comprehension
+    visit_DictComp = comprehension
 
 
 class ScopeMap(NameMap):

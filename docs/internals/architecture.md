@@ -101,6 +101,8 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `web_routes.py` | the routers of a program while `web.py` reads it: the settings each merges into its routes and the routes that wait to be made, and which parameters a websocket route may have | FastAPI `routing.py` |
 | `web_security.py` | `OAuth2PasswordBearer`, `HTTPBearer`, `HTTPBasic`, `APIKey*` and the classes of `fastapi.security`: the dependency function each scheme assigned at module level means, its 401 answer and the security scheme `openapi.py` lists | FastAPI `fastapi/security/` |
 | `re_module.py` | `import re`: each pattern, given as a literal or a module constant, compiled once with its flags, and each call of `re` or of a pattern rewritten to the prelude function of its group count, the prelude added after the imports | CPython `Lib/re/__init__.py`, `rustc_ast_lowering` |
+| `project.py` | the files of a program joined into one module before the front end reads it: each import of a project file read in CPython's import order, each file once, with the imports of other modules hoisted to the top, and a missing file, an import cycle that CPython breaks with `ImportError`, a name used in a file that does not define it and a type-only import used at run time rejected | CPython `importlib` `_find_and_load`, rustc's module tree before name resolution |
+| `project_rename.py` | the walk over each file's statements that replaces a name imported from another file, and `mod.name` of an imported module, with the name of the definition, and gives a definition whose name another file also uses a name no source text uses, with the scopes of functions, classes and comprehensions it needs | `rustc_resolve` |
 | `web.py` | the routes, routers, handlers and options of a FastAPI app, read from the module and taken out of it | FastAPI `applications.py`, `routing.py` |
 | `web_rewrite.py` | each name of FastAPI in the program into the class or function of the prelude it stands for | |
 | `web_state.py` | `app.state.NAME`, `request.app.state.NAME`, `request.state.NAME` and the state a lifespan yields, in the functions of the program and in the module's own statements: the type of each field from its assignments, one class `WebState` of the app and one `WebRequestState` in each request, a read that raises `AttributeError` where nothing has assigned the field yet, and the module's statements moved to the start of the lifespan | Starlette `State`, `Request.state` |
@@ -169,7 +171,17 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. A file that imports `pydantic` goes through `models.py` first, which
    rewrites each model class into a `@dataclass` class with the `__init__` that checks its fields, so every later stage sees plain classes. `driver.py` runs the stages below
    and calls the C compiler; `cli.py` is the command line.
-2. `driver.py` runs the front end in turn, each stage taking the output of the one before. `stdlib.py` first takes
+2. `driver.py` runs the front end in turn, each stage taking the output of the one before. First `project.py` reads
+   every project file the entry imports (`import pkg.mod`, `import mod as m`, `from pkg.mod import name` and the
+   relative forms) where CPython would find it: the entry's folder when it is a script, the folder above its package
+   when the entry is a module of one, a package with or without `__init__.py`, each file once, as CPython executes
+   imports one statement at a time. It joins the files into one module in that order, before `web.py` and `models.py`
+   read it, so they see the routers, models and dependencies of every file as one program. A definition whose name
+   no other file, builtin or import uses keeps its name; a definition whose name is also used gets a name no source
+   text uses, and `project_rename.py` replaces each `mod.name` and imported name with the name of the definition.
+   Messages, fixes, the text literals of the generated C, the stub and the names a web route shows are written
+   with the names the program has, and each diagnostic carries the file it is in (`Span.file`), which the text and
+   JSON output and `--fix` use. An entry that imports no project file skips this stage. `stdlib.py` then takes
    each import of a library module out of the program and puts in its place the definitions the typethon files of
    `src/typethon/library/` hold for the names the program uses, with what they call. Each gets a name that starts
    with `_` and the module's name, so an extension module exports none and no name of the program meets it. Their

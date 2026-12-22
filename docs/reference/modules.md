@@ -61,6 +61,14 @@ module, and leave the `.so` and `.pyi` it writes out of version control. The bac
 `description`, `readme`, `requires-python`, `dependencies` and `scripts` from `[project]` and rejects any other key,
 `dynamic` included, so a wheel never leaves out metadata the project declares.
 
+A module may import the other files of its package (`from .schemas import Item`, `from app.routers import users`):
+the compiler reads them from the folder above the package, as CPython finds them, and joins them into the module, as
+the language reference describes for several files, so `import myproj.fast` needs no other compiled file. The module
+exports the public functions and classes its own file defines or imports without an alias, unless the file sets
+`__all__`; a class defined in an imported file keeps its written name in `repr`, its stub and its errors. Two listed
+modules that import the same file each compile their own copy of it, so a class of that file in one module is not the
+class of the other, and a diagnostic of either names the file it is in.
+
 A dataclass whose field or `__init__` default is built for each call, as `field(default_factory=list)`, is rejected from `__all__` and from what an exported function reaches, because the module cannot run it yet.
 
 Each class is a Python type whose objects hold the typethon value itself, as PyO3 makes a `#[pyclass]`. It is built

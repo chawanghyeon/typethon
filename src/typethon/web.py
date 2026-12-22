@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from typethon.astutil import assigned_target, called_statement, is_none, method_call, placed, source_text
 from typethon.codes import Code
-from typethon.errors import Diagnostics, error_at, help_only
+from typethon.errors import Diagnostics, error_at, help_only, restore
 from typethon.model_fields import text_keyed
 from typethon.syntax import validate_annotation_order
 from typethon.web_ids import evaluated_id
@@ -124,9 +124,10 @@ def is_main_guard(node: ast.If) -> bool:
 
 
 class Scanner(Mounts):
-    def __init__(self, unit: Unit, errors: Diagnostics) -> None:
+    def __init__(self, unit: Unit, errors: Diagnostics, renames: dict[str, str]) -> None:
         self.unit = unit
         self.errors = errors
+        self.renames = renames
         self.literals = Literals(unit)
         self.routers: dict[str, Router] = {}
         self.apps: dict[str, WebApp] = {}
@@ -582,7 +583,7 @@ class Scanner(Mounts):
             path=p.path,
             methods=p.methods,
             func=p.node.name,
-            name=text_option(p.options, "name", self.literals) or p.node.name,
+            name=text_option(p.options, "name", self.literals) or restore(p.node.name, self.renames),
             params=Classifier(self.unit, names, overrides).params(p.node),
             returns=None,
             node=p.node,
@@ -674,7 +675,9 @@ def finds_app(tree: ast.Module, unit: Unit) -> bool:
     return any(isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI" for n in ast.walk(tree))
 
 
-def collect_web(tree: ast.Module, errors: Diagnostics, reshaped: Collection[str] = ()) -> WebServer | None:
+def collect_web(
+    tree: ast.Module, errors: Diagnostics, reshaped: Collection[str] = (), renames: dict[str, str] | None = None
+) -> WebServer | None:
     unit = unit_of(tree)
     if not finds_app(tree, unit):
         return None
@@ -683,7 +686,7 @@ def collect_web(tree: ast.Module, errors: Diagnostics, reshaped: Collection[str]
         with errors.within():
             validate_annotation_order(tree)
     expand_aliases(tree, unit)
-    scanner = Scanner(unit, errors)
+    scanner = Scanner(unit, errors, renames or {})
     kept = scanner.run(tree)
     errors.abort_if_errors()
     program = scanner.program(kept)

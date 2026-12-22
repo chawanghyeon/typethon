@@ -1,0 +1,8 @@
+error[name-conflict]: `count` is assigned here, so CPython calls the variable where this function calls `count(...)`
+ --> local_calls_its_function.py:6:5
+  |
+6 |     count = count(["a"])
+  |     ^^^^^
+  = help: choose another variable name
+
+1 error

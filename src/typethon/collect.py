@@ -5,6 +5,7 @@ from typethon.astutil import (
     annotated_parts,
     called_name,
     display_items,
+    every_arg,
     field_name,
     generic_name,
     is_coroutine,
@@ -36,7 +37,7 @@ from typethon.errors import (
     replaced,
 )
 from typethon.imports import IMPORTED_MODULES, IMPORTED_NAMES, UNTYPED, untyped_error
-from typethon.program import Func, Param, ParamKind, RefMode, Var, boxed_classes, held_classes, public
+from typethon.program import INIT, Func, Param, ParamKind, RefMode, Var, boxed_classes, held_classes, public
 from typethon.resolve import inline_value
 from typethon.special import CHANGING, SPECIAL
 from typethon.syntax import (
@@ -172,11 +173,10 @@ def merged_literals(members: list[Type]) -> list[Type]:
 
 
 def shadowable(name: str, func: Func | None) -> bool:
-    return (
-        func is not None
-        and name in SHADOWED
-        and all(called_name(n) != name for n in ast.walk(func.node) if isinstance(n, ast.Call))
-    )
+    if func is None or func.name == INIT:
+        return False
+    given = any(arg.arg == name for arg in every_arg(func.node))
+    return given or all(called_name(n) != name for n in ast.walk(func.node) if isinstance(n, ast.Call))
 
 
 def varying(parts: list[ast.expr]) -> bool:

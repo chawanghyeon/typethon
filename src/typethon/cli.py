@@ -7,7 +7,16 @@ from pathlib import Path
 
 from typethon import driver, serve
 from typethon.codes import Code, explanation, summary
-from typethon.errors import CompileError, InternalError, UsageError, apply_fixes, render_json, render_text
+from typethon.errors import (
+    CompileError,
+    InternalError,
+    SourceFile,
+    UsageError,
+    apply_fixes_to,
+    render_json,
+    render_text,
+)
+from typethon.project import script
 
 FIX_ROUNDS = 10
 
@@ -78,13 +87,24 @@ def explain(name: str | None) -> int:
 
 def report(args: argparse.Namespace, source: str, error: CompileError) -> None:
     if args.format == "json":
-        print(render_json(error.diagnostics, source, str(args.file)), end="")
+        print(render_json(error.diagnostics, source, str(args.file), error.files), end="")
     else:
-        print(render_text(error.diagnostics, source, str(args.file)), end="", file=sys.stderr)
+        print(render_text(error.diagnostics, source, str(args.file), error.files), end="", file=sys.stderr)
 
 
 def checked(args: argparse.Namespace, source: str) -> None:
-    driver.check_module(source) if args.module else driver.check(source)
+    origin = script(args.file)
+    driver.check_module(source, origin) if args.module else driver.check(source, origin)
+
+
+def fixed_files(error: CompileError, source: str, unsafe: bool) -> tuple[str, int]:
+    files = error.files or [SourceFile("", source)]
+    texts, count = apply_fixes_to([f.text for f in files], error.diagnostics, unsafe)
+    for file, text in zip(files[:-1], texts[:-1], strict=True):
+        if text != file.text:
+            with Path(file.path).open("w", encoding="utf-8", newline="") as f:
+                f.write(text)
+    return texts[-1], count
 
 
 def fixes_applied(args: argparse.Namespace, source: str) -> tuple[str, int]:
@@ -93,7 +113,7 @@ def fixes_applied(args: argparse.Namespace, source: str) -> tuple[str, int]:
         try:
             checked(args, source)
         except CompileError as e:
-            source, count = apply_fixes(source, e.diagnostics, args.unsafe_fixes)
+            source, count = fixed_files(e, source, args.unsafe_fixes)
             total += count
             if count:
                 continue
@@ -111,13 +131,17 @@ def fix_file(args: argparse.Namespace) -> str:
     return source
 
 
+def build_program(args: argparse.Namespace, source: str, out: Path) -> None:
+    driver.build(source, out, args.sanitize, origin=script(args.file))
+
+
 def command(args: argparse.Namespace, source: str) -> int:
     if args.command == "check":
         checked(args, source)
         if args.format == "json":
             print(render_json([], source, str(args.file)), end="")
     elif args.command == "mir":
-        print(driver.mir(source), end="")
+        print(driver.mir(source, script(args.file)), end="")
     elif args.command == "build":
         return build_file(args, source)
     elif args.command == "serve":
@@ -125,7 +149,7 @@ def command(args: argparse.Namespace, source: str) -> int:
     else:
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / args.file.stem
-            driver.build(source, exe, args.sanitize)
+            build_program(args, source, exe)
             return subprocess.run([str(exe)], check=False).returncode
     return 0
 
@@ -133,7 +157,7 @@ def command(args: argparse.Namespace, source: str) -> int:
 def rebuilt(args: argparse.Namespace, out: Path) -> bool:
     source = args.file.read_text()
     try:
-        driver.build(source, out)
+        driver.build(source, out, origin=script(args.file))
     except CompileError as e:
         report(args, source, e)
         return False
@@ -141,10 +165,11 @@ def rebuilt(args: argparse.Namespace, out: Path) -> bool:
 
 
 def serve_file(args: argparse.Namespace, source: str) -> int:
-    if not driver.serves(source):
+    origin = script(args.file)
+    if not driver.serves(source, origin):
         raise UsageError(f"'{args.file}' has no module-level `app = FastAPI(...)` for `typethon serve` to run")
     options = ["--host", args.host, "--port", str(args.port), *(["--no-access-log"] if args.no_access_log else [])]
-    watch = args.file.resolve().parent if args.reload else None
+    watch = origin.root if args.reload else None
     return serve.supervise(lambda out: rebuilt(args, out), watch, options)
 
 
@@ -156,9 +181,9 @@ def build_file(args: argparse.Namespace, source: str) -> int:
         print(f"typethon: building would overwrite the source file '{args.file}'; pass -o", file=sys.stderr)
         return 1
     if args.module:
-        driver.build_extension(source, out)
+        driver.build_extension(source, out, origin=script(args.file))
     else:
-        driver.build(source, out, args.sanitize)
+        build_program(args, source, out)
     return 0
 
 

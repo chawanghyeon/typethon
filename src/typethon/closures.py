@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 
 from typethon.astutil import (
     Comprehension,
+    ComprehensionScopes,
+    comprehension_targets,
     every_arg,
     loaded,
     placed,
@@ -67,10 +69,6 @@ class Nest:
 
 def owner(b: Bound) -> Scope:
     return b if isinstance(b, Scope) else b.owner
-
-
-def comprehension_targets(e: Comprehension) -> set[str]:
-    return {n.id for g in e.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
 
 
 def lookup(scope: Scope, name: str, context: tuple[Binder, ...]) -> Found | None:
@@ -191,7 +189,7 @@ def solve(root: Scope) -> None:
                 changed = True
 
 
-class Rewriter(ast.NodeTransformer):
+class Rewriter(ComprehensionScopes):
     def __init__(self, scope: Scope, nest: Nest, functions: Container[str]) -> None:
         self.scope = scope
         self.nest = nest
@@ -248,24 +246,11 @@ class Rewriter(ast.NodeTransformer):
         inner = self.nest.scopes[node]
         return NestedDef(FunctionValue(inner.name, self.captured(inner, node), node, node.name))
 
-    def comprehension(self, node: Comprehension) -> ast.expr:
-        first = node.generators[0]
-        first.iter = self.visit(first.iter)
+    def enter(self, node: Comprehension) -> None:
         self.context.append(self.nest.binders[node])
-        for k, g in enumerate(node.generators):
-            g.iter = self.visit(g.iter) if k else g.iter
-            g.ifs = [self.visit(i) for i in g.ifs]
-        if isinstance(node, ast.DictComp):
-            node.key, node.value = self.visit(node.key), self.visit(node.value)
-        else:
-            node.elt = self.visit(node.elt)
-        self.context.pop()
-        return node
 
-    visit_ListComp = comprehension
-    visit_SetComp = comprehension
-    visit_GeneratorExp = comprehension
-    visit_DictComp = comprehension
+    def leave(self) -> None:
+        self.context.pop()
 
 
 def template() -> ast.FunctionDef:

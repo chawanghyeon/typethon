@@ -423,8 +423,17 @@ class Literals:
         status = self.unit.imports.status(e)
         if status is not None:
             return status
-        member = self.enum_member(e)
+        member = self.enum_member(e) or self.object_field(e)
         return self.lit_other(e) if member is None else self.value(member)
+
+    def object_field(self, e: ast.Attribute) -> ast.expr | None:
+        made = self.unit.constants.get(e.value.id) if isinstance(e.value, ast.Name) else None
+        cls = self.unit.defs.get(called_name(made) or "") if made is not None else None
+        if not isinstance(made, ast.Call) or not isinstance(cls, ast.ClassDef) or any(map(defines, cls.body)):
+            return None
+        defaults = {arg.arg: value for arg, value in class_signature(cls)}
+        given = dict(zip(defaults, made.args, strict=False)) | {k.arg: k.value for k in made.keywords if k.arg}
+        return given.get(e.attr) or defaults.get(e.attr)
 
     def enum_member(self, e: ast.Attribute) -> ast.expr | None:
         owner = self.unit.defs.get(e.value.id) if isinstance(e.value, ast.Name) else None

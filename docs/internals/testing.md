@@ -5,6 +5,11 @@
 `tests/ui` and `tests/run` hold one folder per language area, as rustc's `tests/ui` does: `ownership`, `optionals`,
 `classes`, `collections`, `strings`, `numbers`, `functions`, `control`, `exceptions`, `constants`, `modules`, and
 `diagnostics` for error recovery or `programs` for whole programs. A case goes in the area of the rule it tests.
+A program of several files is a folder `tests/run/projects/NAME/` or `tests/ui/projects/NAME/` with its `main.py` and
+the files it imports beside it; `tests/test_project.py` builds each `run` one natively and as an extension module and
+compares its output with `python main.py`, and compares the errors of each `ui` one with `main.err`, which names the
+file of each error. A web program of several files is a folder `tests/web/NAME/` holding a package `app/` with its
+`main.py` and `main.http.json`; `tests/test_web.py` serves it as `uvicorn app.main:app` does and compares the answers.
 
 - `tests/ui/AREA/NAME.py` with `NAME.err`: a rejected program and the errors `typethon check` prints for it; a
   `module_NAME.py` is checked as an extension module, as `typethon check --module` does. `pytest tests/test_ui.py --bless`

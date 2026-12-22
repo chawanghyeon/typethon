@@ -1,4 +1,3 @@
-import ast
 import keyword
 import os
 import platform
@@ -13,7 +12,7 @@ from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 from typing import TypeVar
 
-from typethon.astutil import CoroutineNodes, keep_written
+from typethon.astutil import CoroutineNodes
 from typethon.borrowck import check_borrows
 from typethon.build import build as build_mir
 from typethon.check import check_types
@@ -28,7 +27,7 @@ from typethon.errors import (
     InternalError,
     UsageError,
     error_in,
-    syntax_span,
+    restore,
     written_names_only,
 )
 from typethon.extension import extension_source
@@ -38,10 +37,11 @@ from typethon.hashing import expand_imports
 from typethon.json_value import lower_json
 from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
-from typethon.model_web import finish_models
+from typethon.model_web import check_schema_names, finish_models
 from typethon.models import lower_models
 from typethon.modes import Modes
 from typethon.program import Fresh, Program
+from typethon.project import Origin, join, module_origin, parse, restored_c
 from typethon.re_module import lower_re
 from typethon.resolve import resolve_module
 from typethon.sqlite import collect_sqlite
@@ -91,22 +91,20 @@ def deep(stage: Callable[[], T]) -> T:
     return results[0]
 
 
-def parse(source: str) -> ast.Module:
-    try:
-        module = ast.parse(source)
-        keep_written(module, ast.parse(source))
-        return module
-    except SyntaxError as e:
-        raise error_in(syntax_span(source, e), Code.INVALID_SYNTAX, e.msg) from None
-
-
-def serves(source: str) -> bool:
-    tree = parse(source)
+def serves(source: str, origin: Origin | None = None) -> bool:
+    tree = join(parse(source), source, origin, Diagnostics()).tree
     return finds_app(tree, unit_of(tree))
 
 
-def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: Modes | None = None) -> Program:
-    tree = parse(source)
+def front_end(
+    source: str,
+    errors: Diagnostics,
+    executable: bool = True,
+    modes: Modes | None = None,
+    origin: Origin | None = None,
+) -> Program:
+    joined = join(parse(source), source, origin, errors, executable)
+    tree = joined.tree
     lower_files(tree, errors)
     include_library(tree, errors, executable)
     expand_imports(tree)
@@ -114,12 +112,12 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     lower_urls(tree, errors)
     sqlite = collect_sqlite(tree, errors, executable)
     modes = modes or Modes()
-    web = collect_web(tree, errors, modes.reshaped)
+    web = collect_web(tree, errors, modes.reshaped, joined.renames)
     CoroutineNodes().visit(tree)
     models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
     lower_json(tree, errors, web is not None or models.uses_json)
     modes.add_copies(tree)
-    module = validate(tree, errors, executable, web is not None)
+    module = validate(tree, errors, executable, web is not None, joined.top)
     check_function_rules(module, errors)
     module.modes = modes
     fresh = Fresh()
@@ -135,58 +133,71 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     prog.regexes = regexes
     prog.sqlite = sqlite
     prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
+    prog.renames = joined.renames
+    if web is not None:
+        check_schema_names(prog, errors)
     return prog
 
 
-def checked_bodies(source: str, executable: bool, modes: Modes) -> tuple[Program, list[Body], Diagnostics]:
+def checked_bodies(
+    source: str, executable: bool, modes: Modes, origin: Origin | None = None
+) -> tuple[Program, list[Body], Diagnostics]:
     errors, known = Diagnostics(), modes.size
     try:
-        prog = front_end(source, errors, executable, modes)
+        prog = front_end(source, errors, executable, modes, origin)
     except CompileError:
         if modes.size == known:
             raise
-        return checked_bodies(source, executable, modes)
+        return checked_bodies(source, executable, modes, origin)
     bodies = build_mir(prog, errors.broken)
     implicit_copies(bodies, prog.fields())
     wanted = check_borrows(bodies, prog, errors, modes.shared)
     wanted.failed |= {func.name for func in prog.funcs.values() if func.node in errors.broken}
     if modes.learn(wanted, prog) or modes.size != known:
-        return checked_bodies(source, executable, modes)
+        return checked_bodies(source, executable, modes, origin)
     return prog, bodies, errors
 
 
-def lower(source: str, executable: bool = True) -> tuple[Program, list[Body]]:
+def lower(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
     with written_names_only(source):
-        prog, bodies, errors = checked_bodies(source, executable, Modes())
+        prog, bodies, errors = checked_bodies(source, executable, Modes(), origin)
         errors.abort_if_errors()
     elaborate_drops(bodies, prog.fields())
     return prog, bodies
 
 
-def check(source: str) -> Program:
-    return deep(lambda: lower(source))[0]
+def check(source: str, origin: Origin | None = None) -> Program:
+    return deep(lambda: lower(source, origin=origin))[0]
 
 
-def check_module(source: str) -> Program:
-    prog, bodies = deep(lambda: lower(source, executable=False))
+def check_module(source: str, origin: Origin | None = None) -> Program:
+    prog, bodies = deep(lambda: lower(source, executable=False, origin=module_origin(origin, "module")))
     deep(lambda: extension_source(prog, bodies, "module"))
     return prog
 
 
-def mir(source: str) -> str:
-    return deep(lambda: "\n\n".join(show_body(body) for body in checked_mir(source)) + "\n")
+def mir(source: str, origin: Origin | None = None) -> str:
+    def shown() -> str:
+        bodies, renames = checked_mir(source, origin)
+        return restore("\n\n".join(show_body(body) for body in bodies) + "\n", renames)
+
+    return deep(shown)
 
 
-def checked_mir(source: str) -> list[Body]:
+def checked_mir(source: str, origin: Origin | None = None) -> tuple[list[Body], dict[str, str]]:
     errors = Diagnostics()
     with written_names_only(source):
-        prog = front_end(source, errors)
+        prog = front_end(source, errors, origin=origin)
         errors.abort_if_errors()
-    return build_mir(prog, errors.broken)
+    return build_mir(prog, errors.broken), prog.renames
 
 
-def to_c(source: str) -> str:
-    return deep(lambda: generate(*lower(source)))
+def to_c(source: str, origin: Origin | None = None) -> str:
+    def generated() -> str:
+        prog, bodies = lower(source, origin=origin)
+        return restored_c(generate(prog, bodies), prog.renames)
+
+    return deep(generated)
 
 
 def compiler() -> list[str]:
@@ -204,10 +215,12 @@ def compile_c(code: str, c_path: Path, flags: list[str], out: Path) -> Path:
     return c_path
 
 
-def build(source: str, out: Path, sanitize: bool = False, count_allocs: bool = False) -> Path:
+def build(
+    source: str, out: Path, sanitize: bool = False, count_allocs: bool = False, origin: Origin | None = None
+) -> Path:
     checks = SANITIZE_FLAGS if sanitize else RELEASE_FLAGS
     flags = [*C_FLAGS, *checks, *(["-DTT_COUNT_ALLOCS"] if count_allocs else [])]
-    return compile_c(to_c(source), executable_paths(out)[0], flags, out)
+    return compile_c(to_c(source, origin), executable_paths(out)[0], flags, out)
 
 
 def executable_paths(out: Path) -> list[Path]:
@@ -244,12 +257,12 @@ def module_name(out: Path, name: str | None) -> str:
     return name or parts[0]
 
 
-def build_extension(source: str, out: Path, name: str | None = None) -> Path:
+def build_extension(source: str, out: Path, name: str | None = None, origin: Origin | None = None) -> Path:
     name = module_name(out, name)
     c_path, stub, _ = extension_paths(out)
-    prog, bodies = deep(lambda: lower(source, executable=False))
-    code = deep(lambda: extension_source(prog, bodies, name))
-    stub.write_text(stub_source(prog))
+    prog, bodies = deep(lambda: lower(source, executable=False, origin=module_origin(origin, name)))
+    code = restored_c(deep(lambda: extension_source(prog, bodies, name)), prog.renames)
+    stub.write_text(restore(stub_source(prog), prog.renames))
     darwin = sys.platform == "darwin"
     link = ["-undefined", "dynamic_lookup", "-mmacosx-version-min={}.{}".format(*macos_target())] if darwin else []
     flags = [*C_FLAGS, *RELEASE_FLAGS, "-fPIC", "-shared", *link, f"-I{sysconfig.get_paths()['include']}"]

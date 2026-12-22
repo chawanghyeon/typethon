@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported operand types int and str
+ --> util.py:2:12
+  |
+2 |     return n + "2"
+  |            ^^^^^^^
+
+1 error

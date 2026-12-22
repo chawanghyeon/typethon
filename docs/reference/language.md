@@ -293,7 +293,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   `import socket` are rejected with the reason. `import os`, `sys`, `time`, `random` and `logging` give the names
   of the bullet that starts with `import os`.
   `import os`, is rejected with the list of those it does; `import sys` gives `sys.stdin`, `sys.stdout` and
-  `sys.stderr` only.
+  `sys.stderr` only. An import of a file of the program is read as the section on several files says.
 - `from itertools import chain` and `import itertools` give a program parts of the standard library that are written
   in typethon, in the files of `src/typethon/library/`, which CPython also runs, so a test compares each with the real
   module. A program gets only the definitions it names and those they use, compiled as any generic function is, for
@@ -459,6 +459,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   variable as an `inout` parameter. A variable it reads must be assigned before the nested function is first
   called or passed, and a nested function whose name is also a variable, defined twice, or reading a variable
   that another one shadows where it is called is rejected.
+- A local variable or parameter may have the name of a function of the module, a builtin or a library name, as
+  `total = 0` beside `def total(...)`, and is then that variable in the whole function. A function that also calls the
+  outer one by that name is rejected, because CPython raises `UnboundLocalError` there.
 - `f: Callable[[int, str], bool]`, with `from collections.abc import Callable`, is a parameter that takes a
   function: a function of the module, a nested function or a lambda, and `f(1, "a")` calls it. The function value
   is a pointer to a struct on the caller's stack that holds the call and the variables the function reads, as
@@ -1146,6 +1149,46 @@ Structures that would hold references, such as graphs, hold list indices instead
   JDK 19's `Double.toString` uses, with its 617 powers of ten computed by the compiler from Python's exact integers;
   a subnormal float tries each length from one digit up with `snprintf` and `strtod`, because JDK states Schubfach
   with at least two digits, and CPython prints the smallest subnormal as `5e-324`.
+
+## Several files
+
+A program may be several files, as every package is. The file given to `typethon` is the entry. When its folder has no
+`__init__.py`, CPython runs it as a script and finds the other files in that folder; when it does, the entry is the
+module `pkg.entry` of that package, found from the folder above the top package, as `python -m pkg.entry` and
+`uvicorn pkg.entry:app` find it, so `app/main.py` of a package `app` may write `from app.models import Item` and
+`from .routers import items`. The imports read are `import mod`, `import mod as m`, `import pkg.mod`,
+`from pkg.mod import name as other`, `from . import mod`, `from .mod import name` and `from ..mod import name`, with a
+package that has an `__init__.py` or a folder that has none, and a name a package re-exports with its own import. Each
+file is read once, when CPython would run its imports, one statement at a time, and every file is joined into one
+program in that order, so a function, class, constant or module value of one file is used by another as if it stood in
+it, and the order in which module values are built is the order CPython runs the files. Each file keeps its own names:
+two files may define the same function, class or constant, and a message, a `repr` and a stub show each as it was
+written. A name a file uses without defining or importing it is rejected when another file defines it, as CPython would
+raise `NameError`, and a rejected program names the file each error is in, with `file` in the JSON output and `--fix`
+writing each fix to its own file.
+
+- A web program works over its files: the app, its routers, `include_router(items.router)`, the dependencies and the
+  models may each be in a file of their own, and the route, schema and operation names are the ones written.
+  Imports of modules that are not files of the program are joined into one list, so one local name imported as two
+  different things in two files, such as `Path` from `pathlib` in one and from `fastapi` in another, is rejected.
+- Imports that cycle are accepted when CPython accepts them: `import ping` and `import pong` in each other, used only
+  inside functions. A `from a import name` that CPython runs before `name` is defined, such as one in a cycle, is
+  rejected as CPython raises `ImportError` there.
+- `if TYPE_CHECKING:` may hold imports only. What it imports is a type in annotations under
+  `from __future__ import annotations` and in quoted annotations, and a name CPython would not have at run time.
+- `__all__` limits what `from mod import *` brings in, as in CPython; without it, a star import brings every name that
+  does not start with `_`.
+- A script entry cannot import itself by name and a relative import in it is rejected, as CPython rejects one in a
+  script. An import of a file of a package needs the folder above the package, which is where the compiler looks.
+- A docstring at the top of any file is rejected as in the entry, and `if __name__ == "__main__":` runs only in the
+  entry; the guard of another file is left out.
+- An extension module of several files is built from the entry as `NAME.py`: the functions and classes it makes
+  visible to Python are the entry's, and the files it imports are compiled into it, so two modules built from the
+  same files hold distinct classes.
+- Two classes of the same name in two files are different classes, and a web program with two such models gives the
+  names of their schemas as one, so it is rejected until one is renamed.
+
+`tests/run/projects` holds one program for each of these and `tests/ui/projects` one rejected program for each error.
 
 ## Regular expressions
 
