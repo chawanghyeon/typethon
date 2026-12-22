@@ -1,0 +1,7 @@
+error[invalid-arguments]: `map` takes a function and one iterable
+ --> map_two_iterables.py:3:16
+  |
+3 |     print(list(map(lambda a, b: a + b, xs, xs)))
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

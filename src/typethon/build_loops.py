@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from typethon.astutil import call_args, method_call, source_text
+from typethon.astutil import method_call, source_text
 from typethon.errors import Span, span_of
 from typethon.format_spec import FormatField
 from typethon.mir import (
@@ -31,6 +31,7 @@ from typethon.mir import (
     Move,
     Operand,
     Place,
+    Projection,
     Raise,
     Ref,
     RefKind,
@@ -46,7 +47,7 @@ from typethon.mir import (
     node_places,
 )
 from typethon.program import DictView, FnDef, Func, Intrinsic, LoopKind, Program, Var
-from typethon.types import BOOL, INT, STR, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy
+from typethon.types import BOOL, INT, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy
 
 ZERO_DIVISION = (
     dict.fromkeys(("FloorDiv", "Mod", "Div"), "division by zero")
@@ -129,6 +130,8 @@ class LoopBuilder(BuildContext):
         self.deleting: list[tuple[Local, Span, int]] = []
         self.landing_of: dict[BlockId, BlockId] = {}
         self.gone: dict[Local, Local] = {}
+        self.finishing: Callable[[], None] | None = None
+        self.missed: list[BlockId] = []
 
     def variable(self, n: ast.Name) -> Local:
         return self.vars[self.prog.bindings.key(n)]
@@ -181,10 +184,13 @@ class LoopBuilder(BuildContext):
             self.landing_of[len(self.blocks) - 1] = self.landings[-1]
         return len(self.blocks) - 1
 
-    def jump_to_new(self, sources: list[BlockId]) -> BlockId:
-        target = self.new_block()
+    def jump(self, sources: list[BlockId], target: BlockId) -> None:
         for b in sources:
             self.blocks[b].terminator = Goto(target)
+
+    def jump_to_new(self, sources: list[BlockId]) -> BlockId:
+        target = self.new_block()
+        self.jump(sources, target)
         return target
 
     def cleanup(self) -> BlockId:
@@ -228,6 +234,8 @@ class LoopBuilder(BuildContext):
         enter: Callable[[], None],
         step: tuple[Local, Operand] | None = None,
     ) -> None:
+        finish, self.finishing = self.finishing, None
+        missed, self.missed = self.missed, []
         head = self.current
         loop = Loop()
         self.loops.append(loop)
@@ -243,18 +251,18 @@ class LoopBuilder(BuildContext):
         exit_block = self.new_block()
         endless = isinstance(cond, Constant) and cond.value is True
         self.blocks[head].terminator = Goto(start) if endless else SwitchInt(cond, start, exit_block, span_of(s))
+        self.jump(missed, exit_block)
         self.current = exit_block
+        if finish is not None:
+            finish()
         if s.orelse:
             self.block(s.orelse)
             self.current = self.jump_to_new([self.current])
-        for b in loop.breaks:
-            self.blocks[b].terminator = Goto(self.current)
+        self.jump(loop.breaks, self.current)
 
     def stmt_For(self, s: ast.For) -> None:
         how = self.prog.for_loops[s].kind
-        if how is LoopKind.ENUMERATE:
-            self.enumerate_loop(s)
-        elif how in (LoopKind.ROWS, LoopKind.ZIP, LoopKind.ITEMS):
+        if how in (LoopKind.ROWS, LoopKind.ITEMS):
             self.tuple_loop(s, how)
         elif how is LoopKind.RANGE:
             self.range_loop(s)
@@ -278,9 +286,8 @@ class LoopBuilder(BuildContext):
         self.push(Assign(Place(index), BinaryOp("Sub", Copy(Place(index)), Copy(Place(counter)), s.lineno), span_of(s)))
         return index
 
-    def range_loop(self, s: ast.For) -> None:
-        it = self.loop_source(s)
-        assert isinstance(it, ast.Call) and isinstance(s.target, ast.Name)
+    def range_bounds(self, s: ast.For, it: ast.expr) -> tuple[Operand, Operand, Operand, int]:
+        assert isinstance(it, ast.Call)
         ops = [self.value(a) for a in it.args]
         start: Operand = Constant(0, INT)
         step: Operand = Constant(1, INT)
@@ -292,8 +299,13 @@ class LoopBuilder(BuildContext):
             start, stop, step = ops
             nonzero = BinaryOp("NotEq", step, Constant(0, INT), s.lineno)
             self.assert_holds(nonzero, it, "range() step must not be zero", span_of(s), "ValueError")
+        return start, stop, step, len(ops)
+
+    def range_loop(self, s: ast.For) -> None:
+        assert isinstance(s.target, ast.Name)
+        start, stop, step, given = self.range_bounds(s, self.loop_source(s))
         self.end_statement(s)
-        if len(ops) == 3 or self.prog.for_loops[s].backward:
+        if given == 3 or self.prog.for_loops[s].backward:
             self.stepped_range(s, start, stop, step)
             return
         self.counted_into(s, self.var_place(s.target), start, stop)
@@ -347,11 +359,24 @@ class LoopBuilder(BuildContext):
     def item_at(self, s: ast.For, items: Local, counter: Local) -> Place:
         if isinstance(self.locals[items].ty, SetT):
             self.skip_unless(s, Intrinsic.SET_LIVE, items, counter)
-            return Place(items, (Deref(), Field("keys"), Index(counter, s.lineno, checked=False)))
+            return self.loop_slot(items, counter, s.lineno)
         if items in self.gone:
             self.skip_unless(s, Intrinsic.DICT_LIVE, self.gone[items], counter)
         index = self.position(s, counter, lambda: self.length_of(items, span_of(s)))
-        return Place(items, (Deref(), Index(index, s.lineno, checked=False)))
+        return self.loop_slot(items, index, s.lineno)
+
+    def loop_slot(self, items: Local, index: Local, line: int) -> Place:
+        return Place(items, (*self.stored_items(items), Index(index, line, checked=False)))
+
+    def stored_items(self, items: Local) -> tuple[Projection, ...]:
+        return (Deref(), Field("keys")) if isinstance(self.locals[items].ty, SetT) else (Deref(),)
+
+    def owning_loop(
+        self, s: ast.For, more: Local, header: BlockId, enter: Callable[[], None], owned: Callable[[], list[Local]]
+    ) -> None:
+        self.loop_body(s, Copy(Place(more)), header, enter)
+        for local in owned():
+            self.drop_owned(local, span_of(s))
 
     def skip_unless(self, s: ast.For, live: Intrinsic, entries: Local, counter: Local) -> None:
         flag = self.temp(BOOL, s.iter)
@@ -361,10 +386,11 @@ class LoopBuilder(BuildContext):
         self.loops[-1].continues.append(skip)
         self.current = body
 
-    def next_char(self, char: Place, text: Local, offset: Local, where: Span) -> None:
+    def next_char(self, char: Place, text: Local, offset: Local, where: Span, backward: bool = False) -> None:
         cursor = self.ref_to(Place(offset), INT, RefKind.MUT, None, where)
         self.push(Drop(char, where))
-        self.emit_call(Intrinsic.STR_NEXT, [Copy(Place(text)), cursor], char, None, where)
+        step = Intrinsic.STR_LAST if backward else Intrinsic.STR_NEXT
+        self.emit_call(step, [Copy(Place(text)), cursor], char, None, where)
 
     def loop_ref(self, s: ast.For) -> tuple[Local, RefKind]:
         assert isinstance(s.target, ast.Name)
@@ -389,11 +415,12 @@ class LoopBuilder(BuildContext):
     def str_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)
         char = self.var_place(s.target)
+        backward = self.prog.for_loops[s].backward
 
         def enter(items: list[Local], offset: Local) -> None:
-            self.next_char(char, items[0], offset, span_of(s.target))
+            self.next_char(char, items[0], offset, span_of(s.target), backward)
 
-        self.sequence_loop(s, [(s.iter, None, RefKind.SHARED)], enter, False)
+        self.sequence_loop(s, [(self.loop_source(s), None, RefKind.SHARED)], enter, False)
 
     def iterator_ref(self, source: ast.expr, kind: Kind) -> tuple[Local, Local | None]:
         t = self.prog.types[source]
@@ -437,9 +464,7 @@ class LoopBuilder(BuildContext):
                     span_of(target),
                 )
 
-        self.loop_body(s, Copy(Place(more)), header, enter)
-        for local in [item, *owned, *([held] if held is not None else [])]:
-            self.drop_owned(local, span_of(s))
+        self.owning_loop(s, more, header, enter, lambda: [item, *owned, *([held] if held is not None else [])])
 
     def overwrite(self, dest: Place, op: Operand, t: Type, where: Span) -> None:
         if not is_copy(t):
@@ -449,33 +474,6 @@ class LoopBuilder(BuildContext):
     def loop_names(self, s: ast.For) -> list[Local]:
         assert isinstance(s.target, ast.Tuple)
         return [self.variable(n) for n in s.target.elts if isinstance(n, ast.Name)]
-
-    def enumerate_loop(self, s: ast.For) -> None:
-        assert isinstance(s.iter, ast.Call)
-        first, second = self.loop_names(s)
-        args = call_args(s.iter)
-        where = span_of(s.target)
-        text = self.prog.types[args[0]] == STR
-        kind = self.locals[second].ref or RefKind.SHARED
-        sources = self.loop_sources([(args[0], None, kind)])
-        start = self.temp(INT, args[1] if len(args) == 2 else s.iter)
-        self.push(Assign(Place(start), Use(self.value(args[1]) if len(args) == 2 else Constant(0, INT)), where))
-        seen = self.temp(INT, s.iter)
-        self.push(Assign(Place(seen), Use(Constant(0, INT)), where))
-
-        def count() -> None:
-            self.arithmetic("Add", (Copy(Place(start)), Copy(Place(seen))), Place(first), s.iter, where)
-            self.push(Assign(Place(seen), BinaryOp("Add", Copy(Place(seen)), Constant(1, INT), s.lineno), where))
-
-        def enter_text(items: list[Local], offset: Local) -> None:
-            count()
-            self.next_char(Place(second), items[0], offset, where)
-
-        def enter_list(items: list[Local], counter: Local) -> None:
-            count()
-            self.element_ref(second, self.item_at(s, items[0], counter), where)
-
-        self.iterate(s, sources, enter_text if text else enter_list, not text)
 
     def tuple_loop(self, s: ast.For, how: LoopKind) -> None:
         names = self.loop_names(s)
@@ -498,14 +496,10 @@ class LoopBuilder(BuildContext):
             assert view is not None
             d = view[1].value
             return [(d, DictView.KEYS, RefKind.SHARED), (d, DictView.VALS, kinds[-1] or RefKind.SHARED)]
-        if how is LoopKind.ZIP:
-            assert isinstance(it, ast.Call)
-            return [(a, None, k or RefKind.SHARED) for a, k in zip(it.args, kinds, strict=True)]
         return [(it, None, RefKind.MUT if RefKind.MUT in kinds else RefKind.SHARED)]
 
     def length_of(self, items: Local, where: Span) -> Operand:
-        slots = (Field("keys"),) if isinstance(self.locals[items].ty, SetT) else ()
-        return self.length_of_place(Place(items, (Deref(), *slots)), where)
+        return self.length_of_place(Place(items, self.stored_items(items)), where)
 
     def length_of_place(self, items: Place, where: Span) -> Operand:
         length = self.temp(INT, f"len({self.locals[items.local].text})")

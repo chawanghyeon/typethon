@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 from typethon.astutil import (
     generic_name,
+    is_method,
     named,
     source_text,
     subscripts,
@@ -70,7 +71,7 @@ def consumed(parent: ast.AST, node: ast.Name) -> bool:
         return parent.iter is node
     if not isinstance(parent, ast.Call):
         return False
-    if isinstance(parent.func, ast.Attribute) and parent.func.attr == "join":
+    if is_method(parent, "join"):
         return parent.args[:1] == [node]
     return named(parent.func, ("zip",)) or (named(parent.func, CONSUMERS) and parent.args[:1] == [node])
 

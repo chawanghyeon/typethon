@@ -121,6 +121,8 @@ class ForLoop:
     source: ast.expr
     backward: bool
     view: DictView | None = None
+    parts: tuple["ForLoop", ...] = ()
+    strict: bool = False
 
 
 class Intrinsic(Enum):
@@ -273,6 +275,7 @@ class Intrinsic(Enum):
     STR_STEP = "str_step"
     LIST_STEP = "list_step"
     STR_NEXT = "str_next"
+    STR_LAST = "str_last"
     NEXT = "next"
     CALL = "call"
     YIELDED = "yielded"

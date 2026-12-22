@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `zip` does not take `items()`; loop over it directly
+ --> zip_dict_items.py:3:30
+  |
+3 |     for i, kv in zip([1, 2], d.items()):
+  |                              ^^^^^^^^^
+
+1 error

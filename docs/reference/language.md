@@ -168,7 +168,7 @@ references, such as graphs, hold list indices instead.
   constants, so evaluating it at each call gives what CPython's single evaluation gives. Calls to functions, methods
   and constructors take keyword arguments (`greet("ann", times=3)`, `Box(height=4, width=2)`); arguments run left to
   right as written, as in CPython, and are then passed in parameter order. Builtins take only the keywords listed
-  here (`sep`, `end`, `reverse`, `start`, `maxsplit`, `strict=False`).
+  here (`sep`, `end`, `reverse`, `start`, `maxsplit`, `strict`).
 - `def f(first: str, *rest: str, sep: str = ", ")` gathers the extra positional arguments into `rest`, a
   `tuple[str, ...]` built at the call and lent to the function, and the parameters after `*rest` or a bare `*` are
   keyword-only, as in CPython. `f(*t)` passes a `tuple[str, ...]` as `rest` itself, without a copy; any other `*`
@@ -176,9 +176,15 @@ references, such as graphs, hold list indices instead.
   with its messages, and the stub writes `*rest: str` and `*`.
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for c in s`, `for k in d`, `for v in d.values()`, `for k, v in d.items()`,
   `for i, x in enumerate(xs, start)`, `for i, c in enumerate(s)`, `for a, b in zip(xs, ys)`, `for x in reversed(xs)`,
-  `for i in reversed(range(n))`, `for a, b in pairs` over a list or set of tuples, `for i in range(a, b, step)`, `break`, `continue`, `return`,
-  and an `else` block on `for` and `while` that runs when the loop ends without `break`. `zip` stops at the shortest
-  list, as CPython does; `strict=True` is rejected.
+  `for c in reversed(s)`, `for i in reversed(range(n))`, `for a, b in pairs` over a list or set of tuples,
+  `for i in range(a, b, step)`, `break`, `continue`, `return`,
+  and an `else` block on `for` and `while` that runs when the loop ends without `break`. `zip` and `enumerate` take
+  whatever a `for` loop takes except `items()`: a list, a `tuple[T, ...]`, a set, a dict or its `keys()` and `values()`,
+  a str, `range(...)` and a generator call or iterator variable, and `zip` advances its sources in order and stops at
+  the first one that ends, as CPython does, so an iterator behind the one that ended has not given up an item.
+  `zip(..., strict=True)` raises `ValueError` when the sources differ in length, after the pairs before it,
+  with CPython's messages (`zip() argument 2 is shorter than argument 1`, `zip() argument 3 is longer than arguments 1-2`);
+  `strict` is a literal `True` or `False`.
 - A function with `yield` is a generator, annotated `-> Iterator[T]` with `from collections.abc import Iterator`:
   calling it gives an iterator that runs the body up to each `yield v`, as in CPython. `for x in gen(...)`,
   `for a, b in gen(...)` over tuples, comprehensions, `list(gen(...))`, `yield from` an iterator or a list, and
@@ -420,11 +426,17 @@ references, such as graphs, hold list indices instead.
   string, so `", ".join(i.name for i in items)` copies no item. `sum` adds `int` or `float` items and needs a start for floats,
   `sum(xs, 0.0)`, because CPython returns the int `0` for no items; float sums follow the running CPython, which
   compensates rounding from 3.12. `min` and `max` of one list take `int`, `float` or `str` items, and `default=`, a
-  value of the item type given back for no items, as `max(xs, default=0)`; with `key=` they take no default yet.
+  value of the item type given back for no items, as `max(xs, default=0)`. With `key=` and `default=` the list is a
+  variable, a field or a list element and the default a constant or a name, as `max(xs, key=len, default="")`, because
+  the default is read only for an empty list.
 - `list(x)` is the list comprehension `[v for v in x]`, as CPython defines it, so it takes whatever a `for` loop
   takes: `list(range(n))`, `list(s)`, `list(d)`, `list(d.items())`, `list(enumerate(xs))`, a set or a generator
   expression. `sorted`, `set`, `sum`, `min`, `max`, `any` and `all` take `range`, `enumerate`, `zip`, `reversed`
-  and the dict views the same way: `sorted(d.items(), key=lambda kv: kv[1])`. `list(xs)` of a list of lists, dicts
+  and the dict views the same way: `sorted(d.items(), key=lambda kv: kv[1])`. `map(f, xs)` and `filter(f, xs)`, with `f` a
+  lambda or the name of a function or conversion such as `int` or `str`, are the generator `(f(x) for x in xs)` and
+  `(x for x in xs if f(x))` when a `for` loop, a comprehension or one of these functions or `join` reads them where they
+  are written; bound to a variable, nested in each other, given two iterables or `filter(None, xs)` they are rejected,
+  and `filter` in a loop takes one loop variable. `list(xs)` of a list of lists, dicts
   or objects is rejected, because CPython puts the same inner objects in both lists, and so are `sorted` with a key
   over a dict view of them and `min` or `max` with a key, which hand out an object the view still holds, and
   `yield from xs`, which hands out the objects `xs` still holds. `list(gen())` of objects is accepted, as nothing

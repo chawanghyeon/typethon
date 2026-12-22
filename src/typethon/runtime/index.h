@@ -147,6 +147,14 @@ static tt_str tt_str_next(tt_str *s, int64_t *i) {
     return r;
 }
 
+static tt_str tt_str_last(tt_str *s, int64_t *k) {
+    int64_t j = s->len - *k - 1;
+    while ((s->ptr[j] & 0xC0) == 0x80) j--;
+    int64_t w = tt_char_width(s, j);
+    *k += w;
+    return tt_str_known(s->ptr + j, w, 1);
+}
+
 static uint32_t tt_char_at(tt_str *s, int64_t b, int64_t *w) {
     *w = tt_char_width(s, b);
     return tt_utf8_decode(s->ptr + b, *w);

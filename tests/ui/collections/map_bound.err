@@ -1,0 +1,7 @@
+error[invalid-call]: `map(...)` can only be read where it is written, by a `for` loop, a comprehension or a function such as `list`, `sum` or `join`; write the generator expression `(f(x) for x in xs)` or a list comprehension
+ --> map_bound.py:3:15
+  |
+3 |     doubled = map(lambda v: v * 2, xs)
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

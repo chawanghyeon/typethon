@@ -1,7 +1,0 @@
-error[invalid-arguments]: `reversed` takes a list or range(...)
- --> reversed_str.py:2:15
-  |
-2 |     for ch in reversed("abc"):
-  |               ^^^^^^^^^^^^^^^
-
-1 error

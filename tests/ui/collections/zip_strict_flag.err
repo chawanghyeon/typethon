@@ -1,0 +1,7 @@
+error[invalid-arguments]: `zip` takes iterables and an optional `strict=True` or `False`
+ --> zip_strict_flag.py:3:17
+  |
+3 |     for a, b in zip([1], [2], strict=strict):
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

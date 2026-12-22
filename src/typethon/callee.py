@@ -643,8 +643,6 @@ class Callee(Methods):
         allowed = ("key", "reverse") if what in ("sort", "sorted") else ("key",)
         reverse: ast.expr = placed(ast.Constant(False), e)
         for kw in e.keywords:
-            if kw.arg == "default" and what in DEFAULTED:
-                raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"`{what}` takes `default` only without `key`")
             if kw.arg not in allowed:
                 names = " and ".join(f"`{a}`" for a in allowed)
                 raise error_at(

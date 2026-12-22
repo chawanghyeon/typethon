@@ -1,6 +1,7 @@
 import ast
 
-from typethon.build_loops import LoopBuilder, moved
+from typethon.build_cursors import CursorBuilder
+from typethon.build_loops import moved
 from typethon.errors import span_of
 from typethon.format_spec import AS_IS
 from typethon.mir import (
@@ -36,7 +37,7 @@ from typethon.types import (
 )
 
 
-class DisplayBuilder(LoopBuilder):
+class DisplayBuilder(CursorBuilder):
     def into_ListComp(self, e: ast.expr, dest: Place) -> None:
         name, _, mode = self.prog.comprehensions[e]
         t = self.locals[self.vars[name]].ty

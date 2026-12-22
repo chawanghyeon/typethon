@@ -6,6 +6,7 @@ from functools import partial
 from typing import TypeGuard
 
 from typethon.astutil import (
+    Comprehension,
     as_list,
     field_name,
     generic_params,
@@ -25,11 +26,11 @@ from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
 from typethon.inherit import Copies, built_fields, declared_fields, duplicate, inherit_classes
 from typethon.program import FIELD_LOCAL, Keyed, Taken, Taking, field_local, taken_from
-from typethon.resolve import Substitute
+from typethon.resolve import Substitute, local_names
 from typethon.syntax import BUILTINS, Module, is_callable, is_generic, loaded, store_name, yields
 from typethon.templates import TemplateRewriter
 from typethon.types import BUILTIN_CLASSES
-from typethon.unpacking import StarRewriter, assigned, compared, simple_root
+from typethon.unpacking import StarRewriter, assigned, compared, read_names, simple_root
 
 KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"
@@ -38,6 +39,8 @@ DICT_VIEWS = ("items", "keys", "values")
 CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all")
 KEY_CONSUMERS = ("list", "tuple", "sorted", "set", "frozenset")
 SHARED_DISPLAYS = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
+MAPPED = ("map", "filter")
+READS_ITEMS = (*CONSUMERS, "list", "tuple", "dict")
 
 
 def keyed_name(node: ast.Call, callables: Container[str]) -> str | None:
@@ -62,6 +65,25 @@ def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr
     param = f"$k{fresh()}"
     call = ast.Call(func=key, args=[loaded(param, key)], keywords=[])
     return param, placed(call, key)
+
+
+def default_of(node: ast.Call, name: str, getters: Container[str]) -> ast.expr | None:
+    kw = next((k for k in node.keywords if k.arg == "default"), None)
+    if kw is None or name not in ("min", "max"):
+        return None
+    value = kw.value
+    pure = isinstance(value, ast.Constant | ast.Name) or (
+        isinstance(value, ast.UnaryOp) and isinstance(value.operand, ast.Constant)
+    )
+    if len(node.args) != 1 or simple_root(node.args[0], getters) is None or not pure:
+        raise error_at(
+            value,
+            Code.INVALID_ARGUMENTS,
+            f"`{name}` with a key and a default takes a variable, a field or a list element, and a constant or a name "
+            "as the default, because the default is only read for an empty list",
+        )
+    node.keywords.remove(kw)
+    return value
 
 
 def sorted_root(receiver: ast.expr, param: str, body: ast.expr, getters: Container[str]) -> None:
@@ -365,6 +387,110 @@ def text_of(value: ast.expr, node: ast.AST) -> ast.expr:
     return placed(ast.Call(loaded("str", node), [value], []), node)
 
 
+class Renamed(ast.NodeTransformer):
+    def __init__(self, old: str, new: str) -> None:
+        self.old = old
+        self.new = new
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        return placed(ast.Name(self.new, node.ctx), node) if node.id == self.old else node
+
+
+class MapRewriter(ast.NodeTransformer):
+    def __init__(self, fresh: Callable[[], str], shadowed: Container[str]) -> None:
+        self.fresh = fresh
+        self.shadowed = shadowed
+
+    def mapped(self, e: ast.expr) -> ast.Call | None:
+        if isinstance(e, ast.Call) and named(e.func, MAPPED) and e.func.id not in self.shadowed:
+            return e
+        return None
+
+    def is_map(self, call: ast.Call) -> bool:
+        return named(call.func, ("map",))
+
+    def applied(self, call: ast.Call) -> tuple[str, ast.expr, ast.expr]:
+        assert isinstance(call.func, ast.Name)
+        name = call.func.id
+        if len(call.args) != 2 or call.keywords:
+            raise error_at(call, Code.INVALID_ARGUMENTS, f"`{name}` takes a function and one iterable")
+        function, source = call.args
+        if not isinstance(function, ast.Lambda | ast.Name):
+            raise error_at(function, Code.INVALID_ARGUMENT_TYPE, f"`{name}` takes a lambda or the name of a function")
+        param, body = key_function(function, self.fresh)
+        return param, body, source
+
+    def generator(self, call: ast.Call) -> ast.GeneratorExp:
+        param, body, source = self.applied(call)
+        picks = not self.is_map(call)
+        loop = ast.comprehension(store_name(param, call), source, [body] if picks else [], 0)
+        return placed(ast.GeneratorExp(loaded(param, call) if picks else body, [loop]), call)
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        reads = named(node.func, READS_ITEMS) or is_method(node, "join")
+        call = self.mapped(node.args[0]) if reads and node.args else None
+        if call is not None:
+            node.args[0] = self.generator(call)
+        self.generic_visit(node)
+        if self.mapped(node) is not None:
+            raise error_at(
+                node,
+                Code.INVALID_CALL,
+                f"`{source_text(node.func)}(...)` can only be read where it is written, by a `for` loop, a "
+                "comprehension or a function such as `list`, `sum` or `join`; write the generator expression "
+                "`(f(x) for x in xs)` or a list comprehension",
+            )
+        return node
+
+    def visit_For(self, node: ast.For) -> ast.stmt:
+        call = self.mapped(node.iter)
+        if call is None:
+            self.generic_visit(node)
+            return node
+        param, body, source = self.applied(call)
+        loop = f"$m{self.fresh()}"
+        body = Renamed(param, loop).visit(body)
+        value = body if self.is_map(call) else loaded(loop, call)
+        steps: list[ast.stmt] = [placed(ast.Assign([node.target], value), node), *node.body]
+        if not self.is_map(call):
+            steps = [placed(ast.If(body, steps, []), node)]
+        made = ast.For(store_name(loop, node), source, steps, node.orelse)
+        self.generic_visit(made)
+        return placed(made, node)
+
+    def comprehension(self, node: Comprehension) -> ast.expr:
+        node.generators = [part for g in node.generators for part in self.expanded(g)]
+        self.generic_visit(node)
+        return node
+
+    visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = comprehension
+
+    def expanded(self, g: ast.comprehension) -> list[ast.comprehension]:
+        call = self.mapped(g.iter)
+        if call is None:
+            return [g]
+        param, body, source = self.applied(call)
+        shadowed = read_names(g.target) & (read_names(body) - {param})
+        if shadowed:
+            raise error_at(
+                g.target,
+                Code.NAME_CONFLICT,
+                f"the function given to `{'map' if self.is_map(call) else 'filter'}` reads another `{min(shadowed)}`",
+                help_only("give this loop variable another name"),
+            )
+        if self.is_map(call):
+            loop = f"$m{self.fresh()}"
+            single = placed(ast.List([Renamed(param, loop).visit(body)], ast.Load()), call)
+            return [
+                ast.comprehension(store_name(loop, call), source, [], 0),
+                ast.comprehension(g.target, single, g.ifs, 0),
+            ]
+        if not isinstance(g.target, ast.Name):
+            raise error_at(g.target, Code.INVALID_LOOP, "a loop over `filter` needs one loop variable")
+        test = Renamed(param, g.target.id).visit(body)
+        return [ast.comprehension(g.target, source, [test, *g.ifs], 0)]
+
+
 class IterableRewriter(ast.NodeTransformer):
     def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken], yielding: Container[str]) -> None:
         self.fresh = fresh
@@ -512,6 +638,7 @@ class KeyRewriter(ast.NodeTransformer):
         key = next((kw for kw in node.keywords if kw.arg == "key"), None)
         if name is None or key is None:
             return node
+        default = default_of(node, name, self.getters)
         param, body = key_function(key.value, self.fresh)
         hidden = None
         if isinstance(node.func, ast.Attribute):
@@ -531,7 +658,12 @@ class KeyRewriter(ast.NodeTransformer):
         if name == "sort" or hidden is not None:
             return node
         source, node.args = node.args[0], []
-        return placed(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
+        picked = placed(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
+        if default is None:
+            return picked
+        count = placed(ast.Call(func=loaded("len", node), args=[copy.deepcopy(source)], keywords=[]), node)
+        empty = placed(ast.Compare(left=count, ops=[ast.Eq()], comparators=[placed(ast.Constant(0), node)]), node)
+        return placed(ast.IfExp(test=empty, body=default, orelse=picked), node)
 
 
 class SetDefaults(ast.NodeTransformer):
@@ -584,6 +716,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     TemplateRewriter(lowered.lone).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
     StarRewriter(fresh, lowered.taken, scope.getters).visit(func)
+    MapRewriter(fresh, scope.defined | local_names(func)).visit(func)
     IterableRewriter(fresh, lowered.taken, scope.yielding).visit(func)
     KeyRewriter(fresh, lowered.keyed, scope.callables | callable_names(func), scope.getters).visit(func)
     if "setdefault" not in scope.methods:
