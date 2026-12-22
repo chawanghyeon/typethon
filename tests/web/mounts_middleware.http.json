@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/top"},
+  {"method": "GET", "path": "/sub/deep"},
+  {"method": "GET", "path": "/sub/deep", "headers": {"x-block": "inner"}},
+  {"method": "GET", "path": "/sub/gone"},
+  {"method": "GET", "path": "/sub/teapot"},
+  {"method": "GET", "path": "/sub/missing"},
+  {"method": "POST", "path": "/sub/deep"},
+  {"method": "GET", "path": "/nothing"}
+]

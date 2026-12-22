@@ -231,6 +231,7 @@ class WebApp:
     webhooks: list[Route] = field(default_factory=list)
     models: dict[str, Model] = field(default_factory=dict)
     handlers: dict[str, str] = field(default_factory=dict)
+    statuses: dict[int, str] = field(default_factory=dict)
     middleware: list[ast.Call] = field(default_factory=list)
     lifespan: str | None = None
     startup: list[str] = field(default_factory=list)
@@ -250,6 +251,13 @@ class Mount:
     app: WebApp
     before: int
     at: ast.AST
+
+
+@dataclass(frozen=True)
+class UrlRoute:
+    name: str
+    path: str
+    websocket: bool
 
 
 @dataclass

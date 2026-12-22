@@ -1,0 +1,17 @@
+[
+  {"method": "GET", "path": "/ping"},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://www.example.org"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://www.example.org", "access-control-request-method": "POST", "access-control-request-headers": "x-token"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://api.example.org:8443"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://api.example.org:8443", "access-control-request-method": "POST", "access-control-request-headers": "x-token"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://fixed.test"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://fixed.test", "access-control-request-method": "POST", "access-control-request-headers": "x-token"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://evil.example.org"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://evil.example.org", "access-control-request-method": "POST", "access-control-request-headers": "x-token"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://www.example.org/x"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://www.example.org/x", "access-control-request-method": "POST", "access-control-request-headers": "x-token"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "http://www.example.org"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "http://www.example.org", "access-control-request-method": "POST", "access-control-request-headers": "x-token"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://www.example.orgx"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://www.example.orgx", "access-control-request-method": "POST", "access-control-request-headers": "x-token"}}
+]

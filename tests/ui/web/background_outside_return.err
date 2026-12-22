@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a response takes `background` where it is returned: `return Response(..., background=tasks)`
+  --> background_outside_return.py:14:46
+   |
+14 |     made = PlainTextResponse("b", background=BackgroundTask(record, "b"))
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

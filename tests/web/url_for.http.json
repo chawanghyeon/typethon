@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/links"},
+  {"method": "GET", "path": "/links", "headers": {"host": "example.test"}},
+  {"method": "GET", "path": "/bad/ann"},
+  {"method": "GET", "path": "/bad/a%5Cb"},
+  {"method": "GET", "path": "/api/v1/tags/z"}
+]

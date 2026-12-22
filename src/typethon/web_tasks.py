@@ -2,7 +2,7 @@ import ast
 import copy
 from dataclasses import dataclass, field
 
-from typethon.astutil import loaded, placed, subscripted, tree_text
+from typethon.astutil import assigned_name, loaded, placed, subscripted, tree_text
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.web_names import V, w
@@ -20,6 +20,7 @@ class Scheduled:
     unit: Unit
     targets: dict[str, Function] = field(default_factory=dict)
     used: bool = False
+    after: bool = False
 
     def number(self, e: ast.expr) -> int:
         found = self.unit.defined(e)
@@ -28,13 +29,27 @@ class Scheduled:
         self.targets.setdefault(found.name, found)
         return list(self.targets).index(found.name) + 1
 
+    def call_of(self, node: ast.Call) -> tuple[int, ast.Call]:
+        number = self.number(node.args[0])
+        self.used = True
+        return number, placed(ast.Call(loaded(f"WebCall{number}", node), node.args[1:], node.keywords), node)
+
+    def made_names(self, function: Function) -> set[str]:
+        found: set[str] = set()
+        for n in ast.walk(function):
+            name = assigned_name(n)
+            if name is not None and isinstance(n, ast.Assign | ast.AnnAssign) and isinstance(n.value, ast.Call):
+                found |= {name} if self.unit.imports.web_name(n.value.func) == "BackgroundTasks" else set()
+        return found
+
     def lower(self, function: Function) -> None:
-        names = {arg.arg for arg, _ in signature(function) if takes_tasks(arg, self.unit)}
+        params = {arg.arg for arg, _ in signature(function) if takes_tasks(arg, self.unit)}
+        names = params | self.made_names(function)
         if names:
             self.used = True
             Added(self, names).visit(function)
         for arg, _ in signature(function):
-            if arg.arg in names and arg.annotation is not None:
+            if arg.arg in params and arg.annotation is not None:
                 arg.annotation = subscripted("inout", loaded(TASKS, arg.annotation))
 
     def source(self) -> str:
@@ -51,7 +66,18 @@ class Scheduled:
         steps = [self.step(i, node) for i, node in enumerate(self.targets.values(), 1)]
         loop = ["    for kind in tasks.order:", *steps] if steps else ["    pass"]
         run = [f"async def {V}run_tasks(tasks: own[{TASKS}]) -> None:", *counts, *loop]
-        return "\n\n".join([*calls, "\n".join(head), *adds]) + "\n\n\n" + "\n".join(run) + "\n"
+        text = "\n\n".join([*calls, "\n".join(head), *adds]) + "\n\n\n" + "\n".join(run) + "\n"
+        return text + (self.given_to_responses(numbers) if self.after else "")
+
+    def given_to_responses(self, numbers: range) -> str:
+        singles = [
+            f"def {V}task{i}(call: own[WebCall{i}]) -> {TASKS}:\n"
+            f"    tasks = {TASKS}()\n    tasks.add{i}(call)\n    return tasks"
+            for i in numbers
+        ]
+        head = f"def {V}background(response: own[WebResponse], tasks: own[{TASKS}]) -> WebResponse:"
+        after = [head, f"    asyncio.create_task({V}run_tasks(tasks))", "    return response"]
+        return "\n\n" + "\n\n\n".join([*singles, "\n".join(after)]) + "\n"
 
     def step(self, i: int, node: Function) -> str:
         call = f"tasks.calls{i}[at{i} - 1]"
@@ -86,7 +112,6 @@ class Added(ast.NodeTransformer):
             raise error_at(
                 node, Code.UNSUPPORTED_SYNTAX, "`BackgroundTasks` has `add_task`", help_only("call `add_task(f, ...)`")
             )
-        number = self.scheduled.number(node.args[0])
-        made = placed(ast.Call(loaded(f"WebCall{number}", node), node.args[1:], node.keywords), node)
+        number, made = self.scheduled.call_of(node)
         target = placed(ast.Attribute(copy.copy(func.value), f"add{number}", ast.Load()), func)
         return placed(ast.Call(target, [made], []), node)

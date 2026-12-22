@@ -1,0 +1,8 @@
+error[invalid-arguments]: `Teapot` is a kind of `HTTPException`, and a handler for a status code runs before its handler
+ --> exception_handler_status_subclass.py:7:1
+  |
+7 | class Teapot(HTTPException):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give one handler for the status codes and the class, or none for the class
+
+1 error

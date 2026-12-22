@@ -60,6 +60,7 @@ from typethon.syntax import (
 from typethon.url_prelude import lower_urls
 from typethon.walks import walk_parameters
 from typethon.web import collect_web, finds_app
+from typethon.web_origin import lower_origins
 from typethon.web_params import unit_of
 
 STACK_BYTES = 1 << 30
@@ -109,6 +110,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     lower_files(tree, errors)
     include_library(tree, errors, executable)
     expand_imports(tree)
+    lower_origins(tree, errors)
     regexes = lower_re(tree, errors)
     lower_urls(tree, errors)
     collect_sync(tree, errors)

@@ -1,0 +1,9 @@
+[
+  {"method": "GET", "path": "/log"},
+  {"method": "POST", "path": "/single/5"},
+  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "POST", "path": "/many"},
+  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "POST", "path": "/single/x"},
+  {"method": "GET", "path": "/log", "delay": 0.3}
+]

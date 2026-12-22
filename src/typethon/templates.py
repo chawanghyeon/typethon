@@ -2,7 +2,7 @@ import ast
 import re
 import string
 
-from typethon.astutil import placed, starred
+from typethon.astutil import keyword_values, placed, starred
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 
@@ -57,7 +57,7 @@ class FormatCall:
         if starred(node.args) or any(k.arg is None for k in node.keywords):
             raise error_at(node, Code.INVALID_FORMAT, "`format` takes its arguments written out, without `*` or `**`")
         self.node = node
-        self.keywords = {k.arg: k.value for k in node.keywords if k.arg is not None}
+        self.keywords = keyword_values(node)
         self.auto: bool | None = None
         self.next = 0
         self.read: list[ast.expr] = []

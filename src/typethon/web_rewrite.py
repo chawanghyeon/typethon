@@ -2,6 +2,7 @@ import ast
 
 from typethon.astutil import (
     awaited_call,
+    called,
     called_method,
     is_place,
     loaded,
@@ -10,6 +11,7 @@ from typethon.astutil import (
     source_text,
     string_literal,
     subscripted,
+    visit_arguments,
 )
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only
@@ -21,6 +23,8 @@ from typethon.web_lower import WebProgram
 from typethon.web_names import CANONICAL, CHANGED, V, intrinsic_call
 from typethon.web_params import Function, Unit, keywords, leaf, rewrite_signature, signature
 from typethon.web_stream import collected, makes_async
+from typethon.web_tasks import Scheduled
+from typethon.web_urls import Urls, lower_url_call
 
 RESPONSE_PARAMS = {
     "Response": ("content", "status_code", "headers", "media_type", "background"),
@@ -44,6 +48,18 @@ HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
 SOCKET_JSON = ("receive_json", "send_json")
 SOCKET_ITERS = {"iter_text": "receive_text", "iter_bytes": "receive_bytes"}
 DEFAULT_STATUS = {"RedirectResponse": 307}
+REFUSED = {
+    "run_in_threadpool": ("runs a function on a thread", "call the function, or make it an `async def`"),
+    "EventSourceResponse": ("answers server-sent events", "return a `StreamingResponse` with `text/event-stream`"),
+    "ServerSentEvent": ("answers server-sent events", "write the `data:` lines into a `StreamingResponse`"),
+    "Jinja2Templates": ("renders a template at run time", "answer with `HTMLResponse` and an f-string"),
+}
+APP_INTERNALS = {
+    "routes": "the routes are fixed when the program is compiled",
+    "router": "the router is fixed when the program is compiled",
+    "lifespan_context": "write `lifespan=` in `FastAPI(...)`",
+    "dependency_overrides": "write `app.dependency_overrides[f] = g` at the top of the module",
+}
 SCOPE_KEYS = ("root_path", "path", "method", "type", "scheme")
 MEDIA = {
     "HTMLResponse": "text/html",
@@ -95,6 +111,9 @@ class Names(ast.NodeTransformer):
         self.http_error = False
         self.http_errors: set[str] = set()
         self.own = own
+        self.urls = Urls({}, "", own, needs)
+        self.scheduled = Scheduled(unit)
+        self.returned: set[int] = set()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
         return self.within(node)
@@ -121,6 +140,13 @@ class Names(ast.NodeTransformer):
         return node if leaf is None else self.canonical(node, leaf)
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if node.attr in APP_INTERNALS and isinstance(node.value, ast.Name) and node.value.id in self.urls.routes:
+            raise error_at(
+                node,
+                Code.UNSUPPORTED_SYNTAX,
+                f"`{source_text(node)}` is not available: a web program is compiled with its routes",
+                help_only(APP_INTERNALS[node.attr]),
+            )
         status = self.unit.imports.status(node)
         if status is not None:
             return placed(ast.Constant(status), node)
@@ -131,6 +157,11 @@ class Names(ast.NodeTransformer):
         return self.canonical(node, leaf)
 
     def canonical(self, node: ast.expr, leaf: str) -> ast.expr:
+        if leaf in REFUSED:
+            what, fix = REFUSED[leaf]
+            raise error_at(
+                node, Code.UNSUPPORTED_SYNTAX, f"`{source_text(node)}` {what}, which is not supported", help_only(fix)
+            )
         if leaf not in CANONICAL:
             raise error_at(
                 node,
@@ -153,6 +184,9 @@ class Names(ast.NodeTransformer):
             return self.http_exception(node)
         if leaf == "jsonable_encoder":
             return self.encoded_value(node)
+        lowered = self.lowered_call(node, leaf)
+        if lowered is not None:
+            return lowered
         if self.http_error and base_initializer(node):
             node.args, node.keywords = self.http_arguments(node), []
             return node
@@ -161,6 +195,30 @@ class Names(ast.NodeTransformer):
             return node
         assert leaf is not None
         return self.response_call(node, leaf)
+
+    def lowered_call(self, node: ast.Call, leaf: str | None) -> ast.expr | None:
+        if leaf in ("BackgroundTask", "BackgroundTasks"):
+            return self.task_value(node, leaf)
+        return lower_url_call(node, self.urls, self.visit)
+
+    def task_value(self, node: ast.Call, leaf: str) -> ast.expr:
+        self.scheduled.used = True
+        if leaf == "BackgroundTasks":
+            if node.args or node.keywords:
+                raise error_at(node, Code.INVALID_ARGUMENTS, "`BackgroundTasks()` is made empty, and `add_task` adds")
+            return called("WebTasks", [], node)
+        if not node.args:
+            raise error_at(node, Code.INVALID_ARGUMENTS, "`BackgroundTask` takes the function, then its arguments")
+        self.scheduled.after = True
+        visit_arguments(self, node)
+        number, made = self.scheduled.call_of(node)
+        return called(f"$task{number}", [made], node)
+
+    def visit_Return(self, node: ast.Return) -> ast.stmt:
+        if isinstance(node.value, ast.Call) and self.web_leaf(node.value.func) in RESPONSE_PARAMS:
+            self.returned.add(id(node.value))
+        self.generic_visit(node)
+        return node
 
     def encoded_value(self, node: ast.Call) -> ast.expr:
         given = dict(zip(("obj",), node.args, strict=False)) | keywords(node)
@@ -264,14 +322,26 @@ class Names(ast.NodeTransformer):
 
     def arguments(self, node: ast.Call, name: str) -> dict[str, ast.expr]:
         found = given_arguments(node, RESPONSE_PARAMS[name], name)
-        if "background" in found:
-            raise error_at(found["background"], Code.UNSUPPORTED_SYNTAX, "background tasks are not supported yet")
+        if "background" in found and id(node) not in self.returned:
+            raise error_at(
+                found["background"],
+                Code.UNSUPPORTED_SYNTAX,
+                "a response takes `background` where it is returned: `return Response(..., background=tasks)`",
+            )
         if "stat_result" in found:
             raise error_at(found["stat_result"], Code.UNSUPPORTED_SYNTAX, "`stat_result` is read from the file itself")
         return {key: self.visit(value) for key, value in found.items()}
 
     def response_call(self, node: ast.Call, name: str) -> ast.expr:
         args = self.arguments(node, name)
+        tasks = args.pop("background", None)
+        made = self.made_call(node, name, args)
+        if tasks is None:
+            return made
+        self.scheduled.used = self.scheduled.after = True
+        return called("$background", [made, tasks], node)
+
+    def made_call(self, node: ast.Call, name: str, args: dict[str, ast.expr]) -> ast.expr:
         first = RESPONSE_PARAMS[name][0]
         if first not in args and name in ("JSONResponse", "RedirectResponse", "StreamingResponse", "FileResponse"):
             raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` needs `{first}`")
@@ -336,6 +406,8 @@ def rewrite_changed(function: Function, unit: Unit) -> None:
 def rewrite_program(program: WebProgram, errors: Diagnostics) -> None:
     routes = {r.func for app in program.apps for r in app.routes}
     names = Names(program.unit, routes, program.needs, named_methods(program.body))
+    names.urls = Urls(program.urls, program.app.variable, names.own, program.needs)
+    names.scheduled = program.scheduled
     for node in program.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == program.app.lifespan:
             node.args.args = []

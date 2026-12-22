@@ -9,6 +9,7 @@ from typethon.natives import built, made_name
 from typethon.web_gzip import DEFAULT_EXCLUDED, gzip_lines
 from typethon.web_model import WebApp
 from typethon.web_names import V, w
+from typethon.web_origin import OPTION, ORIGIN
 from typethon.web_params import Function, Literals, Unit, keywords, texts_in
 from typethon.web_session import DEFAULT_AGE, SessionPlan, cookie_flags, session_lines, session_plan
 
@@ -214,11 +215,22 @@ def keeps_state(method: Function) -> ast.AST | None:
     return next((n for n in ast.walk(method) if changes_self(n)), None)
 
 
+def not_dispatching(node: ast.ClassDef) -> CompileError:
+    pure = any(isinstance(m, ast.AsyncFunctionDef) and m.name == "__call__" for m in node.body)
+    what = "a pure ASGI middleware (`__call__(self, scope, receive, send)`)" if pure else "not a `BaseHTTPMiddleware`"
+    return error_at(
+        node,
+        Code.INVALID_CLASS_DEFINITION,
+        f"`{node.name}` is {what}, and typethon runs only classes based on `BaseHTTPMiddleware`",
+        help_only("write `async def dispatch(self, request, call_next)` in a `BaseHTTPMiddleware` class"),
+    )
+
+
 def class_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
     node = unit.defs[entry.target]
     assert isinstance(node, ast.ClassDef)
     if not any(unit.imports.web_name(b) == "BaseHTTPMiddleware" for b in node.bases):
-        raise error_at(node, Code.INVALID_CLASS_DEFINITION, f"`{node.name}` is based on `BaseHTTPMiddleware`")
+        raise not_dispatching(node)
     methods = [m for m in node.body if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)]
     for method in methods:
         found = None if method.name == "__init__" else keeps_state(method)
@@ -276,6 +288,7 @@ class Cors:
     private: bool
     expose: list[str]
     max_age: int
+    pattern: str | None = None
 
     @property
     def all_origins(self) -> bool:
@@ -295,12 +308,6 @@ def cors_plan(entry: Entry, unit: Unit) -> Cors:
     for name, value in entry.options.items():
         if name not in CORS_OPTIONS:
             raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}=...` is not supported in `CORSMiddleware` yet")
-    if "allow_origin_regex" in entry.options:
-        raise error_at(
-            entry.options["allow_origin_regex"],
-            Code.UNSUPPORTED_SYNTAX,
-            "`allow_origin_regex` is not supported yet: list the origins in `allow_origins`",
-        )
     methods = text_list(entry, "allow_methods", literals, ["GET"])
     age = literal_option(entry, "max_age", literals, 600)
     if isinstance(age, bool) or not isinstance(age, int):
@@ -313,11 +320,26 @@ def cors_plan(entry: Entry, unit: Unit) -> Cors:
         flag_option(entry, "allow_private_network", literals, False),
         text_list(entry, "expose_headers", literals, []),
         age,
+        origin_pattern(entry),
     )
+
+
+def origin_pattern(entry: Entry) -> str | None:
+    regex = entry.options.get(OPTION)
+    if regex is None:
+        return None
+    if not (isinstance(regex, ast.Name) and regex.id.startswith(f"${ORIGIN}")):
+        raise error_at(regex, Code.INVALID_ARGUMENT_TYPE, f"`{OPTION}` is a text written out")
+    return f"{V}{regex.id[1:]}"
 
 
 def contains(name: str, items: list[str]) -> str:
     return f"{name} in {items!r}" if items else "False"
+
+
+def allowed_origin(c: Cors, name: str) -> str:
+    listed = contains(name, c.origins)
+    return listed if c.pattern is None else f"{c.pattern}({name}) or {listed}"
 
 
 def setting(target: str, name: str, value: str) -> str:
@@ -340,7 +362,7 @@ def simple_pairs(c: Cors) -> list[tuple[str, str]]:
 def origin_lines(c: Cors) -> list[str]:
     if not c.explicit:
         return []
-    allowed = "True" if c.all_origins else contains("asked", c.origins)
+    allowed = "True" if c.all_origins else allowed_origin(c, "asked")
     return [
         f"if {allowed}:",
         f"    {setting('answer', 'access-control-allow-origin', 'asked')}",
@@ -382,7 +404,7 @@ def preflight_lines(c: Cors) -> list[str]:
 
 
 def simple_lines(c: Cors) -> list[str]:
-    allowed = "True" if c.all_origins and c.credentials else "False" if c.all_origins else contains("given", c.origins)
+    allowed = "True" if c.all_origins and c.credentials else "False" if c.all_origins else allowed_origin(c, "given")
     lines = ['given = origin if origin is not None else ""', "allowed = False", "if origin is not None:"]
     lines += [f"    {setting('response.headers', n, repr(v))}" for n, v in simple_pairs(c)]
     lines += [f"    allowed = {allowed}", "if allowed:"]
@@ -547,10 +569,36 @@ LAYERS = {
 }
 
 
-def layer_statements(app: WebApp, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
+def call_name(app: int) -> str:
+    return CALL if app == 0 else f"{V}a{app}call"
+
+
+def layer_statements(app: WebApp, unit: Unit, anchor: ast.AST, first: int = 0, call: str = CALL) -> list[ast.stmt]:
     found = entries(app, unit)
     out: list[ast.stmt] = []
     for i, entry in enumerate(found):
-        following = layer_name(i + 1) if i + 1 < len(found) else CALL
-        out += LAYERS[entry.kind](entry, i, following, unit, anchor)
+        following = layer_name(first + i + 1) if i + 1 < len(found) else call
+        out += LAYERS[entry.kind](entry, first + i, following, unit, anchor)
     return out
+
+
+def stacked_layers(apps: list[WebApp], unit: Unit, anchor: ast.AST) -> tuple[list[ast.stmt], set[str], dict[int, int]]:
+    out: list[ast.stmt] = []
+    replaced: set[str] = set()
+    firsts: dict[int, int] = {}
+    classes: dict[str, WebApp] = {}
+    first = 0
+    for app in (a for a in apps if a.middleware):
+        found = entries(app, unit)
+        for entry in (e for e in found if e.kind == "class"):
+            if classes.setdefault(entry.target, app) is not app:
+                raise error_at(
+                    entry.at,
+                    Code.NAME_CONFLICT,
+                    f"`{entry.target}` is a middleware of two apps: its `call_next` leads to one place",
+                )
+        firsts[app.index] = first
+        out += layer_statements(app, unit, anchor, first, call_name(app.index))
+        replaced |= replaced_by_layers(app, unit)
+        first += len(found)
+    return out, replaced, firsts

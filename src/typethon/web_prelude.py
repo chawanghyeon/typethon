@@ -402,6 +402,36 @@ def ttw__host_of(header: str | None) -> str | None:
     return lowered
 """
 
+URL_PRELUDE = """
+def ttw__url_text(value: str) -> str:
+    if "/" in value:
+        raise AssertionError("May not contain path separators")
+    if value == "":
+        raise AssertionError("Must not be empty")
+    return value
+
+
+def ttw__url_whole(value: int) -> str:
+    if value < 0:
+        raise AssertionError("Negative integers are not supported")
+    return str(value)
+
+
+def ttw__url_path(path: str) -> str:
+    text = path.replace(chr(92), "%5C")
+    if text.startswith("//"):
+        return "/%2F" + text[2:]
+    return text
+
+
+def ttw__url_of(request: WebRequest, path: str, websocket: bool) -> WebURL:
+    if "?" in path or "#" in path:
+        raise RuntimeError("a url whose path holds `?` or `#` is not supported")
+    base = request.base_url
+    scheme = "ws" if websocket else base.scheme
+    return WebURL(scheme, base.netloc, base.path.rstrip("/") + ttw__url_path(path), "")
+"""
+
 STREAM_PRELUDE = """
 def ttw__stream_response(
     body: own[bytes], status_code: int, media_type: str | None, headers: dict[str, str] | None

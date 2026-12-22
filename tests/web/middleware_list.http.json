@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/ping"},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://a.example"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://a.example", "x-block": "late"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://a.example", "x-block": "decorated"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://a.example", "x-block": "stamp"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://a.example", "x-block": "listed"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://a.example", "access-control-request-method": "GET"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://b.example"}}
+]

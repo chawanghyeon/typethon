@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `Jinja2Templates` is not supported: a template is read and run when the program runs
+ --> templates_refused.py:6:13
+  |
+6 | templates = Jinja2Templates(directory="templates")
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: answer with `HTMLResponse` and an f-string, or with JSON
+
+1 error

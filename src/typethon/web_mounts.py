@@ -173,13 +173,6 @@ class Mounts:
                     Code.UNSUPPORTED_SYNTAX,
                     "a mounted app takes no `root_path`, as the path it is mounted at is its root",
                 )
-            if app is not root and app.middleware:
-                raise error_at(
-                    app.middleware[0],
-                    Code.UNSUPPORTED_SYNTAX,
-                    "middleware of a mounted app is not supported yet",
-                    help_only("add it to the served app"),
-                )
             if app is not root and (app.lifespan is not None or app.startup or app.shutdown):
                 raise error_at(
                     self.sites[app.variable],

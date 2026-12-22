@@ -534,6 +534,19 @@ def definition_names(nodes: Iterable[ast.AST]) -> set[str]:
     return {n.name for n in nodes if isinstance(n, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)}
 
 
+def recalled(func: ast.expr, node: ast.Call) -> ast.Call:
+    return placed(ast.Call(func, node.args, node.keywords), node)
+
+
+def keyword_values(node: ast.Call) -> dict[str, ast.expr]:
+    return {k.arg: k.value for k in node.keywords if k.arg is not None}
+
+
+def assigned_name(node: ast.AST) -> str | None:
+    target = assigned_target(node) if isinstance(node, ast.Assign | ast.AnnAssign) else None
+    return target.id if isinstance(target, ast.Name) else None
+
+
 def visit_arguments(visitor: ast.NodeTransformer, call: ast.Call) -> None:
     call.args = [visitor.visit(a) for a in call.args]
     for kw in call.keywords:

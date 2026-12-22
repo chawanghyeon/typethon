@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typethon.astutil import (
     after_imports,
     anchor_of,
+    called_name,
     placed,
     source_text,
     string_literal,
@@ -16,15 +17,26 @@ from typethon.astutil import (
     with_return,
 )
 from typethon.codes import Code
-from typethon.errors import Diagnostics, error_at
+from typethon.errors import Diagnostics, error_at, help_only
 from typethon.function_rules import GENERATOR
 from typethon.natives import built
 from typethon.types import EXCEPTIONS, NONE, ancestors
 from typethon.web_gzip import GZIP_PRELUDE
 from typethon.web_handlers import Handling, handler_of, socket_handler_of
 from typethon.web_inline import Expansion, bound_names, expanded, yield_of, yielded_name
-from typethon.web_middleware import CALL, installs, layer_statements, replaced_by_layers
-from typethon.web_model import Answer, Dependency, ModelField, ParamKind, Read, RouteParam, RouteSpec, WebApp, WebServer
+from typethon.web_middleware import CALL, call_name, installs, layer_name, stacked_layers
+from typethon.web_model import (
+    Answer,
+    Dependency,
+    ModelField,
+    ParamKind,
+    Read,
+    RouteParam,
+    RouteSpec,
+    UrlRoute,
+    WebApp,
+    WebServer,
+)
 from typethon.web_names import ENTRY, V, w
 from typethon.web_params import (
     BODY_KINDS,
@@ -49,6 +61,7 @@ from typethon.web_prelude import (
     SECURITY,
     SOCKET_PRELUDE,
     STREAM_PRELUDE,
+    URL_PRELUDE,
 )
 from typethon.web_session import REQUEST_SESSION, SESSION_CLASS, SESSION_PRELUDE, check_session_calls
 from typethon.web_tasks import Scheduled
@@ -71,6 +84,21 @@ SPELLING = ("typing", "typing_extensions", "collections.abc", "contextlib")
 IMPORTS = "import asyncio\nfrom typing import Self\nfrom typethon import inout, own\n"
 STARTED = f"{w('started')}()\nawait asyncio.sleep({V}paused)\n"
 BUILTIN_DEPTH = {"Exception": 0, "HTTPException": 1, "RequestValidationError": 2}
+HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
+LAYERED_APP = (
+    "async def {inner}({request}: WebRequest) -> None:\n"
+    "    {n}: int = {match}({request})\n"
+    "{guarded}\n"
+    "async def {call}({request}: WebRequest) -> WebResponse:\n"
+    "    await {inner}({request})\n"
+    "    return {taken}({request})\n"
+    "async def {app}({request}: WebRequest, {n}: int) -> None:\n"
+    "    try:\n"
+    "        {made} = await {layer}({request})\n"
+    "        {send}({request}, {made})\n"
+    "    except Exception as {failure}:\n"
+    "        {outer}\n"
+)
 SOCKET_ENTRY = f"{V}socket_entry"
 MIDDLEWARE_NEEDS = {"SessionMiddleware": "session", "GZipMiddleware": "gzip"}
 
@@ -87,6 +115,7 @@ class WebProgram:
     starting: list[ast.stmt] = field(default_factory=list)
     request_fields: str = ""
     needs: set[str] = field(default_factory=set)
+    urls: dict[str, list[UrlRoute]] = field(default_factory=dict)
 
     @property
     def app(self) -> WebApp:
@@ -184,6 +213,7 @@ class RouteWriter:
         if ParamKind.RESPONSE in kinds_of(params):
             self.put(f"{RESPONSE}: WebResponse = WebResponse(b'', None, None)")
         if ParamKind.BACKGROUND in kinds_of(params):
+            self.refuse_response_tasks()
             self.put(f"{TASKS}: WebTasks = WebTasks()")
         if flat:
             unread = f"raise HTTPException(400, {w('refused')}({REQUEST}), None)"
@@ -198,13 +228,27 @@ class RouteWriter:
         func.body = self.body(self.steps)
         return [handler, func]
 
+    def refuse_response_tasks(self) -> None:
+        nodes = ast.walk(self.program.unit_function(self.route.func))
+        given = next((n for n in nodes if isinstance(n, ast.Call) and called_name(n) == "$background"), None)
+        if given is not None:
+            raise error_at(
+                given,
+                Code.INVALID_ARGUMENTS,
+                "FastAPI runs the `background` of a returned response and drops the `BackgroundTasks` of its request",
+                help_only("give every task to the response, or return the response without `background`"),
+            )
+
     def handler(self) -> Function:
         program = self.program
         node = program.unit_function(self.route.func)
         if self.route.websocket:
             return socket_handler_of(node, self.spec, self.index)
         handling = Handling(
-            program.unit.models, program.reshaped, program.server.request_state, not program.app.middleware
+            program.unit.models,
+            program.reshaped,
+            program.server.request_state,
+            not any(app.middleware for app in program.apps),
         )
         return handler_of(node, self.spec, self.index, handling)
 
@@ -396,7 +440,7 @@ def handler_call(program: WebProgram, function: str) -> str:
     return f"{w('send')}({REQUEST}, {call})"
 
 
-def exception_handlers(program: WebProgram, app: WebApp) -> list[tuple[str, str]]:
+def handler_expressions(program: WebProgram, app: WebApp) -> dict[str, str]:
     found = {
         "HTTPException": f"{V}http_answer({REQUEST}, {FAILURE})",
         "RequestValidationError": f"{w('invalid')}({REQUEST})",
@@ -404,7 +448,39 @@ def exception_handlers(program: WebProgram, app: WebApp) -> list[tuple[str, str]
     }
     for name, function in app.handlers.items():
         found[name] = handler_call(program, function)
+    return found
+
+
+def exception_handlers(program: WebProgram, app: WebApp) -> list[tuple[str, str]]:
+    found = handler_expressions(program, app)
+    if app.statuses:
+        found["HTTPException"] = f"await {V}status{app.index}({REQUEST}, {FAILURE})"
     return sorted(found.items(), key=lambda item: -depth(item[0], program.unit))
+
+
+def is_http_error(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> bool:
+    node = unit.defs.get(name)
+    if not isinstance(node, ast.ClassDef) or name in seen:
+        return False
+    parents = [leaf(base) for base in node.bases]
+    return any(p in HTTP_ERRORS or (p is not None and is_http_error(p, unit, (*seen, name))) for p in parents)
+
+
+def status_source(program: WebProgram, app: WebApp) -> str:
+    for name in app.handlers:
+        if is_http_error(name, program.unit):
+            raise error_at(
+                program.unit.defs[name],
+                Code.INVALID_ARGUMENTS,
+                f"`{name}` is a kind of `HTTPException`, and a handler for a status code runs before its handler",
+                help_only("give one handler for the status codes and the class, or none for the class"),
+            )
+    lines = [f"async def {V}status{app.index}({REQUEST}: WebRequest, {FAILURE}: HTTPException) -> None:"]
+    for i, (code, function) in enumerate(app.statuses.items()):
+        test = f"    {'elif' if i else 'if'} {FAILURE}.status_code == {code}:"
+        lines += [test, f"        {handler_call(program, function)}"]
+    lines += ["    else:", f"        {handler_expressions(program, app)['HTTPException']}"]
+    return "\n".join(lines) + "\n"
 
 
 def socket_entry_source(program: WebProgram) -> str:
@@ -434,6 +510,33 @@ def guarded_lines(run: list[str], handlers: list[tuple[str, str]]) -> list[str]:
     for name, expression in handlers:
         lines += [f"    except {name} as {FAILURE}:", f"        {expression}"]
     return lines
+
+
+def mounted_source(program: WebProgram, app: WebApp, firsts: dict[int, int]) -> str:
+    if app.index in firsts:
+        return layered_app_source(program, app, firsts[app.index])
+    return app_source(program, app)
+
+
+def layered_app_source(program: WebProgram, app: WebApp, first: int) -> str:
+    handlers = exception_handlers(program, app)
+    [outer] = [expression for name, expression in handlers if name == "Exception"]
+    inner = [handler for handler in handlers if handler[0] != "Exception"]
+    return LAYERED_APP.format(
+        guarded="\n".join(guarded_lines(route_lines(app, "        "), inner)),
+        outer=outer,
+        request=REQUEST,
+        failure=FAILURE,
+        n=f"{V}n",
+        made=f"{V}made",
+        match=w("match"),
+        send=w("send"),
+        taken=f"{V}taken",
+        inner=f"{V}a{app.index}inner",
+        call=call_name(app.index),
+        app=f"{V}app{app.index}",
+        layer=layer_name(first),
+    )
 
 
 def entry_source(program: WebProgram) -> str:
@@ -555,18 +658,19 @@ def prelude_text(program: WebProgram) -> str:
 
 
 def optional_prelude(program: WebProgram) -> str:
-    parts = [MIDDLEWARE_PRELUDE] if program.app.middleware else []
+    parts = [MIDDLEWARE_PRELUDE] if any(app.middleware for app in program.apps) else []
     parts += [SOCKET_PRELUDE] if has_sockets(program) else []
     parts += [STREAM_PRELUDE] if "stream" in program.needs else []
     parts += [FILE_PRELUDE] if "files" in program.needs else []
     parts += [SESSION_PRELUDE] if "session" in program.needs else []
     parts += [GZIP_PRELUDE] if "gzip" in program.needs else []
+    parts += [URL_PRELUDE] if "urls" in program.needs else []
     return "".join(parts)
 
 
 def noted_middleware(program: WebProgram) -> None:
     for kind, need in MIDDLEWARE_NEEDS.items():
-        if installs(program.app, program.unit, kind):
+        if any(installs(app, program.unit, kind) for app in program.apps):
             program.needs.add(need)
     if "session" in program.needs:
         program.server.request_state = True
@@ -593,14 +697,16 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
         generated += lifespan_function(program, anchor)
     for app in program.apps:
         generated += runtime_functions(app, anchor)
-    for app in program.apps[1:]:
-        generated += built(app_source(program, app), anchor)
     layers: list[ast.stmt] = []
     layered: set[str] = set()
-    if program.app.middleware:
+    firsts: dict[int, int] = {}
+    with errors.within():
+        layers, layered, firsts = stacked_layers(program.apps, program.unit, anchor)
+    for app in program.apps[1:]:
+        generated += built(mounted_source(program, app, firsts), anchor)
+    for app in (a for a in program.apps if a.statuses):
         with errors.within():
-            layers = layer_statements(program.app, program.unit, anchor)
-            layered = replaced_by_layers(program.app, program.unit)
+            generated += built(status_source(program, app), anchor)
     generated += built(dispatch_source(program), anchor) + built(entry_source(program), anchor) + layers
     if has_sockets(program):
         generated += built(socket_entry_source(program), anchor)

@@ -2,14 +2,35 @@ import ast
 from collections.abc import Collection
 from dataclasses import replace
 
-from typethon.astutil import assigned_target, called_statement, is_none, method_call, placed, sole_argument, source_text
+from typethon.astutil import (
+    assigned_target,
+    called_statement,
+    int_literal,
+    is_none,
+    loaded,
+    method_call,
+    placed,
+    recalled,
+    sole_argument,
+    source_text,
+)
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only, restore
 from typethon.model_fields import text_keyed
 from typethon.syntax import validate_annotation_order
 from typethon.web_ids import evaluated_id
 from typethon.web_lower import WebProgram, lower_program
-from typethon.web_model import RUNTIME_KEYS, EnumTag, ModelFlags, Route, RouteSpec, WebApp, WebServer, runtime_marker
+from typethon.web_model import (
+    RUNTIME_KEYS,
+    EnumTag,
+    ModelFlags,
+    Route,
+    RouteSpec,
+    UrlRoute,
+    WebApp,
+    WebServer,
+    runtime_marker,
+)
 from typethon.web_mounts import Mounts
 from typethon.web_names import SHOWN
 from typethon.web_params import (
@@ -79,6 +100,8 @@ APP_OPTIONS = (
     "lifespan",
     "root_path",
     "root_path_in_servers",
+    "middleware",
+    "exception_handlers",
 )
 SOCKET_OPTIONS = ("name", "dependencies")
 SOCKET_ERRORS = ("WebSocketException", "WebSocketRequestValidationError", "WebSocketDisconnect")
@@ -198,6 +221,13 @@ class Scanner(Mounts):
         if not isinstance(target, ast.Name) or not isinstance(value, ast.Call):
             return False
         kind = self.unit.imports.web_name(value.func)
+        if kind in ("Jinja2Templates", "Jinja2"):
+            raise error_at(
+                value,
+                Code.UNSUPPORTED_SYNTAX,
+                "`Jinja2Templates` is not supported: a template is read and run when the program runs",
+                help_only("answer with `HTMLResponse` and an f-string, or with JSON"),
+            )
         if kind == "FastAPI":
             self.declare_app(target.id, value)
         elif kind == "APIRouter":
@@ -267,6 +297,41 @@ class Scanner(Mounts):
         self.sites[name] = call
         settings = self.settings_of({k: v for k, v in options.items() if k in APP_SETTINGS})
         self.routers[name] = Router(settings=settings, app=app)
+        self.app_lists(self.routers[name], app, options)
+
+    def app_lists(self, router: Router, app: WebApp, options: dict[str, ast.expr]) -> None:
+        if "middleware" in options:
+            app.middleware.extend(self.declared_middleware(app.variable, options["middleware"]))
+        if "exception_handlers" in options:
+            self.exception_table(router, options["exception_handlers"])
+
+    def declared_middleware(self, variable: str, e: ast.expr) -> list[ast.Call]:
+        if not isinstance(e, ast.List):
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                '`middleware` is a list written out, as `[Middleware(CORSMiddleware, allow_origins=["*"])]`',
+            )
+        return [self.middleware_call(variable, item) for item in reversed(e.elts)]
+
+    def middleware_call(self, variable: str, item: ast.expr) -> ast.Call:
+        if not isinstance(item, ast.Call) or self.unit.imports.web_name(item.func) != "Middleware":
+            raise error_at(item, Code.INVALID_ARGUMENTS, "an item of `middleware` is `Middleware(cls, options...)`")
+        if len(item.args) != 1 or any(k.arg is None for k in item.keywords):
+            raise error_at(item, Code.INVALID_ARGUMENTS, "`Middleware` takes the class, then options by name")
+        func = placed(ast.Attribute(loaded(variable, item), "add_middleware", ast.Load()), item)
+        return recalled(func, item)
+
+    def exception_table(self, router: Router, e: ast.expr) -> None:
+        if not isinstance(e, ast.Dict) or None in e.keys:
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENT_TYPE,
+                "`exception_handlers` is a dict written out, as `{404: not_found, MyError: on_error}`",
+            )
+        for key, value in zip(e.keys, e.values, strict=True):
+            assert key is not None
+            self.handle(router, key, self.function_of(value).name)
 
     def info_text(self, app: WebApp, options: dict[str, ast.expr], key: str) -> str | None:
         self.literals.runtime = []
@@ -381,15 +446,25 @@ class Scanner(Mounts):
             raise error_at(call, Code.INVALID_ARGUMENTS, "`add_event_handler` takes the event and the function")
         self.on_event(self.require_app(target, call), call.args[0], self.function_of(call.args[1]).name)
 
+    def status_key(self, e: ast.expr) -> int | None:
+        found = int_literal(e)
+        return found if found is not None else self.unit.imports.status(e)
+
     def handle(self, target: Router, exception: ast.expr, function: str) -> None:
+        app = self.require_app(target, exception)
+        code = self.status_key(exception)
+        if code is not None:
+            if code == 500:
+                app.handlers["Exception"] = function
+            else:
+                app.statuses[code] = function
+            return
         name = self.unit.imports.web_name(exception) or (exception.id if isinstance(exception, ast.Name) else None)
         if name is None:
             raise error_at(exception, Code.INVALID_EXCEPT, "an exception handler is registered for an exception class")
         if name in SOCKET_ERRORS:
             raise error_at(exception, Code.UNSUPPORTED_SYNTAX, f"a handler for `{name}` is not supported yet")
-        self.require_app(target, exception).handlers["HTTPException" if name == "StarletteHTTPException" else name] = (
-            function
-        )
+        app.handlers["HTTPException" if name == "StarletteHTTPException" else name] = function
 
     def decorated(self, node: Function) -> None:
         kept: list[ast.expr] = []
@@ -591,13 +666,16 @@ class Scanner(Mounts):
         self.dropped.update(p.node.name for p in router.pending)
         return [self.materialize(p, app).route for p in router.pending]
 
+    def route_name(self, p: Pending) -> str:
+        return text_option(p.options, "name", self.literals) or restore(p.node.name, self.renames)
+
     def bare_route(self, p: Pending, app: WebApp) -> Route:
         names, overrides = path_names_of(p.path), self.routers[app.variable].overrides
         return Route(
             path=p.path,
             methods=p.methods,
             func=p.node.name,
-            name=text_option(p.options, "name", self.literals) or restore(p.node.name, self.renames),
+            name=self.route_name(p),
             params=Classifier(self.unit, names, overrides).params(p.node),
             returns=None,
             node=p.node,
@@ -684,6 +762,10 @@ class Scanner(Mounts):
         )
         lowered = WebProgram(server, self.unit, kept, Scheduled(self.unit), module_state=self.module_state)
         lowered.needs = self.needs
+        lowered.urls = {
+            variable: [UrlRoute(self.route_name(p), p.path, p.websocket) for p in router.pending]
+            for variable, router in self.routers.items()
+        }
         return lowered
 
 

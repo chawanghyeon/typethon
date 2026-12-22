@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `run_in_threadpool` runs a function on a thread, which is not supported
+  --> threadpool_refused.py:13:28
+   |
+13 |     return {"value": await run_in_threadpool(slow)}
+   |                            ^^^^^^^^^^^^^^^^^
+   = help: call the function, or make it an `async def`
+
+1 error

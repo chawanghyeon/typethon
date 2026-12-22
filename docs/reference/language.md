@@ -1573,9 +1573,16 @@ documentation pages included. Anything outside the lists below is rejected with 
   raises is not handled by an exception handler but by the `Exception` one, as starlette's is. `@app.middleware("http")`
   and the `dispatch` of a class based on `BaseHTTPMiddleware` are `async def (request, call_next)` that call
   `await call_next(request)` with the request they took, and nothing else with `call_next`; a class is made again for
-  each request, so it keeps nothing in `self`, and a module value keeps what lasts. `CORSMiddleware` (but not
-  `allow_origin_regex`), `TrustedHostMiddleware` (a Host header in square brackets, which is an IPv6 address, is read as
-  invalid) and `HTTPSRedirectMiddleware` are written from their options. `FastAPI(middleware=[...])` is rejected.
+  each request, so it keeps nothing in `self`, and a module value keeps what lasts. A class with `async def __call__(self,
+  scope, receive, send)` (pure ASGI middleware) is rejected, and `dispatch` of a `BaseHTTPMiddleware` class is the form to
+  write. `CORSMiddleware` (`allow_origin_regex` too, a text written out, matched with `fullmatch` through the `re` module's
+  patterns, so it may be read as `re.fullmatch` reads it), `TrustedHostMiddleware` (a Host header in square brackets, which
+  is an IPv6 address, is read as invalid) and `HTTPSRedirectMiddleware` are written from their options.
+  `FastAPI(middleware=[Middleware(cls, **options), ...])` (`Middleware` from `fastapi.middleware` or
+  `starlette.middleware`) is a list written out whose first entry is the outermost, and a later `app.add_middleware` or
+  `@app.middleware("http")` wraps it, as in starlette. A mounted app has its own middleware and exception handlers,
+  which wrap only its routes; the middleware of the app that mounts it wraps the mount too. A class cannot be the
+  middleware of two apps.
   `GZipMiddleware(minimum_size=, compresslevel=, exclude_content_types=)` compresses with the system zlib as starlette
   does: not an answer that has a `content-encoding`, is 206 or is of an excluded type, and a body of `minimum_size` or
   more when the request's `accept-encoding` holds `gzip`; it adds `vary: Accept-Encoding` to every answer it considers
@@ -1607,7 +1614,25 @@ documentation pages included. Anything outside the lists below is rejected with 
   Not supported: `permessage-deflate` (an extension offered by the client is not accepted), `iter_json`, `HTTPException` and
   exception handlers on a WebSocket route, `HTTPConnection`, and a route with a request body, `Request`, `Response`
   or `BackgroundTasks` parameter, which is an error.
-- Not supported yet: middleware of a mounted app and `app.mount` of anything but a `FastAPI` app or `StaticFiles`.
+- Exception handlers are `@app.exception_handler(E)`, `app.add_exception_handler(E, f)` and
+  `FastAPI(exception_handlers={E: f})`, where `E` is a class, `Exception` (which answers an error nothing else handles, as
+  starlette's `ServerErrorMiddleware` does) or a status code written out as a number or `status.HTTP_...`. A handler for a
+  status code is tried first for an `HTTPException` of that code, then the handler of its class; `500` is `Exception`'s.
+  A status code handler together with a handler for a class based on `HTTPException` is rejected.
+- `request.url_for("name", **path_params)` gives the `URL` of the route named by `name=` or by its function, with the
+  scheme and host of `request.base_url`, `app.url_path_for("name", **path_params)` and `router.url_path_for(...)` give
+  its path. The name is a text written out, and a name no route has or path parameters that are not exactly the route's
+  are a compile error, where starlette raises `NoMatchFound`. The convertors `str`, `int` and `path` work, with
+  starlette's assertions for a `/` in a `str`, an empty `str` and a negative `int`; a value with `?` or `#` raises.
+  `url_for` resolves in the app that is served, as `scope["router"]` is, and `websocket` routes give `ws` or `wss`.
+- `Response(..., background=BackgroundTask(f, x, k=y))` and `JSONResponse(..., background=tasks)` of a
+  `BackgroundTasks()` built by hand run after the answer, in the order they were added. It is accepted where the response
+  is returned (`return Response(..., background=...)`), and a route that also takes a `BackgroundTasks` parameter and
+  returns such a response is rejected, as FastAPI drops the parameter's tasks.
+- Rejected with a reason: `Jinja2Templates` and `TemplateResponse`, `run_in_threadpool`, `EventSourceResponse` and
+  `ServerSentEvent`, and `app.routes`, `app.router` and `app.router.lifespan_context` read in a function
+  (`app.dependency_overrides` is assigned at the top of the module only).
+- Not supported yet: `app.mount` of anything but a `FastAPI` app or `StaticFiles`.
 
 ## sqlite3
 

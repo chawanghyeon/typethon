@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from typethon.astutil import called_name, named, placed, sole_argument, tree_text
+from typethon.astutil import called_name, loaded, named, placed, recalled, sole_argument, tree_text
 from typethon.class_shape import constant
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
@@ -90,8 +90,7 @@ class Calls(ast.NodeTransformer):
             at: ast.AST = stray[0] if stray else node
             raise error_at(at, Code.INVALID_ARGUMENTS, f"`{method}` takes {takes}")
         adapter.used[method] = None
-        callee = placed(ast.Name(adapter.function(method), ast.Load()), node)
-        return placed(ast.Call(callee, node.args, node.keywords), node)
+        return recalled(loaded(adapter.function(method), node), node)
 
 
 def check_uses(tree: ast.Module, adapters: dict[str, Adapter], errors: Diagnostics) -> None:

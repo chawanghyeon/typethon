@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `app.routes` is not available: a web program is compiled with its routes
+ --> app_routes_read.py:8:27
+  |
+8 |     return {"routes": len(app.routes)}
+  |                           ^^^^^^^^^^
+  = help: the routes are fixed when the program is compiled
+
+1 error

@@ -1,0 +1,14 @@
+error[invalid-class-definition]: `Timing` is a pure ASGI middleware (`__call__(self, scope, receive, send)`), and typethon runs only classes based on `BaseHTTPMiddleware`
+ --> middleware_pure_asgi.py:6:1
+  |
+6 | class Timing:
+  | ^^^^^^^^^^^^^
+  = help: write `async def dispatch(self, request, call_next)` in a `BaseHTTPMiddleware` class
+
+error[unsupported-syntax]: `FastAPI` is not supported here: it marks a route parameter, or is not available yet
+ --> middleware_pure_asgi.py:7:29
+  |
+7 |     def __init__(self, app: FastAPI) -> None:
+  |                             ^^^^^^^
+
+2 errors

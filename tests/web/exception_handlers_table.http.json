@@ -1,0 +1,11 @@
+[
+  {"method": "GET", "path": "/items/0"},
+  {"method": "GET", "path": "/items/1"},
+  {"method": "GET", "path": "/items/2"},
+  {"method": "GET", "path": "/items/3"},
+  {"method": "GET", "path": "/items/4"},
+  {"method": "GET", "path": "/items/5"},
+  {"method": "GET", "path": "/items/x"},
+  {"method": "GET", "path": "/nowhere"},
+  {"method": "POST", "path": "/items/0"}
+]

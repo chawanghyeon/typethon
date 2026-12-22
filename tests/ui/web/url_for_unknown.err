@@ -1,0 +1,13 @@
+error[unresolved-reference]: no route is named `itme`, so Starlette raises `NoMatchFound`
+ --> url_for_unknown.py:8:25
+  |
+8 |     return {"next": str(request.url_for("itme", item_id=item_id + 1))}
+  |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-reference]: no route named `read_pair` takes the path parameters (left); it takes (left, right)
+  --> url_for_unknown.py:13:25
+   |
+13 |     return {"self": str(request.url_for("read_pair", left=left))}
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

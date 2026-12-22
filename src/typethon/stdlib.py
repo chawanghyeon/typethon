@@ -8,7 +8,7 @@ from importlib.resources import files
 
 from typethon.astutil import (
     NameMap,
-    assigned_target,
+    assigned_name,
     attributes_in,
     called,
     hide_locals,
@@ -167,8 +167,7 @@ class Imports:
 def defined_name(stmt: ast.stmt) -> str | None:
     if isinstance(stmt, ast.FunctionDef | ast.ClassDef):
         return stmt.name
-    target = assigned_target(stmt) if isinstance(stmt, ast.Assign | ast.AnnAssign) else None
-    return target.id if isinstance(target, ast.Name) else None
+    return assigned_name(stmt)
 
 
 def is_future(stmt: ast.stmt) -> bool:
