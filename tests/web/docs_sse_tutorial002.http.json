@@ -1,0 +1,4 @@
+[
+  {"method": "GET", "path": "/items/stream"},
+  {"method": "GET", "path": "/openapi.json"}
+]

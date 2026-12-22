@@ -21,6 +21,7 @@ from typethon.astutil import (
     is_store,
     named,
     named_base,
+    own_nodes,
     placed,
     plain_names,
     source_text,
@@ -756,22 +757,19 @@ def iterated_type(returns: ast.expr | None, asynchronous: bool = False) -> ast.e
     return None
 
 
-def own_nodes(node: ast.FunctionDef) -> list[ast.AST]:
-    out: list[ast.AST] = []
-    work: list[ast.AST] = list(node.body)
-    while work:
-        current = work.pop()
-        out.append(current)
-        if not isinstance(current, ast.FunctionDef | ast.Lambda):
-            work += ast.iter_child_nodes(current)
-    return out
-
-
 def yields(node: ast.FunctionDef) -> bool:
     return has_yield(own_nodes(node))
 
 
 ITERATORS = {False: "Iterator", True: "AsyncIterator"}
+WIDER_ITERATORS = ("Iterable", "Generator", "AsyncIterable", "AsyncGenerator")
+
+
+def yielded_part(returns: ast.expr) -> ast.expr:
+    if not isinstance(returns, ast.Subscript) or not named(returns.value, WIDER_ITERATORS):
+        return returns
+    given = returns.slice
+    return given.elts[0] if isinstance(given, ast.Tuple) and given.elts else given
 
 
 def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> None:
@@ -790,7 +788,7 @@ def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> Non
         )
     if item is not None or not yields(node):
         return
-    edits = [replaced(returns, f"{iterator}[{source_text(returns)}]")]
+    edits = [replaced(returns, f"{iterator}[{source_text(yielded_part(returns))}]")]
     if iterator not in names:
         edits.append(inserted(line, f"from collections.abc import {iterator}\n"))
     fix = Fix(f"annotate it `{iterator}[...]` of the type it yields", Applicability.UNSAFE, tuple(edits))

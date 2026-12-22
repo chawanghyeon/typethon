@@ -10,6 +10,7 @@ from typethon.astutil import (
     blank,
     bound_names,
     falls_through,
+    fixed_parameters,
     functions_by_name,
     is_none,
     joined_text,
@@ -206,7 +207,7 @@ class Handling:
 
 def handler_arguments(made_node: Function, spec: RouteSpec) -> list[ast.arg]:
     kinds = {p.name: p for p in spec.route.params}
-    given = [*made_node.args.posonlyargs, *made_node.args.args, *made_node.args.kwonlyargs]
+    given = fixed_parameters(made_node.args)
     for arg in given:
         assert arg.annotation is not None
         p = kinds[arg.arg]

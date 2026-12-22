@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a route that yields items takes `yield from` as a statement, so each item is written as a line
+  --> stream_yield_from_item.py:14:11
+   |
+14 |     got = yield from more()
+   |           ^^^^^^^^^^^^^^^^^
+   = help: write `for item in source: yield item`
+
+1 error

@@ -99,11 +99,6 @@ def sent_response(name: str, merged: bool, settled_status: bool = False) -> str:
     )
 
 
-def dump_flags(flags: ModelFlags) -> int:
-    given = (not flags.by_alias, flags.exclude_none, flags.exclude_defaults, flags.exclude_unset)
-    return sum(1 << i for i, on in enumerate(given) if on)
-
-
 def fields_of(flags: ModelFlags) -> ModelFlags | None:
     return flags if flags.include is not None or flags.exclude else None
 
@@ -159,7 +154,7 @@ def answer_function(name: str, answer: Answer, site: WebSite) -> str:
 
 
 def written_value(name: str, answer: Answer, site: WebSite) -> str:
-    value, model, flags = passed(site.type)[1], modeled(answer, site), dump_flags(answer.spec.flags)
+    value, model, flags = passed(site.type)[1], modeled(answer, site), answer.spec.flags.bits
     if model is not None:
         write = reshaped(site.type, model, value)
     else:
@@ -168,16 +163,22 @@ def written_value(name: str, answer: Answer, site: WebSite) -> str:
     return f"tt_dump_flags = {flags}; {write} tt_dump_flags = 0;" if flags else write
 
 
-def written(t: Type, python: bool) -> tuple[str, str]:
+def written(t: Type, python: bool, flags: int = 0) -> tuple[str, str]:
     param, value = passed(t)
     flag = str(python).lower()
-    return param, f"tt_json_python_floats = {flag}; {writer(t)}(&out, {value}); tt_json_python_floats = false;"
+    pick, reset = (f"tt_dump_flags = {flags}; ", " tt_dump_flags = 0;") if flags else ("", "")
+    floats = f"tt_json_python_floats = {flag}; {pick}{writer(t)}(&out, {value}); tt_json_python_floats = false;"
+    return param, floats + reset
 
 
-def dumped(name: str, t: Type, python: bool) -> str:
-    param, write = written(t, python)
+def dumped(name: str, t: Type, python: bool, flags: int = 0, spaced: bool = False) -> str:
+    param, write = written(t, python, flags)
     head = f"static tt_str tt_web_{name}({param}, int line)"
-    return f"{head} {{ (void)line; tt_text out = {{0}}; {write} return tt_text_take(&out); }}"
+    spaces = (
+        "tt_str j = tt_text_take(&out); tt_str s = tt_web_dumps(&j, -1, true, false, line); tt_drop_str(&j); return s;"
+    )
+    done = spaces if spaced else "return tt_text_take(&out);"
+    return f"{head} {{ (void)line; tt_text out = {{0}}; {write} {done} }}"
 
 
 def encoded(name: str, t: Type) -> str:
@@ -218,10 +219,19 @@ def typed_function(name: str, site: WebSite) -> str:
         return to_json(name, site)
     if site.kind in TYPED:
         return TYPED[site.kind](name, site.type)
-    return sent_response(name, False) if site.kind == "send" else dumped(name, site.type, site.kind == "json")
+    if site.kind == "send":
+        return sent_response(name, False)
+    return dumped(name, site.type, site.kind == "json", site.k)
+
+
+def lined(prog: Program, name: str, site: WebSite) -> str:
+    model = site.k == 1 and isinstance(site.type, ClassT) and site.type.name in prog.models
+    return dumped(name, site.type, not model, 0, not model)
 
 
 def site_function(prog: Program, server: WebServer | None, name: str, site: WebSite) -> str:
+    if site.kind == "line":
+        return lined(prog, name, site)
     found = None if server is None else served_function(prog, server, name, site)
     return typed_function(name, site) if found is None else found
 
@@ -250,7 +260,10 @@ def cross(prog: Program, server: WebServer | None, out: Crossing, name: str, sit
         assert server is not None
         out.read.append(site.type)
         out.constrained.append((site.type, server.reads[site.k].param.info.constraints))
-    elif site.kind in ("respond", "json", "dump", "to_json") and site.type not in (NONE, RESPONSE):
+    elif site.kind in ("respond", "json", "dump", "to_json", "line_typed", "line") and site.type not in (
+        NONE,
+        RESPONSE,
+    ):
         out.written.append(site.type)
         if site.kind == "respond":
             assert server is not None

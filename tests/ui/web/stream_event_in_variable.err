@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `ServerSentEvent` is lowered where `yield ServerSentEvent(...)` writes it, so a variable, argument or return type of it, which is not supported
+  --> stream_event_in_variable.py:11:13
+   |
+11 |     event = ServerSentEvent(data="hello")
+   |             ^^^^^^^^^^^^^^^
+   = help: write the event where the route yields it
+
+1 error

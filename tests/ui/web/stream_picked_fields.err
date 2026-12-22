@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a route that yields writes every field of its items
+  --> stream_picked_fields.py:14:43
+   |
+14 | @app.get("/items", response_model_include={"name"})
+   |                                           ^^^^^^^^
+
+1 error

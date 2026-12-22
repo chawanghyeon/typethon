@@ -54,8 +54,9 @@ enum { TT_STREAM_HOLD = 65536 };
 
 typedef struct {
     int state, body;
-    int64_t left;
-    bool gone, cancel_set;
+    int64_t left, ping_every, last, ping_due;
+    bool gone, cancel_set, ping_on;
+    tt_sleep ping;
 } tt_stream;
 
 typedef struct tt_hconn {

@@ -12,6 +12,7 @@ from typethon.astutil import (
     method_call,
     named,
     only_name,
+    own_nodes,
     source_text,
     subscripted_name,
     takes_slice,
@@ -32,7 +33,6 @@ from typethon.program import (
     Var,
 )
 from typethon.statements import require_assignable
-from typethon.syntax import own_nodes
 from typethon.types import (
     NONE,
     ClassT,

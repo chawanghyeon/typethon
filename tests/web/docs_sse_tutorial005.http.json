@@ -1,0 +1,7 @@
+[
+  {"method": "POST", "path": "/chat/stream", "json": {"text": "hello world"}},
+  {"method": "POST", "path": "/chat/stream", "json": {"text": ""}},
+  {"method": "POST", "path": "/chat/stream", "json": {"text": 1}},
+  {"method": "GET", "path": "/chat/stream"},
+  {"method": "GET", "path": "/openapi.json"}
+]

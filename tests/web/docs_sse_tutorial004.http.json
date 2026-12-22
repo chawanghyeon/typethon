@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/items/stream"},
+  {"method": "GET", "path": "/items/stream", "headers": {"last-event-id": "0"}},
+  {"method": "GET", "path": "/items/stream", "headers": {"last-event-id": "1"}},
+  {"method": "GET", "path": "/items/stream", "headers": {"last-event-id": "2"}},
+  {"method": "GET", "path": "/items/stream", "headers": {"last-event-id": "x"}},
+  {"method": "GET", "path": "/openapi.json"}
+]

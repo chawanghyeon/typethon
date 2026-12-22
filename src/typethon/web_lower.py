@@ -23,6 +23,7 @@ from typethon.function_rules import GENERATOR
 from typethon.natives import built
 from typethon.types import EXCEPTIONS, NONE, ancestors
 from typethon.web_classify import embeds_body, flat_body
+from typethon.web_generators import streamed_route
 from typethon.web_gzip import GZIP_PRELUDE
 from typethon.web_handlers import Handling, handler_of, socket_handler_of
 from typethon.web_inline import Expansion, bound_names, expanded, typed, yield_of, yielded_name
@@ -35,6 +36,7 @@ from typethon.web_model import (
     Read,
     RouteParam,
     RouteSpec,
+    Streaming,
     UrlRoute,
     WebApp,
     WebServer,
@@ -43,6 +45,7 @@ from typethon.web_names import ENTRY, V, w
 from typethon.web_params import BODY_KINDS, FORM_KINDS, Function, Unit, cache_key, is_mutable, leaf, written_return
 from typethon.web_prelude import (
     BASE_PATH,
+    EVENTS_PRELUDE,
     FILE_PRELUDE,
     MAKE_REQUEST,
     MIDDLEWARE_PRELUDE,
@@ -50,11 +53,11 @@ from typethon.web_prelude import (
     REQUEST_INIT,
     REQUEST_STATE,
     SECURITY,
-    SOCKET_PRELUDE,
     STREAM_PRELUDE,
     URL_PRELUDE,
 )
 from typethon.web_session import REQUEST_SESSION, SESSION_CLASS, SESSION_PRELUDE, check_session_calls
+from typethon.web_socket_prelude import SOCKET_PRELUDE
 from typethon.web_tasks import Scheduled
 
 REQUEST = f"{V}request"
@@ -73,6 +76,7 @@ READ_ORDER = (
 READ_KINDS = tuple(kind for kinds in READ_ORDER for kind in kinds)
 SPELLING = ("typing", "typing_extensions", "collections.abc", "contextlib")
 IMPORTS = "import asyncio\nfrom typing import Self\nfrom typethon import inout, own\n"
+GENERATOR_IMPORTS = "from collections.abc import AsyncIterator, Iterator\n"
 STARTED = f"{w('started')}()\nawait asyncio.sleep({V}paused)\n"
 BUILTIN_DEPTH = {"Exception": 0, "HTTPException": 1, "RequestValidationError": 2}
 HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
@@ -189,6 +193,7 @@ class RouteWriter:
         self.count = 0
         self.cached: dict[str, str] = {}
         self.embed = False
+        self.generated: list[ast.stmt] = []
 
     def put(self, text: str) -> None:
         self.steps.append(text)
@@ -219,7 +224,7 @@ class RouteWriter:
         [func] = built(head, self.route.node)
         assert isinstance(func, ast.AsyncFunctionDef)
         func.body = self.body(self.steps)
-        return [handler, func]
+        return [*self.generated, handler, func]
 
     def refuse_response_tasks(self) -> None:
         nodes = ast.walk(self.program.unit_function(self.route.func))
@@ -237,6 +242,8 @@ class RouteWriter:
         node = program.unit_function(self.route.func)
         if self.route.websocket:
             return socket_handler_of(node, self.spec, self.index)
+        if self.spec.stream is not None:
+            node = self.streamed(node, self.spec.stream)
         state, app = program.server.request_state, program.apps[self.spec.app]
         live = streams_live(program.app, program.unit, state) and (app is program.app or not app.middleware)
         handling = Handling(program.unit.models, program.reshaped, state, live, program.unit.defs)
@@ -245,6 +252,13 @@ class RouteWriter:
             program.needs.add(LIVE)
         program.inlined |= handling.inlined
         return made
+
+    def streamed(self, node: Function, stream: Streaming) -> Function:
+        server = self.program.server
+        gen, node = streamed_route(node, self.spec, self.index, server.ping_ms)
+        self.generated.append(gen)
+        self.program.needs |= {"stream", "generators", *(["events"] if stream.kind == "sse" else [])}
+        return node
 
     def body(self, steps: list[Step]) -> list[ast.stmt]:
         out: list[ast.stmt] = []
@@ -672,13 +686,15 @@ def prelude_text(program: WebProgram) -> str:
         kept = (REQUEST_STATE if program.request_fields else "") + (REQUEST_SESSION if session else "")
         classes = program.request_fields + (SESSION_CLASS if session else "")
         text = classes + text.replace(REQUEST_INIT, REQUEST_INIT + kept) + MAKE_REQUEST
-    return IMPORTS + text + (SECURITY if program.unit.schemes else "") + optional_prelude(program)
+    generators = GENERATOR_IMPORTS if "generators" in program.needs else ""
+    return IMPORTS + generators + text + (SECURITY if program.unit.schemes else "") + optional_prelude(program)
 
 
 def optional_prelude(program: WebProgram) -> str:
     parts = [MIDDLEWARE_PRELUDE] if any(app.middleware for app in program.apps) else []
     parts += [SOCKET_PRELUDE] if has_sockets(program) else []
     parts += [STREAM_PRELUDE] if "stream" in program.needs else []
+    parts += [EVENTS_PRELUDE] if "events" in program.needs else []
     parts += [FILE_PRELUDE] if "files" in program.needs else []
     parts += [SESSION_PRELUDE] if "session" in program.needs else []
     parts += [GZIP_PRELUDE] if "gzip" in program.needs else []

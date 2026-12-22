@@ -1,10 +1,10 @@
 import ast
 
-from typethon.astutil import every_arg, named, names_of, placed, read_as
+from typethon.astutil import every_arg, named, names_of, own_nodes, placed, read_as
 from typethon.class_shape import CONTEXT_METHODS, methods_of
 from typethon.codes import Code
 from typethon.errors import FILE_START, Diagnostics, error_at, error_in, help_only
-from typethon.syntax import Module, is_generic, nested_functions, own_nodes, yields
+from typethon.syntax import Module, is_generic, nested_functions, yields
 
 GLOBALS = "globals"
 EXTENSION = "an extension module writes every annotation, as Python callers see them in its stub"

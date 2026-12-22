@@ -1,6 +1,6 @@
 import ast
 import copy
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from typethon.astutil import (
@@ -15,6 +15,7 @@ from typethon.astutil import (
     falls_through,
     functions_by_name,
     has_yield,
+    int_literal,
     is_method,
     is_place,
     loaded,
@@ -35,6 +36,7 @@ from typethon.web_params import Function, Unit
 
 COLLECTED = "$stream_response"
 HELD = "$stream_held"
+EVENTS = "$stream_events"
 CHUNK = "$chunk"
 ALLOWED_USES = ("headers", "status_code", "media_type", "set_cookie", "delete_cookie")
 IMPURE = (
@@ -52,13 +54,20 @@ IMPURE = (
 ASYNC_ITERATORS = ("AsyncIterator", "AsyncGenerator", "AsyncIterable")
 
 
-def collected(content: ast.expr, rest: list[ast.expr], waits: bool, node: ast.Call) -> ast.Call:
+def collected(
+    content: ast.expr, rest: Sequence[ast.expr], waits: bool, node: ast.Call, ping: int | None = None
+) -> ast.Call:
     chunk = store_name(CHUNK, node)
     part = intrinsic_call("encoded", [loaded(CHUNK, node)], node)
     items = placed(ast.ListComp(part, [ast.comprehension(chunk, content, [], int(waits))]), node)
     join = placed(ast.Attribute(placed(ast.Constant(b""), node), "join", ast.Load()), node)
-    body = placed(ast.Call(join, [items], []), node)
-    return placed(ast.Call(loaded(COLLECTED, node), [body, *rest], []), node)
+    return headed(placed(ast.Call(join, [items], []), node), rest, ping, node)
+
+
+def headed(body: ast.expr, rest: Sequence[ast.expr], ping: int | None, at: ast.AST) -> ast.Call:
+    if ping is None:
+        return placed(ast.Call(loaded(COLLECTED, at), [body, *rest], []), at)
+    return placed(ast.Call(loaded(EVENTS, at), [body, *rest, placed(ast.Constant(ping), at)], []), at)
 
 
 @dataclass(frozen=True)
@@ -67,6 +76,7 @@ class Live:
     rest: list[ast.expr]
     waits: bool
     made: ast.expr | None = None
+    ping: int | None = None
 
 
 def joined_items(body: ast.expr) -> ast.comprehension | None:
@@ -85,10 +95,13 @@ def held_parts(value: ast.Call) -> Live | None:
 def live_parts(value: ast.expr | None) -> Live | None:
     if isinstance(value, ast.Call) and called_name(value) == HELD and len(value.args) == 3:
         return held_parts(value)
-    if not isinstance(value, ast.Call) or called_name(value) != COLLECTED or len(value.args) != 4 or value.keywords:
+    name = called_name(value) if isinstance(value, ast.Call) else None
+    if not isinstance(value, ast.Call) or value.keywords or len(value.args) != {COLLECTED: 4, EVENTS: 5}.get(name):
         return None
     gen = joined_items(value.args[0])
-    return None if gen is None else Live(gen.iter, value.args[1:], bool(gen.is_async))
+    ping = value.args[4] if name == EVENTS else None
+    given = None if ping is None else int_literal(ping)
+    return None if gen is None else Live(gen.iter, value.args[1:4], bool(gen.is_async), None, given)
 
 
 def streams_here(node: ast.Return) -> bool:
@@ -162,8 +175,8 @@ def placement_of(body: list[ast.stmt], live: bool) -> Placement:
     return Placement({node for node, guard, _ in scan.found if not guard}, wrapped)
 
 
-def head_of(rest: list[ast.expr], at: ast.AST) -> ast.Call:
-    return placed(ast.Call(loaded(COLLECTED, at), [placed(ast.Constant(b""), at), *rest], []), at)
+def head_of(live: Live, at: ast.AST) -> ast.Call:
+    return headed(placed(ast.Constant(b""), at), live.rest, live.ping, at)
 
 
 def waited(e: ast.expr, at: ast.AST) -> ast.stmt:
@@ -178,7 +191,10 @@ def pouring(live: Live, source: ast.expr, made: ast.expr, request: str, at: ast.
     chunk = store_name(CHUNK, at)
     put = waited(call("stream_put", intrinsic_call("encoded", [loaded(CHUNK, at)], at)), at)
     kind = ast.AsyncFor if live.waits else ast.For
-    body = [waited(call("stream_open"), at), placed(kind(chunk, source, [put], []), at), waited(call("stream_end"), at)]
+    opened = [waited(call("stream_open"), at)]
+    if live.ping is not None:
+        opened.append(placed(ast.Expr(call("stream_ping", placed(ast.Constant(live.ping), at))), at))
+    body = [*opened, placed(kind(chunk, source, [put], []), at), waited(call("stream_end"), at)]
     leave = placed(ast.ExceptHandler(loaded("CancelledError", at), None, [placed(ast.Pass(), at)]), at)
     return [send, placed(ast.Try(body, [leave], [], []), at), placed(ast.Return(None), at)]
 
@@ -193,7 +209,7 @@ def expansion(live: Live, n: int, request: str, wrap: bool, at: ast.AST) -> tupl
     first, source = source_of(live, f"$source{n}", at)
     made = live.made
     if made is None:
-        first.append(assigning(f"$made{n}", head_of(live.rest, at), at))
+        first.append(assigning(f"$made{n}", head_of(live, at), at))
         made = loaded(f"$made{n}", at)
     pour = pouring(live, source, made, request, at)
     if wrap:
@@ -397,7 +413,7 @@ def kept_variables(body: list[ast.stmt]) -> list[ast.stmt]:
         name, live = found
         held, source = source_of(live, f"$held_{name}", stmt)
         out += held
-        out.append(assigning(name, head_of(live.rest, stmt), stmt))
+        out.append(assigning(name, head_of(live, stmt), stmt))
         for node, _, _ in returns:
             held_return(node, name, source, live.waits)
     return out

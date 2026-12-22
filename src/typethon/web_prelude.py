@@ -452,6 +452,64 @@ def ttw__stream_response(
     return made
 """
 
+EVENTS_PRELUDE = """
+def ttw__stream_events(
+    body: own[bytes], status_code: int, media_type: str | None, headers: dict[str, str] | None, ping: int
+) -> WebResponse:
+    made = ttw__stream_response(body, status_code, media_type, headers)
+    made.headers.append("cache-control", "no-cache")
+    made.headers.append("x-accel-buffering", "no")
+    return made
+
+
+def ttw__sse_lines(value: str) -> list[str]:
+    return value.replace(chr(13) + chr(10), chr(10)).replace(chr(13), chr(10)).split(chr(10))
+
+
+def ttw__sse_frame(
+    data: str | None, event: str | None, ident: str | None, retry: int | None, comment: str | None
+) -> str:
+    text = ""
+    if comment is not None:
+        for line in ttw__sse_lines(comment):
+            text += ": " + line + chr(10)
+    if event is not None:
+        text += "event: " + event + chr(10)
+    if data is not None:
+        for line in ttw__sse_lines(data):
+            text += "data: " + line + chr(10)
+    if ident is not None:
+        text += "id: " + ident + chr(10)
+    if retry is not None:
+        text += "retry: " + str(retry) + chr(10)
+    return text + chr(10)
+
+
+def ttw__sse_data(data: str) -> str:
+    return ttw__sse_frame(data, None, None, None, None)
+
+
+def ttw__sse_event(
+    data: str | None,
+    raw_data: str | None,
+    event: str | None,
+    ident: str | None,
+    retry: int | None,
+    comment: str | None,
+) -> str:
+    if data is not None and raw_data is not None:
+        raise ValueError("Cannot set both 'data' and 'raw_data' on the same ServerSentEvent.")
+    if event is not None and (chr(13) in event or chr(10) in event):
+        raise ValueError("SSE 'event' must be a single line")
+    if ident is not None and chr(0) in ident:
+        raise ValueError("SSE 'id' must not contain null characters")
+    if ident is not None and (chr(13) in ident or chr(10) in ident):
+        raise ValueError("SSE 'id' must be a single line")
+    if retry is not None and retry < 0:
+        raise ValueError("Input should be greater than or equal to 0")
+    return ttw__sse_frame(raw_data if raw_data is not None else data, event, ident, retry, comment)
+"""
+
 FILE_PRELUDE = """
 class FileRanges:
     def __init__(self, starts: list[int], ends: list[int], status: int, text: str) -> None:
@@ -827,137 +885,4 @@ def ttw__frontend_response(request: WebRequest, directory: str, static_path: str
             return ttw__redirect_slash(request)
         return ttw__static_file(request, index, shown)
     return ttw__frontend_missing(request, directory, fallback)
-"""
-
-SOCKET_PRELUDE = """
-class WebSocketDisconnect(Exception):
-    def __init__(self, code: int = 1000, reason: str = "") -> None:
-        self.code = code
-        self.reason = reason
-
-
-class WebSocketException(Exception):
-    def __init__(self, code: int, reason: str = "") -> None:
-        self.code = code
-        self.reason = reason
-
-
-class WebSocketRequestValidationError(ValueError):
-    def __init__(self, errors_json: str) -> None:
-        super().__init__(errors_json)
-        self.errors_json = errors_json
-
-    def errors(self) -> JsonValue:
-        return JsonValue(self.errors_json)
-
-
-def ttw__ws_request(handle: int) -> WebRequest:
-    return WebRequest(ttw__web_ws_ctx(handle))
-
-
-def ttw__ws_sent(code: int) -> None:
-    if code == 3:
-        raise RuntimeError('Expected ASGI message "websocket.accept" or "websocket.close", but got "websocket.send".')
-    if code == 2:
-        raise RuntimeError('Cannot call "send" once a close message has been sent.')
-    if code == 1:
-        raise WebSocketDisconnect(1006, "")
-
-
-def ttw__ws_closed(code: int) -> None:
-    if code == 3:
-        raise RuntimeError("a close code is 1000 to 1003, 1007 to 1014 or 3000 to 4999, a reason has 123 bytes at most")
-    ttw__ws_sent(code)
-
-
-async def ttw__ws_event(handle: int) -> int:
-    if ttw__web_ws_state(handle) != 1:
-        raise RuntimeError('WebSocket is not connected. Need to call "accept" first.')
-    if ttw__web_ws_ended(handle):
-        raise RuntimeError('Cannot call "receive" once a disconnect message has been received.')
-    await ttw__web_ws_wait(handle)
-    return ttw__web_ws_take(handle)
-
-
-class WebSocket:
-    def __init__(self, handle: int) -> None:
-        self.handle = handle
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, WebSocket):
-            return NotImplemented
-        return self.handle == other.handle
-
-    @property
-    def url(self) -> WebURL:
-        found = ttw__ws_request(self.handle)
-        return WebURL("ws", ttw__web_part(found, 3), ttw__web_part(found, 1), ttw__web_part(found, 2))
-
-    @property
-    def client(self) -> WebAddress:
-        found = ttw__ws_request(self.handle)
-        return WebAddress(ttw__web_part(found, 4), ttw__web_port(found))
-
-    @property
-    def headers(self) -> WebHeaders:
-        return ttw__ws_request(self.handle).headers
-
-    @property
-    def query_params(self) -> dict[str, str]:
-        return ttw__pairs(ttw__ws_request(self.handle), 1)
-
-    @property
-    def cookies(self) -> dict[str, str]:
-        return ttw__pairs(ttw__ws_request(self.handle), 2)
-
-    @property
-    def path_params(self) -> dict[str, str]:
-        return ttw__pairs(ttw__ws_request(self.handle), 3)
-
-    async def accept(
-        self, subprotocol: str | None = None, headers: list[tuple[bytes, bytes]] | None = None
-    ) -> None:
-        state = ttw__web_ws_state(self.handle)
-        if state == 1:
-            raise RuntimeError(
-                'Expected ASGI message "websocket.send" or "websocket.close", but got "websocket.accept".'
-            )
-        if state == 2:
-            ttw__ws_sent(2)
-        if headers is not None:
-            for name, value in headers:
-                ttw__web_ws_header(self.handle, name, value)
-        chosen = ""
-        if subprotocol is not None:
-            chosen = subprotocol
-        if ttw__web_ws_accept(self.handle, chosen) == 1:
-            raise WebSocketDisconnect(1006, "")
-
-    async def receive_text(self) -> str:
-        kind = await ttw__ws_event(self.handle)
-        if kind == 3:
-            raise WebSocketDisconnect(ttw__web_ws_code(self.handle), ttw__web_ws_reason(self.handle))
-        if kind != 1:
-            raise KeyError("text")
-        return ttw__web_ws_text(self.handle)
-
-    async def receive_bytes(self) -> bytes:
-        kind = await ttw__ws_event(self.handle)
-        if kind == 3:
-            raise WebSocketDisconnect(ttw__web_ws_code(self.handle), ttw__web_ws_reason(self.handle))
-        if kind != 2:
-            raise KeyError("bytes")
-        return ttw__web_ws_bytes(self.handle)
-
-    async def send_text(self, data: str) -> None:
-        ttw__ws_sent(ttw__web_ws_send_text(self.handle, data))
-
-    async def send_bytes(self, data: bytes) -> None:
-        ttw__ws_sent(ttw__web_ws_send_bytes(self.handle, data))
-
-    async def close(self, code: int = 1000, reason: str | None = None) -> None:
-        shown = ""
-        if reason is not None:
-            shown = reason
-        ttw__ws_closed(ttw__web_ws_close(self.handle, code, shown))
 """

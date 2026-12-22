@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a route that yields takes `response_class` `StreamingResponse`, a subclass of it or `EventSourceResponse`
+ --> stream_json_response_class.py:9:37
+  |
+9 | @app.get("/numbers", response_class=JSONResponse)
+  |                                     ^^^^^^^^^^^^
+
+1 error

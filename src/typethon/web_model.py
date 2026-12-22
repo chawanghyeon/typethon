@@ -235,6 +235,8 @@ class Route:
     websocket: bool = False
     strict_content: bool = True
     low: int = 0
+    stream: str | None = None
+    stream_item: Type | None = None
 
 
 @dataclass(eq=False)
@@ -314,6 +316,19 @@ class ModelFlags:
     def plain(self) -> bool:
         return self == ModelFlags()
 
+    @property
+    def bits(self) -> int:
+        given = (not self.by_alias, self.exclude_none, self.exclude_defaults, self.exclude_unset)
+        return sum(1 << i for i, on in enumerate(given) if on)
+
+
+@dataclass(frozen=True)
+class Streaming:
+    kind: str
+    media: str | None
+    item: ast.expr | None = None
+    typed: bool = False
+
 
 @dataclass
 class RouteSpec:
@@ -325,6 +340,7 @@ class RouteSpec:
     unmodeled: bool = False
     settles_status: bool = False
     app: int = 0
+    stream: Streaming | None = None
 
 
 @dataclass
@@ -351,6 +367,7 @@ class WebServer:
     request_state: bool = False
     files: bool = False
     apps: list[WebApp] = field(default_factory=list)
+    ping_ms: int = 15000
 
 
 def hook_names(m: Model) -> list[str]:

@@ -17,6 +17,7 @@ from typethon.astutil import (
     loaded,
     named,
     names_of,
+    own_nodes,
     placed,
     replaced_in,
     store_name,
@@ -26,7 +27,7 @@ from typethon.astutil import (
 from typethon.class_shape import CANCELLED_EXIT, is_async_context_manager, is_context_manager
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
-from typethon.syntax import Module, own_nodes, yields
+from typethon.syntax import Module, yields
 from typethon.types import CATCH_ALL
 from typethon.unpacking import assigned
 

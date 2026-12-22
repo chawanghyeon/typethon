@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/items/stream"},
+  {"method": "GET", "path": "/items/stream-no-async"},
+  {"method": "GET", "path": "/items/stream-no-annotation"},
+  {"method": "GET", "path": "/items/stream-no-async-no-annotation"},
+  {"method": "POST", "path": "/items/stream"},
+  {"method": "GET", "path": "/openapi.json"}
+]

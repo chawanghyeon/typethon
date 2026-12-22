@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.types import Type
-from typethon.web_model import ModelFlags, ParamKind, Route, RouteParam, WebApp
+from typethon.web_model import ModelFlags, ParamKind, Route, RouteParam, Streaming, WebApp
 from typethon.web_params import Function
 
 SOCKET_KINDS = (
@@ -70,6 +70,7 @@ class Responding:
     model: ast.expr | None
     flags: ModelFlags
     unmodeled: bool
+    stream: Streaming | None = None
 
 
 def combine(outer: Settings, inner: Settings) -> Settings:

@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Callable
 
-from typethon.astutil import calls_hidden, hidden_name, parsed_at, string_literal
+from typethon.astutil import calls_hidden, hidden_name, int_literal, parsed_at, string_literal
 from typethon.context import CheckContext
 from typethon.errors import Code, CompileError, InternalError, error_at, help_only, span_of
 from typethon.program import CallTarget, Extern, Intrinsic, WebSite
@@ -103,6 +103,7 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "stream_open": ([None], STREAM),
     "stream_put": ([None, BYTES], STREAM),
     "stream_end": ([None], STREAM),
+    "stream_ping": ([None, INT], NONE),
     "is_gone": ([None], BOOL),
     "run_inner": ([None], STREAM),
     "ran": ([None], BOOL),
@@ -137,8 +138,9 @@ def text_of(e: ast.expr) -> str:
 
 
 def number_of(e: ast.expr) -> int:
-    assert isinstance(e, ast.Constant) and isinstance(e.value, int)
-    return e.value
+    number = int_literal(e)
+    assert number is not None
+    return number
 
 
 class WebCalls(CheckContext):
@@ -257,6 +259,19 @@ class WebCalls(CheckContext):
     def web_dump(self, e: ast.Call, expected: Type | None) -> Type:
         value, annotation = e.args
         self.site(e, WebSite("dump", 0, self.described(value, annotation)), [value])
+        return STR
+
+    def web_line_typed(self, e: ast.Call, expected: Type | None) -> Type:
+        value, annotation, flags, lenient = e.args
+        t = self.described(value, annotation, number_of(lenient) == 1)
+        self.site(e, WebSite("line_typed", number_of(flags), t), [value])
+        return STR
+
+    def web_line(self, e: ast.Call, expected: Type | None) -> Type:
+        value, event = e.args
+        self.freeze(value)
+        t = self.expr(value, None, Mode.READ)
+        self.site(e, WebSite("line", number_of(event), t), [value])
         return STR
 
     def web_request_json(self, e: ast.Call, expected: Type | None) -> Type:

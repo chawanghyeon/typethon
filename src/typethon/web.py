@@ -18,8 +18,10 @@ from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only, restore
 from typethon.model_fields import text_keyed
 from typethon.syntax import validate_annotation_order
+from typethon.types import JSONV, Type
 from typethon.web_classify import Classifier, path_names_of, route_dependency
 from typethon.web_frontend import Frontends
+from typethon.web_generators import streaming_of
 from typethon.web_ids import evaluated_id
 from typethon.web_lower import WebProgram, lower_program
 from typethon.web_model import (
@@ -28,6 +30,7 @@ from typethon.web_model import (
     ModelFlags,
     Route,
     RouteSpec,
+    Streaming,
     UrlRoute,
     WebApp,
     WebServer,
@@ -142,6 +145,8 @@ RESPONSE_CLASSES = (
 BODY_CLASSES = ("JSONResponse", "HTMLResponse", "PlainTextResponse", "RedirectResponse", "Response")
 UNSUPPORTED_RESPONSES = ("UJSONResponse",)
 WEB_MODULES = ("fastapi", "starlette", "uvicorn")
+PING_MS = 15000
+PING_NAME = "fastapi.routing._PING_INTERVAL"
 
 
 def is_web_import(node: ast.stmt) -> bool:
@@ -178,6 +183,7 @@ class Scanner(Frontends):
         self.mounted: list[ast.stmt] = []
         self.frontends: set[str] = set()
         self.needs: set[str] = set()
+        self.ping_ms = PING_MS
 
     def run(self, tree: ast.Module) -> list[ast.stmt]:
         kept: list[ast.stmt] = []
@@ -230,8 +236,19 @@ class Scanner(Frontends):
             )
         router.overrides[original.name] = value
 
+    def ping_interval(self, target: ast.expr, value: ast.expr | None, at: ast.stmt) -> bool:
+        if self.unit.imports.qualified(target) != PING_NAME:
+            return False
+        seconds = None if value is None else self.literals.value(value)
+        if isinstance(seconds, bool) or not isinstance(seconds, int | float) or seconds < 0:
+            raise error_at(at, Code.INVALID_ARGUMENT_TYPE, "`_PING_INTERVAL` is a number of seconds, written out")
+        self.ping_ms = round(seconds * 1000)
+        return True
+
     def declaration(self, node: ast.Assign | ast.AnnAssign) -> bool:
         target, value = assigned_target(node), node.value
+        if isinstance(target, ast.Attribute) and self.ping_interval(target, value, node):
+            return True
         if isinstance(target, ast.Attribute | ast.Subscript) and self.app_attribute(node, target, value):
             return True
         if not isinstance(target, ast.Name) or not isinstance(value, ast.Call):
@@ -677,7 +694,30 @@ class Scanner(Frontends):
             raise error_at(e, Code.INVALID_ARGUMENT_TYPE, 'the fields are a set of names, as `{"name", "price"}`')
         return tuple(sorted(str(v) for v in value))
 
+    def model_flags(self, options: dict[str, ast.expr]) -> ModelFlags:
+        return ModelFlags(
+            flag(options, "response_model_exclude_unset", self.literals, False),
+            flag(options, "response_model_exclude_defaults", self.literals, False),
+            flag(options, "response_model_exclude_none", self.literals, False),
+            flag(options, "response_model_by_alias", self.literals, True),
+            self.field_names(options.get("response_model_include")),
+            self.field_names(options.get("response_model_exclude")) or (),
+        )
+
+    def streamed(self, options: dict[str, ast.expr], explicit: ast.expr | None, stream: Streaming) -> Responding:
+        flags = self.model_flags(options)
+        picked = options.get("response_model_include") or options.get("response_model_exclude")
+        if picked is not None:
+            raise error_at(picked, Code.UNSUPPORTED_SYNTAX, "a route that yields writes every field of its items")
+        if isinstance(explicit, ast.Name) and self.unit.is_class(explicit.id):
+            self.dropped.add(explicit.id)
+        return Responding(None, False, "StreamingResponse", None, flags, False, stream)
+
     def responding(self, node: Function, options: dict[str, ast.expr], settings: Settings) -> Responding:
+        explicit = options.get("response_class", settings.response_class)
+        stream = streaming_of(node, explicit, "response_model" in options, self.unit)
+        if stream is not None:
+            return self.streamed(options, explicit, stream)
         given = options.get("response_model")
         disabled = given is not None and is_none(given)
         chosen = options.get("response_class", settings.response_class)
@@ -689,14 +729,7 @@ class Scanner(Frontends):
                 given, Code.UNSUPPORTED_SYNTAX, "a route that returns a `Response` takes no `response_model`"
             )
         shown = given if given is not None else node.returns
-        flags = ModelFlags(
-            flag(options, "response_model_exclude_unset", self.literals, False),
-            flag(options, "response_model_exclude_defaults", self.literals, False),
-            flag(options, "response_model_exclude_none", self.literals, False),
-            flag(options, "response_model_by_alias", self.literals, True),
-            self.field_names(options.get("response_model_include")),
-            self.field_names(options.get("response_model_exclude")) or (),
-        )
+        flags = self.model_flags(options)
         plain = passthrough or disabled
         returns = None if plain or shown is None else field_type(shown, self.unit)
         return Responding(
@@ -764,7 +797,9 @@ class Scanner(Frontends):
             deprecated=p.settings.deprecated,
             include_in_schema=p.settings.include_in_schema,
             responses=p.settings.responses,
-            media_type=MEDIA[out.response_class],
+            media_type=MEDIA[out.response_class] if out.stream is None else out.stream.media,
+            stream=None if out.stream is None else out.stream.kind,
+            stream_item=self.stream_item(out.stream),
             openapi_extra=self.literal_dict(p.options.get("openapi_extra")),
             callbacks=self.callbacks_of(p.options.get("callbacks"), app),
             strict_content=p.settings.strict_content is not False,
@@ -781,7 +816,13 @@ class Scanner(Frontends):
             out.unmodeled,
             "status_code" in p.options,
             app.index,
+            out.stream,
         )
+
+    def stream_item(self, stream: Streaming | None) -> Type | None:
+        if stream is None or not stream.typed:
+            return None
+        return JSONV if stream.item is None else field_type(stream.item, self.unit)
 
     def generated_id(self, p: Pending, route: Route) -> str | None:
         if p.settings.unique_id is None:
@@ -809,7 +850,7 @@ class Scanner(Frontends):
             for p in router.webhooks:
                 with self.errors.within():
                     app.webhooks.append(self.materialize(p, app).route)
-        kept = [n for n in kept if not (isinstance(n, Function) and n.name in self.dropped)]
+        kept = [n for n in kept if not (isinstance(n, Function | ast.ClassDef) and n.name in self.dropped)]
         given = self.serve
         server = WebServer(
             apps[0],
@@ -819,6 +860,7 @@ class Scanner(Frontends):
             given.get("log_level", "info") not in QUIET_LEVELS,
             given.get("access_log", True) is True,
             apps=apps,
+            ping_ms=self.ping_ms,
         )
         lowered = WebProgram(server, self.unit, kept, Scheduled(self.unit), module_state=self.module_state)
         lowered.needs = self.needs

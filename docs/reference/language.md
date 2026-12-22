@@ -1947,8 +1947,7 @@ documentation pages included. Anything outside the lists below is rejected with 
   arguments that make no call) stream the same way. Several guarded returns of streams, a helper of any other shape, an
   exception handler's stream and a stream returned from an `except` or `finally` are collected before anything is sent:
   the answer is one chunk, a generator that raises gives a 500 instead of a cut answer, and a stream that never ends is
-  not supported. `sse_starlette` is rejected with a hint to use `fastapi.sse`; a route that yields (FastAPI's JSON Lines
-  and `EventSourceResponse` streaming) is not supported yet.
+  not supported. `sse_starlette` is rejected with a hint to use `fastapi.sse`.
   With middleware the stream is live too: the layers run when the route reaches its head, change its status and
   headers, and the head is sent when the outermost layer returns that response; the chunks follow from the route, which
   runs on after the layers have returned, so a client that leaves, a slow client, `HEAD`, a declared `content-length`,
@@ -1959,6 +1958,35 @@ documentation pages included. Anything outside the lists below is rejected with 
   session, a stream stays collected if any user middleware mentions `request` after `call_next` other than as its
   argument or as the attribute base of a read before it. A layer that reads or changes `response.body` or the body
   iterator of a streamed response is not supported.
+- A route function that yields is streamed as FastAPI 0.168 streams it, one item at a time as the generator makes it, with
+  the head sent first. Without `response_class`, each item is validated as the item type of `-> Iterable[Item]`,
+  `Iterator`, `Generator`, `AsyncIterable`, `AsyncIterator` or `AsyncGenerator` and written as one compact JSON line of
+  `application/jsonl`; with no annotation the item is written as `json.dumps` writes it, after a model or a dict is
+  made JSON, with a space after `,` and `:` and `\uXXXX` for non-ASCII. `/openapi.json` lists `itemSchema` of the
+  item type (`{}` with no annotation). A `response_model` makes the item untyped, as in FastAPI, and
+  `response_model_include` and `response_model_exclude` are rejected. `response_model_by_alias`,
+  `response_model_exclude_unset`, `response_model_exclude_defaults` and `response_model_exclude_none` apply to each item.
+  An item that is not the item type is an error at compile time; a dict for a model is not reshaped.
+  `yield from` is written as a loop of the same lines.
+- `response_class=EventSourceResponse` on a route that yields sends `text/event-stream; charset=utf-8` with
+  `cache-control: no-cache` and `x-accel-buffering: no`. A plain item is `data: ` and its JSON (typed as above, or as
+  `json.dumps` writes it); `yield ServerSentEvent(data=, raw_data=, event=, id=, retry=, comment=)` writes `: comment`
+  lines, `event:`, `data:` (a `data` that is a model is written compact, anything else with `json.dumps`, a `raw_data`
+  as it is), `id:`, `retry:` and the empty line, splitting a text at `\n`, `\r\n` and `\r`, and raises `ValueError`
+  for both `data` and `raw_data`, a line break in `event` or `id`, a `\0` in `id` and a negative `retry`. A
+  `ServerSentEvent` is written only as the operand of `yield` in the route function, not in a helper generator, a
+  variable or an annotation. After 15 seconds without an item, the comment `: ping` is sent; the `float` that
+  `fastapi.routing._PING_INTERVAL = 1.5` assigns at the top of the module sets the seconds, as it does in FastAPI. The
+  operation lists `itemSchema` of `type: object` with `data`, `event`, `id` and `retry`, and with the item type as the
+  `contentSchema` of `data` (and `required: [data]`) when the route is typed. The route may take any method and a
+  `Last-Event-ID` header parameter.
+- `response_class=StreamingResponse`, or a class of the program that derives from it and sets only `media_type = "..."`,
+  on a route that yields sends each `str` or `bytes` the generator yields as a chunk, with that `media_type` as its
+  `content-type` (none for `StreamingResponse` itself); an unannotated generator is read as `bytes` where it yields
+  `.encode(...)`, `.read(...)` or a `bytes` literal, and as `str` otherwise. `yield from` goes through. In all three
+  kinds a client that leaves cancels the generator, a dependency that yields stays open until the stream ends, background
+  tasks start after it, and an error in a parameter before the first item answers 422. A `Response` parameter's status
+  and headers are not merged into a stream.
 - `FileResponse(path, status_code=, headers=, media_type=, filename=, content_disposition_type=)` is written in the
   route function itself, as it reads the `Range`, `If-Range` and method of its request. It sends the headers of
   starlette 1.11.2 (`content-type` guessed with `mimetypes`, `accept-ranges`, `content-disposition`, `content-length`,
@@ -2065,7 +2093,7 @@ documentation pages included. Anything outside the lists below is rejected with 
   is returned (`return Response(..., background=...)`), and a route that also takes a `BackgroundTasks` parameter and
   returns such a response is rejected, as FastAPI drops the parameter's tasks.
 - Rejected with a reason: `Jinja2Templates` and `TemplateResponse`, `run_in_threadpool`, `EventSourceResponse` and
-  `ServerSentEvent`, and `app.routes`, `app.router` and `app.router.lifespan_context` read in a function
+  `ServerSentEvent` anywhere but as the `response_class` of a route that yields and as `yield ServerSentEvent(...)`, and `app.routes`, `app.router` and `app.router.lifespan_context` read in a function
   (`app.dependency_overrides` is assigned at the top of the module only).
 - Not supported yet: `app.mount` of anything but a `FastAPI` app or `StaticFiles`.
 

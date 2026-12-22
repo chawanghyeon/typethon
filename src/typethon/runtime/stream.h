@@ -27,12 +27,29 @@ static void tt_stream_probe(tt_hconn *c) {
     }
 }
 
+static bool tt_stream_put(tt_hconn *c, const char *p, int64_t n);
+
+static void tt_stream_keepalive(tt_hconn *c, tt_task *self) {
+    tt_stream *s = &c->st;
+    if (s->ping_every <= 0 || s->state != TT_ST_OPEN || s->gone) return;
+    if (tt_loop_now() >= s->last + s->ping_every) tt_stream_put(c, ": ping\n\n", 8);
+    int64_t due = s->last + s->ping_every;
+    if (!s->ping_on || s->ping_due != due) {
+        tt_sleep_cancel(&s->ping);
+        s->ping = (tt_sleep){.due = due};
+        s->ping_due = due;
+        s->ping_on = true;
+    }
+    tt_sleep_poll(&s->ping, self);
+}
+
 static int tt_stream_wait(tt_hconn *c, tt_task *self) {
     bool full = tt_stream_unsent(c) > TT_STREAM_HOLD;
     tt_stream_probe(c);
     if (full && tt_stream_unsent(c) <= TT_STREAM_HOLD) tt_task_wake(self);
     if (!c->st.gone && c->in_len - c->in_pos < TT_STREAM_HOLD) tt_fd_wait(c->fd, false, self, false);
     if (!c->st.gone && tt_stream_unsent(c) > 0 && tt_conn_wait(c, self, true) == TT_CONN_END) tt_stream_drop_out(c);
+    tt_stream_keepalive(c, self);
     if (c->st.gone && !c->st.cancel_set) tt_task_wake(self);
     return TT_CONN_WAIT;
 }
@@ -40,6 +57,8 @@ static int tt_stream_wait(tt_hconn *c, tt_task *self) {
 static int tt_stream_finish(tt_hconn *c, bool raised) {
     tt_stream *s = &c->st;
     tt_fd_cancel(c->fd, false, &c->task);
+    tt_sleep_cancel(&s->ping);
+    s->ping_on = false;
     if (s->gone) return TT_CONN_END;
     if (!raised && s->state != TT_ST_DONE) tt_http_log("ERROR", "ASGI callable returned without completing response.");
     if (raised || s->state != TT_ST_DONE) c->keep = false;
@@ -56,6 +75,7 @@ static bool tt_stream_head(tt_hconn *c) {
         return false;
     }
     c->st.state = TT_ST_OPEN;
+    c->st.last = tt_loop_now();
     tt_http_access(c, c->resp.status);
     tt_stream_flush(c);
     return true;
@@ -65,6 +85,7 @@ static bool tt_stream_put(tt_hconn *c, const char *p, int64_t n) {
     if (c->st.gone) return true;
     if (tt_stream_unsent(c) == 0) tt_conn_stall(c);
     if (!tt_http_reply_body(c, p, n)) return false;
+    c->st.last = tt_loop_now();
     tt_stream_flush(c);
     return true;
 }

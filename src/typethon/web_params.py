@@ -159,6 +159,9 @@ class Unit:
     def defined(self, e: ast.expr) -> Definition | None:
         return self.defs.get(e.id) if isinstance(e, ast.Name) else None
 
+    def is_class(self, name: str) -> bool:
+        return isinstance(self.defs.get(name), ast.ClassDef)
+
     def instance_of(self, name: str) -> ast.ClassDef | None:
         value = self.constants.get(name)
         found = None if value is None else self.defs.get(called_name(value) or "")
@@ -516,7 +519,7 @@ class Literals:
     def lit_Name(self, e: ast.Name) -> object:
         if e.id in self.unit.constants:
             return self.value(self.unit.constants[e.id])
-        if isinstance(self.unit.defs.get(e.id), ast.ClassDef):
+        if self.unit.is_class(e.id):
             return ClassName(e.id)
         return self.lit_other(e)
 

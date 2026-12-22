@@ -1,0 +1,8 @@
+error[invalid-generator]: `evens` has `yield`, so calling it gives an iterator
+ --> generator_wider_annotation.py:4:22
+  |
+4 | def evens(n: int) -> Iterable[int]:
+  |                      ^^^^^^^^^^^^^
+  = help: annotate it `Iterator[...]` of the type it yields (unsafe fix)
+
+1 error

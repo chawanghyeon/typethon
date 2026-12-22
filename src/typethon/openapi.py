@@ -47,6 +47,17 @@ GROUPS = {
 }
 BODY_KINDS = (ParamKind.BODY, ParamKind.FORM, ParamKind.FILE)
 JSON_MEDIA = "application/json"
+JSONL_MEDIA = "application/jsonl"
+SSE_MEDIA = "text/event-stream"
+SSE_ITEM: Json = {
+    "type": "object",
+    "properties": {
+        "data": {"type": "string"},
+        "event": {"type": "string"},
+        "id": {"type": "string"},
+        "retry": {"type": "integer", "minimum": 0},
+    },
+}
 FAVICON = "https://fastapi.tiangolo.com/img/favicon.png"
 SWAGGER_JS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"
 SWAGGER_CSS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"
@@ -400,6 +411,20 @@ class Builder:
         node = response_node(route)
         return self.book.field_schema(ModelField(name, route.returns, node), SERIALIZATION, name)
 
+    def stream_content(self, route: Route) -> Json:
+        name = f"StreamItem_{route.operation_id or unique_id(route)}"
+        item = None
+        if route.stream_item is not None:
+            item = self.book.field_schema(ModelField(name, route.stream_item, route.node), SERIALIZATION, name)
+        if route.stream == "jsonl":
+            return {JSONL_MEDIA: {"itemSchema": {} if item is None else item}}
+        schema = copy.deepcopy(SSE_ITEM)
+        if item is not None:
+            data = {"type": "string", "contentMediaType": JSON_MEDIA, "contentSchema": item}
+            schema["required"] = ["data"]
+            mapping(schema["properties"])["data"] = data
+        return {SSE_MEDIA: {"itemSchema": schema}}
+
     def merge_schema(self, route: Route, code: object, entry: Json, model: Type) -> None:
         name = f"Response_{code}_{unique_id(route)}"
         schema = self.book.field_schema(ModelField(name, model, route.node), SERIALIZATION, name)
@@ -422,7 +447,9 @@ class Builder:
     def responses(self, route: Route, validates: bool) -> Json:
         success: Json = {"description": route.response_description}
         out: Json = {str(route.status_code): success}
-        if body_allowed(route.status_code) and route.media_type is not None:
+        if body_allowed(route.status_code) and route.stream in ("jsonl", "sse"):
+            success["content"] = self.stream_content(route)
+        elif body_allowed(route.status_code) and route.media_type is not None:
             schema = self.response_schema(route) if route.media_type == JSON_MEDIA else {"type": "string"}
             success["content"] = {route.media_type: {"schema": schema}}
         self.additional(route, out)

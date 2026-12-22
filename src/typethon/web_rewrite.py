@@ -4,8 +4,11 @@ from typethon.astutil import (
     awaited_call,
     called,
     called_method,
+    has_yield,
+    is_none,
     loaded,
     method_call,
+    own_nodes,
     placed,
     source_text,
     string_literal,
@@ -53,10 +56,17 @@ DOCS_PAGE = (
     "writes a documentation page when the program runs",
     "give `swagger_ui_parameters`, `swagger_ui_init_oauth`, `docs_url` and `redoc_url` to `FastAPI(...)`",
 )
+EVENT_FIELDS = ("data", "raw_data", "event", "id", "retry", "comment")
 REFUSED = {
     "run_in_threadpool": ("runs a function on a thread", "call the function, or make it an `async def`"),
-    "EventSourceResponse": ("answers server-sent events", "return a `StreamingResponse` with `text/event-stream`"),
-    "ServerSentEvent": ("answers server-sent events", "write the `data:` lines into a `StreamingResponse`"),
+    "EventSourceResponse": (
+        "answers server-sent events as the `response_class` of a route that yields",
+        "give the route `response_class=EventSourceResponse`, or return a `StreamingResponse` of `text/event-stream`",
+    ),
+    "ServerSentEvent": (
+        "is lowered where `yield ServerSentEvent(...)` writes it, so a variable, argument or return type of it",
+        "write the event where the route yields it",
+    ),
     "Jinja2Templates": ("renders a template at run time", "answer with `HTMLResponse` and an f-string"),
     "get_openapi": (
         "builds the OpenAPI document when the program runs",
@@ -167,6 +177,8 @@ class Names(ast.NodeTransformer):
         return self.within(node)
 
     def within(self, node: Function) -> Function:
+        if node.name in self.routes and has_yield(own_nodes(node)):
+            node.returns = None
         outer = self.current
         self.current = outer or node.name
         self.stack.append(node)
@@ -240,6 +252,26 @@ class Names(ast.NodeTransformer):
             return node
         assert leaf is not None
         return self.response_call(node, leaf)
+
+    def visit_Yield(self, node: ast.Yield) -> ast.expr:
+        call = node.value
+        if isinstance(call, ast.Call) and self.web_leaf(call.func) == "ServerSentEvent":
+            node.value = self.event_call(call)
+            return node
+        self.generic_visit(node)
+        return node
+
+    def event_call(self, node: ast.Call) -> ast.expr:
+        self.needs.add("events")
+        given = given_arguments(node, EVENT_FIELDS, "ServerSentEvent")
+        data = given.get("data")
+        parts: list[ast.expr] = [placed(ast.Constant(None), node) for _ in EVENT_FIELDS]
+        for i, name in enumerate(EVENT_FIELDS):
+            if name in given and not (name == "data" and data is not None and is_none(data)):
+                parts[i] = self.visit(given[name])
+        if data is not None and not is_none(data):
+            parts[0] = intrinsic_call("line", [parts[0], placed(ast.Constant(1), node)], node)
+        return called("$sse_event", parts, node)
 
     def lowered_call(self, node: ast.Call, leaf: str | None) -> ast.expr | None:
         if leaf in ("BackgroundTask", "BackgroundTasks"):

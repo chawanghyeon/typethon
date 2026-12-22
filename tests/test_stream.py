@@ -19,6 +19,9 @@ from web_client import (
 
 PROGRAM = Path(__file__).parent / "web" / "streaming_raw.py"
 LAYERED = Path(__file__).parent / "web" / "streaming_raw_layers.py"
+
+
+YIELDING = Path(__file__).parent / "web" / "streaming_yield.py"
 GET = b"GET %s HTTP/%s\r\nHost: x\r\n\r\n"
 END = b"0\r\n\r\n"
 
@@ -35,13 +38,26 @@ def native(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
     yield from native_server(PROGRAM, tmp_path_factory.mktemp("stream"))
 
 
-@pytest.fixture(scope="module")
-def reference(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
-    needs(missing_modules(PROGRAM.read_text()))
-    folder = tmp_path_factory.mktemp("uvicorn")
-    server = start_fastapi(PROGRAM, folder / "fastapi.log")
+def reference_server(program: Path, folder: Path) -> Iterator[Server]:
+    needs(missing_modules(program.read_text()))
+    server = start_fastapi(program, folder / "fastapi.log")
     yield server
     server.stop()
+
+
+@pytest.fixture(scope="module")
+def reference(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
+    yield from reference_server(PROGRAM, tmp_path_factory.mktemp("uvicorn"))
+
+
+@pytest.fixture(scope="module")
+def yielding(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
+    yield from native_server(YIELDING, tmp_path_factory.mktemp("yield"))
+
+
+@pytest.fixture(scope="module")
+def yielding_reference(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
+    yield from reference_server(YIELDING, tmp_path_factory.mktemp("yield_uvicorn"))
 
 
 def connect(port: int) -> socket.socket:
@@ -88,8 +104,8 @@ def test_the_first_chunk_arrives_before_the_generator_goes_on(native: Server) ->
         assert read_until(sock, END).endswith(b"7\r\ntick 2\n\r\n" + END)
 
 
-def wire(server: Server, version: bytes) -> bytes:
-    with asked(server.port, b"/ticks/2", version) as sock:
+def wire(server: Server, version: bytes, path: bytes = b"/ticks/2") -> bytes:
+    with asked(server.port, path, version) as sock:
         return stripped(read_remaining(sock) if version == b"1.0" else read_until(sock, END))
 
 
@@ -128,10 +144,14 @@ def test_a_slow_reader_holds_the_generator_back(native: Server) -> None:
     assert isinstance(final, dict) and final["closed"] == 1
 
 
-def test_an_exception_in_the_middle_ends_the_connection_without_the_last_chunk(native: Server) -> None:
-    with asked(native.port, b"/broken") as sock:
+def cut_short(server: Server, path: bytes, last: bytes) -> bool:
+    with asked(server.port, path) as sock:
         data = read_remaining(sock)
-    assert data.endswith(b"6\r\nfirst\n\r\n") and END not in data
+    return data.endswith(last) and END not in data
+
+
+def test_an_exception_in_the_middle_ends_the_connection_without_the_last_chunk(native: Server) -> None:
+    assert cut_short(native, b"/broken", b"6\r\nfirst\n\r\n")
 
 
 def test_the_connection_serves_the_next_request_after_a_finished_stream(native: Server) -> None:
@@ -149,11 +169,7 @@ def layered(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
 
 @pytest.fixture(scope="module")
 def layered_reference(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
-    needs(missing_modules(LAYERED.read_text()))
-    folder = tmp_path_factory.mktemp("layered_uvicorn")
-    server = start_fastapi(LAYERED, folder / "fastapi.log")
-    yield server
-    server.stop()
+    yield from reference_server(LAYERED, tmp_path_factory.mktemp("layered_uvicorn"))
 
 
 def test_with_a_middleware_the_first_chunk_arrives_before_the_generator_goes_on(layered: Server) -> None:
@@ -172,9 +188,7 @@ def test_with_a_middleware_a_client_that_leaves_makes_the_generator_run_its_fina
 def test_with_a_middleware_an_exception_in_the_middle_ends_the_connection_without_the_last_chunk(
     layered: Server,
 ) -> None:
-    with asked(layered.port, b"/cracked") as sock:
-        data = read_remaining(sock)
-    assert data.endswith(b"5\r\nhead\n\r\n") and END not in data
+    assert cut_short(layered, b"/cracked", b"5\r\nhead\n\r\n")
 
 
 def test_with_a_middleware_the_bytes_on_the_wire_are_the_bytes_uvicorn_sends(
@@ -185,3 +199,41 @@ def test_with_a_middleware_the_bytes_on_the_wire_are_the_bytes_uvicorn_sends(
             return stripped(read_until(sock, END))
 
     assert pulses_at(layered) == pulses_at(layered_reference)
+
+
+def test_each_line_of_a_generator_route_arrives_when_it_is_yielded(yielding: Server) -> None:
+    with asked(yielding.port, b"/lines/3") as sock:
+        seen = read_until(sock, b'{"n":0}\n\r\n')
+        assert b"application/jsonl" in seen and b"Transfer-Encoding: chunked" in seen
+        logged = listed(yielding.port, b"/log")
+        assert isinstance(logged, list) and logged[-1] == "line 0"
+        assert read_until(sock, END).endswith(b'8\r\n{"n":2}\n\r\n' + END)
+
+
+@pytest.mark.parametrize("path", [b"/lines/2", b"/events/2", b"/chunks/2"])
+@pytest.mark.parametrize("version", [b"1.1", b"1.0"])
+def test_a_generator_route_sends_the_bytes_uvicorn_sends(
+    yielding: Server, yielding_reference: Server, path: bytes, version: bytes
+) -> None:
+    assert wire(yielding, version, path) == wire(yielding_reference, version, path)
+
+
+def test_a_comment_is_sent_while_the_event_generator_waits(yielding: Server) -> None:
+    with asked(yielding.port, b"/idle") as sock:
+        data = read_until(sock, END)
+    first, ping, last = data.find(b"id: 1"), data.find(b": ping\n\n"), data.find(b"id: 2")
+    assert 0 < first < ping < last
+    assert data.count(b": ping\n\n") == 2
+
+
+def test_a_client_that_leaves_cancels_the_generator_route(yielding: Server) -> None:
+    sock = asked(yielding.port, b"/lines/50")
+    read_until(sock, b'{"n":0}\n\r\n')
+    sock.close()
+    time.sleep(0.8)
+    seen = listed(yielding.port, b"/log")
+    assert isinstance(seen, list) and seen[-1] == "closed lines" and len(seen) < 50
+
+
+def test_an_exception_in_a_generator_route_ends_the_connection_without_the_last_chunk(yielding: Server) -> None:
+    assert cut_short(yielding, b"/broken", b"6\r\nfirst\n\r\n")

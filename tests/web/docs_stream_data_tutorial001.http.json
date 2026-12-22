@@ -1,0 +1,11 @@
+[
+  {"method": "GET", "path": "/story/stream"},
+  {"method": "GET", "path": "/story/stream-no-async"},
+  {"method": "GET", "path": "/story/stream-no-annotation"},
+  {"method": "GET", "path": "/story/stream-no-async-no-annotation"},
+  {"method": "GET", "path": "/story/stream-bytes"},
+  {"method": "GET", "path": "/story/stream-no-async-bytes"},
+  {"method": "GET", "path": "/story/stream-no-annotation-bytes"},
+  {"method": "GET", "path": "/story/stream-no-async-no-annotation-bytes"},
+  {"method": "GET", "path": "/openapi.json"}
+]
