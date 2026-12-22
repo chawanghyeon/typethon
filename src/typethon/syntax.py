@@ -50,6 +50,7 @@ from typethon.class_shape import (
     validate_enum,
     validate_exception,
     validate_function,
+    validate_mixins,
     validate_record,
 )
 from typethon.codes import Code
@@ -84,6 +85,7 @@ from typethon.markers import Markers, erase_markers, protocol_misuse, protocol_p
 from typethon.modes import Modes
 from typethon.module_values import builds_at_start, declare_value, module_value_function, validate_order
 from typethon.program import Enumeration
+from typethon.shared_attributes import Shared, settle_classes
 from typethon.system import SYSTEM_MODULES, dotted, logger_name
 from typethon.types import HIDDEN_TYPES, PRIMS
 
@@ -188,6 +190,8 @@ class Module:
     loggers: dict[str, str] = field(default_factory=dict)
     modes: Modes = field(default_factory=Modes)
     gone: set[str] = field(default_factory=set)
+    shared: Shared = field(default_factory=dict)
+    model_names: set[str] = field(default_factory=set)
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions} | self.thrown.bases
@@ -278,7 +282,17 @@ def validate(
     with errors.within():
         validate_text(tree)
     line = import_line(tree) if top is None else top
-    module = Module([], [], False, False, {}, import_line=line, executable=executable, rebound=declared_globals(tree))
+    module = Module(
+        [],
+        [],
+        False,
+        False,
+        {},
+        import_line=line,
+        executable=executable,
+        shared=settle_classes(tree, errors),
+        rebound=declared_globals(tree),
+    )
     names: set[str] = set()
     drop_docstrings(tree)
     with errors.within():
@@ -602,6 +616,7 @@ def plain_class(node: ast.ClassDef, module: Module, protocol: bool) -> None:
 
 
 def validate_base(node: ast.ClassDef, module: Module) -> None:
+    validate_mixins(node, {c.name for c in module.classes} - set(module.generic_classes))
     base = node.bases[0]
     name = base_name(node)
     if name not in module.generic_classes:

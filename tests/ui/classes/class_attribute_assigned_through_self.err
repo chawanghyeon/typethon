@@ -1,0 +1,7 @@
+error[invalid-assignment]: `count` is a class constant, and no code assigns it
+ --> class_attribute_assigned_through_self.py:5:9
+  |
+5 |         self.count += 1
+  |         ^^^^^^^^^^
+
+1 error

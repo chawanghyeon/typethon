@@ -488,6 +488,20 @@ def called_method(base: ast.expr, name: str, args: list[ast.expr], at: ast.AST) 
     return placed(ast.Call(part_of(base, name, at), args, []), at)
 
 
+def definition_names(nodes: Iterable[ast.AST]) -> set[str]:
+    return {n.name for n in nodes if isinstance(n, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)}
+
+
+def visit_arguments(visitor: ast.NodeTransformer, call: ast.Call) -> None:
+    call.args = [visitor.visit(a) for a in call.args]
+    for kw in call.keywords:
+        kw.value = visitor.visit(kw.value)
+
+
+def stored_attributes(node: ast.AST) -> list[ast.Attribute]:
+    return [n for n in ast.walk(node) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)]
+
+
 def with_return(node: ast.stmt, value: ast.expr) -> ast.FunctionDef:
     assert isinstance(node, ast.FunctionDef) and isinstance(node.body[0], ast.Return)
     node.body[0].value = value

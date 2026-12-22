@@ -2,8 +2,8 @@ import ast
 import copy
 from dataclasses import dataclass, field
 
-from typethon.astutil import field_name, named, placed, whole, with_return
-from typethon.class_shape import attributes_of, base_name, initializer, is_field, methods_of
+from typethon.astutil import field_name, loaded, named, placed, whole, with_return
+from typethon.class_shape import attributes_of, base_name, class_bases, initializer, is_field, methods_of
 from typethon.codes import Code
 from typethon.consteval import fold
 from typethon.errors import CompileError, Diagnostics, error_at, help_only
@@ -58,16 +58,25 @@ class Attributes:
     types: dict[str, ast.expr] = field(default_factory=dict)
 
 
+def inherited_attributes(cls: ast.ClassDef, known: dict[str, Attributes]) -> Attributes:
+    merged = Attributes()
+    for name in reversed(class_bases(cls)):
+        found = known.get(name, Attributes())
+        merged = Attributes(merged.uses | found.uses, merged.types | found.types)
+    return merged
+
+
 def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes], errors: Diagnostics) -> None:
     values = resolve_constants({name: c.value for name, c in module.constants.items()})
     scope = defined_before(values, module.constants, cls)
-    base = known.get(base_name(cls), Attributes()) if cls.bases else Attributes()
+    base = inherited_attributes(cls, known)
     own = known[cls.name] = Attributes(base.uses | own_uses(cls), dict(base.types))
     for item in cls.body:
         name = item.name if isinstance(item, ast.FunctionDef) else field_name(item) if is_field(item) else ""
         with errors.within():
             if name in base.types:
-                raise conflict(item, cls.name, name, f"a class constant of `{base_name(cls)}`")
+                owner = next(b for b in class_bases(cls) if name in known.get(b, Attributes()).types)
+                raise conflict(item, cls.name, name, f"a class constant of `{owner}`")
     for i, item, name, constant in attributes_of(cls):
         with errors.within():
             if name in base.uses:
@@ -76,7 +85,9 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
             scope[name] = value
             declared = constant.annotation or own.types.get(name) or annotation_of(value, item)
             own.types[name] = declared
-            cls.body[i] = getter(name, value, placed(copy.deepcopy(declared), item), item)
+            shared = module.shared.get((cls.name, name))
+            returned = value if shared is None else loaded(shared, item)
+            cls.body[i] = getter(name, returned, placed(copy.deepcopy(declared), item), item)
 
 
 def descendants(cls: ast.ClassDef, classes: list[ast.ClassDef]) -> list[ast.ClassDef]:

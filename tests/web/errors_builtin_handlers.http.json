@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/number/12"},
+  {"method": "GET", "path": "/number/x"},
+  {"method": "GET", "path": "/lookup/a"},
+  {"method": "GET", "path": "/lookup/zz"},
+  {"method": "GET", "path": "/raise/value"},
+  {"method": "GET", "path": "/raise/other"},
+  {"method": "GET", "path": "/items/3"},
+  {"method": "GET", "path": "/items/abc"}
+]

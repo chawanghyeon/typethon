@@ -136,6 +136,8 @@ class Places(CheckContext):
             return None
         if e not in self.defaulted and not any(n.id == e.id for n in self.free[func.node]):
             return None
+        if self.bindings.key(e) not in init.vars:
+            self.check_aside(init)
         built = init.vars.get(e.id)
         if built is None:
             assert init.node in self.errors.broken

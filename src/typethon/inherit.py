@@ -1,18 +1,29 @@
 import ast
 import copy
+from dataclasses import dataclass
 from typing import TypeVar
 
 from typethon.astutil import (
     field_name,
     in_order,
     loaded,
-    named,
     placed,
     side_by_side,
     subscripts,
     unquoted,
 )
-from typethon.class_shape import base_name, initializer, is_field, members, method_decorator, validate_class_body
+from typethon.class_shape import (
+    base_name,
+    class_bases,
+    field_names,
+    initializer,
+    is_field,
+    linear_order,
+    members,
+    method_decorator,
+    stores_through,
+    validate_class_body,
+)
 from typethon.codes import Code
 from typethon.dataclass_init import POST_INIT
 from typethon.dataclass_shape import class_options
@@ -66,13 +77,7 @@ def built_fields(cls: ast.ClassDef) -> list[str]:
         return declared_fields(cls)
     init = initializer(cls)
     assert init is not None
-    receiver = init.args.args[0].arg
-    stores = [
-        n
-        for n in ast.walk(init)
-        if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and named(n.value, (receiver,))
-    ]
-    ordered = in_order(stores)
+    ordered = in_order(stores_through(init))
     return list(dict.fromkeys(n.attr for n in ordered))
 
 
@@ -141,6 +146,10 @@ class SuperCalls(ast.NodeTransformer):
         self.generic_visit(node)
         return node
 
+    def lookup(self, node: ast.Attribute) -> tuple[str, ast.FunctionDef] | None:
+        found = members(self.base).get(node.attr)
+        return None if found is None else (self.base.name, found)
+
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         if not super_call(node.value):
             self.generic_visit(node)
@@ -150,20 +159,42 @@ class SuperCalls(ast.NodeTransformer):
             raise error_at(node.value, Code.INVALID_CALL, "`super()` takes no arguments here")
         if node.attr == "__init__":
             raise error_at(node, Code.INVALID_CALL, "`super().__init__(...)` is a statement of its own")
-        found = members(self.base).get(node.attr)
+        found = self.lookup(node)
         if found is None or (node.attr.startswith("__") and node.attr not in (*SPECIAL, POST_INIT)):
             raise error_at(node, Code.UNRESOLVED_ATTRIBUTE, f"`{self.base.name}` has no method `{node.attr}`")
-        name = inherited(node.attr, self.base.name)
-        self.needed[name] = found
+        owner, method = found
+        name = inherited(node.attr, owner)
+        self.needed[name] = method
         attribute = ast.Attribute(loaded(self.receiver(node), node.value), name, node.ctx)
         return placed(attribute, node)
+
+
+class TailCalls(SuperCalls):
+    def __init__(
+        self, base: ast.ClassDef, called: ast.expr, method: ast.FunctionDef, unpacked: set[ast.Assign]
+    ) -> None:
+        super().__init__(base, called, method, unpacked)
+        self.tail: list[ast.ClassDef] = []
+        self.later: dict[str, tuple[str, list[ast.ClassDef]]] = {}
+
+    def lookup(self, node: ast.Attribute) -> tuple[str, ast.FunctionDef] | None:
+        for i, cls in enumerate(self.tail):
+            found = members(cls).get(node.attr)
+            if found is not None:
+                self.later[inherited(node.attr, cls.name)] = (cls.name, self.tail[i + 1 :])
+                return cls.name, found
+        return None
+
+
+def with_fields(cls: ast.ClassDef, fields: dict[str, ast.stmt]) -> list[ast.stmt]:
+    return [*fields.values(), *(item for item in cls.body if not is_field(item))]
 
 
 def merged_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> list[ast.stmt]:
     fields = {field_name(item): TypeArguments(types).visit(copy.deepcopy(item)) for item in base.body if is_field(item)}
     own = [item for item in cls.body if is_field(item)]
     fields |= {field_name(item): item for item in own}
-    return [*fields.values(), *(item for item in cls.body if not is_field(item))]
+    return with_fields(cls, fields)
 
 
 def require_same_frozen(cls: ast.ClassDef, base: ast.ClassDef) -> None:
@@ -231,12 +262,133 @@ def inherit_class(
     validate_class_body(cls, initializer(cls))
 
 
+def several_fields(cls: ast.ClassDef, order: list[ast.ClassDef], originals: dict[str, ast.ClassDef]) -> list[ast.stmt]:
+    fields: dict[str, ast.stmt] = {}
+    for parent in reversed(order):
+        if parent.decorator_list:
+            fields |= {field_name(i): copy.deepcopy(i) for i in parent.body if is_field(i)}
+    own = field_names(originals[cls.name])
+    fields |= {field_name(i): i for i in cls.body if is_field(i) and field_name(i) in own}
+    return with_fields(cls, fields)
+
+
+@dataclass
+class Pristine:
+    module: Module
+    classes: dict[str, ast.ClassDef]
+
+
+def reject_generic(cls: ast.ClassDef, base: ast.ClassDef, order: list[ast.ClassDef], module: Module) -> None:
+    for parent in [base, *order]:
+        if parent.name in module.generic_classes:
+            raise error_at(
+                cls.bases[0],
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{cls.name}` has several bases, one of which is the generic class `{parent.name}`",
+                help_only("extend a generic class alone"),
+            )
+
+
+def require_mixable(cls: ast.ClassDef, base: ast.ClassDef, order: list[ast.ClassDef], pristine: Pristine) -> None:
+    chain = {base.name, *(k.name for k in linear_order(pristine.classes[base.name], pristine.classes))}
+    for parent in [k for k in order if k.name not in chain]:
+        if initializer(parent) is not None:
+            raise error_at(
+                cls.bases[1],
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{parent.name}` has an `__init__`, which `{cls.name}` would have to run besides the one of "
+                f"`{base.name}`",
+                help_only(f"give `{parent.name}` its fields with `@dataclass`, or make it the first base"),
+            )
+        if not cls.decorator_list and any(is_field(i) for i in parent.body):
+            raise error_at(
+                cls.bases[1],
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{parent.name}` has fields, which `{cls.name}` takes only as a `@dataclass`",
+                help_only(f"add `@dataclass` to `{cls.name}`"),
+            )
+    for parent in order:
+        require_same_frozen(cls, parent)
+
+
+Queued = tuple[str, ast.FunctionDef, str, list[ast.ClassDef]]
+
+
+class Flattening:
+    def __init__(self, cls: ast.ClassDef, base: ast.ClassDef, unpacked: set[ast.Assign], copies: Copies) -> None:
+        self.cls = cls
+        self.base = base
+        self.unpacked = unpacked
+        self.copies = copies
+        self.taken: set[str] = set()
+        self.queue: list[Queued] = []
+
+    def calls_in(self, method: ast.FunctionDef, tail: list[ast.ClassDef]) -> None:
+        calls = TailCalls(self.base, self.cls.bases[0], method, self.unpacked)
+        calls.tail = tail
+        calls.visit(method)
+        for name, found in calls.needed.items():
+            if name not in self.taken:
+                self.taken.add(name)
+                self.queue.append((name, found, *calls.later[name]))
+
+    def own(self, order: list[ast.ClassDef]) -> None:
+        for method in members(self.cls).values():
+            self.calls_in(method, order)
+
+    def lined(self, order: list[ast.ClassDef]) -> None:
+        for i, parent in enumerate(order):
+            for name, method in members(parent).items():
+                if name not in self.taken and name != "__init__":
+                    self.taken.add(name)
+                    self.queue.append((name, method, parent.name, order[i + 1 :]))
+
+    def drain(self) -> None:
+        while self.queue:
+            name, method, owner, later = self.queue.pop(0)
+            copied = duplicate(method, self.unpacked)
+            self.calls_in(copied, later)
+            copied.name = name
+            self.cls.body.append(copied)
+            note = Note(span_of(self.cls.bases[0]), f"`{self.cls.name}` inherits this method from `{owner}`")
+            self.copies[copied] = note
+
+
+def inherit_several(
+    cls: ast.ClassDef, base: ast.ClassDef, pristine: Pristine, unpacked: set[ast.Assign], copies: Copies
+) -> None:
+    decorated = bool(cls.decorator_list)
+    order = linear_order(pristine.classes[cls.name], pristine.classes)
+    reject_generic(cls, base, order, pristine.module)
+    inherit_fields(cls, base, {})
+    require_mixable(cls, base, order, pristine)
+    if cls.decorator_list:
+        cls.body = several_fields(cls, order, pristine.classes)
+    skipped = {*members(cls), *(["__init__", *GENERATED] if decorated else [])}
+    flat = Flattening(cls, base, unpacked, copies)
+    flat.taken = set(skipped)
+    flat.own(order)
+    flat.lined(order)
+    flat.drain()
+    init = members(base).get("__init__")
+    if init is not None and "__init__" not in skipped:
+        cls.body.append(duplicate(init, unpacked))
+    pristine.module.markers.mixins |= set(class_bases(cls)[1:])
+    cls.bases = cls.bases[:1]
+    validate_class_body(cls, initializer(cls))
+
+
 def inherit_classes(module: Module, unpacked: set[ast.Assign], copies: Copies, errors: Diagnostics) -> None:
     classes: dict[str, ast.ClassDef] = {}
+    several = any(len(cls.bases) > 1 for cls in module.classes)
+    pristine = Pristine(module, {cls.name: copy.deepcopy(cls) for cls in module.classes} if several else {})
     for cls in module.classes:
         if cls.bases:
             base = classes[base_name(cls)]
             with errors.within():
-                inherit_class(cls, base, unpacked, copies, type_arguments(cls, base, module.generic_classes))
+                if len(cls.bases) > 1:
+                    inherit_several(cls, base, pristine, unpacked, copies)
+                else:
+                    inherit_class(cls, base, unpacked, copies, type_arguments(cls, base, module.generic_classes))
         classes[cls.name] = cls
     errors.abort_if_errors()

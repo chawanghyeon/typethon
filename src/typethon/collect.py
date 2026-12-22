@@ -52,6 +52,8 @@ from typethon.syntax import (
     yields,
 )
 from typethon.types import (
+    EXCEPTION,
+    EXCEPTIONS,
     HIDDEN_TYPES,
     INFERRED,
     JSON_VALUE,
@@ -678,6 +680,8 @@ class Collector(CheckContext):
             t = (
                 self.callable_type(ann)
                 if is_callable(ann)
+                else self.caught_type(ann, mode, kind, default)
+                if ann is not None and named(unquoted(ann), EXCEPTIONS)
                 else self.resolve(ann)
                 if ann is not None
                 else self.self_type
@@ -703,6 +707,16 @@ class Collector(CheckContext):
         only = bool(vars(arg).get("positional_only"))
         param = Param(arg.arg, t, taken, value, kind, only=only, inferred=taken is not mode and not keywords)
         self.add_param(func, arg, param)
+
+    def caught_type(self, ann: ast.expr, mode: Mode, kind: ParamKind, default: ast.expr | None) -> Type:
+        if mode is not Mode.READ or default is not None or kind not in (ParamKind.POSITIONAL, ParamKind.KEYWORD):
+            raise error_at(
+                ann,
+                Code.INVALID_TYPE_FORM,
+                "a parameter of a builtin exception type only reads the exception a handler caught, so it takes no "
+                "`inout`, `own`, default or `*`",
+            )
+        return EXCEPTION
 
     def default_of(self, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
         if isinstance(default, Factory):

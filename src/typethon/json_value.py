@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import after_imports, anchor_of, called, placed, sole_argument
+from typethon.astutil import after_imports, anchor_of, called, placed, sole_argument, visit_arguments
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.natives import built
@@ -141,9 +141,7 @@ class JsonCalls(ast.NodeTransformer):
         if not (isinstance(func, ast.Attribute) and is_json_member(func) and func.attr in JSON_MEMBERS):
             self.generic_visit(node)
             return node
-        node.args = [self.visit(a) for a in node.args]
-        for kw in node.keywords:
-            kw.value = self.visit(kw.value)
+        visit_arguments(self, node)
         with self.errors.within():
             return dumps_call(node) if func.attr == "dumps" else loads_call(node)
         return node

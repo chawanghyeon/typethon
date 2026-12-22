@@ -12,6 +12,7 @@ from typethon.astutil import (
 )
 from typethon.codes import Code
 from typethon.conversions import CONVERSIONS, MATH_ARITIES, MATH_CALLS, MATH_ROUNDING, REDUCIBLE, shown
+from typethon.dataclass_tools import check_asdict
 from typethon.datetimes import class_of
 from typethon.decimal_check import DecimalCalls
 from typethon.decimals import NATIVE_CALLS
@@ -329,7 +330,8 @@ class Callee(DecimalCalls, Temporals):
 
     def model_call(self, e: ast.Call, name: str) -> Type:
         if name == "pydantic_dumps":
-            self.args(e, [(None, Mode.READ), (INT, Mode.READ), (INT, Mode.READ)], f"`{name}`")
+            t, *_ = self.args(e, [(None, Mode.READ), (INT, Mode.READ), (INT, Mode.READ)], f"`{name}`")
+            check_asdict(e, t, self.classes, self.module.model_names)
             self.calls[e] = Intrinsic.MODEL_DUMPS
             return STR
         text, target = e.args
@@ -627,6 +629,8 @@ class Callee(DecimalCalls, Temporals):
     def passed(self, a: ast.expr, p: Param) -> Mode:
         if p.inferred:
             self.temporaries.add(a)
+        if p.type == EXCEPTION:
+            self.reads_exception(a)
         return p.mode
 
     def bind_call(self, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> list[ast.expr]:

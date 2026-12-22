@@ -175,6 +175,9 @@ class Dispatch(CheckContext):
         elif cls not in self.classes or t.name not in self.ancestors(cls):
             problem = f"a `{t.name}` is never a `{cls}`, so the test is always False"
             hint = f"test a value annotated with a class that `{cls}` inherits from"
+            if cls in self.module.markers.mixins:
+                problem = f"`{cls}` is a base after the first of a class, and objects stand in only for first bases"
+                hint = f"test the first base of the class that extends `{cls}`"
         else:
             return t.name
         raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, help_only(hint))

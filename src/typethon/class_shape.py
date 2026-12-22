@@ -14,6 +14,9 @@ from typethon.astutil import (
     named,
     named_base,
     placed,
+    source_text,
+    stored_attributes,
+    string_literal,
     tree_text,
     union_parts,
 )
@@ -176,11 +179,13 @@ def is_enum(node: ast.ClassDef) -> bool:
 
 def enum_kind(node: ast.ClassDef) -> EnumKind:
     names = tuple(b.id for b in node.bases if isinstance(b, ast.Name))
-    if node.keywords or node.decorator_list or len(names) != len(node.bases) or names not in ENUM_KINDS:
+    plain = all(named(d, ("unique",)) for d in node.decorator_list)
+    if node.keywords or not plain or len(names) != len(node.bases) or names not in ENUM_KINDS:
         raise error_at(
             node,
             Code.INVALID_CLASS_DEFINITION,
-            "an enum has the base `Enum`, `StrEnum`, `IntEnum`, `(str, Enum)` or `(int, Enum)`, and no decorator",
+            "an enum has the base `Enum`, `StrEnum`, `IntEnum`, `(str, Enum)` or `(int, Enum)`, and no decorator "
+            "but `@unique`",
             help_only("CPython takes the data type before `Enum`, as in `class Color(str, Enum):`"),
         )
     return ENUM_KINDS[names]
@@ -203,6 +208,7 @@ def enum_numbers(
 
 def validate_enum(node: ast.ClassDef) -> Enumeration:
     kind = enum_kind(node)
+    node.decorator_list = []
     named = [enum_member(item, node.name) for item in node.body]
     names = [name for name, _ in named]
     for i, name in enumerate(names):
@@ -301,10 +307,53 @@ def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
         )
 
 
+def class_bases(node: ast.ClassDef) -> list[str]:
+    return [name for b in node.bases if (name := named_base(b)) is not None]
+
+
+def merged_order(sequences: list[list[str]]) -> list[str] | None:
+    order: list[str] = []
+    pending = [s for s in sequences if s]
+    while pending:
+        head = next((s[0] for s in pending if all(s[0] not in t[1:] for t in pending)), None)
+        if head is None:
+            return None
+        order.append(head)
+        pending = [t for t in (s[1:] if s[0] == head else s for s in pending) if t]
+    return order
+
+
+def linear_order(node: ast.ClassDef, known: dict[str, ast.ClassDef]) -> list[ast.ClassDef]:
+    orders: dict[str, list[str]] = {}
+
+    def order_of(cls: ast.ClassDef) -> list[str]:
+        if cls.name not in orders:
+            parents = [known[b] for b in class_bases(cls) if b in known and b != cls.name]
+            merged = merged_order([*(order_of(p) for p in parents), [p.name for p in parents]])
+            if merged is None:
+                raise error_at(
+                    cls,
+                    Code.INVALID_CLASS_DEFINITION,
+                    f"the bases `{', '.join(p.name for p in parents)}` of `{cls.name}` have no consistent method "
+                    "resolution order, as CPython refuses",
+                    help_only("list a class before the classes it extends"),
+                )
+            orders[cls.name] = [cls.name, *merged]
+        return orders[cls.name]
+
+    return [known[name] for name in order_of(node)[1:]]
+
+
 def validate_class(node: ast.ClassDef, protocol: bool = False) -> None:
     bases = [b for b in node.bases if generic_params(b) is None]
-    if len(bases) > 1 or node.keywords or not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
-        raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has one base class, as in `class Square(Shape):`")
+    if node.keywords or not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
+        raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has base classes, as in `class Square(Shape):`")
+    if len(bases) > 1 and not all(isinstance(b, ast.Name) for b in bases):
+        raise error_at(
+            node,
+            Code.INVALID_CLASS_DEFINITION,
+            "a class with several bases extends classes by name, and no generic class yet",
+        )
     if len(node.decorator_list) > 1:
         raise error_at(
             node.decorator_list[1], Code.INVALID_CLASS_DEFINITION, "a class takes one decorator, `@dataclass`"
@@ -328,9 +377,74 @@ def validate_class(node: ast.ClassDef, protocol: bool = False) -> None:
     validate_class_body(node, init)
 
 
+def slots_item(item: ast.stmt) -> ast.Assign | None:
+    if isinstance(item, ast.Assign) and len(item.targets) == 1 and named(item.targets[0], ("__slots__",)):
+        return item
+    return None
+
+
+def validate_mixins(node: ast.ClassDef, known: set[str]) -> None:
+    for extra in node.bases[1:]:
+        if not named(extra, known):
+            raise error_at(
+                extra,
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{source_text(extra)}` is not a plain class defined above `{node.name}`; a class with several "
+                "bases extends classes of the program, none of them generic",
+            )
+
+
+def field_names(cls: ast.ClassDef) -> set[str]:
+    return {field_name(item) for item in cls.body if is_field(item)}
+
+
+def stores_through(method: ast.FunctionDef) -> list[ast.Attribute]:
+    receiver = method.args.args[0].arg
+    return [n for n in stored_attributes(method) if named(n.value, (receiver,))]
+
+
+def set_through_receiver(method: ast.FunctionDef) -> set[str]:
+    if method_decorator(method) == "staticmethod" or not method.args.args:
+        return set()
+    return {n.attr for n in stores_through(method)}
+
+
+def validate_slots(node: ast.ClassDef, item: ast.Assign) -> None:
+    parts = item.value.elts if isinstance(item.value, ast.Tuple | ast.List) else [item.value]
+    names = {string_literal(p) for p in parts}
+    if None in names:
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            '`__slots__` lists the attribute names as strings, as in `__slots__ = ("x", "y")`',
+        )
+    if class_bases(node):
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            "`__slots__` in a class with a base class is not supported yet",
+            help_only("remove it: an object of typethon has only the fields its class sets"),
+        )
+    stored = field_names(node)
+    for method in methods_of([node]):
+        stored |= set_through_receiver(method)
+    missing = sorted(stored - {n for n in names if n is not None})
+    if missing:
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            f"`{missing[0]}` is set on a `{node.name}` but is not in `__slots__`, where CPython raises AttributeError",
+            help_only(f'add "{missing[0]}" to `__slots__`'),
+        )
+
+
 def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> None:
     for item in node.body:
         if isinstance(item, ast.Pass):
+            continue
+        slots = slots_item(item)
+        if slots is not None:
+            validate_slots(node, slots)
             continue
         if isinstance(item, ast.FunctionDef):
             compare_own_class(node.name, item)
@@ -359,6 +473,8 @@ def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> Non
                 ),
             )
         field_info(item)
+    if any(slots_item(item) is not None for item in node.body):
+        node.body = [item for item in node.body if slots_item(item) is None] or [placed(ast.Pass(), node)]
 
 
 def validate_post_init(node: ast.ClassDef, item: ast.FunctionDef, init: ast.FunctionDef | None) -> None:

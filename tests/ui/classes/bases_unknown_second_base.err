@@ -1,0 +1,7 @@
+error[invalid-class-definition]: `Missing` is not a plain class defined above `Dog`; a class with several bases extends classes of the program, none of them generic
+ --> bases_unknown_second_base.py:6:19
+  |
+6 | class Dog(Animal, Missing):
+  |                   ^^^^^^^
+
+1 error

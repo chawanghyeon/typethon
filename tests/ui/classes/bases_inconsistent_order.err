@@ -1,0 +1,8 @@
+error[invalid-class-definition]: the bases `A, B` of `C` have no consistent method resolution order, as CPython refuses
+  --> bases_inconsistent_order.py:11:1
+   |
+11 | class C(A, B):
+   | ^^^^^^^^^^^^^^
+   = help: list a class before the classes it extends
+
+1 error

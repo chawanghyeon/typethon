@@ -1,5 +1,6 @@
 import ast
 
+from typethon.astutil import stored_attributes
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only, restore
 from typethon.model_fields import DEFAULT, DIGIT_KEYS, SERIALIZE, FieldDecl, ModelDecl, SerializerDecl
@@ -140,9 +141,8 @@ def check_store(prog: Program, node: ast.Attribute, models: Models) -> None:
 
 
 def check_function(prog: Program, func: Func, models: Models) -> None:
-    for node in ast.walk(func.node):
-        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
-            check_store(prog, node, models)
+    for node in stored_attributes(func.node):
+        check_store(prog, node, models)
 
 
 def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:

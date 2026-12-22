@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `asdict` of Point: a value of type tuple[int, int] would be written differently from CPython's `asdict`
+  --> asdict_tuple_field.py:10:18
+   |
+10 |     print(asdict(Point((1, 2))))
+   |                  ^^^^^^^^^^^^^
+   = help: pass a dataclass whose fields are `int`, `float`, `bool`, `str`, optionals, lists, dicts with `str` keys and such dataclasses
+
+1 error

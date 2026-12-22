@@ -28,7 +28,7 @@ from typethon.astutil import (
 from typethon.async_loops import lower_async_loops
 from typethon.choices import ChoiceRewriter
 from typethon.class_attributes import AttributeReads, lower_class_attributes
-from typethon.class_shape import INIT_RETURNS, initializer, is_field, method_decorator, methods_of
+from typethon.class_shape import INIT_RETURNS, field_names, initializer, is_field, method_decorator, methods_of
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
 from typethon.contexts import Managers, collect_managers, lower_with
@@ -614,7 +614,7 @@ def set_in_init(init: ast.FunctionDef, setters: set[str]) -> None:
 
 def lower_methods(module: Module, errors: Diagnostics) -> None:
     for c in module.classes:
-        fields = {field_name(item) for item in c.body if is_field(item)}
+        fields = field_names(c)
         for item in methods_of([c]):
             if method_decorator(item) == "classmethod":
                 as_static(item, c.name)

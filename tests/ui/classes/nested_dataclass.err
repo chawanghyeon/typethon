@@ -1,0 +1,14 @@
+error[invalid-class-definition]: `Inner` is nested in `Outer`, where CPython prints a dataclass as `Outer.Inner(...)`
+ --> nested_dataclass.py:6:5
+  |
+6 |     class Inner:
+  |     ^^^^^^^^^^^^
+  = help: define `Inner` at the top level
+
+error[invalid-class-definition]: a class body holds field annotations like `x: int`, methods and constants like `LIMIT = 3` or `LIMIT: ClassVar[int] = 3`
+ --> nested_dataclass.py:6:5
+  |
+6 |     class Inner:
+  |     ^^^^^^^^^^^^
+
+2 errors

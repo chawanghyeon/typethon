@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `Loud` is a base after the first of a class, and objects stand in only for first bases
+  --> bases_isinstance_of_mixin.py:20:23
+   |
+20 |     return isinstance(a, Loud)
+   |                       ^
+   = help: test the first base of the class that extends `Loud`
+
+1 error

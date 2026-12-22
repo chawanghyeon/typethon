@@ -16,7 +16,7 @@ from typethon.astutil import (
     tree_text,
     unquoted,
 )
-from typethon.class_shape import changes_self, is_field, members, type_annotations
+from typethon.class_shape import changes_self, is_field, linear_order, members, type_annotations
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 
@@ -34,6 +34,7 @@ class Markers:
     stubs: dict[str, set[str]] = field(default_factory=dict)
     implements: dict[str, list[ast.expr]] = field(default_factory=dict)
     erased: list[ast.expr] = field(default_factory=list)
+    mixins: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -105,24 +106,21 @@ def flatten_protocol(node: ast.ClassDef, known: dict[str, ast.ClassDef]) -> None
     node.bases = []
 
 
-def base_of(cls: ast.ClassDef) -> str | None:
-    return named_base(cls.bases[0]) if cls.bases else None
+def inherited_names(mro: list[ast.ClassDef]) -> set[str]:
+    return {name for cls in mro for name in members(cls)}
 
 
-def lineage(parent: str | None, known: dict[str, ast.ClassDef]) -> list[ast.ClassDef]:
-    chain: list[ast.ClassDef] = []
-    while parent is not None and parent in known:
-        chain.append(known[parent])
-        parent = base_of(known[parent])
-    return chain
+def defining_class(mro: list[ast.ClassDef], name: str) -> str | None:
+    return next((cls.name for cls in mro if name in members(cls)), None)
 
 
-def chain_methods(parent: str | None, known: dict[str, ast.ClassDef]) -> set[str]:
-    return {name for cls in lineage(parent, known) for name in members(cls)}
-
-
-def defining_class(parent: str | None, name: str, known: dict[str, ast.ClassDef]) -> str | None:
-    return next((cls.name for cls in lineage(parent, known) if name in members(cls)), None)
+def abstract_left(mro: list[ast.ClassDef], own: Own, markers: Markers) -> set[str]:
+    names = set(own.abstract)
+    for name in set().union(*(markers.abstract.get(cls.name, ()) for cls in mro)) - own.concrete - own.abstract:
+        owner = defining_class(mro, name)
+        if owner is not None and name in markers.abstract.get(owner, ()):
+            names.add(name)
+    return names
 
 
 def filler(s: ast.stmt) -> bool:
@@ -288,13 +286,13 @@ def hides_setter(node: ast.ClassDef, inherited: set[str]) -> None:
             )
 
 
-def reject_stub_super(node: ast.ClassDef, parent: str | None, known: dict[str, ast.ClassDef], markers: Markers) -> None:
+def reject_stub_super(node: ast.ClassDef, mro: list[ast.ClassDef], markers: Markers) -> None:
     for call in ast.walk(node):
         if not (
             isinstance(call, ast.Attribute) and isinstance(call.value, ast.Call) and named(call.value.func, ("super",))
         ):
             continue
-        owner = defining_class(parent, call.attr, known)
+        owner = defining_class(mro, call.attr)
         if owner is not None and call.attr in markers.stubs.get(owner, set()):
             raise error_at(
                 call,
@@ -311,13 +309,13 @@ def erase_markers(node: ast.ClassDef, known: dict[str, ast.ClassDef], markers: M
         check_protocol(node, known, markers)
     else:
         strip_protocol_bases(node, markers)
-    parent = base_of(node)
-    derived = mark is not None or parent in markers.abstract
-    inherited = chain_methods(parent, known)
+    mro = linear_order(node, known)
+    derived = mark is not None or any(cls.name in markers.abstract for cls in mro)
+    inherited = inherited_names(mro)
     own = marked_methods(node, derived, protocol, inherited, markers)
     hides_setter(node, inherited)
-    reject_stub_super(node, parent, known, markers)
-    left = (set(markers.abstract.get(parent or "", ())) - own.concrete) | own.abstract
+    reject_stub_super(node, mro, markers)
+    left = abstract_left(mro, own, markers)
     if derived:
         markers.abstract[node.name] = tuple(sorted(left))
     markers.stubs[node.name] = own.stubs

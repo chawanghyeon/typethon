@@ -1,0 +1,8 @@
+error[invalid-assignment]: `count` is assigned through `cls`, which is the subclass it was called on, and CPython then gives that subclass an attribute of its own
+ --> class_attribute_assigned_through_cls.py:9:9
+  |
+9 |         cls.count += 1
+  |         ^^^^^^^^^
+  = help: assign `Counter.count`
+
+1 error

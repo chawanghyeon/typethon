@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `y` is set on a `Point` but is not in `__slots__`, where CPython raises AttributeError
+ --> slots_missing_name.py:2:5
+  |
+2 |     __slots__ = ("x",)
+  |     ^^^^^^^^^^^^^^^^^^
+  = help: add "y" to `__slots__`
+
+1 error

@@ -214,6 +214,18 @@ Structures that would hold references, such as graphs, hold list indices instead
   where a subclass overrides the constant and has an `__init__` of its own, whose `super().__init__()` would read
   the base's value where CPython reads the override. An extension module gives Python callers a read-only attribute on
   the object, as for a property, and none on the class.
+  A constant that code assigns through its own class, `Counter.count += 1` in a function, a method or the module, or
+  `cls.count += 1` in a `@classmethod`, is a module value named `Counter__count` that the compiler declares before the
+  class: the assigning function declares it `global`, and the property returns it, so `obj.count`, `Counter.count` and
+  a subclass's read see the changes, as CPython's lookup does. `cls.count += 1` is rejected where the class has a
+  subclass, because CPython then gives the subclass an attribute of its own, and `obj.count += 1` stays rejected,
+  because it makes a field of the object.
+- A class body may hold a class or an enum: `class Order:` with `class Status(Enum):` inside. The compiler moves it
+  to the top level under its own name, before the outer class, and `Order.Status` becomes `Status`, so the name must
+  not be taken, a nested class takes no decorator (CPython prints a nested dataclass as `Order.Line(...)`), and
+  `self.Status` and a quoted `"Order.Status"` are not read. `__slots__ = ("x", "y")`, `[...]` or `()` in a class
+  without a base is checked, not stored: every attribute the class sets must be listed, as CPython raises
+  `AttributeError` for another, and the line is then dropped, as objects have only the fields their class sets.
 - `@dataclass(frozen=True, slots=True, kw_only=True, eq=True)` takes these options and only these; `repr`, `init` and
   `match_args` may be given as `True`, and `order=True`, `unsafe_hash`, `weakref_slot` and `False` for `eq`, `repr`,
   `init` or `match_args` are rejected, because an object has no `<` or hash yet. `slots=True` changes nothing, as no
@@ -222,6 +234,12 @@ Structures that would hold references, such as graphs, hold list indices instead
   Rust's `&T` is read-only all the way down, and `__init__` is the one `@dataclass` writes, as CPython's frozen
   `__setattr__` refuses the assignments of a handwritten one. A frozen object is not hashable here yet, so it is no
   dict key or set item. A subclass keeps the `frozen=` of its base, as CPython requires.
+- `from dataclasses import asdict` gives `asdict(obj)`, a `JsonValue` (the `Any` of `json.loads`) that holds the
+  fields of the dataclass object as a dict, with nested dataclasses, lists and dicts converted as CPython does, and
+  prints as CPython's dict does. It is written as `model_dump()` is, so only fields of `int`, `float`, `bool`, `str`,
+  optionals, lists, dicts with `str` keys and such dataclasses are accepted, because a tuple, enum or date would
+  differ from CPython's copy, and so is a pydantic model, for which CPython raises TypeError. `dict_factory`,
+  `astuple`, `replace`, `fields` and `is_dataclass` are not provided.
 - `from dataclasses import field` gives a field `field(default=x)`, `field(kw_only=True)` and `field(default_factory=F)`,
   where `F` is `list`, `dict`, `set`, `int`, `str`, `float`, `bool`, a class, a function without parameters or
   `lambda: expr`, and a call evaluates it each time, as CPython does. `kw_only=True` on the class or the field makes the
@@ -239,6 +257,14 @@ Structures that would hold references, such as graphs, hold list indices instead
   into the subclass, so it is a statement of `__init__`. A `@dataclass` subclass of a `@dataclass` adds its fields
   after the base's, a subclass without `__init__` or `@dataclass` takes the base's, and a `@dataclass` subclass of a
   class with `__init__` is rejected, because CPython's generated `__init__` never runs the base's.
+  A class may name several classes, `class Dog(Animal, Loud):`, whose method resolution order is CPython's C3
+  linearization (an order that does not exist is rejected as CPython rejects it). The subclass takes, for each method
+  name, the copy from the first class of that order that defines it, and `super().m()` calls the next class after
+  the one the method was written in, so a diamond runs each `m` once in CPython's order. Only the first base is a type
+  the subclass stands in for, as above: an object of `Dog` is passed where an `Animal` is wanted, but not where a
+  `Loud` is, and `isinstance(x, Loud)` is rejected for it, because the other bases are never subtypes for typethon. The
+  other bases may not define `__init__`, and have fields only as a `@dataclass` whose subclass is a `@dataclass`, which
+  takes the fields in the reverse of the order, as CPython's does. A generic class cannot be one of several bases.
 - A class that has a subclass, named in an annotation, means that class or any subclass: `shapes: list[Shape]`
   holds `Square` and `Circle` objects, and `s.area()` calls the `area` of the object's own class, as CPython's lookup
   does. Such a value is a pointer to a vtable and a pointer to the object, as Rust's `Box<dyn Trait>` is: a field
@@ -590,7 +616,11 @@ Structures that would hold references, such as graphs, hold list indices instead
   `__init__`, fields and methods: `except ParseError as e` then reads `e.line` and calls its methods, a function takes and
   returns such an exception as any object, `raise make_error()` raises it, and `str(e)` is what CPython keeps in `args`:
   the argument of `super().__init__(...)`, else what the class was called with by position. In an extension module such a
-  class stays inside the module. The
+  class stays inside the module. A function or method takes the exception a handler caught as a plain parameter
+  annotated with a builtin exception, `exc: ValueError` or `exc: Exception`, and only reads it: it prints it, takes `str(exc)`
+  or `f"{exc}"`, passes it on or raises it again; the class named is not compared with the class caught, and such a type
+  is not a field, a result or an item of a list. An exception handler of a web app for a builtin exception
+  (`@app.exception_handler(ValueError)`) takes it this way. The
   message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
   key instead, an `int`, `str` or `bool`. A `raise` ends its path as `return` does, and `if x is None: raise ...`
   narrows `x` after it. `raise E(...) from err` takes the exception a handler caught, or `None`: which handler

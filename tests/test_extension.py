@@ -695,7 +695,11 @@ def test_all_lists_the_functions_python_can_call(tmp_path: Path) -> None:
 
 
 PROGRAM_ONLY = (
+    "borrowed_into_constructor",
     "changed_globals",
+    "class_attributes_assigned",
+    "constructor_reads_values",
+    "decorators_arguments",
     "lending_",
     "global_rebound",
     "index_checks_alias",
@@ -703,6 +707,7 @@ PROGRAM_ONLY = (
     "library_lru_cache",
     "program_without_main",
     "return_inferred",
+    "returned_view",
     "sqlite_",
 )
 CALLABLE = [p for p in PROGRAMS if "asyncio.run(" not in p.read_text() and not p.stem.startswith(PROGRAM_ONLY)]

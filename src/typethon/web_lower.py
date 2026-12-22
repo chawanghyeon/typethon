@@ -19,7 +19,7 @@ from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
 from typethon.function_rules import GENERATOR
 from typethon.natives import built
-from typethon.types import NONE
+from typethon.types import EXCEPTIONS, NONE, ancestors
 from typethon.web_gzip import GZIP_PRELUDE
 from typethon.web_handlers import Handling, handler_of, socket_handler_of
 from typethon.web_inline import Expansion, bound_names, expanded, yield_of, yielded_name
@@ -70,7 +70,7 @@ READ_KINDS = tuple(kind for kinds in READ_ORDER for kind in kinds)
 SPELLING = ("typing", "typing_extensions", "collections.abc", "contextlib")
 IMPORTS = "import asyncio\nfrom typing import Self\nfrom typethon import inout, own\n"
 STARTED = f"{w('started')}()\nawait asyncio.sleep({V}paused)\n"
-BUILTIN_DEPTH = {"Exception": 0, "HTTPException": 1, "RequestValidationError": 1}
+BUILTIN_DEPTH = {"Exception": 0, "HTTPException": 1, "RequestValidationError": 2}
 SOCKET_ENTRY = f"{V}socket_entry"
 MIDDLEWARE_NEEDS = {"SessionMiddleware": "session", "GZipMiddleware": "gzip"}
 
@@ -384,7 +384,7 @@ def depth(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> int:
     node = unit.defs.get(name)
     if isinstance(node, ast.ClassDef) and node.bases and name not in seen:
         return 1 + depth(leaf(node.bases[0]) or "Exception", unit, (*seen, name))
-    return BUILTIN_DEPTH.get(name, 1)
+    return BUILTIN_DEPTH.get(name, len(ancestors(name, {})) - 2 if name in EXCEPTIONS else 1)
 
 
 def handler_call(program: WebProgram, function: str) -> str:

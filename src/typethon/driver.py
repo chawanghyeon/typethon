@@ -18,6 +18,7 @@ from typethon.build import build as build_mir
 from typethon.check import check_types
 from typethon.codes import Code
 from typethon.copies import implicit_copies
+from typethon.dataclass_tools import lower_asdict
 from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
 from typethon.errors import (
@@ -111,11 +112,13 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     web = collect_web(tree, errors, modes.reshaped, joined.renames)
     CoroutineNodes().visit(tree)
     models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
-    lower_json(tree, errors, web is not None or models.uses_json)
+    uses_asdict = lower_asdict(tree, errors)
+    lower_json(tree, errors, web is not None or models.uses_json or uses_asdict)
     lower_keywords(tree)
     modes.add_copies(tree)
     module = validate(tree, errors, executable, web is not None, joined.top)
     module.gone = gone
+    module.model_names = set(models.decls)
     check_function_rules(module, errors)
     module.modes = modes
     fresh = Fresh()

@@ -168,6 +168,8 @@ class Checker(
     declared: dict[ast.expr, Type]
     func: Func | None
     self_type: ClassT | None
+    bare_returns: dict[str, ast.Return]
+    reading_values: list[ast.ClassDef]
 
     def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
         self.errors = errors
@@ -228,7 +230,7 @@ class Checker(
             0,
             False,
         )
-        self.bare_returns: dict[str, ast.Return] = {}
+        self.bare_returns, self.reading_values = {}, []
         self.start_library()
         self.exception_reads: set[ast.Name] = set()
         self.raises, self.catches, self.rewrites, self.truths, self.reflected = {}, {}, {}, {}, set()
@@ -455,8 +457,12 @@ class Checker(
         self.class_phase(phase, node)
 
     def constructed_fields(self, node: ast.ClassDef) -> None:
-        if node.name in self.constructed:
-            self.constructor_fields(node)
+        if node.name not in self.constructed:
+            return
+        if self.reads_unbuilt(self.funcs[f"{node.name}.__init__"]):
+            self.reading_values.append(node)
+            return
+        self.constructor_fields(node)
 
     def collect_items(self) -> list[str]:
         class_nodes, func_nodes = self.module.classes, self.module.funcs
@@ -488,6 +494,8 @@ class Checker(
                 self.check_main()
         self.errors.abort_if_errors()
         self.each_class(self.constructed_fields)
+        for node in self.reading_values:
+            self.constructor_fields(node)
         self.errors.abort_if_errors()
         for name, bound in self.bounds.items():
             self.classes[name].fields = self.classes[bound].fields
