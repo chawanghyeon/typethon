@@ -9,10 +9,11 @@ from typethon.web_names import made
 PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout\n"
 JSON_VALUE_SOURCE = """
 class JsonValue:
-    def __init__(self, text: str, objects: bool = False, shared: bool = False) -> None:
+    def __init__(self, text: str, objects: bool = False, shared: bool = False, tuples: int = 0) -> None:
         self.text = text
         self.objects = objects
         self.shared = shared
+        self.tuples = tuples
 
     def __len__(self) -> int:
         if self.objects:
@@ -32,7 +33,7 @@ class JsonValue:
     def __getitem__(self, key: "JsonValue") -> "JsonValue":
         if self.objects:
             ttw__json_objects()
-        return ttw__json_child(ttw__web_item(self.text, key.text))
+        return ttw__json_child(ttw__web_item(self.text, key.text), ttw__json_mode(self.tuples, key.text == '"loc"'))
 
     def __setitem__(self: inout[Self], key: "JsonValue", value: "JsonValue") -> None:
         if self.shared:
@@ -61,12 +62,14 @@ class JsonValue:
     def __str__(self) -> str:
         if self.objects:
             ttw__json_objects()
+        if self.tuples and not self.text.startswith('"'):
+            return ttw__web_tupled(self.text, self.tuples)
         return ttw__web_plain(self.text)
 
     def __repr__(self) -> str:
         if self.objects:
             ttw__json_objects()
-        return ttw__web_repr(self.text)
+        return ttw__web_tupled(self.text, self.tuples)
 
     def is_null(self) -> bool:
         return self.text == "null"
@@ -75,8 +78,8 @@ class JsonValue:
         if self.objects:
             ttw__json_objects()
         if default is None:
-            return ttw__json_child(ttw__web_get(self.text, key, "null"))
-        return ttw__json_child(ttw__web_get(self.text, key, default.text))
+            return ttw__json_child(ttw__web_get(self.text, key, "null"), ttw__json_mode(self.tuples, key == "loc"))
+        return ttw__json_child(ttw__web_get(self.text, key, default.text), ttw__json_mode(self.tuples, key == "loc"))
 
     def __iter__(self) -> "Iterator[JsonValue]":
         if self.objects:
@@ -86,7 +89,7 @@ class JsonValue:
             if keyed:
                 yield ttw__web_native(ttw__web_key(self.text, i))
             else:
-                yield ttw__json_child(ttw__web_item(self.text, str(i)))
+                yield ttw__json_child(ttw__web_item(self.text, str(i)), ttw__json_mode(self.tuples, False))
 
     def keys(self) -> list[str]:
         if self.objects:
@@ -96,13 +99,13 @@ class JsonValue:
     def values(self) -> "list[JsonValue]":
         if self.objects:
             ttw__json_objects()
-        return [ttw__json_child(ttw__web_value(self.text, i)) for i in range(ttw__web_size(self.text))]
+        return [ttw__json_kid(self, i) for i in range(ttw__web_size(self.text))]
 
     def items(self) -> "list[tuple[str, JsonValue]]":
         if self.objects:
             ttw__json_objects()
         count = ttw__web_size(self.text)
-        return [(ttw__web_key(self.text, i), ttw__json_child(ttw__web_value(self.text, i))) for i in range(count)]
+        return [(ttw__web_key(self.text, i), ttw__json_kid(self, i)) for i in range(count)]
 
     def update(self: inout[Self], other: "JsonValue") -> None:
         if self.shared:
@@ -143,15 +146,26 @@ def ttw__json_alias() -> None:
     )
 
 
-def ttw__json_child(text: str) -> JsonValue:
-    return JsonValue(text, False, text.startswith("{") or text.startswith("["))
+def ttw__json_child(text: str, tuples: int = 0) -> JsonValue:
+    return JsonValue(text, False, text.startswith("{") or text.startswith("["), tuples)
+
+
+def ttw__json_mode(parent: int, loc: bool) -> int:
+    if parent != 1:
+        return 0
+    return 2 if loc else 1
+
+
+def ttw__json_kid(value: JsonValue, i: int) -> JsonValue:
+    loc = value.text.startswith("{") and ttw__web_key(value.text, i) == "loc"
+    return ttw__json_child(ttw__web_value(value.text, i), ttw__json_mode(value.tuples, loc))
 
 
 def ttw__json_entries(value: JsonValue) -> dict[str, JsonValue]:
     if value.objects:
         ttw__json_objects()
     count = ttw__web_size(value.text)
-    return {ttw__web_key(value.text, i): ttw__json_child(ttw__web_value(value.text, i)) for i in range(count)}
+    return {ttw__web_key(value.text, i): ttw__json_kid(value, i) for i in range(count)}
 
 
 def ttw__json_loads(text: str) -> JsonValue:

@@ -198,7 +198,7 @@ LIST_OPEN, LIST_CLOSE = put("["), put("]")
 
 def raw_functions(t: Type) -> list[str]:
     text = "tt_text s = {0}; tt_json_put_node(&s, node, true); out->f_text = tt_text_str(&s);"
-    text += " out->f_objects = false; out->f_shared = false; return true;"
+    text += " out->f_objects = false; out->f_shared = false; out->f_tuples = 0; return true;"
     write = "tt_json_objects = tt_json_objects || v->f_objects; tt_text_put(out, v->f_text.ptr, (size_t)v->f_text.len);"
     return [*codec(t, f"(void)e; (void)loc; {text}", write), text_def(t)]
 

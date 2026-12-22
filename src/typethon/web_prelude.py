@@ -220,7 +220,7 @@ class RequestValidationError(ValueError):
         self.body_json = body_json
 
     def errors(self) -> JsonValue:
-        return JsonValue(self.errors_json)
+        return JsonValue(self.errors_json, False, False, 1)
 
     @property
     def body(self) -> JsonValue:

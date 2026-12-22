@@ -80,6 +80,7 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "less": ([STR, STR], BOOL),
     "truthy": ([STR], BOOL),
     "repr": ([STR], STR),
+    "tupled": ([STR, INT], STR),
     "joined": ([STR, STR, STR], STR),
     "edit": ([STR, STR, STR, INT], STR),
     "dumps": ([STR, INT, BOOL, BOOL], STR),

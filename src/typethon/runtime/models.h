@@ -49,7 +49,7 @@ static tt_str tt_model_shown(tt_text *compact, int64_t indent) {
     return tt_text_str(&out);
 }
 
-static void tt_model_repr(tt_text *out, const tt_json *n) {
+static void tt_model_repr_as(tt_text *out, const tt_json *n, int mode) {
     if (n->kind == TT_JSON_NULL) tt_json_puts(out, "None");
     else if (n->kind == TT_JSON_BOOL) tt_json_puts(out, n->b ? "True" : "False");
     else if (n->kind == TT_JSON_STR) {
@@ -58,19 +58,24 @@ static void tt_model_repr(tt_text *out, const tt_json *n) {
         tt_repr_str(&text);
         tt_capture(was);
     } else if (n->kind == TT_JSON_LIST || n->kind == TT_JSON_OBJECT) {
-        bool list = n->kind == TT_JSON_LIST;
-        tt_text_put(out, list ? "[" : "{", 1);
+        bool list = n->kind == TT_JSON_LIST, tuple = list && mode == 2;
+        tt_text_put(out, list ? (tuple ? "(" : "[") : "{", 1);
         for (int64_t i = 0; i < n->len; i++) {
+            int inner = mode == 1 ? 1 : 0;
             if (i) tt_text_put(out, ", ", 2);
-            if (!list) tt_model_repr(out, &n->names[i]);
+            if (!list) tt_model_repr_as(out, &n->names[i], 0);
             if (!list) tt_text_put(out, ": ", 2);
-            tt_model_repr(out, &n->items[i]);
+            if (!list && inner && n->names[i].len == 3 && memcmp(n->names[i].ptr, "loc", 3) == 0) inner = 2;
+            tt_model_repr_as(out, &n->items[i], inner);
         }
-        tt_text_put(out, list ? "]" : "}", 1);
+        if (tuple && n->len == 1) tt_text_put(out, ",", 1);
+        tt_text_put(out, list ? (tuple ? ")" : "]") : "}", 1);
     } else {
         tt_json_put_node(out, n, true);
     }
 }
+
+static void tt_model_repr(tt_text *out, const tt_json *n) { tt_model_repr_as(out, n, 0); }
 
 static void tt_model_put(tt_text *out, const tt_json *text) { tt_text_put(out, text->ptr, (size_t)text->len); }
 
@@ -241,6 +246,15 @@ static tt_str tt_web_repr(tt_str *json, int line) {
     tt_json_doc doc = {0};
     tt_text out = {0};
     tt_model_repr(&out, tt_jv(json, &doc));
+    tt_json_free(&doc);
+    return tt_text_str(&out);
+}
+
+static tt_str tt_web_tupled(tt_str *json, int64_t mode, int line) {
+    (void)line;
+    tt_json_doc doc = {0};
+    tt_text out = {0};
+    tt_model_repr_as(&out, tt_jv(json, &doc), (int)mode);
     tt_json_free(&doc);
     return tt_text_str(&out);
 }

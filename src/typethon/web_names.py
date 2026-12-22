@@ -63,6 +63,7 @@ INTRINSICS = {
     "less": "(a, b) -> bool: whether `a < b` for two JSON numbers, strings or lists",
     "truthy": "(json) -> bool: whether Python finds a JSON value true",
     "repr": "(json) -> str: a JSON value as Python prints it",
+    "tupled": "(json, mode) -> str: `repr`, mode 1 printing each `loc` list as a tuple, mode 2 the list itself",
     "joined": "(a, b, name) -> str: the members of two JSON objects, as `name(**a, **b)` merges them",
     "edit": "(json, key, value, how) -> str: a JSON list or object, item set (0), deleted (1), updated (2), added (3)",
     "encode": "(value) -> JsonValue: what `jsonable_encoder` makes of a model, enum, or list or dict of them",

@@ -17,7 +17,7 @@ class WebSocketRequestValidationError(ValueError):
         self.errors_json = errors_json
 
     def errors(self) -> JsonValue:
-        return JsonValue(self.errors_json)
+        return JsonValue(self.errors_json, False, False, 1)
 
 
 def ttw__ws_request(handle: int) -> WebRequest:
