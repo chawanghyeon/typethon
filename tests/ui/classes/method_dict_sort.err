@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `sort` needs a list, got dict[int, int]
+ --> method_dict_sort.py:3:5
+  |
+3 |     d.sort()
+  |     ^^^^^^
+
+1 error

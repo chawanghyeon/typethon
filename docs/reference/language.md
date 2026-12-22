@@ -484,8 +484,24 @@ references, such as graphs, hold list indices instead.
   changes the stored list, `x = d.setdefault(k, [])` borrows it, and `v` is evaluated and moved in either case, as
   CPython evaluates it; Rust's is `entry(k).or_insert(v)`. `d.update(other)` takes a dict of the same type, replaces
   the values of the keys it has and adds the rest in order, as CPython does; it copies `other`, or moves its entries
-  when nothing else holds it, and lists, dicts or objects that `other` still holds are rejected, as in `extend`. Pairs
-  are passed as `d.update(dict(pairs))`, and keyword arguments are not supported.
+  when nothing else holds it, and lists, dicts or objects that `other` still holds are rejected, as in `extend`.
+  `d.update(pairs)` takes a list of `(key, value)` tuples the same way, and `d.update(a=1, b=2)` takes `str` keys, alone
+  or after one dict or list display, as `d.update({"a": 1, "b": 2})` or `d.update(other | {"a": 1})`. An iterator
+  (`zip`, `enumerate`, `items()` or a generator expression) is rejected, because CPython adds its entries one by
+  one while it runs and stops with the entries before an exception already in `d`; `d.update(dict(zip(a, b)))` builds
+  the dict first and a fix writes it.
+  `d.clear()` empties the dict. `d.popitem()` removes and gives the last `(key, value)` entry, and raises
+  `KeyError: 'popitem(): dictionary is empty'` on an empty dict. `d.pop(k, default)` gives the removed value or
+  `default`, which is moved in and dropped when the key is found, and `d.pop(k, None)` gives `V | None`; a dict whose
+  values are already optional rejects it, because a stored `None` could not be told from a missing key.
+  `d | e` makes a new dict with the keys of `d` in their order and the values of `e` where both have a key, and
+  `d |= e` changes `d` as `d.update(e)` does, also for `d |= d`. Both take dicts of one type; a dict whose values are
+  lists, dicts or objects is moved in from a function call or a display, and rejected for a variable that still holds
+  it, because CPython puts the same objects in both dicts.
+  `dict.fromkeys(xs, v)` is `{k: v for k in xs}` for a constant or a variable `v`, which is evaluated once, as in
+  CPython; a list, dict or set display is rejected, because CPython stores one object under every key, and so is a
+  call. Without a value it makes a dict of `None`, which a dict cannot hold, so only `list(dict.fromkeys(xs))`,
+  `tuple`, `sorted` and `set` of it work, which keep the keys of `xs` once each in their order.
   `keys()` and `values()` can only be looped over. Removing a key takes constant time and keeps the order of the
   rest, as in CPython.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when

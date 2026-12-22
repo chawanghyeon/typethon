@@ -188,6 +188,13 @@ class Intrinsic(Enum):
     GET = "get"
     DICT_GET = "dict_get"
     DICT_POP = "dict_pop"
+    DICT_POP_OR = "dict_pop_or"
+    DICT_POP_OPT = "dict_pop_opt"
+    POPITEM = "popitem"
+    DICT_UNION = "dict_union"
+    DICT_MERGE = "dict_merge"
+    UPDATE_PAIRS = "update_pairs"
+    ABSORB_PAIRS = "absorb_pairs"
     DICT_SET = "dict_set"
     DICT_INDEX = "dict_index"
     SETDEFAULT = "setdefault"
@@ -315,7 +322,14 @@ SET_CHAINS = {
 SET_MANY = {*SET_CHAINS, *SET_CHAINS.values()}
 SET_RESULTS = {Intrinsic.ISSUBSET, Intrinsic.ISSUPERSET, Intrinsic.ISDISJOINT}
 SET_CHANGES = {pair[1] for pair in SET_OPERATORS.values()}
-IN_PLACE = {Intrinsic.EXTEND, Intrinsic.ABSORB, Intrinsic.LIST_REMOVE, *SET_CHANGES}
+IN_PLACE = {
+    Intrinsic.EXTEND,
+    Intrinsic.ABSORB,
+    Intrinsic.UPDATE_PAIRS,
+    Intrinsic.ABSORB_PAIRS,
+    Intrinsic.LIST_REMOVE,
+    *SET_CHANGES,
+}
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,39 @@
+error[shared-reference]: `update` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+ --> dict_update_pairs_shape.py:3:5
+  |
+3 |     d.update(pairs)
+  |     ^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: `update` takes a dict or a list of pairs; an iterator would add its entries one by one as it runs
+ --> dict_update_pairs_shape.py:9:14
+  |
+9 |     d.update(zip(ks, vs))
+  |              ^^^^^^^^^^^
+  = help: write `dict(zip(ks, vs))` (unsafe fix)
+
+error[invalid-argument-type]: `update` takes a dict or a list of pairs; an iterator would add its entries one by one as it runs
+  --> dict_update_pairs_shape.py:15:14
+   |
+15 |     d.update(e.items())
+   |              ^^^^^^^^^
+   = help: write `dict(e.items())` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `update` must be dict[str, int] or list[tuple[str, int]], got list[tuple[int, int]]
+  --> dict_update_pairs_shape.py:21:14
+   |
+21 |     d.update(xs)
+   |              ^^
+
+error[invalid-arguments]: `update` takes keyword arguments for a dict with `str` keys, after at most one positional argument; got dict[int, int]
+  --> dict_update_pairs_shape.py:29:5
+   |
+29 |     d.update(a=1)
+   |     ^^^^^^^^^^^^^
+
+error[shared-reference]: `d.update(pairs, c=[3])` puts the same tuple[str, list[int]] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+  --> dict_update_pairs_shape.py:39:5
+   |
+39 |     d.update(pairs, c=[3])
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+
+6 errors

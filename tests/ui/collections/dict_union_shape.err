@@ -1,0 +1,56 @@
+error[shared-reference]: `|` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+  --> dict_union_shape.py:10:12
+   |
+10 |     both = rows | more
+   |            ^^^^^^^^^^^
+
+error[shared-reference]: `|` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+  --> dict_union_shape.py:15:12
+   |
+15 |     both = rows | {"a": [1]}
+   |            ^^^^^^^^^^^^^^^^^
+
+error[shared-reference]: `|` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+  --> dict_union_shape.py:20:12
+   |
+20 |     both = {"a": [1]} | rows
+   |            ^^^^^^^^^^^^^^^^^
+
+error[shared-reference]: `|` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+  --> dict_union_shape.py:25:5
+   |
+25 |     rows |= more
+   |     ^^^^^^^^^^^^
+
+error[shared-reference]: `|` puts the same Item objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+  --> dict_union_shape.py:30:5
+   |
+30 |     items |= more
+   |     ^^^^^^^^^^^^^
+
+error[mismatched-types]: dict keys must share one type, got str and int
+  --> dict_union_shape.py:36:16
+   |
+36 |     print(d | {1: 1})
+   |                ^
+
+error[unsupported-operator]: unsupported operator for dict[str, int]
+  --> dict_union_shape.py:43:11
+   |
+43 |     print(d + e)
+   |           ^^^^^
+
+error[readonly-parameter]: cannot change read-only parameter `d`
+  --> dict_union_shape.py:50:5
+   |
+50 |     d |= {"b": 2}
+   |     ^
+   = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
+
+error[borrow-conflict]: cannot change `d` while looping over it
+  --> dict_union_shape.py:56:9
+   |
+56 |         d |= {k + "x": 1}
+   |         ^
+
+9 errors

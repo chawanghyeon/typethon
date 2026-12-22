@@ -1,6 +1,6 @@
 def main() -> None:
-    d = {1: 2}
-    d.clear()
+    d = {"a": 1}
+    d.update((k, 1) for k in ["b"])
     print(d)
 
 

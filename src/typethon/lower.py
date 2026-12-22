@@ -3,11 +3,13 @@ import copy
 from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from functools import partial
+from typing import TypeGuard
 
 from typethon.astutil import (
     field_name,
     generic_params,
     impure,
+    is_method,
     named,
     placed,
     source_text,
@@ -30,6 +32,8 @@ NOT_A_KEY = "`key` takes a lambda or the name of a function"
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
 DICT_VIEWS = ("items", "keys", "values")
 CONSUMERS = ("sorted", "set", "sum", "min", "max", "any", "all")
+KEY_CONSUMERS = ("list", "tuple", "sorted", "set")
+SHARED_DISPLAYS = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
 
 
 def keyed_name(node: ast.Call, callables: Container[str]) -> str | None:
@@ -86,6 +90,44 @@ def consumed(node: ast.Call) -> Taking:
     return Taking.LISTS if named(node.func, ("sorted",)) else Taking.HANDS_OUT
 
 
+def is_fromkeys(e: ast.expr) -> TypeGuard[ast.Call]:
+    return (
+        isinstance(e, ast.Call)
+        and isinstance(e.func, ast.Attribute)
+        and e.func.attr == "fromkeys"
+        and named(e.func.value, ("dict",))
+        and not e.keywords
+    )
+
+
+def fromkeys_value(node: ast.Call) -> ast.expr:
+    if len(node.args) == 1:
+        raise error_at(
+            node,
+            Code.UNSUPPORTED_SYNTAX,
+            "`dict.fromkeys(xs)` makes a dict whose values are all None, and a dict holds no None values",
+            help_only("write `list(dict.fromkeys(xs))` to drop duplicates, or `{k: True for k in xs}`"),
+        )
+    if len(node.args) != 2:
+        raise error_at(node, Code.INVALID_ARGUMENTS, f"`fromkeys` takes 1 or 2 arguments, got {len(node.args)}")
+    value = node.args[1]
+    if isinstance(value, SHARED_DISPLAYS):
+        raise error_at(
+            value,
+            Code.SHARED_REFERENCE,
+            "`dict.fromkeys` stores the same object under every key in CPython",
+            help_only("write the comprehension `{k: ... for k in xs}`, which builds one for each key"),
+        )
+    if impure(value):
+        raise error_at(
+            value,
+            Code.INVALID_ARGUMENTS,
+            "`dict.fromkeys` takes a constant or a variable as its value, as it evaluates the value once",
+            help_only("keep the value in a variable first"),
+        )
+    return value
+
+
 def loop_only(e: ast.expr) -> bool:
     if not isinstance(e, ast.Call):
         return False
@@ -99,7 +141,7 @@ def width(e: ast.expr) -> int:
         return 1
     if named(e.func, ("zip",)):
         return len(e.args)
-    pairs = named(e.func, ("enumerate",)) or (isinstance(e.func, ast.Attribute) and e.func.attr == "items")
+    pairs = named(e.func, ("enumerate",)) or is_method(e, "items")
     return 2 if pairs and loop_only(e) else 1
 
 
@@ -348,8 +390,19 @@ class IterableRewriter(ast.NodeTransformer):
             node.value, node.conversion = placed(call, node.value), -1
         return node
 
+    def fromkeys(self, node: ast.Call, value: ast.expr) -> ast.DictComp:
+        by = taken_from(node, node.args[0], Taking.READS)
+        generator, (key,) = bound_names(node.args[0], 1, self.fresh, self.taken, by)
+        return placed(ast.DictComp(key, value, [generator]), node)
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
+        if named(node.func, KEY_CONSUMERS) and len(node.args) == 1 and is_fromkeys(node.args[0]):
+            inner = node.args[0]
+            if len(inner.args) == 1:
+                node.args[0] = self.fromkeys(inner, placed(ast.Constant(True), inner))
         self.generic_visit(node)
+        if is_fromkeys(node):
+            return self.fromkeys(node, fromkeys_value(node))
         if named(node.func, ("list", "tuple")) and len(node.args) == 1 and not node.keywords:
             comp = self.listed_items(node)
             if named(node.func, ("tuple",)):

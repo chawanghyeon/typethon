@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `update` takes a dict or a list of pairs; an iterator would add its entries one by one as it runs
+ --> dict_update_generator.py:3:13
+  |
+3 |     d.update((k, 1) for k in ["b"])
+  |             ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `dict(...)` around it
+
+1 error

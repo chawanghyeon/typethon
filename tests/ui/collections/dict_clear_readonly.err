@@ -1,0 +1,8 @@
+error[readonly-parameter]: cannot change read-only parameter `d`
+ --> dict_clear_readonly.py:2:5
+  |
+2 |     d.clear()
+  |     ^
+  = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
+
+1 error

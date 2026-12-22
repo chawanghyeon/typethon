@@ -9,8 +9,9 @@ from typethon.c_types import (
     repr_item,
     zero,
 )
-from typethon.types import DictT, ListT, OptT, dict_fields, immutable, is_copy
+from typethon.types import DictT, ListT, OptT, TupleT, dict_fields, immutable, is_copy
 
+EMPTY_POPITEM = "popitem(): dictionary is empty"
 EMPTY = -1
 DELETED = -2
 
@@ -20,6 +21,7 @@ class DictNames:
         self.m, self.ct, self.k, self.v = mangle(t), ctype(t), ctype(t.key), ctype(t.value)
         self.km, self.lk, self.lv = mangle(t.key), mangle(ListT(t.key)), mangle(ListT(t.value))
         self.lb = mangle(dict_fields(t)["gone"])
+        self.drop_default = "" if is_copy(t.value) else drop(t.value, "&dflt")
 
 
 def index_functions(t: DictT) -> list[str]:
@@ -58,6 +60,9 @@ def entry_functions(t: DictT) -> list[str]:
     drop_value = "" if is_copy(t.value) else drop(t.value, "&d->vals.data[e]")
     drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
     drop_unused = "" if is_copy(t.value) else drop(t.value, "&v")
+    opt, pair = ctype(OptT(t.value)), ctype(TupleT((t.key, t.value)))
+    pairs = ctype(ListT(TupleT((t.key, t.value))))
+    live_last = live_entry("&d->gone", "e")
     drop_owned_key = "" if is_copy(t.key) else drop(t.key, "&k")
     return [
         f"static void tt_put_{m}({ct} *d, {k} k, {v} v) {{ int64_t e = tt_find_{m}(d, &k); "
@@ -68,18 +73,34 @@ def entry_functions(t: DictT) -> list[str]:
         f"if (e >= 0) {{ {drop_unused} return e; }} tt_append_{m}(d, {owned_key}, v); return d->keys.len - 1; }}",
         f"static int64_t tt_index_{m}({ct} *d, {karg}, int line) {{ int64_t e = tt_find_{m}(d, {kptr}); "
         f"if (e < 0) tt_key_error_{km}(k, line); return e; }}",
+        f"static void tt_clear_{m}({ct} *d) {{ tt_drop_{m}(d); *d = ({ct}){{0}}; }}",
         f"static void tt_extend_{m}({ct} *d, {ct} *o) {{ for (int64_t e = 0; e < o->keys.len; e++) if ({live}) "
         f"tt_put_{m}(d, {duplicate(t.key, 'o->keys.data[e]')}, {duplicate(t.value, 'o->vals.data[e]')}); }}",
         f"static void tt_absorb_{m}({ct} *d, {ct} o) {{ tt_compact_{m}(&o); "
         f"for (int64_t e = 0; e < o.keys.len; e++) tt_put_{m}(d, o.keys.data[e], o.vals.data[e]); "
         "tt_free(o.keys.data); tt_free(o.vals.data); tt_free(o.gone.data); tt_free(o.slots); }",
+        f"static {ct} tt_union_{m}({ct} *a, {ct} *b) {{ {ct} r = tt_copy_{m}(a); tt_extend_{m}(&r, b); return r; }}",
+        f"static {ct} tt_merge_{m}({ct} a, {ct} b) {{ tt_absorb_{m}(&a, b); return a; }}",
+        f"static void tt_extend_pairs_{m}({ct} *d, {pairs} *o) {{ for (int64_t i = 0; i < o->len; i++) "
+        f"tt_put_{m}(d, {duplicate(t.key, 'o->data[i].f0')}, {duplicate(t.value, 'o->data[i].f1')}); }}",
+        f"static void tt_absorb_pairs_{m}({ct} *d, {pairs} o) {{ for (int64_t i = 0; i < o.len; i++) "
+        f"tt_put_{m}(d, o.data[i].f0, o.data[i].f1); tt_free(o.data); }}",
         f"static bool tt_has_{m}({ct} *d, {karg}) {{ return tt_find_{m}(d, {kptr}) >= 0; }}",
+        f"static void tt_unlink_{m}({ct} *d, int64_t h) {{ int64_t e = d->slots[h]; d->slots[h] = {DELETED}; "
+        f"if (!d->gone.len) for (int64_t i = 0; i < d->keys.len; i++) tt_push_{lb}(&d->gone, false); "
+        f"d->gone.data[e] = true; d->used--; if (d->keys.len - d->used > d->used + 8) tt_reindex_{m}(d); }}",
         f"static {v} tt_dpop_{m}({ct} *d, {karg}, int line) {{ int64_t h = tt_probe_{m}(d, {kptr}); "
         f"if (h < 0) {{ tt_key_error_{km}(k, line); return {zero(t.value)}; }} int64_t e = d->slots[h]; "
-        f"{v} r = d->vals.data[e]; {drop_key} d->slots[h] = {DELETED}; "
-        f"if (!d->gone.len) for (int64_t i = 0; i < d->keys.len; i++) tt_push_{lb}(&d->gone, false); "
-        f"d->gone.data[e] = true; d->used--; if (d->keys.len - d->used > d->used + 8) tt_reindex_{m}(d); "
-        "return r; }",
+        f"{v} r = d->vals.data[e]; {drop_key} tt_unlink_{m}(d, h); return r; }}",
+        f"static {v} tt_dpopd_{m}({ct} *d, {karg}, {v} dflt) {{ if (!tt_has_{m}(d, k)) return dflt; "
+        f"{n.drop_default} return tt_dpop_{m}(d, k, 0); }}",
+        f"static {opt} tt_dpopo_{m}({ct} *d, {karg}) {{ if (!tt_has_{m}(d, k)) return ({opt}){{0}}; "
+        f"return tt_some_{mangle(OptT(t.value))}(tt_dpop_{m}(d, k, 0)); }}",
+        f"static {pair} tt_popitem_{m}({ct} *d, int line) {{ int64_t e = d->keys.len - 1; "
+        f'while (e >= 0 && !{live_last}) e--; if (e < 0) {{ tt_str s = tt_ascii_view("{EMPTY_POPITEM}", '
+        f"{len(EMPTY_POPITEM)}); tt_key_error_str(&s, line); return ({pair}){{{zero(t.key)}, {zero(t.value)}}}; }} "
+        f"int64_t h = tt_probe_{m}(d, &d->keys.data[e]); {pair} r = {{d->keys.data[e], d->vals.data[e]}}; "
+        f"tt_unlink_{m}(d, h); return r; }}",
     ]
 
 
@@ -110,10 +131,9 @@ def read_functions(t: DictT) -> list[str]:
     if immutable(t.value):
         opt = ctype(OptT(t.value))
         found = duplicate(t.value, "d->vals.data[e]")
-        drop_default = "" if is_copy(t.value) else drop(t.value, "&dflt")
         defs += [
             f"static {v} tt_get_{m}({ct} *d, {karg}, {v} dflt) {{ int64_t e = tt_find_{m}(d, {kptr}); "
-            f"if (e < 0) return dflt; {drop_default} return {found}; }}",
+            f"if (e < 0) return dflt; {n.drop_default} return {found}; }}",
             f"static {opt} tt_dget_{m}({ct} *d, {karg}) {{ int64_t e = tt_find_{m}(d, {kptr}); "
             f"return e < 0 ? ({opt}){{0}} : tt_some_{mangle(OptT(t.value))}({found}); }}",
         ]

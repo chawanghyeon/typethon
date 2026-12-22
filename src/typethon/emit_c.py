@@ -521,7 +521,7 @@ class FuncEmitter:
         if term.callee in STATEMENTS:
             STATEMENTS[term.callee](self, term, types, args)
             return
-        if term.callee is Intrinsic.REPR and types[0] == STR:
+        if (term.callee is Intrinsic.REPR and types[0] == STR) or term.callee is Intrinsic.POPITEM:
             self.unicode.add("repr")
         if term.callee in (Intrinsic.INT, Intrinsic.FLOAT) and types[0] == STR:
             self.unicode.add("int")

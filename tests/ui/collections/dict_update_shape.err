@@ -1,44 +1,32 @@
-error[invalid-argument-type]: argument 1 of `update` must be dict[str, int], got list[tuple[str, int]]
- --> dict_update_shape.py:3:14
-  |
-3 |     e.update(xs)
-  |              ^^
-
-error[unsupported-syntax]: keyword arguments are not supported
- --> dict_update_shape.py:9:5
-  |
-9 |     d.update(b=2)
-  |     ^^^^^^^^^^^^^
-
 error[readonly-parameter]: cannot change read-only parameter `d`
-  --> dict_update_shape.py:14:5
-   |
-14 |     d.update({"b": 2})
-   |     ^
-   = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
+ --> dict_update_shape.py:2:5
+  |
+2 |     d.update({"b": 2})
+  |     ^
+  = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
 
 error[mismatched-types]: dict keys must share one type, got str and int
-  --> dict_update_shape.py:19:15
-   |
-19 |     d.update({1: 1})
-   |               ^
+ --> dict_update_shape.py:7:15
+  |
+7 |     d.update({1: 1})
+  |               ^
 
 error[invalid-arguments]: `update` takes 1 argument(s), got 0
-  --> dict_update_shape.py:24:5
+  --> dict_update_shape.py:12:5
    |
-24 |     d.update()
+12 |     d.update()
    |     ^^^^^^^^^^
 
 error[shared-reference]: `update` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
-  --> dict_update_shape.py:29:5
+  --> dict_update_shape.py:17:5
    |
-29 |     d.update(rows)
+17 |     d.update(rows)
    |     ^^^^^^^^^^^^^^
 
 error[borrow-conflict]: cannot change `d` while looping over it
-  --> dict_update_shape.py:36:9
+  --> dict_update_shape.py:24:9
    |
-36 |         d.update({k + "x": 1})
+24 |         d.update({k + "x": 1})
    |         ^^^^^^^^^^^^^^^^^^^^^^
 
-7 errors
+5 errors

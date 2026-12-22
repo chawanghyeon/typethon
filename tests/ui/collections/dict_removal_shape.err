@@ -1,0 +1,56 @@
+error[invalid-arguments]: `clear` takes 0 argument(s), got 1
+ --> dict_removal_shape.py:6:5
+  |
+6 |     d.clear(1)
+  |     ^^^^^^^^^^
+
+error[invalid-arguments]: `popitem` takes 0 argument(s), got 1
+  --> dict_removal_shape.py:11:5
+   |
+11 |     d.popitem("a")
+   |     ^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `pop` takes 1 argument(s), got 3
+  --> dict_removal_shape.py:16:5
+   |
+16 |     d.pop("a", 1, 2)
+   |     ^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: argument 2 of `pop` must be int, got str
+  --> dict_removal_shape.py:21:16
+   |
+21 |     d.pop("a", "x")
+   |                ^^^
+
+error[invalid-argument-type]: argument 1 of `pop` must be str, got int
+  --> dict_removal_shape.py:26:11
+   |
+26 |     d.pop(1, None)
+   |           ^
+
+error[invalid-argument-type]: `pop` with None cannot tell a missing key from a stored None in dict[str, int | None]
+  --> dict_removal_shape.py:30:5
+   |
+30 |     d.pop("a", None)
+   |     ^^^^^^^^^^^^^^^^
+   = help: use `k in d` and `d.pop(k)`
+
+error[borrow-conflict]: cannot change `d` while looping over it
+  --> dict_removal_shape.py:36:9
+   |
+36 |         d.pop(k, None)
+   |         ^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: keyword arguments are not supported
+  --> dict_removal_shape.py:41:5
+   |
+41 |     d.pop("a", default=1)
+   |     ^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-inout]: an inout argument must be a variable, a field or a list element
+  --> dict_removal_shape.py:51:27
+   |
+51 |     pop_none_of_optionals({})
+   |                           ^^
+
+9 errors

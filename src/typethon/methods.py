@@ -1,11 +1,11 @@
 import ast
 
-from typethon.astutil import placed, source_text
+from typethon.astutil import is_method, named, placed, source_text
 from typethon.class_shape import is_none
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.conversions import STR_CASES, STR_PREDICATES
-from typethon.errors import error_at, help_only
+from typethon.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.program import (
     SET_CHANGES,
     SET_MANY,
@@ -80,10 +80,31 @@ TUPLE_METHODS = ("count", "index")
 METHOD_OWNERS = {
     "list": LIST_METHODS,
     "str": {*STR_OPTIONAL, *STR_SIGNATURES, *STR_RANGED, *SPLITS, "join"},
-    "dict": {"get", "pop", "update", "setdefault", "items", *DICT_VIEWS},
+    "dict": {"get", "pop", "popitem", "clear", "update", "setdefault", "items", *DICT_VIEWS},
     "set": {"add", "discard", "remove", "pop", "clear", *SET_METHODS},
 }
+POURS = {
+    (False, True): Intrinsic.EXTEND,
+    (False, False): Intrinsic.ABSORB,
+    (True, True): Intrinsic.UPDATE_PAIRS,
+    (True, False): Intrinsic.ABSORB_PAIRS,
+}
 SET_UPDATES = {"add": Intrinsic.SET_ADD, "discard": Intrinsic.DISCARD, "remove": Intrinsic.SET_REMOVE}
+
+
+def pair_iterator(e: ast.expr) -> bool:
+    return isinstance(e, ast.GeneratorExp) or (
+        isinstance(e, ast.Call) and (named(e.func, ("zip", "enumerate")) or is_method(e, "items"))
+    )
+
+
+def iterator_update(arg: ast.expr, name: str) -> CompileError:
+    written = f"dict({source_text(arg)})"
+    message = f"`{name}` takes a dict or a list of pairs; an iterator would add its entries one by one as it runs"
+    if isinstance(arg, ast.GeneratorExp):
+        return error_at(arg, Code.INVALID_ARGUMENT_TYPE, message, help_only("write `dict(...)` around it"))
+    fix = Fix(f"write `{written}`", Applicability.UNSAFE, (replaced(arg, written),))
+    return error_at(arg, Code.INVALID_ARGUMENT_TYPE, message, fix)
 
 
 def no_keywords(e: ast.Call) -> None:
@@ -177,11 +198,53 @@ class Methods(CheckContext):
     def poured(self, e: ast.Call, recv: ListT | DictT, name: str) -> Type:
         self.arity(e, e.args, 1, f"`{name}`")
         lent = not shared_items(recv) or self.is_variable_place(e.args[0])
-        self.args(e, [(recv, Mode.READ if lent else Mode.OWN)], f"`{name}`")
-        self.calls[e] = Intrinsic.EXTEND if lent else Intrinsic.ABSORB
+        mode = Mode.READ if lent else Mode.OWN
+        paired = False
+        if isinstance(recv, DictT):
+            paired = self.pairs_argument(e, recv, name, mode)
+        else:
+            self.args(e, [(recv, mode)], f"`{name}`")
         if lent:
             copied_items(recv, e, f"`{name}`")
+        self.calls[e] = POURS[paired, lent]
         return NONE
+
+    def pairs_argument(self, e: ast.Call, recv: DictT, name: str, mode: Mode) -> bool:
+        arg = e.args[0]
+        if pair_iterator(arg):
+            raise iterator_update(arg, name)
+        pairs = ListT(TupleT((recv.key, recv.value)))
+        given = self.expr(arg, pairs if isinstance(arg, ast.List | ast.ListComp) else recv, mode)
+        if given not in (recv, pairs):
+            raise error_at(
+                arg,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"argument 1 of `{name}` must be {show(recv)} or {show(pairs)}, got {show(given)}",
+            )
+        return given == pairs
+
+    def keyword_entries(self, e: ast.Call, recv: DictT) -> None:
+        if not e.keywords:
+            return
+        if recv.key != STR or any(kw.arg is None for kw in e.keywords) or len(e.args) > 1:
+            raise error_at(
+                e,
+                Code.INVALID_ARGUMENTS,
+                f"`update` takes keyword arguments for a dict with `str` keys, after at most one positional argument; "
+                f"got {show(recv)}",
+            )
+        names: list[ast.expr | None] = [placed(ast.Constant(kw.arg), kw) for kw in e.keywords]
+        values = [kw.value for kw in e.keywords]
+        listed = e.args and (isinstance(e.args[0], ast.List) or isinstance(self.variable_place(e.args[0]), ListT))
+        if listed:
+            pairs: list[ast.expr] = [
+                placed(ast.Tuple([ast.Constant(kw.arg), kw.value], ast.Load()), kw.value) for kw in e.keywords
+            ]
+            e.args = [placed(ast.BinOp(e.args[0], ast.Add(), placed(ast.List(pairs, ast.Load()), e)), e)]
+        else:
+            entries = placed(ast.Dict(names, values), e)
+            e.args = [placed(ast.BinOp(e.args[0], ast.BitOr(), entries), e) if e.args else entries]
+        e.keywords = []
 
     def entry_type(self, e: ast.Subscript, base: Type) -> Type:
         assert isinstance(e.slice, ast.Tuple)
@@ -219,11 +282,14 @@ class Methods(CheckContext):
             )
         self.receive(f.value, recv, Mode.READ if name == "get" else Mode.INOUT)
         if name == "update":
+            self.keyword_entries(e, recv)
             return self.poured(e, recv, name)
+        if name == "clear" or name == "popitem":
+            self.args(e, [], f"`{name}`")
+            self.calls[e] = Intrinsic(name)
+            return NONE if name == "clear" else TupleT((recv.key, recv.value))
         if name == "pop":
-            self.args(e, [(recv.key, Mode.READ)], "`pop`")
-            self.calls[e] = Intrinsic.DICT_POP
-            return recv.value
+            return self.dict_pop(e, f, recv)
         if not immutable(recv.value) and len(e.args) != 1:
             raise error_at(
                 f,
@@ -235,11 +301,33 @@ class Methods(CheckContext):
         if not immutable(recv.value):
             self.lookups.add(e)
         if len(e.args) == 1:
-            self.args(e, [(recv.key, Mode.READ)], "`get`")
+            self.dict_args(e, recv, 1, "`get`")
             self.calls[e] = Intrinsic.DICT_GET
             return OptT(recv.value)
-        self.args(e, [(recv.key, Mode.READ), (recv.value, Mode.OWN)], "`get`")
+        self.dict_args(e, recv, 2, "`get`")
         return recv.value
+
+    def dict_pop(self, e: ast.Call, f: ast.Attribute, recv: DictT) -> Type:
+        if len(e.args) == 2 and is_none(e.args[1]):
+            if isinstance(recv.value, OptT):
+                raise error_at(
+                    e,
+                    Code.INVALID_ARGUMENT_TYPE,
+                    f"`pop` with None cannot tell a missing key from a stored None in {show(recv)}",
+                    help_only("use `k in d` and `d.pop(k)`"),
+                )
+            self.arguments[e] = e.args[:1]
+            self.dict_args(e, recv, 1, "`pop`")
+            self.calls[e] = Intrinsic.DICT_POP_OPT
+            return OptT(recv.value)
+        given = len(e.args) == 2
+        self.dict_args(e, recv, 1 + given, "`pop`")
+        self.calls[e] = Intrinsic.DICT_POP_OR if given else Intrinsic.DICT_POP
+        return recv.value
+
+    def dict_args(self, e: ast.Call, recv: DictT, count: int, what: str) -> None:
+        expected: list[tuple[Type | None, Mode]] = [(recv.key, Mode.READ), (recv.value, Mode.OWN)]
+        self.args(e, expected[:count], what)
 
     def str_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
         self.receive(f.value, recv, Mode.READ)

@@ -268,7 +268,7 @@ class Builder(DisplayBuilder):
             if (t, self.prog.types[s.value]) == (INT, INT):
                 self.guard_int(op_name(s.op), (Copy(Place(old)), v), s, where)
             self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
-        elif (isinstance(s.op, ast.Add) and (isinstance(t, ListT) or t == STR)) or isinstance(t, SetT):
+        elif (isinstance(s.op, ast.Add) and (isinstance(t, ListT) or t == STR)) or isinstance(t, SetT | DictT):
             v = self.detached_from(s.target, [s.value]).get(s.value) or self.operand(s.value)
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
             poured = Intrinsic.ABSORB if self.prog.uses[s.value] is Mode.OWN else Intrinsic.EXTEND
@@ -694,6 +694,9 @@ class Builder(DisplayBuilder):
             self.emit_call(concatenation(types[0]), [left, right], dest, None, span_of(e))
         elif isinstance(types[0], SetT):
             self.emit_call(SET_OPERATORS[type(e.op)][0], [left, right], dest, None, span_of(e))
+        elif isinstance(types[0], DictT):
+            merge = Intrinsic.DICT_MERGE if self.prog.uses[e.left] is Mode.OWN else Intrinsic.DICT_UNION
+            self.emit_call(merge, [left, right], dest, None, span_of(e))
         elif types == (INT, INT) and not (isinstance(e.op, ast.Pow) and self.prog.types[e] == FLOAT):
             self.arithmetic(op_name(e.op), (left, right), dest, e, span_of(e))
         else:

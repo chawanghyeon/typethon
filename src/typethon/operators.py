@@ -1,5 +1,6 @@
 import ast
 
+from typethon.astutil import source_text, stands_for
 from typethon.class_shape import is_none
 from typethon.codes import Code
 from typethon.context import CheckContext
@@ -102,6 +103,11 @@ def same_type(left: Type, right: Type, numbers: frozenset[Type], node: ast.AST, 
     return t
 
 
+def operation(node: ast.AST, symbol: str) -> str:
+    written = stands_for(node)
+    return f"`{symbol}`" if isinstance(written, ast.BinOp | ast.AugAssign) else f"`{source_text(node)}`"
+
+
 def exponent(node: ast.AST) -> ast.expr | None:
     return node.right if isinstance(node, ast.BinOp) else node.value if isinstance(node, ast.AugAssign) else None
 
@@ -121,7 +127,7 @@ def gives_float(op: ast.operator, node: ast.AST) -> bool:
 class Operators(CheckContext):
     def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
         left = self.expr(e.left, None, Mode.READ)
-        right = self.expr(e.right, left if isinstance(left, ListT | SetT) else None, Mode.READ)
+        right = self.expr(e.right, left if isinstance(left, ListT | SetT | DictT) else None, Mode.READ)
         return self.binop_type(e.op, left, right, e)
 
     def infer_UnaryOp(self, e: ast.UnaryOp, expected: Type | None, use: Mode) -> Type:
@@ -150,9 +156,9 @@ class Operators(CheckContext):
             return copied_items(TupleT(left.elems + right.elems), node)
         left = same_type(left, right, COMBINED, node, f"unsupported operand types {show(left)} and {show(right)}")
         if isinstance(left, ListT) and isinstance(op, ast.Add):
-            return copied_items(left, node)
-        if isinstance(left, SetT) and type(op) in SET_OPERATORS:
-            return left
+            return copied_items(left, node, operation(node, "+"))
+        if isinstance(left, SetT | DictT) and type(op) in (SET_OPERATORS if isinstance(left, SetT) else (ast.BitOr,)):
+            return left if isinstance(left, SetT) else self.merged(left, node)
         if left in NUMBERS and gives_float(op, node):
             return FLOAT
         if isinstance(op, OPERATORS.get(left, ())):
@@ -164,6 +170,18 @@ class Operators(CheckContext):
             f"unsupported operator for {show(left)}",
             stands if isinstance(left, ParamT) else None,
         )
+
+    def merged(self, t: DictT, node: ast.AST) -> Type:
+        operands: list[ast.expr] = []
+        if isinstance(node, ast.BinOp):
+            operands = [node.left, node.right]
+        elif isinstance(node, ast.AugAssign):
+            operands = [node.value]
+        for operand in operands if shared_items(t) else []:
+            if self.is_variable_place(operand):
+                copied_items(t, node, operation(node, "|"))
+            self.uses[operand] = Mode.OWN
+        return t
 
     def compare(self, e: ast.Compare) -> Type:
         if len(e.ops) != 1:

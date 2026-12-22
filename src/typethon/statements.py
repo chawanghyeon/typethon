@@ -163,7 +163,10 @@ class Statements(CheckContext):
         self.note_change(s.target)
         target = self.place_type(s.target)
         self.check_writable(s.target)
-        poured = isinstance(target, ListT) and isinstance(s.op, ast.Add) and shared_items(target)
+        joined = (isinstance(target, ListT) and isinstance(s.op, ast.Add)) or (
+            isinstance(target, DictT) and isinstance(s.op, ast.BitOr)
+        )
+        poured = joined and shared_items(target)
         taken = poured and not self.is_variable_place(s.value)
         value = self.expr(s.value, target, Mode.OWN if taken else Mode.READ)
         result = target if taken and value == target else self.binop_type(s.op, target, value, s)

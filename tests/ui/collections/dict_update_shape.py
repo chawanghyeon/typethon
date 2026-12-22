@@ -1,15 +1,3 @@
-def pairs(d: dict[str, int], xs: list[tuple[str, int]]) -> None:
-    e = {"a": 1}
-    e.update(xs)
-    print(d, e)
-
-
-def keywords() -> None:
-    d = {"a": 1}
-    d.update(b=2)
-    print(d)
-
-
 def readonly(d: dict[str, int]) -> None:
     d.update({"b": 2})
 
@@ -37,8 +25,6 @@ def in_loop() -> None:
 
 
 def main() -> None:
-    pairs({}, [])
-    keywords()
     readonly({})
     other_type()
     count()

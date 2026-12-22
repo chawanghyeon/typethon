@@ -44,9 +44,13 @@ def whole(parts: list[ast.expr], at: ast.AST) -> ast.expr:
     return parts[0] if len(parts) == 1 else placed(ast.Tuple(parts, ast.Load()), at)
 
 
-def source_text(node: ast.AST) -> str:
+def stands_for(node: ast.AST) -> ast.AST:
     written = vars(node).get("written")
-    return ast.unparse(written.node if isinstance(written, Written) else node)
+    return written.node if isinstance(written, Written) else node
+
+
+def source_text(node: ast.AST) -> str:
+    return ast.unparse(stands_for(node))
 
 
 def tree_text(node: ast.AST) -> str:
@@ -114,6 +118,10 @@ def takes_slice(e: ast.AST) -> TypeGuard[ast.Subscript]:
 
 def named(e: ast.AST | None, names: Container[str]) -> TypeGuard[ast.Name]:
     return isinstance(e, ast.Name) and e.id in names
+
+
+def is_method(e: ast.Call, name: str) -> bool:
+    return isinstance(e.func, ast.Attribute) and e.func.attr == name
 
 
 def int_literal(e: ast.expr) -> int | None:

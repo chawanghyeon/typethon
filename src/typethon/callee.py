@@ -296,7 +296,7 @@ class Callee(Methods):
             )
         if callee is not None:
             return self.user_method(e, f, callee, recv)
-        if f.attr not in KEYWORD_METHODS:
+        if f.attr not in KEYWORD_METHODS and not (isinstance(recv, DictT) and f.attr == "update"):
             no_keywords(e)
         t = self.method(e, f, recv)
         if e not in self.calls:

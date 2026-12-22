@@ -1,0 +1,28 @@
+error[unsupported-syntax]: `dict.fromkeys(xs)` makes a dict whose values are all None, and a dict holds no None values
+ --> dict_fromkeys_shape.py:2:9
+  |
+2 |     d = dict.fromkeys(xs)
+  |         ^^^^^^^^^^^^^^^^^
+  = help: write `list(dict.fromkeys(xs))` to drop duplicates, or `{k: True for k in xs}`
+
+error[shared-reference]: `dict.fromkeys` stores the same object under every key in CPython
+ --> dict_fromkeys_shape.py:7:27
+  |
+7 |     a = dict.fromkeys(xs, [])
+  |                           ^^
+  = help: write the comprehension `{k: ... for k in xs}`, which builds one for each key
+
+error[invalid-arguments]: `dict.fromkeys` takes a constant or a variable as its value, as it evaluates the value once
+  --> dict_fromkeys_shape.py:15:27
+   |
+15 |     a = dict.fromkeys(xs, len(xs))
+   |                           ^^^^^^^
+   = help: keep the value in a variable first
+
+error[invalid-arguments]: `fromkeys` takes 1 or 2 arguments, got 3
+  --> dict_fromkeys_shape.py:20:9
+   |
+20 |     a = dict.fromkeys(xs, 0, 1)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^
+
+4 errors
