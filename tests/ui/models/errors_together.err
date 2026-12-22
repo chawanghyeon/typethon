@@ -1,0 +1,14 @@
+error[unsupported-syntax]: `extra` is "ignore" or "forbid"; "allow" keeps undeclared keys in a `dict[str, Any]`
+ --> errors_together.py:5:37
+  |
+5 |     model_config = ConfigDict(extra="allow")
+  |                                     ^^^^^^^
+  = help: declare the fields the model holds
+
+error[invalid-return-type]: `wrong` must return int, got str
+  --> errors_together.py:11:5
+   |
+11 |     return "a"
+   |     ^^^^^^^^^^
+
+2 errors

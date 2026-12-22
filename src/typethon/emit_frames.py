@@ -13,12 +13,13 @@ from typethon.types import FRAME_FUTURES, NONE, AsyncIterT, CoroT, IterT, Kind, 
 class FrameEmitter(FuncEmitter):
     def __init__(self, prog: Program, body: Body, literals: Literals) -> None:
         super().__init__(prog, body, literals)
-        t = prog.funcs[body.name].ret
-        assert isinstance(t, IterT | CoroT)
-        self.frame = t
+        func = prog.funcs[body.name]
+        assert isinstance(func.ret, IterT | CoroT)
+        self.frame = func.ret
+        self.heap = type(func.ret) is IterT and func.recursive
 
     def slot(self, local: int) -> str:
-        return f"g->_{local}"
+        return f"{generators.locals_of(self.heap)}{local}"
 
     def frame_name(self) -> str:
         return ctype(self.frame)
@@ -27,6 +28,8 @@ class FrameEmitter(FuncEmitter):
         return f"static {self.frame_name()} {c_function(self.body.name)}({self.params()})"
 
     def creation(self) -> str:
+        if self.heap and isinstance(self.frame, IterT):
+            return generators.boxed_creation(self.frame, self.creation_prototype(), self.body.arg_count)
         return coroutines.creation(self.frame_name(), self.creation_prototype(), self.body.arg_count)
 
     def owned(self) -> list[tuple[int, Type]]:
@@ -38,6 +41,8 @@ class FrameEmitter(FuncEmitter):
         return [f"{self.local_type(i)} _{i}" for i, d in held if d.ty != NONE and d.kind is not Kind.GLOBAL]
 
     def struct(self) -> str:
+        if self.heap and isinstance(self.frame, IterT):
+            return generators.frame_def(self.frame, self.frame_fields())
         return coroutines.struct_def(self.frame_name(), self.frame_fields())
 
 
@@ -58,10 +63,12 @@ class GeneratorEmitter(FrameEmitter):
     def run(self) -> str:
         t = self.iterator
         body = [*generators.dispatch(self.body, t.item), *self.blocks()]
-        return "\n".join([self.creation(), f"{resume_prototype(t)} {{", *body, "}", drop_function(t, self.owned())])
+        return "\n".join(
+            [self.creation(), f"{resume_prototype(t)} {{", *body, "}", drop_function(t, self.owned(), self.heap)]
+        )
 
     def finished(self) -> str:
-        return f"g->state = {DONE}; return {zero(self.iterator.item)};"
+        return f"{generators.release(self.heap)}g->state = {DONE}; return {zero(self.iterator.item)};"
 
     def terminator(self, term: Terminator) -> None:
         if isinstance(term, Yield):
@@ -218,6 +225,10 @@ def emitter(prog: Program, body: Body, literals: Literals) -> FuncEmitter:
     return (GeneratorEmitter if generator else FuncEmitter)(prog, body, literals)
 
 
+def heap_iterators(order: list[FrameEmitter]) -> list[IterT]:
+    return [e.frame for e in order if e.heap and isinstance(e.frame, IterT)]
+
+
 def frame_structs(emitters: list[FrameEmitter]) -> list[str]:
     by_type: dict[Type, FrameEmitter] = {e.frame: e for e in emitters}
     order: list[FrameEmitter] = []
@@ -226,8 +237,9 @@ def frame_structs(emitters: list[FrameEmitter]) -> list[str]:
         if e in order:
             return
         for decl in e.body.locals:
-            if decl.ref is None and decl.ty in by_type and not isinstance(decl.ty, AsyncIterT):
-                visit(by_type[decl.ty])
+            held = by_type.get(decl.ty) if decl.ref is None else None
+            if held is not None and not held.heap and not isinstance(decl.ty, AsyncIterT):
+                visit(held)
         order.append(e)
 
     for e in emitters:
@@ -237,4 +249,7 @@ def frame_structs(emitters: list[FrameEmitter]) -> list[str]:
         f"typedef {ctype(e.frame)} *{ctype(replace(e.frame, boxed=True))};" for e in order if isinstance(e.frame, CoroT)
     ]
     pointers = [f"typedef {e.frame_name()} *{ctype(e.frame)};" for e in order if isinstance(e.frame, AsyncIterT)]
-    return typedefs + boxes + pointers + [e.struct() for e in order]
+    held = heap_iterators(order)
+    frames = [f"typedef struct {generators.frame_type(t)} {generators.frame_type(t)};" for t in held]
+    handles = [generators.handle_def(t) for t in held]
+    return typedefs + boxes + pointers + frames + handles + [e.struct() for e in order]

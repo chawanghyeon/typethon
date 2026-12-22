@@ -4,6 +4,12 @@ error[invalid-generic]: `T` is a type variable, so it appears only in a function
 8 | def made() -> T:
   |               ^
 
+error[invalid-generic]: `T` is a type variable, so it appears only in a function whose parameters use it or a class that lists it in `Generic[...]`
+  --> generic_definitions.py:13:16
+   |
+13 |     kept: list[T] = []
+   |                ^
+
 error[invalid-generic]: a `Sequence` parameter is read-only; it is not `inout`
   --> generic_definitions.py:17:21
    |
@@ -17,4 +23,4 @@ error[invalid-generic]: `Sequence[...]` is only the type of a parameter of a top
    |                                ^^^^^^^^^^^^^
    = help: name the concrete type here, such as `list[int]`
 
-3 errors
+4 errors

@@ -5,4 +5,11 @@ error[missing-import]: `os.getcwd` is used without `import os`
   |           ^^^^^^^^^
   = help: add `import os` (safe fix)
 
-1 error
+error[missing-import]: `time.sleep` is used without `import time`
+ --> system_missing_import.py:3:5
+  |
+3 |     time.sleep(0)
+  |     ^^^^^^^^^^
+  = help: add `import time` (safe fix)
+
+2 errors

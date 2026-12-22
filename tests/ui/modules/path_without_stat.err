@@ -4,4 +4,10 @@ error[unresolved-attribute]: typethon's `Path` has no method `stat`
 6 |     print(p.stat())
   |           ^^^^^^
 
-1 error
+error[invalid-call]: `suffix` is a property of a `Path`, read without `()`
+ --> path_without_stat.py:7:11
+  |
+7 |     print(p.suffix())
+  |           ^^^^^^^^^^
+
+2 errors

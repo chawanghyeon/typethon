@@ -639,6 +639,7 @@ class Func:
     type_args: dict[str, Type] = field(default_factory=dict)
     patterns: dict[str, ast.expr] = field(default_factory=dict)
     template: str | None = None
+    recursive: bool = False
 
     @property
     def receiver(self) -> bool:

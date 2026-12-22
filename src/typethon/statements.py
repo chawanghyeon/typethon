@@ -11,6 +11,7 @@ from typethon.astutil import (
     method_call,
     placed,
     plain_names,
+    read_names,
     same_expression,
     side_by_side,
     source_text,
@@ -64,7 +65,6 @@ from typethon.types import (
     shared_items,
     show,
 )
-from typethon.unpacking import read_names
 
 DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)
 

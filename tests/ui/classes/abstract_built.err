@@ -5,4 +5,11 @@ error[invalid-call]: Can't instantiate abstract class Shape with abstract method
    |           ^^^^^^^
    = help: build a subclass that defines `area`, `name`
 
-1 error
+error[invalid-call]: Can't instantiate abstract class Half with abstract method name
+  --> abstract_built.py:19:11
+   |
+19 |     print(Half().area())
+   |           ^^^^^^
+   = help: build a subclass that defines `name`
+
+2 errors

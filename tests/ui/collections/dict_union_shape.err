@@ -34,11 +34,29 @@ error[mismatched-types]: dict keys must share one type, got str and int
 36 |     print(d | {1: 1})
    |                ^
 
+error[unsupported-operator]: unsupported operand types dict[str, int] and list[tuple[str, int]]
+  --> dict_union_shape.py:37:11
+   |
+37 |     print(d | [("a", 2)])
+   |           ^^^^^^^^^^^^^^
+
 error[unsupported-operator]: unsupported operator for dict[str, int]
   --> dict_union_shape.py:43:11
    |
 43 |     print(d + e)
    |           ^^^^^
+
+error[unsupported-operator]: unsupported operator for dict[str, int]
+  --> dict_union_shape.py:44:11
+   |
+44 |     print(d & e)
+   |           ^^^^^
+
+error[unsupported-operator]: unsupported operator for dict[str, int]
+  --> dict_union_shape.py:45:5
+   |
+45 |     d += e
+   |     ^^^^^^
 
 error[borrow-conflict]: cannot change `d` while looping over it
   --> dict_union_shape.py:52:9
@@ -46,4 +64,4 @@ error[borrow-conflict]: cannot change `d` while looping over it
 52 |         d |= {k + "x": 1}
    |         ^
 
-8 errors
+11 errors

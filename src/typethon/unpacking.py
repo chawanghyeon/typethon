@@ -2,7 +2,7 @@ import ast
 import copy
 from collections.abc import Callable, Container
 
-from typethon.astutil import Comprehension, impure, loaded, placed
+from typethon.astutil import Comprehension, impure, loaded, placed, read_names
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.program import Taken, Taking, taken_from
@@ -42,10 +42,6 @@ def too_few(sequence: ast.expr, needed: int, node: ast.AST) -> ast.stmt:
     error = placed(ast.Call(loaded("ValueError", node), [message], []), node)
     short = compared(length_of(sequence), ast.Lt(), number(needed, node), node)
     return placed(ast.If(short, [placed(ast.Raise(error), node)], []), node)
-
-
-def read_names(e: ast.expr) -> set[str]:
-    return {n.id for n in ast.walk(e) if isinstance(n, ast.Name)}
 
 
 def stored_names(target: ast.Tuple, getters: Container[str]) -> set[str]:

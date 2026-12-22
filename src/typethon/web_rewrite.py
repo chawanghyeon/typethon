@@ -133,7 +133,9 @@ class Names(ast.NodeTransformer):
     def canonical(self, node: ast.expr, leaf: str) -> ast.expr:
         if leaf not in CANONICAL:
             raise error_at(
-                node, Code.UNSUPPORTED_SYNTAX, f"`{source_text(node)}` is written only as a parameter of a route"
+                node,
+                Code.UNSUPPORTED_SYNTAX,
+                f"`{source_text(node)}` is not supported here: it marks a route parameter, or is not available yet",
             )
         return placed(ast.Name(CANONICAL[leaf], ast.Load()), node)
 

@@ -3,7 +3,7 @@ from collections.abc import Callable
 from types import UnionType
 from typing import TypeGuard
 
-from typethon.astutil import is_none, is_not, is_store
+from typethon.astutil import is_none, is_not, is_store, names_within
 from typethon.context import CheckContext, LoopExits, Narrowed, R
 from typethon.errors import CompileError, span_of
 from typethon.types import NONE, LitT, Mode, OptT, Type, UnionT, immutable, joined_literal
@@ -51,6 +51,10 @@ def members(t: Type) -> list[Type]:
     return [*parts, *([inner] if isinstance(t, OptT) else [])]
 
 
+def tested(s: ast.AST) -> list[ast.expr]:
+    return [s.test] if isinstance(s, ast.If | ast.While | ast.Assert) else []
+
+
 def possible(narrowed: Narrowed, key: str, t: OptT | UnionT) -> list[Type]:
     found = narrowed.get(f"{key}.|")
     if isinstance(found, UnionT):
@@ -78,15 +82,48 @@ class Narrowing(CheckContext):
         saved = dict(self.narrowed)
         self.killed.append(set())
         for s in body:
-            self.stmt(s)
-            if isinstance(s, ast.Assert):
-                self.narrow(self.narrowing(s.test)[0])
+            self.attempt(s)
         end = None if exits(body) else dict(self.narrowed)
         killed = self.killed.pop()
         if self.killed:
             self.killed[-1] |= killed
         self.narrowed = {k: v for k, v in saved.items() if k not in killed}
         return end
+
+    def attempt(self, s: ast.stmt) -> None:
+        before = (dict(self.narrowed), self.loops, self.handling)
+        depths = [(held, len(held)) for held in (self.killed, self.exits, self.key_loops)]
+        try:
+            self.stmt(s)
+            if isinstance(s, ast.Assert):
+                self.narrow(self.narrowing(s.test)[0])
+        except CompileError as e:
+            self.recover(e)
+            self.narrowed, self.loops, self.handling = before
+            for held, depth in depths:
+                del held[depth:]
+            self.kill_assigned([s], lent=True)
+            self.poison(s)
+
+    def recover(self, e: CompileError) -> None:
+        if self.strict or self.module.modes.size != self.known_modes:
+            raise e
+        func = self.current()
+        self.errors.record(e, func.node, self.copies.get(func.node))
+
+    def poison(self, s: ast.AST) -> None:
+        names = names_within(s)
+        tests = [n for t in tested(s) for n in names_within(t)]
+        stored = {self.bindings.key(n) for n in names if isinstance(n.ctx, ast.Store)}
+        filled = {self.bindings.key(n) for n in names} & set(self.partial)
+        narrowed = {self.bindings.key(n) for n in tests} & set(self.current().vars)
+        self.poisoned |= stored | filled | narrowed
+        for key in filled:
+            del self.partial[key]
+
+    def require_known(self, e: ast.Name) -> None:
+        if self.bindings.key(e) in self.poisoned:
+            raise CompileError()
 
     def narrow_stored(self, s: ast.Assign, read_back: bool) -> None:
         key, declared = self.path_key(s.targets[0]), self.types.get(s.targets[0])

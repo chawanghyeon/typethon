@@ -5,4 +5,11 @@ error[invalid-assignment]: cannot change `h.outer`: `Holder` is a frozen datacla
    |     ^^^^^^^
    = help: build a new `Holder` with the changed value
 
-1 error
+error[invalid-assignment]: cannot change `o.inner.n`: `Inner` is a frozen dataclass
+  --> dataclass_frozen_mutable_field.py:24:5
+   |
+24 |     o.inner.n = 5
+   |     ^^^^^^^^^
+   = help: build a new `Inner` with the changed value
+
+2 errors

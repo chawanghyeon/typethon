@@ -114,6 +114,8 @@ class Diagnostics:
     def __init__(self) -> None:
         self.found: list[Diagnostic] = []
         self.broken: set[ast.AST] = set()
+        self.floor = 0
+        self.raised = False
         self.shown: dict[str, str] = {}
         self.library_at = FILE_START
         self.files: list[SourceFile] = []
@@ -131,23 +133,46 @@ class Diagnostics:
             fix = Fix(restore(fix.message, self.renames), fix.applicability, edits)
         return Diagnostic(d.code, restore(d.message, self.renames), placed_in(d.span, home), notes, fix)
 
+    def record(
+        self, e: CompileError, node: ast.AST | None = None, note: Note | None = None, file: int | None = None
+    ) -> None:
+        noted = [replace(d, notes=(*d.notes, note)) for d in e.diagnostics] if note else e.diagnostics
+        noted = [replace(d, message=d.message.replace(CHANGING_COPY, "")) for d in noted]
+        noted = [self.anchored(d, file) for d in noted]
+        seen = {(d.code, d.message, d.span) for d in self.found}
+        self.found += [d for d in noted if (d.code, d.message, d.span) not in seen]
+        self.raised = self.raised or bool(noted)
+        if node is not None:
+            self.broken.add(node)
+
     @contextmanager
     def within(self, node: ast.AST | None = None, note: Note | None = None, file: int | None = None) -> Generator[None]:
         try:
             yield
         except CompileError as e:
-            noted = [replace(d, notes=(*d.notes, note)) for d in e.diagnostics] if note else e.diagnostics
-            noted = [replace(d, message=d.message.replace(CHANGING_COPY, "")) for d in noted]
-            noted = [self.anchored(d, file) for d in noted]
-            seen = {(d.code, d.message, d.span) for d in self.found}
-            self.found += [d for d in noted if (d.code, d.message, d.span) not in seen]
-            if node is not None:
-                self.broken.add(node)
+            self.record(e, node, note, file)
+
+    def forget(self, followers: list[Diagnostic]) -> None:
+        self.found = [d for d in self.found if self.outside_library(d) not in followers]
+
+    def restart(self) -> None:
+        self.floor = len(self.found)
+        self.raised = False
+
+    def since_restart(self) -> list[Diagnostic]:
+        return [self.outside_library(d) for d in self.found[self.floor :]]
+
+    def failure(self) -> CompileError:
+        order = sorted(self.localized(), key=lambda d: (-file_slot(d.span), d.span.line, d.span.col))
+        return CompileError(*order, files=self.files)
 
     def abort_if_errors(self) -> None:
+        if self.raised:
+            raise self.failure()
+
+    def finish(self) -> None:
         if self.found:
-            order = sorted(self.localized(), key=lambda d: (-file_slot(d.span), d.span.line, d.span.col))
-            raise CompileError(*order, files=self.files)
+            raise self.failure()
 
     def localized(self) -> list[Diagnostic]:
         seen: set[tuple[Code, str, Span]] = set()

@@ -19,6 +19,7 @@ from typethon.astutil import (
     named,
     names_of,
     placed,
+    read_names,
     source_text,
     starred,
     whole,
@@ -44,7 +45,7 @@ from typethon.syntax import BUILTINS, Module, is_callable, is_generic, store_nam
 from typethon.system_rewrite import SystemRewriter, SystemScope, logs_to_stdout
 from typethon.templates import TemplateRewriter
 from typethon.types import BUILTIN_CLASSES
-from typethon.unpacking import NestedTargets, StarRewriter, assigned, compared, read_names, simple_root
+from typethon.unpacking import NestedTargets, StarRewriter, assigned, compared, simple_root
 
 KEYED = ("sorted", "min", "max")
 NOT_A_KEY = "`key` takes a lambda or the name of a function"

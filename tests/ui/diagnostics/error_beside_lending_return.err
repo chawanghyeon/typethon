@@ -1,0 +1,7 @@
+error[invalid-assignment]: cannot assign str to `first` of type int
+  --> error_beside_lending_return.py:13:18
+   |
+13 |     first: int = "one"
+   |                  ^^^^^
+
+1 error

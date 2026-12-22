@@ -187,6 +187,7 @@ class Module:
     systems: set[str] = field(default_factory=set)
     loggers: dict[str, str] = field(default_factory=dict)
     modes: Modes = field(default_factory=Modes)
+    gone: set[str] = field(default_factory=set)
 
     def bases(self) -> dict[str, str]:
         return {node.name: base_name(node) for node in self.exceptions} | self.thrown.bases

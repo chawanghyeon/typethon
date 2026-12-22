@@ -4,4 +4,16 @@ error[invalid-assignment]: cannot assign set[int] to `a` of type frozenset[int]
 6 |     a: frozenset[int] = {1, 2}
   |                         ^^^^^^
 
-1 error
+error[invalid-assignment]: cannot assign frozenset[int] to `b` of type set[int]
+ --> frozenset_is_not_set.py:7:19
+  |
+7 |     b: set[int] = frozenset({1, 2})
+  |                   ^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `total` must be frozenset[int], got set[int]
+ --> frozenset_is_not_set.py:8:17
+  |
+8 |     print(total({1, 2}), a, b)
+  |                 ^^^^^^
+
+3 errors

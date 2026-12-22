@@ -4,4 +4,16 @@ error[invalid-argument-type]: argument 1 of the update of `name` must be str, go
 14 |     changed = item.model_copy(update={"name": 1})
    |                                               ^
 
-1 error
+error[mismatched-types]: dict values must share one type, got Any and Item
+  --> json_not_native.py:15:36
+   |
+15 |     box: dict[str, Any] = {"item": item}
+   |                                    ^^^^
+
+error[invalid-argument-type]: `json.dumps` writes dict, list, str, int, float, bool and None values; CPython raises TypeError for Item
+  --> json_not_native.py:16:22
+   |
+16 |     print(json.dumps(item), json.dumps({1, 2}), changed, box)
+   |                      ^^^^
+
+3 errors

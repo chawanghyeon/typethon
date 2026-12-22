@@ -1,0 +1,7 @@
+error[invalid-return-type]: `wrong` must return int, got str
+ --> top_level_error_spares_bodies.py:5:5
+  |
+5 |     return "a"
+  |     ^^^^^^^^^^
+
+1 error

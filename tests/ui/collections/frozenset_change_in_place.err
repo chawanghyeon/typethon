@@ -5,4 +5,25 @@ error[unresolved-attribute]: a frozenset has no method `update`, as it cannot be
   |     ^^^^^^^^^^^^
   = help: annotate set[int] to change it in place, or build a new frozenset
 
-1 error
+error[unresolved-attribute]: a frozenset has no method `discard`, as it cannot be changed
+ --> frozenset_change_in_place.py:4:5
+  |
+4 |     items.discard(1)
+  |     ^^^^^^^^^^^^^
+  = help: annotate set[int] to change it in place, or build a new frozenset
+
+error[unresolved-attribute]: a frozenset has no method `clear`, as it cannot be changed
+ --> frozenset_change_in_place.py:5:5
+  |
+5 |     items.clear()
+  |     ^^^^^^^^^^^
+  = help: annotate set[int] to change it in place, or build a new frozenset
+
+error[unresolved-attribute]: a frozenset has no method `pop`, as it cannot be changed
+ --> frozenset_change_in_place.py:6:11
+  |
+6 |     print(items.pop())
+  |           ^^^^^^^^^
+  = help: annotate set[int] to change it in place, or build a new frozenset
+
+4 errors

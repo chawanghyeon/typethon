@@ -34,6 +34,7 @@ from typethon.extension import extension_source
 from typethon.fs_lower import lower_files
 from typethon.function_rules import check_function_rules
 from typethon.hashing import expand_imports
+from typethon.items import Items
 from typethon.json_value import lower_json
 from typethon.keywords import lower_keywords
 from typethon.lower import functions, lower_module
@@ -42,7 +43,7 @@ from typethon.model_web import check_schema_names, finish_models
 from typethon.models import lower_models
 from typethon.modes import Modes
 from typethon.program import Fresh, Program
-from typethon.project import Origin, join, module_origin, parse, restored_c
+from typethon.project import Joined, Origin, join, module_origin, parse, restored_c
 from typethon.ranges import remove_proved_checks
 from typethon.re_module import lower_re
 from typethon.resolve import resolve_module
@@ -99,14 +100,7 @@ def serves(source: str, origin: Origin | None = None) -> bool:
     return finds_app(tree, unit_of(tree))
 
 
-def front_end(
-    source: str,
-    errors: Diagnostics,
-    executable: bool = True,
-    modes: Modes | None = None,
-    origin: Origin | None = None,
-) -> Program:
-    joined = join(parse(source), source, origin, errors, executable)
+def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
     tree = joined.tree
     lower_files(tree, errors)
     include_library(tree, errors, executable)
@@ -114,7 +108,6 @@ def front_end(
     regexes = lower_re(tree, errors)
     lower_urls(tree, errors)
     sqlite = collect_sqlite(tree, errors, executable)
-    modes = modes or Modes()
     web = collect_web(tree, errors, modes.reshaped, joined.renames)
     CoroutineNodes().visit(tree)
     models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
@@ -122,6 +115,7 @@ def front_end(
     lower_keywords(tree)
     modes.add_copies(tree)
     module = validate(tree, errors, executable, web is not None, joined.top)
+    module.gone = gone
     check_function_rules(module, errors)
     module.modes = modes
     fresh = Fresh()
@@ -142,6 +136,33 @@ def front_end(
     if web is not None:
         check_schema_names(prog, errors)
     return prog
+
+
+def front_end(
+    source: str,
+    errors: Diagnostics,
+    executable: bool = True,
+    modes: Modes | None = None,
+    origin: Origin | None = None,
+) -> Program:
+    modes = modes or Modes()
+    known, items, dropped = modes.size, None, set[int]()
+    while True:
+        errors.restart()
+        joined = join(parse(source), source, origin, errors, executable)
+        items = items or Items(joined.tree)
+        joined.tree.body = [node for i, node in enumerate(joined.tree.body) if i not in dropped]
+        try:
+            prog = stages(joined, items.gone(dropped), errors, executable, modes)
+            errors.forget(items.follow_ups(errors.localized(), dropped))
+            return prog
+        except CompileError as e:
+            errors.record(e)
+            errors.forget(items.follow_ups(errors.localized(), dropped))
+            more = items.doomed(errors.since_restart(), dropped) if modes.size == known else None
+            if more is None:
+                raise errors.failure() from None
+            dropped = more
 
 
 def checked_bodies(
@@ -166,7 +187,7 @@ def checked_bodies(
 def lower(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
     with written_names_only(source):
         prog, bodies, errors = checked_bodies(source, executable, Modes(), origin)
-        errors.abort_if_errors()
+        errors.finish()
     remove_proved_checks(bodies, prog.fields())
     elaborate_drops(bodies, prog.fields())
     return prog, bodies
@@ -194,7 +215,7 @@ def checked_mir(source: str, origin: Origin | None = None) -> tuple[list[Body], 
     errors = Diagnostics()
     with written_names_only(source):
         prog = front_end(source, errors, origin=origin)
-        errors.abort_if_errors()
+        errors.finish()
     return build_mir(prog, errors.broken), prog.renames
 
 

@@ -104,7 +104,11 @@ class Displays(CheckContext):
 
     def gathered(self, e: ast.expr, name: str, steps: ast.stmt, mode: Gather, elem: Type | None) -> Type:
         self.collected[name] = COLLECTED.get(mode, elem)
-        self.stmt(steps)
+        self.strict += 1
+        try:
+            self.stmt(steps)
+        finally:
+            self.strict -= 1
         t = self.collected.pop(name)
         assert t is not None
         result = ListT(t) if mode is Gather.LIST else set_type(t, e) if mode is Gather.SET else t

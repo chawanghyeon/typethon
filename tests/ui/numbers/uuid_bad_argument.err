@@ -4,4 +4,10 @@ error[invalid-argument-type]: `UUID` takes a str, got int
 5 |     print(UUID(5))
   |           ^^^^^^^
 
-1 error
+error[unresolved-attribute]: a UUID has `hex`, not `foo`
+ --> uuid_bad_argument.py:6:11
+  |
+6 |     print(UUID("a").foo)
+  |           ^^^^^^^^^^^^^
+
+2 errors

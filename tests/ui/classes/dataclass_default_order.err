@@ -4,4 +4,10 @@ error[invalid-class-definition]: field `c` needs a default because an earlier fi
 8 |     c: int
   |     ^^^^^^
 
-1 error
+error[invalid-class-definition]: field `b` needs a default because an earlier field has one, as in CPython
+  --> dataclass_default_order.py:14:5
+   |
+14 |     b: int
+   |     ^^^^^^
+
+2 errors

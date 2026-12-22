@@ -1,7 +1,38 @@
+error[mismatched-types]: items must share one type, got int and str
+ --> spread_shapes.py:2:16
+  |
+2 |     return [1, *["a"]]
+  |                ^^^^^^
+
+error[invalid-argument-type]: `**` takes a dict, got list[int]
+ --> spread_shapes.py:6:15
+  |
+6 |     return {**xs}
+  |               ^^
+
+error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got int
+  --> spread_shapes.py:10:14
+   |
+10 |     return [*3]
+   |              ^
+
+error[mismatched-types]: entries must share one type, got dict[str, int] and dict[int, int]
+  --> spread_shapes.py:14:18
+   |
+14 |     return {**d, 1: 2}
+   |                  ^
+
 error[unsupported-syntax]: a tuple target takes one `*name`
   --> spread_shapes.py:18:8
    |
 18 |     a, *b, *c = xs
    |        ^^
 
-1 error
+error[invalid-assignment]: `*rest` takes the rest of a list, a `tuple[T, ...]` or a str, and a tuple[int, str, int] has a type for each of its items
+  --> spread_shapes.py:23:12
+   |
+23 |     first, *rest = t
+   |            ^^^^^
+   = help: index the items, like `t[0]`, or hold them in a list
+
+6 errors

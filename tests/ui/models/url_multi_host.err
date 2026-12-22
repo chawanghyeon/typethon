@@ -4,4 +4,22 @@ error[unresolved-attribute]: `PostgresDsn` has no field `host`
 10 |     print(db.host)
    |           ^^^^^^^
 
-1 error
+error[unresolved-attribute]: unknown method `hosts`
+  --> url_multi_host.py:11:11
+   |
+11 |     print(db.hosts())
+   |           ^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `Link` must be HttpUrl, got str
+  --> url_multi_host.py:12:21
+   |
+12 |     print(Link(home="http://example.com"))
+   |                     ^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-reference]: `UrlConstraints` is not defined
+  --> url_multi_host.py:13:11
+   |
+13 |     print(UrlConstraints(max_length=3))
+   |           ^^^^^^^^^^^^^^
+
+4 errors

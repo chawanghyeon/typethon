@@ -4,4 +4,28 @@ error[invalid-argument-type]: the encoding must be a string literal, as typethon
 4 |     print(text.encode(name))
   |                       ^^^^
 
-1 error
+error[invalid-arguments]: typethon supports the encodings utf-8, ascii and latin-1, not 'utf-16'
+ --> bytes_codec_choice.py:5:23
+  |
+5 |     print(text.encode("utf-16"))
+  |                       ^^^^^^^^
+
+error[invalid-arguments]: typethon supports the error handlers strict, ignore and replace, not 'surrogateescape'
+ --> bytes_codec_choice.py:6:32
+  |
+6 |     print(text.encode("utf-8", "surrogateescape"))
+  |                                ^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: unknown encoding 'nope'
+ --> bytes_codec_choice.py:7:25
+  |
+7 |     print(b"abc".decode("nope"))
+  |                         ^^^^^^
+
+error[invalid-argument-type]: `errors` must be a string literal, as typethon picks the codec when it compiles
+ --> bytes_codec_choice.py:8:32
+  |
+8 |     print(b"abc".decode(errors=1))
+  |                                ^
+
+5 errors

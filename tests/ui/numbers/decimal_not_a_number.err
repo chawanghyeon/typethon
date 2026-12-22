@@ -4,4 +4,10 @@ error[invalid-argument-type]: `Decimal` takes a str, int, float or Decimal, got 
 5 |     print(Decimal([1, 2]))
   |           ^^^^^^^^^^^^^^^
 
-1 error
+error[invalid-arguments]: `Decimal` takes 1 argument(s), got 2
+ --> decimal_not_a_number.py:6:11
+  |
+6 |     print(Decimal("1", "2"))
+  |           ^^^^^^^^^^^^^^^^^
+
+2 errors

@@ -1,0 +1,37 @@
+error[invalid-assignment]: cannot assign str to `total` of type int
+ --> statement_errors_together.py:2:18
+  |
+2 |     total: int = "zero"
+  |                  ^^^^^^
+
+error[unresolved-attribute]: unknown method `missing`
+ --> statement_errors_together.py:4:10
+  |
+4 |     ys = xs.missing()
+  |          ^^^^^^^^^^
+
+error[unresolved-reference]: `undefined` is not defined
+ --> statement_errors_together.py:6:11
+  |
+6 |     print(undefined)
+  |           ^^^^^^^^^
+
+error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got int
+ --> statement_errors_together.py:7:14
+  |
+7 |     for v in 5:
+  |              ^
+
+error[unresolved-reference]: `also_undefined` is not defined
+ --> statement_errors_together.py:9:15
+  |
+9 |         print(also_undefined)
+  |               ^^^^^^^^^^^^^^
+
+error[invalid-return-type]: `other` must return int, got str
+  --> statement_errors_together.py:14:5
+   |
+14 |     return "a"
+   |     ^^^^^^^^^^
+
+6 errors

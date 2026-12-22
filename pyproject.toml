@@ -64,6 +64,7 @@ layers = [
     "serve",
     "backend",
     "driver",
+    "items",
     "stub",
     "extension",
     "emit_c",

@@ -24,11 +24,47 @@ error[invalid-argument-type]: argument 1 of `update` must be dict[str, int] or l
 21 |     d.update(xs)
    |              ^^
 
+error[invalid-argument-type]: argument 1 of `update` must be dict[str, int] or list[tuple[str, int]], got list[tuple[str, int, int]]
+  --> dict_update_pairs_shape.py:22:14
+   |
+22 |     d.update(ys)
+   |              ^^
+
+error[invalid-argument-type]: argument 1 of `update` must be dict[str, int] or list[tuple[str, int]], got list[str]
+  --> dict_update_pairs_shape.py:23:14
+   |
+23 |     d.update(zs)
+   |              ^^
+
+error[invalid-argument-type]: argument 1 of `update` must be dict[str, int] or list[tuple[str, int]], got list[tuple[str, str]]
+  --> dict_update_pairs_shape.py:24:14
+   |
+24 |     d.update([("b", "c")])
+   |              ^^^^^^^^^^^^
+
 error[invalid-arguments]: `update` takes keyword arguments for a dict with `str` keys, after at most one positional argument; got dict[int, int]
   --> dict_update_pairs_shape.py:29:5
    |
 29 |     d.update(a=1)
    |     ^^^^^^^^^^^^^
+
+error[mismatched-types]: dict values must share one type, got int and str
+  --> dict_update_pairs_shape.py:31:16
+   |
+31 |     e.update(b="c")
+   |                ^^^
+
+error[invalid-arguments]: `update` takes keyword arguments for a dict with `str` keys, after at most one positional argument; got dict[str, int]
+  --> dict_update_pairs_shape.py:32:5
+   |
+32 |     e.update({"a": 1}, {"b": 2}, c=3)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `update` takes keyword arguments for a dict with `str` keys, after at most one positional argument; got dict[str, int]
+  --> dict_update_pairs_shape.py:33:5
+   |
+33 |     e.update(**{"d": 4})
+   |     ^^^^^^^^^^^^^^^^^^^^
 
 error[shared-reference]: `d.update(pairs, c=[3])` puts the same tuple[str, list[int]] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
   --> dict_update_pairs_shape.py:39:5
@@ -36,4 +72,4 @@ error[shared-reference]: `d.update(pairs, c=[3])` puts the same tuple[str, list[
 39 |     d.update(pairs, c=[3])
    |     ^^^^^^^^^^^^^^^^^^^^^^
 
-6 errors
+12 errors

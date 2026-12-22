@@ -1,3 +1,15 @@
+error[invalid-format]: `format` of `logging.basicConfig` is written out, so typethon checks it
+ --> logging_formats.py:7:32
+  |
+7 |     logging.basicConfig(format=fmt)
+  |                                ^^^
+
+error[invalid-format]: `%(filename)s` is not a field of a log record typethon supports
+  --> logging_formats.py:11:32
+   |
+11 |     logging.basicConfig(format="%(filename)s %(message)s")
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
 error[invalid-format]: a log message with arguments is a text written out
   --> logging_formats.py:15:17
    |
@@ -22,4 +34,4 @@ error[unsupported-syntax]: `logger` is a logger, which is used through its metho
 27 |     kept = logger
    |            ^^^^^^
 
-4 errors
+6 errors

@@ -5,4 +5,24 @@ error[unresolved-attribute]: `bytes` has no method `copy` in typethon
   |           ^^^^^^^^^
   = help: it has count, decode, endswith, find, hex, join, lower, lstrip, replace, rsplit, rstrip, split, startswith, strip, upper
 
-1 error
+error[unresolved-attribute]: `bytes` has no method `title` in typethon
+ --> bytes_methods_unsupported.py:4:11
+  |
+4 |     print(data.title())
+  |           ^^^^^^^^^^
+  = help: it has count, decode, endswith, find, hex, join, lower, lstrip, replace, rsplit, rstrip, split, startswith, strip, upper
+
+error[invalid-argument-type]: `join` of bytes takes a `list[bytes]`, not a generator
+ --> bytes_methods_unsupported.py:5:20
+  |
+5 |     print(b",".join(x for x in [b"a", b"b"]))
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the generator as a list comprehension in `[...]`
+
+error[invalid-argument-type]: `bytes` does not take str
+ --> bytes_methods_unsupported.py:6:11
+  |
+6 |     print(bytes("abc"))
+  |           ^^^^^^^^^^^^
+
+4 errors

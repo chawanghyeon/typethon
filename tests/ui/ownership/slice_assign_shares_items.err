@@ -4,4 +4,10 @@ error[shared-reference]: `rows[1:] = more` puts the same list[int] objects in bo
 4 |     rows[1:] = more
   |                ^^^^
 
-1 error
+error[shared-reference]: `xs[a:b]` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+ --> slice_assign_shares_items.py:5:16
+  |
+5 |     rows[:1] = rows[1:]
+  |                ^^^^^^^^
+
+2 errors

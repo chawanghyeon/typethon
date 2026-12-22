@@ -1,0 +1,13 @@
+error[invalid-type-form]: unknown type `Missing`
+ --> failed_item_spares_unrelated.py:6:8
+  |
+6 |     x: Missing
+  |        ^^^^^^^
+
+error[invalid-return-type]: `typed` must return int, got str
+  --> failed_item_spares_unrelated.py:20:5
+   |
+20 |     return "a"
+   |     ^^^^^^^^^^
+
+2 errors

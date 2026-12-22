@@ -4,4 +4,10 @@ error[invalid-key-type]: set items must be int, str, bool, an enum, or a tuple o
 2 |     floats: frozenset[float] = frozenset()
   |             ^^^^^^^^^^^^^^^^
 
-1 error
+error[invalid-key-type]: set items must be int, str, bool, an enum, or a tuple or union of them, got list[int]
+ --> frozenset_item_type.py:3:12
+  |
+3 |     lists: frozenset[list[int]] = frozenset()
+  |            ^^^^^^^^^^^^^^^^^^^^
+
+2 errors

@@ -98,6 +98,7 @@ class Places(CheckContext):
         return t
 
     def name_type(self, e: ast.Name) -> Type:
+        self.require_known(e)
         name = self.bindings.key(e)
         if name in self.partial:
             raise error_at(

@@ -1,0 +1,19 @@
+error[invalid-arguments]: the path of a route is a text that starts with `/`
+ --> routes_errors_together.py:8:10
+  |
+8 | @app.get("items")
+  |          ^^^^^^^
+
+error[invalid-arguments]: `item_id` is not in the path of the route
+  --> routes_errors_together.py:14:16
+   |
+14 | async def read(item_id: Annotated[int, Path()]) -> dict[str, int]:
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-operator]: unsupported operand types str and int
+  --> routes_errors_together.py:20:18
+   |
+20 |     return {"n": "a" + 1}
+   |                  ^^^^^^^
+
+3 errors

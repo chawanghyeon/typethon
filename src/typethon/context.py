@@ -7,7 +7,7 @@ from typing import TypeVar
 
 from typethon.closures import Lifted
 from typethon.codes import Code
-from typethon.errors import Fix, Note
+from typethon.errors import CompileError, Diagnostics, Fix, Note
 from typethon.lower import Matched
 from typethon.program import (
     Bindings,
@@ -48,6 +48,12 @@ class ClassInstance:
 
 class CheckContext(ABC):
     module: Module
+    errors: Diagnostics
+    copies: dict[ast.FunctionDef, Note]
+    poisoned: set[str]
+    strict: int
+    known_modes: int
+    partial: dict[str, tuple[ast.Name, ast.expr]]
     defaulted: set[ast.Name]
     classes: dict[str, Class]
     enums: dict[str, Enumeration]
@@ -402,6 +408,15 @@ class CheckContext(ABC):
 
     @abstractmethod
     def current(self) -> Func: ...
+
+    @abstractmethod
+    def require_known(self, e: ast.Name) -> None: ...
+
+    @abstractmethod
+    def recover(self, e: CompileError) -> None: ...
+
+    @abstractmethod
+    def poison(self, s: ast.AST) -> None: ...
 
     @abstractmethod
     def check_name(self, name: str, node: ast.AST, func: Func | None = None) -> None: ...

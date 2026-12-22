@@ -219,15 +219,23 @@ class Checker(
             module.temporal,
         )
         self.math, self.copy_module, self.web_sites = module.math, module.copy, []
-        self.only_read, self.temporaries, self.row_hints, self.looking = set(), set(), {}, set()
+        self.only_read, self.temporaries, self.row_hints, self.looking, self.poisoned = set(), set(), {}, set(), set()
         self.start_awaits(module)
-        self.func, self.self_type, self.loops, self.handling, self.initializing = None, None, 0, 0, False
+        self.func, self.self_type, self.loops, self.handling, self.strict, self.initializing = (
+            None,
+            None,
+            0,
+            0,
+            0,
+            False,
+        )
         self.bare_returns: dict[str, ast.Return] = {}
         self.start_library()
         self.exception_reads: set[ast.Name] = set()
         self.raises, self.catches, self.rewrites, self.truths, self.reflected = {}, {}, {}, {}, set()
 
     def run(self) -> Program:
+        self.known_modes = self.module.modes.size
         self.collect_items()
         self.tried |= {f.name for f in self.funcs.values() if delegates(f)}
         plain = [f for f in self.funcs.values() if f.node not in self.copies and f.name not in self.tried]
@@ -239,7 +247,7 @@ class Checker(
                 self.trial(func)
         with self.errors.within():
             self.check_dispatch()
-        self.check_generator_cycles()
+        self.mark_recursive_generators()
         self.check_exports()
         self.funcs = {name: f for name, f in self.funcs.items() if name in self.checked and self.emitted(f)}
         generic = {name for name, c in self.instances.items() if any(map(self.generic_in, c.args))}
@@ -310,30 +318,20 @@ class Checker(
                 if name in init.vars:
                     init.vars[name].kind = Kind.GLOBAL
 
-    def made_iterators(self, func: Func) -> list[tuple[ast.Call, str]]:
-        targets = [(n, self.calls.get(n)) for n in self.calls_in(func)]
-        return [(n, t.name) for n, t in targets if isinstance(t, FnDef) and self.funcs[t.name].generator]
+    def made_iterators(self, func: Func) -> list[str]:
+        targets = [self.calls.get(n) for n in self.calls_in(func)]
+        return [t.name for t in targets if isinstance(t, FnDef) and self.funcs[t.name].generator]
 
-    def check_generator_cycles(self) -> None:
+    def mark_recursive_generators(self) -> None:
         made = {name: self.made_iterators(f) for name, f in self.funcs.items() if f.generator and name in self.checked}
-        for name, calls in made.items():
-            for call, target in calls:
-                reached, stack = set(), [target]
-                while stack:
-                    current = stack.pop()
-                    if current not in reached:
-                        reached.add(current)
-                        stack += [t for _, t in made.get(current, [])]
-                if name in reached:
-                    with self.errors.within(self.funcs[name].node):
-                        raise error_at(
-                            call,
-                            Code.INVALID_GENERATOR,
-                            f"generator `{name}` makes a `{target}` iterator, which makes a `{name}` iterator again, "
-                            "so its state would hold itself",
-                            help_only("build the items in a function that returns a list, and loop over that list"),
-                        )
-                    break
+        for name, targets in made.items():
+            reached, stack = set(), list(targets)
+            while stack:
+                current = stack.pop()
+                if current not in reached:
+                    reached.add(current)
+                    stack += made.get(current, [])
+            self.funcs[name].recursive = name in reached
 
     def settled(self, func: Func, at: ast.AST) -> None:
         if func.returned != INFERRED or self.is_lambda_func(func):
@@ -373,6 +371,9 @@ class Checker(
             "killed",
             "exits",
             "declared",
+            "poisoned",
+            "strict",
+            "key_loops",
         )
         saved = {name: getattr(self, name) for name in (*names, "type_args")}
         try:
@@ -483,7 +484,7 @@ class Checker(
             with self.errors.within():
                 self.signature(node)
         self.each_class(self.method_signatures)
-        if self.module.guard:
+        if self.module.guard and "main" not in self.module.gone:
             with self.errors.within():
                 self.check_main()
         self.errors.abort_if_errors()
@@ -527,6 +528,8 @@ class Checker(
         func = self.funcs[f"{node.name}.__init__"]
         with self.errors.within(func.node):
             self.check_body(func)
+            if func.node in self.errors.broken:
+                raise CompileError()
             self.checked.add(func.name)
             spelled = {var.name: var.type for var in func.vars.values()}
             fields = {name: spelled[field_local(name)] for name in self.constructed[node.name]}
@@ -582,6 +585,7 @@ class Checker(
         self.loops = 0
         self.handling = 0
         self.partial, self.displays, self.nones = {}, {}, {}
+        self.strict, self.poisoned = 0, set()
         self.aliases = []
         self.narrowed = {}
         self.killed = []
@@ -590,8 +594,9 @@ class Checker(
         self.declared = {e: self.constant_types[name] for e, name in inlined.items() if name in self.constant_types}
         self.frozen |= frozen_displays(func.node)
         self.block(func.node.body)
-        self.close_return(func)
-        self.unfilled()
+        if func.node not in self.errors.broken:
+            self.close_return(func)
+            self.unfilled()
         self.share_mutability(func)
         if isinstance(func.ret, AsyncIterT):
             self.closes_later(func)
@@ -675,6 +680,7 @@ class Checker(
         return False
 
     def variable(self, target: ast.Name) -> tuple[Func, Var | None]:
+        self.require_known(target)
         func = self.current()
         return func, func.vars.get(self.bindings.key(target))
 

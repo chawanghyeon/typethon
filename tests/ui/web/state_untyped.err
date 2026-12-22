@@ -5,4 +5,10 @@ error[missing-annotation]: the type of the state field `items` is not known from
   | ^^^^^^^^^^^^^^^^^^^^
   = help: write it where it is assigned, as `app.state.items: T = value`
 
-1 error
+error[unresolved-attribute]: `app.state.items` is read, but never assigned
+ --> state_untyped.py:9:26
+  |
+9 |     return {"count": len(request.app.state.items)}
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

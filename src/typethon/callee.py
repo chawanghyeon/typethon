@@ -246,6 +246,7 @@ class Callee(DecimalCalls, Temporals):
 
     def call(self, e: ast.Call) -> Type:
         if isinstance(e.func, ast.Name):
+            self.require_known(e.func)
             t = self.local_call(e, e.func.id)
             return self.call_name(e, e.func.id) if t is None else t
         if isinstance(e.func, ast.Attribute):

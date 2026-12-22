@@ -10,7 +10,8 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `cli.py` | command line | |
 | `serve.py` | `typethon serve`: runs the built server, forwards signals to it, and with `--reload` builds and restarts it when a `.py` file changes | uvicorn `Server`, `StatReload` |
 | `backend.py` | the PEP 517 build backend: wheels and sdists of a project with typethon modules | maturin |
-| `driver.py` | runs the stages with one `Diagnostics` that collects each stage's errors and skips a function that failed, calls the C compiler `CC` names | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
+| `driver.py` | runs the stages with one `Diagnostics` that collects each stage's errors, skips a function that failed and, when a stage fails for a class, signature, constant, route or model, runs the stages again without that item and the items that use it, calls the C compiler `CC` names | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
+| `items.py` | which top-level item each error belongs to and which items mention the names a failed item defined, so the driver drops a failed item and the items that use it and runs the stages again on the rest | `rustc_errors` poisoned types (`ty::Error`), `rustc_resolve` error recovery |
 | `openapi.py` | the bytes of `/openapi.json` and the pages of `/docs`, `/docs/oauth2-redirect` and `/redoc`, worked out at compile time from the collected `WebApp`: operations, parameters, request bodies, responses, the 422 response and security schemes, as `fastapi.openapi.utils` makes them | FastAPI `openapi/utils.py`, `openapi/docs.py` |
 | `openapi_schema.py` | the JSON Schema of each type, field and model, in validation and serialization mode, with the `$ref` names, the `-Input`/`-Output` split of a model whose two schemas differ and the order of keys pydantic gives | pydantic `json_schema.py` |
 | `openapi_order.py` | the key order and number types of FastAPI's `OpenAPI` pydantic models, applied to the finished document, and the removal of `None` values | FastAPI `openapi/models.py` |
@@ -19,7 +20,7 @@ on any other import, and `tests/test_layout.py` fails on a module missing from t
 | `emit_c.py` | the whole C program in the order C needs it: runtime headers, types, helpers, functions and `main` | `rustc_codegen_ssa::base` |
 | `emit_frames.py` | the emitters of generators, coroutines and async generators, whose locals live in a frame | `rustc_mir_transform::coroutine` |
 | `emit_func.py` | MIR → C for one function, one label per basic block | `rustc_codegen_ssa::mir` |
-| `generators.py` | each generator's state: a struct of its locals, the function that makes it, one that resumes it at the `yield` it stopped at, and one that closes it by unwinding from that `yield` | `rustc_mir_transform::coroutine`, CPython `gen_close` |
+| `generators.py` | each generator's state: a struct of its locals, the function that makes it, one that resumes it at the `yield` it stopped at, and one that closes it by unwinding from that `yield`; a generator that makes its own iterator, directly or through another, keeps its locals in a heap block its iterator points to, freed when it ends, unwinds or is closed | `rustc_mir_transform::coroutine`, CPython `gen_close`, `Box<dyn Iterator>` |
 | `async_generators.py` | each async generator's frame: a heap-allocated struct of its locals and the item it last yielded, one step function that resumes it at the `yield` or `await` it stopped at (yields numbered first), the `anext` and `aclose` futures that step it from the awaiting task, and the drop that closes it at once or, when a `try` around a `yield` has cleanup, in a task of its own as `loop.call_soon_threadsafe(create_task, aclose())` does | CPython `asyncgen`, `rustc_mir_transform::coroutine` |
 | `coroutines.py` | each coroutine's frame: a struct of its locals that embeds the frames it awaits, the function that polls it and resumes at the `await` it stopped at, the one that cancels it by unwinding from that `await`, and the glue that spawns, boxes and runs it, as the C of `asyncio.sleep`, `gather` and `create_task` | `rustc_mir_transform::coroutine`, Rust `Future::poll`, `Box::pin` |
 | `callables.py` | each function value's C: a struct per `Callable[...]` type that holds the call, a struct per function passed as a value that adds the variables it reads, and a thunk that calls the function with them | `rustc_codegen_ssa::meth` closure vtables, C++ lambda closure types |
@@ -178,7 +179,11 @@ A new stage is a new module added to the `layers` list at its place in the pipel
 
 1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. A file that imports `pydantic` goes through `models.py` first, which
    rewrites each model class into a `@dataclass` class with the `__init__` that checks its fields, so every later stage sees plain classes. `driver.py` runs the stages below
-   and calls the C compiler; `cli.py` is the command line.
+   and calls the C compiler; `cli.py` is the command line. When a stage that every later stage reads fails for an
+   item (`syntax.validate`, a class or signature, a constant, a route or a model), `items.py` finds the items that name what it defined,
+   and the driver runs the stages again on the file without them, so one run shows the errors of every item that
+   does not depend on a failed one, as rustc keeps going past an item with `ty::Error`. A change of a parameter mode that
+   `modes.py` learns ends the run first, so no error of a run that a later run replaces is shown.
 2. `driver.py` runs the front end in turn, each stage taking the output of the one before. First `project.py` reads
    every project file the entry imports (`import pkg.mod`, `import mod as m`, `from pkg.mod import name` and the
    relative forms) where CPython would find it: the entry's folder when it is a script, the folder above its package
@@ -218,7 +223,10 @@ A new stage is a new module added to the `layers` list at its place in the pipel
    or call, is a module value: `module_values.py` rejects one that CPython would build before a name it reads or calls
    exists, and gathers all of them, in the module's order, into the body of one function, `__module_values__`, that
    `main()` follows, as CPython runs a module before its entry point.
-3. `check.py` types every expression and records how each one is used: read, inout or owned. `collect.py` reads
+3. `check.py` types every expression and records how each one is used: read, inout or owned. A statement that fails is
+   recorded and the next one is checked; the variables it would have bound are unknown, and a statement that reads an
+   unknown variable is skipped without an error, as rustc treats `ty::Error`; a function that asks for another run of
+   `modes.py` is not checked further. `collect.py` reads
    class fields and signatures before any body, `assignments.py` records what each assignment binds, moves or borrows, `narrow.py` narrows an optional after an `is None` test and a union after an `isinstance` test, `loops.py`
    types `for` loops, `generics.py` binds each type variable of a generic function from a call's argument types and
    checks a copy of the function for them, lowered and resolved from the source as it was before lowering, so a

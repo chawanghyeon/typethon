@@ -1,0 +1,13 @@
+error[invalid-type-form]: unknown type `Missing`
+ --> signature_error_spares_bodies.py:1:14
+  |
+1 | def first(n: Missing) -> int:
+  |              ^^^^^^^
+
+error[invalid-assignment]: cannot assign str to `y` of type int
+ --> signature_error_spares_bodies.py:6:14
+  |
+6 |     y: int = "b"
+  |              ^^^
+
+2 errors

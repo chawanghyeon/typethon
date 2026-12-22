@@ -127,7 +127,7 @@ def validate_globals(module: Module, errors: Diagnostics) -> None:
 
 def does_nothing(module: Module) -> bool:
     made = any(f.name == "main" or f.name.startswith("$") for f in module.funcs)
-    return module.executable and not module.guard and not module.setup and not made
+    return module.executable and not module.guard and not module.setup and not made and not module.gone
 
 
 def check_function_rules(module: Module, errors: Diagnostics) -> None:

@@ -1,7 +1,7 @@
-error[unsupported-syntax]: `scheme` is not a function, class, callable object or method of this program; a security scheme object is not supported yet
-  --> security_scheme.py:11:46
-   |
-11 | async def read(token: Annotated[str, Depends(scheme)]) -> dict[str, str]:
-   |                                              ^^^^^^
+error[unsupported-syntax]: `OpenIdConnect` is not supported here: it marks a route parameter, or is not available yet
+ --> security_scheme.py:6:10
+  |
+6 | scheme = OpenIdConnect(openIdConnectUrl="https://example.com/.well-known/openid-configuration")
+  |          ^^^^^^^^^^^^^
 
 1 error

@@ -1,6 +1,6 @@
 def main() -> None:
     print(os.getcwd())
-    print(time.time())
+    time.sleep(0)
 
 
 if __name__ == "__main__":

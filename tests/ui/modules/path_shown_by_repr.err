@@ -5,4 +5,11 @@ error[invalid-argument-type]: CPython shows a `Path` as `PosixPath('...')`, whic
   |                ^
   = help: show `str(path)`
 
-1 error
+error[invalid-argument-type]: CPython shows a `Path` as `PosixPath('...')`, which typethon does not print
+ --> path_shown_by_repr.py:7:11
+  |
+7 |     print([p])
+  |           ^^^
+  = help: show `str(path)`
+
+2 errors

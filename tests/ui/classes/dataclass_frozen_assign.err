@@ -19,4 +19,18 @@ error[invalid-assignment]: cannot change `p.x`: `Point` is a frozen dataclass
    |     ^^^
    = help: build a new `Point` with the changed value
 
-3 errors
+error[invalid-assignment]: cannot change `q.y`: `Point` is a frozen dataclass
+  --> dataclass_frozen_assign.py:25:9
+   |
+25 |         q.y = 9
+   |         ^^^
+   = help: build a new `Point` with the changed value
+
+error[invalid-assignment]: cannot change `p.names`: `Point` is a frozen dataclass
+  --> dataclass_frozen_assign.py:26:5
+   |
+26 |     p.names.append("a")
+   |     ^^^^^^^
+   = help: build a new `Point` with the changed value
+
+5 errors

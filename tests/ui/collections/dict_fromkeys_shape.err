@@ -25,4 +25,10 @@ error[invalid-arguments]: `fromkeys` takes 1 or 2 arguments, got 3
 20 |     a = dict.fromkeys(xs, 0, 1)
    |         ^^^^^^^^^^^^^^^^^^^^^^^
 
-4 errors
+error[invalid-key-type]: dict keys must be int, str, bool, an enum, or a tuple or union of them, got list[int]
+  --> dict_fromkeys_shape.py:27:23
+   |
+27 |     a = dict.fromkeys(xs, 0)
+   |                       ^^
+
+5 errors

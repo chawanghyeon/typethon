@@ -426,15 +426,18 @@ Structures that would hold references, such as graphs, hold list indices instead
   ends, and a `StopIteration` that leaves a generator body becomes `RuntimeError`, as PEP 479 makes it. A generator
   ends with a bare `return` and takes no value sent in. It compiles as Rust compiles a coroutine: one struct of its
   locals, kept where the call made it, and a function that resumes at the `yield` it stopped at, with no heap
-  allocation. The iterator borrows its parameters for as long as it lives, so the caller cannot change a list a
+  allocation unless it recurses. The iterator borrows its parameters for as long as it lives, so the caller cannot change a list a
   live iterator reads, and an `inout` parameter is changed through the iterator alone; `str` parameters and tuples
   of them are copied in, so `words("a b")` needs no variable. An iterator stays in the variable or loop its call
   made and is not stored in a list, moved to another name, passed or returned, because its locals may point at each
   other once it has started, as Rust's `Pin` keeps a started future in place. A loop left early by `break` or an
   exception closes the iterator at its `yield`, dropping its locals without running its `except` blocks, as
   CPython's `close()` raises `GeneratorExit` there. A generator that makes its own iterator, directly or through
-  another generator, is rejected, because its struct would hold itself, and extension modules do not export
-  generators yet.
+  another generator, as `yield from walk(child)` does in a tree walk, keeps its locals in a heap block instead of
+  in its iterator, as Rust asks for a `Box<dyn Iterator>` where a type would hold itself: the call allocates the
+  block, and it is freed when the generator ends, raises or is closed. Each level resumes and closes the level below
+  it, so the depth that fits is the one a recursive call fits, and a deeper one stops with
+  `panic: stack overflow, the recursion is too deep`. Extension modules do not export generators yet.
 - `async def` makes a coroutine, as a generator is made by `yield`: `async def fetch(id: int) -> str` and `await fetch(1)`
   inside another `async def`, for functions, methods, `@staticmethod` and `@classmethod`; the result may be any type,
   `None` included, and an exception passes through `await` to a `try` around it. It compiles as Rust compiles an

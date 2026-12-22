@@ -4,10 +4,16 @@ error[invalid-generic]: `Holder` takes 1 type argument(s), as `Holder[T]`
 26 | class Pairs(Holder[int, str]):
    |             ^^^^^^^^^^^^^^^^
 
+error[invalid-argument-type]: `S` is bound to `Shape`, but this argument is int
+  --> generic_subclass_shape.py:31:20
+   |
+31 | class Numbers(Tray[int]):
+   |                    ^^^
+
 error[invalid-class-definition]: a class that extends `Holder[T]` is generic in the type variables it names, so it lists no `Generic[...]`
   --> generic_subclass_shape.py:36:13
    |
 36 | class Twice(Holder[T], Generic[T]):
    |             ^^^^^^^^^
 
-2 errors
+3 errors

@@ -4,4 +4,16 @@ error[unsupported-operator]: unsupported operand types str and bytes
 4 |     print(text + data)
   |           ^^^^^^^^^^^
 
-1 error
+error[unsupported-operator]: cannot compare str with bytes
+ --> bytes_mixed_with_str.py:5:11
+  |
+5 |     print(text == data)
+  |           ^^^^^^^^^^^^
+
+error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got bytes in str
+ --> bytes_mixed_with_str.py:6:11
+  |
+6 |     print(data in text)
+  |           ^^^^^^^^^^^^
+
+3 errors

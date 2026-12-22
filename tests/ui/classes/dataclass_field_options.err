@@ -17,10 +17,16 @@ error[invalid-class-definition]: `field(...)` takes keyword arguments only
 16 |     x: int = field(1)
    |                    ^
 
+error[invalid-class-definition]: `default_factory` is `list`, `dict`, `set`, a class or a `lambda:` without parameters
+  --> dataclass_field_options.py:21:36
+   |
+21 |     x: int = field(default_factory=5)
+   |                                    ^
+
 error[invalid-class-definition]: `kw_only=` is `True` or `False`
   --> dataclass_field_options.py:28:28
    |
 28 |     x: int = field(kw_only=1)
    |                            ^
 
-4 errors
+5 errors

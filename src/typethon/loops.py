@@ -69,15 +69,27 @@ class Loops(Collector):
     calls: dict[ast.Call, CallTarget]
 
     def stmt_For(self, s: ast.For) -> None:
+        try:
+            self.heading(s)
+            keyed = True
+        except CompileError as e:
+            self.recover(e)
+            self.poison(s.target)
+            keyed = False
+        if keyed:
+            self.keyed_loop(s)
+        else:
+            self.loop(s.body)
+        self.block(s.orelse)
+
+    def heading(self, s: ast.For) -> None:
         if isinstance(s.target, ast.Tuple):
             self.tuple_loop(s, s.target)
         elif isinstance(s.target, ast.Name):
             kind, elem = self.loop_element(s)
             self.loop_var(s.target, kind, elem)
-            self.keyed_loop(s)
         else:
             raise error_at(s.target, Code.INVALID_LOOP, "a for loop needs a loop variable or a tuple of them")
-        self.block(s.orelse)
 
     def loop_var(self, target: ast.expr, kind: Kind, elem: Type) -> None:
         if not isinstance(target, ast.Name):
@@ -106,7 +118,6 @@ class Loops(Collector):
             )
         for name, kind, elem in zip(target.elts, unpacked.kinds, unpacked.elems, strict=True):
             self.loop_var(name, kind, elem)
-        self.keyed_loop(s)
 
     def keyed_loop(self, s: ast.For) -> None:
         keys = self.looping_keys(s)
