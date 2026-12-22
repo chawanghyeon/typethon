@@ -143,7 +143,7 @@ class Checker(
         self.fresh = fresh
         self.bindings = resolved.bindings
         self.free = resolved.free
-        self.keyed, self.entered = lowered.keyed, lowered.entered
+        self.keyed, self.entered, self.getters = lowered.keyed, lowered.entered, {}
         self.taken, self.lifted = lowered.taken, lowered.lifted
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
@@ -212,6 +212,7 @@ class Checker(
             bindings=self.bindings,
             keyed=self.keyed,
             entered=self.entered,
+            getters=self.getters,
             raises=self.raises,
             catches=self.catches,
             exports=self.module.exports,
@@ -225,8 +226,12 @@ class Checker(
             copies=self.copies,
         )
 
+    def calls_in(self, func: Func) -> list[ast.Call]:
+        nodes = [self.getters.get(n, n) if isinstance(n, ast.Attribute) else n for n in ast.walk(func.node)]
+        return [n for n in nodes if isinstance(n, ast.Call)]
+
     def made_iterators(self, func: Func) -> list[tuple[ast.Call, str]]:
-        targets = [(n, self.calls.get(n)) for n in ast.walk(func.node) if isinstance(n, ast.Call)]
+        targets = [(n, self.calls.get(n)) for n in self.calls_in(func)]
         return [(n, t.name) for n, t in targets if isinstance(t, FnDef) and self.funcs[t.name].generator]
 
     def check_generator_cycles(self) -> None:
@@ -280,7 +285,7 @@ class Checker(
             pending = list(found.values())
 
     def called_copies(self, funcs: list[Func]) -> list[Func]:
-        targets = [self.calls.get(n) for f in funcs for n in ast.walk(f.node) if isinstance(n, ast.Call)]
+        targets = [self.calls.get(n) for f in funcs for n in self.calls_in(f)]
         called = dict.fromkeys(t.name for t in targets if isinstance(t, FnDef))
         return [self.funcs[name] for name in called if name in self.funcs and name not in self.checked]
 
@@ -473,7 +478,7 @@ class Checker(
         if isinstance(e.value, ast.Name) and e.value.id in self.enums:
             return None
         base = self.variable_place(e.value)
-        if base is None or isinstance(base, EnumT):
+        if base is None or isinstance(base, EnumT) or self.getter(e, base) is not None:
             return None
         if isinstance(e, ast.Subscript) and (base == STR or isinstance(e.slice, ast.Slice)):
             return None
@@ -561,6 +566,8 @@ class Checker(
         if not isinstance(base, ClassT | DynT):
             raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields")
         fields = self.classes[base.name].fields
+        if self.getter(e, base) is not None:
+            raise error_at(e, Code.INVALID_ASSIGNMENT, f"property `{e.attr}` has no setter")
         if e.attr not in fields:
             first = isinstance(e.ctx, ast.Store) and base.name in self.constructed
             limit = self.bounds.get(base.name)
@@ -738,8 +745,9 @@ class Checker(
         if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id in self.enums:
             return self.enum_member(e, self.enums[e.value.id])
         base = self.base_type(e.value)
-        if isinstance(e, ast.Attribute) and isinstance(base, EnumT):
-            return self.enum_attribute(e, base)
+        made = self.made_attribute(e, base)
+        if made is not None:
+            return made
         if isinstance(e, ast.Subscript) and base == STR and e not in self.entered:
             self.index_bounds(e, "string")
             return STR
@@ -751,6 +759,14 @@ class Checker(
         return self.member_type(e, base)
 
     infer_Subscript = infer_Attribute
+
+    def made_attribute(self, e: ast.expr, base: Type) -> Type | None:
+        getter = self.getter(e, base)
+        if not isinstance(e, ast.Attribute):
+            return None
+        if getter is not None:
+            return self.property_read(e, getter, base)
+        return self.enum_attribute(e, base) if isinstance(base, EnumT) else None
 
     def enum_member(self, e: ast.Attribute, enum: Enumeration) -> Type:
         if e.attr not in enum.members:

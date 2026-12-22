@@ -15,7 +15,7 @@ from typethon.astutil import (
 from typethon.class_shape import INIT_RETURNS, initializer, is_field, method_decorator, methods_of
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
-from typethon.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
+from typethon.errors import Diagnostics, error_at, help_only
 from typethon.inherit import Copies, built_fields, declared_fields, duplicate, inherit_classes
 from typethon.program import FIELD_LOCAL, Keyed, Taken, Taking, field_local, taken_from
 from typethon.resolve import Substitute
@@ -54,16 +54,18 @@ def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr
     return param, placed(call, key)
 
 
-def simple_root(e: ast.expr) -> ast.Name | None:
+def simple_root(e: ast.expr, getters: Container[str]) -> ast.Name | None:
     if isinstance(e, ast.Name):
         return e
-    if isinstance(e, ast.Attribute) or (isinstance(e, ast.Subscript) and not impure(e.slice)):
-        return simple_root(e.value)
+    field = isinstance(e, ast.Attribute) and e.attr not in getters
+    if field or (isinstance(e, ast.Subscript) and not impure(e.slice)):
+        assert isinstance(e, ast.Attribute | ast.Subscript)
+        return simple_root(e.value, getters)
     return None
 
 
-def sorted_root(receiver: ast.expr, param: str, body: ast.expr) -> None:
-    root = simple_root(receiver)
+def sorted_root(receiver: ast.expr, param: str, body: ast.expr, getters: Container[str]) -> None:
+    root = simple_root(receiver, getters)
     if root is None:
         raise error_at(receiver, Code.INVALID_CALL, "`sort` with a key sorts a variable, a field or a list element")
     for n in ast.walk(body):
@@ -270,8 +272,11 @@ class PatternLowering:
 
 
 class MatchRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], matches: dict[ast.If, Matched], classes: ClassPatterns) -> None:
+    def __init__(
+        self, fresh: Callable[[], str], matches: dict[ast.If, Matched], classes: ClassPatterns, getters: set[str]
+    ) -> None:
         self.fresh = fresh
+        self.getters = getters
         self.matches = matches
         self.classes = classes
 
@@ -279,7 +284,7 @@ class MatchRewriter(ast.NodeTransformer):
         self.generic_visit(node)
         before: list[ast.stmt] = []
         guards = [case.guard for case in node.cases if case.guard is not None]
-        if simple_root(node.subject) is None or any(impure(g) for g in guards):
+        if simple_root(node.subject, self.getters) is None or any(impure(g) for g in guards):
             temp = f"$m{self.fresh()}"
             before.append(placed(ast.Assign([store_name(temp, node.subject)], node.subject), node))
             node.subject = loaded(temp, node.subject)
@@ -381,24 +386,18 @@ class YieldFromRewriter(ast.NodeTransformer):
 
 
 def lower_methods(module: Module) -> None:
-    fields = {field_name(item): c.name for c in module.classes for item in c.body if is_field(item)}
-    properties: set[str] = set()
     for c in module.classes:
-        for item in c.body:
-            if isinstance(item, ast.FunctionDef) and method_decorator(item) == "classmethod":
+        fields = {field_name(item) for item in c.body if is_field(item)}
+        for item in methods_of([c]):
+            if method_decorator(item) == "classmethod":
                 as_static(item, c.name)
-            elif isinstance(item, ast.FunctionDef) and method_decorator(item) == "property":
-                if item.name in fields:
-                    raise error_at(
-                        item,
-                        Code.NAME_CONFLICT,
-                        f"property `{item.name}` is also a field of `{fields[item.name]}`",
-                        help_only("rename one"),
-                    )
-                properties.add(item.name)
-    if properties:
-        for node in [*module.classes, *module.funcs]:
-            PropertyReads(properties).visit(node)
+            elif method_decorator(item) == "property" and item.name in fields:
+                raise error_at(
+                    item,
+                    Code.NAME_CONFLICT,
+                    f"property `{item.name}` is also a field of `{c.name}`",
+                    help_only("rename one"),
+                )
 
 
 def as_static(node: ast.FunctionDef, owner: str) -> None:
@@ -409,33 +408,12 @@ def as_static(node: ast.FunctionDef, owner: str) -> None:
     node.decorator_list = [placed(ast.Name("staticmethod", ast.Load()), node.decorator_list[0])]
 
 
-class PropertyReads(ast.NodeTransformer):
-    def __init__(self, properties: set[str]) -> None:
-        self.properties = properties
-
-    def visit_Call(self, node: ast.Call) -> ast.expr:
-        if isinstance(node.func, ast.Attribute) and node.func.attr in self.properties:
-            raise error_at(
-                node,
-                Code.INVALID_CALL,
-                f"`{node.func.attr}` is a property",
-                Fix("read it without `()`", Applicability.UNSAFE, (replaced(node, source_text(node.func)),)),
-            )
-        self.generic_visit(node)
-        return node
-
-    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        self.generic_visit(node)
-        if node.attr not in self.properties:
-            return node
-        if not isinstance(node.ctx, ast.Load):
-            raise error_at(node, Code.INVALID_ASSIGNMENT, f"property `{node.attr}` has no setter")
-        return placed(ast.Call(func=node, args=[], keywords=[]), node)
-
-
 class KeyRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], keyed: dict[ast.Call, Keyed], callables: Container[str]) -> None:
+    def __init__(
+        self, fresh: Callable[[], str], keyed: dict[ast.Call, Keyed], callables: Container[str], getters: set[str]
+    ) -> None:
         self.fresh = fresh
+        self.getters = getters
         self.keyed = keyed
         self.callables = callables
 
@@ -448,11 +426,11 @@ class KeyRewriter(ast.NodeTransformer):
         param, body = key_function(key.value, self.fresh)
         hidden = None
         if isinstance(node.func, ast.Attribute):
-            sorted_root(node.func.value, param, body)
+            sorted_root(node.func.value, param, body, self.getters)
             items = copy.deepcopy(node.func.value)
         elif len(node.args) != 1:
             raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` with a key takes one list")
-        elif name != "sorted" and simple_root(node.args[0]) is not None:
+        elif name != "sorted" and simple_root(node.args[0], self.getters) is not None:
             items = copy.deepcopy(node.args[0])
         else:
             hidden = (f"$s{self.fresh()}", node.args[0])
@@ -488,6 +466,7 @@ class Scope:
     yielding: set[str]
     defined: set[str]
     methods: set[str]
+    getters: set[str]
 
 
 @dataclass
@@ -510,12 +489,12 @@ class Lowered:
 
 
 def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
-    MatchRewriter(fresh, lowered.matches, scope.classes).visit(func)
+    MatchRewriter(fresh, lowered.matches, scope.classes, scope.getters).visit(func)
     YieldFromRewriter(fresh, lowered.taken).visit(func)
     TemplateRewriter(lowered.lone).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
     IterableRewriter(fresh, lowered.taken, scope.yielding).visit(func)
-    KeyRewriter(fresh, lowered.keyed, scope.callables | callable_names(func)).visit(func)
+    KeyRewriter(fresh, lowered.keyed, scope.callables | callable_names(func), scope.getters).visit(func)
     if "setdefault" not in scope.methods:
         SetDefaults(lowered.entered).visit(func)
     lift_closures(func, name, fresh, scope.defined, lowered.lifted)
@@ -688,7 +667,8 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     classes = ClassPatterns({c.name: match_args(c) for c in module.classes} | records, lowered.class_tests)
     defined = {f.name for f in module.funcs}
     methods = {m.name for m in methods_of(module.classes)}
-    lowered.scope = Scope(classes, BUILTINS | defined, yielding(module), defined, methods)
+    getters = {m.name for m in methods_of(module.classes) if method_decorator(m) == "property"}
+    lowered.scope = Scope(classes, BUILTINS | defined, yielding(module), defined, methods, getters)
     for name, func in named_functions(module):
         with errors.within(func):
             lower_function(func, name, lowered.scope, lowered, fresh)

@@ -1,0 +1,8 @@
+error[invalid-call]: `size` is a property
+  --> property_called.py:14:11
+   |
+14 |     print(Q(1).size())
+   |           ^^^^^^^^^^^
+   = help: read it without `()` (unsafe fix)
+
+1 error

@@ -540,6 +540,7 @@ class Program:
     bindings: Bindings
     keyed: dict[ast.Call, Keyed]
     entered: set[ast.Subscript]
+    getters: dict[ast.Attribute, ast.Call]
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     exports: list[str] | None

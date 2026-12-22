@@ -279,9 +279,16 @@ class Callee(Methods):
             self.expr(f.value, None, Mode.INOUT)
             return NONE
         recv = self.base_type(f.value)
-        owner = self.bounds.get(recv.name, recv.name) if isinstance(recv, ClassT | DynT) else None
-        if owner is not None and f"{owner}.{f.attr}" in self.funcs:
-            return self.user_method(e, f, self.funcs[f"{owner}.{f.attr}"], recv)
+        callee = self.method_of(recv, f.attr)
+        if callee is not None and callee.decorator == "property":
+            raise error_at(
+                e,
+                Code.INVALID_CALL,
+                f"`{f.attr}` is a property",
+                Fix("read it without `()`", Applicability.UNSAFE, (replaced(e, source_text(f)),)),
+            )
+        if callee is not None:
+            return self.user_method(e, f, callee, recv)
         if f.attr not in KEYWORD_METHODS:
             no_keywords(e)
         t = self.method(e, f, recv)
@@ -319,6 +326,21 @@ class Callee(Methods):
                 f, Code.INVALID_CALL, f"`{owner}.{f.attr}` is not a static method", help_only("call it on an instance")
             )
         return callee if callee is not None and not callee.receiver else None
+
+    def method_of(self, recv: Type, name: str) -> Func | None:
+        owner = self.bounds.get(recv.name, recv.name) if isinstance(recv, ClassT | DynT) else None
+        return self.funcs.get(f"{owner}.{name}")
+
+    def getter(self, e: ast.expr, base: Type) -> Func | None:
+        found = self.method_of(base, e.attr) if isinstance(e, ast.Attribute) else None
+        return found if found is not None and found.decorator == "property" else None
+
+    def property_read(self, e: ast.Attribute, callee: Func, base: Type) -> Type:
+        f = placed(ast.Attribute(e.value, e.attr, ast.Load()), e)
+        call = self.getters[e] = placed(ast.Call(f, [], []), e)
+        self.receivers.add(call)
+        self.types[call] = self.user_method(call, f, callee, base)
+        return self.types[call]
 
     def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
         if not callee.receiver:

@@ -500,7 +500,7 @@ references, such as graphs, hold list indices instead.
 - A method may take one decorator. `@staticmethod` has no `self` and is called as `Cls.m()` or `obj.m()`.
   `@classmethod` takes `cls`, the class whose copy of the method runs, so `cls(...)` builds
   one of that class. `@property` takes only `self` and is read as `obj.name`; it has no setter, and a property cannot share its
-  name with a field of any class, because a read is found by name before types are known. An extension module
+  name with a field of its own class. An extension module
   gives Python callers a static method and a read-only attribute for each.
 - `len(s)` counts characters. Strings are UTF-8, as Rust's `String` is, and carry their character count beside the
   byte count, as PyPy's UTF-8 strings do, so `len(s)` takes constant time, and so do `s[i]` and `s[a:b]` on a string

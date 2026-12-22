@@ -1,0 +1,8 @@
+error[name-conflict]: property `size` is also a field of `P`
+  --> property_and_field.py:10:5
+   |
+10 |     def size(self) -> int:
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: rename one
+
+1 error

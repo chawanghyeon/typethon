@@ -437,7 +437,8 @@ class Builder(DisplayBuilder):
         self.current = self.new_block()
 
     def is_place(self, e: ast.expr) -> bool:
-        return isinstance(e, MEMBER) and e not in self.prog.fresh_subscripts and not self.enum_read(e)
+        made = e in self.prog.fresh_subscripts or e in self.prog.getters
+        return isinstance(e, MEMBER) and not made and not self.enum_read(e)
 
     def enum_read(self, e: ast.expr) -> bool:
         return isinstance(e, ast.Attribute) and (e in self.prog.members or isinstance(self.ty(e.value), EnumT))
@@ -586,7 +587,9 @@ class Builder(DisplayBuilder):
         self.push(Assign(dest, Use(op), span_of(e)))
 
     def into_Attribute(self, e: ast.Attribute, dest: Place) -> None:
-        if e in self.prog.members:
+        if e in self.prog.getters:
+            self.call_expr(self.prog.getters[e], dest)
+        elif e in self.prog.members:
             self.push(Assign(dest, Use(Constant(self.prog.members[e], self.prog.types[e])), span_of(e)))
         elif self.enum_read(e):
             read = Intrinsic.ENUM_NAME if e.attr == "name" else Intrinsic.ENUM_VALUE

@@ -1,8 +1,0 @@
-error[name-conflict]: property `size` is also a field of `Q`
- --> property_named_like_field.py:9:5
-  |
-9 |     def size(self) -> int:
-  |     ^^^^^^^^^^^^^^^^^^^^^^
-  = help: rename one
-
-1 error
