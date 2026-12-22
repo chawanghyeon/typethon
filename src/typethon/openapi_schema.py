@@ -28,6 +28,7 @@ from typethon.types import (
     show,
     temporal,
 )
+from typethon.url_types import is_url, rule_of
 from typethon.web_model import Constraints, Model, ModelField
 
 Json = dict[str, object]
@@ -84,7 +85,9 @@ def described(schema: Json, model: Model) -> Json:
 
 
 def is_model_ref(t: Type) -> bool:
-    return isinstance(t, ClassT | DynT) and t != JSONV and leaf_name(t) not in (*FORMATS, "Decimal", "SecretStr")
+    if not isinstance(t, ClassT | DynT) or t == JSONV or is_url(t):
+        return False
+    return leaf_name(t) not in (*FORMATS, "Decimal", "SecretStr")
 
 
 def needs_title(t: Type) -> bool:
@@ -254,6 +257,12 @@ def string_schema(cons: Constraints) -> Json:
     if cons.pattern is not None:
         schema["pattern"] = cons.pattern
     return schema
+
+
+def url_schema(t: ClassT) -> Json:
+    rule = rule_of(t.name)
+    limit = {} if rule.max_length is None else {"maxLength": rule.max_length}
+    return {"type": "string", "format": "multi-host-uri" if rule.multi else "uri", "minLength": 1, **limit}
 
 
 def scalar_schema(t: Prim, cons: Constraints) -> Json | None:
@@ -517,10 +526,10 @@ class SchemaBook:
         found = scalar_schema(t, cons) if isinstance(t, Prim) else None
         if found is not None:
             return found
-        if name in FIXED:
-            return dict(FIXED[name])
-        if name == "Decimal":
-            return decimal_schema(mode, cons)
+        if name in FIXED or name == "Decimal":
+            return dict(FIXED[name]) if name in FIXED else decimal_schema(mode, cons)
+        if isinstance(t, ClassT) and is_url(t):
+            return url_schema(t)
         if name in FORMATS:
             media = {"contentMediaType": "application/octet-stream"} if FORMATS[name] == "binary" else {}
             return {**string_schema(cons), "format": FORMATS[name], **media}

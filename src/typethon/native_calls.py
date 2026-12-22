@@ -8,8 +8,9 @@ from typethon.natives import PREFIX, lookup
 from typethon.program import CallTarget, Extern
 from typethon.re_prelude import NATIVES as MATCHING
 from typethon.types import Mode, ParamT, Type, show
+from typethon.url_prelude import NATIVES as ADDRESSES
 
-NATIVES = {**DIGESTS, **MATCHING}
+NATIVES = {**DIGESTS, **MATCHING, **ADDRESSES}
 
 
 class NativeCalls(CheckContext):

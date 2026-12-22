@@ -1071,6 +1071,24 @@ Structures that would hold references, such as graphs, hold list indices instead
   the three keywords are literals; the text is `json.dumps`' own, with its separators, key order and `\uXXXX`
   escapes. `json.loads` gives an `Any`, and its error is a `ValueError` with the text of `JSONDecodeError`.
   `json.JSONDecodeError`, `json.dump`, `json.load` and the other keywords are rejected.
+- `from pydantic import HttpUrl` (also `AnyUrl`, `AnyHttpUrl`, `AnyWebsocketUrl`, `WebsocketUrl`, `FileUrl`, `FtpUrl`,
+  `PostgresDsn`, `CockroachDsn`, `AmqpDsn`, `RedisDsn`, `MongoDsn`, `KafkaDsn`, `NatsDsn`, `MySQLDsn`, `MariaDBDsn`,
+  `ClickHouseDsn` and `SnowflakeDsn`) gives a value that holds the URL as the `url` crate normalizes it, which pydantic-core
+  does: lower case scheme and host, the default port dropped, a `/` path added, percent encoding, punycode for a
+  non-ASCII host, and IPv4 and IPv6 hosts in their canonical form. `HttpUrl("http://EXAMPLE.com:80")` is
+  `http://example.com/`; a text pydantic rejects raises `ValidationError` with `Input should be a valid URL, ...`,
+  `URL scheme should be 'http' or 'https'` or `URL should have at most 2083 characters`, and the same errors are
+  `422` answers, `1 validation error` texts and `ctx` of a model or route that reads one. `scheme`, `username`,
+  `password`, `host`, `port` (the default of the scheme when none is written), `path`, `query` and `fragment`,
+  `unicode_host()`, `unicode_string()`, `encoded_string()`, `str(x)`, `repr(x)` (`HttpUrl('http://example.com/')`),
+  `len(x)` and `==` (of the same class) work as pydantic's; `Annotated[AnyUrl, UrlConstraints(max_length=,
+  allowed_schemes=, host_required=, default_host=, default_port=, default_path=)]` takes literals. A URL is a model
+  field, an item of a collection or a route parameter, body or answer, and its schema is `{"type": "string",
+  "minLength": 1, "format": "uri"}` with `maxLength` where the type has one (`multi-host-uri` for `PostgresDsn`,
+  `MongoDsn` and `NatsDsn`). `query_params()`, `build()`, `hosts()`, ordering, hashing, `host` of a multi-host type
+  (pydantic has none at run time) and `preserve_empty_path` are rejected, and a string is not accepted where a URL is
+  expected: write `HttpUrl("...")`. `unicode_string()` keeps the user name and password, which pydantic 2.14 cuts. Hosts are folded with a table of Latin, Greek and Cyrillic letters and the
+  full-width forms, not with the whole of UTS 46.
 - `len(s)` counts characters. Strings are UTF-8, as Rust's `String` is, and carry their character count beside the
   byte count, as PyPy's UTF-8 strings do, so `len(s)` takes constant time, and so do `s[i]` and `s[a:b]` on a string
   of ASCII characters alone, whose character count equals its byte count. On a string with any other character they

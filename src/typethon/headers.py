@@ -30,6 +30,7 @@ REGEX = "regex.h"
 RE_MODULE = "re_module.h"
 VALIDATE = "validate.h"
 MODELS = "models.h"
+WEBURL = "weburl.h"
 TEMPORAL = ("tt_N_date", "tt_N_time", "tt_N_IsoCalendarDate")
 NATIVE = {
     "decimal.h": ("tt_Decimal",),
@@ -58,6 +59,7 @@ HEADERS = (
     VALIDATE,
     MODELS,
     RE_MODULE,
+    WEBURL,
     *NATIVE,
     DECIMAL_JSON,
     UUID_JSON,

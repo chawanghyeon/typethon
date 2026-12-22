@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `PostgresDsn` has no field `host`
+  --> url_multi_host.py:10:11
+   |
+10 |     print(db.host)
+   |           ^^^^^^^
+
+1 error

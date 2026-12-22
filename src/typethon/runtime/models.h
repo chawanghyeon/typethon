@@ -95,15 +95,15 @@ static void tt_model_error(tt_text *out, const tt_json *error) {
     tt_text value = {0};
     tt_model_repr(&value, input);
     tt_str shown = tt_text_str(&value);
-    if (shown.chars <= 50) {
+    if (shown.len <= 50) {
         tt_text_put(out, shown.ptr, (size_t)shown.len);
     } else {
-        tt_str head = tt_str_slice(&shown, 0, 25), tail = tt_str_slice(&shown, shown.chars - 24, shown.chars);
-        tt_text_put(out, head.ptr, (size_t)head.len);
+        int64_t head = 25, tail = shown.len - 24;
+        while (((unsigned char)shown.ptr[head] & 0xC0) == 0x80) head--;
+        while (tail < shown.len && ((unsigned char)shown.ptr[tail] & 0xC0) == 0x80) tail++;
+        tt_text_put(out, shown.ptr, (size_t)head);
         tt_json_puts(out, "...");
-        tt_text_put(out, tail.ptr, (size_t)tail.len);
-        tt_drop_str(&head);
-        tt_drop_str(&tail);
+        tt_text_put(out, shown.ptr + tail, (size_t)(shown.len - tail));
     }
     tt_drop_str(&shown);
     tt_json_puts(out, ", input_type=");

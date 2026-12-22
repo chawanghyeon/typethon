@@ -45,6 +45,7 @@ from typethon.types import (
     refinements,
     show,
 )
+from typethon.url_types import is_url, rule_of
 from typethon.web_model import ComputedField, Constraints, Model, ModelField, pydantic_version
 
 KINDS: dict[type, str] = {
@@ -281,7 +282,7 @@ class Codec:
         return self.models[t.name]
 
     def parts(self, t: Type) -> list[Type]:
-        if t in (RAW, SECRET):
+        if t in (RAW, SECRET) or is_url(t):
             return []
         if isinstance(t, ClassT):
             model = self.model(t)
@@ -303,6 +304,8 @@ class Codec:
             return self.defs_literal(t)
         if t in PRELUDES or t in EXTERNAL:
             return EXTERNAL[t](t) if t in EXTERNAL else []
+        if isinstance(t, ClassT) and is_url(t):
+            return self.defs_url(t)
         if t == RAW:
             return raw_functions(t)
         if t == SECRET:
@@ -319,7 +322,13 @@ class Codec:
             "r.f_secret_value = s; *out = r; return true;"
         )
         write = 'tt_json_put_str(out, "**********", v->f_secret_value.len > 0 ? 10 : 0);'
-        return [define(read_head(t), read), write_def(t, write), text_def(t)]
+        return [*codec(t, read, write), text_def(t)]
+
+    def defs_url(self, t: ClassT) -> list[str]:
+        spec, n = c_string(rule_of(t.name).spec())
+        read = f"tt_str spec = tt_ascii_view({spec}, {n}); return tt_url_read(node, &spec, &out->f_href, e, loc);"
+        write = "tt_json_put_str(out, v->f_href.ptr, v->f_href.len);"
+        return [*codec(t, read, write), text_def(t)]
 
     def defs_literal(self, t: LitT) -> list[str]:
         fail = f'return tt_fail_expected(e, "literal_error", loc, node, {c_string(expected_text(t.values))[0]});'

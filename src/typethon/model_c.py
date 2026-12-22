@@ -1,11 +1,12 @@
 from dataclasses import replace
 
 from typethon.c_types import c_function, ctype, mangle, raised_test
-from typethon.headers import HTTP, MODELS, SEND, WEB, header
+from typethon.headers import HTTP, MODELS, SEND, WEB, WEBURL, header
 from typethon.json_c import Options, dropped, json_functions, json_prelude, label, loads, writer
 from typethon.mir import Body, Call, Copy, Move, place_type
 from typethon.program import Intrinsic, Program
 from typethon.types import JSON_VALUE, ClassT, Type
+from typethon.url_types import is_url
 from typethon.web_c import crossing
 from typethon.web_files import mime_function
 from typethon.web_model import HANDLERS, Model, ModelField
@@ -123,13 +124,14 @@ def titled(t: Type, models: dict[str, Model]) -> str:
 def model_functions(prog: Program, bodies: list[Body]) -> list[str]:
     written, read = json_calls(prog, bodies)
     web = crossing(prog)
-    if not (written or read or prog.web is not None or prog.web_sites or JSON_VALUE in prog.classes):
+    urls = any(is_url(ClassT(name)) for name in prog.classes)
+    if not (written or read or prog.web is not None or prog.web_sites or JSON_VALUE in prog.classes or urls):
         return []
     models = known_models(prog)
     options, defs = hooks(prog, {body.name: body for body in bodies}, prog.models)
     glue = [dumps(t) for t in written]
     glue += [loads(t, titled(t, models)) for t in dict.fromkeys([*read, *web.loaded])]
-    helpers = [header(MODELS), rejected(prog), *defs]
+    helpers = [header(MODELS), *([header(WEBURL)] if urls else []), rejected(prog), *defs]
     if prog.web is not None:
         helpers += list(map(header, (*HTTP, *WEB, *([SEND] if prog.web.files else []))))
     types = [*written, *read, *web.written, *web.read]

@@ -43,6 +43,7 @@ from typethon.types import (
     VarTupleT,
     members_of,
 )
+from typethon.url_types import is_url
 from typethon.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam, Security, SecurityScheme
 
 WEB_ROOTS = ("fastapi", "starlette")
@@ -345,6 +346,8 @@ def parts_of(t: Type) -> list[Type]:
 
 
 def is_complex(t: Type) -> bool:
+    if is_url(t):
+        return False
     if isinstance(t, ListT | SetT | DictT | TupleT | ClassT):
         return True
     return any(is_complex(p) for p in parts_of(t))
@@ -367,7 +370,7 @@ def is_file(t: Type) -> bool:
 
 
 def is_scalar(t: Type) -> bool:
-    if isinstance(t, Prim | EnumT):
+    if isinstance(t, Prim | EnumT) or is_url(t):
         return True
     if isinstance(t, ListT | SetT):
         return is_scalar(t.elem)

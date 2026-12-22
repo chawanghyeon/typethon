@@ -50,6 +50,7 @@ from typethon.stub import stub_source
 from typethon.syntax import (
     validate,
 )
+from typethon.url_prelude import lower_urls
 from typethon.web import collect_web, finds_app
 from typethon.web_params import unit_of
 
@@ -109,6 +110,7 @@ def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: 
     include_library(tree, errors, executable)
     expand_imports(tree)
     regexes = lower_re(tree, errors)
+    lower_urls(tree, errors)
     modes = modes or Modes()
     web = collect_web(tree, errors, modes.reshaped)
     CoroutineNodes().visit(tree)

@@ -160,6 +160,9 @@ class Body:
     doc: str | None = None
 
 
+VALIDATION_ERROR = "class ValidationError(ValueError):\n    pass"
+
+
 def pydantic_import(node: ast.stmt) -> bool:
     if isinstance(node, ast.ImportFrom):
         return (node.module or "").split(".")[0] == "pydantic"
@@ -698,7 +701,7 @@ def insert_at(tree: ast.Module) -> int:
 def add_support(tree: ast.Module, decls: dict[str, ModelDecl], used: set[str]) -> None:
     first = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in decls)
     at = tree.body.index(first)
-    made = ast.parse("class ValidationError(ValueError):\n    pass").body
+    made = ast.parse(VALIDATION_ERROR).body
     tree.body[at:at] = [located(n, first) for n in [*made, *helper_functions(first)]]
     imports: list[ast.stmt] = [ast.ImportFrom(module, [ast.alias(name)], 0) for module, name in SUPPORT_IMPORTS]
     if "model_copy" in used:

@@ -1,0 +1,22 @@
+[
+  {"method": "GET", "path": "/fetch?url=HTTP://Example.COM:80/a/../b?x=1"},
+  {"method": "GET", "path": "/fetch?url=https%3A%2F%2Fm%C3%BCnchen.de%2Fstra%C3%9Fe"},
+  {"method": "GET", "path": "/fetch?url=http://%5B::1%5D:8080/"},
+  {"method": "GET", "path": "/fetch?url=ftp://example.com"},
+  {"method": "GET", "path": "/fetch?url=not%20a%20url"},
+  {"method": "GET", "path": "/fetch?url="},
+  {"method": "GET", "path": "/fetch"},
+  {"method": "GET", "path": "/open"},
+  {"method": "GET", "path": "/open?target=http://a.org&db=postgres://u:p@h:5432/mydb"},
+  {"method": "GET", "path": "/open?db=mysql://h/x"},
+  {"method": "GET", "path": "/any?url=custom://host:12/x"},
+  {"method": "GET", "path": "/any?url=mailto:me@example.com"},
+  {"method": "POST", "path": "/bookmarks", "json": {"title": "a", "link": "http://EXAMPLE.com"}},
+  {"method": "POST", "path": "/bookmarks", "json": {"title": "a", "link": "https://b.org/x y?q=1#f", "mirror": "http://m.org:8000", "related": ["x://y", "mailto:a@b.c"], "db": "postgresql://u@h/d", "cache": "redis://"}},
+  {"method": "POST", "path": "/bookmarks", "json": {"title": "a", "link": "nope", "related": ["ok://x", "bad"], "db": "http://h", "cache": "redis://h:99999"}},
+  {"method": "POST", "path": "/bookmarks", "json": {"title": "a", "link": 5}},
+  {"method": "POST", "path": "/bookmarks", "json": {"title": "a"}},
+  {"method": "POST", "path": "/bookmarks/hosts", "json": {"title": "a", "link": "https://münchen.de/", "related": ["a://b"]}},
+  {"method": "GET", "path": "/openapi.json"},
+  {"method": "GET", "path": "/docs"}
+]
