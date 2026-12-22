@@ -16,12 +16,14 @@ typedef struct tt_N_time tt_N_time;
 typedef struct tt_N_datetime tt_N_datetime;
 typedef struct tt_N_timedelta tt_N_timedelta;
 typedef struct tt_N_timezone tt_N_timezone;
+typedef struct tt_N_ZoneInfo tt_N_ZoneInfo;
 typedef struct tt_N_IsoCalendarDate tt_N_IsoCalendarDate;
 struct tt_N_date { int64_t f0, f1, f2; };
 struct tt_N_time { int64_t f0, f1, f2, f3, f4, f5, f6; };
-struct tt_N_datetime { int64_t f0, f1, f2, f3, f4, f5, f6, f7, f8, f9; };
+struct tt_N_datetime { int64_t f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10; };
 struct tt_N_timedelta { int64_t f0, f1, f2; };
 struct tt_N_timezone { int64_t f0; };
+struct tt_N_ZoneInfo { int64_t f0; };
 struct tt_N_IsoCalendarDate { int64_t f0, f1, f2; };
 
 static const int64_t tt_dt_dim[13] = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
@@ -37,7 +39,8 @@ static void tt_dt_out_of_range(int line) { tt_raise(TT_OVERFLOW_ERROR, "date val
 static void tt_dt_too_big(int line) { tt_raise(TT_OVERFLOW_ERROR, "timedelta result is out of range", line); }
 static void tt_dt_zero_div(int line) { tt_raise(TT_ZERO_DIVISION_ERROR, "division by zero", line); }
 static void tt_dt_zero_mod(int line) { tt_raise(TT_ZERO_DIVISION_ERROR, "integer division or modulo by zero", line); }
-static tt_N_datetime tt_dt_nodatetime(void) { return (tt_N_datetime){1, 1, 1, 0, 0, 0, 0, 0, 0, 0}; }
+static tt_N_datetime tt_dt_nodatetime(void) { return (tt_N_datetime){1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0}; }
+static tt_N_datetime tt_dt_settled(tt_N_datetime a);
 
 static tt_dt_wide tt_dt_wdiv(tt_dt_wide a, tt_dt_wide b) {
     tt_dt_wide q = a / b;
@@ -181,10 +184,10 @@ static tt_N_time tt_dt_time(int64_t h, int64_t mi, int64_t s, int64_t us, int64_
     return r;
 }
 
-static tt_N_datetime tt_dt_datetime(int64_t y, int64_t m, int64_t d, int64_t h, int64_t mi, int64_t s, int64_t us, int64_t aware, int64_t off, int64_t fold, int line) {
+static tt_N_datetime tt_dt_datetime(int64_t y, int64_t m, int64_t d, int64_t h, int64_t mi, int64_t s, int64_t us, int64_t mode, int64_t value, int64_t fold, int line) {
     tt_N_datetime r = tt_dt_nodatetime();
-    if (tt_dt_date_ok(y, m, d, line) && tt_dt_clock_ok(h, mi, s, us, fold, line)) r = (tt_N_datetime){y, m, d, h, mi, s, us, fold, aware, off};
-    return r;
+    if (tt_dt_date_ok(y, m, d, line) && tt_dt_clock_ok(h, mi, s, us, fold, line)) r = (tt_N_datetime){y, m, d, h, mi, s, us, fold, mode != 0, mode == 1 ? value : 0, mode == 2 ? value : 0};
+    return tt_dt_settled(r);
 }
 
 static tt_N_timedelta tt_dt_timedelta(int64_t d, int64_t s, int64_t us, int64_t ms, int64_t mi, int64_t h, int64_t w, int line) {
@@ -242,7 +245,7 @@ static tt_N_timezone tt_dt_timezone_utc(int line) { return (tt_N_timezone){0}; }
 static tt_N_date tt_dt_date_min(int line) { return (tt_N_date){1, 1, 1}; }
 static tt_N_date tt_dt_date_max(int line) { return (tt_N_date){9999, 12, 31}; }
 static tt_N_datetime tt_dt_datetime_min(int line) { return tt_dt_nodatetime(); }
-static tt_N_datetime tt_dt_datetime_max(int line) { return (tt_N_datetime){9999, 12, 31, 23, 59, 59, 999999, 0, 0, 0}; }
+static tt_N_datetime tt_dt_datetime_max(int line) { return (tt_N_datetime){9999, 12, 31, 23, 59, 59, 999999, 0, 0, 0, 0}; }
 static tt_N_time tt_dt_time_min(int line) { return (tt_N_time){0, 0, 0, 0, 0, 0, 0}; }
 static tt_N_time tt_dt_time_max(int line) { return (tt_N_time){23, 59, 59, 999999, 0, 0, 0}; }
 static tt_N_timedelta tt_dt_timedelta_min(int line) { return (tt_N_timedelta){-999999999, 0, 0}; }
@@ -260,6 +263,19 @@ static int64_t tt_dt_local_key(const tt_N_datetime *a) {
 static int64_t tt_dt_utc_key(const tt_N_datetime *a) { return tt_dt_local_key(a) - (a->f8 ? a->f9 : 0); }
 static int64_t tt_dt_time_key(const tt_N_time *a) { return tt_dt_tod(a->f0, a->f1, a->f2, a->f3) - (a->f5 ? a->f6 : 0); }
 
+static int64_t tt_dt_wall_secs(const tt_N_datetime *a) { return tt_floordiv(tt_dt_local_key(a) - TT_DT_EPOCH_US, TT_DT_US_SEC); }
+static const tt_zi_tti *tt_dt_tti(const tt_N_datetime *a, int64_t fold) { return tt_zi_lookup(a->f10, tt_dt_wall_secs(a), a->f0, fold); }
+static int64_t tt_dt_zone_us(const tt_N_datetime *a, int64_t fold) { return tt_dt_tti(a, fold)->utcoff * TT_DT_US_SEC; }
+static bool tt_dt_same_zone(const tt_N_datetime *a, const tt_N_datetime *b) { return a->f10 != 0 && a->f10 == b->f10; }
+static bool tt_dt_flips(const tt_N_datetime *a) { return a->f10 != 0 && tt_dt_zone_us(a, 0) != tt_dt_zone_us(a, 1); }
+
+static tt_N_datetime tt_dt_settled(tt_N_datetime a) {
+    if (a.f10) a.f9 = tt_dt_zone_us(&a, a.f7);
+    return a;
+}
+
+static int64_t tt_dt_pair_key(const tt_N_datetime *a, const tt_N_datetime *b) { return tt_dt_same_zone(a, b) ? tt_dt_local_key(a) : tt_dt_utc_key(a); }
+
 static int tt_dt_lex(const int64_t *a, const int64_t *b, int n) {
     for (int i = 0; i < n; i++)
         if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
@@ -276,13 +292,14 @@ static int tt_dt_cmp_date(tt_N_date *a, tt_N_date *b, int line) { return tt_dt_l
 static int tt_dt_cmp_timedelta(tt_N_timedelta *a, tt_N_timedelta *b, int line) { return tt_dt_lex(&a->f0, &b->f0, 3); }
 static int tt_dt_cmp_IsoCalendarDate(tt_N_IsoCalendarDate *a, tt_N_IsoCalendarDate *b, int line) { return tt_dt_lex(&a->f0, &b->f0, 3); }
 static int tt_dt_cmp_timezone(tt_N_timezone *a, tt_N_timezone *b, int line) { return tt_dt_lex(&a->f0, &b->f0, 1); }
+static int tt_dt_cmp_ZoneInfo(tt_N_ZoneInfo *a, tt_N_ZoneInfo *b, int line) { return tt_dt_lex(&a->f0, &b->f0, 1); }
 
 static int tt_dt_cmp_datetime(tt_N_datetime *a, tt_N_datetime *b, int line) {
     if (a->f8 != b->f8) {
         tt_raise(TT_TYPE_ERROR, "can't compare offset-naive and offset-aware datetimes", line);
         return 0;
     }
-    int64_t x = tt_dt_utc_key(a), y = tt_dt_utc_key(b);
+    int64_t x = tt_dt_pair_key(a, b), y = tt_dt_pair_key(b, a);
     return (x > y) - (x < y);
 }
 
@@ -296,12 +313,17 @@ static int tt_dt_cmp_time(tt_N_time *a, tt_N_time *b, int line) {
 }
 
 static bool tt_dt_same_datetime(tt_N_datetime *a, tt_N_datetime *b) {
-    return a->f8 == b->f8 && tt_dt_utc_key(a) == tt_dt_utc_key(b);
+    if (a->f8 != b->f8) return false;
+    if (tt_dt_same_zone(a, b)) return tt_dt_local_key(a) == tt_dt_local_key(b);
+    return !tt_dt_flips(a) && !tt_dt_flips(b) && tt_dt_utc_key(a) == tt_dt_utc_key(b);
 }
 
 static bool tt_dt_same_time(tt_N_time *a, tt_N_time *b) { return a->f5 == b->f5 && tt_dt_time_key(a) == tt_dt_time_key(b); }
 static bool tt_dt_same_plain(const int64_t *a, const int64_t *b, int n) { return tt_dt_lex(a, b, n) == 0; }
-static int64_t tt_dt_hash_datetime(tt_N_datetime *a) { int64_t k = tt_dt_utc_key(a); return tt_dt_hash_ints(&k, 1); }
+static int64_t tt_dt_hash_datetime(tt_N_datetime *a) {
+    int64_t k = a->f10 ? tt_dt_local_key(a) - tt_dt_zone_us(a, 0) : tt_dt_utc_key(a);
+    return tt_dt_hash_ints(&k, 1);
+}
 static int64_t tt_dt_hash_time(tt_N_time *a) { int64_t k = tt_dt_time_key(a); return tt_dt_hash_ints(&k, 1); }
 
 #define TT_DT_ORDERED(T) \
@@ -327,6 +349,7 @@ TT_DT_TYPED(time, tt_dt_same_time(a, b), tt_dt_hash_time(a))
 TT_DT_TYPED(datetime, tt_dt_same_datetime(a, b), tt_dt_hash_datetime(a))
 TT_DT_TYPED(timedelta, tt_dt_same_plain(&a->f0, &b->f0, 3), tt_dt_hash_ints(&a->f0, 3))
 TT_DT_TYPED(timezone, a->f0 == b->f0, tt_dt_hash_ints(&a->f0, 1))
+TT_DT_TYPED(ZoneInfo, a->f0 == b->f0, tt_dt_hash_ints(&a->f0, 1))
 TT_DT_TYPED(IsoCalendarDate, tt_dt_same_plain(&a->f0, &b->f0, 3), tt_dt_hash_ints(&a->f0, 3))
 
 static tt_N_date tt_dt_date_of_ord(int64_t n) {
@@ -344,7 +367,7 @@ static tt_N_date tt_dt_date_fromordinal(int64_t n, int line) {
 
 static tt_N_datetime tt_dt_datetime_fromordinal(int64_t n, int line) {
     tt_N_date d = tt_dt_date_fromordinal(n, line);
-    return (tt_N_datetime){d.f0, d.f1, d.f2, 0, 0, 0, 0, 0, 0, 0};
+    return (tt_N_datetime){d.f0, d.f1, d.f2, 0, 0, 0, 0, 0, 0, 0, 0};
 }
 
 static int64_t tt_dt_date_toordinal(tt_N_date d, int line) { return tt_dt_ymd2ord(d.f0, d.f1, d.f2); }
@@ -418,7 +441,9 @@ static tt_N_datetime tt_dt_shift_datetime(tt_N_datetime a, tt_dt_wide us, int li
         tt_dt_out_of_range(line);
         return a;
     }
-    return tt_dt_from_epoch_us((int64_t)total - TT_DT_EPOCH_US, a.f8, a.f9, line);
+    tt_N_datetime r = tt_dt_from_epoch_us((int64_t)total - TT_DT_EPOCH_US, a.f8, a.f9, line);
+    r.f10 = a.f10;
+    return tt_dt_settled(r);
 }
 
 static tt_N_datetime tt_dt_add_datetime_timedelta(tt_N_datetime a, tt_N_timedelta t, int line) { return tt_dt_shift_datetime(a, tt_dt_td_us(t), line); }
@@ -430,7 +455,7 @@ static tt_N_timedelta tt_dt_sub_datetime_datetime(tt_N_datetime a, tt_N_datetime
         tt_raise(TT_TYPE_ERROR, "can't subtract offset-naive and offset-aware datetimes", line);
         return (tt_N_timedelta){0, 0, 0};
     }
-    return tt_dt_td_wide((tt_dt_wide)tt_dt_utc_key(&a) - tt_dt_utc_key(&b), line);
+    return tt_dt_td_wide((tt_dt_wide)tt_dt_pair_key(&a, &b) - tt_dt_pair_key(&b, &a), line);
 }
 
 static tt_N_timedelta tt_dt_add_timedelta_timedelta(tt_N_timedelta a, tt_N_timedelta b, int line) { return tt_dt_td_wide(tt_dt_td_us(a) + tt_dt_td_us(b), line); }
@@ -566,11 +591,25 @@ static int64_t tt_dt_utc_us(const tt_N_datetime *a) {
     return local - tt_dt_local_off(secs - tt_dt_local_off(secs)) * TT_DT_US_SEC;
 }
 
-static tt_N_datetime tt_dt_datetime_now(int64_t aware, int64_t off, int line) {
-    int64_t us = tt_dt_now_us();
-    if (aware) return tt_dt_from_epoch_us(us + off, 1, off, line);
-    return tt_dt_from_epoch_us(us + tt_dt_local_off(tt_floordiv(us, TT_DT_US_SEC)) * TT_DT_US_SEC, 0, 0, line);
+static tt_N_datetime tt_dt_in_zone(int64_t utc, int64_t zone, int line) {
+    tt_N_datetime r = tt_dt_from_epoch_us(utc, 1, 0, line);
+    int64_t fold = 0;
+    if (tt_unwinding) return r;
+    int64_t secs = tt_dt_wall_secs(&r);
+    const tt_zi_tti *tti = tt_zi_from_utc(zone, secs, r.f0, &fold);
+    r = tt_dt_shift_datetime(r, (tt_dt_wide)tti->utcoff * TT_DT_US_SEC, line);
+    r.f7 = fold;
+    r.f10 = zone;
+    return tt_dt_settled(r);
 }
+
+static tt_N_datetime tt_dt_at_utc(int64_t utc, int64_t mode, int64_t value, int line) {
+    if (mode == 2) return tt_dt_in_zone(utc, value, line);
+    if (mode == 1) return tt_dt_from_epoch_us(utc + value, 1, value, line);
+    return tt_dt_from_epoch_us(utc + tt_dt_local_off(tt_floordiv(utc, TT_DT_US_SEC)) * TT_DT_US_SEC, 0, 0, line);
+}
+
+static tt_N_datetime tt_dt_datetime_now(int64_t mode, int64_t value, int line) { return tt_dt_at_utc(tt_dt_now_us(), mode, value, line); }
 
 static tt_N_datetime tt_dt_datetime_today(int line) { return tt_dt_datetime_now(0, 0, line); }
 
@@ -579,7 +618,7 @@ static tt_N_date tt_dt_date_today(int line) {
     return (tt_N_date){now.f0, now.f1, now.f2};
 }
 
-static tt_N_datetime tt_dt_datetime_fromtimestamp(double ts, int64_t aware, int64_t off, int line) {
+static tt_N_datetime tt_dt_datetime_fromtimestamp(double ts, int64_t mode, int64_t value, int line) {
     double whole, frac = modf(ts, &whole);
     if (!isfinite(ts) || fabs(ts) > 1e14) {
         tt_raise(isnan(ts) ? TT_VALUE_ERROR : TT_OVERFLOW_ERROR, isnan(ts) ? "cannot convert float NaN to integer" : "timestamp out of range for platform time_t", line);
@@ -593,9 +632,7 @@ static tt_N_datetime tt_dt_datetime_fromtimestamp(double ts, int64_t aware, int6
         secs -= 1;
         us += TT_DT_US_SEC;
     }
-    int64_t utc = secs * TT_DT_US_SEC + us;
-    if (aware) return tt_dt_from_epoch_us(utc + off, 1, off, line);
-    return tt_dt_from_epoch_us(utc + tt_dt_local_off(secs) * TT_DT_US_SEC, 0, 0, line);
+    return tt_dt_at_utc(secs * TT_DT_US_SEC + us, mode, value, line);
 }
 
 static tt_N_date tt_dt_date_fromtimestamp(double ts, int line) {
@@ -605,12 +642,13 @@ static tt_N_date tt_dt_date_fromtimestamp(double ts, int line) {
 
 static double tt_dt_datetime_timestamp(tt_N_datetime a, int line) { return (double)tt_dt_utc_us(&a) / 1e6; }
 
-static tt_N_datetime tt_dt_datetime_astimezone(tt_N_datetime a, tt_N_timezone tz, int line) {
-    return tt_dt_from_epoch_us(tt_dt_utc_us(&a) + tz.f0, 1, tz.f0, line);
+static tt_N_datetime tt_dt_datetime_astimezone(tt_N_datetime a, int64_t mode, int64_t value, int line) {
+    if (mode == 2 && a.f10 == value) return a;
+    return tt_dt_at_utc(tt_dt_utc_us(&a), mode, value, line);
 }
 
 static tt_N_datetime tt_dt_datetime_combine(tt_N_date d, tt_N_time t, int line) {
-    return (tt_N_datetime){d.f0, d.f1, d.f2, t.f0, t.f1, t.f2, t.f3, t.f4, t.f5, t.f6};
+    return (tt_N_datetime){d.f0, d.f1, d.f2, t.f0, t.f1, t.f2, t.f3, t.f4, t.f5, t.f6, 0};
 }
 
 static tt_N_date tt_dt_datetime_date(tt_N_datetime a, int line) { return (tt_N_date){a.f0, a.f1, a.f2}; }
@@ -623,8 +661,9 @@ static tt_N_date tt_dt_date_replace(tt_N_date d, int64_t y, int64_t m, int64_t d
 }
 
 static tt_N_datetime tt_dt_datetime_replace(tt_N_datetime a, int64_t y, int64_t m, int64_t d, int64_t h, int64_t mi, int64_t s, int64_t us, int64_t mode, int64_t off, int64_t fold, int line) {
-    int64_t aware = mode == 0 ? a.f8 : mode == 2, offset = mode == 0 ? a.f9 : mode == 2 ? off : 0;
-    return tt_dt_datetime(TT_DT_PICK(y, a.f0), TT_DT_PICK(m, a.f1), TT_DT_PICK(d, a.f2), TT_DT_PICK(h, a.f3), TT_DT_PICK(mi, a.f4), TT_DT_PICK(s, a.f5), TT_DT_PICK(us, a.f6), aware, offset, TT_DT_PICK(fold, a.f7), line);
+    int64_t kept = a.f10 ? 2 : a.f8, value = a.f10 ? a.f10 : a.f9;
+    int64_t into = mode == 0 ? kept : mode - 1, at = mode == 0 ? value : mode == 1 ? 0 : off;
+    return tt_dt_datetime(TT_DT_PICK(y, a.f0), TT_DT_PICK(m, a.f1), TT_DT_PICK(d, a.f2), TT_DT_PICK(h, a.f3), TT_DT_PICK(mi, a.f4), TT_DT_PICK(s, a.f5), TT_DT_PICK(us, a.f6), into, at, TT_DT_PICK(fold, a.f7), line);
 }
 
 static tt_N_time tt_dt_time_replace(tt_N_time a, int64_t h, int64_t mi, int64_t s, int64_t us, int64_t mode, int64_t off, int64_t fold, int line) {
@@ -633,3 +672,10 @@ static tt_N_time tt_dt_time_replace(tt_N_time a, int64_t h, int64_t mi, int64_t 
 }
 
 static bool tt_truth_N_timedelta(tt_N_timedelta t) { return t.f0 || t.f1 || t.f2; }
+
+static tt_N_ZoneInfo tt_dt_ZoneInfo(tt_str *key, int line) { return (tt_N_ZoneInfo){tt_zi_open(key, line)}; }
+
+static tt_str tt_dt_zoneinfo_key(tt_N_ZoneInfo z, int line) {
+    tt_str key = tt_zi_key_view(z.f0);
+    return tt_str_new(key.ptr, key.len);
+}

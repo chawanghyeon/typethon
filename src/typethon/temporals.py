@@ -29,6 +29,7 @@ from typethon.types import (
     TIME,
     TIMEDELTA,
     TIMEZONE,
+    ZONEINFO,
     Mode,
     NamedT,
     Type,
@@ -43,10 +44,10 @@ KIND_TYPES: dict[str, Type | None] = {
     "time": TIME,
     "datetime": DATETIME,
     "timedelta": TIMEDELTA,
-    "timezone": TIMEZONE,
     "number": None,
 }
-TIMEZONE_KINDS = ("tz", "keeptz")
+TIMEZONE_KINDS = ("tz", "keeptz", "tzreq")
+ZONE_MODES = {"tz": (1, 2), "keeptz": (2, 3), "tzreq": (1, 2)}
 LITERAL_FORMATS = {
     "date.strftime": (0, FORMAT_DIRECTIVES),
     "time.strftime": (0, FORMAT_DIRECTIVES),
@@ -116,7 +117,7 @@ class Temporals(Methods):
         self.bind(e, [(p.name, default_of(p, e)) for p in sig.params], what)
         given = self.arguments.get(e, e.args)
         self.arity(e, given, len(sig.params), what)
-        flat = [x for p, a in zip(sig.params, given, strict=True) for x in self.expanded(p, a)]
+        flat = [x for p, a in zip(sig.params, given, strict=True) for x in self.expanded(p, a, op)]
         self.arguments[e] = flat
         expected: list[tuple[Type | None, Mode]] = [
             (KIND_TYPES.get(p.kind, INT), Mode.READ) for p in sig.params for _ in self.expanded_kinds(p)
@@ -130,17 +131,32 @@ class Temporals(Methods):
     def expanded_kinds(self, p: Param) -> range:
         return range(2 if p.kind in TIMEZONE_KINDS else 1)
 
-    def expanded(self, p: Param, a: ast.expr) -> list[ast.expr]:
+    def expanded(self, p: Param, a: ast.expr, op: str) -> list[ast.expr]:
         if p.kind not in TIMEZONE_KINDS:
             return [a]
         if isinstance(a, ast.Constant) and a.value == OMITTED:
             return [constant(0, a), constant(0, a)]
-        if is_none(a):
+        if is_none(a) and p.kind != "tzreq":
             return [constant(0 if p.kind == "tz" else 1, a), constant(0, a)]
         zone = self.expr(a, None, Mode.READ)
+        fixed, named = ZONE_MODES[p.kind]
+        clock = op == "time" or op.startswith("time.")
+        if zone == ZONEINFO and not clock:
+            return [constant(named, a), placed(ast.Attribute(a, "$zone", ast.Load()), a)]
         if zone != TIMEZONE:
-            raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"`{p.name}` must be a timezone or None, got {show(zone)}")
-        return [constant(1 if p.kind == "tz" else 2, a), placed(ast.Attribute(a, "$offset", ast.Load()), a)]
+            raise error_at(a, Code.INVALID_ARGUMENT_TYPE, self.zone_wanted(p, zone, clock))
+        return [constant(fixed, a), placed(ast.Attribute(a, "$offset", ast.Load()), a)]
+
+    def zone_wanted(self, p: Param, zone: Type, clock: bool) -> str:
+        names = ["a timezone", *([] if clock else ["a ZoneInfo"]), *([] if p.kind == "tzreq" else ["None"])]
+        wanted = ", ".join(names[:-1]) + (" or " if len(names) > 1 else "") + names[-1]
+        return f"`{p.name}` must be {wanted}, got {show(zone)}"
+
+    def zone_attribute(self, e: ast.Attribute) -> Type:
+        if e.attr != "key" or not isinstance(e.ctx, ast.Load):
+            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"a `ZoneInfo` has the read-only field `key`, not `{e.attr}`")
+        self.expr(e.value, None, Mode.READ)
+        return STR
 
     def require_numbers(self, sig: Signature, types: list[Type], flat: list[ast.expr]) -> None:
         kinds = [q for q in sig.params for _ in self.expanded_kinds(q)]

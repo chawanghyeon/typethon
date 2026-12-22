@@ -72,13 +72,12 @@ static int tt_dt_tz_repr(char *b, size_t n, int64_t off) {
     return tt_dt_paren(b, n, k);
 }
 
-static int tt_dt_repr_tail(char *b, size_t n, int aware, int64_t off, int64_t fold) {
-    int k = 0;
+static int tt_dt_repr_tail(char *b, size_t n, int aware, int64_t off, int64_t fold, int64_t zone) {
+    int k = fold ? snprintf(b, n, ", fold=1") : 0;
     if (aware) {
-        k += snprintf(b, n, ", tzinfo=");
-        k += tt_dt_tz_repr(b + k, n - (size_t)k, off);
+        k += snprintf(b + k, n - (size_t)k, ", tzinfo=");
+        k += zone ? tt_zi_repr(b + k, n - (size_t)k, zone) : tt_dt_tz_repr(b + k, n - (size_t)k, off);
     }
-    if (fold) k += snprintf(b + k, n - (size_t)k, ", fold=1");
     return tt_dt_paren(b, n, k);
 }
 
@@ -90,14 +89,14 @@ static int tt_dt_repr_time(char *b, size_t n, tt_N_time t) {
     int k = snprintf(b, n, "datetime.time(%lld, %lld", (long long)t.f0, (long long)t.f1);
     if (t.f2 || t.f3) k += snprintf(b + k, n - (size_t)k, ", %lld", (long long)t.f2);
     if (t.f3) k += snprintf(b + k, n - (size_t)k, ", %lld", (long long)t.f3);
-    return k + tt_dt_repr_tail(b + k, n - (size_t)k, (int)t.f5, t.f6, t.f4);
+    return k + tt_dt_repr_tail(b + k, n - (size_t)k, (int)t.f5, t.f6, t.f4, 0);
 }
 
 static int tt_dt_repr_datetime(char *b, size_t n, tt_N_datetime a) {
     int k = snprintf(b, n, "datetime.datetime(%lld, %lld, %lld, %lld, %lld", (long long)a.f0, (long long)a.f1, (long long)a.f2, (long long)a.f3, (long long)a.f4);
     if (a.f5 || a.f6) k += snprintf(b + k, n - (size_t)k, ", %lld", (long long)a.f5);
     if (a.f6) k += snprintf(b + k, n - (size_t)k, ", %lld", (long long)a.f6);
-    return k + tt_dt_repr_tail(b + k, n - (size_t)k, (int)a.f8, a.f9, a.f7);
+    return k + tt_dt_repr_tail(b + k, n - (size_t)k, (int)a.f8, a.f9, a.f7, a.f10);
 }
 
 static int tt_dt_repr_timedelta(char *b, size_t n, tt_N_timedelta t) { return tt_dt_td_repr_text(b, n, t); }
@@ -119,6 +118,18 @@ TT_DT_SHOWN(datetime, tt_dt_text_datetime)
 TT_DT_SHOWN(timedelta, tt_dt_text_timedelta)
 TT_DT_SHOWN(timezone, tt_dt_text_timezone)
 TT_DT_SHOWN(IsoCalendarDate, tt_dt_text_IsoCalendarDate)
+
+static void tt_print_N_ZoneInfo(tt_N_ZoneInfo *p) {
+    tt_str key = tt_zi_key_view(p->f0);
+    tt_out_put(key.ptr, (size_t)key.len);
+}
+
+static void tt_repr_N_ZoneInfo(tt_N_ZoneInfo *p) {
+    tt_text shown = {0};
+    tt_zi_repr_text(&shown, p->f0);
+    tt_out_put(shown.ptr, shown.len);
+    tt_free(shown.ptr);
+}
 
 static tt_str tt_dt_date_isoformat(tt_N_date d, int line) {
     char b[32];
@@ -149,7 +160,7 @@ static tt_str tt_dt_datetime_isoformat(tt_N_datetime a, tt_str *sep, tt_str *spe
 }
 
 typedef struct {
-    int64_t year, month, day, hour, minute, second, us, aware, off, fold;
+    int64_t year, month, day, hour, minute, second, us, aware, off, fold, zone;
 } tt_dt_parts;
 
 static void tt_dt_put_text(tt_str *r, tt_text *text) { *r = tt_text_str(text); }
@@ -164,6 +175,13 @@ static void tt_dt_pad(int64_t v, int width, char fill) {
 static void tt_dt_clock12(const tt_dt_parts *p) { tt_dt_pad(p->hour % 12 == 0 ? 12 : p->hour % 12, 2, '0'); }
 
 static int64_t tt_dt_yday(const tt_dt_parts *p) { return tt_dt_ymd2ord(p->year, p->month, p->day) - tt_dt_before_year(p->year) - 1; }
+
+static int tt_dt_zone_name(char *b, size_t n, const tt_dt_parts *p) {
+    int64_t secs = (tt_dt_ymd2ord(p->year, p->month, p->day) - TT_DT_EPOCH_ORD) * 86400 + p->hour * 3600 + p->minute * 60 + p->second;
+    if (!p->aware) return 0;
+    if (!p->zone) return tt_dt_text_timezone(b, n, (tt_N_timezone){p->off});
+    return snprintf(b, n, "%s", tt_zi_lookup(p->zone, secs, p->year, p->fold)->abbr);
+}
 
 static bool tt_dt_directive(const tt_dt_parts *p, char c) {
     int64_t ord = tt_dt_ymd2ord(p->year, p->month, p->day), wd = (ord + 6) % 7, yday = tt_dt_yday(p);
@@ -193,7 +211,7 @@ static bool tt_dt_directive(const tt_dt_parts *p, char c) {
     case 'G': tt_dt_pad(tt_dt_iso_of(p->year, p->month, p->day).f0, 4, '0'); break;
     case 'V': tt_dt_pad(tt_dt_iso_of(p->year, p->month, p->day).f1, 2, '0'); break;
     case 'z': k = tt_dt_tz_text(b, sizeof b, (int)p->aware, p->off, ""); tt_out_put(b, (size_t)k); break;
-    case 'Z': if (p->aware) { k = tt_dt_text_timezone(b, sizeof b, (tt_N_timezone){p->off}); tt_out_put(b, (size_t)k); } break;
+    case 'Z': k = tt_dt_zone_name(b, sizeof b, p); tt_out_put(b, (size_t)k); break;
     case 'c': tt_out_format("%.3s %.3s %2lld %02lld:%02lld:%02lld %04lld", tt_dt_days[wd], tt_dt_months[p->month - 1], (long long)p->day, (long long)p->hour, (long long)p->minute, (long long)p->second, (long long)p->year); break;
     case 'x': case 'D': tt_out_format("%02lld/%02lld/%02lld", (long long)p->month, (long long)p->day, (long long)(p->year % 100)); break;
     case 'X': case 'T': tt_out_format("%02lld:%02lld:%02lld", (long long)p->hour, (long long)p->minute, (long long)p->second); break;
@@ -226,15 +244,15 @@ static tt_str tt_dt_strftime_parts(tt_dt_parts parts, tt_str *fmt, int line) {
 }
 
 static tt_str tt_dt_date_strftime(tt_N_date d, tt_str *fmt, int line) {
-    return tt_dt_strftime_parts((tt_dt_parts){d.f0, d.f1, d.f2, 0, 0, 0, 0, 0, 0, 0}, fmt, line);
+    return tt_dt_strftime_parts((tt_dt_parts){d.f0, d.f1, d.f2, 0, 0, 0, 0, 0, 0, 0, 0}, fmt, line);
 }
 
 static tt_str tt_dt_time_strftime(tt_N_time t, tt_str *fmt, int line) {
-    return tt_dt_strftime_parts((tt_dt_parts){1900, 1, 1, t.f0, t.f1, t.f2, t.f3, t.f5, t.f6, t.f4}, fmt, line);
+    return tt_dt_strftime_parts((tt_dt_parts){1900, 1, 1, t.f0, t.f1, t.f2, t.f3, t.f5, t.f6, t.f4, 0}, fmt, line);
 }
 
 static tt_str tt_dt_datetime_strftime(tt_N_datetime a, tt_str *fmt, int line) {
-    return tt_dt_strftime_parts((tt_dt_parts){a.f0, a.f1, a.f2, a.f3, a.f4, a.f5, a.f6, a.f8, a.f9, a.f7}, fmt, line);
+    return tt_dt_strftime_parts((tt_dt_parts){a.f0, a.f1, a.f2, a.f3, a.f4, a.f5, a.f6, a.f8, a.f9, a.f7, a.f10}, fmt, line);
 }
 
 static bool tt_dt_digits(const char *p, int n, int64_t *out) {
@@ -463,7 +481,7 @@ static void tt_dt_mismatch(tt_str *s, tt_str *fmt, const char *rest, int line) {
 }
 
 static tt_N_datetime tt_dt_datetime_strptime(tt_str *s, tt_str *fmt, int line) {
-    tt_dt_parts r = {1900, 1, 1, 0, 0, 0, 0, 0, 0, 0};
+    tt_dt_parts r = {1900, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0};
     const char *p = s->ptr, *end = s->ptr + s->len;
     int64_t pm = 0, yday = 0, twelve = 0;
     bool ok = true;

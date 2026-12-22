@@ -365,6 +365,9 @@ class CheckContext(ABC):
     def listed_over(self, source: ast.expr, t: Type, name: str) -> ast.ListComp: ...
 
     @abstractmethod
+    def zone_attribute(self, e: ast.Attribute) -> Type: ...
+
+    @abstractmethod
     def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None: ...
 
     @abstractmethod

@@ -209,6 +209,7 @@ layers = [
     "stdlib_forms",
     "function_rules",
     "decorators",
+    "module_names",
     "context_forms",
     "struct_forms",
     "enum_lower",

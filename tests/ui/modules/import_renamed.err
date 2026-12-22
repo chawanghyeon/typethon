@@ -1,7 +1,7 @@
-error[invalid-import]: `dataclass` is imported under its own name, without `as`
+error[invalid-import]: `contextmanager` is imported under its own name, without `as`
  --> import_renamed.py:1:1
   |
-1 | from dataclasses import dataclass as dc
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+1 | from contextlib import contextmanager as cm
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 1 error

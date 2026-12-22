@@ -227,9 +227,21 @@ Structures that would hold references, such as graphs, hold list indices instead
   `resolution`, `timezone(timedelta(hours=9))`, `timezone.utc` and `UTC`, `date` and `datetime` plus or minus a
   `timedelta`, `datetime - datetime`, `timedelta` arithmetic and `abs`, comparison (ordering a naive value with an aware
   one raises `TypeError`, and `==` gives `False`), `min` and `max` of two values, printing, `repr` and f-strings, whose
-  format spec is read as `strftime`. `utcnow`, `utcfromtimestamp`, `ZoneInfo`, `tzinfo`, `utcoffset`, `ctime`,
-  `timetuple`, `isinstance` tests, `sum` of timedeltas, ordering a `date` against a `datetime`, ordering a `timezone`
-  and passing a value across the extension boundary are rejected. In a pydantic model, a FastAPI parameter or a response,
+  format spec is read as `strftime`. `utcoffset()`, `dst()` and `tzname()` of a `datetime` give a `timedelta | None`
+  and a `str | None`. `from zoneinfo import ZoneInfo, ZoneInfoNotFoundError` gives a zone read at run time from the
+  TZif files of the system tz database, as CPython does: `ZoneInfo("Asia/Seoul")` of a literal or any `str`, `.key`,
+  `str`, `repr`, `==`, and a key CPython rejects (absolute, not normalized, or outside the folders) raises `ValueError`
+  with its message, an unknown key `ZoneInfoNotFoundError`. It looks in `PYTHONTZPATH` or, without it, in
+  `/usr/share/zoneinfo`, `/usr/lib/zoneinfo`, `/usr/share/lib/zoneinfo` and `/etc/zoneinfo`; the `tzdata` package is not
+  read. A zone is read once, from the version 1 to 4 blocks and the POSIX footer for the years after the last
+  transition, and kept until the program ends. A `datetime` takes it as `tzinfo=` of the constructor and `replace`, as
+  `tz` of `now`, `fromtimestamp` and `astimezone`, with CPython's `fold`, gap and fold results. Two values of the same
+  zone compare and subtract by wall time and values of different zones by UTC, as CPython documents; `+ timedelta` moves
+  the wall time; `isoformat`, `%z`, `%Z`, `timestamp()`, `repr`, hashing and the JSON of a model hold the zone's offset.
+  A `ZoneInfo` as the `tzinfo` of a `time`, `.tzinfo`, `ZoneInfo.no_cache`, `from_file` and `clear_cache`, `import
+  zoneinfo`, `utcnow`, `utcfromtimestamp`, `ctime`, `timetuple`, `isinstance` tests,
+  `sum` of timedeltas, ordering a `date` against a `datetime`, ordering a `timezone` or a `ZoneInfo` and passing a
+  value across the extension boundary are rejected. In a pydantic model, a FastAPI parameter or a response,
   a value is read and written as pydantic-core does, with its error types, messages and `ctx`, and the OpenAPI schema
   has the `date-time`, `date`, `time` and `duration` formats; constraints such as `gt` on these types are rejected.
 - In a class with `__init__`, the first `self.x = value` in `__init__` declares the field `x` and its type, as mypy

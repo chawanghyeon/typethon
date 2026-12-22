@@ -124,6 +124,10 @@ def renamed_import(node: ast.stmt, alias: ast.alias) -> CompileError:
     return error_at(node, Code.INVALID_IMPORT, f"`{alias.name}` is imported under its own name, without `as`")
 
 
+def deprecated_alias(node: ast.AST, name: str, fix: Fix) -> CompileError:
+    return error_at(node, Code.DEPRECATED_ALIAS, f"`typing.{name}` is deprecated since Python 3.9 (PEP 585)", fix)
+
+
 def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> CompileError:
     module_name = node.module if isinstance(node, ast.ImportFrom) else None
     names = [(module_name, a) for a in node.names]
@@ -132,9 +136,7 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> C
         return renamed_import(node, alias)
     if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name in DEPRECATED_ALIASES:
         fix = without_alias(node, alias, tree, DEPRECATED_ALIASES[alias.name])
-        return error_at(
-            node, Code.DEPRECATED_ALIAS, f"`typing.{alias.name}` is deprecated since Python 3.9 (PEP 585)", fix
-        )
+        return deprecated_alias(node, alias.name, fix)
     found = f"{module}.{alias.name}" if module else alias.name
     root = (module or alias.name).partition(".")[0]
     if root in REJECTED:

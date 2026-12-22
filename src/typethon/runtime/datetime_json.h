@@ -348,7 +348,7 @@ static bool tt_dt_read_datetime(tt_json *node, tt_N_datetime *out, tt_errors *e,
         return tt_dt_json_type(e, "datetime_type", loc, node, "Input should be a valid datetime");
     }
     if (r.year == 0) return tt_dt_year_zero(e, "datetime_parsing", loc, node, head);
-    *out = (tt_N_datetime){r.year, r.month, r.day, r.hour, r.minute, r.second, r.us, 0, r.aware, r.off};
+    *out = (tt_N_datetime){r.year, r.month, r.day, r.hour, r.minute, r.second, r.us, 0, r.aware, r.off, 0};
     return true;
 }
 

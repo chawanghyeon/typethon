@@ -203,14 +203,15 @@ INFERRED = Prim("the type its body gives")
 DATE = NamedT((INT,) * 3, "date", ("year", "month", "day"))
 TIME = NamedT((INT,) * 7, "time", ("hour", "minute", "second", "microsecond", "fold", "$aware", "$offset"))
 DATETIME = NamedT(
-    (INT,) * 10,
+    (INT,) * 11,
     "datetime",
-    ("year", "month", "day", "hour", "minute", "second", "microsecond", "fold", "$aware", "$offset"),
+    ("year", "month", "day", "hour", "minute", "second", "microsecond", "fold", "$aware", "$offset", "$zone"),
 )
 TIMEDELTA = NamedT((INT,) * 3, "timedelta", ("days", "seconds", "microseconds"))
 TIMEZONE = NamedT((INT,), "timezone", ("$offset",))
 ISOCALENDAR = NamedT((INT,) * 3, "IsoCalendarDate", ("year", "week", "weekday"))
-TEMPORALS: dict[str, NamedT] = {t.name: t for t in (DATE, TIME, DATETIME, TIMEDELTA, TIMEZONE, ISOCALENDAR)}
+ZONEINFO = NamedT((INT,), "ZoneInfo", ("$zone",))
+TEMPORALS: dict[str, NamedT] = {t.name: t for t in (DATE, TIME, DATETIME, TIMEDELTA, TIMEZONE, ISOCALENDAR, ZONEINFO)}
 
 LIBRARY = (DECIMAL, UUID)
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES, "Decimal": DECIMAL, "UUID": UUID}
@@ -319,7 +320,7 @@ def temporal(t: Type) -> TypeGuard[NamedT]:
 
 
 def ordered(t: Type) -> bool:
-    return t != TIMEZONE and made_of(t, ORDERED, ListT | TupleT)
+    return t not in (TIMEZONE, ZONEINFO) and made_of(t, ORDERED, ListT | TupleT)
 
 
 def shares(item: Type) -> bool:
@@ -693,6 +694,7 @@ EXCEPTIONS = {
     "DivisionByZero": "ZeroDivisionError",
     "Overflow": "DecimalException",
     "AttributeError": "Exception",
+    "ZoneInfoNotFoundError": "KeyError",
 }
 
 

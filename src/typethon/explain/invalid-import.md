@@ -1,11 +1,11 @@
 # invalid-import
 
-A name is imported under its own name, so that every reader, and the compiler, knows what `dataclass` or `inout` means without following an alias.
+A name is imported under its own name, so that every reader, and the compiler, knows what `contextmanager` or `inout` means without following an alias.
 
 ## Rejected
 
 ```python
-from dataclasses import dataclass as dc
+from contextlib import contextmanager as cm
 
 
 def main() -> None:

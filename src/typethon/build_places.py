@@ -38,6 +38,7 @@ from typethon.types import (
     EXCEPTION,
     INT,
     UUID,
+    ZONEINFO,
     ClassT,
     DictT,
     DynT,
@@ -130,7 +131,7 @@ class PlaceBuilder(RaiseBuilder):
         read = (
             self.prog.value_reads.get(e.value) or self.prog.types.get(e.value) if isinstance(e, ast.Attribute) else None
         )
-        made = made or read in (UUID, EXCEPTION)
+        made = made or read in (UUID, EXCEPTION) or (read == ZONEINFO and getattr(e, "attr", "") == "key")
         return isinstance(e, MEMBER) and not made and not self.enum_read(e)
 
     def enum_read(self, e: ast.expr) -> bool:

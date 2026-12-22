@@ -33,11 +33,12 @@ RE_MODULE = "re_module.h"
 VALIDATE = "validate.h"
 MODELS = "models.h"
 WEBURL = "weburl.h"
-TEMPORAL = ("tt_N_date", "tt_N_time", "tt_N_IsoCalendarDate")
+TEMPORAL = ("tt_N_date", "tt_N_time", "tt_N_IsoCalendarDate", "tt_N_ZoneInfo")
 NATIVE = {
     "decimal.h": ("tt_Decimal",),
     "decimal_io.h": ("tt_Decimal",),
     "uuid.h": ("tt_UUID",),
+    "zoneinfo.h": TEMPORAL,
     "datetime.h": TEMPORAL,
     "datetime_text.h": TEMPORAL,
 }

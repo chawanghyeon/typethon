@@ -1,4 +1,4 @@
-from dataclasses import dataclass as dc
+from contextlib import contextmanager as cm
 
 
 def main() -> None:

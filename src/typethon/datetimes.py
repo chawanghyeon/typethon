@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from typethon.astutil import placed, write_as
@@ -13,14 +14,22 @@ from typethon.types import (
     TIME,
     TIMEDELTA,
     TIMEZONE,
+    ZONEINFO,
     NamedT,
+    OptT,
     Type,
     temporal,
 )
 
 CLASS_NAMES = ("date", "datetime", "time", "timedelta", "timezone")
-EXPORTS = frozenset((*CLASS_NAMES, "UTC"))
-TEMPORAL_IMPORTS = {("datetime", name) for name in EXPORTS}
+MODULE_EXPORTS = frozenset((*CLASS_NAMES, "UTC"))
+ZONE_CLASS = "ZoneInfo"
+ZONE_ERROR = "ZoneInfoNotFoundError"
+EXPORTS = frozenset((*MODULE_EXPORTS, ZONE_CLASS))
+TEMPORAL_IMPORTS = {("datetime", name) for name in MODULE_EXPORTS} | {
+    ("zoneinfo", ZONE_CLASS),
+    ("zoneinfo", ZONE_ERROR),
+}
 MODULE_PREFIX = "datetime."
 CONSTANTS = {
     ("date", "min"),
@@ -78,6 +87,7 @@ CONSTRUCTORS = signatures(
         "datetime": (f"{DATE_ARGS} {CLOCK_ARGS}", DATETIME),
         "timedelta": (DELTA_ARGS, TIMEDELTA),
         "timezone": ("offset:timedelta", TIMEZONE),
+        ZONE_CLASS: ("key:str", ZONEINFO),
     }
 )
 
@@ -130,7 +140,10 @@ METHODS = signatures(
         "datetime.date": ("", DATE),
         "datetime.time": ("", TIME),
         "datetime.timestamp": ("", FLOAT),
-        "datetime.astimezone": ("tz:timezone", DATETIME),
+        "datetime.astimezone": ("tz:tzreq", DATETIME),
+        "datetime.utcoffset": ("", OptT(TIMEDELTA)),
+        "datetime.dst": ("", OptT(TIMEDELTA)),
+        "datetime.tzname": ("", OptT(STR)),
         "time.isoformat": ("timespec:str='auto'", STR),
         "time.strftime": ("format:str", STR),
         "time.replace": (KEPT_CLOCK, TIME),
@@ -188,6 +201,8 @@ def c_name(op: str) -> str:
 
 def class_of(name: str, imported: frozenset[str]) -> str | None:
     base = name.removeprefix(MODULE_PREFIX)
+    if name == ZONE_CLASS:
+        return name if name in imported else None
     if base in CLASS_NAMES and (name != base or base in imported):
         return base
     return None
@@ -215,7 +230,7 @@ class Rewriter(ast.NodeTransformer):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
         value = node.value
-        if self.module and isinstance(value, ast.Name) and value.id == "datetime" and node.attr in EXPORTS:
+        if self.module and isinstance(value, ast.Name) and value.id == "datetime" and node.attr in MODULE_EXPORTS:
             if node.attr == "UTC":
                 return self.static_call(f"{MODULE_PREFIX}timezone", "utc", node)
             return placed(ast.Name(f"{MODULE_PREFIX}{node.attr}", node.ctx), node)
@@ -239,3 +254,21 @@ WRITTEN = {
     "time": "tt_dt_json_time(b, sizeof b, v->f0, v->f1, v->f2, v->f3, v->f5, v->f6)",
     "timedelta": "tt_dt_json_duration(b, sizeof b, *v)",
 }
+
+
+def optional_definitions(ctype: Callable[[Type], str], mangle: Callable[[Type], str]) -> list[str]:
+    delta, text = ctype(OptT(TIMEDELTA)), ctype(OptT(STR))
+    some_delta, some_text = (f"tt_some_{mangle(OptT(t))}" for t in (TIMEDELTA, STR))
+    return [
+        f"static {delta} tt_dt_datetime_utcoffset(tt_N_datetime a, int line) {{\n"
+        f"    return a.f8 ? {some_delta}(tt_dt_td_wide(a.f9, line)) : ({delta}){{0}};\n}}",
+        f"static {delta} tt_dt_datetime_dst(tt_N_datetime a, int line) {{\n"
+        f"    if (!a.f10) return ({delta}){{0}};\n"
+        f"    return {some_delta}(tt_dt_td_wide(tt_dt_tti(&a, a.f7)->dstoff * TT_DT_US_SEC, line));\n}}",
+        f"static {text} tt_dt_datetime_tzname(tt_N_datetime a, int line) {{\n"
+        "    char b[64];\n"
+        "    const char *name = a.f10 ? tt_dt_tti(&a, a.f7)->abbr : b;\n"
+        f"    if (!a.f8) return ({text}){{0}};\n"
+        "    if (!a.f10) tt_dt_text_timezone(b, sizeof b, (tt_N_timezone){a.f9});\n"
+        f"    return {some_text}(tt_str_new(name, (int64_t)strlen(name)));\n}}",
+    ]

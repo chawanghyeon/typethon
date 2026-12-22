@@ -1,0 +1,7 @@
+error[unresolved-attribute]: typethon has no `ZoneInfo.no_cache`
+ --> zoneinfo_no_cache.py:5:11
+  |
+5 |     print(ZoneInfo.no_cache("UTC"))
+  |           ^^^^^^^^^^^^^^^^^
+
+1 error

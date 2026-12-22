@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported comparison for ZoneInfo
+ --> zoneinfo_order.py:5:11
+  |
+5 |     print(ZoneInfo("UTC") < ZoneInfo("Asia/Seoul"))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

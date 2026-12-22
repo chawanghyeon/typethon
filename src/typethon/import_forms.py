@@ -59,6 +59,10 @@ def imported_member(defined: Container[str], names: Container[str] | None, modul
     return local_name(a) not in defined and (renames(a, module) if names is None else a.name in names)
 
 
+def name_import(module: str, name: str, at: ast.AST) -> ast.ImportFrom:
+    return placed(ast.ImportFrom(module, [ast.alias(name)], 0), at)
+
+
 def imports_name(tree: ast.Module, module: str, name: str) -> bool:
     froms = [s for s in tree.body if isinstance(s, ast.ImportFrom) and s.module == module]
     return any(local_name(a) == a.name == name for s in froms for a in s.names)

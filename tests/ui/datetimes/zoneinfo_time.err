@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `tzinfo` must be a timezone or None, got ZoneInfo
+ --> zoneinfo_time.py:6:30
+  |
+6 |     print(time(12, 0, tzinfo=ZoneInfo("Asia/Seoul")))
+  |                              ^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

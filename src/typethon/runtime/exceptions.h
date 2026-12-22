@@ -34,6 +34,7 @@ typedef enum {
     TT_INVALID_OPERATION,
     TT_DIVISION_BY_ZERO,
     TT_OVERFLOW,
+    TT_ZONE_INFO_NOT_FOUND_ERROR,
     TT_PYTHON_ERROR,
     TT_USER,
 } tt_error;

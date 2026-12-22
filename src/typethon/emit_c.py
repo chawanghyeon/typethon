@@ -22,6 +22,7 @@ from typethon.c_types import (
     user_less,
 )
 from typethon.callables import box_functions, box_typedefs, boxes, function_structs, thunks
+from typethon.datetimes import optional_definitions
 from typethon.dicts import dict_functions
 from typethon.digest_c import digest_definitions, gzip_definitions
 from typethon.emit_frames import FrameEmitter, emitter, frame_structs
@@ -221,7 +222,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     matching = regex_functions(prog)
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     out[RUNTIME_END:RUNTIME_END], system_helpers = system_support(emitters)
-    helpers.append(system_helpers)
+    helpers += [system_helpers, optional_definitions(ctype, mangle)]
     init = named.get(INIT)
     tail = main_function(prog, bool(system_helpers)) if glue is None else glue
     statics = module_values(init)

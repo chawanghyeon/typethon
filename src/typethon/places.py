@@ -19,6 +19,7 @@ from typethon.types import (
     STR,
     TEXTS,
     UUID,
+    ZONEINFO,
     ClassT,
     DictT,
     DynT,
@@ -74,7 +75,7 @@ class Places(CheckContext):
         return base
 
     def computed(self, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
-        if isinstance(base, EnumT) or base in (UUID, INT, FLOAT, EXCEPTION) or self.is_path(base):
+        if isinstance(base, EnumT) or base in (UUID, ZONEINFO, INT, FLOAT, EXCEPTION) or self.is_path(base):
             return True
         thrown = isinstance(e, ast.Attribute) and self.exception_object(e, base)
         return thrown or self.getter(e, base) is not None
@@ -345,8 +346,8 @@ class Places(CheckContext):
         return self.value_attribute(e, base)
 
     def value_attribute(self, e: ast.Attribute, base: Type) -> Type | None:
-        if base == UUID:
-            return self.uuid_attribute(e)
+        if base in (UUID, ZONEINFO) and e.attr != "$zone":
+            return self.uuid_attribute(e) if base == UUID else self.zone_attribute(e)
         if base == EXCEPTION or self.exception_object(e, base):
             return self.exception_attribute(e)
         return self.enum_attribute(e, base) if isinstance(base, EnumT) else self.number_attribute(e, base)

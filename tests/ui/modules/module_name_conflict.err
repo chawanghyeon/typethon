@@ -1,0 +1,35 @@
+error[name-conflict]: `Decimal` is already a name
+ --> module_name_conflict.py:6:1
+  |
+6 | class Decimal:
+  | ^^^^^^^^^^^^^^
+  = help: choose another class name
+
+error[deprecated-alias]: `typing.List` is deprecated since Python 3.9 (PEP 585)
+  --> module_name_conflict.py:13:8
+   |
+13 |     y: typing.List[int]
+   |        ^^^^^^^^^^^
+   = help: write `list[...]` (safe fix)
+
+error[name-conflict]: typethon reads `decimal.Decimal` by the name `Decimal`, which this program gives to something else here
+  --> module_name_conflict.py:14:8
+   |
+14 |     z: decimal.Decimal
+   |        ^^^^^^^^^^^^^^^
+   = help: rename the program's own `Decimal`
+
+error[name-conflict]: typethon reads `dataclasses.field` by the name `field`, which this program gives to something else here
+  --> module_name_conflict.py:19:11
+   |
+19 |     print(dataclasses.field(), field, decimal.getcontext())
+   |           ^^^^^^^^^^^^^^^^^
+   = help: rename the program's own `field`
+
+error[unresolved-import]: typethon has no `decimal.getcontext`; `decimal` provides `Decimal`, `DecimalException`, `DivisionByZero`, `InvalidOperation`, `Overflow`, `ROUND_05UP`, `ROUND_CEILING`, `ROUND_DOWN`, `ROUND_FLOOR`, `ROUND_HALF_DOWN`, `ROUND_HALF_EVEN`, `ROUND_HALF_UP`, `ROUND_UP`
+  --> module_name_conflict.py:19:39
+   |
+19 |     print(dataclasses.field(), field, decimal.getcontext())
+   |                                       ^^^^^^^^^^^^^^^^^^
+
+5 errors

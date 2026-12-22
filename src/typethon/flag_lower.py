@@ -21,7 +21,7 @@ from typethon.astutil import (
 from typethon.class_shape import class_parts
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
-from typethon.import_forms import imports_name
+from typethon.import_forms import imports_name, name_import
 
 CLASHES = (
     "__init__",
@@ -327,6 +327,5 @@ def lower_flags(tree: ast.Module) -> None:
     tree.body = body
     if not imports_name(tree, "collections.abc", "Iterator"):
         at = after_imports(tree.body)
-        iterator = ast.ImportFrom("collections.abc", [ast.alias("Iterator")], 0)
-        tree.body.insert(at, placed(iterator, anchor))
+        tree.body.insert(at, name_import("collections.abc", "Iterator", anchor))
     FlagUses(found).visit(tree)

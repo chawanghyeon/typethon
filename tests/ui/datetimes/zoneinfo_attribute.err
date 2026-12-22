@@ -1,0 +1,7 @@
+error[unresolved-attribute]: a `ZoneInfo` has the read-only field `key`, not `offset`
+ --> zoneinfo_attribute.py:5:11
+  |
+5 |     print(ZoneInfo("Asia/Seoul").offset)
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

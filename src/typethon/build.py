@@ -86,6 +86,7 @@ from typethon.types import (
     STR,
     TEXTS,
     UUID,
+    ZONEINFO,
     ClassT,
     DictT,
     DynT,
@@ -668,6 +669,8 @@ class Builder(PlaceBuilder):
             self.emit_call(Intrinsic.UUID_HEX, [self.operand(e.value)], dest, None, span_of(e))
         elif self.ty(e.value) == EXCEPTION:
             self.emit_call(EXCEPTION_ATTRIBUTES[e.attr], [self.operand(e.value)], dest, None, span_of(e))
+        elif self.ty(e.value) == ZONEINFO and e.attr == "key":
+            self.emit_call(Extern(c_name("zoneinfo_key")), [self.operand(e.value)], dest, None, span_of(e))
         else:
             self.into_Name(e, dest)
 

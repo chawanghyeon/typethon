@@ -50,6 +50,7 @@ from typethon.model_schemas import fill_schemas
 from typethon.model_web import check_schema_names, finish_models
 from typethon.models import lower_models
 from typethon.modes import Modes
+from typethon.module_names import expand_module_names
 from typethon.program import Fresh, Program
 from typethon.project import Joined, Origin, join, module_origin, parse, restored_c
 from typethon.ranges import remove_proved_checks
@@ -115,6 +116,7 @@ def serves(source: str, origin: Origin | None = None) -> bool:
 
 def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
     tree = joined.tree
+    expand_module_names(tree, errors)
     expand_decorators(tree, errors)
     lower_context_forms(tree)
     lower_struct(tree, errors)

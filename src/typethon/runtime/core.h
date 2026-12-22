@@ -170,10 +170,13 @@ static void tt_out_format(const char *format, ...) {
     tt_out_put(b, (size_t)n);
 }
 
+static void (*tt_zone_release)(void);
+
 #ifdef TT_COUNT_ALLOCS
 static int64_t tt_live_blocks = 0;
 #define TT_COUNT(n) (tt_live_blocks += (n))
 static void tt_check_allocs(void) {
+    if (tt_zone_release) tt_zone_release();
     if (tt_live_blocks != 0) {
         tt_out_flush();
         fprintf(stderr, "typethon: %lld blocks still allocated at exit\n", (long long)tt_live_blocks);
