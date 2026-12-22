@@ -611,6 +611,8 @@ static void tt_json_put_str(tt_text *o, const char *p, int64_t n) {
     tt_text_put(o, "\"", 1);
 }
 
+static void tt_json_quote(tt_text *out, const char *text) { tt_json_put_str(out, text, (int64_t)strlen(text)); }
+
 static void tt_json_put_text(tt_text *o, tt_str *s) { tt_json_put_str(o, s->ptr, s->len); }
 
 static bool tt_json_bad_float;

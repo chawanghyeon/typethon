@@ -63,6 +63,7 @@ KINDS: dict[type, str] = {
 EXTERNAL: dict[Type, Callable[[Type], list[str]]] = {}
 PRELUDES: dict[Type, str] = {DECIMAL: DECIMAL_JSON, UUID: UUID_JSON}
 RAW = JSONV
+SECRET = ClassT("SecretStr")
 SCALAR_TYPES = (INT, FLOAT, BOOL, STR)
 NUMERIC = ("gt", "ge", "lt", "le", "multiple_of")
 DIGITS = ("max_digits", "decimal_places")
@@ -279,7 +280,7 @@ class Codec:
         return self.models[t.name]
 
     def parts(self, t: Type) -> list[Type]:
-        if t == RAW:
+        if t in (RAW, SECRET):
             return []
         if isinstance(t, ClassT):
             model = self.model(t)
@@ -303,11 +304,21 @@ class Codec:
             return EXTERNAL[t](t) if t in EXTERNAL else []
         if t == RAW:
             return raw_functions(t)
+        if t == SECRET:
+            return self.defs_secret(t)
         kind = KINDS.get(type(t))
         if kind is None:
             raise self.fail(f"{show(t)} cannot be read from or written as JSON")
         make: Callable[[Type], list[str]] = getattr(self, f"defs_{kind}")
         return [*make(t), text_def(t), *self.sequence_texts(t)]
+
+    def defs_secret(self, t: Type) -> list[str]:
+        read = (
+            f"tt_str s; if (!tt_json_read_str(node, &s, e, loc)) return false; {ctype(t)} r = {{0}}; "
+            "r.f_secret_value = s; *out = r; return true;"
+        )
+        write = 'tt_json_put_str(out, "**********", v->f_secret_value.len > 0 ? 10 : 0);'
+        return [define(read_head(t), read), write_def(t, write), text_def(t)]
 
     def defs_literal(self, t: LitT) -> list[str]:
         fail = f'return tt_fail_expected(e, "literal_error", loc, node, {c_string(expected_text(t.values))[0]});'
@@ -505,37 +516,77 @@ class Codec:
         built = f.default if f.default is not None else f.default_factory
         return None if built is None else self.constant(f.type, built)
 
-    def field_steps(self, model: Model, f: ModelField, target: str) -> list[str]:
-        before, after = self.before_hooks.get((model.name, f.name)), self.field_hooks.get((model.name, f.name))
-        steps = [f"{before}(&{target}, e, &at, v)"] if before else []
-        if model.str_strip_whitespace and STR in (f.type, present(f.type)):
+    def field_steps(self, model: Model, f: ModelField, target: str, at: str = "&at") -> list[str]:
+        def hooked(hooks: Mapping[tuple[str, str], str]) -> list[str]:
+            hook = hooks.get((model.name, f.name))
+            return [f"{hook}(&{target}, e, {at}, v)"] if hook else []
+
+        steps = hooked(self.before_hooks)
+        if (model.str_strip_whitespace or f.strip) and STR in (f.type, present(f.type)):
             held = f"&{target}" if f.type == STR else f"tt_val_{mangle(f.type)}(&{target})"
             steps.append(f"tt_v_strip({held})" if f.type == STR else f"(!{target}.has || tt_v_strip({held}))")
-        if f.constraints != Constraints():
-            steps.append(f"{checker(f.type, f.constraints)}(&{target}, v, e, &at)")
-        return [*steps, *([f"{after}(&{target}, e, &at, v)"] if after else [])]
+        if f.constraints.limited:
+            steps.append(f"{checker(f.type, f.constraints)}(&{target}, v, e, {at})")
+        return steps + hooked(self.field_hooks)
+
+    def checks(self, model: Model, f: ModelField, target: str, ok: str, at: str = "&at") -> str:
+        steps = self.field_steps(model, f, target, at)
+        return " ".join(f"if ({ok} && !{step}) {{ {dropped(f.type, f'&{target}')} {ok} = false; }}" for step in steps)
+
+    def prepared(self, f: ModelField) -> str:
+        self.at = f.node
+        self.require(f.type, f.constraints)
+        return f"r.f_{f.name}"
+
+    def lookup_keys(self, model: Model, f: ModelField) -> list[str]:
+        keys = list(f.choices) or [f.key]
+        return [*keys, f.name] if model.populate_by_name and f.name not in keys else keys
 
     def field_block(self, model: Model, f: ModelField, i: int) -> str:
         key, n = c_string(f.key)
-        target = f"r.f_{f.name}"
-        self.at = f.node
-        self.require(f.type, f.constraints)
-        steps = [
-            f"if (got[{i}] && !{step}) {{ {dropped(f.type, f'&{target}')} got[{i}] = false; }} "
-            for step in self.field_steps(model, f, target)
-        ]
+        later = "".join(
+            f"if (!v && (v = tt_json_get(node, {lit}, {m}))) at.name = {lit}; "
+            for lit, m in map(c_string, self.lookup_keys(model, f)[1:])
+        )
+        target = self.prepared(f)
+        read_with = reader(f.type, f.constraints if f.constraints.discriminator else None)
+        steps = self.checks(model, f, target, f"got[{i}]")
         default = self.default_value(model, f)
         seen = f"r.f_{SET_FIELD} |= INT64_C(1) << {i}; " if model.tracked else ""
         absent = f"{target} = {default}; got[{i}] = true;" if default else "tt_fail(e, &at, node, TT_ET_MISSING);"
         return (
-            f"{{ tt_json *v = tt_json_get(node, {key}, {n}); tt_loc at = {{loc, {key}, 0}}; "
-            f"if (v) {{ got[{i}] = {reader(f.type)}(v, &{target}, e, &at); {''.join(steps)}set++; {seen}"
+            f"{{ tt_json *v = tt_json_get(node, {key}, {n}); tt_loc at = {{loc, {key}, 0}}; {later}"
+            f"if (v) {{ got[{i}] = {read_with}(v, &{target}, e, &at); {steps} set++; {seen}"
             f"}} else {{ {absent} }} "
             f"if (!got[{i}]) ok = false; }}"
         )
 
+    def after_hook(self, model: Model, cleanup: str) -> str:
+        hook = self.model_hooks.get(model.name)
+        return f"if (!{hook}(&r, e, loc, node)) {{ {cleanup} return false; }} " if hook else ""
+
+    def defs_root(self, t: ClassT, model: Model) -> list[str]:
+        f = model.fields[0]
+        held = self.prepared(f)
+        cleanup = " ".join(dropped(x.type, f"&r.f_{x.name}") for x in [f, *model.privates])
+        steps = self.checks(model, f, held, "ok", "loc")
+        read = (
+            f"{ctype(t)} r = {{0}}; tt_json *v = node; bool ok = {reader(f.type)}(node, &{held}, e, loc); "
+            f"{steps} if (!ok) return false; {self.private_steps(model)}{self.after_hook(model, cleanup)}"
+            "e->fields = tt_v_fields(e, 1); *out = r; return true;"
+        )
+        return [define(read_head(t), read), write_def(t, f"{writer(f.type)}(out, &v->f_{f.name});")]
+
+    def private_steps(self, model: Model) -> str:
+        steps: list[str] = []
+        for p in model.privates:
+            self.at = p.node
+            steps.append(f"r.f_{p.name} = {self.default_value(model, p)}; ")
+        return "".join(steps)
+
     def known_def(self, t: ClassT, model: Model) -> str:
-        tests = [f"(n == {n} && memcmp(p, {lit}, {n}) == 0)" for lit, n in (c_string(f.key) for f in model.fields)]
+        keys = (key for f in model.fields for key in self.lookup_keys(model, f))
+        tests = [f"(n == {n} && memcmp(p, {lit}, {n}) == 0)" for lit, n in map(c_string, keys)]
         head = f"static bool tt_json_known_{mangle(t)}(const char *p, int64_t n)"
         return f"{head} {{ return {' || '.join(tests) or 'false'}; }}"
 
@@ -543,9 +594,11 @@ class Codec:
         model = self.model(t)
         self.at = model.node
         self.check_model(model)
+        if model.root:
+            return self.defs_root(t, model)
         fields = model.fields
         blocks = " ".join(self.field_block(model, f, i) for i, f in enumerate(fields))
-        cleanup = " ".join(dropped(f.type, f"&r.f_{f.name}") for f in fields)
+        cleanup = " ".join(dropped(f.type, f"&r.f_{f.name}") for f in [*fields, *model.privates])
         guarded = released([(f.type, f"&r.f_{f.name}") for f in fields])
         extra = (
             f"for (int64_t j = 0; j < node->len; j++) if (!tt_json_known_{mangle(t)}(node->names[j].ptr, "
@@ -555,14 +608,14 @@ class Codec:
             if model.extra == "forbid"
             else ""
         )
-        hook = self.model_hooks.get(model.name)
-        after = f"if (!{hook}(&r, e, loc, node)) {{ {cleanup} return false; }} " if hook else ""
+        after = self.after_hook(model, cleanup)
         read = (
             f'if (node->kind != TT_JSON_OBJECT) return tt_fail_model(e, loc, node, "{model.name}", '
             f"{str(model.dataclass).lower()}); "
             f"{ctype(t)} r = {{0}}; bool ok = true, got[{max(len(fields), 1)}] = {{false}}; int64_t set "
             f"= 0; {blocks} {extra}"
-            f"if (!ok) {{ {guarded} return false; }} {after}e->fields = tt_v_fields(e, set); *out = r; return true;"
+            f"if (!ok) {{ {guarded} return false; }} {self.private_steps(model)}"
+            f"{after}e->fields = tt_v_fields(e, set); *out = r; return true;"
         )
         return [define(read_head(t), read), self.model_write(t, model), self.known_def(t, model)]
 
@@ -633,6 +686,9 @@ class Codec:
             return
         self.done.add(name)
         self.add(t)
+        if c.discriminator is not None and not c.limited:
+            self.defs.append(self.tagged_reader(t, c))
+            return
         head = f"static bool {name}({ctype(t)} *v, tt_json *node, tt_errors *e, const tt_loc *loc)"
         if isinstance(t, OptT):
             self.require(t.inner, c)
@@ -643,6 +699,49 @@ class Codec:
             self.defs.append(define(head, self.check_code(t, c)))
         read = f"if (!{reader(t)}(node, out, e, loc)) return false; if ({name}(out, node, e, loc)) return true;"
         self.defs.append(define(read_head(t, c), f"{read} {dropped(t, 'out')} return false;"))
+
+    def tag_names(self, t: UnionT, key: str) -> list[list[str]]:
+        found: list[list[str]] = []
+        for member in t.members:
+            names = self.model(member).tag_values(key) if isinstance(member, ClassT) else None
+            if names is None:
+                message = f"each member of the union tells itself apart by a `Literal` of text in `{key}`"
+                raise self.fail(f"{message}; {show(member)} does not")
+            found.append(names)
+        flat = [name for names in found for name in names]
+        if len(set(flat)) != len(flat):
+            raise self.fail(f"two members of the union have the same `{key}` value")
+        return found
+
+    def tagged_branch(self, t: UnionT, i: int, name: str) -> str:
+        lit, n = c_string(name)
+        return (
+            f"if (tag->len == {n} && memcmp(tag->ptr, {lit}, {n}) == 0) {{ tt_loc at = {{loc, {lit}, 0}}; "
+            f"{ctype(t.members[i])} v; if (!{reader(t.members[i])}(node, &v, e, &at)) return false; "
+            f"*out = {member_choice(i, ctype(t))}; return true; }}"
+        )
+
+    def tagged_body(self, t: UnionT, key: str) -> str:
+        tags = self.tag_names(t, key)
+        quoted, n = c_string(key)
+        expected = c_string(", ".join(f"'{name}'" for names in tags for name in names))[0]
+        branches = " ".join(self.tagged_branch(t, i, name) for i, names in enumerate(tags) for name in names)
+        return (
+            "if (node->kind != TT_JSON_OBJECT) "
+            "return tt_fail(e, loc, node, e->json_mode ? TT_ET_DICT : TT_ET_MODEL_ATTRIBUTES); "
+            f"tt_json *tag = tt_json_get(node, {quoted}, {n}); "
+            f"if (!tag) return tt_fail_tag(e, loc, node, {quoted}, NULL, {expected}); "
+            f"if (tag->kind == TT_JSON_STR) {{ {branches} }} "
+            f"return tt_fail_tag(e, loc, node, {quoted}, tag, {expected});"
+        )
+
+    def tagged_reader(self, t: Type, c: Constraints) -> str:
+        if isinstance(t, OptT):
+            self.require(t.inner, c)
+            return define(read_head(t, c), self.opt_body(t, reader(t.inner, c)))
+        if not isinstance(t, UnionT):
+            raise self.fail(f"`discriminator` tells the members of a union apart, and {show(t)} is not a union")
+        return define(read_head(t, c), self.tagged_body(t, c.discriminator or ""))
 
     def decimal_code(self, c: Constraints) -> str:
         parts = [f".{k} = {decimal_bound(v)}" for k, v in limits(c)]

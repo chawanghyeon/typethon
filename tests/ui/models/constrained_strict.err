@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `conint(strict=...)` is not supported
+ --> constrained_strict.py:5:26
+  |
+5 |     count: conint(strict=True, gt=0)  # type: ignore
+  |                          ^^^^
+
+1 error

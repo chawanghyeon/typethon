@@ -60,7 +60,7 @@ SCHEMA = (
     ("readOnly", None),
     ("writeOnly", None),
     ("examples", None),
-    ("discriminator", None),
+    ("discriminator", "Discriminator"),
     ("xml", None),
     ("externalDocs", "ExternalDocs"),
     ("example", None),
@@ -103,6 +103,7 @@ MODELS: Mapping[str, tuple[tuple[str, str | None], ...]] = {
     ),
     "Server": (("url", None), ("description", None), ("variables", None)),
     "ExternalDocs": (("description", None), ("url", None)),
+    "Discriminator": (("propertyName", None), ("mapping", None)),
     "Tag": (("name", None), ("description", None), ("externalDocs", "ExternalDocs")),
     "Components": (
         ("schemas", "{Schema}"),

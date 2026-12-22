@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `PositiveInt` limits the whole value of a field, not the items inside `list[...]` or a union; write the limit with `Field(...)` on the field
+ --> constrained_items.py:5:18
+  |
+5 |     counts: list[PositiveInt]
+  |                  ^^^^^^^^^^^
+
+1 error

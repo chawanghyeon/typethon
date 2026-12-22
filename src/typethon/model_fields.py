@@ -6,6 +6,7 @@ from typing import TypeVar
 
 from typethon.astutil import (
     annotated_parts,
+    field_name,
     generic_name,
     is_ellipsis,
     is_number,
@@ -13,11 +14,11 @@ from typethon.astutil import (
     named,
     placed,
     string_literal,
-    union_parts,
 )
 from typethon.codes import Code
 from typethon.dataclass_shape import flag_value
 from typethon.errors import error_at, help_only
+from typethon.model_types import expand, joined, nullable_member
 
 DIGIT_KEYS = ("max_digits", "decimal_places")
 LIMITS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", *DIGIT_KEYS)
@@ -34,6 +35,7 @@ FIELD_KEYS = {
     "exclude",
     "frozen",
     "pattern",
+    "discriminator",
     *LIMITS,
 }
 CONFIG_KEYS = (
@@ -79,6 +81,10 @@ class FieldDecl:
     frozen: bool = False
     limits: dict[str, int | float] = field(default_factory=dict)
     pattern: str | None = None
+    strip: bool = False
+    discriminator: str | None = None
+    root: bool = False
+    choices: tuple[str, ...] = ()
 
     @property
     def required(self) -> bool:
@@ -122,6 +128,8 @@ class ModelDecl:
     type_vars: tuple[str, ...] = ()
     built_defaults: list[str] = field(default_factory=list)
     tracked: bool = False
+    privates: list[FieldDecl] = field(default_factory=list)
+    root: bool = False
 
     @property
     def name(self) -> str:
@@ -230,12 +238,36 @@ def factory_expression(factory: ast.expr) -> ast.expr:
     )
 
 
+def choices_of(values: dict[str, ast.expr]) -> tuple[str, ...]:
+    value = values.get("validation_alias")
+    if not isinstance(value, ast.Call):
+        return ()
+    names = [string_literal(a) for a in value.args]
+    if not named(value.func, ("AliasChoices",)) or not names or None in names or value.keywords:
+        message = "`validation_alias` is a string or `AliasChoices(...)` of strings"
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message)
+    return tuple(n for n in names if n is not None)
+
+
 def aliases_of(values: dict[str, ast.expr]) -> tuple[str | None, str | None]:
     alias = text_setting(values, "alias")
-    validation = text_setting(values, "validation_alias")
+    choices = choices_of(values)
+    validation = choices[0] if choices else text_setting(values, "validation_alias")
     serialization = text_setting(values, "serialization_alias")
     first = validation or alias
     return first, serialization or alias
+
+
+def secret_text(annotation: ast.expr, default: ast.expr) -> bool:
+    return named(core_of(annotation)[0], ("SecretStr",)) and string_literal(default) is not None
+
+
+def set_aliases(decl: FieldDecl, values: dict[str, ast.expr]) -> None:
+    decl.alias, decl.serialization_alias = aliases_of(values)
+    if "validation_alias" in values and decl.serialization_alias is None:
+        decl.serialization_alias = decl.name
+    choices = choices_of(values)
+    decl.choices = choices if len(choices) > 1 else ()
 
 
 def build_field(name: str, annotation: ast.expr, node: ast.AnnAssign, values: dict[str, ast.expr]) -> FieldDecl:
@@ -247,18 +279,23 @@ def build_field(name: str, annotation: ast.expr, node: ast.AnnAssign, values: di
         decl.default = float_default(copy.deepcopy(default), annotation)
     if factory is not None:
         decl.default_factory = factory_expression(factory)
-    decl.alias, decl.serialization_alias = aliases_of(values)
+    if decl.default is not None and secret_text(annotation, decl.default):
+        message = "the default of a `SecretStr` field is `SecretStr(...)`, as pydantic keeps a default as written"
+        raise error_at(decl.default, Code.INVALID_ARGUMENTS, message)
+    set_aliases(decl, values)
     decl.title, decl.description = text_setting(values, "title"), text_setting(values, "description")
     decl.examples = example_settings(values)
     decl.deprecated, decl.exclude = flag_setting(values, "deprecated"), flag_setting(values, "exclude")
     decl.frozen = flag_setting(values, "frozen")
     decl.limits, decl.pattern = limit_settings(values), text_setting(values, "pattern")
+    decl.strip, decl.discriminator = flag_setting(values, "strip_whitespace"), text_setting(values, "discriminator")
     return decl
 
 
 def parse_field(item: ast.AnnAssign) -> FieldDecl:
     assert isinstance(item.target, ast.Name)
     annotation, metadata = annotated_parts(item.annotation)
+    annotation, limits = expand(annotation)
     values: dict[str, ast.expr] = {}
     for meta in metadata:
         call = field_call(meta)
@@ -270,27 +307,30 @@ def parse_field(item: ast.AnnAssign) -> FieldDecl:
         values |= field_settings(call)
     elif item.value is not None:
         values["default"] = item.value
-    if item.target.id.startswith("_"):
-        raise error_at(
-            item, Code.UNSUPPORTED_SYNTAX, "a model has no private attributes yet; a field name starts with a letter"
-        )
-    return build_field(item.target.id, annotation, item, values)
+    return build_field(item.target.id, annotation, item, joined(limits, values))
+
+
+def private_call(e: ast.expr | None) -> ast.Call | None:
+    return e if isinstance(e, ast.Call) and named(e.func, ("PrivateAttr",)) else None
+
+
+def parse_private(item: ast.AnnAssign) -> FieldDecl:
+    call = private_call(item.value)
+    values = {} if item.value is None else {"default": item.value}
+    if call is not None:
+        given = keyword_items(call.keywords)
+        if call.args or given is None or given.keys() - {"default", "default_factory"}:
+            raise error_at(call, Code.UNSUPPORTED_SYNTAX, "`PrivateAttr` takes `default` or `default_factory`")
+        values = given
+    if "default" not in values and "default_factory" not in values:
+        message = "a private attribute has a default, as `_count: int = 0`, because pydantic leaves it unset"
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, message)
+    return build_field(field_name(item), item.annotation, item, values)
 
 
 def core_of(annotation: ast.expr) -> tuple[ast.expr, bool]:
-    parts = union_parts(annotation)
-    if parts is not None:
-        rest = [p for p in parts if not is_none(p)]
-        if len(rest) == 1 and len(rest) != len(parts):
-            return core_of(rest[0])[0], True
-        return annotation, False
-    if generic_name(annotation) == "Optional" and isinstance(annotation, ast.Subscript):
-        return core_of(annotation.slice)[0], True
-    return annotation, False
-
-
-def is_none(e: ast.expr) -> bool:
-    return isinstance(e, ast.Constant) and e.value is None
+    member = nullable_member(annotation)
+    return (annotation, False) if member is None else (core_of(member)[0], True)
 
 
 def kind_of(core: ast.expr) -> str:

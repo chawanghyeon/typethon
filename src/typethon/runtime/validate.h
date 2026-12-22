@@ -57,11 +57,36 @@ static bool tt_fail_model(tt_errors *e, const tt_loc *loc, tt_json *input, const
 static bool tt_fail_expected(tt_errors *e, const char *type, const tt_loc *loc, tt_json *input, const char *expected) {
     tt_text ctx = {0};
     tt_json_puts(&ctx, "{\"expected\":");
-    tt_json_put_str(&ctx, expected, (int64_t)strlen(expected));
+    tt_json_quote(&ctx, expected);
     tt_json_puts(&ctx, "}");
     tt_text_put(&ctx, "", 1);
     tt_errors_addf(e, type, loc, input, ctx.ptr, "Input should be %s", expected);
     tt_free(ctx.ptr);
+    return false;
+}
+
+static bool tt_fail_tag(tt_errors *e, const tt_loc *loc, tt_json *input, const char *key, tt_json *tag, const char *expected) {
+    tt_text ctx = {0}, found = {0}, name = {0};
+    tt_text_put(&name, "'", 1);
+    tt_text_put(&name, key, strlen(key));
+    tt_text_put(&name, "'", 2);
+    tt_json_puts(&ctx, "{\"discriminator\":");
+    tt_json_put_str(&ctx, name.ptr, (int64_t)name.len - 1);
+    if (tag && tag->kind == TT_JSON_STR) tt_text_put(&found, tag->ptr, (size_t)tag->len);
+    else if (tag) tt_json_put_node(&found, tag, true);
+    tt_text_put(&found, "", 1);
+    if (tag) {
+        tt_json_puts(&ctx, ",\"tag\":");
+        tt_json_put_str(&ctx, found.ptr, (int64_t)found.len - 1);
+        tt_json_puts(&ctx, ",\"expected_tags\":");
+        tt_json_quote(&ctx, expected);
+    }
+    tt_text_put(&ctx, "}", 2);
+    if (tag) tt_errors_addf(e, "union_tag_invalid", loc, input, ctx.ptr, "Input tag '%s' found using %s does not match any of the expected tags: %s", found.ptr, name.ptr, expected);
+    else tt_errors_addf(e, "union_tag_not_found", loc, input, ctx.ptr, "Unable to extract tag using discriminator %s", name.ptr);
+    tt_free(ctx.ptr);
+    tt_free(found.ptr);
+    tt_free(name.ptr);
     return false;
 }
 
@@ -592,7 +617,7 @@ static bool tt_fail_why(
 ) {
     tt_text ctx = {0};
     tt_json_puts(&ctx, "{\"error\":");
-    tt_json_put_str(&ctx, why, (int64_t)strlen(why));
+    tt_json_quote(&ctx, why);
     tt_json_puts(&ctx, "}");
     tt_text_put(&ctx, "", 1);
     tt_errors_addf(e, type, loc, input, ctx.ptr, "%s%s", head, why);

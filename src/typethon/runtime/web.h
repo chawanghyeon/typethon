@@ -198,7 +198,7 @@ static tt_str tt_web_phrase(int64_t status, int line) {
     (void)line;
     const char *phrase = tt_http_phrase((int)status);
     tt_text out = {0};
-    tt_json_put_str(&out, phrase, (int64_t)strlen(phrase));
+    tt_json_quote(&out, phrase);
     return tt_text_take(&out);
 }
 
@@ -248,7 +248,7 @@ static tt_str tt_web_refused(void *request, int line) {
     (void)line;
     const char *why = tt_web_of(request)->refused;
     tt_text out = {0};
-    tt_json_put_str(&out, why, (int64_t)strlen(why));
+    tt_json_quote(&out, why);
     return tt_text_take(&out);
 }
 

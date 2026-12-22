@@ -213,9 +213,7 @@ class Collector(CheckContext):
     def class_fields(self, node: ast.ClassDef) -> None:
         cls = self.classes[node.name]
         for item in ordered_fields(node):
-            assert isinstance(item.target, ast.Name)
-            name = item.target.id
-            info = field_info(item)
+            name, info = field_name(item), field_info(item)
             cls.fields[name] = self.resolve(item.annotation)
             if info.default is not None:
                 cls.defaults[name] = self.default_of(node.name, info.default, cls.fields[name], name)

@@ -19,6 +19,7 @@ from typethon.astutil import (
 from typethon.class_shape import constant, initializer
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
+from typethon.model_types import expand
 from typethon.types import (
     BOOL,
     BYTES,
@@ -153,7 +154,11 @@ class Unit:
 
     def note_class(self, node: ast.ClassDef) -> None:
         bases = {leaf(b) for b in node.bases}
-        if "BaseModel" in bases or bases & self.models or any(leaf(d) == "dataclass" for d in node.decorator_list):
+        if (
+            bases & {"BaseModel", "RootModel"}
+            or bases & self.models
+            or any(leaf(d) == "dataclass" for d in node.decorator_list)
+        ):
             self.models.add(node.name)
         if bases & {*ENUM_BASES, *self.enums}:
             self.enums.add(node.name)
@@ -740,9 +745,10 @@ class Classifier:
         return None if required else given
 
     def field_param(self, arg: ast.arg, base: ast.expr, chosen: Marker | None, plain: ast.expr | None) -> RouteParam:
+        base, limits = expand(base)
         t = field_type(base, self.unit)
         kind = self.kind(arg, t, chosen)
-        options = {} if chosen is None else chosen.options
+        options = {**limits, **({} if chosen is None else chosen.options)}
         check_options(chosen.name if chosen else kind.value, kind, options)
         if kind not in BODY_KINDS and not is_scalar(t) and not (chosen is not None and self.is_model(t)):
             raise error_at(

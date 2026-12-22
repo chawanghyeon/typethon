@@ -148,6 +148,7 @@ layers = [
     "models",
     "model_source",
     "model_fields",
+    "model_types",
     "imports",
     "class_shape",
     "dataclass_shape",
@@ -239,5 +240,6 @@ forbidden_modules = [
     "typethon.models",
     "typethon.model_source",
     "typethon.model_fields",
+    "typethon.model_types",
     "typethon.class_shape",
 ]

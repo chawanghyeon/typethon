@@ -913,8 +913,29 @@ Structures that would hold references, such as graphs, hold list indices instead
   as `model_validate_json` reads text, with its error text, and `Item(**x)` and `Item(a=1, **x)` read the `Any` and
   the keywords the same way, a key given twice raising `TypeError` as CPython does. `model_construct`,
   `model_json_schema`, `dict` of pydantic v1, `extra="allow"`, `ValidationInfo`, `model_validator` in another mode,
-  a validator that gets the raw input, `RootModel`, `TypeAdapter`, private attributes and the other `Field`
-  arguments are rejected with their reason. `print(x)` writes `name='a' price=1.0` and
+  a validator that gets the raw input, `TypeAdapter` and the other `Field` arguments are rejected with their reason.
+  `PositiveInt`, `NegativeInt`, `NonNegativeInt`, `NonPositiveInt`, their `Float` forms, `conint`, `confloat`,
+  `constr` (`min_length`, `max_length`, `pattern`, `strip_whitespace`), `conlist` and `conset` are the same limits as
+  `Field(gt=0)` and the others, with the same errors, on a field's whole type or on `T | None`; inside `list[...]` or
+  another union they are rejected, as are `strict=True`, `to_lower` and `to_upper`; outside a model, in a function
+  signature, they are the plain type, as in CPython, and on a route parameter they are the `Query(gt=0)` of it.
+  `SecretStr` holds a `str` that `print` and `repr` write as `**********` and `SecretStr('**********')` (`''` when
+  empty), reads from a JSON string, writes as `"**********"` and gives the text from `get_secret_value()`; a model
+  call that passes a text literal for such a field wraps it, and a text in a variable is wrapped with
+  `SecretStr(text)`; its default is `SecretStr(...)` or `None`, and limits on it are rejected. A name that starts with
+  `_` in a model body, as `_hits: int = 0` or `_log: list[str] = PrivateAttr(default_factory=list)`, is a private
+  attribute: it needs a default, is not a field (not in `repr`, JSON or the schema), is set before the validators
+  run, belongs to `==` as pydantic's does and may be assigned in a frozen model. `class Tags(RootModel[list[str]])`,
+  or `RootModel[int]` with `root: int = Field(ge=0)`, is a model of one field `root`: `Tags(["a"])` or `Tags(root=[...])`
+  builds it, `repr` writes `Tags(root=['a'])`, JSON is the value itself and an error has no `root` in its location.
+  `Field(discriminator="kind")` on `Cat | Dog` or `Cat | Dog | None`, where every member has a `Literal` text field
+  `kind`, reads the member its tag names and reports `union_tag_not_found` and `union_tag_invalid` with pydantic's
+  text, and the errors of a member carry its tag in the location, as `pet.dog.bark`; the schema is `oneOf` with the
+  `discriminator` mapping. A union without a discriminator is read as before, by pydantic's smart mode.
+  `validation_alias=AliasChoices("a", "b")` reads the first of the keys a JSON object holds, reports an error at the
+  key it read, writes the first one with `by_alias`, and in a call `Model(b=...)` is accepted only for a field that
+  holds no check, as pydantic names the key it was given in an error.
+  `print(x)` writes `name='a' price=1.0` and
   `repr(x)` writes `Item(name='a', price=1.0)`, with computed fields last, as pydantic does; a
   frozen model's field cannot be assigned. A model's fields, limits, aliases and validators are what the OpenAPI and
   JSON stages read.

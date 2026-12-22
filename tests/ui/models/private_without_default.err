@@ -1,0 +1,7 @@
+error[invalid-class-definition]: a private attribute has a default, as `_count: int = 0`, because pydantic leaves it unset
+ --> private_without_default.py:6:5
+  |
+6 |     _hits: int
+  |     ^^^^^^^^^^
+
+1 error

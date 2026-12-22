@@ -46,6 +46,10 @@ FORMATS = {
     "bytes": "binary",
     "UploadFile": "binary",
 }
+FIXED: dict[str, Json] = {
+    "JsonValue": {},
+    "SecretStr": {"type": "string", "format": "password", "writeOnly": True},
+}
 JSON_TYPES: dict[type, str] = {
     str: "string",
     int: "integer",
@@ -72,8 +76,15 @@ def leaf_name(t: Type) -> str:
     return t.name.rsplit(".", 1)[-1] if isinstance(t, Prim | ClassT | DynT | EnumT) or temporal(t) else ""
 
 
+def described(schema: Json, model: Model) -> Json:
+    schema["title"] = model.name
+    if model.doc:
+        schema["description"] = inspect.cleandoc(model.doc).split("\f")[0]
+    return schema
+
+
 def is_model_ref(t: Type) -> bool:
-    return isinstance(t, ClassT | DynT) and t != JSONV and leaf_name(t) not in FORMATS and leaf_name(t) != "Decimal"
+    return isinstance(t, ClassT | DynT) and t != JSONV and leaf_name(t) not in (*FORMATS, "Decimal", "SecretStr")
 
 
 def needs_title(t: Type) -> bool:
@@ -285,10 +296,18 @@ def resolved_ref(item: object, names: Mapping[tuple[str, str], str]) -> object:
 
 def resolved(value: object, names: Mapping[tuple[str, str], str]) -> object:
     if isinstance(value, dict):
-        return {k: resolved_ref(v, names) if k == "$ref" else resolved(v, names) for k, v in value.items()}
+        return {k: resolved_member(k, v, names) for k, v in value.items()}
     if isinstance(value, list):
         return [resolved(item, names) for item in value]
     return value
+
+
+def resolved_member(key: str, value: object, names: Mapping[tuple[str, str], str]) -> object:
+    if key == "$ref":
+        return resolved_ref(value, names)
+    if key == "mapping" and isinstance(value, dict):
+        return {tag: resolved_ref(ref, names) for tag, ref in value.items()}
+    return resolved(value, names)
 
 
 def sorted_like_pydantic(value: object, parent: str | None = None) -> object:
@@ -337,8 +356,14 @@ class SchemaBook:
             raise self.unsupported(f"the OpenAPI document has no definition of `{name}`")
         return model
 
+    def root_def(self, model: Model, mode: str) -> Json:
+        schema = self.typed(model.fields[0], mode)
+        return described(schema, model)
+
     def model_def(self, name: str, mode: str) -> Json:
         model = self.model_of(name)
+        if model.root:
+            return self.root_def(model, mode)
         properties: Json = {}
         required: list[str] = []
         for info in model.fields:
@@ -350,9 +375,7 @@ class SchemaBook:
         schema: Json = {"type": "object", "properties": properties}
         if required:
             schema["required"] = required
-        schema["title"] = model.name
-        if model.doc:
-            schema["description"] = inspect.cleandoc(model.doc).split("\f")[0]
+        described(schema, model)
         extras = {"allow": True, "forbid": False}
         if model.extra in extras:
             schema["additionalProperties"] = extras[model.extra]
@@ -429,8 +452,24 @@ class SchemaBook:
         if isinstance(t, OptT):
             return union_of([self.value_schema(t.inner, optional_inner(ann), mode, cons), null()])
         if isinstance(t, UnionT):
-            return union_of([self.value_schema(m, a, mode, cons) for m, a in union_pairs(t, ann)])
+            members = [self.value_schema(m, a, mode, cons) for m, a in union_pairs(t, ann)]
+            return (
+                union_of(members) if cons.discriminator is None else self.tagged_schema(t, members, cons.discriminator)
+            )
         return self.plain_schema(t, ann, mode, cons)
+
+    def tag_values(self, member: Type, key: str) -> list[str]:
+        found = self.model_of(member.name).tag_values(key) if isinstance(member, ClassT) else None
+        if found is None:
+            raise self.unsupported(f"`{show(member)}` has no `Literal` field `{key}` to tell it from the other members")
+        return found
+
+    def tagged_schema(self, t: UnionT, members: list[Json], key: str) -> Json:
+        mapping: Json = {}
+        for member, schema in zip(t.members, members, strict=True):
+            for tag in self.tag_values(member, key):
+                mapping[tag] = schema.get("$ref")
+        return {"oneOf": members, "discriminator": {"propertyName": key, "mapping": mapping}}
 
     def plain_schema(self, t: Type, ann: ast.expr | None, mode: str, cons: Constraints) -> Json:
         if isinstance(t, ListT | SetT):
@@ -477,8 +516,8 @@ class SchemaBook:
         found = scalar_schema(t, cons) if isinstance(t, Prim) else None
         if found is not None:
             return found
-        if t == JSONV:
-            return {}
+        if name in FIXED:
+            return dict(FIXED[name])
         if name == "Decimal":
             return decimal_schema(mode, cons)
         if name in FORMATS:

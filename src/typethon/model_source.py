@@ -91,7 +91,7 @@ def given_text(f: FieldDecl) -> str:
 
 
 def error_call(f: FieldDecl, kind: str, message: str, shown: str) -> str:
-    where = f.alias or f.name
+    where = "" if f.root else f.alias or f.name
     return f"_errors.append(_model_error({where!r}, {message}, {kind!r}, {shown}, {given_text(f)}))"
 
 
@@ -200,16 +200,20 @@ def validator_lines(owner: str, v: Validator, f: FieldDecl, mark: str, shown: st
     return lines
 
 
+def wants_strip(decl: ModelDecl, f: FieldDecl) -> bool:
+    return decl.config.str_strip_whitespace or f.strip
+
+
 def changes(decl: ModelDecl, f: FieldDecl) -> bool:
-    strips = decl.config.str_strip_whitespace and bool(strip_lines(f))
-    return strips or any(f.name in v.fields for v in decl.validators)
+    stripped = wants_strip(decl, f) and bool(strip_lines(f))
+    return stripped or any(f.name in v.fields for v in decl.validators)
 
 
 def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
     mine = [v for v in decl.validators if f.name in v.fields]
     before = [v for v in mine if v.mode == "before"]
     after = [v for v in mine if v.mode == "after"]
-    strip = strip_lines(f) if decl.config.str_strip_whitespace else []
+    strip = strip_lines(f) if wants_strip(decl, f) else []
     mark, given, current = f"_mark{index}", f"_given{index}", f"repr(self.{f.name})"
     kept = bool(before or strip or len(after) > 1 or (after and decl.model_validators))
     raw = given if kept else current
@@ -261,6 +265,10 @@ def inline_body(method: ast.FunctionDef) -> list[ast.stmt]:
     return body or [ast.Pass()]
 
 
+def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
+    return [located(s, at) for s in ast.parse("\n".join(lines)).body]
+
+
 def init_function(decl: ModelDecl) -> ast.FunctionDef:
     listed = [f"{f.name}: {parameter_type(f.annotation)}" for f in decl.fields]
     params = ", ".join([*listed, *([f"{GIVEN}: int"] if decl.model_validators or decl.tracked else [])])
@@ -268,21 +276,15 @@ def init_function(decl: ModelDecl) -> ast.FunctionDef:
         f"def __init__(self, *, {params}) -> None:\n    pass" if params else "def __init__(self) -> None:\n    pass"
     )
     function = parsed(header, decl.node, ast.FunctionDef)
-    body: list[ast.stmt] = [
-        located(s, decl.node)
-        for s in ast.parse("\n".join(f"self.{f.name} = {f.name}" for f in decl.fields) or "pass").body
-    ]
-    if decl.tracked:
-        body += [located(s, decl.node) for s in ast.parse(f"self.{SET_FIELD} = {GIVEN}").body]
-    checks: list[ast.stmt] = []
-    for index, f in enumerate(decl.fields):
-        lines = field_lines(decl, f, index)
-        checks += [located(s, f.node) for s in ast.parse("\n".join(lines)).body] if lines else []
+    stored = [f"self.{f.name} = {f.name}" for f in decl.fields] or ["pass"]
+    stored += [f"self.{SET_FIELD} = {GIVEN}"] if decl.tracked else []
+    stored += [f"self.{p.name} = {tree_text(p.filled)}" for p in decl.privates if p.filled is not None]
+    body = statements(stored, decl.node)
+    checks = [s for i, f in enumerate(decl.fields) for s in statements(field_lines(decl, f, i), f.node)]
     if checks:
         title = decl.config.title or decl.name
-        opening = ast.parse("_errors: list[str] = []").body
-        closing = ast.parse(f"if _errors:\n    _model_failed({title!r}, _errors)").body
-        body += [located(s, decl.node) for s in [*opening, *checks, *closing]]
+        body += statements(["_errors: list[str] = []"], decl.node)
+        body += checks + statements([f"if _errors:\n    _model_failed({title!r}, _errors)"], decl.node)
     body += [model_failure(decl, m) for m in decl.model_validators]
     function.body = body
     return function
@@ -304,7 +306,7 @@ def shown_functions(decl: ModelDecl) -> list[str]:
 
 def default_functions(decl: ModelDecl) -> list[str]:
     texts: list[str] = []
-    for f in decl.fields:
+    for f in [*decl.fields, *decl.privates]:
         if f.filled is not None and not simple_default(f, f.filled):
             decl.built_defaults.append(f.name)
             head = f"@staticmethod\ndef {DEFAULT}{f.name}() -> {tree_text(f.annotation)}:"

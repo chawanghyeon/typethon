@@ -1,0 +1,19 @@
+[
+  {"method": "POST", "path": "/signup", "json": {"user": "alice", "password": "hunter2", "age": 30, "pet": {"kind": "cat"}}},
+  {"method": "POST", "path": "/signup", "json": {"user": "bob", "password": "", "age": 18, "pet": {"kind": "dog", "bark": "wuf"}}},
+  {"method": "POST", "path": "/signup", "json": {"user": "al", "password": "x", "age": 17, "pet": {"kind": "cat", "lives": 0}}},
+  {"method": "POST", "path": "/signup", "json": {"user": "alice", "password": 5, "age": 121, "pet": {"kind": "bird"}}},
+  {"method": "POST", "path": "/signup", "json": {"user": "alice", "password": "x", "age": 20, "pet": {"lives": 2}}},
+  {"method": "POST", "path": "/signup", "json": {"user": "alice", "password": "x", "age": 20, "pet": {"kind": "dog", "bark": 1}}},
+  {"method": "POST", "path": "/signup", "json": {}},
+  {"method": "POST", "path": "/tags", "json": ["a", "b"]},
+  {"method": "POST", "path": "/tags", "json": []},
+  {"method": "POST", "path": "/tags", "json": ["a", 1, null]},
+  {"method": "POST", "path": "/tags", "json": "a"},
+  {"method": "GET", "path": "/limit"},
+  {"method": "GET", "path": "/limit?n=5&skip=2"},
+  {"method": "GET", "path": "/limit?n=0"},
+  {"method": "GET", "path": "/limit?n=5&skip=-1"},
+  {"method": "GET", "path": "/limit?n=x"},
+  {"method": "GET", "path": "/openapi.json"}
+]

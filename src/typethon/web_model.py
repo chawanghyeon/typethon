@@ -1,10 +1,10 @@
 import ast
 import importlib.metadata
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from typethon.types import Type
+from typethon.types import LitT, Type
 
 DEFAULT_VERSION = "2.10"
 HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
@@ -52,6 +52,11 @@ class Constraints:
     pattern: str | None = None
     max_digits: int | None = None
     decimal_places: int | None = None
+    discriminator: str | None = None
+
+    @property
+    def limited(self) -> bool:
+        return replace(self, discriminator=None) != Constraints()
 
 
 @dataclass
@@ -73,6 +78,8 @@ class ModelField:
     include_in_schema: bool = True
     openapi_examples: dict[str, object] | None = None
     convert_underscores: bool = True
+    strip: bool = False
+    choices: tuple[str, ...] = ()
 
     @property
     def required(self) -> bool:
@@ -114,6 +121,12 @@ class Model:
     dataclass: bool = False
     tracked: bool = False
     json_schema_extra: dict[str, object] = field(default_factory=dict)
+    privates: list[ModelField] = field(default_factory=list)
+    root: bool = False
+
+    def tag_values(self, key: str) -> list[str] | None:
+        tag = next((f.type for f in self.fields if f.key == key), None)
+        return [str(v) for v in tag.values] if isinstance(tag, LitT) and tag.name == "str" else None
 
 
 @dataclass

@@ -1,4 +1,4 @@
-error[unresolved-import]: typethon has no `pydantic.EmailStr`; it provides `BaseModel`, `ConfigDict`, `Field`, `ValidationError`, `computed_field`, `field_validator`, `model_validator` from there
+error[unresolved-import]: typethon has no `pydantic.EmailStr`; it provides `AliasChoices`, `BaseModel`, `ConfigDict`, `Field`, `PrivateAttr`, `RootModel`, `SecretStr`, `ValidationError`, `computed_field`, `field_validator`, `model_validator`, `PositiveInt`, `NegativeInt`, `NonPositiveInt`, `NonNegativeInt`, `PositiveFloat`, `NegativeFloat`, `NonPositiveFloat`, `NonNegativeFloat`, `conint`, `confloat`, `constr`, `conlist`, `conset` from there
  --> unsupported_import.py:1:1
   |
 1 | from pydantic import BaseModel, EmailStr

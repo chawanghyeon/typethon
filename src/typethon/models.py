@@ -7,16 +7,20 @@ from dataclasses import dataclass, field
 
 from typethon.astutil import (
     call_args,
+    field_name,
     generic_name,
     generic_params,
     int_literal,
     is_docstring,
     is_method,
+    is_none,
     keyword_items,
+    loaded,
     named,
     named_base,
     placed,
     string_literal,
+    subscripts,
     union_parts,
 )
 from typethon.class_shape import constant, is_field, methods_of
@@ -31,22 +35,30 @@ from typethon.model_fields import (
     Validator,
     apply_config,
     config_items,
-    is_none,
+    core_of,
     located,
     parse_field,
+    parse_private,
     with_aliases,
 )
-from typethon.model_source import GIVEN, SET_FIELD, helper_functions, init_function, method_functions
+from typethon.model_source import GIVEN, SET_FIELD, field_lines, helper_functions, init_function, method_functions
+from typethon.model_types import CONSTRAINED, Unconstrained
 
 SUPPORTED = (
+    "AliasChoices",
     "BaseModel",
     "ConfigDict",
     "Field",
+    "PrivateAttr",
+    "RootModel",
+    "SecretStr",
     "ValidationError",
     "computed_field",
     "field_validator",
     "model_validator",
+    *CONSTRAINED,
 )
+ROOTS = ("BaseModel", "RootModel")
 DECORATORS = ("field_validator", "model_validator", "computed_field")
 SUPPORT_IMPORTS = (
     ("dataclasses", "dataclass"),
@@ -102,6 +114,26 @@ SAFE_CALLS = (
 )
 SAFE_METHODS = ("join", "count", "index", "startswith", "endswith", "get", "keys", "values", "items", "copy")
 MODEL_MODES = ("before", "after")
+SECRET_STR = """
+class SecretStr:
+    def __init__(self, secret_value: str) -> None:
+        self.secret_value = secret_value
+
+    def get_secret_value(self) -> str:
+        return self.secret_value
+
+    def __len__(self) -> int:
+        return len(self.secret_value)
+
+    def __str__(self) -> str:
+        return "**********" if len(self.secret_value) > 0 else ""
+
+    def __repr__(self) -> str:
+        return "SecretStr('**********')" if len(self.secret_value) > 0 else "SecretStr('')"
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, SecretStr) and self.secret_value == other.secret_value
+"""
 REJECTED = {
     "model_construct": "builds an object from a `dict[str, Any]` unchecked; call the model with typed arguments",
     "model_json_schema": "gives a `dict[str, Any]`; the schema of the app is served at `/openapi.json`",
@@ -121,6 +153,7 @@ class Models:
 @dataclass
 class Body:
     fields: list[ast.AnnAssign] = field(default_factory=list)
+    privates: list[ast.AnnAssign] = field(default_factory=list)
     methods: list[ast.FunctionDef] = field(default_factory=list)
     settings: dict[str, ast.expr] = field(default_factory=dict)
     doc: str | None = None
@@ -252,7 +285,7 @@ class Scan(ast.NodeVisitor):
 
 
 def model_base(node: ast.ClassDef, decls: Container[str]) -> ast.expr | None:
-    return next((b for b in node.bases if (name := named_base(b)) == "BaseModel" or (name and name in decls)), None)
+    return next((b for b in node.bases if (name := named_base(b)) in ROOTS or (name and name in decls)), None)
 
 
 def pydantic_decorator(deco: ast.expr) -> tuple[str, ast.Call | None] | None:
@@ -272,6 +305,13 @@ def class_settings(node: ast.ClassDef) -> dict[str, ast.expr]:
     return items
 
 
+def is_private(item: ast.AnnAssign) -> bool:
+    name = field_name(item)
+    if name.startswith("__") and name.endswith("__"):
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, f"`{name}` is not a field of a model")
+    return name.startswith("_")
+
+
 def read_body(node: ast.ClassDef) -> Body:
     body = Body()
     for i, item in enumerate(node.body):
@@ -289,7 +329,7 @@ def read_body(node: ast.ClassDef) -> Body:
         elif (config := constant(item)) is not None and config[0] == "model_config":
             body.settings |= config_items(config[1].value)
         elif is_field(item):
-            body.fields.append(item)
+            (body.privates if is_private(item) else body.fields).append(item)
         else:
             raise error_at(
                 item, Code.INVALID_CLASS_DEFINITION, "a model body holds `model_config`, fields, validators and methods"
@@ -422,6 +462,22 @@ def merged(parent: ModelDecl | None, config: Config, items: list[ast.AnnAssign])
     return fields
 
 
+def root_items(node: ast.ClassDef, base: ast.expr, items: list[ast.AnnAssign]) -> list[ast.AnnAssign]:
+    others = [i for i in items if not (isinstance(i.target, ast.Name) and i.target.id == "root")]
+    if others or len(items) > 1:
+        raise error_at((others or items)[0], Code.INVALID_CLASS_DEFINITION, "a `RootModel` has one field, `root`")
+    if items:
+        return items
+    if not isinstance(base, ast.Subscript):
+        raise error_at(
+            base, Code.INVALID_CLASS_DEFINITION, "`RootModel` takes the type it holds, `RootModel[list[str]]`"
+        )
+    target = placed(ast.Name("root", ast.Store()), base)
+    made = placed(ast.AnnAssign(target, subscripts(base)[0], None, 1), base)
+    node.body.insert(0, made)
+    return [made]
+
+
 def declare(node: ast.ClassDef, decls: dict[str, ModelDecl]) -> ModelDecl:
     base = model_base(node, decls)
     assert base is not None
@@ -432,11 +488,17 @@ def declare(node: ast.ClassDef, decls: dict[str, ModelDecl]) -> ModelDecl:
     body = read_body(node)
     base_config = parent.config if parent is not None else Config()
     config = apply_config(base_config, {**class_settings(node), **body.settings})
-    fields = merged(parent, config, body.fields)
+    rooted = named_base(base) == "RootModel"
+    root = rooted or (parent is not None and parent.root)
+    fields = merged(parent, config, root_items(node, base, body.fields) if rooted else body.fields)
+    if root and "root" in fields:
+        fields["root"].root = True
     methods = classify(body.methods, fields)
     own = {m.name for m in body.methods}
-    decl = ModelDecl(node, None if named_base(base) == "BaseModel" else named_base(base), list(fields.values()), config)
-    decl.doc, decl.type_vars = body.doc, generic_names(node)
+    decl = ModelDecl(node, None if named_base(base) in ROOTS else named_base(base), list(fields.values()), config)
+    decl.doc, decl.type_vars, decl.root = body.doc, generic_names(node), root
+    inherited_privates = parent.privates if parent is not None else []
+    decl.privates = list({p.name: p for p in [*inherited_privates, *map(parse_private, body.privates)]}.values())
     inherited = (parent.validators, parent.model_validators, parent.computed) if parent is not None else ([], [], [])
     decl.validators = [*(v for v in inherited[0] if v.name not in own), *methods.validators]
     decl.model_validators = [*(m for m in inherited[1] if m.name not in own), *methods.models]
@@ -451,10 +513,17 @@ def positional_fix(node: ast.Call, decl: ModelDecl) -> Fix | None:
     return Fix("name each argument; pydantic takes keywords only", Applicability.UNSAFE, edits)
 
 
+def named_in_errors(decl: ModelDecl, f: FieldDecl, kw: ast.keyword) -> None:
+    if kw.arg in f.choices and kw.arg != f.alias and (decl.model_validators or field_lines(decl, f, 0)):
+        message = f"`{f.name}` is checked, and pydantic names the key given in its error; write `{f.alias}=`"
+        raise error_at(kw.value, Code.INVALID_ARGUMENTS, message)
+
+
 def keyed_field(decl: ModelDecl, kw: ast.keyword) -> FieldDecl:
     key = kw.arg
     for f in decl.fields:
-        if f.alias == key or (f.name == key and (f.alias is None or decl.config.populate_by_name)):
+        if f.alias == key or key in f.choices or (f.name == key and (f.alias is None or decl.config.populate_by_name)):
+            named_in_errors(decl, f, kw)
             return f
         if f.name == key:
             span = Span(kw.lineno, kw.col_offset, kw.lineno, kw.col_offset + len(f.name))
@@ -486,12 +555,24 @@ def widened(e: ast.expr, f: FieldDecl) -> ast.expr:
     return placed(ast.UnaryOp(e.op, exact), e) if isinstance(e, ast.UnaryOp) else exact
 
 
+def is_secret(f: FieldDecl) -> bool:
+    return named(core_of(f.annotation)[0], ("SecretStr",))
+
+
+def fitted(value: ast.expr, f: FieldDecl) -> ast.expr:
+    if is_secret(f) and string_literal(value) is not None:
+        return placed(ast.Call(loaded("SecretStr", value), [value], []), value)
+    return widened(value, f)
+
+
 def positional(node: ast.Call, decl: ModelDecl) -> CompileError:
     message = f"`{decl.name}` takes keyword arguments only, as pydantic's models do"
     return error_at(node.args[0], Code.INVALID_ARGUMENTS, message, positional_fix(node, decl))
 
 
 def construct(node: ast.Call, decl: ModelDecl) -> None:
+    if decl.root and len(node.args) == 1 and not node.keywords:
+        node.keywords.append(placed(ast.keyword("root", node.args.pop()), node))
     if node.args:
         raise positional(node, decl)
     for kw in node.keywords:
@@ -499,8 +580,8 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
             raise error_at(
                 kw.value, Code.UNSUPPORTED_SYNTAX, "`**` cannot unpack into a model, whose fields have their own types"
             )
-        field = keyed_field(decl, kw)
-        kw.arg, kw.value = field.name, widened(kw.value, field)
+        target = keyed_field(decl, kw)
+        kw.arg, kw.value = target.name, fitted(kw.value, target)
     checked = [f.name for f in decl.fields if f.pattern is not None]
     if checked:
         message = f"`{checked[0]}` has a `pattern`, which typethon checks only when a model is read from JSON"
@@ -595,7 +676,7 @@ def plain_field(f: FieldDecl) -> ast.AnnAssign:
 
 def lower_class(decl: ModelDecl, scan: "Scan", diverges: bool) -> None:
     node = decl.node
-    own = [f for f in decl.fields if any(f.node is item for item in node.body)]
+    own = [f for f in [*decl.fields, *decl.privates] if any(f.node is item for item in node.body)]
     body: list[ast.stmt] = [plain_field(f) for f in own]
     if decl.tracked and decl.base is None:
         [marked] = ast.parse(f"{SET_FIELD}: int").body
@@ -603,7 +684,7 @@ def lower_class(decl: ModelDecl, scan: "Scan", diverges: bool) -> None:
     body += methods_of([node])
     body += [init_function(decl), *method_functions(decl, scan.used, scan.updates, diverges, scan.mutated)]
     node.body = body
-    node.bases = [b for b in node.bases if generic_params(b) is not None or named_base(b) != "BaseModel"]
+    node.bases = [b for b in node.bases if generic_params(b) is not None or named_base(b) not in ROOTS]
     node.keywords = []
     node.decorator_list = [located(ast.Name("dataclass", ast.Load()), node)]
 
@@ -628,6 +709,13 @@ def add_support(tree: ast.Module, decls: dict[str, ModelDecl], used: set[str]) -
     start = insert_at(tree)
     anchor = tree.body[start] if start < len(tree.body) else first
     tree.body[start:start] = [located(n, anchor) for n in imports]
+
+
+def add_secret(tree: ast.Module) -> None:
+    start = insert_at(tree)
+    if start < len(tree.body):
+        anchor = tree.body[start]
+        tree.body[start:start] = [located(n, anchor) for n in ast.parse(SECRET_STR).body]
 
 
 def drop_annotated(tree: ast.Module) -> None:
@@ -682,6 +770,10 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
         with errors.within():
             lower_class(decl, scan, decl.name in unlike)
     errors.abort_if_errors()
+    if imported & set(CONSTRAINED):
+        Unconstrained().visit(tree)
+    if "SecretStr" in imported:
+        add_secret(tree)
     if decls:
         add_support(tree, decls, scan.used)
     drop_annotated(tree)

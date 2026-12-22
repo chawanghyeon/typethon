@@ -30,6 +30,7 @@ def constraints_of(f: FieldDecl) -> Constraints:
         f.pattern,
         length_limit(f, "max_digits"),
         length_limit(f, "decimal_places"),
+        f.discriminator,
     )
 
 
@@ -49,6 +50,8 @@ def field_info(f: FieldDecl, t: Type) -> ModelField:
         f.exclude,
         f.frozen,
         f.serialization_alias,
+        strip=f.strip,
+        choices=f.choices,
     )
 
 
@@ -82,6 +85,8 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         config.title,
         tracked=decl.tracked,
         json_schema_extra=config.json_schema_extra,
+        privates=[field_info(f, cls.fields[f.name]) for f in decl.privates if f.name in cls.fields],
+        root=decl.root,
     )
 
 
@@ -102,6 +107,8 @@ def check_store(prog: Program, node: ast.Attribute, models: Models) -> None:
         return
     decl = models.decls[owner]
     target = decl.by_name(node.attr)
+    if any(p.name == node.attr for p in decl.privates):
+        return
     if decl.config.frozen or (target is not None and target.frozen):
         raise error_at(
             node,
