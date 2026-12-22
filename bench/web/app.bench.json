@@ -1,0 +1,7 @@
+[
+  {"name": "plain JSON", "method": "GET", "path": "/plain"},
+  {"name": "path and query", "method": "GET", "path": "/items/42?q=abc"},
+  {"name": "JSON body, one model", "method": "POST", "path": "/items", "json": {"id": 7, "name": "widget", "price": 9.5, "tags": ["x", "y"]}},
+  {"name": "list of 100 models", "method": "GET", "path": "/catalog"},
+  {"name": "await sleep(0)", "method": "GET", "path": "/yield"}
+]

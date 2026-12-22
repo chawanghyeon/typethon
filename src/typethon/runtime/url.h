@@ -70,7 +70,16 @@ static tt_str tt_decoded(const char *p, int64_t n, int64_t codec, int64_t errors
     return tt_bytes_decode(&read, codec, errors, 0);
 }
 
+static bool tt_url_plain(const char *p, int64_t n, bool plus) {
+    for (int64_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)p[i];
+        if (c >= 0x80 || c == '%' || (plus && c == '+')) return false;
+    }
+    return true;
+}
+
 static tt_str tt_url_decode(const char *p, int64_t n, bool plus) {
+    if (tt_url_plain(p, n, plus)) return tt_str_new(p, n);
     tt_text raw = {0};
     tt_url_bytes(p, n, plus, &raw);
     tt_str text = tt_decoded(raw.ptr, (int64_t)raw.len, TT_UTF8_CODEC, TT_REPLACE_ERRORS);

@@ -33,6 +33,21 @@ static int64_t tt_count_chars(const char *p, int64_t n) {
     return k;
 }
 
+static uint64_t tt_swar_fill(unsigned char b) { return UINT64_C(0x0101010101010101) * b; }
+
+static uint64_t tt_swar_load(const char *p) {
+    uint64_t w;
+    memcpy(&w, p, sizeof w);
+    return w;
+}
+
+static uint64_t tt_swar_has(uint64_t w, unsigned char b) {
+    uint64_t x = w ^ tt_swar_fill(b);
+    return (x - tt_swar_fill(1)) & ~x & tt_swar_fill(0x80);
+}
+
+static uint64_t tt_swar_below(uint64_t w, unsigned char b) { return (w - tt_swar_fill(b)) & ~w & tt_swar_fill(0x80); }
+
 static int64_t tt_char_before(tt_str *s, int64_t e, int64_t b) {
     int64_t k = e - 1;
     while (k > b && tt_is_continuation((unsigned char)s->ptr[k])) k--;

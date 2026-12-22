@@ -48,9 +48,22 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
 scripts/check
 scripts/check-linux
 uv run python bench/run.py
+uv run python bench/web.py --seconds 3
 uv run python tests/fuzz.py --count 1000
 uv run python tests/fuzz.py --wild --count 1000
 ```
+
+`bench/web.py` measures one FastAPI file, `bench/web/app.py` by default, as a typethon server and as FastAPI under
+uvicorn, one server at a time: for each route that `bench/web/app.bench.json` lists (plain JSON, path and query
+parameters, a JSON body with a model, a list of 100 models, an `await asyncio.sleep(0)`) it prints requests per second,
+the p50 and p99 latency and their ratio, then the build time, the time until the port listens, and the resident memory
+of each server idle and after the load. The load comes from `bench/web/load.c`, which the tool compiles with `CC`: one
+thread over `poll` keeps `--connections` (8) keep-alive connections each with one request in flight, so the client
+costs a few microseconds per request where a Python client would take more time than typethon takes to answer.
+`--seconds` (3) sets the time per route after `--warmup` (0.5) seconds that are not counted, and `--only typethon` or
+`--only fastapi` measures one server. Both servers log nothing per request; uvicorn uses `uvloop` and `httptools` when
+installed, and the tool prints which. The exit code is 1 when a response has a status other than the one the scenario
+expects.
 
 The program tests build with AddressSanitizer, UBSan and an allocation counter that fails the run if any block is
 still allocated at exit. `tests/fuzz.py` generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,

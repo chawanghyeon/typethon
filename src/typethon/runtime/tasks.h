@@ -480,7 +480,7 @@ static void tt_fd_fire(int fd, bool write) {
     tt_task_wake(task);
 }
 
-static bool tt_fd_ready(int fd, bool write, tt_task *task) {
+static bool tt_fd_wait(int fd, bool write, tt_task *task, bool probe) {
     if (fd < 0) {
         tt_loop_oserror(EBADF);
         return true;
@@ -493,9 +493,9 @@ static bool tt_fd_ready(int fd, bool write, tt_task *task) {
             return true;
         }
     }
-    struct pollfd probe = {.fd = fd, .events = (short)(write ? POLLOUT : POLLIN)};
-    int found = poll(&probe, 1, 0);
-    while (found < 0 && errno == EINTR) found = poll(&probe, 1, 0);
+    struct pollfd now = {.fd = fd, .events = (short)(write ? POLLOUT : POLLIN)};
+    int found = probe ? poll(&now, 1, 0) : 0;
+    while (found < 0 && errno == EINTR) found = poll(&now, 1, 0);
     if (found != 0) {
         if (found < 0) tt_loop_oserror(errno);
         return true;
@@ -512,6 +512,8 @@ static bool tt_fd_ready(int fd, bool write, tt_task *task) {
     task->regs++;
     return false;
 }
+
+static bool tt_fd_ready(int fd, bool write, tt_task *task) { return tt_fd_wait(fd, write, task, true); }
 
 static void tt_fd_cancel(int fd, bool write, tt_task *task) {
     tt_task **slot = tt_fd_slot(fd, write);

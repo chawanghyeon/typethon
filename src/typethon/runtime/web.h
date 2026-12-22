@@ -104,8 +104,8 @@ static void tt_web_reply(tt_web_ctx *c, int status, const char *type, tt_text *b
     bool bare = tt_web_bare(status);
     c->response->status = status;
     c->answered = true;
-    int n = snprintf(digits, sizeof digits, "%llu", (unsigned long long)body->len);
-    if (!bare) tt_web_header(c, "content-length", digits, n);
+    tt_str length = tt_int_text(digits, (int64_t)body->len);
+    if (!bare) tt_web_header(c, "content-length", length.ptr, length.len);
     if (type) tt_web_header(c, "content-type", type, (int64_t)strlen(type));
     tt_drop_str(&c->response->body);
     c->response->body = tt_text_take(body);

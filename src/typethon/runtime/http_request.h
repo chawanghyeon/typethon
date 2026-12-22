@@ -1,0 +1,499 @@
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+#include <time.h>
+
+typedef struct tt_ws tt_ws;
+
+typedef struct {
+    tt_str name, value;
+} tt_header;
+
+typedef struct {
+    tt_str method, path, raw_path, query, version, client_host;
+    int client_port;
+    tt_header *headers;
+    int64_t header_count;
+    tt_str body;
+    tt_ws *ws;
+} tt_request;
+
+typedef struct {
+    int status;
+    tt_header *headers;
+    int64_t header_count;
+    tt_str body;
+} tt_response;
+
+typedef tt_task *(*tt_app)(tt_request *request, tt_response *response);
+
+enum {
+    TT_HTTP_HEAD_MAX = 65536,
+    TT_HTTP_HEADERS_MAX = 100,
+    TT_HTTP_LINE_MAX = 1024,
+    TT_HTTP_TRAILER_MAX = 8192,
+    TT_HTTP_BACKLOG = 2048,
+    TT_HTTP_CONNS_MAX = 10000,
+    TT_HTTP_READ = 16384
+};
+
+#define TT_HTTP_IDLE_NS 5000000000LL
+#define TT_HTTP_STALL_NS 30000000000LL
+#define TT_HTTP_LINGER_NS 2000000000LL
+
+typedef enum { TT_HP_HEAD, TT_HP_LENGTH, TT_HP_SIZE, TT_HP_DATA, TT_HP_CRLF, TT_HP_TRAILER, TT_HP_READY } tt_hp;
+enum { TT_PH_READ, TT_PH_APP, TT_PH_WRITE, TT_PH_LINGER, TT_PH_SOCKET };
+enum { TT_CONN_STEP, TT_CONN_WAIT, TT_CONN_END };
+enum { TT_SP_START, TT_SP_RUN, TT_SP_DRAIN, TT_SP_STOP, TT_SP_END };
+
+typedef struct tt_hconn {
+    tt_task task;
+    struct tt_hconn *prev, *next;
+    int fd, phase, client_port;
+    tt_hp hp;
+    bool keep, started, http10, close_req, expect, has_cl, has_te, head_only, app_live, path_owned, idle;
+    char *in, *head;
+    int64_t in_len, in_pos, in_cap, scan, remaining, trailer, lingered, head_cap;
+    tt_text body, out;
+    int64_t out_pos, req_cap, deadline;
+    tt_request req;
+    tt_response resp;
+    tt_task *app;
+    tt_str peer;
+    tt_sleep timer;
+    bool timer_on;
+    tt_ws *ws;
+} tt_hconn;
+
+typedef struct {
+    bool (*upgrade)(tt_hconn *c);
+    int (*poll)(tt_hconn *c, tt_task *self);
+    void (*release)(tt_hconn *c);
+    void (*end)(void);
+} tt_http_upgrades;
+
+static const tt_http_upgrades *tt_http_sockets;
+
+static struct {
+    tt_app app;
+    tt_task task, *hook;
+    tt_hconn *active, *pool;
+    const char *host;
+    int port, listen_fd, phase, status;
+    int64_t live, date_sec, head_sec;
+    int head_status, head_len;
+    bool hook_live, drain_logged, shutdown_logged;
+    tt_sleep nap;
+    char date[64], head[256];
+} tt_srv;
+
+static bool tt_http_access_log = true;
+static bool tt_http_log_on = true;
+static int64_t tt_http_max_body = (int64_t)1 << 28;
+static int tt_http_bound_port;
+static tt_task *(*tt_http_lifespan)(void);
+static bool tt_http_ready;
+
+#define tt_http_info(...)                                      \
+    do {                                                       \
+        if (tt_http_log_on) tt_http_log("INFO", __VA_ARGS__); \
+    } while (0)
+
+static void tt_http_put(tt_text *t, const char *s) { tt_text_put(t, s, strlen(s)); }
+
+static bool tt_http_tty(int fd) {
+    static signed char known[3] = {-1, -1, -1};
+    if (known[fd] < 0) known[fd] = isatty(fd) ? 1 : 0;
+    return known[fd] == 1;
+}
+
+__attribute__((format(printf, 2, 3))) static void tt_http_putf(tt_text *t, const char *fmt, ...) {
+    char buf[256];
+    va_list args;
+    va_start(args, fmt);
+    int n = vsnprintf(buf, sizeof buf, fmt, args);
+    va_end(args);
+    if (n > 0) tt_text_put(t, buf, (size_t)n < sizeof buf ? (size_t)n : sizeof buf - 1);
+}
+
+static void tt_http_prefix(tt_text *t, const char *level, int fd) {
+    static const char pad[] = "         ";
+    bool color = tt_http_tty(fd);
+    if (color) tt_http_putf(t, "\x1b[%dm", level[0] == 'E' ? 31 : level[0] == 'W' ? 33 : 32);
+    tt_http_put(t, level);
+    if (color) tt_http_put(t, "\x1b[0m");
+    tt_http_put(t, ":");
+    tt_text_put(t, pad, (size_t)(9 - (int)strlen(level)));
+}
+
+__attribute__((format(printf, 2, 3))) static void tt_http_log(const char *level, const char *fmt, ...) {
+    tt_text line = {0};
+    char body[480];
+    va_list args;
+    tt_http_prefix(&line, level, 2);
+    va_start(args, fmt);
+    int n = vsnprintf(body, sizeof body, fmt, args);
+    va_end(args);
+    if (n > 0) tt_text_put(&line, body, (size_t)n < sizeof body ? (size_t)n : sizeof body - 1);
+    tt_http_put(&line, "\n");
+    tt_write_error(line.ptr, line.len);
+    tt_free(line.ptr);
+}
+
+static void tt_http_report(const tt_str *text) {
+    tt_http_log("ERROR", "Exception in ASGI application: %.*s", (int)text->len, text->ptr);
+}
+
+static void tt_http_report_raised(void) {
+    if (!tt_unwinding) return;
+    tt_exception e = tt_take();
+    tt_http_report(&e.text);
+    tt_drop_exception(&e);
+    tt_unwinding = false;
+}
+
+static const char *tt_http_phrase(int status) {
+    static const struct {
+        int code;
+        const char *text;
+    } table[] = {
+        {100, "Continue"}, {101, "Switching Protocols"}, {102, "Processing"}, {103, "Early Hints"}, {200, "OK"},
+        {201, "Created"}, {202, "Accepted"}, {203, "Non-Authoritative Information"}, {204, "No Content"},
+        {205, "Reset Content"}, {206, "Partial Content"}, {207, "Multi-Status"}, {208, "Already Reported"},
+        {226, "IM Used"}, {300, "Multiple Choices"}, {301, "Moved Permanently"}, {302, "Found"}, {303, "See Other"},
+        {304, "Not Modified"}, {305, "Use Proxy"}, {307, "Temporary Redirect"}, {308, "Permanent Redirect"},
+        {400, "Bad Request"}, {401, "Unauthorized"}, {402, "Payment Required"}, {403, "Forbidden"},
+        {404, "Not Found"}, {405, "Method Not Allowed"}, {406, "Not Acceptable"},
+        {407, "Proxy Authentication Required"}, {408, "Request Timeout"}, {409, "Conflict"}, {410, "Gone"},
+        {411, "Length Required"}, {412, "Precondition Failed"}, {413, "Request Entity Too Large"},
+        {414, "Request-URI Too Long"}, {415, "Unsupported Media Type"}, {416, "Requested Range Not Satisfiable"},
+        {417, "Expectation Failed"}, {418, "I'm a Teapot"}, {421, "Misdirected Request"},
+        {422, "Unprocessable Entity"}, {423, "Locked"}, {424, "Failed Dependency"}, {425, "Too Early"},
+        {426, "Upgrade Required"}, {428, "Precondition Required"}, {429, "Too Many Requests"},
+        {431, "Request Header Fields Too Large"}, {451, "Unavailable For Legal Reasons"},
+        {500, "Internal Server Error"}, {501, "Not Implemented"}, {502, "Bad Gateway"}, {503, "Service Unavailable"},
+        {504, "Gateway Timeout"}, {505, "HTTP Version Not Supported"}, {506, "Variant Also Negotiates"},
+        {507, "Insufficient Storage"}, {508, "Loop Detected"}, {510, "Not Extended"},
+        {511, "Network Authentication Required"},
+    };
+    for (size_t i = 0; i < sizeof table / sizeof table[0]; i++)
+        if (table[i].code == status) return table[i].text;
+    return "";
+}
+
+static int tt_http_time(char *out, size_t size, time_t at) {
+    static const char days[] = "SunMonTueWedThuFriSat", months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    struct tm t;
+    gmtime_r(&at, &t);
+    return snprintf(out, size, "%.3s, %02d %.3s %04d %02d:%02d:%02d GMT", days + t.tm_wday * 3, t.tm_mday,
+                    months + t.tm_mon * 3, t.tm_year + 1900, t.tm_hour, t.tm_min, t.tm_sec);
+}
+
+static const char *tt_http_date(void) {
+    time_t now = time(NULL);
+    if ((int64_t)now == tt_srv.date_sec) return tt_srv.date;
+    tt_http_time(tt_srv.date, sizeof tt_srv.date, now);
+    tt_srv.date_sec = (int64_t)now;
+    return tt_srv.date;
+}
+
+static void tt_http_status_line(tt_text *t, int status) {
+    const char *date = tt_http_date();
+    if (tt_srv.head_status != status || tt_srv.head_sec != tt_srv.date_sec) {
+        tt_srv.head_len = snprintf(tt_srv.head, sizeof tt_srv.head, "HTTP/1.1 %d %s\r\ndate: %s\r\nserver: uvicorn\r\n",
+                                   status, tt_http_phrase(status), date);
+        tt_srv.head_status = status;
+        tt_srv.head_sec = tt_srv.date_sec;
+    }
+    tt_text_put(t, tt_srv.head, (size_t)tt_srv.head_len);
+}
+
+static int64_t tt_http_eol(const char *b, int64_t i) {
+    while (b[i] != '\r') i++;
+    return i;
+}
+
+static void tt_http_nonblock(int fd) {
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+}
+
+static void tt_http_close_fd(int fd) {
+#ifdef TT_HAS_FD_FORGET
+    tt_fd_forget(fd);
+#endif
+    close(fd);
+}
+
+static bool tt_request_header(tt_request *r, const char *lower_name, tt_str *value) {
+    int64_t n = (int64_t)strlen(lower_name), count = r->header_count;
+    for (int64_t i = 0; i < count; i++) {
+        tt_str *name = &r->headers[i].name;
+        if (name->len != n || memcmp(name->ptr, lower_name, (size_t)n) != 0) continue;
+        *value = r->headers[i].value;
+        return true;
+    }
+    return false;
+}
+
+static void tt_response_header(tt_response *r, const char *name, tt_str value) {
+    int64_t cap = 8;
+    while (cap < r->header_count) cap *= 2;
+    if (r->headers == NULL || r->header_count == cap) {
+        int64_t grown = r->headers == NULL ? 8 : cap * 2;
+        r->headers = tt_realloc(r->headers, (size_t)tt_size(0, grown, (int64_t)sizeof(tt_header)));
+    }
+    r->headers[r->header_count++] = (tt_header){tt_str_new(name, (int64_t)strlen(name)), value};
+}
+
+static void tt_http_headers_drop(tt_header *headers, int64_t count) {
+    for (int64_t i = 0; i < count; i++) {
+        tt_drop_str(&headers[i].name);
+        tt_drop_str(&headers[i].value);
+    }
+    tt_free(headers);
+}
+
+static void tt_http_req_drop(tt_hconn *c) {
+    tt_request *r = &c->req;
+    tt_header *headers = r->headers;
+    if (c->path_owned) tt_drop_str(&r->path);
+    tt_drop_str(&r->body);
+    *r = (tt_request){0};
+    r->headers = headers;
+    c->path_owned = false;
+}
+
+static void tt_http_resp_drop(tt_hconn *c) {
+    tt_response *resp = &c->resp;
+    tt_http_headers_drop(resp->headers, resp->header_count);
+    tt_drop_str(&resp->body);
+    *resp = (tt_response){0};
+}
+
+static void tt_http_req_start(tt_hconn *c) {
+    c->hp = TT_HP_HEAD;
+    c->http10 = c->close_req = c->expect = c->has_cl = c->has_te = c->head_only = false;
+    c->remaining = c->trailer = 0;
+}
+
+static void tt_http_add_header(tt_hconn *c, const char *name, int64_t nn, const char *v, int64_t vn) {
+    tt_request *r = &c->req;
+    if (r->header_count == c->req_cap) {
+        c->req_cap = c->req_cap ? c->req_cap * 2 : 16;
+        r->headers = tt_realloc(r->headers, (size_t)tt_size(0, c->req_cap, (int64_t)sizeof(tt_header)));
+    }
+    char *key = (char *)(uintptr_t)name;
+    for (int64_t i = 0; i < nn; i++) key[i] = (char)tolower((unsigned char)key[i]);
+    r->headers[r->header_count++] = (tt_header){tt_str_view(key, nn), tt_str_view(v, vn)};
+}
+
+static int tt_http_semantic(tt_hconn *c, const char *name, int64_t nn, const char *v, int64_t vn) {
+    if (tt_http_ieq(name, nn, "content-length")) {
+        int64_t size = tt_http_digits(v, vn);
+        if (c->has_cl || size < 0) return 400;
+        c->has_cl = true;
+        c->remaining = size;
+    } else if (tt_http_ieq(name, nn, "transfer-encoding")) {
+        if (c->has_te || !tt_http_ieq(v, vn, "chunked")) return 400;
+        c->has_te = true;
+    } else if (tt_http_ieq(name, nn, "connection")) {
+        if (tt_http_has_token(v, vn, "close")) c->close_req = true;
+    } else if (tt_http_ieq(name, nn, "expect")) {
+        c->expect = tt_http_ieq(v, vn, "100-continue");
+    }
+    return 0;
+}
+
+static int tt_http_target(tt_hconn *c, const char *b, int64_t t0, int64_t t1) {
+    int64_t p0 = t0, end = t1, q;
+    for (int64_t i = t0; i < t1; i++) {
+        if ((unsigned char)b[i] <= 0x20 || (unsigned char)b[i] >= 0x7F) return 400;
+        if (b[i] == '#' && end == t1) end = i;
+    }
+    if (b[p0] != '/') {
+        int64_t skip = end - t0 > 7 && tt_http_ieq(b + t0, 7, "http://") ? 7 : 0;
+        if (end - t0 > 8 && tt_http_ieq(b + t0, 8, "https://")) skip = 8;
+        if (skip == 0) return 400;
+        for (p0 = t0 + skip; p0 < end && b[p0] != '/' && b[p0] != '?'; p0++) {
+        }
+        if (p0 >= end || b[p0] != '/') return 400;
+    }
+    for (q = p0; q < end && b[q] != '?'; q++) {
+    }
+    c->req.raw_path = tt_str_view(b + p0, q - p0);
+    c->path_owned = !tt_url_plain(b + p0, q - p0, false);
+    c->req.path = c->path_owned ? tt_url_decode(b + p0, q - p0, false) : c->req.raw_path;
+    c->req.query = q < end ? tt_str_view(b + q + 1, end - q - 1) : tt_no_str();
+    return 0;
+}
+
+static bool tt_http_method(const char *p, int64_t n) {
+    static const char *const methods[] = {"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT"};
+    for (size_t i = 0; i < sizeof methods / sizeof methods[0]; i++)
+        if ((int64_t)strlen(methods[i]) == n && memcmp(p, methods[i], (size_t)n) == 0) return true;
+    return false;
+}
+
+static int tt_http_request_line(tt_hconn *c, const char *b, int64_t s, int64_t eol) {
+    int64_t m = s, t0, t1;
+    while (m < eol && b[m] != ' ') m++;
+    t0 = m + 1;
+    t1 = t0;
+    while (t1 < eol && b[t1] != ' ') t1++;
+    if (m == s || t1 >= eol || t1 == t0 || eol - t1 != 9 || memcmp(b + t1 + 1, "HTTP/1.", 7) != 0) return 400;
+    if ((b[eol - 1] != '0' && b[eol - 1] != '1') || !tt_http_method(b + s, m - s)) return 400;
+    c->http10 = b[eol - 1] == '0';
+    c->req.method = tt_str_view(b + s, m - s);
+    c->req.version = tt_ascii_view(c->http10 ? "1.0" : "1.1", 3);
+    c->head_only = tt_http_ieq(b + s, m - s, "head");
+    return tt_http_target(c, b, t0, t1);
+}
+
+static int tt_http_head(tt_hconn *c, int64_t first, int64_t last) {
+    int64_t start = 0, end = last - first;
+    if (end > c->head_cap) {
+        c->head_cap = tt_grown(c->head_cap, end, 1024);
+        c->head = tt_realloc(c->head, (size_t)c->head_cap);
+    }
+    memcpy(c->head, c->in + first, (size_t)end);
+    const char *b = c->head;
+    int64_t eol = tt_http_eol(b, start);
+    int status = tt_http_request_line(c, b, start, eol);
+    for (int64_t line = eol + 2; status == 0 && line < end - 2; line = eol + 2) {
+        int64_t colon = 0, v0 = 0, v1 = 0;
+        eol = tt_http_eol(b, line);
+        if (!tt_http_field(b, line, eol, &colon, &v0, &v1)) status = 400;
+        else if (c->req.header_count >= TT_HTTP_HEADERS_MAX) status = 431;
+        else tt_http_add_header(c, b + line, colon - line, b + v0, v1 - v0);
+        if (status == 0) status = tt_http_semantic(c, b + line, colon - line, b + v0, v1 - v0);
+    }
+    if (status == 0 && c->has_cl && c->has_te) status = 400;
+    if (status == 0 && c->has_te && c->http10) status = 400;
+    if (status == 0 && c->remaining > tt_http_max_body) status = 413;
+    return status;
+}
+
+static bool tt_http_no_eol(const char *p) {
+    uint64_t w = tt_swar_load(p);
+    return (tt_swar_has(w, '\r') | tt_swar_has(w, '\n')) == 0;
+}
+
+static int64_t tt_http_scan(tt_hconn *c) {
+    const char *b = c->in;
+    while (c->in_len - c->in_pos >= 2 && b[c->in_pos] == '\r' && b[c->in_pos + 1] == '\n') c->in_pos += 2;
+    int64_t start = c->in_pos;
+    if (c->scan < start) c->scan = start;
+    for (int64_t i = c->scan; i < c->in_len; i++) {
+        while (i + 8 <= c->in_len && i + 8 - start <= TT_HTTP_HEAD_MAX && tt_http_no_eol(b + i)) {
+            i += 8;
+            c->scan = i;
+        }
+        if (i >= c->in_len) break;
+        if (i + 1 - start > TT_HTTP_HEAD_MAX) return -431;
+        if (b[i] == '\r') {
+            if (i + 1 >= c->in_len) break;
+            if (b[i + 1] != '\n') return -400;
+        } else if (b[i] == '\n') {
+            if (i == start || b[i - 1] != '\r') return -400;
+            if (i - start >= 3 && b[i - 2] == '\n') return i + 1;
+        }
+        c->scan = i + 1;
+    }
+    return 0;
+}
+
+static void tt_http_begin_body(tt_hconn *c) {
+    static const char text[] = "HTTP/1.1 100 Continue\r\n\r\n";
+    c->hp = c->has_te ? TT_HP_SIZE : c->remaining > 0 ? TT_HP_LENGTH : TT_HP_READY;
+    if (c->expect && c->hp != TT_HP_READY && !c->http10) {
+        ssize_t sent = write(c->fd, text, sizeof text - 1);
+        (void)sent;
+    }
+}
+
+static int tt_http_line(tt_hconn *c, int64_t *eol) {
+    int64_t at = c->in_pos;
+    while (at < c->in_len && c->in[at] != '\n') at++;
+    *eol = at;
+    if (at < c->in_len) return 1;
+    return c->in_len - c->in_pos > TT_HTTP_LINE_MAX ? -400 : 0;
+}
+
+static int tt_http_chunk_size(tt_hconn *c) {
+    const char *b = c->in;
+    int64_t i = c->in_pos, eol = 0, size = 0, k = i;
+    int status = tt_http_line(c, &eol);
+    if (status <= 0) return status;
+    if (eol == i || b[eol - 1] != '\r' || eol - i > TT_HTTP_LINE_MAX) return -400;
+    while (k < eol - 1 && tt_hex_digit((unsigned char)b[k]) >= 0 && k - i < 15) size = size * 16 + tt_hex_digit((unsigned char)b[k++]);
+    if (k == i || (k < eol - 1 && b[k] != ';') || !tt_http_text(b + k, eol - 1 - k)) return -400;
+    if (size > tt_http_max_body - (int64_t)c->body.len) return -413;
+    c->in_pos = eol + 1;
+    c->remaining = size;
+    c->hp = size == 0 ? TT_HP_TRAILER : TT_HP_DATA;
+    return 1;
+}
+
+static int tt_http_trailer(tt_hconn *c) {
+    const char *b = c->in;
+    int64_t i = c->in_pos, eol = 0, colon = 0, v0 = 0, v1 = 0;
+    int status = tt_http_line(c, &eol);
+    if (status <= 0) return status;
+    if (eol == i || b[eol - 1] != '\r') return -400;
+    c->trailer += eol + 1 - i;
+    if (c->trailer > TT_HTTP_TRAILER_MAX) return -431;
+    if (eol - i > 1 && !tt_http_field(b, i, eol - 1, &colon, &v0, &v1)) return -400;
+    if (eol - i == 1) c->hp = TT_HP_READY;
+    c->in_pos = eol + 1;
+    return 1;
+}
+
+static int tt_http_body(tt_hconn *c) {
+    for (;;) {
+        int64_t avail = c->in_len - c->in_pos;
+        int step = 1;
+        switch (c->hp) {
+        case TT_HP_LENGTH:
+        case TT_HP_DATA: {
+            int64_t take = avail < c->remaining ? avail : c->remaining;
+            if (avail == 0) return 0;
+            tt_text_put(&c->body, c->in + c->in_pos, (size_t)take);
+            c->in_pos += take;
+            c->remaining -= take;
+            if (c->remaining == 0) c->hp = c->hp == TT_HP_LENGTH ? TT_HP_READY : TT_HP_CRLF;
+            break;
+        }
+        case TT_HP_CRLF:
+            if (avail < 2) return 0;
+            if (c->in[c->in_pos] != '\r' || c->in[c->in_pos + 1] != '\n') return -400;
+            c->in_pos += 2;
+            c->hp = TT_HP_SIZE;
+            break;
+        case TT_HP_SIZE:
+            step = tt_http_chunk_size(c);
+            break;
+        case TT_HP_TRAILER:
+            step = tt_http_trailer(c);
+            break;
+        default:
+            return 1;
+        }
+        if (step <= 0) return step;
+    }
+}
+
+static int tt_http_parse(tt_hconn *c) {
+    if (c->hp == TT_HP_HEAD) {
+        int64_t end = tt_http_scan(c);
+        if (end <= 0) return (int)end;
+        int status = tt_http_head(c, c->in_pos, end);
+        if (status != 0) return -status;
+        c->in_pos = c->scan = end;
+        tt_http_begin_body(c);
+    }
+    return tt_http_body(c);
+}

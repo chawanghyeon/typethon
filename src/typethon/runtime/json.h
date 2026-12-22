@@ -79,7 +79,7 @@ static void *tt_json_new(tt_json_doc *d, size_t n) {
     n = (n + 7) & ~(size_t)7;
     tt_json_block *b = d->blocks;
     if (!b || b->cap - b->used < n) {
-        size_t cap = n > 65536 ? n : 65536;
+        size_t next = !b ? 4096 : b->cap >= 32768 ? 65536 : b->cap * 2, cap = n > next ? n : next;
         b = tt_alloc((size_t)tt_size((int64_t)sizeof(tt_json_block), 1, (int64_t)cap));
         b->next = d->blocks;
         b->used = 0;
@@ -214,9 +214,30 @@ static int64_t tt_jp_escape(tt_jp *p, int64_t i, char *buf, int64_t *w) {
     return i + 2;
 }
 
+static bool tt_jp_special(const char *p) {
+    uint64_t w = tt_swar_load(p);
+    return (tt_swar_has(w, '"') | tt_swar_has(w, '\\') | tt_swar_below(w, 0x20) | (w & tt_swar_fill(0x80))) != 0;
+}
+
+static int64_t tt_jp_plain(const char *s, int64_t i, int64_t n) {
+    while (i + 8 <= n && !tt_jp_special(s + i)) i += 8;
+    while (i < n && (unsigned char)s[i] >= 0x20 && (unsigned char)s[i] < 0x80 && s[i] != '"' && s[i] != '\\') i++;
+    return i;
+}
+
 static bool tt_jp_string(tt_jp *p, tt_json *out) {
-    int64_t start = p->i + 1, end = start, w = 0;
+    int64_t start = p->i + 1, end = start, w = 0, stop = tt_jp_plain(p->s, start, p->n);
     p->quote = p->i;
+    if (stop < p->n && p->s[stop] == '"') {
+        char *text = tt_json_new(p->doc, (size_t)tt_size(1, stop - start, 1));
+        memcpy(text, p->s + start, (size_t)(stop - start));
+        text[stop - start] = '\0';
+        out->kind = TT_JSON_STR;
+        out->ptr = text;
+        out->len = stop - start;
+        p->i = stop + 1;
+        return true;
+    }
     while (end < p->n && p->s[end] != '"') end += p->s[end] == '\\' ? 2 : 1;
     if (end > p->n) end = p->n;
     char *buf = tt_json_new(p->doc, (size_t)tt_size(1, end - start, 1));
@@ -228,7 +249,12 @@ static bool tt_jp_string(tt_jp *p, tt_json *out) {
             if (i < 0) return false;
             continue;
         }
-        int64_t k = c < 0x80 ? 1 : tt_json_utf8_length((const unsigned char *)p->s + i, end - i);
+        if (c < 0x80) {
+            buf[w++] = (char)c;
+            i++;
+            continue;
+        }
+        int64_t k = tt_json_utf8_length((const unsigned char *)p->s + i, end - i);
         if (!k) return tt_jp_fail(p, TT_JE_CODE_POINT, TT_JE_BODY, i);
         memcpy(buf + w, p->s + i, (size_t)k);
         w += k;
@@ -504,6 +530,10 @@ static bool tt_jp_value(tt_jp *p, tt_json *out) {
 
 static bool tt_json_utf8_valid(const char *s, int64_t n) {
     for (int64_t i = 0, k; i < n; i += k) {
+        if (i + 8 <= n && (tt_swar_load(s + i) & tt_swar_fill(0x80)) == 0) {
+            k = 8;
+            continue;
+        }
         k = tt_json_utf8_length((const unsigned char *)s + i, n - i);
         if (!k) return false;
     }

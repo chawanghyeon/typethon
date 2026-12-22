@@ -526,6 +526,33 @@ def test_pipelined_requests_are_answered_in_order(server: Running) -> None:
         assert [wire.reply().body for _ in range(5)] == [b"/path/%d" % n for n in range(5)]
 
 
+def test_header_names_are_lowercased_and_values_kept_for_heads_of_every_size_on_one_connection(server: Running) -> None:
+    with Wire.open(server.port) as wire:
+        for size in [10, 3000, 5, 70, 1500, 0, 20000]:
+            pairs = [("Host", "a"), ("X-Mixed-CASE", "v" * size), ("ACCEPT", "*/*"), ("X-Latin", "\xe9t\xe9")]
+            head = "".join(f"{key}: {value}\r\n" for key, value in pairs)
+            wire.sock.sendall(b"GET /headers HTTP/1.1\r\n" + head.encode("latin-1") + b"\r\n")
+            expected = "".join(f"{key.lower()}: {value}\n" for key, value in pairs)
+            assert wire.reply().body == expected.encode("latin-1")
+
+
+def test_a_decoded_path_and_a_plain_path_alternate_on_one_connection(server: Running) -> None:
+    with Wire.open(server.port) as wire:
+        for target in ["/path/a%20b", "/path/ab", "/path/%E2%82%AC", "/path/", "/path/x+y", "/path/%FF", "/path/c"]:
+            wire.sock.sendall(b"GET %s?k=v&a=%%20 HTTP/1.1\r\n\r\n" % target.encode())
+            assert wire.reply().body == unquote(target, errors="replace").encode()
+
+
+def test_a_kept_connection_wakes_for_the_next_request_after_it_waited(server: Running) -> None:
+    with Wire.open(server.port) as wire:
+        found = []
+        for _ in range(3):
+            time.sleep(0.05)
+            wire.sock.sendall(GET)
+            found.append(wire.reply().body)
+    assert found == [b"hello"] * 3
+
+
 def test_a_request_delivered_one_byte_at_a_time_is_the_same_request(server: Running) -> None:
     with Wire.open(server.port) as wire:
         for n in range(len(FULL)):
