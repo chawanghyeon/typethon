@@ -93,7 +93,7 @@ class LoopKind(Enum):
     MEMBERS = "members"
     ITERATOR = "iterator"
     CONSUME = "consume"
-    WAITING = "waiting"
+    COPIED = "copied"
 
 
 class Destructure(Enum):
@@ -344,6 +344,7 @@ class Intrinsic(Enum):
     FROMHEX = "fromhex"
     THROW = "throw"
     OPEN_READ = "open_read"
+    OPEN_READ_RAW = "open_read_raw"
     OPEN_WRITE = "open_write"
     OPEN_APPEND = "open_append"
     OPEN_CREATE = "open_create"

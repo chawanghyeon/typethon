@@ -1,6 +1,6 @@
 import ast
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TypeVar
@@ -247,7 +247,7 @@ class CheckContext(ABC):
     def rewrite_as(self, e: ast.expr, rewrite: Rewrite) -> Type: ...
 
     @abstractmethod
-    def read_args(self, e: ast.Call, name: str, signature: tuple[list[Type], Type]) -> Type: ...
+    def read_args(self, e: ast.Call, name: str, signature: tuple[Sequence[Type | None], Type]) -> Type: ...
 
     @abstractmethod
     def joined(self, e: ast.Call, text: Type) -> Type: ...
@@ -435,6 +435,27 @@ class CheckContext(ABC):
 
     @abstractmethod
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type: ...
+
+    @abstractmethod
+    def is_path(self, t: Type) -> bool: ...
+
+    @abstractmethod
+    def path_attribute(self, e: ast.Attribute, base: Type) -> Type | None: ...
+
+    @abstractmethod
+    def path_method(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type: ...
+
+    @abstractmethod
+    def path_join(self, e: ast.BinOp, left: Type) -> Type: ...
+
+    @abstractmethod
+    def path_new(self, e: ast.Call, name: str) -> Type: ...
+
+    @abstractmethod
+    def path_comparison(self, left: Type, right: Type, e: ast.Compare) -> None: ...
+
+    @abstractmethod
+    def reject_path_repr(self, t: Type, node: ast.expr, code: Code, kind: str) -> None: ...
 
     @abstractmethod
     def narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed]: ...

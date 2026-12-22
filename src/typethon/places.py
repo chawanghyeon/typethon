@@ -60,7 +60,7 @@ class Places(CheckContext):
         if self.enum_named(e) is not None:
             return None
         base = self.variable_place(e.value)
-        if base is None or isinstance(base, EnumT) or self.getter(e, base) is not None:
+        if base is None or isinstance(base, EnumT) or self.is_path(base) or self.getter(e, base) is not None:
             return None
         if isinstance(e, ast.Subscript) and (base in TEXTS or isinstance(e.slice, ast.Slice)):
             return None
@@ -300,6 +300,8 @@ class Places(CheckContext):
         return None if enum is None else self.enum_member(e, enum)
 
     def made_attribute(self, e: ast.expr, base: Type) -> Type | None:
+        if isinstance(e, ast.Attribute) and self.is_path(base):
+            return self.path_attribute(e, base)
         getter = self.getter(e, base)
         if isinstance(e, ast.Subscript) and self.method_of(base, "__getitem__") is not None:
             return self.item_call(e, base)

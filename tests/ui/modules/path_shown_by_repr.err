@@ -1,0 +1,8 @@
+error[invalid-argument-type]: CPython shows a `Path` as `PosixPath('...')`, which typethon does not print
+ --> path_shown_by_repr.py:6:16
+  |
+6 |     print(repr(p))
+  |                ^
+  = help: show `str(path)`
+
+1 error

@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `csv.writer` writes to a file made by `open(...)` in the same function
+ --> csv_writer_without_file.py:5:9
+  |
+5 |     w = csv.writer("out.csv")
+  |         ^^^^^^^^^^^^^^^^^^^^^
+  = help: open it here
+
+1 error

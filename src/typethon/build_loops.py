@@ -331,8 +331,6 @@ class LoopBuilder(BuildContext):
             self.iterator_loop(s)
         elif how is LoopKind.CONSUME:
             self.consume_loop(s)
-        elif how is LoopKind.WAITING:
-            self.waiting_loop(s)
         else:
             self.list_loop(s)
 
@@ -462,26 +460,23 @@ class LoopBuilder(BuildContext):
         return elem, kind
 
     def list_loop(self, s: ast.For) -> None:
-        elem, kind = self.loop_ref(s)
-        view = self.prog.for_loops[s].view
-        iterable = self.loop_source(s)
-        if view is not None and isinstance(iterable, ast.Call):
-            assert isinstance(iterable.func, ast.Attribute)
-            iterable = iterable.func.value
+        loop, where = self.prog.for_loops[s], span_of(s.target)
+        copied = loop.kind is LoopKind.COPIED
+        target = s.target
+        assert isinstance(target, ast.Name)
+        elem, t = self.variable(target), self.prog.types[target]
+        viewed = method_call(loop.source) if loop.view is not None else None
+        iterable = loop.source if viewed is None else viewed[1].value
 
         def enter(items: list[Local], counter: Local) -> None:
-            self.element_ref(elem, self.item_at(s, items[0], counter), span_of(s.target))
+            element = self.item_at(s, items[0], counter)
+            if copied:
+                self.overwrite(self.var_place(target), moved(element, t, where), t, where)
+            else:
+                self.element_ref(elem, element, where)
 
-        self.sequence_loop(s, [(iterable, view, kind)], enter, True)
-
-    def waiting_loop(self, s: ast.For) -> None:
-        assert isinstance(s.target, ast.Name)
-        elem, where, var = self.prog.types[s.target], span_of(s.target), self.var_place(s.target)
-
-        def enter(items: list[Local], counter: Local) -> None:
-            self.overwrite(var, moved(self.item_at(s, items[0], counter), elem, where), elem, where)
-
-        self.sequence_loop(s, [(self.loop_source(s), None, RefKind.SHARED)], enter, True)
+        kind = RefKind.SHARED if copied else self.locals[elem].ref or RefKind.SHARED
+        self.sequence_loop(s, [(iterable, loop.view, kind)], enter, True)
 
     def str_loop(self, s: ast.For) -> None:
         assert isinstance(s.target, ast.Name)

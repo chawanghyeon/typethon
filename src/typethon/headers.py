@@ -24,6 +24,7 @@ TEMPORAL_JSON = "datetime_json.h"
 SYSTEM = ("system.h", "random.h")
 EXTENSION = "extension.h"
 UNICODE = "unicode.h"
+FS_HEADER = "fs.h"
 JSON = "json.h"
 VALIDATE = "validate.h"
 MODELS = "models.h"
@@ -45,6 +46,7 @@ DIGEST = "digest.h"
 HEADERS = (
     *RUNTIME,
     *SYSTEM,
+    FS_HEADER,
     *ASYNC,
     TEMPORAL_JSON,
     EXTENSION,

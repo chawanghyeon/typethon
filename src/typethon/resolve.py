@@ -3,7 +3,7 @@ import copy
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from typethon.astutil import Comprehension, placed
+from typethon.astutil import Comprehension, assigned_target, named, placed
 from typethon.class_shape import Constant, constant
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
@@ -90,15 +90,44 @@ class Resolver:
         self.ribs.pop()
 
 
-def bound_inside(loop: ast.For, name: str, bindings: Bindings) -> list[ast.Name]:
-    return bindings.names_in([loop.target, *loop.body], {name})
+Parents = dict[ast.AST, ast.AST]
 
 
-def separable(func: ast.FunctionDef, name: str, loops: list[ast.For], bindings: Bindings) -> bool:
-    covered = {id(n) for loop in loops for n in bound_inside(loop, name, bindings)}
-    every = {id(n) for n in bindings.names_in([func], {name})}
-    nested = any(inner is not outer and inner in ast.walk(outer) for outer in loops for inner in loops)
-    return len(loops) > 1 and covered == every and not nested
+def blocks_of(node: ast.AST) -> list[list[ast.stmt]]:
+    found = [getattr(node, name, None) for name in ("body", "orelse", "finalbody")]
+    return [block for block in found if isinstance(block, list)]
+
+
+def assigns_name(s: ast.stmt, name: str) -> bool:
+    return isinstance(s, ast.Assign | ast.AnnAssign) and s.value is not None and named(assigned_target(s), (name,))
+
+
+def assigned_before(n: ast.Name, loop: ast.For, parents: Parents, bindings: Bindings) -> bool:
+    child: ast.AST = n
+    while (parent := parents.get(child)) is not None:
+        for block in blocks_of(parent):
+            at = next((i for i, s in enumerate(block) if s is child), None)
+            if at is None:
+                continue
+            here = next((i for i, s in enumerate(block) if any(loop is inner for inner in ast.walk(s))), None)
+            if here == at:
+                return False
+            start = here + 1 if here is not None and here < at else 0
+            if any(assigns_name(s, n.id) for s in block[start:at]):
+                return True
+            if here is not None:
+                return False
+        if isinstance(parent, ast.For) and child in parent.body and n.id in bindings.targets(parent.target):
+            return True
+        child = parent
+    return False
+
+
+def separable(loop: ast.For, name: str, every: list[ast.Name], parents: Parents, bindings: Bindings) -> bool:
+    inside = {id(n) for n in bindings.names_in([loop.target, *loop.body], {name})}
+    outside = [n for n in every if id(n) not in inside]
+    reads = [n for n in outside if not is_store(n) or isinstance(parents[n], ast.AugAssign)]
+    return bool(outside) and all(assigned_before(n, loop, parents, bindings) for n in reads)
 
 
 def parameters(func: ast.FunctionDef) -> set[str]:
@@ -125,11 +154,12 @@ def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bi
 
 def loop_splits(func: ast.FunctionDef, bindings: Bindings) -> dict[ast.For, set[str]]:
     loops = [n for n in ast.walk(func) if isinstance(n, ast.For)]
+    parents = {child: parent for parent in ast.walk(func) for child in ast.iter_child_nodes(parent)} if loops else {}
     split: dict[ast.For, set[str]] = {}
     for name in sorted({x for loop in loops for x in bindings.targets(loop.target)} - parameters(func)):
-        own = [loop for loop in loops if name in bindings.targets(loop.target)]
-        if separable(func, name, own, bindings):
-            for loop in own:
+        every = bindings.names_in([func], {name})
+        for loop in loops:
+            if name in bindings.targets(loop.target) and separable(loop, name, every, parents, bindings):
                 split.setdefault(loop, set()).add(name)
     return split
 

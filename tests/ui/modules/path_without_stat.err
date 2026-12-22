@@ -1,0 +1,7 @@
+error[unresolved-attribute]: typethon's `Path` has no method `stat`
+ --> path_without_stat.py:6:11
+  |
+6 |     print(p.stat())
+  |           ^^^^^^
+
+1 error

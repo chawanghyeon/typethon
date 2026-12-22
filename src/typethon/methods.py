@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Sequence
 
 from typethon.astutil import as_list, is_method, is_none, loaded, named, placed, source_text
 from typethon.codes import Code
@@ -358,7 +359,7 @@ class Methods(Files):
         self.calls[e] = full if given else short
         return ret
 
-    def read_args(self, e: ast.Call, name: str, signature: tuple[list[Type], Type]) -> Type:
+    def read_args(self, e: ast.Call, name: str, signature: tuple[Sequence[Type | None], Type]) -> Type:
         params, ret = signature
         self.args(e, [(p, Mode.READ) for p in params], f"`{name}`")
         return ret

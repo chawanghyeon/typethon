@@ -138,6 +138,8 @@ def gives_float(op: ast.operator, node: ast.AST) -> bool:
 class Operators(CheckContext):
     def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
         left = self.expr(e.left, None, Mode.READ)
+        if isinstance(e.op, ast.Div) and self.is_path(left):
+            return self.path_join(e, left)
         method = BINARY.get(type(e.op))
         if method is not None and self.method_of(left, method) is not None:
             call, _ = self.operator_call(e, method, e.left, [e.right], left)
@@ -349,6 +351,7 @@ class Operators(CheckContext):
             if not decimal_comparable(left, right):
                 raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"cannot compare {show(left)} with {show(right)}")
             return BOOL
+        self.path_comparison(left, right, e)
         left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
         user = self.user_order(op, left, e)
         if user is not None:

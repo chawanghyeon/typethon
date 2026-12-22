@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `QUOTE_NONNUMERIC` is not supported
+ --> csv_nonnumeric_quoting.py:6:42
+  |
+6 |         for row in csv.reader(f, quoting=csv.QUOTE_NONNUMERIC):
+  |                                          ^^^^^^^^^^^^^^^^^^^^
+  = help: use `QUOTE_MINIMAL` or `QUOTE_ALL`
+
+1 error

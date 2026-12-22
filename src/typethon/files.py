@@ -15,7 +15,8 @@ OPENS = {
     "x": Intrinsic.OPEN_CREATE,
 }
 OPEN_PARAMS = ["file", "mode", "buffering", "encoding", "errors", "newline"]
-UNSUPPORTED_PARAMS = ("buffering", "errors", "newline")
+UNSUPPORTED_PARAMS = ("buffering", "errors")
+RAW_NEWLINES = ("", "\n")
 UTF8 = ("utf-8", "utf8", "u8", "utf", "utf_8")
 SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw")
 FILE_METHODS: dict[str, tuple[list[Type], Type, Intrinsic]] = {
@@ -59,10 +60,24 @@ class Files(ByteMethods):
                 raise error_at(given[name], Code.INVALID_ARGUMENTS, f"`open` does not take `{name}`")
         self.utf8_encoding(given.get("encoding"))
         mode = self.open_mode(given.get("mode"), e)
+        raw = self.raw_newlines(given.get("newline"))
         self.arguments[e] = [given["file"]]
         self.args(e, [(STR, Mode.READ)], "`open`")
-        self.calls[e] = OPENS[mode]
+        self.calls[e] = Intrinsic.OPEN_READ_RAW if raw and mode == "r" else OPENS[mode]
         return FILE
+
+    def raw_newlines(self, newline: ast.expr | None) -> bool:
+        if newline is None or (isinstance(newline, ast.Constant) and newline.value is None):
+            return False
+        text = newline.value if isinstance(newline, ast.Constant) else None
+        if not isinstance(text, str) or text not in RAW_NEWLINES:
+            raise error_at(
+                newline,
+                Code.INVALID_ARGUMENTS,
+                '`open` takes `newline=""` or `newline="\\n"`, which read and write the text as it is',
+                help_only("leave `newline` out to read `\\r\\n` and `\\r` as `\\n`"),
+            )
+        return True
 
     def utf8_encoding(self, encoding: ast.expr | None) -> None:
         if encoding is None:

@@ -7,7 +7,7 @@ typedef struct {
     char *data;
     int64_t len, pos;
     int kind;
-    bool readable, writable, closed, loaded;
+    bool readable, writable, closed, loaded, raw;
 } tt_file;
 
 static tt_file tt_std_stream(int64_t which) {
@@ -87,7 +87,8 @@ static tt_file tt_file_open(tt_str *path, char mode, int line) {
     tt_file f = {0};
     char *name = tt_path_cstr(path, line);
     if (!name) return f;
-    const char *how = mode == 'r' ? "r" : mode == 'w' ? "w" : mode == 'a' ? "a" : "wx";
+    bool reading = mode == 'r' || mode == 'R';
+    const char *how = reading ? "r" : mode == 'w' ? "w" : mode == 'a' ? "a" : "wx";
     FILE *fp = fopen(name, how);
     int err = errno;
     struct stat info;
@@ -103,8 +104,9 @@ static tt_file tt_file_open(tt_str *path, char mode, int line) {
     }
     f.fp = fp;
     f.kind = TT_FILE_DISK;
-    f.readable = mode == 'r';
-    f.writable = mode != 'r';
+    f.readable = reading;
+    f.writable = !reading;
+    f.raw = mode == 'R';
     return f;
 }
 
@@ -165,7 +167,7 @@ static bool tt_file_load(tt_file *f, int line) {
         tt_free(buf);
         return false;
     }
-    f->len = tt_universal_newlines(buf, len);
+    f->len = f->raw ? len : tt_universal_newlines(buf, len);
     f->data = buf;
     f->loaded = true;
     return true;

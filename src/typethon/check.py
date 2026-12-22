@@ -20,6 +20,7 @@ from typethon.displays import Displays
 from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, help_only, replaced
 from typethon.files import FILE_ONLY
 from typethon.format_spec import FormatField, field
+from typethon.fs_calls import FsCalls
 from typethon.function_values import FunctionValues
 from typethon.generics import Generics
 from typethon.library_objects import LibraryObjects, delegates
@@ -145,6 +146,7 @@ class Checker(
     WebCalls,
     NativeCalls,
     SystemCalls,
+    FsCalls,
     Assignments,
     Narrowing,
     LibraryObjects,
@@ -496,6 +498,7 @@ class Checker(
         return None
 
     def require_shown(self, t: Type, node: ast.expr, code: Code, kind: str = "str") -> None:
+        self.reject_path_repr(t, node, code, kind)
         name = self.plain_class(t, node, kind)
         if name is not None:
             raise error_at(
@@ -798,6 +801,7 @@ class Checker(
         compound = t not in (*SCALARS, *LIBRARY, EXCEPTION)
         if compound and not printable(t):
             raise error_at(v.value, Code.INVALID_FORMAT, f"an f-string field cannot show {show(t)}")
+        self.reject_path_repr(t, v.value, Code.INVALID_FORMAT, "repr" if v.conversion == ord("r") else "str")
         self.require_shown(t, v.value, Code.INVALID_FORMAT)
         if compound and spec is not None and v.conversion != ord("s") and not isinstance(t, EnumT):
             raise error_at(
@@ -865,6 +869,8 @@ class Checker(
             return self.web_call(e, expected)
         if self.is_native_call(e):
             return self.native_call(e)
+        if self.is_fs_call(e):
+            return self.fs_call(e)
         self.require_concrete(e)
         template = self.generic_called(e)
         return self.call(e) if template is None else self.construct_generic(e, template, expected)

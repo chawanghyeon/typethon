@@ -170,6 +170,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.FROMHEX: "tt_bytes_fromhex({0}, {line})",
     Intrinsic.THROW: "(tt_reraise({1}), (void)tt_resume_{m}({0}, true))",
     Intrinsic.OPEN_READ: "tt_file_open({0}, 'r', {line})",
+    Intrinsic.OPEN_READ_RAW: "tt_file_open({0}, 'R', {line})",
     Intrinsic.OPEN_WRITE: "tt_file_open({0}, 'w', {line})",
     Intrinsic.OPEN_APPEND: "tt_file_open({0}, 'a', {line})",
     Intrinsic.OPEN_CREATE: "tt_file_open({0}, 'x', {line})",

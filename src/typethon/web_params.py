@@ -6,6 +6,7 @@ from types import UnionType
 
 from typethon.astutil import (
     called_name,
+    defines,
     has_yield,
     is_ellipsis,
     is_number,
@@ -208,7 +209,7 @@ def unit_of(tree: ast.Module) -> Unit:
     for node in tree.body:
         if isinstance(node, ast.Import | ast.ImportFrom):
             unit.imports.add(node)
-        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        elif defines(node):
             unit.defs[node.name] = node
             if isinstance(node, ast.ClassDef):
                 unit.note_class(node)

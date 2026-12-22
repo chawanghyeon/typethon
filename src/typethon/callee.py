@@ -19,6 +19,7 @@ from typethon.decimal_check import DecimalCalls
 from typethon.decimals import NATIVE_CALLS
 from typethon.errors import CHANGING_COPY, Applicability, Fix, error_at, help_only, inserted, replaced, span_of
 from typethon.files import SPECIAL_CALLS
+from typethon.fs import is_path_name
 from typethon.lower import NOT_A_KEY
 from typethon.methods import (
     KEYWORD_METHODS,
@@ -282,6 +283,8 @@ class Callee(DecimalCalls, Temporals):
         cls = class_of(name, self.temporal)
         if cls is not None and name not in self.new_types and name not in self.enums:
             return self.temporal_new(e, cls)
+        if name in self.new_types and is_path_name(name):
+            return self.path_new(e, name)
         t = EnumT(name) if name in self.enums else self.named_type(name)
         assert isinstance(t, EnumT | NewT)
         no_keywords(e)
@@ -466,6 +469,13 @@ class Callee(DecimalCalls, Temporals):
             raise error_at(e, Code.INVALID_ARGUMENTS, "both points must have the same number of dimensions")
         return FLOAT
 
+    def special_receiver(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None:
+        if temporal(recv):
+            return self.temporal_method(e, f, recv)
+        if isinstance(recv, TaskT):
+            return self.task_call(e, f, recv)
+        return self.path_method(e, f, recv) if self.is_path(recv) else None
+
     def bound_call(self, e: ast.Call, f: ast.Attribute) -> Type:
         partial = self.partial_kind(f.value, ast.List)
         if partial is not None and f.attr == "append":
@@ -481,10 +491,9 @@ class Callee(DecimalCalls, Temporals):
             self.expr(f.value, None, Mode.INOUT)
             return NONE
         recv = self.base_type(f.value)
-        if temporal(recv):
-            return self.temporal_method(e, f, recv)
-        if isinstance(recv, TaskT):
-            return self.task_call(e, f, recv)
+        made = self.special_receiver(e, f, recv)
+        if made is not None:
+            return made
         callee = self.method_of(recv, f.attr)
         if callee is not None and callee.decorator == "property":
             raise error_at(

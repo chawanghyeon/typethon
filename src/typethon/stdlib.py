@@ -1,7 +1,7 @@
 import ast
 import copy
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.resources import files
@@ -9,6 +9,7 @@ from importlib.resources import files
 from typethon.astutil import (
     NameMap,
     assigned_target,
+    attributes_in,
     called,
     is_literal,
     is_store,
@@ -20,6 +21,7 @@ from typethon.astutil import (
 from typethon.class_shape import members
 from typethon.codes import Code
 from typethon.errors import LIBRARY_LINE, CompileError, Diagnostics, error_at, help_only, span_of
+from typethon.fs import PATH_HIDDEN
 from typethon.imports import UNSUPPORTED_IMPORTS, renamed_import
 from typethon.natives import MADE
 from typethon.stdlib_forms import (
@@ -47,7 +49,21 @@ def gives_items(call: ast.Call) -> bool:
     return bool(call.args)
 
 
-MODULES = ("string", "itertools", "bisect", "heapq", "operator", "functools", "statistics", "collections", "textwrap")
+MODULES = (
+    "string",
+    "itertools",
+    "bisect",
+    "heapq",
+    "operator",
+    "functools",
+    "statistics",
+    "collections",
+    "textwrap",
+    "pathlib",
+    "csv",
+    "tempfile",
+    "shutil",
+)
 VIRTUAL = {
     "operator": ("itemgetter", "attrgetter"),
     "collections": ("defaultdict",),
@@ -241,8 +257,9 @@ def redefined(tree: ast.Module, imports: Imports) -> list[CompileError]:
 
 
 class Names:
-    def __init__(self, taken: set[str]) -> None:
-        self.taken = taken
+    def __init__(self, tree: ast.Module) -> None:
+        self.taken = identifiers(tree)
+        self.parts = attributes_in(tree) | set(PATH_HIDDEN)
         self.internal: dict[Key, str] = {}
         self.written: dict[str, str] = {}
 
@@ -282,12 +299,16 @@ class Renamer(NameMap):
     def visit_Call(self, node: ast.Call) -> ast.Call:
         self.generic_visit(node)
         first = node.args[0] if node.args else None
-        if isinstance(node.func, ast.Name) and node.func.id == "TypeVar" and isinstance(first, ast.Constant):
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id in ("TypeVar", "NewType")
+            and isinstance(first, ast.Constant)
+        ):
             first.value = self.names.get(str(first.value), first.value)
         return node
 
 
-def closure(source: Source, names: Iterable[str]) -> set[str]:
+def closure(source: Source, names: Iterable[str], parts: Collection[str] = ()) -> set[str]:
     keep: set[str] = set()
     work = list(names)
     while work:
@@ -295,6 +316,7 @@ def closure(source: Source, names: Iterable[str]) -> set[str]:
         if name not in keep:
             keep.add(name)
             work += [n.id for n in ast.walk(source.defs[name]) if isinstance(n, ast.Name) and n.id in source.defs]
+            work += [f"{name}{QUALIFIER}{part}" for part in parts if f"{name}{QUALIFIER}{part}" in source.defs]
     return keep
 
 
@@ -310,9 +332,9 @@ def cloned_heads(used: set[str]) -> set[str]:
     return {name[len(CLONE) :] for name in used if name.startswith(CLONE)}
 
 
-def kept_definitions(source: Source, used: set[str]) -> set[str]:
+def kept_definitions(source: Source, used: set[str], parts: Collection[str]) -> set[str]:
     heads = cloned_heads(used)
-    keep = closure(source, [name for name in used if not name.startswith(CLONE)])
+    keep = closure(source, [name for name in used if not name.startswith(CLONE)], parts)
     if not heads:
         return keep
     needed = ["defaultdict", *(h for h in heads if h in LIBRARY_HEADS)]
@@ -332,7 +354,7 @@ def chosen_definitions(source: Source, keep: set[str], heads: set[str]) -> list[
 
 def library_statements(module: str, used: set[str], names: Names) -> list[ast.stmt]:
     source = read(module)
-    keep, heads = kept_definitions(source, used), cloned_heads(used)
+    keep, heads = kept_definitions(source, used, names.parts), cloned_heads(used)
     renames = {name: names((module, name)) for name in keep}
     renames |= {CLONE + head: names((module, CLONE + head)) for head in heads}
     renamer = Renamer(renames)
@@ -541,7 +563,7 @@ def include_library(tree: ast.Module, errors: Diagnostics, executable: bool = Tr
     if not imports.statements:
         return
     problems += redefined(tree, imports)
-    names = Names(identifiers(tree))
+    names = Names(tree)
     rewriter = Rewriter(imports, names, tree, executable)
     body = rewriter.module(tree.body)
     problems += rewriter.problems

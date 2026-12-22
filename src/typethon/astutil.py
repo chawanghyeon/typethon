@@ -391,6 +391,27 @@ def hide_locals(tree: ast.AST) -> None:
                 n.id = f"$_{n.id}"
 
 
+def calls_hidden(e: ast.Call, prefix: str) -> bool:
+    return (called_name(e) or "").startswith(prefix)
+
+
+def hidden_name(e: ast.Call, prefix: str) -> str:
+    return (called_name(e) or "").removeprefix(prefix)
+
+
+def attributes_in(node: ast.AST) -> set[str]:
+    return {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
+
+
+def defines(node: ast.AST) -> TypeGuard[ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef]:
+    return isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+
+
+def plain_items(e: ast.expr | None) -> list[ast.expr] | None:
+    items = e.elts if isinstance(e, ast.List | ast.Tuple) else None
+    return None if items is None or any(isinstance(x, ast.Starred) for x in items) else items
+
+
 def called_method(base: ast.expr, name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
     return placed(ast.Call(part_of(base, name, at), args, []), at)
 

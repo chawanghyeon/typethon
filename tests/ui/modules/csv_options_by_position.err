@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `csv.reader` takes its options by keyword
+ --> csv_options_by_position.py:6:20
+  |
+6 |         for row in csv.reader(f, ";"):
+  |                    ^^^^^^^^^^^^^^^^^^
+  = help: write `delimiter=...` and the others
+
+1 error

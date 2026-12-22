@@ -1,0 +1,546 @@
+#include <dirent.h>
+#include <fcntl.h>
+#include <pwd.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+static const char *const tt_fs_nul = "embedded null byte";
+
+static char *tt_fs_cstr(tt_str *s, int line) {
+    if (memchr(s->ptr, 0, (size_t)s->len)) {
+        tt_raise(TT_VALUE_ERROR, tt_fs_nul, line);
+        return NULL;
+    }
+    char *c = tt_alloc((size_t)tt_size(s->len, 1, 1));
+    if (s->len) memcpy(c, s->ptr, (size_t)s->len);
+    c[s->len] = 0;
+    return c;
+}
+
+static bool tt_fs_dots(const char *name) { return !strcmp(name, ".") || !strcmp(name, ".."); }
+
+static struct dirent *tt_fs_next(DIR *d) {
+    struct dirent *entry;
+    while ((entry = readdir(d)) && tt_fs_dots(entry->d_name)) {}
+    return entry;
+}
+
+static struct dirent *tt_fs_more(DIR *d, int err) { return err ? NULL : tt_fs_next(d); }
+
+static char *tt_fs_second(char *first, tt_str *to, int line) { return first ? tt_fs_cstr(to, line) : NULL; }
+
+static void tt_fs_fail(int e, tt_str *a, tt_str *b, int line) {
+    tt_text t = {0};
+    char head[96];
+    int n = snprintf(head, sizeof head, "[Errno %d] %s: ", e, strerror(e));
+    tt_text_put(&t, head, (size_t)n);
+    tt_path_repr(&t, a);
+    if (b) {
+        tt_text_put(&t, " -> ", 4);
+        tt_path_repr(&t, b);
+    }
+    tt_error kind = tt_errno_kind(e);
+    tt_raise_text(kind, &t, t.len, line);
+}
+
+static void tt_fs_check(int r, int err, tt_str *path, int line) {
+    if (r != 0) tt_raise_os(err, path, line);
+}
+
+static tt_str tt_fs_raw(tt_str *s, int line) { return tt_str_known(s->ptr, s->len, s->chars); }
+
+static int64_t tt_fs_kind(tt_str *path, bool follow, int line) {
+    if (memchr(path->ptr, 0, (size_t)path->len)) return 0;
+    char *c = tt_fs_cstr(path, line);
+    struct stat st;
+    int r = follow ? stat(c, &st) : lstat(c, &st);
+    int err = errno;
+    tt_free(c);
+    if (r != 0) {
+        if (err == ENOENT || err == ENOTDIR || err == EBADF || err == ELOOP) return 0;
+        tt_raise_os(err, path, line);
+        return 0;
+    }
+    if (S_ISREG(st.st_mode)) return 1;
+    if (S_ISDIR(st.st_mode)) return 2;
+    if (S_ISLNK(st.st_mode)) return 3;
+    return 4;
+}
+
+static int64_t tt_fs_size(tt_str *path, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return 0;
+    struct stat st;
+    int r = stat(c, &st);
+    int err = errno;
+    tt_free(c);
+    if (r != 0) {
+        tt_raise_os(err, path, line);
+        return 0;
+    }
+    return (int64_t)st.st_size;
+}
+
+static bool tt_fs_same(tt_str *a, tt_str *b, int line) {
+    char *x = tt_fs_cstr(a, line);
+    char *y = tt_fs_cstr(b, line);
+    struct stat sa, sb;
+    bool same = x && y && stat(x, &sa) == 0 && stat(y, &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+    tt_free(x);
+    tt_free(y);
+    return same;
+}
+
+static bool tt_fs_executable(tt_str *path, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return false;
+    bool ok = access(c, X_OK) == 0;
+    tt_free(c);
+    return ok;
+}
+
+static tt_str tt_fs_getcwd(int line) {
+    char buf[4096];
+    if (!getcwd(buf, sizeof buf)) {
+        tt_raise_os(errno, NULL, line);
+        return tt_no_str();
+    }
+    return tt_str_new(buf, (int64_t)strlen(buf));
+}
+
+static tt_str tt_fs_env(tt_str *name, int line) {
+    char *c = tt_fs_cstr(name, line);
+    if (!c) return tt_no_str();
+    const char *v = getenv(c);
+    tt_free(c);
+    return v ? tt_str_new(v, (int64_t)strlen(v)) : tt_no_str();
+}
+
+static tt_str tt_fs_expanduser(tt_str *text, int line) {
+    int64_t i = 1;
+    while (i < text->len && text->ptr[i] != '/') i++;
+    const char *home = NULL;
+    if (i == 1) {
+        home = getenv("HOME");
+        if (!home) {
+            struct passwd *pw = getpwuid(getuid());
+            home = pw ? pw->pw_dir : NULL;
+        }
+    } else {
+        char *name = tt_alloc((size_t)tt_size(i, 1, 1));
+        memcpy(name, text->ptr + 1, (size_t)i - 1);
+        name[i - 1] = 0;
+        struct passwd *pw = getpwnam(name);
+        tt_free(name);
+        home = pw ? pw->pw_dir : NULL;
+    }
+    if (!home) return tt_str_new(text->ptr, text->len);
+    size_t n = strlen(home);
+    while (n > 0 && home[n - 1] == '/') n--;
+    tt_text out = {0};
+    tt_text_put(&out, home, n);
+    tt_text_put(&out, text->ptr + i, (size_t)(text->len - i));
+    if (out.len == 0) tt_text_put(&out, "/", 1);
+    return tt_text_str(&out);
+}
+
+static tt_str tt_fs_realpath(tt_str *path, bool strict, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return tt_no_str();
+    char *r = realpath(c, NULL);
+    int err = errno;
+    tt_free(c);
+    if (!r) {
+        if (!strict && (err == ENOENT || err == ENOTDIR)) return tt_no_str();
+        tt_raise_os(err, path, line);
+        return tt_no_str();
+    }
+    tt_str out = tt_str_new(r, (int64_t)strlen(r));
+    free(r);
+    return out;
+}
+
+static tt_str tt_fs_readlink(tt_str *path, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return tt_no_str();
+    char buf[4096];
+    ssize_t n = readlink(c, buf, sizeof buf);
+    int err = errno;
+    tt_free(c);
+    if (n < 0) {
+        tt_raise_os(err, path, line);
+        return tt_no_str();
+    }
+    return tt_str_new(buf, (int64_t)n);
+}
+
+static void tt_fs_mkdir(tt_str *path, int64_t mode, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return;
+    int r = mkdir(c, (mode_t)mode);
+    int err = errno;
+    tt_free(c);
+    tt_fs_check(r, err, path, line);
+}
+
+static void tt_fs_rmdir(tt_str *path, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return;
+    int r = rmdir(c);
+    int err = errno;
+    tt_free(c);
+    tt_fs_check(r, err, path, line);
+}
+
+static void tt_fs_unlink(tt_str *path, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return;
+    int r = unlink(c);
+    int err = errno;
+    tt_free(c);
+    tt_fs_check(r, err, path, line);
+}
+
+static void tt_fs_chmod(tt_str *path, int64_t mode, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return;
+    int r = chmod(c, (mode_t)mode);
+    int err = errno;
+    tt_free(c);
+    tt_fs_check(r, err, path, line);
+}
+
+static void tt_fs_rename(tt_str *from, tt_str *to, int line) {
+    char *a = tt_fs_cstr(from, line);
+    char *b = tt_fs_second(a, to, line);
+    if (a && b) {
+        int r = rename(a, b);
+        int err = errno;
+        if (r != 0) tt_fs_fail(err, from, to, line);
+    }
+    tt_free(a);
+    tt_free(b);
+}
+
+static void tt_fs_symlink(tt_str *target, tt_str *link, int line) {
+    char *a = tt_fs_cstr(target, line);
+    char *b = a ? tt_fs_cstr(link, line) : NULL;
+    if (a && b) {
+        int r = symlink(a, b);
+        int err = errno;
+        if (r != 0) tt_fs_fail(err, target, link, line);
+    }
+    tt_free(a);
+    tt_free(b);
+}
+
+static void tt_fs_touch(tt_str *path, bool exist_ok, int64_t mode, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return;
+    if (exist_ok && utimensat(AT_FDCWD, c, NULL, 0) == 0) {
+        tt_free(c);
+        return;
+    }
+    int fd = open(c, O_CREAT | O_WRONLY | (exist_ok ? 0 : O_EXCL), (mode_t)mode);
+    int err = errno;
+    tt_free(c);
+    if (fd < 0) {
+        tt_raise_os(err, path, line);
+        return;
+    }
+    close(fd);
+}
+
+static char **tt_fs_names;
+static int64_t tt_fs_count, tt_fs_cap;
+
+static void tt_fs_scan_free(int line) {
+    for (int64_t i = 0; i < tt_fs_count; i++) tt_free(tt_fs_names[i]);
+    tt_free(tt_fs_names);
+    tt_fs_names = NULL;
+    tt_fs_count = tt_fs_cap = 0;
+}
+
+static int64_t tt_fs_scan(tt_str *path, int line) {
+    tt_fs_scan_free(line);
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return 0;
+    DIR *d = opendir(c);
+    int err = errno;
+    tt_free(c);
+    if (!d) {
+        tt_raise_os(err, path, line);
+        return 0;
+    }
+    struct dirent *entry;
+    while ((entry = tt_fs_next(d))) {
+        const char *name = entry->d_name;
+        if (tt_fs_count == tt_fs_cap) {
+            tt_fs_cap = tt_grown(tt_fs_cap, tt_fs_count + 1, 16);
+            tt_fs_names = tt_realloc(tt_fs_names, (size_t)tt_size(0, tt_fs_cap, (int64_t)sizeof(char *)));
+        }
+        size_t n = strlen(name);
+        char *copy = tt_alloc((size_t)tt_size((int64_t)n, 1, 1));
+        memcpy(copy, name, n + 1);
+        tt_fs_names[tt_fs_count++] = copy;
+    }
+    closedir(d);
+    return tt_fs_count;
+}
+
+static tt_str tt_fs_scan_name(int64_t i, int line) {
+    const char *name = tt_fs_names[i];
+    return tt_str_new(name, (int64_t)strlen(name));
+}
+
+static int tt_fs_open_file(tt_str *path, int flags, mode_t mode, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return -1;
+    int fd = open(c, flags, mode);
+    int err = errno;
+    tt_free(c);
+    if (fd >= 0 && (flags & O_ACCMODE) == O_RDONLY) {
+        struct stat st;
+        if (fstat(fd, &st) == 0 && S_ISDIR(st.st_mode)) {
+            close(fd);
+            fd = -1;
+            err = EISDIR;
+        }
+    }
+    if (fd < 0) tt_raise_os(err, path, line);
+    return fd;
+}
+
+static tt_bytes tt_fs_read_bytes(tt_str *path, int line) {
+    int fd = tt_fs_open_file(path, O_RDONLY, 0, line);
+    if (fd < 0) return tt_no_str();
+    tt_text t = {0};
+    char buf[65536];
+    ssize_t n = 0;
+    while ((n = read(fd, buf, sizeof buf)) > 0 || (n < 0 && errno == EINTR))
+        if (n > 0) tt_text_put(&t, buf, (size_t)n);
+    int err = errno;
+    close(fd);
+    if (n < 0) {
+        tt_free(t.ptr);
+        tt_raise_os(err, path, line);
+        return tt_no_str();
+    }
+    tt_bytes out = tt_bytes_new(t.ptr, (int64_t)t.len);
+    tt_free(t.ptr);
+    return out;
+}
+
+static bool tt_fs_write_all(int fd, const char *p, int64_t n) {
+    while (n > 0) {
+        ssize_t w = write(fd, p, (size_t)n);
+        if (w < 0 && errno == EINTR) continue;
+        if (w < 0) return false;
+        p += w;
+        n -= w;
+    }
+    return true;
+}
+
+static int64_t tt_fs_write_bytes(tt_str *path, tt_bytes *data, int line) {
+    int fd = tt_fs_open_file(path, O_WRONLY | O_CREAT | O_TRUNC, 0666, line);
+    if (fd < 0) return 0;
+    bool ok = tt_fs_write_all(fd, data->ptr, data->len);
+    int err = errno;
+    if (close(fd) != 0 && ok) {
+        ok = false;
+        err = errno;
+    }
+    if (!ok) {
+        tt_raise_os(err, path, line);
+        return 0;
+    }
+    return data->len;
+}
+
+static int tt_fs_note(char *bad, const char *path, int err) {
+    snprintf(bad, 4096, "%s", path);
+    return err;
+}
+
+static char *tt_fs_join(const char *dir, const char *name) {
+    size_t n = strlen(dir) + strlen(name) + 2;
+    char *out = tt_alloc(n);
+    snprintf(out, n, "%s/%s", dir, name);
+    return out;
+}
+
+static void tt_fs_report(int err, const char *bad, int line) {
+    tt_str p = tt_str_new(bad, (int64_t)strlen(bad));
+    tt_raise_os(err, &p, line);
+    tt_drop_str(&p);
+}
+
+static int tt_fs_copy_data(const char *from, const char *to, char *bad) {
+    struct stat st;
+    if (stat(from, &st) == 0 && S_ISDIR(st.st_mode)) return tt_fs_note(bad, from, EISDIR);
+    int in = open(from, O_RDONLY);
+    if (in < 0) return tt_fs_note(bad, from, errno);
+    int out = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (out < 0) {
+        int err = errno;
+        close(in);
+        return tt_fs_note(bad, to, err);
+    }
+    char buf[65536];
+    const char *at = from;
+    int err = 0;
+    ssize_t n;
+    while (!err && (n = read(in, buf, sizeof buf)) != 0) {
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) err = errno;
+        else if (!tt_fs_write_all(out, buf, (int64_t)n)) {
+            err = errno;
+            at = to;
+        }
+    }
+    close(in);
+    if (close(out) != 0 && !err) {
+        err = errno;
+        at = to;
+    }
+    return err ? tt_fs_note(bad, at, err) : 0;
+}
+
+static int tt_fs_probe(const char *path, struct stat *st, char *bad) {
+    return stat(path, st) == 0 ? 0 : tt_fs_note(bad, path, errno);
+}
+
+static int tt_fs_copy_mode(const char *from, const char *to, char *bad) {
+    struct stat st;
+    int err = tt_fs_probe(from, &st, bad);
+    if (err) return err;
+    return chmod(to, st.st_mode & 07777) == 0 ? 0 : tt_fs_note(bad, to, errno);
+}
+
+static int tt_fs_copy_stat(const char *from, const char *to, char *bad) {
+    struct stat st;
+    int err = tt_fs_probe(from, &st, bad);
+    if (err) return err;
+    struct timespec times[2] = {{st.st_atime, 0}, {st.st_mtime, 0}};
+    if (utimensat(AT_FDCWD, to, times, 0) != 0) return tt_fs_note(bad, to, errno);
+    return tt_fs_copy_mode(from, to, bad);
+}
+
+static int tt_fs_copy_both(const char *from, const char *to, char *bad) {
+    int err = tt_fs_copy_data(from, to, bad);
+    return err ? err : tt_fs_copy_stat(from, to, bad);
+}
+
+static int tt_fs_copy_tree(const char *from, const char *to, bool merge, char *bad) {
+    struct stat st;
+    int err = tt_fs_probe(from, &st, bad);
+    if (err) return err;
+    if (!S_ISDIR(st.st_mode)) return tt_fs_copy_both(from, to, bad);
+    if (mkdir(to, 0777) != 0) {
+        err = errno;
+        if (!(merge && err == EEXIST)) return tt_fs_note(bad, to, err);
+        err = 0;
+    }
+    DIR *d = opendir(from);
+    if (!d) return tt_fs_note(bad, from, errno);
+    struct dirent *entry;
+    while ((entry = tt_fs_more(d, err))) {
+        char *a = tt_fs_join(from, entry->d_name);
+        char *b = tt_fs_join(to, entry->d_name);
+        err = tt_fs_copy_tree(a, b, merge, bad);
+        tt_free(a);
+        tt_free(b);
+    }
+    closedir(d);
+    if (err) return err;
+    return tt_fs_copy_stat(from, to, bad);
+}
+
+static int tt_fs_remove_tree(const char *path, char *bad) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return tt_fs_note(bad, path, errno);
+    if (!S_ISDIR(st.st_mode)) return unlink(path) == 0 ? 0 : tt_fs_note(bad, path, errno);
+    DIR *d = opendir(path);
+    if (!d) return tt_fs_note(bad, path, errno);
+    int err = 0;
+    struct dirent *entry;
+    while ((entry = tt_fs_more(d, err))) {
+        char *child = tt_fs_join(path, entry->d_name);
+        err = tt_fs_remove_tree(child, bad);
+        tt_free(child);
+    }
+    closedir(d);
+    if (err) return err;
+    return rmdir(path) == 0 ? 0 : tt_fs_note(bad, path, errno);
+}
+
+static void tt_fs_copyfile(tt_str *from, tt_str *to, int line) {
+    char *a = tt_fs_cstr(from, line);
+    char *b = tt_fs_second(a, to, line);
+    char bad[4096] = "";
+    int err = b ? tt_fs_copy_data(a, b, bad) : 0;
+    tt_free(a);
+    tt_free(b);
+    if (err) tt_fs_report(err, bad, line);
+}
+
+static void tt_fs_copystat(tt_str *from, tt_str *to, int line) {
+    char *a = tt_fs_cstr(from, line);
+    char *b = tt_fs_second(a, to, line);
+    char bad[4096] = "";
+    int err = b ? tt_fs_copy_stat(a, b, bad) : 0;
+    tt_free(a);
+    tt_free(b);
+    if (err) tt_fs_report(err, bad, line);
+}
+
+static void tt_fs_copymode(tt_str *from, tt_str *to, int line) {
+    char *a = tt_fs_cstr(from, line);
+    char *b = tt_fs_second(a, to, line);
+    char bad[4096] = "";
+    int err = b ? tt_fs_copy_mode(a, b, bad) : 0;
+    tt_free(a);
+    tt_free(b);
+    if (err) tt_fs_report(err, bad, line);
+}
+
+static void tt_fs_copytree(tt_str *from, tt_str *to, bool merge, int line) {
+    char *a = tt_fs_cstr(from, line);
+    char *b = tt_fs_second(a, to, line);
+    char bad[4096] = "";
+    int err = b ? tt_fs_copy_tree(a, b, merge, bad) : 0;
+    tt_free(a);
+    tt_free(b);
+    if (err) tt_fs_report(err, bad, line);
+}
+
+static void tt_fs_rmtree(tt_str *path, bool ignore, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return;
+    struct stat st;
+    char bad[4096] = "";
+    int err = 0;
+    if (lstat(c, &st) != 0) err = tt_fs_note(bad, c, errno);
+    else if (S_ISLNK(st.st_mode)) {
+        if (!ignore) tt_raise(TT_O_S_ERROR, "Cannot call rmtree on a symbolic link", line);
+        ignore = true;
+    } else err = tt_fs_remove_tree(c, bad);
+    tt_free(c);
+    if (err && !ignore) tt_fs_report(err, bad, line);
+}
+
+static tt_str tt_fs_random_name(int64_t k, int line) {
+    static const char chars[] = "abcdefghijklmnopqrstuvwxyz0123456789_";
+    unsigned char raw[64];
+    char name[64];
+    if (k > 64) k = 64;
+    FILE *f = fopen("/dev/urandom", "rb");
+    size_t got = f ? fread(raw, 1, (size_t)k, f) : 0;
+    if (f) fclose(f);
+    for (int64_t i = 0; i < k; i++) {
+        unsigned char r = (size_t)i < got ? raw[i] : (unsigned char)(rand() >> 7);
+        name[i] = chars[r % (sizeof chars - 1)];
+    }
+    return tt_str_new(name, k);
+}

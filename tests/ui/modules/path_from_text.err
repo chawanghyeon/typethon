@@ -1,0 +1,8 @@
+error[invalid-assignment]: str is not a `Path`, a type of its own over str
+  --> path_from_text.py:10:16
+   |
+10 |     print(show(text))
+   |                ^^^^
+   = help: write `Path(...)` around the value
+
+1 error

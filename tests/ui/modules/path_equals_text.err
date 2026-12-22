@@ -1,0 +1,8 @@
+error[unsupported-operator]: a `Path` is never equal to a `str` in CPython
+ --> path_equals_text.py:6:11
+  |
+6 |     print(p == "a/b")
+  |           ^^^^^^^^^^
+  = help: compare `str(path)` with the text, or `Path(text)` with the path
+
+1 error

@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Callable
 
-from typethon.astutil import parsed_at, string_literal
+from typethon.astutil import calls_hidden, hidden_name, parsed_at, string_literal
 from typethon.context import CheckContext
 from typethon.errors import Code, CompileError, InternalError, error_at, help_only, span_of
 from typethon.program import CallTarget, Extern, Intrinsic, WebSite
@@ -134,16 +134,13 @@ class WebCalls(CheckContext):
     web_sites: list[WebSite]
 
     def is_web_call(self, e: ast.Call) -> bool:
-        return isinstance(e.func, ast.Name) and e.func.id.startswith(HIDDEN)
+        return calls_hidden(e, HIDDEN)
 
     def web_call(self, e: ast.Call, expected: Type | None) -> Type:
-        assert isinstance(e.func, ast.Name)
-        name = e.func.id.removeprefix(HIDDEN)
+        name = hidden_name(e, HIDDEN)
         if name in SIMPLE:
-            params, ret = SIMPLE[name]
-            self.args(e, [(p, Mode.READ) for p in params], name)
             self.calls[e] = Extern(f"tt_web_{name}")
-            return ret
+            return self.read_args(e, name, SIMPLE[name])
         return getattr(self, f"web_{name}")(e, expected)
 
     def site(self, e: ast.Call, site: WebSite, given: list[ast.expr]) -> None:

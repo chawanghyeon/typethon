@@ -1,0 +1,10 @@
+error[moved-value]: `w` is used after it was moved
+ --> csv_writer_kept.py:8:9
+  |
+7 |         rows = [w]
+  |                 - moved here
+8 |         w.writerow(["a"])
+  |         ^^^^^^^^^^^^^^^^^
+  = help: keep a copy: `copy.deepcopy(w)` (unsafe fix)
+
+1 error

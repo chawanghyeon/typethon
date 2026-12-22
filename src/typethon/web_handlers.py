@@ -12,6 +12,7 @@ from typethon.astutil import (
     loaded,
     named,
     placed,
+    plain_items,
     replaced_in,
     string_literal,
     subscripted,
@@ -79,10 +80,11 @@ class JsonText:
             pair = generic(ann, "dict", 2)
             if ann is None or (pair is not None and tree_text(pair[0]) == "str"):
                 return self.pairs(e, pair)
-        if isinstance(e, ast.List) and not any(isinstance(x, ast.Starred) for x in e.elts):
+        items = plain_items(e) if isinstance(e, ast.List) else None
+        if items is not None:
             item = generic(ann, "list", 1)
             if ann is None or item is not None:
-                return ["[", *separated([self.parts(x, item[0] if item else None) for x in e.elts]), "]"]
+                return ["[", *separated([self.parts(x, item[0] if item else None) for x in items]), "]"]
         return self.leaf(e, ann)
 
     def pairs(self, e: ast.Dict, pair: list[ast.expr] | None) -> list[Part]:

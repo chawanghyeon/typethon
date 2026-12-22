@@ -32,6 +32,7 @@ from typethon.errors import (
     written_names_only,
 )
 from typethon.extension import extension_source
+from typethon.fs_lower import lower_files
 from typethon.function_rules import check_function_rules
 from typethon.hashing import expand_imports
 from typethon.json_value import lower_json
@@ -103,6 +104,7 @@ def serves(source: str) -> bool:
 
 def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: Modes | None = None) -> Program:
     tree = parse(source)
+    lower_files(tree, errors)
     include_library(tree, errors, executable)
     expand_imports(tree)
     modes = modes or Modes()

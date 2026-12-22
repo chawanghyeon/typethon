@@ -38,8 +38,9 @@ from typethon.dicts import dict_functions
 from typethon.digest_c import digest_definitions
 from typethon.enums import enum_functions
 from typethon.format_spec import FormatField
+from typethon.fs import FS_PREFIX
 from typethon.generators import DONE, drop_function, resume_prototype
-from typethon.headers import ASYNC, RUNTIME, header, native_headers
+from typethon.headers import ASYNC, FS_HEADER, RUNTIME, header, native_headers
 from typethon.intrinsics import (
     INTRINSICS,
     c_string,
@@ -890,14 +891,22 @@ def system_support(emitters: list[FuncEmitter]) -> tuple[list[str], list[str]]:
     return [header(name) for name in system_headers(used)], system_definitions(ctype, mangle)
 
 
+def uses_fs(bodies: list[Body]) -> bool:
+    calls = [b.terminator for body in bodies for b in body.blocks if isinstance(b.terminator, Call)]
+    return any(isinstance(c.callee, Extern) and c.callee.name.startswith(FS_PREFIX) for c in calls)
+
+
+def optional_headers(prog: Program, bodies: list[Body]) -> list[str]:
+    waits = any(f.coroutine for f in prog.funcs.values())
+    return [*([FS_HEADER] if uses_fs(bodies) else []), *(ASYNC if waits else [])]
+
+
 def user_equal(prog: Program) -> frozenset[str]:
     return frozenset(name for name in prog.classes if method_of(prog.funcs, name, "__eq__") is not None)
 
 
 def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
-    out = runtime()
-    if any(f.coroutine for f in prog.funcs.values()):
-        out += [header(name) for name in ASYNC]
+    out = [*runtime(), *map(header, optional_headers(prog, bodies))]
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
     frozens = [t for t in sets if isinstance(t, FrozenSetT)]

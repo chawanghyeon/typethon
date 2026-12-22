@@ -1,0 +1,8 @@
+error[invalid-arguments]: `open` takes `newline=""` or `newline="\n"`, which read and write the text as it is
+ --> open_newline_crlf.py:2:39
+  |
+2 |     with open("out.txt", "w", newline="\r\n") as f:
+  |                                       ^^^^^^
+  = help: leave `newline` out to read `\r\n` and `\r` as `\n`
+
+1 error

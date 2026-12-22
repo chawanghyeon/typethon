@@ -188,14 +188,17 @@ class Loops(Collector):
         kind, elem, how, view = self.loop_over(it)
         if how is LoopKind.ELEMENTS and view is None and not backward and shares(elem) and self.fresh_list(it):
             kind, how = Kind.LOCAL, LoopKind.CONSUME
-        elif how is LoopKind.ELEMENTS and view is None and not backward and self.waits(s, elem):
-            kind, how = Kind.LOCAL, LoopKind.WAITING
+        elif how in (LoopKind.ELEMENTS, LoopKind.VIEW) and immutable(elem) and self.copies_each(s, elem):
+            kind, how = Kind.LOCAL, LoopKind.COPIED
         self.record(s, ForLoop(how, iterator_of(it), backward, view))
         return kind, elem
 
-    def waits(self, s: ast.For, elem: Type) -> bool:
+    def copies_each(self, s: ast.For, elem: Type) -> bool:
+        var = self.variable(s.target)[1] if isinstance(s.target, ast.Name) else None
+        if var is not None and var.kind is Kind.LOCAL and var.type == elem:
+            return True
         paused = self.current().coroutine and any(isinstance(n, ast.Await) for b in s.body for n in ast.walk(b))
-        return paused and immutable(elem) and type(self.types.get(s.iter)) is ListT
+        return paused and type(self.types.get(s.iter)) is ListT
 
     def fresh_list(self, it: ast.expr) -> bool:
         if type(self.types.get(it)) is not ListT:

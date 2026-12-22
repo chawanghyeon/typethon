@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Container
 
-from typethon.astutil import bound_in, named, placed
+from typethon.astutil import attributes_in, bound_in, named, placed
 from typethon.class_shape import Constant, constant, methods_of, type_annotations
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
@@ -59,7 +59,7 @@ def free_reads(node: ast.AST) -> set[str]:
 
 
 def callees(node: ast.AST, tree: ast.Module) -> list[ast.AST]:
-    attributes = {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
+    attributes = attributes_in(node)
     defined = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.ClassDef)}
     methods = methods_of([n for n in defined.values() if isinstance(n, ast.ClassDef)])
     return [*(defined[name] for name in free_reads(node) & set(defined)), *(m for m in methods if m.name in attributes)]

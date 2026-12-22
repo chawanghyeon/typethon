@@ -1,5 +1,6 @@
 import ast
 
+from typethon.astutil import calls_hidden
 from typethon.context import CheckContext
 from typethon.errors import Code, InternalError, error_at
 from typethon.hashing import NATIVES
@@ -12,7 +13,7 @@ class NativeCalls(CheckContext):
     calls: dict[ast.Call, CallTarget]
 
     def is_native_call(self, e: ast.Call) -> bool:
-        return isinstance(e.func, ast.Name) and e.func.id.startswith(PREFIX)
+        return calls_hidden(e, PREFIX)
 
     def native_call(self, e: ast.Call) -> Type:
         assert isinstance(e.func, ast.Name)

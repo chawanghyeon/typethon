@@ -88,9 +88,10 @@ leave the caller's value alone; use another name.
 A value passed as `inout` cannot be passed again, or moved, in the same call. A list cannot be changed while a
 `for` loop runs over it; the loop variable borrows each element. Changes through the loop variable, such as
 `p.x += 1`, `row.append(0)` or passing it as `inout`, change the element in place, and the list cannot be read
-inside that loop. Reassigning the loop variable is rejected. When a name is used only inside the loops that bind it, each
+inside that loop. Reassigning the loop variable is rejected. When nothing after a loop reads the item it ended on, the
 loop gets its own variable, as Rust's `for` binds a new one, so `for a in accounts` can read in one loop, change in
-the next and loop over strings in a third. A name also used outside its loops keeps one variable and one type.
+the next and loop over strings in a third, and a name assigned elsewhere can be a loop variable too. A name read after
+its loop keeps one variable and one type, and the loop copies each number or string into it.
 
 A function that returns a stored value, as `def find(key: str) -> Item: return items[key]` or a loop's `return user` does,
 lends it: the caller gets a borrow of what the function read, as `fn find(&self) -> &Item` gives in Rust, and CPython
@@ -633,8 +634,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   `__aenter__`, `__aexit__` and `await`, and needs `async def`; `@asynccontextmanager` is not supported. A name stored
   by `with ... as f` is not assigned inside the body.
 - `open(path, mode="r", encoding="utf-8")` gives a text file: `mode` is a string literal `r`, `w`, `a` or `x` (with
-  an optional `t`), and a mode with `b` or `+`, or an `errors`, `newline` or `buffering` argument, is rejected;
-  binary files wait for `bytes`. A file is a value that stays in the variable `open` or `with ... as` stored it in, as
+  an optional `t`), and a mode with `b` or `+`, or an `errors` or `buffering` argument, is rejected, as is a
+  `newline` other than `""` and `"\n"`, which read the text as it is, without turning `\r\n` and `\r` into `\n`
+  (writing is the same either way on POSIX); binary files wait for `bytes`. A file is a value that stays in the variable `open` or `with ... as` stored it in, as
   Rust's `File` does: it cannot be passed, returned, stored in a field or a list, or copied, and its methods are
   called on that variable. It closes where the variable's owner drops, as a `File` does, and `f.close()` closes it
   at once; any later `read` or `write` raises `ValueError: I/O operation on closed file.`. The methods are `read()`,
@@ -650,8 +652,40 @@ Structures that would hold references, such as graphs, hold list indices instead
   `OSError` too. `sys.stdout.write(s)` writes where `print` does, in order with it, and `sys.stderr.write(s)` writes
   at once; `sys.stdin` has `read`, `readline`, `readlines` and iteration, and `input(prompt)` writes the prompt, flushes
   and reads one line without its newline or raises `EOFError`. `sys.stdin` and `input` read the process's own stdin, so
-  they are rejected in an extension module, where Python owns it, as is `sys.stderr`. A file name given
-  as `pathlib.Path` is not supported.
+  they are rejected in an extension module, where Python owns it, as is `sys.stderr`. A file name may be a
+  `pathlib.Path`, and `p.open(...)` is `open(p, ...)`.
+- `from pathlib import Path` gives a `Path`, a type of its own that holds the normalized text of a POSIX path, as a
+  `NewType` over `str` does: it is copied like a `str`, compares and hashes as its text, and is accepted where a `str`
+  is expected, but a `str` is not accepted where a `Path` is (`Path(text)`) and a `Path` is never equal to a `str`,
+  as in CPython. `Path(a, b)`, `p / "x"` and `p.joinpath(...)` join as CPython does, and an absolute part starts the
+  path again; `//` at the start is kept and other repeated `/` and `.` parts are dropped. Properties are `name`,
+  `stem`, `suffix`, `suffixes`, `parent`, `parents` (a `list[Path]`), `parts` (a `tuple[str, ...]`), `anchor`, `drive`
+  and `root`. Methods are `exists`, `is_file`, `is_dir`, `is_symlink`, `is_absolute`, `samefile`, `read_text`,
+  `write_text`, `read_bytes`, `write_bytes`, `mkdir(mode, parents, exist_ok)`, `rmdir`, `unlink(missing_ok)`, `touch`,
+  `chmod`, `symlink_to`, `readlink`, `rename`, `replace`, `iterdir`, `glob` and `rglob` (`*`, `?`, `[seq]` and `**`,
+  with the order the directory gives), `resolve(strict)`, `absolute`, `expanduser`, `with_name`, `with_stem`,
+  `with_suffix`, `relative_to`, `is_relative_to`, `match`, `as_posix`, and `Path.cwd()` and `Path.home()`. `iterdir`,
+  `glob` and `rglob` give a `list[Path]` made when they are called, not an iterator. A `Path` has no `stat`, `owner`
+  or `walk`, and `repr(path)` and a `Path` inside a printed list, tuple or dict are rejected, because CPython shows
+  `PosixPath('...')`; print `str(path)`. `sorted` orders paths by their text, where CPython orders them by parts.
+  `encoding` may be `"utf-8"` only, and the errors are `OSError`s with CPython's messages. `relative_to` words its
+  error as CPython 3.12 and later do.
+- `import csv` gives `reader`, `writer`, `DictReader` and `DictWriter` over a file that `open(...)` made in the same
+  function, or `sys.stdin` and `sys.stdout`, with the options `delimiter`, `quotechar`, `quoting` (`QUOTE_MINIMAL`,
+  `QUOTE_ALL` and `QUOTE_NONE`), `doublequote`, `skipinitialspace` and, for a writer, `lineterminator`, and with
+  `Error`. The options are keywords. `csv.reader(f)` reads `f.readlines()`; a list of lines is accepted too, and a
+  `DictReader` has `fieldnames`, takes `fieldnames` and `restval`, and raises `csv.Error` where CPython would put the
+  extra values under the key `None` or `None` for a missing one. A writer variable is used as `w.writerow(row)`,
+  `w.writerows(rows)` and, for a `DictWriter`, `w.writeheader()`, each of which becomes a `write` of the formatted text:
+  a row is a `list` or a literal list or tuple whose items are `str`, `int`, `float` or `bool`, and a dict row has one
+  value type; a writer used any other way is rejected. `QUOTE_NONNUMERIC`, `escapechar`, `dialect` and `strict` are
+  not supported, and `newline=""` is how CPython asks the file to leave `\r\n` alone.
+- `import tempfile` gives `gettempdir()`, `gettempprefix()`, `mkdtemp(suffix, prefix, dir)` and
+  `TemporaryDirectory(suffix, prefix, dir, ignore_cleanup_errors)`, which is entered by `with ... as name`, gives the
+  directory's text, and removes it and what it holds when the `with` ends, and has `.name` and `cleanup()`.
+  `import shutil` gives `copyfile`, `copymode`, `copystat` (with times to the second), `copy`, `copy2`,
+  `copytree(src, dst, dirs_exist_ok)`, `rmtree(path, ignore_errors)`, `move`, `which`, `Error` and `SameFileError`;
+  `copytree` follows symbolic links and takes no `ignore`. These modules are POSIX only.
 - `+ - * / // % **` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
   two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
 - `int ** int` is an `int`, as mypy types it for a non-negative literal exponent, and a negative exponent stops the

@@ -33,7 +33,7 @@ extend-exclude = ["tests/ui"]
 select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/typethon/library/*.py" = ["PLW1641", "UP028"]
+"src/typethon/library/*.py" = ["F821", "PLW1641", "UP028"]
 "tests/run/classes/iter_method.py" = ["UP028"]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
 "tests/run/functions/any_*.py" = ["ANN401"]
@@ -121,6 +121,7 @@ layers = [
     "temporals",
     "native_calls",
     "system_calls",
+    "fs_calls",
     "methods",
     "files",
     "byte_methods",
@@ -158,6 +159,8 @@ layers = [
     "stdlib",
     "stdlib_forms",
     "function_rules",
+    "fs_lower",
+    "fs",
     "syntax",
     "entry_guard",
     "module_values",
