@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `asend` of an async generator is not supported; `async for` and `aclose()` on its variable are
+  --> async_generator_asend.py:12:17
+   |
+12 |     print(await it.asend(None))
+   |                 ^^^^^^^^
+
+1 error

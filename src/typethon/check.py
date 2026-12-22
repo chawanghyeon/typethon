@@ -76,6 +76,7 @@ from typethon.types import (
     SCALARS,
     STR,
     ZERO_IS_FALSE,
+    AsyncIterT,
     ClassT,
     ClosureT,
     CoroT,
@@ -579,6 +580,8 @@ class Checker(
         self.close_return(func)
         self.unfilled()
         self.share_mutability(func)
+        if isinstance(func.ret, AsyncIterT):
+            self.closes_later(func)
 
     def constants(self, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:
         declared = self.module.constants

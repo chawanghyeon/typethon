@@ -36,6 +36,7 @@ from typethon.class_shape import (
     base_name,
     constant,
     declared_alias,
+    is_async_context_manager,
     is_context_manager,
     is_enum,
     is_field,
@@ -118,6 +119,7 @@ BUILTINS = {
     "all",
     "isinstance",
     "next",
+    "anext",
     "open",
     "input",
 }
@@ -237,20 +239,26 @@ def undefined(node: ast.AST, name: str, code: Code, message: str) -> CompileErro
     return error_at(node, code, message)
 
 
+GENERATOR_FORMS = {"Generator": ("Iterator", 3), "AsyncGenerator": ("AsyncIterator", 2)}
+
+
 class GeneratorTypes(ast.NodeTransformer):
     def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
         self.generic_visit(node)
-        if not named(node.value, ("Generator",)):
+        form = next((n for n in GENERATOR_FORMS if named(node.value, (n,))), None)
+        if form is None:
             return node
+        iterator, size = GENERATOR_FORMS[form]
         parts = subscripts(node)
-        if len(parts) not in (1, 3) or not all(map(is_none, parts[1:])):
+        if len(parts) not in (1, size) or not all(map(is_none, parts[1:])):
+            sent = ", None" * (size - 1)
             raise error_at(
                 node,
                 Code.INVALID_TYPE_FORM,
                 "a generator here takes nothing through `send` and returns nothing",
-                help_only("write `Generator[T, None, None]` or `Iterator[T]`"),
+                help_only(f"write `{form}[T{sent}]` or `{iterator}[T]`"),
             )
-        return placed(ast.Subscript(placed(ast.Name("Iterator", ast.Load()), node.value), parts[0], ast.Load()), node)
+        return placed(ast.Subscript(placed(ast.Name(iterator, ast.Load()), node.value), parts[0], ast.Load()), node)
 
 
 def drop_docstrings(tree: ast.Module) -> None:
@@ -687,23 +695,20 @@ def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -
 
 
 def validate_context_imports(module: Module, names: set[str]) -> None:
-    if "contextmanager" in names:
-        return
     for func in module.funcs:
-        if is_context_manager(func):
-            statement = "from contextlib import contextmanager"
-            fix = Fix(f"add `{statement}`", Applicability.SAFE, (inserted(module.import_line, statement + "\n"),))
-            raise error_at(
-                func.decorator_list[0], Code.MISSING_IMPORT, "`contextmanager` is used without an import", fix
-            )
+        for check, word in ((is_context_manager, "contextmanager"), (is_async_context_manager, "asynccontextmanager")):
+            if check(func) and word not in names:
+                statement = f"from contextlib import {word}"
+                fix = Fix(f"add `{statement}`", Applicability.SAFE, (inserted(module.import_line, statement + "\n"),))
+                raise error_at(func.decorator_list[0], Code.MISSING_IMPORT, f"`{word}` is used without an import", fix)
 
 
 def is_callable(annotation: ast.expr | None) -> TypeGuard[ast.Subscript]:
     return isinstance(annotation, ast.Subscript) and named(annotation.value, ("Callable",))
 
 
-def iterated_type(returns: ast.expr | None) -> ast.expr | None:
-    if isinstance(returns, ast.Subscript) and named(returns.value, ("Iterator",)):
+def iterated_type(returns: ast.expr | None, asynchronous: bool = False) -> ast.expr | None:
+    if isinstance(returns, ast.Subscript) and named(returns.value, (ITERATORS[asynchronous],)):
         return returns.slice
     return None
 
@@ -723,13 +728,16 @@ def yields(node: ast.FunctionDef) -> bool:
     return has_yield(own_nodes(node))
 
 
+ITERATORS = {False: "Iterator", True: "AsyncIterator"}
+
+
 def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> None:
     returns = node.returns
-    if is_coroutine(node) and yields(node):
-        raise error_at(node, Code.INVALID_ASYNC, f"`{node.name}` is an async generator, which is not supported yet")
     if returns is None:
         return
-    item = iterated_type(unquoted(returns))
+    asynchronous = is_coroutine(node)
+    iterator = ITERATORS[asynchronous]
+    item = iterated_type(unquoted(returns), asynchronous)
     if item is not None and not yields(node):
         raise error_at(
             returns,
@@ -739,11 +747,12 @@ def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> Non
         )
     if item is not None or not yields(node):
         return
-    edits = [replaced(returns, f"Iterator[{source_text(returns)}]")]
-    if "Iterator" not in names:
-        edits.append(inserted(line, "from collections.abc import Iterator\n"))
-    fix = Fix("annotate it `Iterator[...]` of the type it yields", Applicability.UNSAFE, tuple(edits))
-    raise error_at(returns, Code.INVALID_GENERATOR, f"`{node.name}` has `yield`, so calling it gives an iterator", fix)
+    edits = [replaced(returns, f"{iterator}[{source_text(returns)}]")]
+    if iterator not in names:
+        edits.append(inserted(line, f"from collections.abc import {iterator}\n"))
+    fix = Fix(f"annotate it `{iterator}[...]` of the type it yields", Applicability.UNSAFE, tuple(edits))
+    what = "an async iterator" if asynchronous else "an iterator"
+    raise error_at(returns, Code.INVALID_GENERATOR, f"`{node.name}` has `yield`, so calling it gives {what}", fix)
 
 
 def eager_annotations(node: ast.stmt) -> list[ast.expr]:
@@ -947,7 +956,7 @@ def validate_nested_function(node: ast.FunctionDef) -> None:
 
 
 def validate_plain_function(node: ast.FunctionDef) -> None:
-    if node.decorator_list and not is_context_manager(node):
+    if node.decorator_list and not (is_context_manager(node) or is_async_context_manager(node)):
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
     validate_function(node)
 

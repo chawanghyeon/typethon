@@ -1,0 +1,8 @@
+error[invalid-loop]: an async generator is looped over with `async for`
+  --> async_generator_sync_for.py:12:14
+   |
+12 |     for i in count(3):
+   |              ^^^^^^^^
+   = help: write `async for` in an `async def`
+
+1 error

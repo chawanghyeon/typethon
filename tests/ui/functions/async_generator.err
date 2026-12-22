@@ -1,7 +1,8 @@
-error[invalid-async]: `count` is an async generator, which is not supported yet
- --> async_generator.py:4:1
+error[invalid-generator]: `count` has `yield`, so calling it gives an async iterator
+ --> async_generator.py:4:28
   |
 4 | async def count(n: int) -> int:
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                            ^^^
+  = help: annotate it `AsyncIterator[...]` of the type it yields (unsafe fix)
 
 1 error

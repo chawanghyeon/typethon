@@ -1,0 +1,8 @@
+error[invalid-call]: `tagged` is an `@asynccontextmanager` function, which only an `async with` enters
+  --> asynccontextmanager_called.py:12:9
+   |
+12 |     t = tagged("a")
+   |         ^^^^^^^^^^^
+   = help: write `async with tagged(...):`
+
+1 error

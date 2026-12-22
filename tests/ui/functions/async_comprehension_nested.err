@@ -1,0 +1,8 @@
+error[unsupported-syntax]: an async comprehension is the first thing its assignment, `return` or statement evaluates
+  --> async_comprehension_nested.py:11:25
+   |
+11 |     print(input() + str([x async for x in count(3)]))
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write an `async for` loop that appends to the collection
+
+1 error

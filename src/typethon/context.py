@@ -27,7 +27,7 @@ from typethon.program import (
     Var,
 )
 from typethon.syntax import Module
-from typethon.types import ClassT, DictT, DynT, Kind, ListT, Mode, NamedT, TaskT, Type
+from typethon.types import AsyncIterT, ClassT, DictT, DynT, Kind, ListT, Mode, NamedT, TaskT, Type
 
 Narrowed = dict[str, Type]
 R = TypeVar("R")
@@ -140,6 +140,18 @@ class CheckContext(ABC):
 
     @abstractmethod
     def task_call(self, e: ast.Call, f: ast.Attribute, t: TaskT) -> Type: ...
+
+    @abstractmethod
+    def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type: ...
+
+    @abstractmethod
+    def async_iter_call(self, e: ast.Call, f: ast.Attribute, t: AsyncIterT) -> Type: ...
+
+    @abstractmethod
+    def anext_call(self, e: ast.Call) -> Type: ...
+
+    @abstractmethod
+    def closes_later(self, func: Func) -> None: ...
 
     @abstractmethod
     def unconsumed(self, e: ast.expr) -> None: ...

@@ -203,6 +203,7 @@ static bool tt_loop_open(void) {
         return false;
     }
     tt_loop_signals_on();
+    tt_loop_active = true;
     return true;
 }
 
@@ -225,6 +226,7 @@ static void tt_loop_close(void) {
     tt_loop_free();
     tt_loop_signals_off();
     tt_loop_close_fds();
+    tt_loop_active = false;
     tt_closing = false;
 }
 

@@ -3,7 +3,7 @@ import copy
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from typethon.astutil import NameMap, is_store, own_nodes, placed, replaced_in
+from typethon.astutil import ScopeMap, bound_names, first_return, own_nodes, placed, replaced_in
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.natives import built, made_name
@@ -22,7 +22,7 @@ class Expansion:
 
 def yield_of(node: Function) -> ast.expr | None:
     points = [n for n in own_nodes(node) if isinstance(n, ast.Yield)]
-    returns = next((n for n in own_nodes(node) if isinstance(n, ast.Return)), None)
+    returns = first_return(node)
     if len(points) != 1 or returns is not None or not reaches(node.body, points[0]):
         raise error_at(
             returns or node,
@@ -42,16 +42,6 @@ def reaches(body: list[ast.stmt], point: ast.Yield) -> bool:
     return False
 
 
-def bound_names(node: Function) -> set[str]:
-    found = {arg.arg for arg, _ in signature(node)}
-    for n in own_nodes(node):
-        if is_store(n):
-            found.add(n.id)
-        elif isinstance(n, ast.ExceptHandler) and n.name is not None:
-            found.add(n.name)
-    return found
-
-
 def yielded_name(node: Function, scope: str) -> str | None:
     value = yield_of(node)
     if isinstance(value, ast.Name) and value.id in bound_names(node):
@@ -59,16 +49,11 @@ def yielded_name(node: Function, scope: str) -> str | None:
     return None
 
 
-class Expanded(NameMap):
+class Expanded(ScopeMap):
     def __init__(self, names: dict[str, str], ex: Expansion, rest: Callable[[], list[ast.stmt]]) -> None:
         super().__init__(names)
         self.ex = ex
         self.rest = rest
-
-    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
-        self.generic_visit(node)
-        node.name = self.names.get(node.name or "", node.name)
-        return node
 
     def visit_Expr(self, node: ast.Expr) -> ast.stmt | list[ast.stmt]:
         self.generic_visit(node)

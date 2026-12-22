@@ -18,10 +18,16 @@ def resume_prototype(t: IterT) -> str:
     return f"static {ctype(t.item)} {resume_function(t)}({ctype(t)} *g, bool closing)"
 
 
+def yield_case(k: int, y: Yield) -> str:
+    return f"    case {k}: if (closing) goto bb{y.unwind}; goto bb{y.target};"
+
+
+def yield_state(body: Body, term: Yield) -> int:
+    return suspensions(body).index(term) + 1
+
+
 def dispatch(body: Body, item: Type) -> list[str]:
-    cases = [
-        f"    case {k}: if (closing) goto bb{y.unwind}; goto bb{y.target};" for k, y in enumerate(suspensions(body), 1)
-    ]
+    cases = [yield_case(k, y) for k, y in enumerate(suspensions(body), 1)]
     return ["    switch (g->state) {", "    case 0: goto bb0;", *cases, f"    default: return {zero(item)};", "    }"]
 
 

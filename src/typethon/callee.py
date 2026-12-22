@@ -57,6 +57,7 @@ from typethon.types import (
     PRIMS,
     STR,
     ZERO_IS_FALSE,
+    AsyncIterT,
     ClassT,
     DictT,
     DynT,
@@ -86,6 +87,8 @@ from typethon.types import (
     temporal,
 )
 
+SPECIAL_BUILTINS = {"isinstance": "instance_call", "next": "next_item", "anext": "anext_call", "pow": "pow_mod"}
+ASYNC_ITERATOR_METHODS = ("aclose", "asend", "athrow")
 MODULE_CALLS = {"math": "math_call", "copy": "deepcopy", "bytes": "bytes_static"}
 LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
 SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}
@@ -335,12 +338,8 @@ class Callee(DecimalCalls, Temporals):
     def builtin_call(self, e: ast.Call, name: str) -> Type:
         if name in LOOP_BUILTINS:
             raise error_at(e, Code.INVALID_CALL, f"{name}(...) can only be used in a for loop")
-        if name == "isinstance":
-            return self.instance_call(e)
-        if name == "next":
-            return self.next_item(e)
-        if name == "pow":
-            return self.pow_mod(e)
+        if name in SPECIAL_BUILTINS:
+            return getattr(self, SPECIAL_BUILTINS[name])(e)
         self.calls[e] = Intrinsic(name)
         if name in DEFAULTED and len(e.args) == 1:
             return self.extreme(e, name)
@@ -475,6 +474,8 @@ class Callee(DecimalCalls, Temporals):
             return self.temporal_method(e, f, recv)
         if isinstance(recv, TaskT):
             return self.task_call(e, f, recv)
+        if isinstance(recv, AsyncIterT):
+            return self.async_iter_call(e, f, recv)
         return self.path_method(e, f, recv) if self.is_path(recv) else None
 
     def bound_call(self, e: ast.Call, f: ast.Attribute) -> Type:
@@ -491,6 +492,8 @@ class Callee(DecimalCalls, Temporals):
             self.fill(started, set_type(item, e.args[0]))
             self.expr(f.value, None, Mode.INOUT)
             return NONE
+        if f.attr in ASYNC_ITERATOR_METHODS:
+            self.pinned.add(f.value)
         recv = self.base_type(f.value)
         made = self.special_receiver(e, f, recv)
         if made is not None:

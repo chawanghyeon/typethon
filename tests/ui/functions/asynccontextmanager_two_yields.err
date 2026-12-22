@@ -1,0 +1,7 @@
+error[invalid-generator]: `twice` is a `@asynccontextmanager` function, which yields exactly once, as a statement
+ --> asynccontextmanager_two_yields.py:7:1
+  |
+7 | async def twice(name: str) -> AsyncIterator[str]:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

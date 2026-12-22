@@ -205,6 +205,7 @@ class Builder(PlaceBuilder):
             self.call_expr(self.prog.rewrites[target].call, None)
         else:
             self.assign_value(target, s.value)
+        self.keep_scope(target)
         self.end_statement(s)
 
     def assign_value(self, target: ast.expr, value: ast.expr) -> None:
@@ -248,6 +249,7 @@ class Builder(PlaceBuilder):
         for target in s.targets:
             if isinstance(target, ast.Name):
                 self.delete(self.variable(target), span_of(s), True)
+                self.scope += self.sources.pop(target.id, [])
                 continue
             assert isinstance(target, ast.Subscript)
             if target in self.prog.rewrites:

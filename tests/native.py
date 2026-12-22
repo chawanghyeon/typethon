@@ -7,7 +7,8 @@ import sysconfig
 from pathlib import Path
 
 from typethon import driver
-from typethon.emit_c import Literals, runtime
+from typethon.emit_c import runtime
+from typethon.emit_func import Literals
 from typethon.headers import header
 from typethon.unicode import definitions
 

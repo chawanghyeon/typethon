@@ -1,0 +1,240 @@
+from dataclasses import replace
+
+from typethon import async_generators, coroutines, generators
+from typethon.astutil import cleans_up
+from typethon.c_types import c_function, ctype, drop, mangle, raised_test, zero
+from typethon.emit_func import FuncEmitter, Literals
+from typethon.generators import DONE, drop_function, resume_prototype
+from typethon.mir import Await, Body, Resume, Return, Terminator, Yield
+from typethon.program import Program
+from typethon.types import FRAME_FUTURES, NONE, AsyncIterT, CoroT, IterT, Kind, Type
+
+
+class FrameEmitter(FuncEmitter):
+    def __init__(self, prog: Program, body: Body, literals: Literals) -> None:
+        super().__init__(prog, body, literals)
+        t = prog.funcs[body.name].ret
+        assert isinstance(t, IterT | CoroT)
+        self.frame = t
+
+    def slot(self, local: int) -> str:
+        return f"g->_{local}"
+
+    def frame_name(self) -> str:
+        return ctype(self.frame)
+
+    def creation_prototype(self) -> str:
+        return f"static {self.frame_name()} {c_function(self.body.name)}({self.params()})"
+
+    def creation(self) -> str:
+        return coroutines.creation(self.frame_name(), self.creation_prototype(), self.body.arg_count)
+
+    def owned(self) -> list[tuple[int, Type]]:
+        return [(i, d.ty) for i, d in enumerate(self.body.locals[1 : self.body.arg_count + 1], 1) if d.owns_heap]
+
+    def frame_fields(self) -> list[str]:
+        first = int(isinstance(self.frame, IterT))
+        held = [(i, d) for i, d in enumerate(self.body.locals) if i >= first]
+        return [f"{self.local_type(i)} _{i}" for i, d in held if d.ty != NONE and d.kind is not Kind.GLOBAL]
+
+    def struct(self) -> str:
+        return coroutines.struct_def(self.frame_name(), self.frame_fields())
+
+
+class GeneratorEmitter(FrameEmitter):
+    @property
+    def iterator(self) -> IterT:
+        assert isinstance(self.frame, IterT)
+        return self.frame
+
+    def declarations(self) -> list[str]:
+        t = self.iterator
+        return [
+            f"{self.creation_prototype()};",
+            f"{resume_prototype(t)};",
+            f"static void tt_drop_{mangle(t)}({ctype(t)} *g);",
+        ]
+
+    def run(self) -> str:
+        t = self.iterator
+        body = [*generators.dispatch(self.body, t.item), *self.blocks()]
+        return "\n".join([self.creation(), f"{resume_prototype(t)} {{", *body, "}", drop_function(t, self.owned())])
+
+    def finished(self) -> str:
+        return f"g->state = {DONE}; return {zero(self.iterator.item)};"
+
+    def terminator(self, term: Terminator) -> None:
+        if isinstance(term, Yield):
+            k = generators.yield_state(self.body, term)
+            self.emit(f"g->state = {k}; return {self.operand(term.value)};")
+        elif isinstance(term, Return):
+            self.emit(self.finished())
+        elif isinstance(term, Resume):
+            stop = raised_test(self.prog, ("StopIteration",))
+            self.emit(f"if ({stop}) {{ tt_generator_raised(); }} {self.finished()}")
+        else:
+            super().terminator(term)
+
+
+class CoroutineEmitter(FrameEmitter):
+    @property
+    def coroutine(self) -> CoroT:
+        assert isinstance(self.frame, CoroT)
+        return self.frame
+
+    def declarations(self) -> list[str]:
+        return [f"{self.creation_prototype()};", *coroutines.declarations(self.coroutine, self.body.ret)]
+
+    def leaf(self, a: Await) -> bool:
+        f = self.place(a.future)[1]
+        return isinstance(f, CoroT) and f.builtin and f.func not in FRAME_FUTURES
+
+    def leaves(self) -> set[int]:
+        return {b for b, a in coroutines.suspensions(self.body) if self.leaf(a)}
+
+    def await_state(self, term: Await) -> int:
+        return [a for _, a in coroutines.suspensions(self.body)].index(term) + 1
+
+    def run(self) -> str:
+        t, result = self.coroutine, self.body.ret
+        dispatch = coroutines.dispatch(self.body, self.leaves())
+        step = [f"{coroutines.step_prototype(t)} {{", *dispatch, *self.blocks(), "}"]
+        drops = coroutines.drop_function(t, self.owned(), result)
+        return "\n".join([self.creation(), *step, coroutines.poll_function(t), drops, *coroutines.glue(t, result)])
+
+    def awaiting(self, term: Await) -> None:
+        k = self.await_state(term)
+        fut, t = self.place(term.future)
+        assert isinstance(t, CoroT)
+        pointer = fut if t.boxed else f"&{fut}"
+        limit = None if term.timeout is None else f"&{self.place(term.timeout)[0]}"
+        self.emit(self.unpolled(term))
+        waiting = f"g->state = {k}; return false;"
+        if limit is not None:
+            stopped = f'{drop(t, "&" + fut)} tt_raise(TT_TIMEOUT_ERROR, "", {term.span.line}); goto bb{term.unwind};'
+            interrupted = f"{{ {stopped} }}" if t.builtin else "tt_limit_interrupt(task);"
+            self.emit(f"if (({limit})->due == 0) {{ {stopped} }}")
+            self.emit(f"if (tt_limit_reached({limit}, task)) {interrupted}")
+        self.emit(f"if (!tt_poll_{mangle(coroutines.unboxed(t))}({pointer}, task)) {{ {waiting} }}")
+        if limit is not None:
+            self.emit(f"tt_limit_raise({limit}, {term.span.line});")
+        self.emit(f"if (tt_unwinding) goto bb{term.unwind};")
+        for line in self.awaited(term, t, fut, pointer):
+            self.emit(line)
+        self.emit(f"goto bb{term.target};")
+
+    def unpolled(self, term: Await) -> str:
+        return ""
+
+    def awaited(self, term: Await, t: CoroT, fut: str, pointer: str) -> list[str]:
+        if t.func == "asyncio.anext":
+            dest = None if term.destination is None else self.place(term.destination)[0]
+            source = t.parts[0]
+            assert isinstance(source, AsyncIterT)
+            return async_generators.taken_item(source, fut, dest)
+        if term.destination is None:
+            return [] if t.builtin else [f"({pointer})->state = {coroutines.TAKEN};"]
+        dest, result = self.place(term.destination)
+        if not t.builtin:
+            return [f"{dest} = ({pointer})->_0;", f"({pointer})->state = {coroutines.TAKEN};"]
+        if t.func == "asyncio.join":
+            assert term.unwind is not None
+            return coroutines.taken_join(dest, fut, result, term.unwind)
+        return coroutines.taken_gather(dest, fut, result, t.parts)
+
+    def terminator(self, term: Terminator) -> None:
+        if isinstance(term, Await):
+            self.awaiting(term)
+        elif isinstance(term, Return):
+            self.emit(f"g->state = {coroutines.DONE}; return true;")
+        elif isinstance(term, Resume):
+            self.emit(f"g->state = {coroutines.FAILED}; return true;")
+        else:
+            super().terminator(term)
+
+
+class AsyncGeneratorEmitter(CoroutineEmitter):
+    @property
+    def iterator(self) -> AsyncIterT:
+        assert isinstance(self.frame, AsyncIterT)
+        return self.frame
+
+    def frame_name(self) -> str:
+        return async_generators.frame_type(self.iterator)
+
+    def frame_fields(self) -> list[str]:
+        return [f"{ctype(self.iterator.item)} item", *super().frame_fields()]
+
+    def declarations(self) -> list[str]:
+        return [f"{self.creation_prototype()};", *async_generators.declarations(self.iterator)]
+
+    def await_state(self, term: Await) -> int:
+        return async_generators.await_state(self.body, term)
+
+    def unpolled(self, term: Await) -> str:
+        message = '"an async generator awaits while it is dropped"'
+        return f"if (!task) {{ tt_raise(TT_RUNTIME_ERROR, {message}, {term.span.line}); goto bb{term.unwind}; }}"
+
+    def run(self) -> str:
+        t = self.iterator
+        func = self.prog.funcs[self.body.name]
+        later = cleans_up(func.node)
+        yields = len(generators.suspensions(self.body))
+        step = [
+            f"{async_generators.step_prototype(t)} {{",
+            *async_generators.dispatch(self.body, self.leaves()),
+            *self.blocks(),
+            "}",
+        ]
+        owned = self.owned()
+        return "\n".join(
+            [
+                self.creation(),
+                *step,
+                async_generators.erased_step(t),
+                async_generators.dispose_function(t, owned),
+                async_generators.drop_function(t, later, yields),
+                async_generators.box_function(t),
+                async_generators.anext_function(t),
+                async_generators.aclose_function(t, owned, yields),
+            ]
+        )
+
+    def terminator(self, term: Terminator) -> None:
+        if isinstance(term, Yield):
+            k = generators.yield_state(self.body, term)
+            self.emit(f"g->item = {self.operand(term.value)}; g->state = {k}; return true;")
+        else:
+            super().terminator(term)
+
+
+def emitter(prog: Program, body: Body, literals: Literals) -> FuncEmitter:
+    func = prog.funcs.get(body.name)
+    if func is not None and isinstance(func.ret, AsyncIterT):
+        return AsyncGeneratorEmitter(prog, body, literals)
+    if func is not None and func.coroutine:
+        return CoroutineEmitter(prog, body, literals)
+    generator = func is not None and func.generator
+    return (GeneratorEmitter if generator else FuncEmitter)(prog, body, literals)
+
+
+def frame_structs(emitters: list[FrameEmitter]) -> list[str]:
+    by_type: dict[Type, FrameEmitter] = {e.frame: e for e in emitters}
+    order: list[FrameEmitter] = []
+
+    def visit(e: FrameEmitter) -> None:
+        if e in order:
+            return
+        for decl in e.body.locals:
+            if decl.ref is None and decl.ty in by_type and not isinstance(decl.ty, AsyncIterT):
+                visit(by_type[decl.ty])
+        order.append(e)
+
+    for e in emitters:
+        visit(e)
+    typedefs = [f"typedef struct {e.frame_name()} {e.frame_name()};" for e in order]
+    boxes = [
+        f"typedef {ctype(e.frame)} *{ctype(replace(e.frame, boxed=True))};" for e in order if isinstance(e.frame, CoroT)
+    ]
+    pointers = [f"typedef {e.frame_name()} *{ctype(e.frame)};" for e in order if isinstance(e.frame, AsyncIterT)]
+    return typedefs + boxes + pointers + [e.struct() for e in order]

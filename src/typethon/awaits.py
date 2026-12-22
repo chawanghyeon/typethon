@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import source_text, starred
+from typethon.astutil import cleans_up, placed, source_text, starred
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import Applicability, Fix, error_at, help_only, replaced
@@ -12,6 +12,7 @@ from typethon.types import (
     FLOAT,
     INT,
     NONE,
+    AsyncIterT,
     CoroT,
     ListT,
     Mode,
@@ -29,6 +30,10 @@ FRAME = (
 )
 
 
+def owned_advice(shared: str) -> Fix:
+    return help_only(f"pass `{shared}` as an owned value, such as `own[...]`, or a copy")
+
+
 class Awaits(CheckContext):
     calls: dict[ast.Call, CallTarget]
     consumed: set[ast.expr]
@@ -40,7 +45,7 @@ class Awaits(CheckContext):
 
     def infer_Await(self, e: ast.Await, expected: Type | None, use: Mode) -> Type:
         func = self.current()
-        if not func.coroutine:
+        if not func.asynchronous:
             raise error_at(
                 e,
                 Code.INVALID_ASYNC,
@@ -152,7 +157,7 @@ class Awaits(CheckContext):
                 Code.INVALID_ASYNC,
                 f"{what} runs `{callee.name if callee else ''}` as a task of its own, which cannot borrow "
                 f"`{shared}`: the caller could change it while the task waits",
-                help_only(f"pass `{shared}` as an owned value, such as `own[...]`, or a copy"),
+                owned_advice(shared),
             )
 
     def asyncio_wait_for(self, e: ast.Call) -> Type:
@@ -181,11 +186,58 @@ class Awaits(CheckContext):
         self.calls[e] = Intrinsic.TASK_CANCEL if f.attr == "cancel" else Intrinsic.TASK_DONE
         return BOOL
 
+    def anext_call(self, e: ast.Call) -> Type:
+        no_keywords(e)
+        self.arity(e, e.args, 1, "`anext`")
+        source = e.args[0]
+        if not isinstance(source, ast.Name):
+            raise error_at(
+                source,
+                Code.INVALID_ASYNC,
+                "`anext` takes the variable that holds an async iterator",
+                help_only("assign the async generator call to a variable first"),
+            )
+        t = self.iterated(source)
+        if isinstance(t, AsyncIterT):
+            self.calls[e] = Intrinsic.ANEXT
+            return CoroT("asyncio.anext", t.item, (t,))
+        if self.method_of(t, "__anext__") is None:
+            raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`anext` takes an async iterator, got {show(t)}")
+        f = placed(ast.Attribute(source, "__anext__", ast.Load()), source)
+        e.func, e.args = f, []
+        return self.call_attribute(e, f)
+
+    def async_iter_call(self, e: ast.Call, f: ast.Attribute, t: AsyncIterT) -> Type:
+        no_keywords(e)
+        if f.attr != "aclose" or not isinstance(f.value, ast.Name):
+            raise error_at(
+                f,
+                Code.UNSUPPORTED_SYNTAX,
+                f"`{f.attr}` of an async generator is not supported; `async for` and `aclose()` on its variable are",
+            )
+        self.args(e, [], "`aclose`")
+        self.pinned.add(f.value)
+        self.receive(f.value, t, Mode.INOUT)
+        self.uses[f.value] = Mode.INOUT
+        self.calls[e] = Intrinsic.ACLOSE
+        return CoroT("asyncio.aclose", NONE, (t,))
+
+    def closes_later(self, func: Func) -> None:
+        shared = shared_parameter(func)
+        if shared is not None and cleans_up(func.node):
+            raise error_at(
+                func.node,
+                Code.INVALID_ASYNC,
+                f"`{func.name}` cleans up at a `yield`, which CPython runs later in a task of its own once the "
+                f"generator is dropped, so it cannot borrow `{shared}`",
+                owned_advice(shared),
+            )
+
     def unconsumed(self, e: ast.expr) -> None:
         if e in self.consumed:
             return
         fix = help_only(FRAME)
-        if self.current().coroutine:
+        if self.current().asynchronous:
             fix = Fix("await it", Applicability.UNSAFE, (replaced(e, f"await {source_text(e)}"),))
         raise error_at(e, Code.INVALID_ASYNC, f"`{source_text(e)}` makes a coroutine that nothing awaits", fix)
 

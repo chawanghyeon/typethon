@@ -106,7 +106,20 @@ class IterT:
     item: "Type"
 
 
-FUTURES = {"asyncio.sleep": "Asleep", "asyncio.join": "Ajoin", "asyncio.gather": "Agather", "asyncio.ws": "Awebsocket"}
+@dataclass(frozen=True)
+class AsyncIterT(IterT):
+    pass
+
+
+FUTURES = {
+    "asyncio.sleep": "Asleep",
+    "asyncio.join": "Ajoin",
+    "asyncio.gather": "Agather",
+    "asyncio.ws": "Awebsocket",
+    "asyncio.anext": "Aanext",
+    "asyncio.aclose": "Aaclose",
+}
+FRAME_FUTURES = ("asyncio.anext", "asyncio.aclose")
 
 
 @dataclass(frozen=True)
@@ -494,7 +507,7 @@ def shown_generic(t: SetT | IterT | FnT | ClosureT | CoroT | TaskT) -> str:
     if isinstance(t, CoroT | TaskT):
         head = "Coroutine[None, None, " if isinstance(t, CoroT) else "asyncio.Task["
         return f"{head}{show(t.result)}]"
-    return f"Iterator[{show(t.item)}]"
+    return f"{'AsyncIterator' if isinstance(t, AsyncIterT) else 'Iterator'}[{show(t.item)}]"
 
 
 COMPOUND = ListT | DictT | SetT | OptT | TupleT | UnionT | ClassT | DynT
@@ -516,6 +529,8 @@ def runtime_class(t: Type) -> str:
 def class_name(t: Type) -> str:
     if t == NONE:
         return "NoneType"
+    if isinstance(t, AsyncIterT):
+        return "async_generator"
     if isinstance(t, IterT):
         return "generator"
     if isinstance(t, FnT | ClosureT):
@@ -616,6 +631,7 @@ EXCEPTIONS = {
     "RecursionError": "RuntimeError",
     "MemoryError": "Exception",
     "StopIteration": "Exception",
+    "StopAsyncIteration": "Exception",
     "UnicodeError": "ValueError",
     "UnicodeDecodeError": "UnicodeError",
     "UnicodeEncodeError": "UnicodeError",

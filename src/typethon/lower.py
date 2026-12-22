@@ -23,6 +23,7 @@ from typethon.astutil import (
     whole,
     write_as,
 )
+from typethon.async_loops import lower_async_loops
 from typethon.choices import ChoiceRewriter
 from typethon.class_attributes import AttributeReads, lower_class_attributes
 from typethon.class_shape import INIT_RETURNS, initializer, is_field, method_decorator, methods_of
@@ -740,6 +741,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     SystemRewriter(scope.systems, local_names(func)).visit(func)
     PowCalls().visit(func)
     lower_with(func, scope.managers, lowered.scopes, fresh)
+    lower_async_loops(func, fresh)
     lower_files(func, scope.sys_imported, fresh)
     MatchRewriter(fresh, lowered.matches, scope.classes, scope.getters).visit(func)
     YieldFromRewriter(fresh, lowered.taken).visit(func)

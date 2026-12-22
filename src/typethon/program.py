@@ -12,6 +12,7 @@ from typethon.types import (
     INT,
     NONE,
     STR,
+    AsyncIterT,
     ClassT,
     CoroT,
     DynT,
@@ -363,6 +364,8 @@ class Intrinsic(Enum):
     JOIN_OF = "join_of"
     TASK_CANCEL = "task_cancel"
     TASK_DONE = "task_done"
+    ANEXT = "anext"
+    ACLOSE = "aclose"
     MODEL_DUMPS = "model_dumps"
     MODEL_LOADS = "model_loads"
     DECIMAL = "decimal"
@@ -531,6 +534,7 @@ class NestedDef(ast.stmt):
 
 
 ONCE = "$once_"
+ASYNC_SOURCE = "$ai"
 INIT = "__module_values__"
 LOCALS = ".<locals>."
 LAMBDA = "<lambda>"
@@ -637,6 +641,10 @@ class Func:
     @property
     def coroutine(self) -> bool:
         return isinstance(self.ret, CoroT)
+
+    @property
+    def asynchronous(self) -> bool:
+        return isinstance(self.ret, CoroT | AsyncIterT)
 
     @property
     def returned(self) -> Type:

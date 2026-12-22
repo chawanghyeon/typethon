@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `anext` takes an async iterator, got int
+ --> async_generator_anext_of_int.py:6:23
+  |
+6 |     print(await anext(n))
+  |                       ^
+
+1 error

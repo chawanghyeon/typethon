@@ -1,7 +1,8 @@
-error[unsupported-syntax]: unsupported statement `AsyncFor`
- --> async_for.py:5:5
+error[invalid-loop]: `range(3)` waits for nothing, so `async for` does not take it
+ --> async_for.py:5:20
   |
 5 |     async for i in range(3):
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^
+  |                    ^^^^^^^^
+  = help: write a plain `for`
 
 1 error

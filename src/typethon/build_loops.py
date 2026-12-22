@@ -49,6 +49,7 @@ from typethon.mir import (
     node_places,
 )
 from typethon.program import (
+    ASYNC_SOURCE,
     INIT,
     DictView,
     Extern,
@@ -160,6 +161,7 @@ class LoopBuilder(BuildContext):
         self.blocks = [BasicBlock()]
         self.current: BlockId = 0
         self.scope: list[Local] = []
+        self.sources: dict[str, list[Local]] = {}
         self.loops: list[Loop] = []
         self.returns: list[BlockId] = []
         self.calls = 0
@@ -268,6 +270,10 @@ class LoopBuilder(BuildContext):
 
     def typed_temp(self, e: ast.expr) -> Local:
         return self.temp(self.prog.types[e], e)
+
+    def keep_scope(self, target: ast.expr | None) -> None:
+        if isinstance(target, ast.Name) and target.id.startswith(ASYNC_SOURCE):
+            self.sources[target.id], self.scope = self.scope, []
 
     def end_statement(self, node: ast.AST) -> None:
         for local in self.scope:

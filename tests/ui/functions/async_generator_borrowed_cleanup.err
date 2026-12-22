@@ -1,0 +1,8 @@
+error[invalid-async]: `drain` cleans up at a `yield`, which CPython runs later in a task of its own once the generator is dropped, so it cannot borrow `items`
+ --> async_generator_borrowed_cleanup.py:5:1
+  |
+5 | async def drain(items: list[int]) -> AsyncIterator[int]:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: pass `items` as an owned value, such as `own[...]`, or a copy
+
+1 error

@@ -4,7 +4,7 @@ from dataclasses import replace
 from typethon.c_types import ctype, drop, mangle, zero
 from typethon.mir import Await, Body
 from typethon.program import Intrinsic
-from typethon.types import NONE, CoroT, IterT, ListT, TupleT, Type, is_copy
+from typethon.types import NONE, CoroT, ListT, TupleT, Type, is_copy
 
 DONE = -1
 TAKEN = -2
@@ -49,13 +49,13 @@ def spawn_prototypes(t: CoroT) -> list[str]:
     return [f"static tt_handle *tt_new_{m}({ctype(t)} f)", f"static tt_Task tt_spawn_{m}({ctype(t)} f)"]
 
 
-def struct_def(t: IterT | CoroT, fields: list[str]) -> str:
-    return f"struct {ctype(t)} {{ int32_t state; {' '.join(f'{f};' for f in fields)} }};"
+def struct_def(name: str, fields: list[str]) -> str:
+    return f"struct {name} {{ int32_t state; {' '.join(f'{f};' for f in fields)} }};"
 
 
-def creation(t: IterT | CoroT, prototype: str, arg_count: int) -> str:
+def creation(name: str, prototype: str, arg_count: int) -> str:
     stored = "".join(f", ._{i} = _{i}" for i in range(1, arg_count + 1))
-    return f"{prototype} {{ return ({ctype(t)}){{.state = 0{stored}}}; }}"
+    return f"{prototype} {{ return ({name}){{.state = 0{stored}}}; }}"
 
 
 def resumed(k: int, block: int, a: Await, leaf: bool) -> str:
@@ -181,4 +181,6 @@ ASYNC_INTRINSICS: dict[Intrinsic, str | Callable[[list[Type], list[str], int], s
     Intrinsic.JOIN_OF: "tt_join_new({0})",
     Intrinsic.TASK_CANCEL: "tt_task_cancel_call({0})",
     Intrinsic.TASK_DONE: "tt_task_done_call({0})",
+    Intrinsic.ANEXT: "tt_anext_{m}({0})",
+    Intrinsic.ACLOSE: "tt_aclose_{m}({0})",
 }

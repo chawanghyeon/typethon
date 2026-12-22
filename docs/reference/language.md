@@ -426,7 +426,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   the `await` where the task waits, so `with` blocks leave, `finally` runs and an `except asyncio.CancelledError` sees it,
   as in CPython; awaiting a cancelled task raises `CancelledError`. The result of a task of a list, string or object can be
   taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object.
-  `async with` calls `__aenter__` and `__aexit__`. A nested `async def`, `async for`, async generators, `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
+  `async with` calls `__aenter__` and `__aexit__`. A nested `async def`, `asyncio.Lock`, `Event`, `Queue` and `timeout`, `gather(*tasks)` and
   `gather(..., return_exceptions=True)` are rejected, and extension modules do not export coroutines yet.
 - An object a module holds, such as `manager = ConnectionManager()`, may be used across an `await`: `await
   manager.broadcast(x)` lends the whole object to the coroutine, whose `self` other tasks may change while it waits, as in
@@ -436,6 +436,22 @@ Structures that would hold references, such as graphs, hold list indices instead
   `WebSocket`s and the like reads each item when its turn comes, as CPython's list iterator does. A field that the
   program assigns again after its object was built is not lent across an `await`, because CPython's coroutine would go
   on with the old value.
+- An `async def` that contains `yield` is an async generator, annotated `AsyncIterator[T]` or `AsyncGenerator[T, None]`
+  (`from collections.abc import AsyncIterator`). It may `await` anywhere between its `yield`s. It is a frame on the
+  heap, made where it is called and kept in a variable, because a started frame must not move, as a coroutine's
+  does; `async for x in gen():` makes the variable itself and drops it after the loop. `async for` is written inside
+  an `async def` and works over an async generator or an object of a class with `async def __anext__(self) -> T`
+  that raises `StopAsyncIteration` at the end, and `def __aiter__(self) -> Self` that returns `self`. `await
+  anext(it)` takes the next item of the variable `it`, and `await it.aclose()` runs its `finally` blocks; `asend`
+  and `athrow` are rejected, and a plain `for` over an async generator is an `invalid-loop` error. `async with
+  aclosing(gen()) as g:` calls `aclose` on every way out. A generator that is dropped while it waits at a `yield`
+  inside a `try` with cleanup is closed later, in a task of its own, two turns of the loop after the drop, as CPython
+  does through `loop.call_soon_threadsafe(loop.create_task, agen.aclose())`; such a generator takes only owned or
+  copied parameters, because the task outlives the caller. A generator without that cleanup is closed at the drop,
+  because nothing it runs can be seen. `await` of an async generator that is cancelled raises `CancelledError` at
+  the `await` where it waits, and the generator ends. `[x async for x in gen()]`, with `if` and `await` inside, is
+  the first thing its assignment, `return` or statement evaluates, as in `len([x async for x in gen()])`, and makes a
+  list, set or dict.
 - A `def` inside a function is a nested function: it reads the variables of the functions around it when it is
   called, as CPython's closures do, and calls itself and the nested functions beside it. It compiles as a function
   of its own that takes those variables as extra read-only arguments, so a direct call costs what any call costs.
@@ -632,8 +648,11 @@ Structures that would hold references, such as graphs, hold list indices instead
   CPython does. A `@contextmanager` function is only entered by a `with`; a call anywhere else is rejected. The
   generator that yields a second time raises `RuntimeError`, but one that yields again after handling an exception of
   the body is not reported, where CPython raises `RuntimeError`. `async with` follows the same rules with
-  `__aenter__`, `__aexit__` and `await`, and needs `async def`; `@asynccontextmanager` is not supported. A name stored
-  by `with ... as f` is not assigned inside the body.
+  `__aenter__`, `__aexit__` and `await`, and needs `async def`. An `@asynccontextmanager` function
+  (`from contextlib import asynccontextmanager`) is an `async def` with plain parameters that yields once, as a
+  statement, and does not `return`; it is written into the `async with` that enters it, so its code runs as part of
+  the caller, and the name after `as` is the local it yields. `async with aclosing(gen()) as g:` closes `g` with
+  `aclose`. A name stored by `with ... as f` is not assigned inside the body.
 - `open(path, mode="r", encoding="utf-8")` gives a text file: `mode` is a string literal `r`, `w`, `a` or `x` (with
   an optional `t`), and a mode with `b` or `+`, or an `errors` or `buffering` argument, is rejected, as is a
   `newline` other than `""` and `"\n"`, which read the text as it is, without turning `\r\n` and `\r` into `\n`
@@ -1268,7 +1287,8 @@ documentation pages included. Anything outside the lists below is rejected with 
   that uses scopes runs once for each set of scopes, and `/openapi.json` lists the schemes under `securitySchemes` and
   the scopes of each operation. A scope has no space in it. A scheme that is not in this list, such as `OpenIdConnect`,
   is rejected.
-- `StreamingResponse(content, status_code=, headers=, media_type=)` takes a generator, list or any iterable of `str` or
+- `StreamingResponse(content, status_code=, headers=, media_type=)` takes a call of an async generator of the program, a
+  generator, a list or any iterable of `str` or
   `bytes`, and answers with chunked transfer encoding as uvicorn does. The chunks are collected before anything is
   sent, so the answer is one chunk, a generator that raises gives a 500 instead of a cut answer, and a stream that
   never ends is not supported.

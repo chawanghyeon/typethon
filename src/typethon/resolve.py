@@ -3,7 +3,7 @@ import copy
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from typethon.astutil import Comprehension, assigned_target, named, placed
+from typethon.astutil import Comprehension, assigned_target, bound_in, named, placed
 from typethon.class_shape import Constant, constant
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
@@ -192,8 +192,7 @@ def resolve_constants(values: dict[str, ast.expr]) -> dict[str, ast.expr]:
 
 
 def local_names(func: ast.FunctionDef) -> set[str]:
-    stored = {n.id for n in ast.walk(func) if is_store(n)}
-    return parameters(func) | stored
+    return parameters(func) | bound_in(func)[0]
 
 
 def inline_constants(

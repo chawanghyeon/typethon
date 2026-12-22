@@ -272,6 +272,15 @@ def loaded(name: str, node: ast.AST) -> ast.Name:
     return placed(ast.Name(name, ast.Load()), node)
 
 
+def cleans_up(node: ast.AST) -> bool:
+    return any(
+        isinstance(n, ast.Try)
+        and bool(n.handlers)
+        and any(isinstance(y, ast.Yield) for s in n.body for y in ast.walk(s))
+        for n in ast.walk(node)
+    )
+
+
 def in_order(names: Iterable[E]) -> list[E]:
     return sorted(names, key=lambda n: (n.lineno, n.col_offset))
 
@@ -444,8 +453,12 @@ def part_of(e: ast.expr, name: str, at: ast.AST) -> ast.Attribute:
     return placed(ast.Attribute(e, name, ast.Load()), at)
 
 
+def yielding(s: ast.AST) -> TypeGuard[ast.Expr]:
+    return isinstance(s, ast.Expr) and isinstance(s.value, ast.Yield)
+
+
 def yielded(s: ast.AST) -> ast.expr | None:
-    return s.value.value if isinstance(s, ast.Expr) and isinstance(s.value, ast.Yield) else None
+    return s.value.value if yielding(s) and isinstance(s.value, ast.Yield) else None
 
 
 def is_literal(e: ast.expr) -> bool:
@@ -459,6 +472,27 @@ class NameMap(ast.NodeTransformer):
     def visit_Name(self, node: ast.Name) -> ast.Name:
         node.id = self.names.get(node.id, node.id)
         return node
+
+
+class ScopeMap(NameMap):
+    def visit_arg(self, node: ast.arg) -> ast.arg:
+        node.arg = self.names.get(node.arg, node.arg)
+        self.generic_visit(node)
+        return node
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
+        self.generic_visit(node)
+        node.name = self.names.get(node.name or "", node.name)
+        return node
+
+
+def bound_names(func: ast.AST) -> set[str]:
+    caught = {h.name for h in ast.walk(func) if isinstance(h, ast.ExceptHandler) and h.name is not None}
+    return caught.union(*bound_in(func))
+
+
+def first_return(func: ast.AST) -> ast.Return | None:
+    return next((n for n in own_nodes(func) if isinstance(n, ast.Return)), None)
 
 
 def own_nodes(node: ast.AST) -> list[ast.AST]:

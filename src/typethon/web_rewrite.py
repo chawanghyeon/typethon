@@ -2,9 +2,12 @@ import ast
 
 from typethon.astutil import (
     called_method,
+    called_name,
+    has_yield,
     is_place,
     loaded,
     method_call,
+    own_nodes,
     placed,
     source_text,
     string_literal,
@@ -289,10 +292,16 @@ class Names(ast.NodeTransformer):
         self.needs.add("stream")
         chunk = placed(ast.Name("$chunk", ast.Store()), node)
         part = intrinsic_call("encoded", [loaded("$chunk", node)], node)
-        items = placed(ast.ListComp(part, [ast.comprehension(chunk, content, [], 0)]), node)
+        waits = int(self.makes_async(content))
+        items = placed(ast.ListComp(part, [ast.comprehension(chunk, content, [], waits)]), node)
         join = placed(ast.Attribute(placed(ast.Constant(b""), node), "join", ast.Load()), node)
         body = placed(ast.Call(join, [items], []), node)
         return self.made_response([body, *rest], "stream_response", node)
+
+    def makes_async(self, content: ast.expr) -> bool:
+        name = called_name(content)
+        made = None if name is None else self.unit.defs.get(name)
+        return isinstance(made, ast.AsyncFunctionDef) and has_yield(own_nodes(made))
 
     def file_response(self, args: dict[str, ast.expr], status: ast.expr, headers: ast.expr, node: ast.Call) -> ast.expr:
         if self.current not in self.routes:

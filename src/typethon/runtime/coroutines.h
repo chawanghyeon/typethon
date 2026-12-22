@@ -175,6 +175,114 @@ static void tt_drop_Agather(tt_Agather *a) {
     a->state = 2;
 }
 
+typedef bool (*tt_frame_step)(void *, tt_task *, bool);
+
+typedef struct {
+    void *g;
+    tt_frame_step step;
+} tt_Aanext;
+
+typedef struct {
+    void *g;
+    tt_frame_step step;
+    void (*abandon)(void *);
+    int32_t yields;
+    bool begun;
+} tt_Aaclose;
+
+typedef struct {
+    void *g;
+    tt_frame_step step;
+    void (*dispose)(void *);
+    int32_t hops;
+} tt_closer;
+
+static bool tt_poll_Aanext(tt_Aanext *f, tt_task *task) {
+    int32_t *state = f->g;
+    if (*state < 0) {
+        tt_raise(TT_STOP_ASYNC_ITERATION, "", 0);
+        return true;
+    }
+    if (!f->step(f->g, task, false)) return false;
+    if (!tt_unwinding && *state < 0) tt_raise(TT_STOP_ASYNC_ITERATION, "", 0);
+    return true;
+}
+
+static void tt_drop_Aanext(tt_Aanext *f) { (void)f; }
+
+static void tt_generator_exit_end(int32_t *state) {
+    if (tt_unwinding && tt_raised.error == TT_GENERATOR_EXIT) {
+        tt_exception gone = tt_take();
+        tt_drop_exception(&gone);
+        tt_unwinding = false;
+    } else if (!tt_unwinding && *state > 0) {
+        tt_raise(TT_RUNTIME_ERROR, "async generator ignored GeneratorExit", 0);
+    }
+}
+
+static bool tt_poll_Aaclose(tt_Aaclose *f, tt_task *task) {
+    int32_t *state = f->g;
+    bool first = !f->begun;
+    if (first) {
+        f->begun = true;
+        if (*state == 0) {
+            f->abandon(f->g);
+            return true;
+        }
+        if (*state < 0) return true;
+        if (*state > f->yields) {
+            tt_raise(TT_RUNTIME_ERROR, "aclose(): asynchronous generator is already running", 0);
+            return true;
+        }
+        tt_close_begin();
+    }
+    if (!f->step(f->g, task, first)) {
+        tt_unwinding = false;
+        return false;
+    }
+    tt_generator_exit_end(state);
+    return true;
+}
+
+static void tt_drop_Aaclose(tt_Aaclose *f) { (void)f; }
+
+static bool tt_closer_poll(void *frame, tt_task *task) {
+    tt_closer *c = frame;
+    int32_t *state = c->g;
+    if (c->hops == 0) {
+        c->hops = 1;
+        tt_task_wake(task);
+        return false;
+    }
+    bool first = c->hops == 1;
+    if (first) {
+        c->hops = 2;
+        tt_close_begin();
+    }
+    if (!c->step(c->g, task, first)) {
+        tt_unwinding = false;
+        return false;
+    }
+    tt_generator_exit_end(state);
+    c->dispose(c->g);
+    c->g = NULL;
+    return true;
+}
+
+static void tt_closer_drop(void *frame) {
+    tt_closer *c = frame;
+    if (!c->g) return;
+    c->dispose(c->g);
+    c->g = NULL;
+}
+
+static void tt_closer_spawn(void *g, tt_frame_step step, void (*dispose)(void *)) {
+    tt_handle *h = tt_handle_new(sizeof(tt_closer), tt_closer_poll, tt_closer_drop);
+    *(tt_closer *)h->frame = (tt_closer){g, step, dispose, 0};
+    h->refs = 0;
+    tt_task_spawn(&h->task);
+}
+
 static void tt_run_end(tt_handle *h) {
     tt_loop_run(&h->task);
     if (!tt_unwinding && h->task.state == TT_TASK_CANCELLED) tt_raise(TT_CANCELLED_ERROR, "", 0);

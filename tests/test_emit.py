@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from native import GUARD, PROGRAMS, generated_c
 
-from typethon import driver, emit_c
+from typethon import driver, emit_func
 from typethon.callee import BUILTINS, LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING, METHOD_OWNERS
 from typethon.headers import EXTENSION, header
 from typethon.program import Intrinsic
@@ -55,7 +55,7 @@ def test_a_literal_is_filled_by_one_loop() -> None:
 
 
 def test_every_intrinsic_has_one_rendering() -> None:
-    assert Counter([*emit_c.INTRINSICS, *emit_c.STATEMENTS]) == Counter(Intrinsic)
+    assert Counter([*emit_func.INTRINSICS, *emit_func.STATEMENTS]) == Counter(Intrinsic)
 
 
 def test_every_name_the_checker_accepts_names_an_intrinsic() -> None:
@@ -66,5 +66,5 @@ def test_every_name_the_checker_accepts_names_an_intrinsic() -> None:
 def test_each_exception_typethon_knows_has_a_c_code_and_a_python_type() -> None:
     runtime, extension = header("exceptions.h"), header(EXTENSION)
     for name in EXCEPTIONS:
-        code = emit_c.error_code(name)
+        code = emit_func.error_code(name)
         assert f"    {code},\n" in runtime and f"[{code}] = &PyExc_{name}," in extension

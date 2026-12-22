@@ -13,6 +13,7 @@ from typethon.types import (
     INT,
     NONE,
     TEXTS,
+    AsyncIterT,
     DictT,
     EnumT,
     IterT,
@@ -133,7 +134,7 @@ class Loops(Collector):
         if calls_builtin(it, "zip"):
             return self.zip_elements(it)
         t = self.iterated_object(it)
-        if isinstance(t, IterT) and isinstance(t.item, TupleT):
+        if isinstance(t, IterT) and not isinstance(t, AsyncIterT) and isinstance(t.item, TupleT):
             return Unpacked(LoopKind.ITERATOR, [Kind.LOCAL] * len(t.item.elems), list(t.item.elems))
         if not (isinstance(t, ListT | SetT) and isinstance(t.elem, TupleT)):
             raise error_at(
@@ -268,6 +269,13 @@ class Loops(Collector):
     def element_loop(
         self, it: ast.expr, t: Type, rest: Taken | None = None
     ) -> tuple[Kind, Type, LoopKind, DictView | None]:
+        if isinstance(t, AsyncIterT):
+            raise error_at(
+                it,
+                Code.INVALID_LOOP,
+                "an async generator is looped over with `async for`",
+                help_only("write `async for` in an `async def`"),
+            )
         if isinstance(t, IterT):
             return Kind.LOCAL, t.item, LoopKind.ITERATOR, None
         if isinstance(t, DictT):
@@ -304,7 +312,7 @@ class Loops(Collector):
             raise error_at(e, Code.INVALID_ARGUMENTS, "`next` takes an iterator and an optional default")
         source = e.args[0]
         t = self.iterated(source)
-        if not isinstance(t, IterT):
+        if not isinstance(t, IterT) or isinstance(t, AsyncIterT):
             raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`next` takes an iterator, got {show(t)}")
         self.calls[e] = Intrinsic.NEXT
         if len(e.args) == 1:

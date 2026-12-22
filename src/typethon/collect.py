@@ -48,6 +48,7 @@ from typethon.syntax import (
     iterated_type,
     undefined,
     validate_constant_shape,
+    yields,
 )
 from typethon.types import (
     HIDDEN_TYPES,
@@ -58,6 +59,7 @@ from typethon.types import (
     NONE,
     PRIMS,
     TEMPORALS,
+    AsyncIterT,
     ClassT,
     CoroT,
     DynT,
@@ -99,6 +101,7 @@ GENERICS = (
     "Optional",
     "Union",
     "Iterator",
+    "AsyncIterator",
     "Callable",
     "Literal",
     *ABSTRACT,
@@ -458,6 +461,14 @@ class Collector(CheckContext):
             help_only(PINNED),
         )
 
+    def generic_AsyncIterator(self, node: ast.Subscript) -> Type:
+        raise error_at(
+            node,
+            Code.PINNED_ITERATOR,
+            "`AsyncIterator[...]` is only the return type of an async generator function",
+            help_only(PINNED),
+        )
+
     def generic_Sequence(self, node: ast.Subscript) -> Type:
         assert isinstance(node.value, ast.Name)
         raise error_at(
@@ -501,15 +512,17 @@ class Collector(CheckContext):
         if node.returns is None:
             found = self.module.modes.returns.get(name, INFERRED)
             return CoroT(name, found) if is_coroutine(node) else found
-        if is_coroutine(node):
+        asynchronous = is_coroutine(node)
+        if asynchronous and not yields(node):
             return CoroT(name, self.resolve(node.returns, allow_none=True))
-        item = iterated_type(unquoted(node.returns))
+        item = iterated_type(unquoted(node.returns), asynchronous)
         if item is None:
             return self.resolve(node.returns, allow_none=True)
         t = self.resolve(item, allow_none=True)
         if t == NONE:
-            raise error_at(item, Code.INVALID_GENERATOR, f"`{name}` yields values; an `Iterator[None]` yields nothing")
-        return IterT(name, t)
+            kind = "AsyncIterator" if asynchronous else "Iterator"
+            raise error_at(item, Code.INVALID_GENERATOR, f"`{name}` yields values; an `{kind}[None]` yields nothing")
+        return (AsyncIterT if asynchronous else IterT)(name, t)
 
     def generic_dict(self, node: ast.Subscript) -> Type:
         name = generic_name(node)

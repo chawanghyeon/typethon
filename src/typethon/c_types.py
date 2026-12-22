@@ -22,6 +22,7 @@ from typethon.types import (
     STR,
     TEXTS,
     UUID,
+    AsyncIterT,
     ClassT,
     ClosureT,
     CoroT,
@@ -131,7 +132,8 @@ def mangle(t: Type) -> str:
         parts = [*t.params, t.ret] if isinstance(t, FnT) else embedded(t)
         return COMPOSED[type(t)] + "".join(f"{len(m)}{m}" for m in map(mangle, parts))
     if isinstance(t, IterT | ClosureT):
-        return ("G" if isinstance(t, IterT) else "C") + c_function(t.func)[2:]
+        prefix = "Y" if isinstance(t, AsyncIterT) else "G" if isinstance(t, IterT) else "C"
+        return prefix + c_function(t.func)[2:]
     return future_name(t) if isinstance(t, CoroT | TaskT) else t.name
 
 

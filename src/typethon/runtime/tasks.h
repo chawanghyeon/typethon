@@ -84,7 +84,7 @@ typedef struct tt_gather {
 
 static tt_task *tt_ready_head, *tt_ready_tail, *tt_current, *tt_live_head, *tt_live_tail;
 static int64_t tt_ready_len, tt_clock_base;
-static bool tt_closing;
+static bool tt_closing, tt_loop_active;
 static tt_timer *tt_timers;
 static int64_t tt_timer_len, tt_timer_cap;
 static uint64_t tt_timer_seq;

@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/events"},
+  {"method": "GET", "path": "/events?limit=1"},
+  {"method": "GET", "path": "/events?limit=0"},
+  {"method": "GET", "path": "/sum"},
+  {"method": "GET", "path": "/traced/ann"},
+  {"method": "GET", "path": "/events?limit=x"}
+]

@@ -76,6 +76,7 @@ TYPE_FORMS = (
     "Sequence",
     "Iterable",
     "Iterator",
+    "AsyncIterator",
     "Mapping",
 )
 TYPE_STATEMENT: type | None = getattr(ast, "TypeAlias", None)
@@ -442,6 +443,10 @@ def is_context_manager(node: ast.FunctionDef) -> bool:
     return len(node.decorator_list) == 1 and named(node.decorator_list[0], ("contextmanager",))
 
 
+def is_async_context_manager(node: ast.FunctionDef) -> bool:
+    return len(node.decorator_list) == 1 and named(node.decorator_list[0], ("asynccontextmanager",))
+
+
 FIRST_PARAMETERS = {None: "self", "classmethod": "cls", "property": "self"}
 
 
@@ -472,7 +477,12 @@ def validate_method(node: ast.FunctionDef) -> None:
         validate_initializer(node)
     elif node.name in SPECIAL:
         validate_special(node)
-    elif node.name[:2] == node.name[-2:] == "__" and node.name not in (*CONTEXT_METHODS, "__post_init__"):
+    elif node.name[:2] == node.name[-2:] == "__" and node.name not in (
+        *CONTEXT_METHODS,
+        "__post_init__",
+        "__aiter__",
+        "__anext__",
+    ):
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"special method `{node.name}` is not supported")
     kind = method_decorator(node)
     validate_async_method(node, kind)
