@@ -32,6 +32,7 @@ from typethon.errors import (
     written_names_only,
 )
 from typethon.extension import extension_source
+from typethon.hashing import expand_imports
 from typethon.json_value import lower_json
 from typethon.lower import functions, lower_module
 from typethon.mir import Body, show_body
@@ -100,6 +101,7 @@ def serves(source: str) -> bool:
 
 def front_end(source: str, errors: Diagnostics, executable: bool = True, modes: Modes | None = None) -> Program:
     tree = parse(source)
+    expand_imports(tree)
     modes = modes or Modes()
     web = collect_web(tree, errors, modes.reshaped)
     CoroutineNodes().visit(tree)

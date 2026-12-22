@@ -1,0 +1,11 @@
+[
+  {"method": "POST", "path": "/login", "headers": {"content-type": "application/x-www-form-urlencoded"}, "body": "username=ann&password=s%C3%A9cret&remember=true"},
+  {"method": "POST", "path": "/login", "headers": {"content-type": "application/x-www-form-urlencoded"}, "body": "username=ann&username=bob&password=x"},
+  {"method": "POST", "path": "/login", "headers": {"content-type": "application/x-www-form-urlencoded"}, "body": "username=&password=x"},
+  {"method": "POST", "path": "/login", "headers": {}, "body": "username=ann&password=x"},
+  {"method": "POST", "path": "/upload", "headers": {"content-type": "multipart/form-data; boundary=XX"}, "body": "--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--XX\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhi\r\n--XX--\r\n"},
+  {"method": "POST", "path": "/upload", "headers": {"content-type": "multipart/form-data"}, "body": "--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--XX\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhi\r\n--XX--\r\n"},
+  {"method": "POST", "path": "/upload", "headers": {"content-type": "multipart/form-data; boundary=XX"}, "body": "--XX\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\ntext\r\n--XX--\r\n"},
+  {"method": "POST", "path": "/many", "headers": {"content-type": "multipart/form-data; boundary=XX"}, "body": "--XX\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.txt\"\r\n\r\none\r\n--XX\r\nContent-Disposition: form-data; name=\"files\"; filename=\"b.bin\"\r\nContent-Type: application/octet-stream\r\n\r\ntwo\r\n--XX--\r\n"},
+  {"method": "POST", "path": "/many", "headers": {"content-type": "multipart/form-data; boundary=XX"}, "body": "--XX--\r\n"}
+]

@@ -242,7 +242,7 @@ class Callee(DecimalCalls, Temporals):
         if name in MODEL_BUILTINS or name in SPECIAL_CALLS:
             return self.special_call(e, name) if name in SPECIAL_CALLS else self.model_call(e, name)
         if name in BUILTINS or name in NATIVE_CALLS:
-            return self.native_call(e, name) if name in NATIVE_CALLS else self.builtin_call(e, name)
+            return self.number_call(e, name) if name in NATIVE_CALLS else self.builtin_call(e, name)
         if self.is_type_call(e):
             raise error_at(
                 e,

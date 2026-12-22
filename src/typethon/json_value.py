@@ -3,7 +3,7 @@ import ast
 from typethon.astutil import after_imports, anchor_of, loaded, placed
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
-from typethon.web_inline import built
+from typethon.natives import built
 from typethon.web_names import made
 
 JSON_VALUE_SOURCE = """

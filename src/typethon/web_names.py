@@ -62,6 +62,11 @@ CANONICAL = {
     "UploadFile": "UploadFile",
     "http_exception_handler": "$http_exception_handler",
     "request_validation_exception_handler": "$request_validation_exception_handler",
+    "SecurityScopes": "SecurityScopes",
+    "HTTPBasicCredentials": "HTTPBasicCredentials",
+    "HTTPAuthorizationCredentials": "HTTPAuthorizationCredentials",
+    "OAuth2PasswordRequestForm": "OAuth2PasswordRequestForm",
+    "OAuth2PasswordRequestFormStrict": "OAuth2PasswordRequestFormStrict",
 }
 CHANGED = ("Response",)
 ENTRY = "web_entry"

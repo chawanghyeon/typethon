@@ -426,6 +426,7 @@ class SchemaBook:
             schema["examples"] = jsonable(info.examples)
         if info.default is not None:
             schema["default"] = self.literal(info.default)
+        schema.update({key: jsonable(value) for key, value in info.schema_extra.items()})
         return schema
 
     def typed(self, info: ModelField, mode: str) -> Json:

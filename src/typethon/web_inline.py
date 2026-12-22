@@ -3,10 +3,10 @@ import copy
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from typethon.astutil import hide_locals, is_store, placed, replaced_in
+from typethon.astutil import is_store, placed, replaced_in
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
-from typethon.web_names import V
+from typethon.natives import built, made_name
 from typethon.web_params import Function, own_nodes, signature
 
 THROUGH = ast.Try | ast.With | ast.AsyncWith
@@ -18,27 +18,6 @@ class Expansion:
     values: dict[str, str]
     var: str
     returns: str
-
-
-def made_name(name: str) -> str:
-    return "$" + name[len(V) :] if name.startswith(V) else name
-
-
-def renamed(node: ast.AST) -> None:
-    for attribute in ("id", "name", "arg"):
-        value = getattr(node, attribute, None)
-        if isinstance(value, str):
-            setattr(node, attribute, made_name(value))
-
-
-def built(source: str, at: ast.AST) -> list[ast.stmt]:
-    tree = ast.parse(source)
-    for node in ast.walk(tree):
-        renamed(node)
-    hide_locals(tree)
-    for node in ast.walk(tree):
-        placed(node, at)
-    return tree.body
 
 
 def yield_of(node: Function) -> ast.expr | None:

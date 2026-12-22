@@ -1,0 +1,7 @@
+error[invalid-arguments]: the hash is `hashlib.sha256` or another named function, or its name
+ --> hmac_digest_from_a_variable.py:5:37
+  |
+5 |     return hmac.new(b"key", b"msg", name).hexdigest()
+  |                                     ^^^^
+
+1 error

@@ -1064,4 +1064,31 @@ documentation pages included. Anything outside the lists below is rejected with 
   access_log=)` under the `__main__` guard gives the defaults of the program's command line.
 - A handler runs on the event loop, whether `def` or `async def`; FastAPI runs a `def` in a thread, which shows only when it
   blocks.
-- Not supported yet: `WebSocket`, `StreamingResponse`, `FileResponse`, security schemes, middleware, `app.mount` and a second `FastAPI` app.
+- `fastapi.security` is written as in FastAPI: `OAuth2PasswordBearer(tokenUrl=...)`, `OAuth2AuthorizationCodeBearer`,
+  `HTTPBearer`, `HTTPDigest`, `HTTPBasic(realm=...)` and `APIKeyHeader`, `APIKeyQuery` and `APIKeyCookie`, each assigned to
+  a module name and used as `Depends(name)` or `Security(name, scopes=[...])`, with `scheme_name`, `description`,
+  `auto_error` and the options of its class as literals. A missing or wrong credential is the 401 answer `Not
+  authenticated` with FastAPI's `WWW-Authenticate` (`Bearer`, `Digest`, `Basic` or `Basic realm="..."`, `APIKey`), or
+  `None` with `auto_error=False`; a `HTTPBasic` header that is not base64 of `user:password` is a 401 either way. `HTTPBearer`,
+  `HTTPDigest` and `HTTPBasic` give `HTTPAuthorizationCredentials` or `HTTPBasicCredentials`, and `OAuth2PasswordRequestForm`
+  and `OAuth2PasswordRequestFormStrict` read the form of the token route with `scopes` split as FastAPI splits it. A
+  `SecurityScopes` parameter of a dependency holds the scopes of every `Security` on the way down to it, a dependency
+  that uses scopes runs once for each set of scopes, and `/openapi.json` lists the schemes under `securitySchemes` and
+  the scopes of each operation. A scope has no space in it. A scheme that is not in this list, such as `OpenIdConnect`,
+  is rejected.
+- Not supported yet: `WebSocket`, `StreamingResponse`, `FileResponse`, middleware, `app.mount` and a second
+  `FastAPI` app.
+
+## Hashing, encoding and random bytes
+
+- `import hashlib`, `hmac`, `secrets` and `base64` give typed functions that run in the compiled program with no
+  Python behind them: `hashlib.md5`, `sha1`, `sha224`, `sha256`, `sha384`, `sha512`, `new` and `pbkdf2_hmac`, the object
+  they give with `name`, `digest_size`, `block_size`, `update`, `digest` and `hexdigest`, `hmac.new`, `hmac.digest` and
+  `hmac.compare_digest`, `secrets.token_bytes`, `token_hex`, `token_urlsafe`, `randbelow` and `compare_digest`, and
+  `base64.b64encode`, `b64decode`, `standard_b64encode`, `standard_b64decode`, `urlsafe_b64encode`,
+  `urlsafe_b64decode`, `b16encode` and `b16decode`, each giving the bytes CPython gives and raising what it raises.
+  `hmac.new` takes its `digestmod` and `hmac.digest` its digest as a text or as `hashlib.sha256` written out.
+- Other names of these modules, such as `hashlib.blake2b` or `base64.b32encode`, are rejected when the program is
+  compiled. `hashlib.new` and `hmac.new` with the name of an algorithm CPython has but typethon does not, such as
+  `sha3_256`, raise `NotImplementedError` at the call, and an unknown name raises `ValueError: unsupported hash type NAME`.
+  The SHA and MD5 constants are computed by the compiler from the first primes and from sines, not copied from a table.

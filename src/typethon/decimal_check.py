@@ -13,7 +13,7 @@ from typethon.types import DECIMAL, INT, STR, UUID, Mode, Type, show
 class DecimalCalls(Methods):
     receivers: set[ast.Call]
 
-    def native_call(self, e: ast.Call, name: str) -> Type:
+    def number_call(self, e: ast.Call, name: str) -> Type:
         what = f"`{name}`"
         if name == "uuid4":
             no_keywords(e)

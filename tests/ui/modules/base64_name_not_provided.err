@@ -1,0 +1,7 @@
+error[unresolved-import]: `base64.b32encode` is not supported
+ --> base64_name_not_provided.py:1:1
+  |
+1 | from base64 import b32encode
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

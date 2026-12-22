@@ -1,9 +1,9 @@
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import OpenIdConnect
 
-scheme = OAuth2PasswordBearer(tokenUrl="token")
+scheme = OpenIdConnect(openIdConnectUrl="https://example.com/.well-known/openid-configuration")
 app = FastAPI()
 
 

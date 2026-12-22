@@ -311,3 +311,19 @@ def ttw__redirect_response(url: str, status_code: int, headers: dict[str, str] |
     made.headers["location"] = url
     return made
 """
+
+SECURITY = """
+def ttw__sec_header(request: WebRequest, name: str) -> str:
+    for i in range(ttw__web_pairs(request, 0)):
+        if ttw__web_pair(request, 0, i, False).lower() == name:
+            return ttw__web_pair(request, 0, i, True)
+    return ""
+
+
+def ttw__sec_pair(request: WebRequest, kind: int, name: str) -> str:
+    found = ""
+    for i in range(ttw__web_pairs(request, kind)):
+        if ttw__web_pair(request, kind, i, False) == name:
+            found = ttw__web_pair(request, kind, i, True)
+    return found
+"""

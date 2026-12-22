@@ -25,6 +25,7 @@ from typethon.generics import Generics
 from typethon.loops import Loops
 from typethon.lower import Lowered
 from typethon.narrow import Narrowing
+from typethon.native_calls import NativeCalls
 from typethon.operators import Operators
 from typethon.patterns import Patterns
 from typethon.places import Places
@@ -134,6 +135,7 @@ class Checker(
     Places,
     Awaits,
     WebCalls,
+    NativeCalls,
     Assignments,
     Narrowing,
     Loops,
@@ -825,6 +827,8 @@ class Checker(
             return t
         if self.is_web_call(e):
             return self.web_call(e, expected)
+        if self.is_native_call(e):
+            return self.native_call(e)
         self.require_concrete(e)
         template = self.generic_called(e)
         return self.call(e) if template is None else self.construct_generic(e, template, expected)

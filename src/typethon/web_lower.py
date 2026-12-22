@@ -8,9 +8,10 @@ from dataclasses import dataclass, field
 from typethon.astutil import after_imports, anchor_of, placed, source_text, string_literal, subscripts
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at
+from typethon.natives import built
 from typethon.types import NONE
 from typethon.web_handlers import Handling, handler_of
-from typethon.web_inline import Expansion, bound_names, built, expanded, yield_of, yielded_name
+from typethon.web_inline import Expansion, bound_names, expanded, yield_of, yielded_name
 from typethon.web_model import Answer, Dependency, ModelField, ParamKind, Read, RouteParam, RouteSpec, WebApp, WebServer
 from typethon.web_names import ENTRY, V, w
 from typethon.web_params import (
@@ -25,7 +26,7 @@ from typethon.web_params import (
     leaf,
     returns_of,
 )
-from typethon.web_prelude import BASE_PATH, MAKE_REQUEST, PRELUDE, REQUEST_INIT, REQUEST_STATE
+from typethon.web_prelude import BASE_PATH, MAKE_REQUEST, PRELUDE, REQUEST_INIT, REQUEST_STATE, SECURITY
 from typethon.web_tasks import Scheduled
 
 REQUEST = f"{V}request"
@@ -213,8 +214,16 @@ class RouteWriter:
             for p in params:
                 if p.kind in kinds:
                     values[p.name] = self.read(p)
+        for p in params:
+            if p.kind is ParamKind.SCOPES:
+                values[p.name] = self.scopes(p)
         given = {ParamKind.REQUEST: REQUEST, ParamKind.RESPONSE: RESPONSE, ParamKind.BACKGROUND: TASKS}
         return values | {p.name: given[p.kind] for p in params if p.kind in given}
+
+    def scopes(self, p: RouteParam) -> str:
+        var = self.name("v")
+        self.put(f"{var}: SecurityScopes = SecurityScopes({' '.join(p.scopes)!r})")
+        return var
 
     def read(self, p: RouteParam) -> str:
         var, k = self.name("v"), len(self.program.server.reads)
@@ -427,7 +436,7 @@ def prelude_text(program: WebProgram) -> str:
         text = text.replace(BASE_PATH, f'ttw__web_part(self, 3), {root + "/"!r}, "")')
     if program.request_fields:
         text = program.request_fields + text.replace(REQUEST_INIT, REQUEST_INIT + REQUEST_STATE) + MAKE_REQUEST
-    return IMPORTS + text
+    return IMPORTS + text + (SECURITY if program.unit.schemes else "")
 
 
 def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:

@@ -28,6 +28,7 @@ from typethon.web_params import (
     unit_of,
 )
 from typethon.web_rewrite import DEFAULT_STATUS, MEDIA, rewrite_program
+from typethon.web_security import declare_security
 from typethon.web_state import lower_state
 from typethon.web_tasks import Scheduled
 
@@ -687,6 +688,7 @@ def collect_web(tree: ast.Module, errors: Diagnostics, reshaped: Collection[str]
     unit = unit_of(tree)
     if not finds_app(tree, unit):
         return None
+    declare_security(tree, unit)
     if "annotations" not in unit.imports.names:
         with errors.within():
             validate_annotation_order(tree)

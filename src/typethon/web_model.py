@@ -37,6 +37,7 @@ class ParamKind(Enum):
     REQUEST = "request"
     RESPONSE = "response"
     BACKGROUND = "background"
+    SCOPES = "scopes"
     DEPENDS = "depends"
 
 
@@ -80,6 +81,7 @@ class ModelField:
     convert_underscores: bool = True
     strip: bool = False
     choices: tuple[str, ...] = ()
+    schema_extra: dict[str, object] = field(default_factory=dict)
 
     @property
     def required(self) -> bool:
@@ -129,6 +131,18 @@ class Model:
         return [str(v) for v in tag.values] if isinstance(tag, LitT) and tag.name == "str" else None
 
 
+@dataclass(frozen=True)
+class SecurityScheme:
+    name: str
+    definition: dict[str, object]
+
+
+@dataclass(frozen=True)
+class Security:
+    scheme: SecurityScheme | None = None
+    scopes: tuple[str, ...] = ()
+
+
 @dataclass
 class Dependency:
     func: str
@@ -139,6 +153,7 @@ class Dependency:
     call: str | None = None
     returns: str | None = None
     override: "Dependency | None" = None
+    security: Security | None = None
 
 
 @dataclass
@@ -148,6 +163,7 @@ class RouteParam:
     info: ModelField
     embed: bool = False
     depends: Dependency | None = None
+    scopes: tuple[str, ...] = ()
 
 
 @dataclass

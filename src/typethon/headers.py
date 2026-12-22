@@ -39,6 +39,7 @@ UUID_JSON = "uuid_json.h"
 TEMPLATES = ("list.h", "set.h")
 HTTP = ("url.h", "http.h")
 WEB = ("form.h", "web.h")
+DIGEST = "digest.h"
 HEADERS = (
     *RUNTIME,
     *ASYNC,
@@ -53,6 +54,7 @@ HEADERS = (
     UUID_JSON,
     *HTTP,
     *WEB,
+    DIGEST,
     *TEMPLATES,
 )
 SECTION = "//// "

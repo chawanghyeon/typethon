@@ -35,6 +35,7 @@ from typethon.callables import closure_value, function_structs, thunks
 from typethon.conversions import UNICODE_METHODS
 from typethon.decimals import comparison as native_comparison
 from typethon.dicts import dict_functions
+from typethon.digest_c import digest_definitions
 from typethon.enums import enum_functions
 from typethon.format_spec import FormatField
 from typethon.generators import DONE, drop_function, resume_prototype
@@ -911,6 +912,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = {"repr"} if sets or STR in shown + [t for f in fields.values() for t in f.values()] else set()
     models = model_functions(prog, bodies)
+    digest = digest_definitions(functions)
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     init = named.get(INIT)
     tail = main_function(prog) if glue is None else glue
@@ -923,5 +925,5 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
     out += thunks(prog, bodies)
-    out += [*instances, *defs, *unicode, *statics, *models]
+    out += [*instances, *defs, *unicode, *statics, *models, *digest]
     return assembled([literals.definition(), *out], [*functions, *tail])

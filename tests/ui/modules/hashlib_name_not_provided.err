@@ -1,0 +1,7 @@
+error[unresolved-import]: `hashlib.blake2b` is not supported
+ --> hashlib_name_not_provided.py:5:11
+  |
+5 |     print(hashlib.blake2b(b"abc").hexdigest())
+  |           ^^^^^^^^^^^^^^^
+
+1 error

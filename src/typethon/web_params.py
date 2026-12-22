@@ -19,6 +19,7 @@ from typethon.astutil import (
 from typethon.class_shape import constant, initializer
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at, help_only
+from typethon.model_fields import text_keyed
 from typethon.model_types import expand
 from typethon.types import (
     BOOL,
@@ -40,7 +41,7 @@ from typethon.types import (
     VarTupleT,
     members_of,
 )
-from typethon.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam
+from typethon.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam, Security, SecurityScheme
 
 WEB_ROOTS = ("fastapi", "starlette")
 ANNOTATED = ("typing.Annotated", "typing_extensions.Annotated")
@@ -59,8 +60,9 @@ SPECIAL = {
     "Request": ParamKind.REQUEST,
     "Response": ParamKind.RESPONSE,
     "BackgroundTasks": ParamKind.BACKGROUND,
+    "SecurityScopes": ParamKind.SCOPES,
 }
-UNSUPPORTED_SPECIAL = ("WebSocket", "HTTPConnection", "SecurityScopes")
+UNSUPPORTED_SPECIAL = ("WebSocket", "HTTPConnection")
 DEPENDS_OPTIONS = ("dependency", "use_cache", "scopes", "scope")
 SHARED_OPTIONS = (
     "default",
@@ -71,6 +73,7 @@ SHARED_OPTIONS = (
     "examples",
     "include_in_schema",
     "openapi_examples",
+    "json_schema_extra",
 )
 CONSTRAINT_OPTIONS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", "pattern")
 DIGIT_OPTIONS = ("max_digits", "decimal_places")
@@ -90,6 +93,7 @@ class ClassName(str):
 @dataclass
 class ScopedDependency(Dependency):
     scopes: tuple[str, ...] = ()
+    uses_scopes: bool = False
 
 
 @dataclass
@@ -131,6 +135,7 @@ class Unit:
     constants: dict[str, ast.expr] = field(default_factory=dict)
     models: set[str] = field(default_factory=set)
     enums: set[str] = field(default_factory=set)
+    schemes: dict[str, SecurityScheme] = field(default_factory=dict)
 
     def function(self, name: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
         found = self.defs[name]
@@ -655,12 +660,36 @@ def model_field(arg: ast.arg, t: Type, kind: ParamKind, options: dict[str, ast.e
         include_in_schema=flag(options, "include_in_schema", literals, True),
         openapi_examples=openapi_examples(options, literals),
         convert_underscores=flag(options, "convert_underscores", literals, True),
+        schema_extra=schema_extra(options, literals),
+    )
+
+
+def schema_extra(options: dict[str, ast.expr], literals: Literals) -> dict[str, object]:
+    if "json_schema_extra" not in options:
+        return {}
+    given = options["json_schema_extra"]
+    return text_keyed(given, literals.value(given), "`json_schema_extra` is a dict with text keys, written out")
+
+
+def own_scopes(options: dict[str, ast.expr], literals: Literals) -> tuple[str, ...]:
+    if "scopes" not in options:
+        return ()
+    value = literals.value(options["scopes"])
+    if not isinstance(value, list) or not all(isinstance(item, str) and item.split() == [item] for item in value):
+        raise wrong_kind(options, "scopes", "a list written out of texts without spaces")
+    return tuple(value)
+
+
+def uses_scopes(params: list[RouteParam]) -> bool:
+    return any(
+        p.kind is ParamKind.SCOPES or (isinstance(p.depends, ScopedDependency) and p.depends.uses_scopes)
+        for p in params
     )
 
 
 def cache_key(dep: Dependency) -> str:
-    scopes = sorted(set(dep.scopes)) if isinstance(dep, ScopedDependency) else []
-    return f"{dep.func}|{','.join(scopes)}"
+    used = isinstance(dep, ScopedDependency) and dep.uses_scopes
+    return f"{dep.func}|{','.join(sorted(set(dep.scopes))) if used else ''}"
 
 
 class Classifier:
@@ -669,6 +698,7 @@ class Classifier:
         self.path_names = path_names
         self.overrides = overrides or {}
         self.stack: list[str] = []
+        self.chain: tuple[str, ...] = ()
 
     def params(self, node: Definition, receiver: bool = False) -> list[RouteParam]:
         pairs = class_signature(node) if isinstance(node, ast.ClassDef) else signature(node)[1 if receiver else 0 :]
@@ -709,7 +739,7 @@ class Classifier:
             raise error_at(base, Code.UNSUPPORTED_SYNTAX, f"`{name}` parameters are not supported yet")
         if name not in SPECIAL:
             return None
-        return RouteParam(arg.arg, SPECIAL[name], ModelField(arg.arg, ClassT(name), arg))
+        return RouteParam(arg.arg, SPECIAL[name], ModelField(arg.arg, ClassT(name), arg), scopes=self.chain)
 
     def is_model(self, t: Type) -> bool:
         inner = t.inner if isinstance(t, OptT) else t
@@ -777,9 +807,9 @@ class Classifier:
     def dependency(self, callee: ast.expr, chosen: Marker, overridable: bool = True) -> ScopedDependency:
         literals = Literals(self.unit)
         check_depends(chosen, literals)
-        scopes = literals.value(chosen.options["scopes"]) if "scopes" in chosen.options else []
+        own = own_scopes(chosen.options, literals)
         target = callee_of(self.unit, callee)
-        if target is None or not isinstance(scopes, list):
+        if target is None:
             raise error_at(
                 callee,
                 Code.UNSUPPORTED_SYNTAX,
@@ -791,10 +821,13 @@ class Classifier:
         yields = is_generator(target.node)
         if yields and target.receiver:
             raise error_at(target.node, Code.UNSUPPORTED_SYNTAX, "a method used as a dependency does not yield yet")
+        outer, self.chain = self.chain, tuple(dict.fromkeys([*self.chain, *own]))
         self.stack.append(target.name)
         params = self.params(target.node, target.receiver)
         found = self.overridden(target, chosen) if overridable else None
         self.stack.pop()
+        chain, self.chain = self.chain, outer
+        scheme = self.unit.schemes.get(target.name)
         return ScopedDependency(
             func=target.name,
             params=params,
@@ -804,7 +837,9 @@ class Classifier:
             call=target.call,
             returns=self.returned(target),
             override=found,
-            scopes=tuple(str(s) for s in scopes),
+            security=Security(scheme, own) if scheme is not None or chosen.name == "Security" else None,
+            scopes=chain,
+            uses_scopes=bool(own) or scheme is not None or uses_scopes(params),
         )
 
     def returned(self, target: Callee) -> str | None:

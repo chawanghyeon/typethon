@@ -17,7 +17,17 @@ from typethon.openapi_schema import (
     mapping,
 )
 from typethon.types import NONE, ClassT, OptT, Type
-from typethon.web_model import Dependency, Model, ModelField, ParamKind, Route, RouteParam, WebApp, path_format
+from typethon.web_model import (
+    Dependency,
+    Model,
+    ModelField,
+    ParamKind,
+    Route,
+    RouteParam,
+    SecurityScheme,
+    WebApp,
+    path_format,
+)
 
 METHODS_WITH_BODY = {"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"}
 STATUS_RANGES = {
@@ -133,45 +143,6 @@ REDIRECT_SCRIPT = """<!doctype html>
 OUTER = ("servers", "tags")
 
 
-@dataclass(frozen=True)
-class SecurityScheme:
-    name: str
-    definition: Json
-
-
-@dataclass(frozen=True)
-class Security:
-    scheme: SecurityScheme | None = None
-    scopes: tuple[str, ...] = ()
-
-
-def described(definition: Json, description: str | None) -> Json:
-    return {**definition, "description": description} if description else definition
-
-
-def oauth2_password_bearer(
-    token_url: str, scopes: dict[str, str] | None = None, scheme_name: str | None = None, description: str | None = None
-) -> SecurityScheme:
-    flows = {"password": {"tokenUrl": token_url, "scopes": scopes or {}}}
-    definition = described({"type": "oauth2", "flows": flows}, description)
-    return SecurityScheme(scheme_name or "OAuth2PasswordBearer", definition)
-
-
-def http_scheme(kind: str, scheme_name: str | None = None, description: str | None = None) -> SecurityScheme:
-    definition = described({"type": "http", "scheme": kind}, description)
-    return SecurityScheme(scheme_name or f"HTTP{kind.capitalize()}", definition)
-
-
-def api_key(location: str, key: str, scheme_name: str | None = None, description: str | None = None) -> SecurityScheme:
-    definition = described({"type": "apiKey", "in": location, "name": key}, description)
-    return SecurityScheme(scheme_name or f"APIKey{location.capitalize()}", definition)
-
-
-def security_of(dependency: Dependency | None) -> Security | None:
-    found = None if dependency is None else vars(dependency).get("security")
-    return found if isinstance(found, Security) else None
-
-
 def unique_id(route: Route) -> str:
     if route.unique_id is not None:
         return route.unique_id
@@ -261,7 +232,7 @@ def collect(route: Route) -> Collected:
     seen: list[tuple[str, tuple[str, ...]]] = []
     while stack:
         dependency, parent = stack.pop()
-        security = security_of(dependency)
+        security = None if dependency is None else dependency.security
         scopes = merged_scopes(parent, security.scopes if security else ())
         key = (route.func if dependency is None else dependency.func, tuple(sorted(scopes)))
         if key in seen:

@@ -25,7 +25,7 @@ from typethon.web_params import Function, is_mutable
 
 HANDLER = "$handler"
 REQUEST = "$request"
-GIVEN = (ParamKind.REQUEST, ParamKind.RESPONSE, ParamKind.BACKGROUND)
+GIVEN = (ParamKind.REQUEST, ParamKind.RESPONSE, ParamKind.BACKGROUND, ParamKind.SCOPES)
 UNTYPED = ("dict", "list", "Any", "object", "tuple", "set")
 LITERALS = {"str": str, "int": int, "bool": bool}
 Part = ast.expr | str
