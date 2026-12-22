@@ -38,7 +38,7 @@ from typethon.class_shape import INIT_RETURNS, field_names, initializer, is_fiel
 from typethon.closures import Lifted, lift_closures
 from typethon.codes import Code
 from typethon.contexts import Managers, collect_managers, lower_with
-from typethon.dataclass_init import POST_INIT, add_initializers, post_init, prepare_dataclasses
+from typethon.dataclass_init import POST_INIT, add_initializers, add_orderings, post_init, prepare_dataclasses
 from typethon.dataclass_shape import is_keyword_only
 from typethon.declared import declare_before_assignment
 from typethon.errors import Diagnostics, error_at, help_only
@@ -959,6 +959,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
     with errors.within():
         add_initializers(module.classes)
+        add_orderings(module.classes)
     errors.abort_if_errors()
     with errors.within():
         lower_methods(module, errors)

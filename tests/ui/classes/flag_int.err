@@ -1,0 +1,7 @@
+error[unresolved-import]: typethon has no `enum.IntFlag`: an `IntFlag` also acts as an int in `|`, comparisons and `str`; use `Flag`
+ --> flag_int.py:1:1
+  |
+1 | from enum import IntFlag
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

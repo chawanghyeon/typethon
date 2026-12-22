@@ -7,6 +7,7 @@ from typethon.astutil import (
     called,
     called_name,
     display_items,
+    int_literal,
     placed,
     sole_argument,
     string_literal,
@@ -103,10 +104,6 @@ def constants_of(tree: ast.Module) -> dict[str, ast.expr]:
     return {name: value for name, value in named if name is not None and value is not None}
 
 
-def whole_number(e: ast.expr) -> bool:
-    return isinstance(e, ast.Constant) and isinstance(e.value, int) and not isinstance(e.value, bool)
-
-
 class Rewriter(ImportedNames):
     def __init__(self, imports: Imports, constants: dict[str, ast.expr]) -> None:
         super().__init__(imports.names, imports.modules)
@@ -135,7 +132,7 @@ class Rewriter(ImportedNames):
         return super().visit_Name(node)
 
     def timed_value(self, key: ast.expr | None, value: ast.expr) -> ast.expr:
-        if not (self.tokens and key is not None and string_literal(key) in TIME_KEYS) or whole_number(value):
+        if not (self.tokens and key is not None and string_literal(key) in TIME_KEYS) or int_literal(value) is not None:
             return value
         self.timed = True
         return called(TIME_CALL, [value], value)

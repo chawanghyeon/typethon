@@ -13,6 +13,7 @@ from typethon.astutil import (
     generic_name,
     generic_params,
     int_literal,
+    is_class_in,
     is_docstring,
     is_method,
     is_none,
@@ -855,7 +856,7 @@ def insert_at(tree: ast.Module) -> int:
 
 
 def support_anchor(tree: ast.Module, decls: dict[str, ModelDecl], adapters: dict[str, Adapter]) -> ast.stmt | None:
-    models = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in decls]
+    models = [n for n in tree.body if is_class_in(n, decls)]
     return models[0] if models else next((a.node for a in adapters.values()), None)
 
 

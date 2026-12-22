@@ -7,10 +7,9 @@ from typethon.astutil import loaded, named, placed
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 
-FLAGS = ("frozen", "kw_only", "slots")
+FLAGS = ("frozen", "kw_only", "slots", "order")
 DEFAULT_ON = ("eq", "repr", "init", "match_args")
 REFUSED = {
-    "order": "comparing objects with `<` is not supported yet; sort with `key=`",
     "unsafe_hash": "an object has no hash yet, so it cannot be a dict key or set item",
     "weakref_slot": "an object has no weak reference",
 }
@@ -24,6 +23,7 @@ UNFIT = (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, 
 class Options:
     frozen: bool = False
     kw_only: bool = False
+    order: bool = False
 
 
 class Factory(ast.expr):
@@ -67,7 +67,9 @@ def decorator_options(deco: ast.expr) -> Options:
     found: dict[str, bool] = {}
     for kw in deco.keywords:
         option_value(kw, found)
-    return Options(frozen=found.get("frozen", False), kw_only=found.get("kw_only", False))
+    return Options(
+        frozen=found.get("frozen", False), kw_only=found.get("kw_only", False), order=found.get("order", False)
+    )
 
 
 def class_options(node: ast.ClassDef) -> Options | None:

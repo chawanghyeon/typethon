@@ -1,0 +1,7 @@
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+  --> flag_identity.py:11:11
+   |
+11 |     print(p is Perm.W)
+   |           ^^^^^^^^^^^
+
+1 error

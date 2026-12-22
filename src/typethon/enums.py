@@ -50,7 +50,8 @@ def enum_functions(e: Enumeration) -> list[str]:
     pairs = list(zip(e.members, e.values, strict=True))
     shown = text_table("t", [str(v) if e.prints_value else f"{e.name}.{member}" for member, v in pairs])
     names = text_table("t", list(e.members))
-    reprs = text_table("t", [f"<{e.name}.{member}: {v!r}>" for member, v in pairs])
+    inside = e.tools.shown or [repr(v) for v in e.values]
+    reprs = text_table("t", [f"<{e.name}.{member}: {v}>" for member, v in zip(e.members, inside, strict=True)])
     return [
         f"static void tt_print_{m}(int64_t v) {{ {shown} tt_out_put(t[v], (size_t)t_n[v]); }}",
         f"static void tt_repr_{m}(int64_t v) {{ {reprs} tt_out_put(t[v], (size_t)t_n[v]); }}",

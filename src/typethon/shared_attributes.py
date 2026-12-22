@@ -1,7 +1,16 @@
 import ast
 import copy
 
-from typethon.astutil import declaring, definition_names, is_docstring, named, own_nodes, placed, read_names, untaken
+from typethon.astutil import (
+    declaring,
+    decorated_by,
+    definition_names,
+    is_docstring,
+    own_nodes,
+    placed,
+    read_names,
+    untaken,
+)
 from typethon.class_shape import attribute_wrapper, attributes_of, based_on
 from typethon.codes import Code
 from typethon.errors import CompileError, Diagnostics, error_at, help_only
@@ -30,11 +39,7 @@ def receivers(tree: ast.Module) -> dict[int, tuple[str, str]]:
         if not isinstance(node, ast.ClassDef):
             continue
         for item in node.body:
-            if (
-                isinstance(item, FUNCTIONS)
-                and item.args.args
-                and any(named(d, ("classmethod",)) for d in item.decorator_list)
-            ):
+            if isinstance(item, FUNCTIONS) and item.args.args and decorated_by(item, "classmethod"):
                 found[id(item)] = (item.args.args[0].arg, node.name)
     return found
 

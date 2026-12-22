@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `@total_ordering` completes the comparisons from the `__lt__` of the class
+ --> total_ordering_without_lt.py:5:1
+  |
+5 | class V:
+  | ^^^^^^^^
+  = help: define `__lt__` in `V`
+
+1 error

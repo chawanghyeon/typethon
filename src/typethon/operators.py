@@ -52,7 +52,15 @@ OPERATORS: dict[Type, tuple[type[ast.operator], ...]] = {
 }
 
 
-COMPARING: dict[type[ast.cmpop], str] = {ast.Eq: "__eq__", ast.NotEq: "__eq__", ast.Lt: "__lt__", ast.Gt: "__lt__"}
+COMPARING: dict[type[ast.cmpop], str] = {
+    ast.Eq: "__eq__",
+    ast.NotEq: "__eq__",
+    ast.Lt: "__lt__",
+    ast.Gt: "__gt__",
+    ast.LtE: "__le__",
+    ast.GtE: "__ge__",
+}
+REFLECTED: dict[type[ast.cmpop], str] = {ast.Gt: "__lt__", ast.GtE: "__le__"}
 COMBINED = frozenset((INT, FLOAT))
 COMPARED = frozenset((INT, FLOAT, BOOL))
 
@@ -325,17 +333,20 @@ class Operators(CheckContext):
             self.order(op, left, right, e)
         return BOOL
 
+    def order_method(self, op: ast.cmpop, t: Type) -> tuple[str | None, bool]:
+        choices = ((COMPARING.get(type(op)), False), (REFLECTED.get(type(op)), True))
+        return next((c for c in choices if c[0] is not None and self.method_of(t, c[0])), (None, False))
+
     def user_order(self, op: ast.cmpop, t: Type, e: ast.Compare) -> Type | None:
-        name = COMPARING.get(type(op))
+        name, swapped = self.order_method(op, t)
         if self.method_of(t, "__lt__") is not None and name is None and not isinstance(op, ast.Eq | ast.NotEq):
             raise error_at(
                 e,
                 Code.UNSUPPORTED_OPERATOR,
-                "`<=` and `>=` would call `__le__` and `__ge__`, which typethon does not support; "
-                "CPython raises TypeError here",
-                help_only("write `not (b < a)` for `a <= b`, or compare with `<` and `==`"),
+                "`<=` and `>=` would call `__le__`, which this class does not define; CPython raises TypeError here",
+                help_only("define `__le__`, write `not (b < a)` for `a <= b`, or compare with `<` and `==`"),
             )
-        if name is None or not self.method_of(t, name):
+        if name is None:
             return None
         if len(e.ops) != 1:
             raise error_at(
@@ -345,9 +356,9 @@ class Operators(CheckContext):
             )
         if name == "__eq__":
             self.one_equality(t, e)
-        first, second = (e.comparators[0], e.left) if isinstance(op, ast.Gt) else (e.left, e.comparators[0])
+        first, second = (e.comparators[0], e.left) if swapped else (e.left, e.comparators[0])
         call, _ = self.operator_call(e, name, first, [second], t)
-        if isinstance(op, ast.Gt):
+        if swapped:
             self.reflected.add(call)
         self.rewrites[e] = Rewrite(call, negate=isinstance(op, ast.NotEq))
         return BOOL

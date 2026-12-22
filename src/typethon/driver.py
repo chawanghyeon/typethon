@@ -20,10 +20,12 @@ from typethon.check import check_types
 from typethon.codes import Code
 from typethon.context_forms import lower_context_forms
 from typethon.copies import implicit_copies
+from typethon.dataclass_funcs import lower_dataclass_functions
 from typethon.dataclass_tools import lower_asdict
 from typethon.decorators import expand_decorators
 from typethon.drops import elaborate_drops
 from typethon.emit_c import generate
+from typethon.enum_lower import lower_enums
 from typethon.errors import (
     FILE_START,
     CompileError,
@@ -35,6 +37,7 @@ from typethon.errors import (
     written_names_only,
 )
 from typethon.extension import extension_source
+from typethon.flag_lower import lower_flags
 from typethon.fs_lower import lower_files
 from typethon.function_rules import check_function_rules
 from typethon.hashing import expand_imports
@@ -61,6 +64,7 @@ from typethon.sync import collect_sync
 from typethon.syntax import (
     validate,
 )
+from typethon.total_ordering import lower_total_ordering
 from typethon.url_prelude import lower_urls
 from typethon.walks import walk_parameters
 from typethon.web import collect_web, finds_app
@@ -114,10 +118,14 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     lower_context_forms(tree)
     lower_struct(tree, errors)
     lower_files(tree, errors)
+    lower_total_ordering(tree)
     include_library(tree, errors, executable)
     expand_imports(tree)
     lower_origins(tree, errors)
     tokens = lower_auth(tree, errors)
+    lower_flags(tree)
+    lower_dataclass_functions(tree, errors)
+    lower_enums(tree, errors)
     regexes = lower_re(tree, errors)
     lower_urls(tree, errors)
     collect_sync(tree, errors)

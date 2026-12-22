@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TypeGuard
 
 from typethon.astutil import (
+    assigned_name,
     every_arg,
     field_name,
     generic_name,
@@ -26,7 +27,7 @@ from typethon.errors import (
     error_at,
     help_only,
 )
-from typethon.program import Enumeration
+from typethon.program import Enumeration, EnumTool
 from typethon.special import SPECIAL
 from typethon.types import EXCEPTIONS
 
@@ -177,10 +178,21 @@ def is_enum(node: ast.ClassDef) -> bool:
     return any(named(b, ENUM_BASES) for b in node.bases)
 
 
-def enum_kind(node: ast.ClassDef) -> EnumKind:
+def class_parts(node: ast.ClassDef) -> tuple[list[ast.Assign], list[ast.FunctionDef], list[ast.stmt]]:
+    members = [item for item in node.body if isinstance(item, ast.Assign) and assigned_name(item) is not None]
+    methods = methods_of([node])
+    return members, methods, [item for item in node.body if item not in members and item not in methods]
+
+
+def plain_enum_kind(node: ast.ClassDef) -> EnumKind | None:
     names = tuple(b.id for b in node.bases if isinstance(b, ast.Name))
-    plain = all(named(d, ("unique",)) for d in node.decorator_list)
-    if node.keywords or not plain or len(names) != len(node.bases) or names not in ENUM_KINDS:
+    plain = not node.keywords and all(named(d, ("unique",)) for d in node.decorator_list)
+    return ENUM_KINDS.get(names) if plain and len(names) == len(node.bases) else None
+
+
+def enum_kind(node: ast.ClassDef) -> EnumKind:
+    kind = plain_enum_kind(node)
+    if kind is None:
         raise error_at(
             node,
             Code.INVALID_CLASS_DEFINITION,
@@ -188,7 +200,7 @@ def enum_kind(node: ast.ClassDef) -> EnumKind:
             "but `@unique`",
             help_only("CPython takes the data type before `Enum`, as in `class Color(str, Enum):`"),
         )
-    return ENUM_KINDS[names]
+    return kind
 
 
 def enum_numbers(
@@ -237,7 +249,16 @@ def validate_enum(node: ast.ClassDef) -> Enumeration:
                 f"`{names[i]}` has the value of `{first}`, which CPython makes another name for `{first}`",
                 help_only("give each member its own value"),
             )
-    return Enumeration(node.name, tuple(names), tuple(numbered), node, kind.mixin, kind.prints_value)
+    tool = vars(node).get("enum_tool")
+    return Enumeration(
+        node.name,
+        tuple(names),
+        tuple(numbered),
+        node,
+        kind.mixin,
+        kind.prints_value,
+        tool if isinstance(tool, EnumTool) else EnumTool(),
+    )
 
 
 def enum_member(item: ast.stmt, owner: str) -> tuple[str, int | str | None]:
@@ -246,7 +267,7 @@ def enum_member(item: ast.stmt, owner: str) -> tuple[str, int | str | None]:
         raise error_at(
             item,
             Code.INVALID_CLASS_DEFINITION,
-            "an enum holds no methods yet",
+            "an enum with methods holds only members and methods, so this statement is not read here",
             help_only(f"write a top-level function that takes the member, such as `def {item.name}(m: {owner})`"),
         )
     named = constant(item) if isinstance(item, ast.Assign) else None

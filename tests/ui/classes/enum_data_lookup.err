@@ -1,0 +1,8 @@
+error[invalid-call]: `Planet` has tuple, float or `__init__` values, so a member is looked up by name
+  --> enum_data_lookup.py:14:11
+   |
+14 |     print(Planet((5.976e24, 6.37814e6)))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `Planet["NAME"]`
+
+1 error

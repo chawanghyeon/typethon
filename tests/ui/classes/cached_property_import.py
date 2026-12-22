@@ -1,17 +1,17 @@
 from functools import cached_property
 
 
-class Box:
-    def __init__(self, items: list[int]) -> None:
-        self.items = items
+class V:
+    def __init__(self, n: int) -> None:
+        self.n = n
 
     @cached_property
-    def total(self) -> int:
-        return sum(self.items)
+    def double(self) -> int:
+        return self.n * 2
 
 
 def main() -> None:
-    print(Box([1]).total)
+    print(V(1).double)
 
 
 if __name__ == "__main__":

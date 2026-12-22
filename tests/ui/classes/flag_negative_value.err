@@ -1,0 +1,7 @@
+error[invalid-class-definition]: the value of a flag is an int, `auto()`, an earlier member, or `|`, `&` and `^` of them
+ --> flag_negative_value.py:6:11
+  |
+6 |     ALL = -1
+  |           ^^
+
+1 error

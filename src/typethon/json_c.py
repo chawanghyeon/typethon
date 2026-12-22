@@ -479,6 +479,8 @@ class Codec:
 
     def defs_enum(self, t: EnumT) -> list[str]:
         enum = self.enums[t.name]
+        if enum.data:
+            raise self.fail(f"`{t.name}` has tuple, float or `__init__` values, which JSON does not read as one number")
         kind = "literal_error" if t.name in self.literals else "enum"
         fail = f'return tt_fail_expected(e, "{kind}", loc, node, {c_string(expected_text(enum.values))[0]});'
         if isinstance(enum.values[0], int):

@@ -1,0 +1,8 @@
+error[invalid-class-definition]: every bit of a flag value is the value of a member with that one bit
+ --> flag_unnamed_bit.py:4:1
+  |
+4 | class Perm(Flag):
+  | ^^^^^^^^^^^^^^^^^
+  = help: add a member for each single bit that a combined member uses
+
+1 error

@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `replace` would share the field `items` with the old object in CPython, which typethon cannot
+  --> dataclass_replace_shared.py:12:19
+   |
+12 |     print(replace(b, name="c"))
+   |                   ^
+   = help: pass `items=` with a new value, as `items=list(items)` copies a list
+
+1 error

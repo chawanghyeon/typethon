@@ -755,6 +755,16 @@ def boxed_classes(classes: dict[str, Class]) -> set[str]:
 
 
 @dataclass(frozen=True)
+class EnumTool:
+    methods: dict[str, str] = field(default_factory=dict)
+    properties: dict[str, str] = field(default_factory=dict)
+    aliases: dict[str, str] = field(default_factory=dict)
+    text: str = ""
+    value: str = ""
+    shown: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Enumeration:
     name: str
     members: tuple[str, ...]
@@ -762,12 +772,17 @@ class Enumeration:
     node: ast.ClassDef = field(compare=False, repr=False)
     mixin: str = ""
     prints_value: bool = False
+    tools: EnumTool = field(default_factory=EnumTool, compare=False, repr=False)
 
     def value_type(self) -> Type:
         return STR if isinstance(self.values[0], str) else INT
 
     def stands_for(self, expected: Type | None) -> bool:
         return self.prints_value and expected == self.value_type()
+
+    @property
+    def data(self) -> bool:
+        return bool(self.tools.value)
 
 
 @dataclass

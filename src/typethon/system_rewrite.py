@@ -3,7 +3,7 @@ import copy
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from typethon.astutil import assigned_target, indexed, loaded, placed, starred, string_literal
+from typethon.astutil import assigned_target, indexed, loaded, membership, placed, starred, string_literal
 from typethon.codes import Code
 from typethon.errors import error_at, help_only
 from typethon.system import CONSTANTS, LOG_CALLS, LOG_LEVELS, dotted, logger_name
@@ -259,4 +259,4 @@ class SystemRewriter(ast.NodeTransformer):
         if not self.active(node.comparators[0], "os.environ"):
             return node
         has = call_of(node.comparators[0], "$has", [node.left], node)
-        return has if isinstance(op, ast.In) else placed(ast.UnaryOp(ast.Not(), has), node)
+        return membership(op, has, node)

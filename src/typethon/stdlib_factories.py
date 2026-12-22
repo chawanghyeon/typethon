@@ -4,7 +4,16 @@ from collections.abc import Callable, Collection
 from dataclasses import replace
 from typing import Protocol
 
-from typethon.astutil import called, definition_names, loaded, named, names_within, placed, sole_argument
+from typethon.astutil import (
+    called,
+    classes_by_name,
+    definition_names,
+    loaded,
+    named,
+    names_within,
+    placed,
+    sole_argument,
+)
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at
 from typethon.stdlib_forms import (
@@ -105,7 +114,7 @@ class FactoryRewriter(ast.NodeTransformer):
     wanted: Factory | None
 
     def start_factories(self, tree: ast.Module) -> None:
-        self.classes = {c.name: c for c in tree.body if isinstance(c, ast.ClassDef)}
+        self.classes = classes_by_name(tree.body)
         self.top_names = top_level_names(tree)
         self.makers = {}
         self.wanted = None

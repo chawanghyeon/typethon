@@ -1,0 +1,7 @@
+error[name-conflict]: `Level` already has a member or method `LOW`
+ --> enum_method_clash.py:8:5
+  |
+8 |     def LOW(self) -> int:
+  |     ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

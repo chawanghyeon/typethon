@@ -1,8 +1,8 @@
 import ast
 import copy
 
-from typethon.astutil import field_name, loaded, placed
-from typethon.class_shape import changes_self, initializer, is_field
+from typethon.astutil import field_name, loaded, placed, source_at
+from typethon.class_shape import changes_self, initializer, is_field, members
 from typethon.codes import Code
 from typethon.dataclass_shape import (
     Factory,
@@ -15,6 +15,7 @@ from typethon.dataclass_shape import (
 from typethon.errors import error_at
 
 POST_INIT = "__post_init__"
+ORDERINGS = (("__lt__", "False"), ("__le__", "True"))
 
 
 def prepare_dataclasses(classes: list[ast.ClassDef]) -> None:
@@ -105,3 +106,30 @@ def generated_initializer(cls: ast.ClassDef, items: list[ast.AnnAssign], infos: 
         returns=placed(ast.Constant(None), cls),
     )
     return placed(init, cls)
+
+
+def ordering_source(cls: str, names: list[str]) -> str:
+    lines: list[str] = []
+    for method, last in ORDERINGS:
+        lines.append(f'def {method}(self, other: "{cls}") -> bool:')
+        for n in names:
+            lines += [f"    if self.{n} != other.{n}:", f"        return self.{n} < other.{n}"]
+        lines.append(f"    return {last}")
+    return "\n".join(lines)
+
+
+def add_orderings(classes: list[ast.ClassDef]) -> None:
+    for cls in classes:
+        options = class_options(cls)
+        if options is None or not options.order:
+            continue
+        defined = members(cls)
+        clash = next((defined[name] for name, _ in ORDERINGS if name in defined), None)
+        if clash is not None:
+            raise error_at(
+                clash,
+                Code.INVALID_CLASS_DEFINITION,
+                f"`@dataclass(order=True)` writes `{clash.name}`, and CPython raises TypeError if the class defines it",
+            )
+        names = [field_name(item) for item in cls.body if is_field(item)]
+        cls.body += source_at(ordering_source(cls.name, names), cls)

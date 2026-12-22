@@ -1,0 +1,7 @@
+error[invalid-argument-type]: argument 1 of `__or__` must be Perm, got int
+  --> flag_int_operand.py:10:20
+   |
+10 |     print(Perm.R | 2)
+   |                    ^
+
+1 error

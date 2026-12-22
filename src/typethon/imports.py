@@ -61,7 +61,6 @@ ALLOWED_IMPORTS = {
 
 
 UNSUPPORTED_IMPORTS = {
-    ("functools", "cached_property"): "`cached_property` keeps its result in a field, and a method cannot add a field",
     ("typing", "cast"): "`cast` claims a type nobody checked; narrow with `isinstance` or `is None`, or convert it",
     ("typing", "overload"): "write one function with a union parameter, or one function for each signature",
     ("typing", "assert_never"): "a `match` that leaves a value uncovered is already an error",
@@ -72,9 +71,22 @@ UNSUPPORTED_IMPORTS = {
     ("collections.abc", "Hashable"): "write the type the key has: `int`, `str` or a frozen class",
     ("collections.abc", "MutableSequence"): "write `list[T]`, which the function changes through `inout`",
     ("collections.abc", "MutableMapping"): "write `dict[K, V]`, which the function changes through `inout`",
+    ("dataclasses", "InitVar"): "an `InitVar` is a parameter of `__init__` that is no field; write a field instead",
+    ("enum", "IntFlag"): "an `IntFlag` also acts as an int in `|`, comparisons and `str`; use `Flag`",
+    (
+        "functools",
+        "cached_property",
+    ): "`cached_property` writes into the object when first read, which `self` cannot do",
 }
 
 
+LOWERED_IMPORTS = {
+    ("dataclasses", "astuple"),
+    ("dataclasses", "fields"),
+    ("dataclasses", "is_dataclass"),
+    ("dataclasses", "replace"),
+    ("enum", "Flag"),
+}
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
 
 
@@ -93,7 +105,7 @@ UNTYPED_ADVICE = (
 
 
 def importable(module: str | None, name: str) -> bool:
-    return (module, name) in ALLOWED_IMPORTS or (module, name) in TEMPORAL_IMPORTS
+    return (module, name) in ALLOWED_IMPORTS | TEMPORAL_IMPORTS | LOWERED_IMPORTS
 
 
 def end_line(tree: ast.Module) -> int:
@@ -130,7 +142,7 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> C
     if module is not None and (module, alias.name) in UNSUPPORTED_IMPORTS:
         reason = UNSUPPORTED_IMPORTS[module, alias.name]
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
-    names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS | TEMPORAL_IMPORTS) if m == module]
+    names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS | TEMPORAL_IMPORTS | LOWERED_IMPORTS) if m == module]
     modules = [
         f"`{m}`"
         for m in sorted(

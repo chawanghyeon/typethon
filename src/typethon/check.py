@@ -15,9 +15,11 @@ from typethon.collect import (
     shadowable,
 )
 from typethon.context import LoopExits, Narrowed
+from typethon.dataclass_calls import DataclassCalls
 from typethon.dataclass_shape import class_options
 from typethon.dispatch import Dispatch
 from typethon.displays import Displays
+from typethon.enum_calls import EnumCalls
 from typethon.errors import Applicability, CompileError, Diagnostics, Fix, already_named, error_at, help_only, replaced
 from typethon.files import FILE_ONLY
 from typethon.format_spec import FormatField, field
@@ -150,6 +152,8 @@ class Checker(
     NativeCalls,
     SystemCalls,
     FsCalls,
+    EnumCalls,
+    DataclassCalls,
     SqliteCalls,
     Assignments,
     Narrowing,
@@ -823,6 +827,10 @@ class Checker(
         if temporal(t) and v.format_spec is not None and v.conversion == -1:
             self.temporal_field(v)
             return self.formatted(v)
+        spoken = self.enum_text(v.value, t) if v.conversion in (-1, ord("s")) else None
+        if spoken is not None:
+            v.value = spoken
+            t = self.expr(spoken, None, Mode.READ)
         if v.conversion == -1 and isinstance(t, EnumT) and self.enums[t.name].prints_value:
             t = self.held_value(v.value, t)
         if v.value in self.lone and isinstance(t, TupleT):
@@ -910,8 +918,9 @@ class Checker(
             return self.web_call(e, expected)
         if self.is_native_call(e):
             return self.native_call(e)
-        if self.is_fs_call(e):
-            return self.fs_call(e)
+        for matches, handle in ((self.is_fs_call, self.fs_call), (self.is_dataclass_call, self.dataclass_call)):
+            if matches(e):
+                return handle(e)
         if self.is_sqlite_call(e):
             return self.sqlite_pack(e)
         self.sqlite_hint(e, expected)

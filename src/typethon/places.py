@@ -354,6 +354,9 @@ class Places(CheckContext):
         return EnumT(enum.name)
 
     def enum_attribute(self, e: ast.Attribute, base: EnumT) -> Type:
+        made = self.enum_property(e, base)
+        if made is not None:
+            return made
         if e.attr not in ("name", "value"):
             raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"an enum member has `name` and `value`, not `{e.attr}`")
         self.expr(e.value, None, Mode.READ)

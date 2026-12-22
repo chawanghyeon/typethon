@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `@total_ordering` uses `==`, which compares by identity in CPython unless the class defines `__eq__`
+ --> total_ordering_without_eq.py:5:1
+  |
+5 | class V:
+  | ^^^^^^^^
+  = help: define `__eq__`, or add `@dataclass`
+
+1 error

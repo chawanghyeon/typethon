@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `__str__` of an enum that is also a `str` or `int` changes `print` but not an f-string field in CPython
+ --> enum_str_text_mixin.py:4:1
+  |
+4 | class Mode(StrEnum):
+  | ^^^^^^^^^^^^^^^^^^^^
+  = help: derive from `Enum` alone, or show the member with its `.value`
+
+1 error

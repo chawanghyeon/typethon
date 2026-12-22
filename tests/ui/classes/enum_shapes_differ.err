@@ -1,0 +1,8 @@
+error[invalid-class-definition]: the value of a member is `tuple[int, int]` here and `tuple[int, float]` in the first member
+ --> enum_shapes_differ.py:6:13
+  |
+6 |     LARGE = (2, 3)
+  |             ^^^^^^
+  = help: give every member the same types, such as `1.0` for a float
+
+1 error

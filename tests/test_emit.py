@@ -7,8 +7,10 @@ import pytest
 from native import GUARD, PROGRAMS, generated_c
 
 from typethon import driver, emit_func
-from typethon.callee import BUILTINS, LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING, METHOD_OWNERS
+from typethon.callee import BUILTINS, LOOP_BUILTINS, METHOD_OWNERS
+from typethon.conversions import MATH_ROUNDING
 from typethon.headers import EXTENSION, header
+from typethon.math_calls import MATH_NAMES
 from typethon.number_methods import FLOAT_METHODS, INT_METHODS
 from typethon.program import Intrinsic
 from typethon.types import EXCEPTIONS

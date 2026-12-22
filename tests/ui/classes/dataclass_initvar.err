@@ -1,0 +1,7 @@
+error[unresolved-import]: typethon has no `dataclasses.InitVar`: an `InitVar` is a parameter of `__init__` that is no field; write a field instead
+ --> dataclass_initvar.py:1:1
+  |
+1 | from dataclasses import InitVar, dataclass
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

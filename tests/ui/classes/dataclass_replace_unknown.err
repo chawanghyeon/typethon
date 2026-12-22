@@ -1,0 +1,7 @@
+error[invalid-arguments]: `P` has no field `y`
+  --> dataclass_replace_unknown.py:11:22
+   |
+11 |     print(replace(p, y=2))
+   |                      ^^^
+
+1 error

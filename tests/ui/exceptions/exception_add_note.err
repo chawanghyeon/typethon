@@ -1,0 +1,7 @@
+error[unresolved-attribute]: unknown method `add_note`
+ --> exception_add_note.py:5:9
+  |
+5 |         err.add_note("while parsing")
+  |         ^^^^^^^^^^^^
+
+1 error

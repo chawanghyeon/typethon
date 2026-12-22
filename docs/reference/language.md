@@ -193,8 +193,18 @@ Structures that would hold references, such as graphs, hold list indices instead
   used as a key of a `dict[str, V]`. A member of a `(str, Enum)` or `(int, Enum)` does not, because `print`, `str()`
   and f-strings show `Color.RED` for it and the value for the other two (`red`, `1`), as CPython 3.11 and later do;
   write `.value`. `repr` is `<Color.RED: 'red'>` for all. `auto()` numbers a `StrEnum` with the lower case names and an
-  `IntEnum` from 1; it is rejected in `(str, Enum)`, where CPython makes the number a `str`. An enum body holds no
-  methods, properties or `@classmethod`s yet.
+  `IntEnum` from 1; it is rejected in `(str, Enum)`, where CPython makes the number a `str`. An enum body may hold
+  methods, `@property`, `@staticmethod`, `@classmethod`, constants beside the members, aliases and a `__str__` (only
+  on a plain `Enum`, as `print` and `format` differ for the other kinds), and `Color["RED"]`, `x in Color` and `len(Color)`
+  work. A member whose value is a tuple, with an `__init__` that sets fields and `_value_`, is read through those
+  fields; `Color(value)` of such an enum, `_missing_`, `__new__`, `_generate_next_value_`, `_ignore_`, `member` and
+  `nonmember` are rejected. A member stays a small integer.
+- `class P(Flag):` with `from enum import Flag, auto` holds members of int values, `auto()`, earlier members and `|`, `&`
+  and `^` of them, every bit named by a single-bit member. It is a class of its own with `|`, `&`, `^`, `~`, `in`,
+  `==`, a truth value, `P(3)`, `.value`, `.name`, iteration over the members of a value and `for m in P`, and prints as
+  CPython 3.11 and later do (`P.X|W`, `<P.X|W: 3>`, `P(0)`); a value with an unnamed bit raises `ValueError` as the
+  default `STRICT` boundary does. `IntFlag`, `boundary=`, `is`, hashing a flag and `x in P` of a class are rejected. A
+  class with `__or__`, `__and__`, `__xor__` or `__invert__` is used with `|`, `&`, `^`, `~` and the augmented forms.
 - `date`, `time`, `datetime`, `timedelta` and `timezone` come from `from datetime import ...`, or from `import datetime`
   written as `datetime.datetime`; importing both the module and the class `datetime` is rejected, because the name
   would mean two things. A value is a few `int64_t` fields copied like an `int`, and is a dict key, a set item and
@@ -250,8 +260,13 @@ Structures that would hold references, such as graphs, hold list indices instead
   without a base is checked, not stored: every attribute the class sets must be listed, as CPython raises
   `AttributeError` for another, and the line is then dropped, as objects have only the fields their class sets.
 - `@dataclass(frozen=True, slots=True, kw_only=True, eq=True)` takes these options and only these; `repr`, `init` and
-  `match_args` may be given as `True`, and `order=True`, `unsafe_hash`, `weakref_slot` and `False` for `eq`, `repr`,
-  `init` or `match_args` are rejected, because an object has no `<` or hash yet. `slots=True` changes nothing, as no
+  `match_args` may be given as `True`, `order=True` writes `__lt__` and `__le__` that compare the fields in order (a class
+  that defines one itself with `order=True` is rejected, as CPython raises), and `unsafe_hash`, `weakref_slot` and
+  `False` for `eq`, `repr`, `init` or `match_args` are rejected, because an object has no hash yet. `replace(obj, f=v)`,
+  `astuple(obj)`, `fields(obj)` (only `.name`) and `is_dataclass(x)`, decided when compiling, are accepted from
+  `dataclasses`: `replace` reads the old object's fields as it builds the new one, so a field not given must be an
+  `int`, `float`, `bool`, `str`, enum or optional of these, and `astuple` takes the same kinds of fields, because
+  CPython would share or deep-copy anything else. `InitVar` and `field(compare=, repr=, hash=)` are rejected. `slots=True` changes nothing, as no
   object takes another attribute. In a `frozen=True` class an assignment to a field, through `inout`, a method or a
   loop variable, a change of a field's list or dict and a nested field assignment are errors that name the class, as
   Rust's `&T` is read-only all the way down, and `__init__` is the one `@dataclass` writes, as CPython's frozen
@@ -933,7 +948,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   and `>=` item by item, as CPython does: the first unequal pair decides, then the shorter one is smaller.
 - `==` and `!=` compare any two values of one type field by field: objects as `@dataclass` writes `__eq__`, dicts
   by keys and values in any order, optionals by `None` or their value. `<` on objects is rejected, as `@dataclass`
-  writes no order without `order=True`.
+  writes no order without `order=True`. `<=` and `>=` call `__le__`, so a class with `__lt__` only is rejected there;
+  `@functools.total_ordering` writes `__le__`, `__gt__` and `__ge__` from `__lt__` and `==`.
 - A `nan` is unequal to every value wherever it sits: with `x` a `nan`, `[x] == [x]`, `(x, 1) < (x, 2)`, `p == p`
   for an object with a `nan` field and `d == d` for a dict with a `nan` value are false, as Rust's derived
   `PartialEq` for `Vec<f64>`, tuples and structs gives. CPython gives true when both sides hold the same `nan` object, because its containers
@@ -1264,7 +1280,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   `__init__`, where the object is not finished, so `__init__` assigns the field behind it. A subclass that
   redefines the property without a setter hides the setter of its base, and that is rejected, since CPython refuses
   the assignment there. An augmented assignment to a property is rejected. `@functools.cached_property` is rejected,
-  because it keeps its result in a field that the object does not have, and a method cannot add one. An extension module
+  because it writes its result into the object when it is first read, which a read-only borrow of `self` cannot do. An extension module
   gives Python callers a static method and a read-only attribute for each; a setter stays inside the module.
 - `class Item(BaseModel):` with `from pydantic import BaseModel, Field` is a `@dataclass` class whose `__init__` takes the
   fields by keyword, as pydantic's does, and checks them when the object is built; the types need no check, because

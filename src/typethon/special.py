@@ -19,6 +19,9 @@ SPECIAL: dict[str, Special] = {
     "__bool__": Special(0, BOOL),
     "__eq__": Special(1, BOOL, same_class=True),
     "__lt__": Special(1, BOOL, same_class=True),
+    "__le__": Special(1, BOOL, same_class=True),
+    "__gt__": Special(1, BOOL, same_class=True),
+    "__ge__": Special(1, BOOL, same_class=True),
     "__contains__": Special(1, BOOL),
     "__getitem__": Special(1, None),
     "__iter__": Special(0, None),
@@ -32,6 +35,8 @@ SPECIAL: dict[str, Special] = {
     "__pos__": Special(0, None),
     "__and__": Special(1, None),
     "__or__": Special(1, None),
+    "__xor__": Special(1, None),
+    "__invert__": Special(0, None),
 }
 
 CHANGING = ("__call__", "__iter__", "__getitem__", "__setitem__", "__delitem__")
@@ -42,8 +47,9 @@ BINARY: dict[type[ast.operator], str] = {
     ast.Mult: "__mul__",
     ast.BitAnd: "__and__",
     ast.BitOr: "__or__",
+    ast.BitXor: "__xor__",
 }
-UNARY: dict[type[ast.unaryop], str] = {ast.USub: "__neg__", ast.UAdd: "__pos__"}
+UNARY: dict[type[ast.unaryop], str] = {ast.USub: "__neg__", ast.UAdd: "__pos__", ast.Invert: "__invert__"}
 
 
 def method_of(funcs: dict[str, Func], cls: str, name: str) -> Func | None:

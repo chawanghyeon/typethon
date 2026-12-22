@@ -28,7 +28,7 @@ from typethon.program import (
     Var,
 )
 from typethon.syntax import Module
-from typethon.types import AsyncIterT, ClassT, DictT, DynT, Kind, ListT, Mode, NamedT, TaskT, Type
+from typethon.types import AsyncIterT, ClassT, DictT, DynT, EnumT, Kind, ListT, Mode, NamedT, TaskT, Type
 
 Narrowed = dict[str, Type]
 R = TypeVar("R")
@@ -324,6 +324,15 @@ class CheckContext(ABC):
     def number_attribute(self, e: ast.Attribute, base: Type) -> Type | None: ...
 
     @abstractmethod
+    def called_instead(self, e: ast.Call, callee: Func, args: list[ast.expr], what: str) -> Type: ...
+
+    @abstractmethod
+    def read_again(self, place: ast.expr) -> ast.expr: ...
+
+    @abstractmethod
+    def builtin(self, e: ast.Call, name: str) -> Type: ...
+
+    @abstractmethod
     def extern(self, e: ast.Call, found: Native) -> Type: ...
 
     @abstractmethod
@@ -534,6 +543,24 @@ class CheckContext(ABC):
 
     @abstractmethod
     def path_attribute(self, e: ast.Attribute, base: Type) -> Type | None: ...
+
+    @abstractmethod
+    def path_call(self, e: ast.expr, callee: Func, args: list[ast.expr]) -> Type: ...
+
+    @abstractmethod
+    def is_dataclass_call(self, e: ast.Call) -> bool: ...
+
+    @abstractmethod
+    def dataclass_call(self, e: ast.Call) -> Type: ...
+
+    @abstractmethod
+    def enum_property(self, e: ast.Attribute, base: EnumT) -> Type | None: ...
+
+    @abstractmethod
+    def enum_method(self, e: ast.Call, f: ast.Attribute, recv: EnumT) -> Type | None: ...
+
+    @abstractmethod
+    def enum_text(self, a: ast.expr, t: Type) -> ast.Call | None: ...
 
     @abstractmethod
     def path_method(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type: ...

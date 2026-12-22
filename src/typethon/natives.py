@@ -2,7 +2,7 @@ import ast
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from typethon.astutil import hide_locals, placed
+from typethon.astutil import all_placed, hide_locals
 from typethon.types import Type
 
 MADE = "ttw__"
@@ -41,9 +41,7 @@ def built(source: str, at: ast.AST) -> list[ast.stmt]:
     for node in ast.walk(tree):
         renamed(node)
     hide_locals(tree)
-    for node in ast.walk(tree):
-        placed(node, at)
-    return tree.body
+    return all_placed(tree, at)
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,7 @@
+error[invalid-class-definition]: `@dataclass(order=True)` writes `__lt__`, and CPython raises TypeError if the class defines it
+ --> dataclass_order_defined.py:8:5
+  |
+8 |     def __lt__(self, other: "P") -> bool:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

@@ -1,8 +1,8 @@
-error[invalid-class-definition]: an enum holds no methods yet
- --> enum_method.py:6:5
+error[invalid-class-definition]: `_missing_` would change what a lookup of an unknown value gives, so an enum does not take it
+ --> enum_method.py:9:5
   |
-6 |     def label(self) -> str:
-  |     ^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write a top-level function that takes the member, such as `def label(m: Level)`
+9 |     def _missing_(cls, value: int) -> "Level":
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: remove it from `Level`
 
 1 error

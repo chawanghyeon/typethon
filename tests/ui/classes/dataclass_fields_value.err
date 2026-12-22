@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `Field` has no field `type`
+  --> dataclass_fields_value.py:12:15
+   |
+12 |         print(f.type)
+   |               ^^^^^^
+
+1 error

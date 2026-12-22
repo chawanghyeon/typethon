@@ -83,6 +83,16 @@ def placed(made: N, at: ast.AST) -> N:
     return ast.copy_location(made, at)
 
 
+def source_at(source: str, at: ast.AST) -> list[ast.stmt]:
+    return all_placed(ast.parse(source), at)
+
+
+def all_placed(tree: ast.Module, at: ast.AST) -> list[ast.stmt]:
+    for part in ast.walk(tree):
+        placed(part, at)
+    return tree.body
+
+
 def order_of(node: ast.AST) -> tuple[int, int]:
     return getattr(node, "rank", 0), getattr(node, "lineno", 0)
 
@@ -503,6 +513,10 @@ def head_name(e: ast.expr) -> str | None:
     return e.id if isinstance(e, ast.Name) else generic_name(e)
 
 
+def classes_by_name(nodes: Iterable[ast.AST]) -> dict[str, ast.ClassDef]:
+    return {n.name: n for n in nodes if isinstance(n, ast.ClassDef)}
+
+
 def functions_by_name(body: Iterable[ast.AST]) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     return {s.name: s for s in body if isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef)}
 
@@ -619,6 +633,24 @@ def is_place(e: ast.expr) -> TypeGuard[ast.Name | ast.Attribute | ast.Subscript]
     return isinstance(e, ast.Name | ast.Attribute | ast.Subscript)
 
 
+def written_call(name: str, args: list[ast.expr], at: ast.expr) -> ast.Call:
+    call = called(name, args, at)
+    write_as(call, at)
+    return call
+
+
+def membership(op: ast.cmpop, found: ast.expr, at: ast.AST) -> ast.expr:
+    return found if isinstance(op, ast.In) else placed(ast.UnaryOp(ast.Not(), found), at)
+
+
+def is_class_in(node: ast.AST, names: Container[str]) -> TypeGuard[ast.ClassDef]:
+    return isinstance(node, ast.ClassDef) and node.name in names
+
+
+def decorated_by(item: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> bool:
+    return any(named(d, (name,)) for d in item.decorator_list)
+
+
 def part_of(e: ast.expr, name: str, at: ast.AST) -> ast.Attribute:
     return placed(ast.Attribute(e, name, ast.Load()), at)
 
@@ -724,3 +756,23 @@ class Renamed(ast.NodeTransformer):
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         return placed(ast.Name(self.new, node.ctx), node) if node.id == self.old else node
+
+
+class Shadowing(ast.NodeTransformer):
+    def __init__(self) -> None:
+        self.hidden: list[set[str]] = []
+
+    def scope(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> ast.AST:
+        self.hidden.append(bound_names(node))
+        self.generic_visit(node)
+        self.hidden.pop()
+        return node
+
+    visit_FunctionDef = scope
+    visit_AsyncFunctionDef = scope
+    visit_Lambda = scope
+
+    def visible(self, e: ast.expr, names: Container[str]) -> str | None:
+        if isinstance(e, ast.Name) and e.id in names and not any(e.id in found for found in self.hidden):
+            return e.id
+        return None

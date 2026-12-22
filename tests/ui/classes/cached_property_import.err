@@ -1,4 +1,4 @@
-error[unresolved-import]: typethon has no `functools.cached_property`: `cached_property` keeps its result in a field, and a method cannot add a field
+error[unresolved-import]: typethon has no `functools.cached_property`: `cached_property` writes into the object when first read, which `self` cannot do
  --> cached_property_import.py:1:1
   |
 1 | from functools import cached_property

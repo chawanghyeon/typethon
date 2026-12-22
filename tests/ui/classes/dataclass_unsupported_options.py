@@ -1,11 +1,6 @@
 from dataclasses import dataclass
 
 
-@dataclass(order=True)
-class Ordered:
-    x: int
-
-
 @dataclass(eq=False)
 class Identity:
     x: int
@@ -32,7 +27,7 @@ class Positional:
 
 
 def main() -> None:
-    print(Ordered(1), Identity(1), Hashed(1), Truthy(1), Odd(1), Positional(1))
+    print(Identity(1), Hashed(1), Truthy(1), Odd(1), Positional(1))
 
 
 if __name__ == "__main__":

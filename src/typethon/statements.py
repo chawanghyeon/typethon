@@ -8,6 +8,7 @@ from typethon.astutil import (
     all_leaves,
     assigned_target,
     is_none,
+    is_place,
     method_call,
     placed,
     plain_names,
@@ -32,6 +33,7 @@ from typethon.program import (
     Rewrite,
     Var,
 )
+from typethon.special import BINARY
 from typethon.syntax import (
     caught,
     index_names,
@@ -294,22 +296,39 @@ class Statements(CheckContext):
                 Code.INVALID_INDEX,
                 "an object's item is changed with a literal or a variable key, so the key is read once",
             )
-        read = copy.deepcopy(target)
-        read.ctx = ast.Load()
-        for old, new in side_by_side(target, read):
+        self.augmented_assignment(s, target)
+        return True
+
+    def read_again(self, place: ast.expr) -> ast.expr:
+        read = copy.deepcopy(place)
+        if is_place(read):
+            read.ctx = ast.Load()
+        for old, new in side_by_side(place, read):
             if isinstance(old, ast.Name) and isinstance(new, ast.Name) and old in self.bindings.keys:
                 self.bindings.keys[new] = self.bindings.keys[old]
-        value = placed(ast.BinOp(read, s.op, s.value), s)
+        return read
+
+    def augmented_assignment(self, s: ast.AugAssign, target: ast.Subscript | ast.Name | ast.Attribute) -> None:
+        value = placed(ast.BinOp(self.read_again(target), s.op, s.value), s)
         object.__setattr__(s, "__class__", ast.Assign)
         assign = cast(ast.Assign, s)
         targets: list[ast.expr] = [target]
         assign.targets, assign.value, assign.type_comment = targets, value, None
         del vars(assign)["target"], vars(assign)["op"]
         self.stmt_Assign(assign)
+
+    def operator_augmented(self, s: ast.AugAssign) -> bool:
+        method = BINARY.get(type(s.op))
+        if method is None or not isinstance(s.target, ast.Name | ast.Attribute):
+            return False
+        t = self.place_type(s.target)
+        if not isinstance(t, ClassT | DynT) or self.method_of(t, method) is None:
+            return False
+        self.augmented_assignment(s, s.target)
         return True
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
-        if self.item_augmented(s):
+        if self.item_augmented(s) or self.operator_augmented(s):
             return
         self.note_change(s.target)
         target = self.place_type(s.target)

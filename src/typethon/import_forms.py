@@ -1,5 +1,6 @@
 import ast
-from collections.abc import Container, Sequence
+from collections.abc import Callable, Container, Sequence
+from functools import partial
 
 from typethon.astutil import bound_in, defines, is_store, loaded, named, part_of, placed, starred, write_as
 from typethon.codes import Code
@@ -54,6 +55,21 @@ def local_name(alias: ast.alias) -> str:
     return alias.asname or alias.name
 
 
+def imported_member(defined: Container[str], names: Container[str] | None, module: str, a: ast.alias) -> bool:
+    return local_name(a) not in defined and (renames(a, module) if names is None else a.name in names)
+
+
+def imports_name(tree: ast.Module, module: str, name: str) -> bool:
+    froms = [s for s in tree.body if isinstance(s, ast.ImportFrom) and s.module == module]
+    return any(local_name(a) == a.name == name for s in froms for a in s.names)
+
+
+def taken_aliases(stmt: ast.Import | ast.ImportFrom, taken: Callable[[ast.alias], bool]) -> list[ast.alias]:
+    wanted = [a for a in stmt.names if taken(a)]
+    stmt.names = [a for a in stmt.names if a not in wanted]
+    return wanted
+
+
 def unfold_imports(tree: ast.Module, module: str, names: Container[str]) -> None:
     defined = defined_names(tree)
     members: dict[str, str | None] = {}
@@ -64,13 +80,11 @@ def unfold_imports(tree: ast.Module, module: str, names: Container[str]) -> None
             body.append(stmt)
             continue
         assert isinstance(stmt, ast.Import | ast.ImportFrom)
-        wanted = [
-            a for a in stmt.names if local_name(a) not in defined and (a.name in names if named else renames(a, module))
-        ]
+        fits = partial(imported_member, defined, names if named else None, module)
+        wanted = taken_aliases(stmt, fits)
         members |= {local_name(a): a.name if named else None for a in wanted}
         if wanted:
             body.append(placed(ast.Import([ast.alias(module)]), stmt))
-        stmt.names = [a for a in stmt.names if a not in wanted]
         body += [stmt] if stmt.names else []
     tree.body = body
     if members:
