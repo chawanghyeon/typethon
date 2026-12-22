@@ -154,7 +154,7 @@ class RouteReturns(OwnStatements):
         remodeled = self.model != "" and (self.returns is None or self.model != tree_text(self.returns))
         self.lenient = mentions(self.returns, models)
         self.model = self.model or (tree_text(self.returns) if self.lenient and self.returns is not None else "")
-        self.plain = spec.response_class == "JSONResponse" and spec.flags.plain and not remodeled
+        self.plain = spec.response_class == "JSONResponse" and spec.flags.plain and not remodeled and not spec.style
 
     def streamed(self, node: ast.Return, wrap: bool) -> list[ast.stmt]:
         live = live_parts(node.value)

@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `UJSONResponse` is not supported yet
+ --> ujson_response_call.py:8:27
+  |
+8 | async def read_items() -> UJSONResponse:
+  |                           ^^^^^^^^^^^^^
+
+1 error

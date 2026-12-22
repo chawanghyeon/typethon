@@ -116,6 +116,16 @@ static void tt_web_header_text(tt_web_ctx *c, tt_str *name, tt_str *value) {
     tt_free(key.ptr);
 }
 
+static void tt_json_restyle(tt_text *out, int line) {
+    tt_str j = tt_text_take(out);
+    int64_t indent = (tt_json_style & TT_STYLE_INDENT) ? 2 : -2;
+    tt_str s = tt_web_dumps(&j, indent, false, (tt_json_style & TT_STYLE_SORT) != 0, line);
+    tt_drop_str(&j);
+    tt_text_put(out, s.ptr, (size_t)s.len);
+    tt_drop_str(&s);
+    if (tt_json_style & TT_STYLE_NEWLINE) tt_text_put(out, "\n", 1);
+}
+
 static void tt_web_reply(tt_web_ctx *c, int status, const char *type, tt_text *body) {
     char digits[24];
     bool bare = tt_web_bare(status);

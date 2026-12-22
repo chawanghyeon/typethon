@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/items/"},
+  {"method": "GET", "path": "/untyped/"},
+  {"method": "GET", "path": "/paths/"},
+  {"method": "GET", "path": "/links/caf%C3%A9"},
+  {"method": "GET", "path": "/nested/"},
+  {"method": "GET", "path": "/plain/"}
+]

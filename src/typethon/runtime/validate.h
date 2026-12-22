@@ -3,6 +3,9 @@ enum { TT_EXACT, TT_STRICT, TT_LAX };
 enum { TT_DUMP_NAMES = 1, TT_DUMP_PRESENT = 2, TT_DUMP_CHANGED = 4, TT_DUMP_GIVEN = 8, TT_DUMP_PYTHON = 16, TT_DUMP_NO_COMPUTED = 32 };
 
 static bool tt_json_python_floats;
+static int tt_json_in_model;
+
+static bool tt_json_jsonable(void) { return tt_json_python_floats && !tt_json_in_model; }
 static bool tt_json_objects;
 static int64_t tt_dump_flags;
 
@@ -48,9 +51,21 @@ static bool tt_fail(tt_errors *e, const tt_loc *loc, tt_json *input, int id) {
     return false;
 }
 
+static bool tt_fail_dataclass(tt_errors *e, const tt_loc *loc, tt_json *input, const char *name) {
+    tt_text ctx = {0};
+    tt_json_puts(&ctx, "{\"class_name\":");
+    tt_json_quote(&ctx, name);
+    tt_json_puts(&ctx, "}");
+    tt_text_put(&ctx, "", 1);
+    if (e->json_mode) tt_errors_addf(e, "dataclass_type", loc, input, ctx.ptr, "Input should be an object");
+    else tt_errors_addf(e, "dataclass_type", loc, input, ctx.ptr, "Input should be a dictionary or an instance of %s", name);
+    tt_free(ctx.ptr);
+    return false;
+}
+
 static bool tt_fail_model(tt_errors *e, const tt_loc *loc, tt_json *input, const char *name, bool dataclass) {
-    if (e->json_mode) tt_errors_addf(e, dataclass ? "dataclass_type" : "model_type", loc, input, NULL, "Input should be an object");
-    else if (dataclass) tt_errors_addf(e, "dataclass_type", loc, input, NULL, "Input should be a dictionary or an instance of %s", name);
+    if (dataclass) return tt_fail_dataclass(e, loc, input, name);
+    if (e->json_mode) tt_errors_addf(e, "model_type", loc, input, NULL, "Input should be an object");
     else return tt_fail(e, loc, input, TT_ET_MODEL_ATTRIBUTES);
     return false;
 }

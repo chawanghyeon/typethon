@@ -1,8 +1,0 @@
-error[unsupported-syntax]: `UJSONResponse` writes each `/` of its text as an escaped slash, which `JSONResponse` does not
- --> ujson_response_class.py:7:36
-  |
-7 | @app.get("/items/", response_class=UJSONResponse)
-  |                                    ^^^^^^^^^^^^^
-  = help: use `JSONResponse`
-
-1 error

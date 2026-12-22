@@ -21,6 +21,7 @@ dev = [
     "httpx>=0.29.0",
     "import-linter>=2.17",
     "itsdangerous>=2.2.0",
+    "orjson>=3.13.0",
     "pwdlib[argon2,bcrypt]>=0.4.2",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
@@ -32,6 +33,7 @@ dev = [
     "ruff",
     "sqlmodel>=0.0.51",
     "ty",
+    "ujson>=6.1.0",
     "uvicorn>=0.58.0",
     "uvloop>=0.24.0",
     "websockets>=17.4",
@@ -56,7 +58,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "tests/run/functions/params_from_calls*.py" = ["ANN001", "ANN201"]
 "tests/web/**/*.py" = ["B006", "B008", "PLR0913"]
 "tests/web/tutorial_*.py" = ["ANN201", "UP007", "UP045"]
-"tests/web/docs_*.py" = ["ANN001", "ANN201", "ANN202", "ANN204", "E501", "RET", "UP012", "UP028"]
+"tests/web/docs_*.py" = ["B904", "ANN001", "ANN201", "ANN202", "ANN204", "E501", "RET", "UP012", "UP028"]
 "tests/web/shop_service.py" = ["ANN201", "ANN202"]
 
 [tool.ruff.lint.mccabe]
@@ -190,6 +192,7 @@ layers = [
     "consteval",
     "project",
     "project_rename",
+    "web_dataclasses",
     "web",
     "web_frontend",
     "web_mounts",
@@ -198,6 +201,7 @@ layers = [
     "web_rewrite",
     "web_docs",
     "web_options",
+    "web_json",
     "docs_pages",
     "web_tests",
     "web_urls",
@@ -305,6 +309,7 @@ layers = [
     "url_types",
     "typed_keys",
     "types",
+    "annotation_parts",
     "astutil",
     "regex_compile",
     "errors",

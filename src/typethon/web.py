@@ -23,10 +23,12 @@ from typethon.web_classify import Classifier, path_names_of, route_dependency
 from typethon.web_frontend import Frontends
 from typethon.web_generators import streaming_of
 from typethon.web_ids import evaluated_id
+from typethon.web_json import response_style, without_unused_orjson
 from typethon.web_lifespan import lifespan_dependencies
 from typethon.web_lower import WebProgram, lower_program
 from typethon.web_model import (
     RUNTIME_KEYS,
+    TEXT_SCHEMA,
     EnumTag,
     ModelFlags,
     Route,
@@ -653,16 +655,9 @@ class Scanner(Frontends):
         return value
 
     def response_class(self, e: ast.expr | None) -> str:
-        if e is None:
+        if e is None or response_style(self.unit, e) is not None:
             return "JSONResponse"
         name = self.unit.imports.web_name(e)
-        if name in UNSUPPORTED_RESPONSES:
-            raise error_at(
-                e,
-                Code.UNSUPPORTED_SYNTAX,
-                f"`{name}` writes each `/` of its text as an escaped slash, which `JSONResponse` does not",
-                help_only("use `JSONResponse`"),
-            )
         if name == "FileResponse":
             return "Response"
         if name not in BODY_CLASSES:
@@ -743,11 +738,18 @@ class Scanner(Frontends):
         return Responding(
             returns,
             passthrough,
-            self.response_class(options.get("response_class", settings.response_class)),
+            self.response_class(chosen),
             None if plain else shown,
             flags,
             disabled,
+            style=self.json_style(chosen),
         )
+
+    def json_style(self, e: ast.expr | None) -> int:
+        style = None if e is None else response_style(self.unit, e)
+        if style is not None and isinstance(e, ast.Name) and self.unit.is_class(e.id):
+            self.dropped.add(e.id)
+        return style or 0
 
     def literal_dict(self, e: ast.expr | None) -> dict[str, object]:
         if e is None:
@@ -806,6 +808,7 @@ class Scanner(Frontends):
             include_in_schema=p.settings.include_in_schema,
             responses=p.settings.responses,
             media_type=MEDIA[out.response_class] if out.stream is None else out.stream.media,
+            text_schema=bool(out.style & TEXT_SCHEMA),
             stream=None if out.stream is None else out.stream.kind,
             stream_item=self.stream_item(out.stream),
             openapi_extra=self.literal_dict(p.options.get("openapi_extra")),
@@ -827,6 +830,7 @@ class Scanner(Frontends):
             "status_code" in p.options,
             app.index,
             out.stream,
+            out.style,
         )
 
     def stream_item(self, stream: Streaming | None) -> Type | None:
@@ -861,6 +865,7 @@ class Scanner(Frontends):
                 with self.errors.within():
                     app.webhooks.append(self.materialize(p, app).route)
         kept = [n for n in kept if not (isinstance(n, Function | ast.ClassDef) and n.name in self.dropped)]
+        kept = without_unused_orjson(kept)
         given = self.serve
         server = WebServer(
             apps[0],

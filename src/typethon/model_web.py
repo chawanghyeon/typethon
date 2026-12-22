@@ -1,10 +1,12 @@
 import ast
 
-from typethon.astutil import stored_attributes, written_members
+from typethon.annotation_parts import written_members
+from typethon.astutil import stored_attributes
 from typethon.codes import Code
 from typethon.errors import Diagnostics, error_at, help_only, restore
 from typethon.model_fields import (
     ASSIGN_SETTER,
+    DATACLASS_MODEL,
     DEFAULT,
     DIGIT_KEYS,
     SERIALIZE,
@@ -114,6 +116,7 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         config.from_attributes,
         config.str_strip_whitespace,
         config.title,
+        dataclass=bool(vars(decl.node).get(DATACLASS_MODEL)),
         tracked=decl.tracked,
         json_schema_extra=config.json_schema_extra,
         privates=[field_info(f, cls.fields[f.name]) for f in decl.privates if f.name in cls.fields],

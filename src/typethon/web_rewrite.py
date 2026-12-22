@@ -76,7 +76,10 @@ REFUSED = {
     "get_swagger_ui_html": DOCS_PAGE,
     "get_redoc_html": DOCS_PAGE,
     "get_swagger_ui_oauth2_redirect_html": DOCS_PAGE,
-    "UJSONResponse": ("writes each `/` of its text as an escaped slash", "use `JSONResponse`"),
+    "UJSONResponse": (
+        "made by hand writes each `/` of its text as an escaped slash",
+        "write `response_class=UJSONResponse` on the route, or use `JSONResponse`",
+    ),
 }
 CUSTOM_RESPONSE = (
     "renders its content when the program runs, and typethon writes each answer as it compiles",

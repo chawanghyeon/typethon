@@ -9,6 +9,7 @@ from typethon.astutil import (
     after_imports,
     anchor_of,
     called_name,
+    keep_names,
     loaded_names,
     placed,
     source_text,
@@ -736,8 +737,7 @@ def without_unused(body: list[ast.stmt], generated: list[ast.stmt]) -> list[ast.
     kept: list[ast.stmt] = []
     for node in body:
         if isinstance(node, ast.ImportFrom) and node.module in SPELLING:
-            node.names = [a for a in node.names if a.name in used]
-            if not node.names:
+            if not keep_names(node, used):
                 continue
         kept.append(node)
     return kept

@@ -22,6 +22,7 @@ from typethon.exception_c import EXCEPTION_RENDERS
 from typethon.format_spec import FLOAT_TYPES, FormatField
 from typethon.program import SET_CHAINS, SET_METHODS, Intrinsic
 from typethon.types import (
+    BOOL,
     BYTES,
     DECIMAL,
     FLOAT,
@@ -40,8 +41,8 @@ from typethon.types import (
     TupleT,
     Type,
     VarTupleT,
+    falsy_when_empty,
     is_copy,
-    sized,
 )
 
 
@@ -434,14 +435,14 @@ def present_truth(t: OptT, arg: str) -> str:
     else:
         held = f"tt_val_{mangle(t)}({arg})"
         has, value = f"({arg})->has", f"*{held}" if is_copy(inner) else held
-    if not (inner in ZERO_IS_FALSE or sized(inner)):
+    if not falsy_when_empty(inner):
         return f"({has})"
     return f"({has} && {nonempty([inner], [value], 0)})"
 
 
 def nonempty(types: list[Type], args: list[str], line: int) -> str:
     t, arg = types[0], args[0]
-    if t in NUMBERS:
+    if t in NUMBERS or t == BOOL:
         return f"(({arg}) != 0)"
     if t in ZERO_IS_FALSE:
         return f"tt_truth_{mangle(t)}({arg})"

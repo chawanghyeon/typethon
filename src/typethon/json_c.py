@@ -26,6 +26,7 @@ from typethon.types import (
     JSONV,
     NAME_EMAIL,
     STR,
+    TIMEDELTA,
     UUID,
     ClassT,
     DictT,
@@ -165,6 +166,8 @@ def text_def(t: Type) -> str:
 def temporal_functions(t: Type) -> list[str]:
     assert isinstance(t, NamedT)
     write = f"char b[96]; int k = {WRITTEN[t.name]}; tt_dt_put_json(out, b, k);"
+    if t == TIMEDELTA:
+        write = f"if (tt_json_jsonable()) tt_dt_put_seconds(out, *v); else {{ {write} }}"
     return [
         define(read_head(t), f"return tt_dt_read_{t.name}(node, out, e, loc);"),
         write_def(t, write),
@@ -769,14 +772,15 @@ class Codec:
             and not any(isinstance(f, ModelField) and self.left_out(model, f) for f in shown)
         ):
             parts = [self.field_write(model, f, COMMA if i else "") for i, f in enumerate(f for f in shown if f)]
-            return f"{OPEN} {' '.join(parts)} {CLOSE}"
+            return f"tt_json_in_model++; {OPEN} {' '.join(parts)} {CLOSE} tt_json_in_model--;"
         comma = f"if (!first) {COMMA} first = false;"
         if kept and self.specs:
             raise self.fail("`include` and `exclude` cannot pick among the extra keys that a model allows")
         parts = [
             self.extra_write(comma) if f is None else self.picked(self.field_write(model, f, comma), f) for f in shown
         ]
-        return f"{OPEN} bool first = true; {self.entered(' '.join(parts))} {CLOSE}"
+        body = self.entered(" ".join(parts))
+        return f"tt_json_in_model++; {OPEN} bool first = true; {body} {CLOSE} tt_json_in_model--;"
 
     def picked(self, part: str, f: ModelField | ComputedField) -> str:
         if not self.specs:

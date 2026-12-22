@@ -1,0 +1,7 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> param_body_uses_disagree.py:9:10
+  |
+9 | def both(value) -> None:
+  |          ^^^^^
+
+1 error

@@ -8,7 +8,8 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from typethon.astutil import call_args, name_of, present_members, subscript_args, tree_text, unannotated
+from typethon.annotation_parts import name_of, present_members, subscript_args, unannotated
+from typethon.astutil import call_args, tree_text
 from typethon.codes import Code
 from typethon.errors import CompileError, error_at
 from typethon.program import Program

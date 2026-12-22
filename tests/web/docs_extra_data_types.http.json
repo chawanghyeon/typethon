@@ -1,0 +1,5 @@
+[
+  {"method": "PUT", "path": "/items/12345678-1234-5678-1234-567812345678", "json": {"start_datetime": "2024-01-02T03:04:05", "end_datetime": "2024-01-03T04:05:06.5", "process_after": "P1DT0.25S", "repeat_at": "03:04:05", "duration": "PT1M"}},
+  {"method": "PUT", "path": "/items/12345678-1234-5678-1234-567812345678", "json": {"start_datetime": "2024-01-02T03:04:05Z", "end_datetime": "2024-01-02T03:04:05Z", "process_after": -1.5}},
+  {"method": "PUT", "path": "/items/not-a-uuid", "json": {}}
+]

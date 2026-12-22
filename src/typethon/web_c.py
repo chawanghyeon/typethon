@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 from typethon.c_types import c_function, ctype, drop, mangle, zero
@@ -9,9 +9,13 @@ from typethon.json_c import dropped, reader, writer
 from typethon.openapi import ROOT_RAW, docs_page, openapi_bytes, redoc_page
 from typethon.openapi_schema import named_models
 from typethon.program import INIT, Func, Program, WebSite
-from typethon.types import JSONV, NONE, STR, ClassT, Type, is_copy, show
+from typethon.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, is_copy, show
 from typethon.web_model import (
+    NON_STR,
+    ORJSON,
+    RUNTIME,
     RUNTIME_KEYS,
+    UJSON,
     Answer,
     Constraints,
     ModelFlags,
@@ -119,13 +123,13 @@ def subset(prog: Program, name: str, flags: ModelFlags, t: Type) -> tuple[str, C
     return subset_name(name), t, frozenset(kept - set(flags.exclude))
 
 
-def reshaped(t: Type, model: Type, value: str) -> str:
+def reshaped(t: Type, model: Type, value: str, final: str) -> str:
     fail = "tt_raise_str(TT_VALUE_ERROR, tt_str_view(e.data.ptr, (int64_t)e.data.len), line);"
     return (
         f"tt_text raw = {{0}}; {writer(t)}(&raw, {value}); tt_str text = tt_text_take(&raw); tt_json_doc doc = {{0}}; "
         f'tt_errors e = {{0}}; tt_loc at = {{NULL, "response", 0}}; {ctype(model)} r = {zero(model)}; '
         f"tt_json_parse(&text, &doc); if (!{reader(model)}(doc.root, &r, &e, &at)) {fail} "
-        f"else {{ {writer(model)}(&out, &r); {dropped(model, '&r')} }} "
+        f"else {{ {final}(&out, &r); {dropped(model, '&r')} }} "
         "tt_errors_drop(&e); tt_json_free(&doc); tt_drop_str(&text); if (tt_unwinding) { tt_free(out.ptr); return; }"
     )
 
@@ -158,12 +162,19 @@ def answer_function(name: str, answer: Answer, site: WebSite) -> str:
 
 def written_value(name: str, answer: Answer, site: WebSite) -> str:
     value, model, flags = passed(site.type)[1], modeled(answer, site), answer.spec.flags.bits
+    whole = fields_of(answer.spec.flags) is None
     if model is not None:
-        write = reshaped(site.type, model, value)
+        write = reshaped(site.type, model, value, writer(model) if whole else subset_name(name))
     else:
-        whole = fields_of(answer.spec.flags) is None
         write = f"{writer(site.type) if whole else subset_name(name)}(&out, {value});"
-    return f"tt_dump_flags = {flags}; {write} tt_dump_flags = 0;" if flags else write
+    body = f"tt_dump_flags = {flags}; {write} tt_dump_flags = 0;" if flags else write
+    return styled(answer.spec.style, body)
+
+
+def styled(style: int, write: str) -> str:
+    if not style:
+        return write
+    return f"tt_json_style = {style & RUNTIME}; {write} tt_json_restyle(&out, line); tt_json_style = 0;"
 
 
 def written(t: Type, python: bool, flags: int = 0) -> tuple[str, str]:
@@ -281,12 +292,13 @@ def cross(prog: Program, server: WebServer | None, out: Crossing, name: str, sit
 
 
 def cross_answer(prog: Program, answer: Answer, out: Crossing, name: str, site: WebSite) -> None:
+    check_style(prog, answer.spec.style, site.type)
     model = modeled(answer, site)
     if model is not None:
         out.read.append(model)
         out.written.append(model)
-    elif fields_of(answer.spec.flags) is not None:
-        out.subsets.append(subset(prog, name, answer.spec.flags, site.type))
+    if fields_of(answer.spec.flags) is not None:
+        out.subsets.append(subset(prog, name, answer.spec.flags, site.type if model is None else model))
 
 
 def crossing(prog: Program) -> Crossing:
@@ -467,3 +479,36 @@ def web_main(prog: Program) -> list[str]:
         "job->task.poll = tt_web_poll; job->task.drop = tt_web_done; job->task.frame = job; return &job->task; }",
         MAIN.replace("TABLE", given).replace("BEFORE", before).replace("AFTER", after),
     ]
+
+
+def field_types(prog: Program, name: str) -> list[Type]:
+    if name in prog.models:
+        model = prog.models[name]
+        return [*(f.type for f in model.fields), *(c.type for c in model.computed)]
+    found = prog.classes.get(name)
+    return [] if found is None else list(found.fields.values())
+
+
+def parts(prog: Program, t: Type, seen: set[str]) -> Iterator[Type]:
+    yield t
+    for part in components(t):
+        yield from parts(prog, part, seen)
+    if isinstance(t, ClassT) and t.name not in seen:
+        seen.add(t.name)
+        for part in field_types(prog, t.name):
+            yield from parts(prog, part, seen)
+
+
+def check_style(prog: Program, style: int, t: Type) -> None:
+    if not style:
+        return
+    found = list(parts(prog, t, set()))
+    if style & UJSON and any(p in (FLOAT, JSONV) for p in found):
+        raise UsageError(
+            "`UJSONResponse` writes a float with the rules of the `ujson` package, which typethon does not repeat, "
+            "so an answer that holds a float or `Any` is refused: use `JSONResponse`"
+        )
+    if style & ORJSON and not style & NON_STR and any(isinstance(p, DictT) and p.key != STR for p in found):
+        raise UsageError(
+            "`orjson.dumps` raises for a dict key that is not a `str` unless `option` has `orjson.OPT_NON_STR_KEYS`"
+        )

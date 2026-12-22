@@ -1,0 +1,8 @@
+error[unsupported-syntax]: typethon reads a `dataclass` that a route reaches as a model, and `dataclass(frozen=True)` has options a model sets in `model_config`
+ --> routed_dataclass_options.py:6:2
+  |
+6 | @dataclass(frozen=True)
+  |  ^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `@dataclass` alone, or the class as a `BaseModel` with `model_config`
+
+1 error

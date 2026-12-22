@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/items/next"},
+  {"method": "POST", "path": "/authors/ann/items/", "json": [{"name": "Salt", "price": 1.5}, {"name": "Pad", "price": 2, "tags": ["a"], "tax": 0.5}]},
+  {"method": "POST", "path": "/authors/ann/items/", "json": [{"name": "Salt"}, {"name": 3, "price": "x"}]},
+  {"method": "POST", "path": "/authors/ann/items/", "json": {"name": "Salt", "price": 1}},
+  {"method": "POST", "path": "/authors/ann/items/", "json": []},
+  {"method": "GET", "path": "/authors/"},
+  {"method": "GET", "path": "/audit/3"},
+  {"method": "GET", "path": "/openapi.json"}
+]

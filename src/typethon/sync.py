@@ -1,6 +1,6 @@
 import ast
 
-from typethon.astutil import after_imports, called, is_none, placed, sole_argument, visit_arguments
+from typethon.astutil import after_imports, called, is_none, placed, sole_arg, sole_argument, visit_arguments
 from typethon.codes import Code
 from typethon.errors import Diagnostics, Fix, error_at, help_only
 from typethon.import_forms import defined_names, defining_statement, unfold_imports
@@ -60,7 +60,7 @@ class Rewriter(ast.NodeTransformer):
         return self.timeout(node) if node.func.attr == "timeout" else self.bounded(node)
 
     def spawning(self, node: ast.Call) -> ast.Call:
-        star = node.args[0] if len(node.args) == 1 else None
+        star = sole_arg(node)
         if isinstance(star, ast.Starred) and isinstance(star.value, ast.ListComp):
             made = star.value
             if isinstance(made.elt, ast.Call):

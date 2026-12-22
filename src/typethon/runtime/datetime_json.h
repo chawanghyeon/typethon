@@ -10,7 +10,7 @@ static void tt_dt_put_json(tt_text *out, const char *b, int k) {
 
 static int tt_dt_zone_json(char *b, size_t n, int64_t aware, int64_t off) {
     if (!aware) return 0;
-    return off == 0 ? snprintf(b, n, "Z") : tt_dt_off_text(b, n, off, ":");
+    return off == 0 && !tt_json_jsonable() ? snprintf(b, n, "Z") : tt_dt_off_text(b, n, off, ":");
 }
 
 static int tt_dt_json_time(char *b, size_t n, int64_t h, int64_t mi, int64_t s, int64_t us, int64_t aware, int64_t off) {
@@ -22,6 +22,10 @@ static int tt_dt_json_datetime(char *b, size_t n, tt_N_datetime a) {
     int k = tt_dt_text_date(b, n, (tt_N_date){a.f0, a.f1, a.f2});
     b[k++] = 'T';
     return k + tt_dt_json_time(b + k, n - (size_t)k, a.f3, a.f4, a.f5, a.f6, a.f8, a.f9);
+}
+
+static void tt_dt_put_seconds(tt_text *out, tt_N_timedelta t) {
+    tt_json_put_float(out, (double)tt_dt_td_us(t) / 1e6, true);
 }
 
 static int tt_dt_json_duration(char *b, size_t n, tt_N_timedelta t) {

@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `orjson.OPT_UTC_Z` is not supported: typethon writes the options of `orjson.dumps` `OPT_INDENT_2`, `OPT_SORT_KEYS`, `OPT_APPEND_NEWLINE`, `OPT_NON_STR_KEYS`, `OPT_SERIALIZE_NUMPY` only
+  --> orjson_unsupported_option.py:13:45
+   |
+13 |         return orjson.dumps(content, option=orjson.OPT_UTC_Z)
+   |                                             ^^^^^^^^^^^^^^^^
+   = help: leave the option out, or write the JSON as `JSONResponse` does
+
+1 error

@@ -1,0 +1,9 @@
+[
+  {"method": "GET", "path": "/"},
+  {"method": "GET", "path": "/indent/"},
+  {"method": "GET", "path": "/floats/"},
+  {"method": "GET", "path": "/strings/"},
+  {"method": "GET", "path": "/sorted/"},
+  {"method": "GET", "path": "/library/"},
+  {"method": "GET", "path": "/library-strings/"}
+]

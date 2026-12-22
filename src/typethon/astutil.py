@@ -654,6 +654,19 @@ def recalled(func: ast.expr, node: ast.Call) -> ast.Call:
     return placed(ast.Call(func, node.args, node.keywords), node)
 
 
+def keep_names(node: ast.ImportFrom, wanted: Container[str]) -> list[ast.alias]:
+    node.names = [a for a in node.names if a.name in wanted]
+    return node.names
+
+
+def sole_arg(node: ast.Call) -> ast.expr | None:
+    return node.args[0] if len(node.args) == 1 else None
+
+
+def free_name(e: ast.expr, taken: Container[str]) -> TypeGuard[ast.Name]:
+    return isinstance(e, ast.Name) and e.id not in taken
+
+
 def keyword_values(node: ast.Call) -> dict[str, ast.expr]:
     return {k.arg: k.value for k in node.keywords if k.arg is not None}
 
@@ -953,38 +966,3 @@ def imports_by_name(tree: ast.Module, name: str) -> bool:
 
 def any_alias(tree: ast.Module, kind: type[ast.Import | ast.ImportFrom], name: str) -> bool:
     return any(isinstance(s, kind) and any(a.name == name for a in s.names) for s in tree.body)
-
-
-def name_of(node: ast.expr) -> str:
-    if isinstance(node, ast.Name):
-        return node.id
-    return node.attr if isinstance(node, ast.Attribute) else ""
-
-
-def subscript_args(node: ast.Subscript) -> list[ast.expr]:
-    inner = node.slice
-    return list(inner.elts) if isinstance(inner, ast.Tuple) else [inner]
-
-
-def unannotated(ann: ast.expr | None) -> ast.expr | None:
-    while isinstance(ann, ast.Subscript) and name_of(ann.value) == "Annotated":
-        ann = subscript_args(ann)[0]
-    return ann
-
-
-def annotation_members(ann: ast.expr | None) -> list[ast.expr]:
-    ann = unannotated(ann)
-    parts = union_parts(ann) if isinstance(ann, ast.BinOp) else None
-    if parts is not None:
-        return [member for part in parts for member in annotation_members(part)]
-    if isinstance(ann, ast.Subscript) and name_of(ann.value) in ("Optional", "Union"):
-        return [member for arg in subscript_args(ann) for member in annotation_members(arg)]
-    return [] if ann is None else [ann]
-
-
-def present_members(ann: ast.expr | None) -> list[ast.expr]:
-    return [m for m in annotation_members(ann) if not is_none(m)]
-
-
-def written_members(ann: ast.expr | None) -> tuple[str, ...]:
-    return tuple(tree_text(m) for m in present_members(ann))

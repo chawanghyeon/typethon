@@ -443,6 +443,10 @@ def sized(t: Type) -> bool:
     return t in TEXTS or (isinstance(t, ListT | DictT | SetT | TupleT) and not temporal(t))
 
 
+def falsy_when_empty(t: Type) -> bool:
+    return t in ZERO_IS_FALSE or t == BOOL or sized(t)
+
+
 def is_copy(t: Type) -> bool:
     return made_of(t, (INT, FLOAT, BOOL, UUID, EnumT, ClosureT), OptT | TupleT | UnionT)
 

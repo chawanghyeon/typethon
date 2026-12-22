@@ -1,7 +1,8 @@
 import ast
 import sys
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TypeVar
 
@@ -189,6 +190,7 @@ class LoopBuilder(BuildContext):
         self.joins: dict[str, tuple[Operand, Local]] = {}
         self.unwind: BlockId | None = None
         self.landings: list[BlockId] = []
+        self.caught_by: dict[BlockId, list[ast.ExceptHandler]] = {}
         self.handling: list[Local] = []
         self.holding: dict[Local, Local] = {}
         self.deleting: list[tuple[Local, Span, int]] = []
@@ -238,12 +240,19 @@ class LoopBuilder(BuildContext):
         self.drop_owned(local, where)
         self.push(Delete(Place(local), where, explicit))
 
+    @contextmanager
+    def landing_at(self, depth: int) -> Generator[None]:
+        inside, self.landings = self.landings, self.landings[:depth]
+        try:
+            yield
+        finally:
+            self.landings = inside
+
     def leave_scopes(self, depth: int) -> None:
         for leave, loops, landed in reversed(self.exits):
             if loops >= depth:
-                inside, self.landings = self.landings, self.landings[:landed]
-                self.block(leave)
-                self.landings = inside
+                with self.landing_at(landed):
+                    self.block(leave)
 
     def leave_handlers(self, depth: int) -> None:
         for local, where, entered in reversed(self.deleting):

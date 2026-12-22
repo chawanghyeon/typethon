@@ -634,8 +634,13 @@ static void tt_json_put_int(tt_text *o, int64_t v) {
     tt_text_put(o, s.ptr, (size_t)s.len);
 }
 
+enum { TT_STYLE_ORJSON = 1, TT_STYLE_UJSON = 2, TT_STYLE_INDENT = 4, TT_STYLE_SORT = 8, TT_STYLE_NEWLINE = 16 };
+
+static int64_t tt_json_style;
+
 static const char *tt_json_named(unsigned char c) {
     const char *named = c == '"' ? "\\\"" : c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\r' ? "\\r" : NULL;
+    if (c == '/' && (tt_json_style & TT_STYLE_UJSON)) return "\\/";
     named = named ? named : c == '\t' ? "\\t" : c == '\b' ? "\\b" : c == '\f' ? "\\f" : NULL;
     return named;
 }
@@ -645,7 +650,7 @@ static void tt_json_put_str(tt_text *o, const char *p, int64_t n) {
     int64_t from = 0;
     for (int64_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)p[i];
-        if (c >= 0x20 && c != '"' && c != '\\') continue;
+        if (c >= 0x20 && c != '"' && c != '\\' && !(c == '/' && (tt_json_style & TT_STYLE_UJSON))) continue;
         tt_text_put(o, p + from, (size_t)(i - from));
         from = i + 1;
         const char *named = tt_json_named(c);
@@ -695,12 +700,13 @@ static int tt_json_ryu(char *buf, double v) {
 
 static void tt_json_put_float(tt_text *o, double v, bool python) {
     char buf[64];
+    bool orjson = (tt_json_style & TT_STYLE_ORJSON) != 0;
     if (!isfinite(v)) {
-        tt_json_bad_float = tt_json_bad_float || python;
+        tt_json_bad_float = tt_json_bad_float || (python && !orjson);
         tt_json_puts(o, "null");
         return;
     }
-    if (python) tt_format_float(buf, sizeof buf, v);
+    if (python && !orjson) tt_format_float(buf, sizeof buf, v);
     else tt_json_ryu(buf, v);
     tt_json_puts(o, buf);
 }

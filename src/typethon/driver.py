@@ -79,6 +79,7 @@ from typethon.typed_dicts import lower_typed_dicts
 from typethon.url_prelude import lower_urls
 from typethon.walks import walk_parameters
 from typethon.web import collect_web, finds_app
+from typethon.web_dataclasses import routed_dataclasses
 from typethon.web_origin import lower_origins
 from typethon.web_params import unit_of
 from typethon.web_tests import drop_tests
@@ -129,6 +130,7 @@ def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> b
         drop_tests(tree)
     unalias_pydantic(tree, errors)
     expand_module_names(tree, errors)
+    routed_dataclasses(tree, errors)
     expand_decorators(tree, errors)
     lower_context_forms(tree)
     lower_anyio(tree)

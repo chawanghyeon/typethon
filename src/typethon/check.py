@@ -101,6 +101,7 @@ from typethon.types import (
     UnionT,
     VarTupleT,
     components,
+    falsy_when_empty,
     is_copy,
     leaves_64_bits,
     member_for,
@@ -702,7 +703,7 @@ class Checker(
             return not enum.mixin or all(enum.values)
         if isinstance(t, ClassT | DynT):
             return self.no_truth_method(t)
-        return t in ZERO_IS_FALSE or t == BOOL or sized(t)
+        return falsy_when_empty(t)
 
     def object_truth(self, test: ast.expr, t: Type) -> bool:
         for name in ("__bool__", "__len__"):

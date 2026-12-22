@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field, replace
 from types import UnionType
 
+from typethon.annotation_parts import written_members
 from typethon.astutil import (
     annotated_fields,
     bound_arguments,
@@ -25,7 +26,6 @@ from typethon.astutil import (
     subscripts,
     union_parts,
     unquoted,
-    written_members,
 )
 from typethon.class_shape import constant, initializer
 from typethon.codes import Code

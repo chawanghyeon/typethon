@@ -12,6 +12,7 @@ from typethon.astutil import (
     display_items,
     every_arg,
     field_name,
+    free_name,
     generic_params,
     global_names,
     has_yield,
@@ -895,7 +896,7 @@ def validate_constant_shape(
             validate_constant_shape(item, known, what, earlier)
         return
     for part in ast.walk(value):
-        unknown = isinstance(part, ast.Name) and part.id not in known
+        unknown = isinstance(part, ast.expr) and free_name(part, known)
         operator = getattr(part, "op", None)
         if not isinstance(part, CONSTANT_PARTS) or unknown or (operator and type(operator) not in CONSTANT_OPERATORS):
             raise error_at(

@@ -11,6 +11,14 @@ HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "
 INFO_FIELD = "model_field_name"
 INFO_HELD = "model_data_"
 INFO_KNOWN = "model_has_"
+ORJSON = 1
+UJSON = 2
+INDENT = 4
+SORT = 8
+NEWLINE = 16
+NON_STR = 32
+TEXT_SCHEMA = 64
+RUNTIME = 31
 FORM_LIMIT_KEYS = ("max_fields", "max_files", "max_part_size")
 RUNTIME_KEYS = ("title", "summary", "description", "version")
 RUNTIME_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -238,6 +246,7 @@ class Route:
     dependencies: list[Dependency] = field(default_factory=list)
     responses: dict[int | str, dict[str, object]] = field(default_factory=dict)
     media_type: str | None = "application/json"
+    text_schema: bool = False
     response_model: ast.expr | None = None
     unique_id: str | None = None
     openapi_extra: dict[str, object] = field(default_factory=dict)
@@ -353,6 +362,7 @@ class RouteSpec:
     settles_status: bool = False
     app: int = 0
     stream: Streaming | None = None
+    style: int = 0
 
 
 @dataclass

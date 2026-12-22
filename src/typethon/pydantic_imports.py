@@ -24,14 +24,13 @@ def is_maker(e: ast.expr, name: str) -> bool:
     return named(e, (name,)) or (isinstance(e, ast.Call) and is_maker(e.func, name))
 
 
-def as_model(node: ast.ClassDef, name: str) -> None:
+def as_model(node: ast.ClassDef, name: str, kind: str = "a pydantic dataclass") -> None:
     for d in node.decorator_list:
         if isinstance(d, ast.Call) and is_maker(d, name) and (d.args or d.keywords):
             raise error_at(
                 d,
                 Code.UNSUPPORTED_SYNTAX,
-                f"typethon reads a pydantic dataclass as a model, and `{tree_text(d)}` has options a model sets in "
-                "`model_config`",
+                f"typethon reads {kind} as a model, and `{tree_text(d)}` has options a model sets in `model_config`",
                 help_only("write `@dataclass` alone, or the class as a `BaseModel` with `model_config`"),
             )
     node.decorator_list = [d for d in node.decorator_list if not is_maker(d, name)]

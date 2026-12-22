@@ -458,6 +458,7 @@ class Builder(PlaceBuilder):
         if s in self.prog.scopes:
             self.exits.append((s.orelse, len(self.loops), len(self.landings)))
         self.landings.append(landing)
+        self.caught_by[landing] = s.handlers
         self.current = self.jump_to_new([self.current])
         self.block(s.body)
         self.landings.pop()
@@ -509,13 +510,6 @@ class Builder(PlaceBuilder):
         if isinstance(t, ClassT):
             self.push(Assign(Place(local), Ref(Place(held, (Downcast(t),)), RefKind.SHARED), where))
             self.holding[local] = held
-
-    def handled(self, handler: ast.ExceptHandler) -> Local:
-        held = self.temp(EXCEPTION, handler.name or "the exception being handled", None, Kind.CAUGHT)
-        key = self.prog.bindings.handlers[handler] if handler.name is not None else None
-        if key is not None and self.func.vars[key].type == EXCEPTION:
-            self.vars[key] = held
-        return held
 
     def operand(self, e: ast.expr, call: int | None = None) -> Operand:
         use = self.prog.uses[e]

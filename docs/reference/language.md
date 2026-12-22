@@ -529,6 +529,11 @@ Structures that would hold references, such as graphs, hold list indices instead
   another type is an `invalid-argument-type` error that names both types. A function that nothing calls, one whose call
   passes `None` or a function value, and every function of an extension module (Python calls it with any type) keep the
   `missing-annotation` error. A function used as a value and never called directly counts as not called.
+  A parameter that no call gives a type takes it from its body instead, where the parameter is passed whole, by position or
+  keyword, as an argument to a parameter with a written type: a function of the program or a method of a module value,
+  such as `password_hash.hash(password)`, where `def hash(self, password: str)` makes `password` a `str`. Every such use
+  must name the same type; uses that disagree, a callee whose parameter is itself unwritten, and operators or attribute
+  reads on the parameter give no type and keep the `missing-annotation` error.
 - Two branches of one `if` may give the same name different types or different ownership when the name is used nowhere
   else in the function, and each branch assigns it before reading it, as in
   `if item_id in items: item = items[item_id]` (a borrow of the stored dict) `else: item = {...}` (a new dict); each
@@ -2043,9 +2048,18 @@ documentation pages included. Anything outside the lists below is rejected with 
   `swagger_ui_oauth2_redirect_url` of `None` leaves the redirect page and its option out. `separate_input_output_schemas=False`
   gives every model one schema, except a model with a computed field. `strict_content_type=False` (also on `APIRouter(...)`
   and on a route) reads a JSON body that comes without a `Content-Type`. `telemetry` and
-  `route_class` are rejected with their reason, as are `get_openapi`, `app.openapi = f`, `app.openapi_schema`, a subclass of `Request`, `APIRoute` or a response class, and `UJSONResponse`
-  (which writes `/` escaped, and whose float and escape rules typethon cannot check without `ujson`). `ORJSONResponse` is
-  written as `JSONResponse`. `get_swagger_ui_html(...)`, `get_redoc_html(...)` and `get_swagger_ui_oauth2_redirect_html()`
+  `route_class` are rejected with their reason, as are `get_openapi`, `app.openapi = f`, `app.openapi_schema`, a subclass of `Request`, `APIRoute` or a response class that does more than the
+  `orjson` class below. `response_class=UJSONResponse` writes the answer as `ujson.dumps(content, ensure_ascii=False)`
+  does: compact, each `/` as `\/`, a control character as `\u00xx`, other text as it is. An answer whose type holds a float or
+  `Any` is rejected when the program is built, since typethon does not repeat the float rules of `ujson`.
+  `response_class=ORJSONResponse` and a class of the program that derives from `Response` or `JSONResponse`, sets
+  `media_type = "application/json"` and has `def render(self, content: Any) -> bytes` returning
+  `orjson.dumps(content, option=...)` (asserts before the `return` are left out) write the answer as `orjson` does: compact,
+  `/` and text as they are, a float with the shortest digits and the exponent as `1e16`, `null` for a float that is not
+  finite. `option` is `orjson.OPT_INDENT_2`, `OPT_SORT_KEYS`, `OPT_APPEND_NEWLINE` or `OPT_NON_STR_KEYS` joined with `|`
+  (`OPT_SERIALIZE_NUMPY` has no effect); any other option, `default=` and any other `render` are rejected. Without
+  `OPT_NON_STR_KEYS`, an answer that holds a dict with a key that is not `str` is rejected when the program is built, as
+  `orjson` raises for it. `import orjson` is removed when only such a class uses it. `get_swagger_ui_html(...)`, `get_redoc_html(...)` and `get_swagger_ui_oauth2_redirect_html()`
   called in a route are worked out when the program is compiled, as the pages of `/docs` and `/redoc` are, and answer
   the same bytes as `HTMLResponse` of FastAPI's page: their arguments are literals, module constants, `app.title`,
   `app.openapi_url`, `app.swagger_ui_oauth2_redirect_url`, `app.swagger_ui_parameters`, `app.swagger_ui_init_oauth` and
@@ -2071,6 +2085,15 @@ documentation pages included. Anything outside the lists below is rejected with 
 - `from pydantic.dataclasses import dataclass` is the standard `dataclass`: the web boundary checks it as it checks a
   model, and a call that gives a wrong type is a compile error. `from pydantic import BaseModel as Base` is read as
   `BaseModel` when the program uses `BaseModel` under no other meaning; `pydantic.v1` is rejected.
+- A standard-library `@dataclass` that a route reaches is read as `pydantic.dataclasses.dataclass` is: a parameter or
+  return annotation of a route function, of a function passed to `add_api_route` or of a function named in
+  `Depends(...)`, a `response_model=`, and, through its fields and bases, every class those name, also inside `list`,
+  `dict` and optional types. FastAPI hands such a class to pydantic, so the body is checked as a model's is, with
+  `dataclass_type` where an object is expected, and the OpenAPI document holds its schema. A dataclass no route reaches
+  stays the plain `@dataclass`, with all its options. The program may build the class itself, and then, as for a
+  pydantic dataclass, a wrong type is a compile error, where CPython's `@dataclass` checks nothing. A routed class takes no
+  decorator options (`frozen`, `order`, `slots`, `eq=False` and the rest belong in `model_config` of a `BaseModel`),
+  no `__post_init__`, no `InitVar` and no `field(init=False)`: each is rejected with the reason.
 - Middleware wraps the routes in starlette's order: the last one added is the outermost, and an exception a middleware
   raises is not handled by an exception handler but by the `Exception` one, as starlette's is. `@app.middleware("http")`
   and the `dispatch` of a class based on `BaseHTTPMiddleware` are `async def (request, call_next)` that call

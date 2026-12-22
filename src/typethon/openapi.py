@@ -423,7 +423,9 @@ class Builder:
         if body_allowed(route.status_code) and route.stream in ("jsonl", "sse"):
             success["content"] = self.stream_content(route)
         elif body_allowed(route.status_code) and route.media_type is not None:
-            schema = self.response_schema(route) if route.media_type == JSON_MEDIA else {"type": "string"}
+            schema = self.response_schema(route)
+            if route.media_type != JSON_MEDIA or route.text_schema:
+                schema = {"type": "string"}
             success["content"] = {route.media_type: {"schema": schema}}
         self.additional(route, out)
         if validates and not any(status in out for status in ("422", "4XX", "default")):

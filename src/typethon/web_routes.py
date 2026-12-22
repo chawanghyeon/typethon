@@ -73,6 +73,7 @@ class Responding:
     flags: ModelFlags
     unmodeled: bool
     stream: Streaming | None = None
+    style: int = 0
 
 
 def combine(outer: Settings, inner: Settings) -> Settings:

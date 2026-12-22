@@ -2,8 +2,17 @@ import ast
 
 from typethon.build_await import AwaitBuilder
 from typethon.errors import span_of
-from typethon.mir import Local, Operand, Place, Raise, RefKind, Unreachable
-from typethon.types import EXCEPTION
+from typethon.mir import (
+    BlockId,
+    Call,
+    Local,
+    Operand,
+    Place,
+    Raise,
+    RefKind,
+    Unreachable,
+)
+from typethon.types import CATCH_ALL, EXCEPTION, Kind, ancestors
 
 
 class RaiseBuilder(AwaitBuilder):
@@ -23,10 +32,29 @@ class RaiseBuilder(AwaitBuilder):
         chain = self.chain_kind(s)
         if chain == "from":
             given.append(self.cause_operand(s))
-        self.emit_call(Raise(error, chain), given, None, None, span_of(s))
+        target = self.new_block()
+        unwind = self.raise_landing(error if s.exc is not None and named not in self.holding else None)
+        self.terminate(Call(Raise(error, chain), tuple(given), None, target, self.next_call(), span_of(s), unwind))
+        self.current = target
         self.end_statement(s)
         self.terminate(Unreachable())
         self.current = self.new_block()
+
+    def raise_landing(self, error: str | None) -> BlockId:
+        line, depth = {CATCH_ALL, *ancestors(error or "", self.prog.exceptions)}, len(self.landings)
+        while error is not None and depth and self.landings[depth - 1] in self.caught_by:
+            if any(line & set(self.prog.catches[h]) for h in self.caught_by[self.landings[depth - 1]]):
+                break
+            depth -= 1
+        with self.landing_at(depth):
+            return self.cleanup()
+
+    def handled(self, handler: ast.ExceptHandler) -> Local:
+        held = self.temp(EXCEPTION, handler.name or "the exception being handled", None, Kind.CAUGHT)
+        key = self.prog.bindings.handlers[handler] if handler.name is not None else None
+        if key is not None and self.func.vars[key].type == EXCEPTION:
+            self.vars[key] = held
+        return held
 
     def chain_kind(self, s: ast.Raise) -> str:
         if s.cause is None:
