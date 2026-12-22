@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `users` while the list `ranked` still holds items borrowed from it
+  --> view_sorted_source_changed.py:13:5
+   |
+13 |     users.append(User("c", []))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

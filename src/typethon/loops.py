@@ -204,10 +204,8 @@ class Loops(Collector):
     def fresh_list(self, it: ast.expr) -> bool:
         if type(self.types.get(it)) is not ListT:
             return False
-        if isinstance(it, ast.List | ast.Tuple):
-            return True
-        if isinstance(it, ast.ListComp):
-            return self.comprehensions[it][0] not in self.lent_gathers
+        if isinstance(it, ast.List | ast.Tuple | ast.ListComp):
+            return it not in self.comprehensions or self.comprehensions[it][0] not in self.lent_gathers
         callee = self.called_function(it)
         return callee is not None and callee.lends is RefMode.NEVER
 

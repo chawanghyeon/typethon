@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
-from typethon.assignments import Assignments
+from typethon.assignments import VIEWED, Assignments, needs_optional
 from typethon.astutil import called_name, empty_set, is_none, placed, source_text
 from typethon.awaits import Awaits
 from typethon.callee import Callee
@@ -219,7 +219,7 @@ class Checker(
             module.temporal,
         )
         self.math, self.copy_module, self.web_sites = module.math, module.copy, []
-        self.only_read, self.temporaries, self.row_hints = set(), set(), {}
+        self.only_read, self.temporaries, self.row_hints, self.looking = set(), set(), {}, set()
         self.start_awaits(module)
         self.func, self.self_type, self.loops, self.handling, self.initializing = None, None, 0, 0, False
         self.bare_returns: dict[str, ast.Return] = {}
@@ -581,7 +581,7 @@ class Checker(
         self.self_type = ClassT(func.owner) if func.owner else None
         self.loops = 0
         self.handling = 0
-        self.partial, self.displays = {}, {}
+        self.partial, self.displays, self.nones = {}, {}, {}
         self.aliases = []
         self.narrowed = {}
         self.killed = []
@@ -681,7 +681,7 @@ class Checker(
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         if use is Mode.INOUT and isinstance(expected, OptT):
             self.kill_paths({self.path_key(e)}, set())
-        if use is Mode.READ and isinstance(e, ast.ListComp):
+        if use is Mode.READ and isinstance(e, VIEWED):
             self.viewable.add(e)
         t = self.infer(e, self.declared.get(e) if expected is None else expected, use)
         if isinstance(t, IterT) and e not in self.pinned:
@@ -930,7 +930,7 @@ class Checker(
         if isinstance(v, bytes):
             return BYTES
         if v is None:
-            raise error_at(e, Code.OPTIONAL_VALUE, "`None` needs a `T | None` type here")
+            raise needs_optional(e)
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{source_text(e)}`")
 
 

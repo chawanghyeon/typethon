@@ -63,7 +63,20 @@ if __name__ == "__main__":
   each item and on the source, so `users` cannot change until `matching`'s last use, and `matching` cannot change
   either: no `append`, `sort`, assignment to an item or field, and it cannot be moved, returned, stored in a field,
   passed as `own`, or held across an `await` or a `yield`. Freeing it frees only its buffer, not the items. A name
-  holds either an owned list or a list of borrows, never both.
+  holds either an owned list or a list of borrows, never both. The same holds for items that are a field, a list or
+  dict lookup or the result of a call that lends, such as `[u.address for u in users]` and
+  `[db[k] for k in keys if k in db]`, for a conditional item, for a display of such items, `[a, b]` of two loop
+  variables, for `users[:10]` and `list(d.values())[skip : skip + limit]`, which copy only the list's buffer and keep
+  the loans on its items, for `sorted(users, key=...)` of a list of objects, which sorts a copy of the buffer and
+  leaves the items where they are, and for the dict `{u.name: u for u in users}`, whose values are borrowed and
+  which a later key replaces without freeing the item. Each holds the loans of the places its items come from, so the
+  source cannot change until the last use of the name. An item that is an owned local or a field of one still moves
+  into the list, and a list of borrows is not returned from a function.
+- `best = None` with no annotation, given a value later in the function, is an optional of that value's type, so
+  `best = None` followed by `if best is None or u.age > best.age: best = u` in a loop reads as `best: User | None`.
+  A value that holds a borrow keeps the rule of the previous item, and a second type is a type mismatch.
+- `user, count = found, 1`, where a part is a borrowed loop variable or place and no target is read on the right,
+  assigns each name in turn, so `user` borrows what `found` borrows instead of moving it into a tuple.
 - A `for` loop over a list display or a call that gives a fresh list, such as `{i.name: i for i in [Item("a")]}`
   or `[i for i in make()]`, moves each item out of the list, so the loop variable owns it and can be stored.
 

@@ -1,0 +1,10 @@
+error[moved-value]: `owner` is used after it was moved
+  --> tuple_split_moves_owned.py:13:11
+   |
+12 |     user, count = owner, 1
+   |                   ----- moved here
+13 |     print(owner, user, count)
+   |           ^^^^^
+   = help: keep a copy: `copy.deepcopy(owner)` (unsafe fix)
+
+1 error

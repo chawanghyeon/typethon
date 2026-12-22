@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported operand types None and int
+  --> learned_optional_never_set.py:12:11
+   |
+12 |     print(best + 1)
+   |           ^^^^^^^^
+
+1 error

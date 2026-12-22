@@ -1,0 +1,7 @@
+error[shared-reference]: `sorted` puts the same User objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+  --> view_sorted_returned_directly.py:11:12
+   |
+11 |     return sorted(users, key=lambda u: len(u.tags))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

@@ -17,13 +17,4 @@ error[readonly-parameter]: cannot change read-only parameter `xs`
    |     ^^
    = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
 
-error[moved-value]: `zs` is used after it was moved
-  --> errors_in_separate_functions.py:20:11
-   |
-18 |     total = zs
-   |             -- moved here
-20 |     print(zs, rows, first(), second())
-   |           ^^
-   = help: keep a copy: `zs.copy()` (unsafe fix)
-
-4 errors
+3 errors

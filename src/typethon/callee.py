@@ -62,6 +62,7 @@ from typethon.types import (
     DictT,
     DynT,
     EnumT,
+    Kind,
     ListT,
     Mode,
     NamedT,
@@ -76,6 +77,7 @@ from typethon.types import (
     copy_call,
     is_copy,
     item_type,
+    lendable_type,
     listed_item,
     member_help,
     ordered,
@@ -871,18 +873,30 @@ class Callee(DecimalCalls, Temporals):
             return None
         local, source = hidden
         copying = name == "sorted" and self.is_variable_place(source)
+        lending = name == "sorted" and e in self.viewable
+        if lending and isinstance(source, ast.ListComp):
+            self.viewable.add(source)
         t = self.expr(source, None, Mode.READ if copying else Mode.OWN)
         if not isinstance(t, ListT):
             source = placed(self.listed_over(source, t, name), source)
             self.keyed[e] = Keyed(self.keyed[e].keys, (local, source))
             t, copying = self.expr(source, None, Mode.OWN), False
         assert isinstance(t, ListT)
-        if copying:
+        kind = self.sorted_view(e, source, t) if lending else Kind.LOCAL
+        if copying and kind is Kind.LOCAL:
             copied_items(t, e, "`sorted`")
-        self.define_local(local, t, source_text(source))
+        self.define_local(local, t, source_text(source), kind)
         listed = loaded(local, source)
         self.expr(listed, None, Mode.OWN)
         return listed
+
+    def sorted_view(self, e: ast.Call, source: ast.expr, t: ListT) -> Kind:
+        gathered = self.gathers_lent(source)
+        placed_items = self.is_variable_place(source) and type(t) is ListT and lendable_type(t.elem)
+        if not (gathered or (placed_items and shared_items(t))):
+            return Kind.LOCAL
+        self.lent_items.add(e)
+        return Kind.GATHER
 
     def listed_over(self, source: ast.expr, t: Type, name: str) -> ast.ListComp:
         how = Taking.LISTS if name == "sorted" else Taking.HANDS_OUT

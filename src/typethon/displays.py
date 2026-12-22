@@ -1,6 +1,7 @@
 import ast
+from collections.abc import Callable
 
-from typethon.astutil import Comprehension, loaded, named, placed, source_text, starred
+from typethon.astutil import Comprehension, all_leaves, leaves, loaded, named, placed, source_text, starred
 from typethon.codes import Code
 from typethon.context import CheckContext
 from typethon.errors import error_at, help_only
@@ -34,7 +35,6 @@ from typethon.types import (
     dict_type,
     set_type,
     shared_items,
-    shares,
     show,
 )
 
@@ -56,6 +56,7 @@ class Displays(CheckContext):
     def start_displays(self) -> None:
         self.viewable, self.lenders, self.lent_items, self.lent_gathers = set(), set(), set(), set()
         self.displays = {}
+        self.lending = set()
 
     def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
         return self.comprehension(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
@@ -82,17 +83,24 @@ class Displays(CheckContext):
         if mode in (Gather.ANY, Gather.ALL) and len(e.generators) != 1:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`{mode.value}` takes a generator with one `for`")
         name = f"$c{self.fresh()}"
-        outer = self.lenders
-        self.lenders = {*outer, *self.lent_name(e, mode)}
-        try:
-            return self.gathered(e, name, comprehension_loop(e, name, mode), mode, elem)
-        finally:
-            self.lenders = outer
+        return self.lending_in(
+            self.lent_parts(e, mode), lambda: self.gathered(e, name, comprehension_loop(e, name, mode), mode, elem)
+        )
 
-    def lent_name(self, e: Comprehension, mode: Gather) -> list[str]:
-        if mode is Gather.LIST and isinstance(e, ast.ListComp) and e in self.viewable and isinstance(e.elt, ast.Name):
-            return [e.elt.id]
-        return []
+    def lending_in(self, parts: list[ast.expr], build: Callable[[], Type]) -> Type:
+        names, held = self.lenders, self.lending
+        self.lenders, self.lending = {*names, *(p.id for p in parts if isinstance(p, ast.Name))}, {*held, *parts}
+        try:
+            return build()
+        finally:
+            self.lenders, self.lending = names, held
+
+    def lent_parts(self, e: Comprehension, mode: Gather) -> list[ast.expr]:
+        if e not in self.viewable:
+            return []
+        if mode is Gather.LIST and isinstance(e, ast.ListComp):
+            return leaves(e.elt)
+        return leaves(e.value) if mode is Gather.DICT and isinstance(e, ast.DictComp) else []
 
     def gathered(self, e: ast.expr, name: str, steps: ast.stmt, mode: Gather, elem: Type | None) -> Type:
         self.collected[name] = COLLECTED.get(mode, elem)
@@ -187,26 +195,35 @@ class Displays(CheckContext):
         self.collected[s.target] = t
 
     def collected_item(self, s: Collect, prior: Type | None) -> Type:
-        lent = self.lent_item(s)
+        lent = self.lent_item(s, s.value) if s.mode is Gather.LIST else None
         return self.stored_value(s.value, prior) if lent is None else lent
 
-    def lent_item(self, s: Collect) -> Type | None:
-        value = s.value
-        if s.mode is not Gather.LIST or not isinstance(value, ast.Name) or value.id not in self.lenders:
-            return None
-        var = self.variable(value)[1]
-        if var is None or var.kind is not Kind.LOOP or not shares(var.type):
+    def lent_item(self, s: Collect, value: ast.expr) -> Type | None:
+        parts = leaves(value)
+        if not all(p in self.lending and self.lendable_part(p) for p in parts):
             return None
         self.lent_items.add(value)
         self.lent_gathers.add(s.target)
-        return self.expr(value, None, Mode.READ)
+        return self.lent_type(value)
+
+    def lent_type(self, value: ast.expr) -> Type:
+        if not isinstance(value, ast.IfExp):
+            return self.expr(value, None, Mode.READ)
+        found = set(self.each_branch(value, self.lent_type))
+        if len(found) != 1:
+            raise error_at(value, Code.MISMATCHED_TYPES, "both branches must have one type")
+        self.types[value], self.uses[value] = next(iter(found)), Mode.READ
+        return self.types[value]
 
     def collect_entry(self, s: Collect) -> None:
         key, value = s.parts()
         prior = self.collected[s.target]
         assert prior is None or isinstance(prior, DictT)
         k = self.expr(key, None if prior is None else prior.key, Mode.READ)
-        t = dict_type(k, self.stored_value(value, None if prior is None else prior.value), key)
+        lent = self.lent_item(s, value)
+        t = dict_type(
+            k, self.stored_value(value, None if prior is None else prior.value) if lent is None else lent, key
+        )
         if prior is not None and t != prior:
             raise error_at(
                 s.value, Code.MISMATCHED_TYPES, f"entries must share one type, got {show(prior)} and {show(t)}"
@@ -223,9 +240,15 @@ class Displays(CheckContext):
         return TupleT(tuple(self.stored_value(el, hint) for el, hint in zip(e.elts, hints, strict=True)))
 
     def infer_List(self, e: ast.List, expected: Type | None, use: Mode) -> Type:
+        elem = expected.elem if isinstance(expected, ListT) else None
         if starred(e.elts):
-            return self.spread(e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
+            return self.spread(e, elem, Gather.LIST)
+        if self.borrows_every_item(e):
+            return self.lending_in(all_leaves(e.elts), lambda: self.spread(e, elem, Gather.LIST))
         return self.list_literal(e, expected)
+
+    def borrows_every_item(self, e: ast.List) -> bool:
+        return e in self.viewable and bool(e.elts) and all(map(self.lendable_part, all_leaves(e.elts)))
 
     def infer_Dict(self, e: ast.Dict, expected: Type | None, use: Mode) -> Type:
         if not e.keys:

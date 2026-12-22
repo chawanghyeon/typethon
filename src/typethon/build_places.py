@@ -148,6 +148,11 @@ class PlaceBuilder(AwaitBuilder):
         self.emit_call(Intrinsic.SETDEFAULT if entered else indexed_by, args, Place(index), call, span_of(e))
         return base.project(Field("vals" if valued else "keys")).project(Index(index, e.lineno, checked=False))
 
+    def held_ref(self, e: ast.expr) -> Local:
+        held = self.temp(self.ty(e), e, RefKind.SHARED)
+        self.borrow_into(e, held, None)
+        return held
+
     def address(self, e: ast.expr) -> Place:
         if e in self.prog.lookups:
             t, held, target = self.ty(e), len(self.locals), self.prog.calls[self.lender(e)]
@@ -156,9 +161,7 @@ class PlaceBuilder(AwaitBuilder):
             self.borrow_stored(e, Place(held), kind, span_of(e))
             return Place(held, (Deref(),))
         if isinstance(e, ast.IfExp) and not is_copy(self.ty(e)):
-            held = self.temp(self.ty(e), e, RefKind.SHARED)
-            self.borrow_into(e, held, None)
-            return Place(held, (Deref(),))
+            return Place(self.held_ref(e), (Deref(),))
         return self.place(e) if self.is_place(e) else self.temp_place(e)
 
     def lookup(self, e: ast.expr, kind: RefKind) -> Lookup:

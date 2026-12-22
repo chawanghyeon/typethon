@@ -13,6 +13,7 @@ from typethon.syntax import BUILTINS, Module, undefined
 from typethon.types import (
     BYTES,
     INT,
+    NONE,
     STR,
     TEXTS,
     UUID,
@@ -30,6 +31,8 @@ from typethon.types import (
     Type,
     copied_items,
     item_type,
+    lendable_type,
+    shared_items,
     show,
     temporal,
 )
@@ -104,6 +107,8 @@ class Places(CheckContext):
             )
         var = self.visible(e)
         if var is not None:
+            if var.type == NONE and isinstance(e.ctx, ast.Load):
+                self.learn_ahead(name)
             return self.narrowed_type(e, var.type)
         self.not_type_var(e)
         if e.id in self.funcs or e.id in self.classes:
@@ -281,12 +286,23 @@ class Places(CheckContext):
             return base if isinstance(e.slice, ast.Slice) else item_type(base) or base
         if takes_slice(e) and isinstance(base, ListT):
             self.index_bounds(e, "list")
-            return base if e in self.only_read else copied_items(base, e, "`xs[a:b]`")
+            return base if e in self.only_read or self.lends_slice(e, base) else copied_items(base, e, "`xs[a:b]`")
         if takes_slice(e) and isinstance(base, TupleT):
             return self.tuple_slice(e, base)
         return self.member_type(e, base)
 
     infer_Subscript = infer_Attribute
+
+    def lends_slice(self, e: ast.Subscript, base: ListT) -> bool:
+        part = e.slice
+        if e not in self.viewable or not isinstance(part, ast.Slice) or part.step is not None:
+            return False
+        if type(base) is not ListT or not shared_items(base) or not lendable_type(base.elem):
+            return False
+        if not (self.gathers_lent(e.value) or self.is_variable_place(e.value)):
+            return False
+        self.lent_items.add(e)
+        return True
 
     def enum_named(self, e: ast.Attribute | ast.Subscript) -> Enumeration | None:
         return self.enums.get(e.value.id) if isinstance(e.value, ast.Name) else None

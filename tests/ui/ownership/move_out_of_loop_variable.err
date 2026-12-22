@@ -1,8 +1,0 @@
-error[move-out-of-borrow]: cannot move out of loop variable `x`
-  --> move_out_of_loop_variable.py:20:15
-   |
-20 |         ys = [x]
-   |               ^
-   = help: copy it: `x.copy()` (unsafe fix)
-
-1 error

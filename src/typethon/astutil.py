@@ -401,10 +401,14 @@ def assigning(name: str, value: ast.expr, at: ast.AST) -> ast.Assign:
     return placed(ast.Assign([placed(ast.Name(name, ast.Store()), at)], value), at)
 
 
-def annotated_assign(node: ast.Assign, annotation: ast.expr) -> ast.AnnAssign:
+def only_name(node: ast.Assign) -> ast.Name:
     target = node.targets[0]
     assert isinstance(target, ast.Name)
-    return placed(ast.AnnAssign(target, annotation, node.value, 1), node)
+    return target
+
+
+def annotated_assign(node: ast.Assign, annotation: ast.expr) -> ast.AnnAssign:
+    return placed(ast.AnnAssign(only_name(node), annotation, node.value, 1), node)
 
 
 def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:
@@ -459,6 +463,10 @@ def is_moded(e: ast.AST) -> TypeGuard[ast.Subscript]:
 
 def functions_in(node: ast.AST) -> list[ast.FunctionDef]:
     return [n for n in ast.walk(node) if isinstance(n, ast.FunctionDef)]
+
+
+def all_leaves(exprs: Iterable[ast.expr]) -> list[ast.expr]:
+    return [leaf for e in exprs for leaf in leaves(e)]
 
 
 def plain_names(exprs: Iterable[ast.expr]) -> list[str]:

@@ -52,7 +52,11 @@ class DisplayBuilder(CursorBuilder):
         )
         local = self.comprehend(e, start)
         self.push(Assign(dest, Use(moved(Place(local), t)), span_of(e)))
-        if self.locals[local].kind is Kind.GATHER and self.locals[dest.local].kind is Kind.TEMP and not dest.projection:
+        if self.locals[local].kind is Kind.GATHER:
+            self.viewing(dest)
+
+    def viewing(self, dest: Place | None) -> None:
+        if dest is not None and not dest.projection and self.locals[dest.local].kind is Kind.TEMP:
             self.locals[dest.local].kind = Kind.VIEW
 
     def comprehend(self, e: ast.expr, start: Rvalue) -> Local:
@@ -103,18 +107,25 @@ class DisplayBuilder(CursorBuilder):
         t = self.ty(e)
         return self.value(e) if is_copy(t) else self.ref_to(self.temp_place(e), t, RefKind.SHARED, call, span_of(e))
 
+    def lent_ref(self, value: ast.expr) -> Local:
+        if isinstance(value, ast.Name):
+            return self.variable(value)
+        return self.held_ref(value)
+
     def lend_item(self, s: Collect, acc: Local) -> None:
-        assert isinstance(s.value, ast.Name)
-        item, where = self.variable(s.value), span_of(s)
+        *keys, value = s.parts()
+        where, call = span_of(s), self.next_call()
+        ops = [self.apart(key, call) for key in keys]
+        item = self.lent_ref(value)
         self.push(Keep(acc, Place(item, (Deref(),)), where))
-        call = self.next_call()
         ref = self.ref_to(Place(acc), self.locals[acc].ty, RefKind.MUT, call, where)
-        self.emit_call(Intrinsic.APPEND_LENT, [ref, Copy(Place(item))], None, call, where)
+        how = Intrinsic.DICT_SET_LENT if keys else Intrinsic.APPEND_LENT
+        self.emit_call(how, [ref, *ops, Copy(Place(item))], None, call, where)
         self.end_statement(s)
 
     def stmt_Collect(self, s: Collect) -> None:
         local = self.vars[s.target]
-        if s.value in self.prog.lent_items:
+        if s.parts()[-1] in self.prog.lent_items:
             self.lend_item(s, local)
             return
         if s.mode in (Gather.POUR, Gather.MERGE):

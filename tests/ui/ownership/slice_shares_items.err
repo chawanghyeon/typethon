@@ -1,7 +1,0 @@
-error[shared-reference]: `xs[a:b]` puts the same Point objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
-  --> slice_shares_items.py:11:9
-   |
-11 |     b = a[1:]
-   |         ^^^^^
-
-1 error

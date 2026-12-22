@@ -1,0 +1,10 @@
+error[moved-value]: `a` is used after it was moved
+  --> list_display_moves_owned.py:13:11
+   |
+12 |     rows = [a]
+   |             - moved here
+13 |     print(a)
+   |           ^
+   = help: keep a copy: `copy.deepcopy(a)` (unsafe fix)
+
+1 error

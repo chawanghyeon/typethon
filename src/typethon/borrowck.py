@@ -303,6 +303,8 @@ class ReachingLoans:
 
     def kept(self, node: Statement | Terminator) -> list[Operand]:
         operands = node_operands(node)
+        if isinstance(node, Call) and node.callee is Intrinsic.SORTED_BY:
+            return operands[1:2]
         roots = self.roots.get(node.callee.name) if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
         return operands if roots is None else [op for i, op in enumerate(operands) if i in roots.params]
 

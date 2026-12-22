@@ -302,6 +302,10 @@ def shares(item: Type) -> bool:
     return not immutable(item) and not undecided(item)
 
 
+def lendable_type(item: Type) -> bool:
+    return shares(item) and not isinstance(item, OptT)
+
+
 def shared_items(t: Type) -> list[Type]:
     return [item for item in components(t) if shares(item)]
 

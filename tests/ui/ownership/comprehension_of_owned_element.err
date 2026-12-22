@@ -1,0 +1,9 @@
+error[moved-value]: `a.tags` is used after it was moved
+  --> comprehension_of_owned_element.py:12:13
+   |
+12 |     rows = [a.tags for _ in range(2)]
+   |             ^^^^^^
+   |             ------ moved here
+   = help: keep a copy: `a.tags.copy()` (unsafe fix)
+
+1 error

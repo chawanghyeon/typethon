@@ -1,0 +1,7 @@
+error[invalid-assignment]: cannot assign str to `best` of type int | None
+  --> learned_optional_mismatch.py:13:12
+   |
+13 |     best = "two"
+   |            ^^^^^
+
+1 error

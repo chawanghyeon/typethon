@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: cannot move out of loop variable `u`
+  --> view_dict_passed_owned.py:17:19
+   |
+17 |     take({u.name: u for u in users})
+   |                   ^
+   = help: copy it: `copy.deepcopy(u)` (unsafe fix)
+
+1 error

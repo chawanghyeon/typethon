@@ -1,0 +1,8 @@
+error[optional-value]: this value is int | None
+  --> learned_optional_unchecked_read.py:14:11
+   |
+14 |     print(best + 1)
+   |           ^^^^^^^^
+   = help: check `is not None` first
+
+1 error

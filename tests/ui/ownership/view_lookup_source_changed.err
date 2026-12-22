@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `db` while the list `found` still holds items borrowed from it
+  --> view_lookup_source_changed.py:13:5
+   |
+13 |     db["c"] = User("c", [])
+   |     ^^^^^^^
+
+1 error

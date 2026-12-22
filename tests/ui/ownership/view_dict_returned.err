@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: cannot move out of `by_name`; its items belong to the lists it borrows from
+  --> view_dict_returned.py:12:12
+   |
+12 |     return by_name
+   |            ^^^^^^^
+   = help: keep it in this function, or collect `copy.deepcopy` of each item
+
+1 error

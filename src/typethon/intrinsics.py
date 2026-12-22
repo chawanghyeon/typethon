@@ -72,6 +72,7 @@ def number_constant(t: Type, v: object) -> str:
 TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.APPEND: "tt_push_{m}({0}, {1})",
     Intrinsic.APPEND_LENT: "tt_push_{m}({0}, *{1})",
+    Intrinsic.DICT_SET_LENT: "tt_set_lent_{m}({0}, {1}, *{2})",
     Intrinsic.POP: "tt_pop_{m}({0}, {line})",
     Intrinsic.POP_AT: 'tt_pop_at_{m}({0}, {1}, "pop index out of range", {line})',
     Intrinsic.LIST_DEL: "tt_pop_at_{m}({0}, {1}, TT_LIST_STORE, {line})",
@@ -157,6 +158,8 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.STR_INDEX: "tt_str_index({0}, {1}, {line})",
     Intrinsic.STR_SLICE: "tt_str_slice({0}, {1}, {2})",
     Intrinsic.LIST_SLICE: "tt_slice_{m}({0}, {1}, {2})",
+    Intrinsic.LIST_VIEW: "tt_view_{m}({0}, {1}, {2})",
+    Intrinsic.LIST_VIEW_TAKE: "tt_view_take_{m}({0}, {1}, {2})",
     Intrinsic.STR_STEP: "tt_str_step({0}, {1}, {2}, {3}, {4}, {line})",
     Intrinsic.LIST_STEP: "tt_step_{m}({0}, {1}, {2}, {3}, {4}, {line})",
     Intrinsic.STR_NEXT: "tt_str_next({0}, {1})",

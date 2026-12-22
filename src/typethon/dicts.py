@@ -51,13 +51,34 @@ def index_functions(t: DictT) -> list[str]:
     ]
 
 
+def key_copy(t: DictT, km: str) -> str:
+    return "k" if is_copy(t.key) else f"tt_copy_{km}(k)"
+
+
+def dropped_value(t: DictT) -> str:
+    return "" if is_copy(t.value) else drop(t.value, "&d->vals.data[e]")
+
+
+def setters(t: DictT) -> list[str]:
+    n = DictNames(t)
+    m, ct, v, km = n.m, n.ct, n.v, n.km
+    karg, kptr = passed(t.key, "k")
+    owned_key = key_copy(t, km)
+    replaced = dropped_value(t)
+    return [
+        f"static void tt_{name}_{m}({ct} *d, {karg}, {v} v) {{ int64_t e = tt_find_{m}(d, {kptr}); "
+        f"if (e >= 0) {{ {dropped} d->vals.data[e] = v; return; }} tt_append_{m}(d, {owned_key}, v); }}"
+        for name, dropped in (("set", replaced), ("set_lent", ""))
+    ]
+
+
 def entry_functions(t: DictT) -> list[str]:
     n = DictNames(t)
     m, ct, k, v, km, lb = n.m, n.ct, n.k, n.v, n.km, n.lb
     karg, kptr = passed(t.key, "k")
     live = live_entry("&o->gone", "e")
-    owned_key = "k" if is_copy(t.key) else f"tt_copy_{km}(k)"
-    drop_value = "" if is_copy(t.value) else drop(t.value, "&d->vals.data[e]")
+    owned_key = key_copy(t, km)
+    drop_value = dropped_value(t)
     drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
     drop_unused = "" if is_copy(t.value) else drop(t.value, "&v")
     opt, pair = ctype(OptT(t.value)), ctype(TupleT((t.key, t.value)))
@@ -67,8 +88,7 @@ def entry_functions(t: DictT) -> list[str]:
     return [
         f"static void tt_put_{m}({ct} *d, {k} k, {v} v) {{ int64_t e = tt_find_{m}(d, &k); "
         f"if (e >= 0) {{ {drop_owned_key} {drop_value} d->vals.data[e] = v; return; }} tt_append_{m}(d, k, v); }}",
-        f"static void tt_set_{m}({ct} *d, {karg}, {v} v) {{ int64_t e = tt_find_{m}(d, {kptr}); "
-        f"if (e >= 0) {{ {drop_value} d->vals.data[e] = v; return; }} tt_append_{m}(d, {owned_key}, v); }}",
+        *setters(t),
         f"static int64_t tt_enter_{m}({ct} *d, {karg}, {v} v) {{ int64_t e = tt_find_{m}(d, {kptr}); "
         f"if (e >= 0) {{ {drop_unused} return e; }} tt_append_{m}(d, {owned_key}, v); return d->keys.len - 1; }}",
         f"static int64_t tt_index_{m}({ct} *d, {karg}, int line) {{ int64_t e = tt_find_{m}(d, {kptr}); "
@@ -109,8 +129,10 @@ def whole_functions(t: DictT) -> list[str]:
     m, ct, lk, lv, lb = n.m, n.ct, n.lk, n.lv, n.lb
     live = live_entry("&d->gone", "e")
     return [
-        f"static void tt_drop_{m}({ct} *d) {{ tt_compact_{m}(d); tt_drop_{lk}(&d->keys); tt_drop_{lv}(&d->vals); "
-        f"tt_drop_{lb}(&d->gone); tt_free(d->slots); }}",
+        f"static void tt_{name}_{m}({ct} *d) {{ tt_compact_{m}(d); tt_drop_{lk}(&d->keys); {values} "
+        f"tt_drop_{lb}(&d->gone); tt_free(d->slots); }}"
+        for name, values in (("drop", f"tt_drop_{lv}(&d->vals);"), ("drop_lent", "tt_free(d->vals.data);"))
+    ] + [
         f"static {ct} tt_copy_{m}({ct} *d) {{ {ct} r = ({ct}){{0}}; r.keys = tt_new_{lk}(d->used); "
         f"r.vals = tt_new_{lv}(d->used); for (int64_t e = 0; e < d->keys.len; e++) if ({live}) {{ "
         f"tt_push_{lk}(&r.keys, {duplicate(t.key, 'd->keys.data[e]')}); "

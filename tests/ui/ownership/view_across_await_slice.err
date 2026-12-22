@@ -1,0 +1,8 @@
+error[borrow-conflict]: `top` borrows items of other lists, which can change while this `await` waits
+  --> view_across_await_slice.py:17:5
+   |
+17 |     await pause()
+   |     ^^^^^^^^^^^^^
+   = help: use `top` before the `await`, or collect copies
+
+1 error

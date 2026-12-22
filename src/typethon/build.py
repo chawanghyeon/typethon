@@ -201,6 +201,9 @@ class Builder(PlaceBuilder):
         if kind is Destructure.UNPACK:
             self.unpack(s)
             return
+        if kind is Destructure.SPLIT:
+            self.split(s)
+            return
         if target in self.prog.rewrites:
             self.call_expr(self.prog.rewrites[target].call, None)
         else:
@@ -289,6 +292,13 @@ class Builder(PlaceBuilder):
         else:
             args = [self.ref_to(p, t, RefKind.MUT, call, span_of(e)) for p, e in ((a, left), (b, right))]
             self.emit_call(Intrinsic.SWAP, args, None, call, span_of(s))
+        self.end_statement(s)
+
+    def split(self, s: ast.Assign | ast.AnnAssign) -> None:
+        targets, value = tuple_targets(s)
+        assert isinstance(value, ast.Tuple)
+        for target, part in zip(targets, value.elts, strict=True):
+            self.assign_value(target, part)
         self.end_statement(s)
 
     def unpack(self, s: ast.Assign | ast.AnnAssign) -> None:
@@ -537,7 +547,13 @@ class Builder(PlaceBuilder):
             return Constant(e.value, t)
         tmp = self.temp(t, e)
         self.into(e, Place(tmp))
+        if self.shallow_name(e):
+            self.viewing(Place(tmp))
         return moved(Place(tmp), t)
+
+    def shallow_name(self, e: ast.expr) -> bool:
+        local = self.vars.get(self.prog.bindings.key(e)) if isinstance(e, ast.Name) else None
+        return local is not None and self.locals[local].shallow
 
     def test(self, e: ast.expr) -> Operand:
         if e in self.prog.truths:
@@ -661,6 +677,9 @@ class Builder(PlaceBuilder):
         if e not in self.prog.fresh_subscripts:
             self.into_Name(e, dest)
             return
+        if isinstance(e.slice, ast.Slice) and e in self.prog.lent_items:
+            self.lent_slice_into(e, dest)
+            return
         call = self.next_call()
         t = self.prog.types[e.value]
         seq = self.temp(t, e.value, RefKind.SHARED)
@@ -670,12 +689,26 @@ class Builder(PlaceBuilder):
             name = Intrinsic.STR_STEP if t in TEXTS else Intrinsic.LIST_STEP
             self.emit_call(name, [Copy(Place(seq)), *self.slice_operands(part)], dest, call, span_of(e))
         elif isinstance(part, ast.Slice):
-            lower = Constant(0, INT) if part.lower is None else self.value(part.lower)
-            upper = Constant(INT_MAX, INT) if part.upper is None else self.value(part.upper)
             name = Intrinsic.STR_SLICE if t in TEXTS else Intrinsic.LIST_SLICE
-            self.emit_call(name, [Copy(Place(seq)), lower, upper], dest, call, span_of(e))
+            self.emit_call(name, [Copy(Place(seq)), *self.slice_ends(part)], dest, call, span_of(e))
         else:
             self.emit_call(Intrinsic.STR_INDEX, [Copy(Place(seq)), self.value(part)], dest, call, span_of(e))
+
+    def lent_slice_into(self, e: ast.Subscript, dest: Place) -> None:
+        part, where, call = e.slice, span_of(e), self.next_call()
+        assert isinstance(part, ast.Slice)
+        if e.value in self.prog.comprehensions:
+            source, name = self.value(e.value), Intrinsic.LIST_VIEW_TAKE
+        else:
+            seq = self.temp(self.prog.types[e.value], e.value, RefKind.SHARED)
+            self.borrow_into(e.value, seq, call)
+            source, name = Copy(Place(seq)), Intrinsic.LIST_VIEW
+        self.emit_call(name, [source, *self.slice_ends(part)], dest, call, where)
+        self.viewing(dest)
+
+    def slice_ends(self, part: ast.Slice) -> list[Operand]:
+        lower = Constant(0, INT) if part.lower is None else self.value(part.lower)
+        return [lower, Constant(INT_MAX, INT) if part.upper is None else self.value(part.upper)]
 
     def slice_operands(self, part: ast.Slice) -> list[Operand]:
         given = (part.lower is not None) + 2 * (part.upper is not None)
@@ -818,6 +851,8 @@ class Builder(PlaceBuilder):
         keyed = self.prog.keyed.get(e)
         if keyed is not None and keyed.hidden is not None:
             self.hide(*keyed.hidden)
+        if target is Intrinsic.SORTED_BY and e in self.prog.lent_items:
+            self.viewing(dest)
         if self.built_apart(e, target, dest):
             return
         assert not isinstance(target, InstanceOf)
@@ -911,8 +946,17 @@ class Builder(PlaceBuilder):
         self.push(Drop(Place(local), span_of(source)))
         if self.prog.uses[source] is Mode.OWN:
             self.into(source, Place(local))
+        elif self.locals[local].shallow:
+            self.view_into(source, Place(local))
         else:
             self.emit_call(Intrinsic.COPY, [self.operand(source)], Place(local), None, span_of(source))
+
+    def view_into(self, source: ast.expr, dest: Place) -> None:
+        call, where = self.next_call(), span_of(source)
+        seq = self.temp(self.prog.types[source], source, RefKind.SHARED)
+        self.borrow_into(source, seq, call)
+        whole: list[Operand] = [Copy(Place(seq)), Constant(0, INT), Constant(INT_MAX, INT)]
+        self.emit_call(Intrinsic.LIST_VIEW, whole, dest, call, where)
 
     def sorted_apart(self, e: ast.Call, dest: Place | None) -> None:
         source, reverse = self.prog.arguments[e]

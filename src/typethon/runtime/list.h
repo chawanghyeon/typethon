@@ -92,6 +92,20 @@ static $ct tt_slice_$m($ct *l, int64_t a, int64_t b) {
     for (int64_t i = a; i < b; i++) tt_push_$m(&r, $item_copy);
     return r;
 }
+static $ct tt_view_$m($ct *l, int64_t a, int64_t b) {
+    a = tt_clamp_index(a, l->len);
+    b = tt_clamp_index(b, l->len);
+    int64_t n = b > a ? b - a : 0;
+    $ct r = tt_new_$m(n);
+    if (n) memcpy(r.data, &l->data[a], sizeof($e) * (size_t)n);
+    r.len = n;
+    return r;
+}
+static $ct tt_view_take_$m($ct l, int64_t a, int64_t b) {
+    $ct r = tt_view_$m(&l, a, b);
+    tt_free(l.data);
+    return r;
+}
 static $ct tt_step_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, int line) {
     int64_t k = tt_slice_count(&a, &step, b, given, l->len, line);
     $ct r = tt_new_$m(k);

@@ -1,0 +1,8 @@
+error[borrowed-mutation]: cannot change `ranked`; its items belong to the lists it borrows from
+  --> view_sorted_item_changed.py:13:14
+   |
+13 |     for r in ranked:
+   |              ^^^^^^
+   = help: collect `copy.deepcopy` of each item into a list of its own
+
+1 error

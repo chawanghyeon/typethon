@@ -66,6 +66,8 @@ class CheckContext(ABC):
     viewable: set[ast.expr]
     displays: dict[str, ast.Dict]
     lenders: set[str]
+    lending: set[ast.expr]
+    looking: set[str]
     lent_items: set[ast.expr]
     lent_gathers: set[str]
     collected: dict[str, Type | None]
@@ -252,6 +254,15 @@ class CheckContext(ABC):
 
     @abstractmethod
     def lends(self, value: ast.expr) -> bool: ...
+
+    @abstractmethod
+    def gathers_lent(self, value: ast.expr) -> bool: ...
+
+    @abstractmethod
+    def lendable_part(self, value: ast.expr) -> bool: ...
+
+    @abstractmethod
+    def learn_ahead(self, name: str) -> None: ...
 
     @abstractmethod
     def called_function(self, value: ast.expr) -> Func | None: ...

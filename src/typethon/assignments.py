@@ -1,7 +1,7 @@
 import ast
 from typing import NoReturn
 
-from typethon.astutil import access_path, empty_set, is_none, leaves, method_call, source_text, takes_slice
+from typethon.astutil import access_path, empty_set, is_none, leaves, method_call, only_name, source_text, takes_slice
 from typethon.codes import Code
 from typethon.collect import (
     mismatch,
@@ -33,14 +33,19 @@ from typethon.types import (
     Type,
     VarTupleT,
     copied_items,
+    holds_loans,
     immutable,
     is_copy,
+    lendable_type,
     lent_empty,
     present,
     shared_items,
     show,
+    stored,
 )
 
+VIEWED = (ast.ListComp, ast.DictComp, ast.List, ast.Subscript, ast.Call)
+TABLES = (ListT, DictT, SetT)
 PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
     ast.List: (ListT, "append to it", "list[int] = []"),
     ast.Dict: (DictT, "set a key", "dict[str, int] = {}"),
@@ -61,6 +66,10 @@ def binding(n: ast.AST) -> tuple[ast.expr | None, ast.expr | None]:
     return (n.target, n.value) if isinstance(n, ast.AnnAssign) else (None, None)
 
 
+def needs_optional(literal: ast.expr) -> CompileError:
+    return error_at(literal, Code.OPTIONAL_VALUE, "`None` needs a `T | None` type here")
+
+
 STORED = "a field or a list element"
 
 
@@ -68,6 +77,7 @@ class Assignments(CheckContext):
     aliases: list[tuple[str, str]]
     uses: dict[ast.expr, Mode]
     partial: dict[str, tuple[ast.Name, ast.expr]]
+    nones: dict[str, ast.expr]
 
     def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
         if isinstance(target, ast.Name):
@@ -78,7 +88,8 @@ class Assignments(CheckContext):
     def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
         func, var = self.variable(target)
         var = var or self.module_value(target)
-        if self.starts_partial(target, value, var, annot):
+        annot = annot or self.learned_optional(func, target, var)
+        if self.starts_none(target, value, var, annot) or self.starts_partial(target, value, var, annot):
             return
         if var is None and annot is None and self.bindings.key(target) in self.partial:
             self.fill_by_assignment(target, value)
@@ -93,7 +104,7 @@ class Assignments(CheckContext):
                 "so it changes field by field and is not replaced whole",
                 help_only(f"assign the fields of `{target.id}`"),
             )
-        if self.module.modes.borrows(func.name, self.bindings.key(target)):
+        if self.borrows_slot(target):
             self.borrow_slot(target, value, annot or (var.type if var else None))
             return
         taken = self.module.modes.takes(func.name, self.bindings.key(target))
@@ -112,16 +123,93 @@ class Assignments(CheckContext):
         if isinstance(value, ast.Dict) and annot is None:
             self.displays[self.bindings.key(target)] = value
 
+    def borrows_slot(self, target: ast.Name) -> bool:
+        return self.module.modes.borrows(self.current().name, self.bindings.key(target))
+
+    def starts_none(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
+        func = self.current()
+        if var is not None and var.type == NONE and annot is None and not is_none(value):
+            self.learn_optional(func, target, value)
+        if annot is not None or not is_none(value) or func.name == INIT or (var is not None and var.type != NONE):
+            return False
+        if self.borrows_slot(target):
+            return False
+        self.nones.setdefault(self.bindings.key(target), value)
+        self.bind_local(func, target, var, self.none_read(value))
+        return True
+
+    def learned_optional(self, func: Func, target: ast.Name, var: Var | None) -> Type | None:
+        found = self.module.modes.optional.get((func.name, self.bindings.key(target)))
+        return OptT(found) if found is not None and var is None else None
+
+    def learn_optional(self, func: Func, target: ast.Name, value: ast.expr) -> None:
+        self.remember_optional(func, target, self.stored_value(value, None))
+
+    def remember_optional(self, func: Func, target: ast.Name, t: Type) -> None:
+        slot, known = (func.name, self.bindings.key(target)), self.module.modes.optional
+        if t != NONE and not holds_loans(t) and slot not in known:
+            known[slot] = present(t) or t
+            raise CompileError()
+
+    def learn_ahead(self, name: str) -> None:
+        func = self.current()
+        if not isinstance(func.node, ast.FunctionDef) or name in self.looking:
+            return
+        later = [n for n in own_nodes(func.node) if isinstance(n, ast.Assign) and self.gives_value_to(n, name)]
+        self.looking.add(name)
+        try:
+            for n in sorted(later, key=lambda n: (n.lineno, n.col_offset)):
+                self.learn_from(func, n)
+        finally:
+            self.looking.discard(name)
+
+    def learn_from(self, func: Func, s: ast.Assign) -> None:
+        try:
+            t = stored(self.expr(s.value, None, Mode.READ), s.value)
+        except CompileError:
+            return
+        self.remember_optional(func, only_name(s), t)
+
+    def gives_value_to(self, s: ast.Assign, name: str) -> bool:
+        target = s.targets[0]
+        known = isinstance(s.value, ast.Name | ast.Attribute | ast.Subscript | ast.Call | ast.Constant)
+        return (
+            len(s.targets) == 1
+            and isinstance(target, ast.Name)
+            and known
+            and self.bindings.key(target) == name
+            and not is_none(s.value)
+        )
+
     def lendable(self, value: ast.expr) -> ast.expr:
-        if isinstance(value, ast.ListComp):
+        if isinstance(value, VIEWED):
             self.viewable.add(value)
         return value
 
+    def gathers_lent(self, value: ast.expr) -> bool:
+        return value in self.comprehensions and self.comprehensions[value][0] in self.lent_gathers
+
     def list_kind(self, target: ast.Name, var: Var | None, value: ast.expr) -> Kind:
-        lent = value in self.comprehensions and self.comprehensions[value][0] in self.lent_gathers
+        lent = value in self.lent_items or self.gathers_lent(value)
         if var is not None and (var.kind is Kind.VIEW) != lent:
             raise self.item_ownership(target, lent)
         return Kind.VIEW if lent else Kind.LOCAL
+
+    def lendable_part(self, value: ast.expr) -> bool:
+        if isinstance(value, ast.Name):
+            var = self.named_variable(value)
+            return var is not None and var.kind in (Kind.LOOP, Kind.BORROW) and lendable_type(var.type)
+        if isinstance(value, ast.Attribute | ast.Subscript):
+            return self.is_member(value) and self.immovable(value) and lendable_type(self.place_type(value))
+        callee = self.called_function(value) if isinstance(value, ast.Call) else None
+        return callee is not None and callee.lends is not RefMode.NEVER and lendable_type(callee.ret)
+
+    def immovable(self, value: ast.expr) -> bool:
+        path = access_path(value)
+        root = self.named_variable(path[0]) if isinstance(path[0], ast.Name) else None
+        owned = root is not None and root.kind in (Kind.LOCAL, Kind.OWN)
+        indexed = any(isinstance(p, ast.Subscript) and isinstance(self.types.get(p.value), TABLES) for p in path)
+        return not owned or indexed
 
     def item_ownership(self, target: ast.Name, lent: bool) -> CompileError:
         held = "borrows its items" if lent else "owns its items"
@@ -159,6 +247,8 @@ class Assignments(CheckContext):
         self.types[target] = t
 
     def unfilled(self) -> None:
+        for literal in self.nones.values():
+            raise needs_optional(literal)
         for target, literal in self.partial.values():
             raise error_at(
                 target,

@@ -1,0 +1,7 @@
+error[borrow-conflict]: cannot change `users` while the list `top` still holds items borrowed from it
+  --> view_slice_source_cleared.py:13:5
+   |
+13 |     users.clear()
+   |     ^^^^^^^^^^^^^
+
+1 error

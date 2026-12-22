@@ -1,9 +1,3 @@
-error[shared-reference]: `sorted(d.values(), key=lambda p: p.n)` puts the same P objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
-  --> taken_items_shared.py:11:11
-   |
-11 |     print(sorted(d.values(), key=lambda p: p.n))
-   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
 error[shared-reference]: `max(d.values(), key=lambda p: p.n)` hands out the P objects that `d.values()` still holds in CPython; loop over `d.values()` and take `copy.deepcopy` of the item
   --> taken_items_shared.py:15:11
    |
@@ -16,4 +10,4 @@ error[shared-reference]: `yield from xs` hands out the P objects that `xs` still
 19 |     yield from xs
    |     ^^^^^^^^^^^^^
 
-3 errors
+2 errors

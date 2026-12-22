@@ -1,0 +1,8 @@
+error[borrowed-mutation]: cannot change `top`; its items belong to the lists it borrows from
+  --> view_slice_appended.py:13:5
+   |
+13 |     top.append(User("c", []))
+   |     ^^^
+   = help: collect `copy.deepcopy` of each item into a list of its own
+
+1 error

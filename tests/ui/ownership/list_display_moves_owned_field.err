@@ -1,0 +1,10 @@
+error[moved-value]: `a.tags` is used after it was moved
+  --> list_display_moves_owned_field.py:13:11
+   |
+12 |     rows = [a.tags]
+   |             ------ moved here
+13 |     print(a.tags)
+   |           ^^^^^^
+   = help: keep a copy: `a.tags.copy()` (unsafe fix)
+
+1 error

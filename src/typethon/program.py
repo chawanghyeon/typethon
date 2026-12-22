@@ -101,6 +101,7 @@ class LoopKind(Enum):
 class Destructure(Enum):
     SWAP = "swap"
     UNPACK = "unpack"
+    SPLIT = "split"
 
 
 class Gather(Enum):
@@ -214,6 +215,7 @@ class Intrinsic(Enum):
     POW_MOD = "pow_mod"
     APPEND = "append"
     APPEND_LENT = "append_lent"
+    DICT_SET_LENT = "dict_set_lent"
     POP = "pop"
     POP_AT = "pop_at"
     LIST_DEL = "list_del"
@@ -282,6 +284,8 @@ class Intrinsic(Enum):
     STR_INDEX = "str_index"
     STR_SLICE = "str_slice"
     LIST_SLICE = "list_slice"
+    LIST_VIEW = "list_view"
+    LIST_VIEW_TAKE = "list_view_take"
     STR_STEP = "str_step"
     LIST_STEP = "list_step"
     STR_NEXT = "str_next"

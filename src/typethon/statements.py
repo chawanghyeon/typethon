@@ -4,10 +4,13 @@ from typing import cast
 
 from typethon.astutil import (
     READ_BACK,
+    access_path,
+    all_leaves,
     assigned_target,
     is_none,
     method_call,
     placed,
+    plain_names,
     same_expression,
     side_by_side,
     source_text,
@@ -61,6 +64,7 @@ from typethon.types import (
     shared_items,
     show,
 )
+from typethon.unpacking import read_names
 
 DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)
 
@@ -72,6 +76,10 @@ def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
 
 def returns_nothing(func: Func, s: ast.Return) -> CompileError:
     return error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` returns None and cannot return a value")
+
+
+def is_field_path(e: ast.expr) -> bool:
+    return isinstance(e, ast.Attribute) and all(isinstance(p, ast.Attribute | ast.Name) for p in access_path(e))
 
 
 class Statements(CheckContext):
@@ -150,7 +158,28 @@ class Statements(CheckContext):
             and not stored_roots(target.elts) & index_names(target.elts)
         )
 
+    def splits(self, s: ast.Assign, target: ast.Tuple) -> bool:
+        value = s.value
+        if not isinstance(value, ast.Tuple) or s in self.unpacked or len(value.elts) != len(target.elts):
+            return False
+        names, read = plain_names(target.elts), read_names(value)
+        if len(names) != len(target.elts) or len(set(names)) != len(names) or read & set(names):
+            return False
+        calm = all(isinstance(e, ast.Constant | ast.Name) or is_field_path(e) for e in value.elts[1:])
+        return calm and any(map(self.lendable_part, all_leaves(value.elts)))
+
+    def split_parts(self, s: ast.Assign, target: ast.Tuple) -> None:
+        assert isinstance(s.value, ast.Tuple)
+        for part, elem in zip(target.elts, s.value.elts, strict=True):
+            self.assign(part, elem, None)
+        self.types[s.value] = TupleT(tuple(self.types[part] for part in target.elts))
+        self.uses[s.value] = Mode.OWN
+        self.destructures[s] = Destructure.SPLIT
+
     def unpack(self, s: ast.Assign, target: ast.Tuple) -> None:
+        if self.splits(s, target):
+            self.split_parts(s, target)
+            return
         func = self.current()
         known = [self.target_type(e) for e in target.elts]
         expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
