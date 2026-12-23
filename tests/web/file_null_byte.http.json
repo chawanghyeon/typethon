@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/image/notes.txt"},
+  {"method": "GET", "path": "/image/notes.txt%00.png"},
+  {"method": "HEAD", "path": "/image/notes.txt%00.png"},
+  {"method": "GET", "path": "/image/notes.txt%00.png", "headers": {"range": "bytes=0-3"}},
+  {"method": "GET", "path": "/note/notes.txt%00"},
+  {"method": "GET", "path": "/note/notes.txt"}
+]

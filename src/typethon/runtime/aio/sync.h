@@ -7,10 +7,7 @@ struct tt_syncobj {
     char *items;
     int64_t esize, first, count, cap;
     void (*drop_item)(void *);
-    tt_sleep deadline;
-    tt_task *owner;
-    tt_syncobj *outer;
-    bool expired;
+    tt_deadline *deadline;
 };
 
 typedef struct {
@@ -30,6 +27,7 @@ static void tt_sync_release(tt_syncobj *o) {
     for (int64_t i = 0; i < o->count && o->drop_item; i++) {
         o->drop_item(o->items + ((o->first + i) % o->cap) * o->esize);
     }
+    if (o->deadline) tt_deadline_end(o->deadline);
     tt_free(o->items);
     tt_free(o);
 }
@@ -211,45 +209,15 @@ static void *tt_sync_take(tt_syncobj *o) {
     return item;
 }
 
-static void tt_limits_check(tt_task *task) {
-    for (tt_syncobj *o = task->limits; o; o = o->outer) {
-        if (o->expired || o->deadline.due == TT_PAUSED || !tt_sleep_poll(&o->deadline, task)) continue;
-        o->expired = true;
-        tt_task_cancel(task);
-    }
-}
-
-static void tt_limit_leave(tt_syncobj *o) {
-    if (!o->owner) return;
-    tt_syncobj **at = &o->owner->limits;
-    while (*at && *at != o) at = &(*at)->outer;
-    if (*at) *at = o->outer;
-    o->owner = NULL;
-    o->outer = NULL;
-    tt_sleep_cancel(&o->deadline);
-    tt_sync_release(o);
-}
-
 static void tt_limit_start(tt_sync *h, double seconds, int line) {
-    tt_syncobj *o = h->obj;
-    tt_limits_hook = tt_limits_check;
-    o->owner = tt_current;
-    o->outer = tt_current->limits;
-    tt_current->limits = o;
-    o->expired = false;
-    o->refs++;
-    tt_sleep_start(&o->deadline, seconds);
-    if (o->deadline.due != TT_PAUSED) tt_sleep_poll(&o->deadline, tt_current);
+    if (h->obj->deadline) tt_raise(TT_RUNTIME_ERROR, "Timeout has already been entered", line);
+    else h->obj->deadline = tt_deadline_start(seconds, tt_current);
 }
 
 static void tt_limit_forever(tt_sync *h, int line) { tt_limit_start(h, NAN, line); }
 
-static void tt_limit_end(tt_sync *h, int line) { tt_limit_leave(h->obj); }
-
-static bool tt_limit_expired(tt_sync *h, int line) { return h->obj->expired; }
-
-static bool tt_limit_converts(tt_sync *h, int line) {
-    bool outside = false;
-    for (tt_syncobj *up = h->obj->outer; up; up = up->outer) outside = outside || up->expired;
-    return h->obj->expired && !outside;
+static bool tt_limit_end(tt_sync *h, int line) {
+    tt_deadline *d = h->obj->deadline;
+    h->obj->deadline = NULL;
+    return d && tt_deadline_end(d);
 }

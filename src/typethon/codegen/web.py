@@ -3,7 +3,8 @@ from dataclasses import dataclass, field
 
 from typethon.codegen.c_types import c_function, ctype, drop, mangle, zero
 from typethon.codegen.intrinsics import c_string
-from typethon.codegen.json import dropped, reader, writer
+from typethon.codegen.json import dropped, read_into
+from typethon.codegen.json_names import writer
 from typethon.codegen.web_readers import (
     file_reader,
     holds_files,
@@ -37,12 +38,14 @@ from typethon.middle.web_model import (
 )
 from typethon.openapi.document import ROOT_RAW, docs_page, openapi_bytes, redoc_page
 from typethon.openapi.pages import oauth2_redirect_page
-from typethon.openapi.schema import named_models
+from typethon.openapi.schema import definitions_of
 
 RESPONSE = ClassT("WebResponse")
 HTML = "text/html; charset=utf-8"
+PYDANTIC, JSONABLE, FIELDED, LINE = "pydantic", "jsonable", "fielded", "line"
+MODES = {"json": JSONABLE, "fielded": FIELDED}
 JSON_TYPE = "application/json"
-NO_ROW = "{NULL, NULL, NULL, NULL, 0, 0, NULL, false, 0}"
+NO_ROW = "{NULL, NULL, NULL, NULL, 0, 0, NULL, false, 0, -1, false}"
 MOUNT_REST = "/{path:path}"
 TEXT_CLASSES = {"HTMLResponse": HTML, "PlainTextResponse": "text/plain; charset=utf-8", "Response": None}
 MAIN = """int main(int argc, char **argv) {
@@ -53,11 +56,12 @@ MAIN = """int main(int argc, char **argv) {
     if (status >= 0) return status;
     BEFORE
     status = tt_web_run(&table, tt_web_app);
-    tt_handles_free_all();
     AFTER
+    tt_handles_free_all();
     tt_out_flush();
     tt_forget_raised();
     tt_check_allocs();
+    if (tt_unwinding) tt_report();
     return status;
 }"""
 
@@ -89,17 +93,19 @@ def text_answer(name: str, answer: Answer, media: str | None) -> str:
     return put(name, "tt_str *v, ", f"tt_text_put(&out, v->ptr, (size_t)v->len); {reply}")
 
 
-def sent_response(name: str, merged: bool, settled_status: bool = False) -> str:
+def sent_response(name: str, merged: Answer | None) -> str:
     header = "tt_web_header_text(c, &v->f_headers.f_names.data[i], &v->f_headers.f_values.data[i]);"
     params, status = f"void *request, {ctype(RESPONSE)} *v, int line", "v->f_status_code"
+    json = merged is not None and merged.spec.response_class == "JSONResponse"
     settled = (
-        ("" if settled_status else f"if ({status}.has) c->response->status = (int){status}.val;")
-        if merged
-        else f"c->response->status = {status}.has ? (int){status}.val : 200; c->direct = c->answered = true; "
+        f"if ({status}.has) tt_web_settle(c, (int){status}.val, {str(json).lower()});"
+        if merged is not None
+        else "if (c->answered) tt_web_reset(c); "
+        f"c->response->status = {status}.has ? (int){status}.val : 200; c->direct = c->answered = true; "
         "c->live = v->f_live && v->f_body.len == 0; "
         "tt_drop_str(&c->response->body); c->response->body = tt_str_new(v->f_body.ptr, v->f_body.len);"
     )
-    skipped = "if (c->direct) return; " if merged else ""
+    skipped = "if (c->direct) return; " if merged is not None else ""
     return (
         f"static void tt_web_{name}({params}) {{ (void)line; tt_web_ctx *c = tt_web_of(request); {skipped}{settled} "
         f"for (int64_t i = 0; i < v->f_headers.f_names.len; i++) {header} }}"
@@ -126,11 +132,13 @@ def subset(prog: Program, name: str, flags: ModelFlags, t: Type) -> tuple[str, C
 def reshaped(t: Type, model: Type, value: str, final: str) -> str:
     fail = "tt_raise_str(TT_VALUE_ERROR, tt_str_view(e.data.ptr, (int64_t)e.data.len), line);"
     return (
-        f"tt_text raw = {{0}}; {writer(t)}(&raw, {value}); tt_str text = tt_text_take(&raw); tt_json_doc doc = {{0}}; "
+        f"tt_text raw = {{0}}; tt_json_keep = true; {writer(t)}(&raw, {value}); tt_json_keep = false; "
+        "tt_str text = tt_jv_made(&raw); tt_json_doc doc = {0}; "
         f'tt_errors e = {{0}}; tt_loc at = {{NULL, "response", 0}}; {ctype(model)} r = {zero(model)}; '
-        f"tt_json_parse(&text, &doc); if (!{reader(model)}(doc.root, &r, &e, &at)) {fail} "
-        f"else {{ {final}(&out, &r); {dropped(model, '&r')} }} "
-        "tt_errors_drop(&e); tt_json_free(&doc); tt_drop_str(&text); if (tt_unwinding) { tt_free(out.ptr); return; }"
+        "tt_writing answer = tt_writing_begin(); tt_json *node = tt_jv(&text, &doc, line); "
+        f"if (!tt_unwinding) {{ {read_into(model, None, 'node, &r, &e, &at')} if (!ok && !tt_unwinding) {fail} }} "
+        f"tt_writing_set(&answer); if (!tt_unwinding) {{ {final} }} {dropped(model, '&r')} "
+        "tt_errors_drop(&e); tt_json_free(&doc); tt_drop_str(&text);"
     )
 
 
@@ -148,7 +156,7 @@ def text_type(answer: Answer, site: WebSite) -> str | None:
 def answer_function(name: str, answer: Answer, site: WebSite) -> str:
     status, kind, t = answer.spec.route.status_code, answer.spec.response_class, site.type
     if t == RESPONSE:
-        return sent_response(name, False)
+        return sent_response(name, None)
     if t == NONE:
         media = TEXT_CLASSES.get(kind, JSON_TYPE)
         return put(name, "", f"(void)out; tt_web_empty(request, {status}, {quoted(media)});")
@@ -157,41 +165,52 @@ def answer_function(name: str, answer: Answer, site: WebSite) -> str:
         return put(name, "tt_str *v, ", f"(void)out; {call}")
     if site.kind == "text" or (kind in TEXT_CLASSES and t == STR):
         return text_answer(name, answer, text_type(answer, site))
-    return put(name, f"{passed(t)[0]}, ", f"{written_value(name, answer, site)} {replied(status, JSON_TYPE)}")
+    made = f"{written_value(name, answer, site)} if (tt_unwinding) {{ tt_free(out.ptr); return; }}"
+    return put(name, f"{passed(t)[0]}, ", f"{made} {replied(status, JSON_TYPE)}")
+
+
+def moded_write(mode: str, flags: int, write: str) -> str:
+    options = f"tt_dump_flags = {flags};"
+    if mode != PYDANTIC:
+        options += f" tt_json_python_floats = true; tt_json_in_model = {int(mode == FIELDED)};"
+    return f"{options} {write}{' tt_json_unfit(&out, line);' if mode in (JSONABLE, FIELDED) else ''}"
+
+
+def answer_mode(spec: RouteSpec) -> str:
+    return JSONABLE if spec.python else FIELDED if spec.explicit else PYDANTIC
 
 
 def written_value(name: str, answer: Answer, site: WebSite) -> str:
-    value, model, flags = passed(site.type)[1], modeled(answer, site), answer.spec.flags.bits
-    whole = fields_of(answer.spec.flags) is None
-    if model is not None:
-        write = reshaped(site.type, model, value, writer(model) if whole else subset_name(name))
-    else:
-        write = f"{writer(site.type) if whole else subset_name(name)}(&out, {value});"
-    body = f"tt_dump_flags = {flags}; {write} tt_dump_flags = 0;" if flags else write
-    return styled(answer.spec.style, body)
+    spec, model, mode = answer.spec, modeled(answer, site), answer_mode(answer.spec)
+    t, value = site.type, passed(site.type)[1]
+    final = writer(model or t) if fields_of(spec.flags) is None else subset_name(name)
+    write = styled(spec.style, f"{final}(&out, {value if model is None else '&r'});")
+    write = moded_write(mode, spec.flags.bits, write)
+    return writing(write if model is None else reshaped(t, model, value, write))
 
 
 def styled(style: int, write: str) -> str:
     if not style:
         return write
-    return f"tt_json_style = {style & RUNTIME}; {write} tt_json_restyle(&out, line); tt_json_style = 0;"
+    return f"tt_json_style = {style & RUNTIME}; {write} tt_json_restyle(&out, line);"
 
 
-def written(t: Type, python: bool, flags: int = 0) -> tuple[str, str]:
+def writing(body: str) -> str:
+    return f"tt_writing was = tt_writing_begin(); {body} tt_writing_set(&was);"
+
+
+def written(t: Type, mode: str, flags: int = 0) -> tuple[str, str]:
     param, value = passed(t)
-    flag = str(python).lower()
-    pick, reset = (f"tt_dump_flags = {flags}; ", " tt_dump_flags = 0;") if flags else ("", "")
-    floats = f"tt_json_python_floats = {flag}; {pick}{writer(t)}(&out, {value}); tt_json_python_floats = false;"
-    return param, floats + reset
+    return param, writing(moded_write(mode, flags, f"{writer(t)}(&out, {value});"))
 
 
-def dumped(name: str, t: Type, python: bool, flags: int = 0, spaced: bool = False) -> str:
-    param, write = written(t, python, flags)
+def dumped(name: str, t: Type, mode: str, flags: int = 0) -> str:
+    param, write = written(t, mode, flags)
     head = f"static tt_str tt_web_{name}({param}, int line)"
     spaces = (
         "tt_str j = tt_text_take(&out); tt_str s = tt_web_dumps(&j, -1, true, false, line); tt_drop_str(&j); return s;"
     )
-    done = spaces if spaced else "return tt_text_take(&out);"
+    done = f"if (tt_unwinding) return tt_jv_made(&out); {spaces if mode == LINE else 'return tt_text_take(&out);'}"
     return f"{head} {{ (void)line; tt_text out = {{0}}; {write} {done} }}"
 
 
@@ -208,14 +227,18 @@ def unset(name: str, t: Type) -> str:
 def to_json(name: str, site: WebSite) -> str:
     t, wrap = site.type, site.model
     kept = "r" if wrap is None else f"tt_some_{mangle(wrap)}(r)"
-    made = f"{ctype(JSONV)} r = {{0}}; r.f_text = tt_text_str(&out); r.f_objects = tt_json_objects; return {kept};"
-    param, write = ("", 'tt_json_puts(&out, "null");') if t == NONE else written(t, True)
+    made = f"{ctype(JSONV)} r = {{0}}; r.f_text = tt_text_str(&out); r.f_objects = objects; return {kept};"
+    param, value = ("", "") if t == NONE else passed(t)
+    write = 'tt_json_puts(&out, "null");' if t == NONE else f"{writer(t)}(&out, {value});"
+    options = f"tt_json_python_floats = tt_json_keep = true; tt_json_objects = {str(site.k == 1).lower()};"
+    body = f"bool objects; {writing(f'{options} {write} objects = tt_json_objects;')}"
+    failed = f"if (tt_unwinding) {{ tt_free(out.ptr); return {zero(wrap or JSONV)}; }}"
     head = f"static {ctype(wrap or JSONV)} tt_web_{name}({param + ', ' if param else ''}int line)"
-    return f"{head} {{ (void)line; tt_text out = {{0}}; tt_json_objects = {str(site.k == 1).lower()}; {write} {made} }}"
+    return f"{head} {{ (void)line; tt_text out = {{0}}; {body} {failed} {made} }}"
 
 
 def from_json(name: str, t: Type) -> str:
-    call = f"tt_model_loads_{mangle(t)}(&v->f_text, line)"
+    call = f"tt_model_loads_{mangle(t)}(&v->f_text, true, line)"
     return f"static {ctype(t)} tt_web_{name}({ctype(JSONV)} *v, int line) {{ return {call}; }}"
 
 
@@ -234,13 +257,13 @@ def typed_function(name: str, site: WebSite) -> str:
     if site.kind in TYPED:
         return TYPED[site.kind](name, site.type)
     if site.kind == "send":
-        return sent_response(name, False)
-    return dumped(name, site.type, site.kind == "json", site.k)
+        return sent_response(name, None)
+    return dumped(name, site.type, MODES.get(site.kind, PYDANTIC), site.k)
 
 
 def lined(prog: Program, name: str, site: WebSite) -> str:
     model = site.k == 1 and isinstance(site.type, ClassT) and site.type.name in prog.models
-    return dumped(name, site.type, not model, 0, not model)
+    return dumped(name, site.type, PYDANTIC if model else LINE)
 
 
 def site_function(prog: Program, server: WebServer | None, name: str, site: WebSite) -> str:
@@ -267,7 +290,7 @@ def served_function(prog: Program, server: WebServer, name: str, site: WebSite) 
     if site.kind in ("given", "read"):
         return param_function(prog, server.reads[site.k], name, site)
     if site.kind == "merge":
-        return sent_response(name, True, server.answers[site.k].spec.settles_status)
+        return sent_response(name, server.answers[site.k])
     if site.kind in ("respond", "text", "empty"):
         return answer_function(name, server.answers[site.k], site)
     return None
@@ -281,7 +304,7 @@ def cross(prog: Program, server: WebServer | None, out: Crossing, name: str, sit
         assert server is not None
         out.read.append(site.type)
         out.constrained.append((site.type, server.reads[site.k].param.info.constraints))
-    elif site.kind in ("respond", "json", "dump", "to_json", "line_typed", "line") and site.type not in (
+    elif site.kind in ("respond", "json", "dump", "fielded", "to_json", "line_typed", "line") and site.type not in (
         NONE,
         RESPONSE,
     ):
@@ -317,9 +340,9 @@ class Page:
 
 
 def described(prog: Program, server: WebServer) -> None:
-    models = named_models(prog)
+    named = definitions_of(prog)
     for app in server.apps:
-        app.models = models
+        app.named = named
     for site in prog.web_sites:
         if site.kind == "read":
             server.reads[site.k].param.info.type = site.type
@@ -346,18 +369,21 @@ def methods_array(name: str, methods: tuple[str, ...]) -> str:
 
 def page_row(page: Page) -> str:
     body, n = c_string(page.body)
-    return f"{{{quoted(page.path)}, tt_web_page_methods, {quoted(page.media)}, {body}, {n}, 0, NULL, false, 0}}"
+    return (
+        f"{{{quoted(page.path)}, tt_web_page_methods, {quoted(page.media)}, {body}, {n}, 0, NULL, false, 0, -1, false}}"
+    )
 
 
 def route_row(index: int, spec: RouteSpec) -> str:
-    socket = str(spec.route.websocket).lower()
+    socket, reads = str(spec.route.websocket).lower(), str(spec.reads).lower()
+    most = -1 if spec.route.max_body is None else spec.route.max_body
     head = f"{{{quoted(spec.route.path)}, tt_web_methods_{index}, NULL, NULL, 0, {index + 1}, NULL"
-    return f"{head}, {socket}, {spec.route.low}}}"
+    return f"{head}, {socket}, {spec.route.low}, {most}, {reads}}}"
 
 
 def mount_row(mount: Mount, child: str) -> str:
     pattern = mount.path + MOUNT_REST
-    return f"{{{quoted(pattern)}, NULL, NULL, NULL, 0, 0, &{child}, false, 0}}"
+    return f"{{{quoted(pattern)}, NULL, NULL, NULL, 0, 0, &{child}, false, 0, -1, false}}"
 
 
 def mounted_root(parent: str, path: str) -> str:
@@ -456,6 +482,7 @@ def web_main(prog: Program) -> list[str]:
     texts, filled, freed = runtime_texts(prog.web)
     lines, before, after = [*texts, *lines], before + filled, after + freed
     life = [*lifespan_job(prog), *inner_job(prog)]
+    before += "" if prog.web.raw_bodies else " tt_http_body_cap = tt_web_body_cap;"
     before += " tt_http_lifespan = tt_web_life_new;" if "$lifespan" in prog.funcs else ""
     made = f"job->request = {c_function('$make_request')}((int64_t)(intptr_t)&job->ctx); "
     plain = "job->request.f_handle = (int64_t)(intptr_t)&job->ctx; "

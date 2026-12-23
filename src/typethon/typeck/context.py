@@ -117,6 +117,7 @@ class CheckContext(ABC):
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     matches: dict[ast.If, Matched]
     narrowed: Narrowed
+    unwrapped: dict[ast.expr, Type]
     otherwise: dict[ast.If, Narrowed]
     record_nodes: dict[str, ast.ClassDef]
     resolving: set[str]
@@ -518,6 +519,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def kill_paths(self, changed: set[str | None], lent: set[str | None]) -> None: ...
+
+    @abstractmethod
+    def require_same_target(self, target: ast.expr, value: ast.expr) -> None: ...
 
     @abstractmethod
     def narrowed_type(self, e: ast.Name | ast.Attribute, t: Type) -> Type: ...

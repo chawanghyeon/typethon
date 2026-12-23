@@ -5,6 +5,10 @@ class BadGzipFile(OSError):
     pass
 
 
+class error(Exception):
+    pass
+
+
 SYSTEM_BYTE: int = 0
 STAMPED: int = 0
 
@@ -38,8 +42,15 @@ def decompress(data: bytes) -> bytes:
         status = ttfs__zlib_status()
         if status == -5:
             raise EOFError("Compressed file ended before the end-of-stream marker was reached")
+        message = ttfs__zlib_message()
+        if message == "incorrect data check":
+            raise BadGzipFile("CRC check failed")
+        if message == "incorrect length check":
+            raise BadGzipFile("Incorrect length of data produced")
+        if message == "unknown compression method":
+            raise BadGzipFile("Unknown compression method")
         if status != 0:
-            raise BadGzipFile(f"Error {status} while decompressing data: {ttfs__zlib_message()}")
+            raise error(f"Error {status} while decompressing data: {message}")
         out.append(chunk)
         rest = rest[ttfs__zlib_used() :].lstrip(b"\x00")
     return b"".join(out)

@@ -120,7 +120,7 @@ static void tt_ws_drain(tt_hconn *c, tt_ws *ws) {
     int pushed = 1;
     while (pushed > 0 && c->out_pos < (int64_t)c->out.len) pushed = tt_conn_push(c);
     if (pushed < 0) ws->dead = true;
-    if (c->out_pos == (int64_t)c->out.len) c->out.len = (size_t)(c->out_pos = 0);
+    tt_conn_settle(c);
     if ((int64_t)c->out.len - c->out_pos > TT_WS_BACKLOG) ws->dead = true;
     if (!ws->dead) return;
     c->out.len = (size_t)(c->out_pos = 0);
@@ -279,8 +279,9 @@ static int tt_ws_data(tt_ws *ws, const tt_ws_head *h, const unsigned char *d) {
 }
 
 static int tt_ws_frame(tt_hconn *c, tt_ws *ws) {
-    unsigned char *p = (unsigned char *)c->in + c->in_pos, *data;
     int64_t avail = c->in_len - c->in_pos;
+    if (avail < 2) return TT_WSP_NEED;
+    unsigned char *p = (unsigned char *)c->in + c->in_pos, *data;
     tt_ws_head h = {0};
     int state = tt_ws_head_read(ws, p, avail, &h);
     if (state != TT_WSP_OK) return state;
@@ -288,6 +289,7 @@ static int tt_ws_frame(tt_hconn *c, tt_ws *ws) {
     data = p + h.head;
     for (int64_t i = 0; i < h.len; i++) data[i] ^= h.mask[i & 3];
     c->in_pos += h.head + h.len;
+    c->spent += TT_HTTP_COST;
     return h.op >= 8 ? tt_ws_control(c, ws, h.op, data, h.len) : tt_ws_data(ws, &h, data);
 }
 
@@ -298,6 +300,7 @@ static bool tt_ws_reading(tt_ws *ws) {
 static void tt_ws_pump(tt_hconn *c) {
     tt_ws *ws = c->ws;
     while (tt_ws_reading(ws) && ws->kind == TT_WSK_NONE && !ws->gone) {
+        if (tt_conn_spent(c)) break;
         int state = tt_ws_frame(c, ws);
         if (state == TT_WSP_OK) continue;
         if (state == TT_WSP_FAIL) break;
@@ -313,6 +316,8 @@ static void tt_ws_sink(tt_hconn *c, tt_ws *ws) {
     char scrap[4096];
     for (;;) {
         ssize_t got = read(c->fd, scrap, sizeof scrap);
+        if (got > 0) c->spent += got;
+        if (tt_conn_spent(c)) return;
         if (got > 0 || (got < 0 && errno == EINTR)) continue;
         if (tt_http_full(got)) return;
         ws->eof = true;
@@ -352,12 +357,17 @@ static void tt_ws_access(tt_hconn *c, const char *tail) {
     tt_free(entry.ptr);
 }
 
-static void tt_ws_answer(tt_hconn *c, int status, const char *text) {
+static void tt_ws_answer(tt_hconn *c, int status, const char *text, const tt_str *url) {
     tt_text *o = &c->out;
     char tail[16];
     tt_http_putf(o, "HTTP/1.1 %d %s\r\nDate: ", status, tt_http_phrase(status));
     tt_http_put(o, tt_http_date());
     tt_http_putf(o, "\r\nConnection: close\r\nContent-Length: %zu\r\n", strlen(text));
+    if (url != NULL && url->len > 0) {
+        tt_http_put(o, "location: ");
+        tt_text_put(o, url->ptr, (size_t)url->len);
+        tt_http_put(o, "\r\n");
+    }
     tt_http_put(o, "Content-Type: text/plain; charset=utf-8\r\n\r\n");
     tt_http_put(o, text);
     c->keep = false;
@@ -365,8 +375,8 @@ static void tt_ws_answer(tt_hconn *c, int status, const char *text) {
     tt_ws_access(c, tail);
 }
 
-static void tt_ws_reject(tt_hconn *c, tt_ws *ws, int status, const char *text) {
-    tt_ws_answer(c, status, text);
+static void tt_ws_reject(tt_hconn *c, tt_ws *ws, int status, const char *text, const tt_str *url) {
+    tt_ws_answer(c, status, text, url);
     ws->rejected = true;
     ws->app = TT_WSA_CLOSED;
     tt_ws_gone(ws, 1006, "", 0);
@@ -434,7 +444,7 @@ static bool tt_ws_upgrade(tt_hconn *c) {
     if (!tt_ws_requested(&c->req)) return false;
     if (!tt_ws_check(c, &key, msg)) {
         snprintf(text, sizeof text, "Failed to open a WebSocket connection: %s.\n", msg);
-        tt_ws_answer(c, 400, text);
+        tt_ws_answer(c, 400, text, NULL);
         c->phase = TT_PH_WRITE;
         c->out_pos = 0;
         tt_conn_stall(c);
@@ -494,7 +504,7 @@ static void tt_ws_over(tt_hconn *c, tt_ws *ws) {
     ws->ctx = NULL;
     if (ws->app == TT_WSA_NEW) {
         if (!ws->failed) tt_http_log("ERROR", "ASGI callable returned without completing handshake.");
-        tt_ws_reject(c, ws, 500, "Internal Server Error");
+        tt_ws_reject(c, ws, 500, "Internal Server Error", NULL);
     }
     tt_ws_gone(ws, 1006, "", 0);
 }
@@ -541,6 +551,7 @@ static void tt_ws_arm(tt_ws *ws, tt_task *self) {
 }
 
 static int tt_ws_block(tt_hconn *c, tt_ws *ws, tt_task *self) {
+    tt_conn_slim(c);
     bool pending = c->out_pos < (int64_t)c->out.len, reading = tt_ws_reading(ws);
     if (c->app != NULL) reading = reading && ws->kind == TT_WSK_NONE && !ws->gone;
     else reading = reading && ws->close_sent && !ws->close_rcvd;
@@ -564,8 +575,6 @@ static int tt_ws_poll(tt_hconn *c, tt_task *self) {
     if (c->app == NULL && tt_ws_done(c, ws)) return tt_ws_end(c, ws);
     return tt_ws_block(c, ws, self);
 }
-
-static void tt_ws_deny(tt_ws *ws) { tt_ws_reject(ws->conn, ws, 403, ""); }
 
 static void tt_ws_release(tt_hconn *c) {
     if (c->ws == NULL) return;
@@ -741,7 +750,7 @@ static int64_t tt_web_ws_close(int64_t handle, int64_t code, tt_str *reason, int
     if (ws == NULL) return 1;
     if (ws->app == TT_WSA_CLOSED) return 2;
     if (ws->app == TT_WSA_NEW) {
-        tt_ws_reject(ws->conn, ws, 403, "");
+        tt_ws_reject(ws->conn, ws, 403, "", NULL);
         return 0;
     }
     if (!tt_ws_code_valid(code) || reason->len > 123) return 3;
@@ -756,6 +765,14 @@ static tt_ws *tt_ws_of(void *request) { return tt_web_of(request)->request->ws; 
 static void tt_web_ws_abort(void *request, int64_t code, tt_str *reason, int line) {
     tt_ws *ws = tt_ws_of(request);
     if (ws != NULL && ws->app != TT_WSA_CLOSED) tt_web_ws_close(ws->handle, code, reason, line);
+}
+
+static void tt_web_ws_refuse(void *request, tt_str *url, int line) {
+    (void)line;
+    tt_ws *ws = tt_ws_of(request);
+    if (ws == NULL || ws->app != TT_WSA_NEW) return;
+    if (url->len == 0) tt_ws_reject(ws->conn, ws, 400, "Invalid host header", NULL);
+    else tt_ws_reject(ws->conn, ws, 307, "", url);
 }
 
 static void tt_web_ws_fail(void *request, tt_str *text, int line) {

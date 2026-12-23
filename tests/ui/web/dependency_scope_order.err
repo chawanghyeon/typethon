@@ -1,0 +1,8 @@
+error[invalid-arguments]: `first` with `scope="function"` ends before the answer is sent, and `second`, which starts after it, ends after the answer is sent
+  --> dependency_scope_order.py:18:69
+   |
+18 | async def read(a: Annotated[str, Depends(first, scope="function")], b: Annotated[str, Depends(second)]) -> str:
+   |                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: put `second` before `first`, or give both the same scope
+
+1 error

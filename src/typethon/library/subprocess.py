@@ -128,6 +128,24 @@ def flags_of(out_mode: int, err_mode: int, stdin: int | None, has_input: bool, h
     return flags
 
 
+def settings(env: dict[str, str] | None) -> list[str]:
+    pairs: list[str] = []
+    if env is None:
+        return pairs
+    for key, value in env.items():
+        if "=" in key:
+            raise ValueError("illegal environment variable name")
+        pairs.append(key + "=" + value)
+    return pairs
+
+
+def packed(items: list[str]) -> str:
+    for item in items:
+        if "\x00" in item:
+            raise ValueError("embedded null byte")
+    return "\x00".join(items)
+
+
 def execute(
     args: str | list[str],
     stdin: int | None,
@@ -151,15 +169,12 @@ def execute(
     if input_data is not None and stdin is not None:
         raise ValueError("stdin and input arguments may not both be used.")
     argv = command(args, shell)
-    for item in argv:
-        if "\x00" in item:
-            raise ValueError("embedded null byte")
+    pairs = settings(env)
     flags = flags_of(out_mode, err_mode, stdin, input_data is not None, env is not None, cwd is not None)
-    pairs: list[str] = [] if env is None else [key + "=" + value for key, value in env.items()]
     limit = -1.0 if timeout is None else max(timeout, 0.0)
     code = ttfs__proc_run(
-        "\x00".join(argv),
-        "\x00".join(pairs),
+        packed(argv),
+        packed(pairs),
         "" if cwd is None else cwd,
         b"" if input_data is None else input_data,
         flags,

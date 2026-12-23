@@ -1,0 +1,8 @@
+error[invalid-arguments]: `session` ends after the answer is sent, so it cannot use `connected`, whose `scope="function"` ends before it
+  --> dependency_scope_nested.py:13:13
+   |
+13 | def session(connected: Annotated[str, Depends(connection, scope="function")]) -> Iterator[str]:
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give `session` the scope `"function"` too, or take it from `connected`
+
+1 error

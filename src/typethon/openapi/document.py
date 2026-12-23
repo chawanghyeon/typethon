@@ -18,6 +18,7 @@ from typethon.middle.web_model import (
     WebApp,
     path_format,
 )
+from typethon.openapi.flat_models import Asked, refer_models
 from typethon.openapi.order import ordered
 from typethon.openapi.pages import RedocPage, SwaggerPage, redoc_html, swagger_page
 from typethon.openapi.schema import (
@@ -26,10 +27,13 @@ from typethon.openapi.schema import (
     VALIDATION,
     Json,
     SchemaBook,
+    annotation_of,
+    blank_class,
     is_model_ref,
     jsonable,
     mapping,
 )
+from typethon.syntax.annotation_parts import unannotated
 
 METHODS_WITH_BODY = {"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"}
 STATUS_RANGES = {
@@ -108,8 +112,8 @@ def response_model(model: object) -> Type | None:
     return model if isinstance(model, Type) else None
 
 
-def blank_class(name: str) -> ast.ClassDef:
-    return ast.ClassDef(name=name, bases=[], keywords=[], body=[], decorator_list=[])
+def is_reference(schema: object) -> bool:
+    return isinstance(schema, dict) and "$ref" in schema
 
 
 def media_type(params: list[RouteParam]) -> str:
@@ -245,17 +249,19 @@ class Builder:
     book: SchemaBook = field(init=False)
 
     def __post_init__(self) -> None:
-        self.book = SchemaBook(dict(self.app.models), separate=self.app.separate_schemas)
+        self.book = SchemaBook(
+            replace(self.app.named, models=dict(self.app.named.models)), separate=self.app.separate_schemas
+        )
 
     def is_model(self, t: Type) -> bool:
-        return isinstance(t, ClassT) and is_model_ref(t) and t.name in self.book.models
+        return isinstance(t, ClassT) and is_model_ref(t) and t.name in self.book.named.models
 
     def model_param(self, p: RouteParam) -> Model | None:
         t = required_type(p.info.type)
         if p.kind is ParamKind.PATH or not self.is_model(t):
             return None
         assert isinstance(t, ClassT)
-        return self.book.models[t.name]
+        return self.book.named.models[t.name]
 
     def parameter(self, group: str, info: ModelField, name: str, required: bool, titled: str | None = None) -> Json:
         schema = self.book.field_schema(info, VALIDATION, titled or name)
@@ -296,24 +302,52 @@ class Builder:
         members = members_of(t)
         if not all(self.is_model(m) for m in members):
             return []
-        return [self.book.models[m.name] for m in members if isinstance(m, ClassT)]
+        return [self.book.named.models[m.name] for m in members if isinstance(m, ClassT)]
+
+    def same_model(self, p: RouteParam, first: RouteParam) -> bool:
+        written = unannotated(annotation_of(p.info.node))
+        return bool(self.form_models(p)) and p.info.type == first.info.type and not isinstance(written, ast.BinOp)
 
     def embeds(self, params: list[RouteParam]) -> bool:
         first = params[0]
         if len({p.name for p in params}) > 1 or first.embed:
             return True
         if self.form_models(first):
-            return False
+            return not all(self.same_model(p, first) for p in params[1:])
         return first.kind in (ParamKind.FORM, ParamKind.FILE) and not self.is_model(first.info.type)
 
     def absent_form(self, models: list[Model]) -> Json:
         if any(m.extra in ("allow", "forbid") for m in models):
             return {"maxProperties": 0}
-        names = sorted({f.key for m in models for f in m.fields})
+        names = sorted({key for m in models for f in m.fields for key in m.accepted_keys(f)})
         return {"not": {"anyOf": [{"required": [n]} for n in names]}} if names else {}
 
+    def form_schema(self, p: RouteParam) -> Json:
+        schema = self.book.field_schema(filed(p), VALIDATION, p.name)
+        if "$ref" not in schema:
+            schema["title"] = p.info.title or p.name.replace("_", " ").title()
+        return self.book.without_repeats(schema)
+
+    def several_names(self, model: Model) -> Json | None:
+        several = {f.key: keys for f in model.fields if f.required and len(keys := model.accepted_keys(f)) > 1}
+        if not several:
+            return None
+        definition = self.book.defs[(model.name, VALIDATION)]
+        single = [f.key for f in model.fields if f.required and f.key not in several]
+        choices = [{"anyOf": [{"required": [key]} for key in keys]} for keys in several.values()]
+        return {**copy.deepcopy(definition), "required": single, "allOf": choices}
+
+    def accepting(self, schema: Json, models: list[Model]) -> Json:
+        inline = self.several_names(models[0]) if len(models) == 1 else None
+        if inline is None:
+            return schema
+        options = schema.get("anyOf")
+        if isinstance(options, list):
+            return {**schema, "anyOf": [inline if is_reference(option) else option for option in options]}
+        return {**inline, **{key: value for key, value in schema.items() if key != "$ref"}}
+
     def form_conditions(self, p: RouteParam, models: list[Model]) -> list[Json]:
-        schema = self.book.field_schema(p.info, VALIDATION, p.name)
+        schema = self.accepting(self.form_schema(p), models)
         schema.pop("default", None)
         if not isinstance(p.info.type, OptT):
             return [schema]
@@ -333,7 +367,7 @@ class Builder:
             if models:
                 conditions += self.form_conditions(p, models)
                 continue
-            schema = self.book.field_schema(filed(p), VALIDATION, p.name)
+            schema = self.form_schema(p)
             if p.info.key in properties:
                 conditions.append({"properties": {p.info.key: schema}})
             else:
@@ -347,7 +381,7 @@ class Builder:
             built["required"] = required
         built["allOf"] = conditions
         self.book.defs[(name, VALIDATION)] = built
-        return self.book.refer(name, VALIDATION, False)
+        return self.book.refer(name, VALIDATION)
 
     def groups_form(self, params: list[RouteParam]) -> bool:
         found = [p for p in params if self.form_models(p)]
@@ -356,8 +390,8 @@ class Builder:
     def embedded_body(self, route: Route, params: list[RouteParam]) -> Json:
         name = f"Body_{unique_id(route)}"
         fields = {p.name: filed(p) for p in params}
-        self.book.models[name] = Model(name, list(fields.values()), blank_class(name))
-        return self.book.refer(name, VALIDATION, False)
+        self.book.named.models[name] = Model(name, list(fields.values()), blank_class(name))
+        return self.book.refer(name, VALIDATION)
 
     def request_body(self, route: Route, params: list[RouteParam]) -> Json | None:
         if not params:
@@ -468,10 +502,38 @@ class Builder:
 
     def callbacks(self, route: Route) -> Json:
         found: Json = {}
+        kept = self.validation_used, dict(self.schemes)
         for callback in route.callbacks:
             path = self.path_item(callback) if callback.include_in_schema else {}
             found[callback.name] = {callback.path: path}
+        self.validation_used, self.schemes = kept
         return found
+
+    def parameter_fields(self, route: Route) -> list[ModelField]:
+        found: list[ModelField] = []
+        for p in (p for group in collect(route).fields.values() for p in group):
+            model = self.model_param(p)
+            found += [p.info] if model is None else model.fields
+        return found
+
+    def answer_fields(self, route: Route) -> list[ModelField]:
+        models = (response_model(extra.get("model")) for extra in route.responses.values())
+        found = [ModelField(route.name, model, route.node) for model in models if model is not None]
+        if route.returns is not None and route.returns != NONE:
+            found.append(ModelField(route.name, route.returns, response_node(route)))
+        if route.stream_item is not None:
+            found.append(ModelField(route.name, route.stream_item, route.node))
+        return found
+
+    def asked(self, route: Route) -> list[Asked]:
+        if not route.include_in_schema:
+            return []
+        body = flat_body(route.params, route_dependencies(route))
+        alone = not body or not (self.embeds(body) or self.groups_form(body))
+        found = [field for callback in route.callbacks for field in self.asked(callback)]
+        found += [Asked(filed(p), VALIDATION, alone) for p in body]
+        found += [Asked(info, SERIALIZATION) for info in self.answer_fields(route)]
+        return found + [Asked(info, VALIDATION) for info in self.parameter_fields(route)]
 
     def add_route(self, route: Route, into: dict[str, dict[str, Json]] | None = None) -> None:
         item = (self.paths if into is None else into).setdefault(path_format(route.path), {})
@@ -497,6 +559,7 @@ class Builder:
             if route.include_in_schema:
                 self.add_route(route)
         webhooks = self.webhook_items()
+        refer_models([a for route in (*self.app.routes, *self.app.webhooks) for a in self.asked(route)], self.book)
         draft: Json = {"openapi": "3.1.0", "info": self.info(), "paths": self.paths}
         if webhooks:
             draft["webhooks"] = webhooks

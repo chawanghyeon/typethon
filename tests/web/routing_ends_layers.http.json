@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/run"},
+  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/save"},
+  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/save?kind=failed"},
+  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/run?kind=failed"},
+  {"method": "GET", "path": "/log", "delay": 0.3}
+]

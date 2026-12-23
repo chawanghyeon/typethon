@@ -77,6 +77,12 @@ def run_cpython(code: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def runs_as_cpython(code: str, workdir: Path) -> int:
+    got, want = run_native(code, workdir), run_cpython(code)
+    assert (got.returncode, got.stdout) == (PANIC[want.returncode], want.stdout)
+    return want.returncode
+
+
 def build_extension(code: str, workdir: Path, name: str = "mod", origin: Origin | None = None) -> Path:
     out = workdir / f"{name}{sysconfig.get_config_var('EXT_SUFFIX')}"
     driver.build_extension(code, out, origin=origin)

@@ -27,6 +27,7 @@ EXCEPTION_RENDERS: dict[Intrinsic, str] = {
     Intrinsic.ADD_NOTE: "tt_exception_add_note({0}, {1})",
     Intrinsic.EXC_OF: "tt_exception_of_{m}({0}, {line})",
     Intrinsic.EXC_HELD: "tt_copy_exception({0})",
+    Intrinsic.UNHANDLE: "tt_unhandled({0})",
 }
 TRACKED = (Intrinsic.EXC_CONTEXT, Intrinsic.EXC_SUPPRESSED)
 
@@ -38,7 +39,8 @@ def class_names(prog: Program) -> str:
 
 
 def family_test(prog: Program, family: str) -> str:
-    names = [n for n in [*EXCEPTIONS, *prog.exceptions] if family in ancestors(n, prog.exceptions)]
+    lines = {n: ancestors(n, prog.exceptions) for n in [*EXCEPTIONS, *prog.exceptions]}
+    names = [n for n, line in lines.items() if family in line and "TimeoutError" not in line]
     return " || ".join(f"e->error == {exception_code(prog, n)}" for n in names)
 
 
@@ -93,7 +95,8 @@ def link_functions() -> list[str]:
 def make_functions() -> list[str]:
     raised = (
         "static tt_exception tt_made(tt_suspended kept, tt_error error) "
-        "{ tt_raised.error = error; tt_exception e = tt_take(); tt_release_chain(&e); tt_close_end(kept); return e; }"
+        "{ tt_raised.error = error; tt_exception e = tt_take(); tt_release_chain(&e); tt_identify(&e); "
+        "tt_close_end(kept); return e; }"
     )
     begun = (
         "static tt_suspended tt_made_begin(void) { tt_suspended kept = {tt_unwinding, tt_raised}; "
@@ -101,7 +104,8 @@ def make_functions() -> list[str]:
     )
     text = (
         "static tt_exception tt_make_exception(tt_error error, tt_str *msg) { tt_exception e = {0}; e.error = error; "
-        "tt_keep(&e.text, msg ? *msg : tt_no_str(), 0); e.key = msg ? TT_NO_KEY : TT_NO_ARGS; return e; }"
+        "tt_keep(&e.text, msg ? *msg : tt_no_str(), 0); e.key = msg ? TT_NO_KEY : TT_NO_ARGS; tt_identify(&e); "
+        "return e; }"
     )
     keys = [
         f"static tt_exception tt_make_key_{name}(tt_error error, {'tt_str *' if t == STR else ctype(t) + ' '}k) "
@@ -113,10 +117,11 @@ def make_functions() -> list[str]:
 
 def exception_functions(prog: Program) -> list[str]:
     shown = [
-        "static tt_str tt_exception_str(tt_exception *e) { "
+        "static tt_str tt_exception_str(tt_exception *e) { if (e->shown) return e->shown(e->data); "
         'return e->key == TT_NO_ARGS ? tt_str_new("", 0) : tt_copy_str(&e->text); }',
         "static tt_str tt_str_cstr(const char *s) { return tt_str_new(s, (int64_t)strlen(s)); }",
-        "static void tt_print_exception(tt_exception *e) { if (e->key != TT_NO_ARGS) tt_print_str(&e->text); }",
+        "static void tt_print_exception(tt_exception *e) { if (tt_unwinding) return; "
+        "tt_str text = tt_exception_str(e); if (!tt_unwinding) tt_print_str(&text); tt_drop_str(&text); }",
         "static bool tt_eq_exception(tt_exception *a, tt_exception *b) { return a == b; }",
     ]
     return [

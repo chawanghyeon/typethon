@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/slow"},
+  {"method": "GET", "path": "/quick"},
+  {"method": "GET", "path": "/parts"},
+  {"method": "GET", "path": "/slow"},
+  {"method": "GET", "path": "/kept"},
+  {"method": "GET", "path": "/kept"}
+]

@@ -1,0 +1,36 @@
+class Inner:
+    def __init__(self, names: list[str]) -> None:
+        self.names = names
+
+
+class Outer:
+    def __init__(self) -> None:
+        self.inner = Inner(["a", "b"])
+
+    def get(self) -> Inner:
+        return self.inner
+
+
+OUTER = Outer()
+
+
+def replace() -> None:
+    OUTER.get().names = ["c"]
+
+
+def replace_own() -> None:
+    outer = Outer()
+    names = outer.get().names
+    outer.get().names = ["c"]
+    print(names)
+
+
+def main() -> None:
+    replace_own()
+    for name in OUTER.inner.names:
+        replace()
+        print(name)
+
+
+if __name__ == "__main__":
+    main()

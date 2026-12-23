@@ -7,8 +7,9 @@ from typethon.middle.natives import built
 from typethon.stdlib.http.httpx_prelude import ASYNC_NAMES, CLASS_NAMES, SUPPORTED
 from typethon.stdlib.http.httpx_prelude import NAMES as HTTPX_NAMES
 from typethon.stdlib.http.httpx_prelude import source as httpx_source
-from typethon.stdlib.http.prelude import ASYNC_CORE, CORE, IMPORTS
+from typethon.stdlib.http.prelude import ASYNC_CORE, CORE, IMPORTS, decoding
 from typethon.stdlib.http.requests_prelude import (
+    BESIDE,
     EXCEPTION_NAMES,
     REQUESTS_CLASSES,
     REQUESTS_NAMES,
@@ -16,7 +17,7 @@ from typethon.stdlib.http.requests_prelude import (
     requests_source,
     urllib_source,
 )
-from typethon.syntax.astutil import after_imports, dotted_name, placed
+from typethon.syntax.astutil import after_imports, dotted_name, named, placed, plain_names
 from typethon.syntax.import_forms import defined_names, local_name
 
 MODULES: dict[str, dict[str, str]] = {
@@ -48,6 +49,7 @@ SUPPORTED_NAMES = {
 ONLY_ONE = (
     "a program uses one of `httpx`, `requests` and `urllib.request`, because they share the names of their errors"
 )
+ISINSTANCE_ARGUMENTS = 2
 ALIAS_FIX = help_only("write `import httpx` and use `httpx.NAME`, or `from httpx import NAME`")
 
 
@@ -122,6 +124,7 @@ class Rewriter(ast.NodeTransformer):
     def __init__(self, bindings: Bindings, errors: Diagnostics) -> None:
         self.bindings = bindings
         self.errors = errors
+        self.family = "".join(families_of(bindings))
 
     def refuse(self, node: ast.AST, message: str, fix: Fix = ALIAS_FIX) -> ast.expr:
         self.errors.unresolved(node, message, fix)
@@ -146,6 +149,32 @@ class Rewriter(ast.NodeTransformer):
         self.generic_visit(node)
         return node
 
+    def widened(self, node: ast.expr) -> list[ast.expr]:
+        names = node.elts if isinstance(node, ast.Tuple) else [node]
+        held = plain_names(names)
+        found = [name for n in held for name in BESIDE.get(n, ()) if name not in held]
+        if self.family != "requests" or not found:
+            return [node]
+        return [*names, *(placed(ast.Name(name, ast.Load()), node) for name in found)]
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
+        self.generic_visit(node)
+        kinds = [] if node.type is None else self.widened(node.type)
+        if len(kinds) > 1:
+            node.type = placed(ast.Tuple(kinds, ast.Load()), kinds[0])
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        if not named(node.func, ("isinstance",)) or len(node.args) != ISINSTANCE_ARGUMENTS:
+            return node
+        value, kind = node.args
+        kinds = self.widened(kind)
+        if len(kinds) == 1 or not isinstance(value, ast.Name):
+            return node
+        tests: list[ast.expr] = [placed(ast.Call(node.func, [value, k], []), node) for k in kinds]
+        return placed(ast.BoolOp(ast.Or(), tests), node)
+
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if node.id in self.bindings.members and isinstance(node.ctx, ast.Load):
             module, name = self.bindings.members[node.id]
@@ -164,7 +193,8 @@ def check_names(tree: ast.Module, errors: Diagnostics, family: str, node: ast.st
 
 def prelude(family: str, asynchronous: bool) -> str:
     sources = {"httpx": httpx_source(asynchronous), "requests": requests_source(), "urllib": urllib_source()}
-    return IMPORTS + CORE + (ASYNC_CORE if asynchronous else "") + sources[family]
+    shared = "" if family == "urllib" else decoding()
+    return IMPORTS + CORE + (ASYNC_CORE if asynchronous else "") + shared + sources[family]
 
 
 def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:

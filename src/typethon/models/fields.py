@@ -143,6 +143,7 @@ class FieldDecl:
     shown: bool = True
     hooks: list[ast.Call] = field(default_factory=list)
     config_limits: dict[str, int] = field(default_factory=dict)
+    written: ast.expr | None = None
 
     def takes_key(self, key: str | None, by_name: bool) -> bool:
         return self.alias == key or key in self.choices or (self.name == key and (self.alias is None or by_name))
@@ -198,6 +199,8 @@ class SerializerDecl:
     field: str
     json_only: bool
     node: ast.FunctionDef
+    inner: bool = False
+    default: tuple[object, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -388,7 +391,8 @@ def build_field(name: str, annotation: ast.expr, node: ast.AnnAssign, values: di
     if default is not None and factory is not None:
         raise error_at(node, Code.INVALID_ARGUMENTS, "`default` and `default_factory` cannot be used together")
     if default is not None and not is_ellipsis(default):
-        decl.default = float_default(copy.deepcopy(default), annotation)
+        shown = float_default(default, annotation)
+        decl.written, decl.default = None if shown is default else default, copy.deepcopy(shown)
     if factory is not None:
         decl.default_factory = factory_expression(factory)
     if decl.default is not None and secret_text(annotation, decl.default):
@@ -450,6 +454,11 @@ def parse_private(item: ast.AnnAssign) -> FieldDecl:
         message = "a private attribute has a default, as `_count: int = 0`, because pydantic leaves it unset"
         raise error_at(item, Code.INVALID_CLASS_DEFINITION, message)
     return build_field(field_name(item), item.annotation, item, values)
+
+
+def validators_of(decl: ModelDecl, target: str, mode: str) -> list[Validator]:
+    found = [v for v in decl.validators if v.mode == mode and target in v.fields]
+    return found[::-1] if mode == "before" else found
 
 
 def core_of(annotation: ast.expr) -> tuple[ast.expr, bool]:

@@ -1,8 +1,9 @@
 import ast
+from collections.abc import Iterator
 from dataclasses import dataclass
 
-from typethon.middle.program import Class, Func
-from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR, ClassT, DynT, Type, components
+from typethon.middle.program import Class, Func, Intrinsic
+from typethon.middle.types import BOOL, EXCEPTION, FLOAT, INT, NONE, STR, ClassT, DynT, Type, components
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,8 @@ SPECIAL: dict[str, Special] = {
 
 CHANGING = ("__call__", "__iter__", "__getitem__", "__setitem__", "__delitem__")
 GENERATED = ("__repr__", "__eq__")
+SHOWN_BY = ("__repr__", "__str__")
+SHOWING = (Intrinsic.PRINT, Intrinsic.STR, Intrinsic.REPR)
 BINARY: dict[type[ast.operator], str] = {
     ast.Add: "__add__",
     ast.Sub: "__sub__",
@@ -110,18 +113,23 @@ def family(classes: dict[str, Class], t: ClassT | DynT) -> list[str]:
     return [name for name in classes if t.name in lineage(name)]
 
 
-def runs_user_code(funcs: dict[str, Func], classes: dict[str, Class], t: Type, names: tuple[str, ...]) -> bool:
+def reached_types(classes: dict[str, Class], t: Type) -> Iterator[Type]:
     work, seen = [t], set()
     while work:
         t = work.pop()
+        yield t
         work += components(t)
-        if not isinstance(t, ClassT | DynT):
-            continue
-        for name in family(classes, t):
-            if name in seen:
-                continue
-            seen.add(name)
-            if any(method_of(funcs, name, n) is not None for n in names):
-                return True
-            work += classes[name].fields.values()
-    return False
+        if t == EXCEPTION:
+            work += [ClassT(name) for name, c in classes.items() if c.thrown and name not in seen]
+        for name in family(classes, t) if isinstance(t, ClassT | DynT) else []:
+            if name not in seen and name in classes:
+                seen.add(name)
+                work += [ClassT(name), *classes[name].fields.values()]
+
+
+def reached_classes(classes: dict[str, Class], t: Type) -> list[str]:
+    return list(dict.fromkeys(part.name for part in reached_types(classes, t) if isinstance(part, ClassT)))
+
+
+def runs_user_code(funcs: dict[str, Func], classes: dict[str, Class], t: Type, names: tuple[str, ...]) -> bool:
+    return any(method_of(funcs, name, n) is not None for name in reached_classes(classes, t) for n in names)

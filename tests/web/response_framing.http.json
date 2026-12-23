@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/both"},
+  {"method": "HEAD", "path": "/both"},
+  {"method": "GET", "path": "/problem"},
+  {"method": "GET", "path": "/vendor"},
+  {"method": "GET", "path": "/closing"}
+]

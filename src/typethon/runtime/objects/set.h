@@ -112,10 +112,13 @@ static void tt_sreplace_$m($ct *s, $ct r) {
     s->finger = finger;
 }
 static void tt_clear_$m($ct *s) { tt_sreplace_$m(s, ($ct){0}); }
+static void tt_sroom_$m($ct *s, int64_t more) {
+    if (!s->keys.len) tt_sresize_$m(s, 0);
+    if ((s->fill + more) * 5 >= (s->keys.len - 1) * 3) tt_sresize_$m(s, (s->used + more) * 2);
+}
 static void tt_merge_$m($ct *s, $ct *o) {
     if (s == o || !o->used) return;
-    if (!s->keys.len) tt_sresize_$m(s, 0);
-    if ((s->fill + o->used) * 5 >= (s->keys.len - 1) * 3) tt_sresize_$m(s, (s->used + o->used) * 2);
+    tt_sroom_$m(s, o->used);
     if (s->fill) {
         TT_EACH_LIVE(o, j) {
             $e *k = &o->keys.data[j];
@@ -152,14 +155,20 @@ static $ct tt_clone_$m($ct *o) {
     return s;
 }
 static $ct tt_copy_$m($ct *o) { return $copied; }
-static $ct tt_sfrom_list_$m($lt *o) {
-    $ct s = {0};
+static void tt_pour_$m($ct *s, $lt *o, const bool *gone, int64_t used) {
+    if (used) tt_sroom_$m(s, used);
     for (int64_t j = 0; j < o->len; j++) {
+        if (gone && gone[j]) continue;
         $e *k = &o->data[j];
-        tt_add_$m(&s, $own);
+        tt_add_$m(s, $own);
     }
+}
+static $ct tt_poured_$m($lt *o, const bool *gone, int64_t used) {
+    $ct s = {0};
+    tt_pour_$m(&s, o, gone, used);
     return s;
 }
+static $ct tt_sfrom_list_$m($lt *o) { return tt_poured_$m(o, NULL, 0); }
 static void tt_repr_$m($ct *s) {
     if (!s->used) {
         tt_out_text("$empty");

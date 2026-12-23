@@ -59,13 +59,17 @@ static void tt_handles_sweep(void) {
     tt_handle *h = tt_handles;
     while (h) {
         tt_handle *after = h->next;
+        if (after) after->refs++;
         tt_handle_settle(h);
+        if (after) after->refs--;
         h = after;
     }
     tt_handle_limit = 2 * tt_handle_count + 64;
 }
 
 static void tt_handles_free_all(void) {
+    for (tt_handle *h = tt_handles; h; h = h->next) h->refs++;
+    for (tt_handle *h = tt_handles; h; h = h->next) h->drop(h->frame);
     while (tt_handles) tt_handle_free(tt_handles);
     tt_handle_limit = 64;
 }
@@ -107,6 +111,17 @@ static bool tt_job_claim(tt_handle *h) {
     h->claimed = true;
     *(int32_t *)h->frame = TT_FRAME_TAKEN;
     return true;
+}
+
+static bool tt_jobs_claim(tt_handle **jobs, int64_t n) {
+    int64_t taken = 0;
+    while (taken < n && tt_job_claim(jobs[taken])) taken++;
+    if (taken == n) return true;
+    while (taken-- > 0) {
+        jobs[taken]->claimed = false;
+        *(int32_t *)jobs[taken]->frame = TT_FRAME_DONE;
+    }
+    return false;
 }
 
 static bool tt_task_cancel_call(tt_Task *p) { return tt_task_cancel(&(*p)->task); }
@@ -173,7 +188,7 @@ static bool tt_poll_Agather(tt_Agather *a, tt_task *task) {
     tt_gather_release(&a->g, false);
     a->state = 2;
     tt_task *bad = a->g.failed;
-    if (bad && bad->state == TT_TASK_CANCELLED) tt_raise(TT_CANCELLED_ERROR, "", 0);
+    if (bad ? bad->state == TT_TASK_CANCELLED : a->g.cancelled) tt_raise(TT_CANCELLED_ERROR, "", 0);
     else if (bad) tt_task_raise(bad);
     return true;
 }
@@ -228,14 +243,9 @@ static bool tt_poll_Aanext(tt_Aanext *f, tt_task *task) {
 
 static void tt_drop_Aanext(tt_Aanext *f) { (void)f; }
 
-static void tt_generator_exit_end(int32_t *state) {
-    if (tt_unwinding && tt_raised.error == TT_GENERATOR_EXIT) {
-        tt_exception gone = tt_take();
-        tt_drop_exception(&gone);
-        tt_unwinding = false;
-    } else if (!tt_unwinding && *state > 0) {
-        tt_raise(TT_RUNTIME_ERROR, "async generator ignored GeneratorExit", 0);
-    }
+static void tt_generator_exit_end(void) {
+    tt_exit_ignored("async generator ignored GeneratorExit");
+    if (tt_unwinding && tt_raised.error == TT_GENERATOR_EXIT) tt_drop_raised();
 }
 
 static bool tt_poll_Aaclose(tt_Aaclose *f, tt_task *task) {
@@ -258,7 +268,7 @@ static bool tt_poll_Aaclose(tt_Aaclose *f, tt_task *task) {
         tt_unwinding = false;
         return false;
     }
-    tt_generator_exit_end(state);
+    tt_generator_exit_end();
     return true;
 }
 
@@ -266,7 +276,6 @@ static void tt_drop_Aaclose(tt_Aaclose *f) { (void)f; }
 
 static bool tt_closer_poll(void *frame, tt_task *task) {
     tt_closer *c = frame;
-    int32_t *state = c->g;
     if (c->hops == 0) {
         c->hops = 1;
         tt_task_wake(task);
@@ -275,13 +284,14 @@ static bool tt_closer_poll(void *frame, tt_task *task) {
     bool first = c->hops == 1;
     if (first) {
         c->hops = 2;
+        tt_cancel_taken(task);
         tt_close_begin();
     }
     if (!c->step(c->g, task, first)) {
         tt_unwinding = false;
         return false;
     }
-    tt_generator_exit_end(state);
+    tt_generator_exit_end();
     c->dispose(c->g);
     c->g = NULL;
     return true;
@@ -303,5 +313,7 @@ static void tt_closer_spawn(void *g, tt_frame_step step, void (*dispose)(void *)
 
 static void tt_run_end(tt_handle *h) {
     tt_loop_run(&h->task);
-    if (!tt_unwinding && h->task.state == TT_TASK_CANCELLED) tt_raise(TT_CANCELLED_ERROR, "", 0);
+    if (!tt_unwinding && h->task.state == TT_TASK_CANCELLED) {
+        tt_raise(TT_CANCELLED_ERROR, tt_stop_signal == SIGINT ? "KeyboardInterrupt" : "", 0);
+    }
 }

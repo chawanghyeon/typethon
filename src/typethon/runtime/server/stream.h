@@ -11,7 +11,7 @@ static void tt_stream_flush(tt_hconn *c) {
         if (pushed < 0) tt_stream_drop_out(c);
         if (pushed <= 0) break;
     }
-    if (c->out_pos >= (int64_t)c->out.len) c->out.len = c->out_pos = 0;
+    tt_conn_settle(c);
 }
 
 static int64_t tt_stream_unsent(tt_hconn *c) { return c->st.gone ? 0 : (int64_t)c->out.len - c->out_pos; }
@@ -27,12 +27,13 @@ static void tt_stream_probe(tt_hconn *c) {
     }
 }
 
-static bool tt_stream_put(tt_hconn *c, const char *p, int64_t n);
-
 static void tt_stream_keepalive(tt_hconn *c, tt_task *self) {
     tt_stream *s = &c->st;
     if (s->ping_every <= 0 || s->state != TT_ST_OPEN || s->gone) return;
-    if (tt_loop_now() >= s->last + s->ping_every) tt_stream_put(c, ": ping\n\n", 8);
+    if (tt_loop_now() >= s->last + s->ping_every) {
+        s->send_ping(s->owner, c);
+        s->last = tt_loop_now();
+    }
     int64_t due = s->last + s->ping_every;
     if (!s->ping_on || s->ping_due != due) {
         tt_sleep_cancel(&s->ping);
@@ -98,4 +99,12 @@ static bool tt_stream_end(tt_hconn *c) {
     }
     c->st.state = TT_ST_DONE;
     return whole;
+}
+
+static void tt_stream_whole(tt_hconn *c) {
+    tt_http_answer(c, false);
+    c->out_pos = 0;
+    c->st.state = TT_ST_DONE;
+    tt_conn_stall(c);
+    tt_stream_flush(c);
 }

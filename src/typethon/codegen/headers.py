@@ -49,7 +49,7 @@ BYTES_JSON = "json/bytes_json.h"
 TEMPLATES = ("objects/list.h", "objects/set.h")
 HTTP = ("server/url.h", "server/http_request.h", "server/http.h", "server/stream.h")
 SQLITE = "system/sqlite.h"
-WEB = ("server/form.h", "server/web.h", "server/websocket.h", "server/webstream.h", "server/sse.h")
+WEB = ("server/form.h", "server/web.h", "server/websocket.h", "server/webstream.h", "server/sse.h", "server/web_main.h")
 SEND = "server/send.h"
 DIGEST = "crypto/digest.h"
 GZIP = "system/gzip.h"
@@ -57,7 +57,13 @@ BCRYPT = "crypto/bcrypt.h"
 ARGON2 = "crypto/argon2.h"
 JWT_TIME = "crypto/jwt_time.h"
 GZIP_STREAM = "system/gzip_stream.h"
-NET = ("client/http_tls.h", "client/http_decode.h", "client/http_client.h", "client/http_calls.h")
+NET = (
+    "client/http_tls.h",
+    "client/http_decode.h",
+    "client/http_cookies.h",
+    "client/http_client.h",
+    "client/http_calls.h",
+)
 NET_ASYNC = "client/http_async.h"
 HEADERS = (
     *RUNTIME,

@@ -98,7 +98,24 @@ static bool tt_dec_lax(tt_str *s, tt_Decimal *out, tt_errors *e, const tt_loc *l
     return true;
 }
 
+static void tt_json_put_Decimal(tt_text *out, const tt_Decimal *v) {
+    if (v->kind != TT_DEC_FINITE || v->exp < 0) {
+        tt_json_put_float(out, v->kind == TT_DEC_SNAN ? NAN : tt_dec_to_float(v, 0), true);
+        return;
+    }
+    int64_t n = tt_dec_ndigits(v);
+    char *digits = tt_dec_digit_text(v, n);
+    if (v->sign && v->n != 0) tt_text_put(out, "-", 1);
+    tt_text_put(out, digits, (size_t)n);
+    if (v->n != 0) tt_dec_zeros(out, v->exp);
+    tt_free(digits);
+}
+
 static void tt_json_write_Decimal(tt_text *out, tt_Decimal *v) {
+    if (tt_json_jsonable()) {
+        tt_json_put_Decimal(out, v);
+        return;
+    }
     tt_str s = tt_dec_str(v);
     tt_text_put(out, "\"", 1);
     tt_text_put(out, s.ptr, (size_t)s.len);

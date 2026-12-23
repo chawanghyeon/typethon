@@ -335,7 +335,8 @@ def read_frames(connection: socket.socket, answered: bool) -> list[Frame]:
 
 
 def socket_request(path: str, headers: dict[str, str]) -> bytes:
-    lines = [f"GET {path} HTTP/1.1", "Host: localhost", "Upgrade: websocket", "Connection: Upgrade"]
+    host = [] if "host" in {name.lower() for name in headers} else ["Host: localhost"]
+    lines = [f"GET {path} HTTP/1.1", *host, "Upgrade: websocket", "Connection: Upgrade"]
     lines += [f"Sec-WebSocket-Key: {SOCKET_KEY}", "Sec-WebSocket-Version: 13"]
     lines += [f"{name}: {value}" for name, value in headers.items()]
     return ("\r\n".join(lines) + "\r\n\r\n").encode()

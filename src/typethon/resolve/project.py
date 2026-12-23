@@ -27,6 +27,7 @@ from typethon.resolve.project_rename import Binding, Names, Renamer, Unit
 from typethon.syntax.astutil import assigned_names, bound_in, keep_written, placed
 from typethon.syntax.import_forms import module_reads
 from typethon.validate.class_shape import constant, members
+from typethon.validate.generator_types import validate_generator
 from typethon.validate.imports import IMPORTED_MODULES
 from typethon.validate.syntax import (
     annotations,
@@ -37,7 +38,6 @@ from typethon.validate.syntax import (
     import_line,
     is_main_guard,
     validate_annotation_order,
-    validate_generator,
     validate_guards,
 )
 from typethon.web.collect import finds_app

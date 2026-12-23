@@ -348,3 +348,93 @@ def test_a_full_non_blocking_pipe_waits_for_the_reader(tmp_path: Path) -> None:
     with os.fdopen(read, "rb") as out:
         got = out.read()
     assert (proc.wait(TIMEOUT), got) == (0, "".join(f"{i}\n" for i in range(200000)).encode())
+
+
+GATHERED_TWICE = """
+import asyncio
+
+
+async def words(n: int) -> list[str]:
+    return ["w"] * n
+
+
+async def main() -> None:
+    tasks = [asyncio.create_task(words(n)) for n in [2, 3]]
+    if {alone}:
+        t = tasks[1]
+        print(await t)
+    else:
+        print(await asyncio.gather(*tasks))
+    print(await asyncio.gather(*tasks))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+"""
+
+
+@pytest.mark.parametrize(
+    ("alone", "printed"), [(False, "[['w', 'w'], ['w', 'w', 'w']]\n"), (True, "['w', 'w', 'w']\n")]
+)
+def test_gathering_a_result_twice_panics_and_frees_each_once(alone: bool, printed: str, tmp_path: Path) -> None:
+    got = run_native(GATHERED_TWICE.replace("{alone}", str(alone)), tmp_path)
+    assert (got.returncode, got.stdout) == (101, printed)
+    assert "the result of this task was already taken by another await" in got.stderr
+
+
+def test_an_exit_in_a_task_gives_its_code(tmp_path: Path) -> None:
+    source = Path(__file__).parents[1] / "run" / "functions" / "async_exit_in_task.py"
+    got = run_native(source.read_text().replace("sys.exit(0)", "sys.exit(3)"), tmp_path)
+    assert (got.returncode, got.stdout) == (3, "stopping\nmain cleans up\n")
+
+
+INTERRUPTED = """
+import asyncio
+import sys
+
+
+async def main() -> None:
+    try:
+        print("ready")
+        sys.stdout.flush()
+        await asyncio.sleep(10)
+    except asyncio.CancelledError:
+        print("cancelled")
+        raise
+    finally:
+        await asyncio.sleep({cleanup})
+        print("closed")
+        sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+"""
+
+
+def interrupted(command: list[str], signals: int) -> tuple[int, str]:
+    kept = signal.signal(signal.SIGINT, signal.default_int_handler)
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    signal.signal(signal.SIGINT, kept)
+    assert proc.stdout is not None
+    ready = proc.stdout.readline()
+    for _ in range(signals):
+        proc.send_signal(signal.SIGINT)
+        time.sleep(0.3)
+    rest = proc.communicate(timeout=TIMEOUT)[0]
+    return proc.returncode, ready + rest
+
+
+def test_an_interrupt_cancels_main_and_awaits_its_cleanup(tmp_path: Path) -> None:
+    code = INTERRUPTED.replace("{cleanup}", "0")
+    exe = tmp_path / "prog"
+    driver.build(code, exe, sanitize=True, count_allocs=True)
+    got = interrupted([str(exe)], 1)
+    assert got == (101, "ready\ncancelled\nclosed\n")
+    assert got[1] == interrupted([sys.executable, "-c", code], 1)[1]
+
+
+def test_a_second_interrupt_ends_a_cleanup_that_waits(tmp_path: Path) -> None:
+    exe = tmp_path / "prog"
+    driver.build(INTERRUPTED.replace("{cleanup}", "10"), exe, sanitize=True, count_allocs=True)
+    assert interrupted([str(exe)], 2) == (101, "ready\ncancelled\n")

@@ -5,7 +5,14 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.middle.program import Program
 from typethon.models.calls import SCHEMA_MARK
-from typethon.openapi.schema import REF_PREFIX, SchemaBook, mapping, named_models, normalize_name, sorted_like_pydantic
+from typethon.openapi.schema import (
+    REF_PREFIX,
+    SchemaBook,
+    component_name,
+    definitions_of,
+    mapping,
+    sorted_like_pydantic,
+)
 
 DEFINITIONS = "#/$defs/"
 
@@ -21,10 +28,10 @@ def retargeted(value: object) -> object:
 
 
 def schema_document(prog: Program, name: str, mode: str) -> str:
-    book = SchemaBook(named_models(prog))
+    book = SchemaBook(definitions_of(prog), pydantic=True)
     top = book.model_def(name, mode)
     shared = (name, mode) in book.defs
-    document, definitions = book.finish({"$ref": DEFINITIONS + normalize_name(name)} if shared else top)
+    document, definitions = book.finish({"$ref": DEFINITIONS + component_name(name)} if shared else top)
     found = mapping(retargeted(document))
     if definitions:
         found["$defs"] = retargeted(definitions)

@@ -1,10 +1,13 @@
 import ast
 import importlib.metadata
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from typethon.middle.types import LitT, Type, show
+from typethon.middle.types import LitT, NamedT, Type, show
+from typethon.syntax.annotation_parts import annotation_members, subscript_args
+from typethon.syntax.astutil import is_ellipsis, is_none, named, tree_text
 
 DEFAULT_VERSION = "2.10"
 HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
@@ -32,6 +35,31 @@ def runtime_slot(app_index: int, key: str) -> int:
 
 def runtime_marker(app_index: int, key: str) -> str:
     return RAW_MARK + RUNTIME_DIGITS[runtime_slot(app_index, key)]
+
+
+def displayed(e: ast.expr) -> str:
+    members = annotation_members(e)
+    if len(members) > 1:
+        return f"Union[{', '.join(map(displayed, members))}]"
+    if is_none(e):
+        return "NoneType"
+    if is_ellipsis(e):
+        return "..."
+    if isinstance(e, ast.Subscript) and not named(e.value, ("Literal",)):
+        return f"{tree_text(e.value)}[{', '.join(map(displayed, subscript_args(e)))}]"
+    return tree_text(e)
+
+
+def parametrized(name: str, separator: str = ", ") -> str:
+    if "[" not in name:
+        return name
+    try:
+        e = ast.parse(name, mode="eval").body
+    except SyntaxError:
+        return name
+    if not isinstance(e, ast.Subscript):
+        return name
+    return f"{tree_text(e.value)}[{separator.join(map(displayed, subscript_args(e)))}]"
 
 
 def path_format(path: str) -> str:
@@ -96,6 +124,26 @@ class Serialization:
     type: Type
     returns: ast.expr | None
     json_only: bool = False
+    inner: bool = False
+    default: tuple[object, ...] | None = None
+
+
+FLAG_BITS = 63
+
+
+def flag_words(base: str, count: int) -> list[str]:
+    return [f"{base}{word or ''}" for word in range(max(count - 1, 0) // FLAG_BITS + 1)]
+
+
+def flag_masks(base: str, given: list[bool]) -> dict[str, int]:
+    masks = dict.fromkeys(flag_words(base, len(given)), 0)
+    for word, bit in (flag_of(base, i) for i, marked in enumerate(given) if marked):
+        masks[word] |= bit
+    return masks
+
+
+def flag_of(base: str, index: int) -> tuple[str, int]:
+    return f"{base}{index // FLAG_BITS or ''}", 1 << index % FLAG_BITS
 
 
 @dataclass
@@ -124,6 +172,7 @@ class ModelField:
     serializer: Serialization | None = None
     enforced: Constraints | None = None
     file: bool = False
+    written: ast.expr | None = None
 
     @property
     def checks(self) -> Constraints:
@@ -183,10 +232,35 @@ class Model:
     validate_default: bool = False
     val_json_bytes: str = "utf8"
     ser_json_bytes: str = "utf8"
+    str_min_length: int | None = None
+    str_max_length: int | None = None
+
+    def accepted_keys(self, info: ModelField) -> list[str]:
+        keys = list(info.choices) or [info.key]
+        return [*keys, info.name] if self.populate_by_name and info.name not in keys else keys
 
     def tag_values(self, key: str) -> list[str] | None:
         tag = next((f.type for f in self.fields if f.key == key), None)
         return [str(v) for v in tag.values] if isinstance(tag, LitT) and tag.name == "str" else None
+
+
+@dataclass(frozen=True)
+class EnumShape:
+    values: Mapping[str, object]
+    doc: str | None = None
+
+
+@dataclass(frozen=True)
+class RecordShape:
+    type: NamedT
+    defaults: tuple[ast.expr | None, ...]
+
+
+@dataclass
+class Definitions:
+    models: dict[str, Model] = field(default_factory=dict)
+    enums: dict[str, EnumShape] = field(default_factory=dict)
+    records: dict[str, RecordShape] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -213,6 +287,7 @@ class Dependency:
     override: "Dependency | None" = None
     security: Security | None = None
     lifespan: bool = False
+    scope: str = ""
 
 
 @dataclass
@@ -272,7 +347,7 @@ class WebApp:
     redoc_url: str | None = "/redoc"
     routes: list[Route] = field(default_factory=list)
     webhooks: list[Route] = field(default_factory=list)
-    models: dict[str, Model] = field(default_factory=dict)
+    named: Definitions = field(default_factory=Definitions)
     handlers: dict[str, str] = field(default_factory=dict)
     statuses: dict[int, str] = field(default_factory=dict)
     middleware: list[ast.Call] = field(default_factory=list)
@@ -359,10 +434,12 @@ class RouteSpec:
     model: ast.expr | None
     flags: ModelFlags
     unmodeled: bool = False
-    settles_status: bool = False
+    explicit: bool = False
     app: int = 0
     stream: Streaming | None = None
     style: int = 0
+    reads: bool = False
+    python: bool = False
 
 
 @dataclass
@@ -390,6 +467,7 @@ class WebServer:
     files: bool = False
     apps: list[WebApp] = field(default_factory=list)
     ping_ms: int = 15000
+    raw_bodies: bool = False
 
 
 def hook_names(m: Model) -> list[str]:

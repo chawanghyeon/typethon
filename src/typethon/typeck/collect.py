@@ -86,6 +86,7 @@ from typethon.typeck.context import CheckContext
 from typethon.typeck.inferred_params import argument_type
 from typethon.validate.class_shape import final_type, is_field, method_decorator
 from typethon.validate.dataclass_shape import Factory, factory_expr, field_info
+from typethon.validate.generator_types import iterated_type, yields
 from typethon.validate.imports import IMPORTED_MODULES, IMPORTED_NAMES, UNTYPED, untyped_error
 from typethon.validate.syntax import (
     ABSTRACT,
@@ -93,10 +94,8 @@ from typethon.validate.syntax import (
     is_callable,
     is_frozen_call,
     is_generic,
-    iterated_type,
     undefined,
     validate_constant_shape,
-    yields,
 )
 
 GENERICS = (

@@ -135,18 +135,28 @@ def single(token: str, ch: str) -> bool:
     return class_has(ch, stuff)
 
 
-def run(tokens: list[str], t: int, name: str, n: int) -> bool:
-    while t < len(tokens):
-        if tokens[t] == "*":
-            for k in range(n, len(name) + 1):
-                if run(tokens, t + 1, name, k):
-                    return True
+def run(tokens: list[str], name: str) -> bool:
+    t = 0
+    n = 0
+    star = -1
+    mark = 0
+    while n < len(name):
+        if t < len(tokens) and tokens[t] == "*":
+            star = t
+            mark = n
+            t += 1
+        elif t < len(tokens) and single(tokens[t], name[n]):
+            t += 1
+            n += 1
+        elif star >= 0:
+            mark += 1
+            n = mark
+            t = star + 1
+        else:
             return False
-        if n >= len(name) or not single(tokens[t], name[n]):
-            return False
+    while t < len(tokens) and tokens[t] == "*":
         t += 1
-        n += 1
-    return n == len(name)
+    return t == len(tokens)
 
 
 def matching(o: Options, directory: str, pattern: str, dironly: bool) -> list[str]:
@@ -154,7 +164,7 @@ def matching(o: Options, directory: str, pattern: str, dironly: bool) -> list[st
     if not (o.hidden or is_hidden(pattern)):
         names = [name for name in names if not is_hidden(name)]
     tokens = tokens_of(pattern)
-    return [name for name in names if run(tokens, 0, name, 0)]
+    return [name for name in names if run(tokens, name)]
 
 
 def fixed(directory: str, basename: str) -> list[str]:

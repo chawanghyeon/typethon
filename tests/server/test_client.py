@@ -1,9 +1,12 @@
+import base64
 import gzip
+import importlib.util
 import json
+import socket
 import threading
 import time
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -14,11 +17,13 @@ from support.web_client import free_port
 HOST = "127.0.0.1"
 URL_LINE = 'URL = "http://127.0.0.1:@PORT@"\n'
 SLOW_SECONDS = 1.5
+PAST = "Thu, 01 Jan 1970 00:00:00 GMT"
 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     connections = 0
+    dropped = 0
 
     def setup(self) -> None:
         super().setup()
@@ -44,6 +49,44 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"%x\r\n%s\r\n" % (len(part), part))
         self.wfile.write(b"0\r\n\r\n")
 
+    def login(self) -> None:
+        self.send_response(200)
+        cookies = ["session=s3cret; Path=/; HttpOnly", "old=1; Max-Age=0", "deep=1; Path=/deep", "safe=1; Secure"]
+        for cookie in [*cookies, "far=1; Domain=example.com"]:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def drop(self) -> None:
+        type(self).dropped += 1
+        self.close_connection = True
+
+    def written(self, body: bytes, kind: str) -> None:
+        self.reply(200, body, {"Content-Type": kind})
+
+    def seen(self, *names: str) -> None:
+        self.reply(200, " | ".join(self.headers.get(name, "-") for name in names).encode())
+
+    def safety(self) -> dict[str, Callable[[], None]]:
+        elsewhere = f"http://localhost:{self.connection.getsockname()[1]}/cookies"
+        return {
+            "/cookies": lambda: self.seen("Cookie"),
+            "/deep/cookies": lambda: self.seen("Cookie"),
+            "/login": self.login,
+            "/logout": lambda: self.reply(200, b"", {"Set-Cookie": f"session=; Expires={PAST}; Path=/"}),
+            "/enter": lambda: self.reply(302, b"", {"Set-Cookie": "entered=1; Path=/", "Location": "/cookies"}),
+            "/away": lambda: self.reply(302, b"", {"Location": elsewhere}),
+            "/drop": self.drop,
+            "/dropped": lambda: self.reply(200, str(self.dropped).encode()),
+            "/a/b?next=/x/y": lambda: self.reply(302, b"", {"Location": "c"}),
+            "/auth/hop": lambda: self.reply(302, b"", {"Location": "seen"}),
+            "/auth/seen": lambda: self.seen("Host", "Authorization"),
+            "/latin": lambda: self.written("caf\xe9".encode("latin-1"), "text/html"),
+            "/korean": lambda: self.written("\ud55c\uae00".encode("euc-kr"), "text/plain; charset=euc-kr"),
+            "/korean/plain": lambda: self.written(b"plain", "text/plain; charset=EUC-KR"),
+            "/unknown": lambda: self.written("caf\xe9".encode(), 'text/plain; charset="nope"'),
+        }
+
     def slow(self) -> None:
         time.sleep(SLOW_SECONDS)
         try:
@@ -66,6 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             "/missing": lambda: self.reply(404, b"nope"),
             "/slow": self.slow,
             "/json": lambda: self.reply(200, b'{"a": 1, "b": [1, 2]}', {"Content-Type": "application/json"}),
+            **self.safety(),
         }
         if path in table:
             table[path]()
@@ -192,6 +236,10 @@ with httpx.Client(base_url=URL, headers={"X-Mine": "1"}) as client:
     print(client.get("/query", params={"a": "x y", "b": 2}).text)
     print(client.put("/form", data={"u": "v w"}).text)
     print(client.delete("/gone").status_code)
+    try:
+        client.post("/echo", json={"k": float("nan")})
+    except ValueError:
+        print("no NaN in JSON")
 """
         ),
         "\n".join(
@@ -200,6 +248,7 @@ with httpx.Client(base_url=URL, headers={"X-Mine": "1"}) as client:
                 echoed("GET", "/query?a=x+y&b=2", mine="1"),
                 echoed("PUT", "/form", FORM, "u=v+w", "1"),
                 "200",
+                "no NaN in JSON",
             ]
         )
         + "\n",
@@ -286,6 +335,10 @@ with requests.Session() as s:
         print(e)
 print(requests.post(URL + "/echo", data={"u": "v"}).text)
 try:
+    requests.post(URL + "/echo", json={"k": float("inf")})
+except requests.exceptions.InvalidJSONError:
+    print("no Infinity in JSON")
+try:
     requests.get("http://127.0.0.1:@CLOSED@/")
 except requests.ConnectionError:
     print("connection error")
@@ -294,7 +347,7 @@ except requests.ConnectionError:
         ),
         "200 True hello yes OK\n1\n404 Client Error: Not Found for url: http://127.0.0.1:@PORT@/missing\n"
         + echoed("POST", "/echo", FORM, "u=v")
-        + "\nconnection error\n",
+        + "\nno Infinity in JSON\nconnection error\n",
     ),
 }
 URLLIB = sync(
@@ -309,6 +362,282 @@ print(urllib.request.urlopen(URL + "/redirect").read())
 """,
     "import urllib.error\nimport urllib.request",
 )
+
+
+def basic(login: str) -> str:
+    return "Basic " + base64.b64encode(login.encode()).decode()
+
+
+SAFE = {
+    "httpx_cookies": (
+        sync(
+            """
+with httpx.Client(cookies={"lang": "ko"}) as client:
+    client.post(URL + "/login")
+    print(client.get(URL + "/cookies").text)
+    print(client.get(URL + "/deep/cookies").text)
+    print(client.get(URL + "/cookies", cookies={"once": "1"}).text)
+    client.get(URL + "/logout")
+    print(client.get(URL + "/cookies").text)
+    print(client.get(URL + "/enter", follow_redirects=True).text)
+    print(client.get(URL + "/cookies", headers={"Cookie": "a=b"}).text)
+with httpx.Client() as client:
+    print(client.get(URL + "/away", cookies={"once": "1"}, follow_redirects=True).text)
+    print(client.get(URL + "/away", headers={"Cookie": "a=b"}, follow_redirects=True).text)
+    client.post(URL + "/login")
+    print(client.get(URL + "/away", follow_redirects=True).text)
+print(httpx.get(URL + "/enter", follow_redirects=True).text)
+"""
+        ),
+        "lang=ko; session=s3cret\ndeep=1; lang=ko; session=s3cret\nlang=ko; once=1; session=s3cret\nlang=ko\n"
+        "lang=ko; entered=1\na=b\n-\n-\n-\nentered=1\n",
+    ),
+    "requests_cookies": (
+        sync(
+            """
+with requests.Session() as session:
+    session.post(URL + "/login")
+    print(session.get(URL + "/cookies").text)
+    print(session.get(URL + "/cookies", cookies={"once": "1"}).text)
+    print(session.get(URL + "/away").text)
+    session.get(URL + "/logout")
+    print(session.get(URL + "/cookies").text)
+    print(session.get(URL + "/enter").text)
+print(requests.get(URL + "/enter", cookies={"once": "1"}).text)
+print(requests.get(URL + "/away", headers={"Cookie": "a=b"}).text)
+""",
+            "import requests",
+        ),
+        "session=s3cret\nsession=s3cret; once=1\n-\n-\nentered=1\nonce=1; entered=1\n-\n",
+    ),
+    "httpx_injection": (
+        sync(
+            """
+for value in ["1\\nX-Admin: yes", "1\\r\\n", "1\\x002", " 1"]:
+    try:
+        print(httpx.get(URL + "/hello", headers={"X-Mine": value}).text)
+    except httpx.LocalProtocolError as e:
+        print(e)
+    try:
+        print(httpx.get(URL + "/hello", cookies={"a": value}).text)
+    except httpx.LocalProtocolError as e:
+        print(e)
+for name in ["X Mine", "X:Mine", "X\\nMine"]:
+    try:
+        print(httpx.get(URL + "/hello", headers={name: "1"}).text)
+    except httpx.LocalProtocolError as e:
+        print(e)
+try:
+    print(httpx.request("GET /x HTTP/1.1\\r\\nX: y\\r\\n\\r\\n", URL + "/hello").text)
+except httpx.LocalProtocolError as e:
+    print(e)
+for url in ["http://127.0.0.1\\x00.example.com/", URL + "/hel\\tlo", URL + "/hel\\x7flo"]:
+    try:
+        print(httpx.get(url).text)
+    except httpx.InvalidURL as e:
+        print(str(e).partition(" at ")[0])
+"""
+        ),
+        "Illegal header value b'1\\nX-Admin: yes'\nIllegal header value b'a=1\\nX-Admin: yes'\n"
+        "Illegal header value b'1\\r\\n'\nIllegal header value b'a=1\\r\\n'\n"
+        "Illegal header value b'1\\x002'\nIllegal header value b'a=1\\x002'\n"
+        "Illegal header value b' 1'\nhello\n"
+        "Illegal header name b'X Mine'\nIllegal header name b'X:Mine'\nIllegal header name b'X\\nMine'\n"
+        "Illegal method characters\n"
+        "Invalid non-printable ASCII character in URL, '\\x00'\n"
+        "Invalid non-printable ASCII character in URL, '\\t'\n"
+        "Invalid non-printable ASCII character in URL, '\\x7f'\n",
+    ),
+    "requests_injection": (
+        sync(
+            """
+for value in ["1\\nX-Admin: yes", " 1"]:
+    try:
+        print(requests.get(URL + "/hello", headers={"X-Mine": value}).text)
+    except requests.RequestException as e:
+        print(e)
+try:
+    print(requests.get(URL + "/hello", headers={"X\\nMine": "1"}).text)
+except ValueError as e:
+    print(e)
+try:
+    print(requests.get(URL + "/hello", cookies={"a": "1\\nX-Admin: yes"}).text)
+except ValueError as e:
+    print(e)
+try:
+    print(requests.request("GET\\n", URL + "/hello").text)
+except ValueError as e:
+    print(e)
+print(requests.get(URL + "/hel\\tlo").json()["path"])
+""",
+            "import requests",
+        ),
+        "Invalid leading whitespace, reserved character(s), or return character(s) in header value: "
+        "'1\\nX-Admin: yes'\n"
+        "Invalid leading whitespace, reserved character(s), or return character(s) in header value: ' 1'\n"
+        "Invalid leading whitespace, reserved character(s), or return character(s) in header name: 'X\\nMine'\n"
+        "Invalid header value b'a=1\\nX-Admin: yes'\n"
+        "Method cannot contain non-token characters 'GET\\n' (found at least '\\n')\n"
+        "/hel%09lo\n",
+    ),
+    "one_post": (
+        sync(
+            """
+with httpx.Client() as client:
+    before = int(client.get(URL + "/dropped").text)
+    try:
+        print(client.post(URL + "/drop", json={"amount": 10}).text)
+    except httpx.RemoteProtocolError as e:
+        print(e)
+    print(int(client.get(URL + "/dropped").text) - before)
+"""
+        ),
+        "Server disconnected without sending a response.\n1\n",
+    ),
+    "httpx_targets": (
+        sync(
+            """
+print(httpx.get(URL + "/a/b?next=/x/y", follow_redirects=True).json()["path"])
+print(httpx.get(URL + "/a#top", params={"q": "1"}).json()["path"])
+print(httpx.get(URL + "/auth/seen", headers={"Host": "other"}).text)
+HOST = URL.removeprefix("http://")
+print(httpx.get("http://jo%40x.com:p%20w@" + HOST + "/auth/hop", follow_redirects=True).text)
+print(httpx.get("http://user@" + HOST + "/auth/seen").text)
+"""
+        ),
+        f"/a/c\n/a?q=1\nother | -\n{HOST}:@PORT@ | {basic('jo@x.com:p w')}\n{HOST}:@PORT@ | {basic('user:')}\n",
+    ),
+    "requests_targets": (
+        sync(
+            """
+print(requests.get(URL + "/a/b?next=/x/y").json()["path"])
+HOST = URL.removeprefix("http://")
+print(requests.get("http://jo%40x.com:p%20w@" + HOST + "/auth/hop").text)
+print(requests.get("http://user@" + HOST + "/auth/seen").text)
+""",
+            "import requests",
+        ),
+        f"/a/c\n{HOST}:@PORT@ | {basic('jo@x.com:p w')}\n{HOST}:@PORT@ | -\n",
+    ),
+    "httpx_text": (
+        sync(
+            """
+for path in ["/latin", "/korean/plain", "/unknown"]:
+    r = httpx.get(URL + path)
+    print(r.encoding, ascii(r.text))
+"""
+        ),
+        "utf-8 'caf\\ufffd'\neuc-kr 'plain'\nutf-8 'caf\\xe9'\n",
+    ),
+    "requests_text": (
+        sync(
+            """
+for path in ["/latin", "/korean/plain", "/unknown"]:
+    r = requests.get(URL + path)
+    print(r.encoding, ascii(r.text))
+""",
+            "import requests",
+        ),
+        "ISO-8859-1 'caf\\xe9'\nEUC-KR 'plain'\nnope 'caf\\xe9'\n",
+    ),
+    "requests_errors": (
+        sync(
+            """
+for late in [True, False]:
+    try:
+        if late:
+            raise requests.ConnectTimeout("late")
+        raise requests.exceptions.InvalidHeader("bad")
+    except requests.Timeout as e:
+        print("timeout", e, isinstance(e, requests.Timeout), isinstance(e, requests.ConnectionError))
+    except requests.RequestException as e:
+        print("other", e, isinstance(e, ValueError))
+try:
+    raise requests.ConnectTimeout("late")
+except requests.ConnectionError as e:
+    print("connection", e)
+""",
+            "import requests",
+        ),
+        "timeout late True True\nother bad True\nconnection late\n",
+    ),
+}
+UNREADABLE = "typethon decodes utf-8, ascii and latin-1 only, and this answer is in"
+PLAINTEXT = {
+    "httpx": sync("""
+try:
+    httpx.get("https://127.0.0.1:@PLAIN@/")
+except httpx.ConnectError:
+    print("refused")
+"""),
+    "requests": sync(
+        """
+try:
+    requests.get("https://127.0.0.1:@PLAIN@/")
+except requests.exceptions.SSLError:
+    print("refused")
+""",
+        "import requests",
+    ),
+}
+
+
+def reject_tls(listener: socket.socket) -> None:
+    while True:
+        try:
+            link, _ = listener.accept()
+        except OSError:
+            return
+        with link:
+            link.recv(65536)
+            link.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+
+
+@pytest.fixture(scope="module")
+def plain() -> Iterator[int]:
+    with socket.create_server((HOST, 0)) as listener:
+        threading.Thread(target=reject_tls, args=(listener,), daemon=True).start()
+        yield listener.getsockname()[1]
+
+
+@pytest.mark.parametrize("name", SAFE)
+def test_the_client_does_what_the_library_does(name: str, port: int, tmp_path: Path) -> None:
+    program, expected = SAFE[name]
+    expected = expected.replace("@PORT@", str(port))
+    assert run(program, port, tmp_path) == expected
+    library = "httpx" if "import httpx" in program else "requests"
+    if importlib.util.find_spec(library):
+        want = run_cpython(filled(program, port, free_port()) + GUARD)
+        assert (want.returncode, want.stdout) == (0, expected), want.stderr
+
+
+@pytest.mark.parametrize("library", ["httpx", "requests"])
+def test_text_in_a_charset_typethon_cannot_read_stops(library: str, port: int, tmp_path: Path) -> None:
+    shown = 'print({library}.get(URL + "/korean").content)\nprint({library}.get(URL + "/korean").text)'
+    program = sync(shown.format(library=library), f"import {library}")
+    done = run_native(filled(program, port, free_port()) + GUARD, tmp_path)
+    assert done.returncode == 101
+    assert done.stdout == "b'\\xc7\\xd1\\xb1\\xdb'\n"
+    assert f"{UNREADABLE} euc-kr" in done.stderr
+
+
+def test_requests_refuses_a_host_with_a_null_character(port: int, tmp_path: Path) -> None:
+    program = sync(
+        """
+try:
+    print(requests.get("http://127.0.0.1:@PORT@\\x00.example.com/hello").text)
+except requests.exceptions.InvalidURL:
+    print("invalid url")
+""",
+        "import requests",
+    )
+    assert run(program, port, tmp_path) == "invalid url\n"
+
+
+@pytest.mark.parametrize("library", PLAINTEXT)
+def test_a_failed_handshake_is_the_librarys_error(library: str, port: int, plain: int, tmp_path: Path) -> None:
+    program = PLAINTEXT[library].replace("@PLAIN@", str(plain))
+    assert run(program, port, tmp_path) == "refused\n"
 
 
 @pytest.mark.parametrize("name", CASES)

@@ -1,0 +1,8 @@
+error[invalid-arguments]: `require` is not an option of `jose.jwt.decode`, so nothing would read it
+ --> jose_unknown_option.py:5:90
+  |
+5 |     print(jwt.decode("a.b.c", "key", algorithms=["HS256"], options={"require_exp": True, "require": ["exp"]}))
+  |                                                                                          ^^^^^^^^^
+  = help: it has verify_signature, verify_exp, verify_iat, verify_nbf, verify_aud, verify_iss, verify_sub, verify_jti, verify_at_hash, require_exp, require_iat, require_nbf, require_aud, require_iss, require_sub, require_jti, require_at_hash, leeway
+
+1 error

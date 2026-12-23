@@ -1,7 +1,7 @@
 import ast
 import copy
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
@@ -29,7 +29,8 @@ from typethon.syntax.astutil import (
     yielding,
 )
 from typethon.validate.class_shape import CANCELLED_EXIT, is_async_context_manager, is_context_manager
-from typethon.validate.syntax import Module, yields
+from typethon.validate.generator_types import yields
+from typethon.validate.syntax import Module
 
 FAILED = "$failed"
 ENTERS = {False: "__enter__", True: "__aenter__"}
@@ -212,10 +213,33 @@ def yield_statement(func: ast.FunctionDef, decorator: str = "contextmanager") ->
     return statements[0]
 
 
+def encloses(body: list[ast.stmt], point: ast.Expr) -> bool:
+    return any(point is n for s in body for n in ast.walk(s))
+
+
+def completes(handler: ast.ExceptHandler) -> bool:
+    return not isinstance(handler.body[-1], ast.Raise) or any(leaving(s, False) for s in handler.body)
+
+
 def handles_yield(func: ast.FunctionDef, point: ast.Expr) -> bool:
-    tries = [n for n in own_nodes(func) if isinstance(n, ast.Try) and n.handlers]
-    around = [t for t in tries if any(point is n for stmt in t.body for n in ast.walk(stmt))]
-    return any(not isinstance(h.body[-1], ast.Raise) for t in around for h in t.handlers)
+    around = [n for n in own_nodes(func) if isinstance(n, ast.Try) and encloses(n.body, point)]
+    return any(completes(h) for t in around for h in t.handlers)
+
+
+def managers_around(func: ast.FunctionDef) -> set[str | None]:
+    point = yield_statement(func)
+    around = [n for n in own_nodes(func) if isinstance(n, ast.With) and encloses(n.body, point)]
+    return {called_name(item.context_expr) for w in around for item in w.items}
+
+
+def spread_swallowing(managers: Managers, entered: dict[str, set[str | None]]) -> None:
+    growing = True
+    while growing:
+        swallowing = {name for name, manager in managers.generators.items() if manager.swallows}
+        found = [name for name, inside in entered.items() if name not in swallowing and inside & swallowing]
+        for name in found:
+            managers.generators[name] = replace(managers.generators[name], swallows=True)
+        growing = bool(found)
 
 
 def lower_generator(func: ast.FunctionDef) -> GeneratorManager:
@@ -269,14 +293,17 @@ def collect_aiter(module: Module) -> None:
 def collect_managers(module: Module, managers: Managers) -> None:
     collect_classes(module, managers)
     collect_aiter(module)
+    entered: dict[str, set[str | None]] = {}
     for func in list(module.funcs):
         if is_context_manager(func):
             managers.generators[func.name] = lower_generator(func)
+            entered[func.name] = managers_around(func)
         elif is_async_context_manager(func):
             managers.inlined[func.name] = checked_async_manager(func)
             module.funcs.remove(func)
         elif isinstance(func.returns, ast.Name) and func.returns.id in managers.classes[False]:
             managers.makers[func.name] = func.returns.id
+    spread_swallowing(managers, entered)
 
 
 class Spliced(ast.NodeTransformer):

@@ -9,7 +9,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.decimals import decimal_text
 from typethon.middle.natives import renamed
-from typethon.middle.web_model import HANDLERS, pydantic_version
+from typethon.middle.web_model import HANDLERS, flag_of, flag_words, pydantic_version
 from typethon.models.extra import allows, extra_parameter, extra_store
 from typethon.models.fields import (
     ASSIGN_SETTER,
@@ -26,6 +26,7 @@ from typethon.models.fields import (
     located,
     served_by,
     type_name,
+    validators_of,
 )
 from typethon.syntax.astutil import (
     called,
@@ -63,9 +64,9 @@ def _model_failed(title: str, errors: list[str]) -> None:
 """
 HELPER_UNEVEN = """
 def _model_uneven(value: float, step: float) -> bool:
-    times = value / step
-    whole = times if abs(times) > 9007199254740992.0 else float(round(times))
-    return not abs(whole * step - value) <= 1e-9
+    times = abs(value / step)
+    whole = float(int(times + 0.5)) if times < 2.0**52 else times
+    return abs(abs(value) - whole * abs(step)) > 1e-9
 """
 NUMBER_ORDER = (
     ("le", ">", "less_than_equal", "Input should be less than or equal to"),
@@ -303,9 +304,8 @@ def changes(decl: ModelDecl, f: FieldDecl) -> bool:
 
 
 def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
-    mine = [v for v in decl.validators if f.name in v.fields]
-    before = [v for v in mine if v.mode == "before"]
-    after = [v for v in mine if v.mode == "after"]
+    before, after = validators_of(decl, f.name, "before"), validators_of(decl, f.name, "after")
+    mine = [*before, *after]
     strip = strip_lines(f) if wants_strip(decl, f) else []
     mark, given, current = f"_mark{index}", f"_given{index}", f"repr(self.{f.name})"
     kept = bool(before or strip or len(after) > 1 or (after and decl.model_validators))
@@ -338,8 +338,18 @@ def given_lines(decl: ModelDecl) -> list[str]:
     lines = ["_shown: list[str] = []"]
     for i, f in enumerate(decl.fields):
         value = f"_given{i}" if changes(decl, f) else f"repr(self.{f.name})"
-        lines += [f"if {GIVEN} & {1 << i} != 0:", f"    _shown.append({f'{f.alias or f.name!r}: '!r} + {value})"]
+        lines += [f"if {was_marked(GIVEN, i)}:", f"    _shown.append({f'{f.alias or f.name!r}: '!r} + {value})"]
     return lines
+
+
+def was_marked(base: str, index: int) -> str:
+    word, bit = flag_of(base, index)
+    return f"{word} & {bit} != 0"
+
+
+def marking(index: int) -> str:
+    word, bit = flag_of(SET_FIELD, index)
+    return f"self.{word} |= {bit}"
 
 
 def title_text(decl: ModelDecl) -> str:
@@ -383,7 +393,8 @@ def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
 def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
     listed = [f"{f.name}: {parameter_type(f.annotation)}" for f in decl.fields]
     listed += [extra_parameter()] if allows(decl) else []
-    given = [f"{GIVEN}: int"] if decl.model_validators or decl.tracked else []
+    words = flag_words(GIVEN, len(decl.fields)) if decl.model_validators or decl.tracked else []
+    given = [f"{word}: int" for word in words]
     params = ", ".join([*listed, *given, *(["model_raw: bool = False"] if raw else [])])
     header = (
         f"def __init__(self, *, {params}) -> None:\n    pass" if params else "def __init__(self) -> None:\n    pass"
@@ -391,7 +402,8 @@ def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
     function = parsed(header, decl.node, ast.FunctionDef)
     stored = [f"self.{f.name} = {f.name}" for f in decl.fields] or ["pass"]
     stored += [extra_store()] if allows(decl) else []
-    stored += [f"self.{SET_FIELD} = {GIVEN}"] if decl.tracked else []
+    marked = zip(flag_words(SET_FIELD, len(decl.fields)), words, strict=True) if decl.tracked else []
+    stored += [f"self.{word} = {passed}" for word, passed in marked]
     stored += [f"self.{p.name} = {tree_text(p.filled)}" for p in decl.privates if p.filled is not None]
     body = statements(stored, decl.node)
     checks = [s for i, f in enumerate(decl.fields) for s in statements(noted_lines(decl, f, i), f.node)]
@@ -472,7 +484,7 @@ def serializer_functions(decl: ModelDecl) -> list[str]:
 def fields_set_text(decl: ModelDecl) -> str:
     lines = ["@property", "def model_fields_set(self) -> set[str]:", "    found: set[str] = set()"]
     for i, f in enumerate(decl.fields):
-        lines += [f"    if self.{SET_FIELD} & {1 << i} != 0:", f"        found.add({f.name!r})"]
+        lines += [f"    if self.{was_marked(SET_FIELD, i)}:", f"        found.add({f.name!r})"]
     return "\n".join([*lines, "    return found"])
 
 
@@ -482,7 +494,7 @@ def update_lines(decl: ModelDecl) -> list[str]:
         lines += [f"    if {f.name!r} in update:", f"        _value{i}: {tree_text(f.annotation)} = update[{f.name!r}]"]
         lines.append(f"        self.{f.name} = _value{i}")
         if decl.tracked:
-            lines.append(f"        self.{SET_FIELD} |= {1 << i}")
+            lines.append(f"        {marking(i)}")
     return lines
 
 
@@ -546,7 +558,7 @@ def method_functions(
         if f.name in updates:
             value = parameter_type(f.annotation)
             head = f"def model_with_{f.name}(self: own[Self], value: {value}) -> Self:"
-            seen = f"    self.{SET_FIELD} |= {1 << i}\n" if decl.tracked else ""
+            seen = f"    {marking(i)}\n" if decl.tracked else ""
             texts.append(f"{head}\n    self.{f.name} = value\n{seen}    return self")
     if "model_dump_json" in used:
         texts.append(DUMP_JSON)
@@ -625,5 +637,5 @@ DUMP_MODEL = (
     + """PYTHON    return JsonValue(pydantic_dumps(self, flags, -1))"""
 )
 VALIDATE_MODEL = VALIDATE_JSON.replace("model_validate_json(text: str)", "model_validate(value: JsonValue)").replace(
-    "pydantic_loads(text,", "pydantic_loads(value.text,"
+    "pydantic_loads(text,", "pydantic_loads(value,"
 )

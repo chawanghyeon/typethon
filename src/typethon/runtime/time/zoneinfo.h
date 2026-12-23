@@ -110,7 +110,7 @@ static bool tt_zi_digit(const char *s, int64_t n, int64_t at) { return at < n &&
 static int64_t tt_zi_abbr_end(const char *s, int64_t n, int64_t at) {
     int64_t i = at;
     if (i < n && s[i] == '<') {
-        for (i++; i < n && (isalnum((unsigned char)s[i]) || s[i] == '+' || s[i] == '-'); i++) {}
+        for (i++; i < n && (tt_isalnum((unsigned char)s[i]) || s[i] == '+' || s[i] == '-'); i++) {}
         return i < n && s[i] == '>' && i > at + 1 ? i + 1 : -1;
     }
     while (i < n && s[i] != '\0' && !strchr("<0123456789:.+-", s[i])) i++;

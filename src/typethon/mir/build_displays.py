@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.errors import span_of
-from typethon.middle.format_spec import AS_IS
+from typethon.middle.format_spec import AS_IS, given_argument
 from typethon.middle.program import (
     FOLD_ENDS,
     FOLDED,
@@ -16,10 +16,12 @@ from typethon.middle.types import (
     FLOAT,
     INT,
     STR,
+    EnumT,
     Kind,
     Mode,
     OptT,
     TupleT,
+    immutable,
     is_copy,
 )
 from typethon.mir.body import (
@@ -132,6 +134,9 @@ class DisplayBuilder(CursorBuilder):
             moved_in = self.prog.uses[s.value] is Mode.OWN
             self.add_to(s, Place(local), Intrinsic.ABSORB if moved_in else Intrinsic.EXTEND, [s.value])
             return
+        if s.mode is Gather.UNITE:
+            self.add_to(s, Place(local), Intrinsic.UPDATE, [s.value])
+            return
         if s.mode is Gather.JOIN:
             self.join_item(s, Place(local))
             return
@@ -176,15 +181,38 @@ class DisplayBuilder(CursorBuilder):
         self.diamond(hit, stop, lambda: None, span_of(s))
 
     def into_JoinedStr(self, e: ast.JoinedStr, dest: Place) -> None:
-        parts = [self.ref_to(self.piece(v), STR, RefKind.SHARED, None, span_of(e)) for v in e.values]
+        roots = [(v, root) for v in e.values if (root := given_argument(v)) is not None]
+        made = [k for k, (_, root) in enumerate(roots) if not isinstance(root, ast.Name | ast.Constant)]
+        first = roots[: made[-1] + 1] if made and made[-1] else []
+        early = {v: self.shown_piece(v, e) for v, root in first if not self.hold_given(root)}
+        parts = [early.get(v) or self.shown_piece(v, e) for v in e.values]
+        for _, root in first:
+            self.given.pop(root, None)
         self.emit_call(Intrinsic.STR_BUILD, parts, dest, None, span_of(e))
+
+    def shown_piece(self, v: ast.expr, e: ast.JoinedStr) -> Operand:
+        return self.ref_to(self.piece(v), STR, RefKind.SHARED, None, span_of(e))
+
+    def hold_given(self, root: ast.expr) -> bool:
+        if root not in self.prog.types:
+            return False
+        t = self.ty(root)
+        if immutable(t) and not isinstance(t, EnumT):
+            return False
+        place = self.temp_place(root) if is_copy(t) else self.address(root)
+        if self.is_place(root) and not is_copy(t):
+            held = self.ref_to(place, t, RefKind.SHARED, None, span_of(root))
+            assert isinstance(held, Copy)
+            place = held.place.project(Deref())
+        self.given[root] = place
+        return True
 
     def piece(self, v: ast.expr) -> Place:
         if isinstance(v, ast.FormattedValue) and self.prog.formats[v] == AS_IS and self.ty(v.value) == STR:
             return self.address(v.value)
         piece = self.temp(STR, v)
         if isinstance(v, ast.FormattedValue):
-            self.emit_call(self.prog.formats[v], [self.operand(v.value)], Place(piece), None, span_of(v))
+            self.emit_call(self.prog.formats[v], [self.shown(v.value)], Place(piece), None, span_of(v))
         else:
             assert isinstance(v, ast.Constant)
             self.push(Assign(Place(piece), Use(Constant(v.value, STR)), span_of(v)))

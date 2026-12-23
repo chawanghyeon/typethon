@@ -100,15 +100,15 @@ static bool tt_option(const char *header, int64_t n, const char *key, tt_text *v
         }
         end = end < n ? end : n;
         i = end;
-        while (at < end && isspace((unsigned char)header[at])) at++;
+        while (at < end && tt_isspace((unsigned char)header[at])) at++;
         int64_t eq = at;
         while (eq < end && header[eq] != '=') eq++;
         int64_t kend = eq;
-        while (kend > at && isspace((unsigned char)header[kend - 1])) kend--;
+        while (kend > at && tt_isspace((unsigned char)header[kend - 1])) kend--;
         if (eq == end || (size_t)(kend - at) != klen || strncasecmp(header + at, key, klen) != 0) continue;
         int64_t from = eq + 1, to = end;
-        while (from < to && isspace((unsigned char)header[from])) from++;
-        while (to > from && isspace((unsigned char)header[to - 1])) to--;
+        while (from < to && tt_isspace((unsigned char)header[from])) from++;
+        while (to > from && tt_isspace((unsigned char)header[to - 1])) to--;
         bool quotes = to - from >= 2 && header[from] == '"' && header[to - 1] == '"';
         bool unc = klen == 8 && quotes && to - from >= 4 && header[from + 1] == '\\' && header[from + 2] == '\\';
         if (!quotes) tt_text_put(value, header + from, (size_t)(to - from));
@@ -152,7 +152,7 @@ static void tt_item_drop(tt_form_item *it) {
 static void tt_item_header(tt_form_item *it, const char *name, int64_t nlen, const char *value, int64_t vlen) {
     tt_text lower = {0};
     for (int64_t i = 0; i < nlen; i++) {
-        char c = (char)tolower((unsigned char)name[i]);
+        char c = (char)tt_tolower((unsigned char)name[i]);
         tt_text_put(&lower, &c, 1);
     }
     it->headers = tt_realloc(it->headers, (size_t)tt_size(0, it->header_count + 1, (int64_t)sizeof(tt_form_header)));
@@ -168,43 +168,95 @@ static void tt_form_push(tt_form *f, tt_form_item *it) {
 
 static const char *tt_invalid_multipart = "Invalid multipart data.";
 
-static bool tt_token_char(char c) { return isalnum((unsigned char)c) || (c != 0 && strchr("!#$%&'*+.^_`|~-", c) != NULL); }
+static bool tt_token_char(char c) { return tt_isalnum((unsigned char)c) || (c != 0 && strchr("!#$%&'*+.^_`|~-", c) != NULL); }
 
 static const char *tt_incomplete = "";
 
-static const char *tt_form_cut(const char *p, int64_t n) {
-    for (int64_t i = 0; i < n && p[i] != ':'; i++)
-        if (!tt_token_char(p[i]) && p[i] != '\r') return tt_invalid_multipart;
-    return tt_incomplete;
+enum { TT_PART_HEADERS = 8, TT_PART_HEADER = 4224, TT_BOUNDARY = 256 };
+enum { TT_DELIM_CUT, TT_DELIM_BAD, TT_DELIM_NONE, TT_DELIM_PART, TT_DELIM_END };
+
+typedef struct {
+    tt_form *form;
+    const char *p;
+    int64_t n, at;
+    tt_text delim;
+    int mode, kind;
+} tt_form_read;
+
+static int tt_delim_kind(tt_form_read *r, int64_t at) {
+    int64_t k = at, left = r->n - at;
+    if (left >= 2 && r->p[at] == '-' && r->p[at + 1] == '-') return TT_DELIM_END;
+    if (left == 1 && r->p[at] == '-') return TT_DELIM_CUT;
+    while (k < r->n && (r->p[k] == ' ' || r->p[k] == '\t')) k++;
+    if (k == r->n || (k + 1 == r->n && r->p[k] == '\r')) return TT_DELIM_CUT;
+    if (r->p[k] != '\r' || r->p[k + 1] != '\n') return k > at ? TT_DELIM_BAD : TT_DELIM_NONE;
+    r->at = k + 2;
+    return TT_DELIM_PART;
 }
 
-static const char *tt_part_headers(tt_form_item *it, tt_str *body, int64_t *at, tt_str *disposition) {
-    const char *p = body->ptr;
-    int64_t pos = *at, seen = 0;
-    for (;;) {
-        int64_t end = tt_find_bytes(p, body->len, pos, "\r\n", 2);
-        if (end < 0) return tt_form_cut(p + pos, body->len - pos);
-        if (end == pos) break;
-        const char *colon = memchr(p + pos, ':', (size_t)(end - pos));
-        if (!colon || colon == p + pos) return tt_invalid_multipart;
-        for (const char *c = p + pos; c < colon; c++)
-            if (!tt_token_char(*c)) return tt_invalid_multipart;
-        int64_t start = colon - p + 1, nlen = colon - (p + pos);
-        while (start < end && p[start] == ' ') start++;
-        tt_item_header(it, p + pos, nlen, p + start, end - start);
-        if (nlen == 19 && strncasecmp(p + pos, "content-disposition", 19) == 0) {
-            *disposition = (tt_str){(char *)p + start, end - start, 0};
-            if (seen++) return "Duplicate \"Content-Disposition\" header.";
-        }
-        pos = end + 2;
+static int tt_form_first(tt_form_read *r) {
+    int64_t k = 0, mark = (int64_t)r->delim.len;
+    while (k < r->n && (r->p[k] == '\r' || r->p[k] == '\n')) k++;
+    if (k == r->n) return TT_DELIM_CUT;
+    if (r->p[k] == '-') {
+        int64_t same = r->n - k < mark - 2 ? r->n - k : mark - 2;
+        if (memcmp(r->p + k, r->delim.ptr + 2, (size_t)same) != 0) return TT_DELIM_BAD;
+        int kind = same < mark - 2 ? TT_DELIM_CUT : tt_delim_kind(r, k + same);
+        return kind == TT_DELIM_NONE ? TT_DELIM_BAD : kind;
     }
-    *at = pos + 2;
+    while ((k = tt_find_bytes(r->p, r->n, k, r->delim.ptr, mark)) >= 0) {
+        k += mark;
+        int kind = tt_delim_kind(r, k);
+        if (kind == TT_DELIM_PART || kind == TT_DELIM_END) return kind;
+    }
+    return TT_DELIM_BAD;
+}
+
+static int64_t tt_form_data(tt_form_read *r) {
+    int64_t mark = (int64_t)r->delim.len, end = r->at;
+    bool here = r->n - end >= mark - 2 && memcmp(r->p + end, r->delim.ptr + 2, (size_t)(mark - 2)) == 0;
+    for (;;) {
+        if (!here) end = tt_find_bytes(r->p, r->n, end, r->delim.ptr, mark);
+        r->kind = end < 0 ? TT_DELIM_CUT : tt_delim_kind(r, here ? end + mark - 2 : end + mark);
+        if (r->kind != TT_DELIM_NONE) return end < 0 ? r->n : end;
+        end += here ? 0 : mark;
+        here = false;
+    }
+}
+
+static const char *tt_part_field(tt_form_read *r, tt_form_item *it, tt_str *disposition) {
+    const char *p = r->p + r->at;
+    int64_t n = r->n - r->at, colon = 0, start = 0, end = 0;
+    if (it->header_count == TT_PART_HEADERS) return tt_invalid_multipart;
+    while (colon < n && p[colon] != ':' && tt_token_char(p[colon])) colon++;
+    if (colon == n) return n > TT_PART_HEADER ? tt_invalid_multipart : tt_incomplete;
+    if (colon == 0 || p[colon] != ':') return tt_invalid_multipart;
+    for (start = colon + 1; start < n && p[start] == ' ';) start++;
+    for (end = start; end < n && p[end] != '\r' && p[end] != '\n';) end++;
+    if (end > TT_PART_HEADER || (end < n && p[end] == '\n')) return tt_invalid_multipart;
+    if (end + 1 >= n) return tt_incomplete;
+    if (p[end + 1] != '\n') return tt_invalid_multipart;
+    tt_item_header(it, p, colon, p + start, end - start);
+    r->at += end + 2;
+    if (colon != 19 || strncasecmp(p, "content-disposition", 19) != 0) return NULL;
+    bool again = disposition->len >= 0;
+    *disposition = (tt_str){(char *)(uintptr_t)p + start, end - start, 0};
+    return again ? "Duplicate \"Content-Disposition\" header." : NULL;
+}
+
+static const char *tt_part_headers(tt_form_read *r, tt_form_item *it, tt_str *disposition) {
+    const char *error = NULL;
+    while (!error && r->at < r->n && r->p[r->at] != '\r') error = tt_part_field(r, it, disposition);
+    if (error) return error;
+    if (r->at + 1 >= r->n) return tt_incomplete;
+    if (r->p[r->at + 1] != '\n') return tt_invalid_multipart;
+    r->at += 2;
     return NULL;
 }
 
 static const char *tt_part_identity(tt_form_item *it, tt_str *disposition, int mode) {
     tt_text name = {0}, filename = {0};
-    if (!tt_option(disposition->ptr, disposition->len, "name", &name)) {
+    if (disposition->len < 0 || !tt_option(disposition->ptr, disposition->len, "name", &name)) {
         tt_free(name.ptr);
         return "The Content-Disposition header field \"name\" must be provided.";
     }
@@ -228,42 +280,38 @@ static const char *tt_part_count(tt_form *f, tt_form_item *it) {
     return tt_form_too_many(f, it->is_file);
 }
 
-static const char *tt_part(tt_form *f, tt_str *body, int64_t *at, tt_text *delim, int mode) {
+static const char *tt_part(tt_form_read *r) {
+    tt_form *f = r->form;
     tt_form_item it = tt_item_new();
-    tt_str disposition = tt_no_str();
-    const char *error = tt_part_headers(&it, body, at, &disposition);
-    if (!error) error = tt_part_identity(&it, &disposition, mode);
+    tt_str disposition = {.len = -1};
+    const char *error = tt_part_headers(r, &it, &disposition);
+    if (!error) error = tt_part_identity(&it, &disposition, r->mode);
     if (!error) error = tt_part_count(f, &it);
-    int64_t end = error ? -1 : tt_find_bytes(body->ptr, body->len, *at, delim->ptr, (int64_t)delim->len);
-    if (!error && end >= 0 && !it.is_file && end - *at > tt_form_cap(f, TT_CAP_PART)) error = tt_form_too_big(f, "Part");
-    if (!error && end >= 0) {
-        if (it.is_file) it.data = tt_str_new(body->ptr + *at, end - *at);
-        else it.text = tt_safe_decode(body->ptr + *at, end - *at, mode);
-        tt_form_push(f, &it);
-        *at = end + (int64_t)delim->len;
-        return NULL;
+    if (!error) {
+        const char *data = r->p + r->at;
+        int64_t size = tt_form_data(r) - (data - r->p);
+        if (!it.is_file && size > tt_form_cap(f, TT_CAP_PART)) error = tt_form_too_big(f, "Part");
+        else if (r->kind == TT_DELIM_BAD) error = tt_invalid_multipart;
+        else if (r->kind == TT_DELIM_CUT) error = tt_incomplete;
+        else if (it.is_file) it.data = tt_str_new(data, size);
+        else it.text = tt_safe_decode(data, size, r->mode);
     }
-    tt_item_drop(&it);
-    *at = body->len;
-    return error == tt_incomplete ? NULL : error;
+    if (error) tt_item_drop(&it);
+    else tt_form_push(f, &it);
+    return error;
 }
 
 static const char *tt_multipart(tt_form *f, tt_str *body, tt_str *boundary, int mode) {
-    tt_text delim = {0};
-    tt_text_put(&delim, "\r\n--", 4);
-    tt_text_put(&delim, boundary->ptr, (size_t)boundary->len);
-    int64_t dl = (int64_t)delim.len, at = dl - 2, n = body->len;
-    const char *error = n < at || memcmp(body->ptr, delim.ptr + 2, (size_t)at) != 0 ? tt_invalid_multipart : NULL;
-    while (!error && at < n) {
-        if (n - at >= 2 && body->ptr[at] == '-' && body->ptr[at + 1] == '-') break;
-        if (n - at < 2 || body->ptr[at] != '\r' || body->ptr[at + 1] != '\n') error = tt_invalid_multipart;
-        else {
-            at += 2;
-            error = tt_part(f, body, &at, &delim, mode);
-        }
-    }
-    tt_free(delim.ptr);
-    return error;
+    if (boundary->len > TT_BOUNDARY) return tt_invalid_multipart;
+    tt_form_read r = {.form = f, .p = body->ptr, .n = body->len, .mode = mode};
+    const char *error = NULL;
+    tt_text_put(&r.delim, "\r\n--", 4);
+    tt_text_put(&r.delim, boundary->ptr, (size_t)boundary->len);
+    r.kind = tt_form_first(&r);
+    while (!error && r.kind == TT_DELIM_PART) error = tt_part(&r);
+    if (!error && r.kind == TT_DELIM_BAD) error = tt_invalid_multipart;
+    tt_free(r.delim.ptr);
+    return error == tt_incomplete ? NULL : error;
 }
 
 static const char *tt_urlencoded(tt_form *f, tt_str *body) {
@@ -288,8 +336,8 @@ static const char *tt_urlencoded(tt_form *f, tt_str *body) {
 static bool tt_media_is(tt_str *header, const char *media) {
     int64_t end = 0, start = 0;
     while (end < header->len && header->ptr[end] != ';') end++;
-    while (start < end && isspace((unsigned char)header->ptr[start])) start++;
-    while (end > start && isspace((unsigned char)header->ptr[end - 1])) end--;
+    while (start < end && tt_isspace((unsigned char)header->ptr[start])) start++;
+    while (end > start && tt_isspace((unsigned char)header->ptr[end - 1])) end--;
     return (size_t)(end - start) == strlen(media) && strncasecmp(header->ptr + start, media, (size_t)(end - start)) == 0;
 }
 

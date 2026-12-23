@@ -25,6 +25,7 @@ from typethon.middle.program import (
 )
 from typethon.middle.types import (
     BOOL,
+    EXCEPTION,
     INT,
     DictT,
     IterT,
@@ -55,6 +56,7 @@ from typethon.mir.body import (
     Fits,
     Goto,
     Index,
+    Keep,
     Len,
     Local,
     LocalDecl,
@@ -78,6 +80,7 @@ from typethon.mir.body import (
     indexed,
     node_places,
 )
+from typethon.mir.loans import release_order
 from typethon.syntax.astutil import method_call, source_text
 
 ZERO_DIVISION = (
@@ -113,6 +116,14 @@ class Loop:
     breaks: list[BlockId] = field(default_factory=list)
 
 
+@dataclass
+class Exit:
+    leave: Callable[[], None]
+    loops: int
+    landed: int
+    handled: int
+
+
 CHANGEABLE = (Kind.LOOP, Kind.BORROW, Kind.GLOBAL)
 
 
@@ -125,6 +136,9 @@ class BuildContext(ABC):
 
     @abstractmethod
     def address(self, e: ast.expr) -> Place: ...
+
+    @abstractmethod
+    def is_place(self, e: ast.expr) -> bool: ...
 
     @abstractmethod
     def held_ref(self, e: ast.expr) -> Local: ...
@@ -193,12 +207,13 @@ class LoopBuilder(BuildContext):
         self.caught_by: dict[BlockId, list[ast.ExceptHandler]] = {}
         self.handling: list[Local] = []
         self.holding: dict[Local, Local] = {}
-        self.deleting: list[tuple[Local, Span, int]] = []
-        self.exits: list[tuple[list[ast.stmt], int, int]] = []
+        self.exits: list[Exit] = []
+        self.returning = False
         self.landing_of: dict[BlockId, BlockId] = {}
         self.gone: dict[Local, Local] = {}
         self.finishing: Callable[[], None] | None = None
         self.missed: list[BlockId] = []
+        self.given: dict[ast.expr, Place] = {}
 
     def variable(self, n: ast.Name) -> Local:
         return self.vars[self.prog.bindings.key(n)]
@@ -248,16 +263,38 @@ class LoopBuilder(BuildContext):
         finally:
             self.landings = inside
 
-    def leave_scopes(self, depth: int) -> None:
-        for leave, loops, landed in reversed(self.exits):
-            if loops >= depth:
-                with self.landing_at(landed):
-                    self.block(leave)
+    @contextmanager
+    def leaving_with(self, leave: Callable[[], None]) -> Generator[None]:
+        self.exits.append(Exit(leave, len(self.loops), len(self.landings), len(self.handling)))
+        yield
+        self.exits.pop()
 
-    def leave_handlers(self, depth: int) -> None:
-        for local, where, entered in reversed(self.deleting):
-            if entered >= depth:
-                self.delete(local, where)
+    def leave_scopes(self, depth: int) -> None:
+        exits, handling = self.exits, self.handling
+        for i in range(len(exits) - 1, -1, -1):
+            if exits[i].loops >= depth:
+                self.exits, self.handling = exits[:i], handling[: exits[i].handled]
+                with self.landing_at(exits[i].landed):
+                    exits[i].leave()
+        self.exits, self.handling = exits, handling
+
+    def local_named(self, e: ast.expr) -> Local | None:
+        return self.vars.get(self.prog.bindings.key(e)) if isinstance(e, ast.Name) else None
+
+    def holding_of(self, e: ast.expr) -> Local | None:
+        local = self.local_named(e)
+        return None if local is None else self.holding.get(local)
+
+    def exception_ref(self, source: Local, at: ast.AST) -> Operand:
+        ref = self.temp(EXCEPTION, self.locals[source].text, RefKind.SHARED)
+        self.push(Assign(Place(ref), Ref(Place(source), RefKind.SHARED), span_of(at)))
+        if isinstance(at, ast.Name) and self.local_named(at) in self.holding:
+            self.push(Keep(ref, self.var_place(at), span_of(at)))
+        return Copy(Place(ref))
+
+    def shown(self, e: ast.expr, call: int | None = None) -> Operand:
+        held = self.holding_of(e)
+        return self.operand(e, call) if held is None else self.exception_ref(held, e)
 
     def terminate(
         self, term: Goto | SwitchInt | Call | Assert | Yield | Await | Return | MissingReturn | Unreachable
@@ -309,8 +346,11 @@ class LoopBuilder(BuildContext):
         if isinstance(target, ast.Name) and target.id.startswith(ASYNC_SOURCE):
             self.sources[target.id], self.scope = self.scope, []
 
+    def released(self, owned: list[Local]) -> list[Local]:
+        return release_order(owned, self.locals, self.blocks)
+
     def end_statement(self, node: ast.AST) -> None:
-        for local in self.scope:
+        for local in self.released(self.scope):
             self.push(Drop(Place(local), span_of(node)))
         self.scope = []
 
@@ -473,9 +513,13 @@ class LoopBuilder(BuildContext):
     def owning_loop(
         self, s: ast.For, more: Local, header: BlockId, enter: Callable[[], None], owned: Callable[[], list[Local]]
     ) -> None:
-        self.loop_body(s, Copy(Place(more)), header, enter)
-        for local in owned():
-            self.drop_owned(local, span_of(s))
+        def release() -> None:
+            for local in self.released(owned()):
+                self.drop_owned(local, span_of(s))
+
+        with self.leaving_with(release):
+            self.loop_body(s, Copy(Place(more)), header, enter)
+        release()
 
     def skip_unless(self, s: ast.For, live: Intrinsic, entries: Local, counter: Local) -> None:
         flag = self.temp(BOOL, s.iter)
@@ -690,16 +734,12 @@ class LoopBuilder(BuildContext):
             return length
 
         self.counted_loop(s, Constant(0, INT), bound, lambda counter: enter(items, counter), stepped)
-        for local in sources.owned:
+        for local in self.released(sources.owned):
             self.push(Drop(Place(local), span_of(s)))
 
     def stmt_Break(self, s: ast.Break) -> None:
-        self.leave_blocks()
-        self.break_loop()
-
-    def leave_blocks(self) -> None:
         self.leave_scopes(len(self.loops))
-        self.leave_handlers(len(self.loops))
+        self.break_loop()
 
     def break_loop(self) -> None:
         self.loops[-1].breaks.append(self.current)
@@ -755,7 +795,7 @@ class LoopBuilder(BuildContext):
         self.push(Assign(dest, BinaryOp(op, *operands, where.line), where))
 
     def stmt_Continue(self, s: ast.Continue) -> None:
-        self.leave_blocks()
+        self.leave_scopes(len(self.loops))
         self.loops[-1].continues.append(self.current)
         self.current = self.new_block()
 

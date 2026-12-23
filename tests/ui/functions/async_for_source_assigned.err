@@ -1,0 +1,8 @@
+error[invalid-assignment]: `c` is read again on each turn of this `async for`, so it is not assigned inside
+  --> async_for_source_assigned.py:27:13
+   |
+27 |             c = Countdown(5)
+   |             ^
+   = help: assign the new iterator to another name
+
+1 error

@@ -1,0 +1,46 @@
+error[borrow-conflict]: `SHAPE` may hold another value here than when it was tested
+  --> shared_variant_changed_by_call.py:41:15
+   |
+40 |         flip()
+   |         ------ it can change here
+41 |         print(SHAPE.name)
+   |               ^^^^^^^^^^
+   = help: keep what it needs of `SHAPE` in a local before that, or test it in between
+
+error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
+  --> shared_variant_changed_by_call.py:47:15
+   |
+46 |         logout()
+   |         -------- it can change here
+47 |         print(CURRENT.name)
+   |               ^^^^^^^^^^^^
+   = help: keep what it needs of `CURRENT` in a local before that, or test it in between
+
+error[borrow-conflict]: `STATE.user` may hold another value here than when it was tested
+  --> shared_variant_changed_by_call.py:53:15
+   |
+52 |         forget()
+   |         -------- it can change here
+53 |         print(STATE.user.name)
+   |               ^^^^^^^^^^^^^^^
+   = help: keep what it needs of `STATE.user` in a local before that, or test it in between
+
+error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
+  --> shared_variant_changed_by_call.py:60:19
+   |
+58 |         logout()
+   |         -------- it can change here
+60 |             print(CURRENT.name)
+   |                   ^^^^^^^^^^^^
+   = help: keep what it needs of `CURRENT` in a local before that, or test it in between
+
+error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
+  --> shared_variant_changed_by_call.py:67:15
+   |
+67 |         print(CURRENT.name)
+   |               ^^^^^^^^^^^^
+68 |         logout()
+   |         -------- it can change here
+   = help: keep what it needs of `CURRENT` in a local before that, or test it in between
+
+5 errors

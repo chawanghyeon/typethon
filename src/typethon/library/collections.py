@@ -502,8 +502,10 @@ class ChainMap(Generic[K, V]):
         return self.maps[0].popitem()
 
     def setdefault(self: inout[Self], key: K, default: own[V]) -> V:
-        if key not in self.maps[0]:
-            self.maps[0][key] = default
+        for i in range(len(self.maps)):
+            if key in self.maps[i]:
+                return self.maps[i][key]
+        self.maps[0][key] = default
         return self.maps[0][key]
 
     def clear(self: inout[Self]) -> None:

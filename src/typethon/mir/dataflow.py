@@ -6,6 +6,7 @@ from typethon.mir.body import (
     BasicBlock,
     BlockId,
     Body,
+    Drop,
     Local,
     Return,
     Statement,
@@ -157,9 +158,10 @@ def states_after(body: Body, analysis: Analysis[S], results: list[S], b: BlockId
 class Liveness:
     backward = True
 
-    def __init__(self, tracked: set[Local]) -> None:
+    def __init__(self, tracked: set[Local], closing: set[Local] | None = None) -> None:
         self.tracked = tracked
         self.returned = {0} & tracked
+        self.closing = closing or set()
 
     def bottom(self) -> frozenset[Local]:
         return frozenset()
@@ -176,7 +178,8 @@ class Liveness:
             state = state - {local}
         if isinstance(node, Return):
             return state | self.returned
-        return state | (set(statement_uses(node)) & self.tracked)
+        closed = {node.place.local} & self.closing if isinstance(node, Drop) else set()
+        return state | closed | (set(statement_uses(node)) & self.tracked)
 
     def unwind(self, state: frozenset[Local], node: Terminator, cleanup: BlockId) -> frozenset[Local]:
         return self.transfer(state, node)

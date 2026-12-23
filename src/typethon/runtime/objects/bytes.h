@@ -454,10 +454,10 @@ static bool tt_bytes_is_class(tt_bytes *s, int (*test)(int)) {
     return s->len > 0;
 }
 
-static bool tt_bytes_is_alpha(tt_bytes *s, int line) { return tt_bytes_is_class(s, isalpha); }
-static bool tt_bytes_is_digit(tt_bytes *s, int line) { return tt_bytes_is_class(s, isdigit); }
-static bool tt_bytes_is_alnum(tt_bytes *s, int line) { return tt_bytes_is_class(s, isalnum); }
-static bool tt_bytes_is_space(tt_bytes *s, int line) { return tt_bytes_is_class(s, isspace); }
+static bool tt_bytes_is_alpha(tt_bytes *s, int line) { return tt_bytes_is_class(s, tt_isalpha); }
+static bool tt_bytes_is_digit(tt_bytes *s, int line) { return tt_bytes_is_class(s, tt_isdigit); }
+static bool tt_bytes_is_alnum(tt_bytes *s, int line) { return tt_bytes_is_class(s, tt_isalnum); }
+static bool tt_bytes_is_space(tt_bytes *s, int line) { return tt_bytes_is_class(s, tt_isspace); }
 
 static bool tt_bytes_is_ascii(tt_bytes *s, int line) {
     for (int64_t i = 0; i < s->len; i++)
@@ -469,8 +469,8 @@ static bool tt_bytes_is_cased(tt_bytes *s, bool lower) {
     bool cased = false;
     for (int64_t i = 0; i < s->len; i++) {
         int c = (unsigned char)s->ptr[i];
-        if (lower ? isupper(c) : islower(c)) return false;
-        cased = cased || (lower ? islower(c) : isupper(c));
+        if (lower ? tt_isupper(c) : tt_islower(c)) return false;
+        cased = cased || (lower ? tt_islower(c) : tt_isupper(c));
     }
     return cased;
 }

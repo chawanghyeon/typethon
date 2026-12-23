@@ -1,0 +1,8 @@
+error[invalid-arguments]: `b` and `a` are one object, and `read` gives one of the names another value
+  --> dependency_twice_rebound.py:18:57
+   |
+18 | async def read(a: Annotated[Counter, Depends(counter)], b: Annotated[Counter, Depends(counter)]) -> int:
+   |                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: take the dependency once, as `a`
+
+1 error

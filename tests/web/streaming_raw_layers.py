@@ -1,8 +1,8 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 
-from fastapi import FastAPI, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 
 app = FastAPI()
 
@@ -14,6 +14,12 @@ async def stamped(request: Request, call_next: Callable[[Request], Awaitable[Res
     response = await call_next(request)
     response.headers["x-layer"] = "yes"
     return response
+
+
+@app.exception_handler(404)
+async def missing(request: Request, exc: HTTPException) -> JSONResponse:
+    body = await request.body()
+    return JSONResponse({"size": len(body)}, status_code=404)
 
 
 async def pulses(limit: int) -> AsyncIterator[str]:

@@ -1,0 +1,7 @@
+error[borrow-conflict]: `stack` is borrowed by another argument of this call
+  --> template_argument_changed_later.py:12:33
+   |
+12 |     print("{} {}".format(stack, stack.pop()))
+   |                                 ^^^^^^^^^^^
+
+1 error

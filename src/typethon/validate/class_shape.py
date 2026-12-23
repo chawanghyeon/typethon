@@ -172,6 +172,7 @@ ENUM_KINDS = {
     ("int", "Enum"): EnumKind("int", False),
 }
 ENUM_BASES = ("Enum", "StrEnum", "IntEnum")
+DOCSTRING = "docstring"
 
 
 def is_enum(node: ast.ClassDef) -> bool:
@@ -218,6 +219,11 @@ def enum_numbers(
     return [name.lower() if kind.mixin == "str" else i + 1 for i, name in enumerate(names)]
 
 
+def written_doc(node: ast.ClassDef) -> str | None:
+    text = vars(node).get(DOCSTRING)
+    return text if isinstance(text, str) else None
+
+
 def validate_enum(node: ast.ClassDef) -> Enumeration:
     kind = enum_kind(node)
     node.decorator_list = []
@@ -258,6 +264,7 @@ def validate_enum(node: ast.ClassDef) -> Enumeration:
         kind.mixin,
         kind.prints_value,
         tool if isinstance(tool, EnumTool) else EnumTool(),
+        written_doc(node),
     )
 
 

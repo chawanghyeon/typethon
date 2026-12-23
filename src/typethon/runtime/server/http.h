@@ -14,12 +14,19 @@ static int64_t tt_http_fill(tt_hconn *c) {
         ssize_t n = read(c->fd, c->in + c->in_len, (size_t)(c->in_cap - c->in_len));
         if (n > 0) {
             c->in_len += n;
+            c->spent += n;
             return n;
         }
         if (n == 0) return 0;
         if (errno == EINTR) continue;
         return errno == EAGAIN || errno == EWOULDBLOCK ? -1 : -2;
     }
+}
+
+static bool tt_conn_spent(tt_hconn *c) {
+    if (c->spent < TT_HTTP_TURN) return false;
+    tt_task_wake(&c->task);
+    return true;
 }
 
 static int tt_conn_block(tt_hconn *c, tt_task *self, bool for_write) {
@@ -45,7 +52,7 @@ static void tt_http_lower(tt_text *t, const char *p, int64_t n) {
     char chunk[64];
     while (n > 0) {
         int64_t k = n < (int64_t)sizeof chunk ? n : (int64_t)sizeof chunk;
-        for (int64_t i = 0; i < k; i++) chunk[i] = (char)tolower((unsigned char)p[i]);
+        for (int64_t i = 0; i < k; i++) chunk[i] = (char)tt_tolower((unsigned char)p[i]);
         tt_text_put(t, chunk, (size_t)k);
         p += k;
         n -= k;
@@ -57,11 +64,14 @@ static void tt_http_simple(tt_hconn *c, int status, const char *msg, bool chunke
     size_t n = strlen(msg);
     tt_http_status_line(out, status);
     tt_http_put(out, "content-type: text/plain; charset=utf-8\r\n");
-    if (chunked) {
-        tt_http_put(out, "connection: close\r\ntransfer-encoding: chunked\r\n\r\n");
-        tt_http_putf(out, "%zx\r\n%s\r\n0\r\n\r\n", n, msg);
-    } else {
+    if (!chunked) {
         tt_http_putf(out, "content-length: %zu\r\nconnection: close\r\n\r\n%s", n, msg);
+    } else if (c->http10) {
+        tt_http_put(out, "connection: close\r\n\r\n");
+        if (!c->head_only) tt_http_put(out, msg);
+    } else {
+        tt_http_put(out, "connection: close\r\ntransfer-encoding: chunked\r\n\r\n");
+        if (!c->head_only) tt_http_putf(out, "%zx\r\n%s\r\n0\r\n\r\n", n, msg);
     }
     c->keep = false;
 }
@@ -94,49 +104,64 @@ static void tt_http_access(tt_hconn *c, int status) {
     tt_free(line.ptr);
 }
 
-static int tt_http_body_mode(tt_hconn *c, int chunked, int64_t length) {
-    tt_stream *s = &c->st;
-    int status = c->resp.status;
-    s->left = chunked == 0 ? length : 0;
+typedef struct {
+    int64_t length;
+    bool coded, closing, bare;
+} tt_framing;
+
+static bool tt_http_named(const tt_header *h, const char *name) { return tt_http_ieq(h->name.ptr, h->name.len, name); }
+
+static bool tt_http_framing(const tt_response *r, tt_framing *f) {
+    *f = (tt_framing){.length = -1, .bare = r->status == 204 || r->status == 304};
+    for (int64_t i = 0, n = r->header_count; i < n; i++) {
+        const tt_header *h = &r->headers[i];
+        const tt_str *v = &h->value;
+        if (!tt_http_token(h->name.ptr, h->name.len) || !tt_http_text(v->ptr, v->len)) return false;
+        if (tt_http_named(h, "content-length")) {
+            int64_t length = tt_http_digits(v->ptr, v->len);
+            if (length < 0 || (f->length >= 0 && f->length != length)) return false;
+            f->length = length;
+        } else if (tt_http_named(h, "transfer-encoding")) {
+            if (f->coded || !tt_http_ieq(v->ptr, v->len, "chunked")) return false;
+            f->coded = true;
+        } else if (tt_http_named(h, "connection")) {
+            f->closing = f->closing || tt_http_has_token(v->ptr, v->len, "close");
+        }
+    }
+    return true;
+}
+
+static int tt_http_body_mode(tt_hconn *c, bool open) {
     if (c->head_only) return TT_SB_EMPTY;
-    if (chunked == 1) return TT_SB_CHUNKED;
-    if (chunked == 0 || status == 204 || status == 304) return TT_SB_LENGTH;
+    if (!open) return TT_SB_LENGTH;
     return c->http10 ? TT_SB_CLOSE : TT_SB_CHUNKED;
 }
 
 static bool tt_http_reply_head(tt_hconn *c) {
     tt_response *r = &c->resp;
     tt_text *out = &c->out;
-    bool closing = false;
-    int64_t length = -1;
-    int chunked = -1;
-    if (r->status < 200 || r->status > 599) return false;
+    tt_framing f;
+    bool forced = c->close_req || c->http10, sized = false;
+    if (r->status < 200 || r->status > 599 || !tt_http_framing(r, &f)) return false;
+    bool open = !f.bare && (f.coded || f.length < 0);
     tt_http_status_line(out, r->status);
-    for (int64_t i = 0; i < r->header_count; i++) {
-        tt_str *n = &r->headers[i].name, *v = &r->headers[i].value;
-        if (!tt_http_token(n->ptr, n->len) || !tt_http_text(v->ptr, v->len)) return false;
-        if (tt_http_ieq(n->ptr, n->len, "content-length") && chunked < 0) {
-            length = tt_http_digits(v->ptr, v->len);
-            chunked = 0;
-        } else if (tt_http_ieq(n->ptr, n->len, "transfer-encoding") && tt_http_ieq(v->ptr, v->len, "chunked")) {
-            length = 0;
-            chunked = 1;
-        } else if (tt_http_ieq(n->ptr, n->len, "connection") && tt_http_ieq(v->ptr, v->len, "close")) {
-            closing = true;
-        }
-        tt_http_lower(out, n->ptr, n->len);
+    for (int64_t i = 0, count = r->header_count; i < count; i++) {
+        const tt_header *h = r->headers + i;
+        bool length = tt_http_named(h, "content-length");
+        if (length && (open || sized)) continue;
+        if (open && tt_http_named(h, "transfer-encoding")) continue;
+        if (forced && tt_http_named(h, "connection")) continue;
+        sized = sized || length;
+        tt_http_lower(out, h->name.ptr, h->name.len);
         tt_http_put(out, ": ");
-        tt_text_put(out, v->ptr, (size_t)v->len);
+        tt_text_put(out, h->value.ptr, (size_t)h->value.len);
         tt_http_put(out, "\r\n");
     }
-    if (chunked == 0 && length < 0) return false;
-    c->st.body = tt_http_body_mode(c, chunked, length);
-    bool framed = chunked < 0 && !c->http10 && r->status != 204 && r->status != 304;
-    if (framed) tt_http_put(out, "Transfer-Encoding: chunked\r\n");
-    if (closing || c->close_req || c->http10) {
-        c->keep = false;
-        if (!closing) tt_http_put(out, "Connection: close\r\n");
-    }
+    c->st.left = open || f.bare ? 0 : f.length;
+    c->st.body = tt_http_body_mode(c, open);
+    if (open && !c->http10) tt_http_put(out, "Transfer-Encoding: chunked\r\n");
+    if (forced) tt_http_put(out, "Connection: close\r\n");
+    if (forced || f.closing) c->keep = false;
     tt_http_put(out, "\r\n");
     return true;
 }
@@ -194,7 +219,7 @@ static int tt_conn_dispatch(tt_hconn *c) {
     r->client_host = c->peer;
     r->client_port = c->client_port;
     c->keep = !c->close_req && !c->http10 && !tt_loop_stopping();
-    if (tt_http_sockets && tt_http_sockets->upgrade(c)) return TT_CONN_STEP;
+    if (tt_http_sockets && !r->cut && tt_http_sockets->upgrade(c)) return TT_CONN_STEP;
     c->phase = TT_PH_APP;
     c->app_live = false;
     return TT_CONN_STEP;
@@ -211,6 +236,7 @@ static int tt_conn_read(tt_hconn *c, tt_task *self) {
         if (n > 0) {
             c->started = true;
             tt_conn_stall(c);
+            if (tt_conn_spent(c)) return TT_CONN_WAIT;
             continue;
         }
         if (n == 0 || n < -1) return TT_CONN_END;
@@ -238,15 +264,60 @@ static bool tt_conn_poll_app(tt_hconn *c, tt_task *self) {
     return done;
 }
 
+static bool tt_conn_poll(void *frame, tt_task *self);
+
+static tt_hconn *tt_conn_take(int fd, int port, tt_str peer) {
+    tt_hconn *c = tt_srv.pool;
+    if (c) tt_srv.pool = c->next;
+    else c = tt_alloc(sizeof(tt_hconn));
+    memset(c, 0, sizeof *c);
+    c->task = (tt_task){.poll = tt_conn_poll, .frame = c, .state = TT_TASK_READY};
+    c->fd = fd;
+    c->client_port = port;
+    c->peer = peer;
+    c->next = tt_srv.active;
+    if (c->next) c->next->prev = c;
+    tt_srv.active = c;
+    tt_srv.live++;
+    return c;
+}
+
+static void tt_conn_part(tt_hconn *c) {
+    tt_hconn *n = tt_conn_take(c->fd, c->client_port, tt_str_new(c->peer.ptr, c->peer.len));
+    tt_fd_cancel(c->fd, false, &c->task);
+    tt_fd_cancel(c->fd, true, &c->task);
+    tt_sleep_cancel(&c->st.ping);
+    n->in = c->in;
+    n->in_len = c->in_len;
+    n->in_pos = c->in_pos;
+    n->in_cap = c->in_cap;
+    n->scan = c->scan;
+    n->out = c->out;
+    n->out_pos = c->out_pos;
+    n->keep = c->keep;
+    n->phase = TT_PH_WRITE;
+    c->in = NULL;
+    c->in_len = c->in_pos = c->in_cap = c->scan = c->out_pos = 0;
+    c->out = (tt_text){0};
+    c->fd = -1;
+    tt_conn_stall(n);
+    tt_task_spawn(&n->task);
+}
+
 static int tt_conn_app(tt_hconn *c, tt_task *self) {
     if (!c->app_live) tt_conn_begin(c);
     tt_task *t = c->app;
     tt_stream_probe(c);
-    if (!tt_conn_poll_app(c, self)) return c->st.state == TT_ST_OPEN ? tt_stream_wait(c, self) : TT_CONN_WAIT;
+    if (!tt_conn_poll_app(c, self)) {
+        if (c->st.state == TT_ST_OPEN) return tt_stream_wait(c, self);
+        if (c->st.state == TT_ST_DONE && c->fd >= 0 && !c->st.gone) tt_conn_part(c);
+        return TT_CONN_WAIT;
+    }
     bool raised = tt_unwinding && !(c->st.gone && tt_ended_cancelled());
     tt_http_report_raised();
     if (t && t->drop) t->drop(t->frame);
     c->app = NULL;
+    if (c->fd < 0) return TT_CONN_END;
     if (c->st.state != TT_ST_NONE) return tt_stream_finish(c, raised);
     tt_http_answer(c, raised);
     c->phase = TT_PH_WRITE;
@@ -255,7 +326,21 @@ static int tt_conn_app(tt_hconn *c, tt_task *self) {
     return TT_CONN_STEP;
 }
 
+static void tt_conn_slim(tt_hconn *c) {
+    if (c->in_pos == c->in_len) c->in_pos = c->in_len = c->scan = 0;
+    if (c->in_len == 0 && c->in_cap > TT_STREAM_HOLD) {
+        tt_free(c->in);
+        c->in = NULL;
+        c->in_cap = 0;
+    }
+    if (c->out.len == 0 && c->out.cap > TT_STREAM_HOLD) {
+        tt_free(c->out.ptr);
+        c->out = (tt_text){0};
+    }
+}
+
 static int tt_conn_next(tt_hconn *c) {
+    c->spent += TT_HTTP_COST;
     tt_http_req_drop(c);
     tt_http_resp_drop(c);
     c->st = (tt_stream){0};
@@ -267,14 +352,7 @@ static int tt_conn_next(tt_hconn *c) {
         c->deadline = tt_loop_now() + TT_HTTP_LINGER_NS;
         return TT_CONN_STEP;
     }
-    if (c->in_pos == c->in_len) {
-        c->in_pos = c->in_len = c->scan = 0;
-        if (c->in_cap > 65536) {
-            tt_free(c->in);
-            c->in = NULL;
-            c->in_cap = 0;
-        }
-    }
+    tt_conn_slim(c);
     tt_http_req_start(c);
     c->phase = TT_PH_READ;
     c->started = c->in_len > c->in_pos;
@@ -290,7 +368,16 @@ static int tt_conn_push(tt_hconn *c) {
     do n = write(c->fd, c->out.ptr + c->out_pos, c->out.len - (size_t)c->out_pos);
     while (n < 0 && errno == EINTR);
     if (n > 0) c->out_pos += n;
+    if (n > 0) c->spent += n;
     return n > 0 ? 1 : tt_http_full(n) ? 0 : -1;
+}
+
+static void tt_conn_settle(tt_hconn *c) {
+    int64_t rest = (int64_t)c->out.len - c->out_pos;
+    if (rest > 0 && (c->out_pos < TT_STREAM_HOLD || c->out_pos < rest)) return;
+    if (rest > 0) memmove(c->out.ptr, c->out.ptr + c->out_pos, (size_t)rest);
+    c->out.len = (size_t)rest;
+    c->out_pos = 0;
 }
 
 static int tt_conn_write(tt_hconn *c, tt_task *self) {
@@ -298,7 +385,8 @@ static int tt_conn_write(tt_hconn *c, tt_task *self) {
         int pushed = tt_conn_push(c);
         if (pushed > 0) {
             tt_conn_stall(c);
-            continue;
+            if (!tt_conn_spent(c)) continue;
+            return TT_CONN_WAIT;
         }
         if (pushed < 0) return TT_CONN_END;
         int w = tt_conn_wait(c, self, true);
@@ -352,14 +440,15 @@ static void tt_conn_release(tt_hconn *c) {
 
 static bool tt_conn_poll(void *frame, tt_task *self) {
     tt_hconn *c = frame;
+    c->spent = 0;
     for (;;) {
         int r = c->phase == TT_PH_READ    ? tt_conn_read(c, self)
                 : c->phase == TT_PH_APP   ? tt_conn_app(c, self)
                 : c->phase == TT_PH_WRITE ? tt_conn_write(c, self)
                 : c->phase == TT_PH_SOCKET ? tt_http_sockets->poll(c, self)
                                           : tt_conn_linger(c, self);
-        if (r == TT_CONN_STEP) continue;
-        if (r == TT_CONN_WAIT) return false;
+        if (r == TT_CONN_STEP && !tt_conn_spent(c)) continue;
+        if (r != TT_CONN_END) return false;
         tt_conn_release(c);
         return true;
     }
@@ -389,18 +478,8 @@ static void tt_http_adopt(int fd, struct sockaddr_storage *ss) {
     }
     tt_http_nonblock(fd);
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-    tt_hconn *c = tt_srv.pool;
-    if (c) tt_srv.pool = c->next;
-    else c = tt_alloc(sizeof(tt_hconn));
-    memset(c, 0, sizeof *c);
-    c->task = (tt_task){.poll = tt_conn_poll, .frame = c, .state = TT_TASK_READY};
-    c->fd = fd;
-    c->client_port = tt_http_address(ss, host, sizeof host);
-    c->peer = tt_str_new(host, (int64_t)strlen(host));
-    c->next = tt_srv.active;
-    if (c->next) c->next->prev = c;
-    tt_srv.active = c;
-    tt_srv.live++;
+    int port = tt_http_address(ss, host, sizeof host);
+    tt_hconn *c = tt_conn_take(fd, port, tt_str_new(host, (int64_t)strlen(host)));
     tt_http_req_start(c);
     c->deadline = tt_loop_now() + TT_HTTP_IDLE_NS;
     tt_task_spawn(&c->task);
@@ -442,7 +521,7 @@ static bool tt_http_listen(void) {
     if (found) freeaddrinfo(found);
     if (tt_srv.listen_fd < 0) {
         snprintf(text, sizeof text, "%s", strerror(fail));
-        for (char *p = text; *p; p++) *p = (char)tolower((unsigned char)*p);
+        for (char *p = text; *p; p++) *p = (char)tt_tolower((unsigned char)*p);
         tt_http_log("ERROR", "[Errno %d] error while attempting to bind on address ('%s', %d): %s", fail, tt_srv.host,
                     tt_srv.port, text);
         return false;
@@ -550,8 +629,16 @@ static bool tt_srv_stop(tt_task *self) {
     return true;
 }
 
+static void tt_srv_hook_cancelled(tt_task *self) {
+    bool paused = tt_srv.phase == TT_SP_RUN || tt_srv.phase == TT_SP_DRAIN;
+    if (!paused || !self->cancelling || !tt_srv.hook_live) return;
+    if (tt_srv.hook->poll(tt_srv.hook->frame, self)) tt_http_hook_end();
+    tt_http_report_raised();
+}
+
 static bool tt_srv_poll(void *frame, tt_task *self) {
     (void)frame;
+    tt_srv_hook_cancelled(self);
     for (;;) {
         bool go = true;
         if (tt_srv.phase == TT_SP_START) go = tt_srv_start(self);

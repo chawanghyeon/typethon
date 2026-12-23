@@ -19,6 +19,7 @@ from typethon.middle.types import (
     JSONV,
     STR,
     DictT,
+    FrozenSetT,
     Kind,
     ListT,
     Mode,
@@ -28,6 +29,7 @@ from typethon.middle.types import (
     VarTupleT,
     copied_items,
     dict_type,
+    item_type,
     set_type,
     shared_items,
     show,
@@ -50,6 +52,11 @@ from typethon.validate.syntax import (
 )
 
 COLLECTED: dict[Gather, Type] = {Gather.ANY: BOOL, Gather.ALL: BOOL, Gather.JOIN: STR}
+SPREAD_WHOLE: dict[type | None, Gather] = {
+    ListT: Gather.POUR,
+    **dict.fromkeys((SetT, FrozenSetT, DictT), Gather.UNITE),
+}
+SPREAD_INTO = {Gather.LIST: (Gather.POUR,), Gather.SET: (Gather.UNITE,)}
 
 
 def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
@@ -150,19 +157,37 @@ class Displays(CheckContext):
         if not isinstance(part, ast.Starred):
             return Collect(name, part, mode, part)
         value = part.value
-        if mode is Gather.LIST and self.is_list(value):
-            return Collect(name, value, Gather.POUR, part)
-        item = f"$s{self.fresh()}"
-        self.taken |= {item: taken_from(part, value, Taking.LISTS)}
+        whole = SPREAD_WHOLE.get(self.spread_kind(value))
+        if whole is not None and whole in SPREAD_INTO[mode]:
+            return Collect(name, value, whole, part)
+        item = self.starred_item(part, value)
         add = Collect(name, loaded(item, part), mode, part)
         return placed(ast.For(store_name(item, part), value, [add], []), part)
 
-    def is_list(self, value: ast.expr) -> bool:
+    def starred_item(self, part: ast.AST, value: ast.expr) -> str:
+        item = f"$s{self.fresh()}"
+        self.taken |= {item: taken_from(part, value, Taking.LISTS)}
+        return item
+
+    def spread_kind(self, value: ast.expr) -> type | None:
         if isinstance(value, ast.Tuple) or loop_only(value) or named(value, self.enums):
-            return False
+            return None
         t = self.iterated(value)
         self.prechecked.add(value)
-        return type(t) is ListT
+        return type(t)
+
+    def unite(self, s: Collect) -> None:
+        prior, t = self.collected[s.target], self.iterated(s.value)
+        elem = item_type(t)
+        if prior in (None, elem):
+            self.collected[s.target] = elem
+            self.uses[s.value] = Mode.READ
+            return
+        whole = s.value
+        item = self.starred_item(s, whole)
+        loop = [ast.comprehension(store_name(item, s), whole, [], 0)]
+        s.value = placed(ast.ListComp(loaded(item, s), loop), s)
+        self.expr(s.value, ListT(prior), Mode.READ)
 
     def pour(self, s: Collect) -> None:
         prior = self.collected[s.target]
@@ -189,6 +214,9 @@ class Displays(CheckContext):
     def stmt_Collect(self, s: Collect) -> None:
         if s.mode in (Gather.POUR, Gather.MERGE):
             self.pour(s)
+            return
+        if s.mode is Gather.UNITE:
+            self.unite(s)
             return
         if s.mode is Gather.JOIN:
             t = self.expr(s.value, STR, Mode.READ)

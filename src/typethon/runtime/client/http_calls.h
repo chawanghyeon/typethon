@@ -20,14 +20,16 @@ static void tt_net_client_drop(tt_net_client *c) {
     while (*link != c) link = &(*link)->next;
     *link = c->next;
     tt_net_flush(c);
+    tt_net_cookies_free(c->cookies);
     tt_hc_tls_context_free(c->ctx);
     tt_free(c);
 }
 
-static int64_t tt_net_open_client(bool verify, int line) {
+static int64_t tt_net_open_client(bool verify, int64_t style, tt_str *cookies, int line) {
     (void)line;
     tt_net_client *c = tt_alloc(sizeof(tt_net_client));
-    *c = (tt_net_client){NULL, NULL, verify, false, 0, tt_net_clients};
+    *c = (tt_net_client){NULL, NULL, verify, false, 0, (int)style, NULL, tt_net_clients};
+    tt_net_cookies_add(&c->cookies, cookies);
     tt_net_clients = c;
     tt_on_exit(tt_net_free_all);
     signal(SIGPIPE, SIG_IGN);
@@ -50,6 +52,8 @@ static void tt_net_free_req(tt_net_req *r) {
     tt_net_url_clear(&r->url);
     tt_free(r->method);
     tt_free(r->headers);
+    tt_net_cookies_free(r->jar);
+    tt_free(r->login);
     tt_free(r->error_text);
     tt_free(r->extra);
     tt_net_clear(&r->body);
@@ -81,8 +85,8 @@ static void tt_net_release(int64_t handle, int line) {
     tt_net_free_req(r);
 }
 
-static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str *headers, tt_bytes *body,
-                            double timeout, bool follow, int64_t max_redirects, int line) {
+static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str *headers, tt_str *cookies,
+                            tt_bytes *body, double timeout, bool follow, int64_t max_redirects, int line) {
     (void)line;
     tt_net_req *r = tt_alloc(sizeof(tt_net_req));
     memset(r, 0, sizeof *r);
@@ -102,11 +106,14 @@ static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str 
     }
     r->client = c;
     c->refs++;
+    r->jar = tt_net_cookies_copy(c->cookies);
+    tt_net_cookies_add(&r->jar, cookies);
     char why[200];
     char *text = tt_net_dup(url->ptr, url->len);
-    int kind = tt_net_url_parse(text, url->len, &r->url, why, sizeof why);
+    int kind = tt_net_url_parse(text, url->len, &r->url, why, sizeof why, c->style);
     tt_free(text);
     if (kind != TT_NE_NONE) tt_net_fail(r, kind, why);
+    else tt_net_login(r);
     return (int64_t)(intptr_t)r;
 }
 
@@ -176,6 +183,11 @@ static tt_bytes tt_net_body(int64_t handle, int line) {
     (void)line;
     const tt_net_buf *b = &tt_net_of(handle)->raw;
     return tt_bytes_new(b->ptr != NULL ? b->ptr : "", b->len);
+}
+
+static bool tt_net_json_fits(tt_str *text, int line) {
+    (void)line;
+    return !tt_json_has_token(text->ptr, text->len);
 }
 
 static tt_str tt_net_final_url(int64_t handle, int line) {

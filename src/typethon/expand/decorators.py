@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.syntax.astutil import (
+    Comprehension,
     annotated_parts,
     assigned_target,
     attributes_in,
@@ -30,7 +31,9 @@ from typethon.syntax.astutil import (
     subscripts,
     type_names,
     untaken,
+    without_names,
 )
+from typethon.syntax.substitution import Replaced, scope_names
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 TYPE_FORMS = ("TypeVar", "ParamSpec")
@@ -125,20 +128,7 @@ def is_simple(value: ast.expr) -> bool:
     return isinstance(value, ast.Name) or is_literal(value)
 
 
-class Substitute(ast.NodeTransformer):
-    def __init__(self, env: dict[str, ast.expr]) -> None:
-        self.env = env
-
-    def visit_Name(self, node: ast.Name) -> ast.expr:
-        if node.id not in self.env:
-            return node
-        made = copy.deepcopy(self.env[node.id])
-        if isinstance(made, ast.Name):
-            made.ctx = node.ctx
-        return placed(made, node)
-
-
-class Registered(Substitute):
+class Registered(Replaced):
     def __init__(self, env: dict[str, ast.expr], func: str, shown: str) -> None:
         super().__init__(env)
         self.func = func
@@ -166,11 +156,11 @@ class Plan:
     types: dict[str, ast.expr] = field(default_factory=dict)
 
 
-class Rewrite(ast.NodeTransformer):
+class Rewrite(Replaced):
     def __init__(self, level: Level, shape: Shape, plan: Plan) -> None:
+        super().__init__(level.env)
         self.plan = plan
         self.fname = level.decorator.args.args[0].arg
-        self.env = level.env
         self.shape = shape
         self.problems: list[CompileError] = []
 
@@ -224,6 +214,8 @@ class Rewrite(ast.NodeTransformer):
         return node
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
+        if self.hides(node.id):
+            return node
         if node.id == self.fname:
             self.refuse(node, f"`{node.id}` is the decorated function, which is called here but not used as a value")
         elif node.id in (self.plan.varargs, self.plan.kwargs):
@@ -232,21 +224,29 @@ class Rewrite(ast.NodeTransformer):
             node.id = self.plan.renames[node.id]
         elif node.id in self.plan.types:
             return placed(copy.deepcopy(self.plan.types[node.id]), node)
-        elif node.id in self.env:
-            return Substitute(self.env).visit(node)
+        else:
+            return super().visit_Name(node)
         return node
 
-    def visit_Nonlocal(self, node: ast.Nonlocal) -> ast.stmt:
-        names = plain_names(self.env[n] for n in node.names if n in self.env)
-        if len(names) != len(node.names):
-            self.refuse(node, "`nonlocal` names a variable the decorator assigns")
-            return node
-        return placed(ast.Global(names), node)
+    def hides(self, name: str) -> bool:
+        return name not in self.plan.renames and super().hides(name)
+
+    def enter(self, node: Comprehension) -> None:
+        for part in [n for g in node.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)]:
+            part.id = self.plan.renames.get(part.id, part.id)
+        super().enter(node)
 
     def visit_arg(self, node: ast.arg) -> ast.arg:
         node.arg = self.plan.renames.get(node.arg, node.arg)
         self.generic_visit(node)
         return node
+
+    def visit_Nonlocal(self, node: ast.Nonlocal) -> ast.stmt:
+        names = plain_names(self.values[n] for n in node.names if n in self.values)
+        if len(names) != len(node.names):
+            self.refuse(node, "`nonlocal` names a variable the decorator assigns")
+            return node
+        return placed(ast.Global(names), node)
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
         self.generic_visit(node)
@@ -421,8 +421,7 @@ class Expander:
             return None
         self.used.add(self.decorator_name(deco) or "")
         plan = self.plan(level, shape, target)
-        shadowed = local_names(level.wrapper, nonlocal_names(level.wrapper))
-        level.env = {k: v for k, v in level.env.items() if k not in shadowed}
+        level.env = without_names(level.env, scope_names(level.wrapper))
         made = copy.deepcopy(level.wrapper)
         fname = level.decorator.args.args[0].arg
         wrapped = any(is_wraps(d, fname) for d in made.decorator_list)
@@ -560,7 +559,7 @@ class Expander:
         self, name: str, value: ast.expr, annotation: ast.expr | None, state: tuple[dict[str, ast.expr], set[str]]
     ) -> None:
         env, kept = state
-        value = Substitute(env).visit(copy.deepcopy(value))
+        value = Replaced(env).visit(copy.deepcopy(value))
         if name not in kept and is_simple(value):
             env[name] = value
             return

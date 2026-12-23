@@ -39,6 +39,7 @@ from typethon.mir.body import (
     Downcast,
     Field,
     Index,
+    Keep,
     Local,
     LocalDecl,
     Lookup,
@@ -95,7 +96,7 @@ class PlaceBuilder(RaiseBuilder):
         elif isinstance(self.prog.calls[self.lender(value)], FnDef):
             self.call_expr(self.lender(value), held)
         else:
-            self.push(Assign(held, self.lookup(value, kind), where))
+            self.look_up(value, kind, held, where)
 
     def hold_new(self, value: ast.expr, where: Span) -> Local:
         hidden = self.temp(self.ty(value), value)
@@ -107,9 +108,7 @@ class PlaceBuilder(RaiseBuilder):
         default, t = e.args[1], self.prog.types[e]
         found = len(self.locals)
         self.locals.append(LocalDecl(OptT(t), Kind.TEMP, source_text(e), None, kind, None, True))
-        lookup = self.lookup(e, kind)
-        early = self.hold_new(default, where) if self.prog.uses[default] is Mode.OWN and impure(default) else None
-        self.push(Assign(Place(found), lookup, where))
+        early = self.look_up(e, kind, Place(found), where, self.prog.uses[default] is Mode.OWN and impure(default))
         stored = Place(found, (Deref(),))
 
         def stored_arm() -> None:
@@ -167,8 +166,9 @@ class PlaceBuilder(RaiseBuilder):
         if isinstance(d, DictT | SetT):
             return self.slot_place(e, base, d, index)
         if isinstance(e.value, ast.Subscript) and isinstance(self.prog.types[e.value.value], ListT):
-            self.check_bounds(*indexed(base)[-1])
-        items = self.guarded(e, base, d)
+            for items, at in indexed(base)[-1:]:
+                self.check_bounds(items, at)
+        items = self.guarded(e, base)
         self.into(e.slice, Place(index))
         length = self.length_of_place(items, span_of(e))
         self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span_of(e)))
@@ -185,11 +185,11 @@ class PlaceBuilder(RaiseBuilder):
             place, declared = place.project(Field(f"m{declared.members.index(t)}")), t
         return place if t == declared or not isinstance(t, ClassT | DynT) else place.project(Downcast(t))
 
-    def guarded(self, e: ast.Subscript, base: Place, d: Type) -> Place:
-        if not isinstance(e.value, ast.Attribute | ast.Subscript) or not impure(e.slice):
+    def guarded(self, e: ast.Subscript, base: Place) -> Place:
+        named = isinstance(e.value, ast.Name) and self.locals[base.local].kind is Kind.GLOBAL
+        if not impure(e.slice) or not (named or isinstance(e.value, ast.Attribute | ast.Subscript)):
             return base
-        guard = self.temp(d, e.value, RefKind.SHARED, Kind.INDEXED)
-        self.push(Assign(Place(guard), Ref(base, RefKind.SHARED), span_of(e)))
+        guard = self.waiting(e.value, base, Kind.NAMED if named else Kind.INDEXED, span_of(e))
         return Place(guard, (Deref(),))
 
     def slot_place(self, e: ast.Subscript, base: Place, d: DictT | SetT, index: Local) -> Place:
@@ -206,6 +206,8 @@ class PlaceBuilder(RaiseBuilder):
         return held
 
     def address(self, e: ast.expr) -> Place:
+        if e in self.given:
+            return self.given[e]
         if e in self.prog.lookups:
             t, held, target = self.ty(e), len(self.locals), self.prog.calls[self.lender(e)]
             kind = self.lent_kind(target.name) if isinstance(target, FnDef) else RefKind.SHARED
@@ -216,10 +218,25 @@ class PlaceBuilder(RaiseBuilder):
             return Place(self.held_ref(e), (Deref(),))
         return self.place(e) if self.is_place(e) else self.temp_place(e)
 
-    def lookup(self, e: ast.expr, kind: RefKind) -> Lookup:
+    def look_up(self, e: ast.expr, kind: RefKind, held: Place, where: Span, early: bool = False) -> Local | None:
         call = method_call(e)
         assert call is not None
-        return Lookup(self.address(call[1].value), self.operand(call[0].args[0]), kind)
+        source, args = call[1].value, call[0].args
+        base = self.address(source)
+        stored = any(isinstance(step, Index) for step in base.projection)
+        waits = Kind.INDEXED if stored else Kind.NAMED
+        guard = self.waiting(source, base, waits, where) if early or impure(args[0]) else None
+        key = self.operand(args[0])
+        made = self.hold_new(args[1], where) if early else None
+        if guard is not None:
+            self.push(Keep(guard, Place(guard, (Deref(),)), where))
+        self.push(Assign(held, Lookup(base, key, kind), where))
+        return made
+
+    def waiting(self, source: ast.expr, base: Place, kind: Kind, where: Span) -> Local:
+        guard = self.temp(self.prog.types[source], source, RefKind.SHARED, kind)
+        self.push(Assign(Place(guard), Ref(base, RefKind.SHARED), where))
+        return guard
 
     def temp_place(self, e: ast.expr) -> Place:
         tmp = self.temp(self.ty(e), e)

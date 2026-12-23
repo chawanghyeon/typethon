@@ -102,7 +102,7 @@ class ReMatch:
         return name
 
     def __repr__(self) -> str:
-        return f"<re.Match object; span=({self.spans[0]}, {self.spans[1]}), match={repr(self.texts[0])}>"
+        return f"<re.Match object; span=({self.spans[0]}, {self.spans[1]}), match={repr(self.texts[0])[:50]}>"
 
 
 def ttw__re_made(pid: int, string: str, spans: list[int], at: int) -> ReMatch:

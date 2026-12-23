@@ -32,7 +32,7 @@ from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.decimals import comparison as native_comparison
 from typethon.middle.format_spec import FormatField
 from typethon.middle.program import Extern, FnDef, Intrinsic, Program, SystemFn
-from typethon.middle.special import runs_user_code
+from typethon.middle.special import SHOWN_BY, runs_user_code
 from typethon.middle.system import render as system_render
 from typethon.middle.types import (
     BOOL,
@@ -42,6 +42,7 @@ from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
+    JSONV,
     NONE,
     NUMBERS,
     STR,
@@ -134,9 +135,6 @@ MIXED_TESTS = {
     "Gt": "({0} == 1)",
     "GtE": "((unsigned)({0}) <= 1u)",
 }
-
-
-SHOWN_BY = ("__repr__", "__str__")
 
 
 def value_name(name: str | None) -> str:
@@ -588,7 +586,8 @@ class FuncEmitter:
     def model_loads(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert term.destination is not None
         model = self.place(term.destination)[1]
-        self.finish(term, f"tt_model_loads_{mangle(model)}({args[0]}, {term.span.line})")
+        text = f"&({args[0]})->f_text, true" if types[0] == JSONV else f"{args[0]}, false"
+        self.finish(term, f"tt_model_loads_{mangle(model)}({text}, {term.span.line})")
 
     def sqlite_rows(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert term.destination is not None and isinstance(term.callee, Intrinsic)
@@ -610,7 +609,7 @@ class FuncEmitter:
         return runs_user_code(self.prog.funcs, self.prog.classes, t, SHOWN_BY)
 
     def print_value(self, t: Type, v: str) -> str:
-        if not self.shown_by_user(t):
+        if t == EXCEPTION or not self.shown_by_user(t):
             return print_call(t, v)
         return f"{{ tt_str s = tt_str_of_{mangle(t)}({v}); if (!tt_unwinding) tt_print_str(&s); tt_drop_str(&s); }}"
 

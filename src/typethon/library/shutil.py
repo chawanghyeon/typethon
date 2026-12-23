@@ -57,19 +57,43 @@ def rmtree(path: str, ignore_errors: bool = False) -> None:
     ttfs__rmtree(path, ignore_errors)
 
 
+def folders_of(path: str) -> str:
+    parts: list[str] = []
+    for part in (path if path.startswith("/") else ttfs__getcwd() + "/" + path).split("/"):
+        if part == "..":
+            if len(parts) > 0:
+                parts.pop()
+        elif part != "" and part != ".":
+            parts.append(part + "/")
+    return "/" + "".join(parts)
+
+
+def copied_away(src: str, dst: str, target: str) -> None:
+    kind = ttfs__kind(src, False)
+    if kind == 3:
+        ttfs__symlink(ttfs__readlink(src), target)
+        ttfs__unlink(src)
+    elif kind == 2:
+        if folders_of(dst).startswith(folders_of(src)):
+            raise Error(f"Cannot move a directory '{src}' into itself '{dst}'.")
+        ttfs__copytree(src, target, False)
+        ttfs__rmtree(src, False)
+    else:
+        copy2(src, target)
+        ttfs__unlink(src)
+
+
 def move(src: str, dst: str) -> str:
+    if ttfs__kind(dst, True) == 2 and ttfs__same(src, dst) and ttfs__kind(src, False) != 3:
+        ttfs__rename(src, dst)
+        return dst
     target = inside(src, dst)
-    if target != dst and ttfs__kind(target, False) != 0:
+    if target != dst and ttfs__kind(target, True) != 0:
         raise Error(f"Destination path '{target}' already exists")
     try:
         ttfs__rename(src, target)
     except OSError:
-        if ttfs__kind(src, False) == 2:
-            ttfs__copytree(src, target, False)
-            ttfs__rmtree(src, False)
-        else:
-            copy2(src, target)
-            ttfs__unlink(src)
+        copied_away(src, dst, target)
     return target
 
 

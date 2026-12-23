@@ -131,8 +131,8 @@ static tt_str tt_str_ascii(tt_str *s, int line) {
 }
 
 static void tt_trim(const char **start, const char **end) {
-    while (*start < *end && isspace((unsigned char)**start)) ++*start;
-    while (*end > *start && isspace((unsigned char)(*end)[-1])) --*end;
+    while (*start < *end && tt_isspace((unsigned char)**start)) ++*start;
+    while (*end > *start && tt_isspace((unsigned char)(*end)[-1])) --*end;
 }
 
 static int tt_hex_digit(unsigned char c) {

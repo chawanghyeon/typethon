@@ -35,10 +35,13 @@ struct tt_task {
     bool failed;
     bool cooperative;
     bool started;
+    bool ending;
+    bool alarm;
+    int32_t cancels;
     struct tt_gather *gathering;
     tt_task *joined;
     tt_wnode *wait;
-    struct tt_syncobj *limits;
+    struct tt_deadline *deadlines;
     tt_task *wait_next, *wait_prev;
     tt_task *live_next, *live_prev;
     tt_exception error;
@@ -59,6 +62,8 @@ typedef struct {
     int64_t due;
     bool armed;
     bool expired;
+    bool entered;
+    int32_t cancels;
     int64_t slot;
 } tt_sleep;
 
@@ -96,8 +101,18 @@ typedef struct tt_gather {
     tt_task *waiter;
     tt_task *failed;
     int64_t count, pending;
-    bool exceptions;
+    bool exceptions, cancelled;
 } tt_gather;
+
+typedef struct tt_deadline tt_deadline;
+struct tt_deadline {
+    tt_task alarm;
+    tt_sleep timer;
+    tt_task *owner;
+    tt_deadline *outer;
+    int32_t cancels;
+    bool expired;
+};
 
 static tt_task *tt_ready_head, *tt_ready_tail, *tt_current, *tt_live_head, *tt_live_tail;
 static int64_t tt_ready_len, tt_clock_base;
@@ -110,7 +125,7 @@ static int64_t tt_watch_cap;
 static tt_task **tt_stops;
 static int64_t tt_stop_len, tt_stop_cap;
 static int tt_stop_count, tt_stop_signal, tt_poller = -1, tt_wake_pipe[2] = {-1, -1};
-static bool tt_stop_graceful;
+static tt_task *tt_main;
 static volatile sig_atomic_t tt_signalled;
 static struct sigaction tt_old_int, tt_old_term, tt_old_pipe;
 
@@ -299,7 +314,8 @@ static void tt_timer_fire(void) {
     tt_task *task = tt_timers[0].task;
     tt_timer_remove(0);
     task->regs--;
-    tt_task_wake(task);
+    if (task->alarm) task->poll(task->frame, task);
+    else tt_task_wake(task);
 }
 
 static void tt_timers_purge(tt_task *task) {
@@ -566,7 +582,7 @@ static bool tt_stop_wait(tt_task *task) {
 
 static void tt_stop_request(void) {
     tt_stop_count++;
-    if (tt_stop_count == 1) tt_stop_graceful = tt_stop_len > 0;
+    if (tt_stop_count == 1 && tt_main && tt_main->cooperative && !tt_task_cancel(tt_main)) tt_stop_count++;
     for (int64_t at = 0; at < tt_stop_len; at++) {
         tt_stops[at]->regs--;
         tt_task_wake(tt_stops[at]);
@@ -574,7 +590,7 @@ static void tt_stop_request(void) {
     tt_stop_len = 0;
 }
 
-static bool tt_stop_hard(void) { return tt_stop_count >= 2 || (tt_stop_count == 1 && !tt_stop_graceful); }
+static bool tt_stop_hard(void) { return tt_stop_count >= 2; }
 
 static void tt_loop_stop(void) { tt_stop_request(); }
 

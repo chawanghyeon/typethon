@@ -15,6 +15,7 @@ from typethon.models.fields import (
     FieldDecl,
     ModelDecl,
     SerializerDecl,
+    validators_of,
 )
 from typethon.models.rewrite import Models
 from typethon.models.source import effective
@@ -70,6 +71,7 @@ def field_info(f: FieldDecl, t: Type) -> ModelField:
         choices=f.choices,
         schema_extra=f.schema_extra,
         enforced=constraints_of(effective(f)) if f.config_limits else None,
+        written=f.written,
     )
 
 
@@ -80,16 +82,13 @@ def computed_info(prog: Program, owner: str, c: ComputedDecl) -> ComputedField:
 
 
 def validator_names(decl: ModelDecl, owner: str, mode: str) -> dict[str, list[str]]:
-    names: dict[str, list[str]] = {}
-    for v in decl.validators:
-        for target in (t for t in v.fields if v.mode == mode):
-            names.setdefault(target, []).append(f"{owner}.{v.name}")
-    return names
+    found = {f.name: validators_of(decl, f.name, mode) for f in decl.fields}
+    return {name: [f"{owner}.{v.name}" for v in called] for name, called in found.items() if called}
 
 
 def serialization(prog: Program, func: str, written: SerializerDecl) -> Serialization:
     found = prog.funcs[func]
-    return Serialization(func, found.ret, found.node.returns, written.json_only)
+    return Serialization(func, found.ret, found.node.returns, written.json_only, written.inner, written.default)
 
 
 def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
@@ -104,7 +103,7 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         name,
         list(fields),
         cls.node,
-        decl.doc,
+        decl.doc if name == decl.name else None,
         config.extra,
         validator_names(decl, name, "after"),
         [f"{name}.{m.name}" for m in decl.model_validators],
@@ -125,6 +124,8 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         validate_default=config.validate_default,
         val_json_bytes=config.val_json_bytes,
         ser_json_bytes=config.ser_json_bytes,
+        str_min_length=config.str_min_length,
+        str_max_length=config.str_max_length,
     )
 
 

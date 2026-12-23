@@ -249,3 +249,11 @@ def test_no_failed_str_holds_a_null_pointer(path: Path) -> None:
 
 def test_no_generated_str_holds_a_null_pointer() -> None:
     assert "return (tt_str){0}" not in driver.to_c(FAILING_STRS + '\n\nif __name__ == "__main__":\n    main()\n')
+
+
+LOCALE_CLASS = re.compile(r"\bis(?:alnum|alpha|digit|lower|space|upper|xdigit)\b|\bto(?:lower|upper)\b|ctype\.h")
+
+
+@pytest.mark.parametrize("path", HEADER_PATHS, ids=lambda p: p.name)
+def test_no_runtime_header_reads_a_character_class_of_the_locale(path: Path) -> None:
+    assert LOCALE_CLASS.findall(path.read_text()) == []

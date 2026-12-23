@@ -9,6 +9,7 @@
 #define TT_DT_EPOCH_ORD 719163LL
 #define TT_DT_EPOCH_US (TT_DT_EPOCH_ORD * TT_DT_US_DAY)
 #define TT_DT_KEEP (-4611686018427387904LL)
+#define TT_DT_FOLD_PROBE 86400LL
 
 typedef __int128 tt_dt_wide;
 typedef struct tt_N_date tt_N_date;
@@ -75,8 +76,8 @@ static int64_t tt_dt_ymd2ord(int64_t y, int64_t m, int64_t d) {
 
 static void tt_dt_ord2ymd(int64_t n, int64_t *y, int64_t *m, int64_t *d) {
     n -= 1;
-    int64_t n400 = n / 146097;
-    n %= 146097;
+    int64_t n400 = n / 146097 - (n % 146097 < 0);
+    n -= n400 * 146097;
     int64_t n100 = n / 36524;
     n %= 36524;
     int64_t n4 = n / 1461;
@@ -577,18 +578,38 @@ static int64_t tt_dt_now_us(void) {
     return (int64_t)ts.tv_sec * TT_DT_US_SEC + (int64_t)ts.tv_nsec / 1000;
 }
 
-static int64_t tt_dt_local_off(int64_t secs) {
+static bool tt_dt_tm(int64_t secs, bool local, struct tm *v, int line) {
     time_t t = (time_t)secs;
+    if (tt_unwinding) return false;
+    errno = 0;
+    if (!(local ? localtime_r(&t, v) : gmtime_r(&t, v))) {
+        tt_raise_os(errno ? errno : EINVAL, NULL, line);
+        return false;
+    }
+    return tt_dt_date_ok((int64_t)v->tm_year + 1900, v->tm_mon + 1, v->tm_mday, line);
+}
+
+static int64_t tt_dt_local_off(int64_t secs, int line) {
     struct tm v;
-    if (!localtime_r(&t, &v)) return 0;
+    if (!tt_dt_tm(secs, true, &v, line)) return 0;
     int64_t days = tt_dt_ymd2ord(v.tm_year + 1900, v.tm_mon + 1, v.tm_mday) - TT_DT_EPOCH_ORD;
     return days * 86400 + v.tm_hour * 3600 + v.tm_min * 60 + v.tm_sec - secs;
 }
 
-static int64_t tt_dt_utc_us(const tt_N_datetime *a) {
+static int64_t tt_dt_mktime(int64_t wall, int64_t fold, int line) {
+    int64_t first = tt_dt_local_off(wall, line), at = wall - first, second = tt_dt_local_off(at, line);
+    bool found = second == first;
+    if (found) second = tt_dt_local_off(at + (fold ? TT_DT_FOLD_PROBE : -TT_DT_FOLD_PROBE), line);
+    int64_t other = wall - second;
+    if (tt_dt_local_off(other, line) == second) return other;
+    if (found) return at;
+    return (at < other) == (fold != 0) ? at : other;
+}
+
+static int64_t tt_dt_utc_us(const tt_N_datetime *a, int line) {
     if (a->f8) return tt_dt_utc_key(a) - TT_DT_EPOCH_US;
-    int64_t local = tt_dt_local_key(a) - TT_DT_EPOCH_US, secs = tt_floordiv(local, TT_DT_US_SEC);
-    return local - tt_dt_local_off(secs - tt_dt_local_off(secs)) * TT_DT_US_SEC;
+    int64_t at = tt_dt_mktime(tt_dt_wall_secs(a), a->f7, line);
+    return tt_dt_local_key(a) - TT_DT_EPOCH_US - tt_dt_local_off(at, line) * TT_DT_US_SEC;
 }
 
 static tt_N_datetime tt_dt_in_zone(int64_t utc, int64_t zone, int line) {
@@ -603,10 +624,20 @@ static tt_N_datetime tt_dt_in_zone(int64_t utc, int64_t zone, int line) {
     return tt_dt_settled(r);
 }
 
+static tt_N_datetime tt_dt_in_local(int64_t utc, int line) {
+    int64_t secs = tt_floordiv(utc, TT_DT_US_SEC), off = tt_dt_local_off(secs, line);
+    int64_t moved = off - tt_dt_local_off(secs - TT_DT_FOLD_PROBE, line);
+    bool again = moved < 0 && tt_dt_local_off(secs + moved, line) == off - moved;
+    if (tt_unwinding) return tt_dt_nodatetime();
+    tt_N_datetime r = tt_dt_from_epoch_us(utc + off * TT_DT_US_SEC, 0, 0, line);
+    r.f7 = again;
+    return r;
+}
+
 static tt_N_datetime tt_dt_at_utc(int64_t utc, int64_t mode, int64_t value, int line) {
     if (mode == 2) return tt_dt_in_zone(utc, value, line);
     if (mode == 1) return tt_dt_from_epoch_us(utc + value, 1, value, line);
-    return tt_dt_from_epoch_us(utc + tt_dt_local_off(tt_floordiv(utc, TT_DT_US_SEC)) * TT_DT_US_SEC, 0, 0, line);
+    return tt_dt_in_local(utc, line);
 }
 
 static tt_N_datetime tt_dt_datetime_now(int64_t mode, int64_t value, int line) { return tt_dt_at_utc(tt_dt_now_us(), mode, value, line); }
@@ -618,33 +649,42 @@ static tt_N_date tt_dt_date_today(int line) {
     return (tt_N_date){now.f0, now.f1, now.f2};
 }
 
+static bool tt_dt_stamp_ok(double whole, bool local, int line) {
+    struct tm v;
+    if (isnan(whole)) tt_raise(TT_VALUE_ERROR, "Invalid value NaN (not a number)", line);
+    else if (!(whole >= -0x1p63 && whole < 0x1p63)) tt_raise(TT_OVERFLOW_ERROR, "timestamp out of range for platform time_t", line);
+    else return tt_dt_tm((int64_t)whole, local, &v, line);
+    return false;
+}
+
 static tt_N_datetime tt_dt_datetime_fromtimestamp(double ts, int64_t mode, int64_t value, int line) {
-    double whole, frac = modf(ts, &whole);
-    if (!isfinite(ts) || fabs(ts) > 1e14) {
-        tt_raise(isnan(ts) ? TT_VALUE_ERROR : TT_OVERFLOW_ERROR, isnan(ts) ? "cannot convert float NaN to integer" : "timestamp out of range for platform time_t", line);
-        return tt_dt_nodatetime();
-    }
-    int64_t secs = (int64_t)whole, us = (int64_t)rint(frac * 1e6);
-    if (us >= TT_DT_US_SEC) {
-        secs += 1;
-        us -= TT_DT_US_SEC;
+    double whole, us = rint(modf(ts, &whole) * 1e6);
+    if (us >= 1e6) {
+        whole += 1;
+        us -= 1e6;
     } else if (us < 0) {
-        secs -= 1;
-        us += TT_DT_US_SEC;
+        whole -= 1;
+        us += 1e6;
     }
-    return tt_dt_at_utc(secs * TT_DT_US_SEC + us, mode, value, line);
+    if (!tt_dt_stamp_ok(whole, mode == 0, line)) return tt_dt_nodatetime();
+    return tt_dt_at_utc((int64_t)whole * TT_DT_US_SEC + (int64_t)us, mode, value, line);
 }
 
 static tt_N_date tt_dt_date_fromtimestamp(double ts, int line) {
-    tt_N_datetime v = tt_dt_datetime_fromtimestamp(ts, 0, 0, line);
+    if (!tt_dt_stamp_ok(floor(ts), true, line)) return (tt_N_date){1, 1, 1};
+    tt_N_datetime v = tt_dt_in_local((int64_t)floor(ts) * TT_DT_US_SEC, line);
     return (tt_N_date){v.f0, v.f1, v.f2};
 }
 
-static double tt_dt_datetime_timestamp(tt_N_datetime a, int line) { return (double)tt_dt_utc_us(&a) / 1e6; }
+static double tt_dt_datetime_timestamp(tt_N_datetime a, int line) {
+    if (a.f8) return (double)tt_dt_utc_us(&a, line) / 1e6;
+    int64_t wall = tt_dt_wall_secs(&a);
+    return (double)tt_dt_mktime(wall, a.f7, line) + (double)a.f6 / 1e6;
+}
 
 static tt_N_datetime tt_dt_datetime_astimezone(tt_N_datetime a, int64_t mode, int64_t value, int line) {
     if (mode == 2 && a.f10 == value) return a;
-    return tt_dt_at_utc(tt_dt_utc_us(&a), mode, value, line);
+    return tt_dt_at_utc(tt_dt_utc_us(&a, line), mode, value, line);
 }
 
 static tt_N_datetime tt_dt_datetime_combine(tt_N_date d, tt_N_time t, int line) {

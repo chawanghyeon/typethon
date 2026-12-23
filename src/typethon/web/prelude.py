@@ -201,19 +201,22 @@ def ttw__pairs(request: WebRequest, kind: int) -> dict[str, str]:
 
 
 class HTTPException(Exception):
-    def __init__(self, status_code: int, detail_json: str, headers: own[dict[str, str] | None]) -> None:
+    def __init__(
+        self, status_code: int, detail_json: str, headers: own[dict[str, str] | None], starlette: bool = False
+    ) -> None:
         shown = ttw__web_phrase(status_code) if detail_json == "null" else detail_json
         super().__init__(f"{status_code}: {ttw__web_plain(shown)}")
         self.status_code = status_code
         self.detail_json = shown
         self.headers = headers
+        self.starlette = starlette
 
     @property
     def detail(self) -> str:
         return ttw__web_plain(self.detail_json)
 
 
-class RequestValidationError(ValueError):
+class RequestValidationError(Exception):
     def __init__(self, errors_json: str, body_json: str) -> None:
         super().__init__(errors_json)
         self.errors_json = errors_json
@@ -234,8 +237,8 @@ def ttw__http_answer(request: WebRequest, exc: HTTPException) -> None:
 def ttw__refused(request: WebRequest, matched: int) -> HTTPException:
     allowed = ttw__web_allowed(request, matched)
     if allowed == "":
-        return HTTPException(404, "null", None)
-    return HTTPException(405, "null", {"Allow": allowed})
+        return HTTPException(404, "null", None, True)
+    return HTTPException(405, "null", {"Allow": allowed}, True)
 
 
 def ttw__cookie_text(value: str) -> str:
@@ -405,6 +408,44 @@ def ttw__host_of(header: str | None) -> str | None:
         if c not in allowed:
             return None
     return lowered
+
+
+def ttw__host_verdict(request: WebRequest, hosts: list[str], redirect: bool) -> int:
+    host = ttw__host_of(request.headers.get("host"))
+    if host is None:
+        return 1
+    www = False
+    for pattern in hosts:
+        if host == pattern or (pattern.startswith("*") and host.endswith(pattern[1:])):
+            return 0
+        if "www." + host == pattern:
+            www = True
+    return 2 if www and redirect else 1
+
+
+def ttw__secure_verdict(request: WebRequest) -> int:
+    return 1 if request.url.netloc == "" else 3
+
+
+def ttw__host_target(request: WebRequest, verdict: int, scheme: str) -> str:
+    if verdict == 1:
+        return ""
+    url = request.url
+    netloc = url.netloc
+    start = f"{scheme}://www.{netloc}"
+    if verdict == 3:
+        name, colon, port = netloc.partition(":")
+        if colon == ":" and port.isascii() and port.isdigit() and len(port) < 6 and int(port) in (80, 443):
+            netloc = name.lower()
+        start = f"{scheme}s://{netloc}"
+    return ttw__web_quote_text(start + url.path + ("?" + url.query if url.query != "" else ""))
+
+
+def ttw__host_answer(request: WebRequest, verdict: int) -> WebResponse:
+    target = ttw__host_target(request, verdict, "http")
+    if target == "":
+        return ttw__made_response(b"Invalid host header", 400, "text/plain", None)
+    return ttw__redirect_response(target, 307, None)
 """
 
 URL_PRELUDE = """
@@ -794,21 +835,21 @@ def ttw__static_page(
     if length >= 0:
         head = ttw__file_head(missing, None, None, "attachment", None, length)
         return ttw__file_answer(request, head, missing, 404, length)
-    raise HTTPException(404, "null", None)
+    raise HTTPException(404, "null", None, True)
 
 
 def ttw__static_response(
     request: WebRequest, directory: str, static_path: str, html: bool, follow: bool
 ) -> WebResponse:
     if request.method != "GET" and request.method != "HEAD":
-        raise HTTPException(405, "null", {"Allow": "GET, HEAD"})
+        raise HTTPException(405, "null", {"Allow": "GET, HEAD"}, True)
     found = ttw__web_static_lookup(directory, static_path, follow)
     size = ttw__static_size(found)
     if size >= 0:
         return ttw__static_file(request, found, size)
     if html:
         return ttw__static_page(request, directory, static_path, follow, size)
-    raise HTTPException(404, "null", None)
+    raise HTTPException(404, "null", None, True)
 
 
 def ttw__frontend_file(directory: str, name: str) -> str:
@@ -859,7 +900,7 @@ def ttw__frontend_missing(request: WebRequest, directory: str, fallback: str) ->
     wanted = fallback == "index.html" or (fallback == "auto" and start >= 0)
     if wanted and ttw__navigation(request):
         return ttw__static_status(request, ttw__frontend_file(directory, "index.html"), start, 200)
-    raise HTTPException(404, "null", None)
+    raise HTTPException(404, "null", None, True)
 
 
 def ttw__frontend_response(request: WebRequest, directory: str, static_path: str, fallback: str) -> WebResponse:
@@ -877,7 +918,7 @@ def ttw__frontend_response(request: WebRequest, directory: str, static_path: str
         shown = ttw__static_size(index)
     present = size >= 0 or shown >= 0
     if request.method != "GET" and request.method != "HEAD":
-        raise HTTPException(405 if present else 404, "null", None)
+        raise HTTPException(405 if present else 404, "null", None, True)
     if size >= 0:
         return ttw__static_file(request, found, size)
     if shown >= 0:

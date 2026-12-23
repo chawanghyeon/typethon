@@ -1,17 +1,28 @@
+import sys
 from dataclasses import replace
 
-from typethon.codegen.c_types import c_function, ctype, mangle, raised_test
+from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
 from typethon.codegen.dump_specs import definitions
 from typethon.codegen.email import email_definitions
-from typethon.codegen.headers import HTTP, MODELS, SEND, WEB, WEBURL, header
+from typethon.codegen.headers import HTTP, JSON, MODELS, REGEX, SEND, VALIDATE, WEB, WEBURL, header
 from typethon.codegen.intrinsics import c_string
-from typethon.codegen.json import Options, dropped, json_functions, json_prelude, label, loads, writer
+from typethon.codegen.json import Options, dropped, json_functions, read_into
+from typethon.codegen.json_names import label, writer
 from typethon.codegen.web import crossing
 from typethon.codegen.web_files import mime_function
 from typethon.middle.program import Intrinsic, Program
 from typethon.middle.types import JSON_VALUE, ClassT, Type
 from typethon.middle.url_types import is_url
-from typethon.middle.web_model import HANDLERS, INFO_FIELD, INFO_HELD, INFO_KNOWN, Model, ModelField
+from typethon.middle.web_model import (
+    HANDLERS,
+    INFO_FIELD,
+    INFO_HELD,
+    INFO_KNOWN,
+    Model,
+    ModelField,
+    parametrized,
+    pydantic_version,
+)
 from typethon.mir.body import Body, Call, Copy, Move, place_type
 
 Hooks = dict[tuple[str, str], str]
@@ -47,7 +58,8 @@ def rejected(prog: Program) -> str:
 def hook_def(hook: str, ct: str, steps: list[str], model: str = "") -> str:
     owner = f", {model} *self, const bool *got" if model else ""
     head = f"static bool {hook}({ct} *v, tt_errors *e, const tt_loc *loc, tt_json *node{owner})"
-    return f"{head} {{ {'(void)self; (void)got; ' if model else ''}{' '.join(steps)} return true; }}"
+    start = f"{'(void)self; (void)got; ' if model else ''}if (tt_unwinding) return false;"
+    return f"{head} {{ {start} {' '.join(steps)} return true; }}"
 
 
 def checked(call: str) -> str:
@@ -56,11 +68,13 @@ def checked(call: str) -> str:
 
 def validator_call(prog: Program, bodies: dict[str, Body], name: str, at: tuple[str, str]) -> tuple[str, str]:
     body, order = bodies[name], [f.name for f in prog.models[at[0]].fields]
-    prelude, args = "", ["v" if body.locals[1].ref is not None else "*v"]
+    prelude, args = "", ["v" if body.locals[1].ref is not None else "own"]
+    if args == ["own"]:
+        prelude = f"{ctype(prog.funcs[name].ret)} own = *v; memset(v, 0, sizeof *v); "
     for i, p in enumerate(prog.funcs[name].params[1:], 2):
         if p.name == INFO_FIELD:
             literal, n = c_string(at[1])
-            prelude, held = f"tt_str nm = tt_str_view({literal}, {n}); ", "nm"
+            prelude, held = f"{prelude}tt_str nm = tt_str_view({literal}, {n}); ", "nm"
         elif p.name.startswith(INFO_KNOWN):
             held = f"got[{order.index(p.name.removeprefix(INFO_KNOWN))}]"
         else:
@@ -116,12 +130,33 @@ def dumps(t: Type, specs: bool) -> str:
     m = mangle(t)
     flags = "flags & INT64_C(0xffffffff)" if specs else "flags"
     select = "tt_dump_select(flags >> 32); " if specs else ""
-    done = "tt_dump_inc = tt_dump_exc = NULL; " if specs else ""
     return (
         f"static tt_str tt_model_dumps_{m}({ctype(t)} *v, int64_t flags, int64_t indent) {{ "
-        f"tt_text out = {{0}}; tt_dump_flags = {flags}; {select}{writer(t)}(&out, v); "
-        f"tt_dump_flags = 0; {done}return tt_model_shown(&out, indent); }}"
+        f"tt_text out = {{0}}; tt_writing was = tt_writing_begin(); tt_dump_flags = {flags}; "
+        f"tt_json_keep = (flags & TT_DUMP_PYTHON) != 0; {select}{writer(t)}(&out, v); tt_writing_set(&was); "
+        "return tt_unwinding ? tt_jv_made(&out) : tt_model_shown(&out, indent); }"
     )
+
+
+def loads(t: Type, title: str) -> str:
+    m, ct, shown = mangle(t), ctype(t), c_string(title)[0]
+    return (
+        f"static {ct} tt_model_loads_{m}(tt_str *text, bool held, int line) {{ {ct} r = {zero(t)}; "
+        "tt_json_doc doc = {0}; tt_errors e = {0}; e.json_mode = true; e.held = held; "
+        "tt_json *node = held ? tt_jv(text, &doc, line) : tt_json_parse(text, &doc) ? doc.root : NULL; "
+        "if (!node) tt_errors_json_invalid(&e, &doc, NULL); "
+        f"else if (!tt_unwinding) {{ {read_into(t, None, 'node, &r, &e, NULL')} }} "
+        f"if (!tt_unwinding && e.count) tt_model_fail(&e, {shown}, line); "
+        "tt_errors_drop(&e); tt_json_free(&doc); return r; }"
+    )
+
+
+def json_prelude() -> list[str]:
+    defines = [
+        f"#define TT_JSON_PY313 {int(sys.version_info >= (3, 13))}",
+        f'#define TT_PYDANTIC "{pydantic_version()}"',
+    ]
+    return ["\n".join(defines), header(JSON), header(REGEX), header(VALIDATE)]
 
 
 def json_calls(prog: Program, bodies: list[Body]) -> tuple[list[Type], list[Type]]:
@@ -143,7 +178,7 @@ def titled(t: Type, models: dict[str, Model]) -> str:
     if not isinstance(t, ClassT):
         return label(t)
     model = models.get(t.name)
-    return t.name if model is None else model.title or t.name
+    return t.name if model is None else model.title or parametrized(t.name)
 
 
 def model_functions(prog: Program, bodies: list[Body]) -> list[str]:

@@ -51,9 +51,13 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "src/typethon/library/subprocess.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/classes/iter_method.py" = ["UP028"]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
+"tests/run/strings/template_arguments_first.py" = ["UP030", "UP031", "UP032"]
 "tests/run/functions/any_*.py" = ["ANN401"]
 "tests/run/constants/global_rebound.py" = ["PLW0603"]
+"tests/run/ownership/variants_tested_again.py" = ["PLW0603"]
+"tests/run/ownership/closing_iterators_first.py" = ["UP028"]
 "tests/web/sockets_manager.py" = ["ANN201", "ANN204"]
+"tests/web/routing_encoding.py" = ["ANN201"]
 "tests/run/functions/return_inferred*.py" = ["ANN201", "ANN204", "PLR1711", "RET"]
 "tests/run/functions/params_from_calls*.py" = ["ANN001", "ANN201"]
 "tests/web/**/*.py" = ["B006", "B008", "PLR0913"]
@@ -131,6 +135,7 @@ layers = [
     "web_files",
     "web_readers",
     "json",
+    "json_names",
     "enums",
     "intrinsics",
     "coroutines",
@@ -225,6 +230,7 @@ exhaustive = true
 containers = ["typethon.mir"]
 layers = [
     "borrowck",
+    "variants",
     "build",
     "build_places",
     "build_raises",
@@ -233,11 +239,12 @@ layers = [
     "build_cursors",
     "build_loops",
     "copies",
-    "drops",
     "effects",
+    "drops",
     "ranges",
     "bounds",
     "dataflow",
+    "loans",
     "body",
 ]
 
@@ -279,6 +286,8 @@ layers = [
     "document",
     "pages",
     "order",
+    "links",
+    "flat_models",
     "schema",
 ]
 
@@ -393,6 +402,8 @@ containers = ["typethon.syntax"]
 layers = [
     "annotation_parts",
     "import_forms",
+    "substitution",
+    "compile_time",
     "astutil",
 ]
 
@@ -448,6 +459,7 @@ containers = ["typethon.validate"]
 layers = [
     "function_rules",
     "syntax",
+    "generator_types",
     "entry_guard",
     "exception_classes",
     "imports",
@@ -479,6 +491,8 @@ layers = [
     "security",
     "state",
     "lower",
+    "startup",
+    "program",
     "classify",
     "generators",
     "handlers",

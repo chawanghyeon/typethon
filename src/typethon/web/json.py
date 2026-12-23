@@ -5,7 +5,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.web_model import INDENT, NEWLINE, NON_STR, ORJSON, SORT, TEXT_SCHEMA, UJSON
 from typethon.syntax.astutil import is_docstring, keyword_values, sole_arg, source_text, union_parts
 from typethon.web.generators import assigned_media
-from typethon.web.params import WEB_ROOTS, Unit
+from typethon.web.params import Unit
 
 LIBRARY = {"UJSONResponse": UJSON, "ORJSONResponse": ORJSON | NON_STR}
 OPTIONS = {
@@ -23,10 +23,8 @@ BASES = ("Response", "JSONResponse")
 
 
 def library_style(unit: Unit, e: ast.expr) -> int | None:
-    q = unit.imports.qualified(e)
-    if q is None or q.split(".")[0] not in WEB_ROOTS:
-        return None
-    return LIBRARY.get(q.rsplit(".", 1)[-1])
+    path = unit.imports.web_path(e)
+    return None if path is None else LIBRARY.get(path.rsplit(".", 1)[-1])
 
 
 def option_bits(unit: Unit, e: ast.expr) -> int:

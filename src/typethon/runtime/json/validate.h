@@ -6,8 +6,48 @@ static bool tt_json_python_floats;
 static int tt_json_in_model;
 
 static bool tt_json_jsonable(void) { return tt_json_python_floats && !tt_json_in_model; }
+
+static void tt_json_refused(int line) {
+    tt_raise(TT_VALUE_ERROR, "Out of range float values are not JSON compliant", line);
+}
+
+static void tt_json_unfit(tt_text *out, int line) {
+    if (!tt_json_bad_float || tt_unwinding) return;
+    tt_free(out->ptr);
+    *out = (tt_text){0};
+    tt_json_refused(line);
+}
+
 static bool tt_json_objects;
 static int64_t tt_dump_flags;
+
+typedef struct tt_dump_node tt_dump_node;
+static const tt_dump_node *tt_dump_inc, *tt_dump_exc;
+
+typedef struct {
+    int64_t flags, style;
+    bool python, objects, keep, bad;
+    int in_model;
+    const tt_dump_node *inc, *exc;
+} tt_writing;
+
+static void tt_writing_set(const tt_writing *w) {
+    tt_dump_flags = w->flags;
+    tt_json_style = w->style;
+    tt_json_python_floats = w->python;
+    tt_json_objects = w->objects;
+    tt_json_keep = w->keep;
+    tt_json_bad_float = w->bad;
+    tt_json_in_model = w->in_model;
+    tt_dump_inc = w->inc;
+    tt_dump_exc = w->exc;
+}
+
+static tt_writing tt_writing_begin(void) {
+    tt_writing was = {tt_dump_flags, tt_json_style, tt_json_python_floats, tt_json_objects, tt_json_keep, tt_json_bad_float, tt_json_in_model, tt_dump_inc, tt_dump_exc};
+    tt_writing_set(&(tt_writing){0});
+    return was;
+}
 
 static void tt_v_floor(tt_errors *e, int degree) {
     if (degree > e->degree) e->degree = degree;
@@ -98,8 +138,16 @@ static bool tt_fail_tag(tt_errors *e, const tt_loc *loc, tt_json *input, const c
         tt_json_quote(&ctx, expected);
     }
     tt_text_put(&ctx, "}", 2);
-    if (tag) tt_errors_addf(e, "union_tag_invalid", loc, input, ctx.ptr, "Input tag '%s' found using %s does not match any of the expected tags: %s", found.ptr, name.ptr, expected);
-    else tt_errors_addf(e, "union_tag_not_found", loc, input, ctx.ptr, "Unable to extract tag using discriminator %s", name.ptr);
+    tt_text msg = {0};
+    tt_json_puts(&msg, tag ? "Input tag '" : "Unable to extract tag using discriminator ");
+    if (tag) tt_text_put(&msg, found.ptr, found.len - 1);
+    if (tag) tt_json_puts(&msg, "' found using ");
+    tt_text_put(&msg, name.ptr, name.len - 1);
+    if (tag) tt_json_puts(&msg, " does not match any of the expected tags: ");
+    if (tag) tt_json_puts(&msg, expected);
+    tt_str shown = tt_str_view(msg.ptr, (int64_t)msg.len), extra = tt_str_view(ctx.ptr, (int64_t)ctx.len - 1);
+    tt_errors_add(e, tag ? "union_tag_invalid" : "union_tag_not_found", loc, shown, input, extra);
+    tt_free(msg.ptr);
     tt_free(ctx.ptr);
     tt_free(found.ptr);
     tt_free(name.ptr);
@@ -126,7 +174,7 @@ static bool tt_v_space(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
 static bool tt_v_word(const char *s, int64_t n, const char *word) {
     if (n != (int64_t)strlen(word)) return false;
     for (int64_t i = 0; i < n; i++)
-        if (tolower((unsigned char)s[i]) != word[i]) return false;
+        if (tt_tolower((unsigned char)s[i]) != word[i]) return false;
     return true;
 }
 
@@ -423,7 +471,7 @@ static int tt_v_order(const tt_bound *b, bool is_int, int64_t iv, double fv) {
 static bool tt_v_multiple(const tt_bound *b, bool is_int, int64_t iv, double fv) {
     if (is_int && b->kind == 1) return b->i == -1 || (b->i != 0 && iv % b->i == 0);
     double x = is_int ? (double)iv : fv, m = b->kind == 1 ? (double)b->i : b->f;
-    return fabs(round(x / m) * m - x) <= 1e-9;
+    return fabs(x - round(x / m) * m) <= 1e-9;
 }
 
 static bool tt_v_check_number(const tt_cons *c, bool is_int, int64_t iv, double fv, tt_json *in, tt_errors *e, const tt_loc *loc) {
@@ -485,6 +533,31 @@ static bool tt_v_check_str(const tt_cons *c, const tt_str *s, tt_json *in, tt_er
     return tt_v_check_chars(c, s->chars, in, e, loc) && tt_v_check_pattern(c, s, in, e, loc);
 }
 
+static bool tt_v_list_fits(int64_t max, const char *what, tt_json *in, tt_errors *e, const tt_loc *loc) {
+    if (in->kind != TT_JSON_LIST || in->len <= max) return true;
+    tt_cons c = {.min_len = -1, .max_len = max};
+    return tt_v_check_items(&c, in->len, what, in, e, loc);
+}
+
+static bool tt_v_used(const char *const *used, int64_t count, const tt_json *name) {
+    for (int64_t i = 0; i < count; i++)
+        if (used[i] && (int64_t)strlen(used[i]) == name->len && memcmp(used[i], name->ptr, (size_t)name->len) == 0) return true;
+    return false;
+}
+
+static bool tt_v_int_choice(tt_json *node, bool text, int64_t *out, const tt_loc *loc) {
+    if (!text && node->kind == TT_JSON_STR) return false;
+    tt_errors lax = {0};
+    bool found = tt_json_read_int(node, out, &lax, loc);
+    tt_errors_drop(&lax);
+    return found;
+}
+
+static bool tt_v_chosen(const tt_json *node, tt_errors *e) {
+    if (node->kind != TT_JSON_INT) tt_v_floor(e, TT_LAX);
+    return true;
+}
+
 static bool tt_v_strip(tt_str *v) {
     tt_str kept = tt_str_strip(v, NULL, TT_BOTH);
     tt_drop_str(v);
@@ -504,9 +577,7 @@ static bool tt_nat_fail(
 }
 
 static void tt_nat_quiet(void) {
-    tt_exception x = tt_take();
-    tt_drop_exception(&x);
-    tt_unwinding = false;
+    tt_drop_raised();
 }
 
 static bool tt_fail_why(

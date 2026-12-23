@@ -15,8 +15,11 @@ REQUESTS_ERRORS = (
     ("MissingSchema", "RequestException"),
     ("InvalidSchema", "RequestException"),
     ("InvalidURL", "RequestException"),
+    ("InvalidJSONError", "RequestException"),
     ("ContentDecodingError", "RequestException"),
+    ("InvalidHeader", "ValueError"),
 )
+BESIDE = {"Timeout": ("ConnectTimeout",), "RequestException": ("InvalidHeader",)}
 URLLIB_ERRORS = (("URLError", "Exception"),)
 REQUESTS_VERBS = {
     "get": "GET",
@@ -64,15 +67,16 @@ class RequestsResponse:
     @property
     def encoding(self) -> str:
         kind = self.headers.get("content-type")
-        if kind is None or "charset=" not in kind.lower():
-            return "utf-8"
-        return kind.lower().partition("charset=")[2].partition(";")[0].strip().strip("\"'")
+        charset = ttw__http_charset(kind)
+        if charset != "":
+            return charset
+        if kind is not None and "text" in kind.partition(";")[0]:
+            return "ISO-8859-1"
+        return "utf-8"
 
     @property
     def text(self) -> str:
-        if self.encoding in ("iso-8859-1", "latin-1", "latin1"):
-            return self.content.decode("latin-1", errors="replace")
-        return self.content.decode("utf-8", errors="replace")
+        return ttw__http_text(self.content, self.encoding)
 
     @property
     def ok(self) -> bool:
@@ -102,6 +106,26 @@ class RequestsResponse:
 """
 
 REQUESTS_SUPPORT = r"""
+def ttw__requests_header(kind: str, part: str) -> None:
+    reserved = kind == "name" and (part == "" or ":" in part)
+    if reserved or ttw__http_breaks(part) or part.lstrip() != part:
+        raise InvalidHeader(
+            "Invalid leading whitespace, reserved character(s), or return character(s) "
+            f"in header {kind}: {part!r}"
+        )
+
+
+def ttw__requests_check(method: str, headers: str, cookies: str) -> None:
+    for name, value in ttw__http_given(headers):
+        ttw__requests_header("name", name)
+        ttw__requests_header("value", value)
+    for letter in method:
+        if not ttw__http_token(letter):
+            raise ValueError(f"Method cannot contain non-token characters {method!r} (found at least {letter!r})")
+    if ttw__http_breaks(cookies.replace("\n", "")):
+        raise ValueError(f"Invalid header value {ttw__http_cookie(cookies).encode()!r}")
+
+
 def ttw__requests_raise(raw: HttpRaw, url: str, wait: float) -> None:
     if raw.error == 0:
         return
@@ -119,6 +143,8 @@ def ttw__requests_raise(raw: HttpRaw, url: str, wait: float) -> None:
         raise InvalidURL(f"Invalid URL '{url}': {raw.text}")
     if raw.error == 11:
         raise ContentDecodingError(raw.text)
+    if raw.error == 13:
+        raise SSLError(raw.text)
     raise ConnectionError(raw.text)
 
 
@@ -135,7 +161,7 @@ def ttw__requests_defaults() -> str:
 SESSION_CLASS = r"""
 class RequestsSession:
     def __init__(self, verify: bool = True) -> None:
-        self.handle = ttw__native_net_open_client(verify)
+        self.handle = ttw__native_net_open_client(verify, 2, "")
 
     def request(
         self,
@@ -150,11 +176,16 @@ class RequestsSession:
         json: Any | None = None,
     ) -> RequestsResponse:
         defaults = ttw__requests_defaults()
-        prepared = ttw__http_prepare("", url, defaults, headers, params, json, data, None, cookies, True)
+        unfit = ttw__http_unfit(json)
+        if unfit != "":
+            raise InvalidJSONError(unfit)
+        prepared = ttw__http_prepare("", url, defaults, headers, params, json, data, None, True)
         wait = ttw__http_limit(timeout)
         method_name = method.upper()
+        jar = ttw__http_jar(cookies)
+        ttw__requests_check(method_name, prepared.headers, jar)
         raw = ttw__http_send(
-            self.handle, method_name, prepared.url, prepared.headers, prepared.body, wait, allow_redirects, 30
+            self.handle, method_name, prepared.url, prepared.headers, jar, prepared.body, wait, allow_redirects, 30
         )
         return ttw__requests_response(raw, url, wait)
 
@@ -311,7 +342,7 @@ class UrlopenResponse:
 
 
 def ttw__urlopen(url: str, data: bytes | None = None, timeout: float | None = None) -> UrlopenResponse:
-    client = ttw__native_net_open_client(True)
+    client = ttw__native_net_open_client(True, 0, "")
     body = b""
     method = "GET"
     if data is not None:
@@ -321,7 +352,7 @@ def ttw__urlopen(url: str, data: bytes | None = None, timeout: float | None = No
     if data is not None:
         headers += "Content-Type: application/x-www-form-urlencoded\n"
     wait = ttw__http_limit(timeout)
-    raw = ttw__http_send(client, method, url, headers, body, wait, True, 10)
+    raw = ttw__http_send(client, method, url, headers, "", body, wait, True, 10)
     ttw__native_net_close_client(client)
     if raw.error != 0:
         raise URLError(raw.text)

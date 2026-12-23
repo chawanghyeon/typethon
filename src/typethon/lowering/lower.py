@@ -21,14 +21,15 @@ from typethon.lowering.key_arguments import KeyRewriter, key_function
 from typethon.lowering.system_rewrite import SystemRewriter, SystemScope, logs_to_stdout
 from typethon.lowering.templates import TemplateRewriter
 from typethon.lowering.unpacking import NestedTargets, StarRewriter, assigned, compared, simple_root
+from typethon.middle.format_spec import wrap_field
 from typethon.middle.program import FIELD_LOCAL, UNFINISHED, Keyed, Taken, Taking, field_local, taken_from
 from typethon.middle.types import BUILTIN_CLASSES
-from typethon.resolve.resolve import Substitute, local_names
+from typethon.resolve.resolve import local_names
 from typethon.syntax.astutil import (
     Comprehension,
-    Renamed,
     annotated_assign,
     as_list,
+    bound_in,
     called,
     called_name,
     field_name,
@@ -37,7 +38,6 @@ from typethon.syntax.astutil import (
     is_method,
     loaded,
     named,
-    names_of,
     parents_in,
     placed,
     read_names,
@@ -50,6 +50,7 @@ from typethon.syntax.astutil import (
     whole,
     write_as,
 )
+from typethon.syntax.substitution import Replaced, renamed
 from typethon.validate.class_shape import (
     INIT_RETURNS,
     field_names,
@@ -60,11 +61,13 @@ from typethon.validate.class_shape import (
     methods_of,
 )
 from typethon.validate.dataclass_shape import is_keyword_only
-from typethon.validate.syntax import BUILTINS, Module, is_callable, is_generic, yields
+from typethon.validate.generator_types import yields
+from typethon.validate.syntax import BUILTINS, Module, is_callable, is_generic
 
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
 DICT_VIEWS = ("items", "keys", "values")
 CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all")
+STOPPING = ("any", "all")
 KEY_CONSUMERS = ("list", "tuple", "sorted", "set", "frozenset")
 SHARED_DISPLAYS = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
 MAPPED = ("map", "filter")
@@ -310,7 +313,9 @@ class MatchRewriter(ast.NodeTransformer):
         self.generic_visit(node)
         before: list[ast.stmt] = []
         guards = [case.guard for case in node.cases if case.guard is not None]
-        if simple_root(node.subject, self.getters) is None or any(impure(g) for g in guards):
+        inner = set[str]().union(*(names for g in guards for names in bound_in(g)))
+        apart = any(impure(g) for g in guards) or not inner.isdisjoint(read_names(node.subject))
+        if simple_root(node.subject, self.getters) is None or apart:
             temp = f"$m{self.fresh()}"
             before.append(placed(ast.Assign([store_name(temp, node.subject)], node.subject), node))
             node.subject = loaded(temp, node.subject)
@@ -333,8 +338,7 @@ class MatchRewriter(ast.NodeTransformer):
 def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list[ast.stmt]]:
     tests, binds = lowering.lower(case.pattern, lowering.access)
     if case.guard is not None:
-        names = [n for n in ast.walk(case.guard) if isinstance(n, ast.Name)]
-        tests.append(Substitute(names, {name: value for name, value, _ in binds}, {}).visit(case.guard))
+        tests.append(Replaced({name: value for name, value, _ in binds}).visit(case.guard))
     stores = [assigned(name, value, node) for name, value, node in binds]
     return conjunction(tests, case.pattern), [*stores, *case.body]
 
@@ -417,7 +421,7 @@ class MapRewriter(ast.NodeTransformer):
             return node
         param, body, source = self.applied(call)
         loop = f"$m{self.fresh()}"
-        body = Renamed(param, loop).visit(body)
+        body = renamed(param, loop).visit(body)
         value = body if self.is_map(call) else loaded(loop, call)
         steps: list[ast.stmt] = [placed(ast.Assign([node.target], value), node), *node.body]
         if not self.is_map(call):
@@ -448,14 +452,14 @@ class MapRewriter(ast.NodeTransformer):
             )
         if self.is_map(call):
             loop = f"$m{self.fresh()}"
-            single = placed(ast.List([Renamed(param, loop).visit(body)], ast.Load()), call)
+            single = placed(ast.List([renamed(param, loop).visit(body)], ast.Load()), call)
             return [
                 ast.comprehension(store_name(loop, call), source, [], 0),
                 ast.comprehension(g.target, single, g.ifs, 0),
             ]
         if not isinstance(g.target, ast.Name):
             raise error_at(g.target, Code.INVALID_LOOP, "a loop over `filter` needs one loop variable")
-        test = Renamed(param, g.target.id).visit(body)
+        test = renamed(param, g.target.id).visit(body)
         return [ast.comprehension(g.target, source, [test, *g.ifs], 0)]
 
 
@@ -475,7 +479,8 @@ class IterableRewriter(ast.NodeTransformer):
         self.generic_visit(node)
         if node.conversion == ord("r"):
             call = ast.Call(func=loaded("repr", node.value), args=[node.value], keywords=[])
-            node.value, node.conversion = placed(call, node.value), -1
+            wrap_field(node, placed(call, node.value))
+            node.conversion = -1
         return node
 
     def fromkeys(self, node: ast.Call, value: ast.expr) -> ast.DictComp:
@@ -531,7 +536,9 @@ class IterableRewriter(ast.NodeTransformer):
             node.args[0] = self.extended(node)
         if named(node.func, CONSUMERS) and node.args and self.iterated(node.args[0]):
             by = taken_from(node, node.args[0], consumed(node))
-            node.args[0] = items_of(node.args[0], self.fresh, self.taken, by)
+            items = items_of(node.args[0], self.fresh, self.taken, by)
+            stops = named(node.func, STOPPING) and not loop_only(node.args[0])
+            node.args[0] = placed(ast.GeneratorExp(items.elt, items.generators), items) if stops else items
         return node
 
     def extended(self, node: ast.Call) -> ast.expr:
@@ -585,9 +592,7 @@ def lower_methods(module: Module, errors: Diagnostics) -> None:
 
 
 def as_static(node: ast.FunctionDef, owner: str) -> None:
-    cls = node.args.args.pop(0).arg
-    for n in names_of([node], cls):
-        n.id = owner
+    renamed(node.args.args.pop(0).arg, owner).function(node)
     node.decorator_list = [placed(ast.Name("staticmethod", ast.Load()), node.decorator_list[0])]
 
 
@@ -766,7 +771,7 @@ def split_at_whole_use(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str) 
 
 
 def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], at: ast.AST) -> list[ast.stmt]:
-    made = [Renamed(receiver, NEW_OBJECT).visit(s) for s in tail]
+    made = [renamed(receiver, NEW_OBJECT).visit(s) for s in tail]
     assigned = {n.attr for s in made for n in stored_attributes(s)}
     late = [name for name in assigned if name not in known]
     if late:

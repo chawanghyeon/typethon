@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from typethon.codegen.c_types import ctype, mangle, zero
 from typethon.codegen.intrinsics import c_string
-from typethon.codegen.json import reader
+from typethon.codegen.json import read_into
 from typethon.middle.program import Program, WebSite
 from typethon.middle.types import BYTES, STR, ClassT, ListT, OptT, SetT, Type, UnionT, VarTupleT, present
 from typethon.middle.web_model import ModelField, ParamKind, Read
@@ -100,7 +100,7 @@ def model_reader(name: str, read: Read, t: Type, fields: list[ModelField]) -> st
     ct = ctype(t)
     absent = supplied(fields) if isinstance(t, OptT) and read.param.kind is ParamKind.FORM and fields else ""
     cons = read.param.info.constraints
-    parse = reader(t, cons if cons.discriminator else None)
+    parse = read_into(t, cons if cons.discriminator else None, "&n, &r, &c->errors, &at")
     named = 0 if cons.discriminator else len(fields)
     return request_function(
         ct,
@@ -108,8 +108,7 @@ def model_reader(name: str, read: Read, t: Type, fields: list[ModelField]) -> st
         f"{names} {ct} r = {zero(t)}; {body}"
         f"tt_web_ctx *c = tt_web_of(request); size_t before = c->errors.data.len; (void)before; "
         f"tt_web_object(c, {place}, names, {named}, &n); {absent}"
-        f"c->errors.fronted = {str(named == 0).lower()}; bool ok = {parse}(&n, &r, &c->errors, &at); "
-        f"c->errors.fronted = false; if (!ok) r = {zero(t)}; {relabels} return r;",
+        f"c->errors.fronted = {str(named == 0).lower()}; {parse} c->errors.fronted = false; {relabels} return r;",
     )
 
 
@@ -183,7 +182,7 @@ def read_function(name: str, read: Read, site: WebSite) -> str:
         f"{ct} r = {zero(t)}; tt_json n = {{0}}; "
         f"tt_errors *e = &tt_web_of(request)->errors; {source.location} "
         f"if (!{source.find('&n')}) {{ tt_fail(e, &at, NULL, TT_ET_MISSING); return r; }} "
-        f"if (!{reader(t, c)}(&n, &r, e, &at)) r = {zero(t)}; {freed}return r;",
+        f"{read_into(t, c, '&n, &r, e, &at')} {freed}return r;",
     )
 
 
@@ -193,7 +192,7 @@ def json_reader(name: str, t: Type, params: str, text: str) -> str:
         f"static {ct} tt_web_{name}({params}int line) {{ (void)line; {ct} r = {zero(t)}; tt_json_doc doc = {{0}}; "
         f"tt_errors e = {{0}}; if (!tt_json_parse_python({text}, &doc)) "
         "tt_errors_json_invalid(&e, &doc, NULL); "
-        f"else if (!{reader(t)}(doc.root, &r, &e, NULL)) r = {zero(t)}; if (!tt_unwinding && e.count) "
+        f"else {{ {read_into(t, None, 'doc.root, &r, &e, NULL')} }} if (!tt_unwinding && e.count) "
         "tt_raise_str(TT_VALUE_ERROR, tt_str_view(e.data.ptr, (int64_t)e.data.len), line); "
         "tt_errors_drop(&e); tt_json_free(&doc); return r; }"
     )

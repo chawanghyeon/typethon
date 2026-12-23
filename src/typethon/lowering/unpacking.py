@@ -5,15 +5,25 @@ from collections.abc import Callable, Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import Taken, Taking, taken_from
-from typethon.syntax.astutil import Comprehension, assigned, impure, indexed, loaded, placed, read_names, store_name
+from typethon.syntax.astutil import (
+    Comprehension,
+    assigned,
+    free_attribute,
+    impure,
+    indexed,
+    loaded,
+    placed,
+    read_names,
+    store_name,
+    without_names,
+)
+from typethon.syntax.substitution import Replaced
 
 
 def simple_root(e: ast.expr, getters: Container[str]) -> ast.Name | None:
     if isinstance(e, ast.Name):
         return e
-    field = isinstance(e, ast.Attribute) and e.attr not in getters
-    if field or (isinstance(e, ast.Subscript) and not impure(e.slice)):
-        assert isinstance(e, ast.Attribute | ast.Subscript)
+    if free_attribute(e, getters) or (isinstance(e, ast.Subscript) and not impure(e.slice)):
         return simple_root(e.value, getters)
     return None
 
@@ -152,15 +162,17 @@ class NestedTargets(ast.NodeTransformer):
         self.generic_visit(node)
         names: dict[str, ast.expr] = {}
         for g in node.generators:
-            g.iter = Substituted(names).visit(g.iter)
+            g.iter = Replaced(names).visit(g.iter)
+            bound = read_names(g.target)
+            names = without_names(names, bound)
             if isinstance(g.target, ast.Tuple) and has_nested(g.target):
                 g.target, inner = self.flat(g.target)
                 for name, part in inner:
                     names |= item_names(part, loaded(name, part))
-            g.ifs = [Substituted(names).visit(c) for c in g.ifs]
+            g.ifs = [Replaced(names).visit(c) for c in g.ifs]
         parts = ("key", "value") if isinstance(node, ast.DictComp) else ("elt",)
         for part in parts if names else ():
-            setattr(node, part, Substituted(names).visit(getattr(node, part)))
+            setattr(node, part, Replaced(names).visit(getattr(node, part)))
         return node
 
     visit_ListComp = comprehension
@@ -181,12 +193,3 @@ def item_names(target: ast.Tuple, value: ast.expr) -> dict[str, ast.expr]:
             message = "a nested target of a comprehension takes names and tuples of names"
             raise error_at(part, Code.UNSUPPORTED_SYNTAX, message, help_only("write a `for` loop"))
     return names
-
-
-class Substituted(ast.NodeTransformer):
-    def __init__(self, names: dict[str, ast.expr]) -> None:
-        self.names = names
-
-    def visit_Name(self, node: ast.Name) -> ast.expr:
-        value = self.names.get(node.id) if isinstance(node.ctx, ast.Load) else None
-        return node if value is None else copy.deepcopy(value)

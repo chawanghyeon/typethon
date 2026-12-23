@@ -25,7 +25,7 @@ from typethon.middle.program import (
     RefMode,
     Rewrite,
 )
-from typethon.middle.special import runs_user_code
+from typethon.middle.special import SHOWING, runs_user_code
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -58,6 +58,7 @@ from typethon.middle.types import (
     temporal,
     wrapping,
 )
+from typethon.middle.web_model import parametrized
 from typethon.mir.body import (
     Aggregate,
     Assign,
@@ -65,19 +66,15 @@ from typethon.mir.body import (
     BinaryOp,
     BlockId,
     Body,
-    Call,
-    Catch,
     ClassTest,
     Constant,
     Copy,
     Deref,
-    Downcast,
     Drop,
     Field,
     Fits,
     Goto,
     Index,
-    Local,
     Make,
     MissingReturn,
     Move,
@@ -88,7 +85,6 @@ from typethon.mir.body import (
     RefKind,
     Resume,
     Return,
-    Statement,
     SwitchInt,
     UnaryOp,
     Unreachable,
@@ -186,10 +182,9 @@ class Builder(PlaceBuilder):
         else:
             self.terminate(MissingReturn(span_of(node)))
         self.current = self.jump_to_new(self.returns)
-        drops = [
-            Drop(Place(local), span_of(node)) for local, decl in enumerate(self.locals) if local and decl.owns_heap
-        ]
-        kept = [d for d in drops if self.locals[d.place.local].kind is not Kind.GLOBAL]
+        owned = [local for local, decl in enumerate(self.locals) if decl.owns_heap]
+        drops = [Drop(Place(local), span_of(node)) for local in self.released(owned)]
+        kept = [d for d in drops if self.locals[d.place.local].kind not in (Kind.GLOBAL, Kind.RETURN)]
         self.blocks[self.current].statements += kept
         self.terminate(Return())
         self.check_all_bounds()
@@ -292,7 +287,10 @@ class Builder(PlaceBuilder):
         ):
             i, j = a.projection[-1], b.projection[-1]
             assert isinstance(i, Index) and isinstance(j, Index)
-            items = self.ref_to(Place(a.local, a.projection[:-1]), ListT(t), RefKind.MUT, call, span_of(left))
+            whole = a.outer
+            for index in (k for k in (i, j) if k.checked):
+                self.check_bounds(whole, index)
+            items = self.ref_to(whole, ListT(t), RefKind.MUT, call, span_of(left))
             args = [items, Copy(Place(i.local)), Copy(Place(j.local))]
             self.emit_call(Intrinsic.LIST_SWAP, args, None, call, span_of(s))
         else:
@@ -367,11 +365,17 @@ class Builder(PlaceBuilder):
         self.scope.append(tmp)
         return self.ref_to(Place(tmp), t, RefKind.SHARED, None, where)
 
+    def stay_open(self, where: Span) -> None:
+        resumed = self.func.asynchronous or self.func.name in self.prog.thrown_into()
+        with self.landing_at(len(self.landings) if resumed else 0):
+            self.assert_holds(Fits("Open", ()), "open", "generator ignored GeneratorExit", where, "GeneratorExit")
+
     def stmt_Expr(self, s: ast.Expr) -> None:
         if isinstance(s.value, ast.Yield):
             assert s.value.value is not None
             value = self.value(s.value.value)
             self.end_statement(s)
+            self.stay_open(span_of(s))
             target = self.new_block()
             self.terminate(Yield(value, target, span_of(s), self.cleanup()))
             self.current = target
@@ -436,12 +440,14 @@ class Builder(PlaceBuilder):
         elif s.value is not None and self.func.lends is not RefMode.NEVER:
             self.borrow(s.value, Place(0), span_of(s.value))
         elif s.value is not None and self.func.viewing:
+            self.drop_owned(0, span_of(s))
             self.returned_view(s.value)
         elif s.value is not None:
-            self.push(Assign(Place(0), Use(self.value(s.value)), span_of(s)))
+            self.overwrite(Place(0), self.value(s.value), self.func.returned, span_of(s))
         self.end_statement(s)
+        outer, self.returning = self.returning, True
         self.leave_scopes(0)
-        self.leave_handlers(0)
+        self.returning = outer
         self.returns.append(self.current)
         self.current = self.new_block()
 
@@ -452,64 +458,6 @@ class Builder(PlaceBuilder):
 
     def into_FunctionValue(self, e: FunctionValue, dest: Place) -> None:
         self.aggregate_of(e, e.captures, dest, e.func)
-
-    def stmt_Try(self, s: ast.Try) -> None:
-        landing, first = self.new_block(), len(self.locals)
-        if s in self.prog.scopes:
-            self.exits.append((s.orelse, len(self.loops), len(self.landings)))
-        self.landings.append(landing)
-        self.caught_by[landing] = s.handlers
-        self.current = self.jump_to_new([self.current])
-        self.block(s.body)
-        self.landings.pop()
-        if s in self.prog.scopes:
-            self.exits.pop()
-        owned: list[Statement] = [
-            Drop(Place(t), span_of(s)) for t in range(first, len(self.locals)) if self.locals[t].owns_heap
-        ]
-        self.current = self.jump_to_new([self.current])
-        self.block(s.orelse)
-        ends, test = [self.current], self.new_block()
-        self.blocks[landing] = BasicBlock(owned, Goto(test))
-        for k, handler in enumerate(s.handlers):
-            self.current, body = test, self.new_block()
-            test = self.new_block() if k + 1 < len(s.handlers) else self.cleanup()
-            held = self.handled(handler)
-            self.push(Drop(Place(held), span_of(handler)))
-            catch = Catch(self.prog.catches[handler])
-            self.terminate(Call(catch, (), Place(held), body, self.next_call(), span_of(handler), test))
-            self.current = body
-            self.handling.append(held)
-            self.handler_body(handler)
-            self.handling.pop()
-            self.push(Drop(Place(held), span_of(handler)))
-            ends.append(self.current)
-        self.current = self.jump_to_new(ends)
-
-    def handler_body(self, handler: ast.ExceptHandler) -> None:
-        if handler.name is not None:
-            self.bind_caught(self.vars[self.prog.bindings.handlers[handler]], span_of(handler))
-        if handler.name not in self.vars:
-            self.block(handler.body)
-            return
-        local, outer, leaving = self.vars[handler.name], self.cleanup(), self.new_block()
-        self.landings.append(leaving)
-        self.deleting.append((local, span_of(handler), len(self.loops)))
-        self.block(handler.body)
-        self.deleting.pop()
-        self.landings.pop()
-        self.delete(local, span_of(handler))
-        end = self.current
-        self.current = leaving
-        self.delete(local, span_of(handler))
-        self.terminate(Goto(outer))
-        self.current = end
-
-    def bind_caught(self, local: Local, where: Span) -> None:
-        t, held = self.locals[local].ty, self.handling[-1]
-        if isinstance(t, ClassT):
-            self.push(Assign(Place(local), Ref(Place(held, (Downcast(t),)), RefKind.SHARED), where))
-            self.holding[local] = held
 
     def operand(self, e: ast.expr, call: int | None = None) -> Operand:
         use = self.prog.uses[e]
@@ -575,6 +523,9 @@ class Builder(PlaceBuilder):
         self.emit_call(Intrinsic.ENUM_VALUE, [Copy(Place(member))], dest, None, span_of(e))
 
     def into(self, e: ast.expr, dest: Place) -> None:
+        if e in self.given:
+            self.push(Assign(dest, Use(moved(self.given[e], self.ty(e))), span_of(e)))
+            return
         if e in self.prog.value_reads:
             self.into_value(e, dest)
             return
@@ -641,7 +592,7 @@ class Builder(PlaceBuilder):
             name = Intrinsic.CLASS_NAME if isinstance(t, DynT) else Intrinsic.EXCEPTION_NAME
             self.emit_call(name, [self.ref_to(place, t, RefKind.SHARED, None, where)], dest, None, where)
         else:
-            shown = t.name if isinstance(t, ClassT) and t.name in self.prog.models else class_name(t)
+            shown = parametrized(t.name) if isinstance(t, ClassT) and t.name in self.prog.models else class_name(t)
             shown = self.prog.class_names.get(shown, shown)
             self.push(Assign(dest, Use(Constant(shown, STR)), where))
 
@@ -870,7 +821,7 @@ class Builder(PlaceBuilder):
         written = [a for a in [*receiver, *call_args(e)] if a in args]
         order = [*written, *(a for a in args if a not in written)]
         for a in order[::-1] if e in self.prog.reflected else order:
-            evaluated[a] = evaluated.get(a) or self.operand(a, call)
+            evaluated[a] = evaluated.get(a) or (self.shown(a, call) if target in SHOWING else self.operand(a, call))
         ops = [evaluated[a] for a in args]
         if isinstance(target, ClassT | SetT | NamedT):
             assert dest is not None
@@ -954,11 +905,11 @@ class Builder(PlaceBuilder):
         if not target.optional:
             self.push(Assign(dest, class_test(tested, target, e.lineno), where))
             return
-        has = Copy(tested.project(Field("has")))
-        self.push(Assign(dest, Use(has), where))
+        present = Copy(tested.project(Field("has")))
+        self.push(Assign(dest, Use(present), where))
         if not target.always:
             test = class_test(tested.project(Field("val")), target, e.lineno)
-            self.diamond(has, lambda: self.push(Assign(dest, test, where)), lambda: None, where)
+            self.diamond(Copy(dest), lambda: self.push(Assign(dest, test, where)), lambda: None, where)
 
     def hide(self, name: str, source: ast.expr) -> None:
         local = self.vars[name]

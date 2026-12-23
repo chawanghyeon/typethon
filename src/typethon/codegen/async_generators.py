@@ -21,7 +21,8 @@ def dispatch(body: Body, leaves: set[int]) -> list[str]:
     stops = [generators.yield_case(k, y) for k, y in enumerate(ys, 1)]
     waits = [resumed(first + k, b, a, b in leaves) for k, (b, a) in enumerate(suspensions(body), 1)]
     return [
-        "    (void)task; (void)closing;",
+        "    (void)task; TT_ENTER",
+        "    if (closing) g->closing = true;",
         "    switch (g->state) {",
         "    case 0: goto bb0;",
         *stops,

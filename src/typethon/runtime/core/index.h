@@ -51,6 +51,8 @@ static int64_t tt_str_offset(tt_str *s, int64_t count, int64_t index) {
 
 static const char TT_LIST_INDEX[] = "list index out of range";
 static const char TT_LIST_STORE[] = "list assignment index out of range";
+static const char TT_POP_EMPTY[] = "pop from empty list";
+static const char TT_POP_RANGE[] = "pop index out of range";
 
 static bool tt_check_index(int64_t *i, int64_t n, const char *what, int line) {
     if (*i < 0) *i += n;

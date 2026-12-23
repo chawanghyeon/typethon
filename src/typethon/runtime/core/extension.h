@@ -344,6 +344,7 @@ static PyObject *tt_py_raise(void) {
         tt_drop_exception(&e);
         return NULL;
     }
+    tt_settle_text(&e);
     PyObject *type = e.error >= TT_USER ? tt_py_user_errors[e.error - TT_USER] : *tt_py_errors[e.error];
     if (e.error == TT_UNICODE_DECODE_ERROR || e.error == TT_UNICODE_ENCODE_ERROR) type = PyExc_UnicodeError;
     if (e.key == TT_NO_ARGS) {

@@ -131,7 +131,7 @@ static tt_str tt_fmt_group(tt_str s, char sep, int every) {
     int64_t b = (s.len && (s.ptr[0] == '-' || s.ptr[0] == '+' || s.ptr[0] == ' ')) ? 1 : 0;
     if (b + 1 < s.len && s.ptr[b] == '0' && strchr("bBoOxX", s.ptr[b + 1])) b += 2;
     int64_t e = b;
-    while (e < s.len && (isxdigit((unsigned char)s.ptr[e]) && (every == 4 || isdigit((unsigned char)s.ptr[e])))) e++;
+    while (e < s.len && (tt_isxdigit((unsigned char)s.ptr[e]) && (every == 4 || tt_isdigit((unsigned char)s.ptr[e])))) e++;
     int64_t n = e - b, extra = n > 0 ? (n - 1) / every : 0;
     if (!sep || extra == 0) return s;
     tt_str r = tt_str_alloc(tt_size(s.len, 1, extra), s.chars + extra);

@@ -79,7 +79,7 @@ class Awaits(CheckContext):
         if made is not None and made.coroutine and made.viewing:
             self.borrowed.add(e)
         if isinstance(t, CoroT) and t.func == "asyncio.gather_list":
-            return NONE if t.parts[0] == NONE else ListT(t.parts[0])
+            return NONE if e in self.discarded or t.parts[0] == NONE else ListT(t.parts[0])
         return self.gather_type(e, t) if isinstance(t, CoroT) and t.func == "asyncio.gather" else t.result
 
     def made_by(self, operand: ast.expr) -> Func | None:

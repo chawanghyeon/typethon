@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/openapi.json"},
+  {"method": "POST", "path": "/login", "form": {"user": "u", "token": "t"}},
+  {"method": "POST", "path": "/both", "form": {"a": "1", "b": "2"}},
+  {"method": "POST", "path": "/both", "form": {"a": "1"}}
+]

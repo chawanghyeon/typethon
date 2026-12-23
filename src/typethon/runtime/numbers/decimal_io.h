@@ -112,7 +112,7 @@ static bool tt_dec_word(const char *p, int64_t n, const char *word) {
     int64_t k = (int64_t)strlen(word);
     if (n != k) return false;
     for (int64_t i = 0; i < n; i++)
-        if (tolower((unsigned char)p[i]) != word[i]) return false;
+        if (tt_tolower((unsigned char)p[i]) != word[i]) return false;
     return true;
 }
 
@@ -160,7 +160,7 @@ static bool tt_dec_scan_special(tt_dw *x, const char *w, int64_t k, char *dg) {
     if (!quiet && !loud) return false;
     int64_t at = loud ? 4 : 3, nd = 0;
     for (; at < k; at++) {
-        if (!isdigit((unsigned char)w[at])) return false;
+        if (!tt_isdigit((unsigned char)w[at])) return false;
         dg[nd++] = w[at];
     }
     x->kind = loud ? TT_DEC_SNAN : TT_DEC_NAN;

@@ -1,0 +1,9 @@
+error[unbound-variable]: `e` is used after CPython deleted it on leaving the `except` block
+  --> try_as_deletes_loop_variable.py:10:24
+   |
+ 8 |         except ValueError as e:
+   |         ----------------------- deleted here
+10 |         print("after", e)
+   |                        ^
+
+1 error

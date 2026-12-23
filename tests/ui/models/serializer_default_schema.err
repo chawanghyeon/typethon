@@ -1,0 +1,8 @@
+error[unsupported-syntax]: the schema shows the default of `size` as `PlainSerializer` writes it, and typethon cannot work that out when the program is compiled
+  --> serializer_default_schema.py:14:5
+   |
+14 |     size: Annotated[int, PlainSerializer(spelled, return_type=str)] = 2
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: make the serializer one `return` of literals, `str` methods and builtins over its value
+
+1 error

@@ -4,8 +4,9 @@ from collections.abc import Callable, Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
+from typethon.middle.web_model import flag_masks, flag_words
 from typethon.models.fields import SIZED, FieldDecl, ModelDecl, core_of, kind_of
-from typethon.models.source import parsed, validated
+from typethon.models.source import GIVEN, parsed, validated, was_marked
 from typethon.syntax.astutil import called_method, generic_name, placed, union_parts
 
 ENV_METHOD = "model_settings_env"
@@ -198,14 +199,15 @@ def _dotenv_text(path: str) -> str:
     return text
 
 
-def _settings_dotenv(files: str, lowered: bool) -> dict[str, str]:
+def _settings_dotenv(files: str, lowered: bool, ignore: bool) -> dict[str, str]:
     merged: dict[str, str] = {}
     for path in files.split("\n"):
         if path != "" and os.path.isfile(path):
             found: dict[str, str] = {}
             _dotenv_read(_dotenv_text(path), lowered, found)
             for key, value in found.items():
-                merged[key] = value
+                if value != "" or not ignore:
+                    merged[key] = value
     return merged
 
 
@@ -232,7 +234,7 @@ class _SettingsSource:
     def __init__(self, files: str, exact: bool, ignore: bool) -> None:
         self.exact = exact
         self.ignore = ignore
-        self.dotenv = _settings_dotenv(files, not exact)
+        self.dotenv = _settings_dotenv(files, not exact, ignore)
         self.parts: list[str] = []
 
     def find(self, name: str) -> tuple[bool, str, str]:
@@ -243,9 +245,7 @@ class _SettingsSource:
                 return (True, held, "EnvSettingsSource")
         key = name if self.exact else name.lower()
         if key in self.dotenv:
-            text = self.dotenv[key]
-            if not (self.ignore and text == ""):
-                return (True, text, "DotEnvSettingsSource")
+            return (True, self.dotenv[key], "DotEnvSettingsSource")
         return (False, "", "")
 
     def add(self, skip: bool, names: list[str], keys: list[str], complex_field: bool, strict: bool, label: str) -> None:
@@ -298,21 +298,23 @@ def add_line(decl: ModelDecl, f: FieldDecl, index: int, models: Container[str]) 
     choices = env_choices(decl, f)
     names, keys = [n for n, _ in choices], [k for _, k in choices]
     is_complex, strict = complexity(f, models)
-    skip = f"model_given & {1 << index} != 0"
+    skip = was_marked(GIVEN, index)
     return f"    _src.add({skip}, {names!r}, {keys!r}, {is_complex!r}, {strict!r}, {f.name!r})"
 
 
 def settings_text(decl: ModelDecl, models: Container[str]) -> str:
     config = decl.config
     files = "\n".join(config.env_files)
+    given = ", ".join(f"{word}: int" for word in flag_words(GIVEN, len(decl.fields)))
     lines = [
         "@staticmethod",
-        f"def {ENV_METHOD}(model_given: int) -> JsonValue:",
+        f"def {ENV_METHOD}({given}) -> JsonValue:",
         f"    _src = _SettingsSource({files!r}, {config.case_sensitive!r}, {config.env_ignore_empty!r})",
     ]
     lines += [add_line(decl, f, i, models) for i, f in enumerate(decl.fields)]
     if config.extra == "forbid":
         known = ["", *(folded(decl, name) for f in decl.fields for name, _ in env_choices(decl, f))]
+        known += [f.name for f in decl.fields if config.env_prefix]
         lines.append(f"    _src.extras({known!r})")
     return "\n".join([*lines, "    return _src.text()"])
 
@@ -332,7 +334,7 @@ def settings_call(
     if node.args:
         message = f"`{decl.name}` takes keyword arguments only, as pydantic's settings do"
         raise error_at(node.args[0], Code.INVALID_ARGUMENTS, message)
-    given = 0
+    given = [False] * len(decl.fields)
     keys: list[ast.expr] = []
     values: list[ast.expr] = []
     for kw in node.keywords:
@@ -341,9 +343,10 @@ def settings_call(
             message = f"`{decl.name}` takes its fields by name; `{shown}` belongs in `model_config`, not in the call"
             raise error_at(kw.value, Code.INVALID_ARGUMENTS, message)
         target = field_of(kw)
-        given |= 1 << next(i for i, f in enumerate(decl.fields) if f is target)
+        given[next(i for i, f in enumerate(decl.fields) if f is target)] = True
         keys.append(placed(ast.Constant(target.alias or target.name), node))
         values.append(fitted(kw.value, target))
-    env = called_method(copy.deepcopy(node.func), ENV_METHOD, [placed(ast.Constant(given), node)], node)
+    masks = [placed(ast.Constant(mask), node) for mask in flag_masks(GIVEN, given).values()]
+    env = called_method(copy.deepcopy(node.func), ENV_METHOD, [*masks], node)
     display = [placed(ast.Dict([*keys], values), node)] if keys else []
     return validated(node, decl.name, [env, *display])

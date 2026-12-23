@@ -22,9 +22,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "sync_live": ((H, INT), INT),
     "limit_start": ((H, FLOAT), NONE),
     "limit_forever": ((H,), NONE),
-    "limit_end": ((H,), NONE),
-    "limit_expired": ((H,), BOOL),
-    "limit_converts": ((H,), BOOL),
+    "limit_end": ((H,), BOOL),
 }
 NATIVES: Natives = {name: (Native(params, result, f"tt_{name}"),) for name, (params, result) in SIGNATURES.items()}
 PUSH, POP = "sync_push", "sync_pop"
@@ -309,9 +307,7 @@ class AsyncioTimeout:
         ttw__native_limit_end(self.h)
 
     async def __aexit_cancelled__(self) -> None:
-        converts = ttw__native_limit_converts(self.h)
-        ttw__native_limit_end(self.h)
-        if converts:
+        if ttw__native_limit_end(self.h):
             raise TimeoutError()
 """
 

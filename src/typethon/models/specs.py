@@ -35,10 +35,30 @@ def node_of(e: ast.expr) -> DumpNode:
     raise error_at(e, Code.INVALID_ARGUMENT_TYPE, SHAPE)
 
 
+def merged(item: DumpNode, every: DumpNode) -> DumpNode:
+    found = {entry.name: entry for entry in item.entries}
+    for entry in every.entries:
+        mine = found.setdefault(entry.name, entry)
+        if mine is not entry and mine.sub is not None and entry.sub is not None:
+            found[entry.name] = DumpEntry(entry.name, merged(mine.sub, entry.sub))
+    return DumpNode(tuple(found.values()))
+
+
+def spread(node: DumpNode) -> DumpNode:
+    every = next((entry.sub for entry in node.entries if entry.name == ALL), None)
+    entries: list[DumpEntry] = []
+    for entry in node.entries:
+        sub = entry.sub
+        if sub is not None and every is not None and entry.name != ALL:
+            sub = merged(sub, every)
+        entries.append(DumpEntry(entry.name, None if sub is None else spread(sub)))
+    return DumpNode(tuple(entries))
+
+
 def with_spec(node: ast.Call, specs: dict[DumpSpec, int]) -> None:
     named = {kw.arg: kw.value for kw in node.keywords if kw.arg in SPEC_KEYS}
     node.keywords = [kw for kw in node.keywords if kw.arg not in SPEC_KEYS]
-    given = {key: node_of(value) for key, value in named.items() if not is_none(value)}
+    given = {key: spread(node_of(value)) for key, value in named.items() if not is_none(value)}
     if given:
         index = specs.setdefault(DumpSpec(given.get("include"), given.get("exclude")), len(specs) + 1)
         node.keywords.append(placed(ast.keyword(PARAMETER, placed(ast.Constant(index), node)), node))

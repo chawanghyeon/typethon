@@ -42,7 +42,7 @@ static $ct tt_fit_$m($ct l) {
 }
 static $e tt_pop_$m($ct *l, int line) {
     if (l->len == 0) {
-        tt_raise(TT_INDEX_ERROR, "pop from empty list", line);
+        tt_raise(TT_INDEX_ERROR, TT_POP_EMPTY, line);
         return ($e){0};
     }
     return l->data[--l->len];
@@ -84,9 +84,7 @@ static void tt_insert_$m($ct *l, int64_t i, $e v) {
     memmove(&l->data[i + 1], &l->data[i], sizeof($e) * (size_t)(l->len - 1 - i));
     l->data[i] = v;
 }
-static void tt_swap_$m($ct *l, int64_t i, int64_t j, int line) {
-    if (!tt_check_index(&i, l->len, TT_LIST_INDEX, line) || !tt_check_index(&j, l->len, TT_LIST_INDEX, line))
-        return;
+static void tt_swap_$m($ct *l, int64_t i, int64_t j) {
     $e t = l->data[i];
     l->data[i] = l->data[j];
     l->data[j] = t;

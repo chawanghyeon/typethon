@@ -4,16 +4,18 @@ from typethon.codegen.intrinsics import c_string
 from typethon.middle.web_model import DumpNode, DumpSpec
 
 TYPES = """
-typedef struct tt_dump_node tt_dump_node;
 typedef struct { const char *name; int64_t len; const tt_dump_node *sub; } tt_dump_entry;
 struct tt_dump_node { const tt_dump_entry *entries; int64_t count; };
-static const tt_dump_node *tt_dump_inc, *tt_dump_exc;
 """
 FUNCTIONS = """
 static const tt_dump_entry *tt_dump_find(const tt_dump_node *n, const char *name, int64_t len) {
-    for (int64_t i = 0; i < n->count; i++)
-        if (n->entries[i].len == len && memcmp(n->entries[i].name, name, (size_t)len) == 0) return &n->entries[i];
-    return NULL;
+    const tt_dump_entry *every = NULL;
+    for (int64_t i = 0; i < n->count; i++) {
+        const tt_dump_entry *entry = &n->entries[i];
+        if (entry->len == len && (len == 0 || memcmp(entry->name, name, (size_t)len) == 0)) return entry;
+        if (entry->len == 7 && memcmp(entry->name, "__all__", 7) == 0) every = entry;
+    }
+    return every;
 }
 
 static bool tt_dump_step(const char *name, int64_t len) {
@@ -30,14 +32,34 @@ static bool tt_dump_step(const char *name, int64_t len) {
     return true;
 }
 
-static void tt_dump_unwrap(const tt_dump_node **n) {
-    const tt_dump_entry *each;
-    while (*n && (each = tt_dump_find(*n, "__all__", 7))) *n = each->sub;
+static void tt_dump_json(tt_text *out, const tt_json *n) {
+    const tt_dump_node *inc = tt_dump_inc, *exc = tt_dump_exc;
+    bool list = n->kind == TT_JSON_LIST, first = true;
+    if ((!inc && !exc) || (!list && n->kind != TT_JSON_OBJECT)) {
+        tt_text plain = {0};
+        tt_json_put_node(&plain, n, true);
+        tt_json_put_raw(out, plain.ptr, (int64_t)plain.len, tt_json_python_floats);
+        tt_free(plain.ptr);
+        return;
+    }
+    tt_json_puts(out, list ? "[" : "{");
+    for (int64_t i = 0; i < n->len; i++) {
+        bool shown = list ? tt_dump_step("__all__", 7) : tt_dump_step(n->names[i].ptr, n->names[i].len);
+        if (shown && !first) tt_json_puts(out, ",");
+        if (shown && !list) tt_json_put_str(out, n->names[i].ptr, n->names[i].len);
+        if (shown && !list) tt_json_puts(out, ":");
+        if (shown) tt_dump_json(out, &n->items[i]);
+        first = first && !shown;
+        tt_dump_inc = inc;
+        tt_dump_exc = exc;
+    }
+    tt_json_puts(out, list ? "]" : "}");
 }
 
-static void tt_dump_enter(void) {
-    tt_dump_unwrap(&tt_dump_inc);
-    tt_dump_unwrap(&tt_dump_exc);
+static void tt_dump_raw(tt_text *out, tt_str *text) {
+    tt_json_doc doc = {0};
+    tt_dump_json(out, tt_jv(text, &doc, 0));
+    tt_json_free(&doc);
 }
 """
 

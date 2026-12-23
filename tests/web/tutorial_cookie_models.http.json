@@ -5,6 +5,7 @@
   {"method": "GET", "path": "/strict/", "headers": {"Cookie": "session_id=123"}},
   {"method": "GET", "path": "/strict/", "headers": {"Cookie": "session_id=123; fatebook_tracker=ft; googall_tracker=gt; gps_tracker=gps"}},
   {"method": "GET", "path": "/strict/", "headers": {"Cookie": "fatebook_tracker=ft; a=1; b=2"}},
+  {"method": "GET", "path": "/strict/", "headers": {"Cookie": "b=1; a=2; b=3; c=4; a=5; b=6"}},
   {"method": "GET", "path": "/strict/"},
   {"method": "GET", "path": "/old/", "headers": {"Cookie": "session_id=9"}},
   {"method": "GET", "path": "/old/"}

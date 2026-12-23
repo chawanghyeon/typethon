@@ -116,6 +116,56 @@ static void tt_pairs_drop(tt_pairs *ps) {
     *ps = (tt_pairs){0};
 }
 
+typedef struct {
+    const char *ptr;
+    int64_t len, at;
+} tt_name_key;
+
+static tt_name_key *tt_names_new(int64_t n) { return tt_alloc((size_t)tt_size(0, n, (int64_t)sizeof(tt_name_key))); }
+
+static int tt_name_order(const void *left, const void *right) {
+    const tt_name_key *a = left, *b = right;
+    int64_t least = a->len < b->len ? a->len : b->len;
+    int order = least > 0 ? memcmp(a->ptr, b->ptr, (size_t)least) : 0;
+    if (order != 0) return order;
+    if (a->len != b->len) return a->len < b->len ? -1 : 1;
+    return a->at < b->at ? -1 : a->at > b->at;
+}
+
+static void tt_names_sort(tt_name_key *keys, int64_t n) { qsort(keys, (size_t)n, sizeof(tt_name_key), tt_name_order); }
+
+static int64_t tt_names_end(const tt_name_key *keys, int64_t n, int64_t first) {
+    const tt_name_key *a = &keys[first];
+    int64_t k = first + 1;
+    while (k < n && keys[k].len == a->len && (a->len == 0 || memcmp(keys[k].ptr, a->ptr, (size_t)a->len) == 0)) k++;
+    return k;
+}
+
+static void tt_pairs_last(tt_pairs *ps) {
+    int64_t n = ps->len, kept = 0;
+    if (n < 2) return;
+    tt_name_key *keys = tt_names_new(n);
+    for (int64_t i = 0; i < n; i++) keys[i] = (tt_name_key){ps->items[i].name.ptr, ps->items[i].name.len, i};
+    tt_names_sort(keys, n);
+    for (int64_t first = 0, end; first < n; first = end) {
+        end = tt_names_end(keys, n, first);
+        tt_pair *head = &ps->items[keys[first].at], *last = &ps->items[keys[end - 1].at];
+        tt_str value = last->value;
+        last->value = head->value;
+        head->value = value;
+        for (int64_t k = first + 1; k < end; k++) {
+            tt_pair *old = &ps->items[keys[k].at];
+            tt_drop_str(&old->name);
+            tt_drop_str(&old->value);
+            old->name.len = -1;
+        }
+    }
+    for (int64_t i = 0; i < n; i++)
+        if (ps->items[i].name.len >= 0) ps->items[kept++] = ps->items[i];
+    ps->len = kept;
+    tt_free(keys);
+}
+
 static void tt_query_parse(const char *p, int64_t n, tt_pairs *out) {
     int64_t i = 0;
     while (i <= n) {
@@ -166,18 +216,7 @@ static tt_str tt_latin1_str(const char *p, int64_t n) {
     return tt_decoded(p, n, TT_LATIN1_CODEC, TT_STRICT_ERRORS);
 }
 
-static void tt_cookie_set(tt_pairs *out, tt_str key, tt_str value) {
-    for (int64_t i = 0; i < out->len; i++) {
-        if (!tt_str_eq(&out->items[i].name, &key)) continue;
-        tt_drop_str(&out->items[i].value);
-        tt_drop_str(&key);
-        out->items[i].value = value;
-        return;
-    }
-    *tt_pairs_add(out) = (tt_pair){key, value};
-}
-
-static void tt_cookies_parse(const char *p, int64_t n, tt_pairs *out) {
+static void tt_cookies_add(const char *p, int64_t n, tt_pairs *out) {
     int64_t i = 0;
     while (i <= n) {
         int64_t end = i;
@@ -193,10 +232,16 @@ static void tt_cookies_parse(const char *p, int64_t n, tt_pairs *out) {
             tt_cookie_unquote(p + v0, v1 - v0, &raw);
             tt_str value = tt_latin1_str(raw.ptr, (int64_t)raw.len);
             tt_free(raw.ptr);
-            tt_cookie_set(out, tt_latin1_str(p + k0, k1 - k0), value);
+            tt_str key = tt_latin1_str(p + k0, k1 - k0);
+            *tt_pairs_add(out) = (tt_pair){key, value};
         }
         i = end + 1;
     }
+}
+
+static void tt_cookies_parse(const char *p, int64_t n, tt_pairs *out) {
+    tt_cookies_add(p, n, out);
+    tt_pairs_last(out);
 }
 
 static bool tt_http_token(const char *p, int64_t n) {
@@ -220,7 +265,7 @@ static bool tt_http_text(const char *p, int64_t n) {
 static bool tt_http_ieq(const char *p, int64_t n, const char *lit) {
     if (n != (int64_t)strlen(lit)) return false;
     for (int64_t i = 0; i < n; i++)
-        if (tolower((unsigned char)p[i]) != lit[i]) return false;
+        if (tt_tolower((unsigned char)p[i]) != lit[i]) return false;
     return true;
 }
 
@@ -337,53 +382,57 @@ static void tt_route_drop(tt_route *route) {
 }
 
 static int64_t tt_route_digits(const char *p, int64_t n, int64_t at) {
-    int64_t k = 0;
-    while (at + k < n && p[at + k] >= '0' && p[at + k] <= '9') k++;
+    int64_t k = at;
+    while (k < n && p[k] >= '0' && p[k] <= '9') k++;
     return k;
 }
 
-static bool tt_route_uuid(const char *p, int64_t room) {
-    if (room < 36) return false;
-    for (int i = 0; i < 36; i++) {
-        bool dash = i == 8 || i == 13 || i == 18 || i == 23;
-        if (dash ? p[i] != '-' : tt_hex_digit((unsigned char)p[i]) < 0) return false;
+static int64_t tt_route_uuid(const char *p, int64_t room) {
+    int64_t at = 0;
+    for (int k = 0; k < 32; k++) {
+        bool group = k == 8 || k == 12 || k == 16 || k == 20;
+        if (group && at < room && p[at] == '-') at++;
+        if (at >= room || tt_hex_digit((unsigned char)p[at]) < 0) return 0;
+        at++;
     }
-    return true;
+    return at;
 }
 
-static int64_t tt_route_cand(tt_conv conv, const char *p, int64_t n, int64_t at, int64_t i) {
-    int64_t room = n - at, max = 0;
-    if (conv == TT_CONV_STR) {
-        while (max < room && p[at + max] != '/') max++;
-        return max - i >= 1 ? max - i : -1;
+static int64_t tt_route_longest(tt_conv conv, const char *p, int64_t room) {
+    int64_t len = 0;
+    if (conv == TT_CONV_UUID) return tt_route_uuid(p, room);
+    if (conv == TT_CONV_INT || conv == TT_CONV_FLOAT) {
+        len = tt_route_digits(p, room, 0);
+        if (conv == TT_CONV_INT || len == 0 || len == room || p[len] != '.') return len;
+        int64_t end = tt_route_digits(p, room, len + 1);
+        return end > len + 1 ? end : len;
     }
-    if (conv == TT_CONV_PATH) {
-        while (max < room && p[at + max] != '\n') max++;
-        return max - i >= 0 ? max - i : -1;
-    }
-    if (conv == TT_CONV_UUID) return i == 0 && tt_route_uuid(p + at, room) ? 36 : -1;
-    int64_t d = tt_route_digits(p, n, at), f = 0;
-    if (d == 0) return -1;
-    if (conv == TT_CONV_INT) return d - i >= 1 ? d - i : -1;
-    if (at + d < n && p[at + d] == '.') f = tt_route_digits(p, n, at + d + 1);
-    if (i < f) return d + 1 + f - i;
-    return i - f < d ? d - (i - f) : -1;
+    char stop = conv == TT_CONV_STR ? '/' : '\n';
+    while (len < room && p[len] != stop) len++;
+    return len;
+}
+
+static int64_t tt_route_shorter(tt_conv conv, const char *p, int64_t len) {
+    if (conv == TT_CONV_UUID) return 0;
+    return len - (conv == TT_CONV_FLOAT && len > 1 && p[len - 2] == '.' ? 2 : 1);
 }
 
 static bool tt_route_from(tt_route_run *run, int64_t at, int64_t pos) {
     const tt_route *route = run->route;
-    if (at == route->count) return pos == run->n || (pos == run->n - 1 && run->p[pos] == '\n');
+    if (at == route->count) return pos == run->n;
     const tt_seg *seg = &route->segs[at];
     if (!seg->param) {
         if (run->n - pos < seg->len || memcmp(run->p + pos, seg->text, (size_t)seg->len) != 0) return false;
         return tt_route_from(run, at + 1, pos + seg->len);
     }
-    for (int64_t i = 0;; i++) {
-        int64_t len = tt_route_cand(seg->conv, run->p, run->n, pos, i);
-        if (len < 0 || --run->steps < 0) return false;
+    const char *p = run->p + pos;
+    int64_t least = seg->conv != TT_CONV_PATH, len = tt_route_longest(seg->conv, p, run->n - pos);
+    for (; len >= least; len = tt_route_shorter(seg->conv, p, len)) {
+        if (--run->steps < 0) return false;
         if (run->spans) run->spans[seg->index] = (tt_span){pos, len};
         if (tt_route_from(run, at + 1, pos + len)) return true;
     }
+    return false;
 }
 
 static bool tt_route_match(const tt_route *route, const char *p, int64_t n, tt_span *spans) {

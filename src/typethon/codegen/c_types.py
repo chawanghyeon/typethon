@@ -594,12 +594,16 @@ def passed(t: Type, name: str) -> tuple[str, str]:
     return (f"{ctype(t)} {name}", f"&{name}") if is_copy(t) else (f"{ctype(t)} *{name}", name)
 
 
+def hashed_apart(t: Type) -> bool:
+    return isinstance(t, EnumT) or temporal(t) or t in (DECIMAL, UUID)
+
+
 def scalar_hash(t: Type, value: str, out: str) -> str | None:
-    if t == INT or isinstance(t, EnumT):
+    if t == INT:
         return f"{out} = tt_pyhash_int({value});"
     if t == BOOL:
         return f"{out} = {value};"
-    return f"{out} = tt_pyhash_{mangle(t)}(&{value});" if temporal(t) or t in (DECIMAL, UUID) else None
+    return f"{out} = tt_pyhash_{mangle(t)}(&{value});" if hashed_apart(t) else None
 
 
 def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
@@ -744,7 +748,7 @@ def struct_def(prog: Program, t: Type) -> str:
     if isinstance(t, DictT):
         return (
             f"struct {ctype(t)} {{ {' '.join(f'{ctype(ft)} {name};' for name, ft in dict_fields(t).items())} "
-            "int64_t *slots; int64_t nslots; int64_t used; };"
+            "int64_t *slots; int64_t nslots; int64_t used; int64_t spent; };"
         )
     if isinstance(t, SetT):
         return (
@@ -850,20 +854,24 @@ def user_text(func: str) -> str:
 
 def thrown_functions(prog: Program, name: str, user_str: Func | None) -> list[str]:
     m, ct = mangle(ClassT(name)), ctype(ClassT(name))
-    text = f"{c_function(user_str.name)}(&v)" if user_str else "tt_copy_str(&v.f_args_text)"
-    code = exception_code(prog, name)
+    code, shown = exception_code(prog, name), f"tt_shown_{m}" if user_str else "NULL"
+    reader = (
+        f"static tt_str tt_shown_{m}(void *p) {{ tt_text *was = tt_capture(NULL); "
+        f"tt_str s = {c_function(user_str.name)}(p); tt_capture(was); return s; }}"
+        if user_str
+        else ""
+    )
     return [
+        *filter(None, [reader]),
         f"static void tt_forget_{m}(void *p) {{ tt_drop_{m}(p); tt_free(p); }}",
         f"static void *tt_clone_{m}(void *p) {{ {ct} v = tt_copy_{m}(p); "
         f"{ct} *c = tt_alloc(sizeof v); *c = v; return c; }}",
-        f"static void tt_throw_{m}({ct} v, int line) {{ tt_str s = {text}; "
-        f"if (tt_unwinding) {{ tt_drop_{m}(&v); tt_drop_str(&s); return; }} tt_raise_str({code}, s, line); "
-        f"tt_drop_str(&s); {ct} *p = tt_alloc(sizeof v); *p = v; tt_raised.data = p; "
-        f"tt_raised.drop = tt_forget_{m}; tt_raised.clone = tt_clone_{m}; }}",
-        f"static tt_exception tt_exception_of_{m}({ct} *p, int line) {{ {ct} v = tt_copy_{m}(p); tt_str s = {text}; "
-        f"tt_exception e = {{0}}; tt_keep(&e.text, s, line); tt_drop_str(&s); e.error = {code}; e.line = line; "
-        f"e.data = tt_alloc(sizeof v); *({ct} *)e.data = v; e.drop = tt_forget_{m}; "
-        f"e.clone = tt_clone_{m}; return e; }}",
+        f"static void tt_throw_{m}({ct} v, int line) {{ if (tt_unwinding) {{ tt_drop_{m}(&v); return; }} "
+        f"tt_raise_str({code}, v.f_args_text, line); {ct} *p = tt_alloc(sizeof v); *p = v; tt_raised.data = p; "
+        f"tt_raised.drop = tt_forget_{m}; tt_raised.clone = tt_clone_{m}; tt_raised.shown = {shown}; }}",
+        f"static tt_exception tt_exception_of_{m}({ct} *p, int line) {{ tt_exception e = {{0}}; "
+        f"tt_keep(&e.text, p->f_args_text, line); e.error = {code}; e.line = line; e.data = tt_clone_{m}(p); "
+        f"e.drop = tt_forget_{m}; e.clone = tt_clone_{m}; e.shown = {shown}; tt_identify(&e); return e; }}",
     ]
 
 
@@ -900,11 +908,7 @@ def finalizer(prog: Program, name: str) -> str:
     final = method_of(prog.funcs, name, "__del__")
     if final is None:
         return ""
-    return (
-        f"{{ tt_suspended was = tt_made_begin(); {c_function(final.name)}(p); "
-        "if (tt_unwinding) { tt_exception lost = tt_take(); tt_drop_exception(&lost); tt_unwinding = false; } "
-        "tt_close_end(was); } "
-    )
+    return f"{{ tt_suspended was = tt_made_begin(); {c_function(final.name)}(p); tt_close_end(was); }} "
 
 
 def class_functions(prog: Program) -> list[str]:

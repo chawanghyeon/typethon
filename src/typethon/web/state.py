@@ -18,9 +18,9 @@ from typethon.syntax.astutil import (
     unquoted,
 )
 from typethon.web.lifespan import STATE, field_of
-from typethon.web.lower import WebProgram, dependency_type
 from typethon.web.names import V, w
 from typethon.web.params import Function, Unit, leaf
+from typethon.web.program import WebProgram, dependency_type
 
 CLASS = "WebState"
 REQUEST_CLASS = "WebRequestState"

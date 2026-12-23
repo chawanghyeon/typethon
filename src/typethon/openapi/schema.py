@@ -1,15 +1,17 @@
 import ast
+import base64
 import inspect
 import re
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from typing import Any, TypeGuard
 from uuid import UUID
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at
+from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.program import Program
 from typethon.middle.types import (
     BYTES,
@@ -20,6 +22,7 @@ from typethon.middle.types import (
     EnumT,
     FormatT,
     ListT,
+    LitT,
     NamedT,
     OptT,
     ParamT,
@@ -34,7 +37,17 @@ from typethon.middle.types import (
     without_none,
 )
 from typethon.middle.url_types import is_url, rule_of
-from typethon.middle.web_model import ComputedField, Constraints, Model, ModelField
+from typethon.middle.web_model import (
+    ComputedField,
+    Constraints,
+    Definitions,
+    EnumShape,
+    Model,
+    ModelField,
+    RecordShape,
+    Serialization,
+    parametrized,
+)
 from typethon.syntax.annotation_parts import name_of, present_members, subscript_args, unannotated
 from typethon.syntax.astutil import call_args, tree_text
 
@@ -44,6 +57,7 @@ VALIDATION = "validation"
 SERIALIZATION = "serialization"
 REF_PREFIX = "#/components/schemas/"
 SENTINEL = "\0"
+PLAIN_ENUM = "An enumeration."
 SCALARS = {"int": "integer", "float": "number", "bool": "boolean", "str": "string", "None": "null"}
 FORMATS = {
     "datetime": "date-time",
@@ -76,6 +90,10 @@ def normalize_name(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9.\-_]", "_", name).replace(".", "__")
 
 
+def component_name(name: str) -> str:
+    return normalize_name(parametrized(name, ","))
+
+
 def title_of(name: str) -> str:
     return name.title().replace("_", " ").strip()
 
@@ -84,23 +102,20 @@ def leaf_name(t: Type) -> str:
     return t.name.rsplit(".", 1)[-1] if isinstance(t, Prim | ClassT | DynT | EnumT) or temporal(t) else ""
 
 
-def described(schema: Json, model: Model) -> Json:
-    schema["title"] = model.name
-    if model.doc:
-        schema["description"] = inspect.cleandoc(model.doc).split("\f")[0]
-    return schema
-
-
 def is_model_ref(t: Type) -> bool:
     if not isinstance(t, ClassT | DynT) or t == JSONV or is_url(t):
         return False
     return leaf_name(t) not in (*FORMATS, *FIXED, "Decimal")
 
 
+def is_record(t: Type) -> TypeGuard[NamedT]:
+    return isinstance(t, NamedT) and not temporal(t)
+
+
 def needs_title(t: Type) -> bool:
     if isinstance(t, OptT):
         return needs_title(t.inner)
-    return not isinstance(t, EnumT) and not is_model_ref(t)
+    return not isinstance(t, EnumT) and not is_record(t) and not is_model_ref(t)
 
 
 def duration_text(value: timedelta) -> str:
@@ -129,15 +144,28 @@ def library_value(e: ast.expr) -> object:
     return made(*map(ast.literal_eval, e.args), **named)
 
 
-def jsonable(value: object) -> object:
+def in_order(value: Set[Any]) -> list[object]:
+    try:
+        return sorted(value)
+    except TypeError:
+        return sorted(value, key=repr)
+
+
+def bytes_text(value: bytes, encoding: str) -> str:
+    return base64.urlsafe_b64encode(value).decode() if encoding == "base64" else value.decode()
+
+
+def jsonable(value: object, encoding: str = "utf8") -> object:
     if isinstance(value, date | time | timedelta | Decimal | UUID):
         return library_text(value)
+    if isinstance(value, bytes):
+        return bytes_text(value, encoding)
     if isinstance(value, dict):
-        return {key: jsonable(item) for key, item in value.items()}
+        return {key: jsonable(item, encoding) for key, item in value.items()}
     if isinstance(value, set | frozenset):
-        return jsonable(sorted(value, key=repr) if len(value) > 1 else list(value))
+        return jsonable(in_order(value), encoding)
     if isinstance(value, list | tuple):
-        return [jsonable(item) for item in value]
+        return [jsonable(item, encoding) for item in value]
     return value
 
 
@@ -180,6 +208,10 @@ def literal_values(ann: ast.expr | None) -> list[object] | None:
         return [ast.literal_eval(item) for item in subscript_args(ann)]
     except ValueError:
         return None
+
+
+def literal_members(t: Type) -> list[object] | None:
+    return [*t.values] if isinstance(t, LitT) else None
 
 
 def json_type_of(values: list[object]) -> Json:
@@ -309,39 +341,39 @@ def sorted_like_pydantic(value: object, parent: str | None = None) -> object:
 def final_name(key: tuple[str, str], split: set[str]) -> str:
     name, mode = key
     if name not in split:
-        return normalize_name(name)
-    return f"{normalize_name(name)}-{'Input' if mode == VALIDATION else 'Output'}"
+        return component_name(name)
+    return f"{component_name(name)}-{'Input' if mode == VALIDATION else 'Output'}"
 
 
-def enum_member(stmt: ast.stmt) -> tuple[str, ast.expr] | None:
-    if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
-        return None
-    target = stmt.targets[0]
-    if isinstance(target, ast.Name) and not target.id.startswith("_"):
-        return target.id, stmt.value
-    return None
+def blank_class(name: str) -> ast.ClassDef:
+    return ast.ClassDef(name=name, bases=[], keywords=[], body=[], decorator_list=[])
 
 
-def named_models(prog: Program) -> dict[str, Model]:
-    return dict(prog.models) | {name: Model(name, [], e.node) for name, e in prog.enums.items()}
+def definitions_of(prog: Program) -> Definitions:
+    return Definitions(
+        dict(prog.models),
+        {name: EnumShape(dict(zip(e.members, e.values, strict=True)), e.doc) for name, e in prog.enums.items()},
+        {name: RecordShape(t, tuple(defaults)) for name, (t, defaults) in prog.records.items()},
+    )
 
 
 @dataclass
 class SchemaBook:
-    models: dict[str, Model]
+    named: Definitions
     defs: dict[tuple[str, str], Json] = field(default_factory=dict)
     at: ast.AST = field(default_factory=ast.Pass)
     separate: bool = True
-    encoding: str = "utf8"
+    owner: Model = field(default_factory=lambda: Model("", [], blank_class("")))
     file: bool = False
+    pydantic: bool = False
 
     @contextmanager
-    def encoded(self, model: Model, mode: str) -> Generator[None]:
-        kept, self.encoding = self.encoding, model.ser_json_bytes if mode == SERIALIZATION else model.val_json_bytes
+    def within(self, model: Model) -> Generator[None]:
+        kept, self.owner = self.owner, model
         try:
             yield
         finally:
-            self.encoding = kept
+            self.owner = kept
 
     @contextmanager
     def filed(self, info: ModelField) -> Generator[None]:
@@ -351,40 +383,81 @@ class SchemaBook:
         finally:
             self.file = kept
 
-    def bytes_schema(self, cons: Constraints) -> Json:
-        schema: Json = {**string_schema(cons), "contentMediaType": "application/octet-stream"}
-        if self.encoding == "base64":
+    def bytes_schema(self, mode: str, cons: Constraints) -> Json:
+        schema = string_schema(cons)
+        if self.pydantic:
+            return {**schema, "format": "base64url" if self.owner.ser_json_bytes == "base64" else "binary"}
+        schema["contentMediaType"] = "application/octet-stream"
+        if (self.owner.ser_json_bytes if mode == SERIALIZATION else self.owner.val_json_bytes) == "base64":
             schema["contentEncoding"] = "base64"
         elif self.file:
             schema["format"] = "binary"
         return schema
 
+    def bounded(self, cons: Constraints) -> Constraints:
+        low, high = self.owner.str_min_length or None, self.owner.str_max_length
+        return replace(
+            cons,
+            min_length=low if cons.min_length is None else cons.min_length,
+            max_length=high if cons.max_length is None else cons.max_length,
+        )
+
     def unsupported(self, message: str) -> CompileError:
         return error_at(self.at, Code.UNSUPPORTED_SYNTAX, message)
 
-    def refer(self, name: str, mode: str, enum: bool) -> Json:
+    def refer(self, name: str, mode: str) -> Json:
         if (name, mode) not in self.defs:
             self.defs[(name, mode)] = {}
-            self.defs[(name, mode)].update(self.enum_def(name) if enum else self.model_def(name, mode))
+            self.defs[(name, mode)].update(self.definition(name, mode))
         return {"$ref": f"{SENTINEL}{name}{SENTINEL}{mode}"}
 
+    def definition(self, name: str, mode: str) -> Json:
+        if name in self.named.enums:
+            return self.enum_def(name)
+        return self.record_def(name, mode) if name in self.named.records else self.model_def(name, mode)
+
+    def referenced(self, schema: Json) -> Json:
+        ref = schema.get("$ref")
+        if not isinstance(ref, str) or not ref.startswith(SENTINEL):
+            return {}
+        _, name, mode = ref.split(SENTINEL)
+        return self.defs.get((name, mode), {})
+
+    def without_repeats(self, schema: Json) -> Json:
+        known = self.referenced(schema)
+        return {key: value for key, value in schema.items() if key not in known or known[key] != value}
+
     def model_of(self, name: str) -> Model:
-        model = self.models.get(name)
+        model = self.named.models.get(name)
         if model is None:
             raise self.unsupported(f"the OpenAPI document has no definition of `{name}`")
         return model
 
+    def documented(self, text: str | None) -> Json:
+        shown = inspect.cleandoc(text or "")
+        shown = shown if self.pydantic else shown.split("\f")[0]
+        return {"description": shown} if shown else {}
+
+    def described(self, schema: Json, model: Model) -> None:
+        schema["title"] = parametrized(model.name) if model.title is None else model.title
+        schema.update(self.documented(model.doc))
+
     def root_def(self, model: Model, mode: str) -> Json:
-        with self.encoded(model, mode):
-            schema = self.typed(model.fields[0], mode)
-        return described(schema, model)
+        info = model.fields[0]
+        plain = replace(info, title=None, description=None, examples=[], deprecated=False, schema_extra={})
+        with self.within(model):
+            schema = self.typed(plain, mode)
+        self.described(schema, model)
+        schema.update(mapping(jsonable(model.json_schema_extra)))
+        kept = replace(info, description=None) if model.doc else info
+        return self.annotate(schema, kept, {})
 
     def serialized_def(self, model: Model, mode: str) -> Json:
         assert model.serializer is not None
         return self.value_schema(model.serializer.type, model.serializer.returns, mode, Constraints())
 
     def model_properties(self, model: Model, mode: str) -> tuple[Json, list[str]]:
-        with self.encoded(model, mode):
+        with self.within(model):
             return self.properties_of(model, mode)
 
     def properties_of(self, model: Model, mode: str) -> tuple[Json, list[str]]:
@@ -394,12 +467,12 @@ class SchemaBook:
             if mode == SERIALIZATION and info.exclude:
                 continue
             key = info.shown_key if mode == SERIALIZATION else info.key
-            properties[key] = self.property_schema(info, mode, key)
+            properties[key] = self.without_repeats(self.property_schema(info, mode, key))
             if info.required:
                 required.append(key)
         if mode == SERIALIZATION:
             for computed in model.computed:
-                properties[computed.shown_key] = self.computed_schema(computed, mode)
+                properties[computed.shown_key] = self.without_repeats(self.computed_schema(computed, mode))
                 required.append(computed.shown_key)
         return properties, required
 
@@ -413,47 +486,72 @@ class SchemaBook:
         schema: Json = {"type": "object", "properties": properties}
         if required:
             schema["required"] = required
-        described(schema, model)
+        self.described(schema, model)
         extras = {"allow": True, "forbid": False}
         if model.extra in extras:
             schema["additionalProperties"] = extras[model.extra]
         schema.update(mapping(jsonable(model.json_schema_extra)))
         return schema
 
-    def enum_members(self, name: str) -> dict[str, object]:
-        members: dict[str, object] = {}
-        for stmt in self.model_of(name).node.body:
-            found = enum_member(stmt)
-            if found is not None:
-                members[found[0]] = self.literal(found[1])
-        return members
-
     def enum_def(self, name: str) -> Json:
-        node = self.model_of(name).node
-        schema: Json = {"title": name}
-        doc = ast.get_docstring(node)
-        if doc:
-            schema["description"] = doc.split("\f")[0]
-        values = list(self.enum_members(name).values())
-        schema["enum"] = values
-        schema.update(json_type_of(values))
-        return schema
+        shape = self.named.enums[name]
+        values = list(shape.values.values())
+        shown = self.documented(shape.doc)
+        described = {} if shown.get("description") == PLAIN_ENUM else shown
+        return {"title": name, **described, "enum": values, **json_type_of(values)}
+
+    def record_def(self, name: str, mode: str) -> Json:
+        shape = self.named.records[name]
+        items: list[Json] = []
+        for key, elem, default in zip(shape.type.names, shape.type.elems, shape.defaults, strict=True):
+            item = self.value_schema(elem, None, mode, Constraints())
+            if default is not None:
+                item |= self.shown_default(self.literal(default))
+            if needs_title(elem):
+                item.setdefault("title", title_of(key))
+            items.append(item)
+        least = sum(default is None for default in shape.defaults)
+        schema: Json = {"type": "array", "prefixItems": items, "maxItems": len(items)}
+        return {**schema, "minItems": least} if least else schema
 
     def member_value(self, expr: ast.Attribute, enum: str) -> object:
-        members = self.enum_members(enum)
+        members = self.named.enums[enum].values
         if expr.attr not in members:
             raise error_at(expr, Code.UNSUPPORTED_SYNTAX, f"`{enum}` has no member `{expr.attr}`")
         return members[expr.attr]
 
     def literal(self, expr: ast.expr) -> object:
-        if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name) and expr.value.id in self.models:
+        if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name) and expr.value.id in self.named.enums:
             return self.member_value(expr, expr.value.id)
         try:
-            return jsonable(library_value(expr))
+            return library_value(expr)
         except (ArithmeticError, ValueError, TypeError, SyntaxError, RecursionError) as e:
             raise error_at(expr, Code.UNSUPPORTED_SYNTAX, "the OpenAPI document shows only literal defaults") from e
 
-    def annotate(self, schema: Json, info: ModelField, defaulted: bool = True) -> Json:
+    def shown_default(self, value: object) -> Json:
+        try:
+            return {"default": jsonable(value, self.owner.ser_json_bytes)}
+        except UnicodeDecodeError:
+            return {}
+
+    def default_of(self, info: ModelField) -> Json:
+        written = info.default if info.written is None else info.written
+        return {} if written is None else self.shown_default(self.literal(written))
+
+    def serialized_default(self, info: ModelField, serializer: Serialization) -> Json:
+        if not serializer.inner or info.default is None:
+            return {}
+        if serializer.default is None:
+            raise error_at(
+                info.node,
+                Code.UNSUPPORTED_SYNTAX,
+                f"the schema shows the default of `{info.name}` as `PlainSerializer` writes it, and typethon cannot "
+                "work that out when the program is compiled",
+                help_only("make the serializer one `return` of literals, `str` methods and builtins over its value"),
+            )
+        return self.shown_default(serializer.default[0]) if serializer.default else {}
+
+    def annotate(self, schema: Json, info: ModelField, default: Json) -> Json:
         if info.title is not None:
             schema["title"] = info.title
         if info.description is not None:
@@ -462,8 +560,7 @@ class SchemaBook:
             schema["deprecated"] = True
         if info.examples:
             schema["examples"] = jsonable(info.examples)
-        if info.default is not None and defaulted:
-            schema["default"] = self.literal(info.default)
+        schema.update(default)
         schema.update({key: jsonable(value) for key, value in info.schema_extra.items()})
         return schema
 
@@ -475,9 +572,18 @@ class SchemaBook:
         self.at = info.node
         written = info.serializer if mode == SERIALIZATION else None
         if written is not None:
-            return self.annotate(self.value_schema(written.type, written.returns, mode, Constraints()), info, False)
-        ann = annotation_of(info.node)
-        return self.annotate(self.value_schema(info.type, ann, mode, info.constraints), info)
+            return self.annotate(self.made_schema(written, mode), info, self.serialized_default(info, written))
+        return self.annotate(self.written_schema(info, mode), info, self.default_of(info))
+
+    def made_schema(self, made: Serialization | ComputedField, mode: str) -> Json:
+        return self.value_schema(made.type, made.returns, mode, Constraints())
+
+    def written_schema(self, info: ModelField, mode: str) -> Json:
+        return self.value_schema(info.type, annotation_of(info.node), mode, info.constraints)
+
+    def mention(self, info: ModelField, mode: str) -> None:
+        self.at = info.node
+        self.written_schema(info, self.shown_mode(info.type, mode))
 
     def property_schema(self, info: ModelField, mode: str, key: str) -> Json:
         schema = self.typed(info, mode)
@@ -486,16 +592,16 @@ class SchemaBook:
         return schema
 
     def computed_schema(self, computed: ComputedField, mode: str) -> Json:
-        schema = self.value_schema(computed.type, computed.returns, mode, Constraints())
+        schema = self.made_schema(computed, mode)
         schema.update(without_none({"title": computed.title, "description": computed.description}))
         if "title" not in schema and needs_title(computed.type):
             schema["title"] = title_of(computed.shown_key)
         return {**schema, "readOnly": True}
 
     def computed_in(self, t: Type, seen: set[str]) -> bool:
-        if isinstance(t, ClassT | DynT) and t.name in self.models and t.name not in seen:
+        if isinstance(t, ClassT | DynT) and t.name in self.named.models and t.name not in seen:
             seen.add(t.name)
-            model = self.models[t.name]
+            model = self.named.models[t.name]
             return bool(model.computed) or any(self.computed_in(f.type, seen) for f in model.fields)
         return any(self.computed_in(part, seen) for part in components(t))
 
@@ -509,7 +615,7 @@ class SchemaBook:
         return schema
 
     def value_schema(self, t: Type, ann: ast.expr | None, mode: str, cons: Constraints) -> Json:
-        values = literal_values(ann)
+        values = literal_values(ann) or literal_members(t)
         if values is not None:
             return literal_schema(values)
         if isinstance(t, OptT):
@@ -540,7 +646,7 @@ class SchemaBook:
             return self.array_schema(t, ann, mode, cons)
         if isinstance(t, DictT):
             return self.object_schema(t, ann, mode, cons)
-        if isinstance(t, TupleT) and not temporal(t):
+        if isinstance(t, TupleT) and not isinstance(t, NamedT):
             return self.tuple_schema(t, ann, mode)
         return self.leaf_schema(t, mode, cons)
 
@@ -556,28 +662,34 @@ class SchemaBook:
         keys = self.value_schema(t.key, arg_at(ann, 0), mode, Constraints())
         values = self.value_schema(t.value, arg_at(ann, 1), mode, Constraints())
         values.pop("title", None)
-        schema: Json = {"type": "object", "additionalProperties": values or True}
-        if "$ref" in keys:
-            schema["propertyNames"] = keys
+        pattern = None if "$ref" in keys else keys.pop("pattern", None)
+        schema: Json = {"type": "object"}
+        if pattern is None:
+            schema["additionalProperties"] = values or True
+        else:
+            schema["patternProperties"] = {str(pattern): values}
+        if "$ref" in keys or (keys.get("type") == "string" and len(keys) > 1):
+            schema["propertyNames"] = {key: value for key, value in keys.items() if key != "type"}
         schema.update(sized(cons, "minProperties", "maxProperties"))
         return schema
 
     def tuple_schema(self, t: TupleT, ann: ast.expr | None, mode: str) -> Json:
         items = [self.value_schema(e, arg_at(ann, i), mode, Constraints()) for i, e in enumerate(t.elems)]
-        if isinstance(t, NamedT):
-            for item, name, elem in zip(items, t.names, t.elems, strict=True):
-                if "title" not in item and needs_title(elem):
-                    item["title"] = title_of(name)
         schema: Json = {"type": "array"}
         if items:
             schema["prefixItems"] = items
         return {**schema, "minItems": len(items), "maxItems": len(items)}
 
+    def primitive_schema(self, t: Prim, mode: str, cons: Constraints) -> Json | None:
+        if t == BYTES:
+            return self.bytes_schema(mode, cons)
+        return scalar_schema(t, self.bounded(cons) if t.name == "str" else cons)
+
     def leaf_schema(self, t: Type, mode: str, cons: Constraints) -> Json:
         name = leaf_name(t)
-        if isinstance(t, EnumT):
-            return self.refer(t.name, mode, True)
-        found = self.bytes_schema(cons) if t == BYTES else scalar_schema(t, cons) if isinstance(t, Prim) else None
+        if isinstance(t, EnumT) or is_record(t):
+            return self.refer(t.name, mode)
+        found = self.primitive_schema(t, mode, cons) if isinstance(t, Prim) else None
         if found is not None:
             return found
         if name in FIXED or name == "Decimal":
@@ -589,7 +701,7 @@ class SchemaBook:
             return {**string_schema(cons), "format": FORMATS[name], **media}
         if is_model_ref(t) and not isinstance(t, ParamT):
             assert isinstance(t, ClassT | DynT)
-            return self.refer(t.name, mode, False)
+            return self.refer(t.name, mode)
         raise self.unsupported(f"the OpenAPI document cannot describe the type `{show(t)}`")
 
     def final_names(self, split: set[str]) -> dict[tuple[str, str], str]:

@@ -123,12 +123,13 @@ FUTURES = {
     "asyncio.gather_list": "Agather",
     "asyncio.ws": "Awebsocket",
     "asyncio.stream": "Astream",
+    "asyncio.inner": "Astream",
     "asyncio.sync": "Asyncwait",
     "asyncio.net": "Anet",
     "asyncio.anext": "Aanext",
     "asyncio.aclose": "Aaclose",
 }
-FRAME_FUTURES = ("asyncio.anext", "asyncio.aclose")
+FRAME_FUTURES = ("asyncio.anext", "asyncio.aclose", "asyncio.inner")
 
 
 @dataclass(frozen=True)
@@ -284,6 +285,7 @@ class Kind(Enum):
     GATHER = "list gathering borrowed items"
     UPDATE = "augmented assignment target"
     INDEXED = "indexed item"
+    NAMED = "item found by name"
     GLOBAL = "module value"
     CAUGHT = "caught exception"
 
@@ -732,7 +734,7 @@ EXCEPTIONS = {
     "NotADirectoryError": "OSError",
     "CancelledError": "BaseException",
     "SystemExit": "BaseException",
-    "TimeoutError": "Exception",
+    "TimeoutError": "OSError",
     "DecimalException": "ArithmeticError",
     "InvalidOperation": "DecimalException",
     "DivisionByZero": "ZeroDivisionError",

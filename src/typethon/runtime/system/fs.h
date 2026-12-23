@@ -145,22 +145,6 @@ static tt_str tt_fs_expanduser(tt_str *text, int line) {
     return tt_text_str(&out);
 }
 
-static tt_str tt_fs_realpath(tt_str *path, bool strict, int line) {
-    char *c = tt_fs_cstr(path, line);
-    if (!c) return tt_no_str();
-    char *r = realpath(c, NULL);
-    int err = errno;
-    tt_free(c);
-    if (!r) {
-        if (!strict && (err == ENOENT || err == ENOTDIR)) return tt_no_str();
-        tt_raise_os(err, path, line);
-        return tt_no_str();
-    }
-    tt_str out = tt_str_new(r, (int64_t)strlen(r));
-    free(r);
-    return out;
-}
-
 static tt_str tt_fs_readlink(tt_str *path, int line) {
     char *c = tt_fs_cstr(path, line);
     if (!c) return tt_no_str();
@@ -252,45 +236,51 @@ static void tt_fs_touch(tt_str *path, bool exist_ok, int64_t mode, int line) {
     close(fd);
 }
 
-static char **tt_fs_names;
-static int64_t tt_fs_count, tt_fs_cap;
+typedef struct {
+    char **names;
+    int64_t count, cap;
+} tt_fs_list;
 
-static void tt_fs_scan_free(int line) {
-    for (int64_t i = 0; i < tt_fs_count; i++) tt_free(tt_fs_names[i]);
-    tt_free(tt_fs_names);
-    tt_fs_names = NULL;
-    tt_fs_count = tt_fs_cap = 0;
+static tt_fs_list tt_fs_scanned;
+
+static void tt_fs_list_free(tt_fs_list *list) {
+    for (int64_t i = 0; i < list->count; i++) tt_free(list->names[i]);
+    tt_free(list->names);
+    *list = (tt_fs_list){0};
 }
+
+static int tt_fs_list_read(tt_fs_list *list, const char *path) {
+    DIR *d = opendir(path);
+    if (!d) return errno;
+    struct dirent *entry;
+    while ((entry = tt_fs_next(d))) {
+        if (list->count == list->cap) {
+            list->cap = tt_grown(list->cap, list->count + 1, 16);
+            list->names = tt_realloc(list->names, (size_t)tt_size(0, list->cap, (int64_t)sizeof(char *)));
+        }
+        size_t n = strlen(entry->d_name);
+        char *copy = tt_alloc((size_t)tt_size((int64_t)n, 1, 1));
+        memcpy(copy, entry->d_name, n + 1);
+        list->names[list->count++] = copy;
+    }
+    closedir(d);
+    return 0;
+}
+
+static void tt_fs_scan_free(int line) { tt_fs_list_free(&tt_fs_scanned); }
 
 static int64_t tt_fs_scan(tt_str *path, int line) {
     tt_fs_scan_free(line);
     char *c = tt_fs_cstr(path, line);
     if (!c) return 0;
-    DIR *d = opendir(c);
-    int err = errno;
+    int err = tt_fs_list_read(&tt_fs_scanned, c);
     tt_free(c);
-    if (!d) {
-        tt_raise_os(err, path, line);
-        return 0;
-    }
-    struct dirent *entry;
-    while ((entry = tt_fs_next(d))) {
-        const char *name = entry->d_name;
-        if (tt_fs_count == tt_fs_cap) {
-            tt_fs_cap = tt_grown(tt_fs_cap, tt_fs_count + 1, 16);
-            tt_fs_names = tt_realloc(tt_fs_names, (size_t)tt_size(0, tt_fs_cap, (int64_t)sizeof(char *)));
-        }
-        size_t n = strlen(name);
-        char *copy = tt_alloc((size_t)tt_size((int64_t)n, 1, 1));
-        memcpy(copy, name, n + 1);
-        tt_fs_names[tt_fs_count++] = copy;
-    }
-    closedir(d);
-    return tt_fs_count;
+    if (err) tt_raise_os(err, path, line);
+    return tt_fs_scanned.count;
 }
 
 static tt_str tt_fs_scan_name(int64_t i, int line) {
-    const char *name = tt_fs_names[i];
+    const char *name = tt_fs_scanned.names[i];
     return tt_str_new(name, (int64_t)strlen(name));
 }
 
@@ -433,29 +423,40 @@ static int tt_fs_copy_both(const char *from, const char *to, char *bad) {
     return err ? err : tt_fs_copy_stat(from, to, bad);
 }
 
-static int tt_fs_copy_tree(const char *from, const char *to, bool merge, char *bad) {
-    struct stat st;
-    int err = tt_fs_probe(from, &st, bad);
-    if (err) return err;
-    if (!S_ISDIR(st.st_mode)) return tt_fs_copy_both(from, to, bad);
-    if (mkdir(to, 0777) != 0) {
-        err = errno;
-        if (!(merge && err == EEXIST)) return tt_fs_note(bad, to, err);
-        err = 0;
+static int tt_fs_make_dirs(const char *path, bool merge, char *bad) {
+    if (!*path) return tt_fs_note(bad, path, ENOENT);
+    char *c = tt_fs_join(path, "");
+    int err = 0;
+    for (char *p = c + 1; *p && !err; p++) {
+        if (*p != '/' || p[-1] == '/') continue;
+        struct stat st;
+        *p = 0;
+        bool last = p[1 + strspn(p + 1, "/")] == 0, there = stat(c, &st) == 0;
+        bool ready = last ? merge && there && S_ISDIR(st.st_mode) : there;
+        if (!ready && mkdir(c, 0777) != 0 && (last || errno != EEXIST)) err = tt_fs_note(bad, c, errno);
+        *p = '/';
     }
-    DIR *d = opendir(from);
-    if (!d) return tt_fs_note(bad, from, errno);
-    struct dirent *entry;
-    while ((entry = tt_fs_more(d, err))) {
-        char *a = tt_fs_join(from, entry->d_name);
-        char *b = tt_fs_join(to, entry->d_name);
-        err = tt_fs_copy_tree(a, b, merge, bad);
+    tt_free(c);
+    return err;
+}
+
+static int tt_fs_copy_tree(const char *from, const char *to, bool merge, char *bad) {
+    tt_fs_list list = {0};
+    int err = tt_fs_list_read(&list, from);
+    if (err) tt_fs_note(bad, from, err);
+    else err = tt_fs_make_dirs(to, merge, bad);
+    for (int64_t i = 0; i < list.count && !err; i++) {
+        char *a = tt_fs_join(from, list.names[i]);
+        char *b = tt_fs_join(to, list.names[i]);
+        struct stat st;
+        err = tt_fs_probe(a, &st, bad);
+        if (!err) err = S_ISDIR(st.st_mode) ? tt_fs_copy_tree(a, b, merge, bad) : tt_fs_copy_both(a, b, bad);
         tt_free(a);
         tt_free(b);
     }
-    closedir(d);
-    if (err) return err;
-    return tt_fs_copy_stat(from, to, bad);
+    tt_fs_list_free(&list);
+    if (!err) err = tt_fs_copy_stat(from, to, bad);
+    return err;
 }
 
 static int tt_fs_remove_tree(const char *path, char *bad) {

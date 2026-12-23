@@ -13,8 +13,10 @@ enum {
     TT_NE_UNSUPPORTED,
     TT_NE_URL,
     TT_NE_DECODING,
-    TT_NE_CLOSED
+    TT_NE_CLOSED,
+    TT_NE_TLS
 };
+enum { TT_NS_PLAIN, TT_NS_HTTPX, TT_NS_REQUESTS };
 
 #ifdef MSG_NOSIGNAL
 #define TT_NET_NOSIGNAL MSG_NOSIGNAL
@@ -42,7 +44,8 @@ struct tt_net_client {
     tt_net_conn *idle;
     void *ctx;
     bool verify, closed;
-    int refs;
+    int refs, style;
+    tt_net_cookie *cookies;
     tt_net_client *next;
 };
 
@@ -50,7 +53,7 @@ typedef struct tt_net_req tt_net_req;
 struct tt_net_req {
     tt_net_client *client;
     tt_net_url url;
-    char *method, *headers, *error_text;
+    char *method, *headers, *login, *error_text;
     tt_net_buf body, out, in, raw;
     tt_net_frame frame;
     tt_net_head head;
@@ -61,6 +64,7 @@ struct tt_net_req {
     int phase, error, gai, sys, fd;
     struct addrinfo *addrs, *addr;
     tt_net_conn *conn;
+    tt_net_cookie *jar;
     void *extra;
     tt_net_req *next;
 };
@@ -83,8 +87,6 @@ static int tt_net_fail_errno(tt_net_req *r, int kind, int code) {
     return tt_net_fail(r, kind, note);
 }
 
-static int tt_net_fail_tls(tt_net_req *r, const char *text) { return tt_net_fail(r, TT_NE_CONNECT, text); }
-
 static int tt_net_fail_gai(tt_net_req *r) {
     char text[200];
     snprintf(text, sizeof text, "[Errno %d] %s", r->gai, gai_strerror(r->gai));
@@ -97,19 +99,6 @@ static void tt_net_url_clear(tt_net_url *u) {
     tt_free(u->target);
     tt_free(u->userinfo);
     memset(u, 0, sizeof *u);
-}
-
-static void tt_net_target(tt_net_buf *out, const char *p, int64_t n) {
-    static const char upper[] = "0123456789ABCDEF";
-    for (int64_t i = 0; i < n; i++) {
-        unsigned char c = (unsigned char)p[i];
-        if (c > 0x20 && c < 0x7f && strchr("\"<>\\^`{|}", c) == NULL) {
-            tt_net_put(out, p + i, 1);
-        } else {
-            char e[3] = {'%', upper[c >> 4], upper[c & 15]};
-            tt_net_put(out, e, 3);
-        }
-    }
 }
 
 static int tt_net_authority(tt_net_url *u, const char *a, int64_t n, char *why, size_t room) {
@@ -131,12 +120,12 @@ static int tt_net_authority(tt_net_url *u, const char *a, int64_t n, char *why, 
     int64_t hostlen = colon != NULL ? colon - a : n;
     if (hostlen > 1 && a[0] == '[' && a[hostlen - 1] == ']') u->host = tt_net_dup(a + 1, hostlen - 2);
     else u->host = tt_net_dup(a, hostlen);
-    for (char *h = u->host; *h; h++) *h = (char)tolower((unsigned char)*h);
+    for (char *h = u->host; *h; h++) *h = (char)tt_tolower((unsigned char)*h);
     long port = u->secure ? 443 : 80;
     if (colon != NULL && colon + 1 < end) {
         const char *digit = colon + 1;
         port = 0;
-        while (digit < end && isdigit((unsigned char)*digit) && port <= 65535) port = port * 10 + (*digit++ - '0');
+        while (digit < end && tt_isdigit((unsigned char)*digit) && port <= 65535) port = port * 10 + (*digit++ - '0');
         if (digit != end || port > 65535) {
             snprintf(why, room, "Invalid port: '%.*s'", (int)(end - colon - 1), colon + 1);
             return TT_NE_URL;
@@ -150,16 +139,36 @@ static int tt_net_authority(tt_net_url *u, const char *a, int64_t n, char *why, 
     return TT_NE_NONE;
 }
 
-static int tt_net_url_parse(const char *s, int64_t n, tt_net_url *u, char *why, size_t room) {
+static int64_t tt_net_control(const char *s, int64_t n) {
+    for (int64_t i = 0; i < n; i++) {
+        if ((unsigned char)s[i] < 0x20 || s[i] == 0x7f) return i;
+    }
+    return -1;
+}
+
+static int tt_net_unprintable(const char *s, int64_t at, char *why, size_t room) {
+    char shown[16];
+    long long place = 0;
+    for (int64_t i = 0; i < at; i++) place += ((unsigned char)s[i] & 0xC0) != 0x80;
+    const char *found = strchr("\tt\nn\rr", s[at]);
+    if (s[at] != 0 && found != NULL) snprintf(shown, sizeof shown, "\\%c", found[1]);
+    else snprintf(shown, sizeof shown, "\\x%02x", (unsigned)(unsigned char)s[at]);
+    snprintf(why, room, "Invalid non-printable ASCII character in URL, '%s' at position %lld.", shown, place);
+    return TT_NE_URL;
+}
+
+static int tt_net_url_parse(const char *s, int64_t n, tt_net_url *u, char *why, size_t room, int style) {
     memset(u, 0, sizeof *u);
     int64_t at = 0;
+    int64_t control = tt_net_control(s, n);
+    if (control >= 0 && style != TT_NS_REQUESTS) return tt_net_unprintable(s, control, why, room);
     while (at + 2 < n && s[at] != '/' && s[at] != '?' && !(s[at] == ':' && s[at + 1] == '/' && s[at + 2] == '/')) at++;
     if (at + 2 >= n || s[at] != ':') {
         snprintf(why, room, "Request URL is missing an 'http://' or 'https://' protocol.");
         return TT_NE_UNSUPPORTED;
     }
     u->scheme = tt_net_dup(s, at);
-    for (char *c = u->scheme; *c; c++) *c = (char)tolower((unsigned char)*c);
+    for (char *c = u->scheme; *c; c++) *c = (char)tt_tolower((unsigned char)*c);
     u->secure = strcmp(u->scheme, "https") == 0;
     if (!u->secure && strcmp(u->scheme, "http") != 0) {
         snprintf(why, room, "Request URL has an unsupported protocol '%s://'.", u->scheme);
@@ -167,6 +176,7 @@ static int tt_net_url_parse(const char *s, int64_t n, tt_net_url *u, char *why, 
     }
     int64_t start = at + 3, stop = start;
     while (stop < n && s[stop] != '/' && s[stop] != '?' && s[stop] != '#') stop++;
+    if (control >= 0 && control < stop) return tt_net_unprintable(s, control, why, room);
     int kind = tt_net_authority(u, s + start, stop - start, why, room);
     int64_t end = stop;
     while (end < n && s[end] != '#') end++;
@@ -244,8 +254,9 @@ static char *tt_net_locate(const tt_net_url *base, const char *loc, int64_t n) {
         tt_net_put(&out, base->target, query ? query - base->target : (int64_t)strlen(base->target));
         tt_net_put(&out, loc, n);
     } else {
-        const char *dir = strrchr(base->target, '/');
-        tt_net_put(&out, base->target, dir - base->target + 1);
+        int64_t size = (int64_t)strcspn(base->target, "?");
+        while (loc[0] != '#' && size > 0 && base->target[size - 1] != '/') size--;
+        tt_net_put(&out, base->target, loc[0] == '#' ? (int64_t)strlen(base->target) : size);
         tt_net_put(&out, loc, n);
     }
     int64_t from = (int64_t)strlen(base->scheme) + 3;
@@ -362,9 +373,17 @@ static int tt_net_retry(tt_net_req *r) {
     return TT_NET_STEP;
 }
 
+static bool tt_net_repeatable(const tt_net_req *r) {
+    static const char *const names[] = {"GET", "HEAD", "PUT", "DELETE", "OPTIONS", "TRACE", NULL};
+    for (int i = 0; names[i] != NULL; i++) {
+        if (strcmp(r->method, names[i]) == 0) return true;
+    }
+    return r->out_sent == 0;
+}
+
 static int tt_net_lost(tt_net_req *r, bool writing, int k) {
     bool fresh = r->in.len == 0 && r->head.status == 0;
-    if (r->reused && !r->retried && fresh) return tt_net_retry(r);
+    if (r->reused && !r->retried && fresh && tt_net_repeatable(r)) return tt_net_retry(r);
     if (k == -2) return tt_net_fail_errno(r, writing ? TT_NE_WRITE : TT_NE_READ, r->sys);
     return tt_net_fail(r, TT_NE_PROTOCOL, "Server disconnected without sending a response.");
 }
@@ -382,14 +401,31 @@ static void tt_net_base64(tt_net_buf *out, const char *p, int64_t n) {
     }
 }
 
+static int tt_net_hex_digit(char c) {
+    if (!tt_isxdigit((unsigned char)c)) return -1;
+    return tt_isdigit((unsigned char)c) ? c - '0' : (c | 32) - 'a' + 10;
+}
+
+static void tt_net_unquote(tt_net_buf *out, const char *p, int64_t n) {
+    for (int64_t i = 0; i < n; i++) {
+        int high = p[i] == '%' && i + 2 < n ? tt_net_hex_digit(p[i + 1]) : -1;
+        int low = high >= 0 ? tt_net_hex_digit(p[i + 2]) : -1;
+        char byte = (char)(low >= 0 ? high * 16 + low : p[i]);
+        tt_net_put(out, &byte, 1);
+        if (low >= 0) i += 2;
+    }
+}
+
 static bool tt_net_line_is(const char *line, size_t size, const char *name) {
     size_t n = strlen(name);
     return size >= n && strncasecmp(line, name, n) == 0;
 }
 
 static bool tt_net_line_skipped(const tt_net_req *r, const char *line, size_t size) {
-    if (tt_net_line_is(line, size, "host:") || tt_net_line_is(line, size, "content-length:")) return true;
-    if (r->foreign && tt_net_line_is(line, size, "authorization:")) return true;
+    if (tt_net_line_is(line, size, "content-length:")) return true;
+    if (r->foreign && tt_net_line_is(line, size, "host:")) return true;
+    if (r->redirects > 0 && tt_net_line_is(line, size, "cookie:")) return true;
+    if ((r->foreign || r->login != NULL) && tt_net_line_is(line, size, "authorization:")) return true;
     return r->plain && (tt_net_line_is(line, size, "content-type:") || tt_net_line_is(line, size, "transfer-encoding:"));
 }
 
@@ -407,20 +443,49 @@ static void tt_net_headers_out(tt_net_req *r) {
     }
 }
 
+static void tt_net_login(tt_net_req *r) {
+    const char *info = r->url.userinfo;
+    const char *colon = info != NULL ? strchr(info, ':') : NULL;
+    if (info == NULL || info[0] == 0 || strcmp(info, ":") == 0) return;
+    if (colon == NULL && r->client->style == TT_NS_REQUESTS) return;
+    tt_net_buf plain = {NULL, 0, 0}, coded = {NULL, 0, 0};
+    tt_net_unquote(&plain, info, colon != NULL ? colon - info : (int64_t)strlen(info));
+    tt_net_put(&plain, ":", 1);
+    if (colon != NULL) tt_net_unquote(&plain, colon + 1, (int64_t)strlen(colon + 1));
+    tt_net_base64(&coded, plain.ptr, plain.len);
+    r->login = tt_net_take_text(&coded);
+    tt_net_clear(&plain);
+}
+
+static void tt_net_cookies_out(tt_net_req *r) {
+    const char *seen = NULL;
+    int64_t size = 0;
+    if (r->client->style == TT_NS_PLAIN) return;
+    if (r->redirects == 0 && tt_net_find_header(r->headers, "cookie", &seen, &size)) return;
+    bool first = r->redirects == 0 || r->client->style == TT_NS_REQUESTS;
+    tt_net_cookie *all = tt_net_cookies_copy(first ? r->jar : r->client->cookies);
+    tt_net_cookies_keep(&all, r->url.host, r->url.target, r->url.secure);
+    tt_net_cookies_write(all, &r->out);
+}
+
 static void tt_net_build(tt_net_req *r) {
+    const char *seen = NULL;
+    int64_t size = 0;
     tt_net_buf *o = &r->out;
     tt_net_put_text(o, r->method);
     tt_net_put(o, " ", 1);
     tt_net_put_text(o, r->url.target);
-    tt_net_put(o, " HTTP/1.1\r\nHost: ", 17);
-    tt_net_hostport(&r->url, o);
-    tt_net_put(o, "\r\n", 2);
+    tt_net_put_text(o, " HTTP/1.1\r\n");
+    if (r->foreign || !tt_net_find_header(r->headers, "host", &seen, &size)) {
+        tt_net_put_text(o, "Host: ");
+        tt_net_hostport(&r->url, o);
+        tt_net_put(o, "\r\n", 2);
+    }
     tt_net_headers_out(r);
-    const char *seen = NULL;
-    int64_t size = 0;
-    if (r->url.userinfo != NULL && !tt_net_find_header(r->headers, "authorization", &seen, &size)) {
+    tt_net_cookies_out(r);
+    if (r->login != NULL && !r->foreign) {
         tt_net_put_text(o, "Authorization: Basic ");
-        tt_net_base64(o, r->url.userinfo, (int64_t)strlen(r->url.userinfo));
+        tt_net_put_text(o, r->login);
         tt_net_put(o, "\r\n", 2);
     }
     bool sends = strcmp(r->method, "POST") == 0 || strcmp(r->method, "PUT") == 0 || strcmp(r->method, "PATCH") == 0;
@@ -548,7 +613,7 @@ static int tt_net_do_tls(tt_net_req *r) {
     if (code == TT_HC_SSL_WANT_READ) return TT_NET_READ;
     if (code == TT_HC_SSL_WANT_WRITE) return TT_NET_WRITE;
     tt_hc_tls_describe(c->ssl, text, sizeof text);
-    return tt_net_fail_tls(r, text);
+    return tt_net_fail(r, code == TT_HC_SSL_SYSCALL ? TT_NE_CONNECT : TT_NE_TLS, text);
 }
 
 static int tt_net_do_send(tt_net_req *r) {
@@ -609,6 +674,11 @@ static int tt_net_head_done(tt_net_req *r, int64_t end) {
         tt_net_head_clear(&r->head);
         return TT_NET_STEP;
     }
+    if (r->client->style != TT_NS_PLAIN) {
+        const char *lines = r->head.headers.ptr;
+        tt_net_cookies_read(&r->client->cookies, lines, r->url.host, r->url.target);
+        tt_net_cookies_read(&r->jar, lines, r->url.host, r->url.target);
+    }
     return tt_net_framing(r, r->head.headers.ptr);
 }
 
@@ -654,9 +724,9 @@ static bool tt_net_demotes(const tt_net_req *r) {
 static int tt_net_redirect(tt_net_req *r, const char *loc, int64_t n) {
     char why[200];
     tt_net_url next;
-    char *absolute = tt_net_locate(&r->url, loc, n);
-    int kind = tt_net_url_parse(absolute, (int64_t)strlen(absolute), &next, why, sizeof why);
-    tt_free(absolute);
+    char *found = tt_net_locate(&r->url, loc, n);
+    int kind = tt_net_url_parse(found, (int64_t)strlen(found), &next, why, sizeof why, r->client->style);
+    tt_free(found);
     if (kind != TT_NE_NONE) {
         tt_net_url_clear(&next);
         return tt_net_fail(r, kind, why);

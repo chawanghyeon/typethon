@@ -1,7 +1,7 @@
 import ast
 import copy
 from abc import ABC, abstractmethod
-from collections.abc import Container, Iterable, Iterator, Mapping
+from collections.abc import Collection, Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from types import EllipsisType
 from typing import TypeGuard, TypeVar
@@ -13,6 +13,7 @@ IMPURE = (ast.Call, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, a
 
 
 N = TypeVar("N", bound=ast.AST)
+T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -337,13 +338,13 @@ def loaded(name: str, node: ast.AST) -> ast.Name:
     return placed(ast.Name(name, ast.Load()), node)
 
 
+def suspended_tries(node: ast.AST) -> list[ast.Try]:
+    tries = [n for n in ast.walk(node) if isinstance(n, ast.Try) and n.handlers]
+    return [t for t in tries if any(isinstance(y, ast.Yield) for s in t.body for y in ast.walk(s))]
+
+
 def cleans_up(node: ast.AST) -> bool:
-    return any(
-        isinstance(n, ast.Try)
-        and bool(n.handlers)
-        and any(isinstance(y, ast.Yield) for s in n.body for y in ast.walk(s))
-        for n in ast.walk(node)
-    )
+    return bool(suspended_tries(node))
 
 
 def in_order(names: Iterable[E]) -> list[E]:
@@ -663,8 +664,26 @@ def sole_arg(node: ast.Call) -> ast.expr | None:
     return node.args[0] if len(node.args) == 1 else None
 
 
-def free_name(e: ast.expr, taken: Container[str]) -> TypeGuard[ast.Name]:
+def free_name(e: ast.AST, taken: Container[str]) -> TypeGuard[ast.Name]:
     return isinstance(e, ast.Name) and e.id not in taken
+
+
+def free_attribute(e: ast.AST, taken: Container[str]) -> TypeGuard[ast.Attribute]:
+    return isinstance(e, ast.Attribute) and e.attr not in taken
+
+
+def rebound_name(n: ast.AST) -> TypeGuard[ast.Name]:
+    return isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)
+
+
+def nodes_in(body: list[ast.stmt]) -> list[ast.AST]:
+    return [n for stmt in body for n in ast.walk(stmt)]
+
+
+def caught_classes(handler: ast.ExceptHandler) -> list[ast.expr]:
+    if handler.type is None:
+        return []
+    return handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
 
 
 def keyword_values(node: ast.Call) -> dict[str, ast.expr]:
@@ -871,6 +890,10 @@ def bound_names(func: ast.AST) -> set[str]:
     return caught.union(*bound_in(func))
 
 
+def without_names(values: Mapping[str, T], names: Collection[str]) -> dict[str, T]:
+    return {name: value for name, value in values.items() if name not in names}
+
+
 def first_return(func: ast.AST) -> ast.Return | None:
     return next((n for n in own_nodes(func) if isinstance(n, ast.Return)), None)
 
@@ -906,15 +929,6 @@ def names_within(node: ast.AST) -> list[ast.Name]:
 
 def read_names(e: ast.AST) -> set[str]:
     return {n.id for n in ast.walk(e) if isinstance(n, ast.Name)}
-
-
-class Renamed(ast.NodeTransformer):
-    def __init__(self, old: str, new: str) -> None:
-        self.old = old
-        self.new = new
-
-    def visit_Name(self, node: ast.Name) -> ast.expr:
-        return placed(ast.Name(self.new, node.ctx), node) if node.id == self.old else node
 
 
 class Shadowing(ast.NodeTransformer):

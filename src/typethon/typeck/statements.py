@@ -57,6 +57,7 @@ from typethon.syntax.astutil import (
     is_place,
     may_fall_off,
     method_call,
+    own_nodes,
     placed,
     plain_names,
     read_names,
@@ -71,13 +72,7 @@ from typethon.typeck.collect import (
 from typethon.typeck.context import CheckContext
 from typethon.typeck.narrow import common
 from typethon.validate.markers import SETTER
-from typethon.validate.syntax import (
-    caught,
-    index_names,
-    own_nodes,
-    raised,
-    stored_roots,
-)
+from typethon.validate.syntax import caught, index_names, raised, stored_roots
 
 UNPACK = help_only("unpack it into a variable of its own, or store `copy.deepcopy` of each item")
 DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)
@@ -354,6 +349,7 @@ class Statements(CheckContext):
         self.note_change(s.target)
         target = self.place_type(s.target)
         self.check_writable(s.target)
+        self.require_same_target(s.target, s.value)
         joined = (isinstance(target, ListT) and isinstance(s.op, ast.Add)) or (
             isinstance(target, DictT) and isinstance(s.op, ast.BitOr)
         )
@@ -599,6 +595,14 @@ class Statements(CheckContext):
         if handler.name is None:
             return
         key = self.bindings.handlers[handler]
+        if key in self.noted and self.bindings.rebinds(handler):
+            raise error_at(
+                self.noted[key],
+                Code.SHARED_REFERENCE,
+                f"`{handler.name}` is assigned or deleted in this handler, so it holds a copy of the exception, and a "
+                "bare `raise` would not show the note, which CPython does",
+                help_only(f"give the new value another name and leave `{handler.name}` as the caught exception"),
+            )
         if key in self.noted and key in self.handed:
             raise error_at(
                 self.noted[key],
@@ -702,8 +706,11 @@ class Statements(CheckContext):
     def caught_object(self, e: ast.expr) -> bool:
         var = self.named_variable(e)
         assert not isinstance(e, ast.Name) or var is None or var.type is not None
-        named = isinstance(e, ast.Name) and self.bindings.key(e) in self.bindings.handlers.values()
-        return named and var is not None and isinstance(var.type, ClassT)
+        if not isinstance(e, ast.Name) or var is None or not isinstance(var.type, ClassT):
+            return False
+        key = self.bindings.key(e)
+        handler = next((h for h, given in self.bindings.handlers.items() if given == key), None)
+        return handler is not None and not self.bindings.rebinds(handler)
 
     def throws(self, s: ast.Raise, exc: ast.expr) -> bool:
         plain = exc.func if isinstance(exc, ast.Call) else exc

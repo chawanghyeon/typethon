@@ -158,7 +158,7 @@ static void tt_md_run(const tt_md_algo *a, const unsigned char *p, size_t n, uns
 static bool tt_md_named(const char *known, tt_str *name) {
     if (strlen(known) != (size_t)name->len) return false;
     for (int64_t i = 0; i < name->len; i++)
-        if (tolower((unsigned char)name->ptr[i]) != known[i]) return false;
+        if (tt_tolower((unsigned char)name->ptr[i]) != known[i]) return false;
     return true;
 }
 

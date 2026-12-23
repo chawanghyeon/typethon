@@ -178,7 +178,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   is raised for a text that is not a number. A coefficient of up to 36 digits lives in the value itself and a longer
   one on the heap, so a `Decimal` is owned like a `str`: moved or borrowed, never copied silently. `+ - * / // % **`
   between two `Decimal`s or a `Decimal` and an `int` give CPython's result, including its exponent, so
-  `Decimal("1.10") + Decimal("2.205")` prints `3.305`; `**` takes an `int` exponent. Mixing a `Decimal` with a
+  `Decimal("1.10") + Decimal("2.205")` prints `3.305`; `**` takes an `int` exponent and is worked out with more digits
+  than the 28 it is rounded to, as CPython does. Mixing a `Decimal` with a
   `float` in arithmetic is rejected, as CPython raises `TypeError`, but `==`, `<` and the other comparisons with an
   `int` or a `float` compare exact values. `d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)` takes any of the
   `ROUND_` names written out, `round(d, 2)` quantizes, `round(d)` and `int(d)` give an `int` (`OverflowError` when it
@@ -235,7 +236,10 @@ Structures that would hold references, such as graphs, hold list indices instead
   `/usr/share/zoneinfo`, `/usr/lib/zoneinfo`, `/usr/share/lib/zoneinfo` and `/etc/zoneinfo`; the `tzdata` package is not
   read. A zone is read once, from the version 1 to 4 blocks and the POSIX footer for the years after the last
   transition, and kept until the program ends. A `datetime` takes it as `tzinfo=` of the constructor and `replace`, as
-  `tz` of `now`, `fromtimestamp` and `astimezone`, with CPython's `fold`, gap and fold results. Two values of the same
+  `tz` of `now`, `fromtimestamp` and `astimezone`, with CPython's `fold`, gap and fold results. A naive
+  value stands for the time zone of the computer in `timestamp()`, `astimezone(tz)` and `fromtimestamp`, which read
+  and set `fold` as CPython does. `strptime` reads what CPython's pattern for the format reads (`%m%d` of `110` is
+  January 10), and a directive typethon lacks or one given twice raises `ValueError`. Two values of the same
   zone compare and subtract by wall time and values of different zones by UTC, as CPython documents; `+ timedelta` moves
   the wall time; `isoformat`, `%z`, `%Z`, `timestamp()`, `repr`, hashing and the JSON of a model hold the zone's offset.
   A `ZoneInfo` as the `tzinfo` of a `time`, `.tzinfo`, `ZoneInfo.no_cache`, `from_file` and `clear_cache`, `import
@@ -592,7 +596,14 @@ Structures that would hold references, such as graphs, hold list indices instead
   made and is not stored in a list, moved to another name, passed or returned, because its locals may point at each
   other once it has started, as Rust's `Pin` keeps a started future in place. A loop left early by `break` or an
   exception closes the iterator at its `yield`, dropping its locals without running its `except` blocks, as
-  CPython's `close()` raises `GeneratorExit` there. A generator that makes its own iterator, directly or through
+  CPython's `close()` raises `GeneratorExit` there; `return` out of nested loops closes the innermost iterator first,
+  before an outer `finally` runs. A `yield` that a `finally` reaches while the iterator is closed gives no item: the
+  generator ends there, where CPython prints `RuntimeError: generator ignored GeneratorExit` to stderr and goes on, and
+  `aclose()` of an async generator raises that error. Where a `yield` stands inside a `try` with a `finally` or inside a
+  `with`, closing runs that code, so the iterator goes before what it borrows, and changing or moving a list it borrows is
+  rejected until then, even after the last `next(it)`. An iterator in a variable of a function that raises closes before
+  the caller's `except` block runs; CPython closes it after that block, because the traceback holds the function's
+  variables. A generator that makes its own iterator, directly or through
   another generator, as `yield from walk(child)` does in a tree walk, keeps its locals in a heap block instead of
   in its iterator, as Rust asks for a `Box<dyn Iterator>` where a type would hold itself: the call allocates the
   block, and it is freed when the generator ends, raises or is closed. Each level resumes and closes the level below
@@ -619,8 +630,11 @@ Structures that would hold references, such as graphs, hold list indices instead
   list or object or a borrowed `self`: two tasks never reach the same value. The event loop is one thread and runs tasks
   in asyncio's order. `.cancel()`, a timeout of `wait_for` and the end of `asyncio.run` raise `asyncio.CancelledError` at
   the `await` where the task waits, so `with` blocks leave, `finally` runs and an `except asyncio.CancelledError` sees it,
-  as in CPython; awaiting a cancelled task raises `CancelledError`. The result of a task of a list, string or object can be
-  taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object.
+  as in CPython; awaiting a cancelled task raises `CancelledError`. The first SIGINT or SIGTERM cancels `main` in the same
+  way, and a second one ends the program without waiting for an `await` in a cleanup. `sys.exit` in a task ends the
+  program with its code after the other tasks were cancelled. The result of a task of a list, string or object can be
+  taken by one `await` only, and a second one stops with `RuntimeError`, because CPython would hand both the same object;
+  `await asyncio.gather(*tasks)` as a statement only waits and takes none.
   A list, dict, set or object that a function made and a task also reads, as in `results: list[int] = []`, `await
   asyncio.gather(work(results, 1), work(results, 2))` followed by `print(results)`, or in a nested `async def` that
   `create_task` runs, is shared as Rust shares an `Rc<RefCell<T>>`: the variable becomes a slot of a hidden module table
@@ -641,9 +655,10 @@ Structures that would hold references, such as graphs, hold list indices instead
   CPython's does. A queue owns its items: `put` moves an item in, `get` moves it out, and the items left in a queue are
   dropped with its last handle. A `Queue[T]` is written with its item type, `q: asyncio.Queue[int] = asyncio.Queue()`,
   and takes no `None` item. `async with asyncio.timeout(seconds):` cancels the block at its deadline and raises
-  `TimeoutError` from it, as CPython's does; `asyncio.timeout(None)` waits without a limit, and the seconds are an `int`
-  or `float`, never a variable that may be `None`. `Condition.wait_for`, `Barrier`, `PriorityQueue`,
-  `LifoQueue`, `asyncio.timeout_at`, `Timeout.reschedule` and `asyncio.TaskGroup` are not supported.
+  `TimeoutError` from it, unless the task was cancelled from outside as well, as CPython's does; `asyncio.timeout(None)`
+  waits without a limit, and the seconds are an `int` or `float`, never a variable that may be `None`.
+  `Condition.wait_for`, `Barrier`, `PriorityQueue`, `LifoQueue`, `asyncio.timeout_at`, `Timeout.reschedule` and
+  `asyncio.TaskGroup` are not supported.
 - `await asyncio.gather(*[f(x) for x in xs])` and `await asyncio.gather(*tasks)` of a `list[asyncio.Task[T]]` give a
   `list[T]` in the order of the tasks; `asyncio.gather(..., return_exceptions=True)` is rejected, because its list holds
   results and exceptions of no one type. `task.cancelled()` tells whether a task ended by cancellation. A coroutine of a
@@ -670,7 +685,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   heap, made where it is called and kept in a variable, because a started frame must not move, as a coroutine's
   does; `async for x in gen():` makes the variable itself and drops it after the loop. `async for` is written inside
   an `async def` and works over an async generator or an object of a class with `async def __anext__(self) -> T`
-  that raises `StopAsyncIteration` at the end, and `def __aiter__(self) -> Self` that returns `self`. `await
+  that raises `StopAsyncIteration` at the end, and `def __aiter__(self) -> Self` that returns `self`. The variable an
+  `async for` iterates is not assigned inside it unless the block then leaves the loop. `await
   anext(it)` takes the next item of the variable `it`, and `await it.aclose()` runs its `finally` blocks; `asend`
   and `athrow` are rejected, and a plain `for` over an async generator is an `invalid-loop` error. `async with
   aclosing(gen()) as g:` calls `aclose` on every way out. A generator that is dropped while it waits at a `yield`
@@ -726,7 +742,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   see the last `i`) or by a sibling `nonlocal`, is rejected, and so is a function value that reads a variable it
   cannot own. An owned function value is a counted block on the heap, so copying one (`g = f`, reading
   it from a dict or list) adds one to its count and no code runs twice; a function of the module that reads no
-  variable needs no block at all. An owned function value lends itself to a `Callable[...]` parameter. It cannot be
+  variable needs no block at all. While its body borrows from a captured variable that it also changes, as a loop over it
+  does, a call that can run the same function value again is rejected. An owned function value lends itself to a
+  `Callable[...]` parameter. It cannot be
   printed (CPython prints an address), is compared by identity, and cannot be a dict key or cross to Python in an
   extension module yet.
 - A `Callable[...]` parameter that the function stores, returns or captures, as in `self.handler = handler`,
@@ -822,11 +840,15 @@ Structures that would hold references, such as graphs, hold list indices instead
   the exception's name when there is none. `E` is `Exception`, `ArithmeticError` (`ZeroDivisionError`,
   `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `AssertionError`, `AttributeError`,
   `RuntimeError` (`NotImplementedError`, `RecursionError`), `MemoryError`, `UnicodeError` (`UnicodeDecodeError`,
-  `UnicodeEncodeError`, under `ValueError`, raised by `encode` and `decode`), or a class of the module such as
+  `UnicodeEncodeError`, under `ValueError`, raised by `encode` and `decode`), `OSError` (`FileNotFoundError`,
+  `TimeoutError` and the others `open` raises), or a class of the module such as
   `class ParseError(ValueError): pass`, which names one base exception defined above it. An exception class may have an
   `__init__`, fields and methods: `except ParseError as e` then reads `e.line` and calls its methods, a function takes and
   returns such an exception as any object, `raise make_error()` raises it, and `str(e)` is what CPython keeps in `args`:
-  the argument of `super().__init__(...)`, else what the class was called with by position. In an extension module such a
+  the argument of `super().__init__(...)`, else what the class was called with by position. A `__str__` or `__repr__` of
+  the class runs where the text is read, not at the `raise`, and `print(e)`, `str(e)`, `repr(e)` and an f-string in
+  `except AppError as e` show the class that was raised, which may be a subclass; `e` passed on as an `AppError` shows
+  as `AppError`. In an extension module such a
   class stays inside the module. A builtin exception type, `ValueError` or `Exception`, or a class of the module
   that adds no fields, written in an annotation means one value type, `Exception`, whatever class it names: an
   exception is a value that holds its class, its message, its notes and its causes, and each store, argument or
@@ -839,7 +861,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   through CPython's hierarchy and does not narrow it, `type(e).__name__` is the class raised, `repr(e)` is CPython's
   (`KeyError('a')`), and `e.args` is a `tuple[str, ...]` that holds the message, or the key of a `KeyError` that is a
   `str`; an exception whose arguments are not one text, which are a `KeyError` of an `int`, `bool` or tuple, an
-  `OSError`, a `UnicodeError` or an object with fields, panics at `e.args` instead of giving a tuple CPython would not.
+  `OSError` other than `TimeoutError`, a `UnicodeError` or an object with fields, panics at `e.args` instead of giving a
+  tuple CPython would not.
   Two exceptions are never compared with `==` or `is`, as CPython compares them by identity and a copy has none.
   An exception handler of a web app for a builtin exception (`@app.exception_handler(ValueError)`) takes it this way. The
   message is a `str` the raise reads without taking it; a `KeyError`, or a class built on it, holds the missing
@@ -854,7 +877,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   CPython's traceback shows, as a panic message differs from a traceback in any case. `e.add_note(text)` adds a
   note to the exception of an `except ... as e` handler, `e.__notes__` reads them as a `list[str]` and raises
   `AttributeError` before the first note, as CPython does; `add_note` is rejected where `e` is stored or passed on in
-  the same handler, because CPython shares one exception where typethon holds copies. `traceback` has no frames to
+  the same handler, because CPython shares one exception where typethon holds copies, and where the handler assigns or
+  deletes `e`. A handler that assigns `e` leaves the exception it handles as it was, so a bare `raise` raises that one;
+  `raise e` of an exception with fields is rejected there. `traceback` has no frames to
   show, so `import traceback` is rejected with the reason, as is `traceback.format_exc()`; write
   `f"{type(e).__name__}: {e}"` for the line it ends with. `ExceptionGroup` and `except*` are not supported, and
   an extension module drops `__cause__`, `__context__` and notes when it raises an exception to Python.
@@ -923,9 +948,11 @@ Structures that would hold references, such as graphs, hold list indices instead
   module value: it is built once, before `main()` runs, in the order the module lists it, as CPython builds it on
   import, and it is dropped when the program ends. Every function, method, generator, nested function and lambda reaches
   it by name, and a function may change it: `db[key] = item`, `COUNTS[0] += 1`, `LOG.append(line)`. The compiler works
-  out which module values each function reads and changes, through every call it makes, and rejects a call that changes
+  out which module values each function reads and changes, through every call it makes, the `__del__` of each object it
+  drops and the `__str__` or `__repr__` of each object it formats, and rejects a call that changes
   one while the caller still borrows from it, as `for item in db.values(): remove(item.id)`, and a borrow held across an
-  `await` or a `yield` of a value some function changes, where another task could change it. So no borrow is checked
+  `await` or a `yield` of a value some function changes, where another task could change it. `XS[f()]` and
+  `d.get(f())` are rejected when `f` gives that list or dict another value, because CPython reads the name first. So no borrow is checked
   while the program runs, where Rust's `RefCell` would. In an extension module a module value is read-only, because
   Python code could run in the middle of a call: changing one there is a `readonly-global` error, and a function that
   needs to change it takes it as a parameter or keeps it in an object. Moving a module value into another value is a
@@ -958,8 +985,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   `x` to `as`, and a bare `yield` with `-> Iterator[None]` gives none; code after the `yield` is the exit, and a
   `try` with `except` around the `yield` sees an exception of the body and swallows it by not re-raising, as
   CPython does. A `@contextmanager` function is only entered by a `with`; a call anywhere else is rejected. The
-  generator that yields a second time raises `RuntimeError`, but one that yields again after handling an exception of
-  the body is not reported, where CPython raises `RuntimeError`. `async with` follows the same rules with
+  generator that yields a second time raises `RuntimeError`, after the body ends or after it handled an exception of the
+  body, with CPython's messages. `async with` follows the same rules with
   `__aenter__`, `__aexit__` and `await`, and needs `async def`. An `@asynccontextmanager` function
   (`from contextlib import asynccontextmanager`) is an `async def` with plain parameters that yields once, as a
   statement, and does not `return`; it is written into the `async with` that enters it, so its code runs as part of
@@ -998,7 +1025,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   and `root`. Methods are `exists`, `is_file`, `is_dir`, `is_symlink`, `is_absolute`, `samefile`, `read_text`,
   `write_text`, `read_bytes`, `write_bytes`, `mkdir(mode, parents, exist_ok)`, `rmdir`, `unlink(missing_ok)`, `touch`,
   `chmod`, `symlink_to`, `readlink`, `rename`, `replace`, `iterdir`, `glob` and `rglob` (`*`, `?`, `[seq]` and `**`,
-  with the order the directory gives), `resolve(strict)`, `absolute`, `expanduser`, `with_name`, `with_stem`,
+  each path once, with the order the directory gives), `resolve(strict)` (links and `..` are followed one part at a
+  time, also below a folder that does not exist), `absolute`, `expanduser`, `with_name`, `with_stem`,
   `with_suffix`, `relative_to`, `is_relative_to`, `match`, `as_posix`, and `Path.cwd()` and `Path.home()`. `iterdir`,
   `glob` and `rglob` give a `list[Path]` made when they are called, not an iterator. A `Path` has no `stat`, `owner`
   or `walk`, and `repr(path)` and a `Path` inside a printed list, tuple or dict are rejected, because CPython shows
@@ -1034,7 +1062,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   gives `getuser`; `import platform` gives `system`, `node`, `release`, `version`, `machine`, `python_version` (the
   version of the Python that compiled the program) and `python_implementation`.
 - `import zlib` gives `compress`, `decompress`, `crc32`, `adler32`, `error` and the level constants, and
-  `import gzip` gives `compress`, `decompress` and `BadGzipFile`, over the system zlib. `gzip.compress` writes
+  `import gzip` gives `compress`, `decompress` and `BadGzipFile`, over the system zlib; damaged data
+  raises `zlib.error` or `BadGzipFile` as in CPython. `gzip.compress` writes
   `mtime=0` where CPython writes the current time, so its output does not change from run to run.
 - `import subprocess` gives `run`, `call`, `check_call`, `check_output`, `getoutput`, `getstatusoutput`, `PIPE`,
   `STDOUT`, `DEVNULL`, `CompletedProcess`, `CalledProcessError`, `TimeoutExpired` and `SubprocessError`, with the
@@ -1075,7 +1104,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   directory's text, and removes it and what it holds when the `with` ends, and has `.name` and `cleanup()`.
   `import shutil` gives `copyfile`, `copymode`, `copystat` (with times to the second), `copy`, `copy2`,
   `copytree(src, dst, dirs_exist_ok)`, `rmtree(path, ignore_errors)`, `move`, `which`, `Error` and `SameFileError`;
-  `copytree` follows symbolic links and takes no `ignore`. These modules are POSIX only.
+  `copytree` makes the missing parents of `dst`, follows symbolic links and takes no `ignore`, and `move` of a folder
+  into itself raises `Error`; `move` of a folder to itself gives `dst`, where CPython gives `None`.
+  These modules are POSIX only.
 - `import urllib.parse` (or `from urllib.parse import ...`) gives `urlparse`, `urlsplit`, `urlunparse`, `urlunsplit`,
   `urljoin`, `urldefrag`, `urlencode`, `quote`, `quote_plus`, `quote_from_bytes`, `unquote`, `unquote_plus`,
   `unquote_to_bytes`, `parse_qs` and `parse_qsl`, with the results CPython 3.11 gives, and `ParseResult`, `SplitResult` and
@@ -1092,8 +1123,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   `ConnectTimeout`, `ReadTimeout`, `WriteTimeout`, `PoolTimeout`, `NetworkError`, `ConnectError`, `ReadError`,
   `WriteError`, `CloseError`, `ProtocolError`, `LocalProtocolError`, `RemoteProtocolError`, `UnsupportedProtocol`,
   `DecodingError`, `TooManyRedirects`, `HTTPStatusError` (with `response`) and `InvalidURL`, with httpx's messages. The
-  client takes `base_url`, `timeout` (a number or `None`, 5 seconds by default), `headers`, `follow_redirects`, `verify`
-  and `max_redirects`; its `get`, `post`, `put`, `patch`, `delete`, `head`, `options` and `request` take `params`,
+  client takes `base_url`, `timeout` (a number or `None`, 5 seconds by default), `headers`, `cookies` (a `dict[str, str]`),
+  `follow_redirects`, `verify` and `max_redirects`; its `get`, `post`, `put`, `patch`, `delete`, `head`, `options` and `request` take `params`,
   `headers`, `cookies`, `timeout`, `follow_redirects` and, for a body, `content` (`bytes` or `str`), `data` (a
   `dict[str, str]`) or `json` (anything `Any` takes), all as keywords. `params` is a `dict` display or an `Any` whose
   values are `str`, numbers, `bool`, `None` or lists of them. A `Response` has `status_code`, `reason_phrase`, `headers`
@@ -1109,7 +1140,8 @@ Structures that would hold references, such as graphs, hold list indices instead
 - `import requests` gives `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `request`, `Session`, `Response`
   and the exceptions of `requests.exceptions`, with `status_code`, `ok`, `reason`, `headers`, `text`, `content`, `url`,
   `json()` and `raise_for_status()` (`404 Client Error: Not Found for url: ...`). Redirects are followed (30 at most),
-  there is no timeout unless one is given, and a session has no `headers`, `auth` or `cookies` attributes. The messages of
+  there is no timeout unless one is given, and a session has no `headers`, `auth` or `cookies` attributes. A header name or
+  value with a line break is `InvalidHeader`, and a TLS handshake that fails is `SSLError`. The messages of
   `ConnectionError` and `Timeout` are shorter than those of urllib3, which name an object address. `urllib.request.urlopen(url,
   data=None, timeout=None)` gives a response with `read()`, `status`, `getcode()`, `geturl()` and `headers`, and raises
   `urllib.error.URLError` and `HTTPError` (`HTTP Error 404: Not Found`); `Request`, handlers and openers are not
@@ -1118,6 +1150,16 @@ Structures that would hold references, such as graphs, hold list indices instead
   `deflate`, and speak TLS through the system's OpenSSL, loaded at run time with `dlopen`: the certificate and the host
   name are checked unless `verify=False`, and a program on a machine without `libssl` stops at its first `https` request
   with an error that says so. They are not available in an extension module.
+- An `httpx` client and a `requests.Session` keep the cookies that answers set and send them by the rules of CPython's
+  `http.cookiejar`: domain, path, `Secure`, `Max-Age` and `Expires`. A `Cookie` header the program writes and, in `httpx`,
+  the `cookies=` of one client call stay with the first request of a redirect chain. `Authorization` and a `Host` header
+  the program writes are not sent to another origin. The user and password of a URL are percent-decoded and sent as basic
+  authentication. A line break or a null character in a header, cookie or method raises before anything is sent
+  (`httpx.LocalProtocolError`, `ValueError` in `requests`), and one in a host is `InvalidURL`. When a kept-alive connection
+  turns out to be closed, the request is sent once more only if its method is one that may repeat (`GET`, `HEAD`, `PUT`,
+  `DELETE`, `OPTIONS`) or none of it was written. `text` follows the `charset` of the answer: UTF-8, ASCII and Latin-1 are
+  decoded, a charset Python does not know is read as UTF-8, and any other one raises `NotImplementedError` unless the
+  answer is plain ASCII in a charset that extends it; `content` always works.
 - `+ - * / // % **` with Python's rounding for `//` and `%`, `<< >> & | ^ ~` on `int` (and `& | ^` on `bool`) with
   two's-complement results as in CPython, comparisons, `and`, `or`, `not`, `x if c else y`.
 - `int ** int` is an `int`, as mypy types it for a non-negative literal exponent, and a negative exponent stops the
@@ -1361,9 +1403,11 @@ Structures that would hold references, such as graphs, hold list indices instead
   `"{} of {:>6}".format(n, name)`, `"{0.x} {1[k]}".format(p, d)`, `"%d left" % n`, `"%-5s|%05.1f" % (name, r)`.
   A template whose fields do not match its arguments is rejected with CPython's message. A `format` call that reads
   its arguments out of order, twice or not at all takes only variables and literals, because CPython evaluates
-  each argument once first. `%` takes `diouxXeEfFgGrs` with flags, width and precision, but no precision on
-  integers, no `%c`, `%a`, `*` or `%(name)s`; a single value that is a tuple is rejected, as CPython formats its
-  items. A template held in a variable is rejected, because its fields cannot be checked when compiling.
+  each argument once first. All the arguments are evaluated before the first is formatted, so a list, dict or object
+  given to the template cannot change while a later argument is evaluated: `"{} {}".format(xs, xs.pop())` is
+  rejected. `%` takes `diouxXeEfFgGrs` with flags, width and precision, but no precision on integers, no `%c`, `%a`,
+  `*` or `%(name)s`; a single value that is a tuple is rejected, as CPython formats its items. A template held in a
+  variable is rejected, because its fields cannot be checked when compiling.
 - `str(x)` and `repr(x)` take any value `print` takes and give the text `print` writes for it, `repr` quoting a
   string as CPython does; the text is written into a buffer by the same code as `print`, as CPython's `repr` of a
   list calls each item's `repr`.
@@ -1407,15 +1451,16 @@ Structures that would hold references, such as graphs, hold list indices instead
   call. Without a value it makes a dict of `None`, which a dict cannot hold, so only `list(dict.fromkeys(xs))`,
   `tuple`, `sorted` and `set` of it work, which keep the keys of `xs` once each in their order.
   `keys()` and `values()` can only be looped over, except that `a.keys() & b.keys()`, `|`, `-`, `^` and the
-  comparisons of two key views, or of a key view and a set, give a set of the keys as `set(a) & set(b)` does.
-  Removing a key takes constant time and keeps the order of the
-  rest, as in CPython.
+  comparisons of two key views, or of a key view and a set, give a set of the keys as `set(a) & set(b)` does,
+  in the order of that set, which for `&` can differ from the order CPython gives a key view's result.
+  Removing a key takes constant time and keeps the order of the rest, as in CPython.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
   a loop adds a key.
 - A set of `int`, `bool` or tuples of them iterates and prints in CPython's order, because `codegen/sets.py` builds the same
   table as CPython's `setobject.c`: the same hash (a tuple's is CPython's `tuplehash`), ten linear probes before a perturbed jump, deleted slots reused, growth at
-  three fifths full, `pop` from the same search finger, and `copy`, `|`, `&`, `-` and `^` walking the tables in the
-  same order. A display of three or more constants is built as the frozenset constant CPython's compiler makes, so
+  three fifths full, `pop` from the same search finger, one growth for all the items of `set(d)` of a dict and of
+  `{*s}` of a set or dict, an `IntEnum` member hashed as its value, and `copy`, `|`, `&`, `-` and `^` walking the
+  tables in the same order. A display of three or more constants is built as the frozenset constant CPython's compiler makes, so
   `{1, 2, 3}` and `{1, 2, n}` can order differently, as they do in CPython; CPython 3.11 to 3.13 rebuild that
   constant once more, and the generated code follows the CPython that runs typethon. A set of `str` prints in a
   fixed order of its own, because CPython seeds `str` hashes randomly in each process. A float, or a tuple holding
@@ -1447,7 +1492,10 @@ Structures that would hold references, such as graphs, hold list indices instead
   in `y`, and `while x is not None:` narrows `x` in the loop body. Narrowing applies to a variable and to a chain of
   fields on one, such as `self.next` or `h.first.tag`, as mypy and Kotlin narrow a member path. It ends where the
   path or a field above it is assigned, passed as `inout`, the receiver of a method that takes `self` as `inout`,
-  or borrowed into another name, because each of those may store `None` into it; a call that reads the object keeps
+  or borrowed into another name, because each of those may store `None` into it. A path of a module value also ends at a
+  call, `await` or `yield` during which code that runs can store another value there, through `global` or a method of the
+  object, so using it after that is rejected until it is tested again; storing a value that is never `None` does not end
+  it. The right side of `n.next.value = f(n)` counts as such a call. A call that reads the object keeps
   it. A loop is not narrowed on a path that its body assigns or hands to a call, since the next iteration would see
   the change. Passing a narrowed path where `inout[T | None]` is taken ends its narrowing and passes the optional.
   A list element is not narrowed, because its index may change between the test and the use. `x if c else None`
@@ -1531,7 +1579,9 @@ Structures that would hold references, such as graphs, hold list indices instead
   (PEP 695) and a plain base class beside `Generic[T]` are rejected. A model may hold models and name itself
   (`children: list["Node"] = []`, `parent: "Node | None" = None`). `x.model_dump_json(by_alias=, exclude_none=, indent=,
   round_trip=, exclude_computed_fields=)`, with `include=` and `exclude=` as a set of names or a dict of names to
-  `True`, a set or a dict, written as a literal, `"__all__"` taking a set or a dict for the items of a list; a list position (`{0: ...}`) and
+  `True`, a set or a dict, written as a literal, `"__all__"` taking a set or a dict for every item of a list, value of a dict or
+  field of a model beside the ones it names; the names under a dict or an `Any` that holds an object are its keys, and a
+  list has items only under `"__all__"`; a list position (`{0: ...}`) and
   `"__all__": True` are rejected; and
   `Item.model_validate_json(text)` read and write JSON as pydantic does, with its conversions, validators and error text, and `x.model_copy(update=u)`, with
   a dict display of string keys or any `Any` value, such as `x.model_dump()`, copies every field as `deep=True` does and sets
@@ -1616,8 +1666,11 @@ Structures that would hold references, such as graphs, hold list indices instead
   JSON stages read.
 - `Annotated[T, AfterValidator(f), BeforeValidator(g), PlainSerializer(h, return_type=U, when_used="json")]` on a
   model field takes the name of a function of the program, called as a `@field_validator("name")` of the mode `after`
-  or `before` is, in the order written; `PlainSerializer` writes the field as `h` returns it, as a
-  `@field_serializer` does, and its schema in `/openapi.json` has the type `return_type` or the return type of `h`; a
+  or `before` is: the `after` ones in the order written, and the `before` ones from the last to the first, as pydantic
+  wraps each validator around the ones above it; `PlainSerializer` writes the field as `h` returns it, as a
+  `@field_serializer` does, and its schema in `/openapi.json` has the type `return_type` or the return type of `h` and
+  shows the field's default as `h` writes it, worked out at compile time, so a default is rejected there when `h` is not
+  one `return` of literals, `str` methods and builtins over its value; a
   lambda, a method or a function from another module is rejected. `Field(repr=False)` leaves the field out of
   `repr(model)` and `str(model)`, `Field(json_schema_extra={...})` merges its literal keys into the field's schema, and
   `validate_by_name=True` is `populate_by_name=True`.
@@ -1853,6 +1906,9 @@ documentation pages included. Anything outside the lists below is rejected with 
   compile time and wins in the order route, `include_router`, router, app. `app.include_router(router, ...)` copies
   the routes the router holds at that line, and the tags, dependencies and responses of the app, the `include_router`
   call, the router and the route are merged in that order, as FastAPI merges them.
+  The `url` of `contact`, `license_info` and `externalDocs` and the `email` of `contact` are written as pydantic normalizes
+  them (`https://Example.com` becomes `https://example.com/`); a URL that is not `http`, `https`, `ws`, `wss`, `ftp` or
+  `mailto`, one with a user name or a host outside ASCII, and an address outside ASCII are rejected.
 - A program may declare several `FastAPI` apps. The one that `uvicorn.run(...)` names serves, else the one no other app
   mounts, else the one called `app`; every other app must be mounted, in the served app or in an app it mounts.
   `app.mount("/sub", sub)` takes a text path (empty, or starting with `/`, with `{name}` and `{name:int}` parameters, at
@@ -1899,7 +1955,11 @@ documentation pages included. Anything outside the lists below is rejected with 
   innermost wins) answers a body over `N` bytes with 413 `{"detail": "Content Too Large"}` where the route reads a body,
   and with a plain 413 where it does not and the `Content-Length` is over `N`; `form_limits={"max_fields": 1000,
   "max_files": 1000, "max_part_size": 1048576}` merges per key and ends a form over a limit with 400 and starlette's text.
-  A mounted app does not inherit the limit. Errors are
+  A mounted app does not inherit the limit. The server takes at most 256 MiB of body and answers 413 above that. A body
+  that is over the limit of its route, or over 64 KiB for a path or method no route has, is answered from the head or the
+  chunk that goes over, before the rest is read, and the connection closes; a program that has middleware or
+  exception handlers and reads a body with `await request.body()` or `await request.json()` outside its route functions
+  gets the whole body first. Errors are
   collected in FastAPI's order (dependencies, path, query, header, cookie, body) into the 422 body. An `int` is 64 bits
   wide, so a larger number in a request is an `int_overflow` error, and a `\\ud800` escape without its pair is invalid
   JSON, because a `str` holds only text UTF-8 can write.
@@ -1911,7 +1971,13 @@ documentation pages included. Anything outside the lists below is rejected with 
   no `use_cache=False`, no override, and a mounted app cannot have one, because Starlette never runs that app's
   lifespan. A `def` or `async def` that yields once is
   written into the route around the rest of it, as `with` would hold it, so what follows the `yield` runs after the
-  handler and an exception of the handler is raised at the `yield`. A dependency may leave out its return type, as
+  handler and an exception of the handler is raised at the `yield`. As in FastAPI, it runs after the answer is sent and
+  after the background tasks, so an exception there is only logged, and with `Depends(f, scope="function")` it runs before
+  the answer is sent. A dependency that yields cannot use one with `scope="function"` unless it has that scope too, and
+  one with `scope="function"` comes after those without it, both compile errors. In a mounted app with middleware of its
+  own, and under a middleware that reads the request after `call_next` in a program that uses `request.state` or a
+  session, the code after the `yield` still runs before the answer is sent. One dependency under two parameters is one
+  object under both names, neither of which the route gives another value. A dependency may leave out its return type, as
   any function may: the route takes the type its `return` gives, or `yield` for a generator, and `None` when it gives
   nothing. A route parameter without a type is a `str` (or the type of its default literal), `commons=Depends(C)` of a
   class `C` is a `C`, and an exception handler's `request, exc` take `Request` and the exception class its decorator
@@ -1941,7 +2007,11 @@ documentation pages included. Anything outside the lists below is rejected with 
   `Response`, `JSONResponse`, `PlainTextResponse`, `HTMLResponse` and `RedirectResponse` calls take their content,
   `status_code`, `headers` and `media_type`. `HTTPException`, a class based on it, `RequestValidationError` (with `exc.errors()` and `exc.body`), `@app.exception_handler(E)`
   and `http_exception_handler` and `request_validation_exception_handler` of `fastapi.exception_handlers` work as in FastAPI; the 404, 405 with `Allow`, slash redirect and 500 answers are
-  starlette's.
+  starlette's. `starlette.exceptions.HTTPException` is the base of FastAPI's: a handler for it answers the router's own 404
+  and 405 too, and a handler for FastAPI's `HTTPException` answers only what the program raises. A route without a
+  return type writes what a variable holds as `jsonable_encoder` and `json.dumps` do (a `Decimal` as a number, a `NaN` or
+  infinity as a 500), and one with a return type writes it as pydantic does. An `{n:int}`, `{x:float}` or `{u:uuid}`
+  convertor gives the parameter that type, so a `str` parameter there is a 422.
 - `jsonable_encoder(value)` gives a copy of a value of `int`, `float`, `bool`, `str`, list and dict types, which
   `JSONResponse` writes, and an `Any` that holds the JSON of a model, a dataclass object, an enum member or a list, set,
   tuple, dict or optional of them, as `model_dump(mode="json", by_alias=True)` writes a model, so `items[item_id] =
@@ -2103,6 +2173,7 @@ documentation pages included. Anything outside the lists below is rejected with 
   write. `CORSMiddleware` (`allow_origin_regex` too, a text written out, matched with `fullmatch` through the `re` module's
   patterns, so it may be read as `re.fullmatch` reads it), `TrustedHostMiddleware` (a Host header in square brackets, which
   is an IPv6 address, is read as invalid) and `HTTPSRedirectMiddleware` are written from their options.
+  These two check a WebSocket handshake as well, with a 400 or a redirect to `wss://`; other middleware lets it through.
   `FastAPI(middleware=[Middleware(cls, **options), ...])` (`Middleware` from `fastapi.middleware` or
   `starlette.middleware`) is a list written out whose first entry is the outermost, and a later `app.add_middleware` or
   `@app.middleware("http")` wraps it, as in starlette. A mounted app has its own middleware and exception handlers,
@@ -2147,6 +2218,9 @@ documentation pages included. Anything outside the lists below is rejected with 
   `FastAPI(exception_handlers={E: f})`, where `E` is a class, `Exception` (which answers an error nothing else handles, as
   starlette's `ServerErrorMiddleware` does) or a status code written out as a number or `status.HTTP_...`. A handler for a
   status code is tried first for an `HTTPException` of that code, then the handler of its class; `500` is `Exception`'s.
+  An exception that a handler raises goes to the `Exception` handler, after a first try at the other handlers when a route
+  raised it. `except HTTPException` around code that raises starlette's passes it on, and is rejected where a later
+  clause or a tuple would catch it.
   A status code handler together with a handler for a class based on `HTTPException` is rejected.
 - `request.url_for("name", **path_params)` gives the `URL` of the route named by `name=` or by its function, with the
   scheme and host of `request.base_url`, `app.url_path_for("name", **path_params)` and `router.url_path_for(...)` give
@@ -2254,9 +2328,11 @@ with Session(engine) as session:
   `<`, `<=`, `>`, `>=`, with the column on either side), joined by `&`, `|`, `and_`, `or_` or `~` on a comparison; it
   may also be `like`, `startswith`, `endswith`, `contains`, `in_` of a list written out, `not_in`, `is_` and `is_not`
   with `None`, `between`, a `bool` column on its own, or `col(...)`. Every value is a bound `?`, as in SQLAlchemy.
+  `==` and `!=` with a value that is `None` when the query runs find the rows with and without `NULL`, as SQLAlchemy's
+  `IS NULL` does; `<`, `<=`, `>` and `>=` with one find no row, where SQLAlchemy raises `ArgumentError`.
   Not supported, each with an error: a join or a second table, a column in `select`, `group_by`, `having`,
-  `distinct`, `and` and `or` between conditions (CPython raises `TypeError` on them), a name that may be `None`
-  compared with `==` (SQLAlchemy writes `IS NULL` for it), and a query built by steps in `if` and loops.
+  `distinct`, `and` and `or` between conditions (CPython raises `TypeError` on them), and a query
+  built by steps in `if` and loops.
 - `session.add(hero)`, `session.delete(hero)` and `session.refresh(hero)` are statements. `add` writes at once: a
   `None` key is inserted and set from SQLite's `lastrowid`, a key that is in the table updates the columns that differ
   from the stored row, one `UPDATE` for each, and a key that is not in it is inserted. `refresh` reads the row into
@@ -2291,9 +2367,14 @@ with Session(engine) as session:
   `iss`, `aud`, `sub` and `jti`, with PyJWT's messages and classes (`DecodeError`, `InvalidSignatureError`,
   `ExpiredSignatureError`, `ImmatureSignatureError`, `InvalidAudienceError`, `InvalidIssuerError`, `InvalidIssuedAtError`,
   `InvalidAlgorithmError`, `MissingRequiredClaimError`, `InvalidSubjectError`, `InvalidJTIError`, `InvalidTokenError` and
-  `PyJWTError`); `verify_signature`, `verify_exp`, `verify_nbf`, `verify_iat`, `verify_aud`, `verify_iss`, `verify_sub`
-  and `verify_jti` in `options` are read. A python-jose call raises `JWTError`, `ExpiredSignatureError` and `JWTClaimsError`
-  with its messages, and `decode` without `algorithms` allows the three HMAC algorithms. A key is a `str`.
+  `PyJWTError`); `verify_signature`, `verify_exp`, `verify_nbf`, `verify_iat`, `verify_aud`, `verify_iss`, `verify_sub`,
+  `verify_jti`, `strict_aud` and `enforce_minimum_key_length` in `options` are read. A key is a `str`; an empty one, a PEM or
+  SSH public key and a JWK raise `InvalidKeyError`, and the warning PyJWT gives for a short key is not printed.
+  python-jose's `decode` has its own rules: every claim is checked even with `verify_signature` off, `options` also takes
+  `verify_at_hash`, `leeway` and `require_NAME`, `access_token=` is compared with the `at_hash` claim, the key may be the
+  text of a JWK or a JWK set, and it raises `JWTError`, `ExpiredSignatureError`, `JWTClaimsError` and `JWKError` with its
+  messages. Without `algorithms` it allows the three HMAC algorithms. An option neither library has, written as a key of a
+  dict display, is rejected when the program is compiled, because the library would ignore it.
 - A literal `algorithm` or `algorithms` (or a module constant of one) other than HS256, HS384 and HS512 is rejected when the
   program is compiled; a computed one raises `NotImplementedError` at the call for RS, ES, PS and EdDSA names, as
   typethon has no public-key signatures yet. After four positional arguments the rest are keywords. A
@@ -2307,7 +2388,9 @@ with Session(engine) as session:
   `schemes=["bcrypt"]` (another scheme is rejected), `deprecated="auto"` and `bcrypt__rounds=`, and has `hash`, `verify`,
   `verify_and_update`, `identify` and `needs_update`; `from pwdlib import PasswordHash` takes
   `PasswordHash.recommended()` or `PasswordHash((Argon2Hasher(), BcryptHasher()))` written so, with `hash`, `verify` and
-  `verify_and_update`. Argon2id of RFC 9106 (`$argon2id$v=19$m=65536,t=3,p=4$salt$hash`, 16 byte salt, 32 byte hash) is
+  `verify_and_update`, which gives a new hash when the old one was made by another hasher or with other costs. A password of
+  more than 72 bytes for bcrypt is `HashGenerationError` or `HashVerificationError`, and a string that is no whole hash is
+  `UnknownHashError`. Argon2id of RFC 9106 (`$argon2id$v=19$m=65536,t=3,p=4$salt$hash`, 16 byte salt, 32 byte hash) is
   written in C with BLAKE2b from the same tables of primes; its lanes run one after the other, and `verify` reads Argon2d,
   Argon2i and Argon2id strings of version 16 or 19. Comparisons take the same time whatever the bytes. The defaults use
   64 MiB while they hash, freed afterwards.

@@ -18,17 +18,15 @@ from typethon.diagnostics.errors import (
     readonly_value,
 )
 from typethon.middle.modes import Wanted
-from typethon.middle.program import FIELD_LOCAL, FnDef, Intrinsic, Program, RefMode
+from typethon.middle.program import FIELD_LOCAL, FnDef, Intrinsic, Program, RefMode, shown_name
 from typethon.middle.types import (
     ClassT,
     ClosureT,
     CoroT,
-    DynT,
     Fields,
     IterT,
     Kind,
     Mode,
-    TupleT,
     Type,
     copy_call,
     holds_loans,
@@ -59,7 +57,6 @@ from typethon.mir.body import (
     Move,
     Operand,
     Place,
-    Projection,
     Ref,
     RefKind,
     Statement,
@@ -75,12 +72,13 @@ from typethon.mir.body import (
     narrowed_whole,
     node_operands,
     place_type,
-    project_type,
     rvalue_operands,
     written,
 )
 from typethon.mir.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
-from typethon.mir.effects import Effect, Effects, Roots, assigns, nodes, passes_on, results
+from typethon.mir.effects import Effect, Effects, Node, Roots, Running, assigns, nodes, passes_on, results
+from typethon.mir.loans import Loan, overlaps, place_text
+from typethon.mir.variants import VariantChecker
 
 
 def copy_fix(hint: str, where: Span | None, verb: str) -> Fix | None:
@@ -145,53 +143,9 @@ READS = (Access.READ, Access.SHARED, Access.RESERVE)
 CHANGES = (Access.RESERVE, Access.MUT, Access.WRITE)
 
 
-@dataclass(frozen=True)
-class Loan:
-    id: int
-    place: Place
-    kind: RefKind
-    holder: Local
-    call: int | None
-    keepers: tuple[Local, ...] = ()
-
-    @property
-    def two_phase(self) -> bool:
-        return self.kind is RefKind.MUT and self.call is not None
-
-
-def storage(place: Place) -> list[Projection]:
-    return [p for p in place.projection if not isinstance(p, Downcast)]
-
-
-def overlaps(a: Place, b: Place) -> bool:
-    if a.local != b.local:
-        return False
-    for x, y in zip(storage(a), storage(b), strict=False):
-        if isinstance(x, Index) and isinstance(y, Index):
-            continue
-        if x != y:
-            return False
-    return True
-
-
 def through_reference(written: Place, loan: Place) -> bool:
     depth = len(written.projection)
     return len(loan.projection) > depth and isinstance(loan.projection[depth], Deref)
-
-
-def place_text(body: Body, place: Place, fields: Fields) -> str:
-    ty = body.locals[place.local].ty
-    text = body.locals[place.local].text
-    for proj in place.projection:
-        if isinstance(proj, Index):
-            index = body.locals[proj.local]
-            text = index.element or f"{text}[{index.text}]"
-        elif isinstance(ty, TupleT) and isinstance(proj, Field):
-            text += f"[{proj.name}]"
-        elif isinstance(ty, ClassT | DynT) and isinstance(proj, Field):
-            text += f".{proj.name}"
-        ty = project_type(ty, proj, fields)
-    return text
 
 
 MOVING = (Assign, Call, Await, Yield)
@@ -280,10 +234,17 @@ class Keeping:
     roots: dict[str, Roots]
     views: set[Local]
     buffers: set[int]
+    closing: set[Local]
 
 
 HELD_VALUE = Field("val")
 BORROWED_ITEMS = "its items belong to the lists it borrows from"
+
+
+def let_go(node: Node) -> set[Local]:
+    if isinstance(node, Drop):
+        return set() if node.place.projection else {node.place.local}
+    return {op.place.local for op in node_operands(node) if isinstance(op, Move) and not op.place.projection}
 
 
 class ReachingLoans:
@@ -298,7 +259,7 @@ class ReachingLoans:
     ) -> None:
         self.iterators, self.keepers = keeping.iterators, keeping.iterators | keeping.results
         self.activated, self.roots, self.views = keeping.activated, keeping.roots, keeping.views
-        self.buffers = keeping.buffers
+        self.buffers, self.closing = keeping.buffers, keeping.closing
         self.loans = loans
         self.live_after = live_after
         self.live_in = live_in
@@ -356,9 +317,8 @@ class ReachingLoans:
                     if keeper == loan.place.local and not self.copies(held, loan.holder)
                 }
         inherited |= self.captured(state, node)
-        local = defined(node)
-        if local is not None:
-            state = frozenset(pair for pair in state if pair[1] != local)
+        ended = {defined(node), *(let_go(node) & self.closing)}
+        state = frozenset(pair for pair in state if pair[1] not in ended)
         state = state | inherited
         state = state | {(loan.id, loan.holder) for loan in loans}
         live = self.live_after[id(node)]
@@ -415,12 +375,15 @@ class BorrowChecker:
         self.uninit_analysis = MaybeUninit(body, fields)
         self.iterators = {i for i, d in enumerate(body.locals) if (holds_loans(d.ty) and d.ref is None) or d.shallow}
         self.views = {i for i, d in enumerate(body.locals) if d.shallow}
-        self.live_analysis = Liveness({i for i, d in enumerate(body.locals) if d.ref is not None} | self.iterators)
+        self.closing = effects.closing_locals(body, effects.closing)
+        refs = {i for i, d in enumerate(body.locals) if d.ref is not None}
+        self.live_analysis = Liveness(refs | self.iterators, self.closing)
         self.uninit = solve(body, self.uninit_analysis)
         self.live = solve(body, self.live_analysis)
+        self.after = self.live_after()
         self.loan_analysis = ReachingLoans(
             by_stmt,
-            self.live_after(),
+            self.after,
             self.live,
             Keeping(
                 self.iterators,
@@ -429,6 +392,7 @@ class BorrowChecker:
                 effects.roots | effects.lending,
                 self.views,
                 {loan.id for loan in self.loans if loan.place.local in self.views},
+                self.closing,
             ),
         )
         self.reach = solve(body, self.loan_analysis)
@@ -586,6 +550,8 @@ class BorrowChecker:
         return self.body.locals[local].text
 
     def check(self, stmt: Statement | Terminator, uninit: Unset, loans: list[Loan]) -> None:
+        loans = self.apart(stmt, loans)
+        self.check_reentry(stmt, loans)
         if self.shared:
             self.check_effects(stmt, [loan for loan in loans if loan.place.local in self.shared])
         if isinstance(stmt, Await | Yield):
@@ -642,7 +608,7 @@ class BorrowChecker:
                 )
 
     def check_effects(self, stmt: Statement | Terminator, loans: list[Loan]) -> None:
-        if not loans or not isinstance(stmt, Call | Drop | Await | Yield):
+        if not loans or not isinstance(stmt, Running):
             return
         waits = isinstance(stmt, Await | Yield)
         effect = self.effects.at(self.body, stmt)
@@ -651,13 +617,21 @@ class BorrowChecker:
         for loan in loans:
             name = self.shared[loan.place.local]
             if (waits and not self.outlives(stmt, loan)) or self.reaches(effect, loan, name):
-                raise error_in(stmt.span, Code.BORROW_CONFLICT, *effect_conflict(name, stmt, name in effect.writes))
+                verb = "changes" if name in effect.writes else "reads"
+                raise error_in(
+                    stmt.span, Code.BORROW_CONFLICT, *effect_conflict(name, stmt, f"{self.ending(stmt)} {verb}")
+                )
+
+    def ending(self, stmt: Statement | Terminator) -> str:
+        dropped = place_type(self.body, stmt.place, self.fields) if isinstance(stmt, Drop) else None
+        finalized = dropped is not None and self.effects.finalizers(dropped)
+        return "the `__del__` of an object that ends here" if finalized else "this call"
 
     def reaches(self, effect: Effect, loan: Loan, name: str) -> bool:
         return name in effect.writes or (loan.kind is RefKind.MUT and name in effect.reads)
 
     def outlives(self, stmt: Statement | Terminator, loan: Loan) -> bool:
-        whole = ("", self.shared[loan.place.local]) not in self.effects.replaced
+        whole = ("", self.shared[loan.place.local]) not in self.effects.anywhere.stores
         return (
             isinstance(stmt, Await)
             and whole
@@ -668,6 +642,53 @@ class BorrowChecker:
     def points_at_whole(self, keeper: Local) -> bool:
         waiting = isinstance(self.body.locals[keeper].ty, CoroT)
         return waiting or (keeper in self.shared and keeper not in self.lent_by)
+
+    def apart(self, stmt: Statement | Terminator, loans: list[Loan]) -> list[Loan]:
+        named = [loan for loan in loans if self.body.locals[loan.holder].kind is Kind.NAMED]
+        if not named:
+            return loans
+        others = [loan for loan in loans if loan not in named]
+        self.check_rebinding(stmt, named, others)
+        return others
+
+    def check_rebinding(self, stmt: Statement | Terminator, named: list[Loan], loans: list[Loan]) -> None:
+        if not isinstance(stmt, Assign | Call | Drop | Await):
+            return
+        effect = self.effects.stores_at(self.body, stmt)
+        if isinstance(stmt, Await):
+            effect.include(self.effects.meanwhile(self.body))
+        for loan in named:
+            lent = any(other.kind is RefKind.MUT and overlaps(other.place, loan.place) for other in loans)
+            reached = lent or self.shared.get(loan.place.local) in effect.writes
+            if reached and self.effects.refilled(self.body, loan.place, effect.stores):
+                text = place_text(self.body, loan.place, self.fields)
+                raise error_in(
+                    stmt.span,
+                    Code.BORROW_CONFLICT,
+                    f"this gives `{text}` another value while an item of the one it holds is looked up",
+                    fix=help_only("work out the index or key in a local first"),
+                )
+
+    def check_reentry(self, stmt: Statement | Terminator, loans: list[Loan]) -> None:
+        captured = self.effects.captured.get(self.body.name, {})
+        held = [loan for loan in loans if loan.place.local in captured and not self.handed_over(stmt, loan)]
+        if not held or not isinstance(stmt, Call | Drop):
+            return
+        run = self.effects.reached_calls(self.effects.callees(self.body, stmt))
+        for loan in held:
+            for func in sorted(captured[loan.place.local] & run):
+                name = self.name(loan.place.local)
+                raise error_in(
+                    stmt.span,
+                    Code.BORROW_CONFLICT,
+                    f"this can run `{shown_name(func)}` again, which changes `{name}` while it is still borrowed here",
+                    fix=copied_first(name),
+                )
+
+    def handed_over(self, stmt: Statement | Terminator, loan: Loan) -> bool:
+        whole = set(loan.place.projection) <= {Deref()}
+        checked = isinstance(stmt, Call) and isinstance(stmt.callee, FnDef)
+        return whole and (loan.two_phase or (checked and self.after[id(stmt)].isdisjoint(loan.keepers)))
 
     def check_assign(self, stmt: Assign, uninit: Unset, loans: list[Loan]) -> None:
         rv = stmt.rvalue
@@ -921,14 +942,17 @@ class BorrowChecker:
         return f"`{root}` is borrowed by another argument of this call"
 
 
-def effect_conflict(name: str, stmt: Statement | Terminator, writes: bool) -> tuple[str, tuple[Note, ...], Fix]:
-    copied = help_only(f"copy what it needs of `{name}` into a local first")
+def copied_first(name: str) -> Fix:
+    return help_only(f"copy what it needs of `{name}` into a local first")
+
+
+def effect_conflict(name: str, stmt: Statement | Terminator, act: str) -> tuple[str, tuple[Note, ...], Fix]:
+    copied = copied_first(name)
     if isinstance(stmt, Await):
         return f"`{name}` is borrowed across this `await`, where another task can change it", (), copied
     if isinstance(stmt, Yield):
         return f"`{name}` is borrowed across this `yield`, where the caller can change it", (), copied
-    verb = "changes" if writes else "reads"
-    return f"this call {verb} the module-level `{name}` while it is still borrowed here", (), copied
+    return f"{act} the module-level `{name}` while it is still borrowed here", (), copied
 
 
 HELD = {
@@ -961,6 +985,7 @@ def check_borrows(
         checker = BorrowChecker(body, fields, effects)
         with errors.within(None, notes.get(body.name)):
             checker.run()
+            VariantChecker(body, effects, checker.shared).run()
             checker.finished = True
         if not checker.finished:
             wanted.broken.add(body.name)

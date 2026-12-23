@@ -1,5 +1,5 @@
 from typethon.codegen.c_types import ctype, drop, mangle, zero
-from typethon.codegen.coroutines import closed
+from typethon.codegen.coroutines import closed, entered
 from typethon.middle.types import IterT, Type
 from typethon.mir.body import Body, Yield
 
@@ -19,7 +19,7 @@ def resume_prototype(t: IterT) -> str:
 
 
 def yield_case(k: int, y: Yield) -> str:
-    return f"    case {k}: if (closing) goto bb{y.unwind}; goto bb{y.target};"
+    return entered(k, y.unwind, f"goto bb{y.target};")
 
 
 def yield_state(body: Body, term: Yield) -> int:
@@ -35,7 +35,7 @@ def locals_of(boxed: bool) -> str:
 
 
 def handle_def(t: IterT) -> str:
-    return f"struct {ctype(t)} {{ int32_t state; struct {frame_type(t)} *frame; }};"
+    return f"struct {ctype(t)} {{ int32_t state; TT_PARKED struct {frame_type(t)} *frame; }};"
 
 
 def frame_def(t: IterT, fields: list[str]) -> str:
@@ -55,7 +55,8 @@ def release(boxed: bool) -> str:
 
 def dispatch(body: Body, item: Type) -> list[str]:
     cases = [yield_case(k, y) for k, y in enumerate(suspensions(body), 1)]
-    return ["    switch (g->state) {", "    case 0: goto bb0;", *cases, f"    default: return {zero(item)};", "    }"]
+    ended = f"    default: return {zero(item)};"
+    return ["    TT_ENTER", "    switch (g->state) {", "    case 0: goto bb0;", *cases, ended, "    }"]
 
 
 def drop_function(t: IterT, owned: list[tuple[int, Type]], boxed: bool) -> str:

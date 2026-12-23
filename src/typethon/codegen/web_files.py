@@ -9,7 +9,7 @@ static const char *tt_mime_find(const char *const *keys, const char *const *valu
 
 static bool tt_mime_lower(const char *p, size_t len, char *out, size_t room) {
     if (len >= room) return false;
-    for (size_t i = 0; i < len; i++) out[i] = (char)tolower((unsigned char)p[i]);
+    for (size_t i = 0; i < len; i++) out[i] = (char)tt_tolower((unsigned char)p[i]);
     out[len] = 0;
     return true;
 }

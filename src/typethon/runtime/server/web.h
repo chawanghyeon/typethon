@@ -10,7 +10,8 @@ typedef struct {
     int64_t page_len, number;
     tt_web_table *mount;
     bool websocket;
-    int64_t low;
+    int64_t low, most;
+    bool reads;
 } tt_web_route;
 
 struct tt_web_table {
@@ -44,7 +45,7 @@ typedef struct {
     tt_response *response;
     tt_task *inner;
     tt_deflate *zip;
-    bool ran, wanted, released, live, followed;
+    bool ran, wanted, settled, released, live, followed;
     tt_errors errors;
     tt_json_doc doc;
     tt_json raw;
@@ -63,7 +64,6 @@ typedef struct {
     tt_span spans[TT_WEB_SPANS];
 } tt_web_ctx;
 
-static void tt_ws_deny(tt_ws *ws);
 static tt_web_table *tt_web_table_used;
 static const char *tt_web_host;
 
@@ -126,17 +126,70 @@ static void tt_json_restyle(tt_text *out, int line) {
     if (tt_json_style & TT_STYLE_NEWLINE) tt_text_put(out, "\n", 1);
 }
 
+static void tt_web_reset(tt_web_ctx *c) {
+    tt_http_headers_drop(c->response->headers, c->response->header_count);
+    tt_drop_str(&c->response->body);
+    *c->response = (tt_response){.body = tt_no_str()};
+    c->answered = c->direct = false;
+}
+
+static void tt_web_reply_clear(void *request, int line) {
+    (void)line;
+    tt_web_reset(tt_web_of(request));
+}
+
+static void tt_web_header_default(tt_web_ctx *c, const char *name, const char *value, int64_t n) {
+    for (int64_t i = 0, count = c->response->header_count; i < count; i++)
+        if (tt_http_named(&c->response->headers[i], name)) return;
+    tt_web_header(c, name, value, n);
+}
+
 static void tt_web_reply(tt_web_ctx *c, int status, const char *type, tt_text *body) {
     char digits[24];
     bool bare = tt_web_bare(status);
+    if (c->answered) tt_web_reset(c);
     c->response->status = status;
     c->answered = true;
     c->live = false;
     tt_str length = tt_int_text(digits, (int64_t)body->len);
-    if (!bare) tt_web_header(c, "content-length", length.ptr, length.len);
-    if (type) tt_web_header(c, "content-type", type, (int64_t)strlen(type));
+    if (!bare) tt_web_header_default(c, "content-length", length.ptr, length.len);
+    if (type) tt_web_header_default(c, "content-type", type, (int64_t)strlen(type));
     tt_drop_str(&c->response->body);
     c->response->body = tt_text_take(body);
+}
+
+static void tt_web_drop_length(tt_response *r) {
+    int64_t kept = 0, count = r->header_count;
+    for (int64_t i = 0; i < count; i++) {
+        tt_header h = r->headers[i];
+        if (!tt_http_ieq(h.name.ptr, h.name.len, "content-length")) {
+            r->headers[kept++] = h;
+            continue;
+        }
+        tt_drop_str(&h.name);
+        tt_drop_str(&h.value);
+    }
+    r->header_count = kept;
+}
+
+static void tt_web_settle(tt_web_ctx *c, int status, bool json) {
+    tt_response *r = c->response;
+    bool was = tt_web_bare(r->status), bare = tt_web_bare(status);
+    char digits[24];
+    r->status = status;
+    if (was == bare) return;
+    if (bare) {
+        tt_web_drop_length(r);
+        tt_drop_str(&r->body);
+        r->body = tt_no_str();
+        return;
+    }
+    if (json && r->body.len == 0) {
+        tt_drop_str(&r->body);
+        r->body = tt_str_new("null", 4);
+    }
+    tt_str length = tt_int_text(digits, r->body.len);
+    tt_web_header(c, "content-length", length.ptr, length.len);
 }
 
 static bool tt_web_accepts(const tt_web_route *route, const tt_str *method) {
@@ -237,62 +290,44 @@ static int64_t tt_web_answers(tt_web_ctx *c, const tt_web_table *table, int64_t 
     return 0;
 }
 
-static int64_t tt_web_scan(tt_web_ctx *c, const tt_web_table *table);
+typedef struct {
+    const tt_web_table *table;
+    const char *path;
+    int64_t size, row, partial, low;
+} tt_web_hit;
 
-static int64_t tt_web_enter(tt_web_ctx *c, const tt_web_table *table, int64_t i, int64_t size) {
+static tt_web_hit tt_web_seek(tt_web_ctx *c, const tt_web_table *table);
+
+static tt_web_hit tt_web_enter(tt_web_ctx *c, const tt_web_table *table, int64_t i, int64_t size) {
     tt_web_mount *mount = &c->mounts[c->depth++];
     mount->route = &table->patterns[i];
     mount->skip = c->skip;
     c->skip += size - 1 - mount->spans[mount->route->params - 1].len;
-    return tt_web_scan(c, table->routes[i].mount);
+    return tt_web_seek(c, table->routes[i].mount);
 }
 
-static int64_t tt_web_scan(tt_web_ctx *c, const tt_web_table *table) {
+static tt_web_hit tt_web_seek(tt_web_ctx *c, const tt_web_table *table) {
     const char *path = c->request->path.ptr + c->skip;
-    int64_t size = c->request->path.len - c->skip, partial = -1, low = -1;
-    for (int64_t i = 0; i < table->route_count; i++) {
+    int64_t size = c->request->path.len - c->skip;
+    tt_web_hit hit = {table, path, size, -1, -1, -1};
+    for (int64_t i = 0; i < table->route_count && hit.row < 0; i++) {
         const tt_web_route *route = &table->routes[i];
         tt_span *spans = route->mount ? c->mounts[c->depth].spans : c->spans;
         if (!route->mount && route->websocket != (c->request->ws != NULL)) continue;
         if (route->low > 0) {
-            bool higher = low < 0 || route->low > table->routes[low].low;
-            if (higher && tt_route_match(&table->patterns[i], path, size, spans)) low = i;
+            bool higher = hit.low < 0 || route->low > table->routes[hit.low].low;
+            if (higher && tt_route_match(&table->patterns[i], path, size, spans)) hit.low = i;
             continue;
         }
         if (!tt_route_match(&table->patterns[i], path, size, spans)) continue;
         if (route->mount) return tt_web_enter(c, table, i, size);
-        if (route->websocket || tt_web_accepts(route, &c->request->method)) return tt_web_answers(c, table, i);
-        if (partial < 0) partial = i;
+        if (route->websocket || tt_web_accepts(route, &c->request->method)) hit.row = i;
+        else if (hit.partial < 0) hit.partial = i;
     }
-    c->scope = table;
-    if (c->request->ws != NULL) {
-        tt_ws_deny(c->request->ws);
-        return 0;
-    }
-    if (partial >= 0) {
-        c->route = &table->patterns[partial];
-        return -1 - partial;
-    }
-    tt_text to = {0}, full = {0};
-    bool found = tt_url_redirect_slashes(table->patterns, table->route_count, path, size, &to);
-    if (found) {
-        tt_text_put(&full, c->request->path.ptr, (size_t)c->skip);
-        tt_text_put(&full, to.ptr, to.len);
-        tt_web_redirect(c, &full);
-    }
-    tt_free(to.ptr);
-    tt_free(full.ptr);
-    if (!found && low >= 0) {
-        tt_route_match(&table->patterns[low], path, size, c->spans);
-        return tt_web_answers(c, table, low);
-    }
-    return found ? 0 : -1 - table->route_count;
+    return hit;
 }
 
-static int64_t tt_web_match(void *request, int line) {
-    (void)line;
-    tt_web_ctx *c = tt_web_of(request);
-    if (c->matched) return c->found;
+static tt_web_hit tt_web_begin(tt_web_ctx *c) {
     const tt_web_table *table = tt_web_table_used;
     const char *path = c->request->path.ptr;
     int64_t size = c->request->path.len, root = table->root ? (int64_t)strlen(table->root) : 0;
@@ -303,7 +338,48 @@ static int64_t tt_web_match(void *request, int line) {
         c->skip = root;
         c->lead = NULL;
     }
-    c->found = tt_web_scan(c, table);
+    return tt_web_seek(c, table);
+}
+
+static int64_t tt_web_body_cap(tt_hconn *conn) {
+    tt_web_ctx c = {.request = &conn->req};
+    tt_web_hit hit = tt_web_begin(&c);
+    int64_t row = hit.row >= 0 ? hit.row : hit.partial >= 0 ? -1 : hit.low;
+    if (row < 0 || hit.table->routes[row].page) return TT_STREAM_HOLD;
+    const tt_web_route *route = &hit.table->routes[row];
+    return route->most < 0 || (conn->has_te && !route->reads) ? tt_http_max_body : route->most;
+}
+
+static int64_t tt_web_outcome(tt_web_ctx *c, tt_web_hit hit) {
+    const tt_web_table *table = hit.table;
+    if (hit.row >= 0) return tt_web_answers(c, table, hit.row);
+    c->scope = table;
+    if (c->request->ws != NULL) return 0;
+    if (hit.partial >= 0) {
+        c->route = &table->patterns[hit.partial];
+        return -1 - hit.partial;
+    }
+    tt_text to = {0}, full = {0};
+    bool found = tt_url_redirect_slashes(table->patterns, table->route_count, hit.path, hit.size, &to);
+    if (found) {
+        tt_text_put(&full, c->request->path.ptr, (size_t)c->skip);
+        tt_text_put(&full, to.ptr, to.len);
+        tt_web_redirect(c, &full);
+    }
+    tt_free(to.ptr);
+    tt_free(full.ptr);
+    if (!found && hit.low >= 0) {
+        tt_route_match(&table->patterns[hit.low], hit.path, hit.size, c->spans);
+        return tt_web_answers(c, table, hit.low);
+    }
+    return found ? 0 : -1 - table->route_count;
+}
+
+static int64_t tt_web_match(void *request, int line) {
+    (void)line;
+    tt_web_ctx *c = tt_web_of(request);
+    if (c->matched) return c->found;
+    c->found = tt_web_outcome(c, tt_web_begin(c));
     c->matched = true;
     return c->found;
 }
@@ -372,7 +448,7 @@ static bool tt_web_limits(void *request, int64_t body, int64_t fields, int64_t f
     if (body < 0) return true;
     int64_t declared = tt_request_header(c->request, "content-length", &length) ? tt_http_digits(length.ptr, length.len) : -1;
     if (declared <= body) {
-        c->too_large = reads && c->request->body.len > body;
+        c->too_large = reads && (c->request->cut || c->request->body.len > body);
         return true;
     }
     tt_text out = {0};
@@ -408,7 +484,7 @@ static bool tt_web_body(void *request, int64_t mode, int line) {
         c->body = c->doc.root;
         return true;
     }
-    if (c->doc.code == TT_JE_BODY) return false;
+    if (c->doc.code == TT_JE_BODY || c->doc.code == TT_JE_DEPTH) return false;
     tt_loc body = {NULL, "body", 0};
     tt_errors_json_invalid(&c->errors, &c->doc, &body);
     return true;
@@ -449,9 +525,12 @@ static tt_str tt_web_body_json(void *request, int line) {
 }
 
 static void tt_web_invalid(void *request, int line) {
-    (void)line;
     tt_web_ctx *c = tt_web_of(request);
     tt_text out = {0};
+    if (tt_json_has_token(c->errors.data.ptr, (int64_t)c->errors.data.len)) {
+        tt_json_refused(line);
+        return;
+    }
     tt_errors_json(&c->errors, &out);
     tt_web_reply(c, 422, "application/json", &out);
 }
@@ -482,7 +561,7 @@ static tt_json tt_web_header_node(tt_web_ctx *c, tt_str *value) {
 static bool tt_web_same_name(const char *a, int64_t an, const char *b, int64_t bn) {
     if (an != bn) return false;
     for (int64_t i = 0; i < an; i++)
-        if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) return false;
+        if (tt_tolower((unsigned char)a[i]) != tt_tolower((unsigned char)b[i])) return false;
     return true;
 }
 
@@ -497,13 +576,26 @@ static int64_t tt_web_headers(tt_web_ctx *c, const char *key, tt_json *found, bo
     return n;
 }
 
+static tt_json tt_web_converted(tt_conv conv, tt_str *text) {
+    tt_json n = tt_v_text_node(text);
+    if (conv == TT_CONV_UUID) n.kind = TT_JSON_UUID;
+    if (conv == TT_CONV_FLOAT) n = (tt_json){.kind = TT_JSON_FLOAT, .f = tt_json_strtod(text->ptr, text->len)};
+    if (conv != TT_CONV_INT) return n;
+    int64_t i = 0;
+    n.kind = TT_JSON_INT;
+    n.big = !tt_json_fits(text->ptr, 0, text->len, &i);
+    if (!n.big) n.i = i;
+    for (; n.big && n.len > 1 && n.ptr[0] == '0'; n.ptr++) n.len--;
+    return n;
+}
+
 static int64_t tt_web_segment(tt_web_ctx *c, const char *key, tt_json *found) {
     for (int64_t i = 0; i < c->route->count; i++) {
         const tt_seg *seg = &c->route->segs[i];
         if (!seg->param || seg->name_len != (int64_t)strlen(key) || memcmp(seg->name, key, (size_t)seg->name_len) != 0) continue;
         tt_span span = c->spans[seg->index];
         tt_str text = tt_str_view(c->request->path.ptr + c->skip + span.at, span.len);
-        if (found) *found = tt_v_text_node(&text);
+        if (found) *found = tt_web_converted(seg->conv, &text);
         return 1;
     }
     return 0;
@@ -581,7 +673,7 @@ static bool tt_web_named(const tt_web_name *names, int64_t n, const tt_json *key
 
 static tt_json tt_web_lower_name(tt_web_ctx *c, tt_str *name) {
     tt_str lower = tt_str_new(name->ptr, name->len);
-    for (int64_t i = 0; i < lower.len; i++) lower.ptr[i] = (char)tolower((unsigned char)lower.ptr[i]);
+    for (int64_t i = 0; i < lower.len; i++) lower.ptr[i] = (char)tt_tolower((unsigned char)lower.ptr[i]);
     *tt_pairs_add(&c->decoded) = (tt_pair){tt_no_str(), lower};
     return tt_v_text_node(&lower);
 }
@@ -611,27 +703,31 @@ static tt_json tt_web_extra_value(tt_web_ctx *c, int in, int64_t i) {
     return tt_v_text_node(in == TT_IN_FORM ? &c->form.items[i].text : &pairs->items[i].value);
 }
 
+static tt_json tt_web_group(tt_web_ctx *c, int in, const tt_json *items, const tt_name_key *keys, int64_t same) {
+    if (same == 1 || in == TT_IN_COOKIE) return items[keys[same - 1].at];
+    tt_json list = {.kind = TT_JSON_LIST, .len = same};
+    list.items = tt_json_new(&c->doc, (size_t)tt_size(0, same, (int64_t)sizeof(tt_json)));
+    for (int64_t k = 0; k < same; k++) list.items[k] = items[keys[k].at];
+    return list;
+}
+
 static int64_t tt_web_grouped(tt_web_ctx *c, int in, tt_json *found, int64_t from, int64_t to) {
-    int64_t kept = from;
-    for (int64_t i = from; i < to; i++) {
-        tt_json *name = &found->names[i], *value = &found->items[i];
-        int64_t same = 1, last = i;
-        bool seen = false;
-        for (int64_t j = from; j < kept; j++) seen = seen || tt_json_same_text(name, &found->names[j]);
-        if (seen) continue;
-        for (int64_t j = i + 1; j < to; j++)
-            if (tt_json_same_text(name, &found->names[j])) same++, last = j;
-        tt_json one = found->items[in == TT_IN_COOKIE ? last : i];
-        if (same > 1 && in != TT_IN_COOKIE) {
-            one = (tt_json){.kind = TT_JSON_LIST, .len = same};
-            one.items = tt_json_new(&c->doc, (size_t)tt_size(0, same, (int64_t)sizeof(tt_json)));
-            one.items[0] = *value;
-            for (int64_t j = i + 1, k = 1; j < to; j++)
-                if (tt_json_same_text(name, &found->names[j])) one.items[k++] = found->items[j];
-        }
-        found->names[kept] = *name;
-        found->items[kept++] = one;
+    int64_t n = to - from, kept = from;
+    if (n < 2) return to;
+    tt_name_key *keys = tt_names_new(n);
+    for (int64_t i = 0; i < n; i++) keys[i] = (tt_name_key){found->names[from + i].ptr, found->names[from + i].len, i};
+    tt_names_sort(keys, n);
+    for (int64_t i = 0, end; i < n; i = end) {
+        end = tt_names_end(keys, n, i);
+        found->items[from + keys[i].at] = tt_web_group(c, in, found->items + from, keys + i, end - i);
+        for (int64_t k = i + 1; k < end; k++) found->names[from + keys[k].at].len = -1;
     }
+    for (int64_t i = from; i < to; i++) {
+        if (found->names[i].len < 0) continue;
+        found->names[kept] = found->names[i];
+        found->items[kept++] = found->items[i];
+    }
+    tt_free(keys);
     return kept;
 }
 
@@ -678,8 +774,9 @@ static int64_t tt_web_texts(tt_web_ctx *c, int in, const char *key, tt_json *fou
     }
     for (int64_t i = 0; !c->cookies_read && i < c->request->header_count; i++) {
         tt_header *h = &c->request->headers[i];
-        if (tt_http_ieq(h->name.ptr, h->name.len, "cookie")) tt_cookies_parse(h->value.ptr, h->value.len, &c->cookies);
+        if (tt_http_ieq(h->name.ptr, h->name.len, "cookie")) tt_cookies_add(h->value.ptr, h->value.len, &c->cookies);
     }
+    if (!c->cookies_read) tt_pairs_last(&c->cookies);
     c->cookies_read = true;
     return tt_web_matching(&c->cookies, key, found, many);
 }
@@ -797,34 +894,26 @@ static tt_bytes tt_web_reply_body(void *request, int line) {
     return body->len == 0 ? tt_bytes_new("", 0) : tt_bytes_new(body->ptr, body->len);
 }
 
-static void tt_web_reply_clear(void *request, int line) {
-    (void)line;
-    tt_web_ctx *c = tt_web_of(request);
-    tt_http_headers_drop(c->response->headers, c->response->header_count);
-    tt_drop_str(&c->response->body);
-    *c->response = (tt_response){.body = tt_no_str()};
-    c->answered = c->direct = false;
-}
-
 static void tt_web_http_response(void *request, int64_t status, tt_str *detail, tt_str *headers, int line) {
-    (void)line;
     tt_web_ctx *c = tt_web_of(request);
     tt_json_doc doc = {0};
-    tt_json_parse(headers, &doc);
+    const tt_json *sent = tt_jv(headers, &doc, line);
     bool bare = tt_web_bare((int)status) || status == 205;
     tt_text out = {0};
+    if (c->answered) tt_web_reset(c);
     if (!bare) {
         tt_json_puts(&out, "{\"detail\":");
-        tt_text_put(&out, detail->ptr, (size_t)detail->len);
+        tt_json_put_raw(&out, detail->ptr, detail->len, true);
         tt_json_puts(&out, "}");
     }
-    for (int64_t i = 0; doc.root->kind == TT_JSON_OBJECT && i < doc.root->len; i++) {
-        tt_str name = tt_str_view(doc.root->names[i].ptr, doc.root->names[i].len);
-        tt_str value = tt_str_view(doc.root->items[i].ptr, doc.root->items[i].len);
+    for (int64_t i = 0; sent->kind == TT_JSON_OBJECT && i < sent->len; i++) {
+        tt_str name = tt_str_view(sent->names[i].ptr, sent->names[i].len);
+        tt_str value = tt_str_view(sent->items[i].ptr, sent->items[i].len);
         tt_web_header_text(c, &name, &value);
     }
-    tt_web_reply(c, (int)status, bare ? NULL : "application/json", &out);
     tt_json_free(&doc);
+    if (tt_unwinding) tt_free(out.ptr);
+    else tt_web_reply(c, (int)status, bare ? NULL : "application/json", &out);
 }
 
 static void tt_web_server_error(void *request, tt_str *text, int line) {
@@ -851,72 +940,4 @@ static bool tt_web_answered(void *request, int line) {
 static void tt_web_started(int line) {
     (void)line;
     tt_http_ready = true;
-}
-
-static int tt_web_usage(const char *program, const char *message) {
-    fprintf(stderr, "Usage: %s [OPTIONS]\nTry '%s --help' for help.\n\nError: %s\n", program, program, message);
-    return 2;
-}
-
-static int tt_web_help(const char *program, const tt_web_table *table) {
-    printf("Usage: %s [OPTIONS]\n\nOptions:\n", program);
-    printf("  --host TEXT       Bind socket to this host.  [default: %s]\n", table->host);
-    printf("  --port INTEGER    Bind socket to this port.  [default: %d]\n", table->port);
-    printf("  --access-log      Enable access log.\n  --no-access-log   Disable access log.\n");
-    printf("  --help            Show this message and exit.\n");
-    return 0;
-}
-
-static bool tt_web_flag(const char *arg, const char *name) {
-    size_t n = strlen(name);
-    return strncmp(arg, name, n) == 0 && (arg[n] == 0 || arg[n] == '=');
-}
-
-static int tt_web_option(int argc, char **argv, int *at, tt_web_table *table) {
-    const char *arg = argv[*at];
-    bool host = tt_web_flag(arg, "--host"), port = tt_web_flag(arg, "--port");
-    char message[300];
-    if (strcmp(arg, "--no-access-log") == 0 || strcmp(arg, "--access-log") == 0) {
-        table->access = strcmp(arg, "--access-log") == 0;
-        return -1;
-    }
-    if (strcmp(arg, "--help") == 0) return tt_web_help(argv[0], table);
-    if (!host && !port) {
-        snprintf(message, sizeof message, arg[0] == '-' ? "No such option: %.200s" : "Got unexpected extra argument (%.200s)", arg);
-        return tt_web_usage(argv[0], message);
-    }
-    const char *eq = strchr(arg, '='), *value = eq ? eq + 1 : *at + 1 < argc ? argv[++*at] : NULL;
-    if (!value) {
-        snprintf(message, sizeof message, "Option '%.6s' requires an argument.", arg);
-        return tt_web_usage(argv[0], message);
-    }
-    if (host) {
-        table->host = value;
-        return -1;
-    }
-    char *end;
-    long number = strtol(value, &end, 10);
-    if (*value == 0 || *end != 0 || number < 0 || number > 65535) {
-        snprintf(message, sizeof message, "Invalid value for '--port': '%.100s' is not a valid integer.", value);
-        return tt_web_usage(argv[0], message);
-    }
-    table->port = (int)number;
-    return -1;
-}
-
-static int tt_web_options(int argc, char **argv, tt_web_table *table) {
-    int status = -1;
-    for (int i = 1; i < argc && status < 0; i++) status = tt_web_option(argc, argv, &i, table);
-    return status;
-}
-
-static int tt_web_run(tt_web_table *table, tt_app app) {
-    tt_web_table_used = table;
-    tt_web_compile(table);
-    tt_web_host = table->host;
-    tt_http_access_log = table->access && table->info;
-    tt_http_log_on = table->info;
-    int status = tt_http_serve(table->host, table->port, app);
-    tt_web_patterns_drop(table);
-    return status;
 }

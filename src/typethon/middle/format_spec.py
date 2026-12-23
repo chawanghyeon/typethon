@@ -1,3 +1,4 @@
+import ast
 import re
 import sys
 from dataclasses import dataclass
@@ -113,3 +114,33 @@ def check_sizes(g: dict[str, str | None], kind: str, ty: str) -> None:
         raise ValueError("Too many decimal digits in format string")
     if (kind == "float" or ty in FLOAT_TYPES) and int(g["prec"] or 0) > FLOAT_PRECISION_LIMIT:
         raise ValueError("precision too big")
+
+
+GIVEN = "given_steps"
+
+
+def given_field(v: ast.FormattedValue, steps: int) -> ast.FormattedValue:
+    vars(v)[GIVEN] = steps
+    return v
+
+
+def wrap_field(v: ast.FormattedValue, made: ast.expr) -> None:
+    v.value = made
+    if GIVEN in vars(v):
+        vars(v)[GIVEN] += 1
+
+
+def inside(e: ast.expr) -> ast.expr | None:
+    if isinstance(e, ast.Call):
+        return e.func.value if isinstance(e.func, ast.Attribute) else e.args[0] if e.args else None
+    return e.value if isinstance(e, ast.Attribute | ast.Subscript) else None
+
+
+def given_argument(v: ast.expr) -> ast.expr | None:
+    steps = vars(v).get(GIVEN)
+    if steps is None or not isinstance(v, ast.FormattedValue):
+        return None
+    root = v.value
+    for _ in range(steps):
+        root = inside(root) or root
+    return root

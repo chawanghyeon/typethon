@@ -1,0 +1,18 @@
+[
+  {"method": "GET", "path": "/items/1"},
+  {"method": "GET", "path": "/items/3"},
+  {"method": "GET", "path": "/items/4"},
+  {"method": "GET", "path": "/items/5"},
+  {"method": "GET", "path": "/items/6"},
+  {"method": "GET", "path": "/missing"},
+  {"method": "POST", "path": "/items/3"},
+  {"method": "GET", "path": "/checked/1"},
+  {"method": "GET", "path": "/checked/-1"},
+  {"method": "GET", "path": "/checked/x"},
+  {"method": "GET", "path": "/caught/0"},
+  {"method": "GET", "path": "/caught/1"},
+  {"method": "GET", "path": "/both/missing"},
+  {"method": "POST", "path": "/both/raise/1"},
+  {"method": "GET", "path": "/both/raise/404"},
+  {"method": "GET", "path": "/both/raise/418"}
+]

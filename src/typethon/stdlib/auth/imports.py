@@ -2,10 +2,10 @@ import ast
 from collections.abc import Iterable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import FILE_START, Diagnostics, error_at, span_of
+from typethon.diagnostics.errors import FILE_START, Diagnostics, error_at, help_only, span_of
 from typethon.middle.natives import MADE, Library, built
 from typethon.stdlib.auth.hashing import ImportedNames, unsupported
-from typethon.stdlib.auth.jwt_prelude import ALGORITHMS, TIME_CALL, TIME_KEYS
+from typethon.stdlib.auth.jwt_prelude import ALGORITHMS, OPTIONS, REQUIRE, TIME_CALL, TIME_KEYS
 from typethon.stdlib.auth.jwt_prelude import LIBRARIES as TOKENS
 from typethon.stdlib.auth.jwt_prelude import SHOWN as TOKEN_NAMES
 from typethon.stdlib.auth.jwt_prelude import SOURCES as TOKEN_SOURCES
@@ -34,6 +34,7 @@ FLAVORS = ("jwt", "jose")
 TOKEN_CALLS = ("_jwt_encode", "_jwt_decode", "_jose_encode", "_jose_decode")
 ALGORITHM_KEYWORDS = ("algorithm", "algorithms")
 ALGORITHM_POSITION = 2
+OPTIONS_POSITION = 3
 POSITIONAL_LIMIT = 4
 TYPE_IMPORT = "from typing import TypeVar"
 ADVICE = "typethon signs and verifies HS256, HS384 and HS512 only"
@@ -164,7 +165,16 @@ class Rewriter(ImportedNames):
             if name not in ALGORITHMS:
                 raise error_at(value, Code.INVALID_ARGUMENTS, f"{ADVICE}, not {name}")
 
-    def check_token_call(self, node: ast.Call) -> None:
+    def check_options(self, name: str, value: ast.expr) -> None:
+        held = self.literal(value)
+        for key in held.keys if isinstance(held, ast.Dict) else ():
+            option = None if key is None else string_literal(key)
+            if key is None or option is None or is_option(name, option):
+                continue
+            message = f"`{option}` is not an option of `{SHOWN[name]}`, so nothing would read it"
+            raise error_at(key, Code.INVALID_ARGUMENTS, message, help_only(f"it has {', '.join(OPTIONS[name])}"))
+
+    def check_token_call(self, name: str, node: ast.Call) -> None:
         if len(node.args) > POSITIONAL_LIMIT:
             raise error_at(node, Code.INVALID_ARGUMENTS, "pass everything after the first four arguments by keyword")
         if len(node.args) > ALGORITHM_POSITION:
@@ -172,6 +182,9 @@ class Rewriter(ImportedNames):
         for keyword in node.keywords:
             if keyword.arg in ALGORITHM_KEYWORDS:
                 self.check_algorithms(keyword.value)
+        if name in OPTIONS:
+            for value in (*node.args[OPTIONS_POSITION:], *(kw.value for kw in node.keywords if kw.arg == "options")):
+                self.check_options(name, value)
 
     def check_schemes(self, node: ast.Call) -> None:
         given = [kw.value for kw in node.keywords if kw.arg == "schemes"] or node.args[:1]
@@ -194,12 +207,16 @@ class Rewriter(ImportedNames):
         self.generic_visit(node)
         name = called_name(node) or ""
         if name in TOKEN_CALLS:
-            self.check_token_call(node)
+            self.check_token_call(name, node)
         elif name == "CryptContext":
             self.check_schemes(node)
         elif name == "PasswordHash":
             return self.hashers(node)
         return node
+
+
+def is_option(function: str, name: str) -> bool:
+    return name in OPTIONS[function] or (f"{REQUIRE}exp" in OPTIONS[function] and name.startswith(REQUIRE))
 
 
 def called_hasher(item: ast.expr) -> bool:

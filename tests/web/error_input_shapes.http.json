@@ -1,0 +1,7 @@
+[
+  {"method": "POST", "path": "/items", "json": {"loc": [1, 2]}},
+  {"method": "POST", "path": "/items", "json": {"name": {"loc": ["a"], "deep": [{"loc": []}]}}},
+  {"method": "POST", "path": "/items", "body": "{\"name\": [NaN, -Infinity]}", "headers": {"content-type": "application/json"}},
+  {"method": "GET", "path": "/level?level=1"},
+  {"method": "GET", "path": "/level?level=x"}
+]

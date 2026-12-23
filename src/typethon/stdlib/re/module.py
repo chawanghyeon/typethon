@@ -28,6 +28,7 @@ from typethon.syntax.astutil import (
     int_literal,
     own_nodes,
     placed,
+    rebound_name,
     replaced_in,
     source_text,
     string_literal,
@@ -124,7 +125,7 @@ def fail(code: Code, node: ast.AST, message: str, advice: str | None = None) -> 
 
 
 def binds(n: ast.AST) -> list[str]:
-    if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+    if rebound_name(n):
         return [n.id]
     name = binder_name(n)
     if name is not None:

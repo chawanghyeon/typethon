@@ -1,13 +1,11 @@
 import ast
 import copy
-import math
 import re
-from collections.abc import Callable, Collection
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.middle.natives import built
+from typethon.middle.natives import built, made_name
 from typethon.middle.types import EXCEPTIONS, NONE, ancestors
 from typethon.middle.web_model import (
     FORM_LIMIT_KEYS,
@@ -19,33 +17,35 @@ from typethon.middle.web_model import (
     RouteParam,
     RouteSpec,
     Streaming,
-    UrlRoute,
     WebApp,
-    WebServer,
 )
 from typethon.syntax.astutil import (
+    ScopeMap,
     after_imports,
     anchor_of,
     called_name,
+    calls_within,
+    fixed_parameters,
     keep_names,
+    loaded,
     loaded_names,
-    placed,
+    method_call,
+    nodes_in,
+    rebound_name,
+    replaced_in,
     source_text,
     string_literal,
-    subscripts,
     tree_text,
     with_return,
 )
-from typethon.validate.function_rules import GENERATOR
 from typethon.web.classify import embeds_body, flat_body
 from typethon.web.generators import streamed_route
 from typethon.web.gzip import GZIP_PRELUDE
 from typethon.web.handlers import Handling, handler_of, socket_handler_of
-from typethon.web.inline import Expansion, bound_names, expanded, typed, yield_of, yielded_name
-from typethon.web.lifespan import reading
-from typethon.web.middleware import CALL, call_name, installs, layer_name, stacked_layers, streams_live
-from typethon.web.names import ENTRY, V, w
-from typethon.web.params import ANY, BODY_KINDS, FORM_KINDS, Function, Unit, cache_key, is_mutable, leaf, written_return
+from typethon.web.inline import Expansion, bound_names, expanded, typed, yielded_name
+from typethon.web.middleware import CALL, call_name, installs, layer_name, socket_verdicts, stacked_layers, streams_live
+from typethon.web.names import ENTRY, V, made, w
+from typethon.web.params import ANY, BODY_KINDS, FORM_KINDS, Function, Unit, cache_key, is_mutable, leaf
 from typethon.web.prelude import (
     BASE_PATH,
     EVENTS_PRELUDE,
@@ -59,15 +59,18 @@ from typethon.web.prelude import (
     STREAM_PRELUDE,
     URL_PRELUDE,
 )
+from typethon.web.program import WebProgram, awaited, dependency_type, keyword_arguments, running
 from typethon.web.session import REQUEST_SESSION, SESSION_CLASS, SESSION_PRELUDE, check_session_calls
 from typethon.web.socket_prelude import SOCKET_PRELUDE
-from typethon.web.tasks import Scheduled
+from typethon.web.startup import dependency_call, lifespan_function
 
 REQUEST = f"{V}request"
 RESPONSE = f"{V}sub"
 TASKS = f"{V}tasks"
+HELD = f"{V}held_tasks"
 SOCKET = f"{V}ws"
 FAILURE = f"{V}e"
+VERDICT = f"{V}verdict"
 SWALLOWED = "a dependency with `yield` caught an exception and did not raise it again"
 READ_ORDER = (
     (ParamKind.PATH,),
@@ -80,7 +83,6 @@ READ_KINDS = tuple(kind for kinds in READ_ORDER for kind in kinds)
 SPELLING = ("typing", "typing_extensions", "collections.abc", "contextlib")
 IMPORTS = "import asyncio\nfrom typing import Self\nfrom typethon import inout, own\n"
 GENERATOR_IMPORTS = "from collections.abc import AsyncIterator, Iterator\n"
-STARTED = f"{w('started')}()\nawait asyncio.sleep({V}paused)\n"
 BUILTIN_DEPTH = {"Exception": 0, "HTTPException": 1, "RequestValidationError": 2}
 HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
 LAYERED_APP = (
@@ -100,43 +102,7 @@ LAYERED_APP = (
 SOCKET_ENTRY = f"{V}socket_entry"
 MIDDLEWARE_NEEDS = {"SessionMiddleware": "session", "GZipMiddleware": "gzip"}
 LIVE = "live"
-
-
-@dataclass
-class WebProgram:
-    server: WebServer
-    unit: Unit
-    body: list[ast.stmt]
-    scheduled: Scheduled
-    reshaped: Collection[str] = ()
-    module_state: list[ast.stmt] = field(default_factory=list)
-    state_source: str = ""
-    starting: list[ast.stmt] = field(default_factory=list)
-    request_fields: str = ""
-    needs: set[str] = field(default_factory=set)
-    urls: dict[str, list[UrlRoute]] = field(default_factory=dict)
-    inlined: set[str] = field(default_factory=set)
-    life: list[Dependency] = field(default_factory=list)
-
-    @property
-    def app(self) -> WebApp:
-        return self.server.app
-
-    @property
-    def apps(self) -> list[WebApp]:
-        return self.server.apps
-
-    def unit_function(self, name: str) -> Function:
-        return self.unit.function(name)
-
-    @property
-    def specs(self) -> list[RouteSpec]:
-        return self.server.specs
-
-    def life_value(self, dep: Dependency) -> str:
-        keys = [cache_key(d) for d in self.life]
-        returns = dependency_type(running(dep), self.unit)
-        return "None" if returns == "None" else reading(keys.index(cache_key(dep)))
+DELIVERS = "delivers"
 
 
 @dataclass
@@ -146,41 +112,16 @@ class Enter:
     var: str
     scope: str
     values: dict[str, str]
+    early: bool
 
 
 Step = str | Enter
-
-
-def keyword_arguments(params: list[RouteParam], values: dict[str, str]) -> str:
-    return ", ".join(f"{p.name}={values[p.name]}" for p in params)
 
 
 def annotation_text(p: RouteParam) -> str:
     node = p.info.node
     assert isinstance(node, ast.arg) and node.annotation is not None
     return tree_text(node.annotation)
-
-
-def awaited(call: str, is_async: bool) -> str:
-    return f"await {call}" if is_async else call
-
-
-def dependency_type(dep: Dependency, unit: Unit) -> str:
-    if dep.returns is not None:
-        return dep.returns
-    target = unit.defs[dep.func]
-    if isinstance(target, ast.ClassDef):
-        return target.name
-    returns = target.returns
-    if returns is None or not dep.yields:
-        return written_return(target)
-    if not isinstance(returns, ast.Subscript):
-        raise error_at(returns, Code.INVALID_RETURN_TYPE, GENERATOR)
-    return source_text(subscripts(returns)[0])
-
-
-def running(dep: Dependency) -> Dependency:
-    return dep.override or dep
 
 
 def can_fail(params: list[RouteParam]) -> bool:
@@ -190,6 +131,15 @@ def can_fail(params: list[RouteParam]) -> bool:
 def kinds_of(params: list[RouteParam]) -> set[ParamKind]:
     below = [q for p in params if p.depends is not None for q in kinds_of(running(p.depends).params)]
     return {p.kind for p in params} | set(below)
+
+
+def rebound(body: list[ast.stmt]) -> set[str]:
+    nodes = nodes_in(body)
+    return {n.id for n in nodes if rebound_name(n)}.union(n.arg for n in nodes if isinstance(n, ast.arg))
+
+
+def background_calls(func: Function) -> list[ast.Call]:
+    return [call for call in calls_within(func) if called_name(call) == "$background"]
 
 
 class RouteWriter:
@@ -203,6 +153,9 @@ class RouteWriter:
         self.cached: dict[str, str] = {}
         self.embed = False
         self.generated: list[ast.stmt] = []
+        self.same: dict[str, str] = {}
+        self.kinds: set[ParamKind] = set()
+        self.scoped = self.holds = self.late = False
 
     def put(self, text: str) -> None:
         self.steps.append(text)
@@ -213,29 +166,78 @@ class RouteWriter:
 
     def function(self) -> list[ast.stmt]:
         flat = flat_body(self.route.params, self.route.dependencies)
+        self.spec.reads = bool(flat)
         self.embed = embeds_body(flat, self.program.unit)
         params = [*self.route_dependencies(), *self.route.params]
         if self.route.websocket:
             self.put(f"{SOCKET}: WebSocket = WebSocket({w('ws_open')}({REQUEST}))")
-        if ParamKind.RESPONSE in kinds_of(params):
+        self.kinds = kinds_of(params)
+        if ParamKind.RESPONSE in self.kinds:
             self.put(f"{RESPONSE}: WebResponse = WebResponse(b'', None, None)")
-        if ParamKind.BACKGROUND in kinds_of(params):
+        if ParamKind.BACKGROUND in self.kinds:
             self.refuse_response_tasks()
             self.put(f"{TASKS}: WebTasks = WebTasks()")
         if self.limited():
-            self.put(self.limits_text(bool(flat)))
+            self.put(self.limits_text(self.spec.reads))
         if flat:
-            unread = f"raise HTTPException({w('refusal')}({REQUEST}), {w('refused')}({REQUEST}), None)"
+            unread = f"raise HTTPException({w('refusal')}({REQUEST}), {w('refused')}({REQUEST}), None, True)"
             self.put(f"if not {w('body')}({REQUEST}, {self.body_mode(flat)}):\n    {unread}")
             self.put(f"if {w('count')}({REQUEST}) > 0:\n    {self.failure(False)}\n    return")
         values = self.solve(params)
+        self.same = self.repeated(values)
+        self.ends()
         handler = self.handler()
         self.finish(params, values, isinstance(handler, ast.AsyncFunctionDef))
         head = f"async def {V}route{self.index}({REQUEST}: WebRequest) -> None: pass"
         [func] = built(head, self.route.node)
         assert isinstance(func, ast.AsyncFunctionDef)
-        func.body = self.body(self.steps)
+        func.body = self.body(self.steps, False)
         return [*self.generated, handler, func]
+
+    @property
+    def live(self) -> bool:
+        program, app = self.program, self.program.apps[self.spec.app]
+        layered = streams_live(program.app, program.unit, program.server.request_state)
+        return layered and (app is program.app or not app.middleware)
+
+    def ends(self) -> None:
+        entered = [step for step in self.steps if isinstance(step, Enter)]
+        self.scoped = bool(entered) and not self.route.websocket
+        if not self.scoped:
+            return
+        self.holds = bool(self.response_tasks())
+        if self.holds:
+            self.steps.insert(0, f"{HELD}: list[WebTasks] = []")
+        if self.live and not all(step.early for step in entered):
+            self.program.needs |= {DELIVERS, *([LIVE] if self.program.app.middleware else [])}
+            self.late = True
+
+    def repeated(self, values: dict[str, str]) -> dict[str, str]:
+        first: dict[str, str] = {}
+        same: dict[str, str] = {}
+        for p in self.route.params:
+            if p.kind is ParamKind.DEPENDS and is_mutable(p.info.type) and values[p.name] != "None":
+                kept = first.setdefault(values[p.name], p.name)
+                same |= {p.name: kept} if kept != p.name else {}
+        return same
+
+    def merged(self, node: Function) -> Function:
+        if not self.same:
+            return node
+        node = copy.deepcopy(node)
+        for p in self.route.params:
+            if p.name in self.same and rebound(node.body) & {p.name, self.same[p.name]}:
+                raise error_at(
+                    p.info.node,
+                    Code.INVALID_ARGUMENTS,
+                    f"`{p.name}` and `{self.same[p.name]}` are one object, and `{node.name}` gives one of the names "
+                    "another value",
+                    help_only(f"take the dependency once, as `{self.same[p.name]}`"),
+                )
+        given = [a for a in fixed_parameters(node.args) if a.arg not in self.same]
+        node.args = ast.arguments([], [], None, given, [None] * len(given), None, [])
+        node.body = replaced_in(node.body, ScopeMap(self.same))
+        return node
 
     def limited(self) -> bool:
         return not self.route.websocket and (self.route.max_body is not None or bool(self.route.form_limits))
@@ -246,12 +248,14 @@ class RouteWriter:
         shown = ", ".join(str(-1 if size is None else size) for size in sizes)
         return f"if not {w('limits')}({REQUEST}, {shown}, {reads}):\n    return"
 
+    def response_tasks(self) -> list[ast.Call]:
+        return background_calls(self.program.unit_function(self.route.func))
+
     def refuse_response_tasks(self) -> None:
-        nodes = ast.walk(self.program.unit_function(self.route.func))
-        given = next((n for n in nodes if isinstance(n, ast.Call) and called_name(n) == "$background"), None)
-        if given is not None:
+        given = self.response_tasks()
+        if given:
             raise error_at(
-                given,
+                given[0],
                 Code.INVALID_ARGUMENTS,
                 "FastAPI runs the `background` of a returned response and drops the `BackgroundTasks` of its request",
                 help_only("give every task to the response, or return the response without `background`"),
@@ -259,20 +263,29 @@ class RouteWriter:
 
     def handler(self) -> Function:
         program = self.program
-        node = program.unit_function(self.route.func)
+        node = self.merged(program.unit_function(self.route.func))
         if self.route.websocket:
             return socket_handler_of(node, self.spec, self.index)
         if self.spec.stream is not None:
             node = self.streamed(node, self.spec.stream)
-        state, app = program.server.request_state, program.apps[self.spec.app]
-        live = streams_live(program.app, program.unit, state) and (app is program.app or not app.middleware)
-        handling = Handling(program.unit.models, program.reshaped, state, live, program.unit.defs)
+        state = program.server.request_state
+        handling = Handling(program.unit.models, program.reshaped, state, self.live, program.unit.defs)
         handling.typed = self.untyped_dependencies()
         made = handler_of(node, self.spec, self.index, handling)
         if handling.streams and program.app.middleware:
             program.needs.add(LIVE)
         program.inlined |= handling.inlined
+        if self.holds:
+            self.hold(made)
         return made
+
+    def hold(self, made: Function) -> None:
+        [shape] = built(f"def {V}shape({HELD}: inout[list[WebTasks]]) -> None: pass", made)
+        assert isinstance(shape, ast.FunctionDef)
+        made.args.args += shape.args.args
+        for call in background_calls(made):
+            call.func = loaded(made_name(f"{V}held"), call.func)
+            call.args.append(loaded(made_name(HELD), call))
 
     def untyped_dependencies(self) -> dict[str, str]:
         found = {
@@ -289,18 +302,42 @@ class RouteWriter:
         self.program.needs |= {"stream", "generators", *(["events"] if stream.kind == "sse" else [])}
         return node
 
-    def body(self, steps: list[Step]) -> list[ast.stmt]:
+    def body(self, steps: list[Step], ended: bool) -> list[ast.stmt]:
         out: list[ast.stmt] = []
         for i, step in enumerate(steps):
             if isinstance(step, Enter):
-                return [*out, *self.entered(step, steps[i + 1 :])]
+                out += self.entered(step, steps[i + 1 :], ended or step.early)
+                return out if ended or not step.early else [*out, *self.delivered(True)]
             out += built(step, self.route.node)
-        return out
+        return out if ended else [*out, *self.delivered(False)]
 
-    def entered(self, step: Enter, rest: list[Step]) -> list[ast.stmt]:
+    def delivered(self, checked: bool) -> list[ast.stmt]:
+        if not self.scoped:
+            return []
+        lines = []
+        if checked:
+            lines += [f"if not {w('answered')}({REQUEST}):\n    raise RuntimeError({SWALLOWED!r})"]
+        if self.late:
+            layered = bool(self.program.app.middleware)
+            lines += [f"await {w('settled')}({REQUEST})" if layered else f"{w('deliver')}({REQUEST})"]
+        lines += self.task_lines()
+        return [stmt for line in lines for stmt in built(line, self.route.node)]
+
+    def task_lines(self) -> list[str]:
+        lines = []
+        for used, test, tasks in (
+            (ParamKind.BACKGROUND in self.kinds, f"len({TASKS}.order) > 0", TASKS),
+            (self.holds, f"len({HELD}) > 0", f"{HELD}.pop()"),
+        ):
+            run = f"{V}run_tasks({tasks})"
+            started = f"await {run}" if self.late else f"asyncio.create_task({run})"
+            lines += [f"if {test}:\n    {started}"] if used else []
+        return lines
+
+    def entered(self, step: Enter, rest: list[Step], ended: bool) -> list[ast.stmt]:
         node = self.program.unit_function(step.dep.func)
         returns = dependency_type(step.dep, self.program.unit)
-        inside = expanded(node, Expansion(step.scope, step.values, step.var, returns), lambda: self.body(rest))
+        inside = expanded(node, Expansion(step.scope, step.values, step.var, returns), lambda: self.body(rest, ended))
         if step.ok is None:
             return inside
         [test] = built(f"if {step.ok}: pass", self.route.node)
@@ -308,7 +345,7 @@ class RouteWriter:
         test.body = inside
         var = yielded_name(node, step.scope) or step.var
         unset = [] if returns == "None" else built(self.unset_text(var, returns, step.dep), self.route.node)
-        test.orelse = [*unset, *self.body(rest)]
+        test.orelse = [*unset, *self.body(rest, ended)]
         return [test]
 
     def unset_text(self, var: str, returns: str, dep: Dependency) -> str:
@@ -386,15 +423,15 @@ class RouteWriter:
         key = cache_key(dep)
         if dep.use_cache and key in self.cached:
             return self.cached[key]
-        var = self.enter(used, ok, values)
+        var = self.enter(p, used, ok, values)
         self.cached.setdefault(key, var)
         return var
 
-    def enter(self, dep: Dependency, ok: str | None, values: dict[str, str]) -> str:
+    def enter(self, p: RouteParam, dep: Dependency, ok: str | None, values: dict[str, str]) -> str:
         returns, var = dependency_type(dep, self.program.unit), self.name("v")
         if dep.yields:
             scope = self.name("d")
-            self.steps.append(Enter(dep, ok, var, scope, values))
+            self.steps.append(Enter(dep, ok, var, scope, values, self.ends_early(p)))
             return yielded_name(self.program.unit_function(dep.func), scope) or var
         call = dependency_call(dep, values)
         if returns == "None":
@@ -402,6 +439,20 @@ class RouteWriter:
             return "None"
         self.put(f"{var}{typed(returns)} = {call} if {ok} else {w('unset')}()" if ok else f"{var} = {call}")
         return var
+
+    def ends_early(self, p: RouteParam) -> bool:
+        assert p.depends is not None
+        early = p.depends.scope == "function"
+        before = next((s for s in self.steps if isinstance(s, Enter) and s.early), None)
+        if early or before is None:
+            return early
+        raise error_at(
+            p.info.node,
+            Code.INVALID_ARGUMENTS,
+            f'`{before.dep.func}` with `scope="function"` ends before the answer is sent, and `{p.depends.func}`, '
+            "which starts after it, ends after the answer is sent",
+            help_only(f"put `{p.depends.func}` before `{before.dep.func}`, or give both the same scope"),
+        )
 
     def failure(self, raises: bool) -> str:
         if self.route.websocket:
@@ -414,28 +465,30 @@ class RouteWriter:
         seen: set[str] = set()
         out: dict[str, str] = {}
         for p in self.route.params:
+            if p.name in self.same:
+                continue
             value = values[p.name]
             repeated = value in seen and is_mutable(p.info.type)
             seen.add(value)
             out[p.name] = f"{w('copy')}({value})" if repeated else value
         return out
 
-    def after_call(self, params: list[RouteParam]) -> list[str]:
+    def after_call(self) -> list[str]:
         lines = []
-        if ParamKind.RESPONSE in kinds_of(params):
+        if ParamKind.RESPONSE in self.kinds:
             lines.append(f"{w('merge')}({REQUEST}, {RESPONSE}, {self.index - 1})")
-        if ParamKind.BACKGROUND in kinds_of(params):
-            lines.append(f"if len({TASKS}.order) > 0:\n    asyncio.create_task({V}run_tasks({TASKS}))")
         self.program.server.answers.append(Answer(self.spec))
-        return lines
+        return lines if self.scoped else [*lines, *self.task_lines()]
 
     def finish(self, params: list[RouteParam], values: dict[str, str], streams: bool) -> None:
         shared = self.program.server.request_state
-        passed = [p for p in self.route.params if not (shared and p.kind is ParamKind.REQUEST)]
+        passed = [p for p in self.route.params if p.name not in self.same]
+        passed = [p for p in passed if not (shared and p.kind is ParamKind.REQUEST)]
         given = keyword_arguments(passed, self.handler_values(values))
-        lead = "" if self.route.websocket else f"{REQUEST}{', ' if given else ''}"
+        lead = f"{REQUEST}, {HELD}" if self.holds else "" if self.route.websocket else REQUEST
+        lead += ", " if lead and given else ""
         call = awaited(f"{V}handler{self.index}({lead}{given})", self.route.is_async or streams)
-        lines = [call, *([] if self.route.websocket else self.after_call(params))]
+        lines = [call, *([] if self.route.websocket else self.after_call())]
         if can_fail(params):
             failed = self.failure(any(isinstance(step, Enter) for step in self.steps))
             rest = "".join(f"\n    {line}" for text in lines for line in text.split("\n"))
@@ -458,9 +511,14 @@ def numbered(numbers: list[int], depth: str) -> list[str]:
     return lines
 
 
-def route_lines(app: WebApp, depth: str) -> list[str]:
+def route_lines(program: WebProgram, app: WebApp, depth: str) -> list[str]:
     n = f"{V}n"
-    lines = numbered([app.first + 1 + i for i, r in enumerate(app.routes) if not r.websocket], depth)
+    numbers = [app.first + 1 + i for i, r in enumerate(app.routes) if not r.websocket]
+    if custom(app) and numbers:
+        handlers, _ = exception_handlers(program, app)
+        lines = [f"{depth}try:", *numbered(numbers, f"{depth}    "), *caught_lines(program, handlers, depth)]
+    else:
+        lines = numbered(numbers, depth)
     return [*lines, f"{depth}if {n} < 0:", f"{depth}    raise {V}refused({REQUEST}, {n})"]
 
 
@@ -473,7 +531,7 @@ def dispatch_source(program: WebProgram) -> str:
             f"        await {V}app{app.index}({REQUEST}, {n})",
             "        return",
         ]
-    return "\n".join([*lines, *route_lines(program.app, "    ")]) + "\n"
+    return "\n".join([*lines, *route_lines(program, program.app, "    ")]) + "\n"
 
 
 def depth(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> int:
@@ -491,20 +549,31 @@ def handler_call(program: WebProgram, function: str) -> str:
 
 def handler_expressions(program: WebProgram, app: WebApp) -> dict[str, str]:
     found = {
-        "HTTPException": f"{V}http_answer({REQUEST}, {FAILURE})",
+        "StarletteHTTPException": f"{V}http_answer({REQUEST}, {FAILURE})",
         "RequestValidationError": f"{w('invalid')}({REQUEST})",
         "Exception": f"{w('server_error')}({REQUEST}, str({FAILURE}))",
     }
     for name, function in app.handlers.items():
         found[name] = handler_call(program, function)
+    found.setdefault("HTTPException", found["StarletteHTTPException"])
     return found
 
 
-def exception_handlers(program: WebProgram, app: WebApp) -> list[tuple[str, str]]:
+def custom(app: WebApp) -> bool:
+    return bool(app.statuses) or any(name != "Exception" for name in app.handlers)
+
+
+def picks_handler(app: WebApp) -> bool:
+    return bool(app.statuses) or "HTTPException" in app.handlers
+
+
+def exception_handlers(program: WebProgram, app: WebApp) -> tuple[list[tuple[str, str]], str]:
     found = handler_expressions(program, app)
-    if app.statuses:
+    outer = found.pop("Exception")
+    del found["StarletteHTTPException"]
+    if picks_handler(app):
         found["HTTPException"] = f"await {V}status{app.index}({REQUEST}, {FAILURE})"
-    return sorted(found.items(), key=lambda item: -depth(item[0], program.unit))
+    return sorted(found.items(), key=lambda item: -depth(item[0], program.unit)), outer
 
 
 def is_http_error(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> bool:
@@ -516,7 +585,7 @@ def is_http_error(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> bool:
 
 
 def status_source(program: WebProgram, app: WebApp) -> str:
-    for name in app.handlers:
+    for name in app.handlers if app.statuses else ():
         if is_http_error(name, program.unit):
             raise error_at(
                 program.unit.defs[name],
@@ -525,40 +594,76 @@ def status_source(program: WebProgram, app: WebApp) -> str:
                 help_only("give one handler for the status codes and the class, or none for the class"),
             )
     lines = [f"async def {V}status{app.index}({REQUEST}: WebRequest, {FAILURE}: HTTPException) -> None:"]
-    for i, (code, function) in enumerate(app.statuses.items()):
-        test = f"    {'elif' if i else 'if'} {FAILURE}.status_code == {code}:"
-        lines += [test, f"        {handler_call(program, function)}"]
-    lines += ["    else:", f"        {handler_expressions(program, app)['HTTPException']}"]
+    found = handler_expressions(program, app)
+    chosen = [(f"{FAILURE}.status_code == {code}", handler_call(program, name)) for code, name in app.statuses.items()]
+    chosen.append((f"{FAILURE}.starlette", found["StarletteHTTPException"]))
+    for i, (test, expression) in enumerate(chosen):
+        lines += [f"    {'elif' if i else 'if'} {test}:", f"        {expression}"]
+    lines += ["    else:", f"        {found['HTTPException']}"]
     return "\n".join(lines) + "\n"
 
 
-def socket_entry_source(program: WebProgram) -> str:
+def verdict_lines(verdicts: list[str], depth: str) -> list[str]:
+    lines: list[str] = []
+    for verdict in verdicts:
+        target = f"{V}host_target({REQUEST}, {VERDICT}, 'ws')"
+        lines += [f"{depth}{VERDICT} = {verdict}", f"{depth}if {VERDICT} != 0:"]
+        lines += [f"{depth}    {w('ws_refuse')}({REQUEST}, {target})", f"{depth}    return"]
+    return lines
+
+
+def socket_entry_source(program: WebProgram, verdicts: dict[int, list[str]]) -> str:
     numbers = [i for i, spec in enumerate(program.specs, 1) if spec.route.websocket]
     lines = [f"async def {SOCKET_ENTRY}({REQUEST}: WebRequest) -> None:", "    try:"]
-    lines += [f"        {V}n: int = {w('match')}({REQUEST})", *numbered(numbers, "        ")]
-    lines += [
-        f"    except WebSocketRequestValidationError as {FAILURE}:",
-        f"        {w('ws_abort')}({REQUEST}, 1008, '')",
-    ]
-    lines += [
-        f"    except WebSocketException as {FAILURE}:",
-        f"        {w('ws_abort')}({REQUEST}, {FAILURE}.code, {FAILURE}.reason)",
-    ]
+    lines += verdict_lines(verdicts.get(0, []), "        ")
+    lines += [f"        {V}n: int = {w('match')}({REQUEST})"]
+    for index in (i for i, found in verdicts.items() if i > 0 and found):
+        lines += [f"        if {w('scope')}({REQUEST}) == {index}:"]
+        lines += verdict_lines(verdicts[index], "            ")
+    lines += [f"        if {V}n == 0:", f"            {w('ws_abort')}({REQUEST}, 1000, '')"]
+    lines += [*numbered(numbers, "        "), *(socket_failures() if numbers else [])]
     lines += [f"    except Exception as {FAILURE}:", f"        {w('ws_fail')}({REQUEST}, str({FAILURE}))"]
     return "\n".join(lines) + "\n"
 
 
+def socket_failures() -> list[str]:
+    return [
+        f"    except WebSocketRequestValidationError as {FAILURE}:",
+        f"        {w('ws_abort')}({REQUEST}, 1008, '')",
+        f"    except WebSocketException as {FAILURE}:",
+        f"        {w('ws_abort')}({REQUEST}, {FAILURE}.code, {FAILURE}.reason)",
+    ]
+
+
 def app_source(program: WebProgram, app: WebApp) -> str:
     head = f"async def {V}app{app.index}({REQUEST}: WebRequest, {V}n: int) -> None:"
-    return "\n".join([head, *guarded_lines(route_lines(app, "        "), exception_handlers(program, app))]) + "\n"
+    return "\n".join([head, *answered_lines(program, app, route_lines(program, app, "        "))]) + "\n"
 
 
-def guarded_lines(run: list[str], handlers: list[tuple[str, str]]) -> list[str]:
-    lines = ["    try:", *run]
-    lines += [f"        if not {w('answered')}({REQUEST}):", f"            raise RuntimeError({SWALLOWED!r})"]
+def caught_lines(program: WebProgram, handlers: list[tuple[str, str]], depth: str) -> list[str]:
+    lines: list[str] = []
+    test = f"{depth}    if {w('sent')}({REQUEST}):"
+    sent = [test, f"{depth}        raise"] if DELIVERS in program.needs else []
     for name, expression in handlers:
-        lines += [f"    except {name} as {FAILURE}:", f"        {expression}"]
+        lines += [f"{depth}except {name} as {FAILURE}:", *sent, f"{depth}    {expression}"]
     return lines
+
+
+def guarded_lines(program: WebProgram, run: list[str], handlers: list[tuple[str, str]]) -> list[str]:
+    check = [f"        if not {w('answered')}({REQUEST}):", f"            raise RuntimeError({SWALLOWED!r})"]
+    return ["    try:", *run, *check, *caught_lines(program, handlers, "    ")]
+
+
+def answered_lines(program: WebProgram, app: WebApp, run: list[str]) -> list[str]:
+    handlers, outer = exception_handlers(program, app)
+    last = ("Exception", outer)
+    if not custom(app):
+        return guarded_lines(program, run, [*handlers, last])
+    return [
+        "    try:",
+        *(f"    {line}" for line in guarded_lines(program, run, handlers)),
+        *caught_lines(program, [last], "    "),
+    ]
 
 
 def mounted_source(program: WebProgram, app: WebApp, firsts: dict[int, int]) -> str:
@@ -568,11 +673,9 @@ def mounted_source(program: WebProgram, app: WebApp, firsts: dict[int, int]) -> 
 
 
 def layered_app_source(program: WebProgram, app: WebApp, first: int) -> str:
-    handlers = exception_handlers(program, app)
-    [outer] = [expression for name, expression in handlers if name == "Exception"]
-    inner = [handler for handler in handlers if handler[0] != "Exception"]
+    handlers, outer = exception_handlers(program, app)
     return LAYERED_APP.format(
-        guarded="\n".join(guarded_lines(route_lines(app, "        "), inner)),
+        guarded="\n".join(guarded_lines(program, route_lines(program, app, "        "), handlers)),
         outer=outer,
         request=REQUEST,
         failure=FAILURE,
@@ -599,93 +702,17 @@ def called_inner(program: WebProgram) -> list[str]:
 
 
 def entry_source(program: WebProgram) -> str:
-    handlers = exception_handlers(program, program.app)
     run = [f"        await {V}dispatch({REQUEST})"]
     head = f"async def {V}{ENTRY}({REQUEST}: WebRequest) -> None:"
-    if has_sockets(program):
-        head += f"\n    if {w('ws_is')}({REQUEST}):\n        await {SOCKET_ENTRY}({REQUEST})\n        return"
+    head += f"\n    if {w('ws_is')}({REQUEST}):\n        await {SOCKET_ENTRY}({REQUEST})\n        return"
     if not program.app.middleware:
-        return "\n".join([head, *guarded_lines(run, handlers)]) + "\n"
-    inner = [h for h in handlers if h[0] != "Exception"]
-    [outer] = [h for h in handlers if h[0] == "Exception"]
-    lines = [f"async def {V}inner({REQUEST}: WebRequest) -> None:", *guarded_lines(run, inner)]
+        return "\n".join([head, *answered_lines(program, program.app, run)]) + "\n"
+    handlers, outer = exception_handlers(program, program.app)
+    lines = [f"async def {V}inner({REQUEST}: WebRequest) -> None:", *guarded_lines(program, run, handlers)]
     lines += [f"async def {CALL}({REQUEST}: WebRequest) -> WebResponse:", *called_inner(program)]
     lines += [f"    return {V}taken({REQUEST})", head, "    try:"]
     lines += [f"        {V}made = await {V}layer0({REQUEST})", f"        {w('send')}({REQUEST}, {V}made)"]
-    return "\n".join([*lines, f"    except Exception as {FAILURE}:", f"        {outer[1]}"]) + "\n"
-
-
-def lifespan_function(program: WebProgram, anchor: ast.AST) -> list[ast.stmt]:
-    app = program.app
-    if app.lifespan is None and not app.startup and not app.shutdown and not program.starting and not program.life:
-        return []
-    [func] = built(f"async def {V}lifespan() -> None: pass", anchor)
-    assert isinstance(func, ast.AsyncFunctionDef)
-    if app.lifespan is None:
-
-        def inner() -> list[ast.stmt]:
-            return [
-                *event_calls(program, app.startup, anchor),
-                *paused(anchor),
-                *event_calls(program, app.shutdown, anchor),
-            ]
-
-        func.body = [*program.starting, *started_dependencies(program, 0, anchor, inner)]
-        return [func]
-    node = copy.deepcopy(program.unit_function(app.lifespan))
-    node.args = ast.arguments([], [], None, [], [], None, [])
-    if yield_of(node) is not None:
-        raise error_at(node, Code.UNSUPPORTED_SYNTAX, "a lifespan that yields state is not supported yet")
-
-    def wrapped() -> list[ast.stmt]:
-        return expanded(node, Expansion(f"{V}life", {}, "", "None"), lambda: paused(anchor))
-
-    func.body = [*program.starting, *started_dependencies(program, 0, anchor, wrapped)]
-    return [func]
-
-
-def dependency_call(dep: Dependency, values: dict[str, str]) -> str:
-    return awaited(f"{dep.call or dep.func}({keyword_arguments(dep.params, values)})", dep.is_async)
-
-
-def started_dependencies(
-    program: WebProgram, index: int, anchor: ast.AST, inner: Callable[[], list[ast.stmt]]
-) -> list[ast.stmt]:
-    if index == len(program.life):
-        return inner()
-    dep, stored = program.life[index], reading(index)
-    values = {p.name: program.life_value(p.depends) for p in dep.params if p.depends is not None}
-    returns = dependency_type(dep, program.unit)
-
-    def following() -> list[ast.stmt]:
-        return started_dependencies(program, index + 1, anchor, inner)
-
-    if not dep.yields:
-        call = dependency_call(dep, values)
-        return [*built(call if returns == "None" else f"{stored} = {call}", anchor), *following()]
-    node = program.unit_function(dep.func)
-    scope, var = f"{V}ld{index}", f"{V}lv{index}"
-    held = yielded_name(node, scope) or var
-
-    def later() -> list[ast.stmt]:
-        save = [] if returns == "None" else built(f"{stored} = {held}", anchor)
-        return [*save, *following()]
-
-    return expanded(node, Expansion(scope, values, var, returns), later)
-
-
-def paused(at: ast.AST) -> list[ast.stmt]:
-    stmts = built(STARTED, at)
-    for stmt in stmts:
-        for n in ast.walk(stmt):
-            if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Name) and n.args[0].id == "$paused":
-                n.args = [placed(ast.Constant(math.nan), n)]
-    return stmts
-
-
-def event_calls(program: WebProgram, names: list[str], at: ast.AST) -> list[ast.stmt]:
-    calls = [awaited(f"{n}()", isinstance(program.unit.defs[n], ast.AsyncFunctionDef)) for n in names]
-    return built("\n".join(calls), at)
+    return "\n".join([*lines, *caught_lines(program, [("Exception", outer)], "    ")]) + "\n"
 
 
 def referenced(body: list[ast.stmt]) -> set[str]:
@@ -720,7 +747,7 @@ def kept_statements(program: WebProgram, layered: set[str]) -> list[ast.stmt]:
     kept = program.body
     while len(dropped) != count:
         count = len(dropped)
-        kept = [n for n in program.body if not (isinstance(n, Function) and n.name in dropped)]
+        kept = program.without(dropped)
         dropped -= referenced(kept)
     return kept
 
@@ -778,6 +805,19 @@ def noted_middleware(program: WebProgram) -> None:
         check_session_calls(program.body)
 
 
+def reads_body(node: ast.AST) -> bool:
+    found = method_call(node.value) if isinstance(node, ast.Await) else None
+    if found is not None:
+        return found[1].attr in ("body", "json")
+    return isinstance(node, ast.Name) and node.id == made("request_json")
+
+
+def raw_bodies(program: WebProgram) -> bool:
+    if not any(app.middleware or app.handlers or app.statuses for app in program.apps):
+        return False
+    return any(map(reads_body, nodes_in(program.without(program.route_functions))))
+
+
 def runtime_functions(app: WebApp, anchor: ast.stmt) -> list[ast.stmt]:
     found: list[ast.stmt] = []
     for key, expression in app.runtime.items():
@@ -788,6 +828,7 @@ def runtime_functions(app: WebApp, anchor: ast.stmt) -> list[ast.stmt]:
 
 def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
     anchor = anchor_of(program.body)
+    program.server.raw_bodies = raw_bodies(program)
     with errors.within():
         noted_middleware(program)
     generated: list[ast.stmt] = []
@@ -801,16 +842,17 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
     layers: list[ast.stmt] = []
     layered: set[str] = set()
     firsts: dict[int, int] = {}
+    verdicts: dict[int, list[str]] = {}
     with errors.within():
         layers, layered, firsts = stacked_layers(program.apps, program.unit, anchor)
+        verdicts = {app.index: socket_verdicts(app, program.unit, REQUEST) for app in program.apps}
     for app in program.apps[1:]:
         generated += built(mounted_source(program, app, firsts), anchor)
-    for app in (a for a in program.apps if a.statuses):
+    for app in filter(picks_handler, program.apps):
         with errors.within():
             generated += built(status_source(program, app), anchor)
     generated += built(dispatch_source(program), anchor) + built(entry_source(program), anchor) + layers
-    if has_sockets(program):
-        generated += built(socket_entry_source(program), anchor)
+    generated += built(socket_entry_source(program, verdicts), anchor)
     tasks = program.scheduled.source() if program.scheduled.used else ""
     prelude = built(prelude_text(program), anchor)
     generated += built(tasks, anchor) + built(program.state_source, anchor)

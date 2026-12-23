@@ -125,19 +125,17 @@ class HttpxResponse:
 
     @property
     def encoding(self) -> str:
-        kind = self.headers.get("content-type")
-        if kind is None or "charset=" not in kind.lower():
+        charset = ttw__http_charset(self.headers.get("content-type")).lower()
+        if ttw__http_codec(charset) == "":
             return "utf-8"
-        return kind.lower().partition("charset=")[2].partition(";")[0].strip().strip("\"'")
+        return charset
 
     @property
     def text(self) -> str:
-        if self.encoding in ("iso-8859-1", "latin-1", "latin1"):
-            return self.content.decode("latin-1", errors="replace")
-        return self.content.decode("utf-8", errors="replace")
+        return ttw__http_text(self.content, self.encoding)
 
     def json(self) -> Any:
-        return ttw__json_loads(self.text)
+        return ttw__http_json(self.content)
 
     @property
     def is_informational(self) -> bool:
@@ -209,7 +207,7 @@ RAISING = r"""
 def ttw__httpx_raise(raw: HttpRaw) -> None:
     if raw.error == 0:
         return
-    if raw.error == 1:
+    if raw.error == 1 or raw.error == 13:
         raise ConnectError(raw.text)
     if raw.error == 2:
         raise ConnectTimeout(raw.text)
@@ -232,6 +230,19 @@ def ttw__httpx_raise(raw: HttpRaw) -> None:
     if raw.error == 11:
         raise DecodingError(raw.text)
     raise RuntimeError(raw.text)
+
+
+def ttw__httpx_check(method: str, headers: str, cookies: str) -> None:
+    pairs = ttw__http_given(headers)
+    if cookies != "" and not ttw__http_has(headers, "cookie"):
+        pairs.append(("Cookie", ttw__http_cookie(cookies)))
+    for name, value in pairs:
+        if not ttw__http_token(name):
+            raise LocalProtocolError(f"Illegal header name {name.encode()!r}")
+        if ttw__http_breaks(value) or "\f" in value or "\v" in value or value.strip(" \t") != value:
+            raise LocalProtocolError(f"Illegal header value {value.encode()!r}")
+    if not ttw__http_token(method):
+        raise LocalProtocolError("Illegal method characters")
 
 
 def ttw__httpx_response(raw: HttpRaw) -> HttpxResponse:
@@ -259,8 +270,11 @@ class $cls:
         follow_redirects: bool = False,
         verify: bool = True,
         max_redirects: int = 20,
+        cookies: dict[str, str] | None = None,
     ) -> None:
-        self.handle = ttw__native_net_open_client(verify)
+        jar = ttw__http_jar(cookies)
+        self.handle = ttw__native_net_open_client(verify, 1, jar)
+        self.jar = jar
         self.base_url = base_url
         self.timeout = ttw__http_limit(timeout)
         self.headers = ttw__http_merge(ttw__httpx_defaults(), headers)
@@ -281,13 +295,24 @@ class $cls:
         follow_redirects: bool | None = None,
         timeout: float | None = -1.0,
     ) -> HttpxResponse:
-        prepared = ttw__http_prepare(
-            self.base_url, url, self.headers, headers, params, json, data, content, cookies, False
-        )
+        unfit = ttw__http_unfit(json)
+        if unfit != "":
+            raise ValueError(unfit)
+        prepared = ttw__http_prepare(self.base_url, url, self.headers, headers, params, json, data, content, False)
+        jar = ttw__http_jar(cookies)
+        ttw__httpx_check(method.upper(), prepared.headers, self.jar + jar)
         wait = ttw__http_wait(timeout, self.timeout)
         follow = ttw__http_flag(follow_redirects, self.follow)
         raw = $await ttw__http_$send(
-            self.handle, method.upper(), prepared.url, prepared.headers, prepared.body, wait, follow, self.max_redirects
+            self.handle,
+            method.upper(),
+            prepared.url,
+            prepared.headers,
+            jar,
+            prepared.body,
+            wait,
+            follow,
+            self.max_redirects,
         )
         return ttw__httpx_response(raw)
 
@@ -378,9 +403,9 @@ def ttw__httpx_$verb(
     timeout: float | None = 5.0,
     verify: bool = True,
 ) -> HttpxResponse:
-    client = HttpxClient(timeout=timeout, follow_redirects=follow_redirects, verify=verify)
+    client = HttpxClient(timeout=timeout, follow_redirects=follow_redirects, verify=verify, cookies=cookies)
     try:
-        return client.$verb(url, params=params, headers=headers, cookies=cookies)
+        return client.$verb(url, params=params, headers=headers)
     finally:
         client.close()
 """
@@ -399,9 +424,9 @@ def ttw__httpx_$verb(
     timeout: float | None = 5.0,
     verify: bool = True,
 ) -> HttpxResponse:
-    client = HttpxClient(timeout=timeout, follow_redirects=follow_redirects, verify=verify)
+    client = HttpxClient(timeout=timeout, follow_redirects=follow_redirects, verify=verify, cookies=cookies)
     try:
-        return client.$verb(url, content=content, data=data, json=json, params=params, headers=headers, cookies=cookies)
+        return client.$verb(url, content=content, data=data, json=json, params=params, headers=headers)
     finally:
         client.close()
 """
@@ -421,10 +446,10 @@ def ttw__httpx_request(
     timeout: float | None = 5.0,
     verify: bool = True,
 ) -> HttpxResponse:
-    client = HttpxClient(timeout=timeout, follow_redirects=follow_redirects, verify=verify)
+    client = HttpxClient(timeout=timeout, follow_redirects=follow_redirects, verify=verify, cookies=cookies)
     try:
         return client.request(
-            method, url, params=params, headers=headers, json=json, data=data, content=content, cookies=cookies
+            method, url, params=params, headers=headers, json=json, data=data, content=content
         )
     finally:
         client.close()

@@ -8,9 +8,9 @@ from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.middle.web_model import DumpSpec
+from typethon.middle.web_model import DumpSpec, flag_masks, flag_words
 from typethon.models.aliases import refuse_elsewhere, substitute_aliases, take_aliases
-from typethon.models.annotated import annotated_hooks, changed_text_settings
+from typethon.models.annotated import annotated_hooks, changed_text_settings, keep_value
 from typethon.models.calls import RAW, FieldKeys, named_positionals, positional, raw_construct, schema_call
 from typethon.models.classes import check_arbitrary, keyed_field, plain_classes
 from typethon.models.computed import computed_decl
@@ -476,6 +476,7 @@ def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Mapping
         message = "a `before` validator gets the value as the type of the field, which a typed call always passes"
         raise error_at(value, Code.INVALID_TYPE_FORM, message)
     only_classmethod(item)
+    keep_value(item, value)
     reads = rewrite_info(item, names, fields)
     if len(a.args) == 3 and reads is None:
         raise error_at(
@@ -559,6 +560,7 @@ def read_field_serializer(item: ast.FunctionDef, call: ast.Call | None, fields: 
     names = named_fields(call, fields, "field_serializer")
     json_only = serializer_options(call, "field_serializer")
     serializer_shape(item, 2, "field_serializer")
+    keep_value(item, item.args.args[1].annotation)
     return [SerializerDecl(item.name, name, json_only, item) for name in names]
 
 
@@ -704,8 +706,8 @@ def declare(
 def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
     given = {kw.arg for kw in node.keywords}
     if decl.model_validators or decl.tracked:
-        mask = sum(1 << i for i, f in enumerate(decl.fields) if f.name in given)
-        node.keywords.append(placed(ast.keyword(GIVEN, placed(ast.Constant(mask), node)), node))
+        masks = flag_masks(GIVEN, [f.name in given for f in decl.fields])
+        node.keywords += [placed(ast.keyword(w, placed(ast.Constant(m), node)), node) for w, m in masks.items()]
     for f in decl.fields:
         if f.name not in given and f.filled is not None:
             node.keywords.append(placed(ast.keyword(f.name, copy.deepcopy(f.filled)), node))
@@ -840,13 +842,15 @@ def plain_field(f: FieldDecl) -> ast.AnnAssign:
     return placed(ast.AnnAssign(target, f.annotation, None, 1), f.node)
 
 
-def lower_class(decl: ModelDecl, scan: "Scan", diverges: bool, names: Container[str]) -> None:
+def lower_class(decl: ModelDecl, scan: "Scan", diverges: bool, decls: Mapping[str, ModelDecl]) -> None:
     node = decl.node
     own = [f for f in [*decl.fields, *decl.privates] if any(f.node is item for item in node.body)]
     body: list[ast.stmt] = [plain_field(f) for f in own]
-    if decl.tracked and decl.base is None:
-        [marked] = ast.parse(f"{SET_FIELD}: int").body
-        body.append(located(marked, node))
+    if decl.tracked:
+        base = decls.get(decl.base or "")
+        held = flag_words(SET_FIELD, len(base.fields)) if base is not None else []
+        added = flag_words(SET_FIELD, len(decl.fields))[len(held) :]
+        body += [located(ast.parse(f"{word}: int").body[0], node) for word in added]
     if allows(decl) and decl.base is None:
         body.append(extra_declaration(node))
     body += methods_of([node])
@@ -855,7 +859,7 @@ def lower_class(decl: ModelDecl, scan: "Scan", diverges: bool, names: Container[
         init_function(decl, "model_construct" in scan.used),
         *method_functions(decl, used, scan.updates, diverges, scan.mutated),
     ]
-    body += settings_functions(decl, names)
+    body += settings_functions(decl, decls)
     node.body = body
     node.bases = model_bases(node.bases, ROOTS)
     node.keywords = []

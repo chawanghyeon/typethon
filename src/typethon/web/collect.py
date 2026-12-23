@@ -38,8 +38,8 @@ from typethon.web.generators import streaming_of
 from typethon.web.ids import evaluated_id
 from typethon.web.json import response_style, without_unused_orjson
 from typethon.web.lifespan import lifespan_dependencies
-from typethon.web.lower import WebProgram, lower_program
-from typethon.web.names import SHOWN
+from typethon.web.lower import lower_program
+from typethon.web.names import CANONICAL, SHOWN
 from typethon.web.options import DOCS_OPTIONS, body_limit, docs_options, file_returns, form_limits, refuse_options
 from typethon.web.params import (
     Function,
@@ -55,6 +55,7 @@ from typethon.web.params import (
     texts_in,
     unit_of,
 )
+from typethon.web.program import WebProgram
 from typethon.web.rewrite import DEFAULT_STATUS, MEDIA, rewrite_program
 from typethon.web.routes import (
     Declared,
@@ -394,17 +395,20 @@ class Scanner(Frontends):
             app.runtime[key] = found[0]
         return given
 
-    def declare_router(self, name: str, call: ast.Call) -> None:
-        self.routers[name] = Router()
-        options = self.call_options(call)
-        refuse_options(options, "`APIRouter(...)`")
-        reject_unknown(options, ROUTER_OPTIONS, "`APIRouter(...)`")
+    def prefix_of(self, options: dict[str, ast.expr]) -> str:
         prefix = text_option(options, "prefix", self.literals) or ""
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
             raise error_at(
                 options["prefix"], Code.INVALID_ARGUMENTS, "a prefix starts with `/` and does not end with it"
             )
-        self.routers[name] = Router(prefix, self.settings_of(options))
+        return prefix
+
+    def declare_router(self, name: str, call: ast.Call) -> None:
+        self.routers[name] = Router()
+        options = self.call_options(call)
+        refuse_options(options, "`APIRouter(...)`")
+        reject_unknown(options, ROUTER_OPTIONS, "`APIRouter(...)`")
+        self.routers[name] = Router(self.prefix_of(options), self.settings_of(options))
 
     def call_options(self, call: ast.Call) -> dict[str, ast.expr]:
         if call.args:
@@ -460,9 +464,16 @@ class Scanner(Frontends):
         options = keywords(call)
         refuse_options(options, "`include_router(...)`")
         reject_unknown(options, INCLUDE_OPTIONS, "`include_router(...)`")
-        prefix = text_option(options, "prefix", self.literals) or ""
+        prefix = self.prefix_of(options)
         included = self.settings_of(options)
         for p in list(source.pending):
+            if not prefix + p.path:
+                raise error_at(
+                    call,
+                    Code.INVALID_ARGUMENTS,
+                    f"the prefix and the path of `{p.node.name}` are both empty, and a route needs one of them",
+                    help_only("give `include_router` a `prefix`, or the route a path such as `/`"),
+                )
             merged = combine(included, p.settings)
             attach(target, Pending(p.node, prefix + p.path, p.methods, p.options, merged, p.at, p.websocket))
 
@@ -526,9 +537,8 @@ class Scanner(Frontends):
             raise error_at(exception, Code.INVALID_EXCEPT, "an exception handler is registered for an exception class")
         if name in SOCKET_ERRORS:
             raise error_at(exception, Code.UNSUPPORTED_SYNTAX, f"a handler for `{name}` is not supported yet")
-        kept = "HTTPException" if name == "StarletteHTTPException" else name
-        app.handlers[kept] = function
-        self.typed_handler(function, kept)
+        app.handlers[name] = function
+        self.typed_handler(function, CANONICAL.get(name, name))
 
     def decorated(self, node: Function) -> None:
         kept: list[ast.expr] = []
@@ -600,7 +610,7 @@ class Scanner(Frontends):
         methods = self.literals.value(d.options["methods"]) if "methods" in d.options else ["GET"]
         if not isinstance(methods, list) or not methods or not all(isinstance(m, str) for m in methods):
             raise error_at(d.at, Code.INVALID_ARGUMENTS, "`methods` is a list of HTTP method names")
-        return tuple(str(m).upper() for m in methods)
+        return tuple(sorted({str(m).upper() for m in methods}))
 
     def add_route(self, router: Router, d: Declared) -> None:
         refuse_options(d.options, "a route")
@@ -743,6 +753,7 @@ class Scanner(Frontends):
             flags,
             disabled,
             style=self.json_style(chosen),
+            explicit=chosen is not None and response_style(self.unit, chosen) is None,
         )
 
     def json_style(self, e: ast.expr | None) -> int:
@@ -827,7 +838,7 @@ class Scanner(Frontends):
             out.model,
             out.flags,
             out.unmodeled,
-            "status_code" in p.options,
+            out.explicit,
             app.index,
             out.stream,
             out.style,

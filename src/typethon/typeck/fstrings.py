@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.format_spec import field
+from typethon.middle.format_spec import field, wrap_field
 from typethon.middle.types import (
     EXCEPTION,
     LIBRARY,
@@ -39,7 +39,7 @@ class FStrings(CheckContext):
             return self.formatted(v)
         spoken = self.enum_text(v.value, t) if v.conversion in (-1, ord("s")) else None
         if spoken is not None:
-            v.value = spoken
+            wrap_field(v, spoken)
             t = self.expr(spoken, None, Mode.READ)
         if v.conversion == -1 and isinstance(t, EnumT) and self.enums[t.name].prints_value:
             t = self.held_value(v.value, t)

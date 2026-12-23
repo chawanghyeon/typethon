@@ -460,7 +460,7 @@ static tt_str tt_float_hex(double x, int line) {
 static bool tt_word_is(const char *q, size_t n, const char *word) {
     if (n != strlen(word)) return false;
     for (size_t i = 0; i < n; i++)
-        if (tolower((unsigned char)q[i]) != word[i]) return false;
+        if (tt_tolower((unsigned char)q[i]) != word[i]) return false;
     return true;
 }
 
@@ -475,16 +475,16 @@ static double tt_float_fromhex(tt_str *s, int line) {
     if (rest >= 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
     const char *m = p;
     int digits = 0;
-    for (; m < end && isxdigit((unsigned char)*m); m++) digits++;
+    for (; m < end && tt_isxdigit((unsigned char)*m); m++) digits++;
     if (m < end && *m == '.') {
-        for (m++; m < end && isxdigit((unsigned char)*m); m++) digits++;
+        for (m++; m < end && tt_isxdigit((unsigned char)*m); m++) digits++;
     }
     bool ok = digits > 0;
     if (ok && m < end && (*m == 'p' || *m == 'P')) {
         m++;
         if (m < end && (*m == '+' || *m == '-')) m++;
         const char *first = m;
-        while (m < end && isdigit((unsigned char)*m)) m++;
+        while (m < end && tt_isdigit((unsigned char)*m)) m++;
         ok = m > first;
     }
     if (!ok || m != end) {

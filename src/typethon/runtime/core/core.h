@@ -1,7 +1,6 @@
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
 #endif
-#include <ctype.h>
 #include <errno.h>
 #include <math.h>
 #include <poll.h>
@@ -24,6 +23,15 @@ typedef struct tt_str {
 } tt_str;
 
 static tt_str tt_no_str(void) { return (tt_str){(char *)tt_literals, 0, 0}; }
+
+static int tt_isdigit(int c) { return c >= '0' && c <= '9'; }
+static int tt_isupper(int c) { return c >= 'A' && c <= 'Z'; }
+static int tt_islower(int c) { return c >= 'a' && c <= 'z'; }
+static int tt_isalpha(int c) { return tt_isupper(c) || tt_islower(c); }
+static int tt_isalnum(int c) { return tt_isalpha(c) || tt_isdigit(c); }
+static int tt_isspace(int c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+static int tt_tolower(int c) { return tt_isupper(c) ? c + ('a' - 'A') : c; }
+static int tt_isxdigit(int c) { return tt_isdigit(c) || (tt_tolower(c) >= 'a' && tt_tolower(c) <= 'f'); }
 
 static bool tt_is_continuation(unsigned char c) { return (c & 0xC0) == 0x80; }
 

@@ -11,6 +11,7 @@ from typethon.syntax.astutil import (
     Shadowing,
     called_name,
     is_class_in,
+    is_docstring,
     loaded,
     membership,
     only_name,
@@ -244,6 +245,7 @@ def data_functions(owner: str, members: list[str], values: list[ast.expr], init:
 
 def class_members(node: ast.ClassDef) -> tuple[list[ast.Assign], list[ast.FunctionDef]] | None:
     members, methods, others = class_parts(node)
+    others = [item for item in others if not is_docstring(item)]
     waiting = next((item for item in others if isinstance(item, ast.AsyncFunctionDef)), None)
     if waiting is not None:
         raise error_at(waiting, Code.INVALID_CLASS_DEFINITION, "a method of an enum cannot be `async`")
@@ -349,7 +351,7 @@ def lower_enum(node: ast.ClassDef, errors: Diagnostics) -> Lowered | None:
     shown: tuple[str, ...] = ()
     if inits or any(not plain_value(m.value) for m in kept):
         shown = data_enum(node, kept, names, inits, lifts)
-    node.body = list(kept)
+    node.body = [*node.body[: is_docstring(node.body[0])], *kept]
     tool = EnumTool(lifts.methods, lifts.properties, aliases, lifts.text, lifts.properties.get("value", ""), shown)
     vars(node)["enum_tool"] = tool
     return Lowered(Info(node.name, len(names), aliases, lifts.statics), lifts.functions)

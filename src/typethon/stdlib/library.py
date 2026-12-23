@@ -118,6 +118,7 @@ CHAINED = "`chain` takes up to four inputs; give more as one list to `chain.from
 PRODUCT = ("itertools", "product")
 COUNTER = ("collections", "Counter")
 NAMEDTUPLE = ("collections", "namedtuple")
+OWNERS = {("gzip", "error"): ("zlib", "error")}
 CHAIN_MAP = ("collections", "ChainMap")
 FORMS: dict[Key, str] = {
     ("operator", "itemgetter"): "as a call such as `key=itemgetter(1)`, which becomes a lambda",
@@ -352,6 +353,7 @@ class Names:
         self.factories: dict[str, Factory] = {}
 
     def __call__(self, key: Key, shown: str | None = None) -> str:
+        key = OWNERS.get(key, key)
         base, suffix = sibling_of(key[1])
         if key not in self.internal and suffix:
             self.internal[key] = self((key[0], base)) + suffix
@@ -691,7 +693,7 @@ def include_library(tree: ast.Module, errors: Diagnostics, executable: bool = Tr
     errors.library_at = span_of(imports.statements[0][0])
 
 
-def distinct_imports(statements: list[ast.stmt], seen: set[tuple[str | None, str]]) -> list[ast.stmt]:
+def distinct_statements(statements: list[ast.stmt], seen: set[tuple[str | None, str]]) -> list[ast.stmt]:
     out: list[ast.stmt] = []
     for stmt in statements:
         if isinstance(stmt, ast.Import | ast.ImportFrom):
@@ -700,6 +702,10 @@ def distinct_imports(statements: list[ast.stmt], seen: set[tuple[str | None, str
             seen |= {(module, a.name) for a in stmt.names}
             if not stmt.names:
                 continue
+        elif isinstance(stmt, ast.ClassDef):
+            if (None, stmt.name) in seen:
+                continue
+            seen.add((None, stmt.name))
         out.append(stmt)
     return out
 
@@ -713,5 +719,5 @@ def splice(body: list[ast.stmt], imports: Imports, used: dict[str, set[str]], na
         if imports.module_of(stmt) is None:
             out.append(stmt)
         else:
-            out += distinct_imports(placed_at.get(id(stmt), []), seen)
+            out += distinct_statements(placed_at.get(id(stmt), []), seen)
     return out

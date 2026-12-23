@@ -6,7 +6,7 @@ import pytest
 from support.native import harness_c
 
 from typethon import driver
-from typethon.codegen.json import json_prelude
+from typethon.codegen.models import json_prelude
 
 HARNESS = """int main(void) {
     char top;

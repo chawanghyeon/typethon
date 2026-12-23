@@ -1,6 +1,6 @@
 import dataclasses
 
-from typethon.middle.types import BOOL, ClassT, Fields, Kind, OptT, TupleT, Type, is_copy
+from typethon.middle.types import BOOL, ClassT, Fields, IterT, Kind, OptT, TupleT, Type, is_copy
 from typethon.mir.body import (
     Assign,
     Await,
@@ -66,7 +66,7 @@ def assigns(node: Statement | Terminator) -> list[Path]:
 
 
 def tracked_paths(body: Body) -> list[Path]:
-    owned = {i for i, decl in enumerate(body.locals) if i and decl.owns_heap}
+    owned = {i for i, decl in enumerate(body.locals) if decl.owns_heap}
     paths: dict[Path, None] = {(i, ()): None for i in sorted(owned)}
     for block in body.blocks:
         for node in [*block.statements, block.terminator]:
@@ -210,13 +210,15 @@ class DropElaborator:
             self.body.blocks.append(BasicBlock(born, Goto(block.terminator.target)))
             block.terminator = dataclasses.replace(block.terminator, target=len(self.body.blocks) - 1)
 
-    def unwind_states(self) -> list[tuple[BasicBlock, BlockId, State]]:
+    def cleanup_edges(self) -> list[tuple[BasicBlock, BlockId, State]]:
+        bases = {unwind_of(block.terminator) for block in self.body.blocks}
         edges: list[tuple[BasicBlock, BlockId, State]] = []
         for b, block in enumerate(self.body.blocks):
-            cleanup = unwind_of(block.terminator)
+            term = block.terminator
+            cleanup = term.target if isinstance(term, Goto) and term.target in bases else unwind_of(term)
             if cleanup is not None:
                 before = states_before(self.body, self.analysis, self.entry, b)[-1]
-                edges.append((block, cleanup, self.analysis.unwind(before, block.terminator, cleanup)))
+                edges.append((block, cleanup, self.analysis.unwind(before, term, cleanup)))
         return edges
 
     def drop_tree(self, live: list[Drop], base: BlockId, state: tuple[Paths, Paths], tree: Tree) -> BlockId:
@@ -239,7 +241,7 @@ class DropElaborator:
         return by_bit
 
     def build_drop_trees(self) -> None:
-        edges = self.unwind_states()
+        edges = self.cleanup_edges()
         bases = list(dict.fromkeys(base for _, base, _ in edges))
         pending = {base: self.pending_drops(base) for base in bases}
         for base in bases:
@@ -253,9 +255,10 @@ class DropElaborator:
                 live = [d for _, d in sorted(d for bit in set_bits(state[0]) for d in pending[base].get(bit, []))]
                 for d in live:
                     rank.setdefault(d.place.local, len(rank))
-                live.sort(key=lambda d: rank[d.place.local])
-                unwind = self.drop_tree(live, base, state, trees[base])
-                block.terminator = dataclasses.replace(block.terminator, unwind=unwind)
+                live.sort(key=lambda d: (isinstance(self.body.locals[d.place.local].ty, IterT), rank[d.place.local]))
+                entry = self.drop_tree(live, base, state, trees[base])
+                name = "target" if isinstance(block.terminator, Goto) else "unwind"
+                block.terminator = dataclasses.replace(block.terminator, **{name: entry})
         if edges:
             self.entry = solve(self.body, self.analysis)
 

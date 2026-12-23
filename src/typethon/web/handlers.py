@@ -1,10 +1,11 @@
 import ast
 import copy
 import json
+import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
-from typethon.middle.web_model import ParamKind, RouteParam, RouteSpec
+from typethon.middle.web_model import ModelFlags, ParamKind, RouteParam, RouteSpec
 from typethon.syntax.astutil import (
     OwnStatements,
     assigned_target,
@@ -72,19 +73,21 @@ def written_keys(e: ast.Dict) -> bool:
 
 
 class JsonText:
-    def __init__(self, ann: ast.expr | None, python: bool) -> None:
+    def __init__(self, ann: ast.expr | None, python: bool, explicit: bool = False) -> None:
         self.ann = None if ann is None else unquoted(ann)
         self.python = python
+        self.kind = "fielded" if explicit else "dump"
 
     def leaf(self, e: ast.expr, ann: ast.expr | None) -> list[Part]:
         e = kept_items(e)
         if self.python:
             return [intrinsic_call("json", [e], e)]
-        return [intrinsic_call("dump", [e, literal_node(tree_text(ann) if ann is not None else "", e)], e)]
+        return [intrinsic_call(self.kind, [e, literal_node(tree_text(ann) if ann is not None else "", e)], e)]
 
     def literal(self, e: ast.Constant, ann: ast.expr | None) -> bool:
         if ann is None:
-            return isinstance(e.value, str | int | None) or (self.python and isinstance(e.value, float))
+            finite = isinstance(e.value, float) and math.isfinite(e.value)
+            return isinstance(e.value, str | int | None) or (self.python and finite)
         return isinstance(ann, ast.Name) and type(e.value) is LITERALS.get(ann.id)
 
     def parts(self, e: ast.expr, ann: ast.expr | None) -> list[Part]:
@@ -147,7 +150,8 @@ class RouteReturns(OwnStatements):
         self.streams = 0
         self.pour: list[ast.stmt] = []
         self.request = REQUEST
-        self.python = spec.unmodeled or (returns is None and spec.model is None)
+        self.python = spec.python = spec.stream is None and (spec.unmodeled or (returns is None and spec.model is None))
+        spec.flags = ModelFlags() if self.python else spec.flags
         either = spec.unmodeled and mentions(returns, {"WebResponse"})
         self.returns = None if untyped(returns) or either else returns
         self.model = "" if spec.model is None or untyped(spec.model) else tree_text(spec.model)
@@ -178,7 +182,7 @@ class RouteReturns(OwnStatements):
     def answer(self, value: ast.expr) -> ast.Call:
         request = loaded(self.request, value)
         if self.plain and composed(value):
-            text = JsonText(self.returns, self.python).text(value)
+            text = JsonText(self.returns, self.python, self.spec.explicit).text(value)
             return intrinsic_call("text", [request, text, *self.details(value)], value)
         context = self.returns if self.returns is not None else spec_model(self.spec) if blank(value) else None
         ann = literal_node(tree_text(context) if context is not None else "", value)

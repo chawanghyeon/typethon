@@ -660,11 +660,11 @@ static int tt_wurl_body(tt_wurl *u, const tt_wrules *r, const char *b, int64_t n
 
 static int tt_wurl_core(const char *s, int64_t n, const tt_wrules *r, tt_wurl *u) {
     int64_t at = 0;
-    if (n == 0 || !isalpha((unsigned char)s[0])) return TT_WU_RELATIVE;
-    while (at < n && (isalnum((unsigned char)s[at]) || (s[at] != 0 && strchr("+-.", s[at]) != NULL))) at++;
+    if (n == 0 || !tt_isalpha((unsigned char)s[0])) return TT_WU_RELATIVE;
+    while (at < n && (tt_isalnum((unsigned char)s[at]) || (s[at] != 0 && strchr("+-.", s[at]) != NULL))) at++;
     if (at >= n || s[at] != ':') return TT_WU_RELATIVE;
     for (int64_t i = 0; i < at; i++) {
-        char c = (char)tolower((unsigned char)s[i]);
+        char c = (char)tt_tolower((unsigned char)s[i]);
         tt_text_put(&u->out, &c, 1);
     }
     u->scheme_end = at;

@@ -104,6 +104,7 @@ static void *tt_hc_tls_context(bool verify, char *why, size_t room) {
         return NULL;
     }
     tt_hc_tls.ctx_ctrl(ctx, 33, 3, NULL);
+    tt_hc_tls.ctx_ctrl(ctx, 123, 0x0303, NULL);
     tt_hc_tls.ctx_verify(ctx, verify ? 1 : 0, NULL);
     if (!verify) return ctx;
     tt_hc_tls.ctx_paths(ctx);
@@ -129,9 +130,10 @@ static void *tt_hc_tls_session(void *ctx, int fd, const char *host, bool verify)
     bool address = tt_hc_is_address(host);
     if (!address) tt_hc_tls.ssl_ctrl(ssl, 55, 0, (void *)host);
     if (!verify) return ssl;
-    if (address) tt_hc_tls.param_ip(tt_hc_tls.ssl_param(ssl), host);
-    else tt_hc_tls.ssl_host(ssl, host);
-    return ssl;
+    int named = address ? tt_hc_tls.param_ip(tt_hc_tls.ssl_param(ssl), host) : tt_hc_tls.ssl_host(ssl, host);
+    if (named == 1) return ssl;
+    tt_hc_tls.ssl_free(ssl);
+    return NULL;
 }
 
 static void tt_hc_tls_describe(void *ssl, char *out, size_t room) {

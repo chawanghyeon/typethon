@@ -1,15 +1,8 @@
 #include <sys/stat.h>
 
-static char *tt_send_path(const tt_str *path) {
-    char *p = tt_alloc((size_t)tt_size(1, path->len, 1));
-    if (path->len > 0) memcpy(p, path->ptr, (size_t)path->len);
-    p[path->len] = 0;
-    return p;
-}
-
 static int64_t tt_web_file_size(tt_str *path, int line) {
-    (void)line;
-    char *p = tt_send_path(path);
+    char *p = tt_path_cstr(path, line);
+    if (p == NULL) return 0;
     struct stat st;
     int64_t found = -3;
     if (stat(p, &st) != 0) found = errno == ENOENT ? -1 : -3;
@@ -19,8 +12,9 @@ static int64_t tt_web_file_size(tt_str *path, int line) {
     return found;
 }
 
-static bool tt_send_stat(tt_str *path, struct stat *st) {
-    char *p = tt_send_path(path);
+static bool tt_send_stat(tt_str *path, struct stat *st, int line) {
+    char *p = tt_path_cstr(path, line);
+    if (p == NULL) return false;
     bool found = stat(p, st) == 0;
     tt_free(p);
     return found;
@@ -36,8 +30,8 @@ static void tt_send_mtime(const struct stat *st, int64_t *sec, int64_t *nsec) {
 #endif
 }
 
-static bool tt_send_modified(tt_str *path, struct stat *st, int64_t *sec, int64_t *nsec) {
-    if (!tt_send_stat(path, st)) return false;
+static bool tt_send_modified(tt_str *path, struct stat *st, int64_t *sec, int64_t *nsec, int line) {
+    if (!tt_send_stat(path, st, line)) return false;
     tt_send_mtime(st, sec, nsec);
     return true;
 }
@@ -51,10 +45,10 @@ static void tt_send_hex(const unsigned char *bytes, int64_t n, char *out) {
     out[n * 2] = 0;
 }
 
-static tt_str tt_send_header(tt_str *path, bool etag) {
+static tt_str tt_send_header(tt_str *path, bool etag, int line) {
     struct stat st;
     int64_t sec = 0, nsec = 0;
-    if (!tt_send_modified(path, &st, &sec, &nsec)) return tt_no_str();
+    if (!tt_send_modified(path, &st, &sec, &nsec, line)) return tt_no_str();
     char number[64], message[128], text[48];
     if (!etag) {
         if ((nsec + 500) / 1000 >= 1000000) sec += 1;
@@ -73,18 +67,16 @@ static tt_str tt_send_header(tt_str *path, bool etag) {
 }
 
 static tt_str tt_web_file_etag(tt_str *path, int line) {
-    (void)line;
-    return tt_send_header(path, true);
+    return tt_send_header(path, true, line);
 }
 
 static tt_str tt_web_file_date(tt_str *path, int line) {
-    (void)line;
-    return tt_send_header(path, false);
+    return tt_send_header(path, false, line);
 }
 
 static tt_bytes tt_web_file_range(tt_str *path, int64_t start, int64_t end, int line) {
-    (void)line;
-    char *p = tt_send_path(path);
+    char *p = tt_path_cstr(path, line);
+    if (p == NULL) return tt_no_str();
     FILE *f = fopen(p, "rb");
     tt_free(p);
     if (f == NULL) return tt_bytes_new("", 0);

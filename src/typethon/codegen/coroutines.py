@@ -50,7 +50,7 @@ def spawn_prototypes(t: CoroT) -> list[str]:
 
 
 def struct_def(name: str, fields: list[str]) -> str:
-    return f"struct {name} {{ int32_t state; {' '.join(f'{f};' for f in fields)} }};"
+    return f"struct {name} {{ int32_t state; TT_PARKED {' '.join(f'{f};' for f in fields)} }};"
 
 
 def creation(name: str, prototype: str, arg_count: int) -> str:
@@ -58,21 +58,47 @@ def creation(name: str, prototype: str, arg_count: int) -> str:
     return f"{prototype} {{ return ({name}){{.state = 0{stored}}}; }}"
 
 
+def cancelled(a: Await) -> str:
+    return f'tt_raise(TT_CANCELLED_ERROR, "", {a.span.line});'
+
+
+def entered(k: int, unwind: int | None, following: str) -> str:
+    return f"    case {k}: TT_UNPARK(g) if (closing) goto bb{unwind}; {following}"
+
+
 def resumed(k: int, block: int, a: Await, leaf: bool) -> str:
-    stop = f'if (tt_cancel_taken(task)) {{ tt_raise(TT_CANCELLED_ERROR, "", {a.span.line}); goto bb{a.unwind}; }} '
-    return f"    case {k}: if (closing) goto bb{a.unwind}; {stop if leaf else ''}goto bb{block};"
+    stop = f"if (tt_cancel_taken(task)) {{ {cancelled(a)} goto bb{a.unwind}; }} "
+    return entered(k, a.unwind, f"{stop if leaf else ''}goto bb{block};")
 
 
 def dispatch(body: Body, leaves: set[int]) -> list[str]:
     cases = [resumed(k, b, a, b in leaves) for k, (b, a) in enumerate(suspensions(body), 1)]
     return [
-        "    (void)task; (void)closing;",
+        "    (void)task; (void)closing; TT_ENTER",
         "    switch (g->state) {",
         "    case 0: goto bb0;",
         *cases,
         "    default: return true;",
         "    }",
     ]
+
+
+def undriven(a: Await) -> str:
+    ignored = f'tt_raise(TT_RUNTIME_ERROR, "coroutine ignored GeneratorExit", {a.span.line});'
+    return f"if (!task) {{ {ignored} goto bb{a.unwind}; }}"
+
+
+def limit_raised(a: Await, limit: str) -> str:
+    return f"tt_limit_raise({limit}, task, {a.span.line});"
+
+
+def limited(a: Await, limit: str, dropped: str, leaf: bool) -> str:
+    late = f'{dropped} tt_raise(TT_TIMEOUT_ERROR, "", {a.span.line}); goto bb{a.unwind};'
+    entry = f"if (({limit})->due == 0) {{ {late} }}"
+    if not leaf:
+        return f"{entry} tt_limit_poll({limit}, task);"
+    stopped = f"{cancelled(a)} {limit_raised(a, limit)} goto bb{a.unwind};"
+    return f"{entry} if (tt_limit_poll({limit}, task) && tt_cancel_taken(task)) {{ {stopped} }}"
 
 
 def poll_function(t: CoroT) -> str:
@@ -127,10 +153,8 @@ def run_function(t: CoroT, result: Type) -> str:
     read = f"r = *({ctype(result)} *)h->result; *(int32_t *)h->frame = {TAKEN};"
     found = "" if result == NONE else f"if (!tt_unwinding && h->task.state == TT_TASK_DONE) {{ {read} }}"
     ret = "" if result == NONE else "return r;"
-    return (
-        f"{run_prototype(t, result)} {{ tt_handle *h = tt_new_{mangle(t)}(f); {taken} tt_run_end(h); {found} "
-        f"tt_handles_free_all(); {ret} }}"
-    )
+    made = f"tt_handle *h = tt_new_{mangle(t)}(f);"
+    return f"{run_prototype(t, result)} {{ {made} {taken} tt_run_end(h); {found} {ret} }}"
 
 
 def declarations(t: CoroT, result: Type) -> list[str]:
@@ -150,7 +174,7 @@ def result_of(handle: str, t: Type) -> str:
     return f"*({ctype(t)} *){handle}->result"
 
 
-def taken_join(dest: str, joined: str, result: Type, unwind: int) -> list[str]:
+def taken_join(dest: str, joined: str, result: Type, unwind: int | None) -> list[str]:
     job = f"{joined}.job"
     if is_copy(result):
         return [f"{dest} = {result_of(job, result)};"]
@@ -167,12 +191,14 @@ def taken_gather(dest: str, gathered: str, target: Type, parts: tuple[Type, ...]
     return [f"{s} {dest}.f{i} = v; }}" for i, s in enumerate(steps)]
 
 
-def taken_gather_list(dest: str, gathered: str, target: Type) -> list[str]:
+def taken_gather_list(dest: str, gathered: str, target: Type, unwind: int | None) -> list[str]:
     assert isinstance(target, ListT)
     item, m = target.elem, mangle(target)
     jobs = f"{gathered}.jobs"
-    take = f"{claimed(f'{jobs}[i]', item)} {dest}.data[i] = {result_of(f'{jobs}[i]', item)};"
+    take = f"{dest}.data[i] = {result_of(f'{jobs}[i]', item)};"
+    claim = [] if is_copy(item) else [f"if (!tt_jobs_claim({jobs}, {gathered}.n)) goto bb{unwind};"]
     return [
+        *claim,
         f"{dest} = tt_new_{m}({gathered}.n);",
         f"for (int64_t i = 0; i < {gathered}.n; i++) {{ {take} }}",
         f"{dest}.len = {gathered}.n;",

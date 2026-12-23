@@ -74,9 +74,15 @@ class Bindings:
     def __init__(self) -> None:
         self.keys: dict[ast.Name, str] = {}
         self.handlers: dict[ast.ExceptHandler, str] = {}
+        self.hidden: dict[ast.ExceptHandler, str] = {}
 
     def key(self, n: ast.Name) -> str:
         return self.keys.get(n, n.id)
+
+    def rebinds(self, handler: ast.ExceptHandler) -> bool:
+        key = self.handlers.get(handler)
+        named = [] if key is None else self.names_in(handler.body, {key})
+        return any(not isinstance(n.ctx, ast.Load) for n in named)
 
     def names_in(self, roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
         return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
@@ -118,6 +124,7 @@ class Gather(Enum):
     MAX = "max"
     POUR = "pour"
     MERGE = "merge"
+    UNITE = "unite"
 
 
 class DictView(Enum):
@@ -431,6 +438,7 @@ class Intrinsic(Enum):
     ADD_NOTE = "add_note"
     EXC_OF = "exc_of"
     EXC_HELD = "exc_held"
+    UNHANDLE = "unhandle"
     SQLITE_PACK = "sqlite_pack"
     SQLITE_PACKS = "sqlite_packs"
     SQLITE_ONE = "sqlite_one"
@@ -817,6 +825,7 @@ class Enumeration:
     mixin: str = ""
     prints_value: bool = False
     tools: EnumTool = field(default_factory=EnumTool, compare=False, repr=False)
+    doc: str | None = field(default=None, compare=False, repr=False)
 
     def value_type(self) -> Type:
         return STR if isinstance(self.values[0], str) else INT
@@ -927,6 +936,10 @@ class Program:
 
     def boxed(self) -> set[str]:
         return boxed_classes(self.classes)
+
+    def thrown_into(self) -> set[str]:
+        thrown = [self.types[call.args[0]] for call, target in self.calls.items() if target is Intrinsic.THROW]
+        return {t.func for t in thrown if isinstance(t, IterT)}
 
     def chain(self, name: str) -> list[str]:
         base = self.classes[name].base

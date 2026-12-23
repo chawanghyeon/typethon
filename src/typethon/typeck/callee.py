@@ -42,6 +42,7 @@ from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
+    JSONV,
     NONE,
     PRIMS,
     STR,
@@ -367,7 +368,9 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
             return STR
         text, target = e.args
         self.arguments[e] = [text]
-        self.args(e, [(STR, Mode.READ)], f"`{name}`")
+        given = self.only_argument(e, name)
+        if given not in (STR, JSONV):
+            raise error_at(text, Code.INVALID_ARGUMENT_TYPE, f"`{name}` reads a `str` or an `Any`, not {show(given)}")
         self.calls[e] = Intrinsic.MODEL_LOADS
         return self.resolve(target)
 
@@ -665,12 +668,16 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
             if (intrinsic, left, right) not in CONVERSIONS:
                 raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(left)} and {show(right)}")
             return CONVERSIONS[(intrinsic, left, right)].result
-        (t,) = self.args(e, [(None, Mode.READ)], f"`{name}`")
+        t = self.only_argument(e, name)
         spoken = self.enum_text(e.args[0], t) if intrinsic is Intrinsic.STR else None
         if spoken is not None:
             e.args[0] = spoken
             return self.builtin(e, name)
         return self.builtin_result(e, name, t)
+
+    def only_argument(self, e: ast.Call, name: str) -> Type:
+        [given] = self.args(e, [(None, Mode.READ)], f"`{name}`")
+        return given
 
     def builtin_result(self, e: ast.Call, name: str, t: Type) -> Type:
         intrinsic = Intrinsic(name)

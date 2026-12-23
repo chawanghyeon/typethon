@@ -29,7 +29,6 @@ FS_CALLS: dict[str, tuple[tuple[Type, ...], Type | str]] = {
     "getcwd": ((), STR),
     "env": ((STR,), STR),
     "expanduser": ((STR,), STR),
-    "realpath": ((STR, BOOL), STR),
     "readlink": ((STR,), STR),
     "mkdir": ((STR, INT), NONE),
     "rmdir": ((STR,), NONE),

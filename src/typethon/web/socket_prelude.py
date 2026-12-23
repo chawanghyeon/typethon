@@ -11,7 +11,7 @@ class WebSocketException(Exception):
         self.reason = reason
 
 
-class WebSocketRequestValidationError(ValueError):
+class WebSocketRequestValidationError(Exception):
     def __init__(self, errors_json: str) -> None:
         super().__init__(errors_json)
         self.errors_json = errors_json

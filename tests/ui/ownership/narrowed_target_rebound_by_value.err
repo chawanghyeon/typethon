@@ -1,0 +1,8 @@
+error[invalid-assignment]: this gives `n` another value, so `n.next.value` is no longer the one tested
+  --> narrowed_target_rebound_by_value.py:15:24
+   |
+15 |         n.next.value = (n := Node(3, None)).value
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: assign `n` in a statement of its own, and test it again
+
+1 error

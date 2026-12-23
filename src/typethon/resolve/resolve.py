@@ -51,8 +51,11 @@ class Resolver:
     def generic(self, node: ast.AST) -> None:
         self.visit_all(ast.iter_child_nodes(node))
 
+    def innermost(self, name: str) -> str | None:
+        return next((rib[name] for rib in reversed(self.ribs) if name in rib), None)
+
     def scope_Name(self, n: ast.Name) -> None:
-        key = vars(n).get("slot") or next((rib[n.id] for rib in reversed(self.ribs) if n.id in rib), None)
+        key = vars(n).get("slot") or self.innermost(n.id)
         if key is not None:
             self.bindings.keys[n] = key
         elif is_store(n) and n.id not in self.globals:
@@ -108,6 +111,7 @@ class Resolver:
         self.visit_all([] if h.type is None else [h.type])
         rib = {}
         if h.name is not None:
+            self.bindings.hidden[h] = self.innermost(h.name) or h.name
             rib[h.name] = self.bindings.handlers[h] = h.name + self.fresh()
             self.caught.add(h.name)
         self.ribs.append(rib)

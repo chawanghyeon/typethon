@@ -20,7 +20,7 @@ LIBRARIES = {
         ("bcrypt_core", "argon_core", "pwdlib"),
     ),
     "pwdlib.exceptions": Library(
-        {"PwdlibError": "PwdlibError", "UnknownHashError": "UnknownHashError"},
+        {name: name for name in ("PwdlibError", "UnknownHashError", "HashGenerationError", "HashVerificationError")},
         {},
         ("bcrypt_core", "argon_core", "pwdlib"),
     ),
@@ -42,34 +42,36 @@ SHOWN = {
 HASHERS = {"Argon2Hasher": "argon2", "BcryptHasher": "bcrypt"}
 SCHEMES = ("bcrypt",)
 
-BCRYPT_CORE = """
+BCRYPT_CORE = f"""
+def ttw__bcrypt_run(password: bytes, setting: bytes) -> bytes:
+    if len(password) > 72:
+        raise ValueError("{TOO_LONG}")
+    return ttw__native_bcrypt_hash(password, setting)
+
+
 def ttw__bcrypt_make(password: bytes, rounds: int, prefix: bytes) -> str:
     raw: bytes = ttw__native_random_bytes(16)
     setting: bytes = ttw__native_bcrypt_salt(raw, rounds, prefix)
-    done: bytes = ttw__native_bcrypt_hash(password, setting)
-    return done.decode("ascii")
+    return ttw__bcrypt_run(password, setting).decode("ascii")
 
 
 def ttw__bcrypt_check(password: bytes, hashed: str) -> bool:
-    expected: bytes = hashed.encode("ascii")
-    done: bytes = ttw__native_bcrypt_hash(password, expected)
-    return ttw__native_equal(done, expected)
+    expected: bytes = hashed.encode("utf-8")
+    return ttw__native_equal(ttw__bcrypt_run(password, expected), expected)
 
 
 def ttw__bcrypt_known(hashed: str) -> bool:
     return hashed.startswith("$2a$") or hashed.startswith("$2b$") or hashed.startswith("$2y$")
 """
 
-BCRYPT = f"""
+BCRYPT = """
 def _bcrypt_gensalt(rounds: int = 12, prefix: bytes = b"2b") -> bytes:
     raw: bytes = ttw__native_random_bytes(16)
     return ttw__native_bcrypt_salt(raw, rounds, prefix)
 
 
 def _bcrypt_hashpw(password: bytes, salt: bytes) -> bytes:
-    if len(password) > 72:
-        raise ValueError("{TOO_LONG}")
-    return ttw__native_bcrypt_hash(password, salt)
+    return ttw__bcrypt_run(password, salt)
 
 
 def _bcrypt_checkpw(password: bytes, hashed_password: bytes) -> bool:
@@ -118,35 +120,46 @@ def ttw__argon_field(text: str, name: str) -> tuple[bool, int]:
     return ttw__argon_number(text[len(name) + 1 :])
 
 
-def ttw__argon_check(password: bytes, encoded: str) -> bool:
+def ttw__argon_version(parts: list[str]) -> tuple[bool, int]:
+    if len(parts) > 3 and parts[2].startswith("v="):
+        return ttw__argon_field(parts[2], "v")
+    return (len(parts) > 2, 16)
+
+
+def ttw__argon_settings(encoded: str) -> tuple[bool, list[int], list[str]]:
     parts = encoded.split("$")
-    if (len(parts) != 5 and len(parts) != 6) or parts[0] != "":
-        return False
-    version = 16
-    shift = 0
-    if len(parts) == 6:
-        shift = 1
-        found, version = ttw__argon_field(parts[2], "v")
-        if not found:
-            return False
-    settings = parts[2 + shift].split(",")
+    found, version = ttw__argon_version(parts)
+    if not found or parts[0] != "" or ttw__argon_kind(parts[1]) < 0:
+        return (False, [], [])
+    at = 3 if parts[2].startswith("v=") else 2
+    settings = parts[at].split(",")
     if len(settings) != 3:
-        return False
+        return (False, [], [])
     ok_m, memory = ttw__argon_field(settings[0], "m")
     ok_t, time = ttw__argon_field(settings[1], "t")
     ok_p, lanes = ttw__argon_field(settings[2], "p")
-    kind = ttw__argon_kind(parts[1])
-    if not (ok_m and ok_t and ok_p) or kind < 0:
-        return False
-    ok_s, salt = ttw__argon_unb64(parts[3 + shift])
-    ok_h, expected = ttw__argon_unb64(parts[4 + shift])
+    return (ok_m and ok_t and ok_p, [ttw__argon_kind(parts[1]), version, time, memory, lanes], parts[at + 1 :])
+
+
+def ttw__argon_known(encoded: str) -> bool:
+    ok, settings, rest = ttw__argon_settings(encoded)
+    if not ok or len(rest) == 0:
+        return ok
+    digest = "$".join(rest[1:])
+    return rest[0] != "" and (len(rest) == 1 or (digest != "" and "\\n" not in digest))
+
+
+def ttw__argon_check(password: bytes, encoded: str) -> bool:
+    ok, settings, rest = ttw__argon_settings(encoded)
+    if not ok or len(rest) != 2:
+        raise ValueError("Decoding failed")
+    ok_s, salt = ttw__argon_unb64(rest[0])
+    ok_h, expected = ttw__argon_unb64(rest[1])
     if not (ok_s and ok_h):
-        return False
-    tag: bytes = b""
-    try:
-        tag = ttw__native_argon2(password, salt, b"", b"", time, memory, lanes, len(expected), kind, version)
-    except ValueError:
-        return False
+        raise ValueError("Decoding failed")
+    tag: bytes = ttw__native_argon2(
+        password, salt, b"", b"", settings[2], settings[3], settings[4], len(expected), settings[0], settings[1]
+    )
     return ttw__native_equal(tag, expected)
 """
 
@@ -159,6 +172,14 @@ class UnknownHashError(PwdlibError):
     pass
 
 
+class HashGenerationError(PwdlibError):
+    pass
+
+
+class HashVerificationError(PwdlibError):
+    pass
+
+
 class Argon2Hasher:
     def __init__(self, time_cost: int = 3, memory_cost: int = 65536, parallelism: int = 4) -> None:
         self.time_cost = time_cost
@@ -166,13 +187,27 @@ class Argon2Hasher:
         self.parallelism = parallelism
 
     def hash(self, password: str) -> str:
-        return ttw__argon_make(password.encode("utf-8"), "argon2id", self.time_cost, self.memory_cost, self.parallelism)
+        try:
+            return ttw__argon_make(
+                password.encode("utf-8"), "argon2id", self.time_cost, self.memory_cost, self.parallelism
+            )
+        except ValueError:
+            raise HashGenerationError("Password hash generation failed.")
 
     def verify(self, password: str, hash: str) -> bool:
-        return ttw__argon_check(password.encode("utf-8"), hash)
+        try:
+            return ttw__argon_check(password.encode("utf-8"), hash)
+        except ValueError:
+            raise HashVerificationError("Password verification failed.")
 
     def identify(self, hash: str) -> bool:
-        return hash.startswith("$argon2")
+        return ttw__argon_known(hash)
+
+    def check_needs_rehash(self, hash: str) -> bool:
+        ok, settings, rest = ttw__argon_settings(hash)
+        if not ok or len(rest) != 2 or len(rest[0]) != 22 or len(rest[1]) != 43:
+            return True
+        return settings != [2, 19, self.time_cost, self.memory_cost, self.parallelism]
 
 
 class BcryptHasher:
@@ -180,13 +215,29 @@ class BcryptHasher:
         self.rounds = rounds
 
     def hash(self, password: str) -> str:
-        return ttw__bcrypt_make(password.encode("utf-8"), self.rounds, b"2b")
+        try:
+            return ttw__bcrypt_make(password.encode("utf-8"), self.rounds, b"2b")
+        except ValueError:
+            raise HashGenerationError("Password hash generation failed.")
 
     def verify(self, password: str, hash: str) -> bool:
-        return ttw__bcrypt_check(password.encode("utf-8"), hash)
+        try:
+            return ttw__bcrypt_check(password.encode("utf-8"), hash)
+        except ValueError:
+            raise HashVerificationError("Password verification failed.")
 
     def identify(self, hash: str) -> bool:
-        return ttw__bcrypt_known(hash)
+        if not ttw__bcrypt_known(hash) or len(hash.removesuffix("\\n")) != 60 or hash[6:7] != "$":
+            return False
+        if not (hash[4:6].isascii() and hash[4:6].isdigit()):
+            return False
+        for letter in hash[7:60]:
+            if not letter.isascii() or not (letter.isalnum() or letter in "+/."):
+                return False
+        return True
+
+    def check_needs_rehash(self, hash: str) -> bool:
+        return hash[:7] != f"$2b${self.rounds:02d}$"
 
 
 class PasswordHash:
@@ -212,7 +263,10 @@ class PasswordHash:
             return self.first
         if self.claims(self.second, hash):
             return self.second
-        raise UnknownHashError("This hash can't be identified.")
+        raise UnknownHashError(
+            "This hash can't be identified. "
+            "Make sure it's valid and that its corresponding hasher is enabled."
+        )
 
     def hash(self, password: str) -> str:
         if self.first == "bcrypt":
@@ -228,20 +282,27 @@ class PasswordHash:
         found = self.scheme(hash)
         if not self.verify(password, hash):
             return (False, None)
-        if found != self.first:
+        stale = self.bcrypt_hasher.check_needs_rehash(hash)
+        if found == "argon2":
+            stale = self.argon.check_needs_rehash(hash)
+        if found != self.first or stale:
             return (True, self.hash(password))
         return (True, None)
 """
 
 PASSLIB = """
 class CryptContext:
-    def __init__(self, schemes: list[str], deprecated: str = "auto", bcrypt__rounds: int = 12) -> None:
+    def __init__(self, schemes: list[str], deprecated: str = "auto", bcrypt__rounds: int | None = None) -> None:
         if len(schemes) == 0:
             raise ValueError("at least one scheme must be specified")
         for scheme in schemes:
             if scheme != "bcrypt":
                 raise ValueError(f"unsupported scheme '{scheme}': typethon hashes with bcrypt only")
-        self.rounds = bcrypt__rounds
+        self.rounds = 12
+        self.fixed = False
+        if bcrypt__rounds is not None:
+            self.rounds = bcrypt__rounds
+            self.fixed = True
 
     def check_secret(self, secret: str) -> None:
         if "\\x00" in secret:
@@ -263,11 +324,17 @@ class CryptContext:
         return ttw__bcrypt_check(secret.encode("utf-8"), hash)
 
     def needs_update(self, hash: str) -> bool:
-        return False
+        if not ttw__bcrypt_known(hash):
+            raise ValueError("hash could not be identified")
+        if hash.startswith("$2a$") and hash[28:29] not in ".Oeu":
+            return True
+        return self.fixed and hash[4:6] != f"{self.rounds:02d}"
 
     def verify_and_update(self, secret: str, hash: str) -> tuple[bool, str | None]:
         if not self.verify(secret, hash):
             return (False, None)
+        if self.needs_update(hash):
+            return (True, self.hash(secret))
         return (True, None)
 """
 

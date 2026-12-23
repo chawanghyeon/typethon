@@ -78,7 +78,11 @@ class Scheduled:
         ]
         head = f"def {V}background(response: own[WebResponse], tasks: own[{TASKS}]) -> WebResponse:"
         after = [head, f"    asyncio.create_task({V}run_tasks(tasks))", "    return response"]
-        return "\n\n" + "\n\n\n".join([*singles, "\n".join(after)]) + "\n"
+        held = (
+            f"def {V}held(response: own[WebResponse], tasks: own[{TASKS}], kept: inout[list[{TASKS}]]) -> WebResponse:"
+        )
+        later = [held, "    kept.append(tasks)", "    return response"]
+        return "\n\n" + "\n\n\n".join([*singles, "\n".join(after), "\n".join(later)]) + "\n"
 
     def step(self, i: int, node: Function) -> str:
         call = f"tasks.calls{i}[at{i} - 1]"

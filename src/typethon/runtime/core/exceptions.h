@@ -52,18 +52,25 @@ struct tt_exception {
     void *data;
     void (*drop)(void *);
     void *(*clone)(void *);
+    tt_str (*shown)(void *);
     tt_exception *cause;
     tt_exception *context;
     bool suppress;
     tt_str *notes;
     int64_t notes_len;
     int64_t handled;
+    int64_t serial;
 };
 
 static bool tt_unwinding;
 static tt_exception tt_raised;
 
 static void tt_unhandle(int64_t id);
+
+static void tt_unhandled(tt_exception *e) {
+    if (e->handled) tt_unhandle(e->handled);
+    e->handled = 0;
+}
 
 static void tt_keep(tt_str *into, tt_str from, int line) {
     tt_forget_cursor(into->ptr);
@@ -76,7 +83,7 @@ static void tt_keep(tt_str *into, tt_str from, int line) {
 static void tt_release_chain(tt_exception *e);
 
 static void tt_drop_exception(tt_exception *e) {
-    if (e->handled) tt_unhandle(e->handled);
+    tt_unhandled(e);
     tt_forget_cursor(e->text.ptr);
     tt_forget_cursor(e->key_str.ptr);
     free(e->text.ptr);
@@ -85,21 +92,20 @@ static void tt_drop_exception(tt_exception *e) {
     tt_release_chain(e);
 }
 
+static void tt_release_link(tt_exception **link) {
+    if (*link) tt_drop_exception(*link);
+    free(*link);
+    *link = NULL;
+}
+
 static void tt_release_chain(tt_exception *e) {
-    if (e->cause) {
-        tt_drop_exception(e->cause);
-        free(e->cause);
-    }
-    if (e->context) {
-        tt_drop_exception(e->context);
-        free(e->context);
-    }
+    tt_release_link(&e->cause);
+    tt_release_link(&e->context);
     for (int64_t i = 0; i < e->notes_len; i++) {
         tt_forget_cursor(e->notes[i].ptr);
         free(e->notes[i].ptr);
     }
     free(e->notes);
-    e->cause = e->context = NULL;
     e->notes = NULL;
     e->notes_len = 0;
     e->suppress = false;
@@ -147,6 +153,7 @@ static tt_exception tt_take(void) {
     tt_exception e = tt_raised;
     tt_raised.text = tt_raised.key_str = (tt_str){0};
     tt_raised.data = NULL;
+    tt_raised.shown = NULL;
     tt_raised.cause = tt_raised.context = NULL;
     tt_raised.notes = NULL;
     tt_raised.notes_len = 0;
@@ -155,7 +162,37 @@ static tt_exception tt_take(void) {
     return e;
 }
 
+static void tt_drop_str(tt_str *s);
+
+static void tt_drop_raised(void) {
+    tt_exception gone = tt_take();
+    tt_unwinding = false;
+    tt_drop_exception(&gone);
+}
+
+static void tt_settle_text(tt_exception *e) {
+    if (!e->shown) return;
+    tt_str text = e->shown(e->data);
+    if (tt_unwinding) {
+        tt_drop_raised();
+        text = tt_str_view("<exception str() failed>", 24);
+    }
+    tt_keep(&e->text, text, e->line);
+    e->shown = NULL;
+    tt_drop_str(&text);
+}
+
+static void tt_settle_raised(void) {
+    if (!tt_unwinding || !tt_raised.shown) return;
+    tt_exception e = tt_take();
+    tt_unwinding = false;
+    tt_settle_text(&e);
+    tt_raised = e;
+    tt_unwinding = true;
+}
+
 static void tt_forget_raised(void) {
+    tt_settle_raised();
     if (tt_raised.data) tt_raised.drop(tt_raised.data);
     tt_raised.data = NULL;
     tt_release_chain(&tt_raised);
@@ -168,15 +205,24 @@ typedef struct {
 } tt_handled_entry;
 
 static tt_handled_entry *tt_handled;
-static int64_t tt_handled_len, tt_handled_cap, tt_handled_serial;
+static int64_t tt_handled_len, tt_handled_cap, tt_handled_serial, tt_exception_serial;
 
-static int64_t tt_handle(const tt_exception *e) {
+static void tt_identify(tt_exception *e) {
+    if (!e->serial) e->serial = ++tt_exception_serial;
+}
+
+static void tt_handled_push(tt_handled_entry entry) {
     if (tt_handled_len == tt_handled_cap) {
         tt_handled_cap = tt_handled_cap ? tt_handled_cap * 2 : 8;
         tt_handled = realloc(tt_handled, (size_t)tt_handled_cap * sizeof *tt_handled);
         if (!tt_handled) tt_out_of_memory();
     }
-    tt_handled[tt_handled_len++] = (tt_handled_entry){tt_clone_node(e), ++tt_handled_serial};
+    tt_handled[tt_handled_len++] = entry;
+}
+
+static int64_t tt_handle_begin(tt_exception *e) {
+    tt_identify(e);
+    tt_handled_push((tt_handled_entry){tt_clone_node(e), ++tt_handled_serial});
     return tt_handled_serial;
 }
 
@@ -185,37 +231,82 @@ static void tt_unhandle(int64_t id) {
         if (tt_handled[i].id != id) continue;
         while (tt_handled_len > i) {
             tt_exception *item = tt_handled[--tt_handled_len].item;
-            tt_drop_exception(item);
-            free(item);
+            tt_release_link(&item);
         }
         return;
     }
 }
 
 static void tt_attach_context(void) {
-    if (tt_handled_len) tt_raised.context = tt_clone_node(tt_handled[tt_handled_len - 1].item);
+    if (!tt_handled_len) return;
+    const tt_exception *handled = tt_handled[tt_handled_len - 1].item;
+    int64_t serial = tt_raised.serial;
+    if (serial && handled->serial == serial) return;
+    tt_release_link(&tt_raised.context);
+    tt_raised.context = tt_clone_node(handled);
+    tt_exception *at = tt_raised.context;
+    while (at->context && (!serial || at->context->serial != serial)) at = at->context;
+    tt_release_link(&at->context);
 }
 
-#define tt_caught(held) ((held)->handled = tt_handle(held))
+typedef struct {
+    tt_handled_entry *entries;
+    int64_t len;
+} tt_parked;
+
+static tt_parked tt_park(int64_t base) {
+    tt_parked parked = {NULL, tt_handled_len - base};
+    if (parked.len <= 0) return (tt_parked){0};
+    size_t size = (size_t)parked.len * sizeof *parked.entries;
+    parked.entries = malloc(size);
+    if (!parked.entries) tt_out_of_memory();
+    memcpy(parked.entries, tt_handled + base, size);
+    tt_handled_len = base;
+    return parked;
+}
+
+static void tt_unpark(tt_parked *parked) {
+    for (int64_t i = 0; i < parked->len; i++) tt_handled_push(parked->entries[i]);
+    free(parked->entries);
+    *parked = (tt_parked){0};
+}
+
+#define tt_caught(held) ((held)->handled = tt_handle_begin(held))
+#define TT_PARKED tt_parked parked;
+#define TT_ENTER int64_t tt_base = tt_handled_len; (void)tt_base;
+#define TT_PARK(g) (g)->parked = tt_park(tt_base);
+#define TT_UNPARK(g) tt_unpark(&(g)->parked);
 #else
+static void tt_identify(tt_exception *e) { (void)e; }
 static void tt_unhandle(int64_t id) { (void)id; }
 static void tt_attach_context(void) {}
 #define tt_caught(held) ((void)(held))
+#define TT_PARKED
+#define TT_ENTER
+#define TT_PARK(g)
+#define TT_UNPARK(g)
 #endif
 
-static void tt_raise_str(tt_error error, tt_str msg, int line) {
-    if (tt_unwinding) return;
+static void tt_raise_bare(tt_error error, tt_str msg, int line) {
     tt_keep(&tt_raised.text, msg, line);
     tt_raised.error = error;
     tt_raised.line = line;
     tt_raised.key = TT_NO_KEY;
-    tt_attach_context();
+    tt_raised.serial = 0;
+    tt_raised.shown = NULL;
     tt_unwinding = true;
+}
+
+static void tt_raise_str(tt_error error, tt_str msg, int line) {
+    if (tt_unwinding) return;
+    tt_raise_bare(error, msg, line);
+    tt_attach_context();
 }
 
 static void tt_reraise(const tt_exception *e) {
     if (tt_unwinding) return;
-    tt_raise_str(e->error, e->text, e->line);
+    tt_raise_bare(e->error, e->text, e->line);
+    tt_raised.serial = e->serial;
     tt_raised.key = e->key;
     tt_raised.key_int = e->key_int;
     if (e->key == TT_STR_KEY) tt_keep(&tt_raised.key_str, e->key_str, e->line);
@@ -223,14 +314,13 @@ static void tt_reraise(const tt_exception *e) {
     tt_raised.data = e->data ? e->clone(e->data) : NULL;
     tt_raised.drop = e->drop;
     tt_raised.clone = e->clone;
+    tt_raised.shown = e->shown;
     tt_clone_chain(&tt_raised, e);
+    tt_attach_context();
 }
 
 static void tt_chain_from(const tt_exception *cause) {
-    if (tt_raised.cause) {
-        tt_drop_exception(tt_raised.cause);
-        free(tt_raised.cause);
-    }
+    tt_release_link(&tt_raised.cause);
     tt_raised.cause = cause ? tt_clone_node(cause) : NULL;
     tt_raised.suppress = true;
 }
@@ -296,16 +386,19 @@ static tt_suspended tt_close_begin(void) {
 }
 
 static void tt_close_end(tt_suspended kept) {
+    tt_drop_raised();
     tt_unwinding = kept.unwinding;
     tt_raised = kept.raised;
 }
 
-static void tt_generator_raised(void) {
+static void tt_iteration_raised(const char *message) {
     int line = tt_raised.line;
-    tt_exception e = tt_take();
-    tt_drop_exception(&e);
-    tt_unwinding = false;
-    tt_raise(TT_RUNTIME_ERROR, "generator raised StopIteration", line);
+    tt_drop_raised();
+    tt_raise(TT_RUNTIME_ERROR, message, line);
+}
+
+static void tt_exit_ignored(const char *message) {
+    if (tt_unwinding && tt_raised.error == TT_GENERATOR_EXIT && tt_raised.text.len) tt_iteration_raised(message);
 }
 
 static _Noreturn void tt_system_exit(void) {
@@ -320,6 +413,7 @@ static _Noreturn void tt_system_exit(void) {
 }
 
 static void tt_report(void) {
+    tt_settle_raised();
     tt_unwinding = false;
     if (tt_raised.error == TT_SYSTEM_EXIT) tt_system_exit();
     tt_panic_str(tt_raised.text, tt_raised.line);

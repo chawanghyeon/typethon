@@ -1,0 +1,122 @@
+from dataclasses import dataclass
+
+from typethon.middle.types import ClassT, DynT, Fields, IterT, TupleT, holds_loans
+from typethon.mir.body import (
+    BasicBlock,
+    Body,
+    Copy,
+    Downcast,
+    Field,
+    Index,
+    Keep,
+    Local,
+    LocalDecl,
+    Move,
+    Place,
+    Projection,
+    RefKind,
+    Statement,
+    Terminator,
+    borrow_of,
+    defined,
+    node_operands,
+    project_type,
+)
+
+Lent = dict[Local, list[Place]]
+
+
+@dataclass(frozen=True)
+class Loan:
+    id: int
+    place: Place
+    kind: RefKind
+    holder: Local
+    call: int | None
+    keepers: tuple[Local, ...] = ()
+
+    @property
+    def two_phase(self) -> bool:
+        return self.kind is RefKind.MUT and self.call is not None
+
+
+def storage(place: Place) -> list[Projection]:
+    return [p for p in place.projection if not isinstance(p, Downcast)]
+
+
+def overlaps(a: Place, b: Place) -> bool:
+    if a.local != b.local:
+        return False
+    for x, y in zip(storage(a), storage(b), strict=False):
+        if isinstance(x, Index) and isinstance(y, Index):
+            continue
+        if x != y:
+            return False
+    return True
+
+
+def place_text(body: Body, place: Place, fields: Fields) -> str:
+    ty = body.locals[place.local].ty
+    text = body.locals[place.local].text
+    for proj in place.projection:
+        if isinstance(proj, Index):
+            index = body.locals[proj.local]
+            text = index.element or f"{text}[{index.text}]"
+        elif isinstance(ty, TupleT) and isinstance(proj, Field):
+            text += f"[{proj.name}]"
+        elif isinstance(ty, ClassT | DynT) and isinstance(proj, Field):
+            text += f".{proj.name}"
+        ty = project_type(ty, proj, fields)
+    return text
+
+
+def carries(decl: LocalDecl) -> bool:
+    return decl.ref is not None or decl.shallow or holds_loans(decl.ty)
+
+
+def lent_places(decls: list[LocalDecl], node: Statement | Terminator, changing: bool) -> list[Place]:
+    if isinstance(node, Keep):
+        return [] if changing else [node.place]
+    borrowed = borrow_of(node)
+    if borrowed is not None:
+        return [] if changing and borrowed.kind is RefKind.SHARED else [borrowed.place]
+    given = [op.place for op in node_operands(node) if isinstance(op, Copy | Move)]
+    return [place for place in given if carries(decls[place.local])]
+
+
+def lenders(decls: list[LocalDecl], blocks: list[BasicBlock], changing: bool = False) -> Lent:
+    found: Lent = {}
+    for block in blocks:
+        for node in [*block.statements, block.terminator]:
+            holder = node.holder if isinstance(node, Keep) else defined(node)
+            if holder is not None and carries(decls[holder]):
+                found.setdefault(holder, []).extend(lent_places(decls, node, changing))
+    return found
+
+
+def reached_from(start: Local, lent: Lent) -> set[Local]:
+    found, pending = {start}, [start]
+    while pending:
+        reached = {place.local for place in lent.get(pending.pop(), [])} - found
+        found |= reached
+        pending += reached
+    return found
+
+
+def release_order(order: list[Local], decls: list[LocalDecl], blocks: list[BasicBlock]) -> list[Local]:
+    iterators = [local for local in order if isinstance(decls[local].ty, IterT)]
+    if not iterators:
+        return order
+    lent = lenders(decls, blocks)
+    holders: dict[Local, set[Local]] = {local: set() for local in order}
+    for iterator in iterators:
+        for source in reached_from(iterator, lent) - {iterator}:
+            holders.setdefault(source, set()).add(iterator)
+    left, waiting, out = set(order), [], []
+    for local in order:
+        waiting.append(local)
+        while (ready := next((w for w in waiting if holders[w].isdisjoint(left)), None)) is not None:
+            waiting.remove(ready)
+            left.discard(ready)
+            out.append(ready)
+    return [*out, *sorted(waiting, key=lambda local: local not in iterators)]

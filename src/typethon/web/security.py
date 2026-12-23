@@ -22,6 +22,7 @@ from typethon.web.params import Literals, Unit, keywords
 ALIASES = {
     "ttsec_Request": "fastapi.Request",
     "ttsec_HTTPException": "fastapi.HTTPException",
+    "ttsec_StarletteHTTPException": "starlette.exceptions.HTTPException",
     "ttsec_Form": "fastapi.Form",
     "ttsec_Annotated": "typing.Annotated",
 }
@@ -58,6 +59,7 @@ SIGNATURES = {
     },
 }
 PLACES = {"APIKeyHeader": "header", "APIKeyQuery": "query", "APIKeyCookie": "cookie"}
+STARLETTE_KINDS = (*PLACES, "OpenIdConnect")
 REQUIRED_TEXT = ("tokenUrl", "authorizationUrl", "name", "scheme", "openIdConnectUrl")
 
 CLASSES = {
@@ -267,7 +269,8 @@ def failure(scheme: Scheme) -> str:
     if scheme.override is not None:
         return f"{OVERRIDE}()"
     headers = f'{{"WWW-Authenticate": {challenge(scheme)!r}}}'
-    return f'ttsec_HTTPException(status_code=401, detail="Not authenticated", headers={headers})'
+    raised = "ttsec_StarletteHTTPException" if scheme.kind in STARLETTE_KINDS else "ttsec_HTTPException"
+    return f'{raised}(status_code=401, detail="Not authenticated", headers={headers})'
 
 
 def refusal(scheme: Scheme) -> str:

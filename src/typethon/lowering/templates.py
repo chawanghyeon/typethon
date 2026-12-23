@@ -4,6 +4,7 @@ import string
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.format_spec import given_field
 from typethon.syntax.astutil import keyword_values, placed, sole_argument, starred
 
 FIELD_PATH = re.compile(r"\.([^.\[]+)|\[([^\]]+)\]")
@@ -104,7 +105,9 @@ class FormatCall:
             raise error_at(self.node, Code.INVALID_FORMAT, "a field inside a format spec is not supported")
         if conversion not in (None, "r", "s"):
             raise error_at(self.node, Code.INVALID_FORMAT, f"the `!{conversion}` conversion is not supported")
-        return shown(self.argument(name), ord(conversion) if conversion else -1, spec, self.node)
+        path = name[len(field_head(name)[0]) :]
+        made = shown(self.argument(name), ord(conversion) if conversion else -1, spec, self.node)
+        return given_field(made, len(FIELD_PATH.findall(path)))
 
     def ordered(self) -> None:
         given = [*self.node.args, *self.keywords.values()]
@@ -216,8 +219,12 @@ def printf(node: ast.BinOp, text: str, lone: set[ast.expr]) -> ast.JoinedStr:
         fields.append(printf_spec(m, node))
         parts.append(SLOT)
     parts.append(piece(text[at:], node))
-    values, specs = iter(printf_values(node, len(fields), lone)), iter(fields)
-    return joined([shown(next(values), *next(specs), node) if p is SLOT else p for p in parts], node)
+    kinds = {m["type"] for m in PRINTF.finditer(text)}
+    built_first = isinstance(node.right, ast.Tuple) and not kinds <= set("sr%")
+    values = printf_values(node, len(fields), lone)
+    made = [shown(value, *spec, node) for value, spec in zip(values, fields, strict=True)]
+    given = iter([given_field(v, 0) for v in made] if built_first else made)
+    return joined([next(given) if p is SLOT else p for p in parts], node)
 
 
 class TemplateRewriter(ast.NodeTransformer):

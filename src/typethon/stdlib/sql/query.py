@@ -9,6 +9,7 @@ from typethon.syntax.astutil import (
     called_name,
     compared_pair,
     impure,
+    is_literal,
     is_none,
     method_call,
     minus_one,
@@ -39,6 +40,7 @@ NEGATED: dict[type[ast.cmpop], type[ast.cmpop]] = {
     ast.Gt: ast.LtE,
     ast.GtE: ast.Lt,
 }
+SAME: dict[type[ast.cmpop], str] = {ast.Eq: "{0} IS {1}", ast.NotEq: "{0} IS NOT {1} AND {0} IS NOT NULL"}
 PATTERNS = {"like": "{0} LIKE ?", "startswith": "{0} LIKE ? || '%'", "endswith": "{0} LIKE '%' || ?"}
 CHAINS = ("where", "filter", "order_by", "limit", "offset")
 LOGICAL = {"and_": " AND ", "or_": " OR "}
@@ -74,10 +76,9 @@ def one_argument(call: ast.Call) -> ast.expr:
 
 
 class Compiler:
-    def __init__(self, table: Table, classes: set[str], optional: set[str], pure: bool) -> None:
+    def __init__(self, table: Table, classes: set[str], pure: bool) -> None:
         self.table = table
         self.classes = classes
-        self.optional = optional
         self.pure = pure
         self.params: list[ast.expr] = []
         self.where: list[str] = []
@@ -130,9 +131,12 @@ class Compiler:
             return f"{self.name(c)} {COMPARES[op]} {self.name(other)}"
         if is_none(right) and op in (ast.Eq, ast.NotEq):
             return self.null_test(c, op is ast.Eq)
-        if is_none(right) or (op in (ast.Eq, ast.NotEq) and isinstance(right, ast.Name) and right.id in self.optional):
-            raise refuse(right, "a value that may be None cannot be compared in SQL", NONE_FIX)
-        return f"{self.name(c)} {COMPARES[op]} {self.param(right, c)}"
+        if is_none(right):
+            raise refuse(right, "`None` has no order in SQL", NONE_FIX)
+        marked = self.param(right, c)
+        if op in SAME and not is_literal(right):
+            return SAME[op].format(self.name(c), marked)
+        return f"{self.name(c)} {COMPARES[op]} {marked}"
 
     def null_test(self, c: Column, equal: bool) -> str:
         return f"{self.name(c)} IS {'' if equal else 'NOT '}NULL"
@@ -221,7 +225,7 @@ class Compiler:
         return sql
 
 
-def compile_query(e: ast.expr, tables: dict[str, Table], optional: set[str], pure: bool) -> Query | None:
+def compile_query(e: ast.expr, tables: dict[str, Table], pure: bool) -> Query | None:
     chain = unwound(e)
     if chain is None:
         return None
@@ -229,7 +233,7 @@ def compile_query(e: ast.expr, tables: dict[str, Table], optional: set[str], pur
     table = tables.get(root.args[0].id) if len(root.args) == 1 and isinstance(root.args[0], ast.Name) else None
     if table is None or root.keywords:
         raise refuse(root, "`select` takes one table class, as `select(Hero)`: columns and joins are not supported")
-    compiler = Compiler(table, set(tables), optional, pure)
+    compiler = Compiler(table, set(tables), pure)
     for call in calls:
         compiler.clause(call)
     sql = compiler.text()

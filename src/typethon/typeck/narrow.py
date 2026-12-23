@@ -19,7 +19,18 @@ from typethon.middle.types import (
     is_false,
     joined_literal,
 )
-from typethon.syntax.astutil import called, compared_pair, endless, is_none, is_not, is_store, loaded, names_within
+from typethon.syntax.astutil import (
+    called,
+    compared_pair,
+    endless,
+    is_none,
+    is_not,
+    is_store,
+    loaded,
+    names_within,
+    nodes_in,
+    without_names,
+)
 from typethon.typeck.context import CheckContext, LoopExits, Narrowed, R
 
 ASSIGNED = ".="
@@ -90,7 +101,6 @@ def within(key: str, roots: set[str | None], strict: bool) -> bool:
 class Narrowing(CheckContext):
     killed: list[set[str]]
     instance_tests: dict[ast.Call, tuple[Narrowed, Narrowed]]
-    unwrapped: dict[ast.expr, Type]
 
     def block(self, body: list[ast.stmt]) -> Narrowed | None:
         saved = dict(self.narrowed)
@@ -101,7 +111,7 @@ class Narrowing(CheckContext):
         killed = self.killed.pop()
         if self.killed:
             self.killed[-1] |= killed
-        self.narrowed = {k: v for k, v in saved.items() if k not in killed}
+        self.narrowed = without_names(saved, killed)
         return end
 
     def attempt(self, s: ast.stmt) -> None:
@@ -305,7 +315,7 @@ class Narrowing(CheckContext):
 
     def kill_assigned(self, body: list[ast.stmt], lent: bool = False) -> None:
         stable = self.stable_keys(body) if lent else {}
-        nodes = [n for s in body for n in ast.walk(s)]
+        nodes = nodes_in(body)
         updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
         stored = [n for n in nodes if isinstance(n, ast.Name | ast.Attribute) and isinstance(n.ctx, ast.Store)]
         changed = {self.stored_key(n) for n in stored if n not in updated}

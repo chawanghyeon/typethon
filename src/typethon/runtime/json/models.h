@@ -1,6 +1,7 @@
 static bool tt_model_reject(tt_errors *e, const char *type, const char *prefix, const tt_loc *loc, tt_json *node) {
     tt_unwinding = false;
     tt_exception caught = tt_take();
+    tt_settle_text(&caught);
     tt_text msg = {0}, ctx = {0};
     tt_json_puts(&msg, prefix);
     tt_text_put(&msg, caught.text.ptr, (size_t)caught.text.len);
@@ -49,24 +50,37 @@ static tt_str tt_model_shown(tt_text *compact, int64_t indent) {
     return tt_text_str(&out);
 }
 
+enum { TT_AS_PLAIN, TT_AS_ERRORS, TT_AS_TUPLE, TT_AS_ERROR };
+
+static int tt_model_mode(int parent, bool loc) {
+    if (parent == TT_AS_ERRORS) return TT_AS_ERROR;
+    return parent == TT_AS_ERROR && loc ? TT_AS_TUPLE : TT_AS_PLAIN;
+}
+
+static void tt_model_repr_float(tt_text *out, double v) {
+    char buf[64];
+    tt_format_float(buf, sizeof buf, v);
+    tt_json_puts(out, buf);
+}
+
 static void tt_model_repr_as(tt_text *out, const tt_json *n, int mode) {
     if (n->kind == TT_JSON_NULL) tt_json_puts(out, "None");
     else if (n->kind == TT_JSON_BOOL) tt_json_puts(out, n->b ? "True" : "False");
+    else if (n->kind == TT_JSON_FLOAT) tt_model_repr_float(out, n->f);
     else if (n->kind == TT_JSON_STR) {
         tt_str text = tt_str_view(n->ptr, n->len);
         tt_text *was = tt_capture(out);
         tt_repr_str(&text);
         tt_capture(was);
     } else if (n->kind == TT_JSON_LIST || n->kind == TT_JSON_OBJECT) {
-        bool list = n->kind == TT_JSON_LIST, tuple = list && mode == 2;
+        bool list = n->kind == TT_JSON_LIST, tuple = list && mode == TT_AS_TUPLE;
         tt_text_put(out, list ? (tuple ? "(" : "[") : "{", 1);
         for (int64_t i = 0; i < n->len; i++) {
-            int inner = mode == 1 ? 1 : 0;
+            bool loc = !list && n->names[i].len == 3 && memcmp(n->names[i].ptr, "loc", 3) == 0;
             if (i) tt_text_put(out, ", ", 2);
-            if (!list) tt_model_repr_as(out, &n->names[i], 0);
+            if (!list) tt_model_repr_as(out, &n->names[i], TT_AS_PLAIN);
             if (!list) tt_text_put(out, ": ", 2);
-            if (!list && inner && n->names[i].len == 3 && memcmp(n->names[i].ptr, "loc", 3) == 0) inner = 2;
-            tt_model_repr_as(out, &n->items[i], inner);
+            tt_model_repr_as(out, &n->items[i], tt_model_mode(mode, loc));
         }
         if (tuple && n->len == 1) tt_text_put(out, ",", 1);
         tt_text_put(out, list ? (tuple ? ")" : "]") : "}", 1);
@@ -75,12 +89,12 @@ static void tt_model_repr_as(tt_text *out, const tt_json *n, int mode) {
     }
 }
 
-static void tt_model_repr(tt_text *out, const tt_json *n) { tt_model_repr_as(out, n, 0); }
+static void tt_model_repr(tt_text *out, const tt_json *n) { tt_model_repr_as(out, n, TT_AS_PLAIN); }
 
 static void tt_model_put(tt_text *out, const tt_json *text) { tt_text_put(out, text->ptr, (size_t)text->len); }
 
 static const char *tt_model_kind(const tt_json *n) {
-    static const char *const names[] = {"NoneType", "bool", "int", "float", "str", "list", "dict"};
+    static const char *const names[] = {"NoneType", "bool", "int", "float", "str", "list", "dict", "UUID"};
     return names[n->kind];
 }
 
@@ -128,20 +142,28 @@ static void tt_model_fail(tt_errors *e, const char *title, int line) {
     tt_json_puts(&listed, "]");
     tt_str text = tt_str_view(listed.ptr, (int64_t)listed.len);
     tt_json_doc doc = {0};
-    tt_json_parse(&text, &doc);
+    bool read = tt_json_parse_held(&text, &doc);
     tt_json_put_int(&out, e->count);
     tt_json_puts(&out, e->count == 1 ? " validation error for " : " validation errors for ");
     tt_json_puts(&out, title);
-    for (int64_t i = 0; i < doc.root->len; i++) tt_model_error(&out, &doc.root->items[i]);
+    for (int64_t i = 0; read && i < doc.root->len; i++) tt_model_error(&out, &doc.root->items[i]);
     tt_raise_str(TT_VALUE_ERROR, tt_str_view(out.ptr, (int64_t)out.len), line);
     tt_free(out.ptr);
     tt_free(listed.ptr);
     tt_json_free(&doc);
 }
 
-static tt_json *tt_jv(tt_str *json, tt_json_doc *doc) {
-    tt_json_parse(json, doc);
-    return doc->root;
+static tt_json *tt_jv(tt_str *json, tt_json_doc *doc, int line) {
+    static tt_json none;
+    if (tt_json_parse_held(json, doc)) return doc->root;
+    tt_raise(TT_RECURSION_ERROR, "maximum recursion depth exceeded", line);
+    return &none;
+}
+
+static tt_str tt_jv_made(tt_text *out) {
+    if (!tt_unwinding) return tt_text_str(out);
+    tt_free(out->ptr);
+    return tt_no_str();
 }
 
 static void tt_jv_raise(tt_error error, const char *format, const char *name, int line) {
@@ -231,37 +253,34 @@ static void tt_jv_key_error(const tt_json *k, int line) {
 }
 
 static tt_str tt_web_plain(tt_str *json, int line) {
-    (void)line;
     tt_json_doc doc = {0};
     tt_text out = {0};
-    const tt_json *n = tt_jv(json, &doc);
+    tt_json *n = tt_jv(json, &doc, line);
     if (n->kind == TT_JSON_STR) tt_text_put(&out, n->ptr, (size_t)n->len);
     else tt_model_repr(&out, n);
     tt_json_free(&doc);
-    return tt_text_str(&out);
+    return tt_jv_made(&out);
 }
 
 static tt_str tt_web_repr(tt_str *json, int line) {
-    (void)line;
     tt_json_doc doc = {0};
     tt_text out = {0};
-    tt_model_repr(&out, tt_jv(json, &doc));
+    tt_model_repr(&out, tt_jv(json, &doc, line));
     tt_json_free(&doc);
-    return tt_text_str(&out);
+    return tt_jv_made(&out);
 }
 
 static tt_str tt_web_tupled(tt_str *json, int64_t mode, int line) {
-    (void)line;
     tt_json_doc doc = {0};
     tt_text out = {0};
-    tt_model_repr_as(&out, tt_jv(json, &doc), (int)mode);
+    tt_model_repr_as(&out, tt_jv(json, &doc, line), (int)mode);
     tt_json_free(&doc);
-    return tt_text_str(&out);
+    return tt_jv_made(&out);
 }
 
 static int64_t tt_web_size(tt_str *json, int line) {
     tt_json_doc doc = {0};
-    const tt_json *n = tt_jv(json, &doc);
+    tt_json *n = tt_jv(json, &doc, line);
     int64_t count = 0;
     if (n->kind == TT_JSON_STR) count = tt_count_chars(n->ptr, n->len);
     else if (n->kind == TT_JSON_LIST || n->kind == TT_JSON_OBJECT) count = n->len;
@@ -271,17 +290,15 @@ static int64_t tt_web_size(tt_str *json, int line) {
 }
 
 static bool tt_web_truthy(tt_str *json, int line) {
-    (void)line;
     tt_json_doc doc = {0};
-    bool truth = tt_jv_truth(tt_jv(json, &doc));
+    bool truth = tt_jv_truth(tt_jv(json, &doc, line));
     tt_json_free(&doc);
     return truth;
 }
 
 static bool tt_web_alike(tt_str *a, tt_str *b, int line) {
-    (void)line;
     tt_json_doc da = {0}, db = {0};
-    bool same = tt_jv_same(tt_jv(a, &da), tt_jv(b, &db));
+    bool same = tt_jv_same(tt_jv(a, &da, line), tt_jv(b, &db, line));
     tt_json_free(&da);
     tt_json_free(&db);
     return same;
@@ -289,7 +306,7 @@ static bool tt_web_alike(tt_str *a, tt_str *b, int line) {
 
 static bool tt_web_less(tt_str *a, tt_str *b, int line) {
     tt_json_doc da = {0}, db = {0};
-    bool less = tt_jv_less(tt_jv(a, &da), tt_jv(b, &db), line);
+    bool less = tt_jv_less(tt_jv(a, &da, line), tt_jv(b, &db, line), line);
     tt_json_free(&da);
     tt_json_free(&db);
     return less;
@@ -329,8 +346,8 @@ static tt_str tt_web_item(tt_str *json, tt_str *key, int line) {
     tt_json_doc doc = {0}, kd = {0};
     tt_text out = {0};
     int64_t at = 0;
-    const tt_json *n = tt_jv(json, &doc);
-    const tt_json *k = tt_jv(key, &kd);
+    tt_json *n = tt_jv(json, &doc, line);
+    tt_json *k = tt_jv(key, &kd, line);
     const tt_json *found = tt_jv_element(n, k, &at, line);
     if (found) {
         tt_json_put_node(&out, found, true);
@@ -341,13 +358,13 @@ static tt_str tt_web_item(tt_str *json, tt_str *key, int line) {
     }
     tt_json_free(&doc);
     tt_json_free(&kd);
-    return tt_text_str(&out);
+    return tt_jv_made(&out);
 }
 
 static bool tt_web_has(tt_str *json, tt_str *key, int line) {
     tt_json_doc doc = {0}, kd = {0};
-    const tt_json *n = tt_jv(json, &doc);
-    const tt_json *k = tt_jv(key, &kd);
+    tt_json *n = tt_jv(json, &doc, line);
+    tt_json *k = tt_jv(key, &kd, line);
     bool found = false;
     if (n->kind == TT_JSON_OBJECT) {
         found = k->kind == TT_JSON_STR && tt_json_get(n, k->ptr, k->len) != NULL;
@@ -369,7 +386,7 @@ static bool tt_web_has(tt_str *json, tt_str *key, int line) {
 static tt_str tt_web_get(tt_str *json, tt_str *key, tt_str *fallback, int line) {
     tt_json_doc doc = {0};
     tt_text out = {0};
-    const tt_json *n = tt_jv(json, &doc);
+    tt_json *n = tt_jv(json, &doc, line);
     if (n->kind != TT_JSON_OBJECT) {
         tt_jv_raise(TT_TYPE_ERROR, "'%s' object has no attribute 'get'", tt_model_kind(n), line);
     } else {
@@ -378,12 +395,12 @@ static tt_str tt_web_get(tt_str *json, tt_str *key, tt_str *fallback, int line) 
         else tt_text_put(&out, fallback->ptr, (size_t)fallback->len);
     }
     tt_json_free(&doc);
-    return tt_text_str(&out);
+    return tt_jv_made(&out);
 }
 
 static tt_str tt_web_key(tt_str *json, int64_t i, int line) {
     tt_json_doc doc = {0};
-    const tt_json *n = tt_jv(json, &doc);
+    tt_json *n = tt_jv(json, &doc, line);
     tt_str key = tt_no_str();
     if (n->kind == TT_JSON_OBJECT) key = tt_str_new(n->names[i].ptr, n->names[i].len);
     else tt_jv_raise(TT_TYPE_ERROR, "'%s' object has no attribute 'keys'", tt_model_kind(n), line);
@@ -394,28 +411,31 @@ static tt_str tt_web_key(tt_str *json, int64_t i, int line) {
 static tt_str tt_web_value(tt_str *json, int64_t i, int line) {
     tt_json_doc doc = {0};
     tt_text out = {0};
-    const tt_json *n = tt_jv(json, &doc);
+    tt_json *n = tt_jv(json, &doc, line);
     if (n->kind == TT_JSON_OBJECT) tt_json_put_node(&out, &n->items[i], true);
     else tt_jv_raise(TT_TYPE_ERROR, "'%s' object has no attribute 'values'", tt_model_kind(n), line);
     tt_json_free(&doc);
-    return tt_text_str(&out);
+    return tt_jv_made(&out);
 }
 
 static tt_str tt_web_joined(tt_str *a, tt_str *b, tt_str *name, int line) {
     tt_json_doc da = {0}, db = {0};
     tt_text out = {0};
-    const tt_json *x = tt_jv(a, &da), *y = tt_jv(b, &db);
+    const tt_json *x = tt_jv(a, &da, line), *y = tt_jv(b, &db, line);
     const tt_json *bad = x->kind != TT_JSON_OBJECT ? x : y->kind != TT_JSON_OBJECT ? y : NULL;
-    char msg[240];
     int64_t clash = -1;
     for (int64_t i = 0; !bad && clash < 0 && i < y->len; i++)
         if (tt_json_get(x, y->names[i].ptr, y->names[i].len)) clash = i;
-    if (bad) {
-        snprintf(msg, sizeof msg, "__main__.%.*s() argument after ** must be a mapping, not %s", (int)name->len, name->ptr, tt_model_kind(bad));
-        tt_raise(TT_TYPE_ERROR, msg, line);
-    } else if (clash >= 0) {
-        snprintf(msg, sizeof msg, "__main__.%.*s() got multiple values for keyword argument '%.*s'", (int)name->len, name->ptr, (int)y->names[clash].len, y->names[clash].ptr);
-        tt_raise(TT_TYPE_ERROR, msg, line);
+    if (bad || clash >= 0) {
+        tt_text msg = {0};
+        tt_json_puts(&msg, "__main__.");
+        tt_text_put(&msg, name->ptr, (size_t)name->len);
+        tt_json_puts(&msg, bad ? "() argument after ** must be a mapping, not " : "() got multiple values for keyword argument '");
+        if (bad) tt_json_puts(&msg, tt_model_kind(bad));
+        else tt_model_put(&msg, &y->names[clash]);
+        if (!bad) tt_json_puts(&msg, "'");
+        tt_raise_str(TT_TYPE_ERROR, tt_str_view(msg.ptr, (int64_t)msg.len), line);
+        tt_free(msg.ptr);
     } else {
         tt_text_put(&out, "{", 1);
         for (int64_t i = 0; i < x->len + y->len; i++) {
@@ -430,7 +450,7 @@ static tt_str tt_web_joined(tt_str *a, tt_str *b, tt_str *name, int line) {
     }
     tt_json_free(&da);
     tt_json_free(&db);
-    return tt_text_str(&out);
+    return tt_jv_made(&out);
 }
 
 static void tt_jv_pair(tt_text *out, bool *first, const tt_json *name, const tt_json *value) {
@@ -518,7 +538,7 @@ static void tt_jv_edit_item(tt_text *out, const tt_json *n, const tt_json *k, co
 static tt_str tt_web_edit(tt_str *json, tt_str *key, tt_str *value, int64_t how, int line) {
     tt_json_doc dn = {0}, dk = {0}, dv = {0};
     tt_text out = {0};
-    const tt_json *n = tt_jv(json, &dn), *k = tt_jv(key, &dk), *v = tt_jv(value, &dv);
+    const tt_json *n = tt_jv(json, &dn, line), *k = tt_jv(key, &dk, line), *v = tt_jv(value, &dv, line);
     bool object = n->kind == TT_JSON_OBJECT;
     if (how <= 1) tt_jv_edit_item(&out, n, k, v, how == 0, line);
     else if (how == 2 && object && v->kind == TT_JSON_OBJECT) tt_jv_put_update(&out, n, v);
@@ -529,7 +549,7 @@ static tt_str tt_web_edit(tt_str *json, tt_str *key, tt_str *value, int64_t how,
     tt_json_free(&dn);
     tt_json_free(&dk);
     tt_json_free(&dv);
-    return tt_text_str(&out);
+    return tt_jv_made(&out);
 }
 
 static void tt_jv_escape(tt_text *o, uint32_t cp) {
@@ -592,8 +612,7 @@ static void tt_jv_dump(tt_text *o, const tt_json *n, int64_t indent, int64_t dep
         return;
     }
     if (n->kind != TT_JSON_LIST && n->kind != TT_JSON_OBJECT) {
-        if (n->kind == TT_JSON_FLOAT) tt_json_put_float(o, n->f, true);
-        else tt_json_put_node(o, n, true);
+        tt_json_put_node(o, n, true);
         return;
     }
     bool list = n->kind == TT_JSON_LIST;
@@ -618,12 +637,11 @@ static void tt_jv_dump(tt_text *o, const tt_json *n, int64_t indent, int64_t dep
 }
 
 static tt_str tt_web_dumps(tt_str *json, int64_t indent, bool ascii, bool sort, int line) {
-    (void)line;
     tt_json_doc doc = {0};
     tt_text out = {0};
-    tt_jv_dump(&out, tt_jv(json, &doc), indent, 0, ascii, sort);
+    tt_jv_dump(&out, tt_jv(json, &doc, line), indent, 0, ascii, sort);
     tt_json_free(&doc);
-    return tt_text_str(&out);
+    return tt_jv_made(&out);
 }
 
 static tt_str tt_web_loads(tt_str *text, int line) {
@@ -633,11 +651,14 @@ static tt_str tt_web_loads(tt_str *text, int line) {
     if (tt_json_parse_python(text, &doc)) {
         tt_json_put_node(&out, doc.root, true);
         result = tt_text_str(&out);
+    } else if (doc.code == TT_JE_DEPTH) {
+        const char *kind = doc.text[doc.at] == '[' ? "array" : "object";
+        tt_jv_raise(TT_RECURSION_ERROR, "maximum recursion depth exceeded while decoding a JSON %s from a unicode string", kind, line);
     } else {
         int64_t row, column;
         char tail[96];
         tt_json_describe(&doc, &out);
-        tt_json_line_column(&doc, &row, &column);
+        tt_json_python_place(&doc, &row, &column);
         snprintf(tail, sizeof tail, ": line %lld column %lld (char %lld)", (long long)row, (long long)column, (long long)tt_json_error_chars(&doc));
         tt_json_puts(&out, tail);
         tt_str why = tt_text_str(&out);

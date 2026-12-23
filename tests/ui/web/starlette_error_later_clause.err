@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `HTTPException` does not catch the `HTTPException` of starlette, which this program also raises
+  --> starlette_error_later_clause.py:13:5
+   |
+13 |     except HTTPException as exc:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: catch `starlette.exceptions.HTTPException` here, or raise only the one of `fastapi`
+
+1 error

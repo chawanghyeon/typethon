@@ -1,0 +1,8 @@
+error[borrow-conflict]: this call changes the module-level `LOG` while it is still borrowed here
+  --> shared_changed_by_membership_test.py:18:15
+   |
+18 |         print(Box(2) in boxes, line)
+   |               ^^^^^^^^^^^^^^^
+   = help: copy what it needs of `LOG` into a local first
+
+1 error

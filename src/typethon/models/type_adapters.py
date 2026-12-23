@@ -140,7 +140,7 @@ def adapter_text(adapter: Adapter, method: str, json_only: bool) -> str:
     if method == "validate_json":
         return validate_text(adapter, method, "text: str", "text")
     if method == "validate_python":
-        return validate_text(adapter, method, "value: JsonValue", "value.text")
+        return validate_text(adapter, method, "value: JsonValue", "value")
     if method == "dump_json":
         return dump_json_text(adapter)
     return dump_python_text(adapter, json_only)

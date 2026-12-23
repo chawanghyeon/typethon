@@ -18,7 +18,6 @@ from typethon.syntax.astutil import (
     called_name,
     called_on,
     every_arg,
-    is_none,
     is_store,
     listed_items,
     loaded,
@@ -53,7 +52,6 @@ class Scope:
     sessions: set[str] = field(default_factory=set)
     queries: dict[str, Query] = field(default_factory=dict)
     results: set[str] = field(default_factory=set)
-    optional: set[str] = field(default_factory=set)
     models: set[str] = field(default_factory=set)
     dropped: set[int] = field(default_factory=set)
 
@@ -78,12 +76,6 @@ def session_aliases(tree: ast.Module) -> set[str]:
         if name is not None and value is not None and "Session" in type_names(value):
             found.add(name)
     return found
-
-
-def may_be_none(annotation: ast.expr | None) -> bool:
-    if annotation is None:
-        return False
-    return any(is_none(n) for n in ast.walk(annotation)) or "Optional" in type_names(annotation)
 
 
 def session_call(e: ast.AST | None, scope: Scope, attr: str) -> ast.Call | None:
@@ -117,7 +109,7 @@ def bind_queries(ctx: Context, n: ast.AST, scope: Scope, bound: Counter[str]) ->
     if session_call(n.value, scope, "exec") is not None:
         scope.results.add(target.id)
         return
-    query = compile_query(n.value, ctx.tables, scope.optional, True)
+    query = compile_query(n.value, ctx.tables, True)
     if query is None:
         return
     names = [p.id for e in query.params for p in ast.walk(e) if isinstance(p, ast.Name)]
@@ -135,8 +127,6 @@ def scope_for(ctx: Context, args: list[ast.arg], body: list[ast.stmt], parent: S
             scope.sessions.add(a.arg)
         if names & ctx.classes:
             scope.models.add(a.arg)
-        if may_be_none(a.annotation):
-            scope.optional.add(a.arg)
     nodes = list(own_nodes(body))
     bound = Counter(n.id for n in nodes if is_store(n))
     bound.update(a.arg for a in args)
@@ -373,7 +363,7 @@ class Sites(ast.NodeTransformer):
         if isinstance(arg, ast.Name) and arg.id in self.scope.queries:
             query = copy.deepcopy(self.scope.queries[arg.id])
         else:
-            query = compile_query(arg, self.ctx.tables, self.scope.optional, False)
+            query = compile_query(arg, self.ctx.tables, False)
         if query is None:
             raise refuse(arg, "`session.exec` takes `select(...)` or a name that was given one")
         func = call.func

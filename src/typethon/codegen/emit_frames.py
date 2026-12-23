@@ -6,11 +6,29 @@ from typethon.codegen.emit_func import FuncEmitter, Literals
 from typethon.codegen.generators import DONE, drop_function, resume_prototype
 from typethon.middle.program import Program, RefMode
 from typethon.middle.types import FRAME_FUTURES, NONE, AsyncIterT, CoroT, IterT, Kind, Type
-from typethon.mir.body import Await, Body, Resume, Return, Terminator, Yield
+from typethon.mir.body import (
+    Aggregate,
+    Await,
+    BinaryOp,
+    Body,
+    ClassTest,
+    Fits,
+    Len,
+    Resume,
+    Return,
+    Terminator,
+    UnaryOp,
+    Use,
+    Yield,
+)
 from typethon.syntax.astutil import cleans_up
 
 
 class FrameEmitter(FuncEmitter):
+    closing = "closing"
+    named = "generator"
+    ending: tuple[str, ...] = ("StopIteration",)
+
     def __init__(self, prog: Program, body: Body, literals: Literals) -> None:
         super().__init__(prog, body, literals)
         func = prog.funcs[body.name]
@@ -20,6 +38,9 @@ class FrameEmitter(FuncEmitter):
 
     def slot(self, local: int) -> str:
         return f"{generators.locals_of(self.heap)}{local}"
+
+    def rvalue(self, rv: Use | BinaryOp | UnaryOp | Aggregate | Len | ClassTest | Fits) -> str:
+        return f"!{self.closing}" if isinstance(rv, Fits) and rv.op == "Open" else super().rvalue(rv)
 
     def frame_name(self) -> str:
         return ctype(self.frame)
@@ -44,6 +65,10 @@ class FrameEmitter(FuncEmitter):
         if self.heap and isinstance(self.frame, IterT):
             return generators.frame_def(self.frame, self.frame_fields())
         return coroutines.struct_def(self.frame_name(), self.frame_fields())
+
+    def iteration_raised(self) -> str:
+        tests = [(e, raised_test(self.prog, (e,))) for e in self.ending]
+        return " else ".join(f'if ({test}) tt_iteration_raised("{self.named} raised {e}");' for e, test in tests)
 
 
 class GeneratorEmitter(FrameEmitter):
@@ -73,17 +98,19 @@ class GeneratorEmitter(FrameEmitter):
     def terminator(self, term: Terminator) -> None:
         if isinstance(term, Yield):
             k = generators.yield_state(self.body, term)
-            self.emit(f"g->state = {k}; return {self.operand(term.value)};")
+            self.emit(f"TT_PARK(g) g->state = {k}; return {self.operand(term.value)};")
         elif isinstance(term, Return):
             self.emit(self.finished())
         elif isinstance(term, Resume):
-            stop = raised_test(self.prog, ("StopIteration",))
-            self.emit(f"if ({stop}) {{ tt_generator_raised(); }} {self.finished()}")
+            self.emit(self.iteration_raised())
+            self.emit(self.finished())
         else:
             super().terminator(term)
 
 
 class CoroutineEmitter(FrameEmitter):
+    named = "coroutine"
+
     @property
     def coroutine(self) -> CoroT:
         assert isinstance(self.frame, CoroT)
@@ -101,7 +128,7 @@ class CoroutineEmitter(FrameEmitter):
         return isinstance(f, CoroT) and f.builtin and f.func not in FRAME_FUTURES
 
     def leaves(self) -> set[int]:
-        return {b for b, a in coroutines.suspensions(self.body) if self.leaf(a)}
+        return {b for b, a in coroutines.suspensions(self.body) if self.leaf(a) and a.timeout is None}
 
     def await_state(self, term: Await) -> int:
         return [a for _, a in coroutines.suspensions(self.body)].index(term) + 1
@@ -119,23 +146,19 @@ class CoroutineEmitter(FrameEmitter):
         assert isinstance(t, CoroT)
         pointer = fut if t.boxed else f"&{fut}"
         limit = None if term.timeout is None else f"&{self.place(term.timeout)[0]}"
-        self.emit(self.unpolled(term))
-        waiting = f"g->state = {k}; return false;"
+        leaf = self.leaf(term)
+        if leaf or limit is not None:
+            self.emit(coroutines.undriven(term))
         if limit is not None:
-            stopped = f'{drop(t, "&" + fut)} tt_raise(TT_TIMEOUT_ERROR, "", {term.span.line}); goto bb{term.unwind};'
-            interrupted = f"{{ {stopped} }}" if t.builtin else "tt_limit_interrupt(task);"
-            self.emit(f"if (({limit})->due == 0) {{ {stopped} }}")
-            self.emit(f"if (tt_limit_reached({limit}, task)) {interrupted}")
-        self.emit(f"if (!tt_poll_{mangle(coroutines.unboxed(t))}({pointer}, task)) {{ {waiting} }}")
+            self.emit(coroutines.limited(term, limit, drop(t, "&" + fut), leaf))
+        polled = f"tt_poll_{mangle(coroutines.unboxed(t))}({pointer}, task)"
+        self.emit(f"if (!{polled}) {{ TT_PARK(g) g->state = {k}; return false; }}")
         if limit is not None:
-            self.emit(f"tt_limit_raise({limit}, {term.span.line});")
+            self.emit(coroutines.limit_raised(term, limit))
         self.emit(f"if (tt_unwinding) goto bb{term.unwind};")
         for line in self.awaited(term, t, fut, pointer):
             self.emit(line)
         self.emit(f"goto bb{term.target};")
-
-    def unpolled(self, term: Await) -> str:
-        return ""
 
     def awaited(self, term: Await, t: CoroT, fut: str, pointer: str) -> list[str]:
         if t.func == "asyncio.anext":
@@ -149,10 +172,9 @@ class CoroutineEmitter(FrameEmitter):
         if not t.builtin:
             return [f"{dest} = ({pointer})->_0;", f"({pointer})->state = {coroutines.TAKEN};"]
         if t.func == "asyncio.join":
-            assert term.unwind is not None
             return coroutines.taken_join(dest, fut, result, term.unwind)
         if t.func == "asyncio.gather_list":
-            return coroutines.taken_gather_list(dest, fut, result)
+            return coroutines.taken_gather_list(dest, fut, result, term.unwind)
         return coroutines.taken_gather(dest, fut, result, t.parts)
 
     def terminator(self, term: Terminator) -> None:
@@ -161,12 +183,17 @@ class CoroutineEmitter(FrameEmitter):
         elif isinstance(term, Return):
             self.emit(f"g->state = {coroutines.DONE}; return true;")
         elif isinstance(term, Resume):
+            self.emit(self.iteration_raised())
             self.emit(f"g->state = {coroutines.FAILED}; return true;")
         else:
             super().terminator(term)
 
 
 class AsyncGeneratorEmitter(CoroutineEmitter):
+    closing = "g->closing"
+    named = "async generator"
+    ending = ("StopIteration", "StopAsyncIteration")
+
     @property
     def iterator(self) -> AsyncIterT:
         assert isinstance(self.frame, AsyncIterT)
@@ -176,17 +203,13 @@ class AsyncGeneratorEmitter(CoroutineEmitter):
         return async_generators.frame_type(self.iterator)
 
     def frame_fields(self) -> list[str]:
-        return [f"{ctype(self.iterator.item)} item", *super().frame_fields()]
+        return [f"{ctype(self.iterator.item)} item", "bool closing", *super().frame_fields()]
 
     def declarations(self) -> list[str]:
         return [f"{self.creation_prototype()};", *async_generators.declarations(self.iterator)]
 
     def await_state(self, term: Await) -> int:
         return async_generators.await_state(self.body, term)
-
-    def unpolled(self, term: Await) -> str:
-        message = '"an async generator awaits while it is dropped"'
-        return f"if (!task) {{ tt_raise(TT_RUNTIME_ERROR, {message}, {term.span.line}); goto bb{term.unwind}; }}"
 
     def run(self) -> str:
         t = self.iterator
@@ -216,7 +239,7 @@ class AsyncGeneratorEmitter(CoroutineEmitter):
     def terminator(self, term: Terminator) -> None:
         if isinstance(term, Yield):
             k = generators.yield_state(self.body, term)
-            self.emit(f"g->item = {self.operand(term.value)}; g->state = {k}; return true;")
+            self.emit(f"g->item = {self.operand(term.value)}; TT_PARK(g) g->state = {k}; return true;")
         else:
             super().terminator(term)
 

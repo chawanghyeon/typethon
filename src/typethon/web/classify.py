@@ -28,7 +28,6 @@ from typethon.web.params import (
     class_signature,
     field_type,
     flag,
-    given_value,
     is_complex,
     is_file,
     is_generator,
@@ -39,6 +38,7 @@ from typethon.web.params import (
     own_scopes,
     signature,
     split_annotated,
+    text_option,
     uses_scopes,
     written_return,
 )
@@ -192,9 +192,11 @@ class Classifier:
         self.stack.pop()
         chain, self.chain = self.chain, outer
         scheme = self.unit.schemes.get(target.name)
-        lifespan = given_value(chosen.options, "scope", literals) == "lifespan"
-        if lifespan:
+        scope = text_option(chosen.options, "scope", literals) or ("request" if yields else "")
+        if scope == "lifespan":
             check_lifespan(target, params, found, callee)
+        if yields and scope == "request":
+            check_ends(target, params)
         return ScopedDependency(
             func=target.name,
             params=params,
@@ -207,7 +209,8 @@ class Classifier:
             security=Security(scheme, own) if scheme is not None or chosen.name == "Security" else None,
             scopes=chain,
             uses_scopes=bool(own) or scheme is not None or uses_scopes(params),
-            lifespan=lifespan,
+            lifespan=scope == "lifespan",
+            scope=scope,
         )
 
     def returned(self, target: Callee) -> str | None:
@@ -222,6 +225,18 @@ class Classifier:
         if flat_body(found.params, []):
             raise error_at(given, Code.UNSUPPORTED_SYNTAX, "a function that overrides a dependency reads no body")
         return found
+
+
+def check_ends(target: Callee, params: list[RouteParam]) -> None:
+    for p in params:
+        if p.depends is not None and p.depends.scope == "function":
+            raise error_at(
+                p.info.node,
+                Code.INVALID_ARGUMENTS,
+                f'`{target.name}` ends after the answer is sent, so it cannot use `{p.name}`, whose `scope="function"` '
+                "ends before it",
+                help_only(f'give `{target.name}` the scope `"function"` too, or take it from `{p.name}`'),
+            )
 
 
 def check_lifespan(target: Callee, params: list[RouteParam], override: Dependency | None, at: ast.expr) -> None:

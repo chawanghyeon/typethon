@@ -52,6 +52,7 @@ def enum_functions(e: Enumeration) -> list[str]:
     names = text_table("t", list(e.members))
     inside = e.tools.shown or [repr(v) for v in e.values]
     reprs = text_table("t", [f"<{e.name}.{member}: {v}>" for member, v in zip(e.members, inside, strict=True)])
+    hashed = f"tt_evalue_{m}(*k)" if e.mixin == "int" else "*k"
     return [
         f"static void tt_print_{m}(int64_t v) {{ {shown} tt_out_put(t[v], (size_t)t_n[v]); }}",
         f"static void tt_repr_{m}(int64_t v) {{ {reprs} tt_out_put(t[v], (size_t)t_n[v]); }}",
@@ -60,6 +61,7 @@ def enum_functions(e: Enumeration) -> list[str]:
         lookup(e, m),
         f"static bool tt_eq_{m}(int64_t *a, int64_t *b) {{ return *a == *b; }}",
         f"static uint64_t tt_hash_{m}(int64_t *k) {{ return tt_hash_int(k); }}",
+        f"static int64_t tt_pyhash_{m}(int64_t *k) {{ return tt_pyhash_int({hashed}); }}",
         f"static void tt_key_error_{m}(int64_t k, int line) {{ if (tt_unwinding) return; "
         f"{raise_shown('TT_KEY_ERROR', f'tt_repr_{m}(k);', 'tt_raised.key = TT_TUPLE_KEY;')} }}",
     ]

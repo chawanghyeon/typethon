@@ -1,4 +1,4 @@
-enum { TT_SF_OPEN, TT_SF_PUT, TT_SF_END, TT_SF_RUN };
+enum { TT_SF_OPEN, TT_SF_PUT, TT_SF_END, TT_SF_RUN, TT_SF_SETTLE };
 enum { TT_SF_FINE, TT_SF_MUCH, TT_SF_HEAD };
 
 static tt_task *tt_web_inner_new(void *request);
@@ -19,10 +19,24 @@ static tt_Astream tt_web_stream_end(void *request, int line) { return tt_web_fut
 
 static tt_Astream tt_web_run_inner(void *request, int line) { return tt_web_future(request, line, TT_SF_RUN); }
 
+static tt_Astream tt_web_settled(void *request, int line) { return tt_web_future(request, line, TT_SF_SETTLE); }
+
+static void tt_web_deliver(void *request, int line) {
+    (void)line;
+    tt_hconn *c = tt_web_conn(request);
+    if (c->st.state == TT_ST_NONE) tt_stream_whole(c);
+}
+
+static bool tt_web_sent(void *request, int line) {
+    (void)line;
+    tt_web_ctx *w = tt_web_of(request);
+    return w->inner != NULL ? w->released : tt_web_conn_of(w)->st.state != TT_ST_NONE;
+}
+
 static bool tt_web_waiting(void *request, int line) {
     (void)line;
     tt_web_ctx *w = tt_web_of(request);
-    return w->wanted && !w->released;
+    return w->wanted && !w->settled && !w->released;
 }
 
 static bool tt_web_ran(void *request, int line) {
@@ -118,12 +132,19 @@ static bool tt_stream_poll_put(tt_Astream *f, tt_task *task) {
     return tt_stream_unsent(c) <= TT_STREAM_HOLD;
 }
 
+static bool tt_stream_poll_settle(tt_Astream *f) {
+    tt_web_ctx *w = tt_web_of(f->request);
+    if (w->inner == NULL) tt_web_deliver(f->request, f->line);
+    if (w->inner != NULL && !w->released) w->wanted = w->settled = true;
+    return w->inner == NULL || w->released;
+}
+
 static bool tt_stream_poll_run(tt_Astream *f, tt_task *task) {
     tt_web_ctx *w = tt_web_of(f->request);
     if (!f->started) {
         f->started = true;
         tt_web_inner_drop(w);
-        w->wanted = w->released = w->live = false;
+        w->wanted = w->settled = w->released = w->live = false;
         w->inner = tt_web_inner_new(f->request);
         w->ran = true;
     }
@@ -135,12 +156,14 @@ static bool tt_stream_poll_run(tt_Astream *f, tt_task *task) {
 
 static bool tt_web_release(tt_web_ctx *w) {
     w->released = true;
+    if (w->settled) tt_stream_whole(tt_web_conn_of(w));
+    if (w->settled) return true;
     return w->zip != NULL || tt_stream_head(tt_web_conn_of(w));
 }
 
 static bool tt_web_follow(tt_web_ctx *w, tt_task *task) {
     if (w->inner == NULL) return true;
-    bool kept = !tt_unwinding && w->live && w->wanted && !w->released;
+    bool kept = !tt_unwinding && (w->live || w->settled) && w->wanted && !w->released;
     if (!w->released && !(kept && tt_web_release(w))) {
         tt_web_inner_drop(w);
         return true;
@@ -155,6 +178,7 @@ static bool tt_poll_Astream(tt_Astream *f, tt_task *task) {
     if (f->kind == TT_SF_OPEN) return tt_stream_poll_open(f);
     if (f->kind == TT_SF_END) return tt_stream_poll_end(f);
     if (f->kind == TT_SF_RUN) return tt_stream_poll_run(f, task);
+    if (f->kind == TT_SF_SETTLE) return tt_stream_poll_settle(f);
     return tt_stream_poll_put(f, task);
 }
 

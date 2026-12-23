@@ -74,6 +74,7 @@ class Responding:
     unmodeled: bool
     stream: Streaming | None = None
     style: int = 0
+    explicit: bool = False
 
 
 def combine(outer: Settings, inner: Settings) -> Settings:

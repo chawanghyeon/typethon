@@ -371,6 +371,7 @@ class Assignments(CheckContext):
             self.assign_slice(target, value)
             return
         place = self.writable_place(target)
+        self.require_same_target(target, value)
         try:
             require_assignable(value, self.expr(value, place, Mode.OWN), place)
         except CompileError:
@@ -379,6 +380,21 @@ class Assignments(CheckContext):
             if shown is not None:
                 self.loosen(shown)
             raise
+
+    def require_same_target(self, target: ast.expr, value: ast.expr) -> None:
+        root = access_path(target)[0]
+        rebound = [n for n in ast.walk(value) if isinstance(n, ast.NamedExpr)]
+        if not isinstance(root, ast.Name) or all(
+            self.bindings.key(n.target) != self.bindings.key(root) for n in rebound
+        ):
+            return
+        if any(isinstance(part, ast.expr) and part in self.unwrapped for part in ast.walk(target)):
+            raise error_at(
+                value,
+                Code.INVALID_ASSIGNMENT,
+                f"this gives `{root.id}` another value, so `{source_text(target)}` is no longer the one tested",
+                help_only(f"assign `{root.id}` in a statement of its own, and test it again"),
+            )
 
     def changed(self, target: ast.Subscript) -> Type:
         t = self.expr(target.value, None, Mode.INOUT)

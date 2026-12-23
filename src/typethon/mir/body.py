@@ -96,6 +96,10 @@ class Place:
     def project(self, elem: Projection) -> "Place":
         return Place(self.local, (*self.projection, elem))
 
+    @property
+    def outer(self) -> "Place":
+        return Place(self.local, self.projection[:-1])
+
     def locals(self) -> list[Local]:
         return [self.local, *(p.local for p in self.projection if isinstance(p, Index))]
 

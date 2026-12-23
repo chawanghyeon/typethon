@@ -1,0 +1,23 @@
+[
+  {"method": "GET", "path": "/int/42"},
+  {"method": "GET", "path": "/int/007"},
+  {"method": "GET", "path": "/int/42%0A"},
+  {"method": "GET", "path": "/least/5"},
+  {"method": "GET", "path": "/least/05"},
+  {"method": "GET", "path": "/least/12"},
+  {"method": "GET", "path": "/text/5"},
+  {"method": "GET", "path": "/text/123456789012345678901234567890"},
+  {"method": "GET", "path": "/real/1.5"},
+  {"method": "GET", "path": "/real/2"},
+  {"method": "GET", "path": "/real/2.50"},
+  {"method": "GET", "path": "/real-text/3"},
+  {"method": "GET", "path": "/id/6f1c1c1e-8d5e-4b57-9d0e-000000000000"},
+  {"method": "GET", "path": "/id/6f1c1c1e8d5e4b579d0e000000000000"},
+  {"method": "GET", "path": "/id/6F1C1C1E8D5E-4b57-9d0e000000000000"},
+  {"method": "GET", "path": "/id/6f1c1c1e8d5e4b579d0e00000000000"},
+  {"method": "GET", "path": "/id-text/6F1C1C1E8d5e4b579d0e000000000000"},
+  {"method": "GET", "path": "/names/me"},
+  {"method": "GET", "path": "/names/me%0A"},
+  {"method": "GET", "path": "/files/a/b"},
+  {"method": "GET", "path": "/files/a%0A"}
+]

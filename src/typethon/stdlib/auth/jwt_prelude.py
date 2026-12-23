@@ -27,6 +27,23 @@ PYJWT_EXCEPTIONS = (
 )
 JOSE_EXCEPTIONS = ("JOSEError", "JWSError", "JWTError", "JWTClaimsError", "ExpiredSignatureError", "JWKError")
 TIME_KEYS = ("exp", "iat", "nbf")
+CLAIMS = (*TIME_KEYS, "aud", "iss", "sub", "jti")
+REQUIRE = "require_"
+OPTIONS = {
+    "_jwt_decode": (
+        "verify_signature",
+        *(f"verify_{claim}" for claim in CLAIMS),
+        "require",
+        "strict_aud",
+        "enforce_minimum_key_length",
+    ),
+    "_jose_decode": (
+        "verify_signature",
+        *(f"verify_{claim}" for claim in (*CLAIMS, "at_hash")),
+        *(f"{REQUIRE}{claim}" for claim in (*CLAIMS, "at_hash")),
+        "leeway",
+    ),
+}
 TIME_CALL = "_jwt_time"
 TYPE_VARIABLE = 'typethon_J = TypeVar("typethon_J")'
 
@@ -61,13 +78,18 @@ def ttw__jwt_supported(algorithm: str) -> bool:
     return algorithm == "HS256" or algorithm == "HS384" or algorithm == "HS512"
 
 
-def ttw__jwt_known(algorithm: str) -> bool:
+def ttw__jwt_implemented(algorithm: str, use: str) -> None:
     names = ["none", "RS256", "RS384", "RS512", "ES256", "ES256K", "ES384", "ES512", "ES521", "PS256", "PS384"]
-    return algorithm in names or algorithm == "PS512" or algorithm == "EdDSA"
+    if algorithm in names or algorithm == "PS512" or algorithm == "EdDSA":
+        raise NotImplementedError(f"typethon {use} HS256, HS384 and HS512 only, not {algorithm}")
 
 
 def ttw__jwt_hash(algorithm: str) -> str:
     return "sha" + algorithm[2:]
+
+
+def ttw__jwt_mac(algorithm: str, secret: bytes, signing: str) -> bytes:
+    return ttw__native_hmac(ttw__jwt_hash(algorithm), secret, signing.encode("utf-8"))
 
 
 def ttw__jwt_b64(data: bytes) -> str:
@@ -76,7 +98,8 @@ def ttw__jwt_b64(data: bytes) -> str:
 
 
 def ttw__jwt_unb64(text: str) -> bytes:
-    padded = text + "=" * ((4 - len(text) % 4) % 4)
+    raw: bytes = text.encode("utf-8")
+    padded: bytes = raw + b"=" * ((4 - len(raw) % 4) % 4)
     return ttw__native_b64_decode(padded, b"-_", False)
 
 
@@ -85,6 +108,14 @@ def ttw__jwt_segment(text: str) -> tuple[bool, bytes]:
         return (True, ttw__jwt_unb64(text))
     except ValueError:
         return (False, b"")
+
+
+def ttw__jwt_split(token: str) -> tuple[str, str, str]:
+    signing, dot, crypto = token.rpartition(".")
+    head, dot_again, body = signing.partition(".")
+    if dot == "" or dot_again == "":
+        return ("", "", "")
+    return (signing, body, crypto)
 
 
 def ttw__jwt_json(raw: bytes) -> tuple[bool, str]:
@@ -121,26 +152,18 @@ def ttw__jwt_option(options: JsonValue | None, name: str, default: bool) -> bool
 
 
 def ttw__jwt_header(algorithm: str, headers: JsonValue | None) -> str:
-    merged: dict[str, JsonValue] = {"typ": JsonValue('"JWT"'), "alg": ttw__web_native(algorithm)}
-    if headers is not None:
-        for name in headers.keys():
-            merged[name] = JsonValue(ttw__web_get(headers.text, name, "null"))
-    if not ttw__web_truthy(merged["typ"].text):
-        del merged["typ"]
-    shown = ttw__web_native(merged)
-    return ttw__web_dumps(shown.text, -2, True, True)
+    named = ttw__web_native(algorithm)
+    header = ttw__web_edit('{"typ":"JWT"}', '"alg"', named.text, 0)
+    if headers is None:
+        return header
+    return ttw__web_edit(header, "null", headers.text, 2)
 
 
-def ttw__jwt_sign(payload: str, key: str, algorithm: str, headers: JsonValue | None) -> str:
-    if not ttw__jwt_supported(algorithm):
-        if ttw__jwt_known(algorithm):
-            raise NotImplementedError(f"typethon signs with HS256, HS384 and HS512 only, not {algorithm}")
-        raise NotImplementedError("Algorithm not supported")
-    head = ttw__jwt_b64(ttw__jwt_header(algorithm, headers).encode("utf-8"))
+def ttw__jwt_signed(header: str, payload: str, secret: bytes, algorithm: str) -> str:
+    head = ttw__jwt_b64(ttw__web_dumps(header, -2, True, True).encode("utf-8"))
     body = ttw__jwt_b64(ttw__web_dumps(payload, -2, True, False).encode("utf-8"))
     signing = head + "." + body
-    mac: bytes = ttw__native_hmac(ttw__jwt_hash(algorithm), key.encode("utf-8"), signing.encode("ascii"))
-    return signing + "." + ttw__jwt_b64(mac)
+    return signing + "." + ttw__jwt_b64(ttw__jwt_mac(algorithm, secret, signing))
 
 
 def ttw__jwt_listed(items: JsonValue | None, name: str) -> bool:
@@ -151,41 +174,91 @@ def ttw__jwt_listed(items: JsonValue | None, name: str) -> bool:
     return name in ttw__web_plain(items.text)
 
 
-def ttw__jwt_verify(header: str, signing: str, given: bytes, key: str, algorithms: JsonValue | None) -> tuple[int, str]:
-    named = ttw__web_get(header, "alg", "")
-    if named == "":
-        return (3, "Algorithm not specified")
-    if ttw__jwt_kind(named) != "str":
-        return (3, "The specified alg value is not allowed")
-    algorithm = ttw__web_plain(named)
-    if algorithm == "" or not ttw__jwt_listed(algorithms, algorithm):
-        return (3, "The specified alg value is not allowed")
-    if not ttw__jwt_supported(algorithm):
-        if ttw__jwt_known(algorithm):
-            raise NotImplementedError(f"typethon verifies HS256, HS384 and HS512 only, not {algorithm}")
-        return (3, "Algorithm not supported")
-    expected: bytes = ttw__native_hmac(ttw__jwt_hash(algorithm), key.encode("utf-8"), signing.encode("utf-8"))
-    if not ttw__native_equal(expected, given):
-        return (2, "Signature verification failed")
-    return (0, "")
+def ttw__jwt_closed(rest: str, label: str) -> bool:
+    for left in ("-", " "):
+        for right in ("-", " "):
+            if f"----{left}END {label}{right}----" in rest:
+                return True
+    return False
+
+
+def ttw__jwt_pem(key: str, label: str, closed: bool) -> bool:
+    for left in ("-", " "):
+        for right in ("-", " "):
+            at = key.find(f"----{left}BEGIN {label}{right}----")
+            if at >= 0 and (not closed or ttw__jwt_closed(key[at + len(label) + 17 :], label)):
+                return True
+    return False
+
+
+def ttw__jwt_asymmetric(key: str, closed: bool) -> bool:
+    labels = ["CERTIFICATE", "TRUSTED CERTIFICATE", "PRIVATE KEY", "PUBLIC KEY", "ENCRYPTED PRIVATE KEY"]
+    labels += ["OPENSSH PRIVATE KEY", "DSA PRIVATE KEY", "RSA PRIVATE KEY", "RSA PUBLIC KEY", "EC PRIVATE KEY"]
+    labels += ["DH PARAMETERS", "NEW CERTIFICATE REQUEST", "CERTIFICATE REQUEST", "SSH2 PUBLIC KEY"]
+    labels += ["SSH2 ENCRYPTED PRIVATE KEY", "X509 CRL"]
+    for label in labels:
+        if ttw__jwt_pem(key, label, closed):
+            return True
+    return False
+
+
+def ttw__jwt_ssh() -> list[str]:
+    return [
+        "ssh-ed25519",
+        "ssh-rsa",
+        "ssh-dss",
+        "ecdsa-sha2-nistp256",
+        "ecdsa-sha2-nistp384",
+        "ecdsa-sha2-nistp521",
+    ]
+
+
+def ttw__jwt_refusal() -> str:
+    return "The specified key is an asymmetric key or x509 certificate and should not be used as an HMAC secret."
+
+
+def ttw__jwt_far(negative: bool) -> int:
+    if negative:
+        return -1000000000000000000
+    return 1000000000000000000
+
+
+def ttw__jwt_float(number: float) -> tuple[int, int]:
+    if number != number:
+        return (1, 0)
+    if number == float("inf") or number == float("-inf"):
+        return (3, 0)
+    if number > 1e18 or number < -1e18:
+        return (0, ttw__jwt_far(number < 0.0))
+    return (0, int(number))
+
+
+def ttw__jwt_int(text: str) -> tuple[int, int]:
+    whole = 0
+    try:
+        whole = int(text)
+    except OverflowError:
+        return (0, ttw__jwt_far("-" in text))
+    except ValueError:
+        return (1, 0)
+    return (0, whole)
 
 
 def ttw__jwt_whole(text: str) -> tuple[int, int]:
     kind = ttw__jwt_kind(text)
     if kind == "int":
-        return (0, int(text))
+        return ttw__jwt_int(text)
     if kind == "float":
-        return (0, int(float(text)))
+        return ttw__jwt_float(float(text))
     if kind == "bool":
         return (0, 1 if text == "true" else 0)
     if kind == "str":
-        whole = 0
-        try:
-            whole = int(ttw__web_plain(text))
-        except ValueError:
-            return (1, 0)
-        return (0, whole)
-    raise TypeError(f"int() argument must be a string, a bytes-like object or a real number, not '{kind}'")
+        return ttw__jwt_int(ttw__web_plain(text))
+    return (2, 0)
+
+
+def ttw__jwt_unwhole(title: str, name: str) -> str:
+    return f"{title} claim ({name}) must be an integer."
 
 
 def ttw__jwt_items(text: str) -> list[str]:
@@ -194,163 +267,19 @@ def ttw__jwt_items(text: str) -> list[str]:
     return [text]
 
 
-def ttw__jwt_required(payload: str, options: JsonValue | None) -> tuple[int, str]:
-    if options is None:
-        return (0, "")
-    required = ttw__web_get(options.text, "require", "[]")
-    for i in range(ttw__web_size(required)):
-        claim = ttw__web_plain(ttw__web_item(required, str(i)))
-        if ttw__web_get(payload, claim, "null") == "null":
-            return (9, f'Token is missing the "{claim}" claim')
-    return (0, "")
+def ttw__jwt_texts(items: list[str]) -> bool:
+    for item in items:
+        if ttw__jwt_kind(item) != "str":
+            return False
+    return True
 
 
-def ttw__jwt_times(payload: str, options: JsonValue | None, leeway: int, signed: bool) -> tuple[int, str]:
-    now = ttw__native_now()
-    issued = ttw__web_get(payload, "iat", "")
-    if issued != "" and ttw__jwt_option(options, "verify_iat", signed):
-        state, value = ttw__jwt_whole(issued)
-        if state != 0:
-            return (6, "Issued At claim (iat) must be an integer.")
-        if value > now + leeway:
-            return (5, "The token is not yet valid (iat)")
-    before = ttw__web_get(payload, "nbf", "")
-    if before != "" and ttw__jwt_option(options, "verify_nbf", signed):
-        state, value = ttw__jwt_whole(before)
-        if state != 0:
-            return (1, "Not Before claim (nbf) must be an integer.")
-        if value > now + leeway:
-            return (5, "The token is not yet valid (nbf)")
-    expires = ttw__web_get(payload, "exp", "")
-    if expires != "" and ttw__jwt_option(options, "verify_exp", signed):
-        state, value = ttw__jwt_whole(expires)
-        if state != 0:
-            return (1, "Expiration Time claim (exp) must be an integer.")
-        if value <= now - leeway:
-            return (4, "Signature has expired")
-    return (0, "")
-
-
-def ttw__jwt_audience(payload: str, audience: JsonValue | None) -> tuple[int, str]:
-    claim = ttw__web_get(payload, "aud", "")
-    empty = claim == "" or not ttw__web_truthy(claim)
-    if audience is None:
-        if empty:
-            return (0, "")
-        return (7, "Invalid audience")
-    if empty:
-        return (9, 'Token is missing the "aud" claim')
-    claims = ttw__jwt_items(claim)
-    kind = ttw__jwt_kind(claim)
-    for item in claims:
-        if (kind != "str" and kind != "list") or ttw__jwt_kind(item) != "str":
-            return (7, "Invalid claim format in token")
-    for wanted in ttw__jwt_items(audience.text):
-        for have in claims:
-            if ttw__web_alike(wanted, have):
-                return (0, "")
-    return (7, "Audience doesn't match")
-
-
-def ttw__jwt_issuer(payload: str, options: JsonValue | None, issuer: JsonValue | None, signed: bool) -> tuple[int, str]:
-    if issuer is None or not ttw__jwt_option(options, "verify_iss", signed):
-        return (0, "")
-    found = ttw__web_get(payload, "iss", "")
-    if found == "":
-        return (9, 'Token is missing the "iss" claim')
-    matches = False
-    for allowed in ttw__jwt_items(issuer.text):
-        matches = matches or ttw__web_alike(allowed, found)
-    if not matches:
-        return (8, "Invalid issuer")
-    return (0, "")
-
-
-def ttw__jwt_subject(payload: str, options: JsonValue | None, subject: str | None, signed: bool) -> tuple[int, str]:
-    subject_claim = ttw__web_get(payload, "sub", "")
-    if subject_claim != "" and ttw__jwt_option(options, "verify_sub", signed):
-        if ttw__jwt_kind(subject_claim) != "str":
-            return (10, "Subject must be a string")
-        if subject is not None and ttw__web_plain(subject_claim) != subject:
-            return (10, "Invalid subject")
-    token_id = ttw__web_get(payload, "jti", "")
-    if token_id != "" and ttw__jwt_option(options, "verify_jti", signed):
-        if ttw__jwt_kind(token_id) != "str":
-            return (11, "JWT ID must be a string")
-    return (0, "")
-
-
-def ttw__jwt_claims(
-    payload: str,
-    options: JsonValue | None,
-    audience: JsonValue | None,
-    issuer: JsonValue | None,
-    subject: str | None,
-    leeway: int,
-    signed: bool,
-) -> tuple[int, str]:
-    needed = ttw__jwt_required(payload, options)
-    if needed[0] != 0:
-        return needed
-    timed = ttw__jwt_times(payload, options, leeway, signed)
-    if timed[0] != 0:
-        return timed
-    named = ttw__jwt_issuer(payload, options, issuer, signed)
-    if named[0] != 0:
-        return named
-    if ttw__jwt_option(options, "verify_aud", signed):
-        heard = ttw__jwt_audience(payload, audience)
-        if heard[0] != 0:
-            return heard
-    return ttw__jwt_subject(payload, options, subject, signed)
-
-
-def ttw__jwt_open(
-    token: str,
-    key: str,
-    algorithms: JsonValue | None,
-    options: JsonValue | None,
-    audience: JsonValue | None,
-    issuer: JsonValue | None,
-    subject: str | None,
-    leeway: int,
-) -> tuple[int, str]:
-    signed = ttw__jwt_option(options, "verify_signature", True)
-    if signed and (algorithms is None or not ttw__web_truthy(algorithms.text)):
-        return (1, 'It is required that you pass in a value for the "algorithms" argument when calling decode().')
-    signing, dot, crypto = token.rpartition(".")
-    if dot == "":
-        return (1, "Not enough segments")
-    head, dot_again, body = signing.partition(".")
-    if dot_again == "":
-        return (1, "Not enough segments")
-    ok, header_raw = ttw__jwt_segment(head)
-    if not ok:
-        return (1, "Invalid header padding")
-    ok, header = ttw__jwt_json(header_raw)
-    if not ok:
-        return (1, "Invalid header string: " + header)
-    if ttw__jwt_kind(header) != "dict":
-        return (1, "Invalid header string: must be a json object")
-    ok, payload_raw = ttw__jwt_segment(body)
-    if not ok:
-        return (1, "Invalid payload padding")
-    ok, given = ttw__jwt_segment(crypto)
-    if not ok:
-        return (1, "Invalid crypto padding")
-    if signed:
-        failure = ttw__jwt_verify(header, signing, given, key, algorithms)
-        if failure[0] != 0:
-            return failure
-    ok, payload = ttw__jwt_json(payload_raw)
-    if not ok:
-        return (1, "Invalid payload string: " + payload)
-    if ttw__jwt_kind(payload) != "dict":
-        return (1, "Invalid payload string: must be a json object")
-    claims = ttw__jwt_claims(payload, options, audience, issuer, subject, leeway, signed)
-    if claims[0] != 0:
-        return claims
-    return (0, payload)
+def ttw__jwt_same(wanted: list[str], found: list[str]) -> bool:
+    for one in wanted:
+        for other in found:
+            if ttw__web_alike(one, other):
+                return True
+    return False
 """
 
 PYJWT = """
@@ -410,36 +339,252 @@ class InvalidKeyError(PyJWTError):
     pass
 
 
-def ttw__jwt_fail(kind: int, text: str) -> None:
-    if kind == 2:
-        raise InvalidSignatureError(text)
-    if kind == 3:
-        raise InvalidAlgorithmError(text)
-    if kind == 4:
-        raise ExpiredSignatureError(text)
-    if kind == 5:
-        raise ImmatureSignatureError(text)
-    if kind == 6:
-        raise InvalidIssuedAtError(text)
-    if kind == 7:
-        raise InvalidAudienceError(text)
-    if kind == 8:
-        raise InvalidIssuerError(text)
-    if kind == 9:
-        raise MissingRequiredClaimError(text)
-    if kind == 10:
-        raise InvalidSubjectError(text)
-    if kind == 11:
-        raise InvalidJTIError(text)
-    raise DecodeError(text)
+def ttw__jwt_jwk(text: str) -> bool:
+    kind = ttw__jwt_kind(text)
+    if kind != "dict" and kind != "list":
+        return False
+    if kind == "dict" and ttw__web_get(text, "kty", "") != "":
+        return True
+    for i in range(ttw__web_size(text)):
+        child = ttw__web_value(text, i) if kind == "dict" else ttw__web_item(text, str(i))
+        if ttw__jwt_jwk(child):
+            return True
+    return False
+
+
+def ttw__jwt_ssh_key(key: str) -> bool:
+    for name in ttw__jwt_ssh():
+        if key.startswith(name):
+            return True
+    return False
+
+
+def ttw__jwt_secret(key: str) -> bytes:
+    if key == "":
+        raise InvalidKeyError("HMAC key must not be empty.")
+    if ttw__jwt_asymmetric(key, True) or ttw__jwt_ssh_key(key):
+        raise InvalidKeyError(ttw__jwt_refusal())
+    ok, parsed = ttw__jwt_json(key.removeprefix("\\ufeff").encode("utf-8"))
+    if ok and ttw__jwt_jwk(parsed):
+        raise InvalidKeyError(
+            "The specified key looks like a JWK and should not be used directly as an HMAC secret. "
+            "Load it via PyJWK / HMACAlgorithm.from_jwk first."
+        )
+    return key.encode("utf-8")
+
+
+def ttw__jwt_long_enough(secret: bytes, algorithm: str) -> None:
+    needed = int(algorithm[2:]) // 8
+    if len(secret) < needed:
+        raise InvalidKeyError(
+            f"The HMAC key is {len(secret)} bytes long, which is below the minimum recommended length of "
+            f"{needed} bytes for SHA{algorithm[2:]}. See RFC 7518 Section 3.2."
+        )
+
+
+def ttw__jwt_kid(header: str) -> None:
+    kid = ttw__web_get(header, "kid", "")
+    if kid != "" and ttw__jwt_kind(kid) != "str":
+        raise InvalidTokenError("Key ID header parameter must be a string")
+
+
+def ttw__jwt_critical(header: str) -> None:
+    crit = ttw__web_get(header, "crit", "")
+    if crit == "":
+        return
+    if ttw__jwt_kind(crit) != "list" or ttw__web_size(crit) == 0:
+        raise InvalidTokenError("Invalid 'crit' header: must be a non-empty list")
+    for item in ttw__jwt_items(crit):
+        if ttw__jwt_kind(item) != "str":
+            raise InvalidTokenError("Invalid 'crit' header: values must be strings")
+        if item != '"b64"':
+            raise InvalidTokenError("Unsupported critical extension: " + ttw__web_plain(item))
+        if ttw__web_get(header, "b64", "") == "":
+            raise InvalidTokenError("Critical extension 'b64' is missing from headers")
+
+
+def ttw__jwt_attached(header: str) -> None:
+    if ttw__web_get(header, "b64", "true") != "false":
+        return
+    crit = ttw__web_get(header, "crit", "")
+    if crit == "":
+        raise InvalidTokenError("The 'b64' header parameter requires 'b64' to be listed in 'crit'.")
+    raise DecodeError(
+        'It is required that you pass in a value for the "detached_payload" argument '
+        "to decode a message having the b64 header set to false."
+    )
 
 
 def _jwt_encode(
     payload: JsonValue, key: str, algorithm: str = "HS256", headers: JsonValue | None = None
 ) -> str:
     if not payload.text.startswith("{"):
-        raise TypeError("Expecting a mapping object, as JWT only supports JSON objects as payloads.")
-    return ttw__jwt_sign(payload.text, key, algorithm, headers)
+        raise TypeError("Expecting a dict object, as JWT only supports JSON objects as payloads.")
+    issuer = ttw__web_get(payload.text, "iss", "")
+    if issuer != "" and ttw__jwt_kind(issuer) != "str":
+        raise TypeError("Issuer (iss) must be a string.")
+    header = ttw__jwt_header(algorithm, headers)
+    chosen = algorithm
+    named = ttw__web_get(header, "alg", "null")
+    if ttw__web_truthy(named):
+        chosen = ttw__web_plain(named)
+    ttw__jwt_kid(header)
+    if not ttw__web_truthy(ttw__web_get(header, "typ", "null")):
+        header = ttw__web_edit(header, '"typ"', "null", 1)
+    attached = ttw__web_get(header, "b64", "")
+    if attached == "false":
+        raise NotImplementedError("typethon does not make a token with a detached payload")
+    if attached != "":
+        header = ttw__web_edit(header, '"b64"', "null", 1)
+    if not ttw__jwt_supported(chosen):
+        ttw__jwt_implemented(chosen, "signs with")
+        raise NotImplementedError("Algorithm not supported")
+    return ttw__jwt_signed(header, payload.text, ttw__jwt_secret(key), chosen)
+
+
+def ttw__jwt_verify(
+    header: str, signing: str, given: bytes, key: str, algorithms: JsonValue | None, options: JsonValue | None
+) -> None:
+    named = ttw__web_get(header, "alg", "")
+    if named == "":
+        raise InvalidAlgorithmError("Algorithm not specified")
+    algorithm = ttw__web_plain(named)
+    if ttw__jwt_kind(named) != "str" or algorithm == "" or not ttw__jwt_listed(algorithms, algorithm):
+        raise InvalidAlgorithmError("The specified alg value is not allowed")
+    if not ttw__jwt_supported(algorithm):
+        ttw__jwt_implemented(algorithm, "verifies")
+        raise InvalidAlgorithmError("Algorithm not supported")
+    secret = ttw__jwt_secret(key)
+    if ttw__jwt_option(options, "enforce_minimum_key_length", False):
+        ttw__jwt_long_enough(secret, algorithm)
+    if not ttw__native_equal(ttw__jwt_mac(algorithm, secret, signing), given):
+        raise InvalidSignatureError("Signature verification failed")
+
+
+def ttw__jwt_required(payload: str, options: JsonValue | None) -> None:
+    if options is None:
+        return
+    required = ttw__web_get(options.text, "require", "[]")
+    for i in range(ttw__web_size(required)):
+        claim = ttw__web_plain(ttw__web_item(required, str(i)))
+        if ttw__web_get(payload, claim, "null") == "null":
+            raise MissingRequiredClaimError(f'Token is missing the "{claim}" claim')
+
+
+def ttw__jwt_times(payload: str, options: JsonValue | None, leeway: int, signed: bool) -> None:
+    now = ttw__native_now()
+    issued = ttw__web_get(payload, "iat", "")
+    if issued != "" and ttw__jwt_option(options, "verify_iat", signed):
+        state, value = ttw__jwt_whole(issued)
+        if state != 0:
+            raise InvalidIssuedAtError(ttw__jwt_unwhole("Issued At", "iat"))
+        if value > now + leeway:
+            raise ImmatureSignatureError("The token is not yet valid (iat)")
+    before = ttw__web_get(payload, "nbf", "")
+    if before != "" and ttw__jwt_option(options, "verify_nbf", signed):
+        state, value = ttw__jwt_whole(before)
+        if state != 0:
+            raise DecodeError(ttw__jwt_unwhole("Not Before", "nbf"))
+        if value > now + leeway:
+            raise ImmatureSignatureError("The token is not yet valid (nbf)")
+    expires = ttw__web_get(payload, "exp", "")
+    if expires != "" and ttw__jwt_option(options, "verify_exp", signed):
+        state, value = ttw__jwt_whole(expires)
+        if state != 0:
+            raise DecodeError(ttw__jwt_unwhole("Expiration Time", "exp"))
+        if value <= now - leeway:
+            raise ExpiredSignatureError("Signature has expired")
+
+
+def ttw__jwt_strict_audience(claim: str, audience: str) -> None:
+    if ttw__jwt_kind(audience) != "str":
+        raise InvalidAudienceError("Invalid audience (strict)")
+    if ttw__jwt_kind(claim) != "str":
+        raise InvalidAudienceError("Invalid claim format in token (strict)")
+    if not ttw__web_alike(claim, audience):
+        raise InvalidAudienceError("Audience doesn't match (strict)")
+
+
+def ttw__jwt_audience(payload: str, audience: JsonValue | None, strict: bool) -> None:
+    claim = ttw__web_get(payload, "aud", "null")
+    empty = not ttw__web_truthy(claim)
+    if audience is None:
+        if not empty:
+            raise InvalidAudienceError("Invalid audience")
+        return
+    if empty:
+        raise MissingRequiredClaimError('Token is missing the "aud" claim')
+    if strict:
+        ttw__jwt_strict_audience(claim, audience.text)
+        return
+    claims = ttw__jwt_items(claim)
+    if not ttw__jwt_texts(claims):
+        raise InvalidAudienceError("Invalid claim format in token")
+    if not ttw__jwt_same(ttw__jwt_items(audience.text), claims):
+        raise InvalidAudienceError("Audience doesn't match")
+
+
+def ttw__jwt_issuer(payload: str, issuer: JsonValue | None) -> None:
+    if issuer is None:
+        return
+    found = ttw__web_get(payload, "iss", "")
+    if found == "":
+        raise MissingRequiredClaimError('Token is missing the "iss" claim')
+    if ttw__jwt_kind(found) != "str":
+        raise InvalidIssuerError("Payload Issuer (iss) must be a string")
+    if not ttw__jwt_same(ttw__jwt_items(issuer.text), [found]):
+        raise InvalidIssuerError("Invalid issuer")
+
+
+def ttw__jwt_subject(payload: str, subject: str | None) -> None:
+    claim = ttw__web_get(payload, "sub", "")
+    if claim == "":
+        return
+    if ttw__jwt_kind(claim) != "str":
+        raise InvalidSubjectError("Subject must be a string")
+    if subject is not None and ttw__web_plain(claim) != subject:
+        raise InvalidSubjectError("Invalid subject")
+
+
+def ttw__jwt_claims(
+    payload: str,
+    options: JsonValue | None,
+    audience: JsonValue | None,
+    issuer: JsonValue | None,
+    subject: str | None,
+    leeway: int,
+    signed: bool,
+) -> None:
+    ttw__jwt_required(payload, options)
+    ttw__jwt_times(payload, options, leeway, signed)
+    if ttw__jwt_option(options, "verify_iss", signed):
+        ttw__jwt_issuer(payload, issuer)
+    if ttw__jwt_option(options, "verify_aud", signed):
+        ttw__jwt_audience(payload, audience, ttw__jwt_option(options, "strict_aud", False))
+    if ttw__jwt_option(options, "verify_sub", signed):
+        ttw__jwt_subject(payload, subject)
+    if ttw__jwt_option(options, "verify_jti", signed):
+        token_id = ttw__web_get(payload, "jti", '""')
+        if ttw__jwt_kind(token_id) != "str":
+            raise InvalidJTIError("JWT ID must be a string")
+
+
+def ttw__jwt_part(text: str, name: str) -> bytes:
+    bare = text.rstrip("=")
+    padding = len(text) - len(bare)
+    ok, raw = ttw__jwt_segment(bare)
+    if not ok or padding > 2 or (padding > 0 and len(text) % 4 != 0) or ttw__jwt_b64(raw) != bare:
+        raise DecodeError(f"Invalid {name} padding")
+    return raw
+
+
+def ttw__jwt_object(raw: bytes, name: str) -> str:
+    ok, text = ttw__jwt_json(raw)
+    if not ok:
+        raise DecodeError(f"Invalid {name} string: {text}")
+    if ttw__jwt_kind(text) != "dict":
+        raise DecodeError(f"Invalid {name} string: must be a json object")
+    return text
 
 
 def _jwt_decode(
@@ -452,10 +597,27 @@ def _jwt_decode(
     issuer: JsonValue | None = None,
     leeway: int = 0,
 ) -> JsonValue:
-    kind, text = ttw__jwt_open(token, key, algorithms, options, audience, issuer, subject, leeway)
-    if kind != 0:
-        ttw__jwt_fail(kind, text)
-    return JsonValue(text)
+    signed = ttw__jwt_option(options, "verify_signature", True)
+    if signed and (algorithms is None or not ttw__web_truthy(algorithms.text)):
+        raise DecodeError(
+            'It is required that you pass in a value for the "algorithms" argument when calling decode().'
+        )
+    signing, body, crypto = ttw__jwt_split(token)
+    if signing == "":
+        raise DecodeError("Not enough segments")
+    header = ttw__jwt_object(ttw__jwt_part(signing.partition(".")[0], "header"), "header")
+    if ttw__web_get(header, "b64", "true") == "false" and body != "":
+        raise DecodeError("Payload segment must be empty when 'b64' is false.")
+    raw = ttw__jwt_part(body, "payload")
+    given = ttw__jwt_part(crypto, "crypto")
+    ttw__jwt_kid(header)
+    ttw__jwt_critical(header)
+    ttw__jwt_attached(header)
+    if signed:
+        ttw__jwt_verify(header, signing, given, key, algorithms, options)
+    payload = ttw__jwt_object(raw, "payload")
+    ttw__jwt_claims(payload, options, audience, issuer, subject, leeway, signed)
+    return JsonValue(payload)
 """
 
 JOSE = """
@@ -483,21 +645,51 @@ class JWKError(JOSEError):
     pass
 
 
-def ttw__jose_fail(kind: int, text: str) -> None:
-    if kind == 4:
-        raise ExpiredSignatureError("Signature has expired.")
-    if kind == 2:
-        raise JWTError("Signature verification failed.")
-    if kind >= 5:
-        raise JWTClaimsError(text)
-    raise JWTError(text)
+def ttw__jose_ssh_key(key: str) -> bool:
+    for name in ttw__jwt_ssh():
+        if name in key:
+            return True
+    words = key.split()
+    return len(words) > 1 and key.startswith(words[0]) and words[0].endswith("-cert-v01@openssh.com")
 
 
-def ttw__jose_leeway(options: JsonValue | None) -> int:
-    if options is None:
-        return 0
-    state, value = ttw__jwt_whole(ttw__web_get(options.text, "leeway", "0"))
-    return value
+def ttw__jose_refused(key: str) -> bool:
+    return ttw__jwt_asymmetric(key, False) or ttw__jose_ssh_key(key)
+
+
+def ttw__jose_entries(key: str) -> list[str]:
+    ok, parsed = ttw__jwt_json(key.encode("utf-8"))
+    kind = ttw__jwt_kind(parsed)
+    if not ok:
+        return [ttw__web_native(key).text]
+    if kind == "int" or (kind == "float" and "N" not in parsed and "I" not in parsed):
+        return [ttw__web_native(key.strip()).text]
+    if kind != "dict":
+        return ttw__jwt_items(parsed)
+    listed = ttw__web_get(parsed, "keys", "")
+    if listed != "":
+        return ttw__jwt_items(listed)
+    if ttw__web_get(parsed, "kty", "") != "" or ttw__web_size(parsed) == 0:
+        return [parsed]
+    return [ttw__web_value(parsed, i) for i in range(ttw__web_size(parsed))]
+
+
+def ttw__jose_secret(entry: str) -> bytes:
+    held = entry
+    jwk = ttw__jwt_kind(entry) == "dict"
+    if jwk:
+        family = ttw__web_get(entry, "kty", "null")
+        if family != '"oct"':
+            raise JWKError("Incorrect key type. Expected: 'oct', Received: " + ttw__web_plain(family))
+        held = ttw__web_get(entry, "k", "null")
+    if ttw__jwt_kind(held) != "str" and ttw__jwt_kind(held) != "int":
+        raise JWKError("Expecting a string- or bytes-formatted key.")
+    text = ttw__web_plain(held)
+    if jwk:
+        return ttw__jwt_unb64(text)
+    if ttw__jose_refused(text):
+        raise JWKError(ttw__jwt_refusal())
+    return text.encode("utf-8")
 
 
 def _jose_encode(
@@ -511,7 +703,153 @@ def _jose_encode(
         raise NotImplementedError("typethon does not add an at_hash claim")
     if not claims.text.startswith("{"):
         raise JWSError("Payload must be a JSON object")
-    return ttw__jwt_sign(claims.text, key, algorithm, headers)
+    if not ttw__jwt_supported(algorithm):
+        ttw__jwt_implemented(algorithm, "signs with")
+        raise JWSError(f"Algorithm {algorithm} not supported.")
+    if ttw__jose_refused(key):
+        raise JWSError(ttw__jwt_refusal())
+    return ttw__jwt_signed(ttw__jwt_header(algorithm, headers), claims.text, key.encode("utf-8"), algorithm)
+
+
+def ttw__jose_verify(header: str, signing: str, given: bytes, key: str, algorithms: JsonValue) -> None:
+    named = ttw__web_get(header, "alg", "null")
+    if not ttw__web_truthy(named):
+        raise JWTError("No algorithm was specified in the JWS header.")
+    algorithm = ttw__web_plain(named)
+    if ttw__jwt_kind(named) != "str" or not ttw__jwt_listed(algorithms, algorithm):
+        raise JWTError("The specified alg value is not allowed")
+    if not ttw__jwt_supported(algorithm):
+        ttw__jwt_implemented(algorithm, "verifies")
+        raise JWKError("Unable to find an algorithm for key")
+    for entry in ttw__jose_entries(key):
+        if ttw__native_equal(ttw__jwt_mac(algorithm, ttw__jose_secret(entry), signing), given):
+            return
+    raise JWTError("Signature verification failed.")
+
+
+def ttw__jose_needed(payload: str, options: JsonValue | None) -> list[str]:
+    needed: list[str] = []
+    if options is None:
+        return needed
+    for name in ["aud", "iat", "exp", "nbf", "iss", "sub", "jti", "at_hash"]:
+        if ttw__jwt_option(options, "require_" + name, False):
+            needed.append(name)
+    for key in options.keys():
+        extra = key.removeprefix("require_")
+        if extra != key and extra not in needed and ttw__jwt_option(options, key, False):
+            needed.append(extra)
+    for name in needed:
+        if ttw__web_get(payload, name, "") == "":
+            raise JWTError(f'missing required key "{name}" among claims')
+    return needed
+
+
+def ttw__jose_int(text: str, title: str, name: str) -> int:
+    state, value = ttw__jwt_whole(text)
+    if state == 1:
+        raise JWTClaimsError(ttw__jwt_unwhole(title, name))
+    if state == 2:
+        kind = ttw__jwt_kind(text)
+        raise TypeError(f"int() argument must be a string, a bytes-like object or a real number, not '{kind}'")
+    if state == 3:
+        raise OverflowError("cannot convert float infinity to integer")
+    return value
+
+
+def ttw__jose_audience(claim: str, audience: str) -> None:
+    kind = ttw__jwt_kind(claim)
+    claims = ttw__jwt_items(claim)
+    if (kind != "str" and kind != "list") or not ttw__jwt_texts(claims):
+        raise JWTClaimsError("Invalid claim format in token")
+    if not ttw__jwt_same([audience], claims):
+        raise JWTClaimsError("Invalid audience")
+
+
+def ttw__jose_subject(claim: str, subject: str | None) -> None:
+    if ttw__jwt_kind(claim) != "str":
+        raise JWTClaimsError("Subject must be a string.")
+    if subject is not None and ttw__web_plain(claim) != subject:
+        raise JWTClaimsError("Invalid subject")
+
+
+def ttw__jose_access(claim: str, access_token: str | None, algorithm: str) -> None:
+    if access_token is None or access_token == "":
+        raise JWTClaimsError("No access_token provided to compare against at_hash claim.")
+    if algorithm[2:] not in ["256", "384", "512"] or algorithm[:2] not in ["HS", "RS", "ES"]:
+        raise KeyError(algorithm)
+    digest: bytes = ttw__native_hash(ttw__jwt_hash(algorithm), access_token.encode("utf-8"))
+    if not ttw__web_alike(claim, ttw__web_native(ttw__jwt_b64(digest[: len(digest) // 2])).text):
+        raise JWTClaimsError("at_hash claim does not match access_token.")
+
+
+def ttw__jose_claim(payload: str, options: JsonValue | None, needed: list[str], name: str) -> str:
+    if name not in needed and not ttw__jwt_option(options, "verify_" + name, True):
+        return ""
+    return ttw__web_get(payload, name, "")
+
+
+def ttw__jose_times(payload: str, options: JsonValue | None, needed: list[str]) -> None:
+    leeway = 0
+    if options is not None:
+        leeway = ttw__jose_int(ttw__web_get(options.text, "leeway", "0"), "Leeway", "leeway")
+    now = ttw__native_now()
+    issued = ttw__jose_claim(payload, options, needed, "iat")
+    if issued != "":
+        ttw__jose_int(issued, "Issued At", "iat")
+    before = ttw__jose_claim(payload, options, needed, "nbf")
+    if before != "" and ttw__jose_int(before, "Not Before", "nbf") > now + leeway:
+        raise JWTClaimsError("The token is not yet valid (nbf)")
+    expires = ttw__jose_claim(payload, options, needed, "exp")
+    if expires != "" and ttw__jose_int(expires, "Expiration Time", "exp") < now - leeway:
+        raise ExpiredSignatureError("Signature has expired.")
+
+
+def ttw__jose_issuer(payload: str, options: JsonValue | None, issuer: JsonValue | None, needed: list[str]) -> None:
+    if issuer is None:
+        return
+    if "iss" in needed or ttw__jwt_option(options, "verify_iss", True):
+        if not ttw__jwt_same(ttw__jwt_items(issuer.text), [ttw__web_get(payload, "iss", "null")]):
+            raise JWTClaimsError("Invalid issuer")
+
+
+def ttw__jose_claims(
+    payload: str,
+    options: JsonValue | None,
+    audience: JsonValue | None,
+    issuer: JsonValue | None,
+    subject: str | None,
+    access_token: str | None,
+    algorithm: str,
+) -> None:
+    needed = ttw__jose_needed(payload, options)
+    wanted = "null"
+    if audience is not None:
+        wanted = audience.text
+    if wanted != "null" and ttw__jwt_kind(wanted) != "str":
+        raise JWTError("audience must be a string or None")
+    ttw__jose_times(payload, options, needed)
+    heard = ttw__jose_claim(payload, options, needed, "aud")
+    if heard != "":
+        ttw__jose_audience(heard, wanted)
+    ttw__jose_issuer(payload, options, issuer, needed)
+    about = ttw__jose_claim(payload, options, needed, "sub")
+    if about != "":
+        ttw__jose_subject(about, subject)
+    token_id = ttw__jose_claim(payload, options, needed, "jti")
+    if token_id != "" and ttw__jwt_kind(token_id) != "str":
+        raise JWTClaimsError("JWT ID must be a string.")
+    hashed = ttw__jose_claim(payload, options, needed, "at_hash")
+    if hashed != "":
+        ttw__jose_access(hashed, access_token, algorithm)
+
+
+def ttw__jose_object(raw: bytes, name: str) -> str:
+    ok, text = ttw__jwt_json(raw)
+    if not ok:
+        raise JWTError(f"Invalid {name} string: {text}")
+    if ttw__jwt_kind(text) != "dict":
+        raise JWTError(f"Invalid {name} string: must be a json object")
+    return text
 
 
 def _jose_decode(
@@ -524,16 +862,28 @@ def _jose_decode(
     subject: str | None = None,
     access_token: str | None = None,
 ) -> JsonValue:
-    if access_token is not None:
-        raise NotImplementedError("typethon does not check an at_hash claim")
     allowed = JsonValue('["HS256", "HS384", "HS512"]')
     if algorithms is not None:
         allowed = JsonValue(algorithms.text)
-    leeway = ttw__jose_leeway(options)
-    kind, text = ttw__jwt_open(token, key, allowed, options, audience, issuer, subject, leeway)
-    if kind != 0:
-        ttw__jose_fail(kind, text)
-    return JsonValue(text)
+    signing, body, crypto = ttw__jwt_split(token)
+    ok, head = ttw__jwt_segment(signing.partition(".")[0])
+    if signing == "" or not ok:
+        raise JWTError("Not enough segments")
+    header = ttw__jose_object(head, "header")
+    ok, raw = ttw__jwt_segment(body)
+    if not ok:
+        raise JWTError("Invalid payload padding")
+    ok, given = ttw__jwt_segment(crypto)
+    if not ok:
+        raise JWTError("Invalid crypto padding")
+    if ttw__jwt_option(options, "verify_signature", True):
+        ttw__jose_verify(header, signing, given, key, allowed)
+    named = ttw__web_get(header, "alg", "")
+    if named == "":
+        raise KeyError("alg")
+    payload = ttw__jose_object(raw, "payload")
+    ttw__jose_claims(payload, options, audience, issuer, subject, access_token, ttw__web_plain(named))
+    return JsonValue(payload)
 """
 
 TIME = (

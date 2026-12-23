@@ -1,12 +1,16 @@
+import codecs
+import encodings
+from encodings.aliases import aliases
+from pkgutil import iter_modules
 from string import Template
 
 from typethon.middle.natives import Native, Natives
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, CoroT, Type
 
 SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
-    "open_client": ((BOOL,), INT, "open_client"),
+    "open_client": ((BOOL, INT, STR), INT, "open_client"),
     "close_client": ((INT,), NONE, "close_client"),
-    "start": ((INT, STR, STR, STR, BYTES, FLOAT, BOOL, INT), INT, "start"),
+    "start": ((INT, STR, STR, STR, STR, BYTES, FLOAT, BOOL, INT), INT, "start"),
     "run": ((INT,), NONE, "run"),
     "wait": ((INT,), CoroT("asyncio.net", NONE), "wait"),
     "release": ((INT,), NONE, "release"),
@@ -17,11 +21,16 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "headers": ((INT,), STR, "headers"),
     "body": ((INT,), BYTES, "body"),
     "url": ((INT,), STR, "final_url"),
+    "json_fits": ((STR,), BOOL, "json_fits"),
 }
 NATIVES: Natives = {
     f"net_{name}": (Native(params, result, f"tt_net_{c}"),) for name, (params, result, c) in SIGNATURES.items()
 }
 MARKER = "tt_net_"
+CODECS = {"utf-8": "utf", "iso8859-1": "latin", "ascii": "ascii"}
+GROUPS = (*CODECS.values(), "plain", "wide")
+ASCII = bytes(range(128))
+SPECIAL = {"aliases", "idna", "mbcs", "oem", "punycode", "raw_unicode_escape", "undefined", "unicode_escape"}
 
 IMPORTS = "from collections.abc import Iterator\nfrom typing import Any, Self\nfrom urllib.parse import quote_plus\n"
 
@@ -60,9 +69,17 @@ def ttw__http_raw(request: int) -> HttpRaw:
 
 
 def ttw__http_send(
-    client: int, method: str, url: str, headers: str, body: bytes, timeout: float, follow: bool, redirects: int
+    client: int,
+    method: str,
+    url: str,
+    headers: str,
+    cookies: str,
+    body: bytes,
+    timeout: float,
+    follow: bool,
+    redirects: int,
 ) -> HttpRaw:
-    request = ttw__native_net_start(client, method, url, headers, body, timeout, follow, redirects)
+    request = ttw__native_net_start(client, method, url, headers, cookies, body, timeout, follow, redirects)
     ttw__native_net_run(request)
     raw = ttw__http_raw(request)
     ttw__native_net_release(request)
@@ -99,9 +116,41 @@ def ttw__http_name(line: str) -> str:
     return line.partition(":")[0].lower()
 
 
-def ttw__http_check(key: str, value: str) -> None:
-    if key == "" or ":" in key or "\n" in key or "\r" in key or "\n" in value or "\r" in value:
-        raise ValueError("illegal header name or value")
+def ttw__http_packed(text: str) -> str:
+    return text.replace("\x00", "\x000").replace("\n", "\x00n")
+
+
+def ttw__http_unpacked(text: str) -> str:
+    return text.replace("\x00c", ":").replace("\x00n", "\n").replace("\x000", "\x00")
+
+
+def ttw__http_jar(cookies: dict[str, str] | None) -> str:
+    if cookies is None:
+        return ""
+    return "".join([ttw__http_packed(key + "=" + value) + "\n" for key, value in cookies.items()])
+
+
+def ttw__http_given(headers: str) -> list[tuple[str, str]]:
+    pairs: list[tuple[str, str]] = []
+    for line in ttw__http_lines(headers):
+        key, colon, value = line.partition(": ")
+        pairs.append((ttw__http_unpacked(key), ttw__http_unpacked(value)))
+    return pairs
+
+
+def ttw__http_cookie(cookies: str) -> str:
+    return "; ".join([ttw__http_unpacked(line) for line in ttw__http_lines(cookies)])
+
+
+def ttw__http_token(text: str) -> bool:
+    for letter in text:
+        if not letter.isascii() or not (letter.isalnum() or letter in "-!#$%&'*+.^_`|~"):
+            return False
+    return text != ""
+
+
+def ttw__http_breaks(text: str) -> bool:
+    return "\n" in text or "\r" in text or "\x00" in text
 
 
 def ttw__http_merge(base: str, extra: dict[str, str] | None) -> str:
@@ -109,10 +158,10 @@ def ttw__http_merge(base: str, extra: dict[str, str] | None) -> str:
         return base
     lines = ttw__http_lines(base)
     for key, value in extra.items():
-        ttw__http_check(key, value)
-        lowered = key.lower()
+        name = ttw__http_packed(key).replace(":", "\x00c")
+        lowered = name.lower()
         lines = [line for line in lines if ttw__http_name(line) != lowered]
-        lines.append(key + ": " + value)
+        lines.append(name + ": " + ttw__http_packed(value))
     return "\n".join(lines) + "\n"
 
 
@@ -179,14 +228,17 @@ def ttw__http_join(base: str, url: str) -> str:
 def ttw__http_target(url: str, query: str) -> str:
     if query == "":
         return url
-    joiner = "&" if "?" in url else "?"
-    if url.endswith("?"):
+    page, mark, fragment = url.partition("#")
+    joiner = "&" if "?" in page else "?"
+    if page.endswith("?"):
         joiner = ""
-    return url + joiner + query
+    return page + joiner + query + mark + fragment
 
 
-def ttw__http_cookie(cookies: dict[str, str]) -> str:
-    return "; ".join([key + "=" + value for key, value in cookies.items()])
+def ttw__http_unfit(json: Any | None) -> str:
+    if json is None or ttw__native_net_json_fits(json.text):
+        return ""
+    return "Out of range float values are not JSON compliant"
 
 
 def ttw__http_body(json: Any | None, data: dict[str, str] | None, content: bytes | str | None, spaced: bool) -> bytes:
@@ -220,30 +272,96 @@ def ttw__http_prepare(
     json: Any | None,
     data: dict[str, str] | None,
     content: bytes | str | None,
-    cookies: dict[str, str] | None,
     spaced: bool,
 ) -> HttpPrepared:
     merged = ttw__http_merge(defaults, headers)
     kind = ttw__http_kind(json, data)
     if kind != "":
         merged = ttw__http_with(merged, "Content-Type", kind)
-    if cookies is not None:
-        merged = ttw__http_with(merged, "Cookie", ttw__http_cookie(cookies))
     target = ttw__http_target(ttw__http_join(base, url), ttw__http_query(ttw__http_json_pairs(params)))
     return HttpPrepared(target, merged, ttw__http_body(json, data, content, spaced))
 """
 
 ASYNC_CORE = r"""
 async def ttw__http_asend(
-    client: int, method: str, url: str, headers: str, body: bytes, timeout: float, follow: bool, redirects: int
+    client: int,
+    method: str,
+    url: str,
+    headers: str,
+    cookies: str,
+    body: bytes,
+    timeout: float,
+    follow: bool,
+    redirects: int,
 ) -> HttpRaw:
-    request = ttw__native_net_start(client, method, url, headers, body, timeout, follow, redirects)
+    request = ttw__native_net_start(client, method, url, headers, cookies, body, timeout, follow, redirects)
     try:
         await ttw__native_net_wait(request)
         return ttw__http_raw(request)
     finally:
         ttw__native_net_release(request)
 """
+
+
+DECODING = r"""
+def ttw__http_charset(kind: str | None) -> str:
+    if kind is None:
+        return ""
+    for part in kind.split(";")[1:]:
+        key, equals, value = part.partition("=")
+        if key.strip().strip("\"'").lower() == "charset":
+            return value.strip().strip("\"'").strip()
+    return ""
+
+
+def ttw__http_codec(encoding: str) -> str:
+    words = encoding.lower().replace("-", " ").replace("_", " ").replace(":", " ").split()
+    name = " " + "_".join(words) + " "
+    if name in "$utf":
+        return "utf-8"
+    if name in "$latin":
+        return "latin-1"
+    if name in "$ascii":
+        return "ascii"
+    if name in "$plain":
+        return "plain"
+    if name in "$wide":
+        return "wide"
+    return ""
+
+
+def ttw__http_text(content: bytes, encoding: str) -> str:
+    codec = ttw__http_codec(encoding)
+    if codec == "latin-1":
+        return content.decode("latin-1")
+    if codec == "ascii" or (codec == "plain" and content.isascii()):
+        return content.decode("ascii", errors="replace")
+    if (codec == "plain" or codec == "wide") and len(content) > 0:
+        raise NotImplementedError(f"typethon decodes utf-8, ascii and latin-1 only, and this answer is in {encoding}")
+    return content.decode("utf-8", errors="replace")
+
+
+def ttw__http_json(content: bytes) -> Any:
+    return ttw__json_loads(content.removeprefix(b"\xef\xbb\xbf").decode("utf-8"))
+"""
+
+
+def charset_group(name: str) -> str | None:
+    try:
+        known = codecs.lookup(name).name
+        plain = ASCII.decode(name) == ASCII.decode("ascii")
+    except LookupError:
+        return None
+    except UnicodeError:
+        return "wide"
+    return CODECS.get(known, "plain" if plain else "wide")
+
+
+def decoding() -> str:
+    names = {*aliases, *aliases.values(), *(m.name for m in iter_modules(encodings.__path__))} - SPECIAL
+    grouped = {name: charset_group(name) for name in sorted(names)}
+    lists = {group: " ".join(name for name, found in grouped.items() if found == group) for group in GROUPS}
+    return render(DECODING, **{group: f" {held} " for group, held in lists.items()})
 
 
 def render(template: str, **values: str) -> str:

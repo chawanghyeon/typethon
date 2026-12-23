@@ -42,7 +42,7 @@ from typethon.web.handlers import HANDLER
 HIDDEN = "$web_"
 MIXED = (Code.MISMATCHED_TYPES, Code.OPTIONAL_VALUE, Code.MISSING_ANNOTATION)
 RESPONSE = ClassT("WebResponse")
-STREAM = CoroT("asyncio.stream", NONE)
+STREAM, INNER = CoroT("asyncio.stream", NONE), CoroT("asyncio.inner", NONE)
 JSON_DISPLAYS: dict[type, Type] = {ast.Dict: DictT(STR, JSONV), ast.List: ListT(JSONV)}
 SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "match": ([None], INT),
@@ -113,15 +113,19 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "ws_abort": ([None, INT, STR], NONE),
     "ws_ctx": ([INT], INT),
     "ws_is": ([None], BOOL),
+    "ws_refuse": ([None, STR], NONE),
     "ws_fail": ([None, STR], NONE),
     "stream_open": ([None], STREAM),
     "stream_put": ([None, BYTES], STREAM),
     "stream_end": ([None], STREAM),
     "stream_ping": ([None, INT], NONE),
     "is_gone": ([None], BOOL),
-    "run_inner": ([None], STREAM),
+    "run_inner": ([None], INNER),
     "ran": ([None], BOOL),
     "waiting": ([None], BOOL),
+    "settled": ([None], STREAM),
+    "deliver": ([None], NONE),
+    "sent": ([None], BOOL),
 }
 
 
@@ -290,8 +294,14 @@ class WebCalls(CheckContext):
         return STR
 
     def web_dump(self, e: ast.Call, expected: Type | None) -> Type:
+        return self.dumped(e, "dump")
+
+    def web_fielded(self, e: ast.Call, expected: Type | None) -> Type:
+        return self.dumped(e, "fielded")
+
+    def dumped(self, e: ast.Call, kind: str) -> Type:
         value, annotation = e.args
-        self.site(e, WebSite("dump", 0, self.described(value, annotation)), [value])
+        self.site(e, WebSite(kind, 0, self.described(value, annotation)), [value])
         return STR
 
     def web_line_typed(self, e: ast.Call, expected: Type | None) -> Type:

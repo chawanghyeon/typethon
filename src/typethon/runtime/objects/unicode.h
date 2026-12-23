@@ -64,13 +64,13 @@ static void tt_bad_literal(tt_str *s, int64_t base, int line) {
 static int tt_digit_value(uint32_t c) {
     int d = tt_decimal(c);
     if (d >= 0) return d;
-    if (c < 0x80 && isalpha((int)c)) return tolower((int)c) - 'a' + 10;
+    if (c < 0x80 && tt_isalpha((int)c)) return tt_tolower((int)c) - 'a' + 10;
     return 99;
 }
 
 static int64_t tt_base_prefix(tt_str *s, int64_t b, int64_t e, int64_t *base) {
     if (e - b < 2 || s->ptr[b] != '0') return b;
-    int p = tolower((unsigned char)s->ptr[b + 1]);
+    int p = tt_tolower((unsigned char)s->ptr[b + 1]);
     int64_t named = p == 'x' ? 16 : p == 'o' ? 8 : p == 'b' ? 2 : 0;
     if (!named || (*base != 0 && *base != named)) return b;
     *base = named;
@@ -89,7 +89,7 @@ static int64_t tt_str_to_int(tt_str *s, int64_t given, int line) {
         b++;
     }
     int64_t first = tt_base_prefix(s, b, e, &base);
-    bool prefixed = first > b, digit = prefixed, any = false, zero_led = false;
+    bool prefixed = first > b, digit = prefixed, any = false, zero_led = false, big = false;
     base = base ? base : 10;
     uint64_t limit = neg ? 9223372036854775808ULL : 9223372036854775807ULL, v = 0;
     for (b = first; b < e; b += w) {
@@ -103,23 +103,24 @@ static int64_t tt_str_to_int(tt_str *s, int64_t given, int line) {
             tt_bad_literal(s, given, line);
             return 0;
         }
-        if (v > (limit - (uint64_t)d) / (uint64_t)base) {
-            tt_too_big(line);
-            return 0;
-        }
+        big = big || v > (limit - (uint64_t)d) / (uint64_t)base;
         zero_led |= !any && d == 0 && given == 0 && !prefixed;
-        v = v * (uint64_t)base + (uint64_t)d;
+        if (!big) v = v * (uint64_t)base + (uint64_t)d;
         digit = any = true;
     }
     if (!any || (zero_led && v != 0)) {
         tt_bad_literal(s, given, line);
         return 0;
     }
+    if (big) {
+        tt_too_big(line);
+        return 0;
+    }
     return neg ? (int64_t)(0 - v) : (int64_t)v;
 }
 
 static bool tt_ascii_word(const char *p, const char *word) {
-    while (*word && tolower((unsigned char)*p) == *word) { p++; word++; }
+    while (*word && tt_tolower((unsigned char)*p) == *word) { p++; word++; }
     return !*word && !*p;
 }
 
@@ -127,14 +128,14 @@ static bool tt_float_syntax(const char *p) {
     if (*p == '+' || *p == '-') p++;
     if (tt_ascii_word(p, "inf") || tt_ascii_word(p, "infinity") || tt_ascii_word(p, "nan")) return true;
     int64_t digits = 0;
-    while (isdigit((unsigned char)*p)) { p++; digits++; }
-    if (*p == '.') for (p++; isdigit((unsigned char)*p); p++) digits++;
+    while (tt_isdigit((unsigned char)*p)) { p++; digits++; }
+    if (*p == '.') for (p++; tt_isdigit((unsigned char)*p); p++) digits++;
     if (!digits) return false;
     if (*p == 'e' || *p == 'E') {
         p++;
         if (*p == '+' || *p == '-') p++;
-        if (!isdigit((unsigned char)*p)) return false;
-        while (isdigit((unsigned char)*p)) p++;
+        if (!tt_isdigit((unsigned char)*p)) return false;
+        while (tt_isdigit((unsigned char)*p)) p++;
     }
     return !*p;
 }
@@ -147,7 +148,7 @@ static double tt_str_to_float(tt_str *s, int line) {
         uint32_t c = tt_char_at(s, b, &w);
         int d = tt_decimal(c);
         int64_t after;
-        bool split = c == '_' && n && isdigit((unsigned char)p[n - 1]) && b + w < e;
+        bool split = c == '_' && n && tt_isdigit((unsigned char)p[n - 1]) && b + w < e;
         if (d >= 0) p[n++] = (char)('0' + d);
         else if (!split || tt_decimal(tt_char_at(s, b + w, &after)) < 0) { ok = c > 0 && c < 0x80; p[n++] = (char)c; }
     }
@@ -228,7 +229,7 @@ static tt_str tt_recase(tt_str *s, tt_case_kind kind, const tt_case_map *first, 
         int64_t len = 1;
         uint32_t c = tt_char_at(s, b, &w);
         const tt_case_map *m = tt_case_pick(kind, i, after_cased, first, rest);
-        after_cased = kind == TT_CASE_TITLE && (c < 0x80 ? isalpha((int)c) != 0 : tt_is_cased(c));
+        after_cased = kind == TT_CASE_TITLE && (c < 0x80 ? tt_isalpha((int)c) != 0 : tt_is_cased(c));
         char ascii = c < 0x80 ? m->ascii[c] : 0;
         const char *src = c < 0x80 ? &ascii : tt_mapped(c, s, b, w, m, &len);
         if (narrow) r.ptr[b] = ascii;

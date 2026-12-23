@@ -8,7 +8,7 @@ from typethon.middle.natives import built, made_name
 from typethon.middle.web_model import WebApp
 from typethon.syntax.astutil import called_name, functions_by_name, order_of, parents_in, placed, read_as, source_text
 from typethon.web.gzip import DEFAULT_EXCLUDED, gzip_lines
-from typethon.web.names import V, w
+from typethon.web.names import V
 from typethon.web.origin import OPTION, ORIGIN
 from typethon.web.params import Function, Literals, Unit, keywords, texts_in
 from typethon.web.session import DEFAULT_AGE, SessionPlan, cookie_flags, session_lines, session_plan
@@ -46,7 +46,6 @@ ALL_METHODS = ("DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "QUER
 SAFELISTED = ("Accept", "Accept-Language", "Content-Language", "Content-Type")
 VARY = "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network"
 WILDCARD = "Domain wildcard patterns must be like '*.example.com'."
-INVALID_HOST = f'{V}made_response(b"Invalid host header", 400, "text/plain", None)'
 CORS_OPTIONS = (
     "allow_origins",
     "allow_methods",
@@ -487,52 +486,32 @@ def trusted_plan(entry: Entry, unit: Unit) -> tuple[list[str], bool]:
     return [p.lower() for p in hosts], flag_option(entry, "www_redirect", literals, True)
 
 
-def forward_lines(index: int, following: str) -> list[str]:
-    return [
-        layer_head(index),
-        f"    return await {following}(request)",
-    ]
-
-
-def redirect_lines(site: str) -> list[str]:
-    target = f'    target = {site} + url.path + ("?" + url.query if url.query != "" else "")'
-    return [target, f"    return {V}redirect_response({w('quote_text')}(target), 307, None)"]
-
-
-def trusted_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
+def trusted_verdict(entry: Entry, unit: Unit, request: str) -> str | None:
     hosts, redirect = trusted_plan(entry, unit)
-    if "*" in hosts:
-        return built("\n".join(forward_lines(index, following)) + "\n", anchor)
-    lines = [layer_head(index)]
-    lines += [
-        f'    host = {V}host_of(request.headers.get("host"))',
-        "    if host is None:",
-        f"        return {INVALID_HOST}",
-    ]
-    lines += ["    found = False", "    www = False", f"    for pattern in {hosts!r}:"]
-    lines += ['        if host == pattern or (pattern.startswith("*") and host.endswith(pattern[1:])):']
-    lines += [
-        "            found = True",
-        "            break",
-        '        elif "www." + host == pattern:',
-        "            www = True",
-    ]
-    lines += ["    if found:", f"        return await {following}(request)"]
-    lines += [f"    if www and {redirect}:", "        url = request.url"]
-    lines += indented(redirect_lines('"http://www." + url.netloc'), 1)
-    lines += [f"    return {INVALID_HOST}"]
-    return built("\n".join(lines) + "\n", anchor)
+    return None if "*" in hosts else f"{V}host_verdict({request}, {hosts!r}, {redirect})"
 
 
-def https_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
+def secure_verdict(entry: Entry, unit: Unit, request: str) -> str | None:
     for value in entry.options.values():
         raise error_at(value, Code.UNSUPPORTED_SYNTAX, "`HTTPSRedirectMiddleware` takes no options")
-    lines = [layer_head(index), "    url = request.url"]
-    lines += ['    if url.netloc == "":', f"        return {INVALID_HOST}", "    netloc = url.netloc"]
-    lines += ['    name, colon, port = netloc.partition(":")']
-    lines += ['    if colon == ":" and port.isascii() and port.isdigit() and len(port) < 6 and int(port) in (80, 443):']
-    lines += ["        netloc = name.lower()", *redirect_lines('"https://" + netloc')]
+    return f"{V}secure_verdict({request})"
+
+
+VERDICTS = {"TrustedHostMiddleware": trusted_verdict, "HTTPSRedirectMiddleware": secure_verdict}
+
+
+def host_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
+    verdict = VERDICTS[entry.kind](entry, unit, REQUEST)
+    lines = [layer_head(index), f"    verdict = {verdict}", "    if verdict == 0:"]
+    lines += [f"        return await {following}({REQUEST})", f"    return {V}host_answer({REQUEST}, verdict)"]
+    if verdict is None:
+        lines = [layer_head(index), f"    return await {following}({REQUEST})"]
     return built("\n".join(lines) + "\n", anchor)
+
+
+def socket_verdicts(app: WebApp, unit: Unit, request: str) -> list[str]:
+    found = [VERDICTS[e.kind](e, unit, request) for e in entries(app, unit) if e.kind in VERDICTS]
+    return [verdict for verdict in found if verdict is not None]
 
 
 def not_text(entry: Entry, name: str) -> CompileError:
@@ -607,8 +586,8 @@ LAYERS = {
     "function": function_layer,
     "class": class_layer,
     "CORSMiddleware": cors_layer,
-    "TrustedHostMiddleware": trusted_layer,
-    "HTTPSRedirectMiddleware": https_layer,
+    "TrustedHostMiddleware": host_layer,
+    "HTTPSRedirectMiddleware": host_layer,
     "GZipMiddleware": gzip_layer,
     "SessionMiddleware": session_layer,
 }

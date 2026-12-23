@@ -15,8 +15,10 @@ from typethon.models.fields import (
     located,
     parsed_expression,
 )
-from typethon.models.source import parsed
-from typethon.syntax.astutil import named, sole_argument, string_literal, tree_text
+from typethon.models.source import immutable, parsed
+from typethon.openapi.schema import library_value
+from typethon.syntax.astutil import called, named, replaced_in, sole_argument, string_literal, tree_text
+from typethon.syntax.compile_time import STRING_METHODS, evaluated, single_return, unknown_part
 
 WHEN_USED = ("always", "json")
 CHECKS = "the name of a function of the program that takes the value and returns it, a lambda or a method of `str`"
@@ -30,6 +32,21 @@ STR_METHODS = ("strip", "lstrip", "rstrip", "lower", "upper", "title", "capitali
 WRITTEN = {"str": "str", "repr": "str", "int": "int", "float": "float", "bool": "bool", "len": "int"}
 TEXT_SETTINGS = ("str_to_lower", "str_to_upper", "str_min_length", "str_max_length")
 VALUE = "value"
+LIBRARY_METHODS = (
+    "isoformat",
+    "strftime",
+    "total_seconds",
+    "days",
+    "seconds",
+    "year",
+    "month",
+    "day",
+    "hour",
+    "minute",
+    "second",
+    "hex",
+)
+BUILTINS = {made.__name__: made for made in (str, repr, int, float, bool, len, round, abs, min, max, sorted, list)}
 
 
 @dataclass
@@ -44,6 +61,35 @@ class Target:
     param: str
     body: ast.expr
     returns: ast.expr | None
+    called: ast.FunctionDef | None = None
+
+
+class KeptReturns(ast.NodeTransformer):
+    def __init__(self, param: str) -> None:
+        self.param = param
+
+    def owned(self, e: ast.expr | None) -> ast.expr | None:
+        if isinstance(e, ast.IfExp):
+            e.body, e.orelse = self.owned(e.body) or e.body, self.owned(e.orelse) or e.orelse
+        elif isinstance(e, ast.BoolOp):
+            e.values = [self.owned(value) or value for value in e.values]
+        return called("$web_copy", [e], e) if named(e, (self.param,)) else e
+
+    def visit_Return(self, node: ast.Return) -> ast.Return:
+        node.value = self.owned(node.value)
+        return node
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        return node
+
+    def visit_Lambda(self, node: ast.Lambda) -> ast.Lambda:
+        return node
+
+
+def keep_value(item: ast.FunctionDef, annotation: ast.expr | None) -> None:
+    if annotation is not None and not immutable(annotation):
+        returns = KeptReturns(item.args.args[1].arg)
+        item.body = replaced_in(item.body, returns)
 
 
 def hook_name(call: ast.Call) -> str:
@@ -59,7 +105,7 @@ def lambda_target(first: ast.Lambda, call: ast.Call) -> Target:
 
 
 def function_target(first: ast.Name, found: ast.FunctionDef) -> Target:
-    return Target(VALUE, parsed_expression(f"{found.name}({VALUE})", first), found.returns)
+    return Target(VALUE, parsed_expression(f"{found.name}({VALUE})", first), found.returns, found)
 
 
 def builtin_target(first: ast.expr, serializer: bool) -> Target | None:
@@ -84,9 +130,31 @@ def target_of(call: ast.Call, functions: Mapping[str, ast.FunctionDef]) -> Targe
     return built
 
 
+def written_default(f: FieldDecl, target: Target) -> tuple[object, ...] | None:
+    default = f.default if f.written is None else f.written
+    result = (target.param, target.body) if target.called is None else single_return(target.called)
+    if default is None or result is None:
+        return None
+    param, e = result
+    if unknown_part(e, {param, *BUILTINS}, (*STR_METHODS, *STRING_METHODS, *LIBRARY_METHODS)) is not None:
+        return None
+    try:
+        given = library_value(default)
+    except (ArithmeticError, ValueError, TypeError, SyntaxError, RecursionError):
+        return None
+    try:
+        return (evaluated(e, BUILTINS, {param: given}),)
+    except (ArithmeticError, LookupError, TypeError, ValueError, AttributeError):
+        return ()
+
+
 def forwarding(f: FieldDecl, head: str, body: ast.expr, hooks: Hooks) -> ast.FunctionDef:
     node = parsed(f"{head}\n    pass", f.node, ast.FunctionDef)
+    if isinstance(body, ast.Call) and isinstance(body.func, ast.Name) and not immutable(f.annotation):
+        body.args = [called("$web_copy", [a], a) for a in body.args]
+        body = called("$web_copy", [body], body)
     node.body = [located(ast.Return(body), f.node)]
+    keep_value(node, f.annotation)
     hooks.methods.append(node)
     return node
 
@@ -131,7 +199,7 @@ def serializer_hook(f: FieldDecl, call: ast.Call, target: Target, index: int, ho
     node = forwarding(
         f, f"def model_hook_write_{f.name}_{index}({params}) -> {tree_text(returns)}:", target.body, hooks
     )
-    hooks.serializers.append(SerializerDecl(node.name, f.name, json_only, node))
+    hooks.serializers.append(SerializerDecl(node.name, f.name, json_only, node, True, written_default(f, target)))
 
 
 def case_hook(f: FieldDecl, change: str, hooks: Hooks) -> None:

@@ -2,15 +2,18 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.middle.natives import made_name
+from typethon.middle.natives import built, made_name
 from typethon.syntax.astutil import (
     awaited_call,
     called,
     called_method,
+    calls_within,
+    caught_classes,
     has_yield,
     is_none,
     loaded,
     method_call,
+    nodes_in,
     own_nodes,
     placed,
     source_text,
@@ -23,10 +26,10 @@ from typethon.validate.exception_classes import base_initializer
 from typethon.web.classify import rewrite_signature
 from typethon.web.docs import DOCS_PARAMS, docs_html
 from typethon.web.handlers import JsonText
-from typethon.web.lower import WebProgram
 from typethon.web.names import CANONICAL, CHANGED, V, intrinsic_call
 from typethon.web.options import ROUTE_HANDLER_FIX
 from typethon.web.params import Function, Literals, Unit, keywords, leaf, signature
+from typethon.web.program import WebProgram
 from typethon.web.stream import collected, makes_async
 from typethon.web.tasks import Scheduled
 from typethon.web.urls import Urls, lower_url_call
@@ -49,7 +52,8 @@ RESPONSE_PARAMS = {
         "content_disposition_type",
     ),
 }
-HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
+HTTP_ERRORS = {"HTTPException": False, "StarletteHTTPException": True}
+BROAD_ERRORS = ("StarletteHTTPException", "Exception", "BaseException")
 SOCKET_JSON = ("receive_json", "send_json")
 SOCKET_ITERS = {"iter_text": "receive_text", "iter_bytes": "receive_bytes"}
 DEFAULT_STATUS = {"RedirectResponse": 307}
@@ -167,8 +171,9 @@ class Names(ast.NodeTransformer):
         self.needs = needs
         self.current: str | None = None
         self.stack: list[Function] = []
-        self.http_error = False
-        self.http_errors: set[str] = set()
+        self.http_error: bool | None = None
+        self.http_errors: dict[str, bool] = {}
+        self.starlette = False
         self.own = own
         self.urls = Urls({}, "", own, needs)
         self.scheduled = Scheduled(unit)
@@ -242,15 +247,15 @@ class Names(ast.NodeTransformer):
     def visit_Call(self, node: ast.Call) -> ast.expr:
         scope_read(node)
         leaf = self.web_leaf(node.func)
-        if leaf in HTTP_ERRORS:
-            return self.http_exception(node)
+        if leaf is not None and leaf in HTTP_ERRORS:
+            return called("HTTPException", self.http_arguments(node, HTTP_ERRORS[leaf]), node)
         if leaf == "jsonable_encoder":
             return self.encoded_value(node)
         lowered = self.lowered_call(node, leaf)
         if lowered is not None:
             return lowered
-        if self.http_error and base_initializer(node):
-            node.args, node.keywords = self.http_arguments(node), []
+        if self.http_error is not None and base_initializer(node):
+            node.args, node.keywords = self.http_arguments(node, self.http_error), []
             return node
         if leaf not in RESPONSE_PARAMS:
             self.generic_visit(node)
@@ -322,10 +327,7 @@ class Names(ast.NodeTransformer):
             )
         return intrinsic_call("encode", [self.visit(given["obj"])], node)
 
-    def http_exception(self, node: ast.Call) -> ast.expr:
-        return placed(ast.Call(loaded("HTTPException", node), self.http_arguments(node), []), node)
-
-    def http_arguments(self, node: ast.Call) -> list[ast.expr]:
+    def http_arguments(self, node: ast.Call, starlette: bool) -> list[ast.expr]:
         names = ("status_code", "detail", "headers")
         given = dict(zip(names, node.args, strict=False)) | keywords(node)
         unknown = [name for name in given if name not in names]
@@ -333,7 +335,37 @@ class Names(ast.NodeTransformer):
             raise error_at(node, Code.INVALID_ARGUMENTS, "`HTTPException` takes `status_code`, `detail` and `headers`")
         none = placed(ast.Constant(None), node)
         detail = self.json_text(self.visit(given.get("detail", none)))
-        return [self.visit(given["status_code"]), detail, self.visit(given.get("headers", none))]
+        headers = self.visit(given.get("headers", none))
+        return [self.visit(given["status_code"]), detail, headers, placed(ast.Constant(starlette), node)]
+
+    def visit_Try(self, node: ast.Try) -> ast.Try:
+        for i, handler in enumerate(node.handlers if self.starlette else []):
+            if handler.type is not None and "HTTPException" in self.caught(handler):
+                self.pass_starlette(handler, node.handlers[i + 1 :])
+        self.generic_visit(node)
+        return node
+
+    def caught(self, handler: ast.ExceptHandler) -> list[str]:
+        if handler.type is None:
+            return ["Exception"]
+        return [self.web_leaf(part) or leaf(part) or "" for part in caught_classes(handler)]
+
+    def pass_starlette(self, handler: ast.ExceptHandler, later: list[ast.ExceptHandler]) -> None:
+        if any(name in BROAD_ERRORS for name in self.caught(handler)):
+            return
+        if isinstance(handler.type, ast.Tuple) or any(name in BROAD_ERRORS for h in later for name in self.caught(h)):
+            raise error_at(
+                handler,
+                Code.UNSUPPORTED_SYNTAX,
+                "`HTTPException` does not catch the `HTTPException` of starlette, which this program also raises",
+                help_only("catch `starlette.exceptions.HTTPException` here, or raise only the one of `fastapi`"),
+            )
+        name = handler.name or f"{V}http"
+        handler.name = made_name(name)
+        handler.body = [*built(f"if {name}.starlette:\n    raise", handler), *handler.body]
+
+    def http_kind(self, base: ast.expr) -> bool | None:
+        return HTTP_ERRORS.get(self.web_leaf(base) or "", self.http_errors.get(leaf(base) or ""))
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         for base in node.bases:
@@ -343,11 +375,9 @@ class Names(ast.NodeTransformer):
                     base, Code.UNSUPPORTED_SYNTAX, f"a subclass of `{source_text(base)}` {what}", help_only(fix)
                 )
         outer = self.http_error
-        based = {leaf(base) for base in node.bases}
-        self.http_error = any(self.web_leaf(base) in HTTP_ERRORS for base in node.bases) or bool(
-            based & self.http_errors
-        )
-        self.http_errors |= {node.name} if self.http_error else set()
+        found = [kind for kind in map(self.http_kind, node.bases) if kind is not None]
+        self.http_error = found[0] if found else None
+        self.http_errors |= {node.name: found[0]} if found else {}
         self.generic_visit(node)
         self.http_error = outer
         return node
@@ -498,11 +528,17 @@ def rewrite_changed(function: Function, unit: Unit) -> None:
             arg.annotation = subscripted("inout", arg.annotation)
 
 
+def raises_starlette(program: WebProgram) -> bool:
+    named = [call.func for stmt in program.body for call in calls_within(stmt)]
+    named += [base for n in nodes_in(program.body) if isinstance(n, ast.ClassDef) for base in n.bases]
+    return any(program.unit.imports.web_name(e) == "StarletteHTTPException" for e in named)
+
+
 def rewrite_program(program: WebProgram, errors: Diagnostics) -> None:
-    routes = {r.func for app in program.apps for r in app.routes}
-    names = Names(program.unit, routes, program.needs, named_methods(program.body))
+    names = Names(program.unit, program.route_functions, program.needs, named_methods(program.body))
     names.urls = Urls(program.urls, program.app.variable, names.own, program.needs)
     names.scheduled = program.scheduled
+    names.starlette = raises_starlette(program)
     names.literals.apps = {app.variable: app for app in program.apps}
     for node in program.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == program.app.lifespan:

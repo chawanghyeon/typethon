@@ -1,0 +1,8 @@
+error[borrow-conflict]: this can run `run` again, which changes `items` while it is still borrowed here
+  --> shared_closure_run_again.py:12:17
+   |
+12 |                 HANDLERS[0](depth - 1)
+   |                 ^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `items` into a local first
+
+1 error

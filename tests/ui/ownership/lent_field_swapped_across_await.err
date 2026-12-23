@@ -1,0 +1,8 @@
+error[borrow-conflict]: `STATE` is borrowed across this `await`, where another task can change it
+  --> lent_field_swapped_across_await.py:24:5
+   |
+24 |     await show(STATE.items)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `STATE` into a local first
+
+1 error

@@ -1,0 +1,8 @@
+error[shared-reference]: `e` is assigned or deleted in this handler, so it holds a copy of the exception, and a bare `raise` would not show the note, which CPython does
+ --> exception_note_on_assigned_name.py:5:9
+  |
+5 |         e.add_note("first")
+  |         ^^^^^^^^^^^^^^^^^^^
+  = help: give the new value another name and leave `e` as the caught exception
+
+1 error

@@ -819,6 +819,7 @@ class Checker(
 
     def infer_NamedExpr(self, e: ast.NamedExpr, expected: Type | None, use: Mode) -> Type:
         self.assign(e.target, e.value, None)
+        self.kill_paths({self.path_key(e.target)}, set())
         self.uses[e.target] = use
         return self.infer_Name(e.target, expected, use)
 

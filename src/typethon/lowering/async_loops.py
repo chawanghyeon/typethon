@@ -1,14 +1,26 @@
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.unpacking import assigned
 from typethon.middle.program import ASYNC_SOURCE
-from typethon.syntax.astutil import called, called_method, called_name, loaded, placed, replaced_in, source_text
+from typethon.syntax.astutil import (
+    called,
+    called_method,
+    called_name,
+    is_block,
+    loaded,
+    placed,
+    replaced_in,
+    source_text,
+)
 
 Comp = ast.ListComp | ast.SetComp | ast.DictComp
 IN_ORDER = (ast.Call, ast.keyword, ast.Attribute, ast.Subscript, ast.BinOp, ast.List, ast.Tuple, ast.Await)
+LOOPS = ast.For | ast.AsyncFor | ast.While
+SCOPES = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef
+Exits = tuple[type[ast.stmt], ...]
 
 
 def false(node: ast.AST) -> ast.expr:
@@ -73,6 +85,39 @@ def first_evaluated(e: ast.AST) -> Comp | None:
     return None if first is None else first_evaluated(first)
 
 
+def leaves(block: list[ast.stmt], ends: Exits) -> bool:
+    again = any(isinstance(n, ast.Continue) for s in block for n in ast.walk(s))
+    return not again and any(isinstance(s, ends) for s in block)
+
+
+def exits_in(node: ast.AST, ends: Exits) -> Exits:
+    if isinstance(node, LOOPS):
+        return tuple(e for e in ends if e is not ast.Break)
+    caught = isinstance(node, ast.Try) and not all(leaves(h.body, ends) for h in node.handlers)
+    return () if caught else ends
+
+
+def repeated(node: ast.AST, ends: Exits) -> Iterator[ast.AST]:
+    yield node
+    if isinstance(node, SCOPES):
+        return
+    inner = exits_in(node, ends)
+    for _, value in ast.iter_fields(node):
+        if is_block(value) and leaves(value, inner):
+            continue
+        for child in value if isinstance(value, list) else [value]:
+            if isinstance(child, ast.AST):
+                yield from repeated(child, inner)
+
+
+def keeps_source(body: list[ast.stmt], name: str) -> None:
+    for n in repeated(ast.Module(body, []), (ast.Return, ast.Break, ast.Raise)):
+        if isinstance(n, ast.Name) and n.id == name and not isinstance(n.ctx, ast.Load):
+            message = f"`{name}` is read again on each turn of this `async for`, so it is not assigned inside"
+            fix = help_only("assign the new iterator to another name")
+            raise error_at(n, Code.INVALID_ASSIGNMENT, message, fix)
+
+
 class AsyncLoops(ast.NodeTransformer):
     def __init__(self, fresh: Callable[[], str]) -> None:
         self.fresh = fresh
@@ -83,6 +128,8 @@ class AsyncLoops(ast.NodeTransformer):
             message = f"`{source_text(node.iter)}` waits for nothing, so `async for` does not take it"
             raise error_at(node.iter, Code.INVALID_LOOP, message, help_only("write a plain `for`"))
         held = node.iter if isinstance(node.iter, ast.Name) else None
+        if held is not None:
+            keeps_source(node.body, held.id)
         name = held.id if held is not None else f"{ASYNC_SOURCE}{self.fresh()}"
         more = f"$am{self.fresh()}"
         step = placed(ast.Call(loaded("anext", node), [loaded(name, node)], []), node)

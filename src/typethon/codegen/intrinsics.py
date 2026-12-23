@@ -77,7 +77,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.APPEND_LENT: "tt_push_{m}({0}, *{1})",
     Intrinsic.DICT_SET_LENT: "tt_set_lent_{m}({0}, {1}, *{2})",
     Intrinsic.POP: "tt_pop_{m}({0}, {line})",
-    Intrinsic.POP_AT: 'tt_pop_at_{m}({0}, {1}, "pop index out of range", {line})',
+    Intrinsic.POP_AT: "tt_pop_at_{m}({0}, {1}, ({0})->len ? TT_POP_RANGE : TT_POP_EMPTY, {line})",
     Intrinsic.LIST_DEL: "tt_pop_at_{m}({0}, {1}, TT_LIST_STORE, {line})",
     Intrinsic.INSERT: "tt_insert_{m}({0}, {1}, {2})",
     Intrinsic.CLEAR: "tt_clear_{m}({0})",
@@ -169,12 +169,13 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.STR_LAST: "tt_str_last({0}, {1})",
     Intrinsic.NEXT: "tt_resume_{m}({0}, false)",
     Intrinsic.YIELDED: "(({0})->state > 0)",
-    Intrinsic.LIST_SWAP: "tt_swap_{m}({0}, {1}, {2}, {line})",
+    Intrinsic.LIST_SWAP: "tt_swap_{m}({0}, {1}, {2})",
     Intrinsic.ENCODE: "tt_str_encode({0}, {1}, {2}, {line})",
     Intrinsic.DECODE: "tt_bytes_decode({0}, {1}, {2}, {line})",
     Intrinsic.BYTES_HEX: "tt_bytes_hex({0})",
     Intrinsic.FROMHEX: "tt_bytes_fromhex({0}, {line})",
-    Intrinsic.THROW: "(tt_reraise({1}), (void)tt_resume_{m}({0}, true))",
+    Intrinsic.THROW: "(tt_reraise({1}), (void)tt_resume_{m}({0}, true), "
+    'tt_exit_ignored("generator didn\'t stop after throw()"))',
     Intrinsic.OPEN_READ: "tt_file_open({0}, 'r', {line})",
     Intrinsic.OPEN_READ_RAW: "tt_file_open({0}, 'R', {line})",
     Intrinsic.OPEN_WRITE: "tt_file_open({0}, 'w', {line})",
@@ -361,12 +362,18 @@ def split_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int
     return f"{prefix}{intrinsic.value}({args[0]}, {sep}, {limit}, {line})"
 
 
+def dict_keys(d: str) -> str:
+    return f"&({d})->keys, ({d})->gone.len ? ({d})->gone.data : NULL, ({d})->used"
+
+
 def set_of(types: list[Type], args: list[str], line: int) -> str:
     t = types[0]
     if isinstance(t, SetT):
         return f"tt_merged_{mangle(t)}({args[0]})"
     if isinstance(t, ListT):
         return f"tt_sfrom_list_{mangle(SetT(t.elem))}({args[0]})"
+    if isinstance(t, DictT):
+        return f"tt_poured_{mangle(SetT(t.key))}({dict_keys(args[0])})"
     return f"tt_sfrom_text_{mangle(SetT(STR))}({args[0]})"
 
 
@@ -374,6 +381,8 @@ def set_operation(intrinsic: Intrinsic, types: list[Type], args: list[str], line
     m = mangle(types[0])
 
     def call(name: str, i: int, first: str) -> str:
+        if isinstance(types[i], DictT):
+            return f"tt_pour_{m}({first}, {dict_keys(args[i])})"
         listed = "_L" if isinstance(types[i], ListT) else ""
         return f"tt_{name}_{m}{listed}({first}, {args[i]})"
 

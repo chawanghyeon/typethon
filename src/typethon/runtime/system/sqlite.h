@@ -231,7 +231,7 @@ static bool tt_sqlite_has_lastrowid(tt_sqlite *h, int line) { return tt_sq_curso
 
 static const char *tt_sq_skip(const char *p, const char *end) {
     while (p < end) {
-        if (isspace((unsigned char)*p)) {
+        if (tt_isspace((unsigned char)*p)) {
             p++;
         } else if (p + 1 < end && p[0] == '-' && p[1] == '-') {
             while (p < end && *p != '\n') p++;
@@ -247,7 +247,7 @@ static const char *tt_sq_skip(const char *p, const char *end) {
 
 static bool tt_sq_starts(const char *p, const char *end, const char *word) {
     for (; *word; word++, p++)
-        if (p >= end || tolower((unsigned char)*p) != *word) return false;
+        if (p >= end || tt_tolower((unsigned char)*p) != *word) return false;
     return true;
 }
 

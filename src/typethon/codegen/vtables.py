@@ -2,6 +2,7 @@ from typethon.codegen.c_types import c_function, c_name, ctype, shown_functions,
 from typethon.middle.program import Func, Program
 from typethon.middle.special import method_of
 from typethon.middle.types import NONE, DynT
+from typethon.middle.web_model import parametrized
 from typethon.mir.body import Body
 
 HEAD = (
@@ -56,7 +57,7 @@ def head(prog: Program, cls: str) -> str:
     c = c_name(cls)
     eq = f"tt_ve_{c}" if prog.classes[cls].dataclass or cls in user_equality(prog) else "NULL"
     ident = prog.class_ranges()[cls][0]
-    name = (cls if cls in prog.models else cls.partition("[")[0]).encode()
+    name = (parametrized(cls) if cls in prog.models else cls.partition("[")[0]).encode()
     text = "".join(f"\\{b:03o}" for b in name)
     return f'{{{ident}, sizeof(tt_C_{c}), tt_vd_{c}, tt_vc_{c}, tt_vr_{c}, tt_vs_{c}, {eq}, "{text}", {len(name)}}}'
 

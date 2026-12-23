@@ -16,6 +16,7 @@ from typethon.middle.datetimes import (
     c_name,
     class_of,
 )
+from typethon.middle.format_spec import wrap_field
 from typethon.middle.program import Extern
 from typethon.middle.types import (
     DATE,
@@ -182,5 +183,5 @@ class Temporals(Methods):
     def temporal_field(self, v: ast.FormattedValue) -> None:
         text = literal_spec(v.format_spec)
         func = placed(ast.Attribute(v.value, "strftime", ast.Load()), v.value)
-        v.value = placed(ast.Call(func, [placed(ast.Constant(text), v.format_spec or v)], []), v.value)
+        wrap_field(v, placed(ast.Call(func, [placed(ast.Constant(text), v.format_spec or v)], []), v.value))
         v.format_spec = None

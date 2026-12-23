@@ -366,15 +366,18 @@ def glob_segments(pattern: str) -> list[str]:
     return segs
 
 
-def glob_star(base: str, segs: list[str], idx: int, out: inout[list[str]]) -> None:
-    glob_walk(base, segs, idx + 1, out)
+def glob_star(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, int]]], out: inout[list[str]]) -> None:
+    if (base, idx) in seen:
+        return
+    seen.add((base, idx))
+    glob_walk(base, segs, idx + 1, seen, out)
     for name in quiet_listing(base):
         sub = child(base, name)
         if ttfs__kind(sub, False) == 2:
-            glob_walk(sub, segs, idx, out)
+            glob_walk(sub, segs, idx, seen, out)
 
 
-def glob_wild(base: str, segs: list[str], idx: int, out: inout[list[str]]) -> None:
+def glob_wild(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, int]]], out: inout[list[str]]) -> None:
     last = idx + 1 == len(segs)
     for name in quiet_listing(base):
         if not wild(name, segs[idx]):
@@ -383,35 +386,36 @@ def glob_wild(base: str, segs: list[str], idx: int, out: inout[list[str]]) -> No
         if last:
             out.append(sub)
         elif ttfs__kind(sub, True) == 2:
-            glob_walk(sub, segs, idx + 1, out)
+            glob_walk(sub, segs, idx + 1, seen, out)
 
 
-def glob_fixed(base: str, segs: list[str], idx: int, out: inout[list[str]]) -> None:
+def glob_fixed(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, int]]], out: inout[list[str]]) -> None:
     sub = child(base, segs[idx])
     found = ttfs__kind(sub, True)
     if idx + 1 == len(segs) and found != 0:
         out.append(sub)
     elif idx + 1 < len(segs) and found == 2:
-        glob_walk(sub, segs, idx + 1, out)
+        glob_walk(sub, segs, idx + 1, seen, out)
 
 
-def glob_walk(base: str, segs: list[str], idx: int, out: inout[list[str]]) -> None:
+def glob_walk(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, int]]], out: inout[list[str]]) -> None:
     if idx == len(segs):
         out.append(base)
     elif segs[idx] == "**":
-        glob_star(base, segs, idx, out)
+        glob_star(base, segs, idx, seen, out)
     elif has_wild(segs[idx]):
-        glob_wild(base, segs, idx, out)
+        glob_wild(base, segs, idx, seen, out)
     else:
-        glob_fixed(base, segs, idx, out)
+        glob_fixed(base, segs, idx, seen, out)
 
 
 def Path__glob(p: Path, pattern: str) -> list[Path]:
     segs = glob_segments(pattern)
     base = str(p)
     found: list[str] = []
+    seen: set[tuple[str, int]] = set()
     if ttfs__kind(base, True) == 2:
-        glob_walk(base, segs, 0, found)
+        glob_walk(base, segs, 0, seen, found)
     out: list[Path] = []
     dirs_only = pattern.endswith("/")
     for text in found:
@@ -431,20 +435,85 @@ def Path__absolute(p: Path) -> Path:
     return ttfs__raw(normal(join_text(ttfs__getcwd(), text)))
 
 
+class Links:
+    def __init__(self) -> None:
+        self.found: dict[str, str] = {}
+        self.looped = False
+
+
+def is_link(path: str, strict: bool) -> bool:
+    kind = 0
+    try:
+        kind = ttfs__kind(path, False)
+    except OSError:
+        if strict:
+            raise
+        return False
+    if strict and kind == 0:
+        ttfs__size(path)
+    return kind == 3
+
+
+def entered(base: str, name: str, strict: bool, links: inout[Links]) -> str:
+    here = join_text(base, name)
+    if not is_link(here, strict):
+        return here
+    if here in links.found:
+        known = links.found[here]
+        links.looped = known == ""
+        return here if known == "" else known
+    links.found[here] = ""
+    reached = walked(base, ttfs__readlink(here), strict, links)
+    if not links.looped:
+        links.found[here] = reached
+    return reached
+
+
+def walked(base: str, rest: str, strict: bool, links: inout[Links]) -> str:
+    at = "/" if rest.startswith("/") else base
+    for part in rest.split("/"):
+        if part == "" or part == ".":
+            continue
+        if links.looped:
+            at = join_text(at, part)
+        elif part == "..":
+            at = parent_text(at)
+        else:
+            at = entered(at, part, strict, links)
+    return at
+
+
+def without_parents(text: str) -> str:
+    at = "/"
+    for part in text.split("/"):
+        if part == "..":
+            at = parent_text(at)
+        elif part != "":
+            at = join_text(at, part)
+    return at
+
+
+def loops(path: str) -> bool:
+    try:
+        ttfs__size(path)
+    except (FileNotFoundError, NotADirectoryError, PermissionError):
+        return False
+    except OSError:
+        return True
+    return False
+
+
 def Path__resolve(p: Path, strict: bool = False) -> Path:
-    cur = str(p)
-    tail: list[str] = []
-    found = ttfs__realpath(cur, strict)
-    while found == "":
-        up = parent_text(cur)
-        if up == cur:
-            break
-        tail.append(name_of(cur))
-        cur = up
-        found = ttfs__realpath(cur, strict)
-    for i in range(len(tail)):
-        found = join_text(found, tail[len(tail) - 1 - i])
-    return ttfs__raw(normal(found))
+    text = str(p)
+    if "\x00" in text:
+        raise ValueError("lstat: embedded null character in path")
+    links = Links()
+    found = walked("/" if text.startswith("/") else ttfs__getcwd(), text, strict, links)
+    if links.looped:
+        found = without_parents(found)
+        if strict or loops(found):
+            raise RuntimeError(f"Symlink loop from {found!r}")
+    return ttfs__raw(found)
 
 
 def Path__expanduser(p: Path) -> Path:

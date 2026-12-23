@@ -58,7 +58,7 @@ from typethon.syntax.astutil import (
 from typethon.validate.class_shape import constant, initializer
 
 WEB_ROOTS = ("fastapi", "starlette")
-SAME_AS = {"ORJSONResponse": "JSONResponse"}
+SAME_AS = {"ORJSONResponse": "JSONResponse", "starlette.exceptions.HTTPException": "StarletteHTTPException"}
 ANNOTATED = ("typing.Annotated", "typing_extensions.Annotated")
 STATUS = re.compile(r"^(?:fastapi|starlette)\.status\.(?:HTTP_(?=\d{3}_)|WS_(?=\d{4}_))(\d+)_\w+$")
 MARKERS = {
@@ -138,10 +138,16 @@ class Imports:
             return None if head is None else f"{head}.{e.attr}"
         return None
 
-    def web_name(self, e: ast.expr) -> str | None:
+    def web_path(self, e: ast.expr) -> str | None:
         q = self.qualified(e)
-        found = q.rsplit(".", 1)[-1] if q is not None and q.split(".")[0] in WEB_ROOTS else None
-        return SAME_AS.get(found, found) if found is not None else None
+        return None if q is None or q.split(".")[0] not in WEB_ROOTS else q
+
+    def web_name(self, e: ast.expr) -> str | None:
+        q = self.web_path(e)
+        if q is None:
+            return None
+        found = q.rsplit(".", 1)[-1]
+        return SAME_AS.get(q, SAME_AS.get(found, found))
 
     def status(self, e: ast.expr) -> int | None:
         q = self.qualified(e)
@@ -810,7 +816,7 @@ def uses_scopes(params: list[RouteParam]) -> bool:
 
 def cache_key(dep: Dependency) -> str:
     used = isinstance(dep, ScopedDependency) and dep.uses_scopes
-    return f"{dep.func}|{','.join(sorted(set(dep.scopes))) if used else ''}"
+    return f"{dep.func}|{','.join(sorted(set(dep.scopes))) if used else ''}|{dep.scope}"
 
 
 def literal_kind(default: ast.expr | None) -> str:

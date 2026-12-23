@@ -1,4 +1,3 @@
-#include <ctype.h>
 #include <strings.h>
 #include <zlib.h>
 
@@ -30,6 +29,19 @@ static void tt_net_put(tt_net_buf *b, const char *p, int64_t n) {
 }
 
 static void tt_net_put_text(tt_net_buf *b, const char *s) { tt_net_put(b, s, (int64_t)strlen(s)); }
+
+static void tt_net_target(tt_net_buf *out, const char *p, int64_t n) {
+    static const char upper[] = "0123456789ABCDEF";
+    for (int64_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)p[i];
+        if (c > 0x20 && c < 0x7f && strchr("\"<>\\^`{|}", c) == NULL) {
+            tt_net_put(out, p + i, 1);
+        } else {
+            char e[3] = {'%', upper[c >> 4], upper[c & 15]};
+            tt_net_put(out, e, 3);
+        }
+    }
+}
 
 static void tt_net_clear(tt_net_buf *b) {
     tt_free(b->ptr);
@@ -152,7 +164,7 @@ static int tt_net_chunk_size(tt_net_frame *f, tt_net_buf *in, int64_t *pos) {
     int64_t eol = tt_net_eol(in, *pos);
     if (eol < 0) return in->len - *pos > 1024 ? -1 : 0;
     int64_t size = 0, i = *pos;
-    for (; i < eol && isxdigit((unsigned char)in->ptr[i]); i++) {
+    for (; i < eol && tt_isxdigit((unsigned char)in->ptr[i]); i++) {
         int digit = in->ptr[i] > '9' ? (in->ptr[i] | 32) - 'a' + 10 : in->ptr[i] - '0';
         if (size > ((int64_t)1 << 56)) return -1;
         size = size * 16 + digit;
@@ -214,7 +226,7 @@ typedef struct {
 
 static bool tt_net_status_line(const char *p, int64_t n, tt_net_head *h) {
     if (n < 12 || strncmp(p, "HTTP/1.", 7) != 0 || (p[7] != '0' && p[7] != '1') || p[8] != ' ') return false;
-    if (!isdigit((unsigned char)p[9]) || !isdigit((unsigned char)p[10]) || !isdigit((unsigned char)p[11])) return false;
+    if (!tt_isdigit((unsigned char)p[9]) || !tt_isdigit((unsigned char)p[10]) || !tt_isdigit((unsigned char)p[11])) return false;
     h->minor = p[7] - '0';
     h->status = (p[9] - '0') * 100 + (p[10] - '0') * 10 + (p[11] - '0');
     int64_t skip = n > 12 && p[12] == ' ' ? 13 : 12;
@@ -224,7 +236,7 @@ static bool tt_net_status_line(const char *p, int64_t n, tt_net_head *h) {
 
 static bool tt_net_header_line(const char *p, int64_t n, tt_net_buf *out) {
     const char *colon = memchr(p, ':', (size_t)n);
-    if (colon == NULL || colon == p) return false;
+    if (colon == NULL || colon == p || memchr(p, 0, (size_t)n) != NULL) return false;
     const char *v = colon + 1;
     const char *end = p + n;
     while (v < end && (*v == ' ' || *v == '\t')) v++;

@@ -129,7 +129,7 @@ class JsonValue:
             return JsonValue(default.text, default.objects)
         name = ttw__web_native(key)
         self.text = ttw__web_edit(self.text, name.text, "null", 1)
-        return JsonValue(found, self.objects)
+        return JsonValue(found, self.objects, False, ttw__json_mode(self.tuples, key == "loc"))
 
 
 def ttw__json_objects() -> None:
@@ -151,9 +151,9 @@ def ttw__json_child(text: str, tuples: int = 0) -> JsonValue:
 
 
 def ttw__json_mode(parent: int, loc: bool) -> int:
-    if parent != 1:
-        return 0
-    return 2 if loc else 1
+    if parent == 1:
+        return 3
+    return 2 if parent == 3 and loc else 0
 
 
 def ttw__json_kid(value: JsonValue, i: int) -> JsonValue:

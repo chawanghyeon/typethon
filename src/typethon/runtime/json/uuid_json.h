@@ -1,3 +1,15 @@
+static tt_UUID tt_uuid_from_digits(const char *p, int64_t n) {
+    tt_UUID u = {{0}};
+    int at = 0;
+    for (int64_t i = 0; i < n; i++) {
+        int d = tt_hex_digit((unsigned char)p[i]);
+        if (d < 0) continue;
+        u.b[at / 2] = (uint8_t)(at % 2 ? u.b[at / 2] | d : d << 4);
+        at++;
+    }
+    return u;
+}
+
 static bool tt_uuid_shape(
     const char *p, int64_t n, int64_t off, int64_t groups[5], int64_t *hyphens, char *msg, size_t cap
 ) {
@@ -47,13 +59,7 @@ static bool tt_uuid_check(tt_str *s, tt_UUID *out, char *msg, size_t cap) {
         }
         return false;
     }
-    int at = 0;
-    for (int64_t i = 0; i < n; i++) {
-        int d = tt_hex_digit((unsigned char)p[i]);
-        if (d < 0) continue;
-        out->b[at / 2] = (uint8_t)(at % 2 ? out->b[at / 2] | d : d << 4);
-        at++;
-    }
+    *out = tt_uuid_from_digits(p, n);
     return true;
 }
 
@@ -76,6 +82,10 @@ static void tt_json_write_UUID(tt_text *out, tt_UUID *v) {
 }
 
 static bool tt_json_read_UUID(tt_json *node, tt_UUID *out, tt_errors *e, const tt_loc *loc) {
+    if (node->kind == TT_JSON_UUID) {
+        *out = tt_uuid_from_digits(node->ptr, node->len);
+        return true;
+    }
     if (node->kind == TT_JSON_STR) {
         tt_str text = tt_json_text(node);
         return tt_uuid_lax(&text, out, e, loc, node);

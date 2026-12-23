@@ -329,10 +329,7 @@ static bool tt_dt_parse_time(const char *s, int n, int64_t *v, int64_t *aware, i
     *aware = 1;
     if (s[zone] == 'Z') return zone + 1 == n;
     int64_t t[4];
-    if (n - zone - 1 == 2) {
-        if (!tt_dt_digits(s + zone + 1, 2, t)) return false;
-        t[1] = t[2] = t[3] = 0;
-    } else if (tt_dt_hms(s + zone + 1, s + n, t) < 0) return false;
+    if (tt_dt_hms(s + zone + 1, s + n, t) != 0) return false;
     *off = (t[0] * 3600 + t[1] * 60 + t[2]) * TT_DT_US_SEC + t[3];
     if (s[zone] == '-') *off = -*off;
     return true;
@@ -358,10 +355,13 @@ static bool tt_dt_iso_text(tt_str *s, char *b, size_t size) {
     return true;
 }
 
+static void tt_dt_refuse(tt_text *t, int line) { tt_raise_text(TT_VALUE_ERROR, t, t->len, line); }
+
 static void tt_dt_invalid(tt_str *s, int line) {
-    char msg[320];
-    snprintf(msg, sizeof msg, "Invalid isoformat string: '%.*s'", (int)(s->len > 200 ? 200 : s->len), s->ptr);
-    tt_raise(TT_VALUE_ERROR, msg, line);
+    tt_text t = {0};
+    tt_text_put(&t, "Invalid isoformat string: ", 26);
+    tt_path_repr(&t, s);
+    tt_dt_refuse(&t, line);
 }
 
 static tt_N_date tt_dt_date_fromisoformat(tt_str *s, int line) {
@@ -393,8 +393,7 @@ static tt_N_datetime tt_dt_datetime_fromisoformat(tt_str *s, int line) {
     bool ok = tt_dt_iso_text(s, b, sizeof b) && n >= 7;
     cut = ok ? tt_dt_split(b, n) : 0;
     ok = ok && cut <= n && tt_dt_parse_date(b, cut, &y, &m, &d);
-    if (ok && n > cut + 1) ok = tt_dt_parse_time(b + cut + 1, n - cut - 1, v, &aware, &off);
-    else if (ok && n == cut + 1) ok = false;
+    if (ok && n > cut) ok = tt_dt_parse_time(b + cut + 1, n - cut - 1, v, &aware, &off);
     if (!ok) {
         tt_dt_invalid(s, line);
         return tt_dt_nodatetime();
@@ -403,19 +402,26 @@ static tt_N_datetime tt_dt_datetime_fromisoformat(tt_str *s, int line) {
     return tt_dt_datetime(y, m, d, v[0], v[1], v[2], v[3], aware, off, 0, line);
 }
 
-static bool tt_dt_number(const char **p, const char *end, int lo, int hi, int64_t *out) {
-    int64_t v;
-    if (*p < end && tt_dt_digits(*p, 1, &v)) {
-        int64_t w;
-        if (*p + 1 < end && tt_dt_digits(*p + 1, 1, &w) && v * 10 + w >= lo && v * 10 + w <= hi) v = v * 10 + w, *p += 2;
-        else *p += 1;
-        *out = v;
-        return v >= lo && v <= hi;
-    }
-    return false;
-}
+typedef struct {
+    char code;
+    int least, most, lo, hi;
+} tt_dt_field;
 
-static bool tt_dt_name(const char **p, const char *end, const char *const *names, int count, int abbreviated, int64_t *out) {
+typedef struct {
+    const char *stop, *end, *at, *zone;
+    int64_t zone_len, pm, yday, twelve;
+    tt_dt_parts r;
+} tt_dt_scan;
+
+static const char *const tt_dt_halves[2] = {"AM", "PM"};
+static const tt_dt_field tt_dt_fields[10] = {
+    {'Y', 4, 4, 0, 9999}, {'y', 2, 2, 0, 99}, {'m', 1, 2, 1, 12}, {'d', 1, 2, 1, 31}, {'H', 1, 2, 0, 23},
+    {'I', 1, 2, 1, 12}, {'M', 1, 2, 0, 59}, {'S', 1, 2, 0, 61}, {'j', 1, 3, 1, 366}, {'f', 1, 6, 0, 999999},
+};
+
+static bool tt_dt_match(tt_dt_scan *s, const char *f, const char *p);
+
+static bool tt_dt_name(const char **p, const char *end, const char *const *names, int count, bool abbreviated, int64_t *out) {
     for (int i = 0; i < count; i++) {
         size_t len = abbreviated ? 3 : strlen(names[i]);
         if ((size_t)(end - *p) >= len && strncasecmp(*p, names[i], len) == 0) {
@@ -427,81 +433,183 @@ static bool tt_dt_name(const char **p, const char *end, const char *const *names
     return false;
 }
 
-static bool tt_dt_scan(const char **p, const char *end, char c, tt_dt_parts *r, int64_t *pm, int64_t *yday, int64_t *century) {
-    int64_t v = 0;
-    bool ok = true;
+static void tt_dt_store(tt_dt_scan *s, char c, int64_t v, int digits) {
     switch (c) {
-    case 'Y': ok = *p + 4 <= end && tt_dt_digits(*p, 4, &r->year); *p += 4; break;
-    case 'y': ok = *p + 2 <= end && tt_dt_digits(*p, 2, &v); *p += 2; r->year = v + (v < 69 ? 2000 : 1900); break;
-    case 'm': ok = tt_dt_number(p, end, 1, 12, &r->month); break;
-    case 'd': if (*p < end && **p == ' ') (*p)++; ok = tt_dt_number(p, end, 1, 31, &r->day); break;
-    case 'H': ok = tt_dt_number(p, end, 0, 23, &r->hour); break;
-    case 'I': ok = tt_dt_number(p, end, 1, 12, &r->hour); *century = 1; break;
-    case 'M': ok = tt_dt_number(p, end, 0, 59, &r->minute); break;
-    case 'S': ok = tt_dt_number(p, end, 0, 61, &r->second); if (r->second > 59) r->second = 59; break;
-    case 'j': ok = tt_dt_number(p, end, 1, 366, yday); break;
-    case 'p': ok = end - *p >= 2 && (strncasecmp(*p, "AM", 2) == 0 || strncasecmp(*p, "PM", 2) == 0); *pm = ok && ((*p)[0] | 32) == 'p'; *p += 2; break;
-    case 'b': case 'B': ok = tt_dt_name(p, end, tt_dt_months, 12, c == 'b', &v); r->month = v + 1; break;
-    case 'a': case 'A': ok = tt_dt_name(p, end, tt_dt_days, 7, c == 'a', &v); break;
-    case 'f': {
-        int k = 0;
-        for (v = 0; k < 6 && *p < end && **p >= '0' && **p <= '9'; k++, (*p)++) v = v * 10 + (**p - '0');
-        ok = k > 0;
-        for (int i = k; i < 6; i++) v *= 10;
-        r->us = v;
-        break;
+    case 'Y': s->r.year = v; break;
+    case 'y': s->r.year = v + (v < 69 ? 2000 : 1900); break;
+    case 'm': s->r.month = v; break;
+    case 'd': s->r.day = v; break;
+    case 'H': case 'I': s->r.hour = v; s->twelve = c == 'I'; break;
+    case 'M': s->r.minute = v; break;
+    case 'S': s->r.second = v; break;
+    case 'j': s->yday = v; break;
+    default:
+        for (int i = digits; i < 6; i++) v *= 10;
+        s->r.us = v;
     }
-    case 'z': {
-        ok = *p < end;
-        if (ok && **p == 'Z') { (*p)++; r->aware = 1; r->off = 0; break; }
-        int64_t t[3] = {0, 0, 0};
-        bool neg = ok && **p == '-';
-        ok = ok && (**p == '+' || **p == '-') && *p + 3 <= end && tt_dt_digits(*p + 1, 2, &t[0]);
-        *p += 3;
-        if (ok && *p < end && **p == ':') (*p)++;
-        if (ok && *p + 2 <= end && tt_dt_digits(*p, 2, &t[1]) && t[1] < 60) *p += 2;
-        else ok = false;
-        r->aware = 1;
-        r->off = (t[0] * 3600 + t[1] * 60) * TT_DT_US_SEC * (neg ? -1 : 1);
-        break;
+}
+
+static bool tt_dt_match_number(tt_dt_scan *s, const tt_dt_field *k, const char *f, const char *p) {
+    bool padded = k->code == 'd' && p < s->end && *p == ' ';
+    p += padded;
+    for (int n = padded ? 1 : k->most; n >= k->least; n--) {
+        int64_t v;
+        if (s->end - p < n || !tt_dt_digits(p, n, &v) || v < k->lo || v > k->hi) continue;
+        tt_dt_store(s, k->code, v, n);
+        if (tt_dt_match(s, f, p + n)) return true;
     }
-    case '%': ok = *p < end && **p == '%'; (*p)++; break;
-    default: ok = false;
+    return false;
+}
+
+static bool tt_dt_match_name(tt_dt_scan *s, char c, const char *f, const char *p) {
+    int64_t v = 0;
+    if (c == 'p') return tt_dt_name(&p, s->end, tt_dt_halves, 2, false, &s->pm) && tt_dt_match(s, f, p);
+    if (c == 'a' || c == 'A') return tt_dt_name(&p, s->end, tt_dt_days, 7, c == 'a', &v) && tt_dt_match(s, f, p);
+    if (!tt_dt_name(&p, s->end, tt_dt_months, 12, c == 'b', &v)) return false;
+    s->r.month = v + 1;
+    return tt_dt_match(s, f, p);
+}
+
+static const char *tt_dt_sixtieth(const char *p, const char *end) {
+    int64_t v;
+    p += p < end && *p == ':';
+    return end - p >= 2 && tt_dt_digits(p, 2, &v) && v < 60 ? p + 2 : NULL;
+}
+
+static bool tt_dt_match_offset(tt_dt_scan *s, const char *f, const char *p, const char *q) {
+    s->zone = p;
+    s->zone_len = q - p;
+    return tt_dt_match(s, f, q);
+}
+
+static bool tt_dt_match_zone(tt_dt_scan *s, const char *f, const char *p) {
+    int64_t v;
+    if (p < s->end && *p == 'Z') return tt_dt_match_offset(s, f, p, p + 1);
+    if (s->end - p < 3 || (*p != '+' && *p != '-') || !tt_dt_digits(p + 1, 2, &v)) return false;
+    const char *minutes = tt_dt_sixtieth(p + 3, s->end);
+    const char *seconds = minutes ? tt_dt_sixtieth(minutes, s->end) : NULL;
+    if (seconds && seconds < s->end && *seconds == '.') {
+        const char *q = seconds + 1;
+        while (q < s->end && q < seconds + 7 && *q >= '0' && *q <= '9') q++;
+        for (; q > seconds + 1; q--)
+            if (tt_dt_match_offset(s, f, p, q)) return true;
     }
-    return ok;
+    if (seconds && tt_dt_match_offset(s, f, p, seconds)) return true;
+    return minutes && tt_dt_match_offset(s, f, p, minutes);
+}
+
+static bool tt_dt_match_space(tt_dt_scan *s, const char *f, const char *p) {
+    const char *q = p;
+    while (f < s->stop && tt_isspace((unsigned char)*f)) f++;
+    while (q < s->end && tt_isspace((unsigned char)*q)) q++;
+    for (; q > p; q--)
+        if (tt_dt_match(s, f, q)) return true;
+    return false;
+}
+
+static bool tt_dt_match_field(tt_dt_scan *s, char c, const char *f, const char *p) {
+    for (int i = 0; i < 10; i++)
+        if (tt_dt_fields[i].code == c) return tt_dt_match_number(s, &tt_dt_fields[i], f, p);
+    return c == 'z' ? tt_dt_match_zone(s, f, p) : tt_dt_match_name(s, c, f, p);
+}
+
+static bool tt_dt_match(tt_dt_scan *s, const char *f, const char *p) {
+    for (; f < s->stop; f++, p++) {
+        if (tt_isspace((unsigned char)*f)) return tt_dt_match_space(s, f, p);
+        if (*f == '%' && f[1] != '%') return tt_dt_match_field(s, f[1], f + 2, p);
+        if (p == s->end || tt_tolower((unsigned char)*p) != tt_tolower((unsigned char)*f)) return false;
+        f += *f == '%';
+    }
+    s->at = p;
+    return true;
+}
+
+static void tt_dt_quoted(const char *head, const char *p, size_t n, const char *middle, tt_str *fmt, int line) {
+    tt_text t = {0};
+    tt_text_put(&t, head, strlen(head));
+    tt_text_put(&t, p, n);
+    tt_text_put(&t, middle, strlen(middle));
+    if (fmt->len) tt_text_put(&t, fmt->ptr, (size_t)fmt->len);
+    tt_text_put(&t, "'", 1);
+    tt_dt_refuse(&t, line);
+}
+
+static bool tt_dt_format_ok(tt_str *fmt, int line) {
+    const char *stop = fmt->ptr + fmt->len, *again = NULL;
+    bool seen[128] = {false};
+    for (const char *f = fmt->ptr; f < stop; f++) {
+        if (*f != '%') continue;
+        if (++f == stop) {
+            tt_dt_quoted("stray %", "", 0, " in format '", fmt, line);
+            return false;
+        }
+        size_t n = 1;
+        while (f + n < stop && ((unsigned char)f[n] & 0xC0) == 0x80) n++;
+        if (n > 1 || !*f || !strchr("YymdHIMSjpbBaAfz%", *f)) {
+            tt_dt_quoted("'", tt_isspace((unsigned char)*f) ? "%" : f, n, "' is a bad directive in format '", fmt, line);
+            return false;
+        }
+        if (*f != '%' && seen[(unsigned char)*f]) again = f;
+        seen[(unsigned char)*f] = true;
+    }
+    if (again) tt_dt_quoted("redefinition of group name '", again, 1, "' in format '", fmt, line);
+    return again == NULL;
+}
+
+static bool tt_dt_zone_put(tt_dt_scan *s, int line) {
+    if (!s->zone) return true;
+    const char *z = s->zone;
+    int64_t len = s->zone_len, colon = len > 3 && z[3] == ':', at = 5 + colon, h = 0, mi = 0, sec = 0, us = 0;
+    s->r.aware = 1;
+    if (len == 1) return true;
+    tt_dt_digits(z + 1, 2, &h);
+    tt_dt_digits(z + 3 + colon, 2, &mi);
+    if (len > at) {
+        bool other = z[at] == ':';
+        if (other != (colon != 0)) {
+            char msg[80];
+            if (colon) snprintf(msg, sizeof msg, "Inconsistent use of : in %.*s", (int)len, z);
+            else snprintf(msg, sizeof msg, "invalid literal for int() with base 10: '%.2s'", z + at);
+            tt_raise(TT_VALUE_ERROR, msg, line);
+            return false;
+        }
+        at += 2 + colon;
+        tt_dt_digits(z + at - 2, 2, &sec);
+        for (int64_t i = at + 1; i < at + 7; i++) us = us * 10 + (i < len ? z[i] - '0' : 0);
+    }
+    int64_t off = (h * 3600 + mi * 60 + sec) * TT_DT_US_SEC + us;
+    s->r.off = *z == '-' ? -off : off;
+    return tt_dt_off_ok(s->r.off, line);
 }
 
 static void tt_dt_mismatch(tt_str *s, tt_str *fmt, const char *rest, int line) {
-    char msg[512];
-    int64_t more = rest ? s->ptr + s->len - rest : 0;
-    int cut = (int)(s->len > 200 ? 200 : s->len), cap = (int)(fmt->len > 200 ? 200 : fmt->len);
-    if (rest) snprintf(msg, sizeof msg, "unconverted data remains: %.*s", (int)(more > 200 ? 200 : more), rest);
-    else snprintf(msg, sizeof msg, "time data '%.*s' does not match format '%.*s'", cut, s->ptr, cap, fmt->ptr);
-    tt_raise(TT_VALUE_ERROR, msg, line);
+    tt_text t = {0};
+    if (rest) {
+        tt_text_put(&t, "unconverted data remains: ", 26);
+        tt_text_put(&t, rest, (size_t)(s->ptr + s->len - rest));
+    } else {
+        tt_text_put(&t, "time data ", 10);
+        tt_path_repr(&t, s);
+        tt_text_put(&t, " does not match format ", 23);
+        tt_path_repr(&t, fmt);
+    }
+    tt_dt_refuse(&t, line);
 }
 
 static tt_N_datetime tt_dt_datetime_strptime(tt_str *s, tt_str *fmt, int line) {
-    tt_dt_parts r = {1900, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0};
-    const char *p = s->ptr, *end = s->ptr + s->len;
-    int64_t pm = 0, yday = 0, twelve = 0;
-    bool ok = true;
-    for (int64_t i = 0; ok && i < fmt->len; i++) {
-        char c = fmt->ptr[i];
-        if (c == '%' && i + 1 < fmt->len) ok = tt_dt_scan(&p, end, fmt->ptr[++i], &r, &pm, &yday, &twelve);
-        else if (isspace((unsigned char)c)) {
-            ok = p < end && isspace((unsigned char)*p);
-            while (p < end && isspace((unsigned char)*p)) p++;
-        } else ok = p < end && *p++ == c;
-    }
-    if (!ok || p > end) {
-        tt_dt_mismatch(s, fmt, NULL, line);
+    tt_dt_scan scan = {.stop = fmt->ptr + fmt->len, .end = s->ptr + s->len, .r = {.year = 1900, .month = 1, .day = 1}};
+    tt_dt_parts *r = &scan.r;
+    if (!tt_dt_format_ok(fmt, line)) return tt_dt_nodatetime();
+    bool ok = tt_dt_match(&scan, fmt->ptr, s->ptr);
+    if (!ok || scan.at < scan.end) {
+        tt_dt_mismatch(s, fmt, ok ? scan.at : NULL, line);
         return tt_dt_nodatetime();
     }
-    if (p < end) {
-        tt_dt_mismatch(s, fmt, p, line);
-        return tt_dt_nodatetime();
+    if (!tt_dt_zone_put(&scan, line)) return tt_dt_nodatetime();
+    if (scan.twelve) r->hour = r->hour % 12 + (scan.pm ? 12 : 0);
+    if (scan.yday) {
+        if (!tt_dt_date_ok(r->year, 1, 1, line)) return tt_dt_nodatetime();
+        tt_dt_ord2ymd(tt_dt_before_year(r->year) + scan.yday, &r->year, &r->month, &r->day);
     }
-    if (twelve) r.hour = r.hour % 12 + (pm ? 12 : 0);
-    if (yday) tt_dt_ord2ymd(tt_dt_before_year(r.year) + yday, &r.year, &r.month, &r.day);
-    return tt_dt_datetime(r.year, r.month, r.day, r.hour, r.minute, r.second, r.us, r.aware, r.off, 0, line);
+    return tt_dt_datetime(r->year, r->month, r->day, r->hour, r->minute, r->second, r->us, r->aware, r->off, 0, line);
 }

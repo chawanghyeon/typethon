@@ -30,33 +30,31 @@ from typethon.syntax.astutil import (
     Comprehension,
     access_path,
     calls_builtin,
+    caught_classes,
     display_items,
     every_arg,
     field_name,
     free_name,
     generic_params,
     global_names,
-    has_yield,
-    is_coroutine,
     is_docstring,
     is_none,
     is_store,
     listed_items,
     named,
     named_base,
-    own_nodes,
     placed,
     plain_names,
     source_text,
     stores_part,
     string_literal,
-    subscripts,
     takes_type_variables,
     type_arguments,
     type_names,
     unquoted,
 )
 from typethon.validate.class_shape import (
+    DOCSTRING,
     Constant,
     attributes_of,
     base_name,
@@ -81,6 +79,10 @@ from typethon.validate.class_shape import (
 from typethon.validate.dataclass_shape import is_field_call
 from typethon.validate.entry_guard import GUARD, is_main_guard, run_target, validate_guards
 from typethon.validate.exception_classes import Thrown, lower_exception_classes
+from typethon.validate.generator_types import (
+    GeneratorTypes,
+    validate_generator,
+)
 from typethon.validate.imports import (
     ALLOWED_IMPORTS,
     IMPORTED_MODULES,
@@ -259,31 +261,10 @@ def undefined(node: ast.AST, name: str, code: Code, message: str) -> CompileErro
     return error_at(node, code, message)
 
 
-GENERATOR_FORMS = {"Generator": ("Iterator", 3), "AsyncGenerator": ("AsyncIterator", 2)}
-
-
-class GeneratorTypes(ast.NodeTransformer):
-    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
-        self.generic_visit(node)
-        form = next((n for n in GENERATOR_FORMS if named(node.value, (n,))), None)
-        if form is None:
-            return node
-        iterator, size = GENERATOR_FORMS[form]
-        parts = subscripts(node)
-        if len(parts) not in (1, size) or not all(map(is_none, parts[1:])):
-            sent = ", None" * (size - 1)
-            raise error_at(
-                node,
-                Code.INVALID_TYPE_FORM,
-                "a generator here takes nothing through `send` and returns nothing",
-                help_only(f"write `{form}[T{sent}]` or `{iterator}[T]`"),
-            )
-        return placed(ast.Subscript(placed(ast.Name(iterator, ast.Load()), node.value), parts[0], ast.Load()), node)
-
-
 def drop_docstrings(tree: ast.Module) -> None:
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef | ast.FunctionDef) and is_docstring(node.body[0]):
+            vars(node)[DOCSTRING] = ast.get_docstring(node, clean=False)
             node.body = node.body[1:] or [placed(ast.Pass(), node.body[0])]
 
 
@@ -753,51 +734,6 @@ def is_callable(annotation: ast.expr | None) -> TypeGuard[ast.Subscript]:
     return isinstance(annotation, ast.Subscript) and named(annotation.value, ("Callable",))
 
 
-def iterated_type(returns: ast.expr | None, asynchronous: bool = False) -> ast.expr | None:
-    if isinstance(returns, ast.Subscript) and named(returns.value, (ITERATORS[asynchronous],)):
-        return returns.slice
-    return None
-
-
-def yields(node: ast.FunctionDef) -> bool:
-    return has_yield(own_nodes(node))
-
-
-ITERATORS = {False: "Iterator", True: "AsyncIterator"}
-WIDER_ITERATORS = ("Iterable", "Generator", "AsyncIterable", "AsyncGenerator")
-
-
-def yielded_part(returns: ast.expr) -> ast.expr:
-    if not isinstance(returns, ast.Subscript) or not named(returns.value, WIDER_ITERATORS):
-        return returns
-    given = returns.slice
-    return given.elts[0] if isinstance(given, ast.Tuple) and given.elts else given
-
-
-def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> None:
-    returns = node.returns
-    if returns is None:
-        return
-    asynchronous = is_coroutine(node)
-    iterator = ITERATORS[asynchronous]
-    item = iterated_type(unquoted(returns), asynchronous)
-    if item is not None and not yields(node):
-        raise error_at(
-            returns,
-            Code.INVALID_GENERATOR,
-            f"`{node.name}` returns an iterator but has no `yield`",
-            help_only("an iterator comes only from calling a function that yields"),
-        )
-    if item is not None or not yields(node):
-        return
-    edits = [replaced(returns, f"{iterator}[{source_text(yielded_part(returns))}]")]
-    if iterator not in names:
-        edits.append(inserted(line, f"from collections.abc import {iterator}\n"))
-    fix = Fix(f"annotate it `{iterator}[...]` of the type it yields", Applicability.UNSAFE, tuple(edits))
-    what = "an async iterator" if asynchronous else "an iterator"
-    raise error_at(returns, Code.INVALID_GENERATOR, f"`{node.name}` has `yield`, so calling it gives {what}", fix)
-
-
 def eager_annotations(node: ast.stmt) -> list[ast.expr]:
     if isinstance(node, ast.ClassDef):
         return [e for item in node.body for e in eager_annotations(item)]
@@ -922,7 +858,7 @@ def caught(handler: ast.ExceptHandler) -> list[str]:
                 (inserted(handler.lineno, " Exception", handler.col_offset + len("except")),),
             ),
         )
-    names = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    names = caught_classes(handler)
     for n in names:
         if not isinstance(n, ast.Name):
             raise error_at(

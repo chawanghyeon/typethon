@@ -1,0 +1,8 @@
+error[invalid-arguments]: `strict_audience` is not an option of `jwt.decode`, so nothing would read it
+ --> jwt_unknown_option.py:7:90
+  |
+7 |     print(jwt.decode("a.b.c", "key", algorithms=["HS256"], options={"verify_exp": False, "strict_audience": True}))
+  |                                                                                          ^^^^^^^^^^^^^^^^^
+  = help: it has verify_signature, verify_exp, verify_iat, verify_nbf, verify_aud, verify_iss, verify_sub, verify_jti, require, strict_aud, enforce_minimum_key_length
+
+1 error

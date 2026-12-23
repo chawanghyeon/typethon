@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/openapi.json"},
+  {"method": "GET", "path": "/cars?color=red&size=small"},
+  {"method": "GET", "path": "/cars?color=green"},
+  {"method": "POST", "path": "/tags", "json": ["a", "b"]}
+]

@@ -44,6 +44,7 @@ from typethon.mir.body import (
 )
 from typethon.mir.bounds import Atom, Cmp, Cond, Fact, Facts, Guard, Negation, Origin, Rows, Term, Valid
 from typethon.mir.dataflow import Liveness, solve, states_after, states_before
+from typethon.mir.loans import Lent, lenders, reached_from
 
 State = Facts | None
 Span = tuple[int, int]
@@ -72,6 +73,7 @@ class Plan:
 class Shape:
     tracked: set[Local]
     single: dict[Local, Place]
+    lent: Lent
 
 
 def steady(body: Body, origin: dict[Local, Place], writes: Counter[Local]) -> dict[Local, Place]:
@@ -107,7 +109,7 @@ def shape(body: Body) -> Shape:
         for local, decl in enumerate(body.locals)
         if decl.ref is None and decl.kind is not Kind.GLOBAL and decl.ty in (INT, BOOL) and local not in escaped
     }
-    return Shape(tracked, steady(body, origin, writes))
+    return Shape(tracked, steady(body, origin, writes), lenders(body.locals, body.blocks))
 
 
 def combine(op: str, a: Span, b: Span) -> Span | None:
@@ -248,11 +250,7 @@ class Ranges:
         return None if banned or self.body.locals[place.local].kind is Kind.GLOBAL else place
 
     def lineage(self, local: Local) -> set[Local]:
-        found = {local}
-        while (origin := self.shape.single.get(local)) is not None and origin.local not in found:
-            local = origin.local
-            found.add(local)
-        return found
+        return reached_from(local, self.shape.lent)
 
     def len_term(self, place: Place) -> Place | None:
         canon = self.canon(place)
@@ -487,7 +485,7 @@ class Ranges:
 
     def fit(self, state: Facts, rv: Fits) -> Plan:
         atoms = tuple(a for a in (self.atom(op) for op in rv.operands) if a is not None)
-        if rv.op == "Stack" or len(atoms) != len(rv.operands):
+        if rv.op in ("Stack", "Open") or len(atoms) != len(rv.operands):
             return Plan(bounds=(0, 1))
         if self.proved(state, rv.op, atoms):
             return Plan(bounds=(1, 1), proved=Guard(rv.op, atoms))

@@ -1,0 +1,11 @@
+[
+  {"method": "GET", "path": "/cached"},
+  {"method": "GET", "path": "/cached-items"},
+  {"method": "GET", "path": "/cached-items?fresh=true"},
+  {"method": "DELETE", "path": "/gone"},
+  {"method": "DELETE", "path": "/gone?tell=true"},
+  {"method": "POST", "path": "/made"},
+  {"method": "GET", "path": "/several"},
+  {"method": "PUT", "path": "/several"},
+  {"method": "DELETE", "path": "/several"}
+]

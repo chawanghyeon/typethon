@@ -1,0 +1,11 @@
+[
+  {"path": "/ws", "headers": {"Host": "good.example"}, "send": []},
+  {"path": "/ws", "headers": {"Host": "a.wild.example:8000"}, "send": []},
+  {"path": "/ws", "headers": {"Host": "evil.example"}, "send": []},
+  {"path": "/missing", "headers": {"Host": "evil.example"}, "send": []},
+  {"path": "/missing", "headers": {"Host": "good.example"}, "send": []},
+  {"path": "/ws?room=1", "headers": {"Host": "moved.example"}, "send": []},
+  {"path": "/secure/ws?room=1", "headers": {"Host": "good.example"}, "send": []},
+  {"path": "/secure/ws", "headers": {"Host": "good.example:80"}, "send": []},
+  {"path": "/secure/missing", "headers": {"Host": "good.example"}, "send": []}
+]

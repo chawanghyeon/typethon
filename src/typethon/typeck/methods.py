@@ -551,8 +551,8 @@ class Methods(Files):
             return kind(set_type(t.elem, e).elem)
         if isinstance(t, FrozenSetT) and kind is FrozenSetT:
             self.calls[e] = Intrinsic.COPY
-        if isinstance(t, SetT) or t == STR:
-            return kind(t.elem if isinstance(t, SetT) else STR)
+        if isinstance(t, SetT | DictT) or t == STR:
+            return kind(t.elem if isinstance(t, SetT) else t.key if isinstance(t, DictT) else STR)
         looped = self.expr(self.looped(e, t, Gather.SET), None, Mode.OWN)
         assert isinstance(looped, SetT)
         return kind(looped.elem)

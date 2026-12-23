@@ -165,6 +165,11 @@ static bool tt_dt_sp_number(const char *s, int64_t n, double *out) {
 static const char *tt_dt_sp_stamp(double x, tt_dt_parts *r) {
     double secs = fabs(x) > 20000000000.0 ? floor(x / 1000.0) : floor(x);
     double rest = (fabs(x) > 20000000000.0 ? x / 1000.0 : x) - secs;
+    int64_t micro = (int64_t)rint(rest * 1e6);
+    if (micro >= 1000000) {
+        micro -= 1000000;
+        secs += 1.0;
+    }
     if (secs < -62167219200.0) return "dates before 0000 are not supported as unix timestamps";
     if (secs > 253402300799.0) return "dates after 9999 are not supported as unix timestamps";
     int64_t whole = (int64_t)secs, days = tt_floordiv(whole, 86400), tod = tt_mod(whole, 86400);
@@ -172,7 +177,7 @@ static const char *tt_dt_sp_stamp(double x, tt_dt_parts *r) {
     r->hour = tod / 3600;
     r->minute = tod / 60 % 60;
     r->second = tod % 60;
-    r->us = (int64_t)rint(rest * 1e6);
+    r->us = micro;
     r->aware = 1;
     r->off = 0;
     return NULL;
@@ -195,14 +200,14 @@ static bool tt_dt_sp_midnight(const tt_dt_parts *r) { return r->hour == 0 && r->
 static tt_N_date tt_dt_date_of(const tt_dt_parts *r) { return (tt_N_date){r->year, r->month, r->day}; }
 
 static bool tt_dt_letter(const char *s, int64_t n, int64_t *at, char letter) {
-    if (*at >= n || tolower((unsigned char)s[*at]) != letter) return false;
+    if (*at >= n || tt_tolower((unsigned char)s[*at]) != letter) return false;
     ++*at;
     return true;
 }
 
 static const char *tt_dt_sp_count(const char *s, int64_t n, int64_t *at, int64_t *out) {
     int64_t start = *at, v = 0;
-    for (; *at < n && isdigit((unsigned char)s[*at]); ++*at) {
+    for (; *at < n && tt_isdigit((unsigned char)s[*at]); ++*at) {
         v = v * 10 + (s[*at] - '0');
         if (v > UINT32_MAX) return "a numeric value in the duration is too large";
     }
@@ -242,7 +247,7 @@ static const char *tt_dt_sp_hours(const char *s, int64_t n, int64_t at, bool day
     int64_t start = at;
     if (n - at < 5) return TT_DT_SHORT;
     for (; at < n && s[at] != ':'; at++) {
-        if (!isdigit((unsigned char)s[at])) return "invalid character in hour";
+        if (!tt_isdigit((unsigned char)s[at])) return "invalid character in hour";
         if (r.hour <= UINT32_MAX) r.hour = r.hour * 10 + (s[at] - '0');
     }
     if (at == n || at == start) return "invalid character in hour";
