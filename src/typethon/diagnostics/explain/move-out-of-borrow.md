@@ -1,6 +1,6 @@
 # move-out-of-borrow
 
-A field, a list element, a borrowed variable or a parameter the function only reads cannot give away its value, since its owner still holds it. Copy it, or declare the parameter `own[...]`. A function that returns a part of what it was given declares the result `borrow[...]`, and its caller then borrows what it passed.
+A field, a list element, a borrowed variable or a parameter the function only reads cannot give away its value, since its owner still holds it. Copy it, or declare the parameter `own[...]`. A function that returns a part of what it was given declares the result `borrow[...]`, and its caller then borrows what it passed. A new list of items that belong to someone else has no such form, so the function returns `copy.deepcopy(...)` of it.
 
 ## Rejected
 

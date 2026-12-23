@@ -66,7 +66,6 @@ from typethon.mir.body import (
     Use,
     Yield,
     borrow_of,
-    called_function,
     is_reference,
     node_operands,
     place_type,
@@ -164,10 +163,6 @@ COPIED_FROM = {
     Intrinsic.LIST_VIEW_TAKE: slice(0, 1),
     Intrinsic.SORTED_BY: slice(1, 2),
 }
-
-
-def lends_or_views(func: Func) -> bool:
-    return func.lends or func.viewing
 
 
 def nodes(body: Body) -> list[Node]:
@@ -300,7 +295,7 @@ class Effects:
         self.grown: dict[str, set[int]] = {}
         self.find_stores(bodies)
         self.lending = lending_params(prog)
-        self.roots = {body.name: Roots() for body in bodies if lends_or_views(prog.funcs[body.name])}
+        self.roots = {body.name: Roots() for body in bodies if prog.funcs[body.name].lends}
         families = {name: self.overrides(FnDef(name, virtual=True)) for name in self.roots if prog.funcs[name].receiver}
         written = {name: lent_by_signature(prog, prog.funcs[name]) for name in self.roots}
         for _ in self.roots:
@@ -536,9 +531,6 @@ class Effects:
                     pending += self.sources(node, found)
                 elif isinstance(node, Keep) and node.holder == local:
                     pending.append(node.place.local)
-        if self.prog.funcs[body.name].viewing:
-            found.params |= {i for i, p in enumerate(self.prog.funcs[body.name].params) if not immutable(p.type)}
-            found.names |= self.of[body.name].reads
         return found
 
     def made_coroutine(self, node: Node) -> Func | None:
@@ -585,7 +577,7 @@ class Effects:
             return None
         t = body.locals[node.future.local].ty
         func = self.prog.funcs.get(t.func) if isinstance(t, CoroT) else None
-        return func.name if func is not None and lends_or_views(func) else None
+        return func.name if func is not None and func.lends else None
 
     def sources(self, node: Node, found: Roots) -> list[int]:
         if isinstance(node, Await):
@@ -604,17 +596,10 @@ class Effects:
         given = rv.operands if isinstance(rv, Aggregate) else (rv.operand,) if isinstance(rv, Use) else ()
         return places_in(given)
 
-    def viewed_by(self, node: Node, lender: str | None) -> bool:
-        name = lender or called_function(node)
-        func = None if name is None else self.prog.funcs.get(name)
-        return func is not None and func.viewing
-
     def changed_through(self, body: Body) -> set[str]:
         names: set[str] = set()
         for node in nodes(body):
             lender, dest = self.awaited_lender(body, node), written(node)
-            if self.viewed_by(node, lender):
-                continue
             roots = self.rooted(node) if lender is None else self.roots.get(lender)
             if roots is not None and dest is not None and changes(body, dest.local):
                 names |= roots.names

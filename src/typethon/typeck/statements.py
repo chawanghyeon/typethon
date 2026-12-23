@@ -651,7 +651,7 @@ class Statements(CheckContext):
     def owned_return(self, func: Func, value: ast.expr, ret: Type | None) -> Type:
         if self.gives_lent(value) and self.can_lend(func.name, func.node) and self.module.modes.request(func):
             raise CompileError()
-        if ret is not None and holds_views(ret) and self.can_lend(func.name, func.node):
+        if ret is not None and holds_views(ret):
             return self.view_return(func, value, ret)
         return self.expr(value, ret, Mode.OWN)
 

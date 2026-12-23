@@ -432,9 +432,6 @@ class Builder(PlaceBuilder):
             pass
         elif s.value is not None and self.func.lends:
             self.borrow(s.value, Place(0), span_of(s.value))
-        elif s.value is not None and self.func.viewing:
-            self.drop_owned(0, span_of(s))
-            self.returned_view(s.value)
         elif s.value is not None:
             self.overwrite(Place(0), self.value(s.value), self.func.returned, span_of(s))
         self.end_statement(s)

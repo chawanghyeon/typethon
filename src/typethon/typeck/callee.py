@@ -644,8 +644,6 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         self.calls[e] = FnDef(callee.name)
         if callee.lends and not callee.coroutine:
             self.lookups.add(e)
-        if callee.viewing and not callee.coroutine:
-            self.borrowed.add(e)
         return callee.ret
 
     def builtin(self, e: ast.Call, name: str) -> Type:

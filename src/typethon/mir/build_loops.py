@@ -204,7 +204,7 @@ class LoopBuilder(BuildContext):
     def __init__(self, prog: Program, func: Func) -> None:
         self.prog = prog
         self.func = func
-        self.locals = [LocalDecl(func.returned, Kind.RETURN, f"the value {func.name} returns", borrowing=func.viewing)]
+        self.locals = [LocalDecl(func.returned, Kind.RETURN, f"the value {func.name} returns")]
         if func.lends:
             self.locals[0].ref = RefKind.SHARED
             self.locals[0].nullable = lent_empty(func.returned)

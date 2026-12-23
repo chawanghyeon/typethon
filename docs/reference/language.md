@@ -133,8 +133,8 @@ or a loop's `return user` does, writes `-> borrow[T]`: the caller gets a borrow 
 error `move-out-of-borrow`, and `typethon check --fix` writes it. The contract is written around the whole result, as
 `borrow[Item | None]` and `async def ... -> borrow[Item]`, and `-> borrow[Self]` is a method that ends in `return self`.
 A number, a text or a tuple of them never changes, so it is returned as it is, and a `borrow[T]` of a generic function
-means nothing where `T` is one. A function that returns a part of a module value lends it too, without a contract yet. `x = find(k)` borrows until `x`'s last use, `find(k).price = 3.0` changes the stored
-object, and `T | None` is a pointer that is null for `None`. While the result is in use, neither the arguments it was
+means nothing where `T` is one. A function that returns a part of a module value lends it too, without a contract yet.
+`x = find(k)` borrows until `x`'s last use, `find(k).price = 3.0` changes the stored object, and `T | None` is a pointer that is null for `None`. While the result is in use, neither the arguments it was
 read from nor the module values the function reads can change, and it cannot be moved into another object, a list or an
 annotated name: copy it with `copy.deepcopy(...)`. A caller that changes the result changes
 the argument it was read from, so that argument is borrowed to be changed and two such results do not live at once; a
@@ -149,21 +149,11 @@ function that lends is not passed as a `Callable[...]`. A method and the methods
 none does. Special methods but `__getitem__` and `__call__`, and the functions of an extension module that Python calls,
 return owned values only.
 
-A function can also return a list or a dict of borrows, as `fn list(&self) -> Vec<&Item>` does in Rust:
-`def list(self, q: str | None, limit: int, offset: int) -> tuple[list[Item], int]` that ends with
-`return found[offset : offset + limit], len(found)`, where `found` is a list of borrows, and
-`def adults(users: list[User]) -> list[User]: return [u for u in users if u.age >= 18]`. The compiler learns this from the
-`return`, as it learns that a function lends, when the result type is `list[T]` or `dict[K, T]` of objects, alone or
-inside a tuple that also holds owned or copied parts such as `int`, and the returned list is a slice, a `sorted`, a
-comprehension of borrowed items, a list of borrows or the result of another such call. Every `return` of the function
-then gives a list of borrows or `[]`; a list that owns its items in another branch is a `shared-reference` error. The
-caller owns the list's buffer and frees only that, so `items, total = await repo.list(q, limit, offset)` binds `items` as
-a list of borrows that holds a loan on `repo` (and on the other arguments the function read, and on the module values it
-reads) until its last use, and the same rules as for a list of borrows apply: it cannot be moved, returned by a function
-that does not itself return borrows, stored in a field, passed as `own`, or held across an `await`. A tuple result is
-unpacked into names at once, or read as an argument or loop source; `pair = repo.list(...)` of such a tuple is rejected.
-The function cannot return a view of a local list or of an owned parameter, which is dropped while the view lives (a
-`borrow-conflict`), cannot be passed as a function value, and cannot be given to `create_task`, `gather` or `wait_for`.
+A new list or dict whose items belong to someone else, such as `[u for u in users if u.age >= 18]`, `users[1:]` or
+`sorted(users, key=...)`, holds borrows and stays in the function that makes it. No contract can say whose items it
+holds, so returning it is the error `move-out-of-borrow`, and `typethon check --fix --unsafe-fixes` writes
+`return copy.deepcopy(...)`. The fix is unsafe because CPython's caller then changes its own copies. A list of numbers or
+texts owns its items and is returned as it is.
 A new object that is only read where it is made, as in `print(Page(items=items, total=total))` or a route's
 `return Page(items=items, total=total)`, takes a copy of a borrowed list or object, because nothing can tell the copy from
 the shared object CPython stores: the object is gone after the statement. The arguments after it hold no `await` and

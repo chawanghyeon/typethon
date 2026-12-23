@@ -1,3 +1,4 @@
+import copy
 from typing import Annotated, Any, Self
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -42,7 +43,7 @@ class Repo:
     async def list(self, q: str | None, limit: int, offset: int) -> tuple[list[Item], int]:
         found = [i for i in self._items.values() if q is None or q.lower() in i.name.lower()]
         found.sort(key=lambda i: i.created_at)
-        return found[offset : offset + limit], len(found)
+        return copy.deepcopy(found[offset : offset + limit]), len(found)
 
 
 repo = Repo()

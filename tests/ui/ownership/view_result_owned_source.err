@@ -1,8 +1,8 @@
-error[borrow-conflict]: `active` returns items of `users`, which ends with the function
-  --> view_result_owned_source.py:13:1
+error[move-out-of-borrow]: `active` returns a new list whose items it only borrows
+  --> view_result_owned_source.py:14:12
    |
-13 | def active(users: own[list[User]]) -> list[User]:
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: return a list of `copy.deepcopy` of each item, or the whole list
+14 |     return [u for u in users if u.active]
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
 
 1 error

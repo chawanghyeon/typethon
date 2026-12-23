@@ -422,7 +422,7 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 | `middle/decimals.py` | `Decimal` and `UUID`: the names `decimal` and `uuid` provide, the types of their operators and comparisons, the C of their conversions and methods, read by the checker, the builder and the emitter | CPython `Lib/_pydecimal.py`, `Lib/uuid.py` |
 | `middle/fs.py` | the `ttfs__...` calls of the file system library modules, their types and the `tt_fs_` C each becomes | |
 | `middle/contracts.py` | the fix that writes a contract into a signature: `inout[...]` or `own[...]` on a parameter its function changes or keeps, in every class that has the method, `borrow[...]` around a result that is a part of a parameter, and the type of a parameter, a result or a module table written without one | `rustc_borrowck::diagnostics::mutability_errors`, `rustc_hir_analysis` placeholder types |
-| `middle/modes.py` | which functions lend a part of a module value or return a list of borrowed items, learned from the errors of the checks; it also finds the functions that lack `-> borrow[T]`, for the error that writes it | Rust lifetime elision |
+| `middle/modes.py` | which functions lend a part of a module value, learned from the errors of the checks; it also finds the functions that lack `-> borrow[T]`, for the error that writes it | Rust lifetime elision |
 | `middle/natives.py` | typed C functions the compiler's own typethon source calls by name, with the types each takes and gives, the indenting of its lines, and the parsing of that source into nodes placed at the code it stands for | `rustc_codegen_ssa::mir::intrinsic` |
 | `middle/special.py` | the special methods a class may define, their parameter counts and result types, and which classes show, compare and order by a method of their own, read by the checker, the builder and the emitter | CPython data model |
 | `middle/program.py` | the typed program: functions, classes and side tables, with the bindings `resolve/resolve.py` and the keys `lowering/lower.py` fill | `rustc_middle::ty` |
@@ -563,10 +563,7 @@ A new module goes into the package of its stage, at its place in that package's 
    A generator's body is MIR like any other, with a `yield` terminator that moves its value out and, like a call,
    has an unwind edge. A call of a generator gives an iterator that keeps every loan its arguments hold, and a
    reference to the iterator keeps them too, as `impl Iterator + 'a` carries the lifetimes of its arguments in Rust,
-   so the caller cannot change what a live iterator reads. A function whose result type is a list or dict of objects,
-   alone or in a tuple with owned parts, and whose `return` gives a list of borrows is marked `viewing` by the same
-   learning loop that marks a lender: its return local is shallow, so the caller frees only the buffer, and the result
-   keeps the loans of the arguments and module values the function read, as a lent value does. A function value is an aggregate of the variables its
+   so the caller cannot change what a live iterator reads. A function value is an aggregate of the variables its
    function reads and keeps their loans in the same way, so the call it is lent to cannot change them through
    another argument.
 5. `codegen/emit_program.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an

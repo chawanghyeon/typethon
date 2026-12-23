@@ -1,8 +1,8 @@
-error[move-out-of-borrow]: cannot move out of `active(users)`; its items belong to the lists it borrows from
-  --> view_result_passed_owned.py:23:11
+error[move-out-of-borrow]: `active` returns a new list whose items it only borrows
+  --> view_result_passed_owned.py:14:12
    |
-23 |     print(total(active(users)))
-   |           ^^^^^^^^^^^^^^^^^^^^
-   = help: unpack the items into variables, or collect `copy.deepcopy` of each item
+14 |     return [u for u in users if u.active]
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
 
 1 error

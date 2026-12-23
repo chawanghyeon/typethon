@@ -1,3 +1,4 @@
+import copy
 import random
 from dataclasses import dataclass
 
@@ -14,7 +15,7 @@ def draw(cards: list[Card]) -> borrow[Card]:
 
 
 def deal(cards: list[Card]) -> list[Card]:
-    return random.sample(cards, 2)
+    return copy.deepcopy(random.sample(cards, 2))
 
 
 def fine(words: list[str]) -> str:

@@ -4,12 +4,14 @@ from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
+    Applicability,
     CompileError,
     Fix,
     error_at,
     help_only,
     readonly_fix,
     readonly_value,
+    replaced,
     written_after,
 )
 from typethon.middle.contracts import type_fix
@@ -20,6 +22,7 @@ from typethon.middle.program import (
     FnDef,
     Func,
     Var,
+    shown_name,
 )
 from typethon.middle.types import (
     NONE,
@@ -35,6 +38,7 @@ from typethon.middle.types import (
     Type,
     VarTupleT,
     copied_items,
+    copy_call,
     holds_loans,
     holds_views,
     immutable,
@@ -80,9 +84,7 @@ PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
 
 BORROWED_PARTS = "a tuple that holds items the call borrows"
 UNPACK_FIX = help_only("unpack the tuple into variables, as `items, total = ...`")
-NO_VIEW = help_only("return a list of `copy.deepcopy` of each item")
-MIXED = help_only("return only lists of borrowed items, or `[]`, or collect `copy.deepcopy` of each item everywhere")
-OWNED = "a list that owns its items"
+RETURN_COPIES = "return copies of the items"
 
 
 def empty_display(e: ast.expr) -> bool:
@@ -271,13 +273,12 @@ class Assignments(CheckContext):
             self.lendable(part)
         t = self.expr(value, ret, Mode.OWN)
         lent = [part for part in parts if self.lent_form(part)]
-        owned = [part for part in parts if part not in lent and not empty_display(part)]
-        if lent and not func.viewing and not self.module.modes.view(func):
-            raise error_at(lent[0], Code.MOVE_OUT_OF_BORROW, f"`{func.name}` cannot return items it borrows", NO_VIEW)
-        if lent and not func.viewing:
-            raise CompileError()
-        if func.viewing and owned:
-            raise error_at(owned[0], Code.SHARED_REFERENCE, f"`{func.name}` returns borrowed items, not {OWNED}", MIXED)
+        if lent:
+            texts = [(part, copy_call(self.types[part], source_text(part))) for part in lent]
+            fix = Fix(RETURN_COPIES, Applicability.UNSAFE, tuple(replaced(p, t) for p, t in texts), (("copy", ""),))
+            made = "dict" if isinstance(self.types[lent[0]], DictT) else "list"
+            message = f"`{shown_name(func.name)}` returns a new {made} whose items it only borrows"
+            raise error_at(lent[0], Code.MOVE_OUT_OF_BORROW, message, fix)
         return t
 
     def list_kind(self, target: ast.Name, var: Var | None, value: ast.expr) -> Kind:
@@ -298,8 +299,7 @@ class Assignments(CheckContext):
         return callee is not None and callee.lends and lendable_type(callee.returned)
 
     def borrowed_part(self, value: ast.expr) -> bool:
-        callee = None if isinstance(value, ast.Name) else self.called_function(value) or self.awaited_lender(value)
-        return self.is_view(value) or self.lendable_part(value) or (callee is not None and callee.viewing)
+        return self.is_view(value) or self.lendable_part(value)
 
     def copy_borrowed(self, e: ast.Call, init: Func | None) -> None:
         owned = None if init is None else [p.name for p in init.params if p.mode is Mode.OWN]

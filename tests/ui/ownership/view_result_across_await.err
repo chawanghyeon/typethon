@@ -1,8 +1,8 @@
-error[borrow-conflict]: `matching` borrows items of other lists, which can change while this `await` waits
-  --> view_result_across_await.py:20:5
+error[move-out-of-borrow]: `active` returns a new list whose items it only borrows
+  --> view_result_across_await.py:14:12
    |
-20 |     await asyncio.sleep(0)
-   |     ^^^^^^^^^^^^^^^^^^^^^^
-   = help: use `matching` before the `await`, or collect copies
+14 |     return [u for u in users if u.active]
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
 
 1 error

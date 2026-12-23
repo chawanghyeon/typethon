@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -55,7 +56,7 @@ class Repo:
     async def list(self, q: str | None, limit: int, offset: int) -> tuple[list[Item], int]:
         found = [i for i in self._items.values() if q is None or q.lower() in i.name.lower()]
         found.sort(key=lambda i: i.created_at)
-        return found[offset : offset + limit], len(found)
+        return copy.deepcopy(found[offset : offset + limit]), len(found)
 
     async def delete(self: inout[Self], item_id: UUID) -> bool:
         return self._items.pop(item_id, None) is not None

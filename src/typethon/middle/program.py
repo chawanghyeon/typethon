@@ -717,7 +717,6 @@ class Func:
     lent: set[str] = field(default_factory=set)
     lends: bool = False
     borrows: bool = False
-    viewing: bool = False
     owner: str | None = None
     decorator: str | None = None
     type_args: dict[str, Type] = field(default_factory=dict)

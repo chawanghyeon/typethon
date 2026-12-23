@@ -1,8 +1,8 @@
-error[move-out-of-borrow]: `pair` would hold a tuple that holds items the call borrows
-  --> view_result_pair_kept.py:17:5
+error[move-out-of-borrow]: `split` returns a new list whose items it only borrows
+  --> view_result_pair_kept.py:12:12
    |
-17 |     pair = split(users)
-   |     ^^^^
-   = help: unpack the tuple into variables, as `items, total = ...`
+12 |     return [u for u in users if u.active], len(users)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
 
 1 error

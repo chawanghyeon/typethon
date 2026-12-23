@@ -28,9 +28,8 @@ When a program is rejected, do not add a rule, an inference or a special case so
 2. Do they forbid it? Then keep rejecting it, and make the error and its fix exact.
 3. Would a rule have to change? Then stop and ask the user, with the number of places it affects in real programs.
 
-The compiler follows the concept but for two guesses in `src/typethon/middle/modes.py`: which functions lend a part of a
-module value, and which return a list of items they borrow. Do not add to them. The first waits for a rule on
-`-> borrow[T]` of a module value; the second is to become an error that writes the copy.
+The compiler follows the concept but for one guess in `src/typethon/middle/modes.py`: which functions lend a part of a
+module value. Do not add to it. It waits for a rule on `-> borrow[T]` of a module value.
 
 ## Commits
 

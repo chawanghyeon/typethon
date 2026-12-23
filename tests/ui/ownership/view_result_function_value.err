@@ -1,8 +1,8 @@
-error[lent-function]: `active` returns items it borrows, which a function value cannot hand on
-  --> view_result_function_value.py:22:17
+error[move-out-of-borrow]: `active` returns a new list whose items it only borrows
+  --> view_result_function_value.py:14:12
    |
-22 |     print(apply(active, [User("a", True)]))
-   |                 ^^^^^^
-   = help: call it where its items are read, or return a list of `copy.deepcopy` of each item
+14 |     return [u for u in users if u.active]
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
 
 1 error

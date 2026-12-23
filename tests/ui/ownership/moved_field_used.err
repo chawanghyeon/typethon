@@ -33,4 +33,11 @@ error[moved-value]: `order` is used after `order.tags` was moved out of it
    |            ^^^^^
    = help: keep a copy: `order.tags.copy()` (unsafe fix)
 
-4 errors
+error[move-out-of-borrow]: `of_a_parameter` returns a new list whose items it only borrows
+  --> moved_field_used.py:40:12
+   |
+40 |     return [order.tags]
+   |            ^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
+
+5 errors

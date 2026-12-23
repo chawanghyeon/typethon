@@ -93,7 +93,6 @@ from typethon.mir.effects import (
     Node,
     Roots,
     Running,
-    lends_or_views,
     passes_on,
     results,
 )
@@ -337,7 +336,6 @@ class BorrowChecker:
         self.changing: set[Local] = set()
         self.returning = results(body)
         self.receiver: Local | None = None
-        self.viewing = effects.prog.funcs[body.name].viewing if body.name in effects.prog.funcs else False
         self.reordering = {
             block.terminator.id
             for block in body.blocks
@@ -410,7 +408,7 @@ class BorrowChecker:
 
     def lending(self, node: Statement | Terminator) -> bool:
         lender = self.lender_of(node)
-        return lender is not None and lends_or_views(self.effects.prog.funcs[lender])
+        return lender is not None and self.effects.prog.funcs[lender].lends
 
     def lent_to_change(self, node: Statement | Terminator) -> bool:
         place = written(node)
@@ -508,7 +506,6 @@ class BorrowChecker:
         elif isinstance(stmt, Keep):
             self.check_keep(stmt, uninit, loans)
         elif isinstance(stmt, Drop | Delete):
-            self.check_ending(stmt, loans)
             self.write(stmt.place, uninit, loans, stmt.span)
         elif isinstance(stmt, MissingReturn):
             raise open_end(self.effects.prog.funcs[self.body.name], stmt)
@@ -517,17 +514,6 @@ class BorrowChecker:
         elif isinstance(stmt, SwitchInt | Assert | Yield):
             for op in node_operands(stmt):
                 self.operand(op, uninit, loans, stmt.span)
-
-    def check_ending(self, stmt: Drop | Delete, loans: list[Loan]) -> None:
-        func = self.effects.prog.funcs[self.body.name]
-        ends = isinstance(stmt, Drop) and func.viewing and any(n.place.local == stmt.place.local for n in loans)
-        if ends and self.body.locals[stmt.place.local].kind is not Kind.TEMP:
-            raise error_in(
-                stmt.span,
-                Code.BORROW_CONFLICT,
-                f"`{func.name}` returns items of `{self.name(stmt.place.local)}`, which ends with the function",
-                fix=help_only("return a list of `copy.deepcopy` of each item, or the whole list"),
-            )
 
     def check_keep(self, stmt: Keep, uninit: Unset, loans: list[Loan]) -> None:
         item = self.body.locals[stmt.place.local]
@@ -658,21 +644,7 @@ class BorrowChecker:
             self.require_init(place, uninit, span, True)
         self.access(place, Access.WRITE, loans, span)
 
-    def check_view(self, term: Call | Await) -> None:
-        lender = self.lender_of(term)
-        dest = term.destination
-        if lender is None or dest is None or not self.effects.prog.funcs[lender].viewing:
-            return
-        if dest.projection or not self.body.locals[dest.local].shallow:
-            raise error_in(
-                term.span,
-                Code.MOVE_OUT_OF_BORROW,
-                f"`{lender}` returns items it borrows, so its result is only read here or kept in a variable",
-                fix=help_only("assign the result to a variable first, or collect `copy.deepcopy` of each item"),
-            )
-
     def check_call(self, term: Call | Await, uninit: Unset, loans: list[Loan]) -> None:
-        self.check_view(term)
         for op in term.args:
             self.operand(op, uninit, loans, term.span)
         for op in term.args:
@@ -869,7 +841,7 @@ class BorrowChecker:
         ]
         if blocking:
             iterating = [loan for loan in blocking if self.body.locals[loan.holder].kind is Kind.ITER]
-            ended = [loan for loan in blocking if loan.holder == 0 and not self.viewing]
+            ended = [loan for loan in blocking if loan.holder == 0]
             if ended and self.effects.prog.funcs[self.body.name].borrows:
                 raise ended_with_call(self.body, ended[0], shown_name(self.body.name))
             self.wanted.refused |= {self.body.name} if ended else set()

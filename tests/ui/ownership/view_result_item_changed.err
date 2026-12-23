@@ -1,8 +1,8 @@
-error[borrowed-mutation]: cannot change `matching`; its items belong to the lists it borrows from
-  --> view_result_item_changed.py:18:5
+error[move-out-of-borrow]: `active` returns a new list whose items it only borrows
+  --> view_result_item_changed.py:12:12
    |
-18 |     matching[0].name = "z"
-   |     ^^^^^^^^^^^^^^^^
-   = help: collect `copy.deepcopy` of each item into a list of its own
+12 |     return [u for u in users if u.active]
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
 
 1 error

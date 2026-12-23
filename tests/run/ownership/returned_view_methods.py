@@ -1,3 +1,4 @@
+import copy
 from dataclasses import dataclass
 from typing import Self
 
@@ -22,15 +23,15 @@ class Repo:
         found = [i for i in self.items.values()]
         found.sort(key=lambda i: i.score)
         found.reverse()
-        return found[:n]
+        return copy.deepcopy(found[:n])
 
     def named(self, q: str | None) -> list[Item]:
-        return [i for i in self.items.values() if q is None or q in i.name]
+        return copy.deepcopy([i for i in self.items.values() if q is None or q in i.name])
 
     def list(self, q: str | None, limit: int, offset: int) -> tuple[list[Item], int]:
         found = [i for i in self.items.values() if q is None or q in i.name]
         found.sort(key=lambda i: i.score)
-        return found[offset : offset + limit], len(found)
+        return copy.deepcopy(found[offset : offset + limit]), len(found)
 
 
 def show(items: list[Item]) -> str:

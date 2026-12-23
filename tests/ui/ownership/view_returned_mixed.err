@@ -1,8 +1,8 @@
-error[shared-reference]: `pick` returns borrowed items, not a list that owns its items
-  --> view_returned_mixed.py:14:12
+error[move-out-of-borrow]: `pick` returns a new list whose items it only borrows
+  --> view_returned_mixed.py:13:16
    |
-14 |     return [User("none", False)]
-   |            ^^^^^^^^^^^^^^^^^^^^^
-   = help: return only lists of borrowed items, or `[]`, or collect `copy.deepcopy` of each item everywhere
+13 |         return [u for u in users if u.active]
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
 
 1 error

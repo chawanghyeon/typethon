@@ -1,3 +1,4 @@
+import copy
 from dataclasses import dataclass
 
 from typethon import borrow
@@ -25,7 +26,7 @@ class Repo:
         self.rows: dict[str, Item] = {}
 
     def listed(self) -> list[Item]:
-        return [i for i in self.rows.values() if i.sizes]
+        return copy.deepcopy([i for i in self.rows.values() if i.sizes])
 
     def get(self, name: str) -> borrow[Item]:
         return self.rows[name]

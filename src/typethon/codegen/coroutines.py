@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 
-from typethon.codegen.c_types import ctype, drop, mangle, shallow_drop, zero
+from typethon.codegen.c_types import ctype, drop, mangle, zero
 from typethon.middle.program import Intrinsic
 from typethon.middle.types import NONE, CoroT, ListT, TupleT, Type, is_copy
 from typethon.mir.body import Await, Body
@@ -118,9 +118,8 @@ def closed(step: str) -> str:
     return f"tt_suspended kept = tt_close_begin(); (void){step}; tt_close_end(kept);"
 
 
-def drop_function(t: CoroT, owned: list[tuple[int, Type]], result: Type, borrowed: bool) -> str:
-    dropped = shallow_drop if borrowed else drop
-    finished = "" if result == NONE or is_copy(result) else dropped(result, "&g->_0")
+def drop_function(t: CoroT, owned: list[tuple[int, Type]], result: Type) -> str:
+    finished = "" if result == NONE or is_copy(result) else drop(result, "&g->_0")
     close = closed(f"{step_function(t)}(g, NULL, true)")
     return (
         f"{drop_prototype(t)} {{ {ctype(t)} *g = p; if (g->state > 0) {{ {close} }} "

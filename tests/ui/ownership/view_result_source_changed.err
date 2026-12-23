@@ -1,7 +1,8 @@
-error[borrow-conflict]: cannot change `users` while the list `matching` still holds items borrowed from it
-  --> view_result_source_changed.py:18:5
+error[move-out-of-borrow]: `active` returns a new list whose items it only borrows
+  --> view_result_source_changed.py:12:12
    |
-18 |     users.append(User("c", True))
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+12 |     return [u for u in users if u.active]
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
 
 1 error

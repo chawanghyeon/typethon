@@ -21,7 +21,6 @@ class Wanted:
 @dataclass
 class Modes:
     lending: set[str] = field(default_factory=set)
-    viewing: set[str] = field(default_factory=set)
     refused: set[str] = field(default_factory=set)
     relying: dict[str, str] = field(default_factory=dict)
 
@@ -35,7 +34,6 @@ class Modes:
         before = self.state()
         self.refused |= wanted.refused
         self.lending |= {func for func in wanted.lending if self.may_lend(func, prog)}
-        self.refused |= {name for name in self.viewing if not self.may_lend(name, prog)}
         hooks = {name for m in prog.models.values() for name in hook_names(m)}
         self.refused |= {name for name in self.lending if name in hooks or not self.may_lend(name, prog)}
         self.lend_on()
@@ -62,17 +60,6 @@ class Modes:
         if func.name in self.refused or func.name in self.lending or func.generator:
             return False
         self.lending.add(func.name)
-        return True
-
-    def views(self, func: str) -> bool:
-        return func in self.viewing - self.refused
-
-    def view(self, func: Func) -> bool:
-        method = func.name.rpartition(".")[2]
-        special = method in SPECIAL or func.decorator == "property"
-        if func.name in self.viewing | self.refused or func.generator or func.name == INIT or special:
-            return False
-        self.viewing.add(func.name)
         return True
 
     @property

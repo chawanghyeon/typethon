@@ -1,8 +1,15 @@
-error[move-out-of-borrow]: a list of borrowed items cannot be stored in a field or an element
+error[move-out-of-borrow]: `split` returns a new list whose items it only borrows
+  --> view_result_in_field.py:12:12
+   |
+12 |     return [u for u in users if u.active], len(users)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
   --> view_result_in_field.py:21:9
    |
 21 |         self.items, self.count = split(users)
    |         ^^^^^^^^^^
-   = help: unpack it into a variable of its own, or store `copy.deepcopy` of each item
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
 
-1 error
+2 errors

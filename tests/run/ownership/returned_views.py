@@ -1,3 +1,4 @@
+import copy
 from dataclasses import dataclass
 
 
@@ -14,40 +15,40 @@ class Group:
 
 
 def adults(users: list[User]) -> list[User]:
-    return [u for u in users if u.age >= 18]
+    return copy.deepcopy([u for u in users if u.age >= 18])
 
 
 def window(users: list[User], skip: int, limit: int) -> list[User]:
-    return users[skip : skip + limit]
+    return copy.deepcopy(users[skip : skip + limit])
 
 
 def rest(users: list[User]) -> list[User]:
-    return users[1:]
+    return copy.deepcopy(users[1:])
 
 
 def ranked(users: list[User]) -> list[User]:
-    return sorted(users, key=lambda u: len(u.tags))
+    return copy.deepcopy(sorted(users, key=lambda u: len(u.tags)))
 
 
 def kept(users: list[User]) -> list[User]:
     found = [u for u in users if u.age > 0]
     found.sort(key=lambda u: u.age)
-    return found
+    return copy.deepcopy(found)
 
 
 def backwards(users: list[User]) -> list[User]:
     found = [u for u in users]
     found.reverse()
-    return found
+    return copy.deepcopy(found)
 
 
 def members(groups: list[Group]) -> list[User]:
     out = [u for g in groups for u in g.users]
-    return out
+    return copy.deepcopy(out)
 
 
 def by_name(users: list[User]) -> dict[str, User]:
-    return {u.name: u for u in users}
+    return copy.deepcopy({u.name: u for u in users})
 
 
 def pick(users: list[User], adult: bool) -> list[User]:

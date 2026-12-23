@@ -127,13 +127,6 @@ class FunctionValues(Collector):
                 raise CompileError()
             message = f"the function `{e.text}` lends its result as `borrow[...]`, which a `Callable[...]` does not say"
             raise error_at(e, Code.LENT_FUNCTION, message, help_only(COPY_RESULT))
-        if func.viewing:
-            raise error_at(
-                e,
-                Code.LENT_FUNCTION,
-                f"`{e.text}` returns items it borrows, which a function value cannot hand on",
-                help_only("call it where its items are read, or return a list of `copy.deepcopy` of each item"),
-            )
         for name, p in zip(e.captures, func.params, strict=False):
             if owned:
                 self.owned_capture(e, name, p)

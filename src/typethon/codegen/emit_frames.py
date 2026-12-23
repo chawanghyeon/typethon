@@ -137,7 +137,7 @@ class CoroutineEmitter(FrameEmitter):
         t, result = self.coroutine, self.result
         dispatch = coroutines.dispatch(self.body, self.leaves())
         step = [f"{coroutines.step_prototype(t)} {{", *dispatch, *self.blocks(), "}"]
-        drops = coroutines.drop_function(t, self.owned(), result, self.prog.funcs[self.body.name].viewing)
+        drops = coroutines.drop_function(t, self.owned(), result)
         return "\n".join([self.creation(), *step, coroutines.poll_function(t), drops, *coroutines.glue(t, result)])
 
     def awaiting(self, term: Await) -> None:

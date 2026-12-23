@@ -212,7 +212,7 @@ class Loops(Collector):
         if isinstance(it, ast.List | ast.Tuple | ast.ListComp):
             return it not in self.comprehensions or self.comprehensions[it][0] not in self.lent_gathers
         callee = self.called_function(it)
-        return callee is not None and not callee.lends and not callee.viewing
+        return callee is not None and not callee.lends
 
     def record(self, s: ast.For, loop: ForLoop) -> None:
         listed = isinstance(self.types.get(loop.source), ListT) and loop.view is None

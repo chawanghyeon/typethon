@@ -1,8 +1,8 @@
-error[move-out-of-borrow]: cannot move out of `matching`; its items belong to the lists it borrows from
-  --> view_result_in_constructor.py:24:17
+error[move-out-of-borrow]: `active` returns a new list whose items it only borrows
+  --> view_result_in_constructor.py:18:12
    |
-24 |     page = Page(matching, len(matching))
-   |                 ^^^^^^^^
-   = help: keep it in this function, or collect `copy.deepcopy` of each item
+18 |     return [u for u in users if u.active]
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
 
 1 error

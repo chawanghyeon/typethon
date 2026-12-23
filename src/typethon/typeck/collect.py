@@ -696,7 +696,6 @@ class Collector(CheckContext):
             func.borrows = lends and self.written_borrow(func, node)
             written = func.borrows and not undecided(func.returned)
             func.lends = written or (self.can_lend(name, node) and self.module.modes.lends(name))
-            func.viewing = self.can_lend(name, node) and self.module.modes.views(name)
             if generic:
                 func.patterns = {
                     arg.arg: written_contract(arg.annotation)[1]
