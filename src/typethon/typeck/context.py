@@ -101,7 +101,6 @@ class CheckContext(ABC):
     taken_once: dict[str, str]
     looking: set[str]
     lent_items: set[ast.expr]
-    borrowed: set[ast.expr]
     only_read: set[ast.Call]
     lent_gathers: set[str]
     collected: dict[str, Type | None]

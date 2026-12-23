@@ -339,7 +339,6 @@ class Checker(
             web_sites=self.web_sites,
             scopes=self.lowered.scopes,
             lent_items=self.lent_items,
-            borrowed=self.borrowed,
             bound_values=self.bound_values,
             causes=self.causes,
             silent=self.ending_fixes(),

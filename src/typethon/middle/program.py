@@ -912,7 +912,6 @@ class Program:
     json_calls: dict[ast.expr, Extern | Intrinsic] = field(default_factory=dict)
     scopes: set[ast.Try] = field(default_factory=set)
     lent_items: set[ast.expr] = field(default_factory=set)
-    borrowed: set[ast.expr] = field(default_factory=set)
     bound_values: dict[ast.expr, FunctionValue] = field(default_factory=dict)
     causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
     silent: dict[str, Fix] = field(default_factory=dict)

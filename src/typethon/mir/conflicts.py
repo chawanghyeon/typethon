@@ -83,10 +83,7 @@ HELD = {
     Kind.BORROW: "cannot {verb} `{root}` while `{name}` borrows it",
     Kind.VIEW: "cannot {verb} `{root}` while the list `{name}` still holds items borrowed from it",
     Kind.GATHER: "cannot {verb} `{root}` while the list `{name}` gathers items borrowed from it",
-    Kind.RETURN: "cannot {verb} `{root}` while `{text}` still holds items borrowed from it",
-    Kind.TEMP: "cannot {verb} `{root}` while `{text}` still holds items borrowed from it",
 }
-HELD_BORROWING = (Kind.RETURN, Kind.TEMP)
 WAITING = (Kind.INDEXED, Kind.UPDATE, Kind.TEMP)
 ONE_LINE = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr, ast.Return)
 SKIPPING = (ast.IfExp, ast.BoolOp, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
@@ -178,7 +175,7 @@ def key_first(body: Body, func: ast.AST, holder: Local, span: Span, movable: boo
 def passed_copy(body: Body, loan: Loan) -> Fix | None:
     holder, made = body.locals[loan.holder], made_at(body, loan.holder)
     argument = loan.kind is RefKind.SHARED and loan.call is not None and holder.kind is Kind.TEMP
-    kept = holder.borrowing or holds_loans(holder.ty) or isinstance(holder.ty, FnT | BoxFnT)
+    kept = holds_loans(holder.ty) or isinstance(holder.ty, FnT | BoxFnT)
     if not argument or kept or len(made) != 1:
         return None
     return copy_fix(copy_call(holder.ty, holder.text), made[0], "pass a copy")
@@ -215,7 +212,7 @@ def conflict_text(body: Body, kind: Access, loan: Loan, call: int | None) -> str
         return held_by_future(verb, root, holder, unnamed)
     if holder.kind is Kind.BORROW and unnamed:
         return f"`{holder.name}` borrows from `{root}`, which has no name and is gone after this statement"
-    if holder.kind in HELD and (holder.borrowing or holder.kind not in HELD_BORROWING):
+    if holder.kind in HELD:
         return HELD[holder.kind].format(verb=verb, root=root, name=holder.name, text=holder.text)
     if loan.call is not None and loan.call == call:
         return f"`{root}` is passed as inout and also passed again in this call"

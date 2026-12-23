@@ -81,7 +81,6 @@ from typethon.typeck.narrow import common
 from typethon.validate.markers import SETTER
 from typethon.validate.syntax import caught, index_names, raised, stored_roots
 
-UNPACK = help_only("unpack it into a variable of its own, or store `copy.deepcopy` of each item")
 LEND_OR_COPY = "return a stored value everywhere, or leave out `borrow[...]` and copy the stored one"
 DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)
 
@@ -235,27 +234,18 @@ class Statements(CheckContext):
         if len(elems) != len(target.elts):
             raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)} into {len(target.elts)} targets")
         for part, elem in zip(target.elts, elems, strict=True):
-            lent = s.value in self.borrowed and holds_views(elem)
-            if not isinstance(part, ast.Name) and lent:
-                raise error_at(
-                    part,
-                    Code.MOVE_OUT_OF_BORROW,
-                    "a list of borrowed items cannot be stored in a field or an element",
-                    UNPACK,
-                )
             if not isinstance(part, ast.Name):
                 self.store_part(part, elem)
                 continue
             self.note_change(part)
             var = self.variable(part)[1]
             if var is not None:
-                self.unpack_over(part, var, elem, lent)
-            self.bind_local(func, part, var, elem, Kind.VIEW if lent else Kind.LOCAL)
+                self.unpack_over(part, var, elem)
+            self.bind_local(func, part, var, elem, Kind.LOCAL)
         self.destructures[s] = Destructure.UNPACK
 
-    def unpack_over(self, part: ast.Name, var: Var, elem: Type, lent: bool) -> None:
-        kind = Kind.VIEW if lent else Kind.LOCAL
-        if var.kind is not kind and not (var.kind in (Kind.READ, Kind.OWN) and not lent):
+    def unpack_over(self, part: ast.Name, var: Var, elem: Type) -> None:
+        if var.kind not in (Kind.LOCAL, Kind.READ, Kind.OWN):
             raise mismatch(part, elem, part.id, var.type)
         if var.type == elem:
             return

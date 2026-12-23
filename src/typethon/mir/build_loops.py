@@ -33,14 +33,12 @@ from typethon.middle.types import (
     DynT,
     IterT,
     Kind,
-    ListT,
     Mode,
     OptT,
     SetT,
     Type,
     UnionT,
     dict_fields,
-    holds_views,
     immutable,
     is_copy,
     lent_empty,
@@ -369,10 +367,7 @@ class LoopBuilder(BuildContext):
 
     def temp(self, ty: Type, origin: ast.AST | str, ref: RefKind | None = None, kind: Kind = Kind.TEMP) -> Local:
         text = origin if isinstance(origin, str) else source_text(origin)
-        held = kind is Kind.TEMP and ref is None and isinstance(origin, ast.expr) and origin in self.prog.borrowed
-        held = held and holds_views(ty)
-        kind = Kind.VIEW if held and isinstance(ty, ListT | DictT) else kind
-        self.locals.append(LocalDecl(ty, kind, text, None, ref, borrowing=held))
+        self.locals.append(LocalDecl(ty, kind, text, None, ref))
         return len(self.locals) - 1
 
     def typed_temp(self, e: ast.expr) -> Local:

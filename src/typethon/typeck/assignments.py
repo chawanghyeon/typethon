@@ -82,8 +82,6 @@ PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
 }
 
 
-BORROWED_PARTS = "a tuple that holds items the call borrows"
-UNPACK_FIX = help_only("unpack the tuple into variables, as `items, total = ...`")
 RETURN_COPIES = "return copies of the items"
 
 
@@ -258,7 +256,7 @@ class Assignments(CheckContext):
         return [value] if holds_views(ret) else []
 
     def lent_value(self, value: ast.expr) -> bool:
-        return value in self.lent_items or self.gathers_lent(value) or value in self.borrowed
+        return value in self.lent_items or self.gathers_lent(value)
 
     def is_view(self, value: ast.expr) -> bool:
         var = self.named_variable(value)
@@ -283,8 +281,6 @@ class Assignments(CheckContext):
 
     def list_kind(self, target: ast.Name, var: Var | None, value: ast.expr) -> Kind:
         lent = self.lent_value(value)
-        if value in self.borrowed and type(self.types[value]) is TupleT:
-            raise error_at(target, Code.MOVE_OUT_OF_BORROW, f"`{target.id}` would hold {BORROWED_PARTS}", UNPACK_FIX)
         if var is not None and (var.kind is Kind.VIEW) != lent:
             raise self.item_ownership(target, lent)
         return Kind.VIEW if lent else Kind.LOCAL

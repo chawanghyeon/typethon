@@ -43,7 +43,6 @@ class LocalDecl:
     ref: RefKind | None = None
     nullable: bool = False
     element: str | None = None
-    borrowing: bool = False
 
     def __post_init__(self) -> None:
         assert self.source, "every local names the expression it holds"
@@ -54,7 +53,7 @@ class LocalDecl:
 
     @property
     def shallow(self) -> bool:
-        return self.borrowing or self.kind in (Kind.VIEW, Kind.GATHER)
+        return self.kind in (Kind.VIEW, Kind.GATHER)
 
     @property
     def text(self) -> str:

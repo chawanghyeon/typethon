@@ -82,7 +82,6 @@ class Displays(CheckContext):
         self.viewable, self.lenders, self.lent_items, self.lent_gathers = set(), set(), set(), set()
         self.displays, self.taken_once = {}, {}
         self.lending = set()
-        self.borrowed = set()
         self.only_read = set()
 
     def infer_ListComp(self, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:

@@ -46,7 +46,6 @@ from typethon.middle.types import (
     dict_fields,
     embedded,
     hashable,
-    holds_views,
     is_copy,
     number_pairs,
     ordered,
@@ -202,16 +201,6 @@ def ctype(t: Type) -> str:
 
 def drop(t: Type, ptr: str) -> str:
     return f"tt_drop_{mangle(t)}({ptr});"
-
-
-def shallow_drop(t: Type, ptr: str) -> str:
-    if isinstance(t, DictT) and holds_views(t):
-        return f"tt_drop_lent_{mangle(t)}({ptr});"
-    if type(t) is ListT and holds_views(t):
-        return f"tt_free(({ptr})->data);"
-    if type(t) is TupleT and holds_views(t):
-        return " ".join(shallow_drop(e, f"&({ptr})->f{i}") for i, e in enumerate(t.elems) if not is_copy(e))
-    return drop(t, ptr)
 
 
 def str_item(t: Type, ptr: str) -> str:

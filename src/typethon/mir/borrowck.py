@@ -27,7 +27,6 @@ from typethon.middle.types import (
     Type,
     copy_call,
     holds_loans,
-    holds_views,
     immutable,
 )
 from typethon.mir.body import (
@@ -335,7 +334,6 @@ class BorrowChecker:
         self.wanted = Wanted()
         self.changing: set[Local] = set()
         self.returning = results(body)
-        self.receiver: Local | None = None
         self.reordering = {
             block.terminator.id
             for block in body.blocks
@@ -620,12 +618,10 @@ class BorrowChecker:
 
     def check_assign(self, stmt: Assign, uninit: Unset, loans: list[Loan]) -> None:
         rv = stmt.rvalue
-        self.receiver = None if stmt.place.projection else stmt.place.local
         for op in rvalue_operands(rv):
             if stmt.place.local in self.returning and isinstance(op, Move) and passes_on(rv):
                 self.want_lending(op.place)
             self.operand(op, uninit, loans, stmt.span)
-        self.receiver = None
         if isinstance(rv, Ref | Lookup):
             mutable = Access.RESERVE if rv.call is not None else Access.MUT
             kind = Access.SHARED if rv.kind is RefKind.SHARED else mutable
@@ -691,23 +687,13 @@ class BorrowChecker:
         if root.kind is Kind.GLOBAL:
             fix = self.copy_hint(op) or readonly_fix(root.text)
             raise error_in(where, Code.READONLY_GLOBAL, readonly_value(root.text, "moved out"), fix=fix)
-        into = None if self.receiver is None else self.body.locals[self.receiver]
-        into_view = into is not None and into.borrowing
-        if root.kind is Kind.VIEW and root.name and not place.projection and not into_view:
+        if root.kind is Kind.VIEW and root.name and not place.projection:
             raise error_in(
                 where,
                 Code.MOVE_OUT_OF_BORROW,
                 f"cannot move out of `{root.text}`; {BORROWED_ITEMS}",
                 fix=help_only("keep it in this function, or collect `copy.deepcopy` of each item"),
             )
-        if root.borrowing and root.kind is not Kind.RETURN and not (into is not None and into.shallow):
-            if holds_views(place_type(self.body, place, self.fields)):
-                raise error_in(
-                    where,
-                    Code.MOVE_OUT_OF_BORROW,
-                    f"cannot move out of `{root.text}`; {BORROWED_ITEMS}",
-                    fix=help_only("unpack the items into variables, or collect `copy.deepcopy` of each item"),
-                )
         if movable(self.body, place) or moves_part(self.body, place, self.fields):
             return
         inside = any(isinstance(p, Field | Index | Downcast) for p in place.projection)
