@@ -32,6 +32,7 @@ from typethon.syntax.astutil import (
     source_text,
 )
 from typethon.syntax.walk import walk
+from typethon.validate.entry_guard import is_main_guard
 from typethon.validate.syntax import validate_annotation_order
 from typethon.web.classify import Classifier, path_names_of, route_dependency
 from typethon.web.frontend import Frontends
@@ -174,18 +175,6 @@ def is_web_import(node: ast.stmt) -> bool:
     return isinstance(node, ast.Import) and any(a.name.split(".")[0] in WEB_MODULES for a in node.names)
 
 
-def is_main_guard(node: ast.If) -> bool:
-    test = node.test
-    return (
-        isinstance(test, ast.Compare)
-        and isinstance(test.left, ast.Name)
-        and test.left.id == "__name__"
-        and len(test.comparators) == 1
-        and isinstance(test.comparators[0], ast.Constant)
-        and test.comparators[0].value == "__main__"
-    )
-
-
 class Scanner(Frontends):
     def __init__(self, unit: Unit, errors: Diagnostics, renames: dict[str, str]) -> None:
         self.unit = unit
@@ -227,7 +216,7 @@ class Scanner(Frontends):
             return self.call_statement(call)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             self.decorated(node)
-        return isinstance(node, ast.If) and is_main_guard(node) and self.main_guard(node)
+        return is_main_guard(node) and self.main_guard(node)
 
     def app_attribute(self, node: ast.Assign | ast.AnnAssign, target: ast.expr, value: ast.expr | None) -> bool:
         overridden = self.app_with(target, "dependency_overrides")

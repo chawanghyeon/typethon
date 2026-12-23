@@ -1,0 +1,8 @@
+error[invalid-entry-point]: a module tests `__name__` only in the `if __name__ == "__main__"` guard, without an `else`
+  --> guard_not_main.py:12:1
+   |
+12 | if __name__ != "__main__":
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: run what an import should do as a statement of the module
+
+1 error

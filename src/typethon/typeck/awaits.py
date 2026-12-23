@@ -268,6 +268,7 @@ class Awaits(CheckContext):
     def asyncio_wait_for(self, e: ast.Call) -> Type:
         self.bind(e, [("coro", None), ("timeout", None)], "`asyncio.wait_for`")
         given = self.arguments.get(e, e.args)
+        self.arity(e, given, 2, "`asyncio.wait_for`")
         coro, limit = given
         if not isinstance(coro, ast.Call | ast.Name):
             raise error_at(

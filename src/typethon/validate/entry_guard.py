@@ -2,12 +2,30 @@ import ast
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import FILE_START, Applicability, Fix, deleted_lines, error_at, error_in, inserted
+from typethon.diagnostics.errors import (
+    FILE_START,
+    Applicability,
+    Fix,
+    deleted_lines,
+    error_at,
+    error_in,
+    help_only,
+    inserted,
+)
 from typethon.syntax.astutil import call_args, calls_builtin, named
+from typethon.syntax.walk import walk
 from typethon.validate.imports import end_line
 
 
 def validate_guards(tree: ast.Module, required: bool) -> bool:
+    other = next((s for s in tree.body if isinstance(s, ast.If) and tests_name(s) and not is_main_guard(s)), None)
+    if other is not None:
+        raise error_at(
+            other,
+            Code.INVALID_ENTRY_POINT,
+            f"a module tests `__name__` only in the {GUARD}, without an `else`",
+            help_only("run what an import should do as a statement of the module"),
+        )
     guards = [node for node in tree.body if is_main_guard(node)]
     if not guards and not required:
         return False
@@ -31,6 +49,10 @@ def validate_guards(tree: ast.Module, required: bool) -> bool:
         )
     validate_guard(guards[0])
     return True
+
+
+def tests_name(node: ast.If) -> bool:
+    return any(named(part, ("__name__",)) for part in walk(node.test))
 
 
 def is_main_guard(node: ast.stmt) -> TypeGuard[ast.If]:

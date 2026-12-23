@@ -1,0 +1,7 @@
+error[invalid-arguments]: `asyncio.wait_for` takes 2 argument(s), got 3
+ --> async_wait_for_extra.py:9:17
+  |
+9 |     print(await asyncio.wait_for(work(), 1.0, 2.0))
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error
