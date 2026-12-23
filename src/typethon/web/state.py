@@ -444,7 +444,7 @@ def class_text(name: str, flagged: list[Field], lifespan: list[Field]) -> str:
         message = f"'State' object has no attribute '{found.name}'"
         guard = [f"        if not self.h_{found.name}:", f"            raise AttributeError({message!r})"]
         if found.guarded:
-            head = f"    def get_{found.name}(self) -> {found.type_text}:"
+            head = f"    def get_{found.name}(self) -> borrow[{found.type_text}]:"
             lines += [head, *guard, f"        return self.s_{found.name}"]
         if found.checked:
             lines += [f"    def need_{found.name}(self) -> None:", *guard]

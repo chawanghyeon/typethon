@@ -1,3 +1,4 @@
+from typethon import borrow
 from typethon import inout
 from typing import Self
 import asyncio
@@ -14,7 +15,7 @@ class Store:
     def __init__(self) -> None:
         self.rows: dict[int, Item] = {}
 
-    async def get(self, key: int) -> Item:
+    async def get(self, key: int) -> borrow[Item]:
         return self.rows[key]
 
     async def drop(self: inout[Self], key: int) -> None:

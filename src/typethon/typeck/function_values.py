@@ -36,6 +36,7 @@ from typethon.typeck.collect import (
 )
 
 PASSED = "store it where a `Callable[...]` is expected, pass it to a `Callable[...]` parameter, or call it"
+COPY_RESULT = "pass a function that returns `copy.deepcopy` of it"
 LENT_STORED = "`{name}` is a function lent to this call; a function that is stored, returned or captured is owned"
 
 
@@ -122,8 +123,10 @@ class FunctionValues(Collector):
         if not owned and not isinstance(expected, FnT):
             raise error_at(e, Code.LENT_FUNCTION, f"the function `{e.text}` is not a value here", help_only(PASSED))
         if func.lends:
-            self.module.modes.refused.add(func.name)
-            raise CompileError()
+            if self.module.modes.refuse(func):
+                raise CompileError()
+            message = f"the function `{e.text}` lends its result as `borrow[...]`, which a `Callable[...]` does not say"
+            raise error_at(e, Code.LENT_FUNCTION, message, help_only(COPY_RESULT))
         if func.viewing:
             raise error_at(
                 e,

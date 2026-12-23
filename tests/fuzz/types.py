@@ -50,7 +50,7 @@ class PFX_Reg:
     def __init__(self) -> None:
         self.rows: list[Item] = [Item("r0", 0), Item("r1", 1)]
 
-    def __getitem__(self, index: int) -> Item:
+    def __getitem__(self, index: int) -> borrow[Item]:
         return self.rows[index]
 
     def __setitem__(self: inout[PFX_Reg], index: int, item: own[Item]) -> None:
@@ -106,7 +106,7 @@ STACK_TOP = """class PFX_Stack(Generic[T]):
     def pop(self: inout[Self]) -> T:
         return self.items.pop()
 
-    def peek(self) -> T | None:
+    def peek(self) -> borrow[T | None]:
         if not self.items:
             return None
         return self.items[-1]

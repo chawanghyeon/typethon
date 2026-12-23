@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from typethon import inout
+from typethon import borrow, inout
 
 
 @dataclass
@@ -8,17 +8,17 @@ class Box:
     items: list[int] = field(default_factory=list)
 
 
-def grown(xs: inout[list[int]], n: int) -> list[int]:
+def grown(xs: inout[list[int]], n: int) -> borrow[list[int]]:
     xs.append(n)
     return xs
 
 
-def filled(box: inout[Box], n: int) -> Box:
+def filled(box: inout[Box], n: int) -> borrow[Box]:
     box.items.append(n)
     return box
 
 
-def longer(a: inout[list[int]], b: inout[list[int]]) -> list[int]:
+def longer(a: inout[list[int]], b: inout[list[int]]) -> borrow[list[int]]:
     return a if len(a) >= len(b) else b
 
 

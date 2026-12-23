@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from typing import NoReturn
+from typethon import borrow
 import asyncio
 from typing import Any
 
@@ -47,7 +48,7 @@ def fail(code: int) -> NoReturn:
     raise Failed(code)
 
 
-def loaded(value: Any) -> Any:
+def loaded(value: Any) -> borrow[Any]:
     return value
 
 

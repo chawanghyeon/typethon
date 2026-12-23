@@ -1,31 +1,31 @@
 error[borrow-conflict]: cannot change `self` while `old` borrows it
-  --> augmented_while_borrowed.py:31:9
+  --> augmented_while_borrowed.py:32:9
    |
-31 |         self.table["a"].v += V("y")
+32 |         self.table["a"].v += V("y")
    |         ^^^^^^^^^^^^^^^^^
 
 error[borrow-conflict]: cannot change `rows` while `old` borrows it
-  --> augmented_while_borrowed.py:38:5
+  --> augmented_while_borrowed.py:39:5
    |
-38 |     rows[0].v += V("c")
+39 |     rows[0].v += V("c")
    |     ^^^^^^^^^
 
 error[borrow-conflict]: cannot change `shop` while `kept` borrows it
-  --> augmented_while_borrowed.py:45:5
+  --> augmented_while_borrowed.py:46:5
    |
-45 |     shop.rows[0].v += V("cap")
+46 |     shop.rows[0].v += V("cap")
    |     ^^^^^^^^^^^^^^
 
 error[borrow-conflict]: cannot change `rows` while `v` borrows it
-  --> augmented_while_borrowed.py:53:9
+  --> augmented_while_borrowed.py:54:9
    |
-53 |         rows[0].v += V("!")
+54 |         rows[0].v += V("!")
    |         ^^^^^^^^^
 
 error[borrow-conflict]: cannot change `rows` while looping over it
-  --> augmented_while_borrowed.py:60:9
+  --> augmented_while_borrowed.py:61:9
    |
-60 |         rows[0].v += V("!")
+61 |         rows[0].v += V("!")
    |         ^^^^^^^^^
 
 5 errors

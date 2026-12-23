@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException,
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from typethon import inout
+from typethon import borrow, inout
 
 logger = logging.getLogger(__name__)
 
@@ -42,14 +42,14 @@ class Repo:
     def __init__(self) -> None:
         self._items: dict[UUID, Item] = {}
 
-    async def add(self: inout[Self], data: ItemBase) -> Item:
+    async def add(self: inout[Self], data: ItemBase) -> borrow[Item]:
         item = Item(**data.model_dump())
         key = item.id
         self._items[key] = item
         item = self._items[key]
         return item
 
-    async def get(self, item_id: UUID) -> Item | None:
+    async def get(self, item_id: UUID) -> borrow[Item | None]:
         return self._items.get(item_id)
 
     async def list(self, q: str | None, limit: int, offset: int) -> tuple[list[Item], int]:

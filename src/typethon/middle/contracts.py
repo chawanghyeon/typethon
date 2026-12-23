@@ -3,22 +3,26 @@ import re
 from dataclasses import replace
 from typing import Protocol
 
+from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     PLAIN_WORD,
     Applicability,
+    CompileError,
     Diagnostics,
     Edit,
     Fix,
     Span,
+    error_at,
     help_only,
     inside_library,
     span_of,
+    written_after,
 )
-from typethon.middle.program import Class, Func, Param
+from typethon.middle.program import Class, Func, Param, shown_name
 from typethon.middle.special import CHANGING, SPECIAL, family
 from typethon.middle.types import NONE, BoxFnT, ClosureT, CoroT, DynT, FnT, IterT, Mode, TaskT, Type, holds_loans, show
 from typethon.syntax.astutil import every_arg
-from typethon.syntax.contracts import written_contract
+from typethon.syntax.contracts import BORROW, written_contract
 
 DOTTED = re.compile(r"\b([a-z_][\w.]*)\.([A-Za-z]\w*)")
 KEEPS = "this keeps `{name}`, which the caller only lends"
@@ -65,13 +69,22 @@ def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
     return Fix(message, Applicability.SAFE, (edit,), needs)
 
 
-def wrapped(arg: ast.arg, mode: str, held: str) -> tuple[Edit, ...]:
-    where = span_of(arg if arg.annotation is None else arg.annotation)
-    end = Span(where.end_line, where.end_col, where.end_line, where.end_col, where.file)
-    if arg.annotation is None:
-        return (Edit(end, f": {mode}[{held}]"),)
+def around(written: ast.expr, contract: str) -> tuple[Edit, ...]:
+    where = span_of(written)
     start = Span(where.line, where.col, where.line, where.col, where.file)
-    return (Edit(start, f"{mode}["), Edit(end, "]"))
+    return (Edit(start, f"{contract}["), written_after(written, "]"))
+
+
+def wrapped(arg: ast.arg, mode: str, held: str) -> tuple[Edit, ...]:
+    return (written_after(arg, f": {mode}[{held}]"),) if arg.annotation is None else around(arg.annotation, mode)
+
+
+def lending_error(func: Func, param: str) -> CompileError:
+    written, name = func.node.returns, shown_name(func.name)
+    assert written is not None
+    message = f"`{name}` returns a part of `{param}`, which its caller only lends"
+    fix = Fix("declare the result `borrow[...]`", Applicability.SAFE, around(written, BORROW), (("typethon", BORROW),))
+    return error_at(written, Code.MOVE_OUT_OF_BORROW, message, fix)
 
 
 def relatives(func: str, prog: Signatures) -> list[str]:

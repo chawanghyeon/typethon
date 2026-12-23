@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
 
+from typethon import borrow
+
 
 @dataclass
 class Item:
@@ -11,14 +13,14 @@ class Box:
     items: list[Item] = field(default_factory=list)
 
     @property
-    def top(self) -> Item:
+    def top(self) -> borrow[Item]:
         return self.items[0]
 
     @property
-    def many(self) -> list[Item]:
+    def many(self) -> borrow[list[Item]]:
         return self.items
 
-    def __getitem__(self, i: int) -> Item:
+    def __getitem__(self, i: int) -> borrow[Item]:
         return self.items[i]
 
     def __len__(self) -> int:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Self
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 
 @dataclass
@@ -46,10 +46,10 @@ class Store:
     def add(self: inout[Self], key: int, item: own[Item]) -> None:
         self.rows[key] = item
 
-    def get(self, key: int) -> Item:
+    def get(self, key: int) -> borrow[Item]:
         return self.rows[key]
 
-    def newest(self) -> Item | None:
+    def newest(self) -> borrow[Item | None]:
         return self.last
 
 
@@ -57,7 +57,7 @@ def first_tag(item: Item) -> str:
     return item.tags[0]
 
 
-def best(rows: list[Item]) -> Item:
+def best(rows: list[Item]) -> borrow[Item]:
     top = rows[0]
     for row in rows:
         if row.price > top.price:

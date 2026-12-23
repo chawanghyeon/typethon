@@ -1,6 +1,8 @@
 import random
 from dataclasses import dataclass, field
 
+from typethon import borrow
+
 
 @dataclass
 class Card:
@@ -12,7 +14,7 @@ class Deck:
     held: list[Card] = field(default_factory=list)
 
     @property
-    def cards(self) -> list[Card]:
+    def cards(self) -> borrow[list[Card]]:
         print("cards")
         return self.held
 

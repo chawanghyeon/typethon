@@ -1,3 +1,4 @@
+from typethon import borrow
 class Scale:
     def __init__(self, by: int) -> None:
         self.by: int = by
@@ -15,7 +16,7 @@ class Shelf:
         print("first")
         return 7
 
-    def __getitem__(self, i: int) -> Scale:
+    def __getitem__(self, i: int) -> borrow[Scale]:
         print("item", i)
         return self.scales[i]
 

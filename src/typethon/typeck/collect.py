@@ -26,6 +26,7 @@ from typethon.middle.program import (
     boxed_classes,
     held_classes,
     public,
+    shown_name,
 )
 from typethon.middle.special import CHANGING, SPECIAL
 from typethon.middle.types import (
@@ -79,6 +80,7 @@ from typethon.middle.types import (
     refined_slot,
     set_type,
     show,
+    undecided,
     union_of,
 )
 from typethon.resolve.consteval import fold
@@ -101,7 +103,7 @@ from typethon.syntax.astutil import (
     union_parts,
     unquoted,
 )
-from typethon.syntax.contracts import written_contract
+from typethon.syntax.contracts import BORROW, CONTRACTS, lends_result, written_contract
 from typethon.syntax.walk import walk
 from typethon.typeck.context import CheckContext
 from typethon.typeck.inferred_params import PENDING
@@ -143,6 +145,8 @@ GENERICS = (
     "asyncio_Task",
 )
 BARE_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}
+CONTRACT_PLACE = ("the whole type of a parameter", "the whole result of a function")
+KEPT_FROM_PYTHON = "return a copy, or keep it from Python with a name that starts with `_` or an `__all__` without it"
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(IMPORTED_MODULES)
 RESERVED |= {"None", "True", "False"}
@@ -246,6 +250,17 @@ def abstract_name(ann: ast.expr | None) -> str | None:
     if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in (*ABSTRACT, "Mapping"):
         return ann.value.id
     return None
+
+
+def not_a_type(node: ast.expr) -> CompileError:
+    if isinstance(node, ast.Name) and node.id in NO_RETURN:
+        return misplaced_no_return(node, node.id)
+    if isinstance(node, ast.Name) and node.id in UNTYPED:
+        return untyped_error(node, node.id, Code.INVALID_TYPE_FORM)
+    if generic_name(node) in CONTRACTS:
+        message = f"`{generic_name(node)}[...]` is written around {CONTRACT_PLACE[generic_name(node) == BORROW]}"
+        return error_at(node, Code.INVALID_TYPE_FORM, message)
+    return undefined(node, source_text(node), Code.INVALID_TYPE_FORM, f"unknown type `{source_text(node)}`")
 
 
 @dataclass(frozen=True)
@@ -385,11 +400,7 @@ class Collector(CheckContext):
                 Code.INVALID_TYPE_FORM,
                 "`Final` marks a module constant; a local or a field cannot be declared final",
             )
-        if isinstance(node, ast.Name) and node.id in NO_RETURN:
-            raise misplaced_no_return(node, node.id)
-        if isinstance(node, ast.Name) and node.id in UNTYPED:
-            raise untyped_error(node, node.id, Code.INVALID_TYPE_FORM)
-        raise undefined(node, source_text(node), Code.INVALID_TYPE_FORM, f"unknown type `{source_text(node)}`")
+        raise not_a_type(node)
 
     def result_type(self, node: ast.expr) -> Type:
         return NEVER if named(unquoted(node), NO_RETURN) else self.resolve(node, allow_none=True)
@@ -677,11 +688,14 @@ class Collector(CheckContext):
         else:
             self.type_args, self.given = self.type_parameters(node, free) if generic else dict(outer), {}
         try:
+            lends = lends_result(node)
             func = Func(name, [], self.return_type(node, name), node, owner=owner, decorator=method_decorator(node))
             if func.ret == INFERRED and owner is not None and node.name in SPECIAL:
                 func.ret = SPECIAL[node.name].result or INFERRED
             func.type_args = self.type_args
-            func.lends = self.can_lend(name, node) and self.module.modes.lends(name)
+            func.borrows = lends and self.written_borrow(func, node)
+            written = func.borrows and not undecided(func.returned)
+            func.lends = written or (self.can_lend(name, node) and self.module.modes.lends(name))
             func.viewing = self.can_lend(name, node) and self.module.modes.views(name)
             if generic:
                 func.patterns = {
@@ -692,6 +706,18 @@ class Collector(CheckContext):
             return self.signed(func, node, captured)
         finally:
             self.type_args, self.given, self.self_type = outer, given, receiver
+
+    def written_borrow(self, func: Func, node: ast.FunctionDef) -> bool:
+        if func.returned == NONE or immutable(func.returned):
+            return False
+        where, name = node.returns or node, shown_name(func.name)
+        if func.generator or isinstance(func.ret, AsyncIterT):
+            message = f"the iterator `{name}` gives already borrows what `{name}` reads"
+            raise error_at(where, Code.INVALID_GENERATOR, message, help_only("leave out `borrow[...]`"))
+        if not self.can_lend(func.name, node):
+            message = f"Python calls `{name}`, and it cannot hold a borrow"
+            raise error_at(where, Code.INVALID_EXPORT, message, help_only(KEPT_FROM_PYTHON))
+        return True
 
     def type_parameters(self, node: ast.FunctionDef, free: set[str]) -> dict[str, Type]:
         if node.name == "__init__":

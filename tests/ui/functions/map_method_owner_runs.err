@@ -1,21 +1,21 @@
 error[invalid-argument-type]: `map` would work out `made()` again for each item, where CPython does so once
-  --> map_method_owner_runs.py:29:20
+  --> map_method_owner_runs.py:30:20
    |
-29 |     print(list(map(made().times, xs)))
+30 |     print(list(map(made().times, xs)))
    |                    ^^^^^^
    = help: keep the object in a variable first
 
 error[invalid-argument-type]: `map` would work out `shelf[0]` again for each item, where CPython does so once
-  --> map_method_owner_runs.py:33:20
+  --> map_method_owner_runs.py:34:20
    |
-33 |     print(list(map(shelf[0].times, xs)))
+34 |     print(list(map(shelf[0].times, xs)))
    |                    ^^^^^^^^
    = help: keep the object in a variable first
 
 error[invalid-arguments]: `dict.fromkeys` takes a constant or a variable as its value, as it evaluates the value once
-  --> map_method_owner_runs.py:37:29
+  --> map_method_owner_runs.py:38:29
    |
-37 |     print(dict.fromkeys(xs, shelf.first))
+38 |     print(dict.fromkeys(xs, shelf.first))
    |                             ^^^^^^^^^^^
    = help: keep the value in a variable first
 

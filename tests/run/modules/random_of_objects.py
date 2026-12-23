@@ -1,13 +1,15 @@
 import random
 from dataclasses import dataclass
 
+from typethon import borrow
+
 
 @dataclass
 class Card:
     rank: int
 
 
-def draw(cards: list[Card]) -> Card:
+def draw(cards: list[Card]) -> borrow[Card]:
     return random.choice(cards)
 
 

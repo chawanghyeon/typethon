@@ -15,10 +15,10 @@ class PFX_Store:
     def put(self: inout[Self], key: str, item: own[Item]) -> None:
         self.rows[key] = item
 
-    def get(self, key: str) -> Item:
+    def get(self, key: str) -> borrow[Item]:
         return self.rows[key]
 
-    def top(self) -> Item:
+    def top(self) -> borrow[Item]:
         return self.get("k0")
 
     def reset(self: inout[Self]) -> None:
@@ -65,7 +65,7 @@ def PFX_maybe(key: str) -> Item | None:
     return PFX_items.get(key)
 
 
-def PFX_first(rows: list[Item]) -> Item:
+def PFX_first(rows: list[Item]) -> borrow[Item]:
     return rows[0]
 
 
@@ -216,7 +216,7 @@ def inferred_modes(c: Ctx) -> Scenario:
     return scenario(c, Parts(MODES_TOP, MODES_SAFE, MODES_RISKY, MODES_TAIL))
 
 
-CONDITIONAL_TOP = """def PFX_pick(a: list[Item], b: list[Item], left: bool) -> Item:
+CONDITIONAL_TOP = """def PFX_pick(a: list[Item], b: list[Item], left: bool) -> borrow[Item]:
     return a[0] if left else b[0]
 """
 ROWS = ("$a = [ITEM, ITEM]", "$b = [ITEM]")

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Final, Generic, Self, TypeVar
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 K = TypeVar("K")
 T = TypeVar("T")
@@ -103,7 +103,7 @@ class deque(Generic[T]):
     def __len__(self) -> int:
         return len(self.items)
 
-    def __getitem__(self, index: int) -> T:
+    def __getitem__(self, index: int) -> borrow[T]:
         size = len(self.items)
         if index >= size or index < -size:
             raise IndexError("deque index out of range")
@@ -336,7 +336,7 @@ class OrderedDict(Generic[K, V]):
     def __len__(self) -> int:
         return len(self.data)
 
-    def __getitem__(self, key: K) -> V:
+    def __getitem__(self, key: K) -> borrow[V]:
         if key not in self.data:
             raise KeyError(key)
         return self.data[key]
@@ -368,7 +368,7 @@ class OrderedDict(Generic[K, V]):
         for key, value in self.data.items():
             yield key, value
 
-    def get(self, key: K, default: V | None = None) -> V | None:
+    def get(self, key: K, default: V | None = None) -> borrow[V | None]:
         if key in self.data:
             return self.data[key]
         return default
@@ -400,7 +400,7 @@ class OrderedDict(Generic[K, V]):
             fresh[other] = self.data.pop(other)
         self.data = fresh
 
-    def setdefault(self: inout[Self], key: K, default: own[V]) -> V:
+    def setdefault(self: inout[Self], key: K, default: own[V]) -> borrow[V]:
         if key not in self.data:
             self.data[key] = default
         return self.data[key]
@@ -447,14 +447,14 @@ class ChainMap(Generic[K, V]):
                 seen[key] = True
         return [key for key in seen]
 
-    def read(self, key: K) -> V:
+    def holding(self, key: K) -> int:
         for i in range(len(self.maps)):
             if key in self.maps[i]:
-                return self.maps[i][key]
+                return i
         raise KeyError(key)
 
-    def __getitem__(self, key: K) -> V:
-        return self.read(key)
+    def __getitem__(self, key: K) -> borrow[V]:
+        return self.maps[self.holding(key)][key]
 
     def __setitem__(self: inout[Self], key: K, value: own[V]) -> None:
         self.maps[0][key] = value
@@ -480,15 +480,15 @@ class ChainMap(Generic[K, V]):
 
     def values(self) -> Iterator[V]:
         for key in self.order():
-            yield self.read(key)
+            yield self.maps[self.holding(key)][key]
 
     def items(self) -> Iterator[tuple[K, V]]:
         for key in self.order():
-            yield key, self.read(key)
+            yield key, self.maps[self.holding(key)][key]
 
-    def get(self, key: K, default: V | None = None) -> V | None:
+    def get(self, key: K, default: V | None = None) -> borrow[V | None]:
         if key in self:
-            return self.read(key)
+            return self[key]
         return default
 
     def pop(self: inout[Self], key: K) -> V:
@@ -501,7 +501,7 @@ class ChainMap(Generic[K, V]):
             raise KeyError("No keys found in the first mapping.")
         return self.maps[0].popitem()
 
-    def setdefault(self: inout[Self], key: K, default: own[V]) -> V:
+    def setdefault(self: inout[Self], key: K, default: own[V]) -> borrow[V]:
         for i in range(len(self.maps)):
             if key in self.maps[i]:
                 return self.maps[i][key]
@@ -530,7 +530,7 @@ class ChainMap(Generic[K, V]):
         if len(self) != len(other):
             return False
         for key in self.order():
-            if key not in other or self.read(key) != other.read(key):
+            if key not in other or self[key] != other[key]:
                 return False
         return True
 
@@ -559,7 +559,7 @@ class defaultdict(Generic[K, V]):
     def __len__(self) -> int:
         return len(self.data)
 
-    def __getitem__(self: inout[Self], key: K) -> V:
+    def __getitem__(self: inout[Self], key: K) -> borrow[V]:
         if key not in self.data:
             fresh: V = made()
             self.data[key] = fresh
@@ -592,7 +592,7 @@ class defaultdict(Generic[K, V]):
         for key, value in self.data.items():
             yield key, value
 
-    def get(self, key: K, default: V | None = None) -> V | None:
+    def get(self, key: K, default: V | None = None) -> borrow[V | None]:
         if key in self.data:
             return self.data[key]
         return default
@@ -602,7 +602,7 @@ class defaultdict(Generic[K, V]):
             raise KeyError(key)
         return self.data.pop(key)
 
-    def setdefault(self: inout[Self], key: K, default: own[V]) -> V:
+    def setdefault(self: inout[Self], key: K, default: own[V]) -> borrow[V]:
         if key not in self.data:
             self.data[key] = default
         return self.data[key]

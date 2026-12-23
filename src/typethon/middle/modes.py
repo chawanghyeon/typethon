@@ -41,6 +41,10 @@ class Modes:
         self.lend_on()
         return self.state() != before
 
+    def refuse(self, func: Func) -> bool:
+        self.refused |= set() if func.borrows else {func.name}
+        return not func.borrows
+
     def rely(self, func: str, lender: str | None) -> None:
         self.refused.add(func)
         if lender is not None and lender not in self.lending:

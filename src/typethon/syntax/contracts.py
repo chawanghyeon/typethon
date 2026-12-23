@@ -2,16 +2,23 @@ import ast
 
 from typethon.syntax.annotation_parts import annotated_parts
 from typethon.syntax.astutil import unquoted
+from typethon.syntax.walk import walk
 
 INOUT = "inout"
 OWN = "own"
+BORROW = "borrow"
 MODES = (OWN, INOUT)
+CONTRACTS = (*MODES, BORROW)
+
+
+def contract_named(ann: ast.expr, names: tuple[str, ...]) -> tuple[str | None, ast.expr]:
+    if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in names:
+        return ann.value.id, ann.slice
+    return None, ann
 
 
 def contract_of(ann: ast.expr) -> tuple[str | None, ast.expr]:
-    if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in MODES:
-        return ann.value.id, ann.slice
-    return None, ann
+    return contract_named(ann, MODES)
 
 
 def mode_of(ann: ast.expr) -> str | None:
@@ -20,3 +27,16 @@ def mode_of(ann: ast.expr) -> str | None:
 
 def written_contract(ann: ast.expr) -> tuple[str | None, ast.expr]:
     return contract_of(unquoted(annotated_parts(ann)[0]))
+
+
+def take_result_contracts(tree: ast.AST) -> None:
+    for node in walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.returns is not None:
+            written, held = contract_named(unquoted(node.returns), (BORROW,))
+            if written is not None:
+                node.returns, node.type_comment = held, BORROW
+
+
+def lends_result(node: ast.FunctionDef) -> bool:
+    take_result_contracts(node)
+    return node.type_comment == BORROW

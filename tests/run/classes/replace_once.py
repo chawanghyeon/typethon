@@ -1,5 +1,7 @@
 from dataclasses import dataclass, replace
 
+from typethon import borrow
+
 
 @dataclass
 class Point:
@@ -13,7 +15,7 @@ class Board:
         self.held: Point = Point(1, 2, 3)
 
     @property
-    def point(self) -> Point:
+    def point(self) -> borrow[Point]:
         print("point")
         return self.held
 

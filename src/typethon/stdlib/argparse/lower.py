@@ -36,6 +36,7 @@ NAMES = (
     ("typing", "Self"),
     ("typethon", "inout"),
     ("typethon", "own"),
+    ("typethon", "borrow"),
 )
 HELP_CALLS = {"print_help": "_argp_print_help", "print_usage": "_argp_print_usage"}
 TEXT_CALLS = {"format_help": False, "format_usage": True}

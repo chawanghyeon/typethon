@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from typethon import inout
+from typethon import borrow, inout
 
 
 @dataclass
@@ -16,7 +16,7 @@ class Node:
     body: list["Node"] = field(default_factory=list)
 
 
-def lookup(value: Value, path: list[str], start: int) -> Value | None:
+def lookup(value: Value, path: list[str], start: int) -> borrow[Value | None]:
     if start == len(path):
         return value
     if path[start] in value.members:

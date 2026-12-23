@@ -547,7 +547,7 @@ class Assignments(CheckContext):
         callee = self.callee_named(value.func)
         if callee is None or not callee.patterns or callee.template is not None:
             return callee
-        if not self.module.modes.lends_some(callee):
+        if not callee.borrows and not self.module.modes.lends_some(callee):
             return None
         self.expr(value, None, Mode.READ)
         target = self.calls[value]

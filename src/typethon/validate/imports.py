@@ -45,6 +45,7 @@ ALLOWED_IMPORTS = {
     ("enum", "unique"),
     ("typethon", "inout"),
     ("typethon", "own"),
+    ("typethon", "borrow"),
     ("typing", "Any"),
     ("typing", "ClassVar"),
     ("typing", "Annotated"),

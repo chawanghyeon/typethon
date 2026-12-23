@@ -90,7 +90,7 @@ READ_ORDER = (
 )
 READ_KINDS = tuple(kind for kinds in READ_ORDER for kind in kinds)
 SPELLING = ("typing", "typing_extensions", "collections.abc", "contextlib")
-IMPORTS = "import asyncio\nfrom typing import Self\nfrom typethon import inout, own\n"
+IMPORTS = "import asyncio\nfrom typing import Self\nfrom typethon import borrow, inout, own\n"
 GENERATOR_IMPORTS = "from collections.abc import AsyncIterator, Iterator\n"
 BUILTIN_DEPTH = {"Exception": 0, "HTTPException": 1, "RequestValidationError": 2}
 HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")

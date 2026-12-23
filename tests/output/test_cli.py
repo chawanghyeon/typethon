@@ -113,7 +113,7 @@ def test_fix_writes_the_contract_of_every_function_on_the_way_to_a_change(tmp_pa
         "def add(self: inout[Self], n: int) -> None:",
         "def add_twice(self: inout[Self], n: int) -> None:",
         "def fill(stack: inout[Stack]) -> None:",
-        "def filled(stack: inout[Stack]) -> Stack:",
+        "def filled(stack: inout[Stack]) -> borrow[Stack]:",
     ]
     assert fixed.count("from typethon import inout\n") == fixed.count("from typing import Self\n") == 1
 

@@ -1,7 +1,20 @@
 import ast
 from enum import Enum
 
-from typethon.diagnostics.errors import Applicability, Edit, Fix, Note, Span, help_only, span_of, within, written_after
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import (
+    Applicability,
+    CompileError,
+    Edit,
+    Fix,
+    Note,
+    Span,
+    error_in,
+    help_only,
+    span_of,
+    within,
+    written_after,
+)
 from typethon.middle.program import KEY_LOCAL
 from typethon.middle.types import BoxFnT, ClassT, ClosureT, CoroT, FnT, Kind, copy_call, holds_loans
 from typethon.mir.body import (
@@ -12,6 +25,7 @@ from typethon.mir.body import (
     Local,
     LocalDecl,
     Place,
+    Ref,
     RefKind,
     Statement,
     Terminator,
@@ -85,6 +99,15 @@ def made_at(body: Body, holder: Local) -> list[Span]:
         for node in [*block.statements, block.terminator]
         if isinstance(node, Assign | Call | Await) and written(node) == Place(holder)
     ]
+
+
+def ended_with_call(body: Body, loan: Loan, name: str) -> CompileError:
+    given = [s for block in body.blocks for s in block.statements if isinstance(s, Assign) and s.place == Place(0)]
+    direct = [s for s in given if isinstance(s.rvalue, Ref) and s.rvalue.place.local == loan.place.local]
+    text = body.locals[loan.place.local].text
+    message = f"`{name}` lends a part of its own `{text}`, which ends with the call"
+    fix = help_only("return a value of its own: leave out `borrow[...]`, and copy a part with `copy.deepcopy(...)`")
+    return error_in([*direct, *given][0].span, Code.BORROW_CONFLICT, message, (), fix)
 
 
 def unused_names(func: ast.AST, count: int) -> list[str]:

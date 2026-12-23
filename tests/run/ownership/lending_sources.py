@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from typethon import borrow
+
 
 @dataclass
 class Item:
@@ -54,11 +56,11 @@ def deep(n: int) -> Item | None:
     return deep(n - 1) if n > 0 else cell("t", 1)
 
 
-def echo(item: Item) -> Item:
+def echo(item: Item) -> borrow[Item]:
     return item
 
 
-def tail(items: list[Item]) -> Item:
+def tail(items: list[Item]) -> borrow[Item]:
     if len(items) == 1:
         return items[0]
     return items[-1]

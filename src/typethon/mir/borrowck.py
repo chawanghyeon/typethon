@@ -81,6 +81,7 @@ from typethon.mir.conflicts import (
     conflict_text,
     copy_fix,
     effect_conflict,
+    ended_with_call,
     holder_fix,
     read_back,
     run_again,
@@ -868,8 +869,10 @@ class BorrowChecker:
         ]
         if blocking:
             iterating = [loan for loan in blocking if self.body.locals[loan.holder].kind is Kind.ITER]
-            if any(loan.holder == 0 for loan in blocking) and not self.viewing:
-                self.wanted.refused.add(self.body.name)
+            ended = [loan for loan in blocking if loan.holder == 0 and not self.viewing]
+            if ended and self.effects.prog.funcs[self.body.name].borrows:
+                raise ended_with_call(self.body, ended[0], shown_name(self.body.name))
+            self.wanted.refused |= {self.body.name} if ended else set()
             against = [*iterating, *blocking][0]
             shown = replace(against, holder=self.loans[against.id].holder) if self.loop_item(against) else against
             message, fix = conflict_text(self.body, kind, shown, call), self.key_fix(place, against, span)

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Generic, Self, TypeVar
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 T = TypeVar("T")
 
@@ -39,15 +39,15 @@ class Stack(Generic[T]):
     def push(self: inout[Self], item: own[T]) -> None:
         self.items.append(item)
 
-    def peek(self) -> T:
+    def peek(self) -> borrow[T]:
         return self.items[-1]
 
 
-def first(rows: list[T]) -> T:
+def first(rows: list[T]) -> borrow[T]:
     return rows[0]
 
 
-def walk(node: Node, label: str) -> Node | None:
+def walk(node: Node, label: str) -> borrow[Node | None]:
     if node.label == label:
         return node
     for child in node.children:
@@ -57,7 +57,7 @@ def walk(node: Node, label: str) -> Node | None:
     return None
 
 
-def biggest(shapes: list[Shape]) -> Shape:
+def biggest(shapes: list[Shape]) -> borrow[Shape]:
     top = shapes[0]
     for shape in shapes:
         if shape.area() > top.area():
@@ -65,22 +65,22 @@ def biggest(shapes: list[Shape]) -> Shape:
     return top
 
 
-def grid(rows: dict[str, list[list[int]]], key: str) -> list[int]:
+def grid(rows: dict[str, list[list[int]]], key: str) -> borrow[list[int]]:
     return rows[key][0]
 
 
 class Library:
     @staticmethod
-    def pick(rows: list[Node], i: int) -> Node:
+    def pick(rows: list[Node], i: int) -> borrow[Node]:
         return rows[i]
 
     def __init__(self) -> None:
         self.root: Node = Node("root", [Node("a"), Node("b", [Node("c")])])
 
-    def find(self, label: str) -> Node | None:
+    def find(self, label: str) -> borrow[Node | None]:
         return walk(self.root, label)
 
-    def top(self) -> Node:
+    def top(self) -> borrow[Node]:
         return self.root
 
 

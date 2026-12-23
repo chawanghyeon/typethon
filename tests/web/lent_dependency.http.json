@@ -1,0 +1,11 @@
+[
+  {"method": "GET", "path": "/items/pen"},
+  {"method": "GET", "path": "/items/ink"},
+  {"method": "POST", "path": "/items/pen/lower?by=0.25"},
+  {"method": "POST", "path": "/items/ink/lower"},
+  {"method": "GET", "path": "/items/pen"},
+  {"method": "POST", "path": "/cheapest", "json": {"name": "cap", "price": 0.5}},
+  {"method": "POST", "path": "/cheapest", "json": {"name": "hat", "price": 9}},
+  {"method": "POST", "path": "/echo", "json": {"name": "hat", "price": 9}},
+  {"method": "POST", "path": "/echo", "json": {"name": "hat"}}
+]

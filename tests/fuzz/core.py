@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Generic, Self, TypeVar
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 T = TypeVar("T")
 

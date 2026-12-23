@@ -13,6 +13,7 @@ from typethon.middle.program import (
     Rewrite,
     Twins,
     Var,
+    shown_name,
 )
 from typethon.middle.special import BINARY
 from typethon.middle.types import (
@@ -81,6 +82,7 @@ from typethon.validate.markers import SETTER
 from typethon.validate.syntax import caught, index_names, raised, stored_roots
 
 UNPACK = help_only("unpack it into a variable of its own, or store `copy.deepcopy` of each item")
+LEND_OR_COPY = "return a stored value everywhere, or leave out `borrow[...]` and copy the stored one"
 DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)
 
 
@@ -588,9 +590,16 @@ class Statements(CheckContext):
             return self.owned_return(func, value, None)
         lent = not isinstance(value, ast.IfExp) and (self.is_variable_place(value) or self.lends(value))
         if not lent:
-            self.module.modes.refused.add(func.name)
-            raise CompileError()
+            self.refuse_lending(func, value)
         return self.expr(value, None, Mode.READ)
+
+    def refuse_lending(self, func: Func, value: ast.expr) -> None:
+        if func.borrows:
+            message = f"`{shown_name(func.name)}` lends its result as `borrow[...]`, and this is a new value"
+            raise error_at(value, Code.INVALID_RETURN_TYPE, message, help_only(LEND_OR_COPY))
+        lender = self.called_function(value)
+        self.module.modes.rely(func.name, None if lender is None else lender.name)
+        raise CompileError()
 
     def close_return(self, func: Func) -> None:
         if func.returned != INFERRED or self.is_lambda_func(func):
@@ -663,9 +672,7 @@ class Statements(CheckContext):
         lent = self.is_variable_place(value) or self.lends(value)
         t = self.expr(value, None, Mode.READ)
         if not lent or t not in (ret, present(ret)):
-            lender = self.called_function(value)
-            self.module.modes.rely(func.name, None if lender is None else lender.name)
-            raise CompileError()
+            self.refuse_lending(func, value)
 
     def stmt_Try(self, s: ast.Try) -> None:
         self.kill_assigned(s.body)

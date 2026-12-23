@@ -111,6 +111,7 @@ SUPPORT_IMPORTS = (
     ("dataclasses", "dataclass"),
     ("typethon", "inout"),
     ("typethon", "own"),
+    ("typethon", "borrow"),
     ("typing", "Literal"),
     ("typing", "Self"),
 )

@@ -1,3 +1,4 @@
+from typethon import borrow
 from typethon import inout
 from typing import Self
 from dataclasses import dataclass
@@ -22,7 +23,7 @@ class Shop:
         self.rows: list[Holder] = [Holder(V("pen")), Holder(V("ink"))]
         self.table: dict[str, Holder] = {"a": Holder(V("x"))}
 
-    def first(self: inout[Self]) -> V:
+    def first(self: inout[Self]) -> borrow[V]:
         self.asked += 1
         return self.rows[0].v
 

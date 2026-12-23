@@ -716,6 +716,7 @@ class Func:
     mutable_borrows: set[str] = field(default_factory=set)
     lent: set[str] = field(default_factory=set)
     lends: bool = False
+    borrows: bool = False
     viewing: bool = False
     owner: str | None = None
     decorator: str | None = None
@@ -754,7 +755,12 @@ class Func:
 
     @property
     def signature(self) -> tuple[object, ...]:
-        return (*((p.type, p.mode, diverges(p.type)) for p in self.params[1:]), self.params[0].mode, self.ret)
+        return (
+            *((p.type, p.mode, diverges(p.type)) for p in self.params[1:]),
+            self.params[0].mode,
+            self.ret,
+            self.lends,
+        )
 
     def stands_for(self, want: "Func") -> bool:
         return self.signature == want.signature and (diverges(self.ret) or not diverges(want.ret))

@@ -1,0 +1,54 @@
+error[invalid-return-type]: `fresh` lends its result as `borrow[...]`, and this is a new value
+  --> borrow_misused.py:16:16
+   |
+16 |         return Item(at)
+   |                ^^^^^^^^
+   = help: return a stored value everywhere, or leave out `borrow[...]` and copy the stored one
+
+error[borrow-conflict]: `local` lends a part of its own `made`, which ends with the call
+  --> borrow_misused.py:22:12
+   |
+22 |     return made
+   |            ^^^^
+   = help: return a value of its own: leave out `borrow[...]`, and copy a part with `copy.deepcopy(...)`
+
+error[borrow-conflict]: `handed` lends a part of its own `items`, which ends with the call
+  --> borrow_misused.py:26:12
+   |
+26 |     return items[0]
+   |            ^^^^^^^^
+   = help: return a value of its own: leave out `borrow[...]`, and copy a part with `copy.deepcopy(...)`
+
+error[shared-reference]: `yield from items` hands out the Item objects that `items` still holds in CPython; loop over `items` and take `copy.deepcopy` of the item
+  --> borrow_misused.py:30:5
+   |
+30 |     yield from items
+   |     ^^^^^^^^^^^^^^^^
+
+error[invalid-type-form]: `borrow[...]` is written around the whole result of a function
+  --> borrow_misused.py:33:16
+   |
+33 | def lent(item: borrow[Item]) -> int:
+   |                ^^^^^^^^^^^^
+
+error[invalid-type-form]: `inout[...]` is written around the whole type of a parameter
+  --> borrow_misused.py:37:28
+   |
+37 | def changed(item: Item) -> inout[Item]:
+   |                            ^^^^^^^^^^^
+
+error[lent-function]: the function `first` lends its result as `borrow[...]`, which a `Callable[...]` does not say
+  --> borrow_misused.py:56:19
+   |
+56 |     print(applied(first, items))
+   |                   ^^^^^
+   = help: pass a function that returns `copy.deepcopy` of it
+
+error[invalid-async]: `asyncio.create_task` runs `later` as a task of its own, which cannot borrow `item`: the caller could change it while the task waits
+  --> borrow_misused.py:57:32
+   |
+57 |     task = asyncio.create_task(later(items[0]))
+   |                                ^^^^^^^^^^^^^^^
+   = help: tasks share an object that one variable holds: make it as `x = Item(...)` in the function that starts them, and store it in no field, list or dict
+
+8 errors

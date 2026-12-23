@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from typethon import borrow
+
 
 @dataclass
 class Item:
@@ -7,7 +9,7 @@ class Item:
     price: float
 
 
-def best(rows: list[Item]) -> Item:
+def best(rows: list[Item]) -> borrow[Item]:
     top = rows[0]
     for row in rows:
         if row.price > top.price:

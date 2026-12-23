@@ -1,4 +1,4 @@
-from typethon.codegen.c_types import c_function, c_name, ctype, shown_functions, user_equality
+from typethon.codegen.c_types import c_function, c_name, declared_type, shown_functions, user_equality
 from typethon.middle.program import Func, Program
 from typethon.middle.special import method_of
 from typethon.middle.types import NONE, DynT
@@ -20,11 +20,11 @@ def slots(prog: Program, name: str) -> list[Func]:
 
 
 def parameters(body: Body) -> list[str]:
-    return [ctype(d.ty) + (" *" if d.ref else "") for d in body.locals[2 : body.arg_count + 1]]
+    return [declared_type(d) for d in body.locals[2 : body.arg_count + 1]]
 
 
 def returned(body: Body) -> str:
-    return "void" if body.ret == NONE else ctype(body.ret)
+    return "void" if body.ret == NONE else declared_type(body.locals[0])
 
 
 def method_name(func: Func) -> str:

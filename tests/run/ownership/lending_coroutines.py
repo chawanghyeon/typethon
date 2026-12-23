@@ -2,7 +2,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Self
 
-from typethon import inout
+from typethon import borrow, inout
 
 
 @dataclass
@@ -16,22 +16,22 @@ class Store:
     def __init__(self) -> None:
         self.rows: dict[int, Item] = {}
 
-    async def add(self: inout[Self], key: int, name: str) -> Item:
+    async def add(self: inout[Self], key: int, name: str) -> borrow[Item]:
         item = Item(name, 1.0, [name])
         self.rows[key] = item
         item = self.rows[key]
         return item
 
-    async def get(self, key: int) -> Item | None:
+    async def get(self, key: int) -> borrow[Item | None]:
         await asyncio.sleep(0)
         return self.rows.get(key)
 
-    async def need(self, key: int) -> Item:
+    async def need(self, key: int) -> borrow[Item]:
         if key not in self.rows:
             raise KeyError(key)
         return self.rows[key]
 
-    async def tags(self, key: int) -> list[str]:
+    async def tags(self, key: int) -> borrow[list[str]]:
         return self.rows[key].tags
 
 

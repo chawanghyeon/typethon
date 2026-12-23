@@ -1,5 +1,7 @@
 from typing import NotRequired, TypedDict
 
+from typethon import borrow
+
 
 class Pair(TypedDict):
     a: int
@@ -12,7 +14,7 @@ class Holder:
         self.pair: Pair = {"a": 1, "b": 2}
 
     @property
-    def seen(self) -> Pair:
+    def seen(self) -> borrow[Pair]:
         print("seen")
         return self.pair
 
@@ -21,7 +23,7 @@ class Shelf:
     def __init__(self) -> None:
         self.holders: list[Holder] = [Holder(), Holder()]
 
-    def at(self, i: int) -> Holder:
+    def at(self, i: int) -> borrow[Holder]:
         print("at", i)
         return self.holders[i]
 

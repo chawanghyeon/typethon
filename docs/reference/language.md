@@ -104,6 +104,7 @@ if __name__ == "__main__":
 | `x: T` | a read-only borrow (`int`, `float`, `bool` arrive as a local copy) | keeps the value |
 | `x: inout[T]` | a mutable borrow; changes are seen by the caller | keeps the value |
 | `x: own[T]` | the value itself | loses the value |
+| `-> borrow[T]` | | gets a part of what it passed, as a borrow of it |
 
 The signature is the contract, and the compiler never reads it from the body. A body that changes `x`, as `x.append(1)`,
 `x.n += 1` or a call that changes it does, needs `x: inout[T]`, and a method that changes its object `self: inout[Self]`.
@@ -126,22 +127,27 @@ loop gets its own variable, as Rust's `for` binds a new one, so `for a in accoun
 the next and loop over strings in a third, and a name assigned elsewhere can be a loop variable too. A name read after
 its loop keeps one variable and one type, and the loop copies each number or string into it.
 
-A function that returns a stored value, as `def find(key: str) -> Item: return items[key]` or a loop's `return user` does,
-lends it: the caller gets a borrow of what the function read, as `fn find(&self) -> &Item` gives in Rust, and CPython
-returns the stored object itself. `x = find(k)` borrows until `x`'s last use, `find(k).price = 3.0` changes the stored
+A function that returns a part of what it was given, as `def find(self, key: str) -> borrow[Item]: return self.items[key]`
+or a loop's `return user` does, writes `-> borrow[T]`: the caller gets a borrow of what it passed, as
+`fn find(&self) -> &Item` gives in Rust, and CPython returns the stored object itself. Without `borrow[...]` it is the
+error `move-out-of-borrow`, and `typethon check --fix` writes it. The contract is written around the whole result, as
+`borrow[Item | None]` and `async def ... -> borrow[Item]`, and `-> borrow[Self]` is a method that ends in `return self`.
+A number, a text or a tuple of them never changes, so it is returned as it is, and a `borrow[T]` of a generic function
+means nothing where `T` is one. A function that returns a part of a module value lends it too, without a contract yet. `x = find(k)` borrows until `x`'s last use, `find(k).price = 3.0` changes the stored
 object, and `T | None` is a pointer that is null for `None`. While the result is in use, neither the arguments it was
 read from nor the module values the function reads can change, and it cannot be moved into another object, a list or an
 annotated name: copy it with `copy.deepcopy(...)`. A caller that changes the result changes
 the argument it was read from, so that argument is borrowed to be changed and two such results do not live at once; a
 caller that only reads that argument is told to declare it `inout[...]`. The function itself stays as it is, where Rust
 needs a `get_mut` beside `get`. Every `return` of the function must give a stored value or
-`None`; one that also returns a new object returns owned values only. A property and `__getitem__` lend in the same way. An `async def` lends too: `item = await repo.get(item_id)` borrows
+`None`; one that also returns a new object leaves out `borrow[...]` and copies the stored one. A property and `__getitem__` lend in the same way. An `async def` lends too: `item = await repo.get(item_id)` borrows
 what the coroutine read, as the sync call does, and `await repo.add(data)` of a coroutine that stores `item` and returns
 it gives the stored object. Another `await` ends what the result points into, because other tasks may change the module
 values while it waits, so the result is read before the next `await` or copied with `copy.deepcopy(...)`; a use after it
-is a `borrow-conflict`. Such a coroutine is awaited directly: `create_task`, `gather` and `wait_for` of it make it return
-owned values. Generators, methods a subclass
-overrides, special methods and the functions of an extension module return owned values only.
+is a `borrow-conflict`. Such a coroutine is awaited directly, not handed to `create_task`, `gather` or `wait_for`, and a
+function that lends is not passed as a `Callable[...]`. A method and the methods that override it all write `borrow[T]` or
+none does. Special methods but `__getitem__` and `__call__`, and the functions of an extension module that Python calls,
+return owned values only.
 
 A function can also return a list or a dict of borrows, as `fn list(&self) -> Vec<&Item>` does in Rust:
 `def list(self, q: str | None, limit: int, offset: int) -> tuple[list[Item], int]` that ends with

@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from typethon import inout
+from typethon import borrow, inout
 
 
 @dataclass
@@ -40,7 +40,7 @@ def number(routes: inout[list[Route]]) -> None:
                 upstream.weights[k] += 1
 
 
-def first(route: Route) -> Upstream:
+def first(route: Route) -> borrow[Upstream]:
     return route.upstreams[0]
 
 

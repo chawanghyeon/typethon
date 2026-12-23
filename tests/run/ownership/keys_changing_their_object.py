@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Self
 
-from typethon import inout
+from typethon import borrow, inout
 
 
 @dataclass
@@ -26,7 +26,7 @@ class Index:
     def __init__(self) -> None:
         self.shelves: list[Shelf] = [Shelf(), Shelf()]
 
-    def __getitem__(self, key: int) -> Shelf:
+    def __getitem__(self, key: int) -> borrow[Shelf]:
         print("shelf", key)
         return self.shelves[key]
 

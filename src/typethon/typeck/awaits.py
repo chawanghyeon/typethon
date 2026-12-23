@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, import_fix, replaced
-from typethon.middle.program import CallTarget, Func, Intrinsic, Param
+from typethon.middle.program import CallTarget, Func, Intrinsic, Param, shown_name
 from typethon.middle.types import (
     BOOL,
     FLOAT,
@@ -129,8 +129,10 @@ class Awaits(CheckContext):
             )
         callee = self.lending_coroutine(call)
         if callee is not None:
-            self.module.modes.refused.add(callee.name)
-            raise CompileError()
+            if self.module.modes.refuse(callee):
+                raise CompileError()
+            message = f"`{shown_name(callee.name)}` lends its result as `borrow[...]`, which a task cannot hold"
+            raise error_at(call, Code.INVALID_ASYNC, message, help_only("`await` it directly, or return a copy"))
 
     def awaitable(self, operand: ast.expr) -> CoroT | TaskT:
         if isinstance(operand, ast.Name):

@@ -1,4 +1,4 @@
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 data = [1, 2, 3]
 
@@ -30,7 +30,7 @@ def counted_after_drop() -> int:
     return total
 
 
-def same(xs: list[int]) -> list[int]:
+def same(xs: list[int]) -> borrow[list[int]]:
     return xs
 
 

@@ -1,4 +1,5 @@
-def first(rows: list[list[int]]) -> list[int]:
+from typethon import borrow
+def first(rows: list[list[int]]) -> borrow[list[int]]:
     return rows[0]
 
 

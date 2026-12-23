@@ -1,8 +1,11 @@
+from typethon import borrow
+
+
 class Rows:
     def __init__(self) -> None:
         self.rows: list[list[int]] = [[3, 1, 2], [9, 7]]
 
-    def __getitem__(self, at: int) -> list[int]:
+    def __getitem__(self, at: int) -> borrow[list[int]]:
         print("row", at)
         return self.rows[at]
 

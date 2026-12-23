@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from typethon import borrow
+
 
 @dataclass
 class Item:
@@ -25,7 +27,7 @@ class Repo:
     def listed(self) -> list[Item]:
         return [i for i in self.rows.values() if i.sizes]
 
-    def get(self, name: str) -> Item:
+    def get(self, name: str) -> borrow[Item]:
         return self.rows[name]
 
 

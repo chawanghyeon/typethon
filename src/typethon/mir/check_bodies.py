@@ -2,6 +2,7 @@ from collections.abc import Callable
 from functools import partial
 
 from typethon.diagnostics.errors import CompileError, Diagnostic, Diagnostics
+from typethon.middle.contracts import lending_error
 from typethon.middle.modes import Wanted
 from typethon.middle.program import Program
 from typethon.middle.types import Fields
@@ -110,6 +111,14 @@ def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wan
         errors.undo(mark)
 
 
+def unwritten_lending(prog: Program, body: Body, roots: Roots | None) -> CompileError | None:
+    func = prog.funcs[body.name]
+    learned = func.lends and not func.borrows and func.node.returns is not None
+    if not learned or roots is None or not roots.params:
+        return None
+    return lending_error(func, body.locals[min(roots.params) + 1].text)
+
+
 def checked_once(forms: list[BodyForm], prog: Program, errors: Diagnostics) -> Wanted:
     fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, [form.body for form in forms])
     if any([form.lend(effects.roots) for form in forms]):
@@ -121,5 +130,7 @@ def checked_once(forms: list[BodyForm], prog: Program, errors: Diagnostics) -> W
         ending = stoppers_named(body, prog.silent, lambda cut: problems(cut, fields, effects))
         with errors.within(None, notes.get(body.name)), ending:
             checker.run()
+            if (error := unwritten_lending(prog, body, effects.roots.get(body.name))) is not None:
+                raise error
         wanted.add(checker.checker.wanted)
     return wanted

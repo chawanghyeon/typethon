@@ -1,3 +1,6 @@
+from typethon import borrow
+
+
 class Row:
     def __init__(self, name: str) -> None:
         self.name: str = name
@@ -7,7 +10,7 @@ class Table:
     def __init__(self) -> None:
         self.rows: list[Row] = [Row("a"), Row("b")]
 
-    def find(self, name: str) -> Row | None:
+    def find(self, name: str) -> borrow[Row | None]:
         for row in self.rows:
             if row.name == name:
                 return row

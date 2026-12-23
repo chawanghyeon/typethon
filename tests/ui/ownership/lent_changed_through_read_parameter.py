@@ -1,3 +1,4 @@
+from typethon import borrow
 from dataclasses import dataclass
 
 
@@ -6,7 +7,7 @@ class Item:
     n: int
 
 
-def first(items: list[Item]) -> Item:
+def first(items: list[Item]) -> borrow[Item]:
     return items[0]
 
 

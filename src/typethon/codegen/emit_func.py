@@ -3,6 +3,7 @@ from typethon.codegen.c_types import (
     c_function,
     c_name,
     ctype,
+    declared_type,
     drop,
     error_code,
     error_test,
@@ -247,11 +248,7 @@ class FuncEmitter:
         self.lines: list[str] = []
 
     def local_type(self, local: int) -> str:
-        decl = self.body.locals[local]
-        if decl.nullable:
-            assert isinstance(decl.ty, OptT)
-            return ctype(decl.ty.inner) + " *"
-        return ctype(decl.ty) + (" *" if decl.ref else "")
+        return declared_type(self.body.locals[local])
 
     def params(self) -> str:
         return ", ".join(f"{self.local_type(i)} _{i}" for i in range(1, self.body.arg_count + 1)) or "void"

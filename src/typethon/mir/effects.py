@@ -33,6 +33,8 @@ from typethon.middle.types import (
     components,
     holds_loans,
     immutable,
+    members_of,
+    required_type,
 )
 from typethon.middle.web_model import hook_names
 from typethon.mir.body import (
@@ -134,10 +136,27 @@ class Roots:
     params: set[int] = field(default_factory=set)
     names: set[str] = field(default_factory=set)
 
+    def joined(self, other: "Roots") -> "Roots":
+        return Roots(self.params | other.params, self.names | other.names)
+
 
 def lending_params(prog: Program) -> dict[str, Roots]:
     made = {name: func for name, func in prog.funcs.items() if isinstance(func.ret, ClassT) and holds_loans(func.ret)}
     return {name: Roots({i for i, p in enumerate(func.params) if not immutable(p.type)}) for name, func in made.items()}
+
+
+def lent_by_signature(prog: Program, func: Func) -> Roots:
+    if not func.borrows:
+        return Roots()
+    wanted = members_of(required_type(func.returned))
+    names = {name for t in wanted if isinstance(t, ClassT | DynT) for name in family(prog.classes, t)}
+
+    def holds(p: Param) -> bool:
+        parts = list(reached_types(prog.classes, p.type))
+        return any(t in wanted or (isinstance(t, ClassT) and t.name in names) for t in parts)
+
+    changing = [(i, p) for i, p in enumerate(func.params) if p.mode is not Mode.OWN and not immutable(p.type)]
+    return Roots({i for i, p in changing if holds(p)})
 
 
 COPIED_FROM = {
@@ -282,10 +301,15 @@ class Effects:
         self.find_stores(bodies)
         self.lending = lending_params(prog)
         self.roots = {body.name: Roots() for body in bodies if lends_or_views(prog.funcs[body.name])}
+        families = {name: self.overrides(FnDef(name, virtual=True)) for name in self.roots if prog.funcs[name].receiver}
+        written = {name: lent_by_signature(prog, prog.funcs[name]) for name in self.roots}
         for _ in self.roots:
             for body in bodies:
                 if body.name in self.roots:
-                    self.roots[body.name] = self.lent_from(body)
+                    self.roots[body.name] = self.lent_from(body).joined(written[body.name])
+            for name, others in families.items():
+                for other in others:
+                    self.roots[name] = self.roots[name].joined(self.roots.get(other, Roots()))
         for body in bodies:
             self.of[body.name].writes |= self.changed_through(body)
         self.calls = {body.name: self.called(body) for body in bodies}

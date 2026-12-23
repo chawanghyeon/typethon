@@ -1,7 +1,7 @@
 error[borrow-conflict]: `kept` borrows from `build()`, which has no name and is gone after this statement
-  --> lent_from_temporary.py:10:5
+  --> lent_from_temporary.py:11:5
    |
-10 |     kept = first(build())
+11 |     kept = first(build())
    |     ^^^^^^^^^^^^^^^^^^^^^
 
 1 error

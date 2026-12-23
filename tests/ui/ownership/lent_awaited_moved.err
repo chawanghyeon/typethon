@@ -1,7 +1,7 @@
 error[move-out-of-borrow]: cannot move out of `item`; it borrows a field or a list element
-  --> lent_awaited_moved.py:30:18
+  --> lent_awaited_moved.py:31:18
    |
-30 |     other.append(item)
+31 |     other.append(item)
    |                  ^^^^
    = help: copy it: `copy.deepcopy(item)` (unsafe fix)
 

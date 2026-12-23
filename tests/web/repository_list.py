@@ -3,7 +3,7 @@ from typing import Annotated, Any, Self
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from typethon import inout
+from typethon import borrow, inout
 
 app = FastAPI()
 
@@ -28,7 +28,7 @@ class Repo:
         self._items: dict[int, Item] = {}
         self._next: int = 1
 
-    async def add(self: inout[Self], data: ItemBase) -> Item:
+    async def add(self: inout[Self], data: ItemBase) -> borrow[Item]:
         item = Item(id=self._next, name=data.name, price=data.price, created_at=1000 - self._next * 7 % 5)
         self._next += 1
         key = item.id
@@ -36,7 +36,7 @@ class Repo:
         item = self._items[key]
         return item
 
-    async def get(self, item_id: int) -> Item | None:
+    async def get(self, item_id: int) -> borrow[Item | None]:
         return self._items.get(item_id)
 
     async def list(self, q: str | None, limit: int, offset: int) -> tuple[list[Item], int]:

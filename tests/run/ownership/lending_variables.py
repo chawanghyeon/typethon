@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from typethon import borrow
+
 
 @dataclass
 class Item:
@@ -23,7 +25,7 @@ def find(key: str) -> Item:
     return table[key]
 
 
-def highest(rows: list[Item]) -> Item | None:
+def highest(rows: list[Item]) -> borrow[Item | None]:
     best: Item | None = None
     for row in rows:
         if best is None or row.n > best.n:

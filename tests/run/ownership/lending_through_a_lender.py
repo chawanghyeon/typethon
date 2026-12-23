@@ -1,6 +1,8 @@
 import copy
 from dataclasses import dataclass, field
 
+from typethon import borrow
+
 
 @dataclass
 class Value:
@@ -14,7 +16,7 @@ class Record:
     fields: dict[str, Value] = field(default_factory=dict)
 
 
-def descend(value: Value, parts: list[str], start: int) -> Value | None:
+def descend(value: Value, parts: list[str], start: int) -> borrow[Value | None]:
     if start == len(parts):
         return value
     part = parts[start]
@@ -25,7 +27,7 @@ def descend(value: Value, parts: list[str], start: int) -> Value | None:
     return None
 
 
-def find_field(record: Record, name: str, parts: list[str]) -> Value | None:
+def find_field(record: Record, name: str, parts: list[str]) -> borrow[Value | None]:
     if name in record.fields:
         return record.fields[name]
     if parts[0] in record.fields:

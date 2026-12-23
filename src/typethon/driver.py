@@ -76,6 +76,7 @@ from typethon.stdlib.signals import lower_signals
 from typethon.stdlib.sql.sqlite import collect_sqlite
 from typethon.stdlib.sql.sqlmodel import lower_sqlmodel
 from typethon.syntax.astutil import CoroutineNodes, definition_names
+from typethon.syntax.contracts import take_result_contracts
 from typethon.syntax.walk import walk
 from typethon.typeck.check import check_types
 from typethon.validate.function_rules import check_function_rules
@@ -155,6 +156,7 @@ def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> b
 
 def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
     tree = joined.tree
+    take_result_contracts(tree)
     http = library_stages(tree, errors, executable)
     lower_origins(tree, errors)
     tokens = lower_auth(tree, errors)

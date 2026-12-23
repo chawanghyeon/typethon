@@ -5,7 +5,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Self
 
-from typethon import inout
+from typethon import borrow, inout
 
 
 @dataclass
@@ -18,13 +18,13 @@ class Item:
 class Shelf:
     items: list[Item] = field(default_factory=list)
 
-    def find(self, name: str) -> Item | None:
+    def find(self, name: str) -> borrow[Item | None]:
         for item in self.items:
             if item.name == name:
                 return item
         return None
 
-    def first(self) -> Item:
+    def first(self) -> borrow[Item]:
         return self.items[0]
 
     def counted(self: inout[Self], name: str) -> int:
@@ -39,10 +39,10 @@ class Shelf:
 class Room:
     shelves: dict[str, Shelf] = field(default_factory=dict)
 
-    def shelf(self, key: str) -> Shelf:
+    def shelf(self, key: str) -> borrow[Shelf]:
         return self.shelves[key]
 
-    def top(self, key: str) -> Item:
+    def top(self, key: str) -> borrow[Item]:
         return self.shelf(key).first()
 
 
@@ -60,7 +60,7 @@ def every(room: inout[Room]) -> None:
         item.name += "!"
 
 
-def larger(a: Item, b: Item) -> Item:
+def larger(a: Item, b: Item) -> borrow[Item]:
     return a if a.n >= b.n else b
 
 
@@ -68,7 +68,7 @@ def counted_first(items: deque[Item]) -> int:
     return items[0].n
 
 
-async def later(room: Room, key: str) -> Item:
+async def later(room: Room, key: str) -> borrow[Item]:
     await asyncio.sleep(0)
     return room.top(key)
 

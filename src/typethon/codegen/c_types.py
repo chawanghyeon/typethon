@@ -59,6 +59,7 @@ from typethon.middle.types import (
 )
 from typethon.mir.body import (
     Body,
+    LocalDecl,
 )
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
@@ -982,3 +983,10 @@ def error_test(prog: Program, errors: tuple[str, ...], subject: str) -> str:
 
 def raised_test(prog: Program, errors: tuple[str, ...]) -> str:
     return error_test(prog, errors, "tt_raised")
+
+
+def declared_type(decl: LocalDecl) -> str:
+    if decl.nullable:
+        assert isinstance(decl.ty, OptT)
+        return ctype(decl.ty.inner) + " *"
+    return ctype(decl.ty) + (" *" if decl.ref else "")

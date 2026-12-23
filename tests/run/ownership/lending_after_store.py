@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Self
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 
 @dataclass
@@ -20,13 +20,13 @@ class Store:
     last: Item | None = None
     grid: dict[str, dict[int, Item]] = field(default_factory=dict)
 
-    def add(self: inout[Self], item: own[Item]) -> Item:
+    def add(self: inout[Self], item: own[Item]) -> borrow[Item]:
         key = item.name
         self.rows[key] = item
         item = self.rows[key]
         return item
 
-    def push(self: inout[Self], item: own[Item]) -> Item:
+    def push(self: inout[Self], item: own[Item]) -> borrow[Item]:
         self.order.append(item)
         item = self.order[-1]
         item.n += 1

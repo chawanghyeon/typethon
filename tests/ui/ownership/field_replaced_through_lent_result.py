@@ -1,3 +1,4 @@
+from typethon import borrow
 from typethon import own
 class Inner:
     def __init__(self, names: own[list[str]]) -> None:
@@ -8,7 +9,7 @@ class Outer:
     def __init__(self) -> None:
         self.inner: Inner = Inner(["a", "b"])
 
-    def get(self) -> Inner:
+    def get(self) -> borrow[Inner]:
         return self.inner
 
 

@@ -52,6 +52,7 @@ SUPPORT = (
     ("dataclasses", "dataclass"),
     ("collections.abc", "Iterator"),
     ("typethon", "own"),
+    ("typethon", "borrow"),
     ("typethon", "inout"),
     ("typing", "Self"),
 )
@@ -304,7 +305,7 @@ class Writer:
     def picked(self) -> list[str]:
         text: list[str] = []
         for k in self.decl.keys:
-            text.append(method(f"{GET}{k.name}(self) -> {self.optional(k.name)}", [f"return self.{k.name}"]))
+            text.append(method(f"{GET}{k.name}(self) -> borrow[{self.optional(k.name)}]", [f"return self.{k.name}"]))
             if k.plain:
                 kind = self.types[k.name]
                 other = f"self.{k.name}" if k.required else f"default if self.{k.name} is None else self.{k.name}"

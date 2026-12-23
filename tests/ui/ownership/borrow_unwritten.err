@@ -1,0 +1,29 @@
+error[move-out-of-borrow]: `Shelf.first` returns a part of `self`, which its caller only lends
+  --> borrow_unwritten.py:16:24
+   |
+16 |     def first(self) -> Item:
+   |                        ^^^^
+   = help: declare the result `borrow[...]` (safe fix)
+
+error[move-out-of-borrow]: `Shelf.find` returns a part of `self`, which its caller only lends
+  --> borrow_unwritten.py:19:34
+   |
+19 |     def find(self, name: str) -> Item | None:
+   |                                  ^^^^^^^^^^^
+   = help: declare the result `borrow[...]` (safe fix)
+
+error[move-out-of-borrow]: `Shelf.later` returns a part of `self`, which its caller only lends
+  --> borrow_unwritten.py:25:30
+   |
+25 |     async def later(self) -> Item:
+   |                              ^^^^
+   = help: declare the result `borrow[...]` (safe fix)
+
+error[move-out-of-borrow]: `largest` returns a part of `items`, which its caller only lends
+  --> borrow_unwritten.py:30:35
+   |
+30 | def largest(items: list[Item]) -> Item:
+   |                                   ^^^^
+   = help: declare the result `borrow[...]` (safe fix)
+
+4 errors

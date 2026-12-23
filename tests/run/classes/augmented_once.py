@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Self
 
-from typethon import inout
+from typethon import borrow, inout
 
 
 @dataclass
@@ -36,7 +36,7 @@ class Grid:
         self.cells[key] = value
 
     @property
-    def top(self) -> Holder:
+    def top(self) -> borrow[Holder]:
         print("top")
         return self.held
 
@@ -45,7 +45,7 @@ class Shelf:
     def __init__(self) -> None:
         self.holders: list[Holder] = [Holder(V(1)), Holder(V(2))]
 
-    def __getitem__(self, at: int) -> Holder:
+    def __getitem__(self, at: int) -> borrow[Holder]:
         print("shelf", at)
         return self.holders[at]
 

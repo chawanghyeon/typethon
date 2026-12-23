@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Iterator
 from typing import Self
 
-from typethon import inout
+from typethon import borrow, inout
 
 
 class Table:
@@ -10,7 +10,7 @@ class Table:
         self.rows: list[int] = [1, 2, 3]
         self.nested: list[list[int]] = [[1, 2], [3, 4]]
 
-    def held(self) -> list[int]:
+    def held(self) -> borrow[list[int]]:
         return self.rows
 
     def shrink(self: inout[Self]) -> None:
