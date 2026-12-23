@@ -38,6 +38,8 @@ from typethon.expand.module_names import expand_module_names
 from typethon.expand.struct_forms import lower_struct
 from typethon.expand.total_ordering import lower_total_ordering
 from typethon.items import Items
+from typethon.libraries.os.forms import lower_os
+from typethon.libraries.random.objects import lower_random
 from typethon.libraries.registry import LIBRARIES
 from typethon.libraries.sqlite3.forms import collect_sqlite
 from typethon.lowering.keywords import lower_keywords
@@ -71,8 +73,6 @@ from typethon.stdlib.auth.hashing import expand_imports
 from typethon.stdlib.auth.imports import lower_auth
 from typethon.stdlib.http.client import collect_http
 from typethon.stdlib.library import include_library
-from typethon.stdlib.os_forms import lower_os
-from typethon.stdlib.random_objects import lower_random
 from typethon.stdlib.re.module import lower_re
 from typethon.stdlib.signals import lower_signals
 from typethon.stdlib.sql.sqlmodel import lower_sqlmodel
@@ -219,6 +219,7 @@ def front_end(
 ) -> Program:
     modes = modes or Modes()
     errors.homes.update(LIBRARIES.imports)
+    errors.modules = LIBRARIES.whole
     known, items, dropped = modes.size, None, set[int]()
     while True:
         errors.restart()

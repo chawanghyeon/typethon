@@ -12,7 +12,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import LIBRARY_LINE, CompileError, Diagnostics, Fix, error_at, help_only, span_of
 from typethon.middle.fs import PATH_HIDDEN
 from typethon.middle.natives import MADE
-from typethon.middle.system import PYTHON
+from typethon.middle.version import PYTHON
 from typethon.stdlib.factories import FactoryRewriter
 from typethon.stdlib.forms import (
     CLONE,

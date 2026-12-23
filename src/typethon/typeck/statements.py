@@ -3,6 +3,7 @@ from typing import cast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.middle.library import Twins
 from typethon.middle.program import (
     INIT,
     Destructure,
@@ -11,7 +12,6 @@ from typethon.middle.program import (
     Keyed,
     Once,
     Rewrite,
-    Twins,
     Var,
     shown_name,
 )

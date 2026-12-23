@@ -29,9 +29,8 @@ from typethon.codegen.intrinsics import (
 from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.format_spec import FormatField
 from typethon.middle.library import DerivedCall
-from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Program, SystemFn
+from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Program
 from typethon.middle.special import SHOWN_BY, runs_user_code
-from typethon.middle.system import render as system_render
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -242,8 +241,8 @@ class FuncEmitter:
         self.ranges = prog.class_ranges()
         self.boxed = prog.boxed()
         self.unicode: set[str] = set()
-        self.systems: set[str] = set()
         self.derived: dict[str, None] = {}
+        self.includes: dict[str, None] = {}
         self.lines: list[str] = []
 
     def local_type(self, local: int) -> str:
@@ -593,18 +592,13 @@ class FuncEmitter:
         assert isinstance(term.callee, Catch) and term.destination is not None
         self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0]))
 
-    def system_call(self, term: Call, types: list[Type], args: list[str]) -> None:
-        assert isinstance(term.callee, SystemFn)
-        self.systems.add(term.callee.name)
-        listed = next((t for t in types if isinstance(t, ListT)), INT)
-        self.finish(term, system_render(term.callee.name, types, args, mangle(listed), term.span.line))
-
     def derived_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, DerivedFn)
         result = NONE if term.destination is None else self.place(term.destination)[1]
         derived = self.prog.libraries.derived[term.callee.name]
         made = derived.emit(DerivedCall(types, result, args, term.span.line))
         self.derived.update(dict.fromkeys(made.definitions))
+        self.includes.update(dict.fromkeys(made.includes))
         self.finish(term, made.call)
 
     def finish(self, term: Call, value: str) -> None:
@@ -652,7 +646,6 @@ CALLS = {
     Raise: FuncEmitter.raising,
     Make: FuncEmitter.made,
     Catch: FuncEmitter.caught,
-    SystemFn: FuncEmitter.system_call,
     DerivedFn: FuncEmitter.derived_call,
 }
 STATEMENTS = {

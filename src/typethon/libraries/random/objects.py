@@ -1,8 +1,9 @@
 import ast
 
 from typethon.diagnostics.errors import Diagnostics
+from typethon.libraries.random.era import ERA
 from typethon.middle.natives import built
-from typethon.middle.system import ERA, PYTHON
+from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import after_imports, anchor_of, imports_whole, loaded, module_import
 from typethon.syntax.import_forms import rewrites_module
 from typethon.syntax.walk import Transformer

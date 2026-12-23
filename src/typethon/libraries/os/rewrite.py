@@ -1,0 +1,43 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at
+from typethon.middle.library import Lowering, member_call
+from typethon.syntax.astutil import dotted_name, membership, placed
+from typethon.syntax.walk import Transformer, copied
+
+ENVIRON = "os.environ"
+ENVIRON_READ_ONLY = "`os.environ` is read only in typethon, as a program gives its children no environment to change"
+
+
+class OsNames(Transformer):
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        path = dotted_name(node.func)
+        if path == f"{ENVIRON}.get" and isinstance(node.func, ast.Attribute):
+            node.func.attr = "$get"
+        if path != "os.path.join" or len(node.args) < 3 or node.keywords:
+            return node
+        joined = node.args[0]
+        for part in node.args[1:]:
+            joined = placed(ast.Call(copied(node.func), [joined, part], []), node)
+        return joined
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        self.generic_visit(node)
+        if dotted_name(node.value) != ENVIRON:
+            return node
+        if not isinstance(node.ctx, ast.Load):
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, ENVIRON_READ_ONLY)
+        return member_call(node.value, "$item", [node.slice], node)
+
+    def visit_Compare(self, node: ast.Compare) -> ast.expr:
+        self.generic_visit(node)
+        op = node.ops[0]
+        if len(node.ops) != 1 or not isinstance(op, ast.In | ast.NotIn) or dotted_name(node.comparators[0]) != ENVIRON:
+            return node
+        return membership(op, member_call(node.comparators[0], "$has", [node.left], node), node)
+
+
+def lower(given: Lowering) -> OsNames:
+    return OsNames()

@@ -1,0 +1,121 @@
+import ast
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from functools import partial
+
+from typethon.codegen.c_types import mangle
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.library import CText, Derived, DerivedCall, Site
+from typethon.middle.types import INT, ListT, Mode, Type, shares, show
+
+LISTED = "list"
+Kind = Type | str
+
+
+@dataclass(frozen=True)
+class Arg:
+    name: str
+    kinds: tuple[Kind, ...]
+    default: str | None = None
+    mode: Mode = Mode.READ
+    literal: bool = False
+    valid: Callable[[str], str | None] | None = None
+
+
+@dataclass(frozen=True)
+class Entry:
+    args: tuple[Arg, ...]
+    ret: Type | str
+    c: str | Mapping[Type, str]
+    unshared: bool = False
+    executable: bool = False
+    pick: int = 0
+    label: str = ""
+    helper: Callable[[], str] | None = None
+    includes: tuple[str, ...] = ()
+
+
+def arg(
+    name: str,
+    *kinds: Kind,
+    default: str | None = None,
+    mode: Mode = Mode.READ,
+    literal: bool = False,
+    valid: Callable[[str], str | None] | None = None,
+) -> Arg:
+    return Arg(name, kinds, default, mode, literal, valid)
+
+
+def entry(ret: Type | str, c: str | Mapping[Type, str], *args: Arg, label: str = "") -> Entry:
+    return Entry(args, ret, c, label=label)
+
+
+def default_of(a: Arg) -> ast.expr | None:
+    return None if a.default is None else ast.parse(a.default, mode="eval").body
+
+
+def result(e: Entry, types: list[Type]) -> Type:
+    if isinstance(e.ret, str):
+        listed = next(t for t in types if isinstance(t, ListT))
+        return listed.elem if e.ret == "item" else listed
+    return e.ret
+
+
+def written(entry: Entry, call: DerivedCall) -> CText:
+    c = entry.c if isinstance(entry.c, str) else entry.c[call.types[entry.pick]]
+    listed = next((t for t in call.types if isinstance(t, ListT)), INT)
+    text = c.format(*call.args, m=mangle(listed), line=call.line)
+    return CText(text, () if entry.helper is None else (entry.helper(),), entry.includes)
+
+
+def typed(key: str, entry: Entry, site: Site, e: ast.Call, expected: Type | None) -> Type:
+    what = entry.label or f"`{key.partition('/')[0]}`"
+    if entry.executable and not site.executable:
+        raise error_at(e, Code.INVALID_CALL, f"{what} is empty in an extension module: Python's caller owns it")
+    site.bind(e, [(p.name, default_of(p)) for p in entry.args], what)
+    given = site.arguments.get(e, e.args)
+    site.arity(e, given, len(entry.args), what)
+    types = [argument(site, a, p, i, what) for i, (a, p) in enumerate(zip(given, entry.args, strict=True))]
+    if entry.unshared:
+        require_unshared(e, what, types)
+    site.derive(e, key)
+    return result(entry, types)
+
+
+def argument(site: Site, a: ast.expr, p: Arg, i: int, what: str) -> Type:
+    only = p.kinds[0] if len(p.kinds) == 1 and not isinstance(p.kinds[0], str) else None
+    got = site.expr(a, only, p.mode)
+    if not any(isinstance(got, ListT) if isinstance(k, str) else got == k for k in p.kinds):
+        wanted = " or ".join("a list" if isinstance(k, str) else show(k) for k in p.kinds)
+        raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"argument {i + 1} of {what} must be {wanted}, got {show(got)}")
+    if p.literal:
+        literal_argument(a, p, what)
+    return got
+
+
+def literal_argument(a: ast.expr, p: Arg, what: str) -> None:
+    if not isinstance(a, ast.Constant):
+        raise error_at(a, Code.INVALID_FORMAT, f"`{p.name}` of {what} is written out, so typethon checks it")
+    problem = p.valid(str(a.value)) if p.valid is not None else None
+    if problem is not None:
+        raise error_at(a, Code.INVALID_FORMAT, problem)
+
+
+def require_unshared(e: ast.Call, what: str, types: list[Type]) -> None:
+    item = next(t for t in types if isinstance(t, ListT)).elem
+    if shares(item):
+        raise error_at(
+            e,
+            Code.SHARED_REFERENCE,
+            f"{what} hands out an item of the list in CPython, so {show(item)} would be shared",
+            help_only("pick an index with `random.randrange(len(xs))` and copy that item with `copy.deepcopy`"),
+        )
+
+
+SYSTEM = "system/system.h"
+
+
+def entries(table: Mapping[str, Entry], *includes: str) -> dict[str, Derived]:
+    given = {key: replace(entry, includes=(SYSTEM, *includes, *entry.includes)) for key, entry in table.items()}
+    return {key: Derived(partial(written, entry), partial(typed, key, entry)) for key, entry in given.items()}

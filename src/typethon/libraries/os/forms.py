@@ -1,8 +1,8 @@
 import ast
 
 from typethon.diagnostics.errors import Diagnostics
+from typethon.libraries.os.library import CONSTANTS, TABLE
 from typethon.middle.natives import built
-from typethon.middle.system import CONSTANTS, TABLE
 from typethon.syntax.astutil import (
     after_imports,
     anchor_of,

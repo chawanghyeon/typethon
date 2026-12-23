@@ -30,7 +30,7 @@ from typethon.syntax.scopes import bound_in
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, members
 from typethon.validate.generator_types import validate_generator
-from typethon.validate.imports import IMPORTED_MODULES
+from typethon.validate.imports import CORE_MODULES
 from typethon.validate.syntax import (
     annotations,
     check_context_imports,
@@ -486,7 +486,7 @@ class Loader:
 
     def module_uses(self, unit: Unit) -> None:
         stored = set().union(*bound_in(unit.tree))
-        for module in IMPORTED_MODULES:
+        for module in sorted({*CORE_MODULES, *self.errors.modules}):
             use = next(iter(module_reads(unit.tree, module)), None)
             if use is not None and module not in unit.imported and module not in stored:
                 message = f"`{module}.{use.attr}` is used without `import {module}`"

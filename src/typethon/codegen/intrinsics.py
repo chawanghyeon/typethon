@@ -11,9 +11,6 @@ from typethon.codegen.coroutines import ASYNC_INTRINSICS
 from typethon.codegen.exceptions import EXCEPTION_RENDERS
 from typethon.middle.conversions import (
     CONVERSIONS,
-    MATH_ALGORITHM,
-    MATH_ARITIES,
-    MATH_CALLS,
     STR_CASES,
     STR_PREDICATES,
     conversion,
@@ -265,47 +262,6 @@ def str_build(types: list[Type], args: list[str], line: int) -> str:
     return f"tt_str_build((tt_str *[]){{{', '.join(args)}}}, {len(args)})"
 
 
-def math_render(name: str, types: list[Type], args: list[str], line: int) -> str:
-    call = MATH_CALLS[(name, len(args))]
-    values = [f"((double)({a}))" if call.floats and i not in call.ints else a for i, a in enumerate(args)]
-    return filled(call.c, call.result, values, line)
-
-
-def hypot_render(types: list[Type], args: list[str], line: int) -> str:
-    if not args:
-        return "0.0"
-    items = ", ".join(f"(double)({a})" for a in args)
-    return f"tt_hypot_{MATH_ALGORITHM}((double[]){{{items}}}, {len(args)})"
-
-
-def points(t: Type, arg: str) -> tuple[str, str, str]:
-    if isinstance(t, TupleT):
-        fields = [f"(double)({x})" for _, x in tuple_fields(t, arg)]
-        return (f"(double[]){{{', '.join(fields)}}}" if fields else "NULL"), str(len(fields)), "f"
-    assert isinstance(t, ListT)
-    return f"({arg})->data", f"({arg})->len", "f" if t.elem == FLOAT else "i"
-
-
-def dist_render(types: list[Type], args: list[str], line: int) -> str:
-    (p, n, pk), (q, m, qk) = (points(t, a) for t, a in zip(types, args, strict=True))
-    return f"tt_dist_{pk}{qk}_{MATH_ALGORITHM}({p}, {n}, {q}, {m}, {line})"
-
-
-def prod_render(types: list[Type], args: list[str], line: int) -> str:
-    t = types[0]
-    assert isinstance(t, ListT)
-    items = f"({args[0]})->data, ({args[0]})->len"
-    if t.elem == INT:
-        return f"tt_prod_int({items}, {args[1] if len(args) > 1 else 1}, {line})"
-    return f"tt_prod_float({items}, {args[1]})"
-
-
-def fsum_render(types: list[Type], args: list[str], line: int) -> str:
-    t = types[0]
-    assert isinstance(t, ListT)
-    return f"tt_fsum_{'floats' if t.elem == FLOAT else 'ints'}(({args[0]})->data, ({args[0]})->len)"
-
-
 def sum_of(types: list[Type], args: list[str], line: int) -> str:
     return f"tt_sum_{mangle(types[0])}({args[0]}, {args[1] if len(args) > 1 else '0'}, {line})"
 
@@ -488,11 +444,6 @@ INTRINSICS: dict[Intrinsic, Render] = {
     **{i: partial(by_receiver, TEMPLATES[i]) for i in TEXT_OR_BYTES},
     **ASYNC_INTRINSICS,
     **{intrinsic: partial(convert, intrinsic) for intrinsic, *_ in CONVERSIONS},
-    **{Intrinsic(name): partial(math_render, name) for name in MATH_ARITIES},
-    Intrinsic.HYPOT: hypot_render,
-    Intrinsic.DIST: dist_render,
-    Intrinsic.PROD: prod_render,
-    Intrinsic.FSUM: fsum_render,
     Intrinsic.LEN: length,
     Intrinsic.NONEMPTY: nonempty,
     Intrinsic.COPY: copied,

@@ -56,11 +56,8 @@ from typethon.codegen.web import web_main
 from typethon.middle.datetimes import optional_definitions
 from typethon.middle.fs import FS_PREFIX
 from typethon.middle.library import Libraries
-from typethon.middle.program import INIT, Extern, Intrinsic, Program, SystemFn
+from typethon.middle.program import INIT, Extern, Intrinsic, Program
 from typethon.middle.special import method_of
-from typethon.middle.system import PYTHON, calls_c
-from typethon.middle.system import definitions as system_definitions
-from typethon.middle.system import needed as system_headers
 from typethon.middle.types import (
     BYTES,
     EXCEPTION,
@@ -77,6 +74,7 @@ from typethon.middle.types import (
     printable,
     temporal,
 )
+from typethon.middle.version import PYTHON
 from typethon.mir.body import (
     Body,
     Call,
@@ -94,6 +92,7 @@ MAIN = """int main(void) {
 }"""
 
 
+ARGUMENTS = "tt_args_values"
 SYSTEM_MAIN = MAIN.replace("int main(void)", "int main(int argc, char **argv)").replace(
     "tt_runtime_init(&top);", "tt_runtime_init(&top);\n    tt_args_set(argc, argv);"
 )
@@ -110,8 +109,11 @@ def run_main(prog: Program) -> str:
     return f"{c_function(INIT)}(); if (!tt_unwinding) {{ {call} tt_settle_raised(); tt_drop_values(); }}{freed}"
 
 
-def main_function(prog: Program, system: bool) -> list[str]:
-    return [(SYSTEM_MAIN if system else MAIN).replace("RUN", run_main(prog))] if prog.web is None else web_main(prog)
+def main_function(prog: Program, functions: list[str]) -> list[str]:
+    if prog.web is not None:
+        return web_main(prog)
+    main = SYSTEM_MAIN if any(ARGUMENTS in text for text in functions) else MAIN
+    return [main.replace("RUN", run_main(prog))]
 
 
 def module_values(init: Body | None) -> list[str]:
@@ -133,11 +135,11 @@ def pow10_table() -> str:
     return f"static const uint64_t tt_pow10[{len(rows)}][2] = {{{', '.join(rows)}}};"
 
 
-def assembled(definitions: list[str], functions: list[str], libraries: Libraries) -> str:
+def assembled(definitions: list[str], functions: list[str], libraries: Libraries, includes: list[str]) -> str:
     text = "\n".join([*definitions, *functions])
-    native = [*map(header, libraries.headers(text)), *native_headers(text)]
-    at = definitions.index(header("objects/format.h")) + 1
-    definitions[at:at] = native
+    native = [*map(header, [*libraries.headers(text), *includes]), *native_headers(text)]
+    at = definitions.index(header(RUNTIME[-1])) + 1
+    definitions[at:at] = [part for part in native if part not in definitions]
     return "\n".join([*definitions, *functions]) + "\n"
 
 
@@ -145,16 +147,6 @@ def runtime() -> list[str]:
     out = [header(name) for name in RUNTIME]
     out.insert(RUNTIME.index("objects/format.h"), pow10_table())
     return [f"#define TT_PYTHON {PYTHON}", *out]
-
-
-RUNTIME_END = len(RUNTIME) + 2
-
-
-def system_support(emitters: list[FuncEmitter]) -> tuple[list[str], list[str]]:
-    used = set().union(*(e.systems for e in emitters))
-    if not used:
-        return [], []
-    return [header(name) for name in system_headers(used)], system_definitions(ctype, mangle)
 
 
 def calls_of(bodies: list[Body]) -> list[Call]:
@@ -174,8 +166,6 @@ ON_LOOP = (STREAMS, LISTEN, LOOP_SIGNALS, CHILDREN)
 
 
 def names_c(call: Call, prefixes: tuple[str, ...]) -> bool:
-    if isinstance(call.callee, SystemFn):
-        return any(calls_c(call.callee.name, prefix) for prefix in prefixes)
     return isinstance(call.callee, Extern) and call.callee.name.startswith(prefixes)
 
 
@@ -213,6 +203,10 @@ def native_definitions(prog: Program, functions: list[str]) -> list[str]:
         *password_definitions(functions),
         *net_definitions(functions, any(f.asynchronous for f in prog.funcs.values())),
     ]
+
+
+def included(emitters: list[FuncEmitter]) -> list[str]:
+    return list(dict.fromkeys(name for e in emitters for name in e.includes))
 
 
 def derived_functions(emitters: list[FuncEmitter]) -> list[str]:
@@ -274,10 +268,9 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     digest = native_definitions(prog, functions)
     matching = [*regex_functions(prog), *pattern_functions(prog, functions)]
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
-    out[RUNTIME_END:RUNTIME_END], system_helpers = system_support(emitters)
-    helpers += [system_helpers, optional_definitions(ctype, mangle)]
+    helpers += [optional_definitions(ctype, mangle)]
     init = named.get(INIT)
-    tail = main_function(prog, bool(system_helpers)) if glue is None else glue
+    tail = main_function(prog, models) if glue is None else glue
     statics = module_values(init)
     instances = vtable_instances(prog)
     closures = boxes(prog, bodies)
@@ -289,4 +282,4 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out += [line for e in emitters for line in e.declarations()]
     out += [*thunks(prog, bodies, found.fns), *closures]
     out += [*instances, *defs, *unicode, *statics, *models, *digest, *matching]
-    return assembled([literals.definition(), *out], [*functions, *tail], prog.libraries)
+    return assembled([literals.definition(), *out], [*functions, *tail], prog.libraries, included(emitters))

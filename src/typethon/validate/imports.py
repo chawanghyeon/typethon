@@ -13,7 +13,6 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.datetimes import TEMPORAL_IMPORTS
 from typethon.middle.library import Libraries
-from typethon.middle.system import REJECTED, SYSTEM_MODULES
 from typethon.middle.types import KEY_KINDS
 from typethon.syntax.imports import Imported, imported_by
 from typethon.syntax.walk import walk
@@ -94,7 +93,26 @@ LOWERED_IMPORTS = {
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
 
 
-IMPORTED_MODULES = ("asyncio", "copy", "datetime", "math", "sys")
+OWN_JSON = "typethon writes JSON itself, as `JSONResponse` does"
+REJECTED = {
+    "threading": "typethon runs one thread, as its borrow checker assumes; "
+    "use `asyncio.create_task` for work that overlaps",
+    "queue": "typethon runs one thread, so a queue between threads has no use; use `asyncio.Queue` between tasks",
+    "pickle": "it writes any object of the program and reads back whatever type the file holds; "
+    "write `json` (`import json`) or a model's `model_dump_json`",
+    "inspect": "a function's signature is fixed when compiling, and no typed signature describes what it reads",
+    "socket": "a socket call blocks the event loop; use `asyncio.open_connection` and `asyncio.start_server`",
+    "sse_starlette": "write a route that yields, with `response_class=EventSourceResponse` of `fastapi.sse`",
+    "traceback": "typethon keeps no stack frames, so there is no traceback to format or print; "
+    'write `f"{type(e).__name__}: {e}"` or read `e.__cause__`',
+    "flask": "it answers requests through WSGI, which the web runtime of typethon does not run",
+    "a2wsgi": "it runs a WSGI app inside another, and typethon serves one program",
+    "strawberry": "it builds a GraphQL schema when the program runs",
+    "opentelemetry": "it sends spans and metrics to a collector when the program runs",
+    "orjson": OWN_JSON,
+    "ujson": OWN_JSON,
+}
+CORE_MODULES = ("asyncio", "copy", "datetime")
 
 
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
@@ -156,7 +174,7 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module, libr
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
     given = {(m, n) for n, m in libraries.imports.items()} | ALLOWED_IMPORTS
     names = [f"`{n}`" for m, n in sorted(given | TEMPORAL_IMPORTS | LOWERED_IMPORTS) if m == module]
-    listed = {*IMPORTED_MODULES, *HASH_MODULES, *SYSTEM_MODULES, *REWRITTEN_MODULES, *(m for m, _ in given)}
+    listed = {*CORE_MODULES, *HASH_MODULES, *libraries.whole, *REWRITTEN_MODULES, *(m for m, _ in given)}
     modules = [f"`{m}`" for m in sorted(listed)]
     provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; {provides}")

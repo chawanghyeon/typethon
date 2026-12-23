@@ -13,7 +13,6 @@ from typethon.middle.program import (
     NewException,
     Param,
     Program,
-    SystemFn,
 )
 from typethon.middle.special import SHOWING, SHOWN_BY, SPECIAL, family, reached_classes, reached_types
 from typethon.middle.types import (
@@ -86,7 +85,7 @@ STARTING = (INIT, "$lifespan")
 PARAMETER, GROWN = "$parameter", "$grown"
 Running = Call | Drop | Await | Yield
 RUNNABLE = FnT | ClosureT | IterT | CoroT
-QUIET = SystemFn | Inline | NewException | Raise | Make | Catch
+QUIET = Inline | NewException | Raise | Make | Catch
 
 
 @dataclass

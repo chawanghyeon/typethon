@@ -9,11 +9,9 @@ from support.native import GUARD, PROGRAMS, generated_c
 from typethon import driver
 from typethon.codegen import emit_func
 from typethon.codegen.headers import EXTENSION, header
-from typethon.middle.conversions import MATH_ROUNDING
 from typethon.middle.program import Intrinsic
 from typethon.middle.types import EXCEPTIONS
 from typethon.typeck.callee import BUILTINS, LOOP_BUILTINS, METHOD_OWNERS
-from typethon.typeck.math_calls import MATH_NAMES
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
 
 INITIALIZED = re.compile(r"^    \S.* _\d+ = (NULL|\{0\});$", re.MULTILINE)
@@ -64,8 +62,8 @@ def test_every_intrinsic_has_one_rendering() -> None:
 
 def test_every_name_the_checker_accepts_names_an_intrinsic() -> None:
     owned = [names for owner, names in METHOD_OWNERS.items() if owner not in ("int", "float")]
-    accepted = set().union(*owned, BUILTINS - LOOP_BUILTINS, MATH_NAMES, MATH_ROUNDING)
-    rewritten = {"items", "keys", "values", "remove", "isinstance", "open", "format", "ascii", "callable"}
+    accepted = set().union(*owned, BUILTINS - LOOP_BUILTINS)
+    rewritten = {"items", "keys", "values", "remove", "isinstance", "open", "format", "ascii", "callable", "pow"}
     assert accepted - {i.value for i in Intrinsic} == rewritten
 
 

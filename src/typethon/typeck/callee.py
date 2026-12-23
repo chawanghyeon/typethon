@@ -95,7 +95,6 @@ from typethon.typeck.collect import float_fix, is_field_parameter
 from typethon.typeck.exception_values import ExceptionValues
 from typethon.typeck.files import SPECIAL_CALLS
 from typethon.typeck.inferred_params import ParamInference
-from typethon.typeck.math_calls import MathCalls
 from typethon.typeck.methods import (
     KEYWORD_METHODS,
     METHOD_OWNERS,
@@ -118,7 +117,6 @@ SPECIAL_BUILTINS = {
 }
 ASYNC_ITERATOR_METHODS = ("aclose", "asend", "athrow")
 MODULE_CALLS = {
-    "math": "math_call",
     "copy": "deepcopy",
     "bytes": "bytes_static",
     "int": "int_static",
@@ -171,8 +169,7 @@ def written_method(name: str) -> str:
     return f"`{name}`" if updated == name else f"the update of `{updated}`"
 
 
-class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
-    math: bool
+class Callee(ParamInference, ExceptionValues, Temporals):
     copy_module: bool
     generators: dict[ast.GeneratorExp, Gather]
     receivers: set[ast.Call]
@@ -397,8 +394,9 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         return isinstance(f.value, ast.Name) and f.value.id == "asyncio" and "asyncio" not in self.current().vars
 
     def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
-        if self.is_system(f):
-            return self.system_call(e, f)
+        path = self.module_path(f)
+        if path is not None:
+            return self.module_call(e, f, path)
         if isinstance(f.value, ast.Name) and f.value.id in MODULE_CALLS and f.value.id not in self.current().vars:
             return getattr(self, MODULE_CALLS[f.value.id])(e, f)
         if e in self.keyed:

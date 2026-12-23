@@ -136,7 +136,7 @@ class Places(CheckContext):
                 f"the builtin `{e.id}` is not a function value",
                 help_only(f"pass a lambda that calls it, like `lambda x: {e.id}(x)`"),
             )
-        if e.id in self.module.systems:
+        if e.id in self.module.imported:
             raise error_at(
                 e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is a module, so only its functions and values are used"
             )

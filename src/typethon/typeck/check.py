@@ -118,7 +118,6 @@ from typethon.typeck.pattern_calls import PatternCalls
 from typethon.typeck.patterns import Patterns
 from typethon.typeck.places import Places
 from typethon.typeck.statements import Statements
-from typethon.typeck.system_calls import SystemCalls
 from typethon.typeck.typed_dict_calls import TypedCalls
 from typethon.typeck.web_calls import WebCalls
 from typethon.validate.class_shape import base_name
@@ -172,7 +171,6 @@ class Checker(
     AnyValues,
     AnyCopies,
     NativeCalls,
-    SystemCalls,
     FsCalls,
     EnumCalls,
     DataclassCalls,
@@ -240,7 +238,7 @@ class Checker(
         self.aliases: list[tuple[str, str]] = []
         self.narrowed, self.killed, self.exits, self.bare_returns, self.reading_values = {}, [], [], {}, []
         self.enums, self.members, self.temporal, self.libraries = module.enums, {}, module.temporal, module.libraries
-        self.math, self.copy_module, self.web_sites, self.passed_types = module.math, module.copy, [], {}
+        self.copy_module, self.web_sites, self.passed_types = "copy" in module.imported, [], {}
         self.only_read, self.temporaries, self.hints, self.looking, self.poisoned = set(), set(), {}, set(), set()
         self.start_awaits(module)
         self.start_never()
@@ -685,7 +683,8 @@ class Checker(
                 f"`{name}` is assigned here, so CPython calls the variable where this function calls `{name}(...)`"
             )
             raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another variable name"))
-        kinds = (self.classes, self.enums, self.record_nodes, self.type_aliases, self.new_types, self.module.systems)
+        modules = self.module.imported & self.libraries.whole
+        kinds = (self.classes, self.enums, self.record_nodes, self.type_aliases, self.new_types, modules)
         taken = (name in self.reserved or named_here) and not free
         if taken or any(name in kind for kind in kinds):
             raise already_named(node, name, "variable")

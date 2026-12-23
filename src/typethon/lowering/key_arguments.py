@@ -4,7 +4,8 @@ from collections.abc import Callable, Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.unpacking import simple_root
-from typethon.middle.program import Keyed, Twins
+from typethon.middle.library import Twins
+from typethon.middle.program import Keyed
 from typethon.syntax.astutil import (
     indexed,
     is_literal,

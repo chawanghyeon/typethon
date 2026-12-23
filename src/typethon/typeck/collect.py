@@ -111,7 +111,7 @@ from typethon.validate.class_shape import final_type, is_field, method_decorator
 from typethon.validate.dataclass_shape import Factory, factory_expr, field_info
 from typethon.validate.generator_types import iterated_type, yields
 from typethon.validate.imports import (
-    IMPORTED_MODULES,
+    CORE_MODULES,
     IMPORTED_NAMES,
     NO_RETURN,
     UNTYPED,
@@ -148,7 +148,7 @@ BARE_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSO
 CONTRACT_PLACE = ("the whole type of a parameter", "the whole result of a function")
 KEPT_FROM_PYTHON = "return a copy, or keep it from Python with a name that starts with `_` or an `__all__` without it"
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
-RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(IMPORTED_MODULES)
+RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(CORE_MODULES)
 RESERVED |= {"None", "True", "False"}
 UNSHADOWED = {*PRIMS, *GENERICS}
 EXACT_WHOLE = 2**53

@@ -83,7 +83,7 @@ class Awaits(CheckContext):
     unpackable: set[ast.expr]
 
     def start_awaits(self, module: Module) -> None:
-        self.asyncio, self.async_entry = module.asyncio, module.async_entry
+        self.asyncio, self.async_entry = "asyncio" in module.imported, module.async_entry
         self.consumed, self.unpackable, self.discarded = set(), set(), set()
 
     def infer_Await(self, e: ast.Await, expected: Type | None, use: Mode) -> Type:

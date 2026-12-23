@@ -19,12 +19,10 @@ from typethon.diagnostics.errors import (
     inside_library,
     replaced,
 )
-from typethon.middle.conversions import MATH_CONSTANTS
 from typethon.middle.datetimes import EXPORTS, normalize
-from typethon.middle.library import Libraries
+from typethon.middle.library import Handle, Libraries
 from typethon.middle.modes import Modes
 from typethon.middle.program import Enumeration
-from typethon.middle.system import SYSTEM_MODULES, logger_name
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import HIDDEN_TYPES, PRIMS
 from typethon.syntax.astutil import (
@@ -89,7 +87,7 @@ from typethon.validate.generator_types import (
 )
 from typethon.validate.imports import (
     ALLOWED_IMPORTS,
-    IMPORTED_MODULES,
+    CORE_MODULES,
     IMPORTED_NAMES,
     REFUSED_BUILTINS,
     end_line,
@@ -175,15 +173,12 @@ CONSTANT_PARTS = (*LITERAL_PARTS, ast.Name, *CONSTANT_OPERATORS)
 class Module:
     classes: list[ast.ClassDef]
     funcs: list[ast.FunctionDef]
-    math: bool
-    copy: bool
     constants: dict[str, Constant]
     values: dict[str, ast.stmt] = field(default_factory=dict)
     setup: list[tuple[int, ast.stmt]] = field(default_factory=list)
     rebound: set[str] = field(default_factory=set)
     guard: bool = False
-    sys: bool = False
-    datetime: bool = False
+    imported: set[str] = field(default_factory=set)
     temporal: frozenset[str] = frozenset()
     exports: list[str] | None = None
     exceptions: list[ast.ClassDef] = field(default_factory=list)
@@ -198,10 +193,8 @@ class Module:
     aliases: dict[str, ast.expr] = field(default_factory=dict)
     new_types: dict[str, ast.Call] = field(default_factory=dict)
     markers: Markers = field(default_factory=Markers)
-    asyncio: bool = False
     async_entry: bool = False
-    systems: set[str] = field(default_factory=set)
-    loggers: dict[str, str] = field(default_factory=dict)
+    handles: dict[str, str] = field(default_factory=dict)
     modes: Modes = field(default_factory=Modes)
     libraries: Libraries = field(default_factory=Libraries)
     gone: set[str] = field(default_factory=set)
@@ -233,25 +226,43 @@ class NegativeLiterals(Transformer):
         return node
 
 
-def shadows_math(func: ast.FunctionDef) -> bool:
-    return any((isinstance(n, ast.arg) and n.arg == "math") or (is_store(n) and n.id == "math") for n in walk(func))
+DESCRIBED = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-class MathConstants(Transformer):
-    def __init__(self) -> None:
-        self.used: list[ast.Attribute] = []
+def binds(tree: ast.AST, name: str) -> bool:
+    return any(
+        (isinstance(n, ast.arg) and n.arg == name)
+        or (is_store(n) and n.id == name)
+        or (isinstance(n, DESCRIBED) and n.name == name)
+        for n in walk(tree)
+    )
+
+
+class ModuleConstants(Transformer):
+    def __init__(self, tree: ast.Module, libraries: Libraries) -> None:
+        self.tree = tree
+        self.libraries = libraries
+        self.within: list[ast.FunctionDef] = []
+        self.used: list[tuple[str, ast.Attribute]] = []
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
-        if not shadows_math(node):
-            self.generic_visit(node)
+        self.within.append(node)
+        self.generic_visit(node)
+        self.within.pop()
         return node
 
+    def shadowed(self, root: str) -> bool:
+        tops = [n for n in self.tree.body if not isinstance(n, DESCRIBED) or n.name == root]
+        return any(binds(node, root) for node in (*self.within, *tops))
+
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if named(node.value, ("math",)) and node.attr in MATH_CONSTANTS and isinstance(node.ctx, ast.Load):
-            self.used.append(node)
-            return placed(ast.Constant(MATH_CONSTANTS[node.attr]), node)
-        self.generic_visit(node)
-        return node
+        path = dotted_name(node) if isinstance(node.ctx, ast.Load) else None
+        value = None if path is None else self.libraries.constants.get(path)
+        if path is None or value is None or self.shadowed(path.partition(".")[0]):
+            self.generic_visit(node)
+            return node
+        self.used.append((path, node))
+        return placed(ast.Constant(value), node)
 
 
 def undefined(node: ast.AST, name: str, code: Code, message: str) -> CompileError:
@@ -264,9 +275,6 @@ def undefined(node: ast.AST, name: str, code: Code, message: str) -> CompileErro
     return error_at(node, code, message)
 
 
-DESCRIBED = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-
-
 def drop_docstrings(tree: ast.Module) -> None:
     for node in walk(tree):
         if isinstance(node, DESCRIBED) and is_docstring(node.body[0]):
@@ -277,7 +285,7 @@ def drop_docstrings(tree: ast.Module) -> None:
 def validate(
     tree: ast.Module, errors: Diagnostics, libraries: Libraries, executable: bool = True, serves: bool = False
 ) -> Module:
-    constants = MathConstants()
+    constants = ModuleConstants(tree, libraries)
     constants.visit(tree)
     NegativeLiterals().visit(tree)
     with errors.within():
@@ -285,8 +293,6 @@ def validate(
     module = Module(
         [],
         [],
-        False,
-        False,
         {},
         executable=executable,
         shared=settle_classes(tree, errors),
@@ -300,15 +306,11 @@ def validate(
     for position, node in enumerate(tree.body):
         with errors.within():
             names |= top_level_item(node, module, tree, position)
-    if constants.used and not module.math:
-        fix = import_fix("math")
+    unknown = [(path, node) for path, node in constants.used if path.partition(".")[0] not in module.imported]
+    if unknown:
+        path, node = unknown[0]
         with errors.within():
-            raise error_at(
-                constants.used[0],
-                Code.MISSING_IMPORT,
-                f"`math.{constants.used[0].attr}` is used without `import math`",
-                fix,
-            )
+            raise missing_module(node, path)
     errors.abort_if_errors()
     settle_datetimes(tree, module, names, errors)
     with errors.within():
@@ -353,11 +355,11 @@ def settle_datetimes(tree: ast.Module, module: Module, names: set[str], errors: 
     with errors.within():
         validate_datetime_import(tree, module)
     errors.abort_if_errors()
-    normalize(tree, module.datetime, module.temporal)
+    normalize(tree, ("datetime" in module.imported), module.temporal)
 
 
 def validate_datetime_import(tree: ast.Module, module: Module) -> None:
-    if not module.datetime or "datetime" not in module.temporal:
+    if "datetime" not in module.imported or "datetime" not in module.temporal:
         return
     node = next(i.statement for i in imports_in(tree) if not i.whole and i.name == "datetime")
     raise error_at(
@@ -390,7 +392,7 @@ def import_line(tree: ast.Module) -> int:
 def top_level_item(node: ast.stmt, module: Module, tree: ast.Module, position: int) -> set[str]:
     if isinstance(node, ast.ImportFrom) and is_allowed_import(node, module.libraries):
         return {a.name for a in node.names}
-    if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in (*IMPORTED_MODULES, *SYSTEM_MODULES):
+    if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in (*CORE_MODULES, *module.libraries.whole):
         raise unavailable_import(node, tree, module.libraries)
     if not is_main_guard(node):
         top_level(node, module, position)
@@ -432,8 +434,8 @@ def top_level(node: ast.stmt, module: Module, position: int) -> None:
         validate_type_var(node, named[0], module)
     elif declares_exports(node) and named is not None:
         module.exports = export_names(node, named[1].value, module.exports)
-    elif named is not None and is_logger(named[1].value):
-        declare_logger(node, named[0], named[1], module)
+    elif named is not None and (handle := handle_of(named[1].value, module.libraries)) is not None:
+        declare_handle(node, *named, handle, module)
     elif named is not None and (builds_value(named[1].value, module) or named[0] in module.rebound):
         declare_value(node, named[0], named[1], module.constants, module.values)
         module.setup.append((position, module.values[named[0]]))
@@ -444,8 +446,8 @@ def top_level(node: ast.stmt, module: Module, position: int) -> None:
     elif isinstance(node, ast.FunctionDef):
         validate_plain_function(node)
         module.funcs.append(node)
-    elif imported(node) in (*IMPORTED_MODULES, *SYSTEM_MODULES):
-        import_module(str(imported(node)), module)
+    elif imported(node) in (*CORE_MODULES, *module.libraries.whole):
+        module.imported.add(str(imported(node)))
     else:
         top_level_statement(node, module, position)
 
@@ -457,28 +459,28 @@ def top_level_statement(node: ast.stmt, module: Module, position: int) -> None:
         module.setup.append((position, node))
 
 
-def import_module(name: str, module: Module) -> None:
-    if name in SYSTEM_MODULES:
-        module.systems.add(name)
-    if name in IMPORTED_MODULES:
-        setattr(module, name, True)
+def handle_of(value: ast.expr, libraries: Libraries) -> Handle | None:
+    path = dotted_name(value.func) if isinstance(value, ast.Call) else None
+    return None if path is None else libraries.handles.get(path)
 
 
-def is_logger(value: ast.expr) -> bool:
-    return isinstance(value, ast.Call) and dotted_name(value.func) == "logging.getLogger"
+def missing_module(node: ast.AST, path: str) -> CompileError:
+    root = path.partition(".")[0]
+    return error_at(node, Code.MISSING_IMPORT, f"`{path}` is used without `import {root}`", import_fix(root))
 
 
-def declare_logger(node: ast.stmt, name: str, value: Constant, module: Module) -> None:
+def declare_handle(node: ast.stmt, name: str, value: Constant, handle: Handle, module: Module) -> None:
     call = value.value
     assert isinstance(call, ast.Call)
-    if "logging" not in module.systems:
-        fix = import_fix("logging")
-        raise error_at(call.func, Code.MISSING_IMPORT, "`logging.getLogger` is used without `import logging`", fix)
-    if name in module.constants or name in module.values or name in module.loggers or name in module.definitions():
-        raise already_named(node, name, "logger")
-    if value.annotation is not None and dotted_name(value.annotation) != "logging.Logger":
-        raise error_at(value.annotation, Code.INVALID_CONSTANT, "a logger is annotated `logging.Logger` or not at all")
-    module.loggers[name] = logger_name(call, module.executable)
+    path = str(dotted_name(call.func))
+    if path.partition(".")[0] not in module.imported:
+        raise missing_module(call.func, path)
+    if name in module.constants or name in module.values or name in module.handles or name in module.definitions():
+        raise already_named(node, name, handle.kind)
+    if value.annotation is not None and dotted_name(value.annotation) != handle.annotation:
+        message = f"a {handle.kind} is annotated `{handle.annotation}` or not at all"
+        raise error_at(value.annotation, Code.INVALID_CONSTANT, message)
+    module.handles[name] = handle.read(call, module.executable)
 
 
 def declares_type(node: ast.stmt, module: Module) -> bool:
@@ -939,7 +941,7 @@ def validate_async_entry(tree: ast.Module, module: Module) -> None:
     module.async_entry = guard is not None and any(
         isinstance(s, ast.Expr) and run_target(s.value) is not None for s in guard.body
     )
-    if module.async_entry and not module.asyncio:
+    if module.async_entry and "asyncio" not in module.imported:
         fix = import_fix("asyncio")
         raise error_at(guard or tree, Code.MISSING_IMPORT, "`asyncio.run` is used without `import asyncio`", fix)
 

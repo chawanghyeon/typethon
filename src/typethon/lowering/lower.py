@@ -17,7 +17,6 @@ from typethon.lowering.declared import declare_before_assignment
 from typethon.lowering.file_lowering import lower_files
 from typethon.lowering.inherit import Copies, declared_fields, duplicate, inherit_classes
 from typethon.lowering.key_arguments import KeyRewriter, key_function
-from typethon.lowering.system_rewrite import SystemRewriter, SystemScope, logs_to_stdout
 from typethon.lowering.templates import TemplateRewriter
 from typethon.lowering.unpacking import (
     ItemRewriter,
@@ -29,7 +28,8 @@ from typethon.lowering.unpacking import (
     reads_among,
 )
 from typethon.middle.format_spec import wrap_field
-from typethon.middle.program import FIELD_LOCAL, UNFINISHED, Keyed, Taken, Taking, Twins, field_local, taken_from
+from typethon.middle.library import FunctionRewrite, Lowering, Twins
+from typethon.middle.program import FIELD_LOCAL, UNFINISHED, Keyed, Taken, Taking, field_local, taken_from
 from typethon.middle.types import BUILTIN_CLASSES
 from typethon.resolve.resolve import local_names
 from typethon.syntax.astutil import (
@@ -654,7 +654,7 @@ class Scope:
     reads: Reads
     managers: Managers
     sys_imported: bool
-    systems: SystemScope
+    rewrites: list[FunctionRewrite]
 
 
 @dataclass(frozen=True)
@@ -686,7 +686,8 @@ class Lowered:
 
 
 def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
-    SystemRewriter(scope.systems, local_names(func), lowered.twins).visit(func)
+    for rewrite in scope.rewrites:
+        rewrite(func, local_names(func))
     PowCalls().visit(func)
     declare_before_assignment(func)
     NestedTargets(fresh).visit(func)
@@ -971,10 +972,19 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     defined = {f.name for f in module.funcs}
     methods = {m.name for m in methods_of(module.classes)}
     reads = reads_among(module.classes)
-    streaming = logs_to_stdout(f for _, f in named_functions(module))
-    systems = SystemScope(module.systems, module.loggers, module.executable, streaming)
+    functions = [f for _, f in named_functions(module)]
+    given = Lowering(functions, module.imported, module.handles, module.executable, lowered.twins)
+    rewrites = module.libraries.rewrites(given)
     lowered.scope = Scope(
-        classes, BUILTINS | defined, yielding(module), defined, methods, reads, managers, module.sys, systems
+        classes,
+        BUILTINS | defined,
+        yielding(module),
+        defined,
+        methods,
+        reads,
+        managers,
+        "sys" in module.imported,
+        rewrites,
     )
     for name, func in named_functions(module):
         with errors.within(func):

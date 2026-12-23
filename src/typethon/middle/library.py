@@ -8,12 +8,28 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.natives import Natives
 from typethon.middle.types import Mode, OpaqueT, Type, show
+from typethon.syntax.astutil import placed
+from typethon.syntax.walk import Transformer, copied
 
 ErrorNumber = Callable[[str], str]
+FunctionRewrite = Callable[[ast.FunctionDef, set[str]], object]
+Twins = dict[ast.expr, list[tuple[ast.expr, ...]]]
+ConstantValue = int | float | str
 
 
 class Site(Protocol):
     arguments: dict[ast.Call, list[ast.expr]]
+
+    @property
+    def executable(self) -> bool: ...
+
+    def bind(self, e: ast.Call, params: list[tuple[str, ast.expr | None]], what: str) -> None: ...
+
+    def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type: ...
+
+    def typed_argument(self, a: ast.expr, t: Type | None, mode: Mode, i: int, what: str) -> Type: ...
+
+    def rounded(self, e: ast.Call, name: str) -> Type: ...
 
     def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]: ...
 
@@ -44,6 +60,7 @@ class DerivedCall:
 class CText:
     call: str
     definitions: tuple[str, ...] = ()
+    includes: tuple[str, ...] = ()
 
 
 def one_argument(site: Site, e: ast.Call, result: OpaqueT, made: Mapping[Type, str], taken: str) -> Type:
@@ -65,6 +82,31 @@ class Derived:
 
 
 @dataclass(frozen=True)
+class Lowering:
+    functions: Sequence[ast.FunctionDef]
+    imported: set[str]
+    handles: Mapping[str, str]
+    executable: bool
+    twins: Twins
+
+
+@dataclass(frozen=True)
+class Handle:
+    kind: str
+    annotation: str
+    read: Callable[[ast.Call, bool], str]
+
+
+def member_call(target: ast.expr, name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
+    func = placed(ast.Attribute(copied(target), name, ast.Load()), node)
+    return placed(ast.Call(func, args, []), node)
+
+
+def visiting(rewriter: Transformer) -> FunctionRewrite:
+    return lambda func, shadowed: rewriter.visit(func)
+
+
+@dataclass(frozen=True)
 class Library:
     name: str
     natives: Natives = field(default_factory=dict)
@@ -74,6 +116,11 @@ class Library:
     functions: Mapping[str, CallCheck] = field(default_factory=dict)
     types: tuple[OpaqueT, ...] = ()
     names: frozenset[str] = frozenset()
+    module: bool = False
+    constants: Mapping[str, ConstantValue] = field(default_factory=dict)
+    handles: Mapping[str, Handle] = field(default_factory=dict)
+    refused: Mapping[str, str] = field(default_factory=dict)
+    lower: Callable[[Lowering], FunctionRewrite] | None = None
     headers: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     runtime: Callable[[ErrorNumber], list[str]] | None = None
 
@@ -113,6 +160,25 @@ class Libraries:
     @cached_property
     def imports(self) -> Mapping[str, str]:
         return {name: library.name for library in self.known for name in library.names}
+
+    @cached_property
+    def whole(self) -> frozenset[str]:
+        return frozenset(library.name for library in self.known if library.module)
+
+    @cached_property
+    def constants(self) -> Mapping[str, ConstantValue]:
+        return {path: found for library in self.known for path, found in library.constants.items()}
+
+    @cached_property
+    def handles(self) -> Mapping[str, Handle]:
+        return {path: found for library in self.known for path, found in library.handles.items()}
+
+    @cached_property
+    def refused(self) -> Mapping[str, str]:
+        return {path: found for library in self.known for path, found in library.refused.items()}
+
+    def rewrites(self, given: Lowering) -> list[FunctionRewrite]:
+        return [lib.lower(given) for lib in self.known if lib.lower is not None and lib.name in given.imported]
 
     def headers(self, text: str) -> list[str]:
         files = [item for library in self.known for item in library.headers.items()]

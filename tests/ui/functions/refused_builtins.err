@@ -33,7 +33,7 @@ error[unsupported-syntax]: `eval` is not supported: the program is compiled befo
    |           ^^^^
    = help: write the expression in the program
 
-error[unresolved-import]: `math.gamma` is not supported: CPython computes it with its own Lanczos approximation, whose digits the C library does not give
+error[unresolved-import]: `math.gamma` is not supported here: CPython computes it with its own Lanczos approximation, whose digits the C library does not give
   --> refused_builtins.py:12:11
    |
 12 |     print(math.gamma(1.0), math.lgamma(2.0))

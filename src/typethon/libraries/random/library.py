@@ -1,0 +1,67 @@
+from dataclasses import replace
+
+from typethon.libraries.entries import LISTED, arg, entries, entry
+from typethon.libraries.random.era import ERA
+from typethon.libraries.random.picks import lower
+from typethon.middle.library import Library, visiting
+from typethon.middle.types import BYTES, FLOAT, INT, NONE, ListT, Mode
+
+NUMBER = (INT, FLOAT)
+MU = arg("mu", *NUMBER, default="0.0")
+SIGMA = arg("sigma", *NUMBER, default="1.0")
+LOW = arg("low", *NUMBER)
+HIGH = arg("high", *NUMBER)
+MODE = arg("mode", *NUMBER)
+RANGE = f"tt_rng_randrange(tt_rng_global(), {{0}}, {{1}}, {{2}}, {ERA}, {{line}})"
+TABLE = {
+    "random.seed/0": entry(NONE, "tt_rng_reseed(tt_rng_global())"),
+    "random.seed/1": entry(NONE, "tt_rng_seed(tt_rng_global(), {0})", arg("a", INT)),
+    "random.random": entry(FLOAT, "tt_rng_random(tt_rng_global())"),
+    "random.getrandbits": entry(INT, "tt_rng_getrandbits(tt_rng_global(), {0}, {line})", arg("k", INT)),
+    "random.randrange/1": entry(INT, "tt_rng_randstop(tt_rng_global(), {0}, {line})", arg("stop", INT)),
+    "random.randrange/2": entry(
+        INT, f"tt_rng_randrange(tt_rng_global(), {{0}}, {{1}}, 1, {ERA}, {{line}})", arg("start", INT), arg("stop", INT)
+    ),
+    "random.randrange/3": entry(INT, RANGE, arg("start", INT), arg("stop", INT), arg("step", INT)),
+    "random.randint": entry(
+        INT, f"tt_rng_randint(tt_rng_global(), {{0}}, {{1}}, {ERA}, {{line}})", arg("a", INT), arg("b", INT)
+    ),
+    "random.uniform": entry(FLOAT, "tt_rng_uniform(tt_rng_global(), {0}, {1})", arg("a", *NUMBER), arg("b", *NUMBER)),
+    "random.gauss": entry(FLOAT, "tt_rng_gauss(tt_rng_global(), {0}, {1})", MU, SIGMA),
+    "random.normalvariate": entry(FLOAT, "tt_rng_normalvariate(tt_rng_global(), {0}, {1})", MU, SIGMA),
+    "random.expovariate": entry(
+        FLOAT, f"tt_rng_expovariate(tt_rng_global(), {{0}}, {ERA}, {{line}})", arg("lambd", *NUMBER, default="1.0")
+    ),
+    "random.gammavariate": entry(
+        FLOAT, "tt_rng_gammavariate(tt_rng_global(), {0}, {1}, {line})", arg("alpha", *NUMBER), arg("beta", *NUMBER)
+    ),
+    "random.betavariate": entry(
+        FLOAT, "tt_rng_betavariate(tt_rng_global(), {0}, {1}, {line})", arg("alpha", *NUMBER), arg("beta", *NUMBER)
+    ),
+    "random.randbytes": entry(BYTES, "tt_rng_randbytes(tt_rng_global(), {0}, {line})", arg("n", INT)),
+    "random.triangular/0": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), 0.0, 1.0, NAN)"),
+    "random.triangular/1": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, 1.0, NAN)", LOW),
+    "random.triangular/2": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, {1}, NAN)", LOW, HIGH),
+    "random.triangular/3": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, {1}, {2})", LOW, HIGH, MODE),
+    "random.$choose": entry(INT, "tt_rng_choose(tt_rng_global(), {0}, {line})", arg("n", INT)),
+    "random.$weighted": entry(
+        INT,
+        "tt_weighted_{m}(tt_rng_global(), {0}, {1}, {line})",
+        arg("weights", ListT(INT), ListT(FLOAT)),
+        arg("n", INT),
+    ),
+    "random.choice": replace(
+        entry("item", "tt_choice_{m}(tt_rng_global(), {0}, {line})", arg("seq", LISTED)), unshared=True
+    ),
+    "random.shuffle": entry(NONE, "tt_shuffle_{m}(tt_rng_global(), {0})", arg("x", LISTED, mode=Mode.INOUT)),
+    "random.sample": replace(
+        entry(LISTED, "tt_sample_{m}(tt_rng_global(), {0}, {1}, {line})", arg("population", LISTED), arg("k", INT)),
+        unshared=True,
+    ),
+}
+LIBRARY = Library(
+    name="random",
+    module=True,
+    derived=entries(TABLE, "system/random.h"),
+    lower=lambda given: visiting(lower(given)),
+)

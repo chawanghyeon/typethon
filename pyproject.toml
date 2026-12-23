@@ -185,8 +185,70 @@ layers = [
     "registry",
     "asyncio",
     "decimal",
+    "logging",
+    "math",
+    "os",
+    "random",
     "sqlite3",
+    "sys",
+    "time",
     "uuid",
+    "entries",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.logging has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.logging"]
+layers = [
+    "library",
+    "loggers",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.math has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.math"]
+layers = [
+    "library",
+    "check",
+    "emit",
+    "table",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.os has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.os"]
+layers = [
+    "forms",
+    "library",
+    "rewrite",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.random has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.random"]
+layers = [
+    "library",
+    "objects",
+    "picks",
+    "era",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.sys has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.sys"]
+layers = [
+    "library",
+    "rewrite",
 ]
 
 [[tool.importlinter.contracts]]
@@ -251,7 +313,6 @@ layers = [
     "dataclass_init",
     "key_arguments",
     "stores",
-    "system_rewrite",
     "templates",
     "unpacking",
     "walks",
@@ -274,7 +335,7 @@ layers = [
     "natives",
     "format_spec",
     "regex_compile",
-    "system",
+    "version",
     "typed_keys",
     "url_types",
     "web_model",
@@ -380,8 +441,6 @@ layers = [
     "argparse",
     "auth",
     "http",
-    "os_forms",
-    "random_objects",
     "signals",
     "re",
     "sql",
@@ -508,7 +567,6 @@ layers = [
     "generics",
     "library_objects",
     "loops",
-    "math_calls",
     "pattern_calls",
     "method_values",
     "function_values",
@@ -523,7 +581,6 @@ layers = [
     "inferred_params",
     "narrow",
     "never_returns",
-    "system_calls",
     "temporals",
     "methods",
     "files",

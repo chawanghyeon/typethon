@@ -26,7 +26,6 @@ LISTEN = "aio/listen.h"
 LOOP_SIGNALS = "aio/signals.h"
 CHILDREN = "aio/children.h"
 TEMPORAL_JSON = "json/datetime_json.h"
-SYSTEM = ("system/system.h", "system/random.h")
 EXTENSION = "core/extension.h"
 UNICODE = "objects/unicode.h"
 FS_HEADER = "system/fs.h"

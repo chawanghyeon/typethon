@@ -73,9 +73,6 @@ class Keyed:
     hidden: tuple[str, ast.expr] | None
 
 
-Twins = dict[ast.expr, list[tuple[ast.expr, ...]]]
-
-
 class Bindings:
     def __init__(self) -> None:
         self.keys: dict[ast.Name, str] = {}
@@ -200,53 +197,6 @@ class Intrinsic(Enum):
     MAX_BY = "max_by"
     MIN_AT = "min_at"
     MAX_AT = "max_at"
-    SQRT = "sqrt"
-    SIN = "sin"
-    COS = "cos"
-    EXP = "exp"
-    LOG = "log"
-    TAN = "tan"
-    ASIN = "asin"
-    ACOS = "acos"
-    ATAN = "atan"
-    SINH = "sinh"
-    COSH = "cosh"
-    TANH = "tanh"
-    LOG2 = "log2"
-    LOG10 = "log10"
-    LOG1P = "log1p"
-    EXPM1 = "expm1"
-    FABS = "fabs"
-    DEGREES = "degrees"
-    RADIANS = "radians"
-    ATAN2 = "atan2"
-    COPYSIGN = "copysign"
-    FMOD = "fmod"
-    POW = "pow"
-    ISNAN = "isnan"
-    ISINF = "isinf"
-    ISFINITE = "isfinite"
-    ISCLOSE = "isclose"
-    GCD = "gcd"
-    LCM = "lcm"
-    ISQRT = "isqrt"
-    FACTORIAL = "factorial"
-    PERM = "perm"
-    COMB = "comb"
-    HYPOT = "hypot"
-    DIST = "dist"
-    PROD = "prod"
-    FSUM = "fsum"
-    ULP = "ulp"
-    NEXTAFTER = "nextafter"
-    REMAINDER = "remainder"
-    LDEXP = "ldexp"
-    MODF = "modf"
-    FREXP = "frexp"
-    CBRT = "cbrt"
-    EXP2 = "exp2"
-    ERF = "erf"
-    ERFC = "erfc"
     TRUNC = "trunc"
     HASH = "hash"
     AS_INTEGER_RATIO = "as_integer_ratio"
@@ -527,12 +477,7 @@ class DerivedFn:
     name: str
 
 
-@dataclass(frozen=True)
-class SystemFn:
-    name: str
-
-
-Native = Extern | Inline | DerivedFn | SystemFn
+Native = Extern | Inline | DerivedFn
 CallTarget = Intrinsic | FnDef | Native | InstanceOf | NewException | ClassT | SetT | EnumT | NamedT
 
 

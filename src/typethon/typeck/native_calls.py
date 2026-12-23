@@ -4,15 +4,17 @@ from typethon.diagnostics.errors import Code, InternalError, error_at
 from typethon.lowering.builtin_lowering import NATIVES as CORE
 from typethon.middle.library import Libraries
 from typethon.middle.natives import PREFIX, lookup
-from typethon.middle.program import CallTarget, DerivedFn, Func, Inline
+from typethon.middle.program import CallTarget, DerivedFn, Func, Inline, Intrinsic
 from typethon.middle.types import Mode, OpaqueT, ParamT, Type, show
-from typethon.syntax.astutil import calls_hidden
+from typethon.syntax.astutil import calls_hidden, dotted_name
 from typethon.typeck.context import CheckContext
+from typethon.validate.syntax import Module, missing_module
 
 
 class NativeCalls(CheckContext):
     calls: dict[ast.Call, CallTarget]
     libraries: Libraries
+    module: Module
 
     def is_native_call(self, e: ast.Call) -> bool:
         return calls_hidden(e, PREFIX)
@@ -50,6 +52,31 @@ class NativeCalls(CheckContext):
 
     def local(self, name: str) -> bool:
         return name in self.current().vars
+
+    @property
+    def executable(self) -> bool:
+        return self.module.executable
+
+    def rounded(self, e: ast.Call, name: str) -> Type:
+        self.calls[e] = Intrinsic(name)
+        return self.builtin(e, name)
+
+    def module_path(self, f: ast.Attribute) -> str | None:
+        path = dotted_name(f)
+        root = "" if path is None else path.partition(".")[0]
+        known = (self.current().vars, self.classes, self.funcs, self.enums, self.module.constants, self.module.temporal)
+        return path if root in self.libraries.whole and all(root not in names for names in known) else None
+
+    def module_call(self, e: ast.Call, f: ast.Attribute, path: str) -> Type:
+        if path.partition(".")[0] not in self.module.imported:
+            raise missing_module(f, path)
+        derived, count = self.libraries.derived, len(e.args) + len(e.keywords)
+        found = derived.get(f"{path}/{count}") or derived.get(path)
+        if found is None or found.check is None:
+            why = self.libraries.refused.get(path)
+            message = f"`{path}` is not supported here" + (f": {why}" if why else "")
+            raise error_at(f, Code.UNRESOLVED_IMPORT, message)
+        return found.check(self, e, self.hints.get(e))
 
     def library_call(self, e: ast.Call, name: str) -> Type | None:
         check = self.libraries.functions.get(name)
