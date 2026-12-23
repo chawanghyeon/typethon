@@ -10,7 +10,7 @@ from typethon.codegen.json_names import label, writer
 from typethon.codegen.web import crossing
 from typethon.codegen.web_files import mime_function
 from typethon.middle.program import Intrinsic, Program
-from typethon.middle.types import JSON_VALUE, NUMBER, WIDENED, ClassT, Type
+from typethon.middle.types import JSON_VALUE, ClassT, Type
 from typethon.middle.url_types import is_url
 from typethon.middle.web_model import (
     HANDLERS,
@@ -186,7 +186,7 @@ def model_functions(prog: Program, bodies: list[Body]) -> list[str]:
     written, read = json_calls(prog, bodies)
     web = crossing(prog)
     urls = any(is_url(ClassT(name)) for name in prog.classes)
-    crossed = any(site.kind not in (WIDENED, NUMBER) for site in prog.web_sites)
+    crossed = bool(prog.web_sites)
     if not (written or read or prog.web is not None or crossed or JSON_VALUE in prog.classes or urls or prog.email):
         return web.glue
     models = known_models(prog)

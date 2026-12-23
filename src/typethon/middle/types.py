@@ -286,7 +286,7 @@ TEMPORALS: dict[str, NamedT] = {
 
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES}
 JSON_VALUE = "JsonValue"
-WIDENED, NUMBER = "widened", "number"
+WIDENED, NUMBER = "$widened", "$number"
 CHANGED_KIND = "the value was given another type after an earlier test ruled that type out"
 JSONV = ClassT(JSON_VALUE)
 FALSE = LitT("bool", (False,))

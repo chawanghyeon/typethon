@@ -11,6 +11,7 @@ from typethon.middle.program import (
     SET_OPERATORS,
     UNFINISHED,
     CallTarget,
+    DerivedFn,
     Destructure,
     Extern,
     FunctionValue,
@@ -498,7 +499,7 @@ class Builder(PlaceBuilder):
         self.emit_call(Intrinsic.NONEMPTY, [self.operand(e)], Place(flag), None, span_of(e))
         return Copy(Place(flag))
 
-    def into_json(self, e: ast.expr, converter: Extern | Intrinsic, dest: Place) -> None:
+    def into_json(self, e: ast.expr, converter: Intrinsic | Extern | DerivedFn, dest: Place) -> None:
         wanted, use, call = self.prog.value_reads.pop(e), self.prog.uses[e], self.next_call()
         taken = e in self.prog.taken_in and not self.shallow_name(e)
         self.prog.uses[e] = Mode.OWN if taken or converter is Intrinsic.EXC_MADE else Mode.READ

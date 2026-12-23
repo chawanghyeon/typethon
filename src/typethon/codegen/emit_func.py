@@ -26,6 +26,7 @@ from typethon.codegen.intrinsics import (
     tuple_fields,
     value_test,
 )
+from typethon.codegen.unions import CONVERSIONS
 from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.format_spec import FormatField
 from typethon.middle.library import DerivedCall
@@ -600,8 +601,9 @@ class FuncEmitter:
     def derived_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, DerivedFn)
         result = NONE if term.destination is None else self.place(term.destination)[1]
-        derived = self.prog.libraries.derived[term.callee.name]
-        made = derived.emit(DerivedCall(types, result, args, term.span.line))
+        name = term.callee.name
+        emit = CONVERSIONS[name] if name in CONVERSIONS else self.prog.libraries.derived[name].emit
+        made = emit(DerivedCall(types, result, args, term.span.line))
         self.derived.update(dict.fromkeys(made.definitions))
         self.includes.update(dict.fromkeys(made.includes))
         self.finish(term, made.call)

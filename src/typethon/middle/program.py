@@ -835,7 +835,7 @@ class Program:
     value_reads: dict[ast.expr, Type] = field(default_factory=dict)
     opened: set[ast.expr] = field(default_factory=set)
     taken_in: set[ast.expr] = field(default_factory=set)
-    json_calls: dict[ast.expr, Extern | Intrinsic] = field(default_factory=dict)
+    json_calls: dict[ast.expr, Intrinsic | Extern | DerivedFn] = field(default_factory=dict)
     scopes: set[ast.Try] = field(default_factory=set)
     lent_items: set[ast.expr] = field(default_factory=set)
     bound_values: dict[ast.expr, FunctionValue] = field(default_factory=dict)

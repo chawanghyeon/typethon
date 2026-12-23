@@ -1,7 +1,7 @@
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
-from typethon.codegen.c_types import c_function, ctype, drop, duplicate, mangle, variants, zero
+from typethon.codegen.c_types import c_function, ctype, drop, mangle, zero
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.json import dropped, read_into
 from typethon.codegen.json_names import writer
@@ -19,22 +19,15 @@ from typethon.codegen.web_readers import (
 from typethon.diagnostics.errors import UsageError
 from typethon.middle.program import INIT, Func, Program, WebSite
 from typethon.middle.types import (
-    BOOL,
-    CHANGED_KIND,
     FLOAT,
-    INT,
     JSONV,
     NONE,
-    NUMBER,
     STR,
-    WIDENED,
     ClassT,
     DictT,
     Type,
-    UnionT,
     components,
     is_copy,
-    present,
     show,
 )
 from typethon.middle.web_model import (
@@ -292,57 +285,9 @@ TYPED: dict[str, Callable[[str, Type], str]] = {
 }
 
 
-def raised_change(t: Type) -> str:
-    return f'tt_raise(TT_RUNTIME_ERROR, "{CHANGED_KIND}", line); return {zero(t)};'
-
-
-def number_held(name: str, site: WebSite) -> str:
-    assert isinstance(site.model, UnionT)
-    param, value = passed(site.model)
-
-    def read(member: Type, field: str) -> str:
-        if member not in (INT, FLOAT, BOOL):
-            return raised_change(site.type)
-        if member == FLOAT and site.type == INT:
-            return f"return tt_float_to_int(u->{field}, line);"
-        return f"return ({ctype(site.type)})u->{field};"
-
-    head = f"static {ctype(site.type)} tt_web_{name}({param}, int line)"
-    return f"{head} {{ (void)line; {ctype(site.model)} *u = {value}; {variants(site.model, read, 'u->tag')} }}"
-
-
-def widened(name: str, site: WebSite) -> str:
-    source, target = site.model, site.type
-    held, taken = present(source), present(target)
-    assert source is not None and held is not None and isinstance(taken, UnionT)
-    param, value = passed(source)
-
-    def kept(member: Type, place: str) -> str:
-        if member not in taken.members:
-            return raised_change(target)
-        i = taken.members.index(member)
-        copied = duplicate(member, place)
-        made = f"({ctype(taken)}){{{i}, .m{i} = {copied}}}"
-        return f"return {made if taken == target else f'tt_some_{mangle(target)}({made})'};"
-
-    absent, inner = "", "p"
-    if held != source:
-        nothing = f"return {zero(target)};" if taken != target else raised_change(target)
-        absent, inner = f"if (!p->has) {{ {nothing} }} ", f"tt_val_{mangle(source)}(p)"
-    head = f"static {ctype(target)} tt_web_{name}({param}, int line)"
-    start = f"{ctype(source)} *p = {value}; {absent}{ctype(held)} *u = {inner};"
-    rest = kept(held, "(*u)")
-    if isinstance(held, UnionT):
-        rest = variants(held, lambda member, name: kept(member, f"u->{name}"), "u->tag")
-    return f"{head} {{ (void)line; {start} {rest} }}"
-
-
-HELD: dict[str, Callable[[str, WebSite], str]] = {"to_json": to_json, NUMBER: number_held, WIDENED: widened}
-
-
 def typed_function(name: str, site: WebSite) -> str:
-    if site.kind in HELD:
-        return HELD[site.kind](name, site)
+    if site.kind == "to_json":
+        return to_json(name, site)
     if site.kind in TYPED:
         return TYPED[site.kind](name, site.type)
     if site.kind == "send":

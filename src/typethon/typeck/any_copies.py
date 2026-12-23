@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
-from typethon.middle.program import Extern, Func
+from typethon.middle.program import DerivedFn, Extern, Func
 from typethon.middle.types import JSONV, NONE, DictT, Kind, ListT, Mode, Type, UnionT, immutable, present
 from typethon.syntax.astutil import (
     changes_part,
@@ -100,7 +100,7 @@ class AnyCopies(CheckContext):
 
     def takes_whole(self, e: ast.expr) -> bool:
         target = self.value_reads.get(e)
-        if target is None or not isinstance(self.json_calls.get(e), Extern) or immutable(self.types[e]):
+        if target is None or not isinstance(self.json_calls.get(e), Extern | DerivedFn) or immutable(self.types[e]):
             return False
         if present(target) == JSONV:
             return self.types[e] != JSONV and any(map(is_place, leaves(e)))
@@ -112,7 +112,7 @@ class AnyCopies(CheckContext):
 
     def copied_table(self, e: ast.expr) -> bool:
         target = self.value_reads.get(e)
-        read = isinstance(self.json_calls.get(e), Extern) and e not in self.taken_in
+        read = isinstance(self.json_calls.get(e), Extern | DerivedFn) and e not in self.taken_in
         return read and target is not None and target != JSONV and holds_table(target)
 
     def reject_changed_copies(self, func: Func) -> None:

@@ -1,0 +1,66 @@
+from collections.abc import Callable
+
+from typethon.codegen.c_types import ctype, duplicate, mangle, passed, variants, zero
+from typethon.middle.library import CText, DerivedCall
+from typethon.middle.types import BOOL, CHANGED_KIND, FLOAT, INT, NUMBER, WIDENED, Type, UnionT, present
+
+
+def raised_change(t: Type) -> str:
+    return f'tt_raise(TT_RUNTIME_ERROR, "{CHANGED_KIND}", line); return {zero(t)};'
+
+
+def number_held(name: str, source: Type, target: Type) -> str:
+    assert isinstance(source, UnionT)
+    param, value = passed(source, "v")
+
+    def read(member: Type, field: str) -> str:
+        if member not in (INT, FLOAT, BOOL):
+            return raised_change(target)
+        if member == FLOAT and target == INT:
+            return f"return tt_float_to_int(u->{field}, line);"
+        return f"return ({ctype(target)})u->{field};"
+
+    head = f"static {ctype(target)} {name}({param}, int line)"
+    return f"{head} {{ (void)line; {ctype(source)} *u = {value}; {variants(source, read, 'u->tag')} }}"
+
+
+def widened(name: str, source: Type, target: Type) -> str:
+    held, taken = present(source), present(target)
+    assert held is not None and isinstance(taken, UnionT)
+    param, value = passed(source, "v")
+
+    def kept(member: Type, place: str) -> str:
+        if member not in taken.members:
+            return raised_change(target)
+        i = taken.members.index(member)
+        copied = duplicate(member, place)
+        made = f"({ctype(taken)}){{{i}, .m{i} = {copied}}}"
+        return f"return {made if taken == target else f'tt_some_{mangle(target)}({made})'};"
+
+    absent, inner = "", "p"
+    if held != source:
+        nothing = f"return {zero(target)};" if taken != target else raised_change(target)
+        absent, inner = f"if (!p->has) {{ {nothing} }} ", f"tt_val_{mangle(source)}(p)"
+    head = f"static {ctype(target)} {name}({param}, int line)"
+    start = f"{ctype(source)} *p = {value}; {absent}{ctype(held)} *u = {inner};"
+    rest = kept(held, "(*u)")
+    if isinstance(held, UnionT):
+        rest = variants(held, lambda member, name: kept(member, f"u->{name}"), "u->tag")
+    return f"{head} {{ (void)line; {start} {rest} }}"
+
+
+def converted(write: Callable[[str, Type, Type], str], kind: str, call: DerivedCall) -> CText:
+    (source,) = call.types
+    name = f"tt_{kind}_{mangle(source)}_to_{mangle(call.result)}"
+    return CText(f"{name}({call.args[0]}, {call.line})", (write(name, source, call.result),))
+
+
+def held_number(call: DerivedCall) -> CText:
+    return converted(number_held, "number", call)
+
+
+def widening(call: DerivedCall) -> CText:
+    return converted(widened, "widened", call)
+
+
+CONVERSIONS = {NUMBER: held_number, WIDENED: widening}

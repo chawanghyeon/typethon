@@ -121,6 +121,7 @@ layers = [
     "emit_frames",
     "async_generators",
     "emit_func",
+    "unions",
     "callables",
     "exports",
     "generators",

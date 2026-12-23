@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Note, error_at, error_in, help_only, span_of
 from typethon.lowering.inherit import Copies
-from typethon.middle.program import UNFINISHED, CallTarget, Func, InstanceOf, Rewrite, WebSite
+from typethon.middle.program import UNFINISHED, CallTarget, DerivedFn, Func, InstanceOf, Rewrite
 from typethon.middle.special import family, shown_by_class
 from typethon.middle.types import (
     BOOL,
@@ -240,7 +240,7 @@ class Dispatch(CheckContext):
             return None
         if not {plain(m) for m in self.held_members(e.args[0], t)} <= {INT, FLOAT, BOOL}:
             return None
-        self.calls[e] = self.shared_site(WebSite(NUMBER, 0, result, t))
+        self.calls[e] = DerivedFn(NUMBER)
         return result
 
     def widened(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
@@ -257,7 +257,8 @@ class Dispatch(CheckContext):
         )
         if not all(m == NONE or immutable(m) or (not lasting and json_shaped(m, set())) for m in held):
             return None
-        return self.json_site(e, WebSite(WIDENED, 0, expected, t), expected)
+        self.json_calls[e], self.value_reads[e] = DerivedFn(WIDENED), expected
+        return expected
 
     def tested_class(self, value: ast.expr, t: Type, cls: str) -> str:
         if isinstance(t, OptT) and (isinstance(t.inner, DynT | UnionT) or t.inner == JSONV):
