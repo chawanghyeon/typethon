@@ -146,6 +146,9 @@ class Statements(CheckContext):
         if isinstance(target, ast.Subscript) and self.partial_kind(target.value, ast.Dict) is not None:
             return False
         base = self.owner_type(target)
+        decl = self.typed_decl(base)
+        if decl is not None and base is not None and isinstance(target, ast.Subscript):
+            return self.typed_store(target, base, decl, value)
         if base is not None and self.item_change(target, base, "__setitem__", [value]):
             return True
         setter = None if base is None else self.property_setter(target, base)
@@ -172,10 +175,15 @@ class Statements(CheckContext):
             return False
         if isinstance(target.slice, ast.Slice):
             raise error_at(target, Code.INVALID_INDEX, f"`{name}` takes one key, not a slice")
-        call = self.operator_call(target, name, target.value, [target.slice, *values], base)[0]
-        self.reflected |= {call} if values else set()
-        self.rewrites[target] = Rewrite(call)
+        self.set_through(target, base, name, [target.slice, *values], bool(values))
         return True
+
+    def set_through(
+        self, target: ast.Subscript, base: Type, name: str, given: list[ast.expr], reflected: bool = False
+    ) -> None:
+        call = self.operator_call(target, name, target.value, given, base)[0]
+        self.reflected |= {call} if reflected else set()
+        self.rewrites[target] = Rewrite(call)
 
     def is_swap(self, s: ast.Assign) -> bool:
         target, value = s.targets[0], s.value
@@ -426,6 +434,7 @@ class Statements(CheckContext):
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
         self.keep_root(s)
+        self.typed_augmented(s.target)
         if self.set_by_method(s.target) or self.operator_augmented(s):
             self.augmented_assignment(s)
             return

@@ -154,7 +154,7 @@ class Framing(Transformer):
         if not self.stream.typed:
             return intrinsic_call("line", [value, placed(ast.Constant(0), value)], value)
         shown = tree_text(self.stream.item) if self.stream.item is not None else ""
-        details = [placed(ast.Constant(part), value) for part in (shown, self.flags, 0)]
+        details = [placed(ast.Constant(part), value) for part in (shown, self.flags)]
         return intrinsic_call("line_typed", [value, *details], value)
 
 

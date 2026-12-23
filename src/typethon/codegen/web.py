@@ -158,7 +158,8 @@ def reshaped(t: Type, model: Type, value: str, final: str) -> str:
 
 
 def modeled(site: WebSite) -> Type | None:
-    return None if site.kind != "respond" or site.model in (None, site.type, NONE) else site.model
+    reshapes = site.kind in ("respond", "dump", "fielded") and site.type != RESPONSE
+    return None if not reshapes or site.model in (None, site.type, NONE) else site.model
 
 
 def text_type(spec: RouteSpec, site: WebSite) -> str | None:
@@ -214,13 +215,15 @@ def writing(body: str) -> str:
     return f"tt_writing was = tt_writing_begin(); {body} tt_writing_set(&was);"
 
 
-def written(t: Type, mode: str, flags: int = 0) -> tuple[str, str]:
+def written(site: WebSite, mode: str, flags: int = 0) -> tuple[str, str]:
+    t, model = site.type, modeled(site)
     param, value = passed(t)
-    return param, writing(moded_write(mode, flags, f"{writer(t)}(&out, {value});"))
+    write = moded_write(mode, flags, f"{writer(model or t)}(&out, {value if model is None else '&r'});")
+    return param, writing(write if model is None else reshaped(t, model, value, write))
 
 
-def dumped(name: str, t: Type, mode: str, flags: int = 0) -> str:
-    param, write = written(t, mode, flags)
+def dumped(name: str, site: WebSite, mode: str, flags: int = 0) -> str:
+    param, write = written(site, mode, flags)
     head = f"static tt_str tt_web_{name}({param}, int line)"
     spaces = (
         "tt_str j = tt_text_take(&out); tt_str s = tt_web_dumps(&j, -1, true, false, line); tt_drop_str(&j); return s;"
@@ -344,12 +347,12 @@ def typed_function(name: str, site: WebSite) -> str:
         return TYPED[site.kind](name, site.type)
     if site.kind == "send":
         return sent_response(name, None)
-    return dumped(name, site.type, MODES.get(site.kind, PYDANTIC), site.k)
+    return dumped(name, site, MODES.get(site.kind, PYDANTIC), site.k)
 
 
 def lined(prog: Program, name: str, site: WebSite) -> str:
     model = site.k == 1 and isinstance(site.type, ClassT) and site.type.name in prog.models
-    return dumped(name, site.type, PYDANTIC if model else LINE)
+    return dumped(name, site, PYDANTIC if model else LINE)
 
 
 def site_function(prog: Program, server: WebServer | None, name: str, site: WebSite) -> str:
@@ -395,6 +398,9 @@ def cross(prog: Program, server: WebServer | None, out: Crossing, name: str, sit
         RESPONSE,
     ):
         out.written.append(site.type)
+        model = modeled(site)
+        out.read += [model] if model is not None else []
+        out.written += [model] if model is not None else []
         if site.kind == "respond":
             assert server is not None
             cross_answer(prog, server.specs[site.k], out, name, site)
@@ -403,9 +409,6 @@ def cross(prog: Program, server: WebServer | None, out: Crossing, name: str, sit
 def cross_answer(prog: Program, spec: RouteSpec, out: Crossing, name: str, site: WebSite) -> None:
     check_style(prog, spec.style, site.type)
     model = modeled(site)
-    if model is not None:
-        out.read.append(model)
-        out.written.append(model)
     if fields_of(spec.flags) is not None:
         out.subsets.append(subset(prog, name, spec.flags, site.type if model is None else model))
 

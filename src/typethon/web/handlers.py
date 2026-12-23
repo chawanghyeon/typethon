@@ -1,7 +1,7 @@
 import ast
 import json
 import math
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from typethon.middle.web_model import ModelFlags, ParamKind, RouteParam, RouteSpec
@@ -73,16 +73,18 @@ def written_keys(e: ast.Dict) -> bool:
 
 
 class JsonText:
-    def __init__(self, ann: ast.expr | None, python: bool, explicit: bool = False) -> None:
+    def __init__(self, ann: ast.expr | None, python: bool, explicit: bool = False, lenient: bool = False) -> None:
         self.ann = None if ann is None else unquoted(ann)
         self.python = python
         self.kind = "fielded" if explicit else "dump"
+        self.lenient = int(lenient)
 
     def leaf(self, e: ast.expr, ann: ast.expr | None) -> list[Part]:
         e = kept_items(e)
         if self.python:
             return [intrinsic_call("json", [e], e)]
-        return [intrinsic_call(self.kind, [e, literal_node(tree_text(ann) if ann is not None else "", e)], e)]
+        shown = tree_text(ann) if ann is not None else ""
+        return [intrinsic_call(self.kind, [e, literal_node(shown, e), literal_node(self.lenient, e)], e)]
 
     def literal(self, e: ast.Constant, ann: ast.expr | None) -> bool:
         if ann is None:
@@ -182,7 +184,7 @@ class RouteReturns(OwnStatements):
     def answer(self, value: ast.expr) -> ast.Call:
         request = loaded(self.request, value)
         if self.plain and composed(value):
-            text = JsonText(self.returns, self.python, self.spec.explicit).text(value)
+            text = JsonText(self.returns, self.python, self.spec.explicit, self.lenient).text(value)
             return intrinsic_call("text", [request, text, *self.details(value)], value)
         context = self.returns if self.returns is not None else spec_model(self.spec) if blank(value) else None
         ann = literal_node(tree_text(context) if context is not None else "", value)
@@ -202,7 +204,6 @@ def handler_annotation(ann: ast.expr, p: RouteParam) -> ast.expr:
 @dataclass
 class Handling:
     models: set[str]
-    reshaped: Collection[str]
     live: bool = False
     defs: Mapping[str, ast.AST] = field(default_factory=dict)
     streams: bool = False
@@ -262,7 +263,6 @@ def handler_of(node: Function, spec: RouteSpec, index: int, handling: Handling) 
     handling.streams = handling.streams or placing.streams()
     returns = RouteReturns(spec, index - 1, made_node.returns, handling.models)
     returns.placing = placing
-    returns.plain = returns.plain and f"{HANDLER}{index}" not in handling.reshaped
     returns.request = request.arg
     body = replaced_in(body, returns)
     if falls_through(body):

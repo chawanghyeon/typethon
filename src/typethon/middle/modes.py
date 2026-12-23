@@ -44,8 +44,6 @@ class Modes:
     owning: set[tuple[str, str]] = field(default_factory=set)
     reread: set[Span] = field(default_factory=set)
     moved: set[Span] = field(default_factory=set)
-    reshaped: set[str] = field(default_factory=set)
-    keyed: dict[Span, str] = field(default_factory=dict)
     relying: dict[str, str] = field(default_factory=dict)
 
     def lent_by(self, func: str) -> RefMode:

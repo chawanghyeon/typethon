@@ -1,5 +1,4 @@
 import ast
-from collections.abc import Collection
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
@@ -904,9 +903,7 @@ def finds_app(tree: ast.Module, unit: Unit) -> bool:
     return any(isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI" for n in walk(tree))
 
 
-def collect_web(
-    tree: ast.Module, errors: Diagnostics, reshaped: Collection[str] = (), renames: dict[str, str] | None = None
-) -> WebServer | None:
+def collect_web(tree: ast.Module, errors: Diagnostics, renames: dict[str, str] | None = None) -> WebServer | None:
     unit = unit_of(tree)
     if not finds_app(tree, unit):
         return None
@@ -919,7 +916,6 @@ def collect_web(
     kept = scanner.run(tree)
     errors.abort_if_errors()
     program = scanner.program(kept)
-    program.reshaped = reshaped
     errors.abort_if_errors()
     with errors.within():
         lower_state(program)

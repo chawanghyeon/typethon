@@ -28,7 +28,6 @@ class WebProgram:
     unit: Unit
     body: list[ast.stmt]
     scheduled: Scheduled
-    reshaped: Collection[str] = ()
     module_state: list[ast.stmt] = field(default_factory=list)
     state_source: str = ""
     starting: list[ast.stmt] = field(default_factory=list)

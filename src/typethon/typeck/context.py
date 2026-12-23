@@ -540,6 +540,17 @@ class CheckContext(ABC):
     def typed_read(self, e: ast.Attribute, base: Type, t: Type) -> Type: ...
 
     @abstractmethod
+    def set_through(
+        self, target: ast.Subscript, base: Type, name: str, given: list[ast.expr], reflected: bool = False
+    ) -> None: ...
+
+    @abstractmethod
+    def typed_augmented(self, target: ast.expr) -> None: ...
+
+    @abstractmethod
+    def typed_store(self, target: ast.Subscript, base: Type, decl: TypedDecl, value: ast.expr) -> bool: ...
+
+    @abstractmethod
     def typed_delete(self, target: ast.Subscript, decl: TypedDecl) -> None: ...
 
     @abstractmethod

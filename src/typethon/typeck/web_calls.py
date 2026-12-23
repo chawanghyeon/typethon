@@ -271,9 +271,6 @@ class WebCalls(CheckContext):
         got = self.expr(e, wanted, Mode.READ)
         fits = got in (wanted, RESPONSE) or (lenient and wanted is not None and reshapable(got, wanted))
         if wanted is not None and not fits:
-            if reshapable(got, wanted) and self.current().name not in self.module.modes.reshaped:
-                self.module.modes.reshaped.add(self.current().name)
-                raise CompileError()
             raise error_at(e, Code.INVALID_RETURN_TYPE, f"the route must return {show(wanted)}, got {show(got)}")
         return got
 
@@ -323,14 +320,14 @@ class WebCalls(CheckContext):
         return self.dumped(e, "fielded")
 
     def dumped(self, e: ast.Call, kind: str) -> Type:
-        value, annotation = e.args
-        self.site(e, WebSite(kind, 0, self.described(value, annotation)), [value])
+        value, annotation, lenient = e.args
+        t = self.described(value, annotation, number_of(lenient) == 1)
+        self.site(e, WebSite(kind, 0, t, self.web_type(annotation)), [value])
         return STR
 
     def web_line_typed(self, e: ast.Call, expected: Type | None) -> Type:
-        value, annotation, flags, lenient = e.args
-        t = self.described(value, annotation, number_of(lenient) == 1)
-        self.site(e, WebSite("line_typed", number_of(flags), t), [value])
+        value, annotation, flags = e.args
+        self.site(e, WebSite("line_typed", number_of(flags), self.described(value, annotation)), [value])
         return STR
 
     def web_line(self, e: ast.Call, expected: Type | None) -> Type:

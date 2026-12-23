@@ -1,34 +1,22 @@
 import ast
-from functools import cached_property
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Fix, Span, error_at, help_only, span_of
-from typethon.middle.typed_keys import KEYED, METHODS, REFUSED_METHODS, TypedDecl, TypedKey
-from typethon.middle.types import NONE, ClassT, DictT, Mode, OptT, Type, present, show
-from typethon.models.typed_dicts import METHOD_NAMES, PICKED, display_call, key_in, known_key
-from typethon.syntax.astutil import string_literal, tests_membership
+from typethon.diagnostics.errors import Fix, error_at, help_only
+from typethon.middle.typed_keys import DEL, KEYED, METHODS, PUT, REFUSED_METHODS, TypedDecl, TypedKey
+from typethon.middle.types import ClassT, DictT, Mode, OptT, Type, present, show
+from typethon.models.typed_dicts import METHOD_NAMES, PICKED, display_call, key_in, known_key, setter_name
+from typethon.syntax.astutil import string_literal, tests_membership, write_as
+from typethon.syntax.walk import copied
 from typethon.typeck.context import CheckContext, Narrowed
 
-UNSEEN = "this use of the TypedDict `{name}` could not be rewritten; write it on a line of its own"
 CLOSED = 'the keys of `{name}` are strings written in the code, as `m["{key}"]`, so each access names one field'
 LOOP = "to visit every key, loop over `m.items()` where all the values share a type, or read each key by name"
 
 
 class TypedCalls(CheckContext):
-    @cached_property
-    def typed_known(self) -> set[Span]:
-        return set(self.module.modes.keyed)
-
     def typed_decl(self, t: Type | None) -> TypedDecl | None:
         found = present(t)
         return self.module.typed_dicts.get(found.name) if isinstance(found, ClassT) else None
-
-    def learn_typed(self, e: ast.AST, decl: TypedDecl) -> None:
-        span = span_of(e)
-        if span in self.typed_known:
-            raise error_at(e, Code.UNSUPPORTED_SYNTAX, UNSEEN.format(name=decl.name))
-        self.module.modes.keyed[span] = decl.name
-        self.errors.broken.add(self.current().node)
 
     def literal_key(self, part: ast.expr, at: ast.AST, decl: TypedDecl) -> TypedKey:
         text = string_literal(part)
@@ -45,10 +33,34 @@ class TypedCalls(CheckContext):
         key = self.literal_key(e.slice, e, decl)
         if not isinstance(e.ctx, ast.Load):
             self.writable(e, decl, key)
-        self.learn_typed(e, decl)
+            self.refuse_optional(e, key)
+        return self.typed_field(e, base, key)
+
+    def typed_field(self, e: ast.Subscript, base: Type, key: TypedKey) -> Type:
+        write_as(e, copied(e))
         object.__setattr__(e, "__class__", ast.Attribute)
-        vars(e).update(attr=key.name)
+        vars(e).update({"attr": key.name, KEYED: True})
         return self.stored_type(e, base)
+
+    def refuse_optional(self, at: ast.AST, key: TypedKey) -> None:
+        if not key.required:
+            message = f"the key `{key.name}` may be missing, so it is set or removed by a statement of its own"
+            raise error_at(at, Code.UNSUPPORTED_SYNTAX, message)
+
+    def typed_augmented(self, target: ast.expr) -> None:
+        base = self.owner_type(target)
+        decl = self.typed_decl(base)
+        if decl is not None and base is not None and isinstance(target, ast.Subscript):
+            key = self.literal_key(target.slice, target, decl)
+            self.writable(target, decl, key)
+            self.typed_field(target, base, key)
+
+    def typed_store(self, target: ast.Subscript, base: Type, decl: TypedDecl, value: ast.expr) -> bool:
+        key = self.literal_key(target.slice, target, decl)
+        self.writable(target, decl, key)
+        if not key.required:
+            self.set_through(target, base, f"{PUT}{key.name}", [value], True)
+        return not key.required
 
     def writable(self, at: ast.AST, decl: TypedDecl, key: TypedKey) -> None:
         if key.readonly:
@@ -77,8 +89,7 @@ class TypedCalls(CheckContext):
     def typed_delete(self, target: ast.Subscript, decl: TypedDecl) -> None:
         key = self.literal_key(target.slice, target, decl)
         self.removable(target, decl, key)
-        self.learn_typed(target, decl)
-        self.types[target] = self.value_type(decl, key)
+        self.set_through(target, ClassT(decl.name), f"{DEL}{key.name}", [])
 
     def typed_display(self, e: ast.Dict, expected: Type | None, use: Mode) -> Type | None:
         decl = self.typed_decl(expected)
@@ -89,7 +100,6 @@ class TypedCalls(CheckContext):
         if missing:
             message = f"`{decl.name}` needs the key `{missing[0]}`"
             raise error_at(e, Code.INVALID_ARGUMENTS, message, help_only(f'add `"{missing[0]}": ...` to the display'))
-        self.learn_typed(e, decl)
         call = display_call(e, decl)
         object.__setattr__(e, "__class__", ast.Call)
         vars(e).update(func=call.func, args=call.args, keywords=call.keywords)
@@ -119,7 +129,8 @@ class TypedCalls(CheckContext):
         if e.keywords or (f.attr in ("get", "pop") and not 1 <= len(e.args) <= 2):
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`{f.attr}` of `{decl.name}` takes a key written as a string")
         if f.attr == "update" and e.args and isinstance(e.args[0], ast.Dict):
-            return self.typed_update(e, f, decl)
+            self.typed_update(e, f, e.args[0], decl)
+            return None
         self.typed_rename(e, f, decl)
         return None
 
@@ -129,26 +140,23 @@ class TypedCalls(CheckContext):
             key = self.literal_key(e.args[0], e, decl)
             if name == "pop":
                 self.removable(e, decl, key)
-            self.learn_typed(e, decl)
             f.attr = f"{PICKED[name, len(e.args) == 2]}{key.name}"
             e.args = e.args[1:]
         else:
-            self.learn_typed(e, decl)
             f.attr = METHOD_NAMES[name]
         if f"{decl.name}.{f.attr}" not in self.funcs:
             message = f"`{name}` of `{decl.name}` would share or copy a value that is a list or an object"
             raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, message, help_only("read and set each key by name"))
 
-    def typed_update(self, e: ast.Call, f: ast.Attribute, decl: TypedDecl) -> Type:
-        display = e.args[0]
-        assert isinstance(display, ast.Dict)
+    def typed_update(self, e: ast.Call, f: ast.Attribute, display: ast.Dict, decl: TypedDecl) -> None:
+        keys: list[TypedKey] = []
         for k in display.keys:
             if k is None:
                 raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`update` takes a display that names each key")
-            key = self.literal_key(k, k, decl)
-            self.writable(k, decl, key)
-        self.learn_typed(e, decl)
-        return NONE
+            keys.append(self.literal_key(k, k, decl))
+            self.writable(k, decl, keys[-1])
+        f.attr = setter_name(keys)
+        e.args = display.values
 
     def typed_narrowing(self, test: ast.expr) -> tuple[Narrowed, Narrowed] | None:
         if not tests_membership(test):

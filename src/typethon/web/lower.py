@@ -277,7 +277,7 @@ class RouteWriter:
             return socket_handler_of(node, self.spec, self.index)
         if self.spec.stream is not None:
             node = self.streamed(node, self.spec.stream)
-        handling = Handling(program.unit.models, program.reshaped, self.live, program.unit.defs)
+        handling = Handling(program.unit.models, self.live, program.unit.defs)
         handling.typed = self.untyped_dependencies()
         made = handler_of(node, self.spec, self.index, handling)
         if handling.streams and program.app.middleware:
