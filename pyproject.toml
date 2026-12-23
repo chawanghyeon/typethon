@@ -479,6 +479,7 @@ layers = [
     "any_values",
     "web_calls",
     "context",
+    "choices",
 ]
 
 [[tool.importlinter.contracts]]

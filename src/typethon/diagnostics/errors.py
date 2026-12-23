@@ -116,6 +116,13 @@ def edit_in(edit: Edit, home: int | None, import_lines: dict[int, int], renames:
     return Edit(span, restore(edit.content, renames))
 
 
+@dataclass(frozen=True)
+class Mark:
+    found: int
+    broken: frozenset[ast.AST]
+    raised: bool
+
+
 class Diagnostics:
     def __init__(self) -> None:
         self.found: list[Diagnostic] = []
@@ -165,6 +172,14 @@ class Diagnostics:
 
     def forget(self, followers: list[Diagnostic]) -> None:
         self.found = [d for d in self.found if self.outside_library(d) not in followers]
+
+    def mark(self) -> Mark:
+        return Mark(len(self.found), frozenset(self.broken), self.raised)
+
+    def undo(self, mark: Mark) -> None:
+        del self.found[mark.found :]
+        self.broken &= mark.broken
+        self.raised = mark.raised
 
     def restart(self) -> None:
         self.floor = len(self.found)

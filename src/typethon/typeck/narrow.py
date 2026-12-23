@@ -35,6 +35,7 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.walk import walk
 from typethon.typeck.any_values import whole_path
+from typethon.typeck.choices import Again
 from typethon.typeck.context import CheckContext, LoopExits, Narrowed, R
 
 ASSIGNED = ".="
@@ -313,7 +314,7 @@ class Narrowing(CheckContext):
         return end
 
     def stable_keys(self, body: list[ast.stmt]) -> Narrowed:
-        if span_of(body[0]) in self.module.modes.unstable:
+        if span_of(body[0]) in self.choices.unstable:
             return {}
         stored = {self.stored_key(n) for s in body for n in walk(s) if is_store(n)}
         return {k: t for k, t in self.narrowed.items() if k in stored and k in self.current().vars}
@@ -321,8 +322,8 @@ class Narrowing(CheckContext):
     def verify_stable(self, body: list[ast.stmt], stable: Narrowed, ends: list[Narrowed | None]) -> None:
         held = [end for end in ends if end is not None]
         if any(end.get(key) != t for key, t in stable.items() for end in held):
-            self.module.modes.unstable.add(span_of(body[0]))
-            raise CompileError()
+            self.choices.unstable.add(span_of(body[0]))
+            raise Again()
 
     def after_loop(self, s: ast.While, end: Narrowed | None, exits: LoopExits) -> None:
         states = [*([] if end is None or endless(s) else [end]), *exits.breaks]

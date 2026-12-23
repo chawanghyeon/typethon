@@ -46,13 +46,9 @@ class Modes:
     owning: set[tuple[str, str]] = field(default_factory=set)
     reread: set[Span] = field(default_factory=set)
     moved: set[Span] = field(default_factory=set)
-    loose: set[Span] = field(default_factory=set)
     reshaped: set[str] = field(default_factory=set)
-    strict: set[Span] = field(default_factory=set)
     returns: dict[str, Type] = field(default_factory=dict)
     widened: list[str] = field(default_factory=list)
-    unstable: set[Span] = field(default_factory=set)
-    optional: dict[tuple[str, str], Type] = field(default_factory=dict)
     functions: set[tuple[str, str]] = field(default_factory=set)
     keyed: dict[Span, str] = field(default_factory=dict)
     tables: dict[str, Type] = field(default_factory=dict)
@@ -63,9 +59,6 @@ class Modes:
     def widen(self, func: str, t: Type) -> None:
         self.returns[func] = t
         self.widened.append(func)
-
-    def borrows(self, func: str, name: str) -> bool:
-        return (func, name) in self.borrowing - self.owning
 
     def lent_by(self, func: str) -> RefMode:
         if func.replace(CHANGING_COPY, "") in self.refused:

@@ -91,6 +91,7 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 | `typeck/number_methods.py` | the methods of `int` and `float` (`bit_length`, `to_bytes`, `as_integer_ratio`, `hex` and the rest), `int.from_bytes`, `float.fromhex`, the reads of `real`, `imag`, `numerator` and `denominator`, and the refusal of `str.maketrans` outside `translate`, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/typed_dict_calls.py` | each `m["key"]`, `m.get("key")`, `del m["key"]`, dict display and `"key" in m` test of a `TypedDict`, read where the checker sees the type: the key is checked against the class, the site is recorded in `Modes.keyed` and the front end runs again, so `models/typed_dicts.py` rewrites it, mixed into the checker | mypy `typeddict.py` |
 | `typeck/web_calls.py` | the types of the `$web_...` calls the web stages write, mixed into the checker | |
+| `typeck/choices.py` | what the checker learns about the locals of one function while it checks it: which borrow, own or may be `None`, and which displays hold `Any`; when it learns one, what the function's check recorded is undone and that function alone is checked again | `rustc_hir_typeck` fallback, mypy `partial types` |
 | `typeck/context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
 
 ### `stdlib/`

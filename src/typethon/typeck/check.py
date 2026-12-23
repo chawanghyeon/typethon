@@ -93,6 +93,7 @@ from typethon.typeck.any_values import AnyValues
 from typethon.typeck.assignments import VIEWED, Assignments, needs_optional
 from typethon.typeck.awaits import Awaits
 from typethon.typeck.callee import Callee
+from typethon.typeck.choices import Choices, check_until_settled, tables_of
 from typethon.typeck.collect import (
     PINNED,
     RESERVED,
@@ -204,8 +205,8 @@ class Checker(
     reading_values: list[ast.ClassDef]
 
     def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
-        self.errors, self.module = errors, module
-        self.exceptions, self.thrown = module.bases(), {}
+        self.errors, self.module, self.exceptions, self.thrown = errors, module, module.bases(), {}
+        self.choices, self.lent_tables = Choices(), tables_of(module, lowered, resolved)
         self.start_displays()
         self.classes: dict[str, Class] = {}
         self.funcs: dict[str, Func] = {}
@@ -398,7 +399,7 @@ class Checker(
             return
         self.checked.add(func.name)
         with self.errors.within(func.node, self.copies.get(func.node)):
-            self.check_body(func)
+            check_until_settled(self, func, self.check_body)
 
     @contextmanager
     def aside(self) -> Generator[None]:
@@ -576,7 +577,7 @@ class Checker(
     def constructor_fields(self, node: ast.ClassDef) -> None:
         func = self.funcs[f"{node.name}.__init__"]
         with self.errors.within(func.node):
-            self.check_body(func)
+            check_until_settled(self, func, self.check_body)
             if func.node in self.errors.broken:
                 raise CompileError()
             self.checked.add(func.name)

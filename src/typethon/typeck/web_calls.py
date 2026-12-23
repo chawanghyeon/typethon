@@ -53,6 +53,7 @@ from typethon.syntax.astutil import (
     placed,
     string_literal,
 )
+from typethon.typeck.choices import Again
 from typethon.typeck.context import CheckContext
 from typethon.web.handlers import HANDLER
 
@@ -429,14 +430,14 @@ class WebCalls(CheckContext):
         return temporal(t) or t in (BYTES, DECIMAL, UUID) or isinstance(t, SetT) or self.is_path(t)
 
     def loosened(self, e: ast.expr) -> bool:
-        return span_of(e) in self.module.modes.loose - self.module.modes.strict
+        return span_of(e) in self.choices.loose - self.choices.strict
 
     def loosen(self, e: ast.expr) -> None:
-        modes, span = self.module.modes, span_of(e)
-        if JSON_VALUE not in self.classes or span in modes.strict:
+        made, span = self.choices, span_of(e)
+        if JSON_VALUE not in self.classes or span in made.strict:
             return
-        (modes.strict if span in modes.loose else modes.loose).add(span)
-        raise CompileError()
+        (made.strict if span in made.loose else made.loose).add(span)
+        raise Again()
 
     def mixed_display(self, e: ast.expr, infer: Callable[[Type | None], Type]) -> Type:
         loose = self.loosened(e)

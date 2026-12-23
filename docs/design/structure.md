@@ -311,7 +311,7 @@ B1 is first. B2 to B6 run together, where B2 leaves the files of B5 and B6 to th
 | B5 a route's writer chosen after types (p) | `web/handlers.py`, `collect.py`, `program.py`, `typeck/web_calls.py` | `reshaped` | `tests/web` | todo |
 | B6 `TypedDict` in the checker, `update` as field stores (p) | `typeck/typed_dict_calls.py`, `models/typed_dicts.py`, `middle/typed_keys.py` | `keyed`, its rewrite before types | 17 files that use it | todo |
 | B7 parse and join once | `driver.py`, `resolve/project.py` | file reads inside the loops | same C, time | todo |
-| B8 `optional` and `unstable` in one pass | `typeck/assignments.py`, `typeck/narrow.py` | 2 tables | `tests/run/optionals`, `tests/ui/optionals` | todo |
+| B8 `optional` and `unstable` in one pass | new `typeck/choices.py`; `typeck/assignments.py`, `typeck/narrow.py` | 4 tables | `tests/run/optionals`, `tests/ui/optionals` | done: `optional`, `unstable`, `loose` and `strict` live in `typeck/choices.py`, and one that grows checks that function again, not the program |
 | B9 an immutable value is a copy to the checker and a reference in MIR where nothing changes it | `typeck/assignments.py`, `loops.py`, new `mir/sharing.py`, `mir/check_bodies.py` | `taking`, `lent`, `LoopKind.COPIED`, `own_copies` | `tests/run/ownership`, sanitizers, `bench/run.py` | done: 272 s of CPU for all programs instead of 295 s, no text copied that was not before; a body whose borrow is in the way of a change is borrow-checked again, without the front end |
 | B10 borrow or own by the table of section 5 | new `mir/locals.py`; `typeck/assignments.py`, `mir/build*.py` | `borrowing`, `owning` | the same, and `tests/fuzz` | todo |
 

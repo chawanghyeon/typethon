@@ -54,6 +54,7 @@ from typethon.syntax.astutil import (
     takes_slice,
 )
 from typethon.syntax.walk import children, walk
+from typethon.typeck.choices import Again
 from typethon.typeck.collect import (
     mismatch,
 )
@@ -138,7 +139,7 @@ class Assignments(CheckContext):
     def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
         func, var = self.variable(target)
         var = var or self.module_value(target)
-        annot = annot or self.learned_optional(func, target, var) or self.learned_table(func, target, var, value)
+        annot = annot or self.learned_optional(target, var) or self.learned_table(func, target, var, value)
         if self.starts_none(target, value, var, annot) or self.starts_partial(target, value, var, annot):
             return
         if var is None and annot is None and self.bindings.key(target) in self.partial:
@@ -173,32 +174,30 @@ class Assignments(CheckContext):
             self.displays[self.bindings.key(target)] = value
 
     def borrows_slot(self, target: ast.Name) -> bool:
-        return self.module.modes.borrows(self.current().name, self.bindings.key(target))
+        return self.choices.borrows(self.bindings.key(target))
 
     def starts_none(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
         func = self.current()
         if var is not None and var.type == NONE and annot is None and not is_none(value):
-            self.learn_optional(func, target, value)
+            self.learn_optional(target, value)
         if annot is not None or not is_none(value) or func.name == INIT or (var is not None and var.type != NONE):
-            return False
-        if self.borrows_slot(target):
             return False
         self.nones.setdefault(self.bindings.key(target), value)
         self.bind_local(func, target, var, self.read_as(value, NONE))
         return True
 
-    def learned_optional(self, func: Func, target: ast.Name, var: Var | None) -> Type | None:
-        found = self.module.modes.optional.get((func.name, self.bindings.key(target)))
+    def learned_optional(self, target: ast.Name, var: Var | None) -> Type | None:
+        found = self.choices.optional.get(self.bindings.key(target))
         return OptT(found) if found is not None and var is None else None
 
-    def learn_optional(self, func: Func, target: ast.Name, value: ast.expr) -> None:
-        self.remember_optional(func, target, self.stored_value(value, None))
+    def learn_optional(self, target: ast.Name, value: ast.expr) -> None:
+        self.remember_optional(target, self.stored_value(value, None))
 
-    def remember_optional(self, func: Func, target: ast.Name, t: Type) -> None:
-        slot, known = (func.name, self.bindings.key(target)), self.module.modes.optional
-        if t != NONE and not holds_loans(t) and slot not in known:
-            known[slot] = present(t) or t
-            raise CompileError()
+    def remember_optional(self, target: ast.Name, t: Type) -> None:
+        name, known = self.bindings.key(target), self.choices.optional
+        if t != NONE and not holds_loans(t) and name not in known:
+            known[name] = present(t) or t
+            raise Again()
 
     def learn_ahead(self, name: str) -> None:
         func = self.current()
@@ -208,16 +207,16 @@ class Assignments(CheckContext):
         self.looking.add(name)
         try:
             for n in sorted(later, key=lambda n: (n.lineno, n.col_offset)):
-                self.learn_from(func, n)
+                self.learn_from(n)
         finally:
             self.looking.discard(name)
 
-    def learn_from(self, func: Func, s: ast.Assign) -> None:
+    def learn_from(self, s: ast.Assign) -> None:
         try:
             t = stored(self.expr(s.value, None, Mode.READ), s.value)
         except CompileError:
             return
-        self.remember_optional(func, only_name(s), t)
+        self.remember_optional(only_name(s), t)
 
     def gives_value_to(self, s: ast.Assign, name: str) -> bool:
         target = s.targets[0]
@@ -572,10 +571,11 @@ class Assignments(CheckContext):
         return isinstance(value, ast.Attribute | ast.Subscript) and self.is_variable_place(value)
 
     def learn_borrow(self, target: ast.Name, value: ast.expr) -> None:
-        modes, slot = self.module.modes, (self.current().name, self.bindings.key(target))
-        if slot[0] != INIT and slot not in modes.owning and self.lent_leaf(value):
-            modes.borrowing.add(slot)
-            raise CompileError()
+        name = self.bindings.key(target)
+        fixed = self.current().name == INIT or name.startswith(FIELD_LOCAL) or name in self.choices.owning
+        if not fixed and self.lent_leaf(value):
+            self.choices.borrowing.add(name)
+            raise Again()
 
     def lent_leaf(self, value: ast.expr) -> bool:
         parts = leaves(value)
@@ -600,8 +600,8 @@ class Assignments(CheckContext):
         self.bind_borrow(target, value, t)
 
     def own_slot(self, target: ast.Name) -> NoReturn:
-        self.module.modes.owning.add((self.current().name, self.bindings.key(target)))
-        raise CompileError()
+        self.choices.owning.add(self.bindings.key(target))
+        raise Again()
 
     def borrowed_types(self, target: ast.Name, value: ast.expr, declared: Type | None) -> list[Type]:
         if isinstance(value, ast.IfExp):

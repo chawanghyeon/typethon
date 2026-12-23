@@ -46,6 +46,7 @@ from typethon.middle.types import (
     TaskT,
     Type,
 )
+from typethon.typeck.choices import Choices
 from typethon.validate.syntax import Module
 
 Narrowed = dict[str, Type]
@@ -72,6 +73,7 @@ class CheckContext(ABC):
     poisoned: set[str]
     strict: int
     known_modes: int
+    choices: Choices
     partial: dict[str, tuple[ast.Name, ast.expr]]
     defaulted: set[ast.Name]
     classes: dict[str, Class]
