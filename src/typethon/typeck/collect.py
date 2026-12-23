@@ -22,7 +22,6 @@ from typethon.middle.program import (
     Func,
     Param,
     ParamKind,
-    RefMode,
     Var,
     boxed_classes,
     held_classes,
@@ -682,7 +681,7 @@ class Collector(CheckContext):
             if func.ret == INFERRED and owner is not None and node.name in SPECIAL:
                 func.ret = SPECIAL[node.name].result or INFERRED
             func.type_args = self.type_args
-            func.lends = self.module.modes.lent_by(name) if self.can_lend(name, node) else RefMode.NEVER
+            func.lends = self.can_lend(name, node) and self.module.modes.lends(name)
             func.viewing = self.can_lend(name, node) and self.module.modes.views(name)
             if generic:
                 func.patterns = {
@@ -786,7 +785,7 @@ class Collector(CheckContext):
             )
         t = VarTupleT(t) if kind is ParamKind.PACKED else DictT(STR, t) if kind is ParamKind.KWARGS else t
         keywords = kind is ParamKind.KWARGS
-        taken = Mode.OWN if keywords else self.module.modes.of(func.name, arg.arg, mode)
+        taken = Mode.OWN if keywords else mode
         value = None if default is None else self.default_of(func.name, default, t, arg.arg)
         only = bool(vars(arg).get("positional_only"))
         param = Param(arg.arg, t, taken, value, kind, only=only)

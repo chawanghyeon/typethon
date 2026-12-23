@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, import_fix, replaced
-from typethon.middle.program import CallTarget, Func, Intrinsic, Param, RefMode
+from typethon.middle.program import CallTarget, Func, Intrinsic, Param
 from typethon.middle.types import (
     BOOL,
     FLOAT,
@@ -116,7 +116,7 @@ class Awaits(CheckContext):
 
     def lending_coroutine(self, operand: ast.expr) -> Func | None:
         callee = self.made_by(operand)
-        return callee if callee is not None and callee.coroutine and callee.lends is not RefMode.NEVER else None
+        return callee if callee is not None and callee.coroutine and callee.lends else None
 
     def lent_apart(self, call: ast.expr) -> None:
         made = self.made_by(call)
@@ -129,7 +129,7 @@ class Awaits(CheckContext):
             )
         callee = self.lending_coroutine(call)
         if callee is not None:
-            self.module.modes.refuse(callee.name)
+            self.module.modes.refused.add(callee.name)
             raise CompileError()
 
     def awaitable(self, operand: ast.expr) -> CoroT | TaskT:

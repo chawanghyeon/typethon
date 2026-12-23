@@ -2,14 +2,12 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
-    CHANGING_COPY,
     Applicability,
     Fix,
     error_at,
     help_only,
     import_fix,
     replaced,
-    span_of,
 )
 from typethon.expand.dataclass_tools import check_asdict
 from typethon.lowering.file_lowering import PRINT_KEYWORDS, PRINT_SHAPE
@@ -34,7 +32,6 @@ from typethon.middle.program import (
     Keyed,
     Param,
     ParamKind,
-    RefMode,
     Rewrite,
     Taken,
     Taking,
@@ -148,7 +145,7 @@ MODEL_BUILTINS = ("pydantic_dumps", "pydantic_loads")
 
 
 def qualified_name(callee: Func) -> str:
-    name = callee.node.name.replace(CHANGING_COPY, "")
+    name = callee.node.name
     return f"{callee.owner}.{name}" if callee.owner else name
 
 
@@ -548,7 +545,6 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
                 f"`{callee.name}` is a static method",
                 help_only("call it on the class or on a variable"),
             )
-        callee = self.changing_call(e, callee)
         receiver, *params = callee.params
         if isinstance(recv, DynT) and (callee.generator or callee.coroutine or callee.patterns):
             code, why = (
@@ -631,13 +627,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
             self.bind(e, [(p.name, p.default) for p in params], what)
         return self.arguments.get(e, e.args)
 
-    def changing_call(self, e: ast.Call, callee: Func) -> Func:
-        site = self.current().name, span_of(e)
-        return self.funcs.get(f"{callee.name}{CHANGING_COPY}", callee) if site in self.module.modes.changing else callee
-
     def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
-        if callee is not (changing := self.changing_call(e, callee)):
-            return self.invoke(e, changing, changing.params, what)
         self.sqlite_params(e, callee)
         if callee.patterns and callee.template is None:
             return self.call_generic(e, callee, params)
@@ -652,7 +642,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
     def called(self, e: ast.Call, callee: Func) -> Type:
         self.settled(callee, e)
         self.calls[e] = FnDef(callee.name)
-        if callee.lends is not RefMode.NEVER and not callee.coroutine:
+        if callee.lends and not callee.coroutine:
             self.lookups.add(e)
         if callee.viewing and not callee.coroutine:
             self.borrowed.add(e)

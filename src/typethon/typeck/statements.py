@@ -10,7 +10,6 @@ from typethon.middle.program import (
     FunctionValue,
     Keyed,
     Once,
-    RefMode,
     Rewrite,
     Twins,
     Var,
@@ -60,7 +59,6 @@ from typethon.syntax.astutil import (
     is_none,
     is_place,
     may_fall_off,
-    method_call,
     own_nodes,
     placed,
     plain_names,
@@ -554,7 +552,7 @@ class Statements(CheckContext):
         raise Again()
 
     def join_return(self, func: Func, got: Type, value: ast.expr) -> None:
-        if func.node.returns is not None or got == NONE or func.lends is not RefMode.NEVER or func.generator:
+        if func.node.returns is not None or got == NONE or func.lends or func.generator:
             return
         have = func.returned
         none = isinstance(have, OptT) or isinstance(got, OptT)
@@ -586,13 +584,13 @@ class Statements(CheckContext):
             func.node.body.append(placed(ast.Return(placed(ast.Constant(None), end)), end))
 
     def first_return(self, func: Func, value: ast.expr) -> Type:
-        if func.lends is RefMode.NEVER:
+        if not func.lends:
             return self.owned_return(func, value, None)
         lent = not isinstance(value, ast.IfExp) and (self.is_variable_place(value) or self.lends(value))
         if not lent:
-            self.module.modes.refuse(func.name)
+            self.module.modes.refused.add(func.name)
             raise CompileError()
-        return self.expr(value, None, Mode.INOUT if func.lends is RefMode.CHANGE else Mode.READ)
+        return self.expr(value, None, Mode.READ)
 
     def close_return(self, func: Func) -> None:
         if func.returned != INFERRED or self.is_lambda_func(func):
@@ -632,7 +630,7 @@ class Statements(CheckContext):
             raise returns_nothing(func, s)
         if is_none(value):
             self.widen_return(func, ret)
-        if func.lends is not RefMode.NEVER:
+        if func.lends:
             self.lent_return(func, value)
             return
         t = self.owned_return(func, value, ret)
@@ -663,14 +661,11 @@ class Statements(CheckContext):
             self.read_as(value, ret)
             return
         lent = self.is_variable_place(value) or self.lends(value)
-        t = self.expr(value, None, Mode.INOUT if lent and func.lends is RefMode.CHANGE else Mode.READ)
+        t = self.expr(value, None, Mode.READ)
         if not lent or t not in (ret, present(ret)):
             lender = self.called_function(value)
             self.module.modes.rely(func.name, None if lender is None else lender.name)
             raise CompileError()
-        stored = method_call(value)
-        if stored is not None and func.lends is RefMode.CHANGE and self.called_function(value) is None:
-            self.expr(stored[1].value, None, Mode.INOUT)
 
     def stmt_Try(self, s: ast.Try) -> None:
         self.kill_assigned(s.body)

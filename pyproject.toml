@@ -245,6 +245,7 @@ layers = [
     "build_cursors",
     "build_loops",
     "copies",
+    "changing",
     "pointers",
     "sharing",
     "rewrite",

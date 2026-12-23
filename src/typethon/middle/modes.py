@@ -1,96 +1,48 @@
-import ast
 from dataclasses import dataclass, field
 
-from typethon.diagnostics.errors import CHANGING_COPY, Span
 from typethon.middle.contracts import relatives
-from typethon.middle.program import INIT, Func, Program, RefMode
+from typethon.middle.program import INIT, Func, Program
 from typethon.middle.special import SPECIAL
-from typethon.middle.types import Mode
 from typethon.middle.web_model import hook_names
-from typethon.syntax.walk import copied
 
 KEPT = SPECIAL.keys() - {"__getitem__", "__call__"}
-Site = tuple[str, Span]
-Slot = tuple[str, str]
 
 
 @dataclass
 class Wanted:
-    modes: dict[tuple[str, str], Mode] = field(default_factory=dict)
     lending: set[str] = field(default_factory=set)
-    changing: dict[Site, str] = field(default_factory=dict)
     refused: set[str] = field(default_factory=set)
-    failed: set[str] = field(default_factory=set)
 
     def add(self, other: "Wanted") -> None:
-        for name in vars(self):
-            mine, more = getattr(self, name), getattr(other, name)
-            mine.update(more)
+        self.lending |= other.lending
+        self.refused |= other.refused
 
 
 @dataclass
 class Modes:
-    inferred: dict[tuple[str, str], Mode] = field(default_factory=dict)
     lending: set[str] = field(default_factory=set)
     viewing: set[str] = field(default_factory=set)
     refused: set[str] = field(default_factory=set)
-    changing: dict[Site, str] = field(default_factory=dict)
-    fixed: set[str] = field(default_factory=set)
     relying: dict[str, str] = field(default_factory=dict)
 
-    def lent_by(self, func: str) -> RefMode:
-        if func.replace(CHANGING_COPY, "") in self.refused:
-            return RefMode.NEVER
-        if CHANGING_COPY in func:
-            return RefMode.CHANGE
-        if func not in self.lending:
-            return RefMode.NEVER
-        return RefMode.FIXED if written_name(func) in self.fixed else RefMode.READ
+    def lends(self, func: str) -> bool:
+        return func in self.lending - self.refused
 
     def lends_some(self, generic: Func) -> bool:
-        return any(name.startswith(f"{generic.name}(") for name in self.lending) or CHANGING_COPY in generic.name
-
-    def refuse(self, func: str) -> None:
-        if CHANGING_COPY in func:
-            self.fixed.add(written_name(func))
-        else:
-            self.refused.add(func)
-
-    def add_copies(self, tree: ast.Module) -> None:
-        wanted = {written_name(func) for func in self.changing.values()} - self.fixed
-        if wanted:
-            tree.body = with_copies(tree.body, "", wanted)
-            for node in tree.body:
-                if isinstance(node, ast.ClassDef):
-                    node.body = with_copies(node.body, f"{node.name}.", wanted)
-
-    def of(self, func: str, param: str, written: Mode) -> Mode:
-        return self.inferred.get((func, param), written) if written is Mode.READ else written
+        return any(name.startswith(f"{generic.name}(") for name in self.lending)
 
     def learn(self, wanted: Wanted, prog: Program) -> bool:
         before = self.state()
-        for func in wanted.refused:
-            self.refuse(func)
+        self.refused |= wanted.refused
         self.lending |= {func for func in wanted.lending if self.may_lend(func, prog)}
-        self.changing |= {site: func for site, func in wanted.changing.items() if written_name(func) not in self.fixed}
-        for func in [name for name in self.viewing if not self.may_lend(name, prog)]:
-            self.refuse(func)
+        self.refused |= {name for name in self.viewing if not self.may_lend(name, prog)}
         hooks = {name for m in prog.models.values() for name in hook_names(m)}
-        for func in [name for name in self.lending if name in hooks or not self.may_lend(name, prog)]:
-            self.refuse(func)
-        self.inferred |= wanted.modes
+        self.refused |= {name for name in self.lending if name in hooks or not self.may_lend(name, prog)}
         self.lend_on()
-        if self.state() == before:
-            self.fixed |= {
-                written_name(func)
-                for func in wanted.failed
-                if CHANGING_COPY in func and func.replace(CHANGING_COPY, "") not in wanted.failed
-            }
-            self.changing = {site: func for site, func in self.changing.items() if written_name(func) not in self.fixed}
         return self.state() != before
 
     def rely(self, func: str, lender: str | None) -> None:
-        self.refuse(func)
+        self.refused.add(func)
         if lender is not None and lender not in self.lending:
             self.relying[func] = lender
 
@@ -109,7 +61,7 @@ class Modes:
         return True
 
     def views(self, func: str) -> bool:
-        return func in self.viewing and func.replace(CHANGING_COPY, "") not in self.refused
+        return func in self.viewing - self.refused
 
     def view(self, func: Func) -> bool:
         method = func.name.rpartition(".")[2]
@@ -130,19 +82,3 @@ class Modes:
         plain = not (func.generator or (func.receiver and len(relatives(name, prog)) > 1))
         method = name.rpartition(".")[2]
         return plain and name != INIT and method not in KEPT
-
-
-def written_name(func: str) -> str:
-    owner, _, name = func.partition("(")[0].replace(CHANGING_COPY, "").rpartition(".")
-    return f"{owner.partition('[')[0]}.{name}" if owner else name
-
-
-def with_copies(body: list[ast.stmt], owner: str, wanted: set[str]) -> list[ast.stmt]:
-    made: list[ast.stmt] = []
-    for node in body:
-        made.append(node)
-        if isinstance(node, ast.FunctionDef) and f"{owner}{node.name}" in wanted:
-            changing = copied(node)
-            changing.name += CHANGING_COPY
-            made.append(changing)
-    return made

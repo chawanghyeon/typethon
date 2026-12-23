@@ -15,7 +15,6 @@ from typethon.diagnostics.errors import (
     span_of,
     within,
 )
-from typethon.middle.modes import written_name
 from typethon.middle.program import INIT, FnDef, Func, shown_name
 from typethon.middle.types import NEVER, NONE, BoxFnT, ClosureT, CoroT, FnT, Type, diverges
 from typethon.syntax.astutil import is_none, may_fall_off, own_nodes, source_text
@@ -36,6 +35,11 @@ def says_none(func: Func) -> bool:
         return False
     written = span_of(returns) != span_of(func.node)
     return written and not name.rpartition(".")[2].startswith("__") and not comes_back(func.node)
+
+
+def written_name(func: str) -> str:
+    owner, _, name = func.partition("(")[0].rpartition(".")
+    return f"{owner.partition('[')[0]}.{name}" if owner else name
 
 
 class NeverReturns(CheckContext):

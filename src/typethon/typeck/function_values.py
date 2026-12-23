@@ -11,7 +11,6 @@ from typethon.middle.program import (
     NestedDef,
     Param,
     ParamKind,
-    RefMode,
     shown_name,
 )
 from typethon.middle.types import (
@@ -122,8 +121,8 @@ class FunctionValues(Collector):
         owned = isinstance(present(expected), BoxFnT) or (expected is None and not lam)
         if not owned and not isinstance(expected, FnT):
             raise error_at(e, Code.LENT_FUNCTION, f"the function `{e.text}` is not a value here", help_only(PASSED))
-        if func.lends is not RefMode.NEVER:
-            self.module.modes.refuse(func.name)
+        if func.lends:
+            self.module.modes.refused.add(func.name)
             raise CompileError()
         if func.viewing:
             raise error_at(

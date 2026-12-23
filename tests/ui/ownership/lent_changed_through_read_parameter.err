@@ -1,0 +1,21 @@
+error[readonly-parameter]: cannot change read-only parameter `items`
+  --> lent_changed_through_read_parameter.py:14:11
+   |
+14 |     first(items).n += 1
+   |           ^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `items`
+  --> lent_changed_through_read_parameter.py:18:18
+   |
+18 |     item = first(items)
+   |                  ^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[borrow-conflict]: cannot use `items` while `item` borrows it
+  --> lent_changed_through_read_parameter.py:25:13
+   |
+25 |     other = items[0]
+   |             ^^^^^^^^
+
+3 errors

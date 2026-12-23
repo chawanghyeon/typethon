@@ -20,7 +20,6 @@ from typethon.middle.program import (
     NestedDef,
     NewException,
     Program,
-    RefMode,
     Rewrite,
 )
 from typethon.middle.special import SHOWING, recurses, runs_user_code
@@ -431,7 +430,7 @@ class Builder(PlaceBuilder):
     def stmt_Return(self, s: ast.Return) -> None:
         if self.func.returned == NONE:
             pass
-        elif s.value is not None and self.func.lends is not RefMode.NEVER:
+        elif s.value is not None and self.func.lends:
             self.borrow(s.value, Place(0), span_of(s.value))
         elif s.value is not None and self.func.viewing:
             self.drop_owned(0, span_of(s))

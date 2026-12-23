@@ -217,7 +217,6 @@ class Diagnostics:
         self, e: CompileError, node: ast.AST | None = None, note: Note | None = None, file: int | None = None
     ) -> None:
         noted = [replace(d, notes=(*d.notes, note)) for d in e.diagnostics] if note else e.diagnostics
-        noted = [replace(d, message=d.message.replace(CHANGING_COPY, "")) for d in noted]
         noted = [self.anchored(d, file) for d in noted]
         seen = {(d.code, d.message, d.span) for d in self.found}
         self.found += [d for d in noted if (d.code, d.message, d.span) not in seen]
@@ -300,7 +299,6 @@ class Diagnostics:
         return re.sub(rf"\b({pattern})\b", lambda m: self.shown[m.group(1)], text)
 
 
-CHANGING_COPY = "$change"
 MADE_NAME = re.compile(r"\$[a-z]*\$?[0-9]+")
 
 

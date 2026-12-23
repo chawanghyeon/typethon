@@ -131,8 +131,10 @@ lends it: the caller gets a borrow of what the function read, as `fn find(&self)
 returns the stored object itself. `x = find(k)` borrows until `x`'s last use, `find(k).price = 3.0` changes the stored
 object, and `T | None` is a pointer that is null for `None`. While the result is in use, neither the arguments it was
 read from nor the module values the function reads can change, and it cannot be moved into another object, a list or an
-annotated name: copy it with `copy.deepcopy(...)`. A caller that changes the result borrows mutably, as with a `get_mut`
-beside `get`, so two such results do not live at once. Every `return` of the function must give a stored value or
+annotated name: copy it with `copy.deepcopy(...)`. A caller that changes the result changes
+the argument it was read from, so that argument is borrowed to be changed and two such results do not live at once; a
+caller that only reads that argument is told to declare it `inout[...]`. The function itself stays as it is, where Rust
+needs a `get_mut` beside `get`. Every `return` of the function must give a stored value or
 `None`; one that also returns a new object returns owned values only. A property and `__getitem__` lend in the same way. An `async def` lends too: `item = await repo.get(item_id)` borrows
 what the coroutine read, as the sync call does, and `await repo.add(data)` of a coroutine that stores `item` and returns
 it gives the stored object. Another `await` ends what the result points into, because other tasks may change the module

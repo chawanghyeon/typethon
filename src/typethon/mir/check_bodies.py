@@ -3,11 +3,12 @@ from functools import partial
 
 from typethon.diagnostics.errors import CompileError, Diagnostic, Diagnostics
 from typethon.middle.modes import Wanted
-from typethon.middle.program import Program, RefMode
+from typethon.middle.program import Program
 from typethon.middle.types import Fields
 from typethon.mir.body import BasicBlock, Body, Local
 from typethon.mir.borrowck import BorrowChecker
-from typethon.mir.effects import Effects
+from typethon.mir.changing import Changing
+from typethon.mir.effects import Effects, Roots
 from typethon.mir.pointers import Handing, Handover, Pointing, change_globals, rebind_params
 from typethon.mir.sharing import SharedValues
 from typethon.mir.stoppers import stoppers_named
@@ -23,6 +24,8 @@ class BodyForm:
         self.handing = Handing(body, fields)
         self.pointing = self.handing.from_places()
         self.owning: set[Local] = set()
+        self.changing: set[Local] = set()
+        self.roots: dict[str, Roots] = {}
         self.values = self.formed()
 
     def formed(self) -> SharedValues:
@@ -33,9 +36,21 @@ class BodyForm:
             if self.executable:
                 change_globals(self.body)
         Handover(self.body).run()
+        if self.roots:
+            Changing(self.body, self.roots, self.executable).run(self.changing)
         return SharedValues(self.body)
 
+    def lend(self, roots: dict[str, Roots]) -> bool:
+        self.roots = roots
+        changed = bool(roots) and Changing(self.body, roots, self.executable).run(self.changing)
+        self.values = self.formed() if changed else self.values
+        return changed
+
     def settle(self, checker: BorrowChecker) -> bool:
+        if not checker.changing <= self.changing:
+            self.changing |= checker.changing
+            self.values = self.formed()
+            return True
         if checker.copied:
             self.values.copy(checker.copied)
             return True
@@ -55,13 +70,11 @@ class BodyChecker:
         self.form = form
         self.start = start
         self.checker = start()
-        self.finished = False
 
     def run(self) -> None:
         while not self.settled():
             self.checker = self.start()
         check_variants(self.checker)
-        self.finished = True
 
     def settled(self) -> bool:
         try:
@@ -89,16 +102,18 @@ def problems(body: Body, fields: Fields, effects: Effects) -> list[Diagnostic]:
 def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wanted:
     forms = [BodyForm(body, prog.fields(), prog.executable) for body in bodies]
     while True:
-        pointing = [form.pointing for form in forms]
+        chosen = [(form.pointing, frozenset(form.changing)) for form in forms]
         mark = errors.mark()
         wanted = checked_once(forms, prog, errors)
-        if pointing == [form.pointing for form in forms]:
+        if chosen == [(form.pointing, frozenset(form.changing)) for form in forms]:
             return wanted
         errors.undo(mark)
 
 
 def checked_once(forms: list[BodyForm], prog: Program, errors: Diagnostics) -> Wanted:
     fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, [form.body for form in forms])
+    if any([form.lend(effects.roots) for form in forms]):
+        effects = Effects(prog, [form.body for form in forms])
     wanted = Wanted()
     for form in forms:
         body = form.body
@@ -106,7 +121,5 @@ def checked_once(forms: list[BodyForm], prog: Program, errors: Diagnostics) -> W
         ending = stoppers_named(body, prog.silent, lambda cut: problems(cut, fields, effects))
         with errors.within(None, notes.get(body.name)), ending:
             checker.run()
-        if not checker.finished and prog.funcs[body.name].lends is not RefMode.NEVER:
-            wanted.failed.add(body.name)
         wanted.add(checker.checker.wanted)
     return wanted

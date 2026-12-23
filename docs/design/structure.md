@@ -242,7 +242,8 @@ An edit adds the imports it needs, `from __future__ import annotations` included
 what a body suggested about a signature. These readings of the six rules are decided:
 
 - A contract is trusted as written. The result of a `borrow` function keeps every argument borrowed that can change and is not `own`.
-- What an `inout` parameter lends may be changed; what a read-only parameter lends may not. The hidden `$change` copies go.
+- A lender reads what it is given, so it needs no `inout` for what its caller does later. The caller may change the lent part where it may
+  change every argument the part may come from; otherwise the error asks for `inout` on its own parameter. The hidden `$change` copies are gone.
 - A temporary may be given to `inout[T]`, written or not, since nothing else can see it.
 - A new value for a parameter (`text = text.strip()`) needs no contract: it does not change what was given.
 - An override writes its base's contract, and the definition is checked, since a call through the base trusts the base's line.

@@ -19,7 +19,6 @@ from typethon.middle.program import (
     LoopKind,
     NewException,
     Program,
-    RefMode,
     SystemFn,
     Var,
 )
@@ -183,9 +182,6 @@ class BuildContext(ABC):
     def test(self, e: ast.expr) -> Operand: ...
 
     @abstractmethod
-    def lent_kind(self, lender: str) -> RefKind: ...
-
-    @abstractmethod
     def assign_value(self, target: ast.expr, value: ast.expr) -> None: ...
 
     @abstractmethod
@@ -209,8 +205,8 @@ class LoopBuilder(BuildContext):
         self.prog = prog
         self.func = func
         self.locals = [LocalDecl(func.returned, Kind.RETURN, f"the value {func.name} returns", borrowing=func.viewing)]
-        if func.lends is not RefMode.NEVER:
-            self.locals[0].ref = self.lent_kind(func.name)
+        if func.lends:
+            self.locals[0].ref = RefKind.SHARED
             self.locals[0].nullable = lent_empty(func.returned)
         self.vars: dict[str, Local] = {}
         for name, var in func.vars.items():

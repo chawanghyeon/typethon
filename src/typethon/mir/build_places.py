@@ -8,7 +8,6 @@ from typethon.middle.program import (
     FnDef,
     Intrinsic,
     Once,
-    RefMode,
     defaulted_get,
 )
 from typethon.middle.types import (
@@ -156,9 +155,6 @@ class PlaceBuilder(RaiseBuilder):
         call = self.prog.rewrites[e].call if e in self.prog.rewrites else e
         assert isinstance(call, ast.Call)
         return call
-
-    def lent_kind(self, lender: str) -> RefKind:
-        return RefKind.MUT if self.prog.funcs[lender].lends is RefMode.CHANGE else RefKind.SHARED
 
     def is_place(self, e: ast.expr) -> bool:
         prog = self.prog
@@ -375,10 +371,9 @@ class PlaceBuilder(RaiseBuilder):
             wrapped = self.enclosed(e) and not self.is_place(e)
             return self.temp_place(e) if wrapped else self.given[e]
         if e in self.prog.lookups:
-            t, held, target = self.ty(e), len(self.locals), self.prog.calls[self.lender(e)]
-            kind = self.lent_kind(target.name) if isinstance(target, FnDef) else RefKind.SHARED
-            self.locals.append(LocalDecl(t, Kind.TEMP, source_text(e), None, kind, lent_empty(t)))
-            self.borrow_stored(e, Place(held), kind, span_of(e))
+            t, held = self.ty(e), len(self.locals)
+            self.locals.append(LocalDecl(t, Kind.TEMP, source_text(e), None, RefKind.SHARED, lent_empty(t)))
+            self.borrow_stored(e, Place(held), RefKind.SHARED, span_of(e))
             return Place(held, (Deref(),))
         if isinstance(e, ast.IfExp) and not is_copy(self.ty(e)):
             return Place(self.held_ref(e), (Deref(),))
@@ -423,7 +418,7 @@ class PlaceBuilder(RaiseBuilder):
         for same in once.objects:
             self.forget(same)
             held = self.steadied(self.address(same[0]), same[0], kind)
-            if self.locals[held.local].ref is RefKind.MUT and same[0] in self.prog.lookups:
+            if once.changed and same[0] in self.prog.lookups:
                 self.locals[held.local].kind = Kind.UPDATE
             self.given.update(dict.fromkeys(same, held))
 

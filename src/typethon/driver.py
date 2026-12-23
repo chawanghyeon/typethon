@@ -175,7 +175,6 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     uses_asdict = lower_asdict(tree, errors)
     lower_json(tree, errors, web is not None or models.uses_json or uses_asdict or tokens or http)
     lower_keywords(tree)
-    modes.add_copies(tree)
     module = validate(tree, errors, executable, web is not None)
     module.gone = gone
     module.model_names = set(models.decls)
@@ -253,7 +252,6 @@ def checked_bodies(
     bodies = build_mir(prog, errors.broken)
     implicit_copies(bodies, prog.fields())
     wanted = check_borrows(bodies, prog, errors)
-    wanted.failed |= {func.name for func in prog.funcs.values() if func.node in errors.broken}
     if modes.learn(wanted, prog) or modes.size != known:
         return checked_bodies(source, executable, modes, origin)
     return prog, bodies, errors

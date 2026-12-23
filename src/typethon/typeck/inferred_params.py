@@ -5,7 +5,6 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
-    CHANGING_COPY,
     CompileError,
     Edit,
     Fix,
@@ -60,7 +59,7 @@ def header_calls(node: ast.AST) -> Iterator[ast.Call]:
 
 
 def written_here(name: str) -> bool:
-    return CHANGING_COPY not in name and not name.startswith("$")
+    return not name.startswith("$")
 
 
 def param_edit(func: Func, arg: ast.arg, text: str) -> Edit:
@@ -163,7 +162,7 @@ class ParamInference(CheckContext):
         return found[0] if found and all(t == found[0] for t in found) else None
 
     def report_pending(self) -> None:
-        for func in [f for f in self.funcs.values() if self.unresolved(f) and CHANGING_COPY not in f.name]:
+        for func in [f for f in self.funcs.values() if self.unresolved(f)]:
             pending = {p.name for p in func.params if p.type == PENDING}
             for arg in [a for a in every_arg(func.node) if a.arg in pending]:
                 message = f"parameter `{arg.arg}` needs a type annotation"

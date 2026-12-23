@@ -4,7 +4,7 @@ from typethon.codegen import async_generators, coroutines, generators
 from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
 from typethon.codegen.emit_func import FuncEmitter, Literals
 from typethon.codegen.generators import DONE, drop_function, resume_prototype
-from typethon.middle.program import Program, RefMode
+from typethon.middle.program import Program
 from typethon.middle.types import FRAME_FUTURES, NONE, AsyncIterT, CoroT, IterT, Kind, Type
 from typethon.mir.body import (
     Aggregate,
@@ -118,7 +118,7 @@ class CoroutineEmitter(FrameEmitter):
 
     @property
     def result(self) -> Type:
-        return NONE if self.prog.funcs[self.body.name].lends is not RefMode.NEVER else self.body.ret
+        return NONE if self.prog.funcs[self.body.name].lends else self.body.ret
 
     def declarations(self) -> list[str]:
         return [f"{self.creation_prototype()};", *coroutines.declarations(self.coroutine, self.result)]

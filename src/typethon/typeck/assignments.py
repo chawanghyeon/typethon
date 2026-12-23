@@ -19,7 +19,6 @@ from typethon.middle.program import (
     KEY_LOCAL,
     FnDef,
     Func,
-    RefMode,
     Var,
 )
 from typethon.middle.types import (
@@ -296,7 +295,7 @@ class Assignments(CheckContext):
         if isinstance(value, ast.Attribute | ast.Subscript):
             return self.is_member(value) and self.immovable(value) and lendable_type(self.place_type(value))
         callee = self.called_function(value) if isinstance(value, ast.Call) else self.awaited_lender(value)
-        return callee is not None and callee.lends is not RefMode.NEVER and lendable_type(callee.returned)
+        return callee is not None and callee.lends and lendable_type(callee.returned)
 
     def borrowed_part(self, value: ast.expr) -> bool:
         callee = None if isinstance(value, ast.Name) else self.called_function(value) or self.awaited_lender(value)
@@ -487,7 +486,7 @@ class Assignments(CheckContext):
         if not isinstance(value, ast.Call):
             return []
         target = self.calls.get(value)
-        lender = isinstance(target, FnDef) and self.funcs[target.name].lends is not RefMode.NEVER
+        lender = isinstance(target, FnDef) and self.funcs[target.name].lends
         found = self.lent_names(value.func.value) if isinstance(value.func, ast.Attribute) else []
         for part in value.args if lender or named(value.func, ("enumerate", "zip", "reversed")) else []:
             found += self.lent_names(part)
@@ -525,7 +524,7 @@ class Assignments(CheckContext):
     def awaited_lender(self, value: ast.expr) -> Func | None:
         call = awaited_call(value)
         callee = None if call is None else self.callee_named(call.func)
-        lent = callee is not None and callee.coroutine and callee.lends is not RefMode.NEVER and not callee.patterns
+        lent = callee is not None and callee.coroutine and callee.lends and not callee.patterns
         return callee if lent else None
 
     def lends(self, value: ast.expr) -> bool:
@@ -534,7 +533,7 @@ class Assignments(CheckContext):
         if isinstance(value, ast.Subscript) and value in self.rewrites:
             value = self.rewrites[value].call
         callee = self.called_function(value)
-        if callee is not None and callee.lends is not RefMode.NEVER:
+        if callee is not None and callee.lends:
             return True
         call = method_call(value)
         if call is None or call[1].attr != "get" or len(call[0].args) != 1:
@@ -681,7 +680,7 @@ class Assignments(CheckContext):
 
     def lends_optional(self, value: ast.expr) -> bool:
         callee = self.awaited_lender(value) or self.called_function(value)
-        return callee is None or callee.lends is RefMode.NEVER or lent_empty(callee.returned)
+        return callee is None or not callee.lends or lent_empty(callee.returned)
 
     def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
         declared = None if var is None else var.type

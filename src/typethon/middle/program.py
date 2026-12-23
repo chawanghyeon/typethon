@@ -706,13 +706,6 @@ def shown_params(params: list[Param], shown: Callable[[Param], str]) -> list[str
     return out
 
 
-class RefMode(Enum):
-    NEVER = "never"
-    READ = "read"
-    CHANGE = "change"
-    FIXED = "fixed"
-
-
 @dataclass
 class Func:
     name: str
@@ -722,7 +715,7 @@ class Func:
     vars: dict[str, Var] = field(default_factory=dict)
     mutable_borrows: set[str] = field(default_factory=set)
     lent: set[str] = field(default_factory=set)
-    lends: RefMode = RefMode.NEVER
+    lends: bool = False
     viewing: bool = False
     owner: str | None = None
     decorator: str | None = None

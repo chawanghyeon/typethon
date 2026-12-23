@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.middle.program import CallTarget, DictView, FnDef, ForLoop, Intrinsic, LoopKind, RefMode, Taken, Taking
+from typethon.middle.program import CallTarget, DictView, FnDef, ForLoop, Intrinsic, LoopKind, Taken, Taking
 from typethon.middle.types import (
     INT,
     NONE,
@@ -212,7 +212,7 @@ class Loops(Collector):
         if isinstance(it, ast.List | ast.Tuple | ast.ListComp):
             return it not in self.comprehensions or self.comprehensions[it][0] not in self.lent_gathers
         callee = self.called_function(it)
-        return callee is not None and callee.lends is RefMode.NEVER and not callee.viewing
+        return callee is not None and not callee.lends and not callee.viewing
 
     def record(self, s: ast.For, loop: ForLoop) -> None:
         listed = isinstance(self.types.get(loop.source), ListT) and loop.view is None

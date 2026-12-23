@@ -11,7 +11,6 @@ from typethon.middle.program import (
     NewException,
     Param,
     Program,
-    RefMode,
     SystemFn,
 )
 from typethon.middle.special import SHOWING, SHOWN_BY, SPECIAL, family, reached_classes, reached_types
@@ -149,7 +148,7 @@ COPIED_FROM = {
 
 
 def lends_or_views(func: Func) -> bool:
-    return func.lends is not RefMode.NEVER or func.viewing
+    return func.lends or func.viewing
 
 
 def nodes(body: Body) -> list[Node]:
