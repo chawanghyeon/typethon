@@ -27,10 +27,9 @@ from typethon.codegen.intrinsics import (
     value_test,
 )
 from typethon.middle.conversions import UNICODE_METHODS
-from typethon.middle.decimals import comparison as native_comparison
 from typethon.middle.format_spec import FormatField
 from typethon.middle.library import DerivedCall
-from typethon.middle.program import DerivedFn, Extern, FnDef, Intrinsic, Program, SystemFn
+from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Program, SystemFn
 from typethon.middle.special import SHOWN_BY, runs_user_code
 from typethon.middle.system import render as system_render
 from typethon.middle.types import (
@@ -64,6 +63,7 @@ from typethon.middle.types import (
     UnionT,
     ancestors,
     is_copy,
+    opaque_rules,
 )
 from typethon.mir.body import (
     Aggregate,
@@ -141,12 +141,12 @@ def value_name(name: str | None) -> str:
 
 
 def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str | None:
-    native = native_comparison(op, t, right_type, left, right)
-    if native is not None:
-        return native
     if op in ("In", "NotIn"):
         found = membership(right_type, right, left, t)
         return found if op == "In" else f"(!{found})"
+    rules = opaque_rules(t, right_type)
+    if rules is not None:
+        return rules.order(op, t, right_type, left, right)
     if t in TEXTS and op in ("Eq", "NotEq"):
         return f"tt_str_eq({left}, {right})" if op == "Eq" else f"(!tt_str_eq({left}, {right}))"
     if t in TEXTS:
@@ -208,7 +208,7 @@ def print_text(operand: Operand, t: Type, v: str) -> str:
 
 
 def print_call(t: Type, v: str) -> str:
-    if isinstance(t, Prim) and t not in TEXTS:
+    if isinstance(t, Prim) and is_copy(t):
         return f"tt_print_{t.name}({v});"
     return str_item(t, "&" + v if is_copy(t) else v)
 
@@ -548,7 +548,7 @@ class FuncEmitter:
         if special is not None:
             special(self, term, types, args)
             return
-        assert isinstance(term.callee, Intrinsic | FnDef | Extern)
+        assert isinstance(term.callee, Intrinsic | FnDef | Extern | Inline)
         if term.callee in STATEMENTS:
             STATEMENTS[term.callee](self, term, types, args)
             return
@@ -693,7 +693,7 @@ def converted(target: DynT, source: Type, value: str, borrowed: bool) -> str:
     return f"{vt}&tt_vi_{c_name(source.name)}, &({value})"
 
 
-def call_value(callee: Intrinsic | FnDef | Extern, types: list[Type], args: list[str], line: int) -> str:
+def call_value(callee: Intrinsic | FnDef | Extern | Inline, types: list[Type], args: list[str], line: int) -> str:
     if isinstance(callee, FnDef) and callee.virtual:
         recv, rest = args[0], args[1:]
         return f"({recv})->vt->m_{callee.name.rpartition('.')[2]}({', '.join([f'({recv})->data', *rest])})"
@@ -701,4 +701,6 @@ def call_value(callee: Intrinsic | FnDef | Extern, types: list[Type], args: list
         return f"{c_function(callee.name)}({', '.join(args)})"
     if isinstance(callee, Extern):
         return f"{callee.name}({', '.join([*args, str(line)])})"
+    if isinstance(callee, Inline):
+        return callee.c.format(*args, line=line)
     return rendered(INTRINSICS[callee], types, args, line)

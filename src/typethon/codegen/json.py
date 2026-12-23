@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from typethon.codegen.c_types import c_function, c_name, ctype, drop, live_entry, mangle, prototype, variants, zero
 from typethon.codegen.enums import int_table, value_table
-from typethon.codegen.headers import BYTES_JSON, DECIMAL_JSON, TEMPORAL_JSON, UUID_JSON, header
+from typethon.codegen.headers import BYTES_JSON, TEMPORAL_JSON, header
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.json_names import (
     checker,
@@ -25,20 +25,17 @@ from typethon.codegen.regex import UNICODE_TABLES, code_table, unicode_definitio
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
 from typethon.middle.datetimes import JSON_TEMPORALS, WRITTEN
-from typethon.middle.decimals import decimal_bound
 from typethon.middle.program import Enumeration
 from typethon.middle.regex_compile import compile_regex
 from typethon.middle.types import (
     BOOL,
     BYTES,
-    DECIMAL,
     FLOAT,
     INT,
     JSONV,
     NAME_EMAIL,
     STR,
     TIMEDELTA,
-    UUID,
     ClassT,
     DictT,
     DynT,
@@ -48,6 +45,7 @@ from typethon.middle.types import (
     ListT,
     LitT,
     NamedT,
+    OpaqueT,
     OptT,
     SetT,
     TupleT,
@@ -56,6 +54,7 @@ from typethon.middle.types import (
     VarTupleT,
     components,
     is_copy,
+    opaque_number,
     present,
     show,
 )
@@ -86,7 +85,7 @@ KINDS: dict[type, str] = {
     EnumT: "enum",
 }
 EXTERNAL: dict[Type, Callable[[Type], list[str]]] = {}
-PRELUDES: dict[Type, str] = {DECIMAL: DECIMAL_JSON, UUID: UUID_JSON, BYTES: BYTES_JSON}
+PRELUDES: dict[Type, str] = {BYTES: BYTES_JSON}
 RAW = JSONV
 EXTRAS = DictT(STR, RAW)
 EXTRA_FIELD = "model_extra"
@@ -98,7 +97,6 @@ LENGTHS = ("min_length", "max_length")
 ALLOWED: dict[Type, tuple[str, ...]] = {
     INT: NUMERIC,
     FLOAT: NUMERIC,
-    DECIMAL: (*NUMERIC, *DIGITS),
     STR: (*LENGTHS, "pattern"),
 }
 SIZES: dict[type, tuple[str, str]] = {
@@ -111,6 +109,12 @@ SCALAR_VALUES: dict[Type, tuple[type, ...]] = {INT: (int,), FLOAT: (int, float),
 SET_FIELD = "model_set"
 EMPTY_CALLS = ("list", "dict", "set", "tuple")
 MISSING = object()
+
+
+def prelude_of(t: Type) -> str | None:
+    if isinstance(t, OpaqueT):
+        return None if t.rules.json is None else t.rules.json.header
+    return PRELUDES.get(t)
 
 
 def limits(c: Constraints) -> list[tuple[str, int | float | None]]:
@@ -232,7 +236,7 @@ def member_choice(i: int, ct: str) -> str:
 
 
 def past_int(t: UnionT) -> str:
-    if INT not in t.members or not {FLOAT, DECIMAL} & set(t.members):
+    if INT not in t.members or not any(m == FLOAT or opaque_number(m) for m in t.members):
         return ""
     text = any(m == STR and not isinstance(m, LitT) for m in t.members)
     return f"if (tt_v_past_int(node, {str(text).lower()})) return tt_fail(e, loc, node, TT_ET_INT_OVERFLOW); "
@@ -298,8 +302,9 @@ class Codec:
         if reader(t) in self.seen or (t in SCALAR_TYPES and not isinstance(t, LitT | FormatT)):
             return
         self.seen.add(reader(t))
-        if t in PRELUDES:
-            self.preludes[PRELUDES[t]] = None
+        prelude = prelude_of(t)
+        if prelude is not None:
+            self.preludes[prelude] = None
         for part in self.parts(t):
             self.add(part)
         self.defs += self.functions(t)
@@ -319,7 +324,7 @@ class Codec:
         return [*make(t), text_def(t), *self.sequence_texts(t)]
 
     def named_functions(self, t: Type) -> list[str] | None:
-        if t in PRELUDES or t in EXTERNAL:
+        if prelude_of(t) is not None or t in EXTERNAL:
             return EXTERNAL[t](t) if t in EXTERNAL else []
         if isinstance(t, ClassT) and is_url(t):
             return self.defs_url(t)
@@ -889,13 +894,6 @@ class Codec:
             raise self.fail(f"`discriminator` tells the members of a union apart, and {show(t)} is not a union")
         return define(read_head(t, c), self.tagged_body(t, c))
 
-    def decimal_code(self, c: Constraints) -> str:
-        parts = [f".{k} = {decimal_bound(v)}" for k, v in limits(c)]
-        parts += [
-            f".{k} = {-1 if v is None else v}" for k, v in (("digits", c.max_digits), ("places", c.decimal_places))
-        ]
-        return f"static const tt_dec_cons k = {{{', '.join(parts)}}}; return tt_dec_check(&k, v, node, e, loc);"
-
     def cons_literal(self, c: Constraints, real: bool) -> str:
         parts = [f".{k} = {bound(v, real)}" for k, v in limits(c)]
         parts += [f".{k} = {-1 if v is None else v}" for k, v in (("min_len", c.min_length), ("max_len", c.max_length))]
@@ -913,12 +911,13 @@ class Codec:
 
     def check_code(self, t: Type, c: Constraints) -> str:
         used = {n for n in (*NUMERIC, *DIGITS, *LENGTHS, "pattern") if getattr(c, n) is not None}
-        allowed = ALLOWED.get(t) or (LENGTHS if type(t) in SIZES else ())
+        rules = t.rules.json if isinstance(t, OpaqueT) else None
+        allowed = rules.limits if rules is not None else ALLOWED.get(t) or (LENGTHS if type(t) in SIZES else ())
         stray = used - set(allowed)
         if stray:
             raise self.fail(f"`{min(stray)}` does not apply to {show(t)}")
-        if t == DECIMAL:
-            return self.decimal_code(c)
+        if rules is not None and rules.check is not None:
+            return rules.check({name: getattr(c, name) for name in rules.limits})
         decl = self.cons_literal(c, t == FLOAT)
         if t in (INT, FLOAT):
             numbers = ("true", "*v", "0") if t == INT else ("false", "0", "*v")

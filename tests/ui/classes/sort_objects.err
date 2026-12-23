@@ -1,4 +1,4 @@
-error[invalid-argument-type]: `sort` orders items that are int, float, bool, str, bytes, Decimal, UUID, a date or time, or a list or tuple of them, and objects of a class with `__lt__`; got list[Item]
+error[invalid-argument-type]: `sort` orders items that are int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, and objects of a class with `__lt__`; got list[Item]
   --> sort_objects.py:11:5
    |
 11 |     xs.sort()

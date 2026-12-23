@@ -500,7 +500,7 @@ class Loader:
     def checks(self, unit: Unit) -> list[Callable[[], object]]:
         tops = list(members(unit.tree).values())
         found: list[Callable[[], object]] = [
-            lambda: check_imported_names(annotations(unit.tree), unit.imported),
+            lambda: check_imported_names(annotations(unit.tree), unit.imported, self.errors.homes),
             lambda: check_context_imports(tops, unit.imported),
             lambda: self.module_uses(unit),
             lambda: self.generators(unit),

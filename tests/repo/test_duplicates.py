@@ -3,7 +3,6 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from typethon.codegen.headers import HEADERS, header
 from typethon.middle.program import Bindings
 from typethon.resolve.resolve import local_names
 from typethon.syntax.astutil import is_block
@@ -70,7 +69,7 @@ def test_no_code_is_written_twice() -> None:
 
 
 def runtime_lines() -> list[str]:
-    texts = [header(name) for name in HEADERS]
+    texts = [path.read_text() for path in sorted((PACKAGE / "runtime").rglob("*.h"))]
     lines = [line.strip() for text in texts for line in text.splitlines()]
     return [line for line in lines if len(line) >= MIN_C_LINE]
 

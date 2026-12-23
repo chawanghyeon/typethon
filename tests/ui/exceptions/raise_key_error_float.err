@@ -1,4 +1,4 @@
-error[invalid-raise]: a KeyError holds the missing key, an int, bool, str, bytes, Decimal, UUID, a date or time, an enum, or a tuple, frozenset or union of them, not float
+error[invalid-raise]: a KeyError holds the missing key, an int, bool, str, bytes, a number, id, date or time of the standard library, an enum, or a tuple, frozenset or union of them, not float
  --> raise_key_error_float.py:2:20
   |
 2 |     raise KeyError(1.5)

@@ -3,6 +3,7 @@ import copy
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
@@ -103,6 +104,12 @@ SETTINGS_REJECTED = {
     "settings_customise_sources": "chooses the sources of a field, which typethon does not do",
 }
 ALIAS_GENERATORS = ("to_camel", "to_pascal", "to_snake")
+
+
+def decimal_text(v: int | float) -> str:
+    return str(Decimal(str(v)))
+
+
 SCALARS = ("int", "float", "bool", "str", "Decimal")
 SIZED = {"list": "List", "set": "Set", "dict": "Dictionary", "tuple": "Tuple"}
 FACTORIES = {"list": "[]", "dict": "{}", "set": "set()"}

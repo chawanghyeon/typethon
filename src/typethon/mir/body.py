@@ -3,7 +3,7 @@ from enum import Enum
 
 from typethon.diagnostics.errors import Span
 from typethon.middle.format_spec import FormatField
-from typethon.middle.program import FnDef, Intrinsic, Native, NewException
+from typethon.middle.program import FnDef, Inline, Intrinsic, Native, NewException
 from typethon.middle.types import (
     NONE,
     ClassT,
@@ -504,6 +504,8 @@ def show_callee(term: Call) -> str:
         return f"raise {callee.error or ''}".rstrip()
     if isinstance(callee, Make | NewException):
         return f"make {callee.error}"
+    if isinstance(callee, Inline):
+        return callee.c
     return f"catch {' | '.join(callee.errors)}" if isinstance(callee, Catch) else callee.name
 
 

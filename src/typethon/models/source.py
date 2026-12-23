@@ -7,7 +7,6 @@ from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.middle.decimals import decimal_text
 from typethon.middle.natives import Native, indented, renamed
 from typethon.middle.regex_compile import Regex, compile_regex
 from typethon.middle.types import BOOL, INT, STR
@@ -26,6 +25,7 @@ from typethon.models.fields import (
     ModelDecl,
     Validator,
     core_of,
+    decimal_text,
     kind_of,
     located,
     served_by,

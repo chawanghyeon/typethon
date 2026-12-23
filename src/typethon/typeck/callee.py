@@ -20,9 +20,8 @@ from typethon.lowering.keywords import (
     spread_arguments,
     takes_keywords,
 )
-from typethon.middle.conversions import CONVERSIONS, REDUCIBLE, shown
+from typethon.middle.conversions import FOLDS, PAIRED, REDUCIBLE, conversion, shown
 from typethon.middle.datetimes import class_of
-from typethon.middle.decimals import NATIVE_CALLS
 from typethon.middle.fs import is_path_name
 from typethon.middle.program import (
     FnDef,
@@ -41,7 +40,6 @@ from typethon.middle.special import CONVERTING, method_of, runs_user_code
 from typethon.middle.typed_keys import SET
 from typethon.middle.types import (
     BOOL,
-    DECIMAL,
     EXCEPTION,
     FLOAT,
     INT,
@@ -50,7 +48,6 @@ from typethon.middle.types import (
     ORDER_KINDS,
     PRIMS,
     STR,
-    ZERO_IS_FALSE,
     AsyncIterT,
     ClassT,
     DictT,
@@ -72,6 +69,7 @@ from typethon.middle.types import (
     lendable_type,
     listed_item,
     member_help,
+    opaque_number,
     ordered,
     printable,
     set_type,
@@ -79,6 +77,7 @@ from typethon.middle.types import (
     show,
     sized,
     temporal,
+    zero_is_false,
 )
 from typethon.syntax.arguments import Parameters, with_defaults
 from typethon.syntax.astutil import (
@@ -277,8 +276,12 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
             return self.keyed_call(e, name) if e in self.keyed else getattr(self, f"{name}_of")(e)
         if name in MODEL_BUILTINS or name in SPECIAL_CALLS:
             return self.special_call(e, name) if name in SPECIAL_CALLS else self.model_call(e, name)
-        if name in BUILTINS or name in NATIVE_CALLS:
-            return self.number_call(e, name) if name in NATIVE_CALLS else self.builtin_call(e, name)
+        return self.builtin_call(e, name) if name in BUILTINS else self.imported_call(e, e.func)
+
+    def imported_call(self, e: ast.Call, called: ast.Name) -> Type:
+        made = self.library_call(e, called.id)
+        if made is not None:
+            return made
         if self.is_type_call(e):
             raise error_at(
                 e,
@@ -286,7 +289,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
                 "`type(x)` is only supported as `type(x).__name__`",
                 help_only("compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`"),
             )
-        raise undefined(e.func, name, Code.UNRESOLVED_REFERENCE, f"`{name}` is not defined")
+        raise undefined(called, called.id, Code.UNRESOLVED_REFERENCE, f"`{called.id}` is not defined")
 
     def call_object(self, e: ast.Call, held: ast.Name) -> Type:
         if self.method_of(self.current().vars[held.id].type, "__call__") is None:
@@ -468,7 +471,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         if made is not None:
             return made
         callee = self.method_of(recv, f.attr)
-        typed = self.library_method(e, callee)
+        typed = self.library_method(e, f.attr, recv, callee)
         if typed is not None:
             return typed
         if callee is not None and callee.decorator == "property":
@@ -650,11 +653,12 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         if name == "print":
             return self.print_arguments(e)
         intrinsic = Intrinsic(name)
-        if len(e.args) == 2 and any(len(key) == 3 and key[0] is intrinsic for key in CONVERSIONS):
+        if len(e.args) == 2 and name in PAIRED:
             left, right = self.args(e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
-            if (intrinsic, left, right) not in CONVERSIONS:
+            found = conversion(intrinsic, left, right)
+            if found is None:
                 raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(left)} and {show(right)}")
-            return CONVERSIONS[(intrinsic, left, right)].result
+            return found.result
         t = self.only_argument(e, name)
         spoken = self.enum_text(e.args[0], t) if intrinsic is Intrinsic.STR else None
         if spoken is not None:
@@ -671,12 +675,13 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         found = self.object_builtin(e, name, t) if isinstance(t, ClassT | DynT) else self.number_held(e, name, t)
         if found is not None:
             return found
-        if (name in SIZED_BUILTINS and sized(t)) or (name == "bool" and t in ZERO_IS_FALSE):
+        if (name in SIZED_BUILTINS and sized(t)) or (name == "bool" and zero_is_false(t)):
             intrinsic, result = SIZED_BUILTINS[name]
             self.calls[e] = intrinsic
             return result
-        if (intrinsic, t) in CONVERSIONS:
-            return CONVERSIONS[(intrinsic, t)].result
+        converted = conversion(intrinsic, t)
+        if converted is not None:
+            return converted.result
         if shown(intrinsic, t):
             self.require_shown(
                 t, e.args[0], Code.INVALID_ARGUMENT_TYPE, "repr" if intrinsic is Intrinsic.REPR else "str"
@@ -796,8 +801,8 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         self.reduced_item(e, "sum", elem)
         if len(e.args) == 2 and self.expr(e.args[1], elem, Mode.READ) != elem:
             raise error_at(e.args[1], Code.INVALID_ARGUMENT_TYPE, f"the start of this sum must be {show(elem)}")
-        if len(e.args) == 1 and elem in (FLOAT, DECIMAL):
-            start = "0.0" if elem == FLOAT else "Decimal(0)"
+        if len(e.args) == 1 and elem != INT:
+            start = "0.0" if elem == FLOAT else f"{show(elem)}(0)"
             raise error_at(
                 e,
                 Code.INVALID_ARGUMENT_TYPE,
@@ -807,7 +812,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
 
     def reduced_item(self, node: ast.AST, name: str, t: Type) -> None:
         allowed = REDUCIBLE[name]
-        if t not in allowed:
+        if t not in allowed and not (opaque_number(t) and name in FOLDS):
             raise error_at(
                 node,
                 Code.INVALID_ARGUMENT_TYPE,

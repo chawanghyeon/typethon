@@ -2,10 +2,9 @@ import ast
 import json
 from collections.abc import Iterable
 
-from typethon.middle.decimals import decimal_text
 from typethon.middle.natives import PREFIX, Native, built
 from typethon.middle.types import INT, STR
-from typethon.models.fields import SIZED, FieldDecl, ModelDecl, core_of, kind_of
+from typethon.models.fields import SIZED, FieldDecl, ModelDecl, core_of, decimal_text, kind_of
 from typethon.syntax.astutil import attributes_in, called, called_name, loaded, named, names_within, placed
 from typethon.syntax.walk import Transformer, walk
 

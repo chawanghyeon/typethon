@@ -144,7 +144,7 @@ class Dispatch(CheckContext):
         names = [part for part in parts if isinstance(part, ast.Name)]
         for name in names:
             self.not_type_var(name)
-        known = {*self.classes, *self.record_nodes, *BUILTIN_CLASSES}
+        known = {*self.classes, *self.record_nodes, *BUILTIN_CLASSES, *self.libraries.types}
         fits = bool(names) and len(names) == len(parts) and all(name.id in known for name in names)
         return names if fits else []
 

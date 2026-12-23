@@ -517,7 +517,7 @@ static tt_Decimal tt_dec_addsub(const tt_Decimal *a, const tt_Decimal *b, bool n
     return tt_dec_finish(&x, line);
 }
 
-static tt_Decimal tt_dec_add(const tt_Decimal *a, const tt_Decimal *b, int line) {
+static tt_Decimal tt_add_Decimal(const tt_Decimal *a, const tt_Decimal *b, int line) {
     return tt_dec_addsub(a, b, false, line);
 }
 

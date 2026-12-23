@@ -45,7 +45,6 @@ from typethon.middle.types import (
     JSONV,
     NONE,
     STR,
-    ZERO_IS_FALSE,
     AsyncIterT,
     BoxFnT,
     ClassT,
@@ -77,6 +76,7 @@ from typethon.middle.types import (
     sized,
     stored,
     wrapped_by,
+    zero_is_false,
 )
 from typethon.resolve.resolve import (
     Resolved,
@@ -96,8 +96,6 @@ from typethon.typeck.callee import Callee
 from typethon.typeck.choices import Choices, check_until_settled, tables_of
 from typethon.typeck.collect import (
     PINNED,
-    RESERVED,
-    SHADOWED,
     is_field_parameter,
     shadowable,
 )
@@ -587,7 +585,7 @@ class Checker(
                     raise self.field_conflict(item, node.name)
 
     def declare_class(self, node: ast.ClassDef) -> None:
-        if node.name in RESERVED or node.name in self.classes:
+        if node.name in self.reserved or node.name in self.classes:
             raise already_named(node, node.name, "class")
         base = base_name(node) if node.bases and isinstance(node.bases[0], ast.Name) else None
         options = class_options(node)
@@ -662,7 +660,7 @@ class Checker(
             self.frozen |= frozen_displays(node)
         values = resolve_constants({name: c.value for name, c in declared.items()})
         for name, value in values.items():
-            if name in RESERVED or name in self.classes or name in [f.name for f in func_nodes]:
+            if name in self.reserved or name in self.classes or name in [f.name for f in func_nodes]:
                 raise already_named(declared[name].value, name, "constant")
             annotation = declared[name].annotation
             expected = None if annotation is None else self.resolve(annotation)
@@ -679,8 +677,8 @@ class Checker(
 
     def check_name(self, name: str, node: ast.AST, func: Func | None = None) -> None:
         func = func or self.func
-        of_field = name in RESERVED and is_field_parameter(name, func, self.classes)
-        named_here = of_field or name in SHADOWED or (name in self.funcs and func is not None)
+        of_field = name in self.reserved and is_field_parameter(name, func, self.classes)
+        named_here = of_field or name in self.shadowed or (name in self.funcs and func is not None)
         free = named_here and shadowable(name, func)
         if named_here and not free and func is not None and func.name != INIT:
             message = (
@@ -688,7 +686,7 @@ class Checker(
             )
             raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another variable name"))
         kinds = (self.classes, self.enums, self.record_nodes, self.type_aliases, self.new_types, self.module.systems)
-        taken = (name in RESERVED or named_here) and not free
+        taken = (name in self.reserved or named_here) and not free
         if taken or any(name in kind for kind in kinds):
             raise already_named(node, name, "variable")
 
@@ -713,7 +711,7 @@ class Checker(
             self.tests.add(test)
         self.hinted.add(test)
         t = self.expr(test, BOOL, Mode.READ)
-        if t in ZERO_IS_FALSE or sized(t) or (isinstance(t, OptT) and self.tests_presence(t.inner)):
+        if zero_is_false(t) or sized(t) or (isinstance(t, OptT) and self.tests_presence(t.inner)):
             self.truthy.add(test)
         elif not self.object_truth(test, t) and not self.union_truth(test, t) and t != BOOL:
             raise condition_error(test, t)

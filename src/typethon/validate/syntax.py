@@ -21,7 +21,6 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.conversions import MATH_CONSTANTS
 from typethon.middle.datetimes import EXPORTS, normalize
-from typethon.middle.decimals import DECIMAL_NAMES
 from typethon.middle.library import Libraries
 from typethon.middle.modes import Modes
 from typethon.middle.program import Enumeration
@@ -221,7 +220,7 @@ class Module:
         return set(self.aliases) | set(self.new_types)
 
     def known_types(self) -> set[str]:
-        return {*PRIMS, *HIDDEN_TYPES, *self.definitions(), *self.type_names()}
+        return {*PRIMS, *self.libraries.types, *HIDDEN_TYPES, *self.definitions(), *self.type_names()}
 
 
 class NegativeLiterals(Transformer):
@@ -275,7 +274,9 @@ def drop_docstrings(tree: ast.Module) -> None:
             node.body = node.body[1:] or [placed(ast.Pass(), node.body[0])]
 
 
-def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True, serves: bool = False) -> Module:
+def validate(
+    tree: ast.Module, errors: Diagnostics, libraries: Libraries, executable: bool = True, serves: bool = False
+) -> Module:
     constants = MathConstants()
     constants.visit(tree)
     NegativeLiterals().visit(tree)
@@ -290,6 +291,7 @@ def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True, ser
         executable=executable,
         shared=settle_classes(tree, errors),
         rebound=declared_globals(tree),
+        libraries=libraries,
     )
     names: set[str] = set()
     drop_docstrings(tree)
@@ -386,10 +388,10 @@ def import_line(tree: ast.Module) -> int:
 
 
 def top_level_item(node: ast.stmt, module: Module, tree: ast.Module, position: int) -> set[str]:
-    if isinstance(node, ast.ImportFrom) and is_allowed_import(node):
+    if isinstance(node, ast.ImportFrom) and is_allowed_import(node, module.libraries):
         return {a.name for a in node.names}
     if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in (*IMPORTED_MODULES, *SYSTEM_MODULES):
-        raise unavailable_import(node, tree)
+        raise unavailable_import(node, tree, module.libraries)
     if not is_main_guard(node):
         top_level(node, module, position)
     return set()
@@ -709,15 +711,16 @@ def missing_import(node: ast.AST, module: str, name: str) -> CompileError:
 
 
 def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -> None:
-    used = [n for n in walk(tree) if isinstance(n, ast.Name) and n.id in DECIMAL_NAMES]
+    used = [n for n in walk(tree) if isinstance(n, ast.Name) and n.id in module.libraries.imports]
     spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values(), *module.markers.erased, *used]
-    check_imported_names(spelled, names)
+    check_imported_names(spelled, names, module.libraries.imports)
 
 
-def check_imported_names(spelled: list[ast.expr], names: set[str]) -> None:
+def check_imported_names(spelled: list[ast.expr], names: set[str], given: Mapping[str, str]) -> None:
+    homes = {**IMPORTED_NAMES, **given}
     for part in (n for e in spelled for n in walk(e)):
-        if isinstance(part, ast.Name) and part.id in IMPORTED_NAMES and part.id not in names:
-            raise missing_import(part, IMPORTED_NAMES[part.id], part.id)
+        if isinstance(part, ast.Name) and part.id in homes and part.id not in names:
+            raise missing_import(part, homes[part.id], part.id)
 
 
 def validate_context_imports(module: Module, names: set[str]) -> None:

@@ -8,6 +8,7 @@ from typethon.middle.program import (
     Extern,
     FnDef,
     Func,
+    Inline,
     Intrinsic,
     NewException,
     Param,
@@ -85,7 +86,7 @@ STARTING = (INIT, "$lifespan")
 PARAMETER, GROWN = "$parameter", "$grown"
 Running = Call | Drop | Await | Yield
 RUNNABLE = FnT | ClosureT | IterT | CoroT
-QUIET = SystemFn | NewException | Raise | Make | Catch
+QUIET = SystemFn | Inline | NewException | Raise | Make | Catch
 
 
 @dataclass

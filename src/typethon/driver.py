@@ -136,7 +136,7 @@ def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> b
     if finds_app(tree, unit_of(tree)):
         drop_tests(tree)
     unalias_pydantic(tree, errors)
-    expand_module_names(tree, errors)
+    expand_module_names(tree, errors, LIBRARIES)
     fold_constant_arguments(tree)
     routed_dataclasses(tree, errors)
     expand_decorators(tree, errors)
@@ -178,12 +178,12 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     uses_asdict = lower_asdict(tree, errors)
     lower_json(tree, errors, web is not None or models.uses_json or uses_asdict or tokens or http)
     lower_keywords(tree)
-    module = validate(tree, errors, executable, web is not None)
+    module = validate(tree, errors, LIBRARIES, executable, web is not None)
     module.gone = gone
     module.model_names = set(models.decls)
     module.typed_dicts = decls
     check_function_rules(module, errors)
-    module.modes, module.libraries = modes, LIBRARIES
+    module.modes = modes
     fresh = Fresh()
     stores = Stores(fresh, reads_among(module.classes))
     for func in functions(module):
@@ -218,6 +218,7 @@ def front_end(
     origin: Origin | None = None,
 ) -> Program:
     modes = modes or Modes()
+    errors.homes.update(LIBRARIES.imports)
     known, items, dropped = modes.size, None, set[int]()
     while True:
         errors.restart()

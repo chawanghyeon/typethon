@@ -16,14 +16,12 @@ from typethon.middle.program import CallTarget, Extern, Func, FunctionValue, Int
 from typethon.middle.types import (
     BOOL,
     BYTES,
-    DECIMAL,
     EXCEPTION,
     INT,
     JSON_VALUE,
     JSONV,
     NONE,
     STR,
-    UUID,
     ClassT,
     CoroT,
     DictT,
@@ -31,6 +29,7 @@ from typethon.middle.types import (
     IterT,
     ListT,
     Mode,
+    OpaqueT,
     OptT,
     SetT,
     Type,
@@ -424,7 +423,7 @@ class WebCalls(CheckContext):
             return not (enum.mixin or enum.prints_value)
         if isinstance(t, ClassT):
             return t != JSONV and not self.classes[t.name].typed and not t.name.startswith("_")
-        return temporal(t) or t in (BYTES, DECIMAL, UUID) or isinstance(t, SetT) or self.is_path(t)
+        return temporal(t) or t == BYTES or isinstance(t, SetT | OpaqueT) or self.is_path(t)
 
     def loosened(self, e: ast.expr) -> bool:
         return span_of(e) in self.choices.loose - self.choices.strict

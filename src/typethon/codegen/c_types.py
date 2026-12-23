@@ -10,7 +10,6 @@ from typethon.middle.types import (
     BOOL,
     BYTES,
     COMPOUND,
-    DECIMAL,
     EXCEPTION,
     EXCEPTIONS,
     FLOAT,
@@ -18,7 +17,6 @@ from typethon.middle.types import (
     INT,
     STR,
     TEXTS,
-    UUID,
     AsyncIterT,
     BoxFnT,
     ClassT,
@@ -33,6 +31,7 @@ from typethon.middle.types import (
     IterT,
     ListT,
     NamedT,
+    OpaqueT,
     OptT,
     Prim,
     SetT,
@@ -48,6 +47,7 @@ from typethon.middle.types import (
     hashable,
     is_copy,
     number_pairs,
+    opaque_number,
     ordered,
     plain,
     printable,
@@ -212,8 +212,8 @@ def str_item(t: Type, ptr: str) -> str:
         return f"tt_print_{mangle(t)}({ptr});"
     if isinstance(t, EnumT):
         return f"tt_print_{mangle(t)}(*{ptr});"
-    if t in (DECIMAL, UUID):
-        return f"tt_print_{mangle(t)}({'*' if t == UUID else ''}{ptr});"
+    if isinstance(t, OpaqueT):
+        return f"tt_print_{mangle(t)}({'*' if is_copy(t) else ''}{ptr});"
     return f"tt_print_exception({ptr});" if t == EXCEPTION else repr_item(t, ptr)
 
 
@@ -226,7 +226,7 @@ def repr_item(t: Type, ptr: str) -> str:
         return 'tt_out_text("<function>");'
     if isinstance(t, EnumT):
         return f"tt_repr_{mangle(t)}(*{ptr});"
-    if t in (DECIMAL, UUID, EXCEPTION):
+    if t == EXCEPTION or isinstance(t, OpaqueT):
         return f"tt_repr_{mangle(t)}({ptr});"
     assert isinstance(t, Prim)
     return f"tt_print_{t.name}(*{ptr});"
@@ -313,9 +313,8 @@ def reduce_sections(t: ListT) -> list[str]:
         INT: ["sum int", "weights"],
         FLOAT: ["sum float", "weights"],
         BOOL: ["any all"],
-        DECIMAL: ["sum dec"],
-    }.get(t.elem, [])
-    return sections + (["extremes"] if t.elem in (INT, FLOAT, STR, DECIMAL) else [])
+    }.get(t.elem, ["sum opaque"] if opaque_number(t.elem) else [])
+    return sections + (["extremes"] if t.elem in (INT, FLOAT, STR) or opaque_number(t.elem) else [])
 
 
 def list_functions(t: ListT, equal: frozenset[str] = frozenset(), lesser: frozenset[str] = frozenset()) -> list[str]:
@@ -369,11 +368,11 @@ def unequal(t: Type, a: str, b: str) -> str:
 
 
 def numbers_equal(a: Type, b: Type, x: str, y: str) -> str:
-    if a == DECIMAL:
-        return f"tt_dec_eq_{'float' if b == FLOAT else 'int'}(&{x}, {y})"
-    if a == FLOAT and b != DECIMAL:
+    if opaque_number(a):
+        return f"tt_eq_{mangle(a)}_{'float' if b == FLOAT else 'int'}(&{x}, {y})"
+    if a == FLOAT and not opaque_number(b):
         return f"tt_cmp_if({y}, {x}) == 0"
-    if b in (DECIMAL, FLOAT):
+    if b == FLOAT or opaque_number(b):
         return numbers_equal(b, a, y, x)
     return f"{x} == {y}"
 
@@ -614,7 +613,7 @@ def passed(t: Type, name: str) -> tuple[str, str]:
 
 
 def hashed_apart(t: Type) -> bool:
-    return isinstance(t, EnumT) or temporal(t) or t in (DECIMAL, UUID)
+    return isinstance(t, EnumT | OpaqueT) or temporal(t)
 
 
 def scalar_hash(t: Type, value: str, out: str) -> str | None:
@@ -803,7 +802,7 @@ def opt_functions(t: OptT, boxed: bool) -> list[str]:
             f"static {ct} tt_copy_{m}({arg}) {{ return o->has ? tt_some_{m}(tt_copy_{mangle(t.inner)}({val})) "
             f": ({ct}){{0}}; }}",
         ]
-    if t.inner in (INT, FLOAT, STR, DECIMAL):
+    if t.inner in (INT, FLOAT, STR) or opaque_number(t.inner):
         defs += fold_steps(t)
     if printable(t):
         none = 'if (!o->has) tt_out_text("None"); else'

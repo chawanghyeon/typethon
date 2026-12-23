@@ -1,4 +1,4 @@
-error[invalid-argument-type]: a key must give int, float, bool, str, bytes, Decimal, UUID, a date or time, or a list or tuple of them; got Box
+error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them; got Box
   --> key_gives_object.py:10:26
    |
 10 |     print(sorted(xs, key=lambda s: Box(s)))

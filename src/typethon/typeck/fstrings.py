@@ -5,11 +5,11 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.format_spec import field, wrap_field
 from typethon.middle.types import (
     EXCEPTION,
-    LIBRARY,
     SCALARS,
     STR,
     EnumT,
     Mode,
+    OpaqueT,
     TupleT,
     Type,
     UnionT,
@@ -57,7 +57,7 @@ class FStrings(CheckContext):
             raise error_at(
                 spec, Code.INVALID_FORMAT, "a caught exception takes no format spec, as CPython's exceptions do not"
             )
-        compound = t not in (*SCALARS, *LIBRARY, EXCEPTION)
+        compound = t not in (*SCALARS, EXCEPTION) and not isinstance(t, OpaqueT)
         if compound and not printable(t):
             raise error_at(v.value, Code.INVALID_FORMAT, f"an f-string field cannot show {show(t)}")
         self.reject_path_repr(t, v.value, Code.INVALID_FORMAT, "repr" if v.conversion == ord("r") else "str")

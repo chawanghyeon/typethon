@@ -382,7 +382,7 @@ class Patterns(CheckContext):
 
     def class_pattern(self, p: ast.MatchClass, cls: str, t: Type, inner: Type) -> Pat:
         space = Space(self.enums, self.classes)
-        if cls in BUILTIN_CLASSES:
+        if cls in BUILTIN_CLASSES or cls in self.libraries.types:
             if inner == JSONV and cls in KIND_TYPES:
                 return self.kind_pattern(p, cls)
             if cls not in runtime_lineage(inner):

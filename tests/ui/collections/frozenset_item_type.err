@@ -1,10 +1,10 @@
-error[invalid-key-type]: set items must be int, bool, str, bytes, Decimal, UUID, a date or time, an enum, or a tuple, frozenset or union of them, got float
+error[invalid-key-type]: set items must be int, bool, str, bytes, a number, id, date or time of the standard library, an enum, or a tuple, frozenset or union of them, got float
  --> frozenset_item_type.py:2:13
   |
 2 |     floats: frozenset[float] = frozenset()
   |             ^^^^^^^^^^^^^^^^
 
-error[invalid-key-type]: set items must be int, bool, str, bytes, Decimal, UUID, a date or time, an enum, or a tuple, frozenset or union of them, got list[int]
+error[invalid-key-type]: set items must be int, bool, str, bytes, a number, id, date or time of the standard library, an enum, or a tuple, frozenset or union of them, got list[int]
  --> frozenset_item_type.py:3:12
   |
 3 |     lists: frozenset[list[int]] = frozenset()

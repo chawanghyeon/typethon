@@ -10,6 +10,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, Fix, Note, Sp
 from typethon.lowering.closures import Lifted
 from typethon.lowering.lower import Lowered, Matched
 from typethon.middle.format_spec import FormatField
+from typethon.middle.library import Libraries
 from typethon.middle.natives import Native
 from typethon.middle.program import (
     Bindings,
@@ -413,9 +414,6 @@ class CheckContext(ABC):
     ) -> dict[str, ast.expr]: ...
 
     @abstractmethod
-    def uuid_attribute(self, e: ast.Attribute) -> Type: ...
-
-    @abstractmethod
     def number_attribute(self, e: ast.Attribute, base: Type) -> Type | None: ...
 
     @abstractmethod
@@ -473,8 +471,13 @@ class CheckContext(ABC):
     @abstractmethod
     def prepare_arguments(self, e: ast.Call, callee: Func) -> None: ...
 
+    libraries: Libraries
+
     @abstractmethod
-    def library_method(self, e: ast.Call, callee: Func | None) -> Type | None: ...
+    def library_method(self, e: ast.Call, name: str, recv: Type, callee: Func | None) -> Type | None: ...
+
+    @abstractmethod
+    def library_call(self, e: ast.Call, name: str) -> Type | None: ...
 
     @abstractmethod
     def check_match(self, matched: Matched) -> None: ...

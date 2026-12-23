@@ -13,7 +13,6 @@ from typethon.middle.types import (
     NONE,
     STR,
     TEXTS,
-    UUID,
     ZONEINFO,
     ClassT,
     DictT,
@@ -23,6 +22,7 @@ from typethon.middle.types import (
     ListT,
     Mode,
     NamedT,
+    OpaqueT,
     Prim,
     SetT,
     TupleT,
@@ -77,7 +77,7 @@ class Places(CheckContext):
         return base
 
     def computed(self, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
-        if isinstance(base, EnumT) or base in (UUID, ZONEINFO, INT, FLOAT, EXCEPTION) or self.is_path(base):
+        if isinstance(base, EnumT | OpaqueT) or base in (ZONEINFO, INT, FLOAT, EXCEPTION) or self.is_path(base):
             return True
         if zone_read(e, base):
             return True
@@ -363,11 +363,21 @@ class Places(CheckContext):
     def value_attribute(self, e: ast.Attribute, base: Type) -> Type | None:
         if zone_read(e, base):
             return self.zone_attribute(e)
-        if base in (UUID, ZONEINFO) and e.attr != "$zone":
-            return self.uuid_attribute(e) if base == UUID else self.zone_attribute(e)
+        if isinstance(base, OpaqueT) and base.rules.attributes:
+            return self.opaque_attribute(e, base)
+        if base == ZONEINFO and e.attr != "$zone":
+            return self.zone_attribute(e)
         if base == EXCEPTION or self.exception_object(e, base):
             return self.exception_attribute(e, base)
         return self.enum_attribute(e, base) if isinstance(base, EnumT) else self.number_attribute(e, base)
+
+    def opaque_attribute(self, e: ast.Attribute, base: OpaqueT) -> Type:
+        step = base.rules.attributes.get(e.attr)
+        if step is None:
+            has = " and ".join(f"`{name}`" for name in base.rules.attributes)
+            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"a {base.name} has {has}, not `{e.attr}`")
+        self.expr(e.value, None, Mode.READ)
+        return step[0]
 
     def item_call(self, e: ast.Subscript, base: Type) -> Type:
         if isinstance(e.slice, ast.Slice):

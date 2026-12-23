@@ -26,8 +26,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import is_none, source_text, starred
-from typethon.typeck.decimal_check import DecimalCalls
-from typethon.typeck.methods import no_keywords
+from typethon.typeck.methods import Methods, no_keywords
 
 KEY_TYPES = (INT, BOOL, STR)
 ATTRIBUTES: dict[str, Type] = {
@@ -44,7 +43,7 @@ ATTRIBUTES: dict[str, Type] = {
 OS_ATTRIBUTES = ("errno", "strerror", "filename")
 
 
-class ExceptionValues(DecimalCalls):
+class ExceptionValues(Methods):
     def start_exceptions(self) -> None:
         self.handed: set[str] = set()
         self.noted: dict[str, ast.Call] = {}
@@ -71,7 +70,7 @@ class ExceptionValues(DecimalCalls):
 
     def native_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type | None:
         if recv != EXCEPTION:
-            return super().native_method(e, f, name, recv)
+            return None
         if name != "add_note":
             raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"an exception has the method `add_note`, not `{name}`")
         no_keywords(e)

@@ -3,13 +3,11 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.datetimes import binary, unary
-from typethon.middle.decimals import decimal_comparable, decimal_type
 from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite
 from typethon.middle.special import BINARY, REFLECTED, UNARY
 from typethon.middle.types import (
     BOOL,
     BYTES,
-    DECIMAL,
     FLOAT,
     INT,
     JSONV,
@@ -21,6 +19,8 @@ from typethon.middle.types import (
     EnumT,
     ListT,
     Mode,
+    OpaqueRules,
+    OpaqueT,
     OptT,
     ParamT,
     SetT,
@@ -31,6 +31,7 @@ from typethon.middle.types import (
     copied_items,
     hashable,
     member_help,
+    opaque_rules,
     ordered,
     plain,
     shared_items,
@@ -149,6 +150,14 @@ def gives_float(op: ast.operator, node: ast.AST) -> bool:
     return isinstance(op, ast.Div) or (isinstance(op, ast.Pow) and negative_literal(exponent(node)))
 
 
+def combined_opaque(rules: OpaqueRules, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
+    step = rules.binary(op, left, right)
+    if step is None:
+        message = f"unsupported operand types {show(left)} and {show(right)}"
+        raise error_at(node, Code.UNSUPPORTED_OPERATOR, message, help_only(rules.advice))
+    return step[0]
+
+
 class Operators(CheckContext):
     def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
         left = self.expr(e.left, None, Mode.READ)
@@ -203,9 +212,10 @@ class Operators(CheckContext):
         require_value(t, e)
         if temporal(t) and unary(e.op, t) is not None:
             return t
-        if (isinstance(e.op, ast.USub | ast.UAdd) and t in (*NUMBERS, DECIMAL)) or (
-            isinstance(e.op, ast.Invert) and t == INT
-        ):
+        step = t.rules.unary(e.op) if isinstance(t, OpaqueT) else None
+        if step is not None:
+            return step[0]
+        if (isinstance(e.op, ast.USub | ast.UAdd) and t in NUMBERS) or (isinstance(e.op, ast.Invert) and t == INT):
             return plain(t)
         raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported operand type {show(t)}")
 
@@ -220,8 +230,9 @@ class Operators(CheckContext):
     def value_binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
         require_value(left, node)
         require_value(right, node)
-        if DECIMAL in (left, right):
-            return self.decimal_operation(op, left, right, node)
+        rules = opaque_rules(left, right)
+        if rules is not None and rules.advice:
+            return combined_opaque(rules, op, left, right, node)
         return self.combined_type(op, left, right, node)
 
     def combined_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
@@ -249,17 +260,6 @@ class Operators(CheckContext):
             f"unsupported operator for {show(left)}",
             stands if isinstance(left, ParamT) else None,
         )
-
-    def decimal_operation(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
-        t = decimal_type(op, left, right)
-        if t is None:
-            raise error_at(
-                node,
-                Code.UNSUPPORTED_OPERATOR,
-                f"unsupported operand types {show(left)} and {show(right)}",
-                help_only("a Decimal combines with a Decimal or an int; `**` takes an int exponent"),
-            )
-        return t
 
     def temporal_operands(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
         found = binary(op, left, right)
@@ -383,8 +383,9 @@ class Operators(CheckContext):
         return BOOL
 
     def order(self, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
-        if left != right and DECIMAL in (left, right):
-            if not decimal_comparable(left, right):
+        rules = opaque_rules(left, right)
+        if left != right and rules is not None and rules.meets:
+            if not {left, right} & {*rules.meets}:
                 raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"cannot compare {show(left)} with {show(right)}")
             return BOOL
         self.path_comparison(left, right, e)

@@ -1,6 +1,7 @@
 import ast
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import cached_property
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -39,7 +40,6 @@ from typethon.middle.types import (
     INT,
     JSON_VALUE,
     JSONV,
-    LIBRARY,
     NEVER,
     NONE,
     PRIMS,
@@ -150,7 +150,7 @@ KEPT_FROM_PYTHON = "return a copy, or keep it from Python with a name that start
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(IMPORTED_MODULES)
 RESERVED |= {"None", "True", "False"}
-SHADOWED = RESERVED - set(PRIMS) - set(GENERICS)
+UNSHADOWED = {*PRIMS, *GENERICS}
 EXACT_WHOLE = 2**53
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
@@ -272,6 +272,14 @@ class Instance:
 class Collector(CheckContext):
     self_type: ClassT | None
     open_names: set[str]
+
+    @cached_property
+    def reserved(self) -> set[str]:
+        return RESERVED | set(self.libraries.imports)
+
+    @cached_property
+    def shadowed(self) -> set[str]:
+        return self.reserved - UNSHADOWED - set(self.libraries.types)
 
     def declare(self, func: Func, node: ast.Name | ast.arg, kind: Kind, t: Type) -> None:
         name = node.id if isinstance(node, ast.Name) else node.arg
@@ -468,7 +476,10 @@ class Collector(CheckContext):
         cls = class_of(name, self.temporal)
         if cls is None and (name in EXCEPTIONS or name in self.exceptions):
             return EXCEPTION
-        return PRIMS.get(name) or HIDDEN_TYPES.get(name) if cls is None else TEMPORALS[cls]
+        return self.held_type(name) if cls is None else TEMPORALS[cls]
+
+    def held_type(self, name: str) -> Type | None:
+        return PRIMS.get(name) or self.libraries.types.get(name) or HIDDEN_TYPES.get(name)
 
     def alias_type(self, name: str) -> Type:
         value = self.type_aliases[name]
@@ -482,7 +493,7 @@ class Collector(CheckContext):
 
     def new_type(self, name: str) -> NewT:
         base = self.resolve(self.new_types[name].args[1])
-        if not isinstance(base, Prim) or base.name not in PRIMS or base in LIBRARY:
+        if not isinstance(base, Prim) or base.name not in PRIMS:
             raise error_at(
                 self.new_types[name].args[1],
                 Code.INVALID_TYPE_FORM,
@@ -677,7 +688,7 @@ class Collector(CheckContext):
         made: Instance | None = None,
     ) -> Func:
         name = node.name if owner is None else f"{owner}.{node.name}"
-        if owner is None and (name in RESERVED or name in self.classes or name in self.funcs):
+        if owner is None and (name in self.reserved or name in self.classes or name in self.funcs):
             raise already_named(node, name, "function")
         outer, given, receiver = self.type_args, self.given, self.self_type
         self.self_type = receiver if owner is None else ClassT(owner)

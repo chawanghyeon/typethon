@@ -4,8 +4,8 @@ from typethon.diagnostics.errors import Code, InternalError, error_at
 from typethon.lowering.builtin_lowering import NATIVES as CORE
 from typethon.middle.library import Libraries
 from typethon.middle.natives import PREFIX, lookup
-from typethon.middle.program import CallTarget, DerivedFn, Func
-from typethon.middle.types import Mode, ParamT, Type, show
+from typethon.middle.program import CallTarget, DerivedFn, Func, Inline
+from typethon.middle.types import Mode, OpaqueT, ParamT, Type, show
 from typethon.syntax.astutil import calls_hidden
 from typethon.typeck.context import CheckContext
 
@@ -45,8 +45,19 @@ class NativeCalls(CheckContext):
         assert isinstance(e.func, ast.Attribute)
         self.receive(e.func.value, self.base_type(e.func.value), Mode.READ)
 
-    def library_method(self, e: ast.Call, callee: Func | None) -> Type | None:
-        check = None if callee is None else self.libraries.methods.get(callee.name)
+    def template(self, e: ast.Call, c: str) -> None:
+        self.calls[e] = Inline(c)
+
+    def local(self, name: str) -> bool:
+        return name in self.current().vars
+
+    def library_call(self, e: ast.Call, name: str) -> Type | None:
+        check = self.libraries.functions.get(name)
+        return None if check is None else check(self, e, None)
+
+    def library_method(self, e: ast.Call, name: str, recv: Type, callee: Func | None) -> Type | None:
+        known = f"{recv.name}.{name}" if isinstance(recv, OpaqueT) else callee.name if callee is not None else ""
+        check = self.libraries.methods.get(known)
         return None if check is None else check(self, e, self.hints.get(e))
 
     def prepare_arguments(self, e: ast.Call, callee: Func) -> None:

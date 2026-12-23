@@ -2,7 +2,6 @@ import math
 import sys
 from dataclasses import dataclass
 
-from typethon.middle.decimals import DECIMAL_CONVERSIONS
 from typethon.middle.format_spec import FormatField, field
 from typethon.middle.program import Intrinsic
 from typethon.middle.types import (
@@ -10,7 +9,6 @@ from typethon.middle.types import (
     BYTES,
     DATE,
     DATETIME,
-    DECIMAL,
     EXCEPTION,
     FLOAT,
     INT,
@@ -19,6 +17,7 @@ from typethon.middle.types import (
     TIME,
     TIMEDELTA,
     ListT,
+    OpaqueT,
     Prim,
     TupleT,
     Type,
@@ -26,9 +25,9 @@ from typethon.middle.types import (
 )
 
 REDUCIBLE: dict[str, tuple[Prim, ...]] = {
-    "min": (INT, FLOAT, STR, DECIMAL),
-    "max": (INT, FLOAT, STR, DECIMAL),
-    "sum": (*NUMBERS, DECIMAL),
+    "min": (INT, FLOAT, STR),
+    "max": (INT, FLOAT, STR),
+    "sum": NUMBERS,
     "any": (BOOL,),
     "all": (BOOL,),
 }
@@ -61,7 +60,7 @@ UNICODE_METHODS = (*(p for p in STR_PREDICATES if p != "isascii"), *STR_CASES)
 
 
 def shown(intrinsic: Intrinsic, t: Type) -> bool:
-    return intrinsic in (Intrinsic.STR, Intrinsic.REPR) and printable(t) and (intrinsic, t) not in CONVERSIONS
+    return intrinsic in (Intrinsic.STR, Intrinsic.REPR) and printable(t) and conversion(intrinsic, t) is None
 
 
 @dataclass(frozen=True)
@@ -169,5 +168,13 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     (Intrinsic.DIVMOD, FLOAT, FLOAT): Conversion(
         TupleT((FLOAT, FLOAT)), "(({result}){{tt_ffloordiv({0}, {1}), tt_fmod({0}, {1})}})"
     ),
-    **{key: Conversion(result, c) for key, (result, c) in DECIMAL_CONVERSIONS.items()},
 }
+PAIRED = {key[0].value for key in CONVERSIONS if len(key) == 3}
+FOLDS = ("min", "max", "sum")
+
+
+def conversion(target: object, t: Type, *others: Type) -> Conversion | None:
+    if not isinstance(t, OpaqueT):
+        return CONVERSIONS.get((target, t, *others)) if isinstance(target, Intrinsic) else None
+    step = t.rules.conversion(target.value, others) if isinstance(target, Intrinsic) else None
+    return None if step is None else Conversion(*step)

@@ -12,7 +12,7 @@ from typethon.diagnostics.errors import (
     replaced,
 )
 from typethon.middle.datetimes import TEMPORAL_IMPORTS
-from typethon.middle.decimals import DECIMAL_IMPORTS
+from typethon.middle.library import Libraries
 from typethon.middle.system import REJECTED, SYSTEM_MODULES
 from typethon.middle.types import KEY_KINDS
 from typethon.syntax.imports import Imported, imported_by
@@ -62,7 +62,6 @@ ALLOWED_IMPORTS = {
     ("typing", "TypeAlias"),
     ("typing", "TypeVar"),
     ("typing", "Union"),
-    *DECIMAL_IMPORTS,
 }
 
 
@@ -110,8 +109,10 @@ UNTYPED_ADVICE = (
 )
 
 
-def importable(module: str, name: str) -> bool:
-    return (module, name) in ALLOWED_IMPORTS | TEMPORAL_IMPORTS | LOWERED_IMPORTS
+def importable(module: str, name: str, libraries: Libraries) -> bool:
+    return (
+        libraries.imports.get(name) == module or (module, name) in ALLOWED_IMPORTS | TEMPORAL_IMPORTS | LOWERED_IMPORTS
+    )
 
 
 def end_line(tree: ast.Module) -> int:
@@ -134,12 +135,12 @@ def deprecated_alias(node: ast.AST, name: str, fix: Fix) -> CompileError:
     return error_at(node, Code.DEPRECATED_ALIAS, f"`typing.{name}` is deprecated since Python 3.9 (PEP 585)", fix)
 
 
-def provided_plainly(i: Imported) -> bool:
-    return not i.whole and not i.aliased and importable(i.module, i.name)
+def provided_plainly(i: Imported, libraries: Libraries) -> bool:
+    return not i.whole and not i.aliased and importable(i.module, i.name, libraries)
 
 
-def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> CompileError:
-    refused = next(i for i in imported_by(node) if not provided_plainly(i))
+def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module, libraries: Libraries) -> CompileError:
+    refused = next(i for i in imported_by(node) if not provided_plainly(i, libraries))
     if refused.aliased:
         return renamed_import(node, refused.alias)
     module, name = "" if refused.whole else refused.module, refused.name
@@ -153,13 +154,10 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> C
     if (module, name) in UNSUPPORTED_IMPORTS:
         reason = UNSUPPORTED_IMPORTS[module, name]
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
-    names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS | TEMPORAL_IMPORTS | LOWERED_IMPORTS) if m == module]
-    modules = [
-        f"`{m}`"
-        for m in sorted(
-            {*IMPORTED_MODULES, *HASH_MODULES, *SYSTEM_MODULES, *REWRITTEN_MODULES, *(m for m, _ in ALLOWED_IMPORTS)}
-        )
-    ]
+    given = {(m, n) for n, m in libraries.imports.items()} | ALLOWED_IMPORTS
+    names = [f"`{n}`" for m, n in sorted(given | TEMPORAL_IMPORTS | LOWERED_IMPORTS) if m == module]
+    listed = {*IMPORTED_MODULES, *HASH_MODULES, *SYSTEM_MODULES, *REWRITTEN_MODULES, *(m for m, _ in given)}
+    modules = [f"`{m}`" for m in sorted(listed)]
     provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; {provides}")
 
@@ -183,8 +181,8 @@ def imported(node: ast.stmt) -> str | None:
     return found[0].module if len(found) == 1 and found[0].whole and not found[0].aliased else None
 
 
-def is_allowed_import(node: ast.stmt) -> bool:
-    return isinstance(node, ast.ImportFrom) and all(map(provided_plainly, imported_by(node)))
+def is_allowed_import(node: ast.stmt, libraries: Libraries) -> bool:
+    return isinstance(node, ast.ImportFrom) and all(provided_plainly(i, libraries) for i in imported_by(node))
 
 
 REFUSED_BUILTINS = {

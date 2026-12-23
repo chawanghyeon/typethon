@@ -3,9 +3,8 @@ from collections.abc import Callable, Sequence
 from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.conversions import CONVERSIONS
+from typethon.middle.conversions import conversion
 from typethon.middle.datetimes import binary, c_name, ordering, unary
-from typethon.middle.decimals import BINARY, UNARY
 from typethon.middle.program import (
     FOLDED,
     IN_PLACE,
@@ -15,6 +14,7 @@ from typethon.middle.program import (
     Destructure,
     Extern,
     FunctionValue,
+    Inline,
     InstanceOf,
     Intrinsic,
     NestedDef,
@@ -27,7 +27,6 @@ from typethon.middle.types import (
     BOOL,
     BYTES,
     CHANGED_KIND,
-    DECIMAL,
     EXCEPTION,
     FLOAT,
     INT,
@@ -36,7 +35,6 @@ from typethon.middle.types import (
     NONE,
     STR,
     TEXTS,
-    UUID,
     ZONEINFO,
     ClassT,
     DictT,
@@ -48,6 +46,7 @@ from typethon.middle.types import (
     Mode,
     NamedT,
     NeverT,
+    OpaqueT,
     OptT,
     SetT,
     TupleT,
@@ -56,6 +55,7 @@ from typethon.middle.types import (
     class_name,
     diverges,
     is_copy,
+    opaque_rules,
     temporal,
     wrapping,
 )
@@ -127,11 +127,12 @@ def changed_in_place(op: ast.operator, t: Type) -> bool:
     return isinstance(t, SetT | DictT) or (isinstance(op, ast.Add) and (isinstance(t, ListT) or t in TEXTS))
 
 
-def rebinding(s: ast.AugAssign, t: Type) -> Intrinsic:
+def rebinding(s: ast.AugAssign, t: Type, given: Type) -> Intrinsic | Inline:
     if isinstance(t, SetT):
         return SET_OPERATORS[type(s.op)][0]
-    if t == DECIMAL:
-        return BINARY[type(s.op)]
+    step = t.rules.binary(s.op, t, given) if isinstance(t, OpaqueT) else None
+    if step is not None:
+        return Inline(step[1])
     return Intrinsic.REPEAT if isinstance(s.op, ast.Mult) else concatenation(t)
 
 
@@ -139,11 +140,13 @@ def op_name(op: ast.AST) -> str:
     return type(op).__name__
 
 
-def operator_target(op: ast.operator, left: Type, right: Type) -> Intrinsic | Extern | None:
+def operator_target(op: ast.operator, left: Type, right: Type) -> Intrinsic | Extern | Inline | None:
     if isinstance(left, SetT):
         return SET_OPERATORS[type(op)][0]
-    if DECIMAL in (left, right):
-        return BINARY[type(op)]
+    rules = opaque_rules(left, right)
+    step = None if rules is None else rules.binary(op, left, right)
+    if step is not None:
+        return Inline(step[1])
     if temporal(left) or temporal(right):
         found = binary(op, left, right)
         return None if found is None else Extern(c_name(found[0]))
@@ -151,9 +154,10 @@ def operator_target(op: ast.operator, left: Type, right: Type) -> Intrinsic | Ex
     return concatenation(left) if joins else None
 
 
-def library_unary(op: ast.unaryop, t: Type) -> Intrinsic | Extern | None:
-    if t == DECIMAL:
-        return UNARY.get(type(op))
+def library_unary(op: ast.unaryop, t: Type) -> Extern | Inline | None:
+    step = t.rules.unary(op) if isinstance(t, OpaqueT) else None
+    if step is not None:
+        return Inline(step[1])
     found = unary(op, t) if temporal(t) else None
     return None if found is None else Extern(c_name(found[0]))
 
@@ -334,7 +338,7 @@ class Builder(PlaceBuilder):
             v = self.guarded_operand(s.value, guard)
             joined = self.temp(t, s.target)
             left = self.ref_to(dest, t, RefKind.SHARED, None, where)
-            self.emit_call(rebinding(s, t), [left, v], Place(joined), None, where)
+            self.emit_call(rebinding(s, t, self.ty(s.value)), [left, v], Place(joined), None, where)
             self.push(Drop(dest, where))
             self.push(Assign(dest, Use(Move(Place(joined))), where))
         self.end_statement(s)
@@ -625,8 +629,8 @@ class Builder(PlaceBuilder):
         elif self.enum_read(e):
             read = Intrinsic.ENUM_NAME if e.attr == "name" else Intrinsic.ENUM_VALUE
             self.emit_call(read, [self.operand(e.value)], dest, None, span_of(e))
-        elif self.ty(e.value) == UUID:
-            self.emit_call(Intrinsic.UUID_HEX, [self.operand(e.value)], dest, None, span_of(e))
+        elif isinstance(held := self.ty(e.value), OpaqueT):
+            self.emit_call(Inline(held.rules.attributes[e.attr][1]), [self.operand(e.value)], dest, None, span_of(e))
         elif self.ty(e.value) == EXCEPTION:
             self.emit_call(EXCEPTION_ATTRIBUTES[e.attr], [self.operand(e.value)], dest, None, span_of(e))
         elif self.ty(e.value) == ZONEINFO and e.attr == "key":
@@ -846,9 +850,9 @@ class Builder(PlaceBuilder):
         if isinstance(target, EnumT):
             self.emit_call(Intrinsic.ENUM_OF, ops, dest, call, span_of(e))
             return
-        conversion = CONVERSIONS.get((target, *(self.read_type(a) for a in args)))
-        if conversion is not None and conversion.guard is not None:
-            self.guard_int(conversion.guard, tuple(ops), e, span_of(e))
+        found = conversion(target, *(self.read_type(a) for a in args)) if args else None
+        if found is not None and found.guard is not None:
+            self.guard_int(found.guard, tuple(ops), e, span_of(e))
         self.emit_call(target, ops, dest, call, span_of(e))
 
     def built_apart(self, e: ast.Call, target: CallTarget, dest: Place | None) -> bool:

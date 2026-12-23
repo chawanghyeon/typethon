@@ -40,8 +40,6 @@ MODULE_OF = {
     "timezone": "datetime",
     "tzinfo": "datetime",
     "ZoneInfo": "zoneinfo",
-    "Decimal": "decimal",
-    "UUID": "uuid",
     "Path": "pathlib",
 }
 SAID = {

@@ -64,6 +64,15 @@ The queue of `asyncio`; the rest is still in `stdlib/asyncio/`.
 | `libraries/asyncio/library.py` | what `asyncio` gives the compiler | |
 | `libraries/asyncio/queue.py` | `sync_push` and `sync_pop`: their types, and the C of one pair for each item type of a queue: move the item into the block's ring buffer, with the drop of its type for the items left at the end, and out again | |
 
+### `libraries/decimal/`
+
+`decimal`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/decimal/library.py` | `Decimal(...)`, its methods, `quantize` with its rounding name, the names `decimal` provides and its C headers | CPython `Lib/_pydecimal.py` |
+| `libraries/decimal/type.py` | the type `Decimal`: what each operator, comparison and conversion gives and its C, its format spec, and the limits a model field checks | CPython `Lib/_pydecimal.py`, pydantic-core `decimal.rs` |
+
 ### `libraries/sqlite3/`
 
 `sqlite3`.
@@ -75,6 +84,14 @@ The queue of `asyncio`; the rest is still in `stdlib/asyncio/`.
 | `libraries/sqlite3/calls.py` | the packing of SQL parameters into one `bytes` and a row read as the type it is assigned to: which types each takes and the error for the rest | `rustc_hir_typeck` expectation |
 | `libraries/sqlite3/rows.py` | the C of a program that imports `sqlite3`: the `#define`s of its exception codes, the packing of each parameter type and the check and building of each row type | |
 | `libraries/sqlite3/prelude.py` | `Connection`, `Cursor`, the exception hierarchy and `connect`, written in typethon over a few native handle calls | CPython `Modules/_sqlite` |
+
+### `libraries/uuid/`
+
+`uuid`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/uuid/library.py` | the type `UUID`, its comparisons, conversions and `hex`, and `UUID(...)`, `uuid4` and `uuid5` | CPython `Lib/uuid.py` |
 
 ### `typeck/`
 
@@ -92,7 +109,6 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 | `typeck/displays.py` | list, set, dict and tuple displays and comprehensions, a display with `*` or `**` as steps that add each part to the new value, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
 | `typeck/enum_calls.py` | a method, property or field of an enum member as a call of the function `expand/enum_lower.py` lifted out of the class, and `str(m)`, `print(m)` and an f-string field of a member whose enum defines `__str__` as a call of it, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/exception_values.py` | an exception as a value: one made without raising it, `isinstance` of one, its `args`, `__cause__`, `__context__`, `__suppress_context__` and `__notes__`, the `code` of a `SystemExit`, `add_note` on the name of a handler, a user exception object kept as an `Exception`, and the refusal to compare two, mixed into the checker | CPython `Objects/exceptions.c` |
-| `typeck/decimal_check.py` | the calls of `Decimal`, `UUID`, `uuid4` and `uuid5`, `quantize` with its rounding name, the other `Decimal` methods and `UUID.hex`, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/fs_calls.py` | a `Path`: its `/`, constructor, properties and methods as calls of the library functions `Path__NAME` of `library/pathlib.py`, and the types of the `ttfs__...` calls those functions make, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/generics.py` | generic functions, methods and classes: the type each call's arguments give each type variable, and the copy of the function, method or class lowered, resolved and checked for those types, so later stages see only plain functions and classes | rustc monomorphization, `rustc_infer` unification |
 | `typeck/library_objects.py` | an object of a `collections` class where the program iterates it or looks up a key its loop just gave: the list or dict it holds, read in its place, mixed into the checker | |
@@ -247,7 +263,7 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | `codegen/c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
 | `codegen/regex.py` | the C text of a compiled pattern: its words as a table and the Unicode category tables its matcher reads | Rust `regex` as pydantic-core uses it |
 | `codegen/unicode.py` | Unicode property tables read from the running CPython, emitted before the C of `objects/unicode.h` that reads them | |
-| `codegen/headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted, `numbers/decimal.h`, `numbers/decimal_io.h` and `numbers/uuid.h` only for a program whose C names `tt_Decimal` or `tt_UUID`, and the `objects/list.h` and `objects/set.h` templates whose `//// name` sections are instantiated per element type with `$name` values; `server/url.h` (percent decoding, query strings, cookies, route patterns) and `server/http_request.h`, `server/proxy.h`, `server/http.h` and `server/stream.h` (the parser of a request, the scheme and client a trusted proxy forwards, as uvicorn's `ProxyHeadersMiddleware` reads them, the HTTP/1.1 server on the event loop, and the head, chunks and end of an answer sent while its coroutine runs, with the watch for the client that leaves) are emitted, in that order after the loop, only for a program that serves requests, before `server/form.h`, `server/web.h` and `server/webstream.h` (the futures that send the head, a chunk and the end); `text/regex.h` (the backtracking matcher of a pattern's words for `re`, which moves to the second program of a pattern when it has taken more steps than the text has states, and a matcher that follows every path at once for pydantic's `pattern`), `text/re_module.h` (the scan of a string that the `re` prelude calls), `text/re_run_time.h` (a scan with a pattern compiled at run time), and `text/regex_parse.h` and `text/regex_build.h` (the parser and the compiler of a pattern text at run time, which make the words `middle/regex_compile.py` makes and give CPython's messages and positions, within limits on nesting, length and size); `server/weburl.h` parses pydantic's URL types as the `url` crate and pydantic-core do (normalization, punycode hosts, IPv4 and IPv6, pydantic-core's messages) and is emitted after `json/models.h`, only for a program that names a URL type | CPython `Include/`, `Objects/`; Cython `Utility/` |
+| `codegen/headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted, those of a library's types only for a program whose C names one, as its `Library` says, and the `objects/list.h` and `objects/set.h` templates whose `//// name` sections are instantiated per element type with `$name` values; `server/url.h` (percent decoding, query strings, cookies, route patterns) and `server/http_request.h`, `server/proxy.h`, `server/http.h` and `server/stream.h` (the parser of a request, the scheme and client a trusted proxy forwards, as uvicorn's `ProxyHeadersMiddleware` reads them, the HTTP/1.1 server on the event loop, and the head, chunks and end of an answer sent while its coroutine runs, with the watch for the client that leaves) are emitted, in that order after the loop, only for a program that serves requests, before `server/form.h`, `server/web.h` and `server/webstream.h` (the futures that send the head, a chunk and the end); `text/regex.h` (the backtracking matcher of a pattern's words for `re`, which moves to the second program of a pattern when it has taken more steps than the text has states, and a matcher that follows every path at once for pydantic's `pattern`), `text/re_module.h` (the scan of a string that the `re` prelude calls), `text/re_run_time.h` (a scan with a pattern compiled at run time), and `text/regex_parse.h` and `text/regex_build.h` (the parser and the compiler of a pattern text at run time, which make the words `middle/regex_compile.py` makes and give CPython's messages and positions, within limits on nesting, length and size); `server/weburl.h` parses pydantic's URL types as the `url` crate and pydantic-core do (normalization, punycode hosts, IPv4 and IPv6, pydantic-core's messages) and is emitted after `json/models.h`, only for a program that names a URL type | CPython `Include/`, `Objects/`; Cython `Utility/` |
 
 ### `lowering/`
 
@@ -444,11 +460,10 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 |---|---|---|
 | `middle/conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and the `math` functions (their arities, argument kinds and C) and `str` methods by name, read by the checker and the emitter | |
 | `middle/datetimes.py` | the types of `date`, `time`, `datetime`, `timedelta`, `timezone` and `ZoneInfo` as named tuples of ints (a `datetime` holds the zone's number beside its offset, and `ZoneInfo` is that number), the names `from datetime import` and `from zoneinfo import` give, the signature of each constructor, method and operator, the C of `utcoffset`, `dst` and `tzname`, and the rewrite of `datetime.date` and `UTC` into the names later stages see; the C is `runtime/time/zoneinfo.h` (the TZif reader, its cache and lookups, with the POSIX footer), `time/datetime.h` and `time/datetime_text.h`, which `codegen/emit_program.py` adds in that order for a program that holds one of the types, and `json/datetime_json.h`, which `codegen/json.py` adds where one is read or written as JSON | CPython `Lib/datetime.py`, `Lib/zoneinfo/_zoneinfo.py`, `Modules/_datetimemodule.c`, speedate |
-| `middle/decimals.py` | `Decimal` and `UUID`: the names `decimal` and `uuid` provide, the types of their operators and comparisons, the C of their conversions and methods, read by the checker, the builder and the emitter | CPython `Lib/_pydecimal.py`, `Lib/uuid.py` |
 | `middle/fs.py` | the `ttfs__...` calls of the file system library modules, their types and the `tt_fs_` C each becomes | |
 | `middle/contracts.py` | the fix that writes a contract into a signature: `inout[...]` or `own[...]` on a parameter its function changes or keeps, in every class that has the method, `borrow[...]` around a result that is a part of a parameter, and the type of a parameter, a result or a module table written without one | `rustc_borrowck::diagnostics::mutability_errors`, `rustc_hir_analysis` placeholder types |
 | `middle/modes.py` | which functions lend a part of a module value, learned from the errors of the checks; it also finds the functions that lack `-> borrow[T]`, for the error that writes it | Rust lifetime elision |
-| `middle/library.py` | what a library gives the compiler, as data: its typed C functions, the calls whose C it writes from their types, the methods it types itself, and the C its programs start with; `Site`, what such a check may ask the checker; and `Libraries`, the table the driver hands to the checker and the emitter | mypy `plugin.py`, mypyc `irbuild/specialize.py` |
+| `middle/library.py` | what a library gives the compiler, as data: its typed C functions, the calls whose C it writes from their types, the functions, methods and types it adds, the names a program imports from it, the C headers its types need and the C its programs start with; `Site`, what such a check may ask the checker; and `Libraries`, the table the driver hands to the checker and the emitter | mypy `plugin.py`, mypyc `irbuild/specialize.py` |
 | `middle/natives.py` | typed C functions the compiler's own typethon source calls by name, with the types each takes and gives, the indenting of its lines, and the parsing of that source into nodes placed at the code it stands for | `rustc_codegen_ssa::mir::intrinsic` |
 | `middle/special.py` | the special methods a class may define, their parameter counts and result types, and which classes show, compare and order by a method of their own, read by the checker, the builder and the emitter | CPython data model |
 | `middle/program.py` | the typed program: functions, classes and side tables, with the bindings `resolve/resolve.py` and the keys `lowering/lower.py` fill | `rustc_middle::ty` |
@@ -458,7 +473,7 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 | `middle/typed_keys.py` | the keys of a TypedDict and the names of the methods `models/typed_dicts.py` writes for them | |
 | `middle/url_types.py` | the constraints of each URL type (schemes, length, default host, port and path, whether it takes several hosts) and the names of the classes that stand for them, read by the JSON stage, the OpenAPI schema and the parameter kinds | pydantic `UrlConstraints` |
 | `middle/web_model.py` | the data the web stages share: models, fields, routes, apps and what each route reads and answers | rustc `rustc_middle::ty` |
-| `middle/types.py` | type model and the exception hierarchy; `LitT` and `NewT` are `Prim`s that compare equal to their base, so every stage below the checker sees `str` or `int`, `NeverT`, the result of a function that never returns, compares equal to `None` in the same way, and `refined_slot` is where the checker keeps the values and the distinct type | TypeScript literal types, mypy `NewType` |
+| `middle/types.py` | type model and the exception hierarchy; `LitT` and `NewT` are `Prim`s that compare equal to their base, so every stage below the checker sees `str` or `int`, `NeverT`, the result of a function that never returns, compares equal to `None` in the same way, and `refined_slot` is where the checker keeps the values and the distinct type; an `OpaqueT` is a type a library declares, whose `OpaqueRules` give its operators, comparisons, conversions, attributes, format spec and JSON as data | TypeScript literal types, mypy `NewType` |
 
 ### `syntax/`
 
@@ -589,7 +604,10 @@ A new module goes into the package of its stage, at its place in that package's 
    A generator's body is MIR like any other, with a `yield` terminator that moves its value out and, like a call,
    has an unwind edge. A call of a generator gives an iterator that keeps every loan its arguments hold, and a
    reference to the iterator keeps them too, as `impl Iterator + 'a` carries the lifetimes of its arguments in Rust,
-   so the caller cannot change what a live iterator reads. A function value is an aggregate of the variables its
+   so the caller cannot change what a live iterator reads. A function whose result type is a list or dict of objects,
+   alone or in a tuple with owned parts, and whose `return` gives a list of borrows is marked `viewing` by the same
+   learning loop that marks a lender: its return local is shallow, so the caller frees only the buffer, and the result
+   keeps the loans of the arguments and module values the function read, as a lent value does. A function value is an aggregate of the variables its
    function reads and keeps their loans in the same way, so the call it is lent to cannot change them through
    another argument.
 5. `codegen/emit_program.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an

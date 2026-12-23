@@ -7,14 +7,14 @@ from pathlib import Path
 import pytest
 
 from typethon import driver
-from typethon.codegen.headers import HEADERS
 
 ROOT = Path(__file__).parents[2]
 PACKAGE = ROOT / "src" / "typethon"
 TOOL_COMMENT = re.compile(r"#\s*(noqa|type:\s*ignore)\b")
 ALLOCATION = re.compile(r"\btt_(str_)?(?:re)?alloc\(")
 PARAMETER = re.compile(r"(size_t|int64_t) \w+")
-HEADER_PATHS = [PACKAGE / "runtime" / name for name in HEADERS]
+RUNTIME = PACKAGE / "runtime"
+HEADER_PATHS = sorted(RUNTIME.rglob("*.h"))
 C_SOURCES = [
     *HEADER_PATHS,
     *(PACKAGE / "codegen" / name for name in ("c_types.py", "unicode.py", "emit_program.py", "extension.py")),
@@ -65,7 +65,9 @@ def test_package_holds_only_modules_the_runtime_and_the_library() -> None:
 
 
 def test_every_runtime_header_is_emitted() -> None:
-    assert sorted(PACKAGE.glob("runtime/**/*.h")) == sorted(HEADER_PATHS)
+    nodes = [node for path in MODULES for node in ast.walk(ast.parse(path.read_text()))]
+    texts = {node.value for node in nodes if isinstance(node, ast.Constant)}
+    assert [str(path) for path in HEADER_PATHS if str(path.relative_to(RUNTIME)) not in texts] == []
 
 
 PROJECTS = "projects"

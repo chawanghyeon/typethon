@@ -10,7 +10,6 @@ from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
-    LIBRARY,
     NONE,
     STR,
     BoxFnT,
@@ -19,6 +18,7 @@ from typethon.middle.types import (
     EnumT,
     FnT,
     Mode,
+    OpaqueT,
     TupleT,
     Type,
     components,
@@ -172,7 +172,7 @@ def constructed_by(prog: Program, t: ClassT) -> list[Func]:
 
 
 def check_library(t: Type, node: ast.AST) -> None:
-    if t in LIBRARY:
+    if isinstance(t, OpaqueT):
         raise error_at(
             node,
             Code.INVALID_EXPORT,

@@ -44,15 +44,10 @@ WEBURL = "server/weburl.h"
 EMAIL = ("text/email.h", "text/email_check.h")
 TEMPORAL = ("tt_N_date", "tt_N_time", "tt_N_IsoCalendarDate", "tt_N_ZoneInfo")
 NATIVE = {
-    "numbers/decimal.h": ("tt_Decimal",),
-    "numbers/decimal_io.h": ("tt_Decimal",),
-    "numbers/uuid.h": ("tt_UUID",),
     "time/zoneinfo.h": TEMPORAL,
     "time/datetime.h": TEMPORAL,
     "time/datetime_text.h": TEMPORAL,
 }
-DECIMAL_JSON = "json/decimal_json.h"
-UUID_JSON = "json/uuid_json.h"
 BYTES_JSON = "json/bytes_json.h"
 TEMPLATES = ("objects/list.h", "objects/set.h")
 HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
@@ -73,49 +68,6 @@ NET = (
     "client/http_calls.h",
 )
 NET_ASYNC = "client/http_async.h"
-HEADERS = (
-    *RUNTIME,
-    *SYSTEM,
-    FS_HEADER,
-    PROCESS_HEADER,
-    SIGNALS,
-    *ASYNC,
-    SYNC,
-    STREAMS,
-    LISTEN,
-    LOOP_SIGNALS,
-    CHILDREN,
-    TEMPORAL_JSON,
-    EXTENSION,
-    UNICODE,
-    JSON,
-    REGEX,
-    VALIDATE,
-    MODELS,
-    DETAILS,
-    RE_MODULE,
-    RE_RUN_TIME,
-    *REGEX_COMPILER,
-    WEBURL,
-    *EMAIL,
-    *NATIVE,
-    DECIMAL_JSON,
-    UUID_JSON,
-    BYTES_JSON,
-    *HTTP,
-    *WEB,
-    SEND,
-    DIGEST,
-    SQLITE,
-    GZIP,
-    BCRYPT,
-    ARGON2,
-    JWT_TIME,
-    GZIP_STREAM,
-    *NET,
-    NET_ASYNC,
-    *TEMPLATES,
-)
 SECTION = "//// "
 
 

@@ -16,26 +16,24 @@ from typethon.middle.conversions import (
     MATH_CALLS,
     STR_CASES,
     STR_PREDICATES,
+    conversion,
     shown,
 )
-from typethon.middle.decimals import NATIVE_RENDERS
 from typethon.middle.format_spec import FLOAT_TYPES, FormatField
 from typethon.middle.program import SET_CHAINS, SET_METHODS, Intrinsic
 from typethon.middle.types import (
     BOOL,
     BYTES,
-    DECIMAL,
     FLOAT,
     INT,
     INT_MIN,
-    LIBRARY,
     NUMBERS,
     STR,
     TEXTS,
-    ZERO_IS_FALSE,
     BoxFnT,
     DictT,
     ListT,
+    OpaqueT,
     OptT,
     SetT,
     TupleT,
@@ -43,6 +41,7 @@ from typethon.middle.types import (
     VarTupleT,
     falsy_when_empty,
     is_copy,
+    zero_is_false,
 )
 
 
@@ -226,10 +225,11 @@ def rendered(render: "Render", types: list[Type], args: list[str], line: int) ->
 def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
     if shown(intrinsic, types[0]):
         return f"tt_{intrinsic.value}_of_{mangle(types[0])}({args[0]})"
-    conversion = CONVERSIONS[(intrinsic, *types)]
-    if isinstance(conversion.c, FormatField):
-        return format_value(conversion.c, types[0], args[0], line)
-    return filled(conversion.c, conversion.result, args, line)
+    found = conversion(intrinsic, *types)
+    assert found is not None
+    if isinstance(found.c, FormatField):
+        return format_value(found.c, types[0], args[0], line)
+    return filled(found.c, found.result, args, line)
 
 
 def filled(c: str, result: Type, args: list[str], line: int) -> str:
@@ -248,8 +248,9 @@ def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
     alt = "true" if spec.alt else "false"
     if kind == "str":
         body = f"tt_fmt_cut({convert(Intrinsic.STR, [t], [arg], line)}, {spec.prec})"
-    elif kind == "decimal":
-        body = f"tt_fmt_group(tt_dec_fmt({arg}, {ty}, {spec.prec}, '{spec.sign}', {alt}), {sep}, 3)"
+    elif isinstance(t, OpaqueT) and t.rules.shown is not None:
+        text = t.rules.shown.format(arg, type=ty, prec=spec.prec, sign=spec.sign, alt=alt)
+        body = f"tt_fmt_group({text}, {sep}, 3)"
     elif kind == "int" and spec.type not in FLOAT_TYPES:
         body = f"tt_fmt_int({arg}, {ty}, '{spec.sign}', {alt}, {sep}, {line})"
     else:
@@ -310,8 +311,8 @@ def sum_of(types: list[Type], args: list[str], line: int) -> str:
 
 
 def sum_step(types: list[Type], args: list[str], line: int) -> str:
-    if types[1] == DECIMAL:
-        return f"tt_dec_sum_step({args[0]}, {args[1]}, {line})"
+    if isinstance(types[1], OpaqueT):
+        return f"tt_sum_step_{mangle(types[1])}({args[0]}, {args[1]}, {line})"
     if types[1] == INT:
         return f"tt_isum_add({args[0]}, {args[1]}, {line})"
     return f"tt_fsum_add(&({args[0]})->f0, &({args[0]})->f1, {args[1]})"
@@ -428,7 +429,7 @@ def value_test(op: str, t: Type, args: list[str]) -> str:
 def same_item(t: Type, item: str, x: str, item_type: Type) -> str:
     if t != item_type:
         return f"(tt_cmp_if({x}, {item}) == 0)" if t == INT else f"(tt_cmp_fi({x}, {item}) == 0)"
-    if isinstance(t, TupleT) or t in LIBRARY:
+    if isinstance(t, TupleT | OpaqueT):
         return value_test("Eq", t, [item, x if is_copy(t) else f"&{x}"])
     return f"({item} == {x})" if is_copy(t) else f"tt_str_eq({item}, &{x})"
 
@@ -462,7 +463,7 @@ def nonempty(types: list[Type], args: list[str], line: int) -> str:
     t, arg = types[0], args[0]
     if t in NUMBERS or t == BOOL:
         return f"(({arg}) != 0)"
-    if t in ZERO_IS_FALSE:
+    if zero_is_false(t):
         return f"tt_truth_{mangle(t)}({arg})"
     if isinstance(t, OptT):
         return present_truth(t, arg)
@@ -511,6 +512,5 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.TRANSLATE: translate_of,
     **{i: partial(set_operation, i) for i in SET_METHODS.values()},
     **{i: partial(keyed_of, i) for i in (Intrinsic.SORT_BY, Intrinsic.SORTED_BY, Intrinsic.MIN_BY, Intrinsic.MAX_BY)},
-    **NATIVE_RENDERS,
     **EXCEPTION_RENDERS,
 }

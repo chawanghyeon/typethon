@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Container, Mapping
+from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from types import UnionType
@@ -46,6 +46,41 @@ class NewT(RefinedT):
 @dataclass(frozen=True, eq=False)
 class FormatT(RefinedT):
     label: str
+
+
+Step = tuple["Type", str]
+
+
+@dataclass(frozen=True)
+class JsonRules:
+    header: str
+    limits: tuple[str, ...] = ()
+    check: Callable[[Mapping[str, int | float | None]], str] | None = None
+
+
+@dataclass(frozen=True)
+class OpaqueRules:
+    number: bool = False
+    binary: Callable[[ast.operator, "Type", "Type"], Step | None] = lambda op, left, right: None
+    advice: str = ""
+    unary: Callable[[ast.unaryop], Step | None] = lambda op: None
+    meets: tuple["Type", ...] = ()
+    order: Callable[[str, "Type", "Type", str, str], str | None] = lambda op, left, right, a, b: None
+    conversion: Callable[[str, tuple["Type", ...]], Step | None] = lambda name, others: None
+    attributes: Mapping[str, Step] = field(default_factory=dict)
+    qualified: str = ""
+    shown: str | None = None
+    json: JsonRules | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class OpaqueT(BasedT):
+    rules: OpaqueRules
+
+
+@dataclass(frozen=True, eq=False)
+class ValueT(OpaqueT):
+    pass
 
 
 @dataclass(frozen=True)
@@ -198,15 +233,13 @@ Type = (
     | ClosureT
     | BoxFnT
 )
-Leaf = Type | type[EnumT] | type[ClosureT] | type[ParamT] | type[BoxFnT]
+Leaf = Type | type[EnumT] | type[ClosureT] | type[ParamT] | type[BoxFnT] | type[OpaqueT]
 
 INT = Prim("int")
 FLOAT = Prim("float")
 BOOL = Prim("bool")
 STR = Prim("str")
 BYTES = Prim("bytes")
-DECIMAL = Prim("Decimal")
-UUID = Prim("UUID")
 NONE = Prim("None")
 NEVER = NeverT("None")
 EXCEPTION = Prim("exception")
@@ -251,8 +284,7 @@ TEMPORALS: dict[str, NamedT] = {
     t.name: t for t in (DATE, TIME, DATETIME, TIMEDELTA, TIMEZONE, ISOCALENDAR, ZONEINFO, TZINFO)
 }
 
-LIBRARY = (DECIMAL, UUID)
-PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES, "Decimal": DECIMAL, "UUID": UUID}
+PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES}
 JSON_VALUE = "JsonValue"
 WIDENED, NUMBER = "widened", "number"
 CHANGED_KIND = "the value was given another type after an earlier test ruled that type out"
@@ -261,10 +293,8 @@ FALSE = LitT("bool", (False,))
 SCALARS = (INT, FLOAT, BOOL, STR)
 TEXTS = (STR, BYTES)
 NUMBERS = (INT, FLOAT)
-EQUAL_NUMBERS = (INT, FLOAT, BOOL, DECIMAL)
-ZERO_IS_FALSE = (*NUMBERS, DECIMAL, TIMEDELTA)
-KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, *LIBRARY, EnumT, ParamT)
-VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY, EXCEPTION, EnumT)
+KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, OpaqueT, EnumT, ParamT)
+VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, OpaqueT, EXCEPTION, EnumT)
 WEBSOCKET = ClassT("WebSocket")
 CLIENT_VALUES = (
     "HttpxClient",
@@ -277,15 +307,18 @@ CLIENT_VALUES = (
     "UrlopenResponse",
 )
 HANDLES: tuple[Leaf, ...] = (*VALUES, WEBSOCKET, BoxFnT, *(ClassT(name) for name in CLIENT_VALUES))
-ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY)
+ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, OpaqueT)
+
+
+OF_LIBRARY = "a number, id, date or time of the standard library"
 
 
 def prim_names(kinds: tuple[Leaf, ...]) -> str:
     return ", ".join(name for name, t in PRIMS.items() if t in kinds)
 
 
-ORDER_KINDS = f"{prim_names(ORDERED)}, a date or time, or a list or tuple of them"
-KEY_KINDS = f"{prim_names(KEYS)}, a date or time, an enum, or a tuple, frozenset or union of them"
+ORDER_KINDS = f"{prim_names(ORDERED)}, {OF_LIBRARY}, or a list or tuple of them"
+KEY_KINDS = f"{prim_names(KEYS)}, {OF_LIBRARY}, an enum, or a tuple, frozenset or union of them"
 
 
 Fields = dict[str, dict[str, Type]]
@@ -488,12 +521,28 @@ def sized(t: Type) -> bool:
     return t in TEXTS or (isinstance(t, ListT | DictT | SetT | TupleT) and not temporal(t))
 
 
+def opaque_rules(left: Type, right: Type) -> OpaqueRules | None:
+    return next((t.rules for t in (left, right) if isinstance(t, OpaqueT)), None)
+
+
+def opaque_number(t: Type) -> TypeGuard[OpaqueT]:
+    return isinstance(t, OpaqueT) and t.rules.number
+
+
+def equal_number(t: Type) -> bool:
+    return plain(t) in (INT, FLOAT, BOOL) or opaque_number(t)
+
+
+def zero_is_false(t: Type) -> bool:
+    return t in (*NUMBERS, TIMEDELTA) or opaque_number(t)
+
+
 def falsy_when_empty(t: Type) -> bool:
-    return t in ZERO_IS_FALSE or t == BOOL or sized(t)
+    return zero_is_false(t) or t == BOOL or sized(t)
 
 
 def is_copy(t: Type) -> bool:
-    return made_of(t, (INT, FLOAT, BOOL, UUID, EnumT, ClosureT), OptT | TupleT | UnionT)
+    return made_of(t, (INT, FLOAT, BOOL, ValueT, EnumT, ClosureT), OptT | TupleT | UnionT)
 
 
 def lent_empty(t: Type) -> bool:
@@ -757,12 +806,12 @@ def union_of(members: list[Type], node: ast.AST, bases: dict[str, str]) -> Union
 
 
 def ordered_members(members: list[Type]) -> tuple[Type, ...]:
-    numbers = iter([m for m in members if plain(m) in EQUAL_NUMBERS])
-    return tuple(next(numbers) if plain(m) in EQUAL_NUMBERS else m for m in sorted(members, key=show))
+    numbers = iter([m for m in members if equal_number(m)])
+    return tuple(next(numbers) if equal_number(m) else m for m in sorted(members, key=show))
 
 
 def number_pairs(t: UnionT) -> list[tuple[int, int]]:
-    numbers = [i for i, m in enumerate(t.members) if plain(m) in EQUAL_NUMBERS]
+    numbers = [i for i, m in enumerate(t.members) if equal_number(m)]
     return [(i, j) for i in numbers for j in numbers if i != j]
 
 

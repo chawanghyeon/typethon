@@ -3,7 +3,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from typethon.middle.types import DECIMAL, EXCEPTION, FLOAT, STR, UUID, Type
+from typethon.middle.types import EXCEPTION, FLOAT, STR, OpaqueT, Type
 
 SPEC = re.compile(
     r"(?:(?P<fill>.)?(?P<align>[<>=^]))?(?P<sign>[-+ ])?(?P<z>z)?(?P<alt>#)?(?P<zero>0)?(?P<width>\d+)?"
@@ -33,15 +33,14 @@ class FormatField:
     spec: Spec | None
 
 
+OPAQUE = "opaque"
 AS_IS = FormatField("str", None)
 
 
 def field(t: Type, converted: bool, text: str) -> FormatField:
-    kind = (
-        "str" if converted or t in (STR, EXCEPTION) else "float" if t == FLOAT else "decimal" if t == DECIMAL else "int"
-    )
-    if t == UUID and text and not converted:
-        raise ValueError("unsupported format string passed to UUID.__format__")
+    if isinstance(t, OpaqueT) and not converted:
+        return FormatField(OPAQUE, opaque_spec(t, text) if text else None)
+    kind = "str" if converted or t in (STR, EXCEPTION) else "float" if t == FLOAT else "int"
     return FormatField(kind, parse(text, kind) if text else None)
 
 
@@ -52,7 +51,6 @@ def parse(text: str, kind: str) -> Spec:
     g = m.groupdict()
     ty = g["type"] or ""
     check_parts(g, kind, ty)
-    check_decimal(kind, ty)
     numeric = kind != "str"
     fill = g["fill"] or ("0" if g["zero"] else " ")
     align = g["align"] or ("=" if g["zero"] and numeric else ">" if numeric else "<")
@@ -62,9 +60,13 @@ def parse(text: str, kind: str) -> Spec:
     return Spec(fill, align, g["sign"] or "-", bool(g["alt"]), int(g["width"] or 0), g["group"] or "", prec, ty)
 
 
-def check_decimal(kind: str, ty: str) -> None:
-    if kind == "decimal" and (ty in INT_TYPES or ty == "s"):
-        raise ValueError(f"Unknown format code '{ty}' for object of type 'decimal.Decimal'")
+def opaque_spec(t: OpaqueT, text: str) -> Spec:
+    if t.rules.shown is None:
+        raise ValueError(f"unsupported format string passed to {t.name}.__format__")
+    spec = parse(text, OPAQUE)
+    if spec.type in INT_TYPES or spec.type == "s":
+        raise ValueError(f"Unknown format code '{spec.type}' for object of type '{t.rules.qualified}'")
+    return spec
 
 
 def check_parts(g: dict[str, str | None], kind: str, ty: str) -> None:

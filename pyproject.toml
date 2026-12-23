@@ -184,7 +184,9 @@ containers = ["typethon.libraries"]
 layers = [
     "registry",
     "asyncio",
+    "decimal",
     "sqlite3",
+    "uuid",
 ]
 
 [[tool.importlinter.contracts]]
@@ -195,6 +197,25 @@ containers = ["typethon.libraries.asyncio"]
 layers = [
     "library",
     "queue",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.decimal has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.decimal"]
+layers = [
+    "library",
+    "type",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.uuid has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.uuid"]
+layers = [
+    "library",
 ]
 
 [[tool.importlinter.contracts]]
@@ -244,7 +265,6 @@ containers = ["typethon.middle"]
 layers = [
     "conversions",
     "datetimes",
-    "decimals",
     "fs",
     "modes",
     "contracts",
@@ -484,7 +504,6 @@ layers = [
     "fstrings",
     "enum_calls",
     "exception_values",
-    "decimal_check",
     "fs_calls",
     "generics",
     "library_objects",

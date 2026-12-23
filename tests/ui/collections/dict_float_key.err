@@ -1,4 +1,4 @@
-error[invalid-key-type]: dict keys must be int, bool, str, bytes, Decimal, UUID, a date or time, an enum, or a tuple, frozenset or union of them, got float
+error[invalid-key-type]: dict keys must be int, bool, str, bytes, a number, id, date or time of the standard library, an enum, or a tuple, frozenset or union of them, got float
  --> dict_float_key.py:2:8
   |
 2 |     d: dict[float, int] = {}

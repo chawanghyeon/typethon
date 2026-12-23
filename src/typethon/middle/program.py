@@ -428,32 +428,6 @@ class Intrinsic(Enum):
     ACLOSE = "aclose"
     MODEL_DUMPS = "model_dumps"
     MODEL_LOADS = "model_loads"
-    DECIMAL = "decimal"
-    UUID = "uuid"
-    UUID4 = "uuid4"
-    UUID5 = "uuid5"
-    UUID5_NAMESPACE = "uuid5_namespace"
-    UUID_HEX = "uuid_hex"
-    DEC_ADD = "dec_add"
-    DEC_SUB = "dec_sub"
-    DEC_MUL = "dec_mul"
-    DEC_DIV = "dec_div"
-    DEC_FLOORDIV = "dec_floordiv"
-    DEC_MOD = "dec_mod"
-    DEC_POW = "dec_pow"
-    DEC_NEG = "dec_neg"
-    DEC_POS = "dec_pos"
-    QUANTIZE = "quantize"
-    NORMALIZE = "normalize"
-    TO_INTEGRAL = "to_integral_value"
-    ADJUSTED = "adjusted"
-    IS_NAN = "is_nan"
-    IS_FINITE = "is_finite"
-    IS_INFINITE = "is_infinite"
-    IS_ZERO = "is_zero"
-    IS_SIGNED = "is_signed"
-    DEC_DIGITS = "dec_digits"
-    DEC_PLACES = "dec_places"
     EXC_ARGS = "exc_args"
     EXC_NOTES = "exc_notes"
     EXC_CAUSE = "exc_cause"
@@ -544,6 +518,11 @@ class Extern:
 
 
 @dataclass(frozen=True)
+class Inline:
+    c: str
+
+
+@dataclass(frozen=True)
 class DerivedFn:
     name: str
 
@@ -553,7 +532,7 @@ class SystemFn:
     name: str
 
 
-Native = Extern | DerivedFn | SystemFn
+Native = Extern | Inline | DerivedFn | SystemFn
 CallTarget = Intrinsic | FnDef | Native | InstanceOf | NewException | ClassT | SetT | EnumT | NamedT
 
 

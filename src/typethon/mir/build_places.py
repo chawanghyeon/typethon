@@ -13,7 +13,6 @@ from typethon.middle.program import (
 from typethon.middle.types import (
     EXCEPTION,
     INT,
-    UUID,
     ZONEINFO,
     ClassT,
     DictT,
@@ -22,6 +21,7 @@ from typethon.middle.types import (
     Kind,
     ListT,
     Mode,
+    OpaqueT,
     OptT,
     SetT,
     TupleT,
@@ -162,7 +162,12 @@ class PlaceBuilder(RaiseBuilder):
         read = (
             self.prog.value_reads.get(e.value) or self.prog.types.get(e.value) if isinstance(e, ast.Attribute) else None
         )
-        made = made or read in (UUID, EXCEPTION) or (read == ZONEINFO and getattr(e, "attr", "") == "key")
+        made = (
+            made
+            or read == EXCEPTION
+            or isinstance(read, OpaqueT)
+            or (read == ZONEINFO and getattr(e, "attr", "") == "key")
+        )
         return isinstance(e, MEMBER) and not made and not self.enum_read(e)
 
     def enum_read(self, e: ast.expr) -> bool:

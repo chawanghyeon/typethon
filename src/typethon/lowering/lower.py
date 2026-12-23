@@ -197,6 +197,7 @@ def attribute(at: Callable[[], ast.expr], name: str, node: ast.AST) -> ast.expr:
 class ClassPatterns:
     match_args: dict[str, list[str] | None]
     tests: set[ast.Call]
+    builtin: tuple[str, ...]
 
     def keywords(self, p: ast.MatchClass, cls: str) -> list[tuple[str, ast.pattern]]:
         names = self.match_args[cls]
@@ -277,7 +278,7 @@ class PatternLowering:
         return test
 
     def lower_MatchClass(self, p: ast.MatchClass, at: Callable[[], ast.expr]) -> tuple[list[ast.expr], list[Binding]]:
-        if not isinstance(p.cls, ast.Name) or p.cls.id not in (*self.classes.match_args, *BUILTIN_CLASSES):
+        if not isinstance(p.cls, ast.Name) or p.cls.id not in (*self.classes.match_args, *self.classes.builtin):
             raise error_at(
                 p.cls,
                 Code.UNSUPPORTED_SYNTAX,
@@ -287,7 +288,7 @@ class PatternLowering:
         test = self.class_test(p, at, p.cls.id)
         tests: list[ast.expr] = [test]
         binds: list[Binding] = []
-        if p.cls.id in BUILTIN_CLASSES:
+        if p.cls.id in self.classes.builtin:
             whole = self.lower(whole_value(p, p.cls.id), at)
             return [test, *whole[0]], whole[1]
         for name, item in self.classes.keywords(p, p.cls.id):
@@ -965,7 +966,8 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
                 lower_constructor(cls, init, lowered)
     errors.abort_if_errors()
     records = {name: declared_fields(c) for name, c in module.records.items()}
-    classes = ClassPatterns({c.name: match_args(c) for c in module.classes} | records, lowered.class_tests)
+    known = {c.name: match_args(c) for c in module.classes} | records
+    classes = ClassPatterns(known, lowered.class_tests, (*BUILTIN_CLASSES, *module.libraries.types))
     defined = {f.name for f in module.funcs}
     methods = {m.name for m in methods_of(module.classes)}
     reads = reads_among(module.classes)

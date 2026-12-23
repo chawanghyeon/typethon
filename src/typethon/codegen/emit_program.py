@@ -55,6 +55,7 @@ from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_
 from typethon.codegen.web import web_main
 from typethon.middle.datetimes import optional_definitions
 from typethon.middle.fs import FS_PREFIX
+from typethon.middle.library import Libraries
 from typethon.middle.program import INIT, Extern, Intrinsic, Program, SystemFn
 from typethon.middle.special import method_of
 from typethon.middle.system import PYTHON, calls_c
@@ -132,8 +133,9 @@ def pow10_table() -> str:
     return f"static const uint64_t tt_pow10[{len(rows)}][2] = {{{', '.join(rows)}}};"
 
 
-def assembled(definitions: list[str], functions: list[str]) -> str:
-    native = native_headers("\n".join([*definitions, *functions]))
+def assembled(definitions: list[str], functions: list[str], libraries: Libraries) -> str:
+    text = "\n".join([*definitions, *functions])
+    native = [*map(header, libraries.headers(text)), *native_headers(text)]
     at = definitions.index(header("objects/format.h")) + 1
     definitions[at:at] = native
     return "\n".join([*definitions, *functions]) + "\n"
@@ -287,4 +289,4 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out += [line for e in emitters for line in e.declarations()]
     out += [*thunks(prog, bodies, found.fns), *closures]
     out += [*instances, *defs, *unicode, *statics, *models, *digest, *matching]
-    return assembled([literals.definition(), *out], [*functions, *tail])
+    return assembled([literals.definition(), *out], [*functions, *tail], prog.libraries)

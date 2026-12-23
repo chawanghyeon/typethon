@@ -332,7 +332,7 @@ static bool tt_dec_cmp_int(const tt_Decimal *a, int64_t v, tt_op op) {
     return tt_cmp_Decimal((tt_Decimal *)a, b, op);
 }
 
-static bool tt_dec_eq_int(const tt_Decimal *a, int64_t v) {
+static bool tt_eq_Decimal_int(const tt_Decimal *a, int64_t v) {
     tt_Decimal b[1] = {tt_dec_from_int(v)};
     return tt_eq_Decimal((tt_Decimal *)a, b);
 }
@@ -344,7 +344,7 @@ static bool tt_dec_cmp_float(const tt_Decimal *a, double v, tt_op op) {
     return r;
 }
 
-static bool tt_dec_eq_float(const tt_Decimal *a, double v) {
+static bool tt_eq_Decimal_float(const tt_Decimal *a, double v) {
     tt_Decimal b = tt_dec_from_float(v);
     bool r = tt_eq_Decimal((tt_Decimal *)a, &b);
     tt_drop_Decimal(&b);
@@ -435,8 +435,8 @@ static tt_str tt_dec_fmt(const tt_Decimal *d, char type, int64_t prec, char sign
     return tt_text_str(&t);
 }
 
-static void tt_dec_sum_step(tt_Decimal *acc, tt_Decimal *x, int line) {
-    tt_Decimal t = tt_dec_add(acc, x, line);
+static void tt_sum_step_Decimal(tt_Decimal *acc, tt_Decimal *x, int line) {
+    tt_Decimal t = tt_add_Decimal(acc, x, line);
     tt_drop_Decimal(acc);
     *acc = t;
 }
