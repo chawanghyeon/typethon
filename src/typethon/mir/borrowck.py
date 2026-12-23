@@ -1,6 +1,5 @@
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
-from enum import Enum
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -75,6 +74,16 @@ from typethon.mir.body import (
     rvalue_operands,
     written,
 )
+from typethon.mir.conflicts import (
+    CHANGES,
+    HELD,
+    HELD_BORROWING,
+    READS,
+    Access,
+    copied_first,
+    effect_conflict,
+    loop_conflict,
+)
 from typethon.mir.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
 from typethon.mir.effects import Effect, Effects, Node, Roots, Running, assigns, nodes, passes_on, results
 from typethon.mir.loans import Loan, overlaps, place_text
@@ -127,20 +136,6 @@ def merged_unset(a: Unset, b: Unset) -> Unset:
 REORDERING = (Intrinsic.SORT, Intrinsic.SORT_BY, Intrinsic.REVERSE)
 TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW, Kind.VIEW, Kind.GATHER)
 DELETED_BY_EXCEPT = "is used after CPython deleted it on leaving the `except` block"
-
-
-class Access(Enum):
-    READ = "read"
-    SHARED = "shared borrow"
-    RESERVE = "reserved inout borrow"
-    MUT = "inout borrow"
-    ACTIVATE = "inout argument"
-    WRITE = "write"
-    MOVE = "move"
-
-
-READS = (Access.READ, Access.SHARED, Access.RESERVE)
-CHANGES = (Access.RESERVE, Access.MUT, Access.WRITE)
 
 
 def through_reference(written: Place, loan: Place) -> bool:
@@ -335,6 +330,7 @@ class BorrowChecker:
         self.fields = fields
         self.effects = effects
         self.finished = False
+        self.postponed: list[CompileError] = []
         self.wanted = Wanted()
         self.returning = results(body)
         self.receiver: Local | None = None
@@ -500,6 +496,8 @@ class BorrowChecker:
                     self.wanted.passed |= self.given_to(stmt)
                     self.want_named(stmt)
                     raise
+        if self.postponed:
+            raise self.postponed[0]
 
     def made_calls(self) -> list[Call]:
         return [block.terminator for block in self.body.blocks if isinstance(block.terminator, Call)]
@@ -912,7 +910,17 @@ class BorrowChecker:
             iterating = [loan for loan in blocking if self.body.locals[loan.holder].kind is Kind.ITER]
             if any(loan.holder == 0 for loan in blocking) and not self.viewing:
                 self.wanted.refused.add(self.body.name)
-            raise error_in(span, Code.BORROW_CONFLICT, self.conflict(kind, [*iterating, *blocking][0], call))
+            found = error_in(span, Code.BORROW_CONFLICT, self.conflict(kind, [*iterating, *blocking][0], call))
+            if not self.copied_instead(blocking):
+                raise found
+            self.postponed.append(found)
+
+    def copied_instead(self, blocking: list[Loan]) -> bool:
+        holders = [self.body.locals[loan.holder] for loan in blocking]
+        self.wanted.owning |= {
+            (self.body.name, d.name) for d in holders if d.kind is Kind.BORROW and immutable(d.ty) and d.name
+        }
+        return all(d.kind is Kind.BORROW and immutable(d.ty) for d in holders)
 
     def held_by_future(self, verb: str, root: str, holder: LocalDecl, temporary: bool) -> str:
         if isinstance(holder.ty, CoroT):
@@ -940,40 +948,6 @@ class BorrowChecker:
         if loan.call is not None and loan.call == call:
             return f"`{root}` is passed as inout and also passed again in this call"
         return f"`{root}` is borrowed by another argument of this call"
-
-
-def copied_first(name: str) -> Fix:
-    return help_only(f"copy what it needs of `{name}` into a local first")
-
-
-def effect_conflict(name: str, stmt: Statement | Terminator, act: str) -> tuple[str, tuple[Note, ...], Fix]:
-    copied = copied_first(name)
-    if isinstance(stmt, Await):
-        return f"`{name}` is borrowed across this `await`, where another task can change it", (), copied
-    if isinstance(stmt, Yield):
-        return f"`{name}` is borrowed across this `yield`, where the caller can change it", (), copied
-    return f"{act} the module-level `{name}` while it is still borrowed here", (), copied
-
-
-HELD = {
-    Kind.LOOP: "cannot {verb} `{root}` while `{name}` still refers to one of its items after the loop",
-    Kind.UPDATE: "cannot {verb} `{root}` while `{text}` waits for the value of its augmented assignment",
-    Kind.INDEXED: "cannot {verb} `{root}` while its item `{text}` waits for an index",
-    Kind.BORROW: "cannot {verb} `{root}` while `{name}` borrows it",
-    Kind.VIEW: "cannot {verb} `{root}` while the list `{name}` still holds items borrowed from it",
-    Kind.GATHER: "cannot {verb} `{root}` while the list `{name}` gathers items borrowed from it",
-    Kind.RETURN: "cannot {verb} `{root}` while `{text}` still holds items borrowed from it",
-    Kind.TEMP: "cannot {verb} `{root}` while `{text}` still holds items borrowed from it",
-}
-HELD_BORROWING = (Kind.RETURN, Kind.TEMP)
-
-
-def loop_conflict(kind: Access, root: str) -> str:
-    if kind is Access.MOVE:
-        return f"cannot move `{root}` while looping over it"
-    if kind in READS:
-        return f"cannot use `{root}` while a loop changes its elements"
-    return f"cannot change `{root}` while looping over it"
 
 
 def check_borrows(

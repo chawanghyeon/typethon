@@ -254,6 +254,7 @@ MIR, its construction, the borrow checker and the passes over it (`rustc_mir_bui
 | `mir/ranges.py` | deletes each `assert` of the MIR that a forward dataflow analysis proves: an `int` operation that cannot overflow, a divisor that is not zero, a list index that is in range because of a loop bound, a condition or an earlier check of the same index; a fact about `len(xs)` ends at anything that may change the list, and no fact is kept about a list that is a module value | rustc `ConstProp`, LLVM `CorrelatedValuePropagation` |
 | `mir/bounds.py` | the facts `mir/ranges.py` keeps: sparse difference constraints `x - y <= c` over `int` locals, the `len` of a list and zero, searched for the tightest bound, eliminated when a variable changes, joined and widened at loop headers | Miné's octagon and difference-bound domains |
 | `mir/dataflow.py` | forward and backward worklist solver, and liveness | `rustc_mir_dataflow` |
+| `mir/conflicts.py` | the kinds of access the borrow checker tells apart, and the message of each conflict with a borrow that is still used | `rustc_borrowck::diagnostics::conflict_errors` |
 | `mir/loans.py` | a loan and which places overlap it, which places each reference, iterator and closure may borrow from, and the order that drops an iterator before what it borrows | `rustc_borrowck::borrow_set`, `rustc_borrowck::places_conflict` |
 | `mir/body.py` | places, operands, rvalues, statements, terminators, and what each reads, writes and moves | `rustc_middle::mir` |
 

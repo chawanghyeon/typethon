@@ -88,6 +88,13 @@ def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
     return f"{how}{' first' if first else ''} or annotate it like `{target.id}: {example}`"
 
 
+def read_from(value: ast.AST) -> list[ast.Name]:
+    if isinstance(value, ast.Name):
+        return [value]
+    parts = [value.value] if isinstance(value, ast.Subscript) else ast.iter_child_nodes(value)
+    return [name for part in parts for name in read_from(part)]
+
+
 def binding(n: ast.AST) -> tuple[ast.expr | None, ast.expr | None]:
     if isinstance(n, ast.For | ast.comprehension):
         return n.target, n.iter
@@ -440,7 +447,7 @@ class Assignments(CheckContext):
             target, value = binding(n)
             if target is None or value is None:
                 continue
-            names = {self.bindings.key(v) for v in ast.walk(value) if isinstance(v, ast.Name)}
+            names = {self.bindings.key(v) for v in read_from(value)}
             for name in self.bindings.targets(target):
                 found.setdefault(name, set()).update(names)
         return found
@@ -450,8 +457,7 @@ class Assignments(CheckContext):
             var = func.vars.get(name)
             if var is None or var.kind is not Kind.BORROW or not immutable(var.type) or name in func.lent:
                 continue
-            roots = {root for root in names if root in func.vars}
-            if roots & func.changed or any(func.vars[root].kind is Kind.GLOBAL for root in roots):
+            if any(func.vars[root].kind is Kind.GLOBAL for root in names if root in func.vars):
                 var.kind = Kind.LOCAL
 
     def named_variable(self, value: ast.expr) -> Var | None:
@@ -688,7 +694,6 @@ class Assignments(CheckContext):
             return
         self.require_unfrozen(e)
         name = self.bindings.key(root)
-        self.current().changed.add(name)
         var = self.visible(root)
         if var is not None and var.kind is Kind.GLOBAL and self.module.executable:
             if not is_copy(var.type):

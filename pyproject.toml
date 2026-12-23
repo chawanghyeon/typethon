@@ -244,6 +244,7 @@ layers = [
     "ranges",
     "bounds",
     "dataflow",
+    "conflicts",
     "loans",
     "body",
 ]

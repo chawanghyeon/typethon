@@ -701,7 +701,6 @@ class Func:
     vars: dict[str, Var] = field(default_factory=dict)
     mutable_borrows: set[str] = field(default_factory=set)
     lent: set[str] = field(default_factory=set)
-    changed: set[str] = field(default_factory=set)
     lends: RefMode = RefMode.NEVER
     viewing: bool = False
     owner: str | None = None
