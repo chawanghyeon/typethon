@@ -1,5 +1,4 @@
-from typethon import inout
-from typethon import borrow
+from typethon import borrow, inout
 from dataclasses import dataclass
 
 

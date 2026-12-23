@@ -106,7 +106,12 @@ def file_top(tree: ast.Module, text: str) -> FileTop:
     found = [i for i in imports_in(tree) if i.absolute]
     names = tuple((i.name, i.local) for i in found if not i.whole)
     modules = tuple((i.module, i.alias.asname or i.module) for i in found if i.whole)
-    return FileTop(import_line(tree), names, modules, text)
+    lists = tuple(
+        (s.module, end.end_lineno or end.lineno, end.end_col_offset or 0)
+        for s in tree.body
+        if isinstance(s, ast.ImportFrom) and s.module and not s.level and (end := s.names[-1]).name != "*"
+    )
+    return FileTop(import_line(tree), names, modules, text, lists)
 
 
 def tagged(tree: ast.Module, file: int) -> None:

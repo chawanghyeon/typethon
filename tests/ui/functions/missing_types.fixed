@@ -1,8 +1,7 @@
 from collections.abc import Iterator
-from typing import NoReturn
 from typethon import borrow
 import asyncio
-from typing import Any
+from typing import Any, NoReturn
 
 
 class Shape:

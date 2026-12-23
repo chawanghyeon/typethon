@@ -67,12 +67,16 @@ class Fix:
     needs: tuple[tuple[str, str], ...] = ()
 
 
+LISTED = ", "
+
+
 @dataclass(frozen=True)
 class FileTop:
     line: int = 1
     names: tuple[tuple[str, str], ...] = ()
     modules: tuple[tuple[str, str], ...] = ()
     text: str = ""
+    lists: tuple[tuple[str, int, int], ...] = ()
 
     def spelling(self, module: str, name: str) -> str | None:
         held = dict(self.modules).get(module)
@@ -165,9 +169,16 @@ def import_line(module: str, name: str) -> str:
     return f"from {module} import {name}" if name else f"import {module}"
 
 
+def import_edit(top: FileTop, module: str, name: str, file: int | None) -> Edit:
+    ends = [(line, col) for listed, line, col in top.lists if listed == module and name]
+    if ends:
+        return Edit(Span(*ends[0], *ends[0], file), f"{LISTED}{name}")
+    return Edit(Span(top.line, 0, top.line, 0, file), f"{import_line(module, name)}\n")
+
+
 def import_edits(files: list[int | None], needs: Sequence[tuple[str, str]], tops: dict[int, FileTop]) -> list[Edit]:
     return [
-        Edit(Span(top.line, 0, top.line, 0, file), f"{import_line(module, name)}\n")
+        import_edit(top, module, name, file)
         for file in files
         for top in [top_of(tops, file)]
         for module, name in needs
@@ -511,7 +522,7 @@ def apply_fixes_to(texts: list[str], diagnostics: list[Diagnostic], unsafe: bool
         ranges = [edit_range(texts, starts, e) for e in d.fix.edits]
         if any(r[0] == t[0] and overlaps(r[1:3], t[1:3]) for r in ranges for t in taken):
             continue
-        taken += [r for r in ranges if r not in taken or not r[3].endswith("\n")]
+        taken += [r for r in ranges if r not in taken or not (r[3].endswith("\n") or r[3].startswith(LISTED))]
         count += 1
     out = list(texts)
     for _, (slot, start, end, content) in sorted(enumerate(taken), key=lambda r: (r[1][1], r[0]), reverse=True):
