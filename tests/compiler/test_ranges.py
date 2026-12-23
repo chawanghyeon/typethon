@@ -2,7 +2,7 @@ from support.native import GUARD
 
 from typethon import driver
 from typethon.mir.body import Assert
-from typethon.mir.build_loops import TOO_BIG
+from typethon.mir.build_checks import TOO_BIG
 
 INDEX = "list index out of range"
 STORE = "list assignment index out of range"

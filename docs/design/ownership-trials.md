@@ -105,7 +105,7 @@ rustc). Accepting it would require the receiver's address to be taken after the 
 as `xs[i]` moves when an argument grows `xs`.
 
 Today: accepted when the receiver, or any list, dict or object argument, is a variable or a field of one. Its address is
-taken after the later arguments ran (`in_order` of `mir/build_places.py`), and the call is rejected when one of them can
+taken after the later arguments ran (`in_order` of `mir/build_order.py`), and the call is rejected when one of them can
 give that variable or field another value, because CPython would still use the first. A `str` or another value that
 cannot change is copied before the call that changes what holds it. A receiver such as `xs[i]` stays rejected.
 

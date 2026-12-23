@@ -21,12 +21,28 @@ from typethon.mir.body import (
     UnaryOp,
     Use,
 )
-from typethon.mir.build_loops import LoopBuilder, moved
+from typethon.mir.build_checks import guard_int
+from typethon.mir.build_loops import (
+    LoopHead,
+    advance,
+    element_ref,
+    iterator_ref,
+    length_of,
+    loop_slot,
+    loop_sources,
+    next_char,
+    owning_loop,
+    range_bounds,
+    single_loop,
+)
+from typethon.mir.build_places import value_of, var_place, variable
+from typethon.mir.build_scopes import end_statement
+from typethon.mir.build_state import BodyBuilder, moved
 from typethon.syntax.astutil import call_args
 
 
 class Cursor(ABC):
-    def __init__(self, b: LoopBuilder, where: Span) -> None:
+    def __init__(self, b: BodyBuilder, where: Span) -> None:
         self.b = b
         self.where = where
         self.owned: list[Local] = []
@@ -63,7 +79,7 @@ class Cursor(ABC):
 
 
 class IndexedCursor(Cursor):
-    def __init__(self, b: LoopBuilder, where: Span, items: Local) -> None:
+    def __init__(self, b: BodyBuilder, where: Span, items: Local) -> None:
         super().__init__(b, where)
         self.items = items
         self.track()
@@ -76,7 +92,7 @@ class IndexedCursor(Cursor):
         return None
 
     def within(self) -> Local:
-        return self.below(self.at, self.b.length_of(self.items, self.where))
+        return self.below(self.at, length_of(self.b, self.items, self.where))
 
     def step(self) -> Local:
         live = self.liveness()
@@ -98,25 +114,25 @@ class IndexedCursor(Cursor):
         return got
 
     def bind(self, target: ast.Name) -> None:
-        place = self.b.loop_slot(self.items, self.index, self.where.line)
-        self.b.element_ref(self.b.variable(target), place, span_of(target))
+        place = loop_slot(self.b, self.items, self.index, self.where.line)
+        element_ref(self.b, variable(self.b, target), place, span_of(target))
 
 
 class StrCursor(Cursor):
-    def __init__(self, b: LoopBuilder, where: Span, text: Local) -> None:
+    def __init__(self, b: BodyBuilder, where: Span, text: Local) -> None:
         super().__init__(b, where)
         self.text = text
         self.offset = self.counter()
 
     def step(self) -> Local:
-        return self.below(self.offset, self.b.length_of(self.text, self.where))
+        return self.below(self.offset, length_of(self.b, self.text, self.where))
 
     def bind(self, target: ast.Name) -> None:
-        self.b.next_char(self.b.var_place(target), self.text, self.offset, span_of(target))
+        next_char(self.b, target, self.text, self.offset)
 
 
 class RangeCursor(Cursor):
-    def __init__(self, b: LoopBuilder, where: Span, bounds: tuple[Operand, Operand, Operand]) -> None:
+    def __init__(self, b: BodyBuilder, where: Span, bounds: tuple[Operand, Operand, Operand]) -> None:
         super().__init__(b, where)
         self.start, stop, self.stride = bounds
         self.size = b.temp(INT, "range length")
@@ -130,129 +146,136 @@ class RangeCursor(Cursor):
 
     def bind(self, target: ast.Name) -> None:
         args = [self.start, self.stride, Copy(Place(self.index))]
-        self.b.emit_call(Intrinsic.RANGE_AT, args, self.b.var_place(target), None, span_of(target))
+        self.b.emit_call(Intrinsic.RANGE_AT, args, var_place(self.b, target), None, span_of(target))
 
 
 class IteratorCursor(Cursor):
-    def __init__(self, b: LoopBuilder, where: Span, source: ast.expr) -> None:
+    def __init__(self, b: BodyBuilder, where: Span, source: ast.expr) -> None:
         super().__init__(b, where)
         self.source = source
         outer, b.scope = b.scope, []
-        self.ref, held = b.iterator_ref(source, Kind.ITER)
+        self.ref, held = iterator_ref(b, source, Kind.ITER)
         self.owned = [*b.scope, *([] if held is None else [held])]
         b.scope = outer
         self.item = self.ref
 
     def step(self) -> Local:
-        self.item, more = self.b.advance(self.ref, self.source, self.where)
+        self.item, more = advance(self.b, self.ref, self.source, self.where)
         self.owned.append(self.item)
         return more
 
     def bind(self, target: ast.Name) -> None:
         t = self.b.prog.types[target]
-        self.b.overwrite(self.b.var_place(target), moved(Place(self.item), t), t, span_of(target))
+        self.b.overwrite(var_place(self.b, target), moved(Place(self.item), t), t, span_of(target))
 
 
 def plural(i: int) -> str:
     return " " if i == 1 else "s 1-"
 
 
-class CursorBuilder(LoopBuilder):
-    def stmt_For(self, s: ast.For) -> None:
-        how = self.prog.for_loops[s].kind
-        if how is LoopKind.ZIP:
-            self.zip_loop(s, self.prog.for_loops[s])
-        elif how is LoopKind.ENUMERATE:
-            self.enumerate_loop(s, self.prog.for_loops[s])
-        else:
-            super().stmt_For(s)
+def stmt_For(b: BodyBuilder, s: ast.For) -> None:
+    how = b.prog.for_loops[s].kind
+    if how is LoopKind.ZIP:
+        zip_loop(b, s, b.prog.for_loops[s])
+    elif how is LoopKind.ENUMERATE:
+        enumerate_loop(b, s, b.prog.for_loops[s])
+    else:
+        single_loop(b, s)
 
-    def cursor(self, s: ast.For, part: ForLoop, name: ast.Name) -> Cursor:
-        where, ref = span_of(s), self.locals[self.variable(name)].ref
-        if part.kind is LoopKind.RANGE:
-            start, stop, step, _ = self.range_bounds(s, part.source)
-            return RangeCursor(self, where, (start, stop, step))
-        if part.kind is LoopKind.ITERATOR:
-            return IteratorCursor(self, where, part.source)
-        sources = self.loop_sources([(part.source, part.view, ref or RefKind.SHARED)])
-        make = StrCursor if part.kind is LoopKind.STR else IndexedCursor
-        cursor = make(self, where, sources.items[0])
-        cursor.owned = sources.owned
-        return cursor
 
-    def targets(self, s: ast.For) -> list[ast.Name]:
-        assert isinstance(s.target, ast.Tuple)
-        return [n for n in s.target.elts if isinstance(n, ast.Name)]
+def cursor_over(b: BodyBuilder, s: ast.For, part: ForLoop, name: ast.Name) -> Cursor:
+    where, ref = span_of(s), b.locals[variable(b, name)].ref
+    if part.kind is LoopKind.RANGE:
+        start, stop, step, _ = range_bounds(b, s, part.source)
+        return RangeCursor(b, where, (start, stop, step))
+    if part.kind is LoopKind.ITERATOR:
+        return IteratorCursor(b, where, part.source)
+    sources = loop_sources(b, [(part.source, part.view, ref or RefKind.SHARED)])
+    make = StrCursor if part.kind is LoopKind.STR else IndexedCursor
+    cursor = make(b, where, sources.items[0])
+    cursor.owned = sources.owned
+    return cursor
 
-    def zip_loop(self, s: ast.For, loop: ForLoop) -> None:
-        names = self.targets(s)
-        cursors = [self.cursor(s, p, n) for p, n in zip(loop.parts, names, strict=True)]
-        self.cursor_loop(s, cursors, names, loop.strict, lambda: None)
 
-    def enumerate_loop(self, s: ast.For, loop: ForLoop) -> None:
-        assert isinstance(loop.source, ast.Call)
-        counted, item = self.targets(s)
-        args = call_args(loop.source)
-        where = span_of(s.target)
-        (part,) = loop.parts
-        cursor = self.cursor(s, part, item)
-        start = self.temp(INT, args[1] if len(args) == 2 else s.iter)
-        self.push(Assign(Place(start), Use(self.value(args[1]) if len(args) == 2 else Constant(0, INT)), where))
-        seen = self.temp(INT, s.iter)
-        self.push(Assign(Place(seen), Use(Constant(0, INT)), where))
+def loop_targets(s: ast.For) -> list[ast.Name]:
+    assert isinstance(s.target, ast.Tuple)
+    return [n for n in s.target.elts if isinstance(n, ast.Name)]
 
-        def count() -> None:
-            first = Place(self.variable(counted))
-            self.arithmetic("Add", (Copy(Place(start)), Copy(Place(seen))), first, s.iter, where)
-            self.push(Assign(Place(seen), BinaryOp("Add", Copy(Place(seen)), Constant(1, INT), s.lineno), where))
 
-        self.cursor_loop(s, [cursor], [item], False, count)
+def zip_loop(b: BodyBuilder, s: ast.For, loop: ForLoop) -> None:
+    bound = [(cursor_over(b, s, p, n), n) for p, n in zip(loop.parts, loop_targets(s), strict=True)]
+    cursor_loop(b, s, bound, loop.strict, lambda: None)
 
-    def cursor_loop(
-        self, s: ast.For, cursors: list[Cursor], names: list[ast.Name], strict: bool, before: Callable[[], None]
-    ) -> None:
-        where = span_of(s)
-        strict = strict and len(cursors) > 1
-        self.end_statement(s)
-        failed = self.temp(INT, s.iter) if strict else None
-        if failed is not None:
-            self.push(Assign(Place(failed), Use(Constant(len(cursors) - 1, INT)), where))
-        header = self.current = self.jump_to_new([self.current])
-        missed = [self.missed_at(cursor, k, failed, where) for k, cursor in enumerate(cursors[:-1])]
-        more = cursors[-1].step()
 
-        def enter() -> None:
-            before()
-            for cursor, name in zip(cursors, names, strict=True):
-                cursor.bind(name)
+def enumerate_loop(b: BodyBuilder, s: ast.For, loop: ForLoop) -> None:
+    assert isinstance(loop.source, ast.Call)
+    counted, item = loop_targets(s)
+    args = call_args(loop.source)
+    where = span_of(s.target)
+    (part,) = loop.parts
+    cursor = cursor_over(b, s, part, item)
+    start = b.temp(INT, args[1] if len(args) == 2 else s.iter)
+    b.push(Assign(Place(start), Use(value_of(b, args[1]) if len(args) == 2 else Constant(0, INT)), where))
+    seen = b.temp(INT, s.iter)
+    b.push(Assign(Place(seen), Use(Constant(0, INT)), where))
 
-        if failed is not None:
-            self.finishing = partial(self.match_lengths, s, cursors, failed)
-        self.missed = missed
-        self.owning_loop(s, more, header, enter, lambda: [local for cursor in cursors for local in cursor.owned])
+    def count() -> None:
+        first = Place(variable(b, counted))
+        operands = (Copy(Place(start)), Copy(Place(seen)))
+        guard_int(b, "Add", operands, s.iter, where)
+        b.push(Assign(first, BinaryOp("Add", *operands, where.line), where))
+        b.push(Assign(Place(seen), BinaryOp("Add", Copy(Place(seen)), Constant(1, INT), s.lineno), where))
 
-    def missed_at(self, cursor: Cursor, k: int, failed: Local | None, where: Span) -> BlockId:
+    cursor_loop(b, s, [(cursor, item)], False, count)
+
+
+def cursor_loop(
+    b: BodyBuilder, s: ast.For, bound: list[tuple[Cursor, ast.Name]], strict: bool, before: Callable[[], None]
+) -> None:
+    where, cursors = span_of(s), [cursor for cursor, _ in bound]
+    strict = strict and len(cursors) > 1
+    end_statement(b, s)
+    failed = b.temp(INT, s.iter) if strict else None
+    if failed is not None:
+        b.push(Assign(Place(failed), Use(Constant(len(cursors) - 1, INT)), where))
+    header = b.current = b.jump_to_new([b.current])
+    missed = tuple(missed_at(b, cursor, k, failed, where) for k, cursor in enumerate(cursors[:-1]))
+    more = cursors[-1].step()
+
+    def enter() -> None:
+        before()
+        for cursor, name in bound:
+            cursor.bind(name)
+
+    finish = None if failed is None else partial(match_lengths, b, s, cursors, failed)
+    head = LoopHead(Copy(Place(more)), header, None, missed, finish)
+    owning_loop(b, s, head, enter, lambda: [local for cursor in cursors for local in cursor.owned])
+
+
+def missed_at(b: BodyBuilder, cursor: Cursor, k: int, failed: Local | None, where: Span) -> BlockId:
+    got = cursor.step()
+    stepped, missed = b.new_block(), b.new_block()
+    b.terminate(SwitchInt(Copy(Place(got)), stepped, missed, where))
+    b.current = missed
+    if failed is not None:
+        b.push(Assign(Place(failed), Use(Constant(k, INT)), where))
+    b.current = stepped
+    return missed
+
+
+def match_lengths(b: BodyBuilder, s: ast.For, cursors: list[Cursor], failed: Local) -> None:
+    where = span_of(s)
+    for i in range(1, len(cursors)):
+        different = BinaryOp("NotEq", Copy(Place(failed)), Constant(i, INT), s.lineno)
+        message = f"zip() argument {i + 1} is shorter than argument{plural(i)}{i}"
+        b.assert_holds(different, s.iter, message, where, "ValueError")
+    first = b.temp(BOOL, s.iter)
+    b.push(Assign(Place(first), BinaryOp("Eq", Copy(Place(failed)), Constant(0, INT), s.lineno), where))
+    b.diamond(Copy(Place(first)), partial(expect_end, b, s, cursors), lambda: None, where)
+
+
+def expect_end(b: BodyBuilder, s: ast.For, cursors: list[Cursor]) -> None:
+    for i, cursor in enumerate(cursors[1:], 1):
         got = cursor.step()
-        stepped, missed = self.new_block(), self.new_block()
-        self.terminate(SwitchInt(Copy(Place(got)), stepped, missed, where))
-        self.current = missed
-        if failed is not None:
-            self.push(Assign(Place(failed), Use(Constant(k, INT)), where))
-        self.current = stepped
-        return missed
-
-    def match_lengths(self, s: ast.For, cursors: list[Cursor], failed: Local) -> None:
-        where = span_of(s)
-        for i in range(1, len(cursors)):
-            different = BinaryOp("NotEq", Copy(Place(failed)), Constant(i, INT), s.lineno)
-            message = f"zip() argument {i + 1} is shorter than argument{plural(i)}{i}"
-            self.assert_holds(different, s.iter, message, where, "ValueError")
-        first = self.temp(BOOL, s.iter)
-        self.push(Assign(Place(first), BinaryOp("Eq", Copy(Place(failed)), Constant(0, INT), s.lineno), where))
-        self.diamond(Copy(Place(first)), partial(self.expect_end, s, cursors), lambda: None, where)
-
-    def expect_end(self, s: ast.For, cursors: list[Cursor]) -> None:
-        for i, cursor in enumerate(cursors[1:], 1):
-            got = cursor.step()
-            message = f"zip() argument {i + 1} is longer than argument{plural(i)}{i}"
-            self.assert_holds(UnaryOp("Not", Copy(Place(got))), s.iter, message, span_of(s), "ValueError")
+        message = f"zip() argument {i + 1} is longer than argument{plural(i)}{i}"
+        b.assert_holds(UnaryOp("Not", Copy(Place(got))), s.iter, message, span_of(s), "ValueError")

@@ -330,7 +330,7 @@ C1 to C4 run together. C5 to C8 follow in this order, C6 after B8 and B10, which
 | C6 `FnCtxt`, `Entries`, `Site` and the five low modules, over today's `Checker` | `typeck/context.py`, `callee.py`, `narrow.py`, `places.py` | about 70 declarations | same C, `lint-imports` | todo |
 | C7 `Library`, `Hooks`, `registry()`, `expand/run.py`; today's calls become entries in their present order; repository tests read headers and modules from the registry | `middle/library.py`, `libraries/__init__.py`, `driver.py`, `tests/repo/test_layout.py`, `tests/repo/test_duplicates.py` | the order by hand | same C | begun: `middle/library.py` and `libraries/registry.py` hold the natives and typed calls of every library, so `typeck/native_calls.py` imports none; the order of the stages is still by hand in `driver.py` |
 | C8 `@native` and `@opaque`; headers and link flags by declaration; first users `digest`, `passwords`, `signal` | `typeck/native_calls.py`, `codegen/natives.py`, `codegen/headers.py`, `link.py` | text searches for prefixes, `codegen/digest.py`, `password.py` | same C, header order as a set | todo |
-| C9 the MIR builder as state and functions | `mir/build*.py` | seven chained classes, 23 abstract methods | same C | todo |
+| C9 the MIR builder as state and functions | `mir/build*.py` | seven chained classes, 23 abstract methods | same C | done; `mir/build_state.py` holds the state |
 
 ### Part D: libraries
 

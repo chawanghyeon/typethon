@@ -11,7 +11,7 @@ from support.native import GUARD, case_line, run_cases, run_cpython
 from typethon import driver
 from typethon.diagnostics.errors import CompileError
 from typethon.middle.types import leaves_64_bits
-from typethon.mir.build_loops import NONNEGATIVE, TOO_BIG
+from typethon.mir.build_checks import NONNEGATIVE, TOO_BIG
 
 VALUES = {
     "int": ["7", "-3", "9223372036854775807", "0", "1", "-1", "64"],

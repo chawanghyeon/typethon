@@ -1,0 +1,252 @@
+import ast
+
+from typethon.diagnostics.errors import Span, span_of
+from typethon.middle.datetimes import binary, c_name
+from typethon.middle.program import SET_OPERATORS, Destructure, Extern, Inline, Intrinsic
+from typethon.middle.types import (
+    INT,
+    TEXTS,
+    ClassT,
+    DictT,
+    FrozenSetT,
+    Kind,
+    ListT,
+    Mode,
+    OpaqueT,
+    SetT,
+    Type,
+    is_copy,
+    temporal,
+)
+from typethon.mir.body import Assign, BinaryOp, Copy, Drop, Field, Index, Keep, Move, Operand, Place, RefKind, Use
+from typethon.mir.build_calls import call_expr
+from typethon.mir.build_checks import check_bounds, guard_int, op_name
+from typethon.mir.build_order import detached_from
+from typethon.mir.build_places import (
+    address,
+    borrow,
+    concatenation,
+    detached,
+    guard_of,
+    into,
+    is_stored,
+    keyed_call,
+    local_named,
+    operand_of,
+    owner_of,
+    place_of,
+    read_type,
+    settle,
+    slice_operands,
+    steadied,
+    type_of,
+    value_of,
+    variable,
+    wrapped_part,
+)
+from typethon.mir.build_scopes import end_statement, keep_scope, shares_source
+from typethon.mir.build_state import BodyBuilder, moved
+from typethon.syntax.astutil import access_path, same_expression, takes_slice
+
+
+def tuple_targets(s: ast.Assign | ast.AnnAssign) -> tuple[list[ast.expr], ast.expr]:
+    assert isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Tuple)
+    return s.targets[0].elts, s.value
+
+
+def changed_in_place(op: ast.operator, t: Type) -> bool:
+    if isinstance(t, FrozenSetT):
+        return False
+    return isinstance(t, SetT | DictT) or (isinstance(op, ast.Add) and (isinstance(t, ListT) or t in TEXTS))
+
+
+def rebinding(s: ast.AugAssign, t: Type, given: Type) -> Intrinsic | Inline:
+    if isinstance(t, SetT):
+        return SET_OPERATORS[type(s.op)][0]
+    step = t.rules.binary(s.op, t, given) if isinstance(t, OpaqueT) else None
+    if step is not None:
+        return Inline(step[1])
+    return Intrinsic.REPEAT if isinstance(s.op, ast.Mult) else concatenation(t)
+
+
+def stmt_Assign(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
+    target = s.targets[0] if isinstance(s, ast.Assign) else s.target
+    assert s.value is not None
+    kind = b.prog.destructures.get(s)
+    if kind is Destructure.SWAP:
+        swap(b, s)
+        return
+    if kind is Destructure.UNPACK:
+        unpack(b, s)
+        return
+    if kind is Destructure.SPLIT:
+        split(b, s)
+        return
+    once = b.prog.once.get(s)
+    if once is not None:
+        settle(b, target, s.value, once)
+    if target in b.prog.rewrites:
+        call_expr(b, b.prog.rewrites[target].call, None)
+    else:
+        assign_value(b, target, s.value)
+    keep_scope(b, target)
+    end_statement(b, s)
+
+
+def assign_value(b: BodyBuilder, target: ast.expr, value: ast.expr) -> None:
+    if isinstance(target, ast.Name) and b.locals[variable(b, target)].kind is Kind.BORROW:
+        borrow(b, value, Place(variable(b, target)), span_of(target))
+        return
+    if takes_slice(target):
+        store_slice(b, value, target)
+        return
+    store(b, target, value_of(b, value), read_type(b, value))
+
+
+def store_slice(b: BodyBuilder, value: ast.expr, target: ast.Subscript) -> None:
+    assert isinstance(target.slice, ast.Slice)
+    call = b.next_call()
+    apart = detached_from(b, target.value, [value])
+    source = apart.get(value) or operand_of(b, value, call)
+    items = operand_of(b, target.value, call)
+    change = Intrinsic.SPLICE_MOVE if b.prog.uses[value] is Mode.OWN else Intrinsic.SPLICE
+    b.emit_call(change, [items, *slice_operands(b, target.slice), source], None, call, span_of(target))
+
+
+def store(b: BodyBuilder, target: ast.expr, op: Operand, t: Type) -> None:
+    if not (isinstance(target, ast.Subscript) and isinstance(b.prog.types[target.value], DictT)):
+        dest = place_of(b, target)
+        end = dest.projection[-1:]
+        if end and isinstance(end[0], Index):
+            dest = Place(dest.local, (*dest.projection[:-1], Index(end[0].local, end[0].line, store=True)))
+        b.overwrite(dest, op, t, span_of(target))
+        return
+    call, args = keyed_call(b, target, address(b, target.value), RefKind.MUT, span_of(target))
+    b.emit_call(Intrinsic.DICT_SET, [*args, op], None, call, span_of(target))
+
+
+def stmt_Delete(b: BodyBuilder, s: ast.Delete) -> None:
+    for target in s.targets:
+        if isinstance(target, ast.Name):
+            b.delete(variable(b, target), span_of(s), True)
+            b.scope += b.sources.pop(target.id, [])
+            continue
+        assert isinstance(target, ast.Subscript)
+        if target in b.prog.rewrites:
+            call_expr(b, b.prog.rewrites[target].call, None)
+        else:
+            delete_item(b, target, span_of(s))
+    end_statement(b, s)
+
+
+def delete_item(b: BodyBuilder, target: ast.Subscript, where: Span) -> None:
+    if isinstance(target.slice, ast.Slice):
+        call = b.next_call()
+        items = operand_of(b, target.value, call)
+        b.emit_call(Intrinsic.LIST_DEL_SLICE, [items, *slice_operands(b, target.slice)], None, call, where)
+        return
+    call, ops = keyed_call(b, target, address(b, target.value), RefKind.MUT, span_of(target.value))
+    removed = b.typed_temp(target)
+    name = Intrinsic.LIST_DEL if isinstance(b.prog.types[target.value], ListT) else Intrinsic.DICT_POP
+    b.emit_call(name, ops, Place(removed), call, where)
+    b.drop_owned(removed, where)
+
+
+def swap(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
+    (left, right), _ = tuple_targets(s)
+    t = b.prog.types[left]
+    call = b.next_call()
+    first, second = place_of(b, left), place_of(b, right)
+    if (
+        isinstance(left, ast.Subscript)
+        and isinstance(right, ast.Subscript)
+        and isinstance(b.prog.types[left.value], ListT | DictT)
+        and same_expression(left.value, right.value)
+    ):
+        i, j = first.projection[-1], second.projection[-1]
+        assert isinstance(i, Index) and isinstance(j, Index)
+        whole = first.outer
+        for index in (k for k in (i, j) if k.checked):
+            check_bounds(b, whole, index)
+        items = b.ref_to(whole, ListT(t), RefKind.MUT, call, span_of(left))
+        args = [items, Copy(Place(i.local)), Copy(Place(j.local))]
+        b.emit_call(Intrinsic.LIST_SWAP, args, None, call, span_of(s))
+    else:
+        args = [b.ref_to(p, t, RefKind.MUT, call, span_of(e)) for p, e in ((first, left), (second, right))]
+        b.emit_call(Intrinsic.SWAP, args, None, call, span_of(s))
+    end_statement(b, s)
+
+
+def split(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
+    targets, value = tuple_targets(s)
+    assert isinstance(value, ast.Tuple)
+    for target, part in zip(targets, value.elts, strict=True):
+        assign_value(b, target, part)
+    end_statement(b, s)
+
+
+def unpack(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
+    targets, value = tuple_targets(s)
+    whole = b.typed_temp(value)
+    into(b, value, Place(whole))
+    source = b.prog.types[value]
+    names = list(b.prog.classes[source.name].fields) if isinstance(source, ClassT) else None
+    for j, target in enumerate(targets):
+        t = b.prog.types[target]
+        part = moved(Place(whole, (Field(names[j] if names else str(j)),)), t)
+        wrap = b.prog.wraps.get(target)
+        if wrap is not None:
+            part, t = wrapped_part(b, target, part, t, wrap), wrap
+        store(b, target, part, t)
+    end_statement(b, s)
+
+
+def stmt_AugAssign(b: BodyBuilder, s: ast.AugAssign) -> None:
+    t = b.prog.types[s.target]
+    dest = steadied(b, place_of(b, s.target), s.target)
+    where = span_of(s.target)
+    guard = guard_of(b, owner_of(s.target) if is_copy(t) else s.target, s.value)
+    if is_copy(t):
+        old = b.temp(t, s.target)
+        b.push(Assign(Place(old), Use(Copy(dest)), where))
+        v = guarded_operand(b, s.value, guard)
+        found = binary(s.op, t, read_type(b, s.value)) if temporal(t) else None
+        if found is not None:
+            b.emit_call(Extern(c_name(found[0])), [Copy(Place(old)), v], dest, None, where)
+        else:
+            if (t, read_type(b, s.value)) == (INT, INT):
+                guard_int(b, op_name(s.op), (Copy(Place(old)), v), s, where)
+            b.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
+    elif changed_in_place(s.op, t):
+        apart = detached_from(b, s.target, [s.value])
+        if not apart and borrowed_beside(b, dest, s.value):
+            apart = {s.value: detached(b, s.value, span_of(s.value))}
+        v = guarded_operand(b, s.value, guard, apart)
+        target = b.ref_to(dest, t, RefKind.MUT, None, where)
+        poured = Intrinsic.ABSORB if b.prog.uses[s.value] is Mode.OWN else Intrinsic.EXTEND
+        change = SET_OPERATORS[type(s.op)][1] if isinstance(t, SetT) else poured
+        b.emit_call(change, [target, v], None, None, where)
+    else:
+        v = guarded_operand(b, s.value, guard)
+        joined = b.temp(t, s.target)
+        left = b.ref_to(dest, t, RefKind.SHARED, None, where)
+        b.emit_call(rebinding(s, t, type_of(b, s.value)), [left, v], Place(joined), None, where)
+        b.push(Drop(dest, where))
+        b.push(Assign(dest, Use(Move(Place(joined))), where))
+    end_statement(b, s)
+
+
+def guarded_operand(
+    b: BodyBuilder, value: ast.expr, guard: Keep | None, apart: dict[ast.expr, Operand] | None = None
+) -> Operand:
+    op = (apart or {}).get(value) or operand_of(b, value)
+    if guard is not None:
+        b.push(guard)
+    return op
+
+
+def borrowed_beside(b: BodyBuilder, dest: Place, value: ast.expr) -> bool:
+    root = local_named(b, access_path(value)[0]) if is_stored(b, value) else None
+    if root is None or b.prog.uses[value] is Mode.OWN or b.locals[dest.local].kind is not Kind.UPDATE:
+        return False
+    return b.locals[root].kind in (Kind.LOOP, Kind.BORROW) and shares_source(b, root, dest.local)

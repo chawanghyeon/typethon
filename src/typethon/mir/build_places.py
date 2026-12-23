@@ -1,18 +1,15 @@
 import ast
-from collections import Counter
 from collections.abc import Callable, Iterable
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.program import (
-    Bindings,
-    FnDef,
-    Intrinsic,
-    Once,
-    defaulted_get,
-)
+from typethon.middle.program import DerivedFn, Extern, FnDef, Intrinsic, Once, Rewrite, defaulted_get
 from typethon.middle.types import (
+    BOOL,
     EXCEPTION,
     INT,
+    INT_MAX,
+    JSONV,
+    NONE,
     ZONEINFO,
     ClassT,
     DictT,
@@ -37,6 +34,7 @@ from typethon.mir.body import (
     Aggregate,
     Assign,
     BinaryOp,
+    Constant,
     Copy,
     Deref,
     Downcast,
@@ -50,40 +48,17 @@ from typethon.mir.body import (
     Place,
     Ref,
     RefKind,
+    UnaryOp,
     Use,
     indexed,
 )
-from typethon.mir.build_loops import moved
-from typethon.mir.build_raises import RaiseBuilder
-from typethon.syntax.astutil import (
-    E,
-    access_path,
-    call_args,
-    impure,
-    is_none,
-    is_place,
-    leaves,
-    method_call,
-    source_text,
-)
+from typethon.mir.build_checks import check_bounds, length_of_place
+from typethon.mir.build_scopes import end_statement, ends_with_code, made_since, release_since
+from typethon.mir.build_state import BodyBuilder, moved
+from typethon.syntax.astutil import access_path, impure, is_none, method_call, source_text
 from typethon.syntax.walk import walk
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript, ast.NamedExpr)
-KEYED = ("__getitem__", "__delitem__")
-Reader = Callable[[ast.expr], Operand]
-
-
-def may_overlap(a: ast.expr, b: ast.expr, bindings: Bindings) -> bool:
-    for x, y in zip(access_path(a), access_path(b), strict=False):
-        if isinstance(x, ast.Name) and isinstance(y, ast.Name) and bindings.key(x) == bindings.key(y):
-            continue
-        if isinstance(x, ast.Attribute) and isinstance(y, ast.Attribute):
-            if x.attr != y.attr:
-                return False
-            continue
-        if not isinstance(x, ast.Subscript) or not isinstance(y, ast.Subscript):
-            return False
-    return True
 
 
 def owner_of(target: ast.expr) -> ast.expr | None:
@@ -91,448 +66,556 @@ def owner_of(target: ast.expr) -> ast.expr | None:
     return path[-2] if len(path) > 1 else None
 
 
-class PlaceBuilder(RaiseBuilder):
-    def wrapped_part(self, at: ast.expr, part: Operand, t: Type, wrap: OptT | UnionT) -> Operand:
-        for outer in reversed([wrap, *wrapping(wrap, t)]):
-            inner = self.temp(outer, at)
-            self.push(Assign(Place(inner), Aggregate(outer, (part,)), span_of(at)))
-            part = moved(Place(inner), outer)
-        return part
+def concatenation(t: Type) -> Intrinsic:
+    return Intrinsic.TUPLE_CONCAT if isinstance(t, TupleT) else Intrinsic.CONCAT
 
-    def borrow(self, value: ast.expr, held: Place, where: Span) -> None:
-        decl = self.locals[held.local]
-        kind = decl.ref or RefKind.SHARED
-        if isinstance(value, ast.IfExp):
-            self.branches(value, lambda branch: self.borrow(branch, held, where))
-        elif is_none(value):
-            self.push(Assign(held, Aggregate(decl.ty, ()), where))
-        elif self.prog.uses.get(value) is Mode.OWN:
-            self.push(Assign(held, Ref(Place(self.hold_new(value, where)), kind), where))
-        else:
-            self.borrow_stored(value, held, kind, where)
 
-    def borrow_stored(self, value: ast.expr, held: Place, kind: RefKind, where: Span) -> None:
-        if value not in self.prog.lookups:
-            self.push(Assign(held, Ref(self.place(value), kind), where))
-        elif isinstance(value, ast.Await):
-            self.awaiting(value, held)
-        elif defaulted_get(value, self.prog.calls):
-            self.lookup_default(value, held, kind, where)
-        elif isinstance(self.prog.calls[self.lender(value)], FnDef):
-            self.call_expr(self.lender(value), held)
-        else:
-            self.look_up(value, kind, held, where)
+def variable(b: BodyBuilder, n: ast.Name) -> Local:
+    return b.vars[b.prog.bindings.key(n)]
 
-    def hold_new(self, value: ast.expr, where: Span) -> Local:
-        hidden = self.temp(self.ty(value), value)
-        self.drop_owned(hidden, where)
-        depth = len(self.scope)
-        self.into(value, Place(hidden))
-        self.release_since(depth, hidden, where)
-        return hidden
 
-    def lookup_default(self, e: ast.Call, held: Place, kind: RefKind, where: Span) -> None:
-        default, t = e.args[1], self.prog.types[e]
-        found = len(self.locals)
-        self.locals.append(LocalDecl(OptT(t), Kind.TEMP, source_text(e), None, kind, True))
-        early = self.look_up(e, kind, Place(found), where, self.prog.uses[default] is Mode.OWN and impure(default))
-        stored = Place(found, (Deref(),))
+def var_place(b: BodyBuilder, n: ast.Name) -> Place:
+    local = variable(b, n)
+    return Place(local, (Deref(),)) if b.locals[local].ref else Place(local)
 
-        def stored_arm() -> None:
-            self.push(Assign(held, Ref(stored.project(Field("val")), kind), where))
 
-        def default_arm() -> None:
-            if early is None:
-                self.borrow(default, held, where)
-            else:
-                self.push(Assign(held, Ref(Place(early), kind), where))
+def local_named(b: BodyBuilder, e: ast.expr) -> Local | None:
+    return b.vars.get(b.prog.bindings.key(e)) if isinstance(e, ast.Name) else None
 
-        self.diamond(Copy(stored.project(Field("has"))), stored_arm, default_arm, where)
 
-    def lender(self, e: ast.expr) -> ast.Call:
-        e = e.value if isinstance(e, ast.Await) else e
-        call = self.prog.rewrites[e].call if e in self.prog.rewrites else e
-        assert isinstance(call, ast.Call)
-        return call
+def holding_of(b: BodyBuilder, e: ast.expr) -> Local | None:
+    local = local_named(b, e)
+    return None if local is None else b.holding.get(local)
 
-    def is_place(self, e: ast.expr) -> bool:
-        prog = self.prog
-        made = e in prog.fresh_subscripts or e in prog.rewrites or e in prog.value_reads or self.type_named(e)
-        made = made or e in prog.bound_values
-        read = (
-            self.prog.value_reads.get(e.value) or self.prog.types.get(e.value) if isinstance(e, ast.Attribute) else None
-        )
-        made = (
-            made
-            or read == EXCEPTION
-            or isinstance(read, OpaqueT)
-            or (read == ZONEINFO and getattr(e, "attr", "") == "key")
-        )
-        return isinstance(e, MEMBER) and not made and not self.enum_read(e)
 
-    def enum_read(self, e: ast.expr) -> bool:
-        return isinstance(e, ast.Attribute) and (e in self.prog.members or isinstance(self.ty(e.value), EnumT))
+def exception_ref(b: BodyBuilder, source: Local, at: ast.AST) -> Operand:
+    ref = b.temp(EXCEPTION, b.locals[source].text, RefKind.SHARED)
+    b.push(Assign(Place(ref), Ref(Place(source), RefKind.SHARED), span_of(at)))
+    if isinstance(at, ast.Name) and local_named(b, at) in b.holding:
+        b.push(Keep(ref, var_place(b, at), span_of(at)))
+    return Copy(Place(ref))
 
-    def ty(self, e: ast.expr) -> Type:
-        return self.prog.wraps.get(e) or self.prog.boxes.get(e) or self.read_type(e)
 
-    def place(self, e: ast.expr) -> Place:
-        if isinstance(e, ast.NamedExpr):
-            self.assign_value(e.target, e.value)
-            return self.place(e.target)
-        if isinstance(e, ast.Name) or e in self.prog.lookups:
-            return self.narrowed_place(e, self.var_place(e)) if isinstance(e, ast.Name) else self.address(e)
-        assert isinstance(e, ast.Attribute | ast.Subscript)
-        self.hold_twins(e)
-        base = self.address(e.value)
-        if isinstance(e, ast.Attribute):
-            index = self.prog.tuple_indexes.get(e)
-            return self.narrowed_place(e, base.project(Field(e.attr if index is None else str(index))))
-        d = self.prog.types[e.value]
-        if isinstance(d, TupleT):
-            return base.project(Field(str(self.prog.tuple_indexes[e])))
-        index = self.temp(INT, e.slice)
-        self.locals[index].element = source_text(e)
-        if isinstance(d, DictT | SetT):
-            return self.slot_place(e, base, d, index)
-        if isinstance(e.value, ast.Subscript) and isinstance(self.prog.types[e.value.value], ListT):
-            for items, at in indexed(base)[-1:]:
-                self.check_bounds(items, at)
-        items = self.guarded(e, base)
-        self.into(e.slice, Place(index))
-        length = self.length_of_place(items, span_of(e))
-        self.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span_of(e)))
-        return base.project(Index(index, e.lineno))
+def shown_operand(b: BodyBuilder, e: ast.expr, call: int | None = None) -> Operand:
+    held = holding_of(b, e)
+    return operand_of(b, e, call) if held is None else exception_ref(b, held, e)
 
-    def narrowed_place(self, e: ast.Name | ast.Attribute, place: Place) -> Place:
-        declared = self.prog.unwrapped.get(e)
-        if declared is None:
-            return place
-        if isinstance(declared, OptT):
-            place, declared = place.project(Field("val")), declared.inner
-        t = self.prog.types[e]
-        if isinstance(declared, UnionT) and t in declared.members:
-            place, declared = place.project(Field(f"m{declared.members.index(t)}")), t
-        return place if t == declared or not isinstance(t, ClassT | DynT) else place.project(Downcast(t))
 
-    def guarded(self, e: ast.Subscript, base: Place) -> Place:
-        guard = self.found_by(e.value, base, e.slice, span_of(e))
-        return base if guard is None else guard.place
+def read_type(b: BodyBuilder, e: ast.expr) -> Type:
+    return b.prog.value_reads.get(e) or b.prog.types[e]
 
-    def found_by(self, source: ast.expr, base: Place, key: ast.expr, where: Span) -> Keep | None:
-        named = isinstance(source, ast.Name) and self.reaches_name(source, key)
-        if not impure(key) or not (named or isinstance(source, ast.Attribute | ast.Subscript)):
-            return None
-        return self.waiting(source, base, where)
 
-    def keyed(self, e: ast.Subscript, table: Place, kind: RefKind, where: Span) -> tuple[int, list[Operand]]:
-        call, t = self.next_call(), self.prog.types[e.value]
-        parts = e.slice.elts if e in self.prog.entered and isinstance(e.slice, ast.Tuple) else [e.slice]
-        guard = self.found_by(e.value, table, e.slice, where)
-        if guard is None:
-            return call, [self.ref_to(table, t, kind, call, where), *(self.operand(part, call) for part in parts)]
-        keys = [self.operand(part, call) for part in parts]
-        self.push(guard)
-        return call, [self.ref_to(table, t, kind, call, where), *keys]
+def type_of(b: BodyBuilder, e: ast.expr) -> Type:
+    return b.prog.wraps.get(e) or b.prog.boxes.get(e) or read_type(b, e)
 
-    def argument_order(self, e: ast.Call, order: list[ast.expr]) -> tuple[list[ast.expr], list[ast.expr]]:
-        stored = e in self.prog.reflected
-        keys = order[1:-1] if stored else order[1:]
-        late = any(impure(key) and key not in self.given for key in keys)
-        by_key = isinstance(e.func, ast.Attribute) and e.func.attr in KEYED and e in self.prog.receivers
-        if not stored and not (by_key and late):
-            return order, []
-        stepped = any(isinstance(part, ast.Subscript) for part in access_path(order[0]))
-        if not self.is_place(order[0]) or impure(order[0]) or (late and stepped):
-            return ([order[-1], *order[:-1]] if stored else order), []
-        return order[::-1], keys
 
-    def after_keys(self, order: list[ast.expr], keys: list[ast.expr], read: Reader) -> list[Operand]:
-        ops: list[Operand] = []
-        for part in order:
-            guard = self.guard(order[-1], part) if part in keys else None
-            ops.append(read(part))
-            if guard is not None:
-                self.push(guard)
-        return ops
+def lender(b: BodyBuilder, e: ast.expr) -> ast.Call:
+    e = e.value if isinstance(e, ast.Await) else e
+    call = b.prog.rewrites[e].call if e in b.prog.rewrites else e
+    assert isinstance(call, ast.Call)
+    return call
 
-    def in_order(self, parts: list[ast.expr], read: Reader, call: int | None = None) -> list[Operand]:
-        made: dict[int, Operand] = {}
-        guards: list[Keep] = []
-        crossing = self.crossing(parts)
-        for i, part in enumerate(parts):
-            later = parts[i + 1 :] if part in crossing else []
-            if later and self.taken_last(part, later):
-                guards.append(self.waiting_on(part))
-            elif part in crossing and self.changed_beside(part, parts, later):
-                made[i] = self.copied(part, call)
-            else:
-                made[i] = read(part)
-        for guard in guards:
-            self.push(guard)
-        return [made[i] if i in made else read(part) for i, part in enumerate(parts)]
 
-    def crossing(self, parts: list[ast.expr]) -> set[ast.expr]:
-        stored = [leaf for part in parts for leaf in leaves(part) if self.lendable(leaf)]
-        if len(parts) < 2 or all(is_copy(self.ty(leaf)) for leaf in stored):
-            return set()
-        key = self.prog.bindings.key
-        named = {part: {key(n) for n in walk(part) if isinstance(n, ast.Name)} for part in parts}
-        given = Counter(name for names in named.values() for name in names)
-        crossed = {name for name, count in given.items() if count > 1 or self.is_global(self.vars.get(name))}
-        return {part for part, names in named.items() if names & crossed}
+def is_stored(b: BodyBuilder, e: ast.expr) -> bool:
+    prog = b.prog
+    made = e in prog.fresh_subscripts or e in prog.rewrites or e in prog.value_reads or type_named(e)
+    made = made or e in prog.bound_values
+    read = prog.value_reads.get(e.value) or prog.types.get(e.value) if isinstance(e, ast.Attribute) else None
+    made = (
+        made or read == EXCEPTION or isinstance(read, OpaqueT) or (read == ZONEINFO and getattr(e, "attr", "") == "key")
+    )
+    return isinstance(e, MEMBER) and not made and not enum_read(b, e)
 
-    def lendable(self, e: ast.expr) -> bool:
-        return self.is_place(e) or e in self.prog.lookups
 
-    def enclosed(self, e: ast.expr) -> bool:
-        return e in self.prog.wraps or e in self.prog.boxes
+def enum_read(b: BodyBuilder, e: ast.expr) -> bool:
+    return isinstance(e, ast.Attribute) and (e in b.prog.members or isinstance(type_of(b, e.value), EnumT))
 
-    def is_global(self, local: Local | None) -> bool:
-        return local is not None and self.locals[local].kind is Kind.GLOBAL
 
-    def taken_last(self, part: ast.expr, later: list[ast.expr]) -> bool:
-        path = access_path(part)
-        local = self.local_named(path[0])
-        found = all(isinstance(step, ast.Name | ast.Attribute) and self.stands(step) for step in path)
-        if local is None or not found or self.holding_of(part) is not None or immutable(self.ty(part)):
-            return False
-        if self.prog.uses.get(part) is Mode.OWN:
-            return self.moved_last(part, local, later)
-        if self.enclosed(part):
-            return False
-        running = any(map(impure, later))
-        return running and (self.is_global(local) or self.overlaps_any(part, self.changed_in(later)))
+def type_named(e: ast.expr) -> bool:
+    return isinstance(e, ast.Attribute) and e.attr == "__name__"
 
-    def stands(self, e: ast.expr) -> bool:
-        return self.is_place(e) and e not in self.prog.lookups and e not in self.given
 
-    def moved_last(self, name: ast.expr, local: Local, later: list[ast.expr]) -> bool:
-        decl = self.locals[local]
-        parts = [n for part in later for n in walk(part) if is_place(n)]
-        again = self.overlapping(name, parts)
-        if not again or not isinstance(name, ast.Name) or decl.kind not in (Kind.LOCAL, Kind.OWN):
-            return False
-        if decl.ref is not None or any(not isinstance(n.ctx, ast.Load) or self.takes(n) for n in again):
-            return False
-        lent = [leaf for part in later for leaf in leaves(part) if not immutable(self.ty(leaf))]
-        return not self.overlaps_any(name, [source for leaf in lent for source in self.lent_sources(leaf)])
+def enclosed(b: BodyBuilder, e: ast.expr) -> bool:
+    return e in b.prog.wraps or e in b.prog.boxes
 
-    def takes(self, e: ast.expr) -> bool:
-        return self.prog.uses.get(e) is Mode.OWN and not immutable(self.ty(e))
 
-    def overlaps_any(self, e: ast.expr, others: Iterable[ast.expr]) -> bool:
-        return bool(self.overlapping(e, others))
+def is_global(b: BodyBuilder, local: Local | None) -> bool:
+    return local is not None and b.locals[local].kind is Kind.GLOBAL
 
-    def overlapping(self, e: ast.expr, others: Iterable[E]) -> list[E]:
-        return [other for other in others if may_overlap(other, e, self.prog.bindings)]
 
-    def changed_in(self, parts: list[ast.expr]) -> list[ast.expr]:
-        inside = [n for part in parts if impure(part) for n in walk(part) if isinstance(n, ast.expr)]
-        return [n for n in inside if self.prog.uses.get(n) is Mode.INOUT]
+def lendable(b: BodyBuilder, e: ast.expr) -> bool:
+    return is_stored(b, e) or e in b.prog.lookups
 
-    def changed_beside(self, part: ast.expr, parts: list[ast.expr], later: list[ast.expr]) -> bool:
-        prog, t = self.prog, self.ty(part)
-        remade = self.enclosed(part) or part in prog.value_reads or part in self.given
-        if prog.uses.get(part) is not Mode.READ or remade or is_copy(t) or not immutable(t):
-            return False
-        if part in prog.lookups and lent_empty(t):
-            return False
-        beside = [p for p in parts if p is not part and (prog.uses.get(p) is Mode.INOUT or self.takes(p))]
-        changed = [*beside, *self.changed_in(later)]
-        return any(self.overlaps_any(source, changed) for leaf in leaves(part) for source in self.lent_sources(leaf))
 
-    def lent_sources(self, e: ast.expr) -> list[ast.expr]:
-        if e not in self.prog.lookups:
-            return [e] if self.is_place(e) else []
-        call = self.lender(e)
-        given = [*([call.func.value] if isinstance(call.func, ast.Attribute) else []), *call_args(call)]
-        return [source for part in given for leaf in leaves(part) for source in self.lent_sources(leaf)]
-
-    def copied(self, e: ast.expr, call: int | None) -> Operand:
-        t, view, where = self.ty(e), self.prog.views.get(e), span_of(e)
-        made, ref = self.temp(t, e), self.temp(view or t, e, RefKind.SHARED)
-        self.push(Assign(Place(made), Use(Copy(self.address(e))), where))
-        self.scope.append(made)
-        self.push(Assign(Place(ref), Ref(Place(made), RefKind.SHARED, call, view), where))
+def operand_of(b: BodyBuilder, e: ast.expr, call: int | None = None) -> Operand:
+    use = b.prog.uses[e]
+    t = type_of(b, e)
+    view = b.prog.views.get(e)
+    if view is not None:
+        kind = RefKind.MUT if use is Mode.INOUT else RefKind.SHARED
+        source = place_of(b, e) if use is Mode.INOUT else address(b, e)
+        ref = b.temp(view, e, kind)
+        b.push(Assign(Place(ref), Ref(source, kind, call, view), span_of(e)))
         return Copy(Place(ref))
+    if use is Mode.INOUT:
+        return b.ref_to(address(b, e), t, RefKind.MUT, call, span_of(e))
+    if use is Mode.READ and not is_copy(t):
+        ref = b.temp(t, e, RefKind.SHARED)
+        borrow_into(b, e, ref, call)
+        return Copy(Place(ref))
+    return value_of(b, e)
 
-    def slot_place(self, e: ast.Subscript, base: Place, d: DictT | SetT, index: Local) -> Place:
-        entered = e in self.prog.entered
-        call, args = self.keyed(e, base, RefKind.MUT if entered else RefKind.SHARED, span_of(e))
-        valued = isinstance(d, DictT) and e.slice not in self.prog.keyed
-        indexed_by = Intrinsic.DICT_INDEX if valued else Intrinsic.NTH
-        self.emit_call(Intrinsic.SETDEFAULT if entered else indexed_by, args, Place(index), call, span_of(e))
-        return base.project(Field("vals" if valued else "keys")).project(Index(index, e.lineno, checked=False))
 
-    def held_ref(self, e: ast.expr) -> Local:
-        held = self.temp(self.ty(e), e, RefKind.SHARED)
-        self.borrow_into(e, held, None)
-        return held
+def value_of(b: BodyBuilder, e: ast.expr) -> Operand:
+    t = type_of(b, e)
+    converted = e in b.prog.wraps or e in b.prog.value_reads
+    if isinstance(e, ast.Constant) and not converted and e.value is not None:
+        return Constant(e.value, t)
+    tmp, depth = b.temp(t, e), len(b.scope)
+    into(b, e, Place(tmp))
+    if shallow_name(b, e):
+        viewing(b, Place(tmp))
+    release_since(b, depth, tmp, span_of(e))
+    return moved(Place(tmp), t)
 
-    def address(self, e: ast.expr) -> Place:
-        if e in self.given:
-            wrapped = self.enclosed(e) and not self.is_place(e)
-            return self.temp_place(e) if wrapped else self.given[e]
-        if e in self.prog.lookups:
-            t, held = self.ty(e), len(self.locals)
-            self.locals.append(LocalDecl(t, Kind.TEMP, source_text(e), None, RefKind.SHARED, lent_empty(t)))
-            self.borrow_stored(e, Place(held), RefKind.SHARED, span_of(e))
-            return Place(held, (Deref(),))
-        if isinstance(e, ast.IfExp) and not is_copy(self.ty(e)):
-            return Place(self.held_ref(e), (Deref(),))
-        return self.place(e) if self.is_place(e) else self.temp_place(e)
 
-    def look_up(self, e: ast.expr, kind: RefKind, held: Place, where: Span, early: bool = False) -> Local | None:
-        call = method_call(e)
-        assert call is not None
-        source, args = call[1].value, call[0].args
-        base = self.address(source)
-        guard = self.waiting(source, base, where) if early or impure(args[0]) else None
-        key = self.operand(args[0])
-        made = self.hold_new(args[1], where) if early else None
-        if guard is not None:
-            self.push(guard)
-        self.push(Assign(held, Lookup(base, key, kind), where))
-        return made
+def slice_ends(b: BodyBuilder, part: ast.Slice) -> list[Operand]:
+    lower = Constant(0, INT) if part.lower is None else value_of(b, part.lower)
+    return [lower, Constant(INT_MAX, INT) if part.upper is None else value_of(b, part.upper)]
 
-    def waiting_on(self, e: ast.expr) -> Keep:
-        return self.waiting(e, self.place(e), span_of(e))
 
-    def waiting(self, source: ast.expr, base: Place, where: Span) -> Keep:
-        stored = any(isinstance(step, Index) for step in base.projection)
-        guard = self.temp(self.prog.types[source], source, RefKind.SHARED, Kind.INDEXED if stored else Kind.NAMED)
-        self.push(Assign(Place(guard), Ref(base, RefKind.SHARED), where))
-        return Keep(guard, Place(guard, (Deref(),)), where)
+def slice_operands(b: BodyBuilder, part: ast.Slice) -> list[Operand]:
+    given = (part.lower is not None) + 2 * (part.upper is not None)
+    bounds = (part.lower, part.upper, part.step)
+    defaults = (0, 0, 1)
+    parts = [Constant(d, INT) if e is None else value_of(b, e) for e, d in zip(bounds, defaults, strict=True)]
+    return [*parts, Constant(given, INT)]
 
-    def steadied(self, place: Place, e: ast.expr, kind: RefKind = RefKind.MUT) -> Place:
-        if not any(isinstance(step, Index) for step in place.projection):
-            return place
-        held = Place(self.temp(self.prog.types[e], e, kind, Kind.UPDATE if kind is RefKind.MUT else Kind.TEMP))
-        self.push(Assign(held, Ref(place, kind, self.next_call()), span_of(e)))
-        return held.project(Deref())
 
-    def hold_twins(self, e: ast.expr) -> None:
-        once = self.prog.once.get(e)
-        if once is not None:
-            self.hold_objects(once)
+def shallow_name(b: BodyBuilder, e: ast.expr) -> bool:
+    local = local_named(b, e)
+    return local is not None and b.locals[local].shallow
 
-    def hold_objects(self, once: Once) -> None:
-        kind = RefKind.MUT if once.changed else RefKind.SHARED
-        for same in once.objects:
-            self.forget(same)
-            held = self.steadied(self.address(same[0]), same[0], kind)
-            if once.changed and same[0] in self.prog.lookups:
-                self.locals[held.local].kind = Kind.UPDATE
-            self.given.update(dict.fromkeys(same, held))
 
-    def forget(self, same: Iterable[ast.expr]) -> None:
-        for e in same:
-            self.given.pop(e, None)
+def viewing(b: BodyBuilder, dest: Place | None) -> None:
+    if dest is not None and not dest.projection and b.locals[dest.local].kind is Kind.TEMP:
+        b.locals[dest.local].kind = Kind.VIEW
 
-    def settle(self, target: ast.expr, value: ast.expr, once: Once) -> None:
-        self.forget([value, *(e for same in (*once.objects, *once.keys) for e in same)])
-        guard = self.guard(owner_of(target), value)
-        self.hold_objects(once)
-        for same in once.keys:
-            waits = self.guard(owner_of(target), same[0])
-            self.given.update(dict.fromkeys(same, self.settled(same[0], value)))
-            if waits is not None:
-                self.push(waits)
-        if guard is not None:
-            self.given[value] = self.worked_out(value)
-            self.push(guard)
 
-    def settled(self, key: ast.expr, value: ast.expr) -> Place:
-        t = self.read_type(key)
-        if is_copy(t) or not self.lendable(key):
-            return self.worked_out(key)
-        if isinstance(key, ast.Name) and self.rebinds(self.variable(key), value):
-            copied = self.detached(key, span_of(key))
-            assert isinstance(copied, Copy)
-            return copied.place.project(Deref())
-        held = Place(self.temp(t, key, RefKind.SHARED))
-        self.push(Assign(held, Ref(self.address(key), RefKind.SHARED), span_of(key)))
-        return held.project(Deref())
+def truth_of(b: BodyBuilder, e: ast.expr) -> Operand:
+    if e in b.prog.truths:
+        flag = b.temp(BOOL, e)
+        rewritten(b, b.prog.truths[e], Place(flag))
+        return Copy(Place(flag))
+    if e not in b.prog.truthy:
+        return value_of(b, e)
+    flag = b.temp(BOOL, e)
+    b.emit_call(Intrinsic.NONEMPTY, [operand_of(b, e)], Place(flag), None, span_of(e))
+    return Copy(Place(flag))
 
-    def worked_out(self, e: ast.expr) -> Place:
-        tmp, depth = self.temp(self.read_type(e), e), len(self.scope)
-        if e in self.prog.value_reads:
-            self.into_value(e, Place(tmp))
+
+def condition(b: BodyBuilder, s: ast.If | ast.While | ast.Assert) -> Operand:
+    cond = truth_of(b, s.test)
+    end_statement(b, s)
+    return cond
+
+
+def branches(b: BodyBuilder, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
+    cond = truth_of(b, e.test)
+    b.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
+
+
+def into(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
+    if e in b.prog.value_reads and e not in b.given:
+        into_value(b, e, dest)
+        return
+    wrap = b.prog.wraps.get(e)
+    steps = [t for t in (wrap, *wrapping(wrap, b.prog.types[e]), b.prog.boxes.get(e)) if t is not None]
+    convert_into(b, e, dest, steps)
+
+
+def into_value(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
+    if e in b.prog.json_calls:
+        into_json(b, e, b.prog.json_calls[e], dest)
+        return
+    member = b.typed_temp(e)
+    b.enter.expression(b, e, Place(member))
+    b.emit_call(Intrinsic.ENUM_VALUE, [Copy(Place(member))], dest, None, span_of(e))
+
+
+def into_json(b: BodyBuilder, e: ast.expr, converter: Intrinsic | Extern | DerivedFn, dest: Place) -> None:
+    wanted, use, call = b.prog.value_reads.pop(e), b.prog.uses[e], b.next_call()
+    taken = e in b.prog.taken_in and not shallow_name(b, e)
+    b.prog.uses[e] = Mode.OWN if taken or converter is Intrinsic.EXC_MADE else Mode.READ
+    read = b.prog.types[e]
+    if e in b.prog.opened:
+        b.prog.types[e] = JSONV
+    held = holding_of(b, e) if converter is Intrinsic.EXC_HELD else None
+    source = converted_from(b, e, taken) if held is None else Place(held)
+    if source is not None:
+        t = b.prog.types[e] if held is None else EXCEPTION
+        given = [b.ref_to(source, t, RefKind.SHARED, call, span_of(e))]
+    else:
+        given = [] if b.prog.types[e] == NONE else [operand_of(b, e, call)]
+    b.prog.value_reads[e], b.prog.uses[e] = wanted, use
+    b.prog.types[e] = read
+    b.emit_call(converter, given, dest, call, span_of(e))
+
+
+def converted_from(b: BodyBuilder, e: ast.expr, taken: bool) -> Place | None:
+    if taken:
+        return temp_place(b, e)
+    return address(b, e).project(Downcast(JSONV)) if e in b.prog.opened and is_stored(b, e) else None
+
+
+def convert_into(b: BodyBuilder, e: ast.expr, dest: Place, steps: list[OptT | UnionT | DynT]) -> None:
+    if not steps and e in b.given:
+        b.push(Assign(dest, Use(moved(b.given[e], read_type(b, e))), span_of(e)))
+        return
+    if not steps and e in b.prog.rewrites:
+        rewritten(b, b.prog.rewrites[e], dest)
+        return
+    if not steps and e in b.prog.bound_values:
+        b.enter.expression(b, b.prog.bound_values[e], dest)
+        return
+    if not steps:
+        b.enter.expression(b, e, dest)
+        return
+    outer, *rest = steps
+    inner_type = rest[0] if rest else b.prog.types[e]
+    inner = b.temp(inner_type, e)
+    convert_into(b, e, Place(inner), rest)
+    b.push(Assign(dest, Aggregate(outer, (moved(Place(inner), inner_type),)), span_of(e)))
+
+
+def rewritten(b: BodyBuilder, rewrite: Rewrite, dest: Place) -> None:
+    call, where = rewrite.call, span_of(rewrite.call)
+    result = dest
+    if rewrite.negate or rewrite.nonzero:
+        result = Place(b.temp(b.prog.types[call], call))
+    b.enter.expression(b, call, result)
+    if rewrite.length:
+        counted = BinaryOp("GtE", Copy(result), Constant(0, INT), call.lineno)
+        b.assert_holds(counted, call, "__len__() should return >= 0", where, "ValueError")
+    if rewrite.nonzero:
+        b.push(Assign(dest, BinaryOp("NotEq", Copy(result), Constant(0, INT), call.lineno), where))
+    if rewrite.negate:
+        b.push(Assign(dest, UnaryOp("Not", Copy(result), call.lineno), where))
+
+
+def wrapped_part(b: BodyBuilder, at: ast.expr, part: Operand, t: Type, wrap: OptT | UnionT) -> Operand:
+    for outer in reversed([wrap, *wrapping(wrap, t)]):
+        inner = b.temp(outer, at)
+        b.push(Assign(Place(inner), Aggregate(outer, (part,)), span_of(at)))
+        part = moved(Place(inner), outer)
+    return part
+
+
+def lent_kind(b: BodyBuilder, held: Place) -> RefKind:
+    return b.locals[held.local].ref or RefKind.SHARED
+
+
+def borrow(b: BodyBuilder, value: ast.expr, held: Place, where: Span) -> None:
+    if isinstance(value, ast.IfExp):
+        branches(b, value, lambda branch: borrow(b, branch, held, where))
+    elif is_none(value):
+        b.push(Assign(held, Aggregate(b.locals[held.local].ty, ()), where))
+    elif b.prog.uses.get(value) is Mode.OWN:
+        b.push(Assign(held, Ref(Place(hold_new(b, value, where)), lent_kind(b, held)), where))
+    else:
+        borrow_stored(b, value, held, where)
+
+
+def borrow_stored(b: BodyBuilder, value: ast.expr, held: Place, where: Span) -> None:
+    if value not in b.prog.lookups:
+        b.push(Assign(held, Ref(place_of(b, value), lent_kind(b, held)), where))
+    elif isinstance(value, ast.Await):
+        b.enter.expression(b, value, held)
+    elif defaulted_get(value, b.prog.calls):
+        lookup_default(b, value, held, where)
+    elif isinstance(b.prog.calls[lender(b, value)], FnDef):
+        b.enter.expression(b, lender(b, value), held)
+    else:
+        look_up(b, value, held, where)
+
+
+def hold_new(b: BodyBuilder, value: ast.expr, where: Span) -> Local:
+    hidden = b.temp(type_of(b, value), value)
+    b.drop_owned(hidden, where)
+    depth = len(b.scope)
+    into(b, value, Place(hidden))
+    release_since(b, depth, hidden, where)
+    return hidden
+
+
+def lookup_default(b: BodyBuilder, e: ast.Call, held: Place, where: Span) -> None:
+    default, t, kind = e.args[1], b.prog.types[e], lent_kind(b, held)
+    found = len(b.locals)
+    b.locals.append(LocalDecl(OptT(t), Kind.TEMP, source_text(e), None, kind, True))
+    early = look_up(b, e, Place(found), where, b.prog.uses[default] is Mode.OWN and impure(default))
+    stored = Place(found, (Deref(),))
+
+    def stored_arm() -> None:
+        b.push(Assign(held, Ref(stored.project(Field("val")), kind), where))
+
+    def default_arm() -> None:
+        if early is None:
+            borrow(b, default, held, where)
         else:
-            self.converted(e, Place(tmp), [])
-        return self.made_since(depth, tmp, span_of(e))
+            b.push(Assign(held, Ref(Place(early), kind), where))
 
-    def outlives_owner(self, place: Place, t: Type) -> bool:
-        owned = place.projection and place.local in self.scope and not is_copy(t)
-        if not owned or not self.ends_with_code(self.locals[place.local].ty):
-            return False
-        return immutable(t) or (isinstance(t, ListT | SetT | DictT) and all(map(immutable, components(t))))
+    b.diamond(Copy(stored.project(Field("has"))), stored_arm, default_arm, where)
 
-    def copy_out(self, place: Place, t: Type, dest: Place, where: Span) -> None:
-        self.emit_call(Intrinsic.COPY, [self.ref_to(place, t, RefKind.SHARED, None, where)], dest, None, where)
 
-    def standing(self, e: ast.expr) -> Place:
-        depth = len(self.scope)
-        place, t = self.address(e), self.prog.types[e]
-        if not self.outlives_owner(place, t):
-            return place
-        made = self.temp(t, e)
-        self.copy_out(place, t, Place(made), span_of(e))
-        return self.made_since(depth, made, span_of(e))
+def look_up(b: BodyBuilder, e: ast.expr, held: Place, where: Span, early: bool = False) -> Local | None:
+    call = method_call(e)
+    assert call is not None
+    source, args = call[1].value, call[0].args
+    base = address(b, source)
+    guard = waiting(b, source, base, where) if early or impure(args[0]) else None
+    key = operand_of(b, args[0])
+    made = hold_new(b, args[1], where) if early else None
+    if guard is not None:
+        b.push(guard)
+    b.push(Assign(held, Lookup(base, key, lent_kind(b, held)), where))
+    return made
 
-    def made_since(self, depth: int, made: Local, where: Span) -> Place:
-        self.release_since(depth, made, where)
-        if self.locals[made].owns_heap:
-            self.scope.append(made)
-        return Place(made)
 
-    def detached(self, e: ast.expr, where: Span) -> Operand:
-        t = self.ty(e)
-        tmp = self.temp(t, e)
-        self.emit_call(Intrinsic.COPY, [self.operand(e)], Place(tmp), None, where)
-        self.scope.append(tmp)
-        return self.ref_to(Place(tmp), t, RefKind.SHARED, None, where)
+def held_ref(b: BodyBuilder, e: ast.expr) -> Local:
+    held = b.temp(type_of(b, e), e, RefKind.SHARED)
+    borrow_into(b, e, held, None)
+    return held
 
-    def guard(self, e: ast.expr | None, value: ast.expr) -> Keep | None:
-        named = self.named_part(e, value) if e is not None and impure(value) else None
-        return None if named is None else self.waiting_on(named)
 
-    def named_part(self, e: ast.expr, value: ast.expr) -> ast.expr | None:
-        found: ast.expr | None = None
-        for part in access_path(e):
-            if not isinstance(part, ast.Name | ast.Attribute) or not self.is_place(part) or part in self.prog.lookups:
-                break
-            found = part
-        return None if isinstance(found, ast.Name) and not self.reaches_name(found, value) else found
+def borrow_into(b: BodyBuilder, e: ast.expr, ref: Local, call: int | None) -> None:
+    if isinstance(e, ast.IfExp):
+        branches(b, e, lambda branch: borrow_into(b, branch, ref, call))
+        return
+    source = standing(b, e)
+    b.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call, b.prog.views.get(e)), span_of(e)))
 
-    def reaches_name(self, name: ast.Name, value: ast.expr) -> bool:
-        local = self.variable(name)
-        return self.locals[local].kind is Kind.GLOBAL or self.rebinds(local, value)
 
-    def rebinds(self, local: Local, value: ast.expr) -> bool:
-        changed = [
-            n.target if isinstance(n, ast.NamedExpr) else n
-            for n in walk(value)
-            if isinstance(n, ast.NamedExpr) or (isinstance(n, ast.Name) and self.prog.uses.get(n) is Mode.INOUT)
-        ]
-        return any(self.local_named(n) == local for n in changed)
+def place_of(b: BodyBuilder, e: ast.expr) -> Place:
+    if isinstance(e, ast.NamedExpr):
+        b.enter.assign_value(b, e.target, e.value)
+        return place_of(b, e.target)
+    if isinstance(e, ast.Name) or e in b.prog.lookups:
+        return narrowed_place(b, e, var_place(b, e)) if isinstance(e, ast.Name) else address(b, e)
+    assert isinstance(e, ast.Attribute | ast.Subscript)
+    hold_twins(b, e)
+    base = address(b, e.value)
+    if isinstance(e, ast.Attribute):
+        index = b.prog.tuple_indexes.get(e)
+        return narrowed_place(b, e, base.project(Field(e.attr if index is None else str(index))))
+    d = b.prog.types[e.value]
+    if isinstance(d, TupleT):
+        return base.project(Field(str(b.prog.tuple_indexes[e])))
+    index = b.temp(INT, e.slice)
+    b.locals[index].element = source_text(e)
+    if isinstance(d, DictT | SetT):
+        return slot_place(b, e, base, d, index)
+    if isinstance(e.value, ast.Subscript) and isinstance(b.prog.types[e.value.value], ListT):
+        for items, at in indexed(base)[-1:]:
+            check_bounds(b, items, at)
+    items = guarded(b, e, base)
+    into(b, e.slice, Place(index))
+    length = length_of_place(b, items, span_of(e))
+    b.push(Assign(Place(index), BinaryOp("IndexFrom", Copy(Place(index)), length, e.lineno), span_of(e)))
+    return base.project(Index(index, e.lineno))
 
-    def temp_place(self, e: ast.expr) -> Place:
-        tmp, depth = self.temp(self.ty(e), e), len(self.scope)
-        self.into(e, Place(tmp))
-        return self.made_since(depth, tmp, span_of(e))
 
-    def borrow_into(self, e: ast.expr, ref: Local, call: int | None) -> None:
-        if isinstance(e, ast.IfExp):
-            self.branches(e, lambda branch: self.borrow_into(branch, ref, call))
-            return
-        source = self.standing(e)
-        self.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call, self.prog.views.get(e)), span_of(e)))
+def narrowed_place(b: BodyBuilder, e: ast.Name | ast.Attribute, place: Place) -> Place:
+    declared = b.prog.unwrapped.get(e)
+    if declared is None:
+        return place
+    if isinstance(declared, OptT):
+        place, declared = place.project(Field("val")), declared.inner
+    t = b.prog.types[e]
+    if isinstance(declared, UnionT) and t in declared.members:
+        place, declared = place.project(Field(f"m{declared.members.index(t)}")), t
+    return place if t == declared or not isinstance(t, ClassT | DynT) else place.project(Downcast(t))
 
-    def branches(self, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
-        cond = self.test(e.test)
-        self.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
 
-    def read_type(self, e: ast.expr) -> Type:
-        return self.prog.value_reads.get(e) or self.prog.types[e]
+def slot_place(b: BodyBuilder, e: ast.Subscript, base: Place, d: DictT | SetT, index: Local) -> Place:
+    entered = e in b.prog.entered
+    call, args = keyed_call(b, e, base, RefKind.MUT if entered else RefKind.SHARED, span_of(e))
+    valued = isinstance(d, DictT) and e.slice not in b.prog.keyed
+    indexed_by = Intrinsic.DICT_INDEX if valued else Intrinsic.NTH
+    b.emit_call(Intrinsic.SETDEFAULT if entered else indexed_by, args, Place(index), call, span_of(e))
+    return base.project(Field("vals" if valued else "keys")).project(Index(index, e.lineno, checked=False))
+
+
+def address(b: BodyBuilder, e: ast.expr) -> Place:
+    if e in b.given:
+        wrapped = enclosed(b, e) and not is_stored(b, e)
+        return temp_place(b, e) if wrapped else b.given[e]
+    if e in b.prog.lookups:
+        t, held = type_of(b, e), len(b.locals)
+        b.locals.append(LocalDecl(t, Kind.TEMP, source_text(e), None, RefKind.SHARED, lent_empty(t)))
+        borrow_stored(b, e, Place(held), span_of(e))
+        return Place(held, (Deref(),))
+    if isinstance(e, ast.IfExp) and not is_copy(type_of(b, e)):
+        return Place(held_ref(b, e), (Deref(),))
+    return place_of(b, e) if is_stored(b, e) else temp_place(b, e)
+
+
+def temp_place(b: BodyBuilder, e: ast.expr) -> Place:
+    tmp, depth = b.temp(type_of(b, e), e), len(b.scope)
+    into(b, e, Place(tmp))
+    return made_since(b, depth, tmp, span_of(e))
+
+
+def standing(b: BodyBuilder, e: ast.expr) -> Place:
+    depth = len(b.scope)
+    place, t = address(b, e), b.prog.types[e]
+    if not outlives_owner(b, place, t):
+        return place
+    made = b.temp(t, e)
+    copy_out(b, place, t, Place(made), span_of(e))
+    return made_since(b, depth, made, span_of(e))
+
+
+def outlives_owner(b: BodyBuilder, place: Place, t: Type) -> bool:
+    owned = place.projection and place.local in b.scope and not is_copy(t)
+    if not owned or not ends_with_code(b, b.locals[place.local].ty):
+        return False
+    return immutable(t) or (isinstance(t, ListT | SetT | DictT) and all(map(immutable, components(t))))
+
+
+def copy_out(b: BodyBuilder, place: Place, t: Type, dest: Place, where: Span) -> None:
+    b.emit_call(Intrinsic.COPY, [b.ref_to(place, t, RefKind.SHARED, None, where)], dest, None, where)
+
+
+def detached(b: BodyBuilder, e: ast.expr, where: Span) -> Operand:
+    t = type_of(b, e)
+    tmp = b.temp(t, e)
+    b.emit_call(Intrinsic.COPY, [operand_of(b, e)], Place(tmp), None, where)
+    b.scope.append(tmp)
+    return b.ref_to(Place(tmp), t, RefKind.SHARED, None, where)
+
+
+def guarded(b: BodyBuilder, e: ast.Subscript, base: Place) -> Place:
+    guard = found_by(b, e.value, base, e.slice, span_of(e))
+    return base if guard is None else guard.place
+
+
+def found_by(b: BodyBuilder, source: ast.expr, base: Place, key: ast.expr, where: Span) -> Keep | None:
+    named = isinstance(source, ast.Name) and reaches_name(b, source, key)
+    if not impure(key) or not (named or isinstance(source, ast.Attribute | ast.Subscript)):
+        return None
+    return waiting(b, source, base, where)
+
+
+def keyed_call(b: BodyBuilder, e: ast.Subscript, table: Place, kind: RefKind, where: Span) -> tuple[int, list[Operand]]:
+    call, t = b.next_call(), b.prog.types[e.value]
+    parts = e.slice.elts if e in b.prog.entered and isinstance(e.slice, ast.Tuple) else [e.slice]
+    guard = found_by(b, e.value, table, e.slice, where)
+    if guard is None:
+        return call, [b.ref_to(table, t, kind, call, where), *(operand_of(b, part, call) for part in parts)]
+    keys = [operand_of(b, part, call) for part in parts]
+    b.push(guard)
+    return call, [b.ref_to(table, t, kind, call, where), *keys]
+
+
+def waiting_on(b: BodyBuilder, e: ast.expr) -> Keep:
+    return waiting(b, e, place_of(b, e), span_of(e))
+
+
+def waiting(b: BodyBuilder, source: ast.expr, base: Place, where: Span) -> Keep:
+    stored = any(isinstance(step, Index) for step in base.projection)
+    guard = b.temp(b.prog.types[source], source, RefKind.SHARED, Kind.INDEXED if stored else Kind.NAMED)
+    b.push(Assign(Place(guard), Ref(base, RefKind.SHARED), where))
+    return Keep(guard, Place(guard, (Deref(),)), where)
+
+
+def guard_of(b: BodyBuilder, e: ast.expr | None, value: ast.expr) -> Keep | None:
+    named = named_part(b, e, value) if e is not None and impure(value) else None
+    return None if named is None else waiting_on(b, named)
+
+
+def named_part(b: BodyBuilder, e: ast.expr, value: ast.expr) -> ast.expr | None:
+    found: ast.expr | None = None
+    for part in access_path(e):
+        if not isinstance(part, ast.Name | ast.Attribute) or not is_stored(b, part) or part in b.prog.lookups:
+            break
+        found = part
+    return None if isinstance(found, ast.Name) and not reaches_name(b, found, value) else found
+
+
+def reaches_name(b: BodyBuilder, name: ast.Name, value: ast.expr) -> bool:
+    local = variable(b, name)
+    return b.locals[local].kind is Kind.GLOBAL or rebinds(b, local, value)
+
+
+def rebinds(b: BodyBuilder, local: Local, value: ast.expr) -> bool:
+    changed = [
+        n.target if isinstance(n, ast.NamedExpr) else n
+        for n in walk(value)
+        if isinstance(n, ast.NamedExpr) or (isinstance(n, ast.Name) and b.prog.uses.get(n) is Mode.INOUT)
+    ]
+    return any(local_named(b, n) == local for n in changed)
+
+
+def steadied(b: BodyBuilder, place: Place, e: ast.expr, kind: RefKind = RefKind.MUT) -> Place:
+    if not any(isinstance(step, Index) for step in place.projection):
+        return place
+    held = Place(b.temp(b.prog.types[e], e, kind, Kind.UPDATE if kind is RefKind.MUT else Kind.TEMP))
+    b.push(Assign(held, Ref(place, kind, b.next_call()), span_of(e)))
+    return held.project(Deref())
+
+
+def hold_twins(b: BodyBuilder, e: ast.expr) -> None:
+    once = b.prog.once.get(e)
+    if once is not None:
+        hold_objects(b, once)
+
+
+def hold_objects(b: BodyBuilder, once: Once) -> None:
+    kind = RefKind.MUT if once.changed else RefKind.SHARED
+    for same in once.objects:
+        forget(b, same)
+        held = steadied(b, address(b, same[0]), same[0], kind)
+        if once.changed and same[0] in b.prog.lookups:
+            b.locals[held.local].kind = Kind.UPDATE
+        b.given.update(dict.fromkeys(same, held))
+
+
+def forget(b: BodyBuilder, same: Iterable[ast.expr]) -> None:
+    for e in same:
+        b.given.pop(e, None)
+
+
+def settle(b: BodyBuilder, target: ast.expr, value: ast.expr, once: Once) -> None:
+    forget(b, [value, *(e for same in (*once.objects, *once.keys) for e in same)])
+    guard = guard_of(b, owner_of(target), value)
+    hold_objects(b, once)
+    for same in once.keys:
+        waits = guard_of(b, owner_of(target), same[0])
+        b.given.update(dict.fromkeys(same, settled(b, same[0], value)))
+        if waits is not None:
+            b.push(waits)
+    if guard is not None:
+        b.given[value] = worked_out(b, value)
+        b.push(guard)
+
+
+def settled(b: BodyBuilder, key: ast.expr, value: ast.expr) -> Place:
+    t = read_type(b, key)
+    if is_copy(t) or not lendable(b, key):
+        return worked_out(b, key)
+    if isinstance(key, ast.Name) and rebinds(b, variable(b, key), value):
+        copied = detached(b, key, span_of(key))
+        assert isinstance(copied, Copy)
+        return copied.place.project(Deref())
+    held = Place(b.temp(t, key, RefKind.SHARED))
+    b.push(Assign(held, Ref(address(b, key), RefKind.SHARED), span_of(key)))
+    return held.project(Deref())
+
+
+def worked_out(b: BodyBuilder, e: ast.expr) -> Place:
+    tmp, depth = b.temp(read_type(b, e), e), len(b.scope)
+    if e in b.prog.value_reads:
+        into_value(b, e, Place(tmp))
+    else:
+        convert_into(b, e, Place(tmp), [])
+    return made_since(b, depth, tmp, span_of(e))

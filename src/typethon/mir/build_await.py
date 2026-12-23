@@ -5,77 +5,72 @@ from typethon.diagnostics.errors import span_of
 from typethon.middle.program import Intrinsic
 from typethon.middle.types import NONE, CoroT, TaskT
 from typethon.mir.body import Await, Operand, Place, RefKind
-from typethon.mir.build_displays import DisplayBuilder
-from typethon.mir.build_loops import moved
+from typethon.mir.build_places import into, operand_of, temp_place, value_of
+from typethon.mir.build_state import BodyBuilder, moved
 
 
-class AwaitBuilder(DisplayBuilder):
-    cycles: set[str] | None = None
+def into_Await(b: BodyBuilder, e: ast.Await, dest: Place) -> None:
+    future, timeout = future_of(b, e.value)
+    result = None if b.prog.types[e] == NONE else dest
+    b.enter_new_block()
+    after = b.new_block()
+    b.terminate(Await(future, timeout, result, after, span_of(e), b.cleanup(), b.next_call()))
+    b.current = after
 
-    def into_Await(self, e: ast.Await, dest: Place) -> None:
-        self.awaiting(e, dest)
 
-    def awaiting(self, e: ast.Await, dest: Place | None) -> None:
-        t = self.prog.types[e]
-        where = span_of(e)
-        future, timeout = self.future(e.value)
-        if t != NONE:
-            dest = self.result_place(dest, t, e)
-        else:
-            dest = None
-        self.enter_new_block()
-        after = self.new_block()
-        self.terminate(Await(future, timeout, dest, after, where, self.cleanup(), self.next_call()))
-        self.current = after
+def future_of(b: BodyBuilder, e: ast.expr) -> tuple[Place, Place | None]:
+    t = b.prog.types[e]
+    if isinstance(t, CoroT) and t.func == "$future_wait_for":
+        return limited(b, e)
+    return future_place(b, e), None
 
-    def future(self, e: ast.expr) -> tuple[Place, Place | None]:
-        t = self.prog.types[e]
-        if isinstance(t, CoroT) and t.func == "$future_wait_for":
-            return self.limited(e)
-        return self.future_place(e), None
 
-    def future_place(self, e: ast.expr) -> Place:
-        t = self.prog.types[e]
-        if isinstance(t, TaskT):
-            tmp = self.temp(CoroT("$future_join", t.result), e)
-            self.emit_call(Intrinsic.JOIN_OF, [self.borrowed_task(e, t)], Place(tmp), None, span_of(e))
-            self.scope.append(tmp)
-            return Place(tmp)
-        assert isinstance(t, CoroT)
-        if t.builtin or t.boxed or not self.recursive(t):
-            tmp = self.temp(t, e)
-        else:
-            tmp = self.temp(replace(t, boxed=True), e)
-        self.into(e, Place(tmp))
-        self.scope.append(tmp)
+def future_place(b: BodyBuilder, e: ast.expr) -> Place:
+    t = b.prog.types[e]
+    if isinstance(t, TaskT):
+        tmp = b.temp(CoroT("$future_join", t.result), e)
+        b.emit_call(Intrinsic.JOIN_OF, [borrowed_task(b, e, t)], Place(tmp), None, span_of(e))
+        b.scope.append(tmp)
         return Place(tmp)
+    assert isinstance(t, CoroT)
+    if t.builtin or t.boxed or not recursive(b, t):
+        tmp = b.temp(t, e)
+    else:
+        tmp = b.temp(replace(t, boxed=True), e)
+    into(b, e, Place(tmp))
+    b.scope.append(tmp)
+    return Place(tmp)
 
-    def borrowed_task(self, e: ast.expr, t: TaskT) -> Operand:
-        if isinstance(e, ast.Name):
-            return self.operand(e)
-        return self.ref_to(self.temp_place(e), t, RefKind.SHARED, None, span_of(e))
 
-    def recursive(self, t: CoroT) -> bool:
-        if self.cycles is None:
-            self.cycles = self.prog.coroutine_cycles()
-        return t.func in self.cycles
+def borrowed_task(b: BodyBuilder, e: ast.expr, t: TaskT) -> Operand:
+    if isinstance(e, ast.Name):
+        return operand_of(b, e)
+    return b.ref_to(temp_place(b, e), t, RefKind.SHARED, None, span_of(e))
 
-    def limited(self, e: ast.expr) -> tuple[Place, Place]:
-        coro, seconds = self.prog.arguments[e] if isinstance(e, ast.Call) else (e, e)
-        future = self.future_place(coro)
-        timer = self.temp(CoroT("$future_sleep", NONE), seconds)
-        self.emit_call(Intrinsic.SLEEP_OF, [self.operand(seconds)], Place(timer), None, span_of(e))
-        self.scope.append(timer)
-        return future, Place(timer)
 
-    def gather_into(self, e: ast.Call, dest: Place | None) -> None:
-        assert dest is not None
-        handles: list[Operand] = []
-        for a in e.args:
-            t = self.prog.types[a]
-            assert isinstance(t, CoroT)
-            handle = self.temp(TaskT(t.result), a)
-            self.emit_call(Intrinsic.SPAWN, [self.value(a)], Place(handle), None, span_of(a))
-            self.scope.append(handle)
-            handles.append(moved(Place(handle), TaskT(t.result)))
-        self.emit_call(Intrinsic.GATHER_OF, handles, dest, None, span_of(e))
+def recursive(b: BodyBuilder, t: CoroT) -> bool:
+    if b.cycles is None:
+        b.cycles = b.prog.coroutine_cycles()
+    return t.func in b.cycles
+
+
+def limited(b: BodyBuilder, e: ast.expr) -> tuple[Place, Place]:
+    coro, seconds = b.prog.arguments[e] if isinstance(e, ast.Call) else (e, e)
+    future = future_place(b, coro)
+    timer = b.temp(CoroT("$future_sleep", NONE), seconds)
+    b.emit_call(Intrinsic.SLEEP_OF, [operand_of(b, seconds)], Place(timer), None, span_of(e))
+    b.scope.append(timer)
+    return future, Place(timer)
+
+
+def gather_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
+    assert dest is not None
+    handles: list[Operand] = []
+    for a in e.args:
+        t = b.prog.types[a]
+        assert isinstance(t, CoroT)
+        handle = b.temp(TaskT(t.result), a)
+        b.emit_call(Intrinsic.SPAWN, [value_of(b, a)], Place(handle), None, span_of(a))
+        b.scope.append(handle)
+        handles.append(moved(Place(handle), TaskT(t.result)))
+    b.emit_call(Intrinsic.GATHER_OF, handles, dest, None, span_of(e))

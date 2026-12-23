@@ -1,0 +1,227 @@
+import ast
+from functools import partial
+
+from typethon.diagnostics.errors import Span, span_of
+from typethon.middle.conversions import conversion
+from typethon.middle.program import FOLDED, IN_PLACE, CallTarget, InstanceOf, Intrinsic, NewException
+from typethon.middle.special import SHOWING
+from typethon.middle.types import (
+    BOOL,
+    CHANGED_KIND,
+    EXCEPTION,
+    INT,
+    INT_MAX,
+    NONE,
+    ClassT,
+    EnumT,
+    Kind,
+    ListT,
+    Mode,
+    NamedT,
+    OptT,
+    SetT,
+)
+from typethon.mir.body import (
+    Aggregate,
+    Assign,
+    BinaryOp,
+    ClassTest,
+    Constant,
+    Copy,
+    Drop,
+    Field,
+    Make,
+    Operand,
+    Place,
+    Raise,
+    RefKind,
+    Use,
+)
+from typethon.mir.build_await import gather_into
+from typethon.mir.build_checks import guard_int
+from typethon.mir.build_displays import fold, join_items
+from typethon.mir.build_loops import advance, iterator_ref
+from typethon.mir.build_order import after_keys, argument_order, detached_from, in_order
+from typethon.mir.build_places import (
+    address,
+    borrow_into,
+    hold_twins,
+    into,
+    operand_of,
+    read_type,
+    shown_operand,
+    type_of,
+    value_of,
+    viewing,
+)
+from typethon.mir.build_state import BodyBuilder, moved
+from typethon.syntax.astutil import call_args
+
+
+def holds_member(op: str, tested: Place, member: int, line: int) -> BinaryOp:
+    return BinaryOp(op, Copy(tested.project(Field("tag"))), Constant(member, INT), line)
+
+
+def into_Call(b: BodyBuilder, e: ast.Call, dest: Place) -> None:
+    call_expr(b, e, dest)
+
+
+def call_expr(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
+    target = b.prog.calls[e]
+    if target is Intrinsic.JOIN and isinstance(e.args[0], ast.GeneratorExp):
+        join_items(b, e, dest)
+        return
+    keyed = b.prog.keyed.get(e)
+    if keyed is not None and keyed.hidden is not None:
+        hide(b, *keyed.hidden)
+    hold_twins(b, e)
+    if target is Intrinsic.SORTED_BY and e in b.prog.lent_items:
+        viewing(b, dest)
+    if built_apart(b, e, target, dest):
+        return
+    assert not isinstance(target, InstanceOf)
+    call = b.next_call()
+    receiver = [e.func.value] if isinstance(e.func, ast.Attribute) and e in b.prog.receivers else []
+    args = [*receiver, *b.prog.arguments.get(e, e.args)]
+    evaluated = detached_from(b, receiver[0], args[1:]) if receiver and target in IN_PLACE else {}
+    written = [a for a in [*receiver, *call_args(e)] if a in args]
+    order = [*written, *(a for a in args if a not in written)]
+    order, keys = argument_order(b, e, order)
+    left = [a for a in dict.fromkeys(order) if a not in evaluated]
+    read = partial(shown_operand if target in SHOWING else operand_of, call=call)
+    made = after_keys(b, left, keys, read) if keys else in_order(b, left, read, call)
+    evaluated.update(zip(left, made, strict=True))
+    ops = [evaluated[a] for a in args]
+    if isinstance(target, ClassT | SetT | NamedT):
+        assert dest is not None
+        b.push(Assign(dest, Aggregate(target, tuple(ops)), span_of(e)))
+        return
+    if isinstance(target, EnumT):
+        b.emit_call(Intrinsic.ENUM_OF, ops, dest, call, span_of(e))
+        return
+    found = conversion(target, *(read_type(b, a) for a in args)) if args else None
+    if found is not None and found.guard is not None:
+        guard_int(b, found.guard, tuple(ops), e, span_of(e))
+    b.emit_call(target, ops, dest, call, span_of(e))
+
+
+def built_apart(b: BodyBuilder, e: ast.Call, target: CallTarget, dest: Place | None) -> bool:
+    if target is Intrinsic.SET_OF and isinstance(e.args[0], ast.GeneratorExp):
+        assert dest is not None
+        into(b, e.args[0], dest)
+    elif target is Intrinsic.SORTED and isinstance(e.args[0], ast.GeneratorExp):
+        sorted_apart(b, e, dest)
+    elif e.args and isinstance(e.args[0], ast.GeneratorExp) and b.prog.comprehensions[e.args[0]][2] in FOLDED:
+        fold(b, e, dest)
+    elif isinstance(target, InstanceOf):
+        instance_test(b, e, target, dest)
+    elif isinstance(target, NewException):
+        make_exception(b, e, target, dest)
+    elif target is Intrinsic.NEXT:
+        next_into(b, e, dest)
+    elif target is Intrinsic.GATHER_OF:
+        gather_into(b, e, dest)
+    else:
+        return False
+    return True
+
+
+def next_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
+    where = span_of(e)
+    ref, held = iterator_ref(b, e.args[0], Kind.TEMP)
+    if held is not None:
+        b.scope.append(held)
+    item, more = advance(b, ref, e, where)
+    t, item_type = type_of(b, e), b.locals[item].ty
+    default = e.args[1:]
+
+    def taken() -> None:
+        if dest is None:
+            b.drop_owned(item, where)
+            return
+        value = moved(Place(item), item_type)
+        wrapped = isinstance(t, OptT) and t != item_type
+        b.push(Assign(dest, Aggregate(t, (value,)) if wrapped else Use(value), where))
+
+    def ended() -> None:
+        b.drop_owned(item, where)
+        if not default:
+            b.emit_call(Raise("StopIteration"), [], None, None, where)
+            b.dead_end()
+        elif dest is not None and type_of(b, default[0]) == NONE:
+            b.push(Assign(dest, Aggregate(t, ()), where))
+        elif dest is not None:
+            b.push(Assign(dest, Use(value_of(b, default[0])), where))
+
+    b.diamond(Copy(Place(more)), taken, ended, where)
+
+
+def make_exception(b: BodyBuilder, e: ast.Call, target: NewException, dest: Place | None) -> None:
+    made = b.result_place(dest, EXCEPTION, e)
+    call = b.next_call()
+    given = [operand_of(b, a, call) for a in e.args]
+    b.emit_call(Make(target.error), given, made, call, span_of(e))
+
+
+def instance_test(b: BodyBuilder, e: ast.Call, target: InstanceOf, dest: Place | None) -> None:
+    if dest is None:
+        return
+    where = span_of(e)
+    if target.never:
+        b.push(Assign(dest, Use(Constant(False, BOOL)), where))
+        return
+    if target.always and not target.optional:
+        b.push(Assign(dest, Use(Constant(True, BOOL)), where))
+        return
+    tested = address(b, e.args[0])
+    if not target.optional:
+        class_test(b, tested, target, dest, where)
+        return
+    present = Copy(tested.project(Field("has")))
+    b.push(Assign(dest, Use(present), where))
+    if not target.always:
+        test = partial(class_test, b, tested.project(Field("val")), target, dest, where)
+        b.diamond(Copy(dest), test, lambda: None, where)
+
+
+def class_test(b: BodyBuilder, tested: Place, target: InstanceOf, dest: Place, where: Span) -> None:
+    if not target.variants:
+        b.push(Assign(dest, ClassTest(tested, target.cls), where))
+        return
+    for member in target.ruled_out:
+        unchanged = holds_member("NotEq", tested, member, where.line)
+        b.assert_holds(unchanged, "the member held", CHANGED_KIND, where, "RuntimeError")
+    first, *others = [holds_member("Eq", tested, member, where.line) for member in target.variants]
+    b.push(Assign(dest, first, where))
+    for other in others:
+        b.diamond(Copy(dest), lambda: None, partial(b.push, Assign(dest, other, where)), where)
+
+
+def hide(b: BodyBuilder, name: str, source: ast.expr) -> None:
+    local = b.vars[name]
+    b.push(Drop(Place(local), span_of(source)))
+    if b.prog.uses[source] is Mode.OWN:
+        into(b, source, Place(local))
+    elif b.locals[local].shallow:
+        view_into(b, source, Place(local))
+    else:
+        b.emit_call(Intrinsic.COPY, [operand_of(b, source)], Place(local), None, span_of(source))
+
+
+def view_into(b: BodyBuilder, source: ast.expr, dest: Place) -> None:
+    call, where = b.next_call(), span_of(source)
+    seq = b.temp(b.prog.types[source], source, RefKind.SHARED)
+    borrow_into(b, source, seq, call)
+    whole: list[Operand] = [Copy(Place(seq)), Constant(0, INT), Constant(INT_MAX, INT)]
+    b.emit_call(Intrinsic.LIST_VIEW, whole, dest, call, where)
+
+
+def sorted_apart(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
+    source, reverse = b.prog.arguments[e]
+    t = b.prog.types[e]
+    assert isinstance(t, ListT)
+    dest = b.result_place(dest, t, e)
+    into(b, source, dest)
+    call, where = b.next_call(), span_of(e)
+    items = b.ref_to(dest, t, RefKind.MUT, call, where)
+    b.emit_call(Intrinsic.SORT, [items, operand_of(b, reverse, call)], None, call, where)
