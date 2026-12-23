@@ -166,19 +166,19 @@ class AsyncIterT(IterT):
 
 
 FUTURES = {
-    "asyncio.sleep": "Asleep",
-    "asyncio.join": "Ajoin",
-    "asyncio.gather": "Agather",
-    "asyncio.gather_list": "Agather",
-    "asyncio.ws": "Awebsocket",
-    "asyncio.stream": "Astream",
-    "asyncio.inner": "Astream",
-    "asyncio.sync": "Asyncwait",
-    "asyncio.net": "Anet",
-    "asyncio.anext": "Aanext",
-    "asyncio.aclose": "Aaclose",
+    "$future_sleep": "Asleep",
+    "$future_join": "Ajoin",
+    "$future_gather": "Agather",
+    "$future_gather_list": "Agather",
+    "$future_ws": "Awebsocket",
+    "$future_stream": "Astream",
+    "$future_inner": "Astream",
+    "$future_sync": "Asyncwait",
+    "$future_net": "Anet",
+    "$future_anext": "Aanext",
+    "$future_aclose": "Aaclose",
 }
-FRAME_FUTURES = ("asyncio.anext", "asyncio.aclose", "asyncio.inner")
+FRAME_FUTURES = ("$future_anext", "$future_aclose", "$future_inner")
 
 
 @dataclass(frozen=True)

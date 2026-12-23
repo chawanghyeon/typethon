@@ -48,6 +48,12 @@ class Site(Protocol):
 
     def derive(self, e: ast.Call, name: str) -> None: ...
 
+    def intrinsic(self, e: ast.Call, name: str) -> None: ...
+
+    def spawned(self, e: ast.Call, what: str) -> list[Type]: ...
+
+    def waited(self, operand: ast.expr) -> Type: ...
+
     def call_instead(self, e: ast.Call, name: str, args: list[ast.expr], keywords: list[ast.keyword]) -> Type: ...
 
     def is_function(self, name: str) -> bool: ...
@@ -129,6 +135,12 @@ class Lowering:
 
 
 @dataclass(frozen=True)
+class Refusal:
+    reason: str
+    advice: str | None = None
+
+
+@dataclass(frozen=True)
 class Handle:
     kind: str
     annotation: str
@@ -157,7 +169,8 @@ class Library:
     module: bool = False
     constants: Mapping[str, ConstantValue] = field(default_factory=dict)
     handles: Mapping[str, Handle] = field(default_factory=dict)
-    refused: Mapping[str, str] = field(default_factory=dict)
+    refused: Mapping[str, Refusal] = field(default_factory=dict)
+    task_starts: str = ""
     lower: Callable[[Lowering], FunctionRewrite] | None = None
     variants: Mapping[str, Variant] = field(default_factory=dict)
     support: Callable[[Emitted], Support] | None = None
@@ -214,7 +227,7 @@ class Libraries:
         return {path: found for library in self.known for path, found in library.handles.items()}
 
     @cached_property
-    def refused(self) -> Mapping[str, str]:
+    def refused(self) -> Mapping[str, Refusal]:
         return {path: found for library in self.known for path, found in library.refused.items()}
 
     @cached_property
@@ -224,6 +237,10 @@ class Libraries:
     def support(self, emitted: Emitted, kept: Mapping[str, object]) -> Support:
         made = [lib.support(replace(emitted, kept=kept.get(lib.name))) for lib in self.known if lib.support is not None]
         return Support([part for s in made for part in s.parts], frozenset().union(*(s.unicode for s in made)))
+
+    @cached_property
+    def task_starts(self) -> tuple[str, ...]:
+        return tuple(library.task_starts for library in self.known if library.task_starts)
 
     def rewrites(self, given: Lowering) -> list[FunctionRewrite]:
         return [lib.lower(given) for lib in self.known if lib.lower is not None and lib.name in given.imported]

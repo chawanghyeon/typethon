@@ -60,7 +60,7 @@ HIDDEN = "$web_"
 NATIVE_KINDS = "dict, list, str, int, float, bool and None values"
 MIXED = (Code.MISMATCHED_TYPES, Code.OPTIONAL_VALUE, Code.MISSING_ANNOTATION)
 RESPONSE = ClassT("WebResponse")
-STREAM, INNER = CoroT("asyncio.stream", NONE), CoroT("asyncio.inner", NONE)
+STREAM, INNER = CoroT("$future_stream", NONE), CoroT("$future_inner", NONE)
 JSON_DISPLAYS: dict[type, Type] = {ast.Dict: DictT(STR, JSONV), ast.List: ListT(JSONV)}
 SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "match": ([None], INT),
@@ -351,7 +351,7 @@ class WebCalls(CheckContext):
     def web_ws_wait(self, e: ast.Call, expected: Type | None) -> Type:
         self.args(e, [(INT, Mode.READ)], "ws_wait")
         self.calls[e] = Extern("tt_web_ws_wait")
-        return CoroT("asyncio.ws", NONE)
+        return CoroT("$future_ws", NONE)
 
     def web_ws_json(self, e: ast.Call, expected: Type | None) -> Type:
         if expected is None:

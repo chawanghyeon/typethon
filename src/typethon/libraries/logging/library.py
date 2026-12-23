@@ -3,7 +3,7 @@ from dataclasses import replace
 
 from typethon.libraries.entries import arg, entries, entry
 from typethon.libraries.logging.loggers import GET_LOGGER, Loggers, logger_name
-from typethon.middle.library import Handle, Library
+from typethon.middle.library import Handle, Library, Refusal
 from typethon.middle.types import BOOL, INT, NONE, STR, Type
 
 LOG_FORMAT = "%(levelname)s:%(name)s:%(message)s"
@@ -82,7 +82,9 @@ LIBRARY = Library(
     lower=lambda given: Loggers(given).lower,
     handles={GET_LOGGER: Handle("logger", "logging.Logger", logger_name)},
     refused={
-        GET_LOGGER: "a logger is used as `logging.getLogger(name).info(...)`, or kept in a module-level "
-        "`logger = logging.getLogger(__name__)`",
+        GET_LOGGER: Refusal(
+            "a logger is used as `logging.getLogger(name).info(...)`, or kept in a module-level "
+            "`logger = logging.getLogger(__name__)`"
+        ),
     },
 )

@@ -1,4 +1,4 @@
-error[unresolved-import]: `asyncio.to_thread` is not supported: typethon code does not run on the threads of the runtime's pool, whose allocator and exception state belong to the event loop
+error[unresolved-import]: `asyncio.to_thread` is not supported here: typethon code does not run on the threads of the runtime's pool, whose allocator and exception state belong to the event loop
  --> async_to_thread.py:9:17
   |
 9 |     print(await asyncio.to_thread(blocking, 1))

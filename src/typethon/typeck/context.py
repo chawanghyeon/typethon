@@ -160,7 +160,6 @@ class CheckContext(ABC):
     lookups: set[ast.expr]
     temporaries: set[ast.expr]
     discarded: set[ast.expr]
-    asyncio: bool
     async_entry: bool
     initializing: bool
     bare_returns: dict[str, ast.Return]
@@ -222,7 +221,10 @@ class CheckContext(ABC):
     def union_type(self, node: ast.expr, members: list[Type], none: bool) -> Type: ...
 
     @abstractmethod
-    def asyncio_call(self, e: ast.Call, f: ast.Attribute) -> Type: ...
+    def spawned(self, e: ast.Call, what: str) -> list[Type]: ...
+
+    @abstractmethod
+    def waited(self, operand: ast.expr) -> Type: ...
 
     @abstractmethod
     def task_call(self, e: ast.Call, f: ast.Attribute, t: TaskT) -> Type: ...

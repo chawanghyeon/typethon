@@ -112,7 +112,7 @@ REJECTED = {
     "orjson": OWN_JSON,
     "ujson": OWN_JSON,
 }
-CORE_MODULES = ("asyncio", "copy", "datetime")
+CORE_MODULES = ("copy", "datetime")
 
 
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}

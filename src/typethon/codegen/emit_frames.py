@@ -162,7 +162,7 @@ class CoroutineEmitter(FrameEmitter):
         self.emit(f"goto bb{term.target};")
 
     def awaited(self, term: Await, t: CoroT, fut: str, pointer: str) -> list[str]:
-        if t.func == "asyncio.anext":
+        if t.func == "$future_anext":
             dest = None if term.destination is None else self.place(term.destination)[0]
             source = t.parts[0]
             assert isinstance(source, AsyncIterT)
@@ -172,9 +172,9 @@ class CoroutineEmitter(FrameEmitter):
         dest, result = self.place(term.destination)
         if not t.builtin:
             return [f"{dest} = ({pointer})->_0;", f"({pointer})->state = {coroutines.TAKEN};"]
-        if t.func == "asyncio.join":
+        if t.func == "$future_join":
             return coroutines.taken_join(dest, fut, result, term.unwind)
-        if t.func == "asyncio.gather_list":
+        if t.func == "$future_gather_list":
             return coroutines.taken_gather_list(dest, fut, result, term.unwind)
         return coroutines.taken_gather(dest, fut, result, t.parts)
 

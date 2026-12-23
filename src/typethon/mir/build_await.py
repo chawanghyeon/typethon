@@ -9,13 +9,6 @@ from typethon.mir.build_displays import DisplayBuilder
 from typethon.mir.build_loops import moved
 
 
-def asyncio_name(e: ast.expr) -> str | None:
-    f = e.func if isinstance(e, ast.Call) else None
-    if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "asyncio":
-        return f.attr
-    return None
-
-
 class AwaitBuilder(DisplayBuilder):
     cycles: set[str] | None = None
 
@@ -36,14 +29,15 @@ class AwaitBuilder(DisplayBuilder):
         self.current = after
 
     def future(self, e: ast.expr) -> tuple[Place, Place | None]:
-        if asyncio_name(e) == "wait_for":
+        t = self.prog.types[e]
+        if isinstance(t, CoroT) and t.func == "$future_wait_for":
             return self.limited(e)
         return self.future_place(e), None
 
     def future_place(self, e: ast.expr) -> Place:
         t = self.prog.types[e]
         if isinstance(t, TaskT):
-            tmp = self.temp(CoroT("asyncio.join", t.result), e)
+            tmp = self.temp(CoroT("$future_join", t.result), e)
             self.emit_call(Intrinsic.JOIN_OF, [self.borrowed_task(e, t)], Place(tmp), None, span_of(e))
             self.scope.append(tmp)
             return Place(tmp)
@@ -69,7 +63,7 @@ class AwaitBuilder(DisplayBuilder):
     def limited(self, e: ast.expr) -> tuple[Place, Place]:
         coro, seconds = self.prog.arguments[e] if isinstance(e, ast.Call) else (e, e)
         future = self.future_place(coro)
-        timer = self.temp(CoroT("asyncio.sleep", NONE), seconds)
+        timer = self.temp(CoroT("$future_sleep", NONE), seconds)
         self.emit_call(Intrinsic.SLEEP_OF, [self.operand(seconds)], Place(timer), None, span_of(e))
         self.scope.append(timer)
         return future, Place(timer)

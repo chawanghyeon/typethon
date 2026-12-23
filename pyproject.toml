@@ -462,6 +462,7 @@ exhaustive = true
 containers = ["typethon.libraries.asyncio"]
 layers = [
     "library",
+    "calls",
     "queue",
     "shared_locals",
     "sync",

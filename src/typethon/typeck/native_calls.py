@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Mapping
 
-from typethon.diagnostics.errors import Code, InternalError, error_at
+from typethon.diagnostics.errors import Code, InternalError, error_at, help_only
 from typethon.lowering.builtin_lowering import NATIVES as CORE
 from typethon.middle.library import Libraries
 from typethon.middle.natives import PREFIX, lookup
@@ -87,8 +87,11 @@ class NativeCalls(CheckContext):
         return self.module.executable
 
     def rounded(self, e: ast.Call, name: str) -> Type:
-        self.calls[e] = Intrinsic(name)
+        self.intrinsic(e, name)
         return self.builtin(e, name)
+
+    def intrinsic(self, e: ast.Call, name: str) -> None:
+        self.calls[e] = Intrinsic(name)
 
     def module_path(self, f: ast.Attribute) -> str | None:
         path = dotted_name(f)
@@ -99,12 +102,15 @@ class NativeCalls(CheckContext):
     def module_call(self, e: ast.Call, f: ast.Attribute, path: str) -> Type:
         if path.partition(".")[0] not in self.module.imported:
             raise missing_module(f, path)
+        known = self.libraries.functions.get(path)
+        if known is not None:
+            return known(self, e, self.hints.get(e))
         derived, count = self.libraries.derived, len(e.args) + len(e.keywords)
         found = derived.get(f"{path}/{count}") or derived.get(path)
         if found is None or found.check is None:
             why = self.libraries.refused.get(path)
-            message = f"`{path}` is not supported here" + (f": {why}" if why else "")
-            raise error_at(f, Code.UNRESOLVED_IMPORT, message)
+            message = f"`{path}` is not supported here" + (f": {why.reason}" if why else "")
+            raise error_at(f, Code.UNRESOLVED_IMPORT, message, help_only(why.advice) if why and why.advice else None)
         return found.check(self, e, self.hints.get(e))
 
     def library_call(self, e: ast.Call, name: str) -> Type | None:

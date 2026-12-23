@@ -12,7 +12,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "close_client": ((INT,), NONE, "close_client"),
     "start": ((INT, STR, STR, STR, STR, BYTES, FLOAT, BOOL, INT), INT, "start"),
     "run": ((INT,), NONE, "run"),
-    "wait": ((INT,), CoroT("asyncio.net", NONE), "wait"),
+    "wait": ((INT,), CoroT("$future_net", NONE), "wait"),
     "release": ((INT,), NONE, "release"),
     "error": ((INT,), INT, "error"),
     "error_text": ((INT,), STR, "error_text"),

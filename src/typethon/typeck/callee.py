@@ -249,7 +249,7 @@ class Callee(ParamInference, ExceptionValues, Temporals):
             t = self.local_call(e, e.func.id)
             return self.call_name(e, e.func.id) if t is None else t
         if isinstance(e.func, ast.Attribute):
-            return self.asyncio_call(e, e.func) if self.is_asyncio(e.func) else self.call_attribute(e, e.func)
+            return self.call_attribute(e, e.func)
         if isinstance(e.func, ast.Subscript) and generic_name(e.func) in self.generic_classes:
             return self.call_named(e, self.class_instance(e.func).name)
         if isinstance(e.func, ast.Call | ast.Subscript):
@@ -385,9 +385,6 @@ class Callee(ParamInference, ExceptionValues, Temporals):
         self.args(e, [(INT, Mode.READ)] * 3, "`pow`")
         self.calls[e] = Intrinsic.POW_MOD
         return INT
-
-    def is_asyncio(self, f: ast.Attribute) -> bool:
-        return isinstance(f.value, ast.Name) and f.value.id == "asyncio" and "asyncio" not in self.current().vars
 
     def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
         path = self.module_path(f)

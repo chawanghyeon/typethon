@@ -93,7 +93,7 @@ def limit_raised(a: Await, limit: str) -> str:
 
 
 def limit_entry(a: Await, limit: str, t: CoroT, future: str) -> str:
-    if t.func == "asyncio.join":
+    if t.func == "$future_join":
         return f"tt_join_limit({future}, {limit}, task);"
     late = f'{drop(t, future)} tt_raise(TT_TIMEOUT_ERROR, "", {a.span.line}); goto bb{a.unwind};'
     return f"if (({limit})->due == 0) {{ {late} }}"

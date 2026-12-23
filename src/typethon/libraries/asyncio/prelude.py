@@ -3,7 +3,7 @@ import re
 from typethon.middle.natives import native_table
 from typethon.middle.types import BOOL, FLOAT, INT, NONE, SYNC_HANDLE, SYNC_NODE, CoroT, Type
 
-H, N, WAIT = SYNC_HANDLE, SYNC_NODE, CoroT("asyncio.sync", NONE)
+H, N, WAIT = SYNC_HANDLE, SYNC_NODE, CoroT("$future_sync", NONE)
 SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "sync_new": ((INT, INT), H),
     "sync_get": ((H, INT), INT),

@@ -1,0 +1,124 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.library import Refusal, Site
+from typethon.middle.types import FLOAT, INT, NONE, CoroT, ListT, Mode, TaskT, Type, show
+from typethon.syntax.astutil import starred
+from typethon.typeck.methods import no_keywords
+
+STARTS = "`asyncio.create_task`, `asyncio.gather` or `asyncio.wait_for`"
+THREADS = (
+    "typethon code does not run on the threads of the runtime's pool, whose allocator and exception state "
+    "belong to the event loop",
+    "call the function in the coroutine, or make it an `async def` and `await` it",
+)
+REFUSED = {
+    "asyncio.to_thread": Refusal(*THREADS),
+    "asyncio.run_in_executor": Refusal(*THREADS),
+    "asyncio.wait": Refusal(
+        "it hands back sets of tasks, and a set here holds values that compare by what they are",
+        "`await` each task, `await asyncio.gather(*tasks)`, or bound one with `asyncio.wait_for`",
+    ),
+    "asyncio.as_completed": Refusal(
+        "it hands back coroutines in the order the tasks end, and a coroutine is not a value here",
+        "start the tasks with `asyncio.create_task`, and let each put its result in an `asyncio.Queue` that you read",
+    ),
+    "asyncio.shield": Refusal(
+        "awaiting a task here always cancels it with the task that waits",
+        "wait on an `asyncio.Event` that the task sets at its end, and read its result with `await` after that",
+    ),
+    "asyncio.TaskGroup": Refusal(
+        "a group of tasks is not built yet",
+        "start the tasks with `asyncio.create_task` and `await` each, or `await asyncio.gather(...)`",
+    ),
+}
+
+
+def run(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    raise error_at(
+        e,
+        Code.INVALID_ASYNC,
+        '`asyncio.run` starts the event loop, so only the `if __name__ == "__main__":` guard calls it',
+        help_only("write `asyncio.run(main())` in the guard, and make `main` an `async def`"),
+    )
+
+
+def sleep(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    no_keywords(e)
+    (t,) = site.args(e, [(None, Mode.READ)], "`asyncio.sleep`")
+    if t not in (INT, FLOAT):
+        raise error_at(
+            e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`asyncio.sleep` waits int or float seconds, not {show(t)}"
+        )
+    site.intrinsic(e, "sleep_of")
+    return CoroT("$future_sleep", NONE)
+
+
+def create_task(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    no_keywords(e)
+    site.arity(e, site.arguments.get(e, e.args), 1, "`asyncio.create_task`")
+    (result,) = site.spawned(e, "`asyncio.create_task`")
+    site.intrinsic(e, "spawn")
+    return TaskT(NONE if result == NONE else result)
+
+
+def gather(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    if any(k.arg == "return_exceptions" for k in e.keywords):
+        raise error_at(
+            e,
+            Code.INVALID_ASYNC,
+            "`asyncio.gather(..., return_exceptions=True)` gives a list that holds results and exceptions, "
+            "which has no one type",
+            help_only("await each task in a `try`, or let the first exception end the `gather`"),
+        )
+    no_keywords(e)
+    if len(e.args) == 1 and isinstance(e.args[0], ast.Starred):
+        return gather_list(site, e, e.args[0])
+    if not e.args or starred(e.args):
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`asyncio.gather` takes coroutine calls, written one by one")
+    results = site.spawned(e, "`asyncio.gather`")
+    site.intrinsic(e, "gather_of")
+    return CoroT("$future_gather", NONE, tuple(results))
+
+
+def gather_list(site: Site, e: ast.Call, star: ast.Starred) -> Type:
+    t = site.expr(star.value, None, Mode.READ)
+    if not (isinstance(t, ListT) and isinstance(t.elem, TaskT)):
+        raise error_at(
+            star.value,
+            Code.INVALID_ASYNC,
+            f"`asyncio.gather(*xs)` takes a list of tasks, or a list comprehension of calls, not {show(t)}",
+            help_only("write `asyncio.gather(*[f(x) for x in xs])`, or `*tasks` of a `list[asyncio.Task[T]]`"),
+        )
+    site.arguments[e] = [star.value]
+    site.intrinsic(e, "gather_list")
+    return CoroT("$future_gather_list", NONE, (t.elem.result,))
+
+
+def wait_for(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    site.bind(e, [("coro", None), ("timeout", None)], "`asyncio.wait_for`")
+    given = site.arguments.get(e, e.args)
+    site.arity(e, given, 2, "`asyncio.wait_for`")
+    coro, limit = given
+    if not isinstance(coro, ast.Call | ast.Name):
+        raise error_at(
+            coro,
+            Code.INVALID_ASYNC,
+            "`asyncio.wait_for` takes a call of a coroutine function or the variable of a task",
+            help_only("assign the task to a variable first"),
+        )
+    result = site.waited(coro)
+    seconds = site.typed_argument(limit, None, Mode.READ, 1, "`asyncio.wait_for`")
+    if seconds not in (INT, FLOAT):
+        raise error_at(limit, Code.INVALID_ARGUMENT_TYPE, f"the timeout is int or float seconds, not {show(seconds)}")
+    return CoroT("$future_wait_for", result)
+
+
+CALLS = {
+    "asyncio.run": run,
+    "asyncio.sleep": sleep,
+    "asyncio.create_task": create_task,
+    "asyncio.gather": gather,
+    "asyncio.wait_for": wait_for,
+}
