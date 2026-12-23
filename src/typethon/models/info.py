@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Mapping, Sequence
 
 from typethon.diagnostics.codes import Code
@@ -7,6 +6,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.web_model import INFO_FIELD, INFO_HELD, INFO_KNOWN
 from typethon.models.fields import FieldDecl
 from typethon.syntax.astutil import called, loaded, membership, named, placed, string_literal, tests_membership
+from typethon.syntax.walk import Transformer, copied
 
 INFO_TYPE = "ValidationInfo"
 INFO_ADVICE = (
@@ -19,7 +19,7 @@ def is_data(e: ast.expr, info: str) -> bool:
     return isinstance(e, ast.Attribute) and e.attr == "data" and named(e.value, (info,))
 
 
-class InfoUses(ast.NodeTransformer):
+class InfoUses(Transformer):
     def __init__(self, info: str, readable: Sequence[str]) -> None:
         self.info = info
         self.readable = readable
@@ -122,7 +122,7 @@ def rewrite_info(
     item.args.args.pop()
     for name in uses.reads:
         item.args.args.append(placed(ast.arg(INFO_KNOWN + name, loaded("bool", item)), item))
-        item.args.args.append(placed(ast.arg(INFO_HELD + name, copy.deepcopy(fields[name].annotation)), item))
+        item.args.args.append(placed(ast.arg(INFO_HELD + name, copied(fields[name].annotation)), item))
     if uses.named:
         item.args.args.append(placed(ast.arg(INFO_FIELD, loaded("str", item)), item))
     return tuple(uses.reads), uses.named

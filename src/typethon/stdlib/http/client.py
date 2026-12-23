@@ -20,6 +20,7 @@ from typethon.stdlib.http.requests_prelude import (
 )
 from typethon.syntax.astutil import after_imports, dotted_name, named, placed, plain_names
 from typethon.syntax.import_forms import defined_names, local_name
+from typethon.syntax.walk import Transformer
 
 MODULES: dict[str, dict[str, str]] = {
     "httpx": HTTPX_NAMES,
@@ -121,7 +122,7 @@ def without_imports(tree: ast.Module, bindings: Bindings) -> None:
     tree.body = kept
 
 
-class Rewriter(ast.NodeTransformer):
+class Rewriter(Transformer):
     def __init__(self, bindings: Bindings, errors: Diagnostics) -> None:
         self.bindings = bindings
         self.errors = errors

@@ -1,10 +1,10 @@
 import ast
-import copy
 from collections.abc import Container
 from dataclasses import replace
 
 from typethon.models.fields import FieldDecl, ModelDecl
 from typethon.syntax.astutil import assigned_target, generic_params, named, named_base, subscripts
+from typethon.syntax.walk import Transformer, copied, walk
 
 MODEL_BOUNDS = ("BaseModel", "RootModel", "BaseSettings")
 
@@ -35,19 +35,17 @@ def generic_names(node: ast.ClassDef, variables: Container[str]) -> tuple[str, .
     declared = tuple(p.id for b in node.bases for p in generic_params(b) or [] if isinstance(p, ast.Name))
     if declared:
         return declared
-    given = (
-        n.id for b in node.bases if isinstance(b, ast.Subscript) for n in ast.walk(b.slice) if isinstance(n, ast.Name)
-    )
+    given = (n.id for b in node.bases if isinstance(b, ast.Subscript) for n in walk(b.slice) if isinstance(n, ast.Name))
     return tuple(dict.fromkeys(n for n in given if n in variables))
 
 
-class Substitute(ast.NodeTransformer):
+class Substitute(Transformer):
     def __init__(self, given: dict[str, ast.expr]) -> None:
         self.given = given
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         found = self.given.get(node.id)
-        return node if found is None else copy.deepcopy(found)
+        return node if found is None else copied(found)
 
 
 def inherited_fields(parent: ModelDecl | None, base: ast.expr) -> list[FieldDecl]:
@@ -56,7 +54,7 @@ def inherited_fields(parent: ModelDecl | None, base: ast.expr) -> list[FieldDecl
     if not parent.type_vars or not isinstance(base, ast.Subscript):
         return list(parent.fields)
     given = dict(zip(parent.type_vars, subscripts(base), strict=False))
-    return [replace(f, annotation=Substitute(given).visit(copy.deepcopy(f.annotation))) for f in parent.fields]
+    return [replace(f, annotation=Substitute(given).visit(copied(f.annotation))) for f in parent.fields]
 
 
 def model_bases(bases: list[ast.expr], roots: Container[str]) -> list[ast.expr]:

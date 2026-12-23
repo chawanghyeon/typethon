@@ -4,6 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.web_model import INDENT, NEWLINE, NON_STR, ORJSON, SORT, TEXT_SCHEMA, UJSON
 from typethon.syntax.astutil import is_docstring, keyword_values, sole_arg, source_text, union_parts
+from typethon.syntax.walk import walk
 from typethon.web.generators import assigned_media
 from typethon.web.params import Unit
 
@@ -114,5 +115,5 @@ def without_unused_orjson(body: list[ast.stmt]) -> list[ast.stmt]:
     if not imports:
         return body
     rest = [n for n in body if not is_orjson_import(n)]
-    used = {n.id for s in rest for n in ast.walk(s) if isinstance(n, ast.Name)}
+    used = {n.id for s in rest for n in walk(s) if isinstance(n, ast.Name)}
     return [n for n in body if not is_orjson_import(n) or bound_by(n) & used]

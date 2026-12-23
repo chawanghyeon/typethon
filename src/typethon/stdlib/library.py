@@ -1,5 +1,4 @@
 import ast
-import copy
 import gzip
 import inspect
 import platform
@@ -58,6 +57,7 @@ from typethon.syntax.astutil import (
     visit_arguments,
 )
 from typethon.syntax.import_forms import local_name
+from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import members
 from typethon.validate.imports import UNSUPPORTED_IMPORTS
 
@@ -318,7 +318,7 @@ def collect_imports(tree: ast.Module, problems: list[CompileError]) -> Imports:
 
 def bindings(tree: ast.Module) -> dict[str, ast.AST]:
     found: dict[str, ast.AST] = {}
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if is_store(node):
             found.setdefault(node.id, node)
         elif isinstance(node, ast.arg):
@@ -332,7 +332,7 @@ def bindings(tree: ast.Module) -> dict[str, ast.AST]:
 
 def identifiers(tree: ast.Module) -> set[str]:
     found = set(bindings(tree))
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.Name):
             found.add(node.id)
         elif isinstance(node, ast.alias):
@@ -419,7 +419,7 @@ def closure(source: Source, names: Iterable[str], parts: Collection[str] = ()) -
 
 
 def moved_into_library(node: ast.AST) -> None:
-    for part in ast.walk(node):
+    for part in walk(node):
         if isinstance(part, LOCATED):
             part.lineno -= LIBRARY_LINE
             if part.end_lineno is not None:
@@ -442,7 +442,7 @@ def kept_definitions(source: Source, used: set[str], parts: Collection[str], fac
 
 
 def own_copy(stmt: ast.stmt, renames: dict[str, str]) -> ast.stmt:
-    made = Renamer(renames).visit(copy.deepcopy(stmt))
+    made = Renamer(renames).visit(copied(stmt))
     hide_locals(made)
     return made
 
@@ -499,7 +499,7 @@ class Rewriter(FactoryRewriter):
 
     def parser_names(self, tree: ast.Module) -> set[str]:
         found: set[str] = set()
-        for node in ast.walk(tree):
+        for node in walk(tree):
             call = assigned_call(node) if isinstance(node, ast.stmt) else None
             made = None if call is None else call.func
             name = assigned_name(node)

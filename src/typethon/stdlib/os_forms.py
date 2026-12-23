@@ -21,6 +21,7 @@ from typethon.syntax.astutil import (
     replaced_in,
 )
 from typethon.syntax.import_forms import imports_module, reads_member, rewrites_module
+from typethon.syntax.walk import Transformer
 
 MODULE = "os"
 WALK = "walk"
@@ -320,7 +321,7 @@ def option(call: ast.Call, name: str, position: int) -> ast.expr | None:
     return next((kw.value for kw in call.keywords if kw.arg == name), None)
 
 
-class OsForms(ast.NodeTransformer):
+class OsForms(Transformer):
     def __init__(self, errors: Diagnostics) -> None:
         self.errors = errors
         self.used: set[str] = set()

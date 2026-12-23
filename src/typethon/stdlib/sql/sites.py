@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -29,6 +28,7 @@ from typethon.syntax.astutil import (
     string_literal,
     type_names,
 )
+from typethon.syntax.walk import Transformer, children, copied, walk
 
 STATEMENTS = ("add", "delete", "refresh", "add_all")
 SESSION_METHODS = ("commit", "rollback", "close", "flush", "get", "exec", *STATEMENTS)
@@ -67,7 +67,7 @@ def own_nodes(stmts: list[ast.stmt]) -> Iterator[ast.AST]:
         node = stack.pop()
         yield node
         if not isinstance(node, SCOPED):
-            stack.extend(reversed(list(ast.iter_child_nodes(node))))
+            stack.extend(reversed(list(children(node))))
 
 
 def session_aliases(tree: ast.Module) -> set[str]:
@@ -123,7 +123,7 @@ def bind_queries(ctx: Context, n: ast.AST, scope: Scope, bound: Counter[str]) ->
     query = compile_query(n.value, ctx.tables, True)
     if query is None:
         return
-    names = [p.id for e in query.params for p in ast.walk(e) if isinstance(p, ast.Name)]
+    names = [p.id for e in query.params for p in walk(e) if isinstance(p, ast.Name)]
     if bound[target.id] != 1 or any(bound[name] > 1 for name in names):
         raise refuse(n, "a query kept in a variable, and the names it reads, are assigned once")
     scope.queries[target.id] = query
@@ -219,7 +219,7 @@ def engine_call(node: ast.Call) -> ast.Call:
     return called("SqlEngine", urls, node)
 
 
-class Sites(ast.NodeTransformer):
+class Sites(Transformer):
     def __init__(self, ctx: Context, errors: Diagnostics) -> None:
         self.ctx = ctx
         self.errors = errors
@@ -315,7 +315,7 @@ class Sites(ast.NodeTransformer):
             if func.attr == "refresh" and target is not item:
                 raise refuse(call, "`refresh` takes a variable")
             method = called_method(target, "sql_" + ("add" if func.attr == "add_all" else func.attr), [], node)
-            method.args = [copy.deepcopy(session)]
+            method.args = [copied(session)]
             out.append(placed(ast.Expr(method), node))
         return out
 
@@ -373,7 +373,7 @@ class Sites(ast.NodeTransformer):
             raise refuse(call, "`session.exec` takes one query")
         arg = call.args[0]
         if isinstance(arg, ast.Name) and arg.id in self.scope.queries:
-            query = copy.deepcopy(self.scope.queries[arg.id])
+            query = copied(self.scope.queries[arg.id])
         else:
             query = compile_query(arg, self.ctx.tables, False)
         if query is None:

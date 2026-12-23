@@ -20,11 +20,12 @@ from typethon.syntax.astutil import (
     subscripts,
     unquoted,
 )
+from typethon.syntax.walk import Transformer
 
 GENERATOR_FORMS = {"Generator": ("Iterator", 3), "AsyncGenerator": ("AsyncIterator", 2)}
 
 
-class GeneratorTypes(ast.NodeTransformer):
+class GeneratorTypes(Transformer):
     def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
         self.generic_visit(node)
         form = next((n for n in GENERATOR_FORMS if named(node.value, (n,))), None)

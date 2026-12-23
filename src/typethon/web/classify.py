@@ -8,6 +8,7 @@ from typethon.middle.types import ClassT, OptT, Type
 from typethon.middle.web_model import Dependency, ModelField, ParamKind, RouteParam, Security
 from typethon.models.types import expand
 from typethon.syntax.astutil import is_ellipsis, loaded, source_text
+from typethon.syntax.walk import walk
 from typethon.web.params import (
     BODY_KINDS,
     DEPENDS,
@@ -140,7 +141,7 @@ class Classifier:
 
     def field_param(self, arg: ast.arg, base: ast.expr, chosen: Marker | None, plain: ast.expr | None) -> RouteParam:
         base, limits = expand(base)
-        if any(isinstance(n, ast.Name) and is_path_name(n.id) for n in ast.walk(base)):
+        if any(isinstance(n, ast.Name) and is_path_name(n.id) for n in walk(base)):
             message = f"`{arg.arg}` is a `pathlib.Path`, and a request gives a text"
             fix = help_only(f"declare `{arg.arg}: str` and write `Path({arg.arg})` in the function")
             raise error_at(base, Code.INVALID_ARGUMENT_TYPE, message, fix)

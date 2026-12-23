@@ -16,6 +16,7 @@ from typethon.syntax.astutil import (
     placed,
     string_literal,
 )
+from typethon.syntax.walk import children
 from typethon.validate.class_shape import constant
 from typethon.validate.syntax import calls_type_var, declares_exports, future_fix, import_line
 
@@ -94,7 +95,7 @@ def bound_names(body: list[ast.stmt]) -> set[str]:
         names |= declared(node)
         shared |= global_names([node])
         if not isinstance(node, SCOPES):
-            work.extend(ast.iter_child_nodes(node))
+            work.extend(children(node))
     return names - shared
 
 

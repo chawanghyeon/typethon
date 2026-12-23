@@ -1,11 +1,11 @@
 import ast
-import copy
 from dataclasses import dataclass
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import loaded, named, placed
+from typethon.syntax.walk import copied, walk
 
 FLAGS = ("frozen", "kw_only", "slots", "order")
 DEFAULT_ON = ("repr", "init", "match_args")
@@ -122,10 +122,10 @@ def factory_expr(factory: ast.expr) -> ast.expr:
     if isinstance(factory, ast.Name):
         return placed(named_factory(factory), factory)
     if isinstance(factory, ast.Lambda) and not factory.args.args and not factory.args.kwonlyargs:
-        unfit = next((n for n in ast.walk(factory.body) if isinstance(n, UNFIT)), None)
+        unfit = next((n for n in walk(factory.body) if isinstance(n, UNFIT)), None)
         if unfit is not None:
             raise error_at(unfit, Code.INVALID_CLASS_DEFINITION, "a `default_factory` lambda is a plain expression")
-        return copy.deepcopy(factory.body)
+        return copied(factory.body)
     raise error_at(factory, Code.INVALID_CLASS_DEFINITION, FACTORY_SHAPE)
 
 

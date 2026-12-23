@@ -3,4 +3,8 @@ set -euo pipefail
 staged=$1
 mkdir -p "$staged"
 find "$staged" -mindepth 1 -maxdepth 1 ! -name .venv -exec rm -rf {} +
-git checkout-index --all --prefix="$staged/"
+if [[ $# == 1 ]]; then
+    git checkout-index --all --prefix="$staged/"
+else
+    git archive "$2" | tar -x -C "$staged"
+fi

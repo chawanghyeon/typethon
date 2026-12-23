@@ -1,5 +1,4 @@
 import ast
-import copy
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
@@ -13,6 +12,7 @@ from typethon.syntax.astutil import (
     read_names,
     untaken,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import attribute_wrapper, attributes_of, based_on
 from typethon.validate.nested_classes import hoist_nested_classes
 
@@ -35,7 +35,7 @@ def changeable_attributes(tree: ast.Module) -> dict[str, dict[str, ast.stmt]]:
 
 def receivers(tree: ast.Module) -> dict[int, tuple[str, str]]:
     found: dict[int, tuple[str, str]] = {}
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if not isinstance(node, ast.ClassDef):
             continue
         for item in node.body:
@@ -45,7 +45,7 @@ def receivers(tree: ast.Module) -> dict[int, tuple[str, str]]:
 
 
 def has_subclass(tree: ast.Module, name: str) -> bool:
-    return any(isinstance(n, ast.ClassDef) and based_on(n, name) for n in ast.walk(tree))
+    return any(isinstance(n, ast.ClassDef) and based_on(n, name) for n in walk(tree))
 
 
 def assigned_through(
@@ -62,7 +62,7 @@ def assigned_through(
     return found
 
 
-class Reassigned(ast.NodeTransformer):
+class Reassigned(Transformer):
     def __init__(self, names: dict[int, str]) -> None:
         self.names = names
 
@@ -76,7 +76,7 @@ class Reassigned(ast.NodeTransformer):
 
 def declared_value(item: ast.stmt, var: str, at: ast.AST) -> ast.stmt:
     assert isinstance(item, ast.Assign | ast.AnnAssign)
-    value = copy.deepcopy(item.value)
+    value = copied(item.value)
     assert value is not None
     wrapped = item.annotation if isinstance(item, ast.AnnAssign) else None
     return declaring(var, wrapped.slice if isinstance(wrapped, ast.Subscript) else None, value, at)
@@ -93,7 +93,7 @@ def reject_receiver(node: ast.Attribute, owner: str, receiver: tuple[str, str] |
 
 
 def insert_globals(tree: ast.Module, declared: dict[int, list[str]]) -> None:
-    for scope in ast.walk(tree):
+    for scope in walk(tree):
         if isinstance(scope, FUNCTIONS) and id(scope) in declared:
             at = 1 if scope.body and is_docstring(scope.body[0]) else 0
             scope.body.insert(at, placed(ast.Global(declared[id(scope)]), scope.body[at]))
@@ -112,9 +112,9 @@ def share_assigned_attributes(tree: ast.Module) -> Shared:
     classes = changeable_attributes(tree)
     if not any(classes.values()):
         return {}
-    taken = read_names(tree) | definition_names(ast.walk(tree))
+    taken = read_names(tree) | definition_names(walk(tree))
     owners = receivers(tree)
-    scopes = [(tree, None), *((f, owners.get(id(f))) for f in ast.walk(tree) if isinstance(f, FUNCTIONS))]
+    scopes = [(tree, None), *((f, owners.get(id(f))) for f in walk(tree) if isinstance(f, FUNCTIONS))]
     shared: Shared = {}
     names: dict[int, str] = {}
     declared: dict[int, list[str]] = {}

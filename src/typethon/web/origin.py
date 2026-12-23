@@ -4,6 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.middle.natives import built
 from typethon.syntax.astutil import after_imports, calls_within, placed, string_literal
+from typethon.syntax.walk import walk
 from typethon.web.params import Unit, unit_of
 
 ORIGIN = "cors_origin"
@@ -24,7 +25,7 @@ def regex_keyword(call: ast.Call, unit: Unit) -> ast.keyword | None:
 
 def origin_function(index: int, pattern: ast.expr) -> ast.stmt:
     [func] = built(SOURCE.format(index), pattern)
-    for node in ast.walk(func):
+    for node in walk(func):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "fullmatch":
             node.args[0] = pattern
     return func

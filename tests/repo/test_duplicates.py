@@ -1,5 +1,4 @@
 import ast
-import copy
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -8,6 +7,7 @@ from typethon.codegen.headers import HEADERS, header
 from typethon.middle.program import Bindings
 from typethon.resolve.resolve import local_names
 from typethon.syntax.astutil import is_block
+from typethon.syntax.walk import copied, walk
 
 ROOT = Path(__file__).parents[2]
 PACKAGE = ROOT / "src" / "typethon"
@@ -20,7 +20,7 @@ WINDOWS = (1, 2, 3)
 
 
 def without_annotations(tree: ast.Module) -> ast.Module:
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.AnnAssign | ast.arg):
             node.annotation = ast.Constant(None)
         if isinstance(node, ast.FunctionDef | ast.ClassDef):
@@ -31,7 +31,7 @@ def without_annotations(tree: ast.Module) -> ast.Module:
 
 
 def shape(nodes: list[ast.stmt], local: set[str]) -> str:
-    tree = ast.Module([copy.deepcopy(n) for n in nodes], [])
+    tree = ast.Module([copied(n) for n in nodes], [])
     renamed: dict[str, str] = {}
     for node in Bindings().names_in([tree], local):
         node.id = renamed.setdefault(node.id, f"v{len(renamed)}")
@@ -39,12 +39,12 @@ def shape(nodes: list[ast.stmt], local: set[str]) -> str:
 
 
 def size(nodes: list[ast.stmt]) -> int:
-    return sum(1 for n in nodes for _ in ast.walk(n))
+    return sum(1 for n in nodes for _ in walk(n))
 
 
 def fragments(func: ast.FunctionDef) -> list[list[ast.stmt]]:
     out: list[list[ast.stmt]] = []
-    for node in ast.walk(func):
+    for node in walk(func):
         if isinstance(node, ast.expr):
             out.append([ast.copy_location(ast.Expr(node), node)])
         for body in (getattr(node, "body", None), getattr(node, "orelse", None)):
@@ -57,7 +57,7 @@ def clones() -> list[list[str]]:
     seen: dict[str, set[str]] = defaultdict(set)
     for path in SOURCES:
         tree = without_annotations(ast.parse(path.read_text()))
-        for func in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+        for func in (n for n in walk(tree) if isinstance(n, ast.FunctionDef)):
             local = local_names(func)
             for part in fragments(func):
                 if size(part) >= MIN_NODES:
@@ -83,9 +83,9 @@ def test_no_runtime_line_is_written_twice() -> None:
 
 
 def string_texts(tree: ast.Module) -> list[tuple[str, int]]:
-    parts = {id(v) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for v in n.values}
+    parts = {id(v) for n in walk(tree) if isinstance(n, ast.JoinedStr) for v in n.values}
     texts: list[tuple[str, int]] = []
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in parts:
             texts.append((node.value, node.lineno))
         if isinstance(node, ast.JoinedStr):

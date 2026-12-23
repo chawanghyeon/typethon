@@ -1,5 +1,4 @@
 import ast
-import copy
 import operator
 import re
 from dataclasses import dataclass, field, replace
@@ -55,6 +54,7 @@ from typethon.syntax.astutil import (
     union_parts,
     unquoted,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import constant, initializer
 
 WEB_ROOTS = ("fastapi", "starlette")
@@ -283,7 +283,7 @@ def unit_of(tree: ast.Module) -> Unit:
         elif (found := constant(node)) is not None:
             unit.constants[found[0]] = found[1].value
         else:
-            unit.changed |= {root_of(e) for part in ast.walk(node) for e in changed_places(part)}
+            unit.changed |= {root_of(e) for part in walk(node) for e in changed_places(part)}
     return unit
 
 
@@ -635,13 +635,13 @@ def split_annotated(ann: ast.expr, unit: Unit) -> tuple[ast.expr, list[ast.expr]
     return ann, []
 
 
-class AliasExpander(ast.NodeTransformer):
+class AliasExpander(Transformer):
     def __init__(self, aliases: dict[str, ast.expr]) -> None:
         self.aliases = aliases
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         found = self.aliases.get(node.id)
-        return node if found is None else self.visit(copy.deepcopy(found))
+        return node if found is None else self.visit(copied(found))
 
 
 def has_markers(value: ast.expr, unit: Unit) -> bool:
@@ -657,7 +657,7 @@ def expand_aliases(tree: ast.Module, unit: Unit) -> None:
     if not marked:
         return
     expander = AliasExpander(marked)
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation is not None:
             node.annotation = expander.visit(node.annotation)
     tree.body = [n for n in tree.body if not any(value is getattr(n, "value", None) for value in marked.values())]

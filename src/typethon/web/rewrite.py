@@ -26,6 +26,7 @@ from typethon.syntax.astutil import (
     visit_arguments,
     write_as,
 )
+from typethon.syntax.walk import Transformer, walk
 from typethon.validate.exception_classes import base_initializer
 from typethon.web.classify import rewrite_signature
 from typethon.web.docs import DOCS_PARAMS, docs_html
@@ -164,11 +165,11 @@ def scope_read(node: ast.Call) -> None:
 def named_methods(body: list[ast.stmt]) -> set[str]:
     found: set[str] = set()
     for stmt in body:
-        found |= {n.name for n in ast.walk(stmt) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
+        found |= {n.name for n in walk(stmt) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
     return found
 
 
-class Names(ast.NodeTransformer):
+class Names(Transformer):
     def __init__(self, unit: Unit, routes: set[str], needs: set[str], own: set[str]) -> None:
         self.unit = unit
         self.routes = routes

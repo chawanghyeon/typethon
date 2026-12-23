@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable, Collection
 from dataclasses import replace
 from typing import Protocol
@@ -33,6 +32,7 @@ from typethon.syntax.astutil import (
     sole_argument,
     tuple_of,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.syntax import BUILTINS
 
 FACTORIES = (
@@ -62,12 +62,12 @@ class ImportTable(Protocol):
     def module_of(self, stmt: ast.stmt) -> str | None: ...
 
 
-class Plain(ast.NodeTransformer):
+class Plain(Transformer):
     def __init__(self, target: Callable[[ast.expr], Key | None]) -> None:
         self.target = target
 
     def of(self, node: ast.expr) -> ast.expr:
-        return expression(self.visit(copy.deepcopy(node)))
+        return expression(self.visit(copied(node)))
 
     def visit_Name(self, node: ast.Name | ast.Attribute) -> ast.expr:
         key = self.target(node)
@@ -102,7 +102,7 @@ def takes_nothing(args: ast.arguments) -> bool:
     return not (args.args or args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg)
 
 
-class FactoryRewriter(ast.NodeTransformer):
+class FactoryRewriter(Transformer):
     names: Registry
     imports: ImportTable
     problems: list[CompileError]
@@ -132,7 +132,7 @@ class FactoryRewriter(ast.NodeTransformer):
         return node
 
     def collect_factories(self, tree: ast.Module) -> None:
-        for node in ast.walk(tree):
+        for node in walk(tree):
             maker = self.maker_in(node)
             if maker is not None:
                 self.factory_for(maker)
@@ -190,8 +190,8 @@ class FactoryRewriter(ast.NodeTransformer):
         if any(isinstance(base, ast.Subscript) for base in self.classes[e.id].bases):
             return f"`{e.id}` is a generic class, which has no one type for its values"
         view = loaded(e.id, e)
-        made = placed(ast.Call(copy.deepcopy(view), [], []), e)
-        return Factory(e.id, view, copy.deepcopy(view), (), made, f"<class '__main__.{e.id}'>", False)
+        made = placed(ast.Call(copied(view), [], []), e)
+        return Factory(e.id, view, copied(view), (), made, f"<class '__main__.{e.id}'>", False)
 
     def function_factory(self, f: ast.FunctionDef, e: ast.Name) -> Factory | str:
         returns = f.returns
@@ -199,7 +199,7 @@ class FactoryRewriter(ast.NodeTransformer):
         if returns is None or head is None or f.decorator_list or not takes_nothing(f.args):
             return f"`{f.name}` makes the values, so it takes no arguments and names its return type"
         view = Plain(self.target).of(returns)
-        value = expression(self.visit(copy.deepcopy(returns)))
+        value = expression(self.visit(copied(returns)))
         made = placed(ast.Call(loaded(f.name, e), [], []), e)
         return Factory(head, view, value, (), made, None, False)
 
@@ -220,14 +220,14 @@ class FactoryRewriter(ast.NodeTransformer):
         builtin = builtin_factory(head) if head in HEADS else None
         if builtin is not None and builtin.sign == ast.dump(view) + ast.dump(plain):
             return builtin
-        made = expression(self.visit(copy.deepcopy(e.body)))
+        made = expression(self.visit(copied(e.body)))
         value, self.wanted = self.valued(view), None
         return Factory(head, view, value, free, made, None, False)
 
     def valued(self, view: ast.expr) -> ast.expr:
         if isinstance(view, ast.Subscript) and named(view.value, ("defaultdict",)):
-            return self.defaulted_type(copy.deepcopy(view))
-        return expression(self.visit(copy.deepcopy(view)))
+            return self.defaulted_type(copied(view))
+        return expression(self.visit(copied(view)))
 
     def value_pattern(self, body: ast.expr) -> tuple[ast.expr, tuple[str, ...], str] | str:
         shown = display_type(body)

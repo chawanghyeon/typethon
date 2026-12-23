@@ -1,5 +1,4 @@
 import ast
-import copy
 from typing import cast
 
 from typethon.diagnostics.codes import Code
@@ -71,6 +70,7 @@ from typethon.syntax.astutil import (
     side_by_side,
     source_text,
 )
+from typethon.syntax.walk import copied, walk
 from typethon.typeck.collect import (
     float_fix,
     merged_literals,
@@ -286,7 +286,7 @@ class Statements(CheckContext):
     def swap(self, s: ast.Assign) -> None:
         target = s.targets[0]
         assert isinstance(target, ast.Tuple)
-        if any(isinstance(n, ast.Call) for n in ast.walk(target)):
+        if any(isinstance(n, ast.Call) for n in walk(target)):
             raise error_at(s, Code.INVALID_ASSIGNMENT, "the places in a swap cannot contain calls")
         left, right = target.elts
         self.note_change(left)
@@ -314,8 +314,7 @@ class Statements(CheckContext):
         return self.property_setter(target, base) is not None
 
     def read_again(self, place: ast.expr) -> ast.expr:
-        lifted = {id(n): n for n in ast.walk(place) if isinstance(n, FunctionValue)}
-        read = copy.deepcopy(place, lifted)
+        read = copied(place, {id(n) for n in walk(place) if isinstance(n, FunctionValue)})
         if is_place(read):
             read.ctx = ast.Load()
         twins = dict(side_by_side(place, read))
@@ -374,7 +373,7 @@ class Statements(CheckContext):
         return (part in self.rewrites or part in self.lookups) and not by_library
 
     def makes(self, e: ast.expr) -> bool:
-        return any(isinstance(n, ast.expr) and (isinstance(n, ast.Call) or self.calls_method(n)) for n in ast.walk(e))
+        return any(isinstance(n, ast.expr) and (isinstance(n, ast.Call) or self.calls_method(n)) for n in walk(e))
 
     def twins_once(self, twins: Twins) -> dict[ast.stmt | ast.expr, Once]:
         held = {e: [same for same in groups if self.makes(same[0])] for e, groups in twins.items()}
@@ -383,7 +382,7 @@ class Statements(CheckContext):
     def key_once(self, key: ast.expr, value: ast.expr) -> bool:
         if isinstance(key, ast.Constant):
             return False
-        computed = any(isinstance(n, ast.expr) and n in self.rewrites for n in ast.walk(key))
+        computed = any(isinstance(n, ast.expr) and n in self.rewrites for n in walk(key))
         if computed or not isinstance(key, ast.Name | ast.Attribute):
             return True
         var = self.named_variable(key)
@@ -392,7 +391,7 @@ class Statements(CheckContext):
         return self.gives_another(key, value) or self.lends_to_change(key, value)
 
     def lends_to_change(self, name: ast.Name, value: ast.expr) -> bool:
-        lent = [n for n in ast.walk(value) if isinstance(n, ast.Name) and self.uses.get(n) is Mode.INOUT]
+        lent = [n for n in walk(value) if isinstance(n, ast.Name) and self.uses.get(n) is Mode.INOUT]
         return self.is_among(name, lent)
 
     def operator_augmented(self, s: ast.AugAssign) -> bool:

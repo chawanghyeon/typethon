@@ -21,6 +21,7 @@ from typethon.models.rewrite import Models
 from typethon.models.source import effective
 from typethon.syntax.annotation_parts import written_members
 from typethon.syntax.astutil import stored_attributes
+from typethon.syntax.walk import walk
 
 CHANGED_COPY = "build a changed copy with `model_copy(update={...})`"
 
@@ -178,7 +179,7 @@ def check_augmented(prog: Program, node: ast.Attribute, models: Models) -> None:
 def check_function(prog: Program, func: Func, models: Models) -> None:
     for node in stored_attributes(func.node):
         check_store(prog, node, models)
-    for node in ast.walk(func.node):
+    for node in walk(func.node):
         if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Attribute):
             check_augmented(prog, node.target, models)
 

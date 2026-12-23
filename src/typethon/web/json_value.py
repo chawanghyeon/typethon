@@ -1,5 +1,4 @@
 import ast
-import copy
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
@@ -16,6 +15,7 @@ from typethon.syntax.astutil import (
     visit_arguments,
     write_as,
 )
+from typethon.syntax.walk import Transformer, copied
 from typethon.web.names import made
 
 PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout, own\n"
@@ -302,7 +302,7 @@ def with_default(e: ast.expr, default: ast.expr | None) -> ast.expr:
     elif isinstance(e, ast.DictComp):
         e.value = with_default(e.value, default)
     else:
-        call = called(made("default"), [e, copy.deepcopy(default)], e)
+        call = called(made("default"), [e, copied(default)], e)
         write_as(call, e)
         return call
     return e
@@ -324,7 +324,7 @@ def loads_call(node: ast.Call) -> ast.Call:
     return called("$json_loads", node.args, node)
 
 
-class JsonCalls(ast.NodeTransformer):
+class JsonCalls(Transformer):
     def __init__(self, errors: Diagnostics) -> None:
         self.errors = errors
 

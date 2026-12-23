@@ -1,5 +1,4 @@
 import ast
-import copy
 import re
 from dataclasses import dataclass
 
@@ -38,6 +37,7 @@ from typethon.syntax.astutil import (
     tree_text,
     with_return,
 )
+from typethon.syntax.walk import copied, walk
 from typethon.web.classify import embeds_body, flat_body
 from typethon.web.generators import streamed_route
 from typethon.web.gzip import GZIP_PRELUDE
@@ -225,7 +225,7 @@ class RouteWriter:
     def merged(self, node: Function) -> Function:
         if not self.same:
             return node
-        node = copy.deepcopy(node)
+        node = copied(node)
         for p in self.route.params:
             if p.name in self.same and rebound(node.body) & {p.name, self.same[p.name]}:
                 raise error_at(
@@ -753,7 +753,7 @@ def kept_statements(program: WebProgram, layered: set[str]) -> list[ast.stmt]:
 
 
 def used_words(body: list[ast.stmt]) -> set[str]:
-    nodes = [n for s in body if not isinstance(s, ast.ImportFrom) for n in ast.walk(s)]
+    nodes = [n for s in body if not isinstance(s, ast.ImportFrom) for n in walk(s)]
     texts = [string_literal(n) for n in nodes if isinstance(n, ast.expr)]
     return set(plain_names(nodes)) | {word for text in texts if text for word in re.findall(r"[A-Za-z_]\w*", text)}
 
@@ -822,7 +822,7 @@ def runtime_functions(app: WebApp, anchor: ast.stmt) -> list[ast.stmt]:
     found: list[ast.stmt] = []
     for key, expression in app.runtime.items():
         [made] = built(f"def {V}text_{app.index}_{key}() -> str:\n    return ''\n", anchor)
-        found.append(with_return(made, copy.deepcopy(expression)))
+        found.append(with_return(made, copied(expression)))
     return found
 
 

@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
@@ -17,6 +16,7 @@ from typethon.syntax.astutil import (
     starred,
     string_literal,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 
 MUTATORS = ("append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse")
 ROOT_CALLS = (*LOG_LEVELS, "log")
@@ -60,7 +60,7 @@ def random_call(name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
 
 
 def length_of(seq: ast.expr, node: ast.AST) -> ast.Call:
-    return placed(ast.Call(loaded("len", node), [copy.deepcopy(seq)], []), node)
+    return placed(ast.Call(loaded("len", node), [copied(seq)], []), node)
 
 
 def each_of(source: ast.expr, name: str, node: ast.AST) -> ast.comprehension:
@@ -100,7 +100,7 @@ def pick_choices(node: ast.Call, twins: Twins) -> ast.expr | None:
         weights = None
     if weights is not None and not repeatable(weights):
         return None
-    counted, weighed = length_of(seq, node), copy.deepcopy(weights)
+    counted, weighed = length_of(seq, node), copied(weights)
     if weighed is None:
         scaled = ast.BinOp(random_call("random", [], node), ast.Mult(), counted)
         index: ast.expr = placed(ast.Call(loaded("int", node), [placed(scaled, node)], []), node)
@@ -126,18 +126,16 @@ class SystemScope:
 
 
 def logs_to_stdout(funcs: Iterable[ast.FunctionDef]) -> bool:
-    calls = [
-        n for f in funcs for n in ast.walk(f) if isinstance(n, ast.Call) and dotted(n.func) == "logging.basicConfig"
-    ]
+    calls = [n for f in funcs for n in walk(f) if isinstance(n, ast.Call) and dotted(n.func) == "logging.basicConfig"]
     return any(kw.arg == "stream" and dotted(kw.value) == "sys.stdout" for c in calls for kw in c.keywords)
 
 
 def call_of(target: ast.expr, name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
-    func = placed(ast.Attribute(copy.deepcopy(target), name, ast.Load()), node)
+    func = placed(ast.Attribute(copied(target), name, ast.Load()), node)
     return placed(ast.Call(func, args, []), node)
 
 
-class SystemRewriter(ast.NodeTransformer):
+class SystemRewriter(Transformer):
     def __init__(self, scope: SystemScope, shadowed: set[str], twins: Twins) -> None:
         self.scope = scope
         self.twins = twins
@@ -205,7 +203,7 @@ class SystemRewriter(ast.NodeTransformer):
             return node
         joined = node.args[0]
         for part in node.args[1:]:
-            joined = placed(ast.Call(copy.deepcopy(node.func), [joined, part], []), node)
+            joined = placed(ast.Call(copied(node.func), [joined, part], []), node)
         return joined
 
     def basic_config(self, node: ast.Call) -> ast.Call:

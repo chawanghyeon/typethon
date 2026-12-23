@@ -14,6 +14,7 @@ from typethon.syntax.astutil import (
     subscripts,
     tree_text,
 )
+from typethon.syntax.walk import Transformer, walk
 
 RAW = "model_raw"
 SCHEMA_MARK = "\x04schema\x04"
@@ -77,7 +78,7 @@ def schema_call(node: ast.Call, decls: Mapping[str, ModelDecl]) -> ast.Call | No
 
 def key_contexts(tree: ast.AST) -> set[int]:
     allowed: set[int] = set()
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in KEY_CALLS:
             allowed.update(id(a) for a in node.args[:1])
         elif (held := called_on(node, "keys")) is not None:
@@ -89,7 +90,7 @@ def key_contexts(tree: ast.AST) -> set[int]:
     return allowed
 
 
-class FieldKeys(ast.NodeTransformer):
+class FieldKeys(Transformer):
     def __init__(self, tree: ast.AST, decls: Mapping[str, ModelDecl], errors: Diagnostics) -> None:
         self.decls = decls
         self.errors = errors

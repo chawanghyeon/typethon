@@ -1,3 +1,4 @@
+import bisect
 import contextlib
 import io
 import itertools
@@ -5,7 +6,7 @@ import math
 from pathlib import Path
 
 import pytest
-from support.native import GUARD, run_cpython, run_native
+from support.native import GUARD, case_line, run_cases, run_cpython
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError
@@ -55,16 +56,6 @@ def snippets() -> list[str]:
     return out
 
 
-def program(body: str) -> str:
-    return f"import math\n\n\ndef main() -> None:\n    {body}\n"
-
-
-def failing_line(body: str) -> int:
-    lines = body.split("\n    ")
-    first = program("").count("\n")
-    return first + next(i for i, line in enumerate(lines) if not line.startswith(("a = ", "b = ")))
-
-
 def int_power(body: str) -> tuple[str, str] | None:
     if "**" not in body:
         return None
@@ -101,47 +92,54 @@ def executed(body: str) -> tuple[str, str]:
     return ("deviates" if isinstance(scope["r"], complex) else "printed"), ""
 
 
-def cpython_outcome(body: str) -> str:
-    return cpython_run(body)[0]
+CHUNK = 500
+SNIPPETS = snippets()
+CHUNKS = [SNIPPETS[i : i + CHUNK] for i in range(0, len(SNIPPETS), CHUNK)]
+HEAD = "import math\nimport sys\n\n\n"
 
 
-def typethon_accepts(body: str) -> bool:
+def case(i: int, body: str) -> str:
+    return f"def case_{i}() -> None:\n    print({i})\n    {body}\n\n\n"
+
+
+def combined(cases: dict[int, str], printed: list[int]) -> str:
+    calls = "".join(f"        case_{i}()\n" for i in printed)
+    picks = "".join(f"    if pick == {i}:\n        case_{i}()\n" for i in cases if i not in printed)
+    main = "def main() -> None:\n    pick = int(sys.argv[1]) if len(sys.argv) > 1 else -1\n"
+    main += "    if pick == -1:\n        pass\n"
+    return HEAD + "".join(case(i, body) for i, body in cases.items()) + main + calls + picks + GUARD
+
+
+def accepted(bodies: list[str]) -> set[int]:
+    cases = [case(i, body) for i, body in enumerate(bodies)]
+    starts = [HEAD.count("\n") + 1 + sum(c.count("\n") for c in cases[:i]) for i in range(len(cases))]
     try:
-        driver.check(program(body) + GUARD)
-    except CompileError:
-        return False
-    return True
+        driver.check(combined(dict(enumerate(bodies)), []))
+    except CompileError as e:
+        rejected = {bisect.bisect_right(starts, d.span.line) - 1 for d in e.diagnostics}
+        return set(range(len(bodies))) - rejected
+    return set(range(len(bodies)))
 
 
-def combined(bodies: list[str]) -> str:
-    funcs = "".join(f"def case_{i}() -> None:\n    print({i})\n    {b}\n\n\n" for i, b in enumerate(bodies))
-    calls = "".join(f"    case_{i}()\n" for i in range(len(bodies)))
-    return f"import math\n\n\n{funcs}def main() -> None:\n{calls}{GUARD}"
+def failing_line(code: str, i: int, body: str) -> int:
+    lines = body.split("\n    ")
+    return case_line(code, i) + 2 + next(k for k, line in enumerate(lines) if not line.startswith(("a = ", "b = ")))
 
 
-def test_typethon_rejects_what_cpython_rejects() -> None:
-    wrong = [b for b in snippets() if cpython_outcome(b) == "rejected" and typethon_accepts(b)]
-    assert wrong == []
-
-
-ACCEPTED = [b for b in snippets() if typethon_accepts(b) and cpython_outcome(b) == "printed"]
-BATCH = 300
-BATCHES = [ACCEPTED[i : i + BATCH] for i in range(0, len(ACCEPTED), BATCH)]
-
-
-@pytest.mark.parametrize("batch", BATCHES, ids=[f"batch{i}" for i in range(len(BATCHES))])
-def test_every_accepted_operator_compiles_and_prints_what_cpython_prints(batch: list[str], tmp_path: Path) -> None:
-    code = combined(batch)
-    got = run_native(code, tmp_path, "ops")
+@pytest.mark.parametrize("bodies", CHUNKS, ids=[f"chunk{i}" for i in range(len(CHUNKS))])
+def test_every_operator_does_what_cpython_does_or_is_rejected(bodies: list[str], tmp_path: Path) -> None:
+    taken, outcomes = accepted(bodies), [cpython_run(body) for body in bodies]
+    assert [bodies[i] for i in taken if outcomes[i][0] == "rejected"] == []
+    printed = [i for i in taken if outcomes[i][0] == "printed"]
+    stopping = [i for i in taken if outcomes[i][0] in ("raised", "overflowed")]
+    if not printed and not stopping:
+        return
+    code = combined({i: bodies[i] for i in sorted([*printed, *stopping])}, printed)
     want = run_cpython(code)
+    got, *stops = run_cases(code, tmp_path, [[], *([str(i)] for i in stopping)])
     assert (got.returncode, want.returncode) == (0, 0), got.stderr + want.stderr
     assert got.stdout.splitlines() == want.stdout.splitlines()
-
-
-STOPPING = [b for b in snippets() if cpython_outcome(b) in ("raised", "overflowed") and typethon_accepts(b)]
-
-
-@pytest.mark.parametrize("body", STOPPING)
-def test_an_accepted_operator_stops_where_cpython_raises_or_leaves_64_bits(body: str, tmp_path: Path) -> None:
-    got = run_native(program(body) + GUARD, tmp_path)
-    assert (got.returncode, got.stderr) == (101, f"panic at line {failing_line(body)}: {cpython_run(body)[1]}\n")
+    wanted = [f"panic at line {failing_line(code, i, bodies[i])}: {outcomes[i][1]}\n" for i in stopping]
+    assert [(s.returncode, s.stdout, s.stderr) for s in stops] == [
+        (101, f"{i}\n", panic) for i, panic in zip(stopping, wanted, strict=True)
+    ]

@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from support import cache
 from support.native import runs_as_cpython
 
 from typethon import driver
@@ -26,18 +27,23 @@ def checked(path: Path, source: str) -> None:
         driver.check(source)
 
 
-def rejected(path: Path, source: str) -> list[Diagnostic]:
-    with pytest.raises(CompileError) as info:
-        checked(path, source)
-    return info.value.diagnostics
-
-
-def remaining(path: Path, source: str) -> list[Diagnostic]:
+def found_in(path: Path, source: str) -> list[Diagnostic] | None:
     try:
         checked(path, source)
     except CompileError as e:
         return e.diagnostics
-    return []
+    return None
+
+
+def rejected(path: Path, source: str) -> list[Diagnostic]:
+    module = path.stem.startswith("module_")
+    found = cache.computed("diagnostics", (cache.compiler(), source, module), lambda: found_in(path, source))
+    assert found is not None
+    return found
+
+
+def remaining(path: Path, source: str) -> list[Diagnostic]:
+    return found_in(path, source) or []
 
 
 def compare(got: str, expected: Path, bless: bool) -> None:

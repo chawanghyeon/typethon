@@ -20,6 +20,7 @@ from typethon.syntax.astutil import (
     placed,
     string_literal,
 )
+from typethon.syntax.walk import copied, walk
 from typethon.validate.dataclass_shape import FACTORY_SHAPE, flag_value
 
 DIGIT_KEYS = ("max_digits", "decimal_places")
@@ -247,7 +248,7 @@ def insert_located(tree: ast.Module, start: int, made: Sequence[ast.stmt], at: a
 
 
 def located(made: N, at: ast.AST) -> N:
-    for node in ast.walk(made):
+    for node in walk(made):
         if not isinstance(node, ast.expr_context):
             placed(node, at)
     return made
@@ -348,9 +349,9 @@ def factory_expression(factory: ast.expr) -> ast.expr:
     if isinstance(factory, ast.Name) and factory.id in FACTORIES:
         return parsed_expression(FACTORIES[factory.id], factory)
     if isinstance(factory, ast.Lambda) and not factory.args.args:
-        return copy.deepcopy(factory.body)
+        return copied(factory.body)
     if isinstance(factory, ast.Name | ast.Attribute):
-        return located(ast.Call(copy.deepcopy(factory), [], []), factory)
+        return located(ast.Call(copied(factory), [], []), factory)
     raise error_at(factory, Code.INVALID_ARGUMENT_TYPE, FACTORY_SHAPE)
 
 
@@ -393,7 +394,7 @@ def build_field(name: str, annotation: ast.expr, node: ast.AnnAssign, values: di
         raise error_at(node, Code.INVALID_ARGUMENTS, "`default` and `default_factory` cannot be used together")
     if default is not None and not is_ellipsis(default):
         shown = float_default(default, annotation)
-        decl.written, decl.default = None if shown is default else default, copy.deepcopy(shown)
+        decl.written, decl.default = None if shown is default else default, copied(shown)
     if factory is not None:
         decl.default_factory = factory_expression(factory)
     if decl.default is not None and secret_text(annotation, decl.default):

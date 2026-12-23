@@ -15,6 +15,7 @@ from typethon.middle.datetimes import TEMPORAL_IMPORTS
 from typethon.middle.decimals import DECIMAL_IMPORTS
 from typethon.middle.system import REJECTED, SYSTEM_MODULES
 from typethon.middle.types import KEY_KINDS
+from typethon.syntax.walk import walk
 
 HASH_MODULES = ("hashlib", "hmac", "secrets", "base64")
 REWRITTEN_MODULES = ("fastapi", "json", "pydantic", "pydantic_settings")
@@ -119,7 +120,7 @@ def end_line(tree: ast.Module) -> int:
 def without_alias(node: ast.ImportFrom, alias: ast.alias, tree: ast.Module, builtin: str) -> Fix:
     kept = [a.name for a in node.names if a is not alias]
     statement = replaced(node, f"from typing import {', '.join(kept)}") if kept else deleted_lines(node)
-    uses = [replaced(n, builtin) for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == alias.name]
+    uses = [replaced(n, builtin) for n in walk(tree) if isinstance(n, ast.Name) and n.id == alias.name]
     return Fix(f"write `{builtin}[...]`", Applicability.SAFE, (statement, *uses))
 
 

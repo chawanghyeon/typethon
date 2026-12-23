@@ -76,6 +76,7 @@ from typethon.stdlib.signals import lower_signals
 from typethon.stdlib.sql.sqlite import collect_sqlite
 from typethon.stdlib.sql.sqlmodel import lower_sqlmodel
 from typethon.syntax.astutil import CoroutineNodes, definition_names
+from typethon.syntax.walk import walk
 from typethon.typeck.check import check_types
 from typethon.validate.function_rules import check_function_rules
 from typethon.validate.syntax import (
@@ -220,7 +221,7 @@ def front_end(
         joined = join(parse(source), source, origin, errors, executable)
         items = items or Items(joined.tree)
         joined.tree.body = [node for i, node in enumerate(joined.tree.body) if i not in dropped]
-        written = definition_names(ast.walk(joined.tree))
+        written = definition_names(walk(joined.tree))
         try:
             prog = stages(joined, items.gone(dropped), errors, executable, modes)
             prog.written = written
@@ -324,9 +325,12 @@ def compile_c(code: str, c_path: Path, flags: list[str], out: Path) -> Path:
 def build(
     source: str, out: Path, sanitize: bool = False, count_allocs: bool = False, origin: Origin | None = None
 ) -> Path:
+    return compile_c(to_c(source, origin), executable_paths(out)[0], executable_flags(sanitize, count_allocs), out)
+
+
+def executable_flags(sanitize: bool, count_allocs: bool) -> list[str]:
     checks = SANITIZE_FLAGS if sanitize else RELEASE_FLAGS
-    flags = [*C_FLAGS, *checks, *(["-DTT_COUNT_ALLOCS"] if count_allocs else [])]
-    return compile_c(to_c(source, origin), executable_paths(out)[0], flags, out)
+    return [*C_FLAGS, *checks, *(["-DTT_COUNT_ALLOCS"] if count_allocs else [])]
 
 
 def executable_paths(out: Path) -> list[Path]:
@@ -366,13 +370,21 @@ def module_name(out: Path, name: str | None) -> str:
     return name or parts[0]
 
 
+def extension_code(source: str, name: str, origin: Origin | None = None) -> tuple[str, str]:
+    prog, bodies = deep(lambda: lower(source, executable=False, origin=module_origin(origin, name)))
+    code = restored_c(deep(lambda: extension_source(prog, bodies, name)), prog.renames)
+    return code, restore(stub_source(prog), prog.renames)
+
+
+def extension_flags() -> list[str]:
+    darwin = sys.platform == "darwin"
+    link = ["-undefined", "dynamic_lookup", "-mmacosx-version-min={}.{}".format(*macos_target())] if darwin else []
+    return [*C_FLAGS, *RELEASE_FLAGS, "-fPIC", "-shared", *link, f"-I{sysconfig.get_paths()['include']}"]
+
+
 def build_extension(source: str, out: Path, name: str | None = None, origin: Origin | None = None) -> Path:
     name = module_name(out, name)
     c_path, stub, _ = extension_paths(out)
-    prog, bodies = deep(lambda: lower(source, executable=False, origin=module_origin(origin, name)))
-    code = restored_c(deep(lambda: extension_source(prog, bodies, name)), prog.renames)
-    stub.write_text(restore(stub_source(prog), prog.renames))
-    darwin = sys.platform == "darwin"
-    link = ["-undefined", "dynamic_lookup", "-mmacosx-version-min={}.{}".format(*macos_target())] if darwin else []
-    flags = [*C_FLAGS, *RELEASE_FLAGS, "-fPIC", "-shared", *link, f"-I{sysconfig.get_paths()['include']}"]
-    return compile_c(code, c_path, flags, out)
+    code, stub_text = extension_code(source, name, origin)
+    stub.write_text(stub_text)
+    return compile_c(code, c_path, extension_flags(), out)

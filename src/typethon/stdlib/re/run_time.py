@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 
 from typethon.stdlib.re.prelude import ERROR, IMPORTS, PATTERN, PRELUDE
 from typethon.syntax.astutil import called, called_method, named, placed, rebound_name
+from typethon.syntax.walk import walk
 
 LOOSE_ERROR = r"""
 def ttw__re_lineno(pattern: str | None, pos: int | None) -> int | None:
@@ -343,7 +344,7 @@ PASSED = ("repl", "string", "maxsplit", "count")
 def plain_functions(tree: ast.Module) -> set[str]:
     defined: set[str] = set()
     rebound: set[str] = set()
-    for n in ast.walk(tree):
+    for n in walk(tree):
         if isinstance(n, ast.FunctionDef):
             defined.add(n.name)
         elif isinstance(n, ast.arg):

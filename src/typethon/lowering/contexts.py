@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
@@ -28,6 +27,7 @@ from typethon.syntax.astutil import (
     unquoted,
     yielding,
 )
+from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import CANCELLED_EXIT, is_async_context_manager, is_context_manager
 from typethon.validate.generator_types import yields
 from typethon.validate.syntax import Module
@@ -68,11 +68,11 @@ class Managers:
     makers: dict[str, str] = field(default_factory=dict)
 
 
-def transform(method: Method, visitor: ast.NodeTransformer) -> None:
+def transform(method: Method, visitor: Transformer) -> None:
     method.body[:] = map(visitor.visit, method.body)
 
 
-class Returned(ast.NodeTransformer):
+class Returned(Transformer):
     def __init__(self, receiver: str, method: str = "__enter__") -> None:
         self.receiver = receiver
         self.method = method
@@ -92,7 +92,7 @@ class Returned(ast.NodeTransformer):
         return node
 
 
-class Tested(ast.NodeTransformer):
+class Tested(Transformer):
     def __init__(self, names: set[str]) -> None:
         self.names = names
 
@@ -132,7 +132,7 @@ class Tested(ast.NodeTransformer):
         return node
 
 
-class ExitReturns(ast.NodeTransformer):
+class ExitReturns(Transformer):
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
         return node
 
@@ -215,7 +215,7 @@ def yield_statement(func: ast.FunctionDef, decorator: str = "contextmanager") ->
 
 
 def encloses(body: list[ast.stmt], point: ast.Expr) -> bool:
-    return any(point is n for s in body for n in ast.walk(s))
+    return any(point is n for s in body for n in walk(s))
 
 
 def completes(handler: ast.ExceptHandler) -> bool:
@@ -307,7 +307,7 @@ def collect_managers(module: Module, managers: Managers) -> None:
     spread_swallowing(managers, entered)
 
 
-class Spliced(ast.NodeTransformer):
+class Spliced(Transformer):
     def __init__(self, marker: ast.Expr, body: list[ast.stmt]) -> None:
         self.marker = marker
         self.body = body
@@ -333,7 +333,7 @@ def leaving(node: ast.AST, looped: bool) -> ast.stmt | None:
     if isinstance(node, ast.FunctionDef | ast.Lambda):
         return None
     inside = looped or isinstance(node, ast.For | ast.While)
-    return next((s for child in ast.iter_child_nodes(node) if (s := leaving(child, inside)) is not None), None)
+    return next((s for child in children(node) if (s := leaving(child, inside)) is not None), None)
 
 
 def stays_inside(body: list[ast.stmt]) -> None:
@@ -392,7 +392,7 @@ def yields_nothing(target: ast.Name, name: str) -> CompileError:
     return error_at(target, Code.INVALID_ASSIGNMENT, f"`{name}` yields nothing, so `as` has no value")
 
 
-class WithRewriter(ast.NodeTransformer):
+class WithRewriter(Transformer):
     def __init__(self, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
         self.managers = managers
         self.scopes = scopes
@@ -413,7 +413,7 @@ class WithRewriter(ast.NodeTransformer):
         inner: list[ast.stmt] = node.body
         if node.handlers:
             inner = [placed(ast.Try(node.body, node.handlers, node.orelse, []), node)]
-        handler = self.caught(node, [*copy.deepcopy(node.finalbody), self.reraise(node)])
+        handler = self.caught(node, [*copied(node.finalbody), self.reraise(node)])
         guarded = placed(ast.Try(inner, [handler], [*node.finalbody], []), node)
         self.scopes.add(guarded)
         return guarded
@@ -545,8 +545,8 @@ class WithRewriter(ast.NodeTransformer):
                 raise yields_nothing(target, func.name)
         names = self.local_names(func, given, target)
         bind = self.bound_parameters(func, call, names)
-        kept = replaced_in(copy.deepcopy(func.body), ScopeMap(names))
-        marker = next(n for s in kept for n in ast.walk(s) if yielding(n))
+        kept = replaced_in(copied(func.body), ScopeMap(names))
+        marker = next(n for s in kept for n in walk(s) if yielding(n))
         arrival = self.arrival(yielded_value(marker), target, node)
         return [*bind, *self.surrounded(node, func, kept, marker, [*arrival, *body])]
 
@@ -570,7 +570,7 @@ class WithRewriter(ast.NodeTransformer):
     def surrounded(
         self, node: ast.stmt, func: ast.FunctionDef, kept: list[ast.stmt], marker: ast.Expr, inner: list[ast.stmt]
     ) -> list[ast.stmt]:
-        at = next(i for i, s in enumerate(kept) if any(n is marker for n in ast.walk(s)))
+        at = next(i for i, s in enumerate(kept) if any(n is marker for n in walk(s)))
         self.expanding.append(func.name)
         try:
             pre, middle, post = (replaced_in(part, self) for part in (kept[:at], [kept[at]], kept[at + 1 :]))
@@ -590,7 +590,7 @@ class WithRewriter(ast.NodeTransformer):
         for arg in func.args.args:
             annotation = unowned(func, arg)
             target = placed(ast.Name(names[arg.arg], ast.Store()), call)
-            declared = ast.AnnAssign(target, copy.deepcopy(annotation), copy.deepcopy(values[arg.arg]), 1)
+            declared = ast.AnnAssign(target, copied(annotation), copied(values[arg.arg]), 1)
             bound.append(placed(declared, call))
         return bound
 
@@ -648,7 +648,7 @@ class WithRewriter(ast.NodeTransformer):
 
 def lower_with(func: ast.FunctionDef, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
     WithRewriter(managers, scopes, fresh).generic_visit(func)
-    for n in ast.walk(func):
+    for n in walk(func):
         if (
             isinstance(n, ast.Call)
             and named(n.func, [*managers.generators, *managers.inlined])

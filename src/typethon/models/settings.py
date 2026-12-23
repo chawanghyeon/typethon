@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable, Container
 
 from typethon.diagnostics.codes import Code
@@ -8,6 +7,7 @@ from typethon.middle.web_model import flag_masks, flag_words
 from typethon.models.fields import SIZED, FieldDecl, ModelDecl, core_of, kind_of
 from typethon.models.source import GIVEN, parsed, validated, was_marked
 from typethon.syntax.astutil import called_method, generic_name, placed, union_parts
+from typethon.syntax.walk import copied
 
 ENV_METHOD = "model_settings_env"
 SETTINGS_SUPPORT = r"""
@@ -347,6 +347,6 @@ def settings_call(
         keys.append(placed(ast.Constant(target.alias or target.name), node))
         values.append(fitted(kw.value, target))
     masks = [placed(ast.Constant(mask), node) for mask in flag_masks(GIVEN, given).values()]
-    env = called_method(copy.deepcopy(node.func), ENV_METHOD, [*masks], node)
+    env = called_method(copied(node.func), ENV_METHOD, [*masks], node)
     display = [placed(ast.Dict([*keys], values), node)] if keys else []
     return validated(node, decl.name, [env, *display])

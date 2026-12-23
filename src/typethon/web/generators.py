@@ -23,6 +23,7 @@ from typethon.syntax.astutil import (
     tree_text,
     unquoted,
 )
+from typethon.syntax.walk import Transformer, copied
 from typethon.web.names import intrinsic_call
 from typethon.web.params import Function, Unit, leaf
 from typethon.web.stream import collected
@@ -100,7 +101,7 @@ def chunk_text(stream: Streaming) -> str | None:
     return None if stream.item is None else tree_text(stream.item)
 
 
-class Framing(ast.NodeTransformer):
+class Framing(Transformer):
     def __init__(self, stream: Streaming, flags: int) -> None:
         self.stream = stream
         self.flags = flags
@@ -164,7 +165,7 @@ def parameter_names(node: Function) -> list[str]:
 def generator_copy(node: Function, spec: RouteSpec, index: int) -> Function:
     stream = spec.stream
     assert stream is not None
-    gen = copy.deepcopy(node)
+    gen = copied(node)
     gen.name = f"{GEN}{index}"
     gen.decorator_list = []
     gen.body = gen.body[1:] if len(gen.body) > 1 and is_docstring(gen.body[0]) else gen.body
@@ -186,7 +187,7 @@ def streamed_handler(node: Function, spec: RouteSpec, index: int, ping_ms: int) 
     waits = isinstance(node, ast.AsyncFunctionDef)
     made = collected(source, rest, waits, source, ping_ms if stream.kind == "sse" else None)
     handler = copy.copy(node)
-    handler.args = copy.deepcopy(node.args)
+    handler.args = copied(node.args)
     handler.body = [placed(ast.Return(made), node)]
     handler.decorator_list = []
     handler.returns = None

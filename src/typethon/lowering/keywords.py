@@ -8,6 +8,7 @@ from typethon.middle.natives import built
 from typethon.middle.program import Param, ParamKind, Taken, Taking, positional_params, taken_from
 from typethon.middle.types import ListT, TupleT, Type
 from typethon.syntax.astutil import after_imports, anchor_of, called, called_method, constant_list, loaded, placed
+from typethon.syntax.walk import walk
 
 CLASH = "$clash"
 CLASH_SOURCE = """
@@ -21,7 +22,7 @@ def ttw__clash(key: str, positional: list[str], named: list[str], what: str) -> 
 
 
 def spreads_keywords(tree: ast.Module) -> bool:
-    return any(isinstance(n, ast.Call) and any(kw.arg is None for kw in n.keywords) for n in ast.walk(tree))
+    return any(isinstance(n, ast.Call) and any(kw.arg is None for kw in n.keywords) for n in walk(tree))
 
 
 def lower_keywords(tree: ast.Module) -> None:

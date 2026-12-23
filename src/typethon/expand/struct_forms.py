@@ -21,6 +21,7 @@ from typethon.syntax.astutil import (
     string_literal,
 )
 from typethon.syntax.import_forms import imports_module, module_reads, plain_import, unfold_imports
+from typethon.syntax.walk import Transformer, walk
 
 MODULE = "struct"
 NAMES = ("pack", "unpack", "unpack_from", "iter_unpack", "calcsize", "Struct", "error")
@@ -292,7 +293,7 @@ def counted(node: ast.Call, method: str, layout: Layout, args: list[ast.expr]) -
     return [*args, placed(ast.Constant(0), node)] if method == "unpack_from" and len(args) == 1 else args
 
 
-class Structs(ast.NodeTransformer):
+class Structs(Transformer):
     def __init__(self, constants: dict[str, str], objects: dict[str, str]) -> None:
         self.constants = constants
         self.objects = objects
@@ -377,7 +378,7 @@ def module_constants(tree: ast.Module) -> dict[str, str]:
 
 def collect_objects(tree: ast.Module, constants: dict[str, str]) -> dict[str, str]:
     objects: dict[str, str] = {}
-    for node in ast.walk(tree):
+    for node in walk(tree):
         found = struct_object(node)
         if found is None:
             continue
@@ -407,7 +408,7 @@ def leftovers(tree: ast.Module, objects: dict[str, str]) -> None:
     for node in module_reads(tree, MODULE):
         message = f"`struct.{node.attr}` is not supported"
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(f"typethon has {', '.join(NAMES)}"))
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if named(node, objects):
             message = f"`{node.id}` is a `struct.Struct`, used through its `pack`, `unpack`, `size` and the like"
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, message)

@@ -25,6 +25,7 @@ from typethon.syntax.astutil import (
     string_literal,
     union_parts,
 )
+from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant
 
 FLAGS = {
@@ -139,7 +140,7 @@ class Patterns:
         self.errors = errors
         self.registry = registry
         self.frames: list[Frame] = []
-        self.declared = global_names(ast.walk(tree))
+        self.declared = global_names(walk(tree))
 
     def enter(self, nodes: list[ast.AST], params: list[str]) -> Frame:
         stores: Counter[str] = Counter(params)

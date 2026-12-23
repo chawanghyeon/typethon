@@ -7,6 +7,7 @@ from typethon.stdlib.sql.sqlite_prelude import CONNECT, CONNECTION, CURSOR, ERRO
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import after_imports, assigned_target, assigning, called, imports_from, loaded, placed
 from typethon.syntax.import_forms import defined_names, defining_statement, imports_module, unfold_imports
+from typethon.syntax.walk import Transformer, walk
 
 MODULE = "sqlite3"
 RENAMED = {"connect": CONNECT, "Connection": CONNECTION, "Cursor": CURSOR, **{name: name for name in ERRORS}}
@@ -22,7 +23,7 @@ def scoped(e: ast.expr) -> ast.expr:
     return called(SCOPE, [e], e)
 
 
-class Rewriter(ast.NodeTransformer):
+class Rewriter(Transformer):
     def __init__(self, errors: Diagnostics) -> None:
         self.errors = errors
 
@@ -45,22 +46,22 @@ class Rewriter(ast.NodeTransformer):
         return node
 
 
-class Scopes(ast.NodeTransformer):
+class Scopes(Transformer):
     def __init__(self, errors: Diagnostics, tree: ast.Module) -> None:
         self.errors = errors
-        assigns = [n for n in ast.walk(tree) if isinstance(n, ast.Assign | ast.AnnAssign)]
+        assigns = [n for n in walk(tree) if isinstance(n, ast.Assign | ast.AnnAssign)]
         self.types: set[str | None] = {CONNECTION}
         self.types |= {last_name(assigned_target(n)) for n in assigns if self.mentions(n.value) and not calls(n.value)}
-        functions = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
+        functions = [n for n in walk(tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
         self.makers = {CONNECT, *(f.name for f in functions if self.mentions(f.returns))}
         self.held = {last_name(assigned_target(n)) for n in assigns if self.makes(n.value)}
         self.held |= {
             last_name(n.target) for n in assigns if isinstance(n, ast.AnnAssign) and self.mentions(n.annotation)
         }
-        self.held |= {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg) and self.mentions(n.annotation)}
+        self.held |= {n.arg for n in walk(tree) if isinstance(n, ast.arg) and self.mentions(n.annotation)}
 
     def mentions(self, e: ast.expr | None) -> bool:
-        return e is not None and any(isinstance(n, ast.Name) and n.id in self.types for n in ast.walk(e))
+        return e is not None and any(isinstance(n, ast.Name) and n.id in self.types for n in walk(e))
 
     def makes(self, e: ast.expr | None) -> bool:
         return isinstance(e, ast.Call) and last_name(e.func) in self.makers

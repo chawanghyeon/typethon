@@ -8,6 +8,7 @@ from typethon.middle.natives import PREFIX, Native, Natives
 from typethon.middle.types import STR
 from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import called, called_on, named, starred, string_literal
+from typethon.syntax.walk import Transformer
 
 KEY_OPERATORS = (ast.BitAnd, ast.BitOr, ast.Sub, ast.BitXor)
 KEY_COMPARISONS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Eq, ast.NotEq)
@@ -28,7 +29,7 @@ def key_set(e: ast.expr) -> ast.expr:
     return e if base is None else called("set", [base], e)
 
 
-class BuiltinRewriter(ast.NodeTransformer):
+class BuiltinRewriter(Transformer):
     def __init__(self, defined: Container[str]) -> None:
         self.defined = defined
 

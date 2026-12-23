@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
@@ -18,6 +17,7 @@ from typethon.syntax.astutil import (
     placed,
     read_names,
 )
+from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import Constant, constant
 from typethon.validate.function_rules import declared_global
 from typethon.validate.syntax import collected, is_store
@@ -49,7 +49,7 @@ class Resolver:
             self.visit(node)
 
     def generic(self, node: ast.AST) -> None:
-        self.visit_all(ast.iter_child_nodes(node))
+        self.visit_all(children(node))
 
     def innermost(self, name: str) -> str | None:
         return next((rib[name] for rib in reversed(self.ribs) if name in rib), None)
@@ -64,7 +64,7 @@ class Resolver:
             self.reads.append(n)
 
     def bind(self, target: ast.expr, rib: dict[str, str]) -> None:
-        for n in ast.walk(target):
+        for n in walk(target):
             if isinstance(n, ast.Name):
                 rib[n.id] = n.id + self.fresh()
         self.visit(target)
@@ -88,7 +88,7 @@ class Resolver:
 
     def scope_Lambda(self, e: ast.Lambda) -> None:
         self.visit(e.args)
-        self.ribs.append({a.arg: a.arg + self.fresh() for a in ast.walk(e.args) if isinstance(a, ast.arg)})
+        self.ribs.append({a.arg: a.arg + self.fresh() for a in walk(e.args) if isinstance(a, ast.arg)})
         self.visit(e.body)
         self.ribs.pop()
 
@@ -138,7 +138,7 @@ def assigned_before(n: ast.Name, loop: ast.For, parents: Parents, bindings: Bind
             at = next((i for i, s in enumerate(block) if s is child), None)
             if at is None:
                 continue
-            here = next((i for i, s in enumerate(block) if any(loop is inner for inner in ast.walk(s))), None)
+            here = next((i for i, s in enumerate(block) if any(loop is inner for inner in walk(s))), None)
             if here == at:
                 return False
             start = here + 1 if here is not None and here < at else 0
@@ -182,7 +182,7 @@ def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bi
 
 
 def loop_splits(func: ast.FunctionDef, bindings: Bindings) -> dict[ast.For, set[str]]:
-    loops = [n for n in ast.walk(func) if isinstance(n, ast.For) and isinstance(n.target, ast.Name | ast.Tuple)]
+    loops = [n for n in walk(func) if isinstance(n, ast.For) and isinstance(n.target, ast.Name | ast.Tuple)]
     parents = parents_in(func) if loops else {}
     split: dict[ast.For, set[str]] = {}
     for name in sorted({x for loop in loops for x in bindings.targets(loop.target)} - parameters(func)):
@@ -227,12 +227,12 @@ def leaf_blocks(s: ast.If, name: str, bindings: Bindings) -> list[list[ast.stmt]
 
 
 def branch_splits(func: ast.FunctionDef, bindings: Bindings, shared: frozenset[str]) -> dict[int, set[str]]:
-    ifs = [n for n in ast.walk(func) if isinstance(n, ast.If)]
+    ifs = [n for n in walk(func) if isinstance(n, ast.If)]
     names = names_within(func) if ifs else []
     sites: dict[str, set[int]] = {}
     for n in names:
         sites.setdefault(bindings.key(n), set()).add(id(n))
-    held = [(sum(1 for _ in ast.walk(s)), s, {id(n) for n in ast.walk(s)}) for s in ifs]
+    held = [(sum(1 for _ in walk(s)), s, {id(n) for n in walk(s)}) for s in ifs]
     split: dict[int, set[str]] = {}
     for name in sorted({bindings.key(n) for n in names if is_store(n)} - parameters(func) - shared):
         inside = [(size, s) for size, s, ids in held if sites[name] <= ids]
@@ -242,7 +242,7 @@ def branch_splits(func: ast.FunctionDef, bindings: Bindings, shared: frozenset[s
     return split
 
 
-class Substitute(ast.NodeTransformer):
+class Substitute(Transformer):
     def __init__(self, free: list[ast.Name], constants: dict[str, ast.expr], placed: dict[ast.expr, str]) -> None:
         self.values = {id(n): constants[n.id] for n in free if n.id in constants}
         self.placed = placed
@@ -251,7 +251,7 @@ class Substitute(ast.NodeTransformer):
         value = self.values.get(id(node))
         if value is None:
             return node
-        made = placed(copy.deepcopy(value), node)
+        made = placed(copied(value), node)
         self.placed[made] = node.id
         return made
 
@@ -265,7 +265,7 @@ def inline_value(e: ast.expr, constants: dict[str, ast.expr]) -> ast.expr:
 def resolve_constants(values: dict[str, ast.expr]) -> dict[str, ast.expr]:
     resolved: dict[str, ast.expr] = {}
     for name, value in values.items():
-        resolved[name] = inline_value(copy.deepcopy(value), resolved)
+        resolved[name] = inline_value(copied(value), resolved)
     return resolved
 
 

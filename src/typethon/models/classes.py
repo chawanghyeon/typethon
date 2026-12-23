@@ -7,6 +7,7 @@ from typethon.middle.types import NAME_EMAIL
 from typethon.middle.url_types import base_of
 from typethon.models.fields import FieldDecl, ModelDecl
 from typethon.syntax.astutil import every_arg, field_name, named, names_within
+from typethon.syntax.walk import walk
 
 
 def plain_classes(tree: ast.Module, models: Collection[str]) -> set[str]:
@@ -52,7 +53,7 @@ def check_types(decl: ModelDecl, plain: set[str]) -> None:
     if decl.config.arbitrary_types_allowed or not plain:
         return
     for f in decl.fields:
-        for part in ast.walk(f.annotation):
+        for part in walk(f.annotation):
             if named(part, plain):
                 message = (
                     f"`{part.id}` is a class pydantic has no schema for, so `{decl.name}` needs "

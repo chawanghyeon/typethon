@@ -6,6 +6,8 @@ import sys
 import sysconfig
 from pathlib import Path
 
+from support import cache
+
 from typethon import driver
 from typethon.codegen.emit_func import Literals
 from typethon.codegen.emit_program import runtime
@@ -21,6 +23,10 @@ RUNNER.loader.exec_module(BENCH)
 BENCHES = [ROOT / "bench" / f"{name}.py" for name, *_ in BENCH.BENCHES]
 TIMEOUT = 60
 PANIC = {0: 0, 1: 101}
+RUN_SETTINGS = ("PYTHONHASHSEED", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "COLUMNS")
+RELEASED = driver.executable_flags(sanitize=False, count_allocs=False)
+SANITIZED = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0"]
+UNBUILT: dict[Path, str] = {}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 
 
@@ -98,8 +104,9 @@ def run_as_module(path: Path, workdir: Path, origin: Origin | None = None) -> su
     return run_importing("import mod\n\nmod.main()\n", workdir)
 
 
-def run_binary(exe: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([str(exe)], check=False, capture_output=True, text=True, timeout=TIMEOUT)
+def run_binary(exe: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    done = subprocess.run([str(exe), *args], check=False, capture_output=True, text=True, timeout=TIMEOUT)
+    return subprocess.CompletedProcess([exe.name, *args], done.returncode, done.stdout, done.stderr)
 
 
 def clean_output(done: subprocess.CompletedProcess[str]) -> str:
@@ -107,30 +114,86 @@ def clean_output(done: subprocess.CompletedProcess[str]) -> str:
     return done.stdout
 
 
+def settings() -> list[str | None]:
+    return [os.environ.get(name) for name in RUN_SETTINGS]
+
+
+def run_built(
+    code: str, flags: list[str], exe: Path, given: list[list[str]], source: str = ""
+) -> list[subprocess.CompletedProcess[str]]:
+    def run() -> list[subprocess.CompletedProcess[str]]:
+        driver.compile_c(code, exe.with_suffix(".c"), flags, exe)
+        return [run_binary(exe, *args) for args in given]
+
+    return cache.observed(
+        "run", (cache.toolchain(), code, flags, exe.name, given, settings(), cache.surroundings(source)), run
+    )
+
+
 def run_c(code: str, exe: Path) -> str:
-    flags = [*driver.C_FLAGS, *driver.SANITIZE_FLAGS, "-DTT_COUNT_ALLOCS"]
-    driver.compile_c(code, exe.with_suffix(".c"), flags, exe)
-    return clean_output(run_binary(exe))
+    (done,) = run_built(code, SANITIZED, exe, [[]])
+    return clean_output(done)
 
 
-def build_program(
-    code: str, workdir: Path, name: str = "prog", sanitize: bool = True, origin: Origin | None = None
-) -> Path:
-    exe = workdir / (name if sanitize else f"{name}-release")
-    driver.build(code, exe, sanitize=sanitize, count_allocs=sanitize, origin=origin)
+def named_files(source: str, origin: Origin | None) -> str:
+    if origin is None:
+        return ""
+    found = [
+        p for p in origin.root.rglob("*.py") if p.stem in source or p.stem == "__init__" or p.parent != origin.root
+    ]
+    return cache.digest(origin.name, origin.label, str(origin.prefix), cache.digest_files(found, origin.root))
+
+
+def program_c(source: str, origin: Origin | None = None) -> str:
+    parts = (cache.compiler(), source, named_files(source, origin))
+    return cache.computed("program", parts, lambda: driver.to_c(source, origin))
+
+
+def program_name(name: str, sanitize: bool) -> str:
+    return name if sanitize else f"{name}-release"
+
+
+def link_c(code: str, flags: list[str], exe: Path) -> Path:
+    parts = (cache.toolchain(), code, flags)
+    cache.linked("exe", parts, exe, lambda: driver.compile_c(code, exe.with_suffix(".c"), flags, exe))
     return exe
 
 
+def build_program(
+    source: str, workdir: Path, name: str = "prog", sanitize: bool = True, origin: Origin | None = None
+) -> Path:
+    flags = SANITIZED if sanitize else RELEASED
+    return link_c(program_c(source, origin), flags, workdir / program_name(name, sanitize))
+
+
 def run_native(
-    code: str, workdir: Path, name: str = "prog", sanitize: bool = True, origin: Origin | None = None
+    source: str, workdir: Path, name: str = "prog", sanitize: bool = True, origin: Origin | None = None
 ) -> subprocess.CompletedProcess[str]:
-    return run_binary(build_program(code, workdir, name, sanitize, origin))
+    flags = SANITIZED if sanitize else RELEASED
+    (done,) = run_built(program_c(source, origin), flags, workdir / program_name(name, sanitize), [[]], source)
+    return done
+
+
+def case_line(code: str, i: int) -> int:
+    return code[: code.index(f"def case_{i}()")].count("\n") + 1
+
+
+def run_cases(source: str, workdir: Path, given: list[list[str]]) -> list[subprocess.CompletedProcess[str]]:
+    return run_built(program_c(source), SANITIZED, workdir / "cases", given, source)
 
 
 def run_cpython(code: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-"], input=code, check=False, capture_output=True, text=True, timeout=TIMEOUT
-    )
+    def run() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-"], input=code, check=False, capture_output=True, text=True, timeout=TIMEOUT
+        )
+
+    return cache.observed("cpython", (cache.host(), code, settings(), cache.surroundings(code)), run)
+
+
+def run_script(code: str, *args: str) -> subprocess.CompletedProcess[str]:
+    command = [sys.executable, "-", *args]
+    return subprocess.run(command, input=code, check=False, capture_output=True, text=True, timeout=TIMEOUT)
 
 
 def runs_as_cpython(code: str, workdir: Path) -> int:
@@ -139,17 +202,35 @@ def runs_as_cpython(code: str, workdir: Path) -> int:
     return want.returncode
 
 
-def build_extension(code: str, workdir: Path, name: str = "mod", origin: Origin | None = None) -> Path:
+def build_extension(source: str, workdir: Path, name: str = "mod", origin: Origin | None = None) -> Path:
     out = workdir / f"{name}{sysconfig.get_config_var('EXT_SUFFIX')}"
-    driver.build_extension(code, out, origin=origin)
+    parts = (cache.compiler(), source, name, named_files(source, origin))
+    code, stub = cache.computed("module", parts, lambda: driver.extension_code(source, name, origin))
+    c_path, stub_path, _ = driver.extension_paths(out)
+    c_path.write_text(code)
+    stub_path.write_text(stub)
+    UNBUILT[out] = code
     return out
+
+
+def build_waiting(folder: Path) -> None:
+    for out in [out for out in UNBUILT if out.is_relative_to(folder)]:
+        driver.compile_c(UNBUILT.pop(out), driver.extension_paths(out)[0], driver.extension_flags(), out)
 
 
 def run_importing(caller: str, path: Path) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PYTHONPATH": str(path)}
-    return subprocess.run(
-        [sys.executable, "-"], input=caller, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
-    )
+
+    def run() -> subprocess.CompletedProcess[str]:
+        build_waiting(path)
+        return subprocess.run(
+            [sys.executable, "-"], input=caller, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
+        )
+
+    held = cache.digest_files(path.rglob("*"), path)
+    around = cache.surroundings("".join([caller, *(p.read_text() for p in path.rglob("*.py")), *UNBUILT.values()]))
+    parts = (cache.host(), cache.toolchain(), driver.extension_flags(), caller, held, settings(), around)
+    return cache.observed("module_run", parts, run)
 
 
 def module_output(module: str, caller: str, workdir: Path) -> str:
@@ -190,7 +271,7 @@ def both(tmp_path: Path, module: str, caller: str) -> tuple[str, str]:
 
 
 def generated_c(path: Path) -> str:
-    return driver.to_c(path.read_text()).replace(header("system/file.h"), "")
+    return program_c(path.read_text()).replace(header("system/file.h"), "")
 
 
 def harness_c(parts: list[str], uses: set[str]) -> str:

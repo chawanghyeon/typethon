@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 
@@ -20,6 +19,7 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.comprehensions import stored_pair
 from typethon.syntax.substitution import Replaced
+from typethon.syntax.walk import Transformer, copied, walk
 
 
 def simple_root(e: ast.expr, getters: Container[str]) -> ast.Name | None:
@@ -42,7 +42,7 @@ class Reads:
         return (isinstance(e, ast.Attribute) and e.attr in self.getters) or span_of(e) in self.computed
 
     def settled(self, e: ast.expr) -> bool:
-        parts = [n for n in ast.walk(e) if isinstance(n, ast.expr)]
+        parts = [n for n in walk(e) if isinstance(n, ast.expr)]
         if impure(e) or any(map(self.runs, parts)):
             return False
         self.doubled.update(map(span_of, parts))
@@ -57,7 +57,7 @@ def compared(left: ast.expr, op: ast.cmpop, right: ast.expr, node: ast.AST) -> a
 
 
 def length_of(sequence: ast.expr) -> ast.expr:
-    return placed(ast.Call(loaded("len", sequence), [copy.deepcopy(sequence)], []), sequence)
+    return placed(ast.Call(loaded("len", sequence), [copied(sequence)], []), sequence)
 
 
 def number(value: int, node: ast.AST) -> ast.expr:
@@ -82,7 +82,7 @@ def stored_names(target: ast.Tuple, getters: Container[str]) -> set[str]:
     return names
 
 
-class ItemRewriter(ast.NodeTransformer):
+class ItemRewriter(Transformer):
     def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken], reads: Reads) -> None:
         self.fresh = fresh
         self.reads = reads
@@ -133,7 +133,7 @@ class StarRewriter(ItemRewriter):
         index, item = f"$i{self.fresh()}", f"$v{self.fresh()}"
         self.taken[item] = taken_from(star, sequence, Taking.REST)
         pair = stored_pair(index, item, star)
-        counted = placed(ast.Call(loaded("enumerate", star), [copy.deepcopy(sequence)], []), star)
+        counted = placed(ast.Call(loaded("enumerate", star), [copied(sequence)], []), star)
         end = placed(ast.BinOp(length_of(sequence), ast.Sub(), number(after, star)), star)
         inside = [
             compared(loaded(index, star), ast.GtE(), number(at, star), star),
@@ -146,7 +146,7 @@ def has_nested(target: ast.Tuple) -> bool:
     return any(isinstance(part, ast.Tuple) for part in target.elts)
 
 
-class NestedTargets(ast.NodeTransformer):
+class NestedTargets(Transformer):
     def __init__(self, fresh: Callable[[], str]) -> None:
         self.fresh = fresh
 

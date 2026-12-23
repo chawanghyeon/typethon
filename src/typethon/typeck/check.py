@@ -87,6 +87,7 @@ from typethon.resolve.resolve import (
     resolve_constants,
 )
 from typethon.syntax.astutil import called_name, empty_set, is_none, placed, source_text
+from typethon.syntax.walk import walk
 from typethon.typeck.any_copies import AnyCopies
 from typethon.typeck.any_values import AnyValues
 from typethon.typeck.assignments import VIEWED, Assignments, needs_optional
@@ -348,7 +349,7 @@ class Checker(
         )
 
     def calls_in(self, func: Func) -> list[ast.Call]:
-        nodes = list(ast.walk(func.node))
+        nodes = list(walk(func.node))
         made = [r[n].call for n in nodes if isinstance(n, ast.expr) for r in (self.rewrites, self.truths) if n in r]
         return [*(n for n in nodes if isinstance(n, ast.Call)), *made]
 

@@ -26,6 +26,7 @@ from typethon.diagnostics.errors import (
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit
 from typethon.syntax.astutil import assigned_names, bound_in, keep_written, placed
 from typethon.syntax.import_forms import module_reads
+from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, members
 from typethon.validate.generator_types import validate_generator
 from typethon.validate.imports import IMPORTED_MODULES
@@ -102,7 +103,7 @@ class Joined:
 
 
 def tagged(tree: ast.Module, file: int) -> None:
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if node._attributes:
             vars(node)["file"] = file
 
@@ -498,7 +499,7 @@ class Loader:
                 )
 
     def generators(self, unit: Unit, line: int) -> None:
-        for node in ast.walk(unit.tree):
+        for node in walk(unit.tree):
             if isinstance(node, ast.FunctionDef):
                 validate_generator(node, unit.imported, line)
 
@@ -577,7 +578,7 @@ class Loader:
         self.errors.abort_if_errors()
         statements = [future_import(), *self.hoisted, *body, *self.exports_statement(root, internal), *guard]
         for rank, node in enumerate(statements):
-            for part in ast.walk(node):
+            for part in walk(node):
                 if part._attributes:
                     vars(part)["rank"] = rank
         return Joined(ast.Module(statements, []), renames, 0)

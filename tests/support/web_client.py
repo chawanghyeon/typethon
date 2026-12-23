@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from support.native import build_program
 
-from typethon import driver
 from typethon.resolve.project import SCRIPT, script
 
 HOST = "127.0.0.1"
@@ -185,9 +185,7 @@ def start(command: list[str], port: int, log: Path, seconds: int = READY_SECONDS
 
 
 def build_native(program: Path, folder: Path) -> Path:
-    exe = folder / program.stem
-    driver.build(program.read_text(), exe, sanitize=True, count_allocs=True, origin=script(program))
-    return exe
+    return build_program(program.read_text(), folder, program.stem, origin=script(program))
 
 
 def start_native(exe: Path, log: Path, *options: str) -> Server:

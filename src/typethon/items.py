@@ -12,6 +12,7 @@ from typethon.syntax.astutil import (
     read_names,
     string_literal,
 )
+from typethon.syntax.walk import walk
 from typethon.validate.syntax import annotations, declares_exports, is_main_guard
 
 IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
@@ -46,7 +47,7 @@ def defined_by(node: ast.stmt) -> set[str]:
 
 
 def tokens(nodes: list[ast.expr]) -> set[str]:
-    texts = [string_literal(n) for e in nodes for n in ast.walk(e) if isinstance(n, ast.expr)]
+    texts = [string_literal(n) for e in nodes for n in walk(e) if isinstance(n, ast.expr)]
     return {token for text in texts if text is not None for token in IDENTIFIER.findall(text)}
 
 

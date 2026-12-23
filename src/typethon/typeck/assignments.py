@@ -53,6 +53,7 @@ from typethon.syntax.astutil import (
     subscripted_name,
     takes_slice,
 )
+from typethon.syntax.walk import children, walk
 from typethon.typeck.collect import (
     mismatch,
 )
@@ -91,7 +92,7 @@ def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
 def read_from(value: ast.AST) -> list[ast.Name]:
     if isinstance(value, ast.Name):
         return [value]
-    parts = [value.value] if isinstance(value, ast.Subscript) else ast.iter_child_nodes(value)
+    parts = [value.value] if isinstance(value, ast.Subscript) else children(value)
     return [name for part in parts for name in read_from(part)]
 
 
@@ -111,7 +112,7 @@ STORED = "a field or a list element"
 
 
 def quiet(e: ast.expr) -> bool:
-    nodes = list(ast.walk(e))
+    nodes = list(walk(e))
     calls = [n.func for n in nodes if isinstance(n, ast.Call)]
     return not any(isinstance(n, ast.Await) for n in nodes) and all(
         named(f, ("len", "str", "int", "sum")) for f in calls
@@ -390,7 +391,7 @@ class Assignments(CheckContext):
         root = access_path(target)[0]
         if not isinstance(root, ast.Name) or not self.gives_another(root, value):
             return
-        if any(isinstance(part, ast.expr) and part in self.unwrapped for part in ast.walk(target)):
+        if any(isinstance(part, ast.expr) and part in self.unwrapped for part in walk(target)):
             raise error_at(
                 value,
                 Code.INVALID_ASSIGNMENT,
@@ -399,7 +400,7 @@ class Assignments(CheckContext):
             )
 
     def gives_another(self, name: ast.Name, value: ast.expr) -> bool:
-        return self.is_among(name, [n.target for n in ast.walk(value) if isinstance(n, ast.NamedExpr)])
+        return self.is_among(name, [n.target for n in walk(value) if isinstance(n, ast.NamedExpr)])
 
     def is_among(self, name: ast.Name, others: list[ast.Name]) -> bool:
         return any(self.bindings.key(other) == self.bindings.key(name) for other in others)

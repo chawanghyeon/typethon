@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from support import cache
 from support.native import PANIC, TIMEOUT, build_extension, run_as_module, run_importing, run_native
 
 from typethon import driver
@@ -24,15 +25,15 @@ def origin_of(path: Path) -> Origin:
 
 def cpython_script(path: Path) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-    return subprocess.run(
-        [sys.executable, path.name],
-        cwd=path.parent,
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=TIMEOUT,
-    )
+
+    def run() -> subprocess.CompletedProcess[str]:
+        command = [sys.executable, path.name]
+        return subprocess.run(
+            command, cwd=path.parent, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
+        )
+
+    held = cache.digest_files(path.parent.rglob("*"), path.parent)
+    return cache.observed("cpython", (cache.host(), path.name, held), run)
 
 
 def rejected(path: Path) -> CompileError:

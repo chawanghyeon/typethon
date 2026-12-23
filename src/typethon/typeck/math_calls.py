@@ -1,5 +1,4 @@
 import ast
-import copy
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
@@ -7,6 +6,7 @@ from typethon.middle.conversions import MATH_ARITIES, MATH_CALLS, MATH_ROUNDING
 from typethon.middle.program import CallTarget, Intrinsic
 from typethon.middle.types import FLOAT, INT, ListT, Mode, NamedT, TupleT, Type, show
 from typethon.syntax.astutil import placed
+from typethon.syntax.walk import copied
 from typethon.typeck.context import CheckContext
 from typethon.typeck.methods import no_keywords
 
@@ -45,7 +45,7 @@ class MathCalls(CheckContext):
             self.bind_isclose(e, what)
         given = self.arguments.get(e, e.args)
         if name in ("gcd", "lcm") and len(given) > 2:
-            first = placed(ast.Call(copy.deepcopy(e.func), given[:2], []), e)
+            first = placed(ast.Call(copied(e.func), given[:2], []), e)
             e.args = [first, *given[2:]]
             return self.math_numeric(e, name, what)
         if name != "hypot":

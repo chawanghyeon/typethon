@@ -15,6 +15,7 @@ from typethon.syntax.astutil import (
     replaced_in,
     source_text,
 )
+from typethon.syntax.walk import Transformer, children, walk
 
 Comp = ast.ListComp | ast.SetComp | ast.DictComp
 IN_ORDER = (ast.Call, ast.keyword, ast.Attribute, ast.Subscript, ast.BinOp, ast.List, ast.Tuple, ast.Await)
@@ -57,7 +58,7 @@ def comprehension_steps(comp: Comp, name: str) -> ast.stmt:
     return inner
 
 
-class Swapped(ast.NodeTransformer):
+class Swapped(Transformer):
     def __init__(self, old: ast.expr, new: ast.expr) -> None:
         self.old, self.new = old, new
 
@@ -80,13 +81,13 @@ def first_evaluated(e: ast.AST) -> Comp | None:
         return e
     if not isinstance(e, IN_ORDER):
         return None
-    parts = [part for part in ast.iter_child_nodes(e) if isinstance(part, ast.expr | ast.keyword)]
+    parts = [part for part in children(e) if isinstance(part, ast.expr | ast.keyword)]
     first = next((part for part in parts if not plain(part)), None)
     return None if first is None else first_evaluated(first)
 
 
 def leaves(block: list[ast.stmt], ends: Exits) -> bool:
-    again = any(isinstance(n, ast.Continue) for s in block for n in ast.walk(s))
+    again = any(isinstance(n, ast.Continue) for s in block for n in walk(s))
     return not again and any(isinstance(s, ends) for s in block)
 
 
@@ -118,7 +119,7 @@ def keeps_source(body: list[ast.stmt], name: str) -> None:
             raise error_at(n, Code.INVALID_ASSIGNMENT, message, fix)
 
 
-class AsyncLoops(ast.NodeTransformer):
+class AsyncLoops(Transformer):
     def __init__(self, fresh: Callable[[], str]) -> None:
         self.fresh = fresh
 
@@ -163,7 +164,7 @@ class AsyncLoops(ast.NodeTransformer):
 
 def lower_async_loops(func: ast.FunctionDef, fresh: Callable[[], str]) -> None:
     AsyncLoops(fresh).generic_visit(func)
-    for n in ast.walk(func):
+    for n in walk(func):
         if is_async_comprehension(n):
             raise error_at(
                 n,

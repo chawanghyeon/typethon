@@ -1,7 +1,7 @@
 import random
 from pathlib import Path
 
-from support.native import GUARD, run_c, run_cpython, run_native
+from support.native import GUARD, SANITIZED, clean_output, run_built, run_cpython, run_native
 
 from typethon import driver
 
@@ -12,6 +12,11 @@ TEXTS = ["", "a", "b", "aab", "abab", "aaaaab", "bbaabaa"]
 DEPTH = 4
 PATTERNS = 80
 STEPS = "#define TT_RX_FREE_STEPS 4096"
+GIVEN_STEPS = """static int64_t given_steps;
+__attribute__((constructor)) static void read_steps(int argc, char **argv) {
+    given_steps = argc > 1 ? strtoll(argv[1], NULL, 10) : 4096;
+}
+#define TT_RX_FREE_STEPS given_steps"""
 LONG = 20_000
 HARD = f"""import re
 
@@ -46,10 +51,12 @@ def made(rng: random.Random, depth: int, atoms: tuple[str, ...] = ATOMS) -> str:
 
 
 def scanning(patterns: list[str]) -> str:
-    lines = ["import re", "", "", "def main() -> None:", f"    for text in {TEXTS!r}:"]
+    lines = ["import re"]
     for k, pattern in enumerate(patterns):
-        lines.append(f'        for m in re.finditer(r"{pattern}", text):')
-        lines.append(f"            print({k}, m.span(), m.groups(), m.lastindex)")
+        lines += ["", "", f"def scan_{k}(text: str) -> None:", f'    for m in re.finditer(r"{pattern}", text):']
+        lines.append(f"        print({k}, m.span(), m.groups(), m.lastindex)")
+    lines += ["", "", "def main() -> None:", f"    for text in {TEXTS!r}:"]
+    lines += [f"        scan_{k}(text)" for k in range(len(patterns))]
     return "\n".join(lines) + "\n" + GUARD
 
 
@@ -69,17 +76,17 @@ def main() -> None:
 {GUARD}"""
 
 
-def printed(code: str, steps: str, exe: Path) -> str:
+def printed(code: str, exe: Path) -> list[str]:
     assert STEPS in code
-    return run_c(code.replace(STEPS, f"#define TT_RX_FREE_STEPS ({steps})"), exe)
+    built = code.replace(STEPS, GIVEN_STEPS)
+    return [clean_output(done) for done in run_built(built, SANITIZED, exe, [[str(-(1 << 40))], [str(1 << 40)]])]
 
 
 def matches_as_cpython(source: str, tmp_path: Path) -> None:
     want = run_cpython(source)
     assert want.returncode == 0, want.stderr
     code = driver.to_c(source)
-    always = printed(code, "-((int64_t)1 << 40)", tmp_path / "always")
-    never = printed(code, "(int64_t)1 << 40", tmp_path / "never")
+    always, never = printed(code, tmp_path / "scan")
     assert always.splitlines() == never.splitlines()
     assert always.splitlines() == want.stdout.splitlines()
 

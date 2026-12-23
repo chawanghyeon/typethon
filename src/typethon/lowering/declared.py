@@ -2,6 +2,7 @@ import ast
 from collections.abc import Iterator
 
 from typethon.syntax.astutil import annotated_assign, functions_in, placed
+from typethon.syntax.walk import Transformer, children
 
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
@@ -11,7 +12,7 @@ def own_scope(func: ast.FunctionDef) -> Iterator[ast.AST]:
     while pending:
         node = pending.pop()
         yield node
-        pending += [child for child in ast.iter_child_nodes(node) if not isinstance(child, SCOPES)]
+        pending += [child for child in children(node) if not isinstance(child, SCOPES)]
 
 
 def position(node: ast.AST) -> tuple[int, int]:
@@ -47,7 +48,7 @@ def first_assignment(nodes: list[ast.AST], decl: ast.AnnAssign) -> ast.Assign | 
     )
 
 
-class Declared(ast.NodeTransformer):
+class Declared(Transformer):
     def __init__(self, annotations: dict[int, ast.expr], dropped: set[int]) -> None:
         self.annotations = annotations
         self.dropped = dropped

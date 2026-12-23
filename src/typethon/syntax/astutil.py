@@ -1,5 +1,4 @@
 import ast
-import copy
 from abc import ABC, abstractmethod
 from collections.abc import Collection, Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -8,6 +7,7 @@ from typing import TypeGuard, TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
+from typethon.syntax.walk import Transformer, children, copied, walk
 
 IMPURE = (ast.Call, ast.Await, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
 
@@ -36,7 +36,7 @@ def loads_from(stmt: ast.stmt, modules: Container[str | None]) -> TypeGuard[ast.
 
 
 def side_by_side(tree: ast.AST, twin: ast.AST) -> Iterator[tuple[ast.AST, ast.AST]]:
-    return zip(ast.walk(tree), ast.walk(twin), strict=True)
+    return zip(walk(tree), walk(twin), strict=True)
 
 
 def keep_written(tree: ast.AST, source: ast.AST) -> None:
@@ -62,7 +62,7 @@ def is_coroutine(node: ast.AST) -> bool:
 ASYNCIO_ERRORS = ("CancelledError", "TimeoutError")
 
 
-class CoroutineNodes(ast.NodeTransformer):
+class CoroutineNodes(Transformer):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         if node.attr in ASYNCIO_ERRORS and isinstance(node.value, ast.Name) and node.value.id == "asyncio":
             name = ast.copy_location(ast.Name(node.attr, node.ctx), node)
@@ -89,7 +89,7 @@ def source_at(source: str, at: ast.AST) -> list[ast.stmt]:
 
 
 def all_placed(tree: ast.Module, at: ast.AST) -> list[ast.stmt]:
-    for part in ast.walk(tree):
+    for part in walk(tree):
         placed(part, at)
     return tree.body
 
@@ -124,7 +124,7 @@ def field_name(field: ast.AnnAssign) -> str:
 
 
 def impure(e: ast.expr) -> bool:
-    return any(isinstance(n, IMPURE) for n in ast.walk(e))
+    return any(isinstance(n, IMPURE) for n in walk(e))
 
 
 Comprehension = ast.ListComp | ast.GeneratorExp | ast.SetComp | ast.DictComp
@@ -190,7 +190,7 @@ def unquoted(e: ast.expr) -> ast.expr:
 
 def parsed_at(text: str, at: ast.AST) -> ast.expr:
     made = ast.parse(text, mode="eval").body
-    for node in ast.walk(made):
+    for node in walk(made):
         keep_place(node, at, ("file", "rank"))
         ast.copy_location(node, at)
     return made
@@ -221,7 +221,7 @@ def read_as(nodes: Iterable[ast.AST], name: str) -> list[ast.Name]:
 
 
 def names_of(nodes: Iterable[ast.AST], name: str) -> list[ast.Name]:
-    return [n for node in nodes for n in read_as(ast.walk(node), name)]
+    return [n for node in nodes for n in read_as(walk(node), name)]
 
 
 def is_method(e: ast.Call, name: str) -> bool:
@@ -244,7 +244,7 @@ def int_literal(e: ast.expr) -> int | None:
 
 
 def indexed(seq: ast.expr, index: ast.expr, node: ast.AST) -> ast.Subscript:
-    return placed(ast.Subscript(copy.deepcopy(seq), index, ast.Load()), node)
+    return placed(ast.Subscript(copied(seq), index, ast.Load()), node)
 
 
 def assigned(name: str, value: ast.expr, node: ast.AST) -> ast.Assign:
@@ -331,7 +331,7 @@ def subscripted(name: str, item: ast.expr) -> ast.Subscript:
     return placed(ast.Subscript(loaded(name, item), item, ast.Load()), item)
 
 
-def replaced_in(body: list[ast.stmt], visitor: ast.NodeTransformer) -> list[ast.stmt]:
+def replaced_in(body: list[ast.stmt], visitor: Transformer) -> list[ast.stmt]:
     out: list[ast.stmt] = []
     for stmt in body:
         done = visitor.visit(stmt)
@@ -344,8 +344,8 @@ def loaded(name: str, node: ast.AST) -> ast.Name:
 
 
 def suspended_tries(node: ast.AST) -> list[ast.Try]:
-    tries = [n for n in ast.walk(node) if isinstance(n, ast.Try) and n.handlers]
-    return [t for t in tries if any(isinstance(y, ast.Yield) for s in t.body for y in ast.walk(s))]
+    tries = [n for n in walk(node) if isinstance(n, ast.Try) and n.handlers]
+    return [t for t in tries if any(isinstance(y, ast.Yield) for s in t.body for y in walk(s))]
 
 
 def cleans_up(node: ast.AST) -> bool:
@@ -379,7 +379,7 @@ def annotated_parts(node: ast.expr) -> tuple[ast.expr, list[ast.expr]]:
 def type_names(annotation: ast.expr | None) -> set[str]:
     if annotation is None:
         return set()
-    return {n.id for n in ast.walk(unquoted(annotation)) if isinstance(n, ast.Name)}
+    return {n.id for n in walk(unquoted(annotation)) if isinstance(n, ast.Name)}
 
 
 def subscripts(node: ast.Subscript) -> list[ast.expr]:
@@ -463,7 +463,7 @@ def blank(e: ast.expr) -> bool:
 
 
 def bound_in(node: ast.AST) -> tuple[set[str], set[str]]:
-    parts = list(ast.walk(node))
+    parts = list(walk(node))
     return {n.id for n in parts if is_store(n)}, {a.arg for a in parts if isinstance(a, ast.arg)}
 
 
@@ -473,7 +473,7 @@ def assigning(name: str, value: ast.expr, at: ast.AST) -> ast.Assign:
 
 def declaring(name: str, annotation: ast.expr | None, value: ast.expr, at: ast.AST) -> ast.Assign | ast.AnnAssign:
     made = assigning(name, value, at)
-    return made if annotation is None else annotated_assign(made, copy.deepcopy(annotation))
+    return made if annotation is None else annotated_assign(made, copied(annotation))
 
 
 def only_name(node: ast.Assign) -> ast.Name:
@@ -507,11 +507,11 @@ def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:
 
 
 def hide_locals(tree: ast.AST) -> None:
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
         names, given = bound_in(node)
-        for n in ast.walk(node):
+        for n in walk(node):
             if isinstance(n, ast.Name) and n.id in names - given and not n.id.startswith("$"):
                 n.id = f"$_{n.id}"
 
@@ -525,7 +525,7 @@ def hidden_name(e: ast.Call, prefix: str) -> str:
 
 
 def attributes_in(node: ast.AST) -> set[str]:
-    return {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
+    return {n.attr for n in walk(node) if isinstance(n, ast.Attribute)}
 
 
 def global_names(nodes: Iterable[ast.AST], kind: type[ast.Global | ast.Nonlocal] = ast.Global) -> set[str]:
@@ -533,7 +533,7 @@ def global_names(nodes: Iterable[ast.AST], kind: type[ast.Global | ast.Nonlocal]
 
 
 def parameter_names(args: ast.AST) -> set[str]:
-    return {a.arg for a in ast.walk(args) if isinstance(a, ast.arg)}
+    return {a.arg for a in walk(args) if isinstance(a, ast.arg)}
 
 
 def fixed_parameters(a: ast.arguments) -> list[ast.arg]:
@@ -577,7 +577,7 @@ def endless(stmt: ast.While) -> bool:
 
 
 def stops_while(stmt: ast.While) -> bool:
-    return endless(stmt) and not any(isinstance(n, ast.Break) for n in ast.walk(stmt))
+    return endless(stmt) and not any(isinstance(n, ast.Break) for n in walk(stmt))
 
 
 def stops_try(stmt: ast.Try, never: Container[ast.expr]) -> bool:
@@ -632,7 +632,7 @@ def is_moded(e: ast.AST) -> TypeGuard[ast.Subscript]:
 
 
 def functions_in(node: ast.AST) -> list[ast.FunctionDef]:
-    return [n for n in ast.walk(node) if isinstance(n, ast.FunctionDef)]
+    return [n for n in walk(node) if isinstance(n, ast.FunctionDef)]
 
 
 def all_leaves(exprs: Iterable[ast.expr]) -> list[ast.expr]:
@@ -692,7 +692,7 @@ def changes_part(n: ast.AST) -> TypeGuard[ast.Attribute | ast.Subscript]:
 
 
 def nodes_in(trees: Iterable[ast.AST]) -> list[ast.AST]:
-    return [n for tree in trees for n in ast.walk(tree)]
+    return [n for tree in trees for n in walk(tree)]
 
 
 def caught_classes(handler: ast.ExceptHandler) -> list[ast.expr]:
@@ -746,7 +746,7 @@ def bound_arguments(names: Iterable[str], call: ast.Call) -> dict[str, ast.expr]
     return dict(zip(names, call.args, strict=False)) | keyword_values(call)
 
 
-class OwnStatements(ast.NodeTransformer):
+class OwnStatements(Transformer):
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
         return node
 
@@ -754,13 +754,13 @@ class OwnStatements(ast.NodeTransformer):
         return node
 
 
-def visited(visitor: ast.NodeTransformer, e: ast.expr) -> ast.expr:
+def visited(visitor: Transformer, e: ast.expr) -> ast.expr:
     made = visitor.visit(e)
     assert isinstance(made, ast.expr)
     return made
 
 
-def visit_arguments(visitor: ast.NodeTransformer, call: ast.Call) -> None:
+def visit_arguments(visitor: Transformer, call: ast.Call) -> None:
     call.args = [visitor.visit(a) for a in call.args]
     for kw in call.keywords:
         kw.value = visitor.visit(kw.value)
@@ -773,7 +773,7 @@ def rows_listed(source: ast.expr) -> ast.expr:
 
 
 def stored_attributes(node: ast.AST) -> list[ast.Attribute]:
-    return [n for n in ast.walk(node) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)]
+    return [n for n in walk(node) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)]
 
 
 def with_return(node: ast.stmt, value: ast.expr) -> ast.FunctionDef:
@@ -848,7 +848,7 @@ def is_literal(e: ast.expr) -> bool:
     return isinstance(e.operand if isinstance(e, ast.UnaryOp) else e, ast.Constant)
 
 
-class NameMap(ast.NodeTransformer):
+class NameMap(Transformer):
     def __init__(self, names: Mapping[str, str]) -> None:
         self.names = names
 
@@ -858,10 +858,10 @@ class NameMap(ast.NodeTransformer):
 
 
 def comprehension_targets(e: Comprehension) -> set[str]:
-    return {n.id for g in e.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
+    return {n.id for g in e.generators for n in walk(g.target) if isinstance(n, ast.Name)}
 
 
-class ComprehensionScopes(ast.NodeTransformer, ABC):
+class ComprehensionScopes(Transformer, ABC):
     @abstractmethod
     def enter(self, node: Comprehension) -> None: ...
 
@@ -901,7 +901,7 @@ class ScopeMap(NameMap):
 
 
 def bound_names(func: ast.AST) -> set[str]:
-    caught = {h.name for h in ast.walk(func) if isinstance(h, ast.ExceptHandler) and h.name is not None}
+    caught = {h.name for h in walk(func) if isinstance(h, ast.ExceptHandler) and h.name is not None}
     return caught.union(*bound_in(func))
 
 
@@ -915,7 +915,7 @@ def first_return(func: ast.AST) -> ast.Return | None:
 
 def own_nodes(node: ast.AST) -> list[ast.AST]:
     found: list[ast.AST] = []
-    for child in ast.iter_child_nodes(node):
+    for child in children(node):
         found.append(child)
         if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
             found += own_nodes(child)
@@ -923,7 +923,7 @@ def own_nodes(node: ast.AST) -> list[ast.AST]:
 
 
 def parents_in(node: ast.AST) -> dict[ast.AST, ast.AST]:
-    return {child: parent for parent in ast.walk(node) for child in ast.iter_child_nodes(parent)}
+    return {child: parent for parent in walk(node) for child in children(parent)}
 
 
 def is_block(value: object) -> TypeGuard[list[ast.stmt]]:
@@ -931,22 +931,22 @@ def is_block(value: object) -> TypeGuard[list[ast.stmt]]:
 
 
 def calls_within(node: ast.AST) -> list[ast.Call]:
-    return [n for n in ast.walk(node) if isinstance(n, ast.Call)]
+    return [n for n in walk(node) if isinstance(n, ast.Call)]
 
 
 def loaded_names(node: ast.AST) -> set[str]:
-    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    return {n.id for n in walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
 
 
 def names_within(node: ast.AST) -> list[ast.Name]:
-    return [n for n in ast.walk(node) if isinstance(n, ast.Name)]
+    return [n for n in walk(node) if isinstance(n, ast.Name)]
 
 
 def read_names(e: ast.AST) -> set[str]:
-    return {n.id for n in ast.walk(e) if isinstance(n, ast.Name)}
+    return {n.id for n in walk(e) if isinstance(n, ast.Name)}
 
 
-class Shadowing(ast.NodeTransformer):
+class Shadowing(Transformer):
     def __init__(self) -> None:
         self.hidden: list[set[str]] = []
 

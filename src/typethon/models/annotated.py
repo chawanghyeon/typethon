@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -19,6 +18,7 @@ from typethon.models.source import immutable, parsed
 from typethon.openapi.schema import library_value
 from typethon.syntax.astutil import called, named, replaced_in, sole_argument, string_literal, tree_text
 from typethon.syntax.compile_time import STRING_METHODS, evaluated, single_return, unknown_part
+from typethon.syntax.walk import Transformer, copied, walk
 
 WHEN_USED = ("always", "json")
 CHECKS = "the name of a function of the program that takes the value and returns it, a lambda or a method of `str`"
@@ -64,7 +64,7 @@ class Target:
     called: ast.FunctionDef | None = None
 
 
-class KeptReturns(ast.NodeTransformer):
+class KeptReturns(Transformer):
     def __init__(self, param: str) -> None:
         self.param = param
 
@@ -101,7 +101,7 @@ def lambda_target(first: ast.Lambda, call: ast.Call) -> Target:
     if len(a.args) != 1 or a.vararg or a.kwonlyargs or a.kwarg or a.defaults or a.posonlyargs:
         message = f"the lambda of `{hook_name(call)}` takes the value and nothing else"
         raise error_at(first, Code.INVALID_ARGUMENTS, message)
-    return Target(a.args[0].arg, copy.deepcopy(first.body), None)
+    return Target(a.args[0].arg, copied(first.body), None)
 
 
 def function_target(first: ast.Name, found: ast.FunctionDef) -> Target:
@@ -218,7 +218,7 @@ def text_settings(f: FieldDecl, config: Config, hooks: Hooks) -> None:
     if not (lower or upper or least is not None or most is not None):
         return
     if kind_of(core_of(f.annotation)[0]) != "str":
-        if any(isinstance(n, ast.Name) and n.id == "str" for n in ast.walk(f.annotation)):
+        if any(isinstance(n, ast.Name) and n.id == "str" for n in walk(f.annotation)):
             where = f"`{f.name}` holds `str` inside another type, where pydantic applies the text settings too"
             raise error_at(f.node, Code.UNSUPPORTED_SYNTAX, where)
         return

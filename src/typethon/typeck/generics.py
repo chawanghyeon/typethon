@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
@@ -43,6 +42,7 @@ from typethon.syntax.astutil import (
     union_parts,
     unquoted,
 )
+from typethon.syntax.walk import children, copied, walk
 from typethon.typeck.collect import (
     Collector,
     Instance,
@@ -413,7 +413,7 @@ class Generics(Collector):
                 "copies, one per type",
             )
         self.depths[name] = depth
-        node = copy.deepcopy(self.lowered.templates[generic.name])
+        node = copied(self.lowered.templates[generic.name])
         node.name = name.removeprefix(f"{generic.owner}.") if generic.owner else name
         before = set(self.lowered.lifted)
         assert self.lowered.scope is not None
@@ -443,8 +443,8 @@ class Generics(Collector):
         names = {p for p, ann in func.patterns.items() if abstract_name(ann) == "Iterable"}
         if not names:
             return
-        parents = {child: parent for parent in ast.walk(func.node) for child in ast.iter_child_nodes(parent)}
-        for node in ast.walk(func.node):
+        parents = {child: parent for parent in walk(func.node) for child in children(parent)}
+        for node in walk(func.node):
             if isinstance(node, ast.Name) and node.id in names and not consumed(parents[node], node):
                 raise error_at(
                     node,
@@ -670,6 +670,6 @@ class Generics(Collector):
         owner = self.funcs.get(head)
         if owner is not None and owner is not func:
             return self.emitted(owner)
-        used = [n for n in ast.walk(func.node) if isinstance(n, ast.expr) and n in self.types]
+        used = [n for n in walk(func.node) if isinstance(n, ast.expr) and n in self.types]
         types = [*(p.type for p in func.params), func.ret, *(v.type for v in func.vars.values())]
         return not any(map(self.generic_in, [*types, *(self.types[n] for n in used)]))

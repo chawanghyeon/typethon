@@ -21,6 +21,7 @@ from typethon.middle.types import (
     temporal,
 )
 from typethon.syntax.astutil import placed, write_as
+from typethon.syntax.walk import Transformer
 
 CLASS_NAMES = ("date", "datetime", "time", "timedelta", "timezone")
 MODULE_EXPORTS = frozenset((*CLASS_NAMES, "UTC"))
@@ -217,7 +218,7 @@ def class_of(name: str, imported: frozenset[str]) -> str | None:
     return None
 
 
-class Rewriter(ast.NodeTransformer):
+class Rewriter(Transformer):
     def __init__(self, module: bool, imported: frozenset[str]) -> None:
         self.module = module
         self.imported = imported

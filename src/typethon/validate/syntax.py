@@ -54,6 +54,7 @@ from typethon.syntax.astutil import (
     type_names,
     unquoted,
 )
+from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import (
     DOCSTRING,
     Constant,
@@ -221,7 +222,7 @@ class Module:
         return {*PRIMS, *HIDDEN_TYPES, *self.definitions(), *self.type_names()}
 
 
-class NegativeLiterals(ast.NodeTransformer):
+class NegativeLiterals(Transformer):
     def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
         self.generic_visit(node)
         value = node.operand.value if isinstance(node.operand, ast.Constant) else None
@@ -232,10 +233,10 @@ class NegativeLiterals(ast.NodeTransformer):
 
 
 def shadows_math(func: ast.FunctionDef) -> bool:
-    return any((isinstance(n, ast.arg) and n.arg == "math") or (is_store(n) and n.id == "math") for n in ast.walk(func))
+    return any((isinstance(n, ast.arg) and n.arg == "math") or (is_store(n) and n.id == "math") for n in walk(func))
 
 
-class MathConstants(ast.NodeTransformer):
+class MathConstants(Transformer):
     def __init__(self) -> None:
         self.used: list[ast.Attribute] = []
 
@@ -266,7 +267,7 @@ DESCRIBED = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 def drop_docstrings(tree: ast.Module) -> None:
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, DESCRIBED) and is_docstring(node.body[0]):
             vars(node)[DOCSTRING] = ast.get_docstring(node, clean=False)
             node.body = node.body[1:] or [placed(ast.Pass(), node.body[0])]
@@ -326,7 +327,7 @@ def validate(
         validate_type_names(module)
     with errors.within():
         validate_context_imports(module, names)
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.FunctionDef):
             with errors.within():
                 validate_generator(node, names, module.import_line)
@@ -413,9 +414,9 @@ SETUP_STATEMENTS = (
 
 
 def declared_globals(tree: ast.Module) -> set[str]:
-    named = global_names(ast.walk(tree))
+    named = global_names(walk(tree))
     loading = [n for n in tree.body if isinstance(n, SETUP_STATEMENTS)]
-    steps = [n for top in loading for n in ast.walk(top) if isinstance(n, ast.AugAssign)]
+    steps = [n for top in loading for n in walk(top) if isinstance(n, ast.AugAssign)]
     return named | {n.target.id for n in steps if isinstance(n.target, ast.Name)}
 
 
@@ -499,7 +500,7 @@ def declares_type(node: ast.stmt, module: Module) -> bool:
 
 
 def validate_alias(node: ast.stmt, name: str, value: ast.expr, generic: bool, module: Module) -> None:
-    variables = [n for n in ast.walk(value) if named(n, module.type_vars)]
+    variables = [n for n in walk(value) if named(n, module.type_vars)]
     if generic or variables:
         raise error_at(
             variables[0] if variables else node,
@@ -627,7 +628,7 @@ def validate_base(node: ast.ClassDef, module: Module) -> None:
             f"`{name}` is generic, so a class extends one of its copies, as `{name}[int]` or `{name}[T]`",
         )
     parts = type_arguments(base, module.generic_classes[name])
-    found = [n.id for part in parts for n in ast.walk(unquoted(part)) if isinstance(n, ast.Name)]
+    found = [n.id for part in parts for n in walk(unquoted(part)) if isinstance(n, ast.Name)]
     params = tuple(dict.fromkeys(n for n in found if n in module.type_vars))
     if params:
         module.generic_classes[node.name] = params
@@ -695,7 +696,7 @@ def validate_exports(tree: ast.Module, module: Module) -> None:
 
 def annotations(tree: ast.AST) -> list[ast.expr]:
     found = type_annotations(tree)
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.AnnAssign) and is_field_call(node.value):
             found.append(node.value)
         if isinstance(node, ast.FunctionDef | ast.ClassDef):
@@ -712,13 +713,13 @@ def missing_import(node: ast.AST, module: str, name: str, line: int) -> CompileE
 
 
 def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -> None:
-    used = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in DECIMAL_NAMES]
+    used = [n for n in walk(tree) if isinstance(n, ast.Name) and n.id in DECIMAL_NAMES]
     spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values(), *module.markers.erased, *used]
     check_imported_names(spelled, names, module.import_line)
 
 
 def check_imported_names(spelled: list[ast.expr], names: set[str], line: int) -> None:
-    for part in (n for e in spelled for n in ast.walk(e)):
+    for part in (n for e in spelled for n in walk(e)):
         if isinstance(part, ast.Name) and part.id in IMPORTED_NAMES and part.id not in names:
             raise missing_import(part, IMPORTED_NAMES[part.id], part.id, line)
 
@@ -750,7 +751,7 @@ def validate_annotation_order(tree: ast.Module) -> None:
     later = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
     for node in tree.body:
         library = node.lineno < 1
-        for part in (n for e in eager_annotations(node) for n in ast.walk(e)):
+        for part in (n for e in eager_annotations(node) for n in walk(e)):
             if named(part, later) and not library:
                 line = first_statement(tree, is_docstring)
                 fix = future_fix(line)
@@ -765,7 +766,7 @@ def validate_annotation_order(tree: ast.Module) -> None:
 
 
 def validate_text(tree: ast.Module) -> None:
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and not utf8(node.value):
             raise error_at(node, Code.INVALID_SYNTAX, "a string cannot hold a lone surrogate; strings are UTF-8")
 
@@ -795,7 +796,7 @@ def validate_constant_value(
     earlier: str = "earlier module constants",
     enums: Mapping[str, Enumeration] | None = None,
 ) -> None:
-    none = next((part for part in ast.walk(value.value) if is_none(part)), None)
+    none = next((part for part in walk(value.value) if is_none(part)), None)
     if none is not None:
         raise error_at(none, Code.INVALID_CONSTANT, f"{what} cannot be None")
     validate_constant_shape(value.value, known, what, earlier, enums)
@@ -833,7 +834,7 @@ def builds_value(value: ast.expr, module: Module) -> bool:
 
 def member_parts(value: ast.expr, enums: Mapping[str, Enumeration]) -> set[ast.AST]:
     found: set[ast.AST] = set()
-    for e in ast.walk(value):
+    for e in walk(value):
         if isinstance(e, ast.Attribute) and named(e.value, enums):
             enum = enums[e.value.id].node
             if order_of(e) <= (order_of(enum)[0], enum.end_lineno or 0):
@@ -860,7 +861,7 @@ def validate_constant_shape(
             validate_constant_shape(item, known, what, earlier, enums)
         return
     members = member_parts(value, enums or {})
-    for part in [part for part in ast.walk(value) if part not in members]:
+    for part in [part for part in walk(value) if part not in members]:
         unknown = isinstance(part, ast.expr) and free_name(part, known)
         operator = getattr(part, "op", None)
         if not isinstance(part, CONSTANT_PARTS) or unknown or (operator and type(operator) not in CONSTANT_OPERATORS):
@@ -928,11 +929,11 @@ def collected(e: Comprehension) -> ast.expr:
 
 
 def folded(e: ast.expr) -> bool:
-    return all(isinstance(n, (*LITERAL_PARTS, ast.unaryop, ast.operator)) for n in ast.walk(e))
+    return all(isinstance(n, (*LITERAL_PARTS, ast.unaryop, ast.operator)) for n in walk(e))
 
 
 def frozen_displays(root: ast.AST) -> set[ast.Set]:
-    return {n for n in ast.walk(root) if isinstance(n, ast.Set) and len(n.elts) >= 3 and all(map(folded, n.elts))}
+    return {n for n in walk(root) if isinstance(n, ast.Set) and len(n.elts) >= 3 and all(map(folded, n.elts))}
 
 
 def validate_async_entry(tree: ast.Module, module: Module) -> None:
@@ -946,7 +947,7 @@ def validate_async_entry(tree: ast.Module, module: Module) -> None:
 
 
 def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:
-    return [n for n in ast.walk(func) if isinstance(n, ast.FunctionDef) and n is not func]
+    return [n for n in walk(func) if isinstance(n, ast.FunctionDef) and n is not func]
 
 
 def validate_plain_function(node: ast.FunctionDef, inferring: bool = False) -> None:
@@ -960,5 +961,5 @@ def stored_roots(targets: list[ast.expr]) -> set[str]:
 
 
 def index_names(targets: list[ast.expr]) -> set[str]:
-    subscripts = [n for t in targets for n in ast.walk(t) if isinstance(n, ast.Subscript)]
-    return {n.id for sub in subscripts for n in ast.walk(sub.slice) if isinstance(n, ast.Name)}
+    subscripts = [n for t in targets for n in walk(t) if isinstance(n, ast.Subscript)]
+    return {n.id for sub in subscripts for n in walk(sub.slice) if isinstance(n, ast.Name)}

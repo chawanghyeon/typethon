@@ -1,5 +1,4 @@
 import ast
-import copy
 import sys
 from dataclasses import dataclass, field
 
@@ -19,6 +18,7 @@ from typethon.syntax.astutil import (
     tree_text,
     unquoted,
 )
+from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import changes_self, is_field, linear_order, members, type_annotations
 
 SETTER = "__set_"
@@ -101,7 +101,7 @@ def flatten_protocol(node: ast.ClassDef, known: dict[str, ast.ClassDef]) -> None
     for base in reversed(node.bases):
         name = named_base(base)
         assert name is not None
-        extra = [copy.deepcopy(item) for item in known[name].body if member_name(item) not in taken]
+        extra = [copied(item) for item in known[name].body if member_name(item) not in taken]
         node.body = [*extra, *node.body]
         taken |= {member_name(item) for item in extra}
     node.bases = []
@@ -281,7 +281,7 @@ def hides_setter(node: ast.ClassDef, inherited: set[str]) -> None:
 
 
 def reject_stub_super(node: ast.ClassDef, mro: list[ast.ClassDef], markers: Markers) -> None:
-    for call in ast.walk(node):
+    for call in walk(node):
         if not (
             isinstance(call, ast.Attribute) and isinstance(call.value, ast.Call) and named(call.value.func, ("super",))
         ):
@@ -342,8 +342,8 @@ def protocol_parameters(func: ast.FunctionDef, protocols: set[str], type_vars: d
 
 
 def protocol_misuse(tree: ast.Module, protocols: set[str]) -> list[ast.Name]:
-    skipped = {id(n) for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for b in c.bases for n in ast.walk(b)}
-    skipped |= {id(c.func) for c in ast.walk(tree) if isinstance(c, ast.Call)}
+    skipped = {id(n) for c in walk(tree) if isinstance(c, ast.ClassDef) for b in c.bases for n in walk(b)}
+    skipped |= {id(c.func) for c in walk(tree) if isinstance(c, ast.Call)}
     quoted = [unquoted(r) for r in type_annotations(tree) if isinstance(r, ast.Constant)]
-    nodes = [*(n for n in ast.walk(tree) if id(n) not in skipped), *(n for q in quoted for n in ast.walk(q))]
+    nodes = [*(n for n in walk(tree) if id(n) not in skipped), *(n for q in quoted for n in walk(q))]
     return in_order(n for n in nodes if named(n, protocols))

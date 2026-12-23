@@ -72,6 +72,7 @@ max-complexity = 10
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--dist worksteal"
 
 [tool.ty.src]
 exclude = ["tests/ui", "tests/web", "tests/run/projects", "src/typethon/library"]
@@ -424,6 +425,7 @@ layers = [
     "arguments",
     "comprehensions",
     "astutil",
+    "walk",
 ]
 
 [[tool.importlinter.contracts]]

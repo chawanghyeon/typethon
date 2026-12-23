@@ -1,5 +1,4 @@
 import ast
-import copy
 import json
 import math
 from collections.abc import Collection, Mapping
@@ -31,6 +30,7 @@ from typethon.syntax.astutil import (
     undocumented,
     unquoted,
 )
+from typethon.syntax.walk import copied, walk
 from typethon.web.names import intrinsic_call
 from typethon.web.params import Function, is_mutable
 from typethon.web.stream import (
@@ -139,7 +139,7 @@ def untyped(ann: ast.expr | None) -> bool:
 
 
 def mentions(ann: ast.expr | None, names: set[str]) -> bool:
-    return ann is not None and any(named(n, names) for n in ast.walk(ann))
+    return ann is not None and any(named(n, names) for n in walk(ann))
 
 
 class RouteReturns(OwnStatements):
@@ -232,7 +232,7 @@ def handler_signature(made_node: Function, given: list[ast.arg], leading: list[a
 
 
 def opened(node: Function, spec: RouteSpec, typed: Mapping[str, str]) -> tuple[Function, list[ast.arg], list[ast.stmt]]:
-    made_node = copy.deepcopy(node)
+    made_node = copied(node)
     body = undocumented(made_node.body)
     return made_node, handler_arguments(made_node, spec, typed), body
 
@@ -256,7 +256,7 @@ def handler_of(node: Function, spec: RouteSpec, index: int, handling: Handling) 
         given = [a for a in given if a is not own]
     body = returned_at_once(body)
     if handling.live:
-        shadowed = bound_names(made_node) | parameter_names(made_node) | set(functions_by_name(ast.walk(made_node)))
+        shadowed = bound_names(made_node) | parameter_names(made_node) | set(functions_by_name(walk(made_node)))
         inlining = Inlining(handling.defs, shadowed)
         body = prepared(body, inlining)
         handling.inlined |= inlining.inlined

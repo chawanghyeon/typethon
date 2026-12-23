@@ -28,6 +28,7 @@ from typethon.syntax.astutil import (
     takes_slice,
 )
 from typethon.syntax.import_forms import unfold_imports
+from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant
 
 CLASSES = {"Pattern": "RePattern", "Match": "ReMatch", "error": "ReError", "PatternError": "ReError"}
@@ -207,7 +208,7 @@ class Rewriter(MatchCalls):
         return node
 
     def scoped(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> ast.AST:
-        params = [a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)]
+        params = [a.arg for a in walk(node.args) if isinstance(a, ast.arg)]
         self.enter(own_nodes(node), params)
         self.generic_visit(node)
         self.frames.pop()

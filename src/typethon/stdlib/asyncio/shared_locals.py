@@ -1,5 +1,4 @@
 import ast
-import copy
 from dataclasses import dataclass
 from itertools import takewhile
 from typing import TypeGuard
@@ -36,6 +35,7 @@ from typethon.syntax.astutil import (
     tree_text,
 )
 from typethon.syntax.import_forms import local_name
+from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import initializer
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -159,7 +159,7 @@ def binds(node: ast.AST, name: str) -> bool:
 
 def uses(node: ast.AST, name: str) -> list[ast.Name]:
     found: list[ast.Name] = []
-    for child in ast.iter_child_nodes(node):
+    for child in children(node):
         if named(child, (name,)):
             found.append(child)
         elif not (isinstance(child, SCOPES) and binds(child, name)):
@@ -182,11 +182,11 @@ def reads(holder: Function) -> set[str]:
 
 
 def assigned(func: Function) -> set[str]:
-    return {n.id for n in ast.walk(func) if is_store(n)}
+    return {n.id for n in walk(func) if is_store(n)}
 
 
 def callable_only(func: Function, holder: ast.AsyncFunctionDef) -> bool:
-    parts = list(ast.walk(func))
+    parts = list(walk(func))
     named = [n for n in parts if isinstance(n, ast.Name) and n.id == holder.name and isinstance(n.ctx, ast.Load)]
     calls = [n for n in parts if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == holder.name]
     return len(named) == len(calls) and not holder.args.posonlyargs and not holder.decorator_list
@@ -235,7 +235,7 @@ def display_text(value: ast.expr) -> str | None:
 
 
 def used_in(holder: Function, targets: dict[str, list[ast.Name]]) -> set[str]:
-    inside = {id(n) for n in ast.walk(holder)}
+    inside = {id(n) for n in walk(holder)}
     return {name for name, found in targets.items() if any(id(u) in inside for u in found)}
 
 
@@ -280,7 +280,7 @@ def home_of(func: Function, creation: ast.stmt, used: list[ast.Name], parents: P
     at = creation
     while parents[at] is not func:
         block = block_of(at, parents)
-        inside = {id(n) for s in block[block.index(at) :] for n in ast.walk(s)}
+        inside = {id(n) for s in block[block.index(at) :] for n in walk(s)}
         if all(id(u) in inside for u in used):
             return at
         above = parents[at]
@@ -315,7 +315,7 @@ def kept_closure(func: Function, closure: ast.AST, parents: Parents) -> bool:
         return not (keyed or called_name(above) in ("map", "filter"))
     if not isinstance(closure, ast.FunctionDef):
         return False
-    read = [n for n in ast.walk(func) if named(n, (closure.name,))]
+    read = [n for n in walk(func) if named(n, (closure.name,))]
     return any(not is_call_of(parents[n], n) or scope_of(func, n, parents) is not func for n in read)
 
 
@@ -326,7 +326,7 @@ def outlived(func: Function, used: list[ast.Name], parents: Parents) -> bool:
 
 def mentions(tree: ast.AST, gone: list[Function], modules: set[str]) -> set[str]:
     skipped = {id(n) for n in nodes_in(gone)}
-    left = [n for n in ast.walk(tree) if id(n) not in skipped]
+    left = [n for n in walk(tree) if id(n) not in skipped]
     members = {n.attr for n in left if isinstance(n, ast.Attribute) and not named(n.value, modules)}
     return members | set(plain_names(left))
 
@@ -337,7 +337,7 @@ def class_names(cls: ast.ClassDef) -> set[str]:
 
 def liftable(cls: ast.ClassDef, method: Function) -> bool:
     names = loaded_names(method)
-    hidden = [n for n in ast.walk(method) if isinstance(n, ast.Attribute) and n.attr.startswith("__")]
+    hidden = [n for n in walk(method) if isinstance(n, ast.Attribute) and n.attr.startswith("__")]
     signature = loaded_names(method.args) | (loaded_names(method.returns) if method.returns is not None else set())
     plain = not method.decorator_list and bool(method.args.args) and not method.args.posonlyargs
     bound = method.name.startswith("__") or bool(names & {"super", "__class__", "Self"})
@@ -390,7 +390,7 @@ class Plan:
         return [self.created(stmt, name), release, assigning(slot, loaded(name, stmt), stmt), *self.opened[name]]
 
 
-class Slots(ast.NodeTransformer):
+class Slots(Transformer):
     def __init__(self, tables: dict[int, str], fields: dict[int, str]) -> None:
         self.tables = tables
         self.fields = fields
@@ -419,7 +419,7 @@ class Sharing:
         self.originals: dict[str, tuple[ast.stmt, Function]] = {n: (f, f) for n, f in self.functions.items()}
         self.replaced = {
             n.attr
-            for f in ast.walk(tree)
+            for f in walk(tree)
             if isinstance(f, FUNCTIONS) and f.name != "__init__"
             for n in own_nodes(f)
             if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)
@@ -432,19 +432,19 @@ class Sharing:
     def run(self) -> None:
         self.take_methods()
         self.learn_needs()
-        for func in [n for n in ast.walk(self.tree) if isinstance(n, FUNCTIONS)]:
+        for func in [n for n in walk(self.tree) if isinstance(n, FUNCTIONS)]:
             self.scan(func)
         if self.cells:
             self.retire()
             self.declare()
 
     def take_methods(self) -> None:
-        based = {root_name(b) for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef) for b in n.bases}
+        based = {root_name(b) for n in walk(self.tree) if isinstance(n, ast.ClassDef) for b in n.bases}
         for cls in self.classes.values():
             if cls.name in based or cls.bases or cls.keywords or getattr(cls, "type_params", []) or not self.plain(cls):
                 continue
             for method in [m for m in cls.body if isinstance(m, FUNCTIONS) and liftable(cls, m)]:
-                made = copy.deepcopy(method)
+                made = copied(method)
                 made.name = f"{cls.name}.{method.name}"
                 made.args.args[0].annotation = loaded(cls.name, method)
                 self.functions[made.name] = made
@@ -551,7 +551,7 @@ class Sharing:
         if found is None or (isinstance(found, ast.FunctionDef) and found.name not in self.needs):
             return None
         local = {n.name for n in own_nodes(func) if defines(n)} | parameter_names(func.args)
-        return None if found.name in local or has_yield(list(ast.walk(found))) else found
+        return None if found.name in local or has_yield(list(walk(found))) else found
 
     def share_arguments(self, scene: Scene, target: ast.Call, spawned: bool) -> None:
         callee = self.callee(scene.func, target)
@@ -597,7 +597,7 @@ class Sharing:
 
     def new_cell(self, name: str, creation: Creation, shape: ast.expr) -> Cell:
         given = creation.annotation if isinstance(creation, ast.AnnAssign) else shape
-        cell = Cell(len(self.cells) + 1, copy.deepcopy(given))
+        cell = Cell(len(self.cells) + 1, copied(given))
         self.cells.append(cell)
         self.errors.renames[cell.table] = name
         return cell
@@ -634,7 +634,7 @@ class Sharing:
         return shape
 
     def creation(self, func: Function, name: str, parents: Parents) -> Creation | None:
-        rebound = global_names(ast.walk(func), ast.Global) | global_names(ast.walk(func), ast.Nonlocal)
+        rebound = global_names(walk(func), ast.Global) | global_names(walk(func), ast.Nonlocal)
         made = stores(func, name)
         if name in parameter_names(func.args) or name in rebound or len(made) != 1:
             return None
@@ -774,7 +774,7 @@ class Sharing:
             return known
         name = f"{callee.name.replace('.', '_')}_asyncio{len(self.clones) + 1}"
         self.clones[key] = name
-        made = copy.deepcopy(callee)
+        made = copied(callee)
         made.name = name
         for param in fixed_parameters(made.args):
             if param.arg in chosen:
@@ -818,5 +818,5 @@ class Sharing:
 
 
 def share_locals(tree: ast.Module, errors: Diagnostics) -> None:
-    if any(isinstance(n, ast.Attribute) and n.attr in SPAWNING for n in ast.walk(tree)):
+    if any(isinstance(n, ast.Attribute) and n.attr in SPAWNING for n in walk(tree)):
         Sharing(tree, errors).run()

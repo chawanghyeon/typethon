@@ -3,6 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import FILE_START, Diagnostics, error_at, error_in, help_only
 from typethon.syntax.astutil import every_arg, named, names_of, own_nodes, placed, read_as
+from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import CONTEXT_METHODS, methods_of
 from typethon.validate.generator_types import yields
 from typethon.validate.syntax import Module, is_generic, nested_functions
@@ -80,7 +81,7 @@ def assigned_directly(nodes: list[ast.AST]) -> set[int]:
 
 
 def read_by_nested(func: ast.FunctionDef, name: str) -> bool:
-    scopes = [*nested_functions(func), *(n for n in ast.walk(func) if isinstance(n, ast.Lambda))]
+    scopes = [*nested_functions(func), *(n for n in walk(func) if isinstance(n, ast.Lambda))]
     return any(names_of([scope], name) for scope in scopes)
 
 
@@ -100,7 +101,7 @@ def global_problem(func: ast.FunctionDef, name: str, at: ast.Global, module: Mod
     return next((text for found, text in problems if found), None)
 
 
-class GlobalsToPass(ast.NodeTransformer):
+class GlobalsToPass(Transformer):
     def visit_Global(self, node: ast.Global) -> ast.stmt:
         return placed(ast.Pass(), node)
 

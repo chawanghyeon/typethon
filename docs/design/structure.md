@@ -1,0 +1,459 @@
+# Target structure
+
+This is the plan that brings the compiler in line with the Concept in `CLAUDE.md`. It was read against commit `b6796428` and
+merges three designs, the objections to each and six surveys. Paths without a leading folder of the repository are under the
+package `typethon`. Counts are text matches by `rg`, `fd` and `wc`, or come from the surveys; "unchecked" marks what nobody has run.
+The status column of section 6 is updated at each merge.
+
+## 1. The decision
+
+1. A function's first line becomes one frozen record, `Signature`. A body is checked against signatures alone, once.
+2. The 28 tables of `middle/modes.py` leave the compile path. A missing contract is an error that carries its edit.
+3. `check --fix` writes contracts from those errors in its own package, `fix/`. The compile path cannot import it.
+4. Each library is one folder, `libraries/NAME/`: record, typethon source, C headers, hooks. Deleting it removes only that library.
+5. The core receives libraries as data from one registry. `typeck`, `mir` and `codegen` name none of them.
+6. A C function is declared as a typethon signature without a body, with the same `inout`, `own` and `borrow` as any function.
+7. `Any`, its JSON text and `TypedDict` are language, by rule 4 and because they define types. The `json` module is a library.
+8. `Checker` with its 26 mixins and the seven-class MIR builder become a state record and functions.
+9. Runs that need no rule change go first, because every test pays for them. Then contracts and libraries go side by side.
+10. A stage returns a new frozen record. No stage writes into the record of an earlier one, and `driver.py` has no loop.
+
+## 2. Folders
+
+A package imports only those below it in the target list. Names that already say what they hold are kept, so a rename that serves
+no criterion is not done.
+
+```
+cli, backend, serve    entry points
+fix/                   new: contracts and types written into the source; only cli.py imports it
+driver.py, link.py     the stages in order; the C compiler with the flags the headers declare
+libraries/             new: one folder per library, and registry()
+typeck/                bodies: types and uses
+declare/               new: classes, signatures and module names, before any body
+codegen/  lowering/  mir/  resolve/  expand/  validate/
+middle/                records between stages, types, the record types of a library
+syntax/                tree helpers and the four shared tables: imports, scopes, arguments, contracts
+diagnostics/
+builtin/               new: typethon source of builtin types that need it: the class behind Any
+runtime/               C of the language itself
+```
+
+| today | files, lines | target |
+|---|---|---|
+| `driver.py`, `items.py` | 2 | `driver.py` without loops; the C compiler call in `link.py`; `items.py` deleted |
+| `middle/` | 16, 4,620 | `modes.py` deleted; `program.py` split into `signatures.py`, `typed_body.py`, `calls.py`; new `library.py`; `datetimes.py`, `decimals.py`, `fs.py`, `system.py`, `regex_compile.py`, `url_types.py`, `web_model.py` to their libraries |
+| `typeck/` | 41, 13,250 | `collect.py` and the collecting half of `check.py` to `declare/`; `inferred_params.py` deleted; `any_values.py`, `any_copies.py` become `edge.py`; `typed_dict_calls.py` becomes `typed_dicts.py`; `web_calls`, `sqlite_calls`, `system_calls`, `fs_calls`, `native_calls`, `pattern_calls`, `math_calls`, `temporals`, `decimal_check`, `dataclass_calls`, `library_objects` leave for libraries; the rest become functions |
+| `mir/` | 20, 7,604 | `build*.py` become `build/`, a state record and functions; new `locals.py`; `effects.py` shrinks to `summaries.py`; `borrowck.py` split into accesses, `moves.py` and `report.py` |
+| `codegen/` | 35, 8,323 | `json.py`, `json_names.py` become `edge.py`, the text of builtin types and classes; new `natives.py`; `http`, `models`, `dump_specs`, `email`, `password`, `digest`, `re`, `regex`, `sync`, `sqlite`, `web`, `web_files`, `web_readers` to libraries |
+| `lowering/` | 19, 4,621 | `system_rewrite.py` to `os`, `sys` and `logging`; `stores.py` and `walks.py` deleted; the rest stays |
+| `resolve/` | 6, 1,460 | stays; new `library.py`, which adds the source of an imported library; `constant_arguments.py` to `pydantic` |
+| `expand/` | 11, 2,735 | keeps `decorators.py`, `enum_lower.py`, `flag_lower.py`; new `run.py`; `context_forms`, `struct_forms`, `fs_lower`, `total_ordering`, `dataclass_funcs`, `dataclass_tools` to libraries; `module_names.py` joins `syntax/imports.py` |
+| `validate/` | 13, 3,236 | stays, without library names; `imports.py` asks the registry; `function_rules.py` keeps only `global` |
+| `syntax/` | 8, 1,372 | `astutil.py` split by job; `import_forms.py` becomes `imports.py`; new `scopes.py`, `contracts.py`, `walk.py` |
+| `stdlib/`, `library/` | 47, 13,128; 25, 6,477 | `libraries/`, one folder per Python module, as listed below |
+| `web/`, `openapi/` | 35, 9,905; 7, 1,916 | `libraries/fastapi/`; `web/json_value.py` to `builtin/`; `openapi/schema.py` to `pydantic` |
+| `models/` | 23, 5,275 | `libraries/pydantic/`; `settings.py` to `pydantic_settings`; `typed_dicts.py` into the checker |
+| `runtime/` | 80 headers, 28,571 | keeps `core/`, `objects/`, `system/file.h`, the event loop with spawn and join, and `json/json.h`, `validate.h`; every other header moves to the library that declares it |
+
+Library folders, with the libraries each one needs:
+
+| folders | needs |
+|---|---|
+| `bisect`, `calendar`, `configparser`, `fnmatch`, `heapq`, `io`, `itertools`, `operator`, `string`, `textwrap`, `struct`, `contextlib`, `math`, `time`, `random`, `sys`, `logging`, `signal`, `argparse`, `uuid`, `decimal`, `datetime` (with `zoneinfo`), `collections`, `functools`, `re`, `asyncio`, `digest` (`hashlib`, `hmac`, `secrets`, `base64`), `passwords` (`bcrypt`, `pwdlib`, `passlib`), `sqlite3`, `json`, `dataclasses` (`replace`, `astuple`, `asdict`, `fields`), `filesystem` (natives only), `urllib_parse` | none known; the static check of section 8 finds a missing one |
+| `os`, `pathlib`, `shutil`, `glob`, `tempfile`, `subprocess`, `gzip`, `zlib`, `platform`, `getpass`, `csv` | `filesystem` |
+| `statistics`; `tomllib`; `anyio`; `jwt` | `math`; `json`; `asyncio`; `digest`, `json` |
+| `http_client`; `httpx`, `requests`, `urllib_request` | `json`, `asyncio`; `http_client`, and `urllib_parse` for the last |
+| `pydantic`; `pydantic_settings`; `sqlmodel` | `json`, `re`; `pydantic`; `pydantic`, `sqlite3` |
+| `fastapi` (with `starlette`) | `pydantic`, `json`, `asyncio`, `digest`, `gzip`, `re` |
+
+## 3. Data between stages
+
+```
+SourceFiles -> Joined -> Expanded -> Declarations -> TypedBody* -> MirBody* -> BorrowReport* -> CProgram
+```
+
+| record | made by | holds | replaces |
+|---|---|---|---|
+| `SourceFiles` | `resolve/project.py` | text and tree of each file, read once | reading files again on every run |
+| `Joined` | `resolve/project.py` | one tree, files, renames | the same record, made once |
+| `Expanded` | `expand/run.py` | items with their origin (program, library or generated), the libraries in use, one typed data object per library | 38 calls in `driver.library_stages` and `driver.stages`; the test `errors.shown` for "is this library code"; ten library fields of `Program` |
+| `Declarations` | `declare/run.py` | class table in base order, `Signature` of each function, constants, module names, failed items | `Module` (35 fields), half of `Program` (62 fields), `Modes` |
+| `TypedBody` | `typeck/body.py` | types, uses, calls and conversions of one function | side tables shared by all bodies; `mir/build.into_json`, which edits them while it reads |
+| `MirBody` | `mir/build/` | today's `mir/body.py:Body` | unchanged |
+| `BorrowReport` | `mir/borrowck.py` | copies to place, errors, missing contracts | `Wanted` (12 fields) |
+| `CProgram` | `codegen/emit_program.py` | text, headers, link flags | the text searches in `driver.compile_c` |
+
+```python
+class Param:
+    name: str
+    type: Type
+    mode: Mode
+    kind: ParamKind
+    default: ast.expr | None
+
+
+class Signature:
+    name: str
+    params: tuple[Param, ...]
+    result: Type
+    lends: bool
+    changes: frozenset[str]
+    flavor: Flavor
+    owner: str | None
+    origin: Origin
+    native: Native | None
+
+
+class Missing:
+    function: str
+    subject: ParamSlot | ResultSlot | FieldSlot | ModuleSlot
+    contract: Contract
+    because: Span
+    handed_from: tuple[ParamSlot, ...]
+```
+
+- `Signature` is read by one reader, `syntax/contracts.py`, the only file that names `inout`, `own` and `borrow`.
+- A default is kept as an expression and typed later as a small body, so `declare/` never calls the checker.
+- The module body is a body too, and is checked first. It gives the type of `NAME = Thing()`; an empty `{}` or `[]` states its type.
+- Generic instances and library functions enter one queue when a body asks for them. Each name enters once.
+- A failed class, signature or constant stays in `Declarations.failed`. A name that refers to it has the unknown type and gives no
+  second message. Each hook and stage reports a failed item and goes on, which replaces 39 calls of `abort_if_errors`.
+- Records about bodies hold no library field. A library's data is `Expanded.data[library]`, and only that library reads it.
+
+The checker's state is one object, `FnCtxt`, and no method of it decides anything. It holds `declared`, `signature`, `body` (the output),
+`flow` (narrowing, loops), `open_types` (types not known yet), `enter: Entries`, `libraries`, `instances` (a queue) and `errors`.
+
+A rule is a function `infer_BinOp(cx, node)` in the file of its job, and one table maps node kinds to functions. A module imports
+the modules below it; `Entries` holds the calls that lead back up: `expr`, `block`, `condition`, `coerce`, `call`, `invoke`,
+`child`. Five low modules come first (`variables`, `lineage`, `open_types`, `narrowing`, `arguments`), which by name counts lowers
+the pairs of files that call each other from 59 to 8. `displays` and `loops` merge; the other 7 go through `Entries`. A lambda or nested
+function gets a child `FnCtxt`, which replaces `check.py:aside`. The MIR builder has the same shape with `BodyBuilder`.
+
+## 4. The library extension point
+
+`libraries/__init__.py:registry()` returns one `Library` per folder, and only `driver.py` calls it. `middle/library.py` holds the types,
+all frozen data classes, as are the records of section 3. `Site`, `Unit`, `TypeFacts`, `Layout` and `TypedView` are protocols the core implements; `CText` is a call and its definitions.
+
+```python
+class Library:
+    name: str
+    modules: Mapping[str, str]
+    needs: tuple[str, ...] = ()
+    headers: tuple[Header, ...] = ()
+    refused: Mapping[str, Refusal] = field(default_factory=dict)
+    hooks: str | None = None
+
+
+class Header:
+    file: str
+    needs: tuple[str, ...] = ()
+    link: tuple[str, ...] = ()
+
+
+class Hooks(Generic[D]):
+    data: Callable[[], D]
+    expand: tuple[Expand[D], ...] = ()
+    call: Mapping[str, Callable[[Site, D], ast.expr | Refusal | None]] = field(default_factory=dict)
+    derived: Mapping[str, Derived[D]] = field(default_factory=dict)
+    codec: Mapping[str, Codec[D]] = field(default_factory=dict)
+    finish: Callable[[TypedView, D, Diagnostics], None] | None = None
+    tables: Mapping[str, Callable[[D], str]] = field(default_factory=dict)
+    entry: Entry[D] | None = None
+
+
+class Expand(Generic[D]):
+    claims: tuple[str, ...]
+    apply: Callable[[Unit, D], None]
+    after: tuple[str, ...] = ()
+
+
+class NativeCall:
+    types: tuple[Type, ...]
+    literals: tuple[object, ...]
+    expected: Type | None
+
+
+class Derived(Generic[D]):
+    accepts: Callable[[NativeCall, D, TypeFacts], Refusal | None]
+    emit: Callable[[Layout, NativeCall, D], CText]
+    calls: Callable[[NativeCall, D], tuple[str, ...]]
+
+
+class Entry(Generic[D]):
+    source: Callable[[Unit, D], str]
+    main: Callable[[Layout, D], CText]
+    concurrent: bool
+```
+
+`modules` maps a Python module to the source file that defines its names. `hooks` names a module that is imported only when the
+program uses the library. Most libraries have no hooks: their source and signatures are enough.
+
+```python
+@native("tt_sqlite_step", header="sqlite3.h")
+def step(handle: inout[Handle]) -> bool: ...
+
+
+@native(derived="row")
+def row(handle: inout[Handle]) -> T: ...
+
+
+@opaque("tt_Decimal", header="decimal.h", immutable=True, key=True, ordered=True, number=True)
+class Decimal:
+    @native("tt_dec_add")
+    def __add__(self, other: Decimal | int) -> Decimal: ...
+```
+
+| point | rule |
+|---|---|
+| native | an ordinary signature, checked by the ordinary call path. `async def` with `future=` declares a C future. `raises=False` says it cannot fail |
+| opaque type | `Decimal`, `UUID`, dates and handles keep today's C struct and C calls. Traits sit on the class, and `types.immutable`, `is_copy`, `hashable` and `ordered` read them in place of lists of names |
+| only in library source | `@native`, `@opaque`, several definitions of one name, comparison with another type, a type variable that stands only in the result, an exception with two bases. The reader refuses each in a program, so no language rule is added |
+| `expand` | runs before types and only when a claimed name is used, looked up in the import table. The library that writes code for another runs before it, so the order is the reverse of `needs`; `after` settles the rest. `apply` reports a failed item to `Unit` and goes on |
+| `call` | keyed by qualified name, such as `sqlite3.Cursor.fetchone`; sees argument types and the expected type. It returns an expression of calls, names, constants, fields and conditionals, which the checker then checks. It cannot return a lambda or a comprehension, since lowering is over, and cannot write to a record |
+| `derived` | C made per call. `literals` is part of the key, so two web parameters of one type get two readers. `accepts` refuses while typing, with the library's own fix. `calls` names the program functions the C calls back |
+| `codec` | how an opaque type or a model class is read from and written as JSON text; `codegen/edge.py` holds builtin types and asks for the rest |
+| `finish` | after types: pydantic builds its schemas and checks frozen models. It reads the program and may only add errors |
+| `entry` | FastAPI's route table and `main`; `concurrent` says that every function may run during an `await` |
+| data | `D` is a dataclass of the library. A library may import the modules of those it `needs`, and no other |
+
+Language forms are not libraries. `expand/run.py` first runs decorators, enums and flags, then the libraries in use, then adds source.
+`async def`, `await`, spawn, join and "wait until C says ready" are language. `create_task`, `gather` and `wait_for` are names of the
+`asyncio` library over them.
+
+## 5. Contracts
+
+| written in the source | missing: the error's edit | kind |
+|---|---|---|
+| `x: inout[T]`, `self: inout[Self]` | wrap the annotation, or add one to a bare `self` | safe |
+| `x: own[T]`, `own[Callable[...]]` | wrap the annotation | safe |
+| `-> borrow[T]` for a part of a parameter | wrap the result | safe |
+| `global NAME` in the function that changes the value, also in place | the line after the docstring | safe |
+| type of a parameter, result or field, `-> None` and `-> NoReturn` included | the type the check worked out, when it is one type | safe |
+| type of an empty module table | the type of the first store | safe |
+| `x: dict[str, Any] = {...}` for a display of mixed values | the annotation | safe |
+| `item = d[k]` after `d[k] = item`, when `item` is used again | that line; the key goes into a variable first when it is not plain | safe |
+| `.copy()` where a value is used after it was handed over | the copy | unsafe: CPython then holds two objects |
+| result of a FastAPI route | `-> T`, and `response_model=None` when the decorator names no model, because FastAPI reads the annotation as the model | safe |
+| type of a route parameter | the type `web/classify.py` picks today | unsafe: the OpenAPI document gains a type |
+
+An edit adds the imports it needs, `from __future__ import annotations` included. A safe edit changes nothing CPython prints.
+
+**What the compile path does.** It reads signatures, checks each body once and reports every `Missing` as an error. It holds no table of
+what a body suggested about a signature. These readings of the six rules are decided:
+
+- A contract is trusted as written. The result of a `borrow` function keeps every argument borrowed that can change and is not `own`.
+- What an `inout` parameter lends may be changed; what a read-only parameter lends may not. The hidden `$change` copies go.
+- A temporary may be given to `inout[T]`, written or not, since nothing else can see it.
+- A new value for a parameter (`text = text.strip()`) needs no contract: it does not change what was given.
+- An override writes its base's contract, and the definition is checked, since a call through the base trusts the base's line.
+- Setters, `__setitem__` and `__delitem__` write `self: inout[Self]` (14 places in `tests/run`, `tests/ui` and the solutions).
+  `__init__` and `__post_init__` do not: the object is being made, so no caller gave it.
+- `main` and `__init__` write `-> None`; 15 definitions in the tests and solutions leave it out on one line.
+- A field first set in `__init__` writes its type there: about 251 places in the task solutions and 259 in `tests/run`, an upper bound.
+- `app.state.NAME` is a field and is typed where it is first set: 16 places in 8 files.
+- A `re.Match` parameter gives `str | None` for each group. Which pattern it came from is followed inside one function only.
+- A new list whose items belong to someone else has no written form, so it is rejected and the error shows the copy. This removes
+  `viewing`: 1 of 87 solutions, 4 files of `tests/run/ownership`, and 43 `view_*` cases of `tests/ui/ownership` that change their error.
+- A route function follows the same rules; `web/params.py` reads contracts through `syntax/contracts.py`.
+
+**Inside one function** nothing is written and nothing is checked twice:
+
+| today's table | one-pass form |
+|---|---|
+| `taking`, `lent` | an immutable value is copied where a borrow would conflict; the borrow report lists the copies, `mir/copies.py` places them |
+| `borrowing`, `owning` | the checker records `Use.BIND`; `mir/locals.py` picks the form of the local by the table below |
+| `optional` | `x = None` opens a type that the next assignments settle before the first use; otherwise the error writes `x: T \| None = None` |
+| `unstable` | a loop head drops the narrowing of each name the loop assigns |
+| `computed` | an expression needed twice always goes through a temporary |
+| `reshaped`, `keyed` | decided where the type is known: the writer of a route's answer, and `typeck/typed_dicts.py` |
+| `shared` | a fixpoint inside `check_borrows`, until question 3 is answered |
+
+| values assigned to a local | form | changed through it | moved out of it |
+|---|---|---|---|
+| only places | a borrow | when each source may be changed | error, edit `.copy()` |
+| only new values | an owner | yes | yes |
+| both, immutable type | an owner; a place is copied | no change exists | copied |
+| both, type that can change | a pointer to the place or to a hidden owner | when each place may be changed | where dataflow proves it owns; otherwise the error above |
+
+**What `--fix` does.** It checks, closes the set of `Missing` over callers that hand a parameter on and over overrides, writes every
+edit, and checks again until a round writes nothing. The limit of 10 rounds goes. Until the repository is converted, today's loop is kept as
+`fix/learned.py`, a second engine. The two must propose the same edits on every source before the loop is deleted.
+
+## 6. Steps
+
+One row is one small PR, or one PR per item where it says "each". **(p)** marks steps that agents may do at the same time as the other
+(p) steps of that part, on files that do not overlap. The coordinator alone runs programs and edits `driver.py`, `pyproject.toml`,
+`docs/internals/architecture.md` and single lines in `typeck/callee.py`, which agents hand over as text.
+
+"Same C" compares the C and the errors of programs before and after in a normal form: definitions sorted, numbered names replaced by their
+content. A sample runs after each edit, all programs once per merge. Every step also passes `scripts/check --quick`; the full check runs
+once before a merge to `main`, which may hold several steps.
+
+### Part A: safety net
+
+| step | files | deletes | verified by | status |
+|---|---|---|---|---|
+| A1 land `perf/next`: fast tree walk, result caches, commit check of changed parts; link this file from `README.md`, which a repository test demands | `syntax/walk.py`, `scripts/check`, `tests/support/native.py`, 127 files; `README.md` | `ast.walk` and visitor copies | full check, cold and warm | done: C of 1,861 programs unchanged, 436 s to 355 s of CPU; full check 11 min 12 s with an empty cache, 9 s with a full one |
+| A2 comparison tool, and counters that may only fall: runs per program and the table that caused each, library names, abstract methods | `tests/support/`, `tests/repo/` | nothing | two runs on one commit are equal | todo |
+| A3 baselines: tests, `bench/run.py`, `bench/web.py`, 100 tasks, time per stage and of the C compiler | this file | nothing | numbers in section 10 | todo |
+| A4 dead code and small copies; `web/collect.is_main_guard` ignores the operator, so a test comes first (p) | about 12 modules, 6 headers | about 130 lines | same C | todo |
+
+### Part B: fewer runs, no new rule
+
+B1 is first. B2 to B6 run together, where B2 leaves the files of B5 and B6 to those steps, then B7. B8 to B10 are one line of work, beside part C.
+
+| step | files | deletes | verified by | status |
+|---|---|---|---|---|
+| B1 a written `inout` takes a temporary; a walked parameter may have a mode | `typeck/callee.py`, `typeck/check.py`, `lowering/walks.py` | `Param.inferred` in `passed` | `tests/ui/ownership`, new run case | todo |
+| B2 contracts by hand in the compiler's own typethon source, `inout` and `own` (p, four agents) | `library/`; preludes in `stdlib/`; those in `web/` and `models/`; generators such as `models/source.py` | nothing | same C; no learned mode for a library name | todo |
+| B3 `shared` settled in the borrow checker (p) | `mir/borrowck.py`, `mir/effects.py` | `shared` | same C, run count | todo |
+| B4 temporaries for repeated reads (p) | `lowering/unpacking.py`, `choices.py`, `lower.py`, `stores.py` | `computed`, `Lowered.doubled` | `tests/run`, `bench/run.py` | todo |
+| B5 a route's writer chosen after types (p) | `web/handlers.py`, `collect.py`, `program.py`, `typeck/web_calls.py` | `reshaped` | `tests/web` | todo |
+| B6 `TypedDict` in the checker, `update` as field stores (p) | `typeck/typed_dict_calls.py`, `models/typed_dicts.py`, `middle/typed_keys.py` | `keyed`, its rewrite before types | 17 files that use it | todo |
+| B7 parse and join once | `driver.py`, `resolve/project.py` | file reads inside the loops | same C, time | todo |
+| B8 `optional` and `unstable` in one pass | `typeck/assignments.py`, `typeck/narrow.py` | 2 tables | `tests/run/optionals`, `tests/ui/optionals` | todo |
+| B9 copies of immutable values placed from the borrow report | `typeck/assignments.py`, `loops.py`, `mir/copies.py`, `mir/borrowck.py` | `taking`, `lent` | `tests/run/ownership`, sanitizers, `bench/run.py` | todo |
+| B10 borrow or own by the table of section 5 | new `mir/locals.py`; `typeck/assignments.py`, `mir/build*.py` | `borrowing`, `owning` | the same, and `tests/fuzz` | todo |
+
+### Part C: shared tables and the interface
+
+C1 to C4 run together. C5 to C8 follow in this order, C6 after B8 and B10, which edit the same files; C9 runs beside them after B10.
+
+| step | files | deletes | verified by | status |
+|---|---|---|---|---|
+| C1 one import table (p) | `syntax/imports.py`, `expand/module_names.py`, core readers of `asname` | scans in the core | same C, `tests/run/modules` | todo |
+| C2 one scope table (p) | `syntax/scopes.py`, `lowering/closures.py`, `resolve/resolve.py`, `project_rename.py` | about 10 other answers | same C; a run case for each difference | todo |
+| C3 one argument binder (p) | `syntax/arguments.py`, `typeck/callee.py`, `lowering/keywords.py` | copies in the core | same C, `tests/ui/functions` | todo |
+| C4 one contract reader and one annotation reader (p) | `syntax/contracts.py`, `syntax/annotation_parts.py`, `typeck/collect.py` | `moded`, `is_moded` | same C | todo |
+| C5 union and number conversions out of `WebSite` | `typeck/dispatch.py`, `codegen/web.py`, `codegen/models.py` | `HELD` | same C | todo |
+| C6 `FnCtxt`, `Entries`, `Site` and the five low modules, over today's `Checker` | `typeck/context.py`, `callee.py`, `narrow.py`, `places.py` | about 70 declarations | same C, `lint-imports` | todo |
+| C7 `Library`, `Hooks`, `registry()`, `expand/run.py`; today's calls become entries in their present order; repository tests read headers and modules from the registry | `middle/library.py`, `libraries/__init__.py`, `driver.py`, `tests/repo/test_layout.py`, `tests/repo/test_duplicates.py` | the order by hand | same C | todo |
+| C8 `@native` and `@opaque`; headers and link flags by declaration; first users `digest`, `passwords`, `signal` | `typeck/native_calls.py`, `codegen/natives.py`, `codegen/headers.py`, `link.py` | text searches for prefixes, `codegen/digest.py`, `password.py` | same C, header order as a set | todo |
+| C9 the MIR builder as state and functions | `mir/build*.py` | seven chained classes, 23 abstract methods | same C | todo |
+
+### Part D: libraries
+
+D1 to D4 prove the interface, in order, and it may change only there. D5 to D11 then run together, one agent per folder. D12 to D15 are in order.
+
+| step | files | deletes from the core | verified by | status |
+|---|---|---|---|---|
+| D1 `sqlite3`: derived `row`, `pack` | its folder | `typeck/sqlite_calls.py`, `codegen/sqlite.py`, 5 intrinsics | its tests, leaks | todo |
+| D2 `edge`: `Any` and the text of builtin types are core; `codec` hook; as a trial, one web parameter reader and one model with a validator | `typeck/any_*.py`, `codegen/json.py`, `web/json_value.py`, `mir/build.py` | `into_json` editing the program, `PRELUDES`, `EXTERNAL` | `tests/web`, `tests/server/test_json_runtime.py` | todo |
+| D3 `uuid`, then `decimal`, as opaque types with a codec | their folders | `decimal_check.py`, `decimals.py`, about 20 intrinsics | `tests/run`, `tests/web`, `tests/compiler/test_operators.py`, `bench/run.py` | todo |
+| D4 `asyncio`: names over spawn and join; queue; one awaitable native of `http_client` | `typeck/awaits.py`, `mir/build_await.py`, `codegen/coroutines.py` | names in the core, `codegen/sync.py`, `FUTURES` | `tests/run/functions`, `tests/server` | todo |
+| D5 the files of `library/` that no row below names, as folders; `resolve/library.py` (p) | `library/`, `stdlib/library.py`, `forms.py`, `factories.py` | `MODULES`, `OVERLOADS`, `library_objects.py` | same C | todo |
+| D6 `math`; `time`; `random`; `os`; `sys` with `logging`, each (p) | their folders | `math_calls.py`, `system_calls.py`, `middle/system.py`, `system_rewrite.py`, `SystemFn` | `tests/run/modules`, `bench/run.py` | todo |
+| D7 `filesystem`, `pathlib`, `csv`, `io` (p) | their folders | `fs_calls.py`, `middle/fs.py`, `fs_lower.py` | `tests/run/modules` | todo |
+| D8 `datetime` (p) | its folder | `temporals.py`, `datetimes.py`, 8 `NamedT` | `tests/run`, `tests/web`, `bench/run.py` | todo |
+| D9 `re` (p) | its folder | `pattern_calls.py`, `codegen/re.py`, `regex.py`, `regex_compile.py` | `tests/compiler/test_regex.py` | todo |
+| D10 `http_client`, `httpx`, `requests`, `urllib_request`, `jwt`, `anyio` (p) | their folders | `codegen/http.py`, `CLIENT_VALUES`, `HEADER_READS` | `tests/server/test_client.py` | todo |
+| D11 `struct`, `contextlib`, `argparse`, `dataclasses`, `functools`, `collections` (p) | their folders | `dataclass_calls.py`, five modules of `expand/` | same C | todo |
+| D12 `pydantic`: move; codec and validators; `finish`, each | its folder | `codegen/models.py`, `dump_specs.py`, `email.py`, `url_types.py`, `Effects.hooks` | `tests/run/models`, `tests/web` | todo |
+| D13 `pydantic_settings`, `sqlmodel` (p) | their folders | two calls in `driver.py` | their tests | todo |
+| D14 `fastapi`: move; readers and writers; `entry`, each | its folder | `web_calls.py`, `codegen/web*.py`, `web_model.py`, `Program.web` | `tests/web`, `bench/web.py` | todo |
+| D15 the empty packages go; the name counter becomes a rule at zero | `pyproject.toml`, documents | `stdlib/`, `library/`, `web/`, `models/`, `openapi/` | section 8 | todo |
+
+### Part E: contracts, beside part D
+
+E1 needs C4 and B10. E2 to E4 run together. From E5 on the order is fixed, and E8 is one PR per kind. E9 needs E5 and D9; D14 starts after E3 and E9.
+E11 waits for question 1, since `lending` stays until lenders of module values have a written form. It does not wait for the other questions.
+
+| step | files | deletes | verified by | status |
+|---|---|---|---|---|
+| E1 `Signature` split from `Func`; `declare/`; the module body checked first | `middle/program.py`, `typeck/collect.py`, `check.py` | `collect_items`, 5 stops | same C, `tests/ui` | todo |
+| E2 `borrow[T]` accepted and checked for parts of parameters; loans from the signature (p) | `__init__.py`, `syntax/contracts.py`, `typeck/statements.py`, `mir/borrowck.py`, `codegen/vtables.py`, an explanation page | nothing | new run and ui cases; one web case for the OpenAPI document | todo |
+| E3 contracts on route functions; the route edit with `response_model=None` (p) | `web/params.py`, `classify.py`, `handlers.py`, `rewrite.py` | `handler_annotation` | the fixed program's `/openapi.json` equals the original's | todo |
+| E4 `global` for a change in place: error and edit, off until E8 (p) | `validate/function_rules.py`, `mir/effects.py` | the refusal beside a nested reader | `tests/ui/constants` | todo |
+| E5 `Missing`, `fix/`: closure, edits, `fix/learned.py` as second engine | new `fix/`; `cli.py`, `mir/conflicts.py` | the unsafe `inout_fix` | `.fixed` files; both engines agree on every source | todo |
+| E6 rewrite `tests/run`, `tests/web`, `bench`, `examples`, `docs` with it, one folder per PR (p, agents review) | sources only | nothing | output equal to before | todo |
+| E7 rewrite `tests/ui` with reviewed `.err`; by hand the programs in test strings (19 files) and `tests/fuzz` | those tests | nothing | each `.err` keeps its code | todo |
+| E8 a missing contract is an error: result; parameter type; field; module table; `inout`, `own`; mixed display; use after a store; list of borrows; `borrow` after question 1; `global` after question 2 | `declare/`, `typeck/statements.py`, `mir/borrowck.py` | the kind's tables; `inferred_params.py`, `constructor_fields`, `stores.py`, `walks.py` | a ui case with `.fixed` for each; 100 tasks after `--fix` | todo |
+| E9 guesses of libraries: `web/state.py`, `web/classify.py`, `stdlib/re/flow.py` across functions | their folders | `match_shapes` over callers; `guessed` moves to `fix/` | `tests/web`, 8 functions that take a match | todo |
+| E10 `effects.py` becomes `summaries.py`, after questions 2 and 3 | `mir/effects.py`, `variants.py`, `borrowck.py` | `lent_from`, `Roots`, `Signature`'s facts | `tests/ui/ownership`, `tests/fuzz`, sanitizers | todo |
+| E11 delete the loop | `driver.py` | `modes.py`, `Wanted`, `checked_bodies`, `add_copies`, `fix/learned.py` | one run per program | todo |
+| E12 failed items stay in the program | `driver.py`, `declare/`, `diagnostics/errors.py` | `items.py`, the loop in `front_end` | `tests/ui/diagnostics` | todo |
+
+### Part F: functions, documents, Python boundary
+
+| step | files | deletes | verified by | status |
+|---|---|---|---|---|
+| F1 each remaining mixin to functions, lowest first, about 12 PRs | `typeck/` | `context.py` (820 lines), `Checker`, 212 abstract methods | same C, `ty check`, `lint-imports` | todo |
+| F2 split files that only the line limit divided (p, one agent per file) | `callee.py`, `borrowck.py`, `c_types.py`, `validate/syntax.py`, `lower.py`, `astutil.py` | nothing | same C | todo |
+| F3 language guide from the six rules; `docs/internals/architecture.md` with one row per library; "one method per kind" in `CLAUDE.md` reads "one function" (p) | `docs/`, `CLAUDE.md` | paragraphs about guessing | examples run as tests | todo |
+| F4 `inout[list[T]]` for Python callers | `codegen/extension.py`, `exports.py` | its refusal | `tests/output/test_extension.py` | todo |
+| F5 a changed module is built when Python imports it | import hook | nothing | `tests/output` | todo |
+| F6 part 2 of the plan: old tasks, 50 new tasks, 20 ordinary Python programs | outside the package | nothing | numbers in section 10 | todo |
+
+## 7. What is deleted
+
+- **Guessing:** `middle/modes.py` with its 28 tables, `Wanted`, `Modes.add_copies` and the `$change` copies, `RefMode`, `Func.viewing`,
+  `typeck/inferred_params.py`, `check.constructor_fields`, `statements.infer_return` and its family, `lowering/stores.py` (key first
+  moves to `mir/build/`), `lowering/walks.py`, `class_shape.changes_self`, `known_modes`, and the 18 empty `CompileError`s that ask for a new run.
+- **Loops:** `driver.checked_bodies`, the loop of `driver.front_end`, `items.py`, `Diagnostics.restart`.
+- **Library knowledge in the core:** 11 modules of `typeck/`, 13 modules of `codegen/`, 7 of `middle/`, `Extern`, `SystemFn`, `NATIVES` tables,
+  `SYNC_CLASSES`, `CLIENT_VALUES`, `LENDING_CLASSES`, `HIDDEN_TYPES`, `MODULE_CALLS`, and each text search that picks a header.
+- **Declarations without logic:** `typeck/context.py`, `BuildContext`, 26 mixins, seven chained builder classes.
+- **Second answers:** copies of import tables (`asname` is read in 21 files), scope analysis (11), argument binding (10) and annotation reading (2).
+- **Dead code:** `loop_ref`, `Signature.packed`, `NATIVE_VALUES`, `MARKER`, the `URLLIB_` names, `VIEWS`, six unused abstract methods, `tt_timeout`
+  and its helpers, `tt_loop_stop`, `tt_loop_signal`, `tt_block_on_thread`, `tt_dec_copy_abs`, `tt_dec_copy_negate`, the `TT_HAS_FD_FORGET` branch.
+- **After question 4:** `stdlib/asyncio/shared_locals.py` (822 lines).
+
+No test is dropped. A program the rules forbid becomes a run case with its edit and a ui case with its error, and the PR lists both.
+
+## 8. Tests that hold the finish criteria
+
+The new tests go in `tests/repo` unless a folder is named. Each starts as a count that may only fall and ends as a rule.
+
+| criterion | test |
+|---|---|
+| no rerun | `test_one_pass`: the front end runs once per program, accepted or rejected, and each expression, body and borrow check is done once per name; a layout test finds no import of `fix` outside `cli.py` |
+| no guess table | `test_layout`: no `Modes`, no empty `CompileError` that asks for a run; `inout`, `own` and `borrow` as text only in `syntax/contracts.py`; `--fix` proposes nothing for any library source |
+| a body reads only signatures | bodies checked in reverse order give the same errors and the same C in normal form |
+| no library name in the core | words come from each `Library`: modules, exported names, opaque types, C prefixes; none occurs in `typeck`, `mir`, `codegen` or `middle`. Ordinary words count only as whole strings and imports. `lint-imports` forbids the core to import `libraries` |
+| one folder, one library | for each library: the registry without it loads, a program that imports it is refused, and one small program generates C, which needs no C compiler; a static check finds each C name and import that `needs` does not list |
+| no duplicate code | `tests/repo/test_duplicates.py` as today, and one owner each for `asname`, `Annotated`, stored names and argument binding |
+| no unused code | each top-level name, method and runtime function is used in `src`, with hook and table names read from the tables |
+| a rejection has its edit | each contract code has a `.fixed` file; `--fix` twice equals once |
+| state and functions | no abstract method and no inherited class in `typeck` and `mir`, except data classes |
+| tasks, edits per 100 lines | the grading script; not a repository test; results in section 10 |
+| run speed, compile time at most half | `bench/run.py`, `bench/web.py`; compile time is `typethon check` on the 100 tasks, with the full build beside it |
+| full check within 3 minutes, no failure | `scripts/check` prints its time and fails above the limit, cold cache measured separately |
+
+## 9. Whose design each choice follows
+
+Read by an earlier survey at the commits of 2026-12-22 and 2026-12-23.
+
+| choice | source |
+|---|---|
+| signatures first, then each body once, from signatures only | rustc `rustc_middle/src/queries.rs` (`fn_sig` and `mir_borrowck` are separate), `rustc_borrowck/src/type_check/mod.rs` |
+| guessing only on the error path, to print an edit | rustc `rustc_hir_analysis/src/collect.rs:recover_infer_ret_ty`; Mojo removed inferred argument modes in 2025 because a body must not change its signature |
+| safe and unsafe edits | rustc `MachineApplicable` and `MaybeIncorrect` |
+| failed items stay | rustc `ty::Error` |
+| one state object, functions, a table without logic | mypyc `irbuild/builder.py`, `expression.py`, `visitor.py`; rustc `FnCtxt` and `TypeckResults` |
+| libraries leave the checker first, smallest first | Clang's split of `Sema`, which began with OpenACC in llvm-project#84184 |
+| natives as signatures without a body | rustc `library/core/src/intrinsics/mod.rs`; fields for failure, ownership and headers from mypyc `ir/ops.py:PrimitiveDescription` |
+| methods of opaque types declared in library source | rustc, which declares the methods of its primitive types in `library/core` (from memory, unchecked) |
+| `expand` by claimed name; `call` by qualified name after types | rustc `rustc_builtin_macros/src/lib.rs`; mypy `plugin.py` and mypyc `irbuild/specialize.py` |
+| one folder per library, found through a table | CPython `Modules/` and `config.c.in`; not ty, where 13 core files import `types/dedicated/` |
+| one scope table | CPython `Python/symtable.c` |
+
+## 10. Baseline and results
+
+Filled by A3 and at each merge: full check time, runs per program, time of `typethon check` on the tasks, `bench/run.py`, tasks solved.
+Known before the work: 29 minutes 24 seconds for the full check; 3.1 runs per program on 87 task solutions and 2.3 on 46 FastAPI examples;
+621 edits in 29,882 lines of those solutions, about 2.1 per 100 lines, not counting field types.
+
+Unchecked: that generated C is stable between two runs (A2 settles it); that copying an immutable value after the borrow check needs no second check
+(B9); that one run halves the time, as the share of the C compiler is unknown (A3); how FastAPI and pydantic show `Annotated[T, "borrow"]` and `"own"`
+in OpenAPI (E2, E3); that the reverse of `needs` gives today's order (C7).
+
+## 11. Questions for the user
+
+Each answer changes or adds to a rule of the Concept, so it is not decided here. Everything else goes on until the step named.
+
+| # | question | places | recommended | blocks |
+|---|---|---|---|---|
+| 1 | May `-> borrow[T]` lend a part of a **module value**? Rule 2 says "a part of what it was given" | 9 of the 12 lending functions in 87 solutions; callers of at least 3 change the result | yes. While the result lives, every module value that can hold a `T` stays borrowed; the caller may change it when the lender names that value in `global` | `borrow` in E8 |
+| 2 | Must a function that only **calls** one that changes a module value also write `global`? | at least 52 functions in 87 solutions change one in place, and about 69 test files; their callers are not counted, A2 counts them | no: the compiler follows the written `global` lines through calls | `global` in E8, E10 |
+| 3 | May the safety check read other bodies for facts that have **no written form**? They are: module values read, fields and parameters given another value, captured variables changed, parameters shared by tasks, and code run by `__del__`, `__str__` or a closing generator | the whole of `mir/effects.py` (695 lines); affected programs not counted | yes: one fixpoint after all bodies, only to reject, and the error names the chain of calls. The alternative assumes the worst of each call and rejects more | E10 |
+| 4 | May tasks change a **local** they share? Rule 3 gives a value one owner and one name at a time | 4 files `async_shared_*` of `tests/run/functions`; at most 14 of the 100 solutions, those that start tasks | no: the error says to make it a module value or to hand it over with `own` | deleting `shared_locals.py`, tasks 090 and 094 |

@@ -68,6 +68,7 @@ from typethon.syntax.astutil import (
     method_call,
     source_text,
 )
+from typethon.syntax.walk import walk
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript, ast.NamedExpr)
 KEYED = ("__getitem__", "__delitem__")
@@ -281,7 +282,7 @@ class PlaceBuilder(RaiseBuilder):
         if len(parts) < 2 or all(is_copy(self.ty(leaf)) for leaf in stored):
             return set()
         key = self.prog.bindings.key
-        named = {part: {key(n) for n in ast.walk(part) if isinstance(n, ast.Name)} for part in parts}
+        named = {part: {key(n) for n in walk(part) if isinstance(n, ast.Name)} for part in parts}
         given = Counter(name for names in named.values() for name in names)
         crossed = {name for name, count in given.items() if count > 1 or self.is_global(self.vars.get(name))}
         return {part for part, names in named.items() if names & crossed}
@@ -313,7 +314,7 @@ class PlaceBuilder(RaiseBuilder):
 
     def moved_last(self, name: ast.expr, local: Local, later: list[ast.expr]) -> bool:
         decl = self.locals[local]
-        parts = [n for part in later for n in ast.walk(part) if is_place(n)]
+        parts = [n for part in later for n in walk(part) if is_place(n)]
         again = self.overlapping(name, parts)
         if not again or not isinstance(name, ast.Name) or decl.kind not in (Kind.LOCAL, Kind.OWN):
             return False
@@ -332,7 +333,7 @@ class PlaceBuilder(RaiseBuilder):
         return [other for other in others if may_overlap(other, e, self.prog.bindings)]
 
     def changed_in(self, parts: list[ast.expr]) -> list[ast.expr]:
-        inside = [n for part in parts if impure(part) for n in ast.walk(part) if isinstance(n, ast.expr)]
+        inside = [n for part in parts if impure(part) for n in walk(part) if isinstance(n, ast.expr)]
         return [n for n in inside if self.prog.uses.get(n) is Mode.INOUT]
 
     def changed_beside(self, part: ast.expr, parts: list[ast.expr], later: list[ast.expr]) -> bool:
@@ -518,7 +519,7 @@ class PlaceBuilder(RaiseBuilder):
     def rebinds(self, local: Local, value: ast.expr) -> bool:
         changed = [
             n.target if isinstance(n, ast.NamedExpr) else n
-            for n in ast.walk(value)
+            for n in walk(value)
             if isinstance(n, ast.NamedExpr) or (isinstance(n, ast.Name) and self.prog.uses.get(n) is Mode.INOUT)
         ]
         return any(self.local_named(n) == local for n in changed)

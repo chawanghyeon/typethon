@@ -101,6 +101,7 @@ from typethon.syntax.astutil import (
     union_parts,
     unquoted,
 )
+from typethon.syntax.walk import walk
 from typethon.typeck.context import CheckContext
 from typethon.typeck.inferred_params import argument_type
 from typethon.validate.class_shape import final_type, is_field, method_decorator
@@ -232,9 +233,7 @@ def has_parameter(func: Func, name: str) -> bool:
 def shadowable(name: str, func: Func | None) -> bool:
     if func is None or func.name == INIT:
         return False
-    return has_parameter(func, name) or all(
-        called_name(n) != name for n in ast.walk(func.node) if isinstance(n, ast.Call)
-    )
+    return has_parameter(func, name) or all(called_name(n) != name for n in walk(func.node) if isinstance(n, ast.Call))
 
 
 def is_field_parameter(name: str, func: Func | None, classes: Mapping[str, Class]) -> bool:
@@ -305,7 +304,7 @@ class Collector(CheckContext):
 
     def members_read(self, value: ast.expr) -> dict[ast.expr, object]:
         found: dict[ast.expr, object] = {}
-        for e in [n for n in ast.walk(value) if isinstance(n, ast.Attribute)]:
+        for e in [n for n in walk(value) if isinstance(n, ast.Attribute)]:
             t = self.types.get(e)
             if isinstance(t, EnumT) and self.enums[t.name].value_type() == self.value_reads.get(e):
                 found[e] = self.enums[t.name].values[self.members[e]]

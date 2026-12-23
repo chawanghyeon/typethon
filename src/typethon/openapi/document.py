@@ -1,5 +1,4 @@
 import ast
-import copy
 import http.client
 import json
 import re
@@ -34,6 +33,7 @@ from typethon.openapi.schema import (
     mapping,
 )
 from typethon.syntax.annotation_parts import unannotated
+from typethon.syntax.walk import copied
 
 METHODS_WITH_BODY = {"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"}
 STATUS_RANGES = {
@@ -335,7 +335,7 @@ class Builder:
         definition = self.book.defs[(model.name, VALIDATION)]
         single = [f.key for f in model.fields if f.required and f.key not in several]
         choices = [{"anyOf": [{"required": [key]} for key in keys]} for keys in several.values()]
-        return {**copy.deepcopy(definition), "required": single, "allOf": choices}
+        return {**copied(definition), "required": single, "allOf": choices}
 
     def accepting(self, schema: Json, models: list[Model]) -> Json:
         inline = self.several_names(models[0]) if len(models) == 1 else None
@@ -425,7 +425,7 @@ class Builder:
             item = self.book.field_schema(ModelField(name, route.stream_item, route.node), SERIALIZATION, name)
         if route.stream == "jsonl":
             return {JSONL_MEDIA: {"itemSchema": {} if item is None else item}}
-        schema = copy.deepcopy(SSE_ITEM)
+        schema = copied(SSE_ITEM)
         if item is not None:
             data = {"type": "string", "contentMediaType": JSON_MEDIA, "contentSchema": item}
             schema["required"] = ["data"]
@@ -442,7 +442,7 @@ class Builder:
     def additional(self, route: Route, out: Json) -> None:
         for code, extra in route.responses.items():
             key = "default" if str(code).upper() == "DEFAULT" else str(code).upper()
-            entry = {k: copy.deepcopy(v) for k, v in extra.items() if k != "model"}
+            entry = {k: copied(v) for k, v in extra.items() if k != "model"}
             target = mapping(out.setdefault(key, {}))
             model = response_model(extra.get("model"))
             if model is not None:
@@ -493,7 +493,7 @@ class Builder:
             op["callbacks"] = self.callbacks(route)
         op["responses"] = self.responses(route, any(collected.fields.values()) or bool(body_params))
         if route.openapi_extra:
-            deep_update(op, copy.deepcopy(route.openapi_extra))
+            deep_update(op, copied(route.openapi_extra))
         return op
 
     def path_item(self, route: Route) -> dict[str, Json]:

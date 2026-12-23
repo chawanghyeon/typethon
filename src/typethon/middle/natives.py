@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from typethon.middle.types import Type
 from typethon.syntax.astutil import all_placed, hide_locals
+from typethon.syntax.walk import walk
 
 MADE = "ttw__"
 PREFIX = "$native_"
@@ -43,7 +44,7 @@ def renamed(node: ast.AST) -> None:
 
 def built(source: str, at: ast.AST) -> list[ast.stmt]:
     tree = ast.parse(source)
-    for node in ast.walk(tree):
+    for node in walk(tree):
         renamed(node)
     hide_locals(tree)
     return all_placed(tree, at)

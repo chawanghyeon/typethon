@@ -1,10 +1,10 @@
 import ast
-import copy
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.models.fields import HOOK_NAMES
 from typethon.syntax.astutil import assigned_name, called_name, generic_name, named, subscripts
+from typethon.syntax.walk import copied, walk
 
 Aliases = dict[str, ast.Subscript]
 
@@ -32,7 +32,7 @@ def take_aliases(tree: ast.Module) -> Aliases:
 
 def swapped(annotation: ast.expr, aliases: Aliases) -> ast.expr:
     if named(annotation, aliases):
-        return copy.deepcopy(aliases[annotation.id])
+        return copied(aliases[annotation.id])
     wraps = isinstance(annotation, ast.Subscript) and generic_name(annotation) == "Annotated"
     parts = annotation.slice if wraps else None
     if isinstance(parts, ast.Tuple) and parts.elts:
@@ -47,7 +47,7 @@ def substitute_aliases(node: ast.ClassDef, aliases: Aliases) -> None:
 
 
 def refuse_elsewhere(tree: ast.Module, aliases: Aliases) -> None:
-    for n in ast.walk(tree):
+    for n in walk(tree):
         if named(n, aliases):
             message = (
                 f"`{n.id}` carries validators or a serializer, which run on a model field whose whole annotation "

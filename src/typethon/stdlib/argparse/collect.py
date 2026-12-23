@@ -17,6 +17,7 @@ from typethon.syntax.astutil import (
     placed,
     string_literal,
 )
+from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, members
 
 CONV_STR, CONV_INT, CONV_FLOAT, CONV_PATH, CONV_FUNC = range(5)
@@ -353,7 +354,7 @@ class Collector:
             function.body = kept or [placed(ast.Pass(), function)]
 
     def builds(self, function: Function) -> bool:
-        return any(isinstance(n, ast.Call) and is_argparse(n.func, "ArgumentParser") for n in ast.walk(function))
+        return any(isinstance(n, ast.Call) and is_argparse(n.func, "ArgumentParser") for n in walk(function))
 
     def collect(self) -> Collected:
         functions = list(functions_by_name(self.tree.body).values())

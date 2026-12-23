@@ -1,9 +1,9 @@
 import ast
-import copy
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.syntax.astutil import field_name, loaded, placed, source_at
+from typethon.syntax.walk import copied
 from typethon.validate.class_shape import changes_self, initializer, is_field, members
 from typethon.validate.dataclass_shape import (
     Factory,
@@ -66,7 +66,7 @@ def add_initializers(classes: list[ast.ClassDef]) -> None:
 def parameter_default(item: ast.AnnAssign, info: FieldInfo) -> ast.expr | None:
     if info.factory is not None:
         return placed(Factory(value=factory_expr(info.factory)), item)
-    return None if info.default is None else copy.deepcopy(info.default)
+    return None if info.default is None else copied(info.default)
 
 
 def generated_initializer(cls: ast.ClassDef, items: list[ast.AnnAssign], infos: list[FieldInfo]) -> ast.FunctionDef:
@@ -75,7 +75,7 @@ def generated_initializer(cls: ast.ClassDef, items: list[ast.AnnAssign], infos: 
     keyword = [(item, info) for item, info in pairs if info.kw_only]
 
     def parameter(item: ast.AnnAssign) -> ast.arg:
-        owned = ast.Subscript(loaded("own", item), copy.deepcopy(item.annotation), ast.Load())
+        owned = ast.Subscript(loaded("own", item), copied(item.annotation), ast.Load())
         return placed(ast.arg(field_name(item), placed(owned, item.annotation)), item)
 
     defaults = [parameter_default(item, info) for item, info in positional]

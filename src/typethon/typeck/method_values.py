@@ -1,5 +1,4 @@
 import ast
-import copy
 from dataclasses import dataclass
 from typing import Literal
 
@@ -27,6 +26,7 @@ from typethon.middle.types import (
 )
 from typethon.resolve.resolve import resolve_scopes
 from typethon.syntax.astutil import loaded, order_of, part_of, placed, source_text
+from typethon.syntax.walk import copied
 from typethon.typeck.function_values import FunctionValues, signature_of
 from typethon.validate.syntax import BUILTINS
 
@@ -158,7 +158,7 @@ class MethodValues(FunctionValues):
         assert isinstance(e, ast.Attribute)
         if plan.way == "unbound" and not given:
             raise unbound_needs_object(e)
-        return part_of(given[0] if plan.way == "unbound" else copy.deepcopy(e.value), e.attr, e)
+        return part_of(given[0] if plan.way == "unbound" else copied(e.value), e.attr, e)
 
 
 def shown_owner(name: str) -> str:

@@ -7,9 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
 
-from support.native import harness_c
+from support.native import SANITIZED, harness_c, link_c
 
-from typethon import driver
 from typethon.codegen.headers import ASYNC, HTTP, header
 
 APP = r"""
@@ -408,9 +407,7 @@ def harness_source() -> str:
 
 
 def build_harness(work: Path) -> Path:
-    flags = [*driver.C_FLAGS, *driver.SANITIZE_FLAGS, "-DTT_COUNT_ALLOCS"]
-    driver.compile_c(harness_source(), work / "server.c", flags, work / "server")
-    return work / "server"
+    return link_c(harness_source(), SANITIZED, work / "server")
 
 
 def ask(port: int, raw: bytes, head: bool = False) -> Reply:

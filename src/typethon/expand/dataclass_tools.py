@@ -5,6 +5,7 @@ from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.program import Class
 from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR, ClassT, DictT, ListT, OptT, Type, VarTupleT, show
 from typethon.syntax.astutil import called, placed, visit_arguments
+from typethon.syntax.walk import Transformer
 
 ASDICT_FLAGS = 49
 ASDICT_BIT = 32
@@ -24,7 +25,7 @@ def is_asdict(e: ast.expr) -> bool:
     return isinstance(e, ast.Name) and e.id == "asdict"
 
 
-class AsdictCalls(ast.NodeTransformer):
+class AsdictCalls(Transformer):
     def __init__(self, errors: Diagnostics) -> None:
         self.errors = errors
         self.count = 0

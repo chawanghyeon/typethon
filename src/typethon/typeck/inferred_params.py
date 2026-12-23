@@ -19,6 +19,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import bound_names, called_name, every_arg, free_name
+from typethon.syntax.walk import walk
 from typethon.typeck.context import CheckContext
 
 PENDING = Prim("the type its calls pass")
@@ -33,7 +34,7 @@ def unnameable(t: Type) -> bool:
 
 
 def calls_by_name(funcs: list[Func]) -> list[tuple[str, str]]:
-    return [(f.name, name) for f in funcs for n in ast.walk(f.node) if (name := called_name(n)) is not None]
+    return [(f.name, name) for f in funcs for n in walk(f.node) if (name := called_name(n)) is not None]
 
 
 class ParamInference(CheckContext):
@@ -100,7 +101,7 @@ class ParamInference(CheckContext):
 
     def learn_from_uses(self, func: Func) -> bool:
         local = bound_names(func.node)
-        calls = [n for n in ast.walk(func.node) if isinstance(n, ast.Call)]
+        calls = [n for n in walk(func.node) if isinstance(n, ast.Call)]
         learned = False
         for p in [p for p in func.params if p.type == PENDING]:
             found = [t for e in calls for t in self.declared_types(e, p.name, local - {p.name})]

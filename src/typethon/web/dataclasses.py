@@ -4,6 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.models.imports import MODEL_IMPORT, as_model, is_maker
 from typethon.syntax.astutil import assigned_target, dotted_name, keep_names, method_call, placed, read_names
+from typethon.syntax.walk import walk
 from typethon.web.collect import ROUTE_METHODS
 from typethon.web.params import DEPENDS, Function, Unit, unit_of
 
@@ -33,9 +34,7 @@ def routing_call(call: ast.Call, routers: set[str], attrs: tuple[str, ...]) -> b
 
 
 def annotation_names(node: Function) -> set[str]:
-    found = {
-        n for a in ast.walk(node.args) if isinstance(a, ast.arg) and a.annotation for n in read_names(a.annotation)
-    }
+    found = {n for a in walk(node.args) if isinstance(a, ast.arg) and a.annotation for n in read_names(a.annotation)}
     return found | (read_names(node.returns) if node.returns is not None else set())
 
 
@@ -55,7 +54,7 @@ def decorated_names(tree: ast.Module, routers: set[str]) -> set[str]:
 
 def called_names(tree: ast.Module, unit: Unit, routers: set[str]) -> set[str]:
     names: set[str] = set()
-    for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+    for call in (n for n in walk(tree) if isinstance(n, ast.Call)):
         added = routing_call(call, routers, ("add_api_route",)) and len(call.args) == 2
         depends = unit.imports.web_name(call.func) in DEPENDS and bool(call.args)
         target = unit.defined(call.args[1 if added else 0]) if added or depends else None
@@ -87,7 +86,7 @@ def reached_classes(names: set[str], unit: Unit) -> list[ast.ClassDef]:
 def mentions_init_var(e: ast.expr) -> bool:
     return any(
         (isinstance(n, ast.Name) and n.id == "InitVar") or (isinstance(n, ast.Attribute) and n.attr == "InitVar")
-        for n in ast.walk(e)
+        for n in walk(e)
     )
 
 

@@ -5,11 +5,12 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.program import INIT
 from typethon.syntax.astutil import attributes_in, bound_in, functions_in, named, names_within, placed
+from typethon.syntax.walk import walk
 from typethon.validate.class_shape import Constant, constant, methods_of, type_annotations
 
 
 def builds_at_start(value: ast.expr, plain: tuple[type, ...], values: Container[str]) -> bool:
-    return any(not isinstance(part, plain) or named(part, values) for part in ast.walk(value))
+    return any(not isinstance(part, plain) or named(part, values) for part in walk(value))
 
 
 def declare_value(
@@ -54,7 +55,7 @@ def free_reads(node: ast.AST) -> set[str]:
         return set().union(*map(free_reads, [*node.bases, *node.body]))
     names = names_within(node)
     stored, given = bound_in(node)
-    notes = {id(n) for note in type_annotations(node) for n in ast.walk(note)}
+    notes = {id(n) for note in type_annotations(node) for n in walk(note)}
     return {n.id for n in names if isinstance(n.ctx, ast.Load) and id(n) not in notes} - stored - given
 
 
@@ -99,7 +100,7 @@ def built_early(at: ast.AST, name: str, later: str) -> CompileError:
 
 def late_default(func: ast.FunctionDef, values: dict[str, int], position: int) -> ast.Name | None:
     defaults = [*func.args.defaults, *(d for d in func.args.kw_defaults if d is not None)]
-    names = [n for d in defaults for n in ast.walk(d) if isinstance(n, ast.Name)]
+    names = [n for d in defaults for n in walk(d) if isinstance(n, ast.Name)]
     return next((n for n in names if values.get(n.id, -1) >= position), None)
 
 

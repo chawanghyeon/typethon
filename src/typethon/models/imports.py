@@ -5,12 +5,13 @@ from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.models.fields import DATACLASS_MODEL
 from typethon.models.rewrite import SETTINGS_MODULE
 from typethon.syntax.astutil import named, placed, read_names, tree_text
+from typethon.syntax.walk import Transformer
 
 DATACLASSES = "pydantic.dataclasses"
 MODEL_IMPORT = "from pydantic import BaseModel, Field"
 
 
-class Unaliased(ast.NodeTransformer):
+class Unaliased(Transformer):
     def __init__(self, names: dict[str, str]) -> None:
         self.names = names
 

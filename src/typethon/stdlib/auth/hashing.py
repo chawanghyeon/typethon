@@ -7,6 +7,7 @@ from typethon.diagnostics.errors import CompileError, error_at
 from typethon.middle.natives import Native, Natives, built
 from typethon.middle.types import BOOL, BYTES, INT, NONE, STR
 from typethon.syntax.astutil import after_imports, imports_by_name, loaded, loads_from, placed, string_literal
+from typethon.syntax.walk import Transformer
 from typethon.validate.imports import HASH_MODULES
 
 ALGORITHMS = {
@@ -259,7 +260,7 @@ DIGEST_ARGUMENTS = {"_hmac_new": "digestmod", "_hmac_digest": "digest"}
 DIGEST_POSITION = 2
 
 
-class ImportedNames(ast.NodeTransformer):
+class ImportedNames(Transformer):
     def __init__(self, names: Mapping[str, str], modules: Mapping[str, str]) -> None:
         self.names = names
         self.modules = modules

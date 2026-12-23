@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 from difflib import get_close_matches
@@ -46,6 +45,7 @@ from typethon.syntax.astutil import (
     union_parts,
     write_as,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 
 TYPING_NAMES = ("TypedDict", "NotRequired", "Required", "ReadOnly")
 WRAPPERS = ("Required", "NotRequired", "ReadOnly")
@@ -188,7 +188,7 @@ def assigned_to(tree: ast.Module, call: ast.Call) -> ast.stmt | None:
 
 
 def refuse_functional(tree: ast.Module, errors: Diagnostics) -> None:
-    for node in [n for n in ast.walk(tree) if isinstance(n, ast.Call) and named(n.func, ("TypedDict",))]:
+    for node in [n for n in walk(tree) if isinstance(n, ast.Call) and named(n.func, ("TypedDict",))]:
         statement = assigned_to(tree, node)
         target = statement.targets[0] if isinstance(statement, ast.Assign) else getattr(statement, "target", None)
         text = functional_text(target.id, node) if isinstance(target, ast.Name) else None
@@ -202,7 +202,7 @@ def refuse_functional(tree: ast.Module, errors: Diagnostics) -> None:
 
 def nested_classes(tree: ast.Module, errors: Diagnostics) -> None:
     top = {id(n) for n in tree.body}
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.ClassDef) and id(node) not in top and is_typed(node, ()):
             with errors.within():
                 raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a TypedDict is declared at the top of the module")
@@ -211,7 +211,7 @@ def nested_classes(tree: ast.Module, errors: Diagnostics) -> None:
 def mentioned(item: ast.stmt, names: Container[str]) -> str | None:
     if not isinstance(item, ast.AnnAssign):
         return None
-    return next((n.id for n in ast.walk(item.annotation) if named(n, names)), None)
+    return next((n.id for n in walk(item.annotation) if named(n, names)), None)
 
 
 def refuse_in_models(tree: ast.Module, names: Container[str], errors: Diagnostics) -> None:
@@ -242,7 +242,7 @@ def chain(decl: TypedDecl, body: Callable[[TypedKey], list[str]]) -> list[str]:
     return lines
 
 
-def walk(decl: TypedDecl, body: Callable[[TypedKey], list[str]]) -> list[str]:
+def walked(decl: TypedDecl, body: Callable[[TypedKey], list[str]]) -> list[str]:
     head = [f"code = self.{ORDER}", "while code > 0:", "    digit = code % 16", "    code = code // 16"]
     return [*head, *indented(chain(decl, body))]
 
@@ -280,7 +280,7 @@ class Writer:
         return found
 
     def shown(self) -> list[str]:
-        shown = walk(self.decl, lambda k: [f"parts.append({label(k.name)} + repr(self.{k.name}))"])
+        shown = walked(self.decl, lambda k: [f"parts.append({label(k.name)} + repr(self.{k.name}))"])
         text = [
             method("__repr__(self) -> str", ["parts: list[str] = []", *shown, 'return "{" + ", ".join(parts) + "}"'])
         ]
@@ -295,7 +295,7 @@ class Writer:
         return text
 
     def compared(self) -> list[str]:
-        listed = walk(self.decl, lambda k: [f"yield {k.name!r}"])
+        listed = walked(self.decl, lambda k: [f"yield {k.name!r}"])
         text = [method(f"{KEYS}(self) -> Iterator[str]", listed)]
         same = [f"if self.{k.name} != other.{k.name}:\n    return False" for k in self.decl.keys if k.required]
         for k in (k for k in self.decl.keys if not k.required):
@@ -364,8 +364,8 @@ class Writer:
         value = self.uniform()
         if value is None:
             return text
-        values = walk(decl, lambda k: when_present(k, f"yield self.{k.name}"))
-        items = walk(decl, lambda k: when_present(k, f"yield ({k.name!r}, self.{k.name})"))
+        values = walked(decl, lambda k: when_present(k, f"yield self.{k.name}"))
+        items = walked(decl, lambda k: when_present(k, f"yield ({k.name!r}, self.{k.name})"))
         text.append(method(f"{VALUES}(self) -> Iterator[{value}]", values))
         text.append(method(f"{ITEMS}(self) -> Iterator[tuple[str, {value}]]", items))
         return text
@@ -399,7 +399,7 @@ def methods_at(node: ast.ClassDef, texts: list[str]) -> list[ast.stmt]:
 def lowered_class(node: ast.ClassDef, shape: Shape) -> None:
     body: list[ast.stmt] = []
     for name, core, required, _ in shape.raw:
-        annotation = copy.deepcopy(core)
+        annotation = copied(core)
         if not required:
             annotation = ast.BinOp(annotation, ast.BitOr(), ast.Constant(None))
         body.append(ast.AnnAssign(ast.Name(name, ast.Store()), annotation, None if required else ast.Constant(None), 1))
@@ -414,7 +414,7 @@ def add_support(tree: ast.Module, first: ast.stmt) -> None:
     insert_located(tree, insert_at(tree), imports, first)
 
 
-class Rewrites(ast.NodeTransformer):
+class Rewrites(Transformer):
     def __init__(self, decls: dict[str, TypedDecl], keyed: dict[Span, str], errors: Diagnostics) -> None:
         self.decls, self.keyed, self.errors = decls, keyed, errors
         self.setters: dict[tuple[str, str], list[TypedKey]] = {}
@@ -503,7 +503,7 @@ class Rewrites(ast.NodeTransformer):
             self.setters[decl.name, name] = keys
             return self.call_statement(node, base, name, [self.visit(value) for value in display.values])
         pairs = zip(keys, display.values, strict=True)
-        return [self.stored(node, copy.deepcopy(base), key, value) for key, value in pairs]
+        return [self.stored(node, copied(base), key, value) for key, value in pairs]
 
     def stored(self, node: ast.Expr, base: ast.expr, key: TypedKey, value: ast.expr) -> ast.stmt:
         if not key.required:

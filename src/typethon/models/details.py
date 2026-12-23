@@ -7,6 +7,7 @@ from typethon.middle.natives import PREFIX, Native, built
 from typethon.middle.types import INT, STR
 from typethon.models.fields import SIZED, FieldDecl, ModelDecl, core_of, kind_of
 from typethon.syntax.astutil import attributes_in, called, called_name, loaded, named, names_within, placed
+from typethon.syntax.walk import Transformer, walk
 
 ERROR = "ValidationError"
 OWN_READS = {"errors", "error_count"}
@@ -90,7 +91,7 @@ def names_error(node: ast.AST) -> bool:
 
 def error_names(tree: ast.Module) -> set[str]:
     found: set[str] = set()
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.ExceptHandler) and node.name and node.type is not None and names_error(node.type):
             found.add(node.name)
         if isinstance(node, ast.arg) and node.annotation is not None and names_error(node.annotation):
@@ -102,7 +103,7 @@ def reads_details(tree: ast.Module) -> bool:
     if not names_error(tree):
         return False
     held = error_names(tree)
-    reads = [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in READS]
+    reads = [n for n in walk(tree) if isinstance(n, ast.Attribute) and n.attr in READS]
     return bool(attributes_in(tree) & OWN_READS) or any(named(n.value, held) for n in reads)
 
 
@@ -167,7 +168,7 @@ def raises_error(node: ast.stmt) -> bool:
     return isinstance(node, ast.Raise) and node.exc is not None and called_name(node.exc) == ERROR
 
 
-class Failures(ast.NodeTransformer):
+class Failures(Transformer):
     def visit_Try(self, node: ast.Try) -> ast.Try:
         self.generic_visit(node)
         first = node.handlers[0] if node.handlers else None

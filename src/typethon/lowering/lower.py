@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from functools import partial
@@ -52,6 +51,7 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.comprehensions import each_of
 from typethon.syntax.substitution import Replaced, renamed
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import (
     INIT_RETURNS,
     field_names,
@@ -228,7 +228,7 @@ class PatternLowering:
         self.copies: list[ast.expr] = []
 
     def access(self) -> ast.expr:
-        self.copies.append(copy.deepcopy(self.subject))
+        self.copies.append(copied(self.subject))
         return self.copies[-1]
 
     def lower(self, p: ast.pattern, at: Callable[[], ast.expr]) -> tuple[list[ast.expr], list[Binding]]:
@@ -301,7 +301,7 @@ class PatternLowering:
         return tests, binds
 
 
-class MatchRewriter(ast.NodeTransformer):
+class MatchRewriter(Transformer):
     def __init__(
         self, fresh: Callable[[], str], matches: dict[ast.If, Matched], classes: ClassPatterns, reads: Reads
     ) -> None:
@@ -330,7 +330,7 @@ class MatchRewriter(ast.NodeTransformer):
             outer.orelse = [inner] if inner is not None else orelse
         chain = ifs[0]
         ast.fix_missing_locations(chain)
-        kept = {id(n) for n in ast.walk(chain)}
+        kept = {id(n) for n in walk(chain)}
         subject = next((c for c in lowering.copies if id(c) in kept), None)
         self.matches[chain] = Matched(node, subject, ifs[-1] if orelse else None)
         return [*before, chain]
@@ -344,7 +344,7 @@ def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list
     return conjunction(tests, case.pattern), [*stores, *case.body]
 
 
-class ChainRewriter(ast.NodeTransformer):
+class ChainRewriter(Transformer):
     def __init__(self, fresh: Callable[[], str], chained: dict[str, ast.Assign]) -> None:
         self.fresh = fresh
         self.chained = chained
@@ -363,7 +363,7 @@ def text_of(value: ast.expr, node: ast.AST) -> ast.expr:
     return placed(ast.Call(loaded("str", node), [value], []), node)
 
 
-class MapRewriter(ast.NodeTransformer):
+class MapRewriter(Transformer):
     def __init__(self, fresh: Callable[[], str], shadowed: Container[str], reads: Reads) -> None:
         self.fresh = fresh
         self.reads = reads
@@ -573,7 +573,7 @@ class IterableRewriter(ItemRewriter):
         return placed(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.LISTS)), node)
 
 
-class YieldFromRewriter(ast.NodeTransformer):
+class YieldFromRewriter(Transformer):
     def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken]) -> None:
         self.fresh = fresh
         self.taken = taken
@@ -613,7 +613,7 @@ def as_static(node: ast.FunctionDef, owner: str) -> None:
     node.decorator_list = [placed(ast.Name("staticmethod", ast.Load()), node.decorator_list[0])]
 
 
-class PowCalls(ast.NodeTransformer):
+class PowCalls(Transformer):
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
         plain = not node.keywords and not starred(node.args)
@@ -622,7 +622,7 @@ class PowCalls(ast.NodeTransformer):
         return node
 
 
-class SetDefaults(ast.NodeTransformer):
+class SetDefaults(Transformer):
     def __init__(self, entered: set[ast.Subscript]) -> None:
         self.entered = entered
 
@@ -695,7 +695,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     lift_closures(func, name, fresh, scope.defined, lowered.lifted)
 
 
-class FieldLocals(ast.NodeTransformer):
+class FieldLocals(Transformer):
     def __init__(self, receiver: str) -> None:
         self.receiver = receiver
         self.assigned: dict[str, ast.Attribute] = {}
@@ -739,7 +739,7 @@ class FieldLocals(ast.NodeTransformer):
 NEW_OBJECT = FIELD_LOCAL
 
 
-class Assembled(ast.NodeTransformer):
+class Assembled(Transformer):
     def __init__(self, cls: str, fields: list[str], assembled: set[ast.Call], post_init: bool) -> None:
         self.cls = cls
         self.fields = fields
@@ -771,7 +771,7 @@ class Assembled(ast.NodeTransformer):
 
 def uses_whole(stmt: ast.stmt, receiver: str, methods: Container[str]) -> bool:
     parents = parents_in(stmt)
-    for node in ast.walk(stmt):
+    for node in walk(stmt):
         if not named(node, (receiver,)):
             continue
         parent = parents.get(node)
@@ -801,7 +801,7 @@ def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], at
             f"field `self.{late[0]}` is first assigned after this statement, which uses the whole object",
             help_only(f"assign `self.{late[0]}` before it"),
         )
-    for node in ast.walk(ast.Module(made, [])):
+    for node in walk(ast.Module(made, [])):
         if isinstance(node, ast.Return) and node.value is None:
             node.value = loaded(NEW_OBJECT, node)
     end = placed(ast.Return(loaded(NEW_OBJECT, at)), at)
@@ -848,7 +848,7 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
     init.decorator_list = [loaded("staticmethod", init)]
 
 
-class DeclaredFields(ast.NodeTransformer):
+class DeclaredFields(Transformer):
     def __init__(self, declared: dict[str, ast.expr]) -> None:
         self.declared = declared
         self.seen: set[str] = set()
@@ -866,7 +866,7 @@ class DeclaredFields(ast.NodeTransformer):
         if field_name == target.id or field_name not in self.declared:
             return node
         self.seen.add(target.id)
-        return annotated_assign(node, copy.deepcopy(self.declared[field_name]))
+        return annotated_assign(node, copied(self.declared[field_name]))
 
 
 def match_args(cls: ast.ClassDef) -> list[str] | None:
@@ -891,8 +891,8 @@ def named_functions(module: Module) -> list[tuple[str, ast.FunctionDef]]:
 
 
 def callable_names(func: ast.FunctionDef) -> set[str]:
-    defs = {n.name for n in ast.walk(func) if isinstance(n, ast.FunctionDef)}
-    params = {a.arg for a in ast.walk(func) if isinstance(a, ast.arg) and is_callable(a.annotation)}
+    defs = {n.name for n in walk(func) if isinstance(n, ast.FunctionDef)}
+    params = {a.arg for a in walk(func) if isinstance(a, ast.arg) and is_callable(a.annotation)}
     return defs | params
 
 
@@ -908,7 +908,7 @@ def lower_class(cls: ast.ClassDef, lowered: Lowered, fresh: Callable[[], str]) -
 
 
 def method_templates(cls: ast.ClassDef, free: set[str]) -> dict[str, ast.FunctionDef]:
-    return {f"{cls.name}.{m.name}": copy.deepcopy(m) for m in methods_of([cls]) if is_generic(m, free)}
+    return {f"{cls.name}.{m.name}": copied(m) for m in methods_of([cls]) if is_generic(m, free)}
 
 
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics, doubled: set[Span]) -> Lowered:
@@ -929,7 +929,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics, 
         collect_managers(module, managers)
     generic = [c for c in module.classes if c.name in module.generic_classes]
     lowered.class_templates = {c.name: duplicate(c, lowered.unpacked) for c in generic}
-    lowered.templates = {f.name: copy.deepcopy(f) for f in module.funcs if is_generic(f, module.type_vars)}
+    lowered.templates = {f.name: copied(f) for f in module.funcs if is_generic(f, module.type_vars)}
     for cls in module.classes:
         free = set(module.type_vars) - set(module.generic_classes.get(cls.name, ()))
         lowered.templates |= method_templates(cls, free)

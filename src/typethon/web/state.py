@@ -1,5 +1,4 @@
 import ast
-import copy
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
@@ -17,6 +16,7 @@ from typethon.syntax.astutil import (
     tree_text,
     unquoted,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.web.lifespan import STATE, field_of
 from typethon.web.names import V, w
 from typethon.web.params import Function, Unit, leaf
@@ -99,7 +99,7 @@ def value_annotation(e: ast.expr, env: dict[str, ast.expr], unit: Unit) -> ast.e
     found = unit.defs.get(called_name(e) or "")
     if isinstance(found, ast.ClassDef):
         return loaded(found.name, e)
-    return None if found is None else copy.deepcopy(found.returns)
+    return None if found is None else copied(found.returns)
 
 
 def plain_type(annotation: ast.expr) -> ast.expr:
@@ -111,7 +111,7 @@ def plain_type(annotation: ast.expr) -> ast.expr:
 
 def local_types(node: Function, unit: Unit) -> dict[str, ast.expr]:
     found = {a.arg: plain_type(a.annotation) for a in fixed_parameters(node.args) if a.annotation is not None}
-    for n in ast.walk(node):
+    for n in walk(node):
         if not isinstance(n, ast.Assign | ast.AnnAssign):
             continue
         target = assigned_target(n)
@@ -124,7 +124,7 @@ def local_types(node: Function, unit: Unit) -> dict[str, ast.expr]:
 def top_ids(node: Function, lifespan: bool) -> set[int]:
     found: set[int] = set()
     for stmt in node.body:
-        if lifespan and any(isinstance(n, ast.Yield) for n in ast.walk(stmt)):
+        if lifespan and any(isinstance(n, ast.Yield) for n in walk(stmt)):
             break
         found.add(id(stmt))
     return found
@@ -142,7 +142,7 @@ def assigned(target: ast.expr, value: ast.expr, at: ast.AST) -> ast.Assign:
     return placed(ast.Assign(targets=[target], value=value, type_comment=None), at)
 
 
-class Walker(ast.NodeTransformer):
+class Walker(Transformer):
     def __init__(self, program: WebProgram, facts: Facts, final: bool) -> None:
         self.unit = program.unit
         self.app = program.app
@@ -471,7 +471,7 @@ def noted_lifespan(program: WebProgram, facts: Facts) -> None:
 
 def lower_state(program: WebProgram) -> None:
     facts = Facts()
-    Walker(program, facts, False).survey(copy.deepcopy(program.body), copy.deepcopy(program.module_state))
+    Walker(program, facts, False).survey(copied(program.body), copied(program.module_state))
     noted_lifespan(program, facts)
     if not (facts.app or facts.request or facts.life or program.module_state):
         return

@@ -7,6 +7,7 @@ from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.models.fields import located
 from typethon.models.source import DUMP_FLAGS, PYTHON_FLAG, dump_mode
 from typethon.syntax.astutil import called_name, loaded, named, placed, recalled, sole_argument, tree_text
+from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import constant
 
 HEAD = "TypeAdapter__"
@@ -39,7 +40,7 @@ def declared(node: ast.stmt, name: str, call: ast.Call) -> Adapter:
         message = "`TypeAdapter` takes the type it reads, as `TypeAdapter(list[int])`, and no `config`"
         raise error_at(call, Code.INVALID_ARGUMENTS, message)
     annotation = call.args[0]
-    if any(named(n, ("Annotated",)) for n in ast.walk(annotation)):
+    if any(named(n, ("Annotated",)) for n in walk(annotation)):
         message = "`TypeAdapter` reads a plain type; put the limits on the fields of a model"
         raise error_at(annotation, Code.UNSUPPORTED_SYNTAX, message)
     return Adapter(name, annotation, node, call)
@@ -58,7 +59,7 @@ def take_adapters(tree: ast.Module, errors: Diagnostics) -> dict[str, Adapter]:
     return found
 
 
-class Calls(ast.NodeTransformer):
+class Calls(Transformer):
     def __init__(self, adapters: dict[str, Adapter], errors: Diagnostics) -> None:
         self.adapters = adapters
         self.errors = errors
@@ -95,7 +96,7 @@ class Calls(ast.NodeTransformer):
 
 def check_uses(tree: ast.Module, adapters: dict[str, Adapter], errors: Diagnostics) -> None:
     made = {id(a.call) for a in adapters.values()}
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.Name) and node.id in adapters and isinstance(node.ctx, ast.Load):
             message = f"`{node.id}` is a `TypeAdapter`; only its methods can be called"
             with errors.within():

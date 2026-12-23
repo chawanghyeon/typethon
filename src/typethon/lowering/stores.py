@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable, Collection
 
 from typethon.diagnostics.errors import Span, span_of
@@ -14,6 +13,7 @@ from typethon.syntax.astutil import (
     placed,
     stores_part,
 )
+from typethon.syntax.walk import copied, walk
 
 BODIES = ("body", "orelse", "finalbody")
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
@@ -60,7 +60,7 @@ def stored_into(s: ast.stmt) -> ast.expr:
 
 
 def stored_place(s: ast.stmt, at: ast.AST) -> ast.expr:
-    place = copy.deepcopy(stored_into(s))
+    place = copied(stored_into(s))
     if appended(s) is not None:
         return placed(ast.Subscript(place, minus_one(at), ast.Load()), at)
     assert isinstance(place, ast.Attribute | ast.Subscript)
@@ -71,7 +71,7 @@ def stored_place(s: ast.stmt, at: ast.AST) -> ast.expr:
 def rebinds(rest: list[ast.stmt], name: str) -> bool:
     if any(not isinstance(n.ctx, ast.Load) for n in names_of(rest, name)):
         return True
-    return bool(names_of([n for s in rest for n in ast.walk(s) if isinstance(n, FUNCTIONS)], name))
+    return bool(names_of([n for s in rest for n in walk(s) if isinstance(n, FUNCTIONS)], name))
 
 
 class Stores:

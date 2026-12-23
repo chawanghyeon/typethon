@@ -16,6 +16,7 @@ from typethon.syntax.astutil import (
     placed,
     source_text,
 )
+from typethon.syntax.walk import children
 
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
 
@@ -142,7 +143,7 @@ class Collector:
                 self.store(node.name)
             looping = isinstance(node, ast.For | ast.While | ast.AsyncFor)
             self.loops += looping
-            for child in ast.iter_child_nodes(node):
+            for child in children(node):
                 self.visit(child)
             self.loops -= looping
 

@@ -5,7 +5,7 @@ import sysconfig
 from pathlib import Path
 
 import pytest
-from support.native import build_extension, macos_minimum, run_importing
+from support.native import build_extension, build_waiting, macos_minimum, run_importing
 
 from typethon import driver
 
@@ -188,6 +188,7 @@ def test_the_oldest_macos_is_read_from_a_binary_built_before_macos_10_14(tmp_pat
 @pytest.mark.skipif(sys.platform != "darwin", reason="the oldest macOS is a Mach-O load command")
 def test_a_module_runs_on_the_oldest_macos_its_interpreter_runs_on(tmp_path: Path) -> None:
     out = build_extension(MODULE, tmp_path)
+    build_waiting(tmp_path)
     arch = platform.machine()
     oldest = macos_version(macos_minimum(Path(sys.executable).resolve(), arch))
     assert macos_version(macos_minimum(out, arch)) <= max(oldest, driver.MACOS_MINIMUM)

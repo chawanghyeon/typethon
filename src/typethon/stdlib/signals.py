@@ -6,6 +6,7 @@ from typethon.middle.natives import native_table
 from typethon.middle.types import BOOL, INT, NONE
 from typethon.syntax.astutil import called, imports_from, loaded, named, placed, sole_arg, visit_arguments
 from typethon.syntax.import_forms import imports_module, local_name, reads_member, taken_aliases, unfold_imports
+from typethon.syntax.walk import Transformer
 
 MODULE = "signal"
 NATIVES = native_table({"signal_set": ((INT, BOOL), NONE), "signal_raise": ((INT,), NONE)})
@@ -26,7 +27,7 @@ def frame_names(tree: ast.Module) -> set[str]:
     return {local_name(a) for a in aliases if a.name == "FrameType"}
 
 
-class SignalForms(ast.NodeTransformer):
+class SignalForms(Transformer):
     def __init__(self, errors: Diagnostics, frames: set[str]) -> None:
         self.errors = errors
         self.frames = frames

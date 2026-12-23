@@ -5,6 +5,7 @@ from typethon.middle.natives import built
 from typethon.middle.system import ERA, PYTHON
 from typethon.syntax.astutil import after_imports, anchor_of, imports_whole, loaded, module_import
 from typethon.syntax.import_forms import rewrites_module
+from typethon.syntax.walk import Transformer
 
 CLASS = "_random_Random"
 NEGATIVE_BITS = "number of bits must be non-negative" if PYTHON < 314 else "Cannot convert negative int"
@@ -207,7 +208,7 @@ UNSEEDED = (
 )
 
 
-class Replaced(ast.NodeTransformer):
+class Replaced(Transformer):
     def __init__(self, errors: Diagnostics) -> None:
         self.errors = errors
         self.used = False

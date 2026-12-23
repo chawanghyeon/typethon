@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -17,6 +16,7 @@ from typethon.syntax.astutil import (
     replaced_in,
     starred,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.web.params import Literals, Unit, keywords
 
 ALIASES = {
@@ -355,7 +355,7 @@ def declare_classes(body: list[ast.stmt], unit: Unit) -> None:
         body.insert(start, node)
 
 
-class Hoisting(ast.NodeTransformer):
+class Hoisting(Transformer):
     def __init__(self, unit: Unit, subs: dict[str, Subclass], own: ast.Call | None) -> None:
         self.unit = unit
         self.subs = subs
@@ -383,13 +383,13 @@ def hoisted(node: ast.stmt, unit: Unit, subs: dict[str, Subclass]) -> list[ast.s
     return hoisting.made
 
 
-class Overriding(ast.NodeTransformer):
+class Overriding(Transformer):
     def __init__(self, written: ast.expr) -> None:
         self.written = written
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if isinstance(node.func, ast.Name) and node.func.id == OVERRIDE:
-            return copy.deepcopy(self.written)
+            return copied(self.written)
         self.generic_visit(node)
         return node
 
@@ -421,7 +421,7 @@ def override_value(node: ast.FunctionDef, unit: Unit) -> ast.expr:
     value = steps[0].value if len(steps) == 1 and isinstance(steps[0], ast.Return) else None
     if not plain or not isinstance(value, ast.Call) or unit.imports.web_name(value.func) not in EXCEPTIONS:
         raise refused_subclass(node, f"returns, from `{OVERRIDDEN}(self)`, one `HTTPException(...)` it writes out")
-    if any(isinstance(n, ast.Name) and n.id == names[0] for n in ast.walk(value)):
+    if any(isinstance(n, ast.Name) and n.id == names[0] for n in walk(value)):
         raise refused_subclass(node, f"does not read `{names[0]}` in the `HTTPException` it returns")
     return value
 

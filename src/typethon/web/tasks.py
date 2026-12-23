@@ -13,6 +13,7 @@ from typethon.syntax.astutil import (
     subscripted,
     tree_text,
 )
+from typethon.syntax.walk import Transformer, walk
 from typethon.web.names import V, w
 from typethon.web.params import Function, Unit, field_type, is_mutable, signature
 
@@ -45,7 +46,7 @@ class Scheduled:
 
     def made_names(self, function: Function) -> set[str]:
         found: set[str] = set()
-        for n in ast.walk(function):
+        for n in walk(function):
             name = assigned_name(n)
             if name is not None and isinstance(n, ast.Assign | ast.AnnAssign) and isinstance(n.value, ast.Call):
                 found |= {name} if self.unit.imports.web_name(n.value.func) == "BackgroundTasks" else set()
@@ -127,7 +128,7 @@ def call_class(i: int, node: Function, unit: Unit) -> str:
     return "\n".join([f"class WebCall{i}:", head, *(stores or ["        self.none = 0"])])
 
 
-class Added(ast.NodeTransformer):
+class Added(Transformer):
     def __init__(self, scheduled: Scheduled, names: set[str]) -> None:
         self.scheduled = scheduled
         self.names = names

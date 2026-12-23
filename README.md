@@ -25,6 +25,8 @@ uv run typethon build --module examples/hello.py
   Python habits stay rejected and why.
 - [Python habits](docs/design/python-habits.md): plain typed Python run through the checker, and what each rejection
   led to.
+- [Target structure](docs/design/structure.md): the plan that brings the compiler in line with the concept, with the state
+  of each step
 - [Module state](docs/design/module-state.md): module-level values, which are read-only today, and the ways a store
   that handlers change could be allowed.
 

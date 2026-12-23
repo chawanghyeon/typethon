@@ -5,6 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.syntax.arguments import with_defaults
 from typethon.syntax.astutil import called_name, generic_name, is_none, placed, source_text, union_parts
+from typethon.syntax.walk import Transformer, walk
 
 ALIASES: dict[str, tuple[str, dict[str, int]]] = {
     "PositiveInt": ("int", {"gt": 0}),
@@ -99,7 +100,7 @@ def replaced(annotation: ast.expr, member: ast.expr, base: ast.expr) -> ast.expr
 
 
 def nested(annotation: ast.expr) -> None:
-    for node in ast.walk(annotation):
+    for node in walk(annotation):
         if is_alias(node) or is_constructor(node):
             raise error_at(
                 node,
@@ -128,7 +129,7 @@ def joined(first: dict[str, ast.expr], second: dict[str, ast.expr]) -> dict[str,
     return {**first, **second}
 
 
-class Unconstrained(ast.NodeTransformer):
+class Unconstrained(Transformer):
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if is_alias(node) and isinstance(node.ctx, ast.Load):
             return placed(ast.Name(ALIASES[node.id][0], ast.Load()), node)

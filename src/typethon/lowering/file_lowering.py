@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
@@ -16,6 +15,7 @@ from typethon.syntax.astutil import (
     store_name,
     string_literal,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 
 STREAMS = {"stdin": 0, "stdout": 1, "stderr": 2, "stdin.buffer": 3, "stdout.buffer": 4, "stderr.buffer": 5}
 STREAM_CALL = "$std_stream"
@@ -67,7 +67,7 @@ def write_call(receiver: ast.expr, text: ast.expr, at: ast.AST) -> ast.stmt:
 
 
 def read_after(e: ast.expr, name: str) -> ast.expr:
-    if not all(isinstance(n, READ_PARTS) for n in ast.walk(e)):
+    if not all(isinstance(n, READ_PARTS) for n in walk(e)):
         raise error_at(
             e,
             Code.UNSUPPORTED_SYNTAX,
@@ -75,10 +75,10 @@ def read_after(e: ast.expr, name: str) -> ast.expr:
             "field or a comparison of them",
             help_only("keep the value in a variable first"),
         )
-    return copy.deepcopy(e)
+    return copied(e)
 
 
-class FileLowering(ast.NodeTransformer):
+class FileLowering(Transformer):
     def __init__(self, sys_imported: bool, fresh: Callable[[], str]) -> None:
         self.sys_imported = sys_imported
         self.fresh = fresh

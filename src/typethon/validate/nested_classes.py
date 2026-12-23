@@ -3,6 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import definition_names, placed, plain_names
+from typethon.syntax.walk import Transformer
 
 Nested = dict[tuple[str, str], str]
 
@@ -31,7 +32,7 @@ def check_hoistable(outer: ast.ClassDef, inner: ast.ClassDef, taken: set[str]) -
         )
 
 
-class Hoisted(ast.NodeTransformer):
+class Hoisted(Transformer):
     def __init__(self, found: Nested) -> None:
         self.found = found
 

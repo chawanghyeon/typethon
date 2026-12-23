@@ -13,6 +13,7 @@ from typethon.openapi.schema import (
     mapping,
     sorted_like_pydantic,
 )
+from typethon.syntax.walk import walk
 
 DEFINITIONS = "#/$defs/"
 
@@ -42,7 +43,7 @@ def schema_nodes(prog: Program) -> list[ast.Constant]:
     return [
         n
         for func in prog.funcs.values()
-        for n in ast.walk(func.node)
+        for n in walk(func.node)
         if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.startswith(SCHEMA_MARK)
     ]
 

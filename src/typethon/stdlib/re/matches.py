@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable
 
 from typethon.diagnostics.errors import Diagnostics
@@ -23,6 +22,7 @@ from typethon.syntax.astutil import (
     visited,
     write_as,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 
 READS = ("group", "groups", "groupdict")
 
@@ -38,7 +38,7 @@ def spread_tuples(args: list[ast.expr]) -> list[ast.expr]:
 
 
 def items_in_turn(tree: ast.Module) -> set[ast.AST]:
-    nodes = list(ast.walk(tree))
+    nodes = list(walk(tree))
     found = set[ast.AST](e for n in nodes for e in in_turn(n))
     names = set(plain_names(found))
     return found | {n.value for n in nodes if isinstance(n, ast.Assign) and named(n.targets[0], names)}
@@ -46,17 +46,17 @@ def items_in_turn(tree: ast.Module) -> set[ast.AST]:
 
 def rows_in_turn(tree: ast.Module, turns: set[ast.AST]) -> set[ast.AST]:
     names = set(plain_names(turns))
-    loops = [n for n in ast.walk(tree) if isinstance(n, ast.For | ast.comprehension)]
+    loops = [n for n in walk(tree) if isinstance(n, ast.For | ast.comprehension)]
     return set[ast.AST](n.iter for n in loops if named(n.target, names))
 
 
 def typed_by_use(tree: ast.Module) -> set[ast.AST]:
-    nodes = list(ast.walk(tree))
+    nodes = list(walk(tree))
     held = set[ast.AST](n.value for n in nodes if isinstance(n, ast.Subscript | ast.Attribute))
     return held | {n.value for n in nodes if isinstance(n, ast.keyword) and n.arg is None}
 
 
-class MatchCalls(Patterns, ast.NodeTransformer):
+class MatchCalls(Patterns, Transformer):
     def __init__(self, tree: ast.Module, errors: Diagnostics, registry: Registry) -> None:
         super().__init__(tree, errors, registry)
         self.shapes = match_shapes(tree, registry)
@@ -82,7 +82,7 @@ class MatchCalls(Patterns, ast.NodeTransformer):
         return read(node, func.value, groups)
 
     def reading(self, match: ast.expr, method: str, args: list[ast.expr], node: ast.expr) -> ast.expr:
-        receiver = copy.deepcopy(match) if isinstance(match, ast.Name) else self.expression(match)
+        receiver = copied(match) if isinstance(match, ast.Name) else self.expression(match)
         made = called_method(receiver, method, args, node)
         write_as(made, node)
         return made
@@ -127,7 +127,7 @@ class MatchCalls(Patterns, ast.NodeTransformer):
             elif default is None:
                 items.append(self.reading(match, "group", [place], node))
             else:
-                items.append(self.reading(match, "group_or", [place, copy.deepcopy(default)], node))
+                items.append(self.reading(match, "group_or", [place, copied(default)], node))
         return self.row(items, node)
 
     def read_groupdict(self, node: ast.Call, match: ast.expr, groups: Groups) -> ast.expr | None:

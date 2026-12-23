@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
@@ -35,6 +34,7 @@ from typethon.middle.types import (
 )
 from typethon.middle.web_model import DumpSpec, Model, WebServer
 from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
+from typethon.syntax.walk import copied, walk
 
 
 class Fresh:
@@ -85,7 +85,7 @@ class Bindings:
         return self.keys.get(n, n.id)
 
     def copied(self, e: ast.expr) -> ast.expr:
-        made = copy.deepcopy(e)
+        made = copied(e)
         pairs = side_by_side(e, made)
         self.keys |= {b: self.key(a) for a, b in pairs if isinstance(a, ast.Name) and isinstance(b, ast.Name)}
         return made
@@ -101,10 +101,10 @@ class Bindings:
         return None if handler is None or self.rebinds(handler) else handler
 
     def names_in(self, roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
-        return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
+        return [n for root in roots for n in walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
 
     def targets(self, target: ast.expr) -> set[str]:
-        return {self.key(n) for n in ast.walk(target) if isinstance(n, ast.Name)}
+        return {self.key(n) for n in walk(target) if isinstance(n, ast.Name)}
 
 
 class LoopKind(Enum):
@@ -927,7 +927,7 @@ class Program:
         graph = {
             f.name: {
                 t.name
-                for n in ast.walk(f.node)
+                for n in walk(f.node)
                 if isinstance(n, ast.Call) and isinstance(t := self.calls.get(n), FnDef) and t.name in self.funcs
                 if self.funcs[t.name].coroutine
             }

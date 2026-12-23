@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections import Counter
 
 from typethon.diagnostics.errors import CompileError
@@ -8,6 +7,7 @@ from typethon.resolve.consteval import fold
 from typethon.syntax.astutil import is_store, named, own_nodes, plain_names, without_names
 from typethon.syntax.import_forms import imported_modules, local_name
 from typethon.syntax.substitution import Replaced
+from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import constant
 from typethon.validate.syntax import CONSTANT_OPERATORS, declared_globals
 from typethon.web.params import MARKERS, Imports, unit_of
@@ -22,7 +22,7 @@ Nodes = tuple[type[ast.AST], ...]
 
 
 def holds_only(e: ast.expr, kinds: Nodes) -> bool:
-    return all(isinstance(n, kinds) and not isinstance(getattr(n, "value", None), complex) for n in ast.walk(e))
+    return all(isinstance(n, kinds) and not isinstance(getattr(n, "value", None), complex) for n in walk(e))
 
 
 def uses_library(tree: ast.Module) -> bool:
@@ -40,7 +40,7 @@ def assigned_once(tree: ast.Module) -> set[str]:
 
 
 def reached_into(tree: ast.Module) -> set[str]:
-    return set(plain_names(n.value for n in ast.walk(tree) if isinstance(n, ast.Attribute | ast.Subscript)))
+    return set(plain_names(n.value for n in walk(tree) if isinstance(n, ast.Attribute | ast.Subscript)))
 
 
 class Folded(Replaced):
@@ -72,7 +72,7 @@ class Arguments(Replaced):
         return Folded(without_names(known, set[str]().union(*self.hidden))).visit(e)
 
     def learn(self, name: str, value: ast.expr, shared: bool) -> None:
-        found = self.folded(copy.deepcopy(value), self.written)
+        found = self.folded(copied(value), self.written)
         if holds_only(found, SCALAR):
             self.scalars[name] = found
         if holds_only(found, SCALAR if shared else WRITTEN):

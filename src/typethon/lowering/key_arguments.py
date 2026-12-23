@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable, Container
 
 from typethon.diagnostics.codes import Code
@@ -16,6 +15,7 @@ from typethon.syntax.astutil import (
     sole_argument,
     store_name,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 
 KEYED = ("sorted", "min", "max")
 
@@ -74,7 +74,7 @@ def sorted_root(receiver: ast.expr, param: str, body: ast.expr, getters: Contain
     root = simple_root(receiver, getters)
     if root is None:
         raise error_at(receiver, Code.INVALID_CALL, "`sort` with a key sorts a variable, a field or a list element")
-    for n in ast.walk(body):
+    for n in walk(body):
         if isinstance(n, ast.Name) and n.id == root.id != param:
             raise error_at(
                 n,
@@ -90,7 +90,7 @@ def bound_to(key: ast.expr, body: ast.expr) -> list[tuple[ast.expr, ...]]:
     return [] if written else [(part.value,)]
 
 
-class KeyRewriter(ast.NodeTransformer):
+class KeyRewriter(Transformer):
     def __init__(
         self,
         fresh: Callable[[], str],
@@ -125,12 +125,12 @@ class KeyRewriter(ast.NodeTransformer):
         bound, hidden = bound_to(key.value, body), None
         if isinstance(node.func, ast.Attribute):
             sorted_root(node.func.value, param, body, self.getters)
-            items = copy.deepcopy(node.func.value)
+            items = copied(node.func.value)
             bound.insert(0, (node.func.value, items))
         elif len(node.args) != 1:
             raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` with a key takes one list")
         elif name != "sorted" and simple_root(node.args[0], self.getters) is not None:
-            items = copy.deepcopy(node.args[0])
+            items = copied(node.args[0])
         else:
             hidden = (f"$s{self.fresh()}", node.args[0])
             items = loaded(hidden[0], node.args[0])
@@ -146,7 +146,7 @@ class KeyRewriter(ast.NodeTransformer):
         if default is None:
             self.twins[picked] = [(source, items), *bound]
             return picked
-        counted = copy.deepcopy(source)
+        counted = copied(source)
         count = placed(ast.Call(func=loaded("len", node), args=[counted], keywords=[]), node)
         self.twins[count] = [(counted, items, source), *bound]
         empty = placed(ast.Compare(left=count, ops=[ast.Eq()], comparators=[placed(ast.Constant(0), node)]), node)

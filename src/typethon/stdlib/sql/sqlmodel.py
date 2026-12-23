@@ -17,6 +17,7 @@ from typethon.syntax.astutil import (
     placed,
     string_literal,
 )
+from typethon.syntax.walk import walk
 
 MODULE = "sqlmodel"
 NAMES = ("Field", "Session", "SQLModel", "create_engine", "select", "col", "and_", "or_", "desc", "asc")
@@ -37,7 +38,7 @@ def refuse(node: ast.AST, message: str) -> CompileError:
 
 def sqlmodel_imports(tree: ast.Module, errors: Diagnostics) -> list[ast.ImportFrom]:
     found: list[ast.ImportFrom] = []
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.Import) and any(a.name == MODULE for a in node.names):
             with errors.within():
                 raise error_at(node, Code.INVALID_IMPORT, "write `from sqlmodel import Session, select`", HELP)

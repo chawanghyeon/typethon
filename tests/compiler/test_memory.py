@@ -3,7 +3,7 @@ import sys
 import tracemalloc
 from pathlib import Path
 
-from support.native import GUARD, TIMEOUT, long_function
+from support.native import GUARD, TIMEOUT, long_function, program_c
 
 from typethon import driver
 
@@ -27,13 +27,14 @@ def c_compiler_peak(steps: int, workdir: Path) -> int:
         "import resource, sys\n"
         "from pathlib import Path\n"
         "from typethon import driver\n"
-        "driver.build(sys.stdin.read(), Path(sys.argv[1]))\n"
+        "out = Path(sys.argv[1])\n"
+        "driver.compile_c(sys.stdin.read(), out.with_suffix('.c'), driver.executable_flags(False, False), out)\n"
         "print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)\n"
     )
     out = workdir / f"long{steps}"
     result = subprocess.run(
         [sys.executable, "-c", script, str(out)],
-        input=long_function(steps),
+        input=program_c(long_function(steps)),
         capture_output=True,
         text=True,
         check=True,

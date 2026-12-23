@@ -15,6 +15,7 @@ from typethon.syntax.astutil import (
     visit_arguments,
 )
 from typethon.syntax.import_forms import local_name, taken_aliases
+from typethon.syntax.walk import Transformer
 
 HIDDEN = "$dataclass_"
 FUNCTIONS = ("replace", "astuple", "fields", "is_dataclass")
@@ -49,7 +50,7 @@ def imported_names(tree: ast.Module) -> dict[str, str]:
     return found
 
 
-class Renames(ast.NodeTransformer):
+class Renames(Transformer):
     def __init__(self, names: dict[str, str], errors: Diagnostics) -> None:
         self.names = names
         self.errors = errors

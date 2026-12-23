@@ -1,5 +1,4 @@
 import ast
-import copy
 import re
 from collections.abc import Container, Iterable
 from dataclasses import replace
@@ -45,6 +44,7 @@ from typethon.syntax.astutil import (
     tree_text,
     union_parts,
 )
+from typethon.syntax.walk import copied, walk
 
 HELPER_ERROR = """
 def _model_line(loc: str, message: str, kind: str, shown: str, given: str) -> str:
@@ -305,7 +305,7 @@ def email_items(f: FieldDecl) -> list[str]:
 
 
 def names_email(f: FieldDecl) -> bool:
-    return any(isinstance(n, ast.Name) and n.id == "EmailStr" for n in ast.walk(f.annotation))
+    return any(isinstance(n, ast.Name) and n.id == "EmailStr" for n in walk(f.annotation))
 
 
 def email_lines(f: FieldDecl) -> list[str]:
@@ -466,11 +466,11 @@ def model_failure(decl: ModelDecl, method: ast.FunctionDef) -> ast.Try:
 
 
 def inline_body(method: ast.FunctionDef) -> list[ast.stmt]:
-    body = [s for s in copy.deepcopy(method.body) if not is_docstring(s)]
+    body = [s for s in copied(method.body) if not is_docstring(s)]
     if body and isinstance(body[-1], ast.Return):
         body.pop()
     for node in body:
-        if any(isinstance(n, ast.Return) for n in ast.walk(node)):
+        if any(isinstance(n, ast.Return) for n in walk(node)):
             message = "a model validator returns `self` only as its last statement"
             raise error_at(node, Code.INVALID_CLASS_DEFINITION, message)
     return body or [ast.Pass()]
@@ -478,7 +478,7 @@ def inline_body(method: ast.FunctionDef) -> list[ast.stmt]:
 
 def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
     tree = ast.parse("\n".join(lines))
-    for node in ast.walk(tree):
+    for node in walk(tree):
         renamed(node)
     return [located(s, at) for s in tree.body]
 

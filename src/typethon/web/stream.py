@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -31,6 +30,7 @@ from typethon.syntax.astutil import (
     store_name,
     undocumented,
 )
+from typethon.syntax.walk import Transformer, Visitor, copied, walk
 from typethon.web.names import intrinsic_call
 from typethon.web.params import Function, Unit
 
@@ -108,7 +108,7 @@ def streams_here(node: ast.Return) -> bool:
     return live_parts(node.value) is not None
 
 
-class Scan(ast.NodeVisitor):
+class Scan(Visitor):
     def __init__(self, wanted: Callable[[ast.Return], bool] = streams_here) -> None:
         self.wanted = wanted
         self.guard = 0
@@ -234,7 +234,7 @@ def makes_async_generator(node: ast.AST | None) -> bool:
 
 
 def nested_functions(stack: list[Function], name: str) -> list[Function]:
-    found = (f.get(name) for f in (functions_by_name(ast.walk(f)) for f in reversed(stack)))
+    found = (f.get(name) for f in (functions_by_name(walk(f)) for f in reversed(stack)))
     return [n for n in found if n is not None][:1]
 
 
@@ -258,7 +258,7 @@ def called_functions(call: ast.Call, unit: Unit, stack: list[Function]) -> list[
 
 
 def variable_makes_async(name: str, unit: Unit, stack: list[Function]) -> bool:
-    for n in ast.walk(stack[-1]) if stack else []:
+    for n in walk(stack[-1]) if stack else []:
         if isinstance(n, ast.arg) and n.arg == name and asynchronous_annotation(n.annotation):
             return True
         if isinstance(n, ast.Assign | ast.AnnAssign) and named(assigned_target(n), (name,)):
@@ -289,21 +289,21 @@ def returned_streams(body: list[ast.stmt], wanted: Callable[[ast.Return], bool])
 class Branches(OwnStatements):
     def visit_Return(self, node: ast.Return) -> ast.stmt:
         e = node.value
-        if not isinstance(e, ast.IfExp) or not any(isinstance(n, ast.expr) and live_parts(n) for n in ast.walk(e)):
+        if not isinstance(e, ast.IfExp) or not any(isinstance(n, ast.expr) and live_parts(n) for n in walk(e)):
             return node
         yes, no = placed(ast.Return(e.body), node), placed(ast.Return(e.orelse), node)
         return self.visit(placed(ast.If(e.test, [yes], [no]), node))
 
 
 def substituted(value: ast.expr, given: Mapping[str, ast.expr], at: ast.AST) -> ast.expr:
-    made = copy.deepcopy(value)
-    for n in ast.walk(made):
+    made = copied(value)
+    for n in walk(made):
         placed(n, at)
 
-    class Arguments(ast.NodeTransformer):
+    class Arguments(Transformer):
         def visit_Name(self, node: ast.Name) -> ast.expr:
             found = given.get(node.id)
-            return copy.deepcopy(found) if found is not None and isinstance(node.ctx, ast.Load) else node
+            return copied(found) if found is not None and isinstance(node.ctx, ast.Load) else node
 
     return Arguments().visit(made)
 
@@ -340,8 +340,8 @@ def inlined_value(e: ast.expr, defs: Mapping[str, ast.AST], shadowed: set[str]) 
     given = given_arguments(call, func)
     if given is None or isinstance(e, ast.Await) != isinstance(func, ast.AsyncFunctionDef):
         return None
-    pure = all(not isinstance(n, IMPURE) for arg in given.values() for n in ast.walk(arg))
-    once = all(len(read_as(ast.walk(value), name)) <= 1 for name in given)
+    pure = all(not isinstance(n, IMPURE) for arg in given.values() for n in walk(arg))
+    once = all(len(read_as(walk(value), name)) <= 1 for name in given)
     if not pure or not once or free_names(value, given) & shadowed:
         return None
     return substituted(value, given, e)
@@ -399,7 +399,7 @@ def kept_variable(body: list[ast.stmt], name: str) -> list[tuple[ast.Return, boo
 
 def held_return(node: ast.Return, name: str, source: ast.expr, waits: bool) -> None:
     flag = placed(ast.Constant(int(waits)), node)
-    node.value = placed(ast.Call(loaded(HELD, node), [loaded(name, node), copy.deepcopy(source), flag], []), node)
+    node.value = placed(ast.Call(loaded(HELD, node), [loaded(name, node), copied(source), flag], []), node)
 
 
 def kept_variables(body: list[ast.stmt]) -> list[ast.stmt]:

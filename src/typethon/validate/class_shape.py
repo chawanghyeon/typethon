@@ -29,6 +29,7 @@ from typethon.syntax.astutil import (
     tree_text,
     union_parts,
 )
+from typethon.syntax.walk import walk
 from typethon.validate.dataclass_shape import class_options, field_info
 
 
@@ -62,7 +63,7 @@ def changes_self(method: ast.FunctionDef) -> None:
 
 
 def type_annotations(tree: ast.AST) -> list[ast.expr]:
-    nodes = list(ast.walk(tree))
+    nodes = list(walk(tree))
     notes = [n.annotation for n in nodes if isinstance(n, ast.arg | ast.AnnAssign)]
     notes += [n.returns for n in nodes if isinstance(n, ast.FunctionDef)]
     return [note for note in notes if note is not None]
@@ -710,7 +711,7 @@ def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: 
         seen.add(arg.arg)
         if arg.annotation is None and not (receiver and i == 0) and arg.arg not in open_names:
             raise error_at(arg, Code.MISSING_ANNOTATION, f"parameter `{arg.arg}` needs a type annotation")
-    for bound in [n for f in ast.walk(node) if isinstance(f, ast.Lambda) for n in ast.walk(f.body)]:
+    for bound in [n for f in walk(node) if isinstance(f, ast.Lambda) for n in walk(f.body)]:
         if isinstance(bound, ast.NamedExpr):
             raise error_at(
                 bound, Code.UNSUPPORTED_SYNTAX, "`:=` is not supported inside a lambda", help_only("write a `def`")

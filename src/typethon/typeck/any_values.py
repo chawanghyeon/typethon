@@ -21,6 +21,7 @@ from typethon.middle.types import (
     runtime_class,
 )
 from typethon.syntax.astutil import access_path, compares_identity, leaves, placed
+from typethon.syntax.walk import Visitor
 from typethon.typeck.context import CheckContext, Narrowed
 from typethon.typeck.web_calls import HIDDEN
 
@@ -69,7 +70,7 @@ def read_by(f: ast.expr) -> tuple[str, ...]:
     return WHOLE if f.id.startswith(HIDDEN) else READS.get(f.id, ())
 
 
-class KeptReads(ast.NodeVisitor):
+class KeptReads(Visitor):
     def __init__(self, kept: dict[ast.expr, tuple[str, ...]]) -> None:
         self.kept = kept
 

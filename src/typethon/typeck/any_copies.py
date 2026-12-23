@@ -14,6 +14,7 @@ from typethon.syntax.astutil import (
     plain_names,
     source_text,
 )
+from typethon.syntax.walk import walk
 from typethon.typeck.assignments import binding
 from typethon.typeck.context import CheckContext
 
@@ -75,7 +76,7 @@ def lent_paths(nodes: list[ast.AST]) -> dict[str, list[Path]]:
         if target is None or not base:
             continue
         given = base if isinstance(n, ast.Assign | ast.AnnAssign) else [*base, None]
-        for name in plain_names(filter(is_store, ast.walk(target))):
+        for name in plain_names(filter(is_store, walk(target))):
             lent.setdefault(name, []).append(given)
     return lent
 

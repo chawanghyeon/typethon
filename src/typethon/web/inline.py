@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -7,6 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.natives import built, made_name
 from typethon.syntax.astutil import ScopeMap, bound_names, first_return, own_nodes, placed, replaced_in
+from typethon.syntax.walk import copied
 from typethon.web.params import Function, signature
 
 THROUGH = ast.Try | ast.With | ast.AsyncWith
@@ -79,7 +79,7 @@ def expanded(node: Function, ex: Expansion, rest: Callable[[], list[ast.stmt]]) 
     for arg, _ in signature(node):
         [stmt] = built(f"{ex.scope}_{arg.arg}: int = {ex.values[arg.arg]}", arg)
         assert isinstance(stmt, ast.AnnAssign) and arg.annotation is not None
-        stmt.annotation = copy.deepcopy(arg.annotation)
+        stmt.annotation = copied(arg.annotation)
         bind.append(placed(stmt, arg))
-    body = copy.deepcopy(node.body)
+    body = copied(node.body)
     return [*bind, *replaced_in(body, Expanded(names, ex, rest))]

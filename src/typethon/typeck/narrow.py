@@ -33,6 +33,7 @@ from typethon.syntax.astutil import (
     nodes_in,
     without_names,
 )
+from typethon.syntax.walk import walk
 from typethon.typeck.any_values import whole_path
 from typethon.typeck.context import CheckContext, LoopExits, Narrowed, R
 
@@ -314,7 +315,7 @@ class Narrowing(CheckContext):
     def stable_keys(self, body: list[ast.stmt]) -> Narrowed:
         if span_of(body[0]) in self.module.modes.unstable:
             return {}
-        stored = {self.stored_key(n) for s in body for n in ast.walk(s) if is_store(n)}
+        stored = {self.stored_key(n) for s in body for n in walk(s) if is_store(n)}
         return {k: t for k, t in self.narrowed.items() if k in stored and k in self.current().vars}
 
     def verify_stable(self, body: list[ast.stmt], stable: Narrowed, ends: list[Narrowed | None]) -> None:

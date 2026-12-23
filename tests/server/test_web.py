@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import TypeVar
 
 import pytest
+from support import cache
+from support.native import SANITIZED, named_files, program_c
 from support.web_client import (
     CLOSE,
     HOST,
@@ -43,7 +45,10 @@ from support.web_client import (
     start_native,
 )
 
+from typethon.resolve.project import script
+
 WEB = Path(__file__).parents[1] / "web"
+CLIENT = cache.digest(*(p.read_text() for p in (WEB.parent / "support" / "web_client.py", Path(__file__))))
 PROGRAMS = sorted(p for p in [*WEB.glob("*.py"), *WEB.glob("*/app/main.py")] if p.with_suffix(".http.json").exists())
 SOCKETS = sorted(p for p in WEB.glob("*.py") if p.with_suffix(".ws.json").exists())
 
@@ -55,40 +60,60 @@ def program_id(program: Path) -> str:
 T = TypeVar("T")
 
 
-def answers(program: Path, tmp_path: Path, ask: Callable[[Server], T]) -> tuple[T, T]:
+def ask_native(program: Path, tmp_path: Path, ask: Callable[[Server], T]) -> T:
     native = start_native(build_native(program, tmp_path), tmp_path / "native.log")
     try:
-        got = ask(native)
+        return ask(native)
     finally:
         code, log = native.stop()
+        assert (code, failures(log)) == (0, [])
+
+
+def ask_fastapi(program: Path, tmp_path: Path, ask: Callable[[Server], T]) -> T:
     reference = start_fastapi(program, tmp_path / "fastapi.log")
     try:
-        want = ask(reference)
+        return ask(reference)
     finally:
         reference.stop()
-    assert (code, failures(log)) == (0, [])
-    return got, want
+
+
+def compared(
+    program: Path, tmp_path: Path, given: Path, ask: Callable[[Server, T | None], T], signed: bool
+) -> tuple[T, T]:
+    source = program.read_text()
+    asked = (cache.surroundings(source), given.read_text(), CLIENT)
+    native = (cache.toolchain(), SANITIZED, program_c(source, script(program)), asked)
+    reference = (cache.host(), source, named_files(source, script(program)), asked)
+
+    def both() -> tuple[T, T]:
+        got = ask_native(program, tmp_path, lambda server: ask(server, None))
+        return got, ask_fastapi(program, tmp_path, lambda server: ask(server, got))
+
+    if signed:
+        return cache.observed("signed", (native, reference), both)
+    got = cache.observed("answers", native, lambda: ask_native(program, tmp_path, lambda server: ask(server, None)))
+    return got, cache.observed(
+        "fastapi", reference, lambda: ask_fastapi(program, tmp_path, lambda server: ask(server, None))
+    )
 
 
 @pytest.mark.parametrize("program", PROGRAMS, ids=program_id)
 def test_server_answers_as_fastapi_does(program: Path, tmp_path: Path) -> None:
     needs(missing_modules(program.read_text()))
-    requests = load_requests(program)
-    cookies: list[list[str]] = []
+    requests, given = load_requests(program), program.with_suffix(".http.json")
 
-    def ask(server: Server) -> list[Reply]:
-        found = replies(server, requests, cookies[0] if cookies else None)
-        cookies.append([reply.cookie for reply in found])
-        return found
+    def ask(server: Server, before: list[Reply] | None) -> list[Reply]:
+        return replies(server, requests, None if before is None else [reply.cookie for reply in before])
 
-    got, want = answers(program, tmp_path, ask)
+    got, want = compared(program, tmp_path, given, ask, any(request.jar for request in requests))
     assert [d for r, g, w in zip(requests, got, want, strict=True) for d in differences(r, g, w)] == []
 
 
 @pytest.mark.parametrize("program", SOCKETS, ids=lambda p: p.stem)
 def test_sockets_answer_as_fastapi_does(program: Path, tmp_path: Path) -> None:
     needs([*missing_modules(program.read_text()), *([] if available("websockets") else ["websockets"])])
-    got, want = answers(program, tmp_path, lambda server: socket_replies(server, program))
+    given = program.with_suffix(".ws.json")
+    got, want = compared(program, tmp_path, given, lambda server, _: socket_replies(server, program), False)
     paths = [str(item["path"]) for item in load_sessions(program)]
     assert [d for p, g, w in zip(paths, got, want, strict=True) for d in socket_differences(p, g, w)] == []
 

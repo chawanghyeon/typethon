@@ -1,8 +1,8 @@
 import ast
-import copy
 from collections.abc import Collection, Mapping
 
 from typethon.syntax.astutil import free_attribute, free_name, own_statements
+from typethon.syntax.walk import copied, walk
 
 STRING_METHODS = (
     "lower",
@@ -63,7 +63,7 @@ def single_return(function: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[str
 
 
 def unknown_part(e: ast.expr, names: Collection[str], attributes: Collection[str]) -> ast.AST | None:
-    for node in ast.walk(e):
+    for node in walk(e):
         if not isinstance(node, ALLOWED_NODES):
             return node
         if free_name(node, names) or free_attribute(node, attributes):
@@ -72,5 +72,5 @@ def unknown_part(e: ast.expr, names: Collection[str], attributes: Collection[str
 
 
 def evaluated(e: ast.expr, builtins: Mapping[str, object], values: Mapping[str, object]) -> object:
-    code = compile(ast.fix_missing_locations(ast.Expression(copy.deepcopy(e))), "<typethon>", "eval")
+    code = compile(ast.fix_missing_locations(ast.Expression(copied(e))), "<typethon>", "eval")
     return eval(code, {"__builtins__": dict(builtins)}, dict(values))

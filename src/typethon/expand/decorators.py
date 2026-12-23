@@ -1,5 +1,4 @@
 import ast
-import copy
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
@@ -34,6 +33,7 @@ from typethon.syntax.astutil import (
     without_names,
 )
 from typethon.syntax.substitution import Replaced, scope_names
+from typethon.syntax.walk import copied, walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 TYPE_FORMS = ("TypeVar", "ParamSpec")
@@ -71,7 +71,7 @@ class Level:
 
 
 def flat_arguments(args: ast.arguments) -> ast.arguments:
-    flat = copy.deepcopy(args)
+    flat = copied(args)
     for arg in fixed_parameters(flat):
         if arg.annotation is not None:
             arg.annotation = annotated_parts(arg.annotation)[0]
@@ -81,7 +81,7 @@ def flat_arguments(args: ast.arguments) -> ast.arguments:
 
 
 def makes_wrapper(func: Function) -> bool:
-    inner = [n for n in ast.walk(func) if n is not func and isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
+    inner = [n for n in walk(func) if n is not func and isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
     return any(called_name(d) == "wraps" or called_on(d, "wraps") is not None for n in inner for d in n.decorator_list)
 
 
@@ -117,7 +117,7 @@ def runs_at_start(s: ast.stmt) -> bool:
 
 
 def nonlocal_names(func: Function) -> set[str]:
-    return global_names(ast.walk(func), ast.Nonlocal)
+    return global_names(walk(func), ast.Nonlocal)
 
 
 def local_names(func: Function, kept: set[str]) -> set[str]:
@@ -223,7 +223,7 @@ class Rewrite(Replaced):
         elif node.id in self.plan.renames:
             node.id = self.plan.renames[node.id]
         elif node.id in self.plan.types:
-            return placed(copy.deepcopy(self.plan.types[node.id]), node)
+            return placed(copied(self.plan.types[node.id]), node)
         else:
             return super().visit_Name(node)
         return node
@@ -232,7 +232,7 @@ class Rewrite(Replaced):
         return name not in self.plan.renames and super().hides(name)
 
     def enter(self, node: Comprehension) -> None:
-        for part in [n for g in node.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)]:
+        for part in [n for g in node.generators for n in walk(g.target) if isinstance(n, ast.Name)]:
             part.id = self.plan.renames.get(part.id, part.id)
         super().enter(node)
 
@@ -260,7 +260,7 @@ class Expander:
         self.errors = errors
         self.defs = functions_by_name(tree.body)
         self.typevars = {name for s in tree.body if (name := type_name(s)) is not None}
-        self.taken = read_names(tree) | parameter_names(tree) | attributes_in(tree) | definition_names(ast.walk(tree))
+        self.taken = read_names(tree) | parameter_names(tree) | attributes_in(tree) | definition_names(walk(tree))
         self.problems: list[CompileError] = []
         self.used: set[str] = set()
         self.module_before: list[ast.stmt] = []
@@ -374,7 +374,7 @@ class Expander:
             if not runs_at_start(s):
                 self.refuse(s, f"`{found.name}` registers the function, so it only calls and stores", REGISTERS)
                 return None
-            out.append(placed(done.visit(copy.deepcopy(s)), stmt))
+            out.append(placed(done.visit(copied(s)), stmt))
         return out
 
     def wrapped(
@@ -385,11 +385,11 @@ class Expander:
             self.refuse(kept[-1], "a method with a decorator of its own takes no other decorator", SIGNATURE)
             return []
         hidden = self.fresh(stmt.name)
-        inner = copy.deepcopy(stmt)
+        inner = copied(stmt)
         inner.name, inner.decorator_list, inner.args = hidden, kept if static else [], flat_arguments(stmt.args)
         out: list[ast.stmt] = [inner]
         shape = Shape(
-            copy.deepcopy(stmt.args),
+            copied(stmt.args),
             stmt.returns,
             isinstance(stmt, ast.AsyncFunctionDef),
             stmt.name,
@@ -405,7 +405,7 @@ class Expander:
                 return []
             made, wrapped = result
             shown, doc = (shape.shown, shape.doc) if wrapped else (made.name, ast.get_docstring(made, clean=False))
-            shape = Shape(copy.deepcopy(made.args), made.returns, shape.coroutine, shown, doc)
+            shape = Shape(copied(made.args), made.returns, shape.coroutine, shown, doc)
             made.name = name
             made.decorator_list = kept if last or static else []
             made.args = made.args if last else flat_arguments(made.args)
@@ -422,7 +422,7 @@ class Expander:
         self.used.add(self.decorator_name(deco) or "")
         plan = self.plan(level, shape, target)
         level.env = without_names(level.env, scope_names(level.wrapper))
-        made = copy.deepcopy(level.wrapper)
+        made = copied(level.wrapper)
         fname = level.decorator.args.args[0].arg
         wrapped = any(is_wraps(d, fname) for d in made.decorator_list)
         made.decorator_list = [d for d in made.decorator_list if not is_wraps(d, fname)]
@@ -438,7 +438,7 @@ class Expander:
         if made.returns is not None:
             made.returns = rewrite.visit(made.returns)
         else:
-            made.returns = copy.deepcopy(shape.returns)
+            made.returns = copied(shape.returns)
         self.problems += rewrite.problems
         return made, wrapped
 
@@ -458,7 +458,7 @@ class Expander:
         return plan
 
     def signature(self, wrapper: Function, shape: Shape, level: Level, plan: Plan) -> ast.arguments:
-        a = copy.deepcopy(wrapper.args)
+        a = copied(wrapper.args)
         if shape.args.vararg or shape.args.kwarg:
             self.refuse(wrapper, "the decorated function takes `*args` or `**kwargs` of its own", SIGNATURE)
         fixed, defaults = [arg for arg, _ in positional_defaults(a)], [d for _, d in positional_defaults(a)]
@@ -466,11 +466,11 @@ class Expander:
             skip = self.skipped(level, wrapper, len(fixed))
             rest = shape.positional()[skip:]
             plan.positional = [arg.arg for arg in rest]
-            fixed += copy.deepcopy(rest)
-            defaults += copy.deepcopy(shape.defaults()[skip:])
+            fixed += copied(rest)
+            defaults += copied(shape.defaults()[skip:])
         kwonly, kw_defaults = a.kwonlyargs, a.kw_defaults
         if a.kwarg is not None:
-            kwonly, kw_defaults = copy.deepcopy(shape.args.kwonlyargs), copy.deepcopy(shape.args.kw_defaults)
+            kwonly, kw_defaults = copied(shape.args.kwonlyargs), copied(shape.args.kw_defaults)
             plan.keywords = [arg.arg for arg in kwonly]
         elif shape.args.kwonlyargs and a.vararg is not None:
             self.refuse(wrapper, "the decorated function takes keyword-only parameters, which `**kwargs` carries")
@@ -493,7 +493,7 @@ class Expander:
         parts = subscripts(given)
         found: dict[str, ast.expr] = {}
         if len(parts) == 2 and isinstance(parts[1], ast.Name) and parts[1].id in self.typevars:
-            found[parts[1].id] = copy.deepcopy(shape.returns) or ast.Constant(None)
+            found[parts[1].id] = copied(shape.returns) or ast.Constant(None)
         if isinstance(parts[0], ast.List):
             for item, arg in zip(parts[0].elts, shape.positional(), strict=False):
                 if isinstance(item, ast.Name) and item.id in self.typevars and arg.annotation is not None:
@@ -559,7 +559,7 @@ class Expander:
         self, name: str, value: ast.expr, annotation: ast.expr | None, state: tuple[dict[str, ast.expr], set[str]]
     ) -> None:
         env, kept = state
-        value = Replaced(env).visit(copy.deepcopy(value))
+        value = Replaced(env).visit(copied(value))
         if name not in kept and is_simple(value):
             env[name] = value
             return

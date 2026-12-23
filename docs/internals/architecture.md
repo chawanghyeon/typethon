@@ -433,6 +433,7 @@ Helpers over the syntax tree (`rustc_ast`).
 
 | module | stage | modeled on |
 |---|---|---|
+| `syntax/walk.py` | `walk`, `children`, `copied`, `Visitor` and `Transformer`: `ast.walk`, `ast.iter_child_nodes`, `copy.deepcopy`, `ast.NodeVisitor` and `ast.NodeTransformer` with the fields that hold nodes and the method of each node class looked up once per class | CPython `Lib/ast.py` |
 | `syntax/annotation_parts.py` | the parts of a written annotation: the name a subscript is of, its arguments, the type inside `Annotated[...]`, the members of a union and their source text in the order written | `rustc_ast::util` |
 | `syntax/import_forms.py` | `from re import compile as rx` and `import re as regex` written as `re.compile` and `re` in every scope that does not define the name again, and the modules a program imports | CPython `Python/compile.c` `compiler_from_import` |
 | `syntax/substitution.py` | names replaced by the expressions they stand for, as the parameter of a `map` lambda, a decorator's variables, the `cls` of a class method, a capture in a `match` guard and a name of a nested comprehension target are, except where a comprehension, lambda or nested function binds the name again | `rustc_resolve` ribs |

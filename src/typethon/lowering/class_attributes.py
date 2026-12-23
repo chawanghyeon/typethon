@@ -1,5 +1,4 @@
 import ast
-import copy
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
@@ -8,6 +7,7 @@ from typethon.lowering.inherit import built_fields
 from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import defined_before, inline_value, resolve_constants
 from typethon.syntax.astutil import field_name, loaded, named, placed, whole, with_return
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import attributes_of, base_name, class_bases, initializer, is_field, methods_of
 from typethon.validate.syntax import Module
 
@@ -28,14 +28,14 @@ def annotation_of(value: ast.expr, at: ast.AST) -> ast.expr:
         slice_ = whole(parts, at)
         return placed(ast.Subscript(placed(ast.Name("tuple", ast.Load()), at), slice_, ast.Load()), at)
     if isinstance(value, ast.Attribute):
-        return placed(copy.deepcopy(value.value), at)
+        return placed(copied(value.value), at)
     assert isinstance(value, ast.Constant)
     return placed(ast.Name(type(value.value).__name__, ast.Load()), at)
 
 
 def getter(name: str, value: ast.expr, annotation: ast.expr, item: ast.stmt) -> ast.FunctionDef:
     parsed = ast.parse(GETTER).body[0]
-    for part in ast.walk(parsed):
+    for part in walk(parsed):
         placed(part, item)
     node = with_return(parsed, value)
     node.name, node.returns = name, annotation
@@ -83,13 +83,13 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
         with errors.within():
             if name in base.uses:
                 raise conflict(item, cls.name, name, base.uses[name])
-            value = fold(inline_value(copy.deepcopy(constant.value), scope))
+            value = fold(inline_value(copied(constant.value), scope))
             scope[name] = value
             declared = constant.annotation or own.types.get(name) or annotation_of(value, item)
             own.types[name] = declared
             shared = module.shared.get((cls.name, name))
             returned = value if shared is None else loaded(shared, item)
-            cls.body[i] = getter(name, returned, placed(copy.deepcopy(declared), item), item)
+            cls.body[i] = getter(name, returned, placed(copied(declared), item), item)
 
 
 def descendants(cls: ast.ClassDef, classes: list[ast.ClassDef]) -> list[ast.ClassDef]:
@@ -103,7 +103,7 @@ def init_reads(cls: ast.ClassDef, module: Module) -> None:
     if init is None or not any(initializer(d) is not None for d in subs):
         return
     receiver = init.args.args[0].arg
-    for node in ast.walk(init):
+    for node in walk(init):
         if not (isinstance(node, ast.Attribute) and node.attr in module.attributes and named(node.value, (receiver,))):
             continue
         sub = next(
@@ -140,7 +140,7 @@ def values_of(cls: ast.ClassDef, names: set[str]) -> dict[str, ast.expr]:
     return found
 
 
-class AttributeReads(ast.NodeTransformer):
+class AttributeReads(Transformer):
     def __init__(self, module: Module, errors: Diagnostics) -> None:
         self.names = module.attributes
         self.values = {cls.name: values_of(cls, self.names) for cls in module.classes}
@@ -186,4 +186,4 @@ class AttributeReads(ast.NodeTransformer):
             return node
         if not isinstance(node.ctx, ast.Load):
             raise error_at(node, Code.INVALID_ASSIGNMENT, CONSTANT_ASSIGNED.format(name=node.attr))
-        return placed(copy.deepcopy(found), node)
+        return placed(copied(found), node)

@@ -23,6 +23,7 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.import_forms import imports_module, reads_member
 from typethon.syntax.substitution import Replaced
+from typethon.syntax.walk import Transformer, walk
 
 MODULE, CHILDREN = "asyncio", "subprocess"
 LOOPS = ("get_running_loop", "get_event_loop")
@@ -42,10 +43,10 @@ def gives_loop(e: ast.expr | None) -> bool:
 
 
 def loop_names(tree: ast.Module) -> set[str | None]:
-    return {assigned_name(n) for n in ast.walk(tree) if gives_loop(assigned_value(n))}
+    return {assigned_name(n) for n in walk(tree) if gives_loop(assigned_value(n))}
 
 
-class LoopForms(ast.NodeTransformer):
+class LoopForms(Transformer):
     def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
         self.errors = errors
         self.used: set[str] = set()

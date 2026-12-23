@@ -26,6 +26,7 @@ from typethon.syntax.astutil import (
     visited,
 )
 from typethon.syntax.import_forms import imports_module, unfold_imports
+from typethon.syntax.walk import Transformer, walk
 
 MEMBERS = ("ArgumentParser", "ArgumentTypeError", "Namespace", "BooleanOptionalAction", "SUPPRESS", "OPTIONAL")
 MEMBERS += ("ZERO_OR_MORE", "ONE_OR_MORE", *FORMATTERS)
@@ -42,7 +43,7 @@ TEXT_CALLS = {"format_help": False, "format_usage": True}
 
 
 def names_in(tree: ast.Module) -> set[str]:
-    return read_names(tree) | definition_names(ast.walk(tree)) | parameter_names(tree)
+    return read_names(tree) | definition_names(walk(tree)) | parameter_names(tree)
 
 
 Held = list[tuple[str, dict[str, str]]]
@@ -58,7 +59,7 @@ def words_in(e: ast.AST) -> list[str]:
     return [] if text is None else [text]
 
 
-class Consumers(ast.NodeTransformer):
+class Consumers(Transformer):
     def __init__(self, tree: ast.Module, found: Collected, generated: Generated) -> None:
         self.held: Held = []
         self.found = found

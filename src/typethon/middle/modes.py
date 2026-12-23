@@ -1,5 +1,4 @@
 import ast
-import copy
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import CHANGING_COPY, Span, span_of
@@ -7,6 +6,7 @@ from typethon.middle.program import INIT, Func, Param, Program, RefMode
 from typethon.middle.special import CHANGING, SPECIAL, family
 from typethon.middle.types import DynT, Mode, Type, present
 from typethon.middle.web_model import hook_names
+from typethon.syntax.walk import copied
 
 KEPT = SPECIAL.keys() - {"__getitem__", "__call__"}
 Site = tuple[str, Span]
@@ -243,7 +243,7 @@ def with_copies(body: list[ast.stmt], owner: str, wanted: set[str]) -> list[ast.
     for node in body:
         made.append(node)
         if isinstance(node, ast.FunctionDef) and f"{owner}{node.name}" in wanted:
-            changing = copy.deepcopy(node)
+            changing = copied(node)
             changing.name += CHANGING_COPY
             made.append(changing)
     return made

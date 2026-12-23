@@ -13,6 +13,7 @@ from typethon.syntax.astutil import (
     named,
     names_of,
 )
+from typethon.syntax.walk import walk
 
 RECEIVERS = ("self", "cls")
 ALIAS = "alias"
@@ -28,14 +29,14 @@ def walks_from(value: ast.expr, name: str) -> bool:
         isinstance(n, ast.Attribute | ast.Subscript)
         and isinstance(root := access_path(n)[0], ast.Name)
         and root.id == name
-        for n in ast.walk(value)
+        for n in walk(value)
     )
 
 
 def walking(func: ast.FunctionDef, name: str) -> bool:
     stores = [n for n in names_of(func.body, name) if not isinstance(n.ctx, ast.Load)]
-    assigns = [s for s in ast.walk(func) if isinstance(s, ast.Assign) and named(assigned_target(s), (name,))]
-    shadowed = [a for a in ast.walk(func) if isinstance(a, ast.arg) and a.arg == name]
+    assigns = [s for s in walk(func) if isinstance(s, ast.Assign) and named(assigned_target(s), (name,))]
+    shadowed = [a for a in walk(func) if isinstance(a, ast.arg) and a.arg == name]
     return (
         bool(stores)
         and len(assigns) == len(stores)

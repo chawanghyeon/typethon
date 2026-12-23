@@ -4,6 +4,7 @@ from dataclasses import dataclass, fields
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import method_call
+from typethon.syntax.walk import walk
 
 REQUEST_SESSION = "        self.session = WebSession(handle)\n"
 CHECKED_METHODS = ("get", "pop", "setdefault")
@@ -244,7 +245,7 @@ def session_call(node: ast.AST) -> ast.Call | None:
 
 def check_session_calls(body: list[ast.stmt]) -> None:
     for stmt in body:
-        for node in ast.walk(stmt):
+        for node in walk(stmt):
             call = session_call(node)
             if call is None:
                 continue

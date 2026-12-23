@@ -1,11 +1,11 @@
 import ast
-import copy
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.types import EXCEPTIONS
 from typethon.syntax.astutil import decorated_by, impure, is_docstring, loaded, named, placed, string_literal
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import initializer, type_annotations
 
 TEXT = "args_text"
@@ -35,12 +35,12 @@ def text_of_arguments(args: list[ast.expr], at: ast.AST) -> ast.expr:
     if len(args) == 1:
         single = args[0]
         if string_literal(single) is not None:
-            return copy.deepcopy(single)
-        return placed(ast.Call(text_name(at), [copy.deepcopy(single)], []), at)
+            return copied(single)
+        return placed(ast.Call(text_name(at), [copied(single)], []), at)
     parts: list[ast.expr] = [placed(ast.Constant("("), at)]
     for i, arg in enumerate(args):
         parts += [placed(ast.Constant(", "), at)] if i else []
-        parts.append(placed(ast.FormattedValue(copy.deepcopy(arg), ord("r"), None), at))
+        parts.append(placed(ast.FormattedValue(copied(arg), ord("r"), None), at))
     return placed(ast.JoinedStr([*parts, placed(ast.Constant(")"), at)]), at)
 
 
@@ -48,7 +48,7 @@ def give_text(call: ast.Call, text: ast.expr) -> None:
     call.keywords.append(placed(ast.keyword(TEXT, text), call))
 
 
-class Constructed(ast.NodeTransformer):
+class Constructed(Transformer):
     def __init__(self, thrown: dict[str, str], texted: set[str], bare: set[str], reading: set[str]) -> None:
         self.thrown = thrown
         self.texted = texted
@@ -79,7 +79,7 @@ class Constructed(ast.NodeTransformer):
         give_text(node, text)
 
     def kept(self, arg: ast.expr) -> ast.expr:
-        if not impure(arg) and not any(map(self.runs_code, ast.walk(arg))):
+        if not impure(arg) and not any(map(self.runs_code, walk(arg))):
             return arg
         self.count += 1
         target = placed(ast.Name(f"$x{self.count}", ast.Store()), arg)
@@ -98,7 +98,7 @@ def reading_methods(tree: ast.Module) -> set[str]:
 
 
 def annotated_names(tree: ast.Module) -> set[str]:
-    return {n.id for a in type_annotations(tree) for n in ast.walk(a) if isinstance(n, ast.Name)}
+    return {n.id for a in type_annotations(tree) for n in walk(a) if isinstance(n, ast.Name)}
 
 
 def exception_bases(tree: ast.Module) -> dict[str, ast.ClassDef]:
@@ -181,7 +181,7 @@ def stored_text(receiver: str, value: ast.expr, at: ast.AST) -> ast.stmt:
 def bare_initializer(node: ast.ClassDef) -> ast.FunctionDef:
     [made] = ast.parse(f"def __init__(self, {TEXT}: str = '') -> None:\n    self.{TEXT} = {TEXT}").body
     assert isinstance(made, ast.FunctionDef)
-    for part in ast.walk(made):
+    for part in walk(made):
         placed(part, node)
     return made
 

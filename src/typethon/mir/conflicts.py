@@ -19,6 +19,7 @@ from typethon.mir.body import (
 )
 from typethon.mir.loans import Loan
 from typethon.syntax.astutil import IMPURE, impure, source_text
+from typethon.syntax.walk import walk
 
 
 class Access(Enum):
@@ -93,15 +94,15 @@ def made_at(body: Body, holder: Local) -> list[Span]:
 
 
 def unused_name(func: ast.AST) -> str:
-    used = {vars(n).get("id") or vars(n).get("arg") for n in ast.walk(func)}
+    used = {vars(n).get("id") or vars(n).get("arg") for n in walk(func)}
     names = ["key", *(f"key{i}" for i in range(2, len(used) + 3))]
     return next(name for name in names if name not in used)
 
 
 def moved_before(func: ast.AST, stmt: ast.stmt, key: ast.expr, name: str) -> tuple[Edit, ...]:
     at = span_of(key)
-    beside = [n for n in ast.walk(func) if isinstance(n, ast.stmt) and n.lineno == stmt.lineno]
-    calls = [span_of(n) for n in ast.walk(stmt) if isinstance(n, IMPURE)]
+    beside = [n for n in walk(func) if isinstance(n, ast.stmt) and n.lineno == stmt.lineno]
+    calls = [span_of(n) for n in walk(stmt) if isinstance(n, IMPURE)]
     apart = [call for call in calls if not within(call, at) and not within(at, call)]
     if len(beside) > 1 or apart or not isinstance(stmt, ONE_LINE):
         return ()
@@ -110,7 +111,7 @@ def moved_before(func: ast.AST, stmt: ast.stmt, key: ast.expr, name: str) -> tup
 
 
 def key_first(body: Body, func: ast.AST, holder: Local, span: Span, movable: bool) -> Fix | None:
-    parts = [n for n in ast.walk(func) if isinstance(n, ast.expr | ast.stmt) and within(span, span_of(n))]
+    parts = [n for n in walk(func) if isinstance(n, ast.expr | ast.stmt) and within(span, span_of(n))]
     slices = [n.slice for n in parts if isinstance(n, ast.Subscript) and impure(n.slice)]
     keys = [key for key in slices if not isinstance(key, ast.Slice) and within(span, span_of(key))]
     around, made = [n for n in parts if isinstance(n, ast.stmt)], made_at(body, holder)

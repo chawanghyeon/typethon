@@ -8,6 +8,7 @@ from typethon.middle.types import BOOL, INT, STR
 from typethon.middle.url_types import BASES, CONSTRAINTS, DERIVED, NAMES, UrlRule, base_of, derived_name, rule_of
 from typethon.models.rewrite import VALIDATION_ERROR, insert_at
 from typethon.syntax.astutil import named, named_base, placed, subscripts, taken_names
+from typethon.syntax.walk import Transformer, walk
 
 MODULES = ("pydantic", "pydantic.networks")
 NATIVES = {
@@ -59,7 +60,7 @@ def constraint_changes(call: ast.Call) -> dict[str, object]:
     return changes
 
 
-class Constrained(ast.NodeTransformer):
+class Constrained(Transformer):
     def __init__(self, errors: Diagnostics) -> None:
         self.errors = errors
 
@@ -134,7 +135,7 @@ def class_source(name: str, base: str, rule: UrlRule) -> str:
 
 
 def used_names(tree: ast.Module) -> list[str]:
-    names = dict.fromkeys(n.id for n in ast.walk(tree) if isinstance(n, ast.Name))
+    names = dict.fromkeys(n.id for n in walk(tree) if isinstance(n, ast.Name))
     return [n for n in names if n in BASES or n in DERIVED]
 
 

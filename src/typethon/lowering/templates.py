@@ -6,6 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.format_spec import given_field
 from typethon.syntax.astutil import keyword_values, placed, sole_argument, starred
+from typethon.syntax.walk import Transformer
 
 FIELD_PATH = re.compile(r"\.([^.\[]+)|\[([^\]]+)\]")
 PRINTF = re.compile(
@@ -227,7 +228,7 @@ def printf(node: ast.BinOp, text: str, lone: set[ast.expr]) -> ast.JoinedStr:
     return joined([next(given) if p is SLOT else p for p in parts], node)
 
 
-class TemplateRewriter(ast.NodeTransformer):
+class TemplateRewriter(Transformer):
     def __init__(self, lone: set[ast.expr]) -> None:
         self.lone = lone
 

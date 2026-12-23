@@ -11,11 +11,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from support.native import GUARD, run_cpython, run_native
+from support.native import GUARD, build_program, run_binary, run_script
 from support.web_client import free_port
 
 HOST = "127.0.0.1"
-URL_LINE = 'URL = "http://127.0.0.1:@PORT@"\n'
+URLS = """URL = f"http://127.0.0.1:{sys.argv[1]}"
+CLOSED = f"http://127.0.0.1:{sys.argv[2]}/"
+PLAIN = f"https://127.0.0.1:{sys.argv[3]}/"
+"""
 SLOW_SECONDS = 1.5
 PAST = "Thu, 01 Jan 1970 00:00:00 GMT"
 
@@ -180,35 +183,29 @@ def port() -> Iterator[int]:
     server.server_close()
 
 
-def filled(text: str, port: int, closed: int) -> str:
-    return text.replace("@PORT@", str(port)).replace("@CLOSED@", str(closed))
-
-
 def indented(statements: str) -> str:
     return "\n".join("    " + line for line in statements.strip().splitlines())
 
 
-def sync(statements: str, imports: str = "import httpx") -> str:
-    return f"{imports}\n\n{URL_LINE}\n\ndef main() -> None:\n{indented(statements)}\n"
+def sync(statements: str, imports: str = "import httpx") -> tuple[str, str]:
+    return imports, indented(statements)
 
 
 def asynchronous(statements: str, helpers: str = "") -> str:
-    head = f"import asyncio\nimport httpx\n\n{URL_LINE}\n{helpers}\n"
-    return f"{head}\nasync def main() -> None:\n{indented(statements)}\n"
+    head = f"import asyncio\nimport httpx\nimport sys\n\n{URLS}\n{helpers}\n"
+    return f"{head}\nasync def main() -> None:\n{indented(statements)}\n{ASYNC_GUARD}"
+
+
+def together(cases: dict[str, tuple[str, str]]) -> str:
+    imports = sorted({"import sys", *(line for given, _ in cases.values() for line in given.splitlines())})
+    funcs = "".join(f"def case_{name}() -> None:\n{body}\n\n\n" for name, (_, body) in cases.items())
+    picks = "".join(f'    if sys.argv[4] == "{name}":\n        case_{name}()\n' for name in cases)
+    return "\n".join(imports) + f"\n\n{URLS}\n\n{funcs}def main() -> None:\n{picks}{GUARD}"
 
 
 def echoed(method: str, path: str, kind: str = "", body: str = "", mine: str = "") -> str:
     fields = {"method": method, "path": path, "type": kind, "mine": mine, "body": body}
     return json.dumps(fields, sort_keys=True)
-
-
-def run(program: str, port: int, tmp_path: Path) -> str:
-    guard = ASYNC_GUARD if "async def main" in program else GUARD
-    code = filled(program, port, free_port()) + guard
-    done = run_native(code, tmp_path)
-    assert done.stderr == ""
-    assert done.returncode == 0
-    return done.stdout
 
 
 ASYNC_GUARD = '\n\nif __name__ == "__main__":\n    asyncio.run(main())\n'
@@ -333,7 +330,7 @@ try:
 except httpx.ReadTimeout as e:
     print("read timeout", str(e))
 try:
-    httpx.get("http://127.0.0.1:@CLOSED@/")
+    httpx.get(CLOSED)
 except httpx.ConnectError:
     print("connect error")
 except httpx.RequestError:
@@ -341,25 +338,6 @@ except httpx.RequestError:
 """
         ),
         "read timeout timed out\nconnect error\n",
-    ),
-    "async_clients": (
-        asynchronous(
-            """
-async with httpx.AsyncClient(base_url=URL) as client:
-    await gathered(client)
-    try:
-        await asyncio.wait_for(fetch(client, "/slow"), 0.2)
-    except TimeoutError:
-        print("cancelled")
-    print(await fetch(client, "/hello"))
-    try:
-        await client.get("http://127.0.0.1:@CLOSED@/")
-    except httpx.ConnectError:
-        print("connect error")
-""",
-            FETCH + GATHERED,
-        ),
-        "hello abcdefg\ncancelled\nhello\nconnect error\n",
     ),
     "requests": (
         sync(
@@ -379,7 +357,7 @@ try:
 except requests.exceptions.InvalidJSONError:
     print("no Infinity in JSON")
 try:
-    requests.get("http://127.0.0.1:@CLOSED@/")
+    requests.get(CLOSED)
 except requests.ConnectionError:
     print("connection error")
 """,
@@ -390,6 +368,23 @@ except requests.ConnectionError:
         + "\nno Infinity in JSON\nconnection error\n",
     ),
 }
+ASYNC = asynchronous(
+    """
+async with httpx.AsyncClient(base_url=URL) as client:
+    await gathered(client)
+    try:
+        await asyncio.wait_for(fetch(client, "/slow"), 0.2)
+    except TimeoutError:
+        print("cancelled")
+    print(await fetch(client, "/hello"))
+    try:
+        await client.get(CLOSED)
+    except httpx.ConnectError:
+        print("connect error")
+""",
+    FETCH + GATHERED,
+)
+GATHERS = "hello abcdefg\ncancelled\nhello\nconnect error\n"
 URLLIB = sync(
     """
 with urllib.request.urlopen(URL + "/hello") as r:
@@ -636,23 +631,33 @@ except requests.exceptions.ContentDecodingError as e:
     ),
 }
 UNREADABLE = "typethon decodes utf-8, ascii and latin-1 only, and this answer is in"
-PLAINTEXT = {
-    "httpx": sync("""
+CHARSET = 'print({library}.get(URL + "/korean").content)\nprint({library}.get(URL + "/korean").text)'
+REFUSED = """
 try:
-    httpx.get("https://127.0.0.1:@PLAIN@/")
-except httpx.ConnectError:
+    {library}.get(PLAIN)
+except {error}:
     print("refused")
-"""),
-    "requests": sync(
-        """
+"""
+OWN = {
+    "httpx_handshake": (sync(REFUSED.format(library="httpx", error="httpx.ConnectError")), "refused\n"),
+    "requests_handshake": (
+        sync(REFUSED.format(library="requests", error="requests.exceptions.SSLError"), "import requests"),
+        "refused\n",
+    ),
+    "requests_null_host": (
+        sync(
+            """
 try:
-    requests.get("https://127.0.0.1:@PLAIN@/")
-except requests.exceptions.SSLError:
-    print("refused")
+    print(requests.get(f"{URL}\\x00.example.com/hello").text)
+except requests.exceptions.InvalidURL:
+    print("invalid url")
 """,
-        "import requests",
+            "import requests",
+        ),
+        "invalid url\n",
     ),
 }
+ASKED = {**CASES, **SAFE, **OWN}
 
 
 def reject_tls(listener: socket.socket) -> None:
@@ -667,60 +672,35 @@ def reject_tls(listener: socket.socket) -> None:
 
 
 @pytest.fixture(scope="module")
-def plain() -> Iterator[int]:
+def ports(port: int) -> Iterator[list[str]]:
     with socket.create_server((HOST, 0)) as listener:
         threading.Thread(target=reject_tls, args=(listener,), daemon=True).start()
-        yield listener.getsockname()[1]
-
-
-@pytest.mark.parametrize("name", SAFE)
-def test_the_client_does_what_the_library_does(name: str, port: int, tmp_path: Path) -> None:
-    program, expected = SAFE[name]
-    expected = expected.replace("@PORT@", str(port))
-    assert run(program, port, tmp_path) == expected
-    library = "httpx" if "import httpx" in program else "requests"
-    if importlib.util.find_spec(library):
-        want = run_cpython(filled(program, port, free_port()) + GUARD)
-        assert (want.returncode, want.stdout) == (0, expected), want.stderr
+        yield [str(port), str(free_port()), str(listener.getsockname()[1])]
 
 
 @pytest.mark.parametrize("library", ["httpx", "requests"])
-def test_text_in_a_charset_typethon_cannot_read_stops(library: str, port: int, tmp_path: Path) -> None:
-    shown = 'print({library}.get(URL + "/korean").content)\nprint({library}.get(URL + "/korean").text)'
-    program = sync(shown.format(library=library), f"import {library}")
-    done = run_native(filled(program, port, free_port()) + GUARD, tmp_path)
-    assert done.returncode == 101
-    assert done.stdout == "b'\\xc7\\xd1\\xb1\\xdb'\n"
-    assert f"{UNREADABLE} euc-kr" in done.stderr
+def test_the_client_does_what_the_library_does(library: str, ports: list[str], tmp_path: Path) -> None:
+    cases = {name: given for name, (given, _) in ASKED.items() if given[0] == f"import {library}"}
+    program = together({**cases, "charset": sync(CHARSET.format(library=library), f"import {library}")})
+    exe = build_program(program, tmp_path)
+    want = {name: (0, ASKED[name][1].replace("@PORT@", ports[0]), "") for name in cases}
+    done = {name: run_binary(exe, *ports, name) for name in cases}
+    assert {name: (d.returncode, d.stdout, d.stderr) for name, d in done.items()} == want
+    if importlib.util.find_spec(library):
+        real = {name: run_script(program, *ports, name) for name in cases if name in SAFE}
+        assert {name: (d.returncode, d.stdout, "") for name, d in real.items()} == {name: want[name] for name in real}
+    stopped = run_binary(exe, *ports, "charset")
+    assert (stopped.returncode, stopped.stdout) == (101, "b'\\xc7\\xd1\\xb1\\xdb'\n")
+    assert f"{UNREADABLE} euc-kr" in stopped.stderr
 
 
-def test_requests_refuses_a_host_with_a_null_character(port: int, tmp_path: Path) -> None:
-    program = sync(
-        """
-try:
-    print(requests.get("http://127.0.0.1:@PORT@\\x00.example.com/hello").text)
-except requests.exceptions.InvalidURL:
-    print("invalid url")
-""",
-        "import requests",
-    )
-    assert run(program, port, tmp_path) == "invalid url\n"
+def test_an_async_client_does_what_the_library_does(ports: list[str], tmp_path: Path) -> None:
+    done = run_binary(build_program(ASYNC, tmp_path), *ports)
+    assert (done.returncode, done.stdout, done.stderr) == (0, GATHERS, "")
 
 
-@pytest.mark.parametrize("library", PLAINTEXT)
-def test_a_failed_handshake_is_the_librarys_error(library: str, port: int, plain: int, tmp_path: Path) -> None:
-    program = PLAINTEXT[library].replace("@PLAIN@", str(plain))
-    assert run(program, port, tmp_path) == "refused\n"
-
-
-@pytest.mark.parametrize("name", CASES)
-def test_the_client_prints_what_the_server_sent(name: str, port: int, tmp_path: Path) -> None:
-    program, expected = CASES[name]
-    assert run(program, port, tmp_path) == expected.replace("@PORT@", str(port))
-
-
-def test_urlopen_prints_what_cpython_prints(port: int, tmp_path: Path) -> None:
-    code = filled(URLLIB, port, free_port()) + GUARD
-    want = run_cpython(code)
+def test_urlopen_prints_what_cpython_prints(ports: list[str], tmp_path: Path) -> None:
+    program = together({"opened": URLLIB})
+    done, want = run_binary(build_program(program, tmp_path), *ports, "opened"), run_script(program, *ports, "opened")
+    assert (done.returncode, done.stdout, done.stderr) == (0, want.stdout, "")
     assert want.returncode == 0
-    assert run(URLLIB, port, tmp_path) == want.stdout

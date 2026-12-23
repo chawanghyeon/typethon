@@ -35,11 +35,12 @@ special cases they feed are to be removed. `borrow[T]` does not exist yet.
 
 ## Commits
 
-`scripts/check` must pass before every commit; the pre-commit hook runs it on the staged files alone, which
-`scripts/export-index` copies to `~/.cache/typethon/staged`, so a commit of part of the work tree is checked as
-committed, as the pre-commit framework stashes what is unstaged. While editing, run `scripts/check --quick`:
-the same lint, type and import checks, the duplicate, layout and `tests/ui` tests, and the `tests/run` and `bench`
-programs that changed, in about two seconds. Run `git config core.hooksPath .githooks` once per clone.
+`scripts/check --quick` must pass before every commit and `scripts/check` before every push to `main`. The pre-commit hook
+runs the first on the staged files alone, which `scripts/export-index` copies to `~/.cache/typethon/staged`, so a commit
+of part of the work tree is checked as committed, as the pre-commit framework stashes what is unstaged; the pre-push hook
+runs the second on the pushed commit. `--quick` runs the lint, type and import checks, the duplicate and layout tests,
+`tests/ui` when the compiler or a case of it changed, and the `tests/run`, `bench` and `tests/web` programs and the test
+modules that changed. Results are kept by content, so a check that already passed is not run again. Run `git config core.hooksPath .githooks` once per clone.
 `scripts/check-linux` runs it in an Ubuntu container with CPython 3.14, where macOS runs the 3.11 of `.python-version`,
 so each commit is checked on both ends of `requires-python`. colima provides `docker` on this machine; the script starts
 colima when docker is down and stops it afterward, so the 4 GiB VM does not stay running.

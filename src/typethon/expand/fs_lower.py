@@ -1,5 +1,4 @@
 import ast
-import copy
 from dataclasses import dataclass
 
 from typethon.diagnostics.errors import Diagnostics
@@ -21,6 +20,7 @@ from typethon.syntax.astutil import (
     write_as,
 )
 from typethon.syntax.import_forms import imports_module, unfold_imports
+from typethon.syntax.walk import Transformer, copied, walk
 
 CSV = "csv"
 STREAMS = ("stdin", "stdout", "stderr")
@@ -46,7 +46,7 @@ class CsvFile:
 
 
 def defines_open(tree: ast.Module) -> bool:
-    return any(isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == "open" for n in ast.walk(tree))
+    return any(isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == "open" for n in walk(tree))
 
 
 def named_method(e: ast.expr) -> tuple[ast.Name, str] | None:
@@ -78,7 +78,7 @@ def is_stream(e: ast.expr) -> bool:
 
 
 def counted_readers(func: ast.AST) -> set[str]:
-    reads = [n.value for n in ast.walk(func) if isinstance(n, ast.Attribute) and n.attr == "line_num"]
+    reads = [n.value for n in walk(func) if isinstance(n, ast.Attribute) and n.attr == "line_num"]
     return set(plain_names(reads))
 
 
@@ -86,7 +86,7 @@ def csv_function(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
     return called_method(part_of(loaded(CSV, at), "writer", at), name, args, at)
 
 
-class FileLowering(ast.NodeTransformer):
+class FileLowering(Transformer):
     def __init__(self, errors: Diagnostics, paths: bool) -> None:
         self.errors = errors
         self.paths = paths
@@ -126,7 +126,7 @@ class FileLowering(ast.NodeTransformer):
         if not looped:
             return node
         take = placed(ast.Assign([node.target], self.asked(reader, "following", reader)), node.target)
-        more = self.asked(copy.deepcopy(reader), "more", reader)
+        more = self.asked(copied(reader), "more", reader)
         return placed(ast.While(more, [take, *node.body], node.orelse), node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
@@ -233,7 +233,7 @@ class FileLowering(ast.NodeTransformer):
         text = self.formatted(call, owner, self.writers[owner.id], method)
         if text is None:
             return node
-        out = called_method(copy.deepcopy(self.writers[owner.id].file), "write", [text], node)
+        out = called_method(copied(self.writers[owner.id].file), "write", [text], node)
         write_as(out, call)
         return placed(ast.Expr(out), node)
 

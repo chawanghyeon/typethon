@@ -31,6 +31,7 @@ from typethon.syntax.astutil import (
     sole_argument,
     source_text,
 )
+from typethon.syntax.walk import walk
 from typethon.validate.syntax import validate_annotation_order
 from typethon.web.classify import Classifier, path_names_of, route_dependency
 from typethon.web.frontend import Frontends
@@ -694,7 +695,7 @@ class Scanner(Frontends):
         returns = node.returns
         if returns is None:
             return False
-        names = {self.unit.imports.web_name(n) for n in ast.walk(returns) if isinstance(n, ast.Name | ast.Attribute)}
+        names = {self.unit.imports.web_name(n) for n in walk(returns) if isinstance(n, ast.Name | ast.Attribute)}
         if names & {*UNSUPPORTED_RESPONSES}:
             raise error_at(returns, Code.UNSUPPORTED_SYNTAX, f"`{source_text(returns)}` is not supported yet")
         found = names & {*RESPONSE_CLASSES}
@@ -911,7 +912,7 @@ class Scanner(Frontends):
 
 
 def finds_app(tree: ast.Module, unit: Unit) -> bool:
-    return any(isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI" for n in ast.walk(tree))
+    return any(isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI" for n in walk(tree))
 
 
 def collect_web(

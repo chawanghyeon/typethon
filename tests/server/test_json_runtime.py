@@ -3,9 +3,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from support.native import harness_c
+from support.native import SANITIZED, harness_c, link_c
 
-from typethon import driver
 from typethon.codegen.models import json_prelude
 
 HARNESS = """int main(void) {
@@ -89,10 +88,8 @@ FLOATS = [
 
 
 def run_harness(tmp_path: Path, mode: str, text: str) -> str:
-    exe = tmp_path / "json_harness"
-    if not exe.exists():
-        code = harness_c([*json_prelude(detailed=False), HARNESS], {"repr"})
-        driver.compile_c(code, tmp_path / "json_harness.c", [*driver.C_FLAGS, *driver.SANITIZE_FLAGS], exe)
+    code = harness_c([*json_prelude(detailed=False), HARNESS], {"repr"})
+    exe = link_c(code, SANITIZED, tmp_path / "json_harness")
     done = subprocess.run([str(exe)], input=(mode + text).encode(), check=False, capture_output=True, timeout=60)
     assert done.returncode == 0, done.stderr.decode()
     return done.stdout.decode()

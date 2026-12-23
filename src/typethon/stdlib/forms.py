@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import repeat
@@ -25,6 +24,7 @@ from typethon.syntax.astutil import (
     tree_text,
     whole,
 )
+from typethon.syntax.walk import Transformer, copied, walk
 
 LOCATED = (ast.expr, ast.stmt, ast.arg, ast.keyword, ast.alias, ast.excepthandler, ast.pattern)
 KEY_TYPES = ("int", "str", "bool")
@@ -68,16 +68,16 @@ def repeated_product(node: ast.Call) -> str | None:
 
 
 def relocated(node: N, at: ast.AST) -> N:
-    for part in ast.walk(node):
+    for part in walk(node):
         if isinstance(part, LOCATED):
             placed(part, at)
     return node
 
 
 def getter_part(arg: ast.expr, item: ast.Name, name: str) -> ast.expr | None:
-    base = copy.deepcopy(item)
+    base = copied(item)
     if name == "itemgetter":
-        return ast.Subscript(base, copy.deepcopy(arg), ast.Load()) if is_literal(arg) else None
+        return ast.Subscript(base, copied(arg), ast.Load()) if is_literal(arg) else None
     names = (string_literal(arg) or "").split(".")
     if not all(n.isidentifier() for n in names):
         return None
@@ -142,7 +142,7 @@ def returned_kind(value: ast.expr | None) -> str | None:
 
 
 def guessed_return(node: ast.FunctionDef) -> ast.expr | None:
-    returns = [n for n in ast.walk(node) if isinstance(n, ast.Return)]
+    returns = [n for n in walk(node) if isinstance(n, ast.Return)]
     kinds = {returned_kind(r.value) for r in returns}
     kind = kinds.pop() if len(kinds) == 1 else None
     if node.returns is not None or kind is None:
@@ -179,7 +179,7 @@ def cached_function(node: ast.FunctionDef, memo: str, body: str, limit: int | No
     else:
         table = f"{memo}: list[{ret}] = []"
         steps = f"if len({memo}) == 0:\n    {memo}.append({body}())\nreturn {memo}[0]"
-    wrapper = copy.deepcopy(node)
+    wrapper = copied(node)
     wrapper.decorator_list = []
     wrapper.body = built(steps, node)
     node.name, node.decorator_list = body, []
@@ -231,7 +231,7 @@ def builtin_factory(head: str) -> Factory:
     count = HEADS[head][0]
     view = value_type(head if count == 0 else f"{head}[{', '.join(VALUE_VARS[:count])}]")
     made = ast.parse(HEADS[head][1], mode="eval").body
-    return Factory(head, view, copy.deepcopy(view), EXTRA_VARS[:count], made, f"<class '{HEADS[head][2]}'>", True)
+    return Factory(head, view, copied(view), EXTRA_VARS[:count], made, f"<class '{HEADS[head][2]}'>", True)
 
 
 SCALAR_NAMES = {bool: "bool", int: "int", float: "float", str: "str"}
@@ -282,22 +282,22 @@ def shifted(view: ast.expr, free: tuple[str, ...]) -> tuple[ast.expr, tuple[str,
     moved = {v: EXTRA_VARS[EXTRA_VARS.index(v) + 1] for v in free if v != EXTRA_VARS[-1]}
     if len(moved) != len(free):
         return None
-    return NameMap(moved).visit(copy.deepcopy(view)), tuple(moved.values())
+    return NameMap(moved).visit(copied(view)), tuple(moved.values())
 
 
-class Specialize(ast.NodeTransformer):
+class Specialize(Transformer):
     def __init__(self, factory: Factory, name: str, renames: Mapping[str, str]) -> None:
         free = {hidden: renames.get(var, var) for var, hidden in FREE_VARS.items() if hidden in factory.free}
         named_in = NameMap({**renames, **free} if factory.builtin else free)
-        self.value = named_in.visit(copy.deepcopy(factory.value))
-        self.made = named_in.visit(copy.deepcopy(factory.made))
+        self.value = named_in.visit(copied(factory.value))
+        self.made = named_in.visit(copied(factory.made))
         self.shown = factory.shown
         self.params = [renames.get(KEY_VAR, KEY_VAR), *free.values()]
         self.name = name
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if node.id == VALUE_VARS[0]:
-            return relocated(copy.deepcopy(self.value), node)
+            return relocated(copied(self.value), node)
         if node.id == "FACTORY":
             return relocated(ast.Constant(self.shown), node)
         return node
@@ -305,7 +305,7 @@ class Specialize(ast.NodeTransformer):
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
         if isinstance(node.func, ast.Name) and node.func.id == "made":
-            return relocated(copy.deepcopy(self.made), node)
+            return relocated(copied(self.made), node)
         return node
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
@@ -322,7 +322,7 @@ class Specialize(ast.NodeTransformer):
 def specialized(
     template: ast.ClassDef, factory: Factory, name: str, renames: Mapping[str, str] | None = None
 ) -> ast.ClassDef:
-    node = Specialize(factory, name, renames or {}).visit(copy.deepcopy(template))
+    node = Specialize(factory, name, renames or {}).visit(copied(template))
     return ast.fix_missing_locations(node)
 
 

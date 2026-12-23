@@ -1,11 +1,11 @@
 import ast
-import copy
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.web_model import FORM_LIMIT_KEYS, RUNTIME_DIGITS, WebApp, runtime_marker
 from typethon.models.fields import WRITTEN_TABLE, text_keyed
 from typethon.syntax.astutil import is_none, own_nodes, placed
+from typethon.syntax.walk import copied
 from typethon.web.params import Literals, flag, length, text_option
 
 ROUTE_HANDLER_FIX = 'write what `get_route_handler` wraps around the handler as `@app.middleware("http")`'
@@ -107,6 +107,6 @@ def file_returns(node: ast.FunctionDef | ast.AsyncFunctionDef, response_class: a
         return
     for found in own_nodes(node):
         if isinstance(found, ast.Return) and found.value is not None:
-            made = ast.Call(copy.deepcopy(response_class), [found.value], [])
+            made = ast.Call(copied(response_class), [found.value], [])
             found.value = placed(made, found.value)
-    node.returns = copy.deepcopy(response_class)
+    node.returns = copied(response_class)

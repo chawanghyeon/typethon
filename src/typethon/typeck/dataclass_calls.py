@@ -6,6 +6,7 @@ from typethon.expand.dataclass_funcs import HIDDEN
 from typethon.middle.program import Func, Once
 from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR, ClassT, DynT, EnumT, Mode, OptT, Type
 from typethon.syntax.astutil import access_path, calls_hidden, hidden_name, loaded, part_of, placed
+from typethon.syntax.walk import walk
 from typethon.typeck.context import CheckContext
 
 
@@ -16,7 +17,7 @@ def copyable(t: Type) -> bool:
 
 
 def plain_path(e: ast.expr) -> bool:
-    return all(isinstance(n, ast.Name | ast.Attribute | ast.Load) for n in ast.walk(e))
+    return all(isinstance(n, ast.Name | ast.Attribute | ast.Load) for n in walk(e))
 
 
 class DataclassCalls(CheckContext):

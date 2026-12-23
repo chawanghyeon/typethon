@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Mapping
 
 from typethon.syntax.astutil import (
@@ -13,6 +12,7 @@ from typethon.syntax.astutil import (
     placed,
     replaced_in,
 )
+from typethon.syntax.walk import copied
 
 Scope = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
 NAMING = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)
@@ -65,7 +65,7 @@ class Replaced(ComprehensionScopes):
         value = None if self.hides(node.id) else self.values.get(node.id)
         if isinstance(value, ast.Name):
             return placed(ast.Name(value.id, node.ctx), node)
-        return placed(copy.deepcopy(value), node) if read and value is not None else node
+        return placed(copied(value), node) if read and value is not None else node
 
 
 def renamed(old: str, new: str) -> Replaced:

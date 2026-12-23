@@ -15,6 +15,7 @@ from typethon.syntax.astutil import (
     starred,
 )
 from typethon.syntax.import_forms import dropped_imports, imports_module, module_reads, unfold_imports
+from typethon.syntax.walk import Transformer
 
 MODULE = "contextlib"
 FORMS = ("suppress", "nullcontext", "closing", "redirect_stdout", "redirect_stderr")
@@ -46,7 +47,7 @@ def no_target(call: ast.Call, target: ast.expr | None, name: str) -> None:
         raise error_at(call, Code.INVALID_ARGUMENTS, f"`{name}(...)` gives nothing to `as`")
 
 
-class Forms(ast.NodeTransformer):
+class Forms(Transformer):
     def __init__(self) -> None:
         self.count = 0
         self.kept: set[str] = set()
@@ -149,7 +150,7 @@ def lower_contextlib(tree: ast.Module) -> None:
         tree.body.insert(start, placed(ast.ImportFrom(MODULE, names, 0), anchor))
 
 
-class Buffers(ast.NodeTransformer):
+class Buffers(Transformer):
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if node.id in TYPING_BUFFERS and isinstance(node.ctx, ast.Load):
             return part_of(loaded(IO, node), TYPING_BUFFERS[node.id], node)

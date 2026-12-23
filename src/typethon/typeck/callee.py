@@ -1,5 +1,4 @@
 import ast
-import copy
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -90,6 +89,7 @@ from typethon.syntax.astutil import (
     source_text,
     write_as,
 )
+from typethon.syntax.walk import copied, walk
 from typethon.typeck.collect import float_fix, is_field_parameter
 from typethon.typeck.exception_values import ExceptionValues
 from typethon.typeck.files import SPECIAL_CALLS
@@ -226,8 +226,8 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         ]
 
     def default_value(self, default: ast.expr, at: ast.Call) -> ast.expr:
-        made = placed(copy.deepcopy(default), at)
-        self.defaulted |= {n for n in ast.walk(made) if isinstance(n, ast.Name)}
+        made = placed(copied(default), at)
+        self.defaulted |= {n for n in walk(made) if isinstance(n, ast.Name)}
         return made
 
     def keyword_values(

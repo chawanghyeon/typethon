@@ -1,5 +1,4 @@
 import ast
-import copy
 import inspect
 import re
 from collections.abc import Collection, Container, Mapping
@@ -76,6 +75,7 @@ from typethon.syntax.astutil import (
     subscripts,
     union_parts,
 )
+from typethon.syntax.walk import Transformer, Visitor, copied, walk
 from typethon.validate.class_shape import constant, is_field, members, methods_of
 from typethon.validate.imports import renamed_import
 
@@ -325,7 +325,7 @@ def callee_of(func: ast.expr) -> str:
     return func.id if isinstance(func, ast.Name) else ""
 
 
-class Scan(ast.NodeVisitor):
+class Scan(Visitor):
     def __init__(self) -> None:
         self.used: set[str] = set()
         self.updates: set[str] = set()
@@ -335,7 +335,7 @@ class Scan(ast.NodeVisitor):
 
     def stored(self, targets: list[ast.expr]) -> None:
         for target in targets:
-            for part in ast.walk(target):
+            for part in walk(target):
                 if changes_part(part):
                     self.mutated.update(reached(part))
 
@@ -492,7 +492,7 @@ def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Mapping
     return Validator(item.name, tuple(names), mode, item, *(reads or ((), False)))
 
 
-class ReturnSelf(ast.NodeTransformer):
+class ReturnSelf(Transformer):
     def visit_Return(self, node: ast.Return) -> ast.Return:
         if node.value is not None and not named(node.value, ("self",)):
             raise error_at(node, Code.INVALID_RETURN_TYPE, "a model validator returns `self`")
@@ -718,7 +718,7 @@ def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
         node.keywords += [placed(ast.keyword(w, placed(ast.Constant(m), node)), node) for w, m in masks.items()]
     for f in decl.fields:
         if f.name not in given and f.filled is not None:
-            node.keywords.append(placed(ast.keyword(f.name, copy.deepcopy(f.filled)), node))
+            node.keywords.append(placed(ast.keyword(f.name, copied(f.filled)), node))
 
 
 def widened(e: ast.expr, f: FieldDecl) -> ast.expr:
@@ -762,7 +762,7 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
     fill_defaults(node, decl)
 
 
-def copied(node: ast.Call, method: ast.Attribute) -> ast.expr:
+def model_copied(node: ast.Call, method: ast.Attribute) -> ast.expr:
     if node.args or any(kw.arg not in ("update", "deep") for kw in node.keywords):
         raise error_at(node, Code.INVALID_ARGUMENTS, "`model_copy` takes the keywords `update` and `deep`")
     kept = [kw for kw in node.keywords if kw.arg == "deep"]
@@ -797,7 +797,7 @@ def spread(node: ast.Call, decl: ModelDecl) -> ast.expr:
     return validated(node, decl.name, parts)
 
 
-class Sites(ast.NodeTransformer):
+class Sites(Transformer):
     def __init__(self, decls: dict[str, ModelDecl], errors: Diagnostics) -> None:
         self.decls = decls
         self.errors = errors
@@ -838,7 +838,7 @@ class Sites(ast.NodeTransformer):
         if decl is not None:
             construct(node, decl)
         elif isinstance(node.func, ast.Attribute) and node.func.attr == "model_copy":
-            return copied(node, node.func)
+            return model_copied(node, node.func)
         return node
 
 
@@ -907,7 +907,7 @@ def add_secret(tree: ast.Module) -> None:
 
 
 def drop_annotated(tree: ast.Module) -> None:
-    if any(isinstance(n, ast.Name) and n.id == "Annotated" for n in ast.walk(tree)):
+    if any(isinstance(n, ast.Name) and n.id == "Annotated" for n in walk(tree)):
         return
     for node in tree.body:
         if isinstance(node, ast.ImportFrom) and node.module == "typing":
@@ -916,7 +916,7 @@ def drop_annotated(tree: ast.Module) -> None:
 
 
 def mentions(annotation: ast.expr, names: tuple[str, ...]) -> bool:
-    for part in ast.walk(annotation):
+    for part in walk(annotation):
         text = string_literal(part) if isinstance(part, ast.expr) else None
         if named(part, names) or (text is not None and any(re.search(rf"\b{name}\b", text) for name in names)):
             return True

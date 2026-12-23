@@ -1,5 +1,4 @@
 import ast
-import copy
 from dataclasses import dataclass, replace
 
 from typethon.diagnostics.codes import Code
@@ -7,6 +6,7 @@ from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.natives import built, made_name
 from typethon.middle.web_model import WebApp
 from typethon.syntax.astutil import called_name, functions_by_name, order_of, parents_in, placed, read_as, source_text
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.web.gzip import DEFAULT_EXCLUDED, gzip_lines
 from typethon.web.names import V
 from typethon.web.origin import OPTION, ORIGIN
@@ -136,10 +136,10 @@ def uses_request_later(node: Function) -> bool:
         return False
     request, call_next = names
     parents = parents_in(node)
-    calls = [n for n in ast.walk(node) if isinstance(n, ast.Call) and called_name(n) == call_next]
+    calls = [n for n in walk(node) if isinstance(n, ast.Call) and called_name(n) == call_next]
     first = min((order_of(c) for c in calls), default=None)
     looped = any(inside_loop(c, parents) for c in calls)
-    for n in read_as(ast.walk(node), request):
+    for n in read_as(walk(node), request):
         parent = parents.get(n)
         if isinstance(parent, ast.Call) and parent in calls:
             continue
@@ -164,7 +164,7 @@ def replaced_by_layers(app: WebApp, unit: Unit) -> set[str]:
     return {e.target for e in entries(app, unit) if e.kind == "function"}
 
 
-class Forwarding(ast.NodeTransformer):
+class Forwarding(Transformer):
     def __init__(self, request: str, call_next: str, following: str) -> None:
         self.request = request
         self.call_next = call_next
@@ -213,7 +213,7 @@ def function_layer(entry: Entry, index: int, following: str, unit: Unit, anchor:
     node = unit.defs.get(entry.target)
     if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
         raise error_at(entry.at, Code.UNRESOLVED_REFERENCE, f"`{entry.target}` is not a function of the program")
-    layer: list[ast.stmt] = [lifted(copy.deepcopy(node), following, made_name(layer_name(index)), False)]
+    layer: list[ast.stmt] = [lifted(copied(node), following, made_name(layer_name(index)), False)]
     return layer
 
 
@@ -222,7 +222,7 @@ def changes_self(n: ast.AST) -> bool:
 
 
 def keeps_state(method: Function) -> ast.AST | None:
-    return next((n for n in ast.walk(method) if changes_self(n)), None)
+    return next((n for n in walk(method) if changes_self(n)), None)
 
 
 def not_dispatching(node: ast.ClassDef) -> CompileError:
@@ -264,8 +264,8 @@ def class_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: as
         f"    return await {V}m.dispatch(request)\n"
     )
     layer = built(text, anchor)
-    for keyword in (n for n in ast.walk(layer[0]) if isinstance(n, ast.keyword)):
-        keyword.value = copy.deepcopy(entry.options[str(keyword.arg)])
+    for keyword in (n for n in walk(layer[0]) if isinstance(n, ast.keyword)):
+        keyword.value = copied(entry.options[str(keyword.arg)])
     return layer
 
 

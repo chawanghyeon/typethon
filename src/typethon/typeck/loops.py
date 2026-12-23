@@ -26,6 +26,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import call_args, calls_builtin, is_constant, method_call
+from typethon.syntax.walk import walk
 from typethon.typeck.collect import (
     Collector,
 )
@@ -212,7 +213,7 @@ class Loops(Collector):
             return True
         if self.module.modes.takes(func.name, self.bindings.key(s.target)):
             return True
-        paused = self.current().coroutine and any(isinstance(n, ast.Await) for b in s.body for n in ast.walk(b))
+        paused = self.current().coroutine and any(isinstance(n, ast.Await) for b in s.body for n in walk(b))
         return paused and type(self.types.get(s.iter)) is ListT
 
     def fresh_list(self, it: ast.expr) -> bool:

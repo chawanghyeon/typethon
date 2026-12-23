@@ -29,6 +29,7 @@ from typethon.syntax.astutil import (
     tests_membership,
     without_names,
 )
+from typethon.syntax.walk import Visitor, walk
 
 FIRST = ("match", "search", "fullmatch")
 KEEPING = ("iter", "list", "reversed", "sorted", "tuple")
@@ -88,7 +89,7 @@ def tested_values(n: ast.AST) -> list[ast.expr]:
 
 
 def loose_names(tree: ast.AST, attributes: bool) -> set[str]:
-    nodes = list(ast.walk(tree))
+    nodes = list(walk(tree))
     read = {e for n in nodes for e in [*in_turn(n), *tested_values(n)]}
     if attributes:
         read |= {n.value for n in nodes if isinstance(n, ast.Attribute)}
@@ -96,7 +97,7 @@ def loose_names(tree: ast.AST, attributes: bool) -> set[str]:
 
 
 def function_owners(tree: ast.Module) -> dict[str, list[tuple[FunctionNode, int]]]:
-    nodes = list(ast.walk(tree))
+    nodes = list(walk(tree))
     held = {s for c in nodes if isinstance(c, ast.ClassDef) for s in c.body}
     owners: dict[str, list[tuple[FunctionNode, int]]] = {}
     for n in nodes:
@@ -106,7 +107,7 @@ def function_owners(tree: ast.Module) -> dict[str, list[tuple[FunctionNode, int]
     return owners
 
 
-class MatchFlow(Patterns, ast.NodeVisitor):
+class MatchFlow(Patterns, Visitor):
     def __init__(self, tree: ast.Module, registry: Registry, given: Given) -> None:
         super().__init__(tree, Diagnostics(), registry)
         self.tree = tree
@@ -116,7 +117,7 @@ class MatchFlow(Patterns, ast.NodeVisitor):
         self.seen: set[str] = set()
         self.records: list[Record] = []
         self.loose = loose_names(tree, attributes=False)
-        self.shared = self.declared | global_names(ast.walk(tree), ast.Nonlocal)
+        self.shared = self.declared | global_names(walk(tree), ast.Nonlocal)
         self.owners = function_owners(tree)
         self.sites: dict[tuple[str, str], Shape | None] = {}
         self.escaped: set[str] = set()
@@ -380,7 +381,7 @@ class MatchFlow(Patterns, ast.NodeVisitor):
         self.looped(node, lambda: self.block(node.body, self.tested(node.test)[0]))
 
     def looped(self, node: ast.For | ast.AsyncFor | ast.While, once: Callable[[], object]) -> None:
-        inside = {name for n in ast.walk(node) for name in binds(n)}
+        inside = {name for n in walk(node) for name in binds(n)}
 
         def run(so_far: Callable[[], Env]) -> None:
             self.env = without_names(self.env, inside)
@@ -458,7 +459,7 @@ class MatchFlow(Patterns, ast.NodeVisitor):
 
 
 def walrus_names(nodes: Iterable[ast.AST]) -> Collection[str]:
-    return {n.target.id for node in nodes for n in ast.walk(node) if isinstance(n, ast.NamedExpr)}
+    return {n.target.id for node in nodes for n in walk(node) if isinstance(n, ast.NamedExpr)}
 
 
 def match_shapes(tree: ast.Module, registry: Registry) -> dict[ast.AST, Shape]:

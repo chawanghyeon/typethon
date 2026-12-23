@@ -14,6 +14,7 @@ from typethon.syntax.astutil import (
     part_of,
     write_as,
 )
+from typethon.syntax.walk import Transformer, walk
 
 
 def plain_import(stmt: ast.stmt, module: str) -> bool:
@@ -30,7 +31,7 @@ def dropped_imports(tree: ast.Module, module: str) -> tuple[int, ast.stmt] | Non
 
 
 def module_reads(tree: ast.AST, module: str) -> list[ast.Attribute]:
-    return [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and named(n.value, (module,))]
+    return [n for n in walk(tree) if isinstance(n, ast.Attribute) and named(n.value, (module,))]
 
 
 def imported_modules(tree: ast.Module) -> list[str]:
@@ -45,7 +46,7 @@ def reads_member(e: ast.expr, module: str, name: str) -> bool:
     return isinstance(e, ast.Attribute) and named(e.value, (module,)) and e.attr == name
 
 
-class Unfolding(ast.NodeTransformer):
+class Unfolding(Transformer):
     def __init__(self, module: str, members: dict[str, str | None]) -> None:
         self.module = module
         self.members = members
@@ -68,7 +69,7 @@ class Unfolding(ast.NodeTransformer):
 
 
 def defined_names(tree: ast.Module) -> set[str]:
-    stored = {n.id for s in tree.body if not defines(s) for n in ast.walk(s) if is_store(n)}
+    stored = {n.id for s in tree.body if not defines(s) for n in walk(s) if is_store(n)}
     return stored | {s.name for s in tree.body if defines(s)}
 
 
@@ -121,7 +122,7 @@ def renames(alias: ast.alias, module: str) -> bool:
 
 
 def rewrites_module(
-    tree: ast.Module, module: str, names: Container[str], rewriter: ast.NodeTransformer, errors: Diagnostics
+    tree: ast.Module, module: str, names: Container[str], rewriter: Transformer, errors: Diagnostics
 ) -> bool:
     if not imports_module(tree, module):
         return False

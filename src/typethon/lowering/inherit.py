@@ -1,5 +1,4 @@
 import ast
-import copy
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -17,6 +16,7 @@ from typethon.syntax.astutil import (
     subscripts,
     unquoted,
 )
+from typethon.syntax.walk import Transformer, copied
 from typethon.validate.class_shape import (
     base_name,
     class_bases,
@@ -37,13 +37,13 @@ N = TypeVar("N", bound=ast.AST)
 TypeArgs = dict[str, ast.expr]
 
 
-class TypeArguments(ast.NodeTransformer):
+class TypeArguments(Transformer):
     def __init__(self, types: TypeArgs) -> None:
         self.types = types
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         found = self.types.get(node.id)
-        return node if found is None else placed(copy.deepcopy(found), node)
+        return node if found is None else placed(copied(found), node)
 
     def visit_arg(self, node: ast.arg) -> ast.arg:
         node.annotation = node.annotation and unquoted(node.annotation)
@@ -82,16 +82,16 @@ def built_fields(cls: ast.ClassDef) -> list[str]:
 
 
 def duplicate(node: N, unpacked: set[ast.Assign]) -> N:
-    copied = copy.deepcopy(node)
-    unpacked |= {b for a, b in side_by_side(node, copied) if a in unpacked and isinstance(b, ast.Assign)}
-    return copied
+    made = copied(node)
+    unpacked |= {b for a, b in side_by_side(node, made) if a in unpacked and isinstance(b, ast.Assign)}
+    return made
 
 
 def super_call(e: ast.AST) -> bool:
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "super"
 
 
-class SuperCalls(ast.NodeTransformer):
+class SuperCalls(Transformer):
     def __init__(
         self, base: ast.ClassDef, called: ast.expr, method: ast.FunctionDef, unpacked: set[ast.Assign]
     ) -> None:
@@ -126,7 +126,7 @@ class SuperCalls(ast.NodeTransformer):
             return self.bare_base(node, call)
         fields = [ast.Attribute(loaded(receiver, call), f, ast.Store()) for f in built_fields(self.base)]
         target = ast.Tuple([placed(f, call) for f in fields], ast.Store())
-        built = ast.Call(placed(copy.deepcopy(self.called), call.func), call.args, call.keywords)
+        built = ast.Call(placed(copied(self.called), call.func), call.args, call.keywords)
         assign = ast.Assign([placed(target, call)], placed(built, call))
         self.unpacked.add(assign)
         return placed(assign, node)
@@ -191,7 +191,7 @@ def with_fields(cls: ast.ClassDef, fields: dict[str, ast.stmt]) -> list[ast.stmt
 
 
 def merged_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> list[ast.stmt]:
-    fields = {field_name(item): TypeArguments(types).visit(copy.deepcopy(item)) for item in base.body if is_field(item)}
+    fields = {field_name(item): TypeArguments(types).visit(copied(item)) for item in base.body if is_field(item)}
     own = [item for item in cls.body if is_field(item)]
     fields |= {field_name(item): item for item in own}
     return with_fields(cls, fields)
@@ -232,7 +232,7 @@ def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> No
                 f"`{field_name(own)}` is a field of `{cls.name}` only with `@dataclass`",
                 help_only(f"add `@dataclass` to `{cls.name}`"),
             )
-        cls.decorator_list = [copy.deepcopy(d) for d in base.decorator_list]
+        cls.decorator_list = [copied(d) for d in base.decorator_list]
     require_same_frozen(cls, base)
     cls.body = merged_fields(cls, base, types)
 
@@ -266,7 +266,7 @@ def several_fields(cls: ast.ClassDef, order: list[ast.ClassDef], originals: dict
     fields: dict[str, ast.stmt] = {}
     for parent in reversed(order):
         if parent.decorator_list:
-            fields |= {field_name(i): copy.deepcopy(i) for i in parent.body if is_field(i)}
+            fields |= {field_name(i): copied(i) for i in parent.body if is_field(i)}
     own = field_names(originals[cls.name])
     fields |= {field_name(i): i for i in cls.body if is_field(i) and field_name(i) in own}
     return with_fields(cls, fields)
@@ -381,7 +381,7 @@ def inherit_several(
 def inherit_classes(module: Module, unpacked: set[ast.Assign], copies: Copies, errors: Diagnostics) -> None:
     classes: dict[str, ast.ClassDef] = {}
     several = any(len(cls.bases) > 1 for cls in module.classes)
-    pristine = Pristine(module, {cls.name: copy.deepcopy(cls) for cls in module.classes} if several else {})
+    pristine = Pristine(module, {cls.name: copied(cls) for cls in module.classes} if several else {})
     for cls in module.classes:
         if cls.bases:
             base = classes[base_name(cls)]

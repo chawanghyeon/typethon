@@ -15,12 +15,13 @@ from support.native import (
     GUARD,
     PROGRAMS,
     TIMEOUT,
-    build_extension,
+    both,
     build_program,
+    case_line,
     expected_output,
     run_as_module,
+    run_cases,
     run_cpython,
-    run_importing,
     run_native,
     runs_as_cpython,
 )
@@ -149,33 +150,44 @@ PANICS = [
 ]
 
 
-@pytest.mark.parametrize(("body", "message"), PANICS)
-def test_panics(body: str, message: str, tmp_path: Path) -> None:
-    got = run_native(f"\ndef main() -> None:\n    {body}\n{GUARD}", tmp_path)
-    assert got.returncode == 101
-    assert message in got.stderr
+def panic_cases() -> str:
+    return "".join(f"def case_{i}() -> None:\n    {body}\n\n\n" for i, (body, _) in enumerate(PANICS))
+
+
+def shifted(message: str, by: int) -> str:
+    where, _, line = message.partition(": ")[0].rpartition(" ")
+    return f"{where} {int(line) + by}: {message.partition(': ')[2]}\n"
+
+
+def test_each_panic_names_its_line_and_stops_with_code_101(tmp_path: Path) -> None:
+    picks = "".join(f"    if pick == {i}:\n        case_{i}()\n" for i in range(len(PANICS)))
+    code = f"import sys\n\n\n{panic_cases()}def main() -> None:\n    pick = int(sys.argv[1])\n{picks}{GUARD}"
+    starts = [case_line(code, i) for i in range(len(PANICS))]
+    done = run_cases(code, tmp_path, [[str(i)] for i in range(len(PANICS))])
+    want = [(101, shifted(message, start - 2)) for (_, message), start in zip(PANICS, starts, strict=True)]
+    assert [(got.returncode, got.stderr) for got in done] == want
 
 
 RAISED = """import contextlib, io, mod
 
-try:
-    with contextlib.redirect_stdout(io.StringIO()):
-        mod.main()
-except Exception as e:
-    print(type(e).__name__)
-"""
-DEVIATIONS = {TOO_BIG: "OverflowError\n", SURROGATE: "ValueError\n", NAN_ORDER: "ValueError\n"}
+for i in range(COUNT):
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            getattr(mod, f"case_{i}")()
+        print()
+    except Exception as e:
+        print(type(e).__name__)
+""".replace("COUNT", str(len(PANICS)))
+DEVIATIONS = {TOO_BIG: "OverflowError", SURROGATE: "ValueError", NAN_ORDER: "ValueError"}
 
 
-@pytest.mark.parametrize(("body", "message"), PANICS)
-def test_a_panic_in_a_module_raises_what_cpython_raises(body: str, message: str, tmp_path: Path) -> None:
-    module = f"def main() -> None:\n    {body}\n"
-    (tmp_path / "source").mkdir()
-    (tmp_path / "source" / "mod.py").write_text(module)
-    want = run_importing(RAISED, tmp_path / "source").stdout or DEVIATIONS[message.split(": ", 1)[1]]
-    build_extension(module, tmp_path)
-    got = run_importing(RAISED, tmp_path)
-    assert (got.returncode, got.stdout) == (0, want)
+def test_a_panic_in_a_module_raises_what_cpython_raises(tmp_path: Path) -> None:
+    got, printed = both(tmp_path, panic_cases(), RAISED)
+    wanted = [
+        name or DEVIATIONS[message.split(": ", 1)[1]]
+        for name, (_, message) in zip(printed.splitlines(), PANICS, strict=True)
+    ]
+    assert got.splitlines() == wanted
 
 
 def test_a_key_error_holds_a_key_longer_than_the_output_buffer(tmp_path: Path) -> None:

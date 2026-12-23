@@ -1,5 +1,4 @@
 import ast
-import copy
 import math
 from collections.abc import Callable
 
@@ -12,6 +11,7 @@ from typethon.middle.web_model import (
 from typethon.syntax.astutil import (
     placed,
 )
+from typethon.syntax.walk import copied, walk
 from typethon.web.inline import Expansion, expanded, yield_of, yielded_name
 from typethon.web.lifespan import reading
 from typethon.web.names import V, w
@@ -37,7 +37,7 @@ def lifespan_function(program: WebProgram, anchor: ast.AST) -> list[ast.stmt]:
 
         func.body = [*program.starting, *started_dependencies(program, 0, anchor, inner)]
         return [func]
-    node = copy.deepcopy(program.unit_function(app.lifespan))
+    node = copied(program.unit_function(app.lifespan))
     node.args = ast.arguments([], [], None, [], [], None, [])
     if yield_of(node) is not None:
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, "a lifespan that yields state is not supported yet")
@@ -82,7 +82,7 @@ def started_dependencies(
 def paused(at: ast.AST) -> list[ast.stmt]:
     stmts = built(STARTED, at)
     for stmt in stmts:
-        for n in ast.walk(stmt):
+        for n in walk(stmt):
             if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Name) and n.args[0].id == "$paused":
                 n.args = [placed(ast.Constant(math.nan), n)]
     return stmts

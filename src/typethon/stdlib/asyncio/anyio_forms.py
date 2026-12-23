@@ -4,6 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import named, placed
 from typethon.syntax.import_forms import dropped_imports, imports_module, module_reads, plain_import
+from typethon.syntax.walk import walk
 
 MODULE = "anyio"
 ASYNCIO = "asyncio"
@@ -16,7 +17,7 @@ def lower_anyio(tree: ast.Module) -> None:
         return
     reads = module_reads(tree, MODULE)
     own = {id(r.value) for r in reads}
-    for node in ast.walk(tree):
+    for node in walk(tree):
         if isinstance(node, ast.Name) and node.id == MODULE and id(node) not in own:
             raise error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `anyio` as a value: {WHY}")
     for read in reads:

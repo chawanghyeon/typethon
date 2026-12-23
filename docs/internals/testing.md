@@ -53,6 +53,7 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
 
 ```bash
 scripts/check
+scripts/check --quick
 scripts/check-linux
 uv run python bench/run.py
 uv run python bench/web.py --seconds 3
@@ -81,6 +82,11 @@ every one the compiler accepts must stay memory clean, and every one it rejects 
 program and have fixes that leave code Python parses. `bench/run.py` times the same programs in typethon, Rust and
 CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython,
 and the Rust version too when `rustc` is installed.
+`tests/support/cache.py` keeps what a test computed in `~/.cache/typethon/tests`, under a hash of everything it was
+computed from: the C of a program by the compiler's source and the program, an executable by its C, the flags and the
+C compiler, the output of a run by the executable's inputs and the host, and a passed test by every file of the
+repository but the other cases of `tests/run`, `tests/ui` and `tests/web`. A failed test stores no output, so it runs again.
+`TYPETHON_TEST_CACHE=DIR` uses another folder, and an empty one gives the time without a cache.
 `scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. Outside CI it uses
 four workers at a lower priority, so the machine stays usable; `PYTEST_XDIST_AUTO_NUM_WORKERS=12 scripts/check` uses more. GitHub Actions runs `scripts/check` on macOS
 with CPython 3.11 and `scripts/check-linux` on Ubuntu for every push to `main` and every pull request, as
